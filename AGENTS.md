@@ -49,6 +49,15 @@
 - Keep leaf callbacks as props only when they are local UI behavior owned by the direct parent. Context/provider APIs should expose small domain actions such as `selectTab` or `requestCloseTab`, not broad state blobs.
 - Avoid manual React memoization. Do not add `memo`, `useMemo`, or `useCallback` for ordinary render values or callbacks. Use them only for measured performance issues, required stable identity, or correctness. Add a short reason when you do.
 
+## React Compiler: Read The Output, Do Not Guess
+
+- The compiler memoizes this app, and what it chose is a fact you can read. Never reason about it from the source. `bun run compiler:explain <file> [--component Name]` prints every component and hook in the file: whether it compiled, and each memo block as `[keys] → value`, with temporaries resolved to named values.
+- `bun run compiler:memos [paths…]` audits every `useMemo` and `useCallback`. It recompiles the file with that one memo removed and compares keys. `redundant` means the compiler picks the same keys, so delete the memo. `needed` means the compiler refuses the component or leaves the value unmemoized without it. `differs` means read both key lists: a coarser compiler key justifies the memo, and a manual list missing a key the compiler found is a stale-value bug. `--undecided` hides the `needed` rows.
+- A manual memo that survives carries its verdict as the reason: `history-pane.tsx` keeps one because the compiler keys the diff on the whole viewer `state`.
+- Run `compiler:memos` on a file before adding a memo to it and after touching one. Run it on the feature when chasing a render or performance problem, before `renders` or `trace`.
+- `bun run compiler:census` gates refusals in `verify` and CI: any refused component fails unless `scripts/lint/react-compiler-allow.json` excuses it with a reason. Lint cannot stand in for it, because its compiler rules miss components wrapped in `memo()`.
+- Refusals have known repairs. A lazily filled ref or an equal-value ref cache becomes lazy `useState`. A `try`/`finally` moves to a module-scope function or returns a result the caller settles. A suppressed `exhaustive-deps` becomes `useEffectEvent`, with the trigger passed in as an argument so the dependency is still read. Handlers are declared after the handlers they call. JSX, not `createElement`, carries a `ref`.
+
 ## Styling
 
 - Rows are `ListRow`: token height, square corners, `aria-selected` selection, `data-marked` inset ring, and immediate hover/press paint. Disabled rows keep title recovery and are skipped by navigation.

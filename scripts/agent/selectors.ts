@@ -157,6 +157,18 @@ export const selectors = {
     page.getByRole('tree', { name: 'Reference results', exact: true }),
   changedFilesTree: (page: Page) => page.getByRole('tree', { name: 'Changed files', exact: true }),
   changedFilesSections: (page: Page) => page.locator('[data-changed-files-state]'),
+  chatToolsHandle: (page: Page) => page.locator('[data-slot="resizable-handle"]').last(),
+  changedFilesStat: (page: Page) =>
+    page
+      .locator('[data-changed-files-state]')
+      .first()
+      .getByRole('group', { name: /additions/u })
+      .first(),
+  changedFilesViewDiff: (page: Page) =>
+    page
+      .locator('[data-changed-files-state]')
+      .first()
+      .getByRole('button', { name: 'View diff', exact: true }),
   expandChangedFiles: (page: Page) => page.getByRole('button', { name: /^Show all \d+ files$/ }),
   machineDialog: (page: Page) => page.getByRole('dialog', { name: 'Connect machine', exact: true }),
   machineAdd: (page: Page) => page.getByRole('button', { name: 'Add machine', exact: true }),
@@ -541,7 +553,15 @@ export const selectors = {
   unexpectedError: (page: Page) => page.getByText('Something unexpected went wrong.'),
   focusGitCommand: (page: Page) => page.getByRole('option', { name: /Focus Git/ }),
   graphButton: (page: Page) => page.getByRole('button', { name: 'Graph', exact: true }),
+  // The Changes tab's accessible name carries its live file count.
+  gitChangesTab: (page: Page) =>
+    page.getByRole('region', { name: 'Git panel' }).getByRole('button', { name: /^Changes\b/ }),
   changesToggle: (page: Page) => page.getByRole('button', { name: 'Changes', exact: true }),
+  gitDiffScope: (page: Page, scope: 'Working tree' | 'Turn') =>
+    page
+      .getByRole('group', { name: 'Diff scope' })
+      .getByRole('button', { name: scope, exact: true }),
+  turnFiles: (page: Page) => page.getByRole('listbox', { name: 'Turn changed files' }),
   worktreeFiles: (page: Page) => page.locator('[data-git-file]:not([data-history-file])'),
   historyList: (page: Page) => page.getByRole('listbox', { name: 'Commit history' }),
   historyRowSelector: '[data-history-commit]',

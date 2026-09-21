@@ -34,7 +34,7 @@ export function BottomPanel({
 
   return (
     <ToolPane
-      className='h-full min-w-0 overflow-hidden'
+      className='bg-background h-full min-w-0 overflow-hidden'
       header={null}
       bodyClassName='flex overflow-hidden bg-content-well'
       subheader={

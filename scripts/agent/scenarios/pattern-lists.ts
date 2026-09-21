@@ -19,6 +19,7 @@ export const gitChanges: Scenario = {
       0,
       'Only the tree container is a Tab stop',
     )
+    await expectVirtualizedRows(page)
     await step('changes-list')
     await selectors.worktreeFiles(page).first().click()
     await step('selected-file')
@@ -296,6 +297,18 @@ export const terminalTabs: Scenario = {
     await expectTerminalFocus(page)
     await step('terminal-input-focused')
   },
+}
+
+/** A tree that mounts every changed file is the regression this guards. */
+const VIRTUALIZATION_MIN_FILES = 40
+
+async function expectVirtualizedRows(page: Page) {
+  const label = (await selectors.gitChangesTab(page).textContent()) ?? ''
+  const total = Number(label.replace(/\D+/gu, ''))
+  if (!Number.isFinite(total) || total < VIRTUALIZATION_MIN_FILES) return
+
+  const mounted = await selectors.worktreeFiles(page).count()
+  ok(mounted < total, `The changes tree mounted all ${total} rows`)
 }
 
 async function expectTerminalFocus(page: Page) {

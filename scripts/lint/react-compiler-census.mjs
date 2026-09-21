@@ -28,7 +28,9 @@ const { transformSync } = createRequire(path.join(REPOSITORY, 'apps/web/package.
  * allow-list excuses it. `histogramOnly` reports and never fails.
  */
 export const TARGETS = {
-  bailouts: { title: 'whole-file bailouts', limit: 0, listed: true },
+  // Every refusal gates, not only a file with no memoized sibling: a component that depends on
+  // the compiler for a memo loses it silently when it shares a file with one that compiles.
+  bailouts: { title: 'refused components', limit: 0, listed: true },
   unclassified: { title: 'unclassified diagnostics', limit: 0, listed: true },
   causes: { title: 'diagnostic causes', histogram: true, histogramOnly: true },
   // Never gated: most files that emit no `_c()` are correct, and a ratio would fire on a
@@ -93,11 +95,11 @@ export function censusSource(file, source) {
     value: causeOf(error.message),
   }))
   census.hits.coverage.push({ file, line: 1, value: outcome(memoized, diagnostics.length > 0) })
-  for (const hit of diagnostics) record(census, hit, memoized)
+  for (const hit of diagnostics) record(census, hit)
   return census
 }
 
-function record(census, hit, memoized) {
+function record(census, hit) {
   if (isTestFile(hit.file)) {
     census.hits.testBailouts.push({ ...hit, value: hit.value ?? 'unclassified' })
     return
@@ -107,7 +109,7 @@ function record(census, hit, memoized) {
     return
   }
   census.hits.causes.push(hit)
-  if (!memoized) census.hits.bailouts.push(hit)
+  census.hits.bailouts.push(hit)
 }
 
 function outcome(memoized, diagnosed) {

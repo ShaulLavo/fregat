@@ -1,16 +1,7 @@
 /** @jsxImportSource react */
 
 import type { CSSProperties, HTMLAttributes, ReactNode } from 'react'
-import {
-  createElement,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from 'react'
+import { createElement, useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react'
 
 import { CONTEXT_MENU_SLOT_NAME, FILE_TREE_TAG_NAME, HEADER_SLOT_NAME } from '../utils/constants'
 import type {
@@ -112,48 +103,40 @@ export function FileTree({
 }: FileTreeProps): React.JSX.Element {
   const [activeContextMenu, setActiveContextMenu] = useState<ActiveContextMenuState | null>(null)
   const [hostElement, setHostElement] = useState<HTMLElement | null>(null)
-  const baselineCompositionRef = useRef<FileTreeCompositionOptions | undefined>(
-    model.getComposition(),
-  )
-  const baselineModelRef = useRef(model)
-  if (baselineModelRef.current !== model) {
-    baselineModelRef.current = model
-    baselineCompositionRef.current = model.getComposition()
-  }
+  // The composition the model arrived with, re-read only when the model itself is replaced.
+  // State, not a ref: React re-runs this render with the new baseline before it commits.
+  const [baseline, setBaseline] = useState(() => ({
+    composition: model.getComposition(),
+    model,
+  }))
+  if (baseline.model !== model) setBaseline({ composition: model.getComposition(), model })
   // Stable callbacks prevent useSyncExternalStore from resubscribing every render.
-  const subscribeToDensity = useCallback(
-    (listener: () => void) => model.subscribeDensity(listener),
-    [model],
-  )
-  const getDensitySnapshot = useCallback(() => model.getDensityVersion(), [model])
+  const subscribeToDensity = (listener: () => void) => model.subscribeDensity(listener)
+  const getDensitySnapshot = () => model.getDensityVersion()
   useSyncExternalStore(subscribeToDensity, getDensitySnapshot, getDensitySnapshot)
 
   const hasContextMenu = renderContextMenu != null
-  const handleContextMenuClose = useCallback(() => {
+  const handleContextMenuClose = () => {
     setActiveContextMenu(null)
-  }, [])
-  const handleContextMenuOpen = useCallback(
-    (item: FileTreeContextMenuItem, context: FileTreeContextMenuOpenContext) => {
-      setActiveContextMenu({ context, item })
-    },
-    [],
-  )
-  const baselineComposition = baselineCompositionRef.current
-  const composition = useMemo<FileTreeCompositionOptions | undefined>(
-    () =>
-      resolveComposition(
-        baselineComposition,
-        header,
-        hasContextMenu,
-        handleContextMenuClose,
-        handleContextMenuOpen,
-      ),
-    [baselineComposition, handleContextMenuClose, handleContextMenuOpen, hasContextMenu, header],
+  }
+  const handleContextMenuOpen = (
+    item: FileTreeContextMenuItem,
+    context: FileTreeContextMenuOpenContext,
+  ) => {
+    setActiveContextMenu({ context, item })
+  }
+  const baselineComposition = baseline.composition
+  const composition: FileTreeCompositionOptions | undefined = resolveComposition(
+    baselineComposition,
+    header,
+    hasContextMenu,
+    handleContextMenuClose,
+    handleContextMenuOpen,
   )
 
-  const handleHostRef = useCallback((node: HTMLElement | null) => {
+  const handleHostRef = (node: HTMLElement | null) => {
     setHostElement(node)
-  }, [])
+  }
 
   useEffect(() => {
     if (hasContextMenu) {
