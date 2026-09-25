@@ -86,6 +86,8 @@ describe('platform migration ledger', () => {
       { version: 28, name: 'session_lifecycle_revision' },
       { version: 29, name: 'turn_end_reason' },
       { version: 30, name: 'message_model_selection' },
+      { version: 33, name: 'terminal_lease_key' },
+      { version: 34, name: 'terminal_session_offsets' },
     ])
     expect(columnNames(handle, 'push_devices')).toContain('revision')
     expect(columnNames(handle, 'projection_sessions')).toContain('lifecycle_revision')
