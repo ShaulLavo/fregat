@@ -41,6 +41,7 @@ export type {
   GitCommitFile,
   GitCommitDetails,
   GitFileStatus,
+  GitFileStatusValue,
   GitLineStat,
   GitLineChange,
   GitPullRequest,
@@ -67,6 +68,14 @@ export type {
   GitShipResult,
 } from './git'
 export { GIT_FORGE_KINDS, WORKTREE_SUBMODULE_MODES } from './git'
+export {
+  GIT_FILE_STATUSES,
+  GIT_OBJECT_ID_PATTERN,
+  isBinaryGitDiff,
+  isGitFileStatus,
+  isStagedStatus,
+  isWorktreeStatus,
+} from './git'
 export type { WatchClientMessage, WatchServerMessage } from './watch-events'
 export {
   parseTerminalClientMessage,
