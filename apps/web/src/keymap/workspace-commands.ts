@@ -64,6 +64,7 @@ import {
 import { documentKey } from '@/lib/documents/utils/identity'
 import { runMutation } from '@/lib/mutations/run'
 import { copyTextToClipboard } from '@/lib/clipboard'
+import { focusThemeStudio, useStudioStore } from '@/lib/theme-studio/state/studio-store'
 import { historyRestoreMutationOptions } from '@/features/editor/state/history-mutations'
 import { adjacentHistoryState } from '@/features/editor/utils/history-navigation'
 import {
@@ -559,6 +560,16 @@ export const workspaceCommands = [
       transitionStart(
         runtime.shell.showCommandPalette('bundle ', invocation.origin as FocusTargetToken | null),
       ),
+  }),
+  defineCommand({
+    ...workspaceCommandMetadata['workspace.openThemeStudio'],
+    icon: PaletteIcon,
+    run: () => {
+      const studio = useStudioStore.getState()
+      if (studio.open) focusThemeStudio()
+      studio.openStudio()
+      return handled
+    },
   }),
   defineCommand({
     ...workspaceCommandMetadata['workspace.selectWallpaper'],
