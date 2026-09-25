@@ -27,6 +27,7 @@ export async function worktreeLifecycleFixture(
     adapter?: ConstructorParameters<typeof MockProviderAdapter>[0]
     pullRequestLookup?: BranchPullRequestLookup
     forgeBoundaries?: ForgeBoundaries
+    baseBranch?: string
   } = {},
 ) {
   const root = await mkdtemp(path.join(tmpdir(), 'platform-lifecycle-'))
@@ -97,6 +98,7 @@ export async function worktreeLifecycleFixture(
               kind: 'new',
               worktreeId: lifecycleWorktreeId,
               baseWorktreeId: registration.worktreeId,
+              baseBranch: options.baseBranch,
             },
             title: 'Isolated session',
             modelSelection: FIXTURE_MODEL,

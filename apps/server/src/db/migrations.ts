@@ -35,12 +35,17 @@ export const platformMigrations: readonly Migration[] = [
   { version: 28, name: 'session_lifecycle_revision', up: applySessionLifecycleRevision },
   { version: 29, name: 'turn_end_reason', up: applyTurnEndReason },
   { version: 30, name: 'message_model_selection', up: applyMessageModelSelection },
+  { version: 35, name: 'worktree_base_branch', up: applyWorktreeBaseBranch },
 ]
 
 function applySessionLifecycleRevision(database: PlatformDatabase) {
   database.run(
     sql`ALTER TABLE projection_sessions ADD COLUMN lifecycle_revision INTEGER NOT NULL DEFAULT 0`,
   )
+}
+
+function applyWorktreeBaseBranch(database: PlatformDatabase) {
+  database.run(sql`ALTER TABLE projection_worktrees ADD COLUMN base_branch TEXT`)
 }
 
 function applyMessageModelSelection(database: PlatformDatabase) {
