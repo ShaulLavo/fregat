@@ -522,7 +522,7 @@ of the plans, both logs and the service journal named what stands in the way. Th
 | 146 (done)                                     | Dev and prod stop sharing `~/.platform`; each `agent:browser` run gets its own server and state                          |
 | [147](plans/147-log-hygiene-and-noise-gate.md) | Producer fixes, level rules, the reaper give-up, ACK timeout vs overflow, a `logs:census` gate                           |
 | 148 (done)          | `deploy --server` stages; the app shows "Update available" and restarts on a click                                                    |
-| [149](plans/149-terminal-host.md)              | A PTY host that survives server restarts                                                                                 |
+| [Terminal host](docs/terminal-host.md)              | Implemented: shells survive server restarts; desktop quit ends its host                                                                                 |
 | 150 (done)                                     | Remote servers are checked for protocol; a stale one relaunches or reads "Server out of date"                            |
 | 151 (done)                                     | Done: releases ship their runtime; Update server installs them over SSH ([record](docs/remote-server-releases.md))       |
 | 152 (done)                                     | Done: a dev primary builds its tree and installs it in its own remote channel ([record](docs/remote-server-releases.md)) |
@@ -534,7 +534,7 @@ Suggested order:
 2. Plan 147, after 146 removes the pollution it would otherwise re-level.
 3. ~~Plan 148~~ — implemented 2026-09-25 (lane L4, PR #32). A `--server` deploy stages; the app
    restarts on a click.
-4. Plan 149, so terminals and dev servers survive the same restart.
+4. Terminal persistence is implemented. See [terminal host](docs/terminal-host.md).
 5. ~~Plan 150~~ — done 2026-09-25 (completion wave): protocol check at both ends of the SSH
    launch, stale relaunch, structured machine errors, "Server out of date". Plan 151 done 2026-09-25
    (completion wave; live Mac update is an owner check). Plan 152 done the same day.
