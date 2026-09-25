@@ -56,7 +56,6 @@ a bare root `bun run verify`.
 | [128 — React 19 patterns](128-react-19-patterns.md)                                     | **NOT STARTED — PARTLY OBSOLETE; REWRITE SMALL FIRST**               |
 | [126 — T3 Code behavioral alignment](126-t3code-alignment.md)                           | **IN PROGRESS — 23 OF 57 GROUPS DONE, 8 PARTIAL, 26 OPEN**           |
 | [071 — syntax highlight retry](071-syntax-highlight-retry.md)                           | **PROPOSED — ROOT GO/NO-GO SCHEDULING**                              |
-| [080 — Platform and VS Code keybinding modes](080-platform-keybinding-modes.md)         | **PROPOSED — INTERACTION RULES CONFIRMED**                           |
 | [087 — stateless MCP support](087-stateless-mcp.md)                                     | **PROPOSED — IMPLEMENTATION NOT STARTED**                            |
 | [088 — native code intelligence](088-native-code-intelligence.md)                       | **PROPOSED — DEPENDS ON 087**                                        |
 | [091 — error and timing helpers](091-error-and-timing-helpers.md)                       | **PARTIAL — IDENTICAL HALVES MERGED (`becdf722`); REST OPEN**        |
@@ -185,11 +184,10 @@ a bare root `bun run verify`.
   covers Plan 083. Distribution (084) is next in the [TUI strategy](../docs/tui-plan.md).
   Plan 080 belongs to platform keybinding modes.
 
-- Plan 080 extends the existing preset selector to workspace commands and adds whole-sidebar Cmd+B.
-  Editor tabs and chats share navigation keys; panel shortcuts use a separate combination. Held
-  modifiers reveal the matching targets. Interaction rules are confirmed and exact keys remain a
-  proposal. Implementation uses the [shared keymap runtime](../docs/keymap/delivery.md) and preserves
-  its target registry, enablement evaluator, terminal handoff, and parity records.
+- Plan 080 is done and deleted: the preset selector is the keyboard mode for app and editor
+  shortcuts, `Mod+B` hides the whole current sidebar, tabs and chats share numbered and adjacent
+  keys, panels have their own, and held modifiers badge the targets. See
+  [keyboard modes](../docs/keymap/modes.md).
 
 - The sole command/focus runtime is landed in `keymap/table.ts`, `keymap/state/command-bus.ts`,
   `keymap/providers/command-provider.tsx`, and `lib/focus/`. Settings commands use the semantic
