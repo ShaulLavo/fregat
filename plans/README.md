@@ -59,9 +59,8 @@ a bare root `bun run verify`.
 | [080 — Platform and VS Code keybinding modes](080-platform-keybinding-modes.md)         | **PROPOSED — INTERACTION RULES CONFIRMED**                           |
 | [087 — stateless MCP support](087-stateless-mcp.md)                                     | **PROPOSED — IMPLEMENTATION NOT STARTED**                            |
 | [088 — native code intelligence](088-native-code-intelligence.md)                       | **PROPOSED — DEPENDS ON 087**                                        |
-| [091 — error and timing helpers](091-error-and-timing-helpers.md)                       | **PARTIAL — IDENTICAL HALVES MERGED (`becdf722`); REST OPEN**        |
-| [092 — path and URI helpers](092-path-and-uri-helpers.md)                               | **PARTIAL — IDENTICAL HALVES MERGED (`becdf722`); REST OPEN**        |
-| [093 — web React and store ceremony](093-web-react-and-store-ceremony.md)               | **PARTIAL — 3 OF 14 DONE; GUARD SWEEP AFTER 091 ITEM 1.4**           |
+| [091 — error and timing helpers](091-error-and-timing-helpers.md)                       | **DONE ON LANE L6 — 9.3 NEEDS THE OWNER**                            |
+| [093 — web React and store ceremony](093-web-react-and-store-ceremony.md)               | **DONE ON LANE L6 — ONE OWNER QUESTION**                             |
 | [099 — document contribution runtime](099-document-contributions.md)                    | **PROPOSED — BASELINE AND PUBLICATION FIRST**                        |
 | [102 — scroll and keyboard affordance](102-scroll-and-keyboard-affordance.md)           | **PROPOSED — DECISIONS D2 AND D7 NEED CONFIRMATION**                 |
 | [124 — the theme studio](124-theme-studio.md)                                           | **PROPOSED — REPLACES 117'S SURFACE; DATA STAYS**                    |
@@ -73,7 +72,6 @@ a bare root `bun run verify`.
 | [111 — editor decorations](111-editor-decorations.md)                                   | **RESEARCH — NO IMPLEMENTATION SCOPE YET**                           |
 | [112 — the large-file ceiling](112-large-file-ceiling.md)                               | **RESEARCH — NO IMPLEMENTATION SCOPE YET**                           |
 | [094 — client-core web and TUI parity](094-client-core-web-tui-parity.md)               | **PARTIAL — 2 OF 23 DONE; 096 COMPLETE**                             |
-| [095 — server plumbing](095-server-plumbing.md)                                         | **PARTIAL — IDENTICAL HALVES MERGED; REGISTRY STREAM BUG OPEN**      |
 | [075 — say which renderer the terminal is using](075-terminal-renderer-fallbacks.md)    | **REWRITTEN 2026-09-25 — LOG AND SHOW THE RENDERER TIER**            |
 | [076 — watch-reload child reaping](076-watch-reload-child-reaping.md)                   | **PROPOSED — ROOT GO/NO-GO SCHEDULING**                              |
 
