@@ -55,5 +55,7 @@ export function createInProcessOrchestrationSocket(
     disconnect() {
       Reflect.apply(onClose, undefined, [socket, 1001, ''])
     },
+    /** The client going away. */
+    close: () => socket.close(1000, ''),
   }
 }
