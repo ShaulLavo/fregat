@@ -1,3 +1,4 @@
+import { parseEdenSseStream } from '@workspace/client-core/transport/eden'
 import type { GitStatusResult } from '@workspace/contracts'
 import { clientLogContext } from '@/lib/environments/state/log-context'
 import type {
