@@ -1,4 +1,8 @@
-import { isProviderTurnFailureActivity } from '@workspace/contracts'
+import {
+  assistantTurnState,
+  isProviderTurnFailureActivity,
+  shouldRetainAfterRevert,
+} from '@workspace/contracts'
 import {
   applyWorktreeEvent,
   lifecycleFields,
@@ -1552,22 +1556,6 @@ function jsonOrUndefined(value: unknown) {
   if (value === undefined) return undefined
 
   return JSON.stringify(value)
-}
-
-function assistantTurnState(
-  current: 'running' | 'completed' | 'interrupted' | 'error' | undefined,
-  settlesTurn: boolean,
-) {
-  if (!settlesTurn) return current ?? 'running'
-  if (current === 'interrupted' || current === 'error') return current
-
-  return 'completed'
-}
-
-function shouldRetainAfterRevert(turnId: string | null, retainedTurnIds: Set<string>) {
-  if (!turnId) return true
-
-  return retainedTurnIds.has(turnId)
 }
 
 function latestProjectionTurn(turns: Array<typeof projectionTurns.$inferSelect>) {
