@@ -32,8 +32,9 @@ export type IsolatedServer = {
 export async function startIsolatedServer(
   webOrigin: URL,
   pathPrefix?: string,
+  scratchRoot = '/work/tmp',
 ): Promise<IsolatedServer> {
-  const directory = mkdtempSync('/work/tmp/fregat-agent-')
+  const directory = mkdtempSync(path.join(scratchRoot, 'fregat-agent-'))
   const home = path.join(directory, 'home')
   const logs = path.join(directory, 'logs')
   const productionRoot = path.join(directory, 'production')
