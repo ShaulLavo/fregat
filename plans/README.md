@@ -48,7 +48,7 @@ a bare root `bun run verify`.
 | [141 — usage and rate limits](141-usage-and-rate-limits.md)                             | **PHASES 1–3 IMPLEMENTED; PHASE 4 OPEN; PHASE 5 NEEDS THE OWNER**    |
 | [140 — the editor as the agent's advantage](140-editor-agent-advantage.md)              | **RESEARCH — RESEARCH PHASE FIRST**                                  |
 | [139 — acting on agent diffs](139-acting-on-agent-diffs.md)                             | **RESEARCH — RESEARCH PHASE FIRST**                                  |
-| [135 — TanStack async ownership and route preparation](135-tanstack-async-ownership.md) | **PROPOSED — RESEARCH COMPLETE; IMPLEMENTATION NOT STARTED**         |
+| [135 — TanStack async ownership and route preparation](135-tanstack-async-ownership.md) | **IN PROGRESS — P0–P5 AND P8 COMPLETE; P6–P7 REMAIN**                |
 | [132 — process and dev ownership](132-process-and-dev-ownership.md)                     | **PHASE 1 IMPLEMENTED (`4749fd05`); PHASES 2–4 OPEN**                |
 | [131 — provider codes, not prose](131-provider-codes-not-prose.md)                      | **PHASE 1 IMPLEMENTED (`4749fd05`); PHASES 2–3 OPEN**                |
 | [130 — ask the editor](130-ask-the-editor.md)                                           | **PHASES 1, 2, 4 AND 5 (ITEMS 5–7, 9) DONE; 3, ITEMS 8 AND 10 OPEN** |
