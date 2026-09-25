@@ -48,7 +48,7 @@ a bare root `bun run verify`.
 | [142 — web push](142-web-push.md)                                                       | **PROPOSED — SPIKE FIRST**                                           |
 | [141 — usage and rate limits](141-usage-and-rate-limits.md)                             | **PHASES 1–3 IMPLEMENTED; PHASE 4 OPEN; PHASE 5 NEEDS THE OWNER**    |
 | [140 — the editor as the agent's advantage](140-editor-agent-advantage.md)              | **P1–P3 DONE (HOVER → L7); P4–P5 WAIT ON 087/088**                   |
-| [139 — acting on agent diffs](139-acting-on-agent-diffs.md)                             | **RESEARCHED; P1 DONE; P2, P3, P6 NEXT; REVIEW → 169**               |
+| [139 — acting on agent diffs](139-acting-on-agent-diffs.md)                             | **P1–P3, P6 DONE; OWNER CHECKS; REVIEW → 169**                       |
 | [135 — TanStack async ownership and route preparation](135-tanstack-async-ownership.md) | **PROPOSED — RESEARCH COMPLETE; IMPLEMENTATION NOT STARTED**         |
 | [132 — process and dev ownership](132-process-and-dev-ownership.md)                     | **PHASE 1 IMPLEMENTED (`4749fd05`); PHASES 2–4 OPEN**                |
 | [131 — provider codes, not prose](131-provider-codes-not-prose.md)                      | **PHASE 1 IMPLEMENTED (`4749fd05`); PHASES 2–3 OPEN**                |
