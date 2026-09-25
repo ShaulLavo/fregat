@@ -121,6 +121,14 @@ test('agent sounds wait for a gesture, play through the shared output and rechec
   configureFeedback({ channels: ['agent'], volume: 50 })
   host.deliver(notice, 'sound', false)
   await expect.poll(() => platform.audio.plays).toBe(1)
+  host.configure('notifications-and-sound')
+  host.deliver(notice, 'notifications-and-sound', false)
+  await expect.poll(() => platform.audio.plays).toBe(2)
+  expect(platform.audio.resumes).toBe(1)
+  host.configure('off')
+  configureFeedback({ channels: [], volume: 50 })
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+  expect(platform.audio.resumes).toBe(1)
 })
 
 test('real completed turns notify once and reconnect history stays silent', async ({

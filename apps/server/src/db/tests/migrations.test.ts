@@ -64,7 +64,7 @@ describe('platform migration ledger', () => {
     expect(ledgerRow(handle, 11)?.applied_at).toEqual(expect.any(String))
   })
 
-  it('adds push, lifecycle and turn metadata above the deployed worktree migrations', () => {
+  it('adds push, lifecycle, turn metadata and parents above the deployed worktree migrations', () => {
     const handle = openTempDatabase()
     migratePlatformDatabase(
       handle.db,
@@ -86,14 +86,18 @@ describe('platform migration ledger', () => {
       { version: 28, name: 'session_lifecycle_revision' },
       { version: 29, name: 'turn_end_reason' },
       { version: 30, name: 'message_model_selection' },
+      { version: 35, name: 'worktree_base_branch' },
     ])
     expect(columnNames(handle, 'push_devices')).toContain('revision')
     expect(columnNames(handle, 'projection_sessions')).toContain('lifecycle_revision')
     expect(columnNames(handle, 'projection_turns')).toContain('end_reason')
     expect(columnNames(handle, 'projection_session_messages')).toContain('model_selection_json')
+    expect(columnNames(handle, 'projection_worktrees')).toContain('base_branch')
     expect(
-      rows(handle, sql`SELECT pull_request_json, setup_json FROM projection_worktrees`),
-    ).toEqual([{ pull_request_json: '{"number":31}', setup_json: '{"state":"ready"}' }])
+      rows(handle, sql`SELECT pull_request_json, setup_json, base_branch FROM projection_worktrees`),
+    ).toEqual([
+      { pull_request_json: '{"number":31}', setup_json: '{"state":"ready"}', base_branch: null },
+    ])
     expect(migratePlatformDatabase(handle.db)).toEqual([])
   })
 
