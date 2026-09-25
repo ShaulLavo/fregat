@@ -91,3 +91,5 @@ Commands dispatch over the orchestration socket when it is live and over HTTP ot
 `scenario chat-disclosure-settle` opens and closes the first collapsed disclosure it finds in an existing transcript. The row holding it must not move, and rows must not overlap. `scenario chat-composer-insert` uses a fixture repo. It sends a diff line through "Ask the agent about these lines" and drops a tree path onto the composer. Both must land in the composer with focus. It also checks that `data-compact` on the action row matches the measured width, in the side panel and in the chat stage. The drop is a synthesized `DragEvent` with the tree's `text/plain` payload.
 
 `chat-draft-context-strip` also opens Manage worktrees, checks the shared release confirmation and cancels it while retaining the checkout.
+
+`trace chat-stream` uses the isolated native fixture to stream reasoning paragraphs through an expanded work-log group and past its detail height cap. It records expansion, streaming and completion without contacting a provider.

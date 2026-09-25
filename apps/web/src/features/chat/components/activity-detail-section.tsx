@@ -9,7 +9,7 @@ export function ActivityDetailSection({
   label: string
   value: string
 }) {
-  const scrollRef = useWorkLogScroll(`detail:${activityId}:${label}`, value.length)
+  const { scrollRef } = useWorkLogScroll(`detail:${activityId}:${label}`, value.length, 'text')
 
   return (
     <div>

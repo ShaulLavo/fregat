@@ -53,7 +53,6 @@ a bare root `bun run verify`.
 | [131 — provider codes, not prose](131-provider-codes-not-prose.md)                      | **PHASE 1 IMPLEMENTED (`4749fd05`); PHASES 2–3 OPEN**                |
 | [130 — ask the editor](130-ask-the-editor.md)                                           | **PHASES 1, 2, 4 AND 5 (ITEMS 5–7, 9) DONE; 3, ITEMS 8 AND 10 OPEN** |
 | [129 — dependency shape](129-dependency-shape.md)                                       | **PHASES 1–2 DEPLOYED; PHASE 3 Q2–Q4 OPEN**                          |
-| [128 — React 19 patterns](128-react-19-patterns.md)                                     | **NOT STARTED — PARTLY OBSOLETE; REWRITE SMALL FIRST**               |
 | [126 — T3 Code behavioral alignment](126-t3code-alignment.md)                           | **IN PROGRESS — 23 OF 57 GROUPS DONE, 8 PARTIAL, 26 OPEN**           |
 | [071 — syntax highlight retry](071-syntax-highlight-retry.md)                           | **PROPOSED — ROOT GO/NO-GO SCHEDULING**                              |
 | [080 — Platform and VS Code keybinding modes](080-platform-keybinding-modes.md)         | **PROPOSED — INTERACTION RULES CONFIRMED**                           |
@@ -74,32 +73,10 @@ a bare root `bun run verify`.
 
 ## Dependency notes
 
-- Plan 127 is done and deleted; Plan 128's terminal premise is obsolete since `2acc3b73` deleted
-  the server's detach TTL. The history below is kept for 128's rewrite.
-- Plans 127 and 128 and the 2026-09-20 revision of Plan 109 come from one review of React behaviour
-  at Platform `b915d3e0`. Plan 127 is separable and small because each of its five repairs is one
-  call site carrying its own proof: `compiler: true` in `apps/web/vite.config.ts` discards every
-  compiler diagnostic, four files lose all memoization to `ref={focusTarget.ref}`, two ternaries
-  unmount every terminal and let the server kill the shells ten minutes later, seven git write hooks
-  invalidate the whole `['git']` subtree when the response already carried the new status, and the
-  command palette takes one command-bus capture per rendered row. Its only new gate is
-  `scripts/lint/react-compiler-census.mjs`, which Phase 2 cannot be proven without. The first of its
-  six terminal sites is applied in the working tree and unverified in a browser; the two panel-collapse
-  sites turned out to be a layout-engine change, and the chat-mode site was reverted because mounting
-  the terminal unconditionally spawns a shell per session. Plan 128 is
-  rules rather than a migration: 46 classifications were re-checked adversarially and 34 were
-  overturned, most of them because `<Activity mode="hidden">` applies `display: none !important` and
-  nearly every pane here measures itself — Base UI's collapsible reads `scrollHeight`,
-  `use-listbox.ts` reads `offsetHeight`, `VirtualList` calls `measureElement` per row. Safety under
-  `display: none` is a property of the children, so no `packages/ui` primitive can own the boundary
-  and the deliverable is three `AGENTS.md` sections, each naming an exemplar already in the
-  repository. The bundle work stayed in 109 because the first per-owner attribution answered the
-  question that plan was waiting on rather than opening a new one: every non-entry chunk is vendor
-  or data, no first-party byte sits outside the entry chunk, and the two surviving boundaries are
-  worth 6.25% of it against 59.5% in `node_modules` and the linked Editor packages. A new plan would
-  have restated 109's Phases 2–4 against a different number. Nothing in this group has been measured
-  in a browser: the dev server is down, and every `agent:browser` line in all three plans is a
-  prescription.
+- Plans 127 and 128 are done and deleted. Keep-alive owns retained content, terminal notices
+  overlay the host, and Fragment observation replaces the tab-strip and work-log group subtree
+  observers. Capped text retains mutation observation. Current rules are in `AGENTS.md` and
+  [verification](../docs/verification/2026-09-25-retained-panes.md).
 
 - Plan 126 pins T3 Code and records 57 alignment groups (48, plus nine from the 2026-09-24 delta) after two source-audit passes and
   independent cross-review. Its first delivery units cover archive semantics, safe rewind,
