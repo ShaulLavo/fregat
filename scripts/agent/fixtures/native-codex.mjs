@@ -538,7 +538,33 @@ function handleQuestionHistory(message) {
   return true
 }
 
+/** A plain reply per turn, several lines long, for the review-context and citation scenarios. */
+function handleContextReply(message) {
+  if (message.method !== 'turn/start') return false
+
+  const turn = startOwnTurn(message)
+  record({ event: 'turn/start', input: promptText(message) })
+  agentMessage(
+    turn,
+    `${turn}-answer`,
+    [
+      `CONTEXT_REPLY ${turnCount}`,
+      '',
+      'The cache keeps one entry per key.',
+      'Entries expire after ten minutes.',
+      'A miss reads through to the store.',
+    ].join('\n'),
+  )
+  endTurn(turn, 'completed')
+  return true
+}
+
 function handle(message) {
+  if (
+    (scenario === 'chat-review-context' || scenario === 'chat-assistant-citation') &&
+    handleContextReply(message)
+  )
+    return
   if (scenario === 'question-history' && handleQuestionHistory(message)) return
   if (scenario.startsWith('mcp-') && scenario !== 'mcp-approval' && handleMcpStatus(message)) return
   if (scenario === 'chat-history-pages' && message.method === 'turn/start')
