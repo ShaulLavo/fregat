@@ -14,6 +14,7 @@ import { textFieldFkeys } from './text-field-fkeys'
 import { settingsRoutePreparation } from './settings-route-preparation'
 import { startupFailure } from './startup-failure'
 import { settingsModuleFailure } from './settings-module-failure'
+import { settingsNewerServer, settingsStreamGiveUp } from './settings-newer-server'
 import { connectionRefusalRetention } from './connection-refusal-retention'
 import { cachedProtocolStartup } from './cached-protocol-startup'
 import { primaryIdentityReplacement } from './primary-identity-replacement'
@@ -146,6 +147,7 @@ import { phoneComposer } from './phone-composer'
 import { logsRestored } from './logs-restored'
 import { shellSwitch } from './shell-switch'
 import { phoneColdBoot, desktopColdBoot } from './shell-cold-boot'
+import { phoneStartupNavigation, phoneStartupTiming } from './phone-startup-navigation'
 import { chatSleepingSession } from './chat-sleeping-session'
 import { chatSessionGoal } from './chat-session-goal'
 import { chatAgentReview } from './chat-agent-review'
@@ -635,6 +637,8 @@ export const scenarios: readonly Scenario[] = [
   settingsRoutePreparation,
   textFieldFkeys,
   settingsModuleFailure,
+  settingsNewerServer,
+  settingsStreamGiveUp,
   startupFailure,
   deferredDialogs,
   dialogEscape,
@@ -684,6 +688,8 @@ export const scenarios: readonly Scenario[] = [
   shellSwitch,
   logsRestored,
   phoneColdBoot,
+  phoneStartupNavigation,
+  phoneStartupTiming,
   desktopColdBoot,
   chatSleepingSession,
   chatSessionGoal,
