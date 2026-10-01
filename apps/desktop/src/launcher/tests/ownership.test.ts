@@ -3,6 +3,7 @@ import { existsSync, fstatSync } from 'node:fs'
 import { mkdtemp, mkdir, readFile, rm, symlink } from 'node:fs/promises'
 import { hostname, tmpdir } from 'node:os'
 import path from 'node:path'
+import { startupBudget } from '../startup'
 import { launchChromium } from '../chromium'
 import { cdpPipe } from '../cdp'
 import { liveSingletonOwner } from '../singleton'
@@ -57,6 +58,7 @@ test.each(Array.from({ length: 30 }, (_, run) => run))(
         stateHome: f.root,
         home: f.root,
         url: 'http://localhost:123/',
+        startup: startupBudget(),
         onOpen: () => {},
         onFailure: () => {},
       })
@@ -89,6 +91,7 @@ test.each(['old-version', 'exit-failure', 'silent'])(
           stateHome: f.root,
           home: f.root,
           url: 'http://localhost:123/',
+          startup: startupBudget(),
           onOpen: () => {},
           onFailure: () => {},
         }),
@@ -114,6 +117,7 @@ test('abort during startup closes only the child that this launcher started', as
       stateHome: f.root,
       home: f.root,
       url: 'http://localhost:123/',
+      startup: startupBudget(),
       signal: controller.signal,
       onOpen: () => {},
       onFailure: () => {},
@@ -136,6 +140,7 @@ test('a configured zero-exit executable without a controlled singleton is reject
         stateHome: f.root,
         home: f.root,
         url: 'http://localhost:123/',
+        startup: startupBudget(),
         onOpen: () => {},
         onFailure: () => {},
       }),
@@ -198,6 +203,7 @@ test('/bin/true with an existing valid profile owner is rejected and preserves t
         stateHome: f.root,
         home: f.root,
         url: 'http://localhost:123/',
+        startup: startupBudget(),
         onOpen: () => {},
         onFailure: () => {},
       }),
