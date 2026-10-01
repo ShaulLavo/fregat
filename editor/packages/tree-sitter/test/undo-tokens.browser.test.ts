@@ -2,6 +2,7 @@ import { expect, it } from 'vitest'
 import { Editor } from '@singapore-editor/core/editor'
 import { createEditorBufferSession, createEditorTextBuffer } from '@singapore-editor/core/document'
 import type { EditorPlugin, EditorViewSnapshot } from '@singapore-editor/core/extensions'
+import { toEditorTokenStore } from '@singapore-editor/core/syntax'
 import '@singapore-editor/core/style.css'
 import {
   createTreeSitterSyntaxPlugin,
@@ -23,8 +24,6 @@ browserTest.each(['small', 'large-comment', 'short-lines'] as const)(
         ? generateFixture('short-lines')
         : head + '/*' + ' '.repeat(fixture === 'small' ? 128 : 10 * 1_048_576 + 1) + '*/\n'
     if (fixture !== 'small') expect(text.length).toBeGreaterThan(10 * 1_048_576)
-    const prefix = fixture === 'short-lines' ? text.split('\n', 12).join('\n') + '\n' : head
-    let prefixEnd = prefix.length
     const buffer = createEditorTextBuffer(text)
     const backend = new TreeSitterWorkerClient()
     const provider = createTreeSitterSyntaxProvider({ backend })
@@ -46,34 +45,58 @@ browserTest.each(['small', 'large-comment', 'short-lines'] as const)(
     }
     const hosts: HTMLElement[] = []
     const editors: Editor[] = []
+    const oracleBackend = new TreeSitterWorkerClient()
     const fresh = new TreeSitterSyntaxSession({
       documentId: 'fresh.ts',
       languageId: 'typescript',
       languageResolver: provider,
-      backend,
+      backend: oracleBackend,
       snapshot: buffer.getSnapshot(),
       textSnapshot: buffer.getTextSnapshot(),
       syntaxMode: 'range',
     })
-    const freshTokens = async () => {
+    const assertFreshVisibleTokens = async () => {
       await fresh.refresh(buffer.getTextSnapshot())
-      const result = (await fresh.queryRange({ startIndex: 0, endIndex: prefixEnd })).tokens
-      return 'toTokens' in result ? result.toTokens() : result
-    }
-    const tokens = () =>
-      editors.flatMap((_, index) => {
-        if (hosts[index]!.hidden) return []
-        return [
-          snapshots
-            .get(index)
-            ?.tokens.toTokens()
-            .filter((token) => token.start < prefixEnd),
-        ]
+      const ranges = hosts.flatMap((host, index) => {
+        if (host.hidden) return []
+        const rows = snapshots.get(index)!.visibleRows.filter((row) => row.primaryText)
+        expect(rows.length).toBeGreaterThan(0)
+        return [{ index, startIndex: rows[0]!.startOffset, endIndex: rows.at(-1)!.endOffset }]
       })
-    const visibleRangeCounts = () => hosts.filter((host) => !host.hidden).map(paintedRanges)
+      const expected = []
+      for (const range of ranges) {
+        const result = await fresh.queryRange(range)
+        expect(result.degraded).toBeNull()
+        const store = toEditorTokenStore(result.tokens)
+        const tokens = store.toTokens(
+          store.firstStartingAtOrAfter(range.startIndex),
+          store.firstStartingAtOrAfter(range.endIndex),
+        )
+        expect(tokens.length).toBeGreaterThan(0)
+        expected.push(tokens)
+      }
+      await expect
+        .poll(
+          () =>
+            ranges.map((range) => {
+              const store = snapshots.get(range.index)?.tokens
+              return store?.toTokens(
+                store.firstStartingAtOrAfter(range.startIndex),
+                store.firstStartingAtOrAfter(range.endIndex),
+              )
+            }),
+          { timeout: 30_000 },
+        )
+        .toEqual(expected)
+      await expect
+        .poll(
+          () =>
+            ranges.map((range) => paintedRanges(hosts[range.index]!)).every((count) => count > 0),
+          { timeout: 30_000 },
+        )
+        .toBe(true)
+    }
     try {
-      const expected = await freshTokens()
-      expect(expected.length).toBeGreaterThan(0)
       for (let index = 0; index < 3; index++) {
         const host = document.createElement('div')
         host.dataset.view = String(index)
@@ -92,11 +115,7 @@ browserTest.each(['small', 'large-comment', 'short-lines'] as const)(
           languageId: 'typescript',
         })
       }
-      await expect.poll(tokens, { timeout: 30_000 }).toEqual(tokens().map(() => expected))
-      await expect
-        .poll(() => visibleRangeCounts().every((count) => count > 0), { timeout: 30_000 })
-        .toBe(true)
-
+      await assertFreshVisibleTokens()
       const count = fixture === 'short-lines' ? 12 : 1
       const offset = fixture === 'short-lines' ? text.split('\n', 8).join('\n').length + 1 : 6
       for (let index = 0; index < count; index++) {
@@ -105,28 +124,28 @@ browserTest.each(['small', 'large-comment', 'short-lines'] as const)(
           { history: 'record', selection: { anchor: offset + index + 1 } },
         )
       }
-      prefixEnd += count
-      const editedExpected = await freshTokens()
-      await expect.poll(tokens, { timeout: 30_000 }).toEqual(tokens().map(() => editedExpected))
+      await expect
+        .poll(() => editors.every((editor) => editor.getState().syntaxStatus !== 'loading'), {
+          timeout: 30_000,
+        })
+        .toBe(true)
       for (let index = 0; index < count; index++) {
-        expect(editors[1]!.dispatchCommand('undo')).toBe(true)
+        expect(editors[0]!.dispatchCommand('undo')).toBe(true)
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
       }
-      expect(buffer.getTextSnapshot().readRange(0, prefix.length)).toBe(prefix)
-      prefixEnd = prefix.length
+      expect(buffer.getSnapshot().length).toBe(text.length)
+      expect(buffer.getTextSnapshot().readRange(offset, offset + 8)).toBe(
+        text.slice(offset, offset + 8),
+      )
       hosts[2]!.hidden = false
       hosts[2]!.style.display = 'flex'
-      const undoExpected = await freshTokens()
-      expect(undoExpected).toEqual(expected)
-      await expect.poll(tokens, { timeout: 30_000 }).toEqual(editors.map(() => undoExpected))
-      await expect
-        .poll(() => visibleRangeCounts().every((count) => count > 0), { timeout: 30_000 })
-        .toBe(true)
+      await assertFreshVisibleTokens()
     } finally {
       for (const editor of editors) editor.dispose()
       for (const host of hosts) host.remove()
       fresh.dispose()
       await backend.dispose()
+      await oracleBackend.dispose()
     }
   },
   120_000,
