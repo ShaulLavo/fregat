@@ -8,6 +8,8 @@ declare module '*.ts?raw' {
   export default source
 }
 
+declare module '*.css'
+
 declare module '*.wasm?url' {
   const url: string
   export default url
