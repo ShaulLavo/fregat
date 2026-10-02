@@ -1185,3 +1185,5 @@ export {
   type ProviderUsageHistoryCoverage,
   type ProviderUsageHistorySource,
 } from './provider-usage-history'
+
+export { providerUsageFeedSchema, type ProviderUsageFeed } from './provider-usage-feed'
