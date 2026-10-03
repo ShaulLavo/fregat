@@ -1,4 +1,4 @@
-import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -12,6 +12,7 @@ import {
 } from './forward'
 import { shellQuote } from '../utils/shell'
 import { createSshError } from './structured-errors'
+import { classifySshTrace } from './trace'
 
 type AuthenticationPrompt = { prompt: string; kind: 'secret' | 'confirmation' }
 
@@ -26,6 +27,8 @@ export async function createSshAuthentication(options: {
   const helperPath = path.join(directory, 'askpass')
   const scriptPath = path.join(directory, 'askpass.js')
   const token = crypto.randomUUID()
+  const verbose = process.argv[3] === 'verbose'
+  const traces: string[] = []
   const controller = new AbortController()
   let closing: Promise<void> | undefined
   let server: Bun.Server<undefined> | undefined
@@ -64,6 +67,19 @@ export async function createSshAuthentication(options: {
       await Promise.allSettled([...forwards].map((forward) => forward.close()))
       await server?.stop(true)
       await closeMaster(controlPath, target)
+      for (const filename of traces) {
+        const events = (await readFile(filename, 'utf8'))
+          .split('\n')
+          .map(classifySshTrace)
+          .filter((event) => event !== null)
+        console.error(
+          JSON.stringify({
+            checkpoint: 'verbose-lifecycle',
+            trace: path.basename(filename),
+            events,
+          }),
+        )
+      }
       await rm(directory, { recursive: true, force: true })
     })()
     return closing
@@ -89,6 +105,13 @@ export async function createSshAuthentication(options: {
     if (cancelled) throw createSshError('probe', 'SSH authentication was cancelled.')
     const args = command.map(interactiveOption)
     if (args[0] === 'ssh') {
+      console.error(
+        JSON.stringify({
+          checkpoint: 'spawn-ssh',
+          controlExists: existsSync(controlPath),
+          timestamp: Date.now(),
+        }),
+      )
       target = args[args.indexOf('--') + 1]
       args.splice(
         1,
@@ -104,6 +127,11 @@ export async function createSshAuthentication(options: {
         '-S',
         controlPath,
       )
+    }
+    if (verbose && args[0] === 'ssh') {
+      const filename = path.join(directory, `ssh-${traces.length + 1}.trace`)
+      traces.push(filename)
+      args.splice(1, 0, '-vvv', '-E', filename)
     }
     const child = Bun.spawn({
       cmd: args,
@@ -145,6 +173,15 @@ export async function createSshAuthentication(options: {
   }
 
   async function releaseForward(child: SshChild, options: ForwardOptions) {
+    console.error(
+      JSON.stringify({
+        checkpoint: 'release-before',
+        exitCode: child.exitCode,
+        signalCode: child.signalCode,
+        controlExists: existsSync(controlPath),
+        timestamp: Date.now(),
+      }),
+    )
     await closeForward(child)
     if (!existsSync(controlPath)) return
     const released = await controlCommand(controlPath, options.target, [
@@ -173,7 +210,16 @@ async function controlCommand(controlPath: string, target: string, operation: re
   })
   const timeout = setTimeout(() => child.kill('SIGKILL'), 2000)
   try {
-    return (await child.exited) === 0
+    const code = await child.exited
+    console.error(
+      JSON.stringify({
+        checkpoint: 'control',
+        operation: operation[1],
+        code,
+        timestamp: Date.now(),
+      }),
+    )
+    return code === 0
   } finally {
     clearTimeout(timeout)
   }
