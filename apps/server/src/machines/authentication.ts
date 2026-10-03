@@ -12,7 +12,7 @@ import {
 } from './forward'
 import { shellQuote } from '../utils/shell'
 import { createSshError } from './structured-errors'
-import { classifySshTrace } from './trace'
+import { classifySshTrace, recordSshCheckpoint } from './trace'
 
 type AuthenticationPrompt = { prompt: string; kind: 'secret' | 'confirmation' }
 
@@ -72,13 +72,11 @@ export async function createSshAuthentication(options: {
           .split('\n')
           .map(classifySshTrace)
           .filter((event) => event !== null)
-        console.error(
-          JSON.stringify({
-            checkpoint: 'verbose-lifecycle',
-            trace: path.basename(filename),
-            events,
-          }),
-        )
+        recordSshCheckpoint({
+          checkpoint: 'verbose-lifecycle',
+          trace: path.basename(filename),
+          events,
+        })
       }
       await rm(directory, { recursive: true, force: true })
     })()
@@ -105,13 +103,11 @@ export async function createSshAuthentication(options: {
     if (cancelled) throw createSshError('probe', 'SSH authentication was cancelled.')
     const args = command.map(interactiveOption)
     if (args[0] === 'ssh') {
-      console.error(
-        JSON.stringify({
-          checkpoint: 'spawn-ssh',
-          controlExists: existsSync(controlPath),
-          timestamp: Date.now(),
-        }),
-      )
+      recordSshCheckpoint({
+        checkpoint: 'spawn-ssh',
+        controlExists: existsSync(controlPath),
+        timestamp: Date.now(),
+      })
       target = args[args.indexOf('--') + 1]
       args.splice(
         1,
@@ -191,15 +187,13 @@ export async function createSshAuthentication(options: {
   }
 
   async function releaseForward(child: SshChild, options: ForwardOptions) {
-    console.error(
-      JSON.stringify({
-        checkpoint: 'release-before',
-        exitCode: child.exitCode,
-        signalCode: child.signalCode,
-        controlExists: existsSync(controlPath),
-        timestamp: Date.now(),
-      }),
-    )
+    recordSshCheckpoint({
+      checkpoint: 'release-before',
+      exitCode: child.exitCode,
+      signalCode: child.signalCode,
+      controlExists: existsSync(controlPath),
+      timestamp: Date.now(),
+    })
     await closeForward(child)
     if (!existsSync(controlPath)) return
     const released = await controlCommand(controlPath, options.target, [
@@ -229,14 +223,12 @@ async function controlCommand(controlPath: string, target: string, operation: re
   const timeout = setTimeout(() => child.kill('SIGKILL'), 2000)
   try {
     const code = await child.exited
-    console.error(
-      JSON.stringify({
-        checkpoint: 'control',
-        operation: operation[1],
-        code,
-        timestamp: Date.now(),
-      }),
-    )
+    recordSshCheckpoint({
+      checkpoint: 'control',
+      operation: operation[1],
+      code,
+      timestamp: Date.now(),
+    })
     return code === 0
   } finally {
     clearTimeout(timeout)

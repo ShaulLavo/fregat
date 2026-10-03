@@ -1,3 +1,18 @@
+import { appendFileSync } from 'node:fs'
+import path from 'node:path'
+
+export function recordSshCheckpoint(event: Readonly<Record<string, unknown>>) {
+  const line = JSON.stringify(event)
+  console.error(line)
+  const directory = process.env.RUNNER_TEMP
+  if (process.argv[3] !== 'verbose' || !directory) return
+  // Passing test helpers consume stderr; an owned JSONL receipt preserves their checkpoints.
+  appendFileSync(
+    path.join(directory, 'issue582-results', 'forwarding-checkpoints.jsonl'),
+    `${line}\n`,
+  )
+}
+
 export function classifySshTrace(line: string): { kind: string; pid?: number } | null {
   if (/ControlPersist timeout expired/.test(line)) return { kind: 'master-expired' }
   if (/Control socket .* does not exist/.test(line)) return { kind: 'control-socket-missing' }

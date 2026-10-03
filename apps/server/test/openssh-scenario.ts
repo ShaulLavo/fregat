@@ -3,15 +3,16 @@ import assert from 'node:assert/strict'
 import { createSshAuthentication } from '../src/machines/authentication'
 import { reserveForwardPort, runSshCommand, type SshForward } from '../src/machines/forward'
 import { localOpenSsh, sshPassphrase, waitUntil } from './factories/openssh'
+import { recordSshCheckpoint } from '../src/machines/trace'
 
-console.error(
-  JSON.stringify({
-    checkpoint: 'runtime-agent',
-    agentSocketPresent: Boolean(process.env.SSH_AUTH_SOCK),
-    agentPidPresent: Boolean(process.env.SSH_AGENT_PID),
-    mode: process.argv[3] ?? 'nonverbose',
-  }),
-)
+if (process.argv[2] === 'forwarding' && !process.argv[3]) process.argv[3] = 'verbose'
+
+recordSshCheckpoint({
+  checkpoint: 'runtime-agent',
+  agentSocketPresent: Boolean(process.env.SSH_AUTH_SOCK),
+  agentPidPresent: Boolean(process.env.SSH_AGENT_PID),
+  mode: process.argv[3] ?? 'nonverbose',
+})
 const scenario = process.argv[2]
 const cancellation = scenario === 'cancel-password' || scenario === 'expire-password'
 const ssh = await localOpenSsh(cancellation)
@@ -21,9 +22,7 @@ let cancelled = 0
 const auth = await createSshAuthentication({
   request: async (prompt) => {
     prompts.push(prompt.kind)
-    console.error(
-      JSON.stringify({ checkpoint: 'askpass', kind: prompt.kind, timestamp: Date.now() }),
-    )
+    recordSshCheckpoint({ checkpoint: 'askpass', kind: prompt.kind, timestamp: Date.now() })
     if (prompt.kind === 'confirmation') return 'yes'
     if (scenario === 'expire-password') await Bun.sleep(30)
     return cancellation ? null : sshPassphrase
@@ -35,14 +34,12 @@ const auth = await createSshAuthentication({
 const forwards: SshForward[] = []
 
 async function checkpoint(stage: string) {
-  console.error(
-    JSON.stringify({
-      checkpoint: stage,
-      prompts: [...prompts],
-      connections: (await ssh.readLog()).match(/Accepted publickey/g)?.length ?? 0,
-      timestamp: Date.now(),
-    }),
-  )
+  recordSshCheckpoint({
+    checkpoint: stage,
+    prompts: [...prompts],
+    connections: (await ssh.readLog()).match(/Accepted publickey/g)?.length ?? 0,
+    timestamp: Date.now(),
+  })
 }
 
 try {

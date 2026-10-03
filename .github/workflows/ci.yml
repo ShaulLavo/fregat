@@ -7,61 +7,137 @@ permissions:
   contents: read
 
 jobs:
-  openssh-diagnostic:
-    name: OpenSSH ${{ matrix.mode }} attempt ${{ matrix.attempt }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
+  openssh-server2-context:
+    name: OpenSSH server2 ${{ matrix.arm }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
-      max-parallel: 4
       matrix:
-        mode: [nonverbose, verbose]
-        attempt: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        arm: [baseline, diagnostic]
     steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: package.json
-      - name: Runtime provenance
+      - name: Read diagnostic payload
+        uses: actions/checkout@v4
+      - name: Preserve payload outside historical checkout
         shell: bash
         run: |
-          mkdir -p diagnostic-results
+          mkdir -p "$RUNNER_TEMP/issue582-results"
+          cp scripts/diagnostics/openssh-shard-receipt.py "$RUNNER_TEMP/issue582-receipt.py"
+          cp scripts/diagnostics/openssh-server2-files.txt "$RUNNER_TEMP/issue582-results/expected-files.txt"
+          git diff 8f7436303320816597d98e5557323484740213de "$GITHUB_SHA" -- \
+            apps/server/src/machines/authentication.ts \
+            apps/server/src/machines/trace.ts \
+            apps/server/test/openssh-scenario.ts > "$RUNNER_TEMP/issue582-lifecycle.patch"
+      - name: Checkout authentic failed merge
+        uses: actions/checkout@v4
+        with:
+          ref: fe637719c868aa0c8d81368031d34c3b1d5e8c4d
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install exact search tools in owned scratch
+        shell: bash
+        env:
+          RG_VERSION: 15.2.0
+          RG_SHA256: 33e15bcf1624b25cdd2a55813a47a2f95dbe126268203e76aa6a585d1e7b149c
+          FD_VERSION: 10.4.2
+          FD_SHA256: e3257d48e29a6be965187dbd24ce9af564e0fe67b3e73c9bdcd180f4ec11bdde
+        run: |
+          mkdir -p "$RUNNER_TEMP/issue582-tools"
+          cd "$RUNNER_TEMP/issue582-tools"
+          rg="ripgrep-$RG_VERSION-x86_64-unknown-linux-musl"
+          fd="fd-v$FD_VERSION-x86_64-unknown-linux-musl"
+          curl -fsSLO "https://github.com/BurntSushi/ripgrep/releases/download/$RG_VERSION/$rg.tar.gz"
+          curl -fsSLO "https://github.com/sharkdp/fd/releases/download/v$FD_VERSION/$fd.tar.gz"
+          printf '%s  %s\n' "$RG_SHA256" "$rg.tar.gz" "$FD_SHA256" "$fd.tar.gz" | sha256sum --check --strict
+          tar -xzf "$rg.tar.gz" "$rg/rg"
+          tar -xzf "$fd.tar.gz" "$fd/fd"
+          install -m 0755 "$rg/rg" "$fd/fd" .
+          printf '%s\n' "$RUNNER_TEMP/issue582-tools" >> "$GITHUB_PATH"
+      - name: Fixture-scoped CI git identity
+        shell: bash
+        run: |
+          git config --file "$RUNNER_TEMP/issue582-gitconfig" user.email ci@example.com
+          git config --file "$RUNNER_TEMP/issue582-gitconfig" user.name CI
+          printf 'GIT_CONFIG_GLOBAL=%s\n' "$RUNNER_TEMP/issue582-gitconfig" >> "$GITHUB_ENV"
+      - name: Runtime and context provenance
+        shell: bash
+        run: |
+          results="$RUNNER_TEMP/issue582-results"
           {
-            printf 'commit=%s mode=%s attempt=%s\n' "$GITHUB_SHA" '${{ matrix.mode }}' '${{ matrix.attempt }}'
+            printf 'diagnosticHead=%s arm=%s historicalCommit=%s\n' "$GITHUB_SHA" '${{ matrix.arm }}' "$(git rev-parse HEAD)"
+            printf 'command=bun run --cwd apps/server test --shard=2/2\n'
+            printf 'workerOverrides=none testConfig=historical setupSearchTools=ownedScratch setupGitIdentity=fixtureScoped\n'
             cat /etc/os-release
             uname -a
             bun --revision
+            node --version
+            rg --version
+            fd --version
             ssh -V 2>&1
             /usr/sbin/sshd -V 2>&1
-            if ssh-agent -V > diagnostic-results/ssh-agent-version.txt 2>&1; then
-              cat diagnostic-results/ssh-agent-version.txt
+            if ssh-agent -V > "$results/ssh-agent-version.txt" 2>&1; then
+              cat "$results/ssh-agent-version.txt"
             else
               code=$?
-              cat diagnostic-results/ssh-agent-version.txt
+              cat "$results/ssh-agent-version.txt"
               printf 'ssh-agent -V exit=%s (version option availability)\n' "$code"
             fi
             dpkg-query -W -f='${Package} ${Version}\n' openssh-client openssh-server ssh
             dpkg-query -S "$(command -v ssh-agent)"
             sha256sum "$(command -v ssh)" "$(command -v ssh-agent)" /usr/sbin/sshd
-          } | tee diagnostic-results/runtime.txt
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-      - name: One real localhost forwarding attempt
+            bun -e 'import os from "node:os"; const providerCredentialsPresent=["ANTHROPIC_API_KEY","OPENAI_API_KEY"].some(name=>Boolean(process.env[name])); const providerCliPresent=["claude","codex","opencode"].some(name=>Boolean(Bun.which(name))); console.log(JSON.stringify({availableParallelism:os.availableParallelism(),defaultVitestWorkers:Math.max(1,os.availableParallelism()-1),totalMemoryBytes:os.totalmem(),freeMemoryBytes:os.freemem(),loadAverage:os.loadavg(),agentSocketPresent:Boolean(process.env.SSH_AUTH_SOCK),agentPidPresent:Boolean(process.env.SSH_AGENT_PID),providerCredentialsPresent,providerCliPresent})); if(providerCredentialsPresent||providerCliPresent)process.exit(1)' || exit "$?"
+            ulimit -a
+          } | tee "$results/runtime.txt"
+          test "$(git rev-parse HEAD)" = fe637719c868aa0c8d81368031d34c3b1d5e8c4d
+          test -z "$(git status --porcelain)"
+          python - <<'PY'
+          import hashlib, json, os, pathlib, subprocess
+          root = pathlib.Path(os.environ['RUNNER_TEMP']) / 'issue582-results'
+          files = [str(path.relative_to('apps/server')) for path in pathlib.Path('apps/server/src').rglob('*.test.ts')]
+          ordered = sorted(files, key=lambda path: hashlib.sha1(('/' + path).encode()).hexdigest())
+          selected = set(ordered[(len(files) + 1) // 2:])
+          expected = set((root / 'expected-files.txt').read_text().splitlines())
+          assert selected == expected and len(selected) == 150
+          receipt = {'allTestFiles': len(files), 'selectedFiles': len(selected), 'historicalCompositionMatches': True, 'configBlob': subprocess.check_output(['git', 'rev-parse', 'HEAD:apps/server/vitest.config.ts'], text=True).strip()}
+          (root / 'context.json').write_text(json.dumps(receipt, indent=2) + '\n')
+          print(json.dumps(receipt))
+          PY
+      - name: Overlay lifecycle capture on diagnostic arm
+        if: matrix.arm == 'diagnostic'
         shell: bash
         run: |
+          git apply --check "$RUNNER_TEMP/issue582-lifecycle.patch"
+          git apply "$RUNNER_TEMP/issue582-lifecycle.patch"
+          git status --short | tee "$RUNNER_TEMP/issue582-results/overlay-paths.txt"
+          test -z "$(git diff --name-only -- 'apps/server/src/**/*.test.ts')"
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Build workspace packages
+        run: bun run build:workspaces
+      - name: One authentic server2 shard execution
+        run: |
+          results="$RUNNER_TEMP/issue582-results"
           started=$SECONDS
-          if bun apps/server/test/openssh-scenario.ts forwarding '${{ matrix.mode }}' > diagnostic-results/stdout.txt 2> diagnostic-results/stderr.txt; then
+          if bun run --cwd apps/server test --shard=2/2 > "$RUNNER_TEMP/issue582-suite.raw" 2>&1; then
             code=0
           else
             code=$?
           fi
-          printf 'exit=%s elapsedSeconds=%s\n' "$code" "$((SECONDS - started))" | tee diagnostic-results/outcome.txt
-          cat diagnostic-results/stdout.txt diagnostic-results/stderr.txt
+          printf 'exit=%s elapsedSeconds=%s\n' "$code" "$((SECONDS - started))" | tee "$results/outcome.txt"
+          python "$RUNNER_TEMP/issue582-receipt.py" "$RUNNER_TEMP/issue582-suite.raw" "$results/suite.json" "$results/expected-files.txt" "$results/forwarding-checkpoints.jsonl"
+          cat "$results/suite.json"
+          rm "$RUNNER_TEMP/issue582-suite.raw"
           exit "$code"
-      - name: Preserve every attempt
+      - name: Preserve both outcomes
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: openssh-${{ matrix.mode }}-${{ matrix.attempt }}
-          path: diagnostic-results/
+          name: openssh-server2-${{ matrix.arm }}
+          path: ${{ runner.temp }}/issue582-results/
           if-no-files-found: error
