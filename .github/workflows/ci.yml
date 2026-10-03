@@ -24,6 +24,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/issue582-results"
           cp scripts/diagnostics/openssh-shard-receipt.py "$RUNNER_TEMP/issue582-receipt.py"
           cp scripts/diagnostics/openssh-server2-files.txt "$RUNNER_TEMP/issue582-results/expected-files.txt"
+          git fetch --no-tags --depth=1 origin 8f7436303320816597d98e5557323484740213de
           git diff 8f7436303320816597d98e5557323484740213de "$GITHUB_SHA" -- \
             apps/server/src/machines/authentication.ts \
             apps/server/src/machines/trace.ts \
