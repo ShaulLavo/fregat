@@ -154,7 +154,25 @@ export async function createSshAuthentication(options: {
     return child
   }
 
-  const spawn: SshSpawner = (command, stdin) => spawnChild(command, stdin ?? 'ignore')
+  const spawn: SshSpawner = (command, stdin) => {
+    const child = spawnChild(command, stdin ?? 'ignore')
+    if (!verbose || command[0] !== 'ssh') return child
+    // Verbose masters keep stderr open; diagnostics are captured in the -E files.
+    return {
+      exited: child.exited,
+      get exitCode() {
+        return child.exitCode
+      },
+      get signalCode() {
+        return child.signalCode
+      },
+      kill: (signal) => child.kill(signal),
+      stdout: child.stdout,
+      stderr: new ReadableStream<Uint8Array<ArrayBuffer>>({
+        start: (controller) => controller.close(),
+      }),
+    }
+  }
 
   async function openForward(options: ForwardOptions): Promise<SshForward> {
     // Open stdin keeps the mux session alive; its listener stays on the master until -O cancel.
