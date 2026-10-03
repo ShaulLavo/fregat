@@ -5,6 +5,7 @@ import path from 'node:path'
 import {
   closeApp,
   createApp,
+  appUsageCollector,
   createMetadataDatabase,
   FontCatalogService,
   initializePlatformDatabase,
@@ -34,6 +35,7 @@ export type TestServer = {
     options?: Pick<AppOptions, 'system' | 'systemRoot' | 'workspaceRoot'> & {
       providerRuntime?: boolean
       providerAdapter?: MockProviderAdapter
+      additionalProviderAdapters?: readonly MockProviderAdapter[]
     },
   ) => Promise<void>
   cleanup: () => Promise<void>
@@ -88,6 +90,7 @@ export async function makeTestServer({
   initializePlatformDatabase(database.db)
   if (environmentId)
     database.db.$client.run('UPDATE environment_identity SET id = ?', [environmentId])
+  let additionalProviderAdapters: readonly MockProviderAdapter[] = []
   const buildApp = () =>
     createApp({
       auth: { allowedOrigins: [TEST_ORIGIN] },
@@ -113,7 +116,7 @@ export async function makeTestServer({
         // real CLIs, so any route that touches a provider would spawn a binary,
         // read the developer's own machine, and answer differently per checkout.
         providerAdapterRegistry: new ProviderAdapterRegistry({
-          adapters: [providerAdapter],
+          adapters: [providerAdapter, ...additionalProviderAdapters],
           services: { cwd: process.cwd() },
         }),
       },
@@ -145,6 +148,9 @@ export async function makeTestServer({
     })
 
   let app = buildApp()
+  // app.handle has no listen lifecycle; start the real collector against injected adapters.
+  appUsageCollector(app).start()
+  await appUsageCollector(app).refresh()
   return {
     get app() {
       return app
@@ -153,10 +159,13 @@ export async function makeTestServer({
       await closeApp(app)
       providerRuntime = options.providerRuntime ?? providerRuntime
       providerAdapter = options.providerAdapter ?? providerAdapter
+      additionalProviderAdapters = options.additionalProviderAdapters ?? []
       system = options.system ?? system
       systemRoot = options.systemRoot ?? systemRoot
       workspaceRoot = options.workspaceRoot ?? workspaceRoot
       app = buildApp()
+      appUsageCollector(app).start()
+      await appUsageCollector(app).refresh()
     },
     cleanup: () => cleanupTestServer(app, root, database),
     database,
