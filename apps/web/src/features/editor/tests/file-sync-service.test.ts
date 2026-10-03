@@ -33,9 +33,17 @@ describe('FileSyncService', () => {
       client,
       server,
     }) => {
+      const startedAt = performance.now()
+      const checkpoint = (step: string) =>
+        process.stdout.write(
+          `574 checkpoint ${JSON.stringify({ dirty, step, timestamp: new Date().toISOString(), pid: process.pid, elapsedMs: performance.now() - startedAt })}\n`,
+        )
+      checkpoint('body entered')
       const path = filesystemPath('deleted.txt')
       const absolutePath = join(server.root, path)
+      checkpoint('file write started')
       await writeFile(absolutePath, 'original')
+      checkpoint('file written')
       const ports = createFileSyncPorts(client)
       const store = createEditorDocumentStore()
       const queryClient = new QueryClient()
@@ -44,7 +52,9 @@ describe('FileSyncService', () => {
         retry: false,
         staleTime: 0,
       }
+      checkpoint('initial query started')
       const original = await queryClient.query(options)
+      checkpoint('initial query resolved')
       const document = store.getState().ensureEditorView(tabId('original'), original)
       if (dirty) createEditorBufferSession(document.buffer).applyText('!')
       const stop = watchFileAvailability({
@@ -54,8 +64,12 @@ describe('FileSyncService', () => {
         forgetFile: vi.fn(),
       })
       try {
+        checkpoint('file remove started')
         await rm(absolutePath)
+        checkpoint('file removed')
+        checkpoint('refetch started')
         await expect(queryClient.query(options)).rejects.toBeDefined()
+        checkpoint('refetch rejected')
         expect(queryClient.getQueryState(options.queryKey)?.status).toBe('error')
         expect(queryClient.getQueryData(options.queryKey)).toBe(original)
         expect(store.getState().getLiveEditorDocument(document.key)?.sync).toMatchObject({
@@ -66,18 +80,26 @@ describe('FileSyncService', () => {
           .retainEditorDocuments({ documentKeys: new Set([document.key]), tabIds: new Set() })
         expect(store.getState().getEditorView(tabId('original'))).toBeNull()
         const retained = queryClient.getQueryData<FileSnapshot>(options.queryKey)!
+        checkpoint('retained data remount started')
         const remounted = store.getState().ensureEditorView(tabId('remounted'), retained)
         expect(remounted.buffer).toBe(document.buffer)
         expect(remounted.buffer.isDirty()).toBe(dirty)
         expect(remounted.sync).toMatchObject({ orphaned: true })
+        checkpoint('retained data remounted')
+        checkpoint('save started')
         await new FileSyncService(store, queryClient, ports).save(remounted)
+        checkpoint('save resolved')
         expect(await readFile(absolutePath, 'utf8')).toBe(dirty ? 'original!' : 'original')
         expect(store.getState().getLiveEditorDocument(document.key)?.sync).toMatchObject({
           orphaned: false,
         })
+        checkpoint('disk and orphan state verified')
       } finally {
+        checkpoint('query watcher stop started')
         stop()
+        checkpoint('query watcher stopped')
         queryClient.clear()
+        checkpoint('query cache cleared')
       }
     })
   }

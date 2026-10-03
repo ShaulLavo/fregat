@@ -1,388 +1,92 @@
-name: CI
+name: FileSync 574 bounded Ubuntu capture
 
 on:
-  pull_request:
-  push:
-    branches:
-      - main
   workflow_dispatch:
+    inputs:
+      capture_id:
+        description: Immutable capture identity; never rerun executed attempts
+        required: true
+        default: 574-ubuntu-01
+        type: string
 
-# Each ref keeps one running and one pending run; newer pushes replace older pending runs.
-# PRs also cancel their running run; main lets its running run finish.
-concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ startsWith(github.ref, 'refs/pull/') }}
+permissions:
+  contents: read
 
 jobs:
-  # A PR runs only the jobs its files can affect. Main runs everything.
-  # Web and TUI tests drive the real server, so a server change runs them too.
-  changes:
-    name: Changes
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      pull-requests: read
-    outputs:
-      code: ${{ github.event_name != 'pull_request' || steps.filter.outputs.code == 'true' || steps.filter.outputs.generated == 'true' }}
-      web: ${{ github.event_name != 'pull_request' || steps.filter.outputs.web == 'true' }}
-      server: ${{ github.event_name != 'pull_request' || steps.filter.outputs.server == 'true' }}
-      tui: ${{ github.event_name != 'pull_request' || steps.filter.outputs.tui == 'true' }}
-      site: ${{ github.event_name != 'pull_request' || steps.filter.outputs.site == 'true' }}
-      docs: ${{ steps.filter.outputs.docs == 'true' }}
-      docs_files: ${{ steps.filter.outputs.docs_files }}
-    steps:
-      - name: Classify changed files
-        id: filter
-        if: ${{ github.event_name == 'pull_request' }}
-        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
-        with:
-          predicate-quantifier: some-with-excludes
-          list-files: json
-          filters: |
-            code:
-              - '**'
-              - '!plans/**'
-              - '!docs/**'
-              - '!*.md'
-            web:
-              - '**'
-              - '!apps/tui/**'
-              - '!apps/desktop/**'
-              - '!apps/mac/**'
-              - '!apps/site/**'
-              - '!plans/**'
-              - '!docs/**'
-              - '!*.md'
-            server:
-              - '**'
-              - '!apps/web/**'
-              - '!apps/tui/**'
-              - '!apps/desktop/**'
-              - '!apps/mac/**'
-              - '!apps/site/**'
-              - '!plans/**'
-              - '!docs/**'
-              - '!*.md'
-            tui:
-              - '**'
-              - '!apps/web/**'
-              - '!apps/desktop/**'
-              - '!apps/mac/**'
-              - '!apps/site/**'
-              - '!plans/**'
-              - '!docs/**'
-              - '!*.md'
-            # Mirrors site.yml's own push paths: the site build bundles apps/web in
-            # demo mode, so anything that can change that bundle belongs here too.
-            site:
-              - 'apps/site/**'
-              - 'apps/web/**'
-              - 'packages/**'
-              - 'editor/**'
-              - 'ghostty-webgpu/**'
-              - 'scripts/build-site.ts'
-              - 'scripts/dev-sources.ts'
-              - 'scripts/runtime-network.ts'
-              - '.github/actions/setup/**'
-              - 'package.json'
-              - 'bun.lock'
-              - 'turbo.json'
-              - '.github/workflows/site.yml'
-            # Written by `generated:check`'s generators, so a hand edit is a code change.
-            generated:
-              - 'docs/settings-reference.md'
-              - 'docs/native-syntax-coverage.*'
-            docs:
-              - added|modified: 'plans/**'
-              - added|modified: 'docs/**'
-              - added|modified: '*.md'
-
-  # No workspace's `format:check` reaches plans and docs, so their changed files are checked here.
-  docs:
-    name: Docs format
-    needs: changes
-    if: ${{ needs.changes.outputs.docs == 'true' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: package.json
-
-      - name: Format
-        env:
-          FILES: ${{ needs.changes.outputs.docs_files }}
-        run: |
-          version=$(jq -r '.workspaces.catalog.oxfmt' package.json)
-          jq -r '.[] | "./" + .' <<<"$FILES" | xargs -d '\n' bunx "oxfmt@$version" --check
-
-  # Jobs instead of one runner doing everything in turn: each pays for setup once,
-  # and no suite shares four cores with another.
-  lint:
-    name: Format, lint, census
-    needs: changes
-    if: ${{ needs.changes.outputs.code == 'true' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup
-        uses: ./.github/actions/setup
-
-      - name: Check shared tooling
-        run: bun run workspace:check
-
-      # `format:check`, never `format` — a CI job that rewrites files and then
-      # passes is a job that reports on a tree nobody reviewed.
-      - name: Format
-        run: bun run format:check
-
-      # Workspaces lint in parallel (no dependency order to respect), and `apps/web`'s lint
-      # already runs the root config's feature-boundary rules over all of `apps/web`.
-      - name: Lint
-        run: bun run lint
-
-      - name: Query API
-        run: bun run query:check
-
-      - name: Structured errors census
-        run: bun run errors:census
-
-      - name: Design language census
-        run: bun run design:census
-
-      # Lint cannot stand in for this: its compiler rules miss components wrapped in `memo()`.
-      - name: React Compiler census
-        run: bun run compiler:census
-
-      - name: Unused code
-        run: bun run unused:check
-
-  # Package tests share this runner with typechecking and generated checks.
-  typecheck:
-    name: Typecheck, generated, packages
-    needs: changes
-    if: ${{ needs.changes.outputs.code == 'true' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup
-        uses: ./.github/actions/setup
-
-      - name: Validate dev task graph
-        env:
-          TURBO_TELEMETRY_DISABLED: '1'
-        run: bun run dev:web -- --dry-run=json > /dev/null
-
-      - name: Install Linux webview build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential pkg-config libwebkit2gtk-4.1-dev
-
-      - name: Build Linux webview host
-        run: bun run --cwd apps/desktop build:native
-
-      - name: Typecheck
-        run: bun run typecheck
-
-      - name: Check generated artifacts
-        run: bun run generated:check
-
-      # The one benchmark that survives a shared runner. Its thresholds are
-      # ratios (remount speedup >= 0.2, cold slowdown <= 0.15), so runner speed
-      # cancels out, and it is pure in-process: no browser, no server, no sibling
-      # Editor checkout. ~4s, currently passing with ~4x margin. Every other
-      # bench here gates on absolute milliseconds calibrated on one developer
-      # machine, and `bench:editor-open:gate` cannot run in CI at all — its
-      # calibration identity is a hash of `apps/web/src`, so any PR invalidates
-      # it before a measurement happens.
-      - name: Benchmark gate (file tree prepared input)
-        run: bun run --cwd apps/web bench:file-tree-prepared-input:gate
-
-      # Byte counts, not timings: a production build is deterministic, so this gate runs on a
-      # shared runner. It builds itself and never reads a cached bundle-stats.json.
-      - name: First-load gate
-        run: bun run --cwd apps/web bundle:gate
-
-      # Package tests also read app sources (the session vocabulary scans `apps/web`), so they
-      # run for any code change.
-      - name: Package tests
-        if: ${{ !cancelled() }}
-        run: bun run test:scripts && bun run --filter '@workspace/*' test && bun run --filter '@fregat/*' test && bun run --cwd apps/desktop test
-
-  # Web is most of the time, so it is sharded by file, balanced by recorded durations
-  # (`apps/web/test/shard-sequencer.ts`). The `test` scripts in `apps/web` and `packages/tree`
-  # are scoped to `--project node --project dom`; their browser projects are the browser job.
-  test-web:
-    name: Test (web ${{ matrix.shard }})
-    needs: changes
-    if: ${{ needs.changes.outputs.web == 'true' }}
-    runs-on: ubuntu-latest
+  capture:
+    name: ${{ matrix.arm }} attempt ${{ matrix.attempt }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
+      max-parallel: 4
       matrix:
-        shard: [1/4, 2/4, 3/4, 4/4]
+        arm: [baseline, checkpoint]
+        attempt: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    env:
+      CAPTURE_ID: ${{ inputs.capture_id }}
+      CAPTURE_ARM: ${{ matrix.arm }}
+      CAPTURE_ATTEMPT: ${{ matrix.attempt }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup
-        uses: ./.github/actions/setup
-
-      - name: Test
-        run: bun run --cwd apps/web test --shard=${{ matrix.shard }}
-
-  # By hash of the path: the recorded split was within 15% (207 s against 182 s of file time).
-  test-server:
-    name: Test (server ${{ matrix.shard }})
-    needs: changes
-    if: ${{ needs.changes.outputs.server == 'true' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1/2, 2/2]
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup
-        uses: ./.github/actions/setup
-
-      - name: Test
-        run: bun run --cwd apps/server test --shard=${{ matrix.shard }}
-
-  test-tui:
-    name: Test (tui)
-    needs: changes
-    if: ${{ needs.changes.outputs.tui == 'true' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup
-        uses: ./.github/actions/setup
-
-      - name: Test
-        run: bun run --cwd apps/tui test
-
-  browser:
-    name: Browser tests
-    needs: changes
-    if: ${{ needs.changes.outputs.web == 'true' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup
-        uses: ./.github/actions/setup
-
-      - name: Cache Playwright browsers
-        uses: actions/cache@v4
+      - name: Initialize immutable attempt evidence
+        id: initialize
+        shell: bash
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/capture"
+          printf '%s\n' 'not-executed: setup has not completed' > "$GITHUB_WORKSPACE/capture/outcome.txt"
+          [[ "$CAPTURE_ID" =~ ^[a-zA-Z0-9_-]{1,64}$ ]]
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          printf 'capture=%s arm=%s attempt=%s run=%s run_attempt=%s timestamp=%s\n' \
+            "$CAPTURE_ID" "$CAPTURE_ARM" "$CAPTURE_ATTEMPT" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$(date -u +%FT%TZ)" \
+            > "$GITHUB_WORKSPACE/capture/identity.txt"
+      - name: Checkout diagnostic source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ hashFiles('bun.lock') }}
-
-      # The workspace's own playwright binary, never `bunx playwright` — bunx
-      # resolves a fresh copy from npm and downloads the browser revision *that*
-      # version wants, leaving the pinned playwright pointing at a build that
-      # was never fetched.
-      - name: Install Chromium
-        timeout-minutes: 5
-        uses: ./.github/actions/install-browsers
+          path: harness
+          persist-credentials: false
+      - name: Checkout authentic failed synthetic merge
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          playwright: apps/web/node_modules/.bin/playwright
-          browsers: chromium
-
-      - name: Agent browser doctor
-        run: bun --bun vitest run scripts/agent/browser-doctor.test.ts --environment node
-
-      - name: Agent browser shared memory
-        if: ${{ !cancelled() }}
-        run: bun --bun vitest run scripts/agent/browser-launch.test.ts --environment node
-
-      - name: Browser resource teardown
-        if: ${{ !cancelled() }}
-        timeout-minutes: 2
-        run: bun --bun vitest run scripts/browser-gc.test.ts scripts/heavy/browser-gc.test.ts --environment node
-
-      - name: Cold dev startup
-        if: ${{ !cancelled() }}
-        run: bun --bun vitest run scripts/agent/vite-cold-start.test.ts --environment node
-
-      # Plain Node, not `--bun`: Vitest browser orchestration breaks under Bun.
-      # Each run takes about a minute; a stuck one fails its step here, and the tree step
-      # still runs, where the job timeout would cancel both.
-      - name: Browser test (web)
-        timeout-minutes: 5
-        run: bun run --cwd apps/web test:browser
-
-      - name: Browser test (tree)
-        if: ${{ !cancelled() }}
-        timeout-minutes: 5
-        run: bun run --cwd apps/web test:tree-browser
-
-  # The site's demo build bundles apps/web in a different mode than the app build, so it
-  # pulls in packages (like MSW) the other CI jobs never touch and needs its own licence
-  # check. Building it here is what site.yml's push-to-main build does, run before merge.
-  site:
-    name: Site build
-    needs: changes
-    if: ${{ needs.changes.outputs.site == 'true' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup
-        uses: ./.github/actions/setup
-
-      - name: Build landing page and interactive app
-        working-directory: apps/site
-        run: bun run site:build
-      - name: Build Editor example
-        env:
-          VITE_BASE_PATH: /${{ github.event.repository.name }}/editor/
-        run: bun x turbo run build --filter=@singapore-editor/example-app
-      - name: Build ghostty site
-        run: bun run --cwd ghostty-webgpu/site build --base /${{ github.event.repository.name }}/ghostty-webgpu/
-
-  libraries:
-    name: Libraries
-    needs: changes
-    if: ${{ needs.changes.outputs.code == 'true' }}
-    permissions:
-      contents: read
-    uses: ./.github/workflows/workspace-libraries.yml
-
-  # The one status to read: red when any job failed or was cancelled; a job skipped because the
-  # change cannot affect it counts as passed.
-  verdict:
-    name: CI
-    needs:
-      [changes, docs, lint, typecheck, test-web, test-server, test-tui, browser, site, libraries]
-    if: ${{ always() }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Verdict
-        env:
-          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
-        run: test "$FAILED" = false
+          ref: 2e26940a8ce889af113ea025d963dc24c5334e25
+          path: subject
+          persist-credentials: false
+      - name: Setup historical Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.4.2
+      - name: Setup historical Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24.21.0
+      - name: Authenticate source and checkpoint overlay
+        run: node harness/scripts/diagnostics/file-sync-capture.mjs prepare subject harness capture "$CAPTURE_ARM"
+      - name: Install frozen historical dependencies
+        working-directory: subject
+        shell: bash
+        run: bun install --frozen-lockfile > ../capture/install.log 2>&1
+      - name: Build historical workspace dependencies
+        working-directory: subject
+        shell: bash
+        run: bun run build:workspaces > ../capture/workspaces.log 2>&1
+      - name: Execute exactly one fresh selected test
+        id: execute
+        shell: bash
+        run: |
+          printf '%s\n' 'selected process starting; see execution.json and summary.json for actual outcome' > capture/outcome.txt
+          node harness/scripts/diagnostics/file-sync-capture.mjs capture subject harness capture "$CAPTURE_ARM"
+      - name: Summarize every outcome
+        if: always() && steps.initialize.outcome == 'success'
+        shell: bash
+        run: |
+          if test -f harness/scripts/diagnostics/file-sync-capture.mjs && command -v node >/dev/null; then
+            node harness/scripts/diagnostics/file-sync-capture.mjs finish subject harness capture "$CAPTURE_ARM"
+          fi
+          printf 'initialize=%s execute=%s job=%s\n' '${{ steps.initialize.outcome }}' '${{ steps.execute.outcome }}' '${{ job.status }}' >> capture/outcome.txt
+      - name: Retain every attempt artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.capture_id }}-${{ matrix.arm }}-${{ matrix.attempt }}
+          path: capture/
+          if-no-files-found: error
+          retention-days: 14
