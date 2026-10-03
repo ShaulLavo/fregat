@@ -1,1 +1,1 @@
-{"nativeInputsTreeSha256":"bcf6213f9bf1b4d369fd443af2646b6c250d72133212b9bdabe3dbb78dfbe747","packageVersion":"0.2.0","schemaVersion":1,"targets":["darwin-arm64","darwin-x64","linux-arm64","linux-x64"],"upstreamRevision":"c8554f28e0efe2f5595f32020371c34b25ec628f"}
+{"nativeInputsTreeSha256":"36446f2d0435b2c97b2da2d5c192bdd46d407f2a336f0338fa2d3f06268e2a68","packageVersion":"0.2.0","schemaVersion":1,"targets":["darwin-arm64","darwin-x64","linux-arm64","linux-x64"],"upstreamRevision":"c8554f28e0efe2f5595f32020371c34b25ec628f"}
