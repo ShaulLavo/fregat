@@ -265,6 +265,93 @@ it('renders transparent defaults, opaque explicit colors, glyphs, and an outline
   device.destroy()
 })
 
+it('resumes and omits the cell pass across partial erasures, retained gaps and unchanged frames', async () => {
+  const device = await createDevice()
+  const atlas = new GlyphAtlas({ pageHeight: 256, pageWidth: 256 })
+  const textures = new AtlasGpuTextures(device, atlas.textureLayout)
+  const pass = new WebGpuTextPass({
+    device,
+    format: 'rgba8unorm',
+    height,
+    width,
+    instanceCount: columns * rows,
+  })
+  pass.syncAtlas(textures)
+  const texture = device.createTexture({
+    format: 'rgba8unorm',
+    size: [width, height],
+    usage: GPUTextureUsage.COPY_SRC | GPUTextureUsage.RENDER_ATTACHMENT,
+  })
+  const output = device.createBuffer({
+    size: bytesPerRow * height,
+    usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+  })
+  const memory = new WebAssembly.Memory({ initial: 1 })
+  const data = {
+    get cellData() {
+      return new Float32Array(memory.buffer, 16, columns * rows * 16)
+    },
+    get glyphData() {
+      return new Float32Array(memory.buffer, 2048, columns * rows * 24)
+    },
+  }
+  const empty = { byteOffset: 0, byteLength: 0 }
+  const phases = [
+    { slots: [], changes: [], draws: 1 },
+    { slots: [0, 2, 4], changes: [0, 4], draws: 2 },
+    { slots: [2], changes: [0, 4], draws: 2 },
+    { slots: [2], changes: [], draws: 2 },
+    { slots: [], changes: [2], draws: 1 },
+    { slots: [], changes: [], draws: 1 },
+    { slots: [20], changes: [20], draws: 2 },
+    { slots: [], changes: [20], draws: 1 },
+  ]
+  for (const phase of phases) {
+    memory.grow(1)
+    data.cellData.fill(0)
+    for (const slot of phase.slots) {
+      const offset = slot * 16
+      data.cellData.set(
+        [(slot % columns) * cellSize, Math.floor(slot / columns) * cellSize, cellSize, cellSize],
+        offset,
+      )
+      data.cellData.set([1, 0, 0, 1], offset + 8)
+    }
+    const updates = phase.changes.map((slot) => ({
+      row: Math.floor(slot / columns),
+      cell: { byteOffset: slot * 64, byteLength: 64 },
+      glyph: empty,
+    }))
+    const drawsBefore = pass.metrics.draws
+    pass.uploadFrame(data, updates)
+    pass.submit(texture.createView(), {
+      buffer: output,
+      bytesPerRow,
+      size: [width, height],
+      texture,
+    })
+    await output.mapAsync(GPUMapMode.READ)
+    const pixels = new Uint8Array(output.getMappedRange())
+    const expected = new Uint8Array(bytesPerRow * height)
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        if (!phase.slots.includes(Math.floor(y / cellSize) * columns + Math.floor(x / cellSize)))
+          continue
+        expected[y * bytesPerRow + x * 4] = 255
+        expected[y * bytesPerRow + x * 4 + 3] = 255
+      }
+    }
+    expect(pixels).toEqual(expected)
+    output.unmap()
+    expect(pass.metrics.draws - drawsBefore).toBe(phase.draws)
+  }
+  output.destroy()
+  texture.destroy()
+  pass.destroy()
+  textures.destroy()
+  device.destroy()
+})
+
 it('renders explicit cursor text over a WebGPU block cursor', async () => {
   const device = await createDevice()
   const rasterizer: GlyphRasterizer = {
@@ -340,7 +427,7 @@ it('renders decorations, inverse, selection, invisibility, and minimum contrast 
   device.destroy()
 })
 
-it('renders identical atlas coordinates from two layers in one two-draw frame', async () => {
+it('renders identical atlas coordinates from two layers with the empty cell pass omitted', async () => {
   const device = await createDevice()
   const atlas = new GlyphAtlas({
     maxLayersPerKind: 2,
@@ -378,7 +465,7 @@ it('renders identical atlas coordinates from two layers in one two-draw frame', 
   expect(maximumRegionAlpha(grid, cellSize, 0, cellSize)).toBeLessThan(
     maximumRegionAlpha(grid, 0, 0, cellSize),
   )
-  expect(grid.pass.metrics.draws).toBe(2)
+  expect(grid.pass.metrics.draws).toBe(1)
   expect(grid.pass.glyphBindGroupCreationCount).toBe(1)
   grid.destroy()
   device.destroy()

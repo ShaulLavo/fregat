@@ -566,6 +566,7 @@ export class WebGpuTerminalRenderer {
     const updates = builder.changedRanges()
     this.atlasTextures.sync(this.atlas.consumeUploads())
     const operations = this.textPass.uploadFrame(builder, updates)
+    const drawsBefore = this.textPass.metrics.draws
     try {
       this.textPass.submit(this.context.getCurrentTexture().createView())
     } catch (cause) {
@@ -578,7 +579,7 @@ export class WebGpuTerminalRenderer {
       rows = options.full ? this.renderState.readRows({ packed: true }) : this.rowsToRebuild(damage)
     }
     if (damage !== RenderStateDirty.False) this.renderState.acknowledge()
-    this.recordFrame(updates, operations)
+    this.recordFrame(updates, operations, this.textPass.metrics.draws - drawsBefore)
     this.metrics.zigFrames += 1
     this.needsFullRebuild = false
     this.frameFailed = false
@@ -677,6 +678,7 @@ export class WebGpuTerminalRenderer {
   private recordFrame(
     updates: readonly RowInstanceUpdate[],
     instanceUploadOperations: number,
+    draws: number,
   ): void {
     this.metrics.atlasCacheHits = this.atlas.cacheHitCount
     this.metrics.atlasCacheMisses = this.atlas.cacheMissCount
@@ -685,7 +687,7 @@ export class WebGpuTerminalRenderer {
     this.metrics.atlasUploadedBytes = this.atlasUploadedBytesOffset + this.atlasTextures.uploadBytes
     this.metrics.atlasUploadOperations =
       this.atlasUploadOperationsOffset + this.atlasTextures.uploadOperationCount
-    this.metrics.draws += 2
+    this.metrics.draws += draws
     this.metrics.instanceUploadOperations += instanceUploadOperations
     this.metrics.rebuiltRows += updates.length
     this.metrics.submittedFrames += 1

@@ -3,6 +3,7 @@ import type { RowInstanceUpdate } from './instances/types.js'
 import { planUploadRanges } from './instances/upload-ranges.js'
 import {
   CELL_INSTANCE_BYTES,
+  CELL_INSTANCE_FLOATS,
   GLYPH_INSTANCE_BYTES,
   GLYPH_INSTANCE_FLOATS,
 } from './instances/layout.js'
@@ -49,6 +50,8 @@ function blendState(): GPUBlendState {
 
 export class WebGpuTextPass {
   private readonly cellBuffer: GPUBuffer
+  private readonly activeCells: Uint8Array
+  private activeCellCount = 0
   private readonly device: GPUDevice
   private readonly glyphBuffer: GPUBuffer
   private readonly glyphUploadWords: Uint32Array
@@ -69,6 +72,7 @@ export class WebGpuTextPass {
   constructor(options: WebGpuTextPassOptions) {
     this.device = options.device
     this.instanceCount = options.instanceCount
+    this.activeCells = new Uint8Array(options.instanceCount)
     this.cellBuffer = this.createStorageBuffer(options.instanceCount * CELL_INSTANCE_BYTES)
     this.glyphBuffer = this.createStorageBuffer(options.instanceCount * GPU_GLYPH_INSTANCE_BYTES)
     this.glyphUploadWords = new Uint32Array(options.instanceCount * GPU_GLYPH_INSTANCE_FLOATS)
@@ -115,7 +119,10 @@ export class WebGpuTextPass {
     const plan = planUploadRanges(updates)
     const cellData = data.cellData
     const glyphData = data.glyphData
-    for (const range of plan.cell) this.writeRange(this.cellBuffer, cellData, range)
+    for (const range of plan.cell) {
+      this.updateCellActivity(cellData, range)
+      this.writeRange(this.cellBuffer, cellData, range)
+    }
     const glyphWords = new Uint32Array(glyphData.buffer, glyphData.byteOffset, glyphData.length)
     for (const range of plan.glyph) {
       this.packGlyphRange(glyphWords, range)
@@ -140,9 +147,13 @@ export class WebGpuTextPass {
         },
       ],
     })
-    pass.setPipeline(this.resources.cellPipeline)
-    pass.setBindGroup(0, this.resources.cellBindGroup)
-    pass.draw(6, this.instanceCount)
+    let draws = 1
+    if (this.activeCellCount !== 0) {
+      pass.setPipeline(this.resources.cellPipeline)
+      pass.setBindGroup(0, this.resources.cellBindGroup)
+      pass.draw(6, this.instanceCount)
+      draws += 1
+    }
     pass.setPipeline(this.resources.glyphPipeline)
     pass.setBindGroup(0, this.glyphBindGroup)
     pass.draw(6, this.instanceCount)
@@ -155,7 +166,7 @@ export class WebGpuTextPass {
       )
     }
     this.device.queue.submit([encoder.finish()])
-    this.metrics.draws += 2
+    this.metrics.draws += draws
     this.metrics.submittedFrames += 1
   }
 
@@ -225,6 +236,20 @@ export class WebGpuTextPass {
       target[output + 17] = source[input + 18]!
       target[output + 18] = source[input + 20]!
       target[output + 19] = source[input + 22]!
+    }
+  }
+
+  private updateCellActivity(
+    source: Float32Array,
+    range: { readonly byteLength: number; readonly byteOffset: number },
+  ): void {
+    const first = range.byteOffset / CELL_INSTANCE_BYTES
+    const end = first + range.byteLength / CELL_INSTANCE_BYTES
+    for (let slot = first; slot < end; slot += 1) {
+      const offset = slot * CELL_INSTANCE_FLOATS
+      const active = Number(source[offset + 2] !== 0 && source[offset + 3] !== 0)
+      this.activeCellCount += active - this.activeCells[slot]!
+      this.activeCells[slot] = active
     }
   }
 
