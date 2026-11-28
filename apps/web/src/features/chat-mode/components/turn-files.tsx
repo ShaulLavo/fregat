@@ -17,7 +17,7 @@ import { TurnHunkRow } from '@/features/chat-mode/components/turn-hunk-row'
 import { turnTreeRows, type TurnTreeRow } from '@/features/chat-mode/utils/turn-tree'
 import { useActiveChatProjection } from '@/features/chat/hooks/use-active-projection'
 import { useCheckpointHunkRevert } from '@/features/chat-mode/hooks/use-checkpoint-hunk-revert'
-import type { useSessionDiffScope } from '@/features/chat/hooks/use-session-diff-scope'
+import type { useSessionDiffScope } from '@/features/chat/hooks/timeline/use-session-diff-scope'
 import {
   checkpointHunkStatesQueryOptions,
   turnHunksQueryOptions,

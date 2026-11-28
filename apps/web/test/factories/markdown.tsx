@@ -8,7 +8,7 @@ import type { ReactNode } from 'react'
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
-import { AssistantMarkdown } from '@/features/chat/components/assistant-markdown'
+import { AssistantMarkdown } from '@/features/chat/components/markdown/assistant-markdown'
 import type { Client } from '@/lib/client'
 import type { ApplicationRuntime } from '@/state/application-runtime'
 import { renderWithProviders } from '../render'

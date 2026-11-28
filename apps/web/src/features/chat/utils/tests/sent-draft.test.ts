@@ -2,8 +2,8 @@ import { worktreeIdSchema } from '@workspace/contracts'
 import * as v from 'valibot'
 
 import type { ChatInputDraft } from '@/features/chat/state/chat-input-draft-store'
-import { sentDraftStillCurrent } from '@/features/chat/utils/sent-draft'
-import { nextWorktreeTarget } from '@/features/chat/utils/worktree-target'
+import { sentDraftStillCurrent } from '@/features/chat/utils/composer/sent-draft'
+import { nextWorktreeTarget } from '@/features/chat/utils/projects/worktree-target'
 import { expect, test } from '../../../../../test/fixtures'
 
 const worktreeId = (value: string) => v.parse(worktreeIdSchema, value)

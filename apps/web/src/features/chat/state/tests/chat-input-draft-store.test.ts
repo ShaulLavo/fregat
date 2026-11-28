@@ -1,6 +1,6 @@
 import * as v from 'valibot'
 import { projectIdSchema, worktreeIdSchema, providerInstanceIdSchema } from '@workspace/contracts'
-import { meaningfulDraft, recoverableDraftRows } from '../../utils/recoverable-drafts'
+import { meaningfulDraft, recoverableDraftRows } from '../../utils/composer/recoverable-drafts'
 import { testScopedStorage } from '../../../../../test/factories/scoped-storage'
 import { TEST_ENVIRONMENT_ID as FIXTURE_ENVIRONMENT_ID } from '../../../../../test/factories/chat'
 import { afterEach, beforeEach } from 'vitest'
@@ -10,7 +10,7 @@ import { expect, test } from '../../../../../test/fixtures'
 import {
   CHAT_INPUT_DRAFT_STORAGE_KEY,
   chatInputDraftStorageId,
-} from '@/features/chat/utils/draft-storage'
+} from '@/features/chat/utils/composer/draft-storage'
 import {
   discardRecoverableDraft,
   flushChatInputDraftStorage,

@@ -2,7 +2,7 @@ import { treeSitterMarkdownAssets as assets } from '@workspace/markdown/utils/tr
 import { onTestFinished } from 'vitest'
 import { commands } from 'vitest/browser'
 
-import { chatMarkdownQueryOptions } from '@/features/chat/state/markdown-session'
+import { chatMarkdownQueryOptions } from '@/features/chat/state/markdown/markdown-session'
 import { chatMarkdownQueryKeys } from '@/features/chat/utils/query-keys'
 import { chatMutationKeys } from '@/features/chat/utils/mutation-keys'
 import { resourceQueryClient } from '@/lib/resources/state/query-client'

@@ -14,7 +14,7 @@ import {
   useChatInputDraftStore,
 } from '../chat-input-draft-store'
 import { transferStash } from '../stash-transfer'
-import { readPersistedChatInputDrafts } from '../../utils/draft-storage'
+import { readPersistedChatInputDrafts } from '../../utils/composer/draft-storage'
 import {
   addReviewComment,
   resetReviewDraftStore,

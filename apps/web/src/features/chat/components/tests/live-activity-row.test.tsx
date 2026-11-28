@@ -1,7 +1,7 @@
 import { screen } from '@testing-library/react'
 
 import userEvent from '@testing-library/user-event'
-import { LiveActivityRow } from '@/features/chat/components/live-activity-row'
+import { LiveActivityRow } from '@/features/chat/components/activity/live-activity-row'
 import { workLogEntry } from '../../../../../test/factories/work-log'
 import { expect, test } from '../../../../../test/fixtures'
 import { renderWithProviders } from '../../../../../test/render'

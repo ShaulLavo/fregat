@@ -1,9 +1,9 @@
 import type { OrchestrationLatestTurn, OrchestrationMessage, TurnId } from '@workspace/contracts'
 
 import type { OptimisticChatMessage } from '@/features/chat/state/chat-message-intents'
-import { chatActiveResponseTurnIds } from '@/features/chat/utils/active-response'
+import { chatActiveResponseTurnIds } from '@/features/chat/utils/activity/active-response'
 import { formatChatElapsed } from '@/features/chat/utils/formatters'
-import { stoppedTurnLabel, turnStoppedShort } from '@/features/chat/utils/turn-end-label'
+import { stoppedTurnLabel, turnStoppedShort } from '@/features/chat/utils/activity/turn-end-label'
 
 export type ChatTimelineMessage = OrchestrationMessage | OptimisticChatMessage
 

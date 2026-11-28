@@ -4,7 +4,7 @@ import {
   backgroundModelError,
   draftSendTargets,
   toggledModelSelection,
-} from '@/features/chat/utils/multiple-models'
+} from '@/features/chat/utils/models/multiple-models'
 import { expect, test } from '../../../../../test/fixtures'
 
 const model = (name: string) => ({ model: name, providerInstanceId: 'codex' }) as ModelSelection

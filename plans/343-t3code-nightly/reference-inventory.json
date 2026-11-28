@@ -85,17 +85,17 @@
     "lines": [1]
   },
   {
-    "path": "apps/web/src/features/chat/utils/enter-intent.ts",
+    "path": "apps/web/src/features/chat/utils/composer/enter-intent.ts",
     "category": "implementation-or-attribution",
     "lines": [9]
   },
   {
-    "path": "apps/web/src/features/chat/utils/pasted-text.ts",
+    "path": "apps/web/src/features/chat/utils/composer/pasted-text.ts",
     "category": "implementation-or-attribution",
     "lines": [1]
   },
   {
-    "path": "apps/web/src/features/chat/utils/voice-draft.ts",
+    "path": "apps/web/src/features/chat/utils/composer/voice-draft.ts",
     "category": "implementation-or-attribution",
     "lines": [1]
   },

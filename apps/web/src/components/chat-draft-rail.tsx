@@ -18,7 +18,7 @@ import {
 import {
   recoverableDraftRows,
   type RecoverableDraftRow,
-} from '@/features/chat/utils/recoverable-drafts'
+} from '@/features/chat/utils/composer/recoverable-drafts'
 import { releaseUnusedDraftAttachments } from '@/features/chat/state/stash-transfer'
 import { chatMutationKeys } from '@/features/chat/utils/mutation-keys'
 import { toastError } from '@/lib/toast-error'

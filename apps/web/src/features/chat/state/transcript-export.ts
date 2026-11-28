@@ -9,7 +9,7 @@ import {
   transcriptJson,
   transcriptMarkdown,
   type TranscriptFormat,
-} from '@/features/chat/utils/transcript-export'
+} from '@/features/chat/utils/activity/transcript-export'
 import { copyTextToClipboard } from '@/lib/clipboard'
 import { confirmedEnvironmentOrigin } from '@/lib/environments/state/domain'
 import { clientForQueryClient, queryClientFor } from '@/lib/environments/state/query-clients'

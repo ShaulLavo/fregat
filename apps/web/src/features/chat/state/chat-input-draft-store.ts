@@ -18,7 +18,7 @@ import {
   type PersistedChatInputDraft,
   type DraftIdentity,
   type PersistedChatInputDraftStorage,
-} from '@/features/chat/utils/draft-storage'
+} from '@/features/chat/utils/composer/draft-storage'
 import type { TerminalContextSelection } from '@workspace/client-core/chat/terminal-context'
 
 const CHAT_INPUT_DRAFT_PERSIST_DEBOUNCE_MS = 300
@@ -30,8 +30,8 @@ export type ChatInputDraftTarget = {
   rootPath: string
 }
 
-export type { ChatInputAttachment } from '../utils/attachment-draft'
-import type { ChatInputAttachment } from '../utils/attachment-draft'
+export type { ChatInputAttachment } from '../utils/attachments/attachment-draft'
+import type { ChatInputAttachment } from '../utils/attachments/attachment-draft'
 
 /**
  * A captured terminal slice waiting to be sent. It carries the whole selection
@@ -381,7 +381,7 @@ export function discardRecoverableDraft(target: ChatInputDraftTarget) {
 
 export function commitComposerTransfer(
   storage: ScopedStorage,
-  stashEntries: import('../utils/draft-storage').PromptStashEntry[],
+  stashEntries: import('../utils/composer/draft-storage').PromptStashEntry[],
   transfer?: {
     target: ChatInputDraftTarget
     expected: ChatInputDraft

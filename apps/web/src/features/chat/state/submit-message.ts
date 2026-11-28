@@ -1,7 +1,7 @@
 import { createSteerSubmission, createTurnSubmission } from '@workspace/client-core/chat/commands'
 import { isChatSessionBusy } from '@workspace/client-core/chat/session-busy'
 import type { ChatSession } from '@workspace/client-core/chat/types'
-import type { ChatInputSubmitPayload } from '../utils/composed-message'
+import type { ChatInputSubmitPayload } from '../utils/composer/composed-message'
 import type { ChatTransport } from '../transport/chat-transport'
 import { replayAfterDispatch } from '../utils/command-dispatch'
 import { syncSessionProjectionAfterDispatch } from '../utils/command-sync'

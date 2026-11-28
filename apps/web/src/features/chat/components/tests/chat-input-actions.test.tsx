@@ -10,7 +10,7 @@ import { providerModel, providerSnapshot } from '../../../../../test/factories/c
 import * as v from 'valibot'
 import { afterEach, beforeEach } from 'vitest'
 
-import { ChatInputActions } from '@/features/chat/components/chat-input-actions'
+import { ChatInputActions } from '@/features/chat/components/composer/chat-input-actions'
 import { providerListQueryOptions } from '@/lib/provider-query'
 import { ChatComposerModesProvider } from '@/features/chat/providers/composer-modes-provider'
 import { ChatModelPickerProvider } from '@/features/chat/providers/model-picker-provider'

@@ -1,4 +1,4 @@
-import { useSessionDiffScope } from '@/features/chat/hooks/use-session-diff-scope'
+import { useSessionDiffScope } from '@/features/chat/hooks/timeline/use-session-diff-scope'
 import { ChatModeSessionContext } from '@/features/chat-mode/providers/session-context'
 import { EditorStateProvider } from '@/features/editor/providers/state-provider'
 import type { Navigation } from '@/state/navigation'

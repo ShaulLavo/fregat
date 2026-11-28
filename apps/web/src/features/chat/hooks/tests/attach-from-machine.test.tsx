@@ -1,12 +1,12 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { act, waitFor } from '@testing-library/react'
-import { useAttachmentPreparation } from '@/features/chat/hooks/use-attachment-preparation'
+import { useAttachmentPreparation } from '@/features/chat/hooks/composer/use-attachment-preparation'
 import {
   resetChatInputDraftStore,
   useChatInputDraftStore,
 } from '@/features/chat/state/chat-input-draft-store'
-import { chatInputUploadAttachments } from '@/features/chat/utils/input-attachments'
+import { chatInputUploadAttachments } from '@/features/chat/utils/composer/input-attachments'
 import { expect, test } from '../../../../../test/fixtures'
 import { TEST_ENVIRONMENT_ID, TEST_SESSION_ID } from '../../../../../test/factories/chat'
 import { renderHookWithProviders } from '../../../../../test/render'

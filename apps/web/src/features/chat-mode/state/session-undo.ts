@@ -24,8 +24,8 @@ import {
   sessionUndoHistory as history,
   type SessionUndoEntry,
 } from '@/features/chat-mode/state/session-undo-history'
-import { SessionUndoNoticeAction } from '@/features/chat-mode/components/session-undo-notice-action'
-import { SessionUndoNoticeTitle } from '@/features/chat-mode/components/session-undo-notice-title'
+import { SessionUndoNoticeAction } from '@/features/chat-mode/components/sessions/session-undo-notice-action'
+import { SessionUndoNoticeTitle } from '@/features/chat-mode/components/sessions/session-undo-notice-title'
 
 const NOTICE_DURATION_MS = 5_000
 // A step closes its notice at once but runs behind queued lifecycle mutations; the close must not expire it.

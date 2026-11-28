@@ -3,9 +3,12 @@ import type { ChatSession } from '@workspace/client-core/chat/types'
 import { errorNumberField, errorStringField } from '@workspace/contracts'
 import { rpcErrorPayload } from '@workspace/client-core/transport/rpc-error'
 import type { ChatTransport } from '../transport/chat-transport'
-import type { ChatInputSubmitPayload, ChatInputSubmitResult } from '../utils/composed-message'
-import { latestCompletedToolActivityId } from '../utils/follow-up-policy'
-import { correctionUnavailableReason } from '../utils/composer-state'
+import type {
+  ChatInputSubmitPayload,
+  ChatInputSubmitResult,
+} from '../utils/composer/composed-message'
+import { latestCompletedToolActivityId } from '../utils/composer/follow-up-policy'
+import { correctionUnavailableReason } from '../utils/composer/composer-state'
 import { useChatInputDraftStore, type ChatInputDraftTarget } from './chat-input-draft-store'
 import { useFollowUpStore } from './follow-up-store'
 import { releaseUnusedDraftAttachments } from './stash-transfer'

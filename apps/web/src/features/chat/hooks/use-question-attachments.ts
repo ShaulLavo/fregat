@@ -1,4 +1,4 @@
-import { useAttachmentCapabilities } from './use-attachment-capabilities'
+import { useAttachmentCapabilities } from './composer/use-attachment-capabilities'
 import type { ChatInputAttachment } from '../state/chat-input-draft-store'
 import { errorMessage } from '@/lib/error-message'
 import { useRef, useState } from 'react'
@@ -8,8 +8,8 @@ import { useEnvironmentId } from '@/lib/environments/hooks/use-environment-id'
 import { useChatInputDraftStore, type ChatInputDraftTarget } from '../state/chat-input-draft-store'
 import { stageChatInputFiles, uploadStagedAttachment } from '../state/prepare-attachments'
 import { cancelAttachmentUpload, removeDraftAttachment } from '../state/attachment-uploads'
-import { chatInputUploadAttachments } from '../utils/input-attachments'
-import { attachmentDraftBlocked } from '../utils/attachment-draft'
+import { chatInputUploadAttachments } from '../utils/composer/input-attachments'
+import { attachmentDraftBlocked } from '../utils/attachments/attachment-draft'
 import { chatMutationKeys } from '../utils/mutation-keys'
 
 export function useQuestionAttachments(

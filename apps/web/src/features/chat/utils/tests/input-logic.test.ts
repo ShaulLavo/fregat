@@ -12,7 +12,7 @@ import {
   detectChatInputTrigger,
   groupChatInputCommandItems,
   searchChatInputSlashCommands,
-} from '@/features/chat/utils/input-logic'
+} from '@/features/chat/utils/composer/input-logic'
 
 describe('chat input logic', () => {
   it('detects slash commands at the start of the current line', () => {

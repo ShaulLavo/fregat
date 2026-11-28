@@ -15,7 +15,7 @@ import {
 } from '@workspace/contracts'
 import * as v from 'valibot'
 
-import { PlanFollowUpBanner } from '@/features/chat/components/plan-follow-up-banner'
+import { PlanFollowUpBanner } from '@/features/chat/components/plan-review/plan-follow-up-banner'
 import { ChatPlanFollowUpProvider } from '@/features/chat/providers/plan-follow-up-provider'
 import {
   resetChatInputDraftStore,

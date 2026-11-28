@@ -9,7 +9,7 @@ import { selectChatSessionById } from '@workspace/client-core/chat/selectors'
 import { toast } from 'sonner'
 
 import { useChatTransport } from '@/features/chat/hooks/use-chat-transport'
-import { fileReferenceDefinitionTarget } from '@/features/chat/hooks/use-open-file-reference'
+import { fileReferenceDefinitionTarget } from '@/features/chat/hooks/timeline/use-open-file-reference'
 import { useEditorCommands } from '@/features/editor/hooks/use-editor-commands'
 import {
   selectChatProjectionSlice,
@@ -17,7 +17,11 @@ import {
 } from '@/features/chat/state/chat-projection-store'
 import { useTimelineRevealStore } from '@/features/chat/state/timeline-reveal-store'
 import { chatMutationKeys } from '@/features/chat/utils/mutation-keys'
-import { blockQuoteLines, diffQuoteLines, linesMatch } from '@/features/chat/utils/review-source'
+import {
+  blockQuoteLines,
+  diffQuoteLines,
+  linesMatch,
+} from '@/features/chat/utils/requests/review-source'
 import { blobDiffQueryOptions } from '@/lib/blob-diff-query'
 import { capturedReviewDocument } from '@/lib/documents/utils/comparisons'
 import { filesystemPath } from '@/lib/documents/utils/identity'

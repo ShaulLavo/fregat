@@ -547,11 +547,11 @@
     "parent_thread_id": 1,
     "thread_spawn": 1
   },
-  "apps/web/src/features/chat/components/agent-row.tsx": {
+  "apps/web/src/features/chat/components/session/agent-row.tsx": {
     "thread": 1,
     "threadId": 2
   },
-  "apps/web/src/features/chat/components/agent-tree-list.tsx": {
+  "apps/web/src/features/chat/components/session/agent-tree-list.tsx": {
     "threadId": 1
   },
   "apps/web/src/features/chat/tests/agents.test.ts": {

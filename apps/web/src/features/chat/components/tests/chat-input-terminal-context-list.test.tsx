@@ -1,7 +1,7 @@
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
-import { ChatInputTerminalContextList } from '@/features/chat/components/chat-input-terminal-context-list'
+import { ChatInputTerminalContextList } from '@/features/chat/components/composer/chat-input-terminal-context-list'
 import type { ChatInputTerminalContext } from '@/features/chat/state/chat-input-draft-store'
 import { expect, test } from '../../../../../test/fixtures'
 import { renderWithProviders } from '../../../../../test/render'

@@ -4,7 +4,7 @@ import * as v from 'valibot'
 import { expect, test } from '../../../../../test/fixtures'
 import { chatMessage, sessionShell } from '../../../../../test/factories/chat'
 import { workLogEntry } from '../../../../../test/factories/work-log'
-import { chatActiveResponseTurnIds } from '@/features/chat/utils/active-response'
+import { chatActiveResponseTurnIds } from '@/features/chat/utils/activity/active-response'
 
 test('keeps provider turns beneath one prompt active across a restart, including tool-only turns', () => {
   const latestTurn = v.parse(orchestrationLatestTurnSchema, sessionShell().latestTurn)

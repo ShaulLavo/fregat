@@ -12,8 +12,8 @@ export function hostResources(overrides: Partial<HostResources> = {}): HostResou
 }
 
 import { chatWorktree, fixtureEnvironmentId, TEST_ENVIRONMENT_ID, TEST_PROJECT_ID } from './chat'
-import type { DraftIdentity } from '@/features/chat/utils/draft-storage'
-import type { DraftMachine } from '@/features/chat/utils/draft-workspace'
+import type { DraftIdentity } from '@/features/chat/utils/composer/draft-storage'
+import type { DraftMachine } from '@/features/chat/utils/composer/draft-workspace'
 
 export function machineDraftFixture(environmentId = TEST_ENVIRONMENT_ID) {
   const base = chatWorktree()

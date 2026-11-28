@@ -22,7 +22,7 @@ import {
   copySessionTranscript,
   downloadSessionTranscript,
 } from '@/features/chat/state/transcript-export'
-import { useCompactSession } from '@/features/chat/hooks/use-compact-session'
+import { useCompactSession } from '@/features/chat/hooks/models/use-compact-session'
 import { chatMutationKeys } from '@/features/chat/utils/mutation-keys'
 import { copyTextToClipboard } from '@/lib/clipboard'
 import { useEnvironmentsStore } from '@/lib/environments/state/store'

@@ -1,9 +1,9 @@
 import { turnIdSchema } from '@workspace/contracts'
 import * as v from 'valibot'
 
-import { workLogEntryLabel } from '@/features/chat/utils/tool-label'
-import { chatWorkLogEntries } from '@/features/chat/utils/work-log'
-import { isPinnedWorkLogEntry } from '@/features/chat/utils/activity-visibility'
+import { workLogEntryLabel } from '@/features/chat/utils/activity/tool-label'
+import { chatWorkLogEntries } from '@/features/chat/utils/activity/work-log'
+import { isPinnedWorkLogEntry } from '@/features/chat/utils/activity/activity-visibility'
 import { TEST_SESSION_ID } from '../../../../../test/factories/chat'
 import { ingestProviderActivities } from '../../../../../test/factories/provider-activities'
 import { expect, test } from '../../../../../test/fixtures'

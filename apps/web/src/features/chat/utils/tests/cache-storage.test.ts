@@ -14,7 +14,7 @@ import {
   writePersistedSessionDiffScopes,
   nextSessionDiffScopeStamp,
 } from '@/features/chat/utils/session-diff-scope-storage'
-import { readPersistedChatInputDrafts } from '@/features/chat/utils/draft-storage'
+import { readPersistedChatInputDrafts } from '@/features/chat/utils/composer/draft-storage'
 import {
   readPersistedSessionReads,
   writePersistedSessionReads,

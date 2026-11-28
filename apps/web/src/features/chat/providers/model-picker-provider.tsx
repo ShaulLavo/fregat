@@ -1,10 +1,10 @@
 import type { ModelSelection, ProviderInstanceId } from '@workspace/contracts'
 import type { ReactNode } from 'react'
 
-import { useProvider } from '@/features/chat/hooks/use-provider'
+import { useProvider } from '@/features/chat/hooks/models/use-provider'
 import type { ProviderModelOption } from '@workspace/client-core/chat/providers/models'
 import { reconcileModelOptions } from '@workspace/client-core/chat/providers/options'
-import { toggledModelSelection } from '@/features/chat/utils/multiple-models'
+import { toggledModelSelection } from '@/features/chat/utils/models/multiple-models'
 import {
   ChatModelPickerContext,
   type ChatModelPicker,

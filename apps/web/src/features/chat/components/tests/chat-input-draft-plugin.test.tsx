@@ -1,13 +1,13 @@
 import { act, screen, waitFor } from '@testing-library/react'
 
-import { ChatInputEditor } from '@/features/chat/components/chat-input-editor'
+import { ChatInputEditor } from '@/features/chat/components/composer/chat-input-editor'
 import { ChatInputEditorProvider } from '@/features/chat/providers/composer-editor-provider'
 import { useChatInputDraftStore } from '@/features/chat/state/chat-input-draft-store'
 import {
   readChatInputText,
   setChatInputText,
   type ChatInputEditorHandle,
-} from '@/features/chat/utils/input-editor-actions'
+} from '@/features/chat/utils/composer/input-editor-actions'
 import { TEST_ENVIRONMENT_ID } from '../../../../../test/factories/chat'
 import { expect, test } from '../../../../../test/fixtures'
 import { renderWithProviders } from '../../../../../test/render'

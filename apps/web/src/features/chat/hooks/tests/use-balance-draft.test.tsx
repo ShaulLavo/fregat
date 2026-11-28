@@ -1,5 +1,5 @@
 import { MutationObserver, onlineManager } from '@tanstack/react-query'
-import { useMoveDraft } from '../use-move-draft'
+import { useMoveDraft } from '../composer/use-move-draft'
 import { chatMutationKeys } from '../../utils/mutation-keys'
 import {
   createFederationHarness,
@@ -29,7 +29,7 @@ import { fetchSettings, saveSettings } from '@/features/settings/utils/api'
 import { createClientInvariantError } from '@/lib/structured-errors'
 import { useChatInputDraftStore } from '../../state/chat-input-draft-store'
 import { useBalanceDraft } from '../use-balance-draft'
-import { machineCapacityQueryOptions } from '../../utils/machine-capacity-query'
+import { machineCapacityQueryOptions } from '../../utils/projects/machine-capacity-query'
 import { machineCapacityKeys } from '../../utils/query-keys'
 import { makeTestServer } from '../../../../../test/server'
 import { createInProcessClient } from '../../../../../test/client'

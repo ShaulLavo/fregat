@@ -3,7 +3,7 @@ import * as v from 'valibot'
 
 import { expect, test } from '../../../../../test/fixtures'
 import { chatMessage, sessionShell } from '../../../../../test/factories/chat'
-import { chatActiveResponseTurnIds } from '@/features/chat/utils/active-response'
+import { chatActiveResponseTurnIds } from '@/features/chat/utils/activity/active-response'
 import {
   chatMessageTimelineMetadata,
   resolveAssistantMessageChromeState,

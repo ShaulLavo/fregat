@@ -4,10 +4,10 @@ import { log } from '@/lib/client-logging'
 import { useSettingValue } from '@/hooks/use-setting-value'
 import { useEnvironmentsStore } from '@/lib/environments/state/store'
 import { useChatInputDraftStore, type ChatInputDraftTarget } from '../state/chat-input-draft-store'
-import { draftCanChangeMachine, type DraftMachine } from '../utils/draft-workspace'
-import { chooseDraftMachine } from '../utils/machine-balancing'
-import { machineCapacityQueryOptions } from '../utils/machine-capacity-query'
-import { useMoveDraft } from './use-move-draft'
+import { draftCanChangeMachine, type DraftMachine } from '../utils/composer/draft-workspace'
+import { chooseDraftMachine } from '../utils/projects/machine-balancing'
+import { machineCapacityQueryOptions } from '../utils/projects/machine-capacity-query'
+import { useMoveDraft } from './composer/use-move-draft'
 
 export function useBalanceDraft(
   target: ChatInputDraftTarget,

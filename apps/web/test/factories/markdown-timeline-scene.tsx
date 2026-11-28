@@ -1,8 +1,8 @@
 import type { ChatSession } from '@workspace/client-core/chat/types'
 import { useEffect, useLayoutEffect, useState } from 'react'
 
-import { ChatInput } from '@/features/chat/components/chat-input'
-import { MessagesTimeline } from '@/features/chat/components/messages-timeline'
+import { ChatInput } from '@/features/chat/components/composer/chat-input'
+import { MessagesTimeline } from '@/features/chat/components/timeline/messages-timeline'
 import { ChatComposerModesProvider } from '@/features/chat/providers/composer-modes-provider'
 import { ChatProviderSignInProvider } from '@/features/chat/providers/provider-sign-in-provider'
 import { ChatTimelineActionsProvider } from '@/features/chat/providers/timeline-actions-provider'

@@ -12,9 +12,9 @@ import { expect, test } from '../../../../../test/fixtures'
 import { createTestQueryClient } from '../../../../../test/providers'
 import { renderWithProviders } from '../../../../../test/render'
 import { server as transport } from '../../../../../test/msw/server'
-import { attachmentFileUrl, attachmentTextOptions } from '../../utils/attachment-file'
-import { ChatInputAttachmentList } from '../chat-input-attachment-list'
-import { ChatAttachmentThumbnails } from '../chat-attachment-thumbnails'
+import { attachmentFileUrl, attachmentTextOptions } from '../../utils/attachments/attachment-file'
+import { ChatInputAttachmentList } from '../composer/chat-input-attachment-list'
+import { ChatAttachmentThumbnails } from '../attachments/chat-attachment-thumbnails'
 
 test('actual staged entry uses uploaded identity, holds old bytes and waits on a fresh reopen', async ({
   server,

@@ -12,7 +12,7 @@ import {
 import { ChatCircleIcon, ClockCounterClockwiseIcon, PlusIcon } from '@phosphor-icons/react'
 
 import { chatSessionPreview, formatChatDateLabel } from '@/features/chat/utils/formatters'
-import { SessionControls } from '@/features/chat/components/session-controls'
+import { SessionControls } from '@/features/chat/components/session/session-controls'
 import { ToolPaneHeader } from '@/components/tool-pane-header'
 import { SessionActionsButton } from '@/components/session-actions-button'
 import { SessionRename } from '@/components/session-rename'

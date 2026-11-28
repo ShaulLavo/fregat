@@ -14,7 +14,7 @@ import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import * as v from 'valibot'
 
-import { ComposerControlsMenu } from '@/features/chat/components/composer-controls-menu'
+import { ComposerControlsMenu } from '@/features/chat/components/composer/composer-controls-menu'
 import { ChatComposerModesProvider } from '@/features/chat/providers/composer-modes-provider'
 import {
   resetChatInputDraftStore,

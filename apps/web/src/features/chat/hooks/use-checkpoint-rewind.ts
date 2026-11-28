@@ -14,7 +14,7 @@ import {
 import { useChatProjectionStore } from '@/features/chat/state/chat-projection-store'
 import type { ChatTransport } from '@/features/chat/transport/chat-transport'
 import { chatMutationKeys } from '@/features/chat/utils/mutation-keys'
-import { awaitRewind, prepareRewindAttachments } from '@/features/chat/utils/rewind'
+import { awaitRewind, prepareRewindAttachments } from '@/features/chat/utils/requests/rewind'
 import { dispatchChatCommand } from '@/features/chat/utils/command-dispatch'
 import { confirmedEnvironmentOrigin } from '@/lib/environments/state/domain'
 import { createChatPipelineScope } from '@/features/chat/utils/pipeline-logging'

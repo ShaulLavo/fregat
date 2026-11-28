@@ -1,7 +1,7 @@
 import { ToolPane } from '@workspace/ui/patterns/tool-pane'
 import { useRef } from 'react'
 
-import { SessionTerminal } from '@/features/chat-mode/components/session-terminal'
+import { SessionTerminal } from '@/features/chat-mode/components/sessions/session-terminal'
 import { Header } from '@/features/phone/components/header'
 import { TerminalKeys } from '@/features/phone/components/terminal-keys'
 

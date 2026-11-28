@@ -7,7 +7,7 @@ import userEvent from '@testing-library/user-event'
 import { eventIdSchema, type ClientOrchestrationCommand } from '@workspace/contracts'
 import * as v from 'valibot'
 
-import { PendingApprovalPanel } from '@/features/chat/components/pending-approval-panel'
+import { PendingApprovalPanel } from '@/features/chat/components/requests/pending-approval-panel'
 import { ChatPendingRequestsProvider } from '@/features/chat/providers/pending-requests-provider'
 import { unsupportedChatTransport } from '../../../../../test/factories/chat-transport'
 import { useChatProjectionStore } from '@/features/chat/state/chat-projection-store'

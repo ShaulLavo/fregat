@@ -2,7 +2,7 @@ import type { GitFileStatus } from '@workspace/contracts'
 
 import { useNavigation } from '@/hooks/use-navigation'
 import { useSessionToolRoot } from '@/features/chat-mode/hooks/use-session-tool-root'
-import type { useSessionDiffScope } from '@/features/chat/hooks/use-session-diff-scope'
+import type { useSessionDiffScope } from '@/features/chat/hooks/timeline/use-session-diff-scope'
 import {
   useEditorWorkspaceState,
   useEditorWorkspaceStoreApi,

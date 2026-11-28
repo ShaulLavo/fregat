@@ -13,7 +13,7 @@ import { createRoot } from 'react-dom/client'
 import { inject, onTestFinished, vi } from 'vitest'
 import { page } from 'vitest/browser'
 
-import { AssistantMarkdown } from '@/features/chat/components/assistant-markdown'
+import { AssistantMarkdown } from '@/features/chat/components/markdown/assistant-markdown'
 import { ChatWorkspaceRootContext } from '@/features/chat/providers/workspace-root-context'
 import { createClientInvariantError } from '@/lib/structured-errors'
 import type { ApplicationRuntime } from '@/state/application-runtime'

@@ -1,4 +1,4 @@
-import { projectQualifiers } from '@/features/chat/utils/project-qualifiers'
+import { projectQualifiers } from '@/features/chat/utils/projects/project-qualifiers'
 
 export type ProjectMenuEntry = {
   /** Parent-path hint, set only when another entry shares this title. */

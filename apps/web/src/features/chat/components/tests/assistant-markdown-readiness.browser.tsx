@@ -2,7 +2,7 @@ import { treeSitterMarkdownAssets } from '@workspace/markdown/utils/tree-sitter-
 import { onTestFinished, vi } from 'vitest'
 import { page } from 'vitest/browser'
 
-import { chatMarkdownQueryOptions } from '@/features/chat/state/markdown-session'
+import { chatMarkdownQueryOptions } from '@/features/chat/state/markdown/markdown-session'
 import { resourceQueryClient } from '@/lib/resources/state/query-client'
 import { expect, test } from '../../../../../test/fixtures'
 import { createMarkdownBrowser } from '../../../../../test/factories/markdown-browser'

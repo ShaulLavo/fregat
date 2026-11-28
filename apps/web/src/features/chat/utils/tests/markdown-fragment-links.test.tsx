@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 
-import { findMarkdownFragmentTarget } from '@/features/chat/utils/markdown-fragment-links'
+import { findMarkdownFragmentTarget } from '@/features/chat/utils/markdown/markdown-fragment-links'
 
 function message(html: string) {
   const root = document.createElement('div')

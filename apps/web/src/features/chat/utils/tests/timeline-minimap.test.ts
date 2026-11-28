@@ -9,12 +9,12 @@ import {
   TIMELINE_MINIMAP_MIN_TURNS,
   type TimelineMinimapItem,
   type TimelineMinimapMark,
-} from '@/features/chat/utils/timeline-minimap'
+} from '@/features/chat/utils/activity/timeline-minimap'
 import {
   TIMELINE_ANCHOR_OFFSET_PX,
   type TimelineRowMetrics,
   type TimelineViewportMetrics,
-} from '@/features/chat/utils/timeline-scroll-anchoring'
+} from '@/features/chat/utils/activity/timeline-scroll-anchoring'
 import { expect, test } from '../../../../../test/fixtures'
 
 const ROW_HEIGHT = 100

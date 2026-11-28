@@ -2,7 +2,7 @@ import { fireEvent, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { OrchestrationProposedPlan } from '@workspace/contracts'
 
-import { ProposedPlanCard } from '@/features/chat/components/proposed-plan-card'
+import { ProposedPlanCard } from '@/features/chat/components/plan-review/proposed-plan-card'
 import { ChatWorkspaceRootContext } from '@/features/chat/providers/workspace-root-context'
 import { resetReviewDraftStore, useReviewDraftStore } from '@/lib/review-draft/state/store'
 import { TestEditorStateProvider as EditorStateProvider } from '../../../../../test/factories/editor-state-provider'

@@ -12,7 +12,7 @@ import { RenderErrorBoundary } from '@workspace/ui/patterns/render-error-boundar
 
 import type { EditorTabConflictMap } from '@/features/workspace/utils/tab-types'
 import { ChatStage } from '@/features/chat-mode/components/chat-stage'
-import { SessionRail } from '@/features/chat-mode/components/session-rail'
+import { SessionRail } from '@/features/chat-mode/components/sessions/session-rail'
 import { ToolPane } from '@/features/chat-mode/components/tool-pane'
 import {
   SESSION_RAIL_DEFAULT_SIZE,

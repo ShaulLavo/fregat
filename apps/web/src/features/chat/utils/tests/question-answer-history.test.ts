@@ -2,7 +2,7 @@ import {
   questionAnswerHistory,
   questionAnswerHistoryEqual,
   questionAnswerText,
-} from '../question-answer-history'
+} from '../requests/question-answer-history'
 import { expect, test } from '../../../../../test/fixtures'
 
 const file = { type: 'file', id: 'spec', name: 'spec.txt', mimeType: 'text/plain', sizeBytes: 3 }

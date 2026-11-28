@@ -1,7 +1,7 @@
 import { createContext } from 'react'
 
-import type { useOpenFileReference } from '@/features/chat/hooks/use-open-file-reference'
-import type { MarkdownFileReference } from '@/features/chat/utils/markdown-file-links'
+import type { useOpenFileReference } from '@/features/chat/hooks/timeline/use-open-file-reference'
+import type { MarkdownFileReference } from '@/features/chat/utils/markdown/markdown-file-links'
 
 export type MarkdownFileLinkActions = {
   readonly openFileReference: (reference: MarkdownFileReference) => void

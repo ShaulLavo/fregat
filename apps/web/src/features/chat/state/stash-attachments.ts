@@ -2,7 +2,7 @@ import { chatAttachmentUrlPath, type EnvironmentId } from '@workspace/contracts'
 import { confirmedEnvironmentOrigin } from '@/lib/environments/state/domain'
 import { serverEndpoint } from '@/lib/client'
 import { createClientInvariantError } from '@/lib/structured-errors'
-import type { ChatInputAttachment } from '../utils/attachment-draft'
+import type { ChatInputAttachment } from '../utils/attachments/attachment-draft'
 import { removeDraftAttachment, uploadDraftAttachment } from './attachment-uploads'
 
 export async function cloneStashAttachments(

@@ -19,7 +19,7 @@ import { useChatTransport } from '@/features/chat/hooks/use-chat-transport'
 import { selectChatSidebarSessionsForProject } from '@workspace/client-core/chat/selectors'
 import { ChatPanelHeader } from './chat-panel-header'
 import { ChatPanelStatus } from './chat-panel-status'
-import { ChatDraftView } from './chat-draft-view'
+import { ChatDraftView } from './draft/chat-draft-view'
 import { ChatView } from './chat-view'
 
 export const ChatSidePanelContent = memo(({ rootPath }: { rootPath: string }) => {

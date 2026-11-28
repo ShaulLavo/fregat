@@ -1,6 +1,6 @@
 import { type ReactNode } from 'react'
 
-import { useOpenCheckpointDiffDocument } from '@/features/chat/hooks/use-open-checkpoint-diff-document'
+import { useOpenCheckpointDiffDocument } from '@/features/chat/hooks/timeline/use-open-checkpoint-diff-document'
 import {
   ChatTimelineActionsContext,
   type ChatTimelineActions,

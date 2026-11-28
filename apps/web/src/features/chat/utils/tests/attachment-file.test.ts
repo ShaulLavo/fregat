@@ -17,7 +17,11 @@ import { TEST_ENVIRONMENT_ID } from '../../../../../test/factories/chat'
 import { QueryClient } from '@tanstack/react-query'
 import { chatAttachmentSchema, attachmentUploadTicketSchema } from '@workspace/contracts'
 import * as v from 'valibot'
-import { acquireAttachmentText, attachmentFileUrl, attachmentTextOptions } from '../attachment-file'
+import {
+  acquireAttachmentText,
+  attachmentFileUrl,
+  attachmentTextOptions,
+} from '../attachments/attachment-file'
 import { expect, test } from '../../../../../test/fixtures'
 import { directInProcessFetcher } from '../../../../../test/client'
 

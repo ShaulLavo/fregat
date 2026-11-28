@@ -17,13 +17,13 @@ import * as v from 'valibot'
 
 import type { OptimisticChatMessage } from '@/features/chat/state/chat-message-intents'
 import type { ChatTurnDiffSummary } from '@workspace/client-core/chat/types'
-import { isPinnedWorkLogEntry } from '@/features/chat/utils/activity-visibility'
+import { isPinnedWorkLogEntry } from '@/features/chat/utils/activity/activity-visibility'
 import {
   chatTimelineItemEstimate,
   chatTimelineItems,
   timelineRowPath,
   type ChatTimelineItem,
-} from '@/features/chat/utils/timeline-items'
+} from '@/features/chat/utils/activity/timeline-items'
 
 describe('chat timeline items', () => {
   it('keeps the stopped fold label after Continue starts another turn', () => {

@@ -13,8 +13,8 @@ import {
 } from '@singapore-editor/core/editor'
 import { commands } from 'vitest/browser'
 import * as v from 'valibot'
-import { ChatFilePreview } from '@/features/chat/components/chat-file-preview'
-import { attachmentTextOptions } from '@/features/chat/utils/attachment-file'
+import { ChatFilePreview } from '@/features/chat/components/attachments/chat-file-preview'
+import { attachmentTextOptions } from '@/features/chat/utils/attachments/attachment-file'
 import { getClient, serverEndpoint } from '@/lib/client'
 import {
   attachmentPreviewMutationOptions,

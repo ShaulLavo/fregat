@@ -4,7 +4,7 @@ import {
   markdownQuote,
   planCommentQuote,
   planSourceLineOffset,
-} from '@/features/chat/utils/plan-comment'
+} from '@/features/chat/utils/requests/plan-comment'
 
 const plan = [
   '# Plan',

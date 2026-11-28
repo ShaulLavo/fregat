@@ -4,8 +4,8 @@ import {
   prependReviewComments,
 } from '@workspace/client-core/chat/review-comments'
 
-import { findingComment, reviewSummary } from '@/features/chat/utils/review-findings'
-import { diffQuoteLines } from '@/features/chat/utils/review-source'
+import { findingComment, reviewSummary } from '@/features/chat/utils/requests/review-findings'
+import { diffQuoteLines } from '@/features/chat/utils/requests/review-source'
 import { expect, test } from '../../../../../test/fixtures'
 
 const finding = {

@@ -1,9 +1,12 @@
 import { MAX_TURN_MESSAGE_CHARS } from '@workspace/contracts'
 import { expect, test } from '../../../../../test/fixtures'
-import { markdownImageSource } from '@/features/chat/utils/markdown-images'
-import { codexFileCitationsMarkdown } from '@/features/chat/utils/codex-file-citations'
-import { chatSubmissionValidation } from '@/features/chat/utils/submission-validation'
-import { promptHistoryEntries, stepPromptHistory } from '@/features/chat/utils/prompt-history'
+import { markdownImageSource } from '@/features/chat/utils/markdown/markdown-images'
+import { codexFileCitationsMarkdown } from '@/features/chat/utils/markdown/codex-file-citations'
+import { chatSubmissionValidation } from '@/features/chat/utils/composer/submission-validation'
+import {
+  promptHistoryEntries,
+  stepPromptHistory,
+} from '@/features/chat/utils/composer/prompt-history'
 
 test('workspace images resolve within the workspace and remote files never become local reads', () => {
   expect(markdownImageSource('./assets/shot.png', '/work/project', 'https://host', 'project')).toBe(

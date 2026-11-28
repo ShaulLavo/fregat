@@ -6,7 +6,10 @@ import {
   shouldAutoExpandChangedFiles,
   summarizeChangedFileScopes,
 } from '@/features/chat/utils/changed-files-presentation'
-import { buildChatTurnDiffTree, type ChatTurnDiffFile } from '@/features/chat/utils/turn-diff-tree'
+import {
+  buildChatTurnDiffTree,
+  type ChatTurnDiffFile,
+} from '@/features/chat/utils/activity/turn-diff-tree'
 
 function file(path: string, additions = 1, deletions = 0): ChatTurnDiffFile {
   return { additions, deletions, kind: 'modified', path }

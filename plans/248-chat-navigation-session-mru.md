@@ -31,10 +31,10 @@ Move by transcript line, page or message, jump to its start and switch or create
 ## Existing implementation
 
 [Chat command metadata](../packages/client-core/src/commands/chat.ts) has transcript page
-commands, jump-to-latest, and rail navigation. [MessagesTimeline](../apps/web/src/features/chat/components/messages-timeline.tsx)
-owns virtualization. [Timeline scroll reducer](../apps/web/src/features/chat/utils/timeline-scroll-anchoring.ts)
+commands, jump-to-latest, and rail navigation. [MessagesTimeline](../apps/web/src/features/chat/components/timeline/messages-timeline.tsx)
+owns virtualization. [Timeline scroll reducer](../apps/web/src/features/chat/utils/activity/timeline-scroll-anchoring.ts)
 already has `user-navigated`, free-scrolling, and explicit end following.
-[Timeline reveal](../apps/web/src/features/chat/hooks/use-timeline-reveal.ts) resolves stable row
+[Timeline reveal](../apps/web/src/features/chat/hooks/timeline/use-timeline-reveal.ts) resolves stable row
 IDs and opens folds. [Session rail store](../apps/web/src/features/chat-mode/state/session-rail-store.ts)
 and [rail model](../packages/client-core/src/chat/rail/model.ts) supply grouped
 sessions. `useChatTimelineActions` currently exposes review/retry actions, not scroll actions.

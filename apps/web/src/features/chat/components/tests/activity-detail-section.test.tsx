@@ -1,6 +1,6 @@
 import { screen, within } from '@testing-library/react'
 
-import { ActivityDetailSection } from '@/features/chat/components/activity-detail-section'
+import { ActivityDetailSection } from '@/features/chat/components/activity/activity-detail-section'
 import { TestEditorStateProvider } from '../../../../../test/factories/editor-state-provider'
 import { expect, test } from '../../../../../test/fixtures'
 import { renderWithProviders } from '../../../../../test/render'

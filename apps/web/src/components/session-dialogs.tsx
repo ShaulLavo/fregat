@@ -1,5 +1,5 @@
-import { SessionDeleteDialog } from '@/features/chat-mode/components/session-delete-dialog'
-import { SessionSnoozeDialog } from '@/features/chat-mode/components/session-snooze-dialog'
+import { SessionDeleteDialog } from '@/features/chat-mode/components/sessions/session-delete-dialog'
+import { SessionSnoozeDialog } from '@/features/chat-mode/components/sessions/session-snooze-dialog'
 import { WorktreeManager } from '@/features/chat-mode/components/worktree-manager'
 
 /**

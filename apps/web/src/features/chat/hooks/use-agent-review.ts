@@ -5,7 +5,7 @@ import { toast } from 'sonner'
 
 import { requestAgentReview } from '@/features/chat/transport/agent-review'
 import { chatMutationKeys } from '@/features/chat/utils/mutation-keys'
-import { findingComment, reviewSummary } from '@/features/chat/utils/review-findings'
+import { findingComment, reviewSummary } from '@/features/chat/utils/requests/review-findings'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { errorMessage } from '@/lib/error-message'
 import { fileSnapshotQueryOptions } from '@/lib/file-snapshot-query-cache'

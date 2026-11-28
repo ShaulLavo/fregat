@@ -42,7 +42,7 @@ await build({
           ) +
           `
 import { agentConversation } from '../test/factories/chat-agents';
-import { chatTimelineItems } from '@/features/chat/utils/timeline-items';
+import { chatTimelineItems } from '@/features/chat/utils/activity/timeline-items';
 import { ChatProofWorkspace } from '../test/factories/chat-proof-workspace';
 window.chatParityProof = {
   agents(running) {

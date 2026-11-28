@@ -10,7 +10,7 @@ With several agents running, a finished unread session or a session waiting for 
 
 ## Current evidence
 
-At Fregat `46e47cb7105da5b74dae4b76fc08033f2d6e5dfb`, [SessionRow](../apps/web/src/features/chat-mode/components/session-row.tsx) uses `ListRow`, an attention dot, unread text weight, and chips. The full row has no working-state recession. [SessionAttentionIndicator](../apps/web/src/features/chat-mode/components/session-attention-indicator.tsx) already labels approval, input, failure, working, monitoring, sleeping, and ready states.
+At Fregat `46e47cb7105da5b74dae4b76fc08033f2d6e5dfb`, [SessionRow](../apps/web/src/features/chat-mode/components/sessions/session-row.tsx) uses `ListRow`, an attention dot, unread text weight, and chips. The full row has no working-state recession. [SessionAttentionIndicator](../apps/web/src/features/chat-mode/components/sessions/session-attention-indicator.tsx) already labels approval, input, failure, working, monitoring, sleeping, and ready states.
 
 The [rail model](../packages/client-core/src/chat/rail/model.ts) supplies `status`, `attentionReason`, `hasError`, `unread`, and `stale`. Its status comes from [sessionRailStatus](../packages/contracts/src/session-notices.ts), which already prioritizes approval and user input. [server sessionAttention](../apps/server/src/orchestration/utils/session-attention.ts) gives input and approvals priority over active runtime. Reuse that projection. Do not infer attention from snippet text, DOM activity, or whether the local socket is currently streaming.
 

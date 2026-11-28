@@ -128,7 +128,7 @@
   {
     "from": "chat-mode",
     "to": "chat",
-    "module": "features/chat/components/chat-draft-view.tsx",
+    "module": "features/chat/components/draft/chat-draft-view.tsx",
     "reason": "couple: Chat mode and chat share one session lifecycle through ChatDraftView; merge their ownership in a later pass."
   },
   {
@@ -140,19 +140,19 @@
   {
     "from": "chat-mode",
     "to": "chat",
-    "module": "features/chat/components/context-usage-ring.tsx",
+    "module": "features/chat/components/models/context-usage-ring.tsx",
     "reason": "couple: Chat mode and chat share one session lifecycle through ContextUsageRing; merge their ownership in a later pass."
   },
   {
     "from": "chat-mode",
     "to": "chat",
-    "module": "features/chat/components/session-controls.tsx",
+    "module": "features/chat/components/session/session-controls.tsx",
     "reason": "couple: the stage header shows the chat session's live controls (review, background tasks, goal, schedules, tools), like ContextUsageRing; merge their ownership in a later pass."
   },
   {
     "from": "chat-mode",
     "to": "chat",
-    "module": "features/chat/components/session-agent-chip.tsx",
+    "module": "features/chat/components/session/session-agent-chip.tsx",
     "reason": "couple: the stage header names the agent the chat session runs as, like ContextUsageRing; merge their ownership in a later pass."
   },
   {
@@ -170,7 +170,7 @@
   {
     "from": "chat-mode",
     "to": "chat",
-    "module": "features/chat/hooks/use-session-diff-scope.ts",
+    "module": "features/chat/hooks/timeline/use-session-diff-scope.ts",
     "reason": "couple: Chat mode and chat share one session lifecycle through useSessionDiffScope; merge their ownership in a later pass."
   },
   {
@@ -368,7 +368,7 @@
   {
     "from": "command-palette",
     "to": "chat-mode",
-    "module": "features/chat-mode/components/session-attention-indicator.tsx",
+    "module": "features/chat-mode/components/sessions/session-attention-indicator.tsx",
     "reason": "owner: The palette assembles commands and search results across features; this module supplies SessionAttentionIndicator."
   },
   {
@@ -626,7 +626,7 @@
   {
     "from": "phone",
     "to": "chat",
-    "module": "features/chat/hooks/use-session-diff-scope.ts",
+    "module": "features/chat/hooks/timeline/use-session-diff-scope.ts",
     "reason": "owner: the phone shell composes its screens from the real chat, git and editor features, not copies of them."
   },
   {
@@ -644,19 +644,19 @@
   {
     "from": "phone",
     "to": "chat-mode",
-    "module": "features/chat-mode/components/session-attention-indicator.tsx",
+    "module": "features/chat-mode/components/sessions/session-attention-indicator.tsx",
     "reason": "owner: the phone shell composes its screens from the real chat, git and editor features, not copies of them."
   },
   {
     "from": "phone",
     "to": "chat-mode",
-    "module": "features/chat-mode/components/session-rail.tsx",
+    "module": "features/chat-mode/components/sessions/session-rail.tsx",
     "reason": "owner: the phone shell composes its screens from the real chat, git and editor features, not copies of them."
   },
   {
     "from": "phone",
     "to": "chat-mode",
-    "module": "features/chat-mode/components/session-terminal.tsx",
+    "module": "features/chat-mode/components/sessions/session-terminal.tsx",
     "reason": "owner: the phone shell composes its screens from the real chat, git and editor features, not copies of them."
   },
   {
@@ -818,13 +818,13 @@
   {
     "from": "terminal",
     "to": "chat",
-    "module": "features/chat/hooks/use-open-file-reference.ts",
+    "module": "features/chat/hooks/timeline/use-open-file-reference.ts",
     "reason": "shared → lib: useOpenFileReference is reused by terminal outside chat; move this shared behavior with its consumers."
   },
   {
     "from": "terminal",
     "to": "chat",
-    "module": "features/chat/utils/markdown-file-links.ts",
+    "module": "features/chat/utils/markdown/markdown-file-links.ts",
     "reason": "shared → lib: resolveInlineCodeFileReference, type MarkdownFileReference is reused by terminal outside chat; move this shared behavior with its consumers."
   },
   {
@@ -842,7 +842,7 @@
   {
     "from": "workbench",
     "to": "chat",
-    "module": "features/chat/utils/project-qualifiers.ts",
+    "module": "features/chat/utils/projects/project-qualifiers.ts",
     "reason": "owner: The workbench composes feature panes and their commands; this module supplies projectQualifiers."
   },
   {

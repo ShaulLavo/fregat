@@ -1,6 +1,6 @@
 import { useActiveChatProjection } from '@/features/chat/hooks/use-active-projection'
 import { notifyChatCommandError } from '@/features/chat/notify-command-error'
-import { chatSubmissionValidation } from '@/features/chat/utils/submission-validation'
+import { chatSubmissionValidation } from '@/features/chat/utils/composer/submission-validation'
 import type {
   OrchestrationMessage,
   OrchestrationProposedPlan,
@@ -17,7 +17,7 @@ import {
 } from '@workspace/client-core/chat/commands'
 import { replayAfterDispatch } from '@/features/chat/utils/command-dispatch'
 import { scheduleSessionProjectionSyncAfterDispatch } from '@/features/chat/utils/command-sync'
-import { chatInputUploadAttachments } from '@/features/chat/utils/input-attachments'
+import { chatInputUploadAttachments } from '@/features/chat/utils/composer/input-attachments'
 import {
   actionableProposedPlan,
   planImplementationPrompt,

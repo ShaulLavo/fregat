@@ -1,12 +1,12 @@
 import { afterEach } from 'vitest'
 
 import { expect, test } from '../../../../../test/fixtures'
-import { MAX_COMPRESSIBLE_SOURCE_BYTES } from '@/features/chat/utils/input-attachment-limits'
+import { MAX_COMPRESSIBLE_SOURCE_BYTES } from '@/features/chat/utils/composer/input-attachment-limits'
 import {
   compressImageToByteLimit,
   MAX_IMAGE_DIMENSION,
   scaledImageDimensions,
-} from '@/features/chat/utils/image-compression'
+} from '@/features/chat/utils/attachments/image-compression'
 import { createClientInvariantError } from '@/lib/structured-errors'
 
 // The node project has no canvas and no codecs, so the encode ladder is only

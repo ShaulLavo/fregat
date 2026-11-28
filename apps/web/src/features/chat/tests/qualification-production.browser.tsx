@@ -9,7 +9,7 @@ import { treeSitterMarkdownAssets as assets } from '@workspace/markdown/utils/tr
 
 import { MarkdownPreviewPane } from '@/features/workbench/components/markdown-preview-pane'
 import { createMarkdownScrollSync } from '@/features/workbench/state/markdown-scroll-sync'
-import { chatMarkdownQueryOptions } from '@/features/chat/state/markdown-session'
+import { chatMarkdownQueryOptions } from '@/features/chat/state/markdown/markdown-session'
 import { chatMarkdownQueryKeys } from '@/features/chat/utils/query-keys'
 import { chatMutationKeys } from '@/features/chat/utils/mutation-keys'
 import { resourceQueryClient } from '@/lib/resources/state/query-client'

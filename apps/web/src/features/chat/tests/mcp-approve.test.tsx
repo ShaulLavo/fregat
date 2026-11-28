@@ -5,7 +5,7 @@ import type { ProviderMcpServer, ScopedSessionRef } from '@workspace/contracts'
 import { http, HttpResponse } from 'msw'
 import { server as requests } from '../../../../test/msw/server'
 
-import { SessionMcpList } from '@/features/chat/components/session-mcp-list'
+import { SessionMcpList } from '@/features/chat/components/session/session-mcp-list'
 import { useSessionMcp } from '@/features/chat/hooks/use-session-mcp'
 import { sessionToolKeys } from '@/features/chat/utils/query-keys'
 import { expect, test } from '../../../../test/fixtures'

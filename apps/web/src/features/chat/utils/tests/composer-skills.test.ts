@@ -12,7 +12,7 @@ import {
   composerSkillReplacement,
   fetchProviderCommandCatalog,
   providerCommandCatalogQueryOptions,
-} from '@/features/chat/utils/composer-skills'
+} from '@/features/chat/utils/composer/composer-skills'
 import { providerCommandCatalogKeys } from '@/features/chat/utils/query-keys'
 
 /**

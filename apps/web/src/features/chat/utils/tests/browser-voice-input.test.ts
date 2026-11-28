@@ -1,7 +1,7 @@
 import { afterEach, vi } from 'vitest'
 import { expect, test } from '../../../../../test/fixtures'
 import { createSpeechRecognitionFixture } from '../../../../../test/factories/speech-recognition'
-import { BrowserVoiceInput } from '../browser-voice-input'
+import { BrowserVoiceInput } from '../attachments/browser-voice-input'
 
 const owned: BrowserVoiceInput[] = []
 afterEach(() => {

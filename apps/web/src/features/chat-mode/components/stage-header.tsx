@@ -1,13 +1,13 @@
 import { Spinner } from '@workspace/ui/components/spinner'
 import { useSettingValue } from '@/hooks/use-setting-value'
-import { SessionTitleStatus } from '@/features/chat-mode/components/session-title-status'
+import { SessionTitleStatus } from '@/features/chat-mode/components/sessions/session-title-status'
 import { WorktreeChip } from '@/features/chat-mode/components/worktree-chip'
-import { SessionAttentionIndicator } from '@/features/chat-mode/components/session-attention-indicator'
+import { SessionAttentionIndicator } from '@/features/chat-mode/components/sessions/session-attention-indicator'
 import { CaretRightIcon } from '@phosphor-icons/react'
 
-import { SessionControls } from '@/features/chat/components/session-controls'
-import { SessionAgentChip } from '@/features/chat/components/session-agent-chip'
-import { ContextUsageRing } from '@/features/chat/components/context-usage-ring'
+import { SessionControls } from '@/features/chat/components/session/session-controls'
+import { SessionAgentChip } from '@/features/chat/components/session/session-agent-chip'
+import { ContextUsageRing } from '@/features/chat/components/models/context-usage-ring'
 import type { ContextUsage } from '@workspace/client-core/chat/context-usage'
 import {
   sessionStatusLabel,

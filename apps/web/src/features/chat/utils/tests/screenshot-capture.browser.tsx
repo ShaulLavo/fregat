@@ -1,6 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest'
 
-import { captureScreenshot, screenCaptureSupported } from '@/features/chat/utils/screenshot-capture'
+import {
+  captureScreenshot,
+  screenCaptureSupported,
+} from '@/features/chat/utils/attachments/screenshot-capture'
 
 afterEach(() => {
   vi.restoreAllMocks()

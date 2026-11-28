@@ -1,6 +1,6 @@
 import { RenderErrorBoundary } from '@workspace/ui/patterns/render-error-boundary'
 
-import { SessionRail } from '@/features/chat-mode/components/session-rail'
+import { SessionRail } from '@/features/chat-mode/components/sessions/session-rail'
 import { Header } from '@/features/phone/components/header'
 import { SettingsButton } from '@/features/phone/components/settings-button'
 import { preloadSession } from '@/features/phone/utils/preload-session'

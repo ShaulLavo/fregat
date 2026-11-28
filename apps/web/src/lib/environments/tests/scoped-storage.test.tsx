@@ -1,5 +1,5 @@
 import { testWorkspaceAddress } from '../../../../test/factories/workspace-address'
-import { stashMessage } from '@/features/chat/utils/stash-message'
+import { stashMessage } from '@/features/chat/utils/composer/stash-message'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { testTabContents } from '../../../../test/factories/document-targets'
 import { healthDescriptorSchema, environmentIdSchema } from '@workspace/contracts'
@@ -40,7 +40,7 @@ import {
   resetChatInputDraftStore,
   useChatInputDraftStore,
 } from '@/features/chat/state/chat-input-draft-store'
-import { readPersistedChatInputDrafts } from '@/features/chat/utils/draft-storage'
+import { readPersistedChatInputDrafts } from '@/features/chat/utils/composer/draft-storage'
 
 const a = environmentScopedStorage(
   v.parse(environmentIdSchema, 'acb59787-a2a8-4a00-9aee-aa242be93d01'),

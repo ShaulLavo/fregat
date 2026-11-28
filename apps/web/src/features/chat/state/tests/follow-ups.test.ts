@@ -24,7 +24,7 @@ import { restoreFollowUps } from '../restore-follow-ups'
 import { messageSubmission } from '../submit-message'
 import { sendFollowUp } from '../send-follow-up'
 import { unsupportedChatTransport } from '../../../../../test/factories/chat-transport'
-import { followUpDue } from '../../utils/follow-up-policy'
+import { followUpDue } from '../../utils/composer/follow-up-policy'
 import {
   extractReviewComments,
   prependReviewComments,

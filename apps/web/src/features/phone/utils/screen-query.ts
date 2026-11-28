@@ -1,7 +1,7 @@
 import { queryOptions } from '@tanstack/react-query'
 import type { ComponentType } from 'react'
 
-import type { useSessionDiffScope } from '@/features/chat/hooks/use-session-diff-scope'
+import type { useSessionDiffScope } from '@/features/chat/hooks/timeline/use-session-diff-scope'
 import type { PhoneLevel } from '@/features/phone/utils/level'
 import { phoneQueryKeys } from '@/features/phone/utils/query-keys'
 

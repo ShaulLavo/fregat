@@ -27,7 +27,7 @@ import {
   type ChatModeSession,
 } from '@/features/chat-mode/providers/session-context'
 import { ChatRailOrderProvider } from '@/features/chat-mode/providers/rail-order-provider'
-import { SessionRail } from '@/features/chat-mode/components/session-rail'
+import { SessionRail } from '@/features/chat-mode/components/sessions/session-rail'
 import { ProjectDeleteDialog } from '@/features/chat-mode/components/project-delete-dialog'
 import { ProjectRenameDialog } from '@/features/chat-mode/components/project-rename-dialog'
 import { StageHeader } from '@/features/chat-mode/components/stage-header'

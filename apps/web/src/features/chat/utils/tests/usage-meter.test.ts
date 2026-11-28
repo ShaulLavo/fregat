@@ -1,7 +1,7 @@
 import type { ProviderUsageWindow } from '@workspace/contracts'
 
 import { expect, test } from '../../../../../test/fixtures'
-import { tightestUsageWindow, usageWindowTone } from '@/features/chat/utils/usage-meter'
+import { tightestUsageWindow, usageWindowTone } from '@/features/chat/utils/models/usage-meter'
 
 function usageWindow(overrides: Partial<ProviderUsageWindow>): ProviderUsageWindow {
   return {

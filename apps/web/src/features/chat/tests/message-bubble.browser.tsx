@@ -15,7 +15,7 @@ import {
   type ChatTimelineActions,
 } from '@/features/chat/providers/timeline-actions-context'
 import type { ChatTurnDiffSummary } from '@workspace/client-core/chat/types'
-import { MessageBubble } from '@/features/chat/components/message-bubble'
+import { MessageBubble } from '@/features/chat/components/timeline/message-bubble'
 import { ChatTransportContext } from '@/features/chat/providers/transport-context'
 import { createChatTransport } from '@/features/chat/transport/create-chat-transport'
 import { activeServerOrigin } from '@/lib/client'

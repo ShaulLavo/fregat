@@ -16,7 +16,7 @@ import {
   renderChatWorkspaceContent,
 } from '../../../../../test/factories/markdown'
 import { createObservedInProcessClient } from '../../../../../test/client'
-import { StackFrameLink } from '@/features/chat/components/stack-frame-link'
+import { StackFrameLink } from '@/features/chat/components/activity/stack-frame-link'
 
 test('an absolute path outside the chat workspace opens relative to the server root', async ({
   annotate,

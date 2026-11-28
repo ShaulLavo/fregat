@@ -4,7 +4,7 @@ import {
   chatAttachmentSchema,
   healthDescriptorSchema,
 } from '@workspace/contracts'
-import { attachmentTextOptions } from '@/features/chat/utils/attachment-file'
+import { attachmentTextOptions } from '@/features/chat/utils/attachments/attachment-file'
 import { serverEndpoint } from '@/lib/client'
 import { directInProcessFetcher } from '../../../../test/client'
 import { documentTab } from '@/lib/documents/utils/tabs'

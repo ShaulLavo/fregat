@@ -1,5 +1,5 @@
 import { expect, test } from '../../../../../test/fixtures'
-import { resolveTranscriptCommit, type VoiceDraftSnapshot } from '../voice-draft'
+import { resolveTranscriptCommit, type VoiceDraftSnapshot } from '../composer/voice-draft'
 
 const draft: VoiceDraftSnapshot = {
   ownerKey: 'composer',

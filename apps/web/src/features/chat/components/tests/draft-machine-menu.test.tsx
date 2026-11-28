@@ -2,8 +2,8 @@ import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { vi } from 'vitest'
 
-import { DraftMachineMenu } from '@/features/chat/components/draft-machine-menu'
-import type { DraftMachine } from '@/features/chat/utils/draft-workspace'
+import { DraftMachineMenu } from '@/features/chat/components/draft/draft-machine-menu'
+import type { DraftMachine } from '@/features/chat/utils/composer/draft-workspace'
 import {
   fixtureEnvironmentId,
   TEST_ENVIRONMENT_ID,

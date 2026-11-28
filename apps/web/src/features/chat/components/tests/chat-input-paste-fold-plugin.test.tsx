@@ -3,14 +3,14 @@ import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MAX_CHAT_ATTACHMENTS } from '@workspace/contracts'
 
-import { ChatInputEditor } from '@/features/chat/components/chat-input-editor'
+import { ChatInputEditor } from '@/features/chat/components/composer/chat-input-editor'
 import { ChatInputEditorProvider } from '@/features/chat/providers/composer-editor-provider'
 import { useChatInputDraftStore } from '@/features/chat/state/chat-input-draft-store'
-import { prepareChatInputFile } from '@/features/chat/utils/input-attachments'
+import { prepareChatInputFile } from '@/features/chat/utils/composer/input-attachments'
 import {
   readChatInputText,
   type ChatInputEditorHandle,
-} from '@/features/chat/utils/input-editor-actions'
+} from '@/features/chat/utils/composer/input-editor-actions'
 import { TEST_ENVIRONMENT_ID } from '../../../../../test/factories/chat'
 import { expect, test } from '../../../../../test/fixtures'
 import { renderWithProviders } from '../../../../../test/render'

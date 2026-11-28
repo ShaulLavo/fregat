@@ -1,5 +1,5 @@
 import type { EnvironmentId } from '@workspace/contracts'
-import type { ChatInputAttachment } from '../utils/attachment-draft'
+import type { ChatInputAttachment } from '../utils/attachments/attachment-draft'
 import { createClientInvariantError } from '@/lib/structured-errors'
 import {
   chatInputAttachmentsPreparing,
@@ -12,7 +12,7 @@ import {
   type PromptStashEntry,
 } from './prompt-stash-store'
 import { cloneStashAttachments, releaseStashAttachments } from './stash-attachments'
-import { composedMessageEmpty, stashMessage } from '../utils/stash-message'
+import { composedMessageEmpty, stashMessage } from '../utils/composer/stash-message'
 import { useFollowUpStore } from './follow-up-store'
 import {
   addReviewComment,

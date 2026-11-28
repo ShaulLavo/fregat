@@ -1,7 +1,7 @@
 import { useState, useSyncExternalStore } from 'react'
 import { usePalette } from '@/lib/appearance/hooks/use-palette'
-import { diagramTheme } from '@/features/chat/utils/diagram-theme'
-import { createDiagramFontSource } from '@/features/chat/state/diagram-font'
+import { diagramTheme } from '@/features/chat/utils/markdown/diagram-theme'
+import { createDiagramFontSource } from '@/features/chat/state/markdown/diagram-font'
 
 export function useDiagramTheme() {
   const { resolved } = usePalette()

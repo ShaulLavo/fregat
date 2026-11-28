@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 
-import { checkpointRestoreRoles } from '@/features/chat/utils/checkpoint-restore'
-import type { ChatTimelineItem } from '@/features/chat/utils/timeline-items'
+import { checkpointRestoreRoles } from '@/features/chat/utils/requests/checkpoint-restore'
+import type { ChatTimelineItem } from '@/features/chat/utils/activity/timeline-items'
 
 const items = [
   { id: 'row-1', type: 'message', message: { id: 'm1' } },

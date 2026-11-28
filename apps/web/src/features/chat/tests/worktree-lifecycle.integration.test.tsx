@@ -9,7 +9,7 @@ import { useChatInputDraftStore } from '@/features/chat/state/chat-input-draft-s
 import { useChatProjectionStore } from '@/features/chat/state/chat-projection-store'
 import { WorktreeManager } from '@/features/chat-mode/components/worktree-manager'
 import { useWorktreeManagerStore } from '@/features/chat-mode/state/worktree-manager-store'
-import { newWorktreeTarget } from '@/features/chat/utils/worktree-target'
+import { newWorktreeTarget } from '@/features/chat/utils/projects/worktree-target'
 import { stubEditorViewport } from '../../../../test/env/editor-viewport'
 import { createWorktreeLifecycleHarness } from '../../../../test/factories/worktree-lifecycle'
 import { renderRailHarness } from '../../../../test/factories/rail-harness'

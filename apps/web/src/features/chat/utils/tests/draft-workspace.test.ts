@@ -6,7 +6,7 @@ import {
   draftCanChangeMachine,
   draftWorktreeChoices,
   workspaceChoiceLabel,
-} from '@/features/chat/utils/draft-workspace'
+} from '@/features/chat/utils/composer/draft-workspace'
 import { chatWorktree, TEST_PROJECT_ID } from '../../../../../test/factories/chat'
 
 describe('draft workspace', () => {

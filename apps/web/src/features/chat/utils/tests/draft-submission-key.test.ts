@@ -6,7 +6,7 @@ import {
   TEST_WORKTREE_ID,
   sessionShell,
 } from '../../../../../test/factories/chat'
-import { draftSubmissionKey } from '../draft-submission-key'
+import { draftSubmissionKey } from '../composer/draft-submission-key'
 
 const input: Parameters<typeof draftSubmissionKey>[0] = {
   agent: null,

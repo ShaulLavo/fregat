@@ -1,6 +1,6 @@
 import { useShellStore } from '@/lib/shell/state/store'
 import { useEditorWorkspaceState } from '@/features/editor/state/workspace-state'
-import { useSessionDiffScope } from '@/features/chat/hooks/use-session-diff-scope'
+import { useSessionDiffScope } from '@/features/chat/hooks/timeline/use-session-diff-scope'
 import { useSessionCheckoutRefresh } from '@/features/chat-mode/hooks/use-session-checkout-refresh'
 import { useSessionSelectionStore } from '@/features/chat-mode/state/session-selection-store'
 import { Frame } from '@/features/phone/components/frame'

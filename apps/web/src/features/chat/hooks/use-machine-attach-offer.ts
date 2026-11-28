@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { machineLocalOptions } from '@/features/chat/utils/machine-local-query'
+import { machineLocalOptions } from '@/features/chat/utils/projects/machine-local-query'
 import { originForQueryClient } from '@/lib/environments/state/query-clients'
 import { useEnvironmentsStore } from '@/lib/environments/state/store'
 

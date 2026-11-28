@@ -10,7 +10,7 @@ import {
   signOutProvider,
   startProviderLogin,
   fetchProviderLoginAttempt,
-} from '@/features/chat/utils/provider-auth-query'
+} from '@/features/chat/utils/models/provider-auth-query'
 
 /**
  * Every route below is driven through the real client against the real server.

@@ -6,14 +6,14 @@ import * as v from 'valibot'
 import { appUsageCollector } from 'server/testing'
 
 import { expect, test } from '../../../../test/fixtures'
-import { useProviderUsage } from '@/features/chat/hooks/use-provider-usage'
+import { useProviderUsage } from '@/features/chat/hooks/models/use-provider-usage'
 import { accountUsageFixture } from '../../../../test/factories/account-usage'
 import { UsageObservationFixtureAdapter } from '../../../../test/factories/usage'
 import { renderHookWithProviders, renderWithProviders } from '../../../../test/render'
 import { TranscriptCoverage } from '@/features/settings/components/transcript-coverage'
 import { usageSourceLabel } from '@/features/settings/utils/usage-source-label'
 import { ProviderAccountUsageDetails } from '@/components/provider-account-usage-details'
-import { composerUsageReadout } from '@/features/chat/utils/usage-meter'
+import { composerUsageReadout } from '@/features/chat/utils/models/usage-meter'
 import {
   accountsUsageFor,
   observedUsageLabel,

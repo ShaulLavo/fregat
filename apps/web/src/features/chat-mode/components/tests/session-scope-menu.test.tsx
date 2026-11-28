@@ -1,7 +1,7 @@
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
-import { SessionMachineMenu } from '@/features/chat-mode/components/session-machine-menu'
+import { SessionMachineMenu } from '@/features/chat-mode/components/sessions/session-machine-menu'
 import { currentRailEnvironments } from '@/features/chat-mode/state/rail-environments'
 import { useSessionRailStore } from '@/features/chat-mode/state/session-rail-store'
 import { sessionRailModel } from '@workspace/client-core/chat/rail/model'

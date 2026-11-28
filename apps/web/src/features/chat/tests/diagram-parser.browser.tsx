@@ -2,10 +2,10 @@ import '@workspace/ui/globals.css'
 import mermaid from 'mermaid'
 import { afterEach, expect, test, vi } from 'vitest'
 import { resourceQueryClient } from '@/lib/resources/state/query-client'
-import { mermaidQueryOptions, setMermaidLoader } from '../state/mermaid'
-import { withIsolatedDiagramClasses } from '../state/diagram-parser'
-import { createDiagramFontSource } from '../state/diagram-font'
-import { mountDiagram } from '../state/diagram-display'
+import { mermaidQueryOptions, setMermaidLoader } from '../state/markdown/mermaid'
+import { withIsolatedDiagramClasses } from '../state/markdown/diagram-parser'
+import { createDiagramFontSource } from '../state/markdown/diagram-font'
+import { mountDiagram } from '../state/markdown/diagram-display'
 
 const theme = { colorMode: 'dark', fontFamily: 'sans-serif', variables: {} } as const
 const request = { fontWaitMs: 3_000, signal: new AbortController().signal }

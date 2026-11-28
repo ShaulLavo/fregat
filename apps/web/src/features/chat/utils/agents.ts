@@ -1,12 +1,12 @@
 import type { ChatAgent, OrchestrationSessionActivity, TurnId } from '@workspace/contracts'
 
-import { chatAgentActivity } from '@/features/chat/utils/agent-activity'
+import { chatAgentActivity } from '@/features/chat/utils/activity/agent-activity'
 import { formatChatElapsed } from '@/features/chat/utils/formatters'
 import {
   chatWorkLogEntries,
   chatWorkLogEntryEquals,
   type ChatWorkLogEntry,
-} from '@/features/chat/utils/work-log'
+} from '@/features/chat/utils/activity/work-log'
 
 export type ChatAgentEntry = {
   agent: ChatAgent

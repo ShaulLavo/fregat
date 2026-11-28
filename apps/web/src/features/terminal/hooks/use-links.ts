@@ -6,7 +6,7 @@ import type { Client } from '@/lib/client'
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
 import { clientLogContext } from '@/lib/environments/state/log-context'
 
-import { useOpenFileReference } from '@/features/chat/hooks/use-open-file-reference'
+import { useOpenFileReference } from '@/features/chat/hooks/timeline/use-open-file-reference'
 import {
   readTerminalSnapshotPathLinks,
   type TerminalSnapshotPathLink,

@@ -4,7 +4,7 @@ import { expect, test as it } from '../../../../../test/fixtures'
 import {
   activityGroupSummary,
   isPinnedWorkLogEntry,
-} from '@/features/chat/utils/activity-visibility'
+} from '@/features/chat/utils/activity/activity-visibility'
 import { workLogEntry } from '../../../../../test/factories/work-log'
 
 describe('chat activity visibility', () => {

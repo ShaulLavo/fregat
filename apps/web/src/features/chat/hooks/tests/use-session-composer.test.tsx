@@ -26,7 +26,7 @@ import {
 } from '../../../../../test/factories/chat'
 import { settingsSnapshot } from '../../../../../test/factories/settings'
 import { unsupportedChatTransport } from '../../../../../test/factories/chat-transport'
-import { useSessionComposer } from '../use-session-composer'
+import { useSessionComposer } from '../composer/use-session-composer'
 import { useFollowUpStore, queuedFollowUps } from '../../state/follow-up-store'
 import {
   resetChatInputDraftStore,
@@ -36,8 +36,8 @@ import {
 import { resetChatMessageIntents } from '../../state/chat-message-intents'
 import { useChatProjectionStore } from '../../state/chat-projection-store'
 import { providerListQueryOptions } from '@/lib/provider-query'
-import { chatInputUploadAttachments } from '../../utils/input-attachments'
-import type { ChatInputSubmitPayload } from '../../utils/composed-message'
+import { chatInputUploadAttachments } from '../../utils/composer/input-attachments'
+import type { ChatInputSubmitPayload } from '../../utils/composer/composed-message'
 
 beforeEach(() => {
   useFollowUpStore.setState({ queues: {} })

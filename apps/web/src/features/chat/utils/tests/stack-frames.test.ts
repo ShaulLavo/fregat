@@ -1,7 +1,7 @@
 import { describe } from 'vitest'
 
 import { expect, test as it } from '../../../../../test/fixtures'
-import { stackFrameSegments, stackFrames } from '@/features/chat/utils/stack-frames'
+import { stackFrameSegments, stackFrames } from '@/features/chat/utils/activity/stack-frames'
 
 // Captured from real runs; only the checkout path was replaced.
 const BUN_TRACE = `1 | function parseConfig(text: string) {

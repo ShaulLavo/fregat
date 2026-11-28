@@ -1,5 +1,5 @@
 import type { ChatInputAttachment, ChatInputDraftTarget } from './chat-input-draft-store'
-import { prepareChatInputFile } from '../utils/input-attachments'
+import { prepareChatInputFile } from '../utils/composer/input-attachments'
 import { uploadDraftAttachment, removeDraftAttachment } from './attachment-uploads'
 import { errorMessage } from '@/lib/error-message'
 

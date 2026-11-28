@@ -1,8 +1,8 @@
-import { pathSegments } from '@/features/chat/utils/path-segments'
+import { pathSegments } from '@/features/chat/utils/markdown/path-segments'
 import {
   summarizeChatTurnDiffStats,
   type ChatTurnDiffFile,
-} from '@/features/chat/utils/turn-diff-tree'
+} from '@/features/chat/utils/activity/turn-diff-tree'
 
 /**
  * A turn that touched a handful of files and a couple of hundred lines is worth

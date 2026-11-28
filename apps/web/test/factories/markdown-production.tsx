@@ -7,7 +7,7 @@ import { useLayoutEffect } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 
-import { AssistantMarkdown } from '@/features/chat/components/assistant-markdown'
+import { AssistantMarkdown } from '@/features/chat/components/markdown/assistant-markdown'
 import { ChatWorkspaceRootContext } from '@/features/chat/providers/workspace-root-context'
 import { createClientInvariantError } from '@/lib/structured-errors'
 import type {

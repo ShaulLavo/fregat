@@ -1,4 +1,4 @@
-import type { BrowserSpeechRecognition } from '../../src/features/chat/utils/speech-recognition'
+import type { BrowserSpeechRecognition } from '../../src/features/chat/utils/attachments/speech-recognition'
 
 /** External browser API fixture, also injected into the live composer scenario. */
 export function createSpeechRecognitionFixture() {

@@ -8,14 +8,14 @@ import { writeWorkspaceCacheEntry } from '@/lib/workspace-cache-storage'
 import {
   chatTimelineItemEstimate,
   type ChatTimelineItem,
-} from '@/features/chat/utils/timeline-items'
+} from '@/features/chat/utils/activity/timeline-items'
 import {
   initialTimelineScrollState,
   resolveTimelineAnchorItemId,
   type TimelineScrollState,
   TIMELINE_TOP_INSET_PX,
   TIMELINE_COMPOSER_INSET_PX,
-} from '@/features/chat/utils/timeline-scroll-anchoring'
+} from '@/features/chat/utils/activity/timeline-scroll-anchoring'
 
 const KEY = 'chat.timeline-view.v1'
 const MAX_BYTES = 65_536

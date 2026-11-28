@@ -7,7 +7,7 @@ import {
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
-import { ModelOptionsMenu } from '@/features/chat/components/model-options-menu'
+import { ModelOptionsMenu } from '@/features/chat/components/models/model-options-menu'
 import { providerListQueryOptions } from '@/lib/provider-query'
 import { ChatModelPickerProvider } from '@/features/chat/providers/model-picker-provider'
 import {

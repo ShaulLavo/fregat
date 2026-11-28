@@ -1,4 +1,4 @@
-import { SessionAttentionIndicator } from '@/features/chat-mode/components/session-attention-indicator'
+import { SessionAttentionIndicator } from '@/features/chat-mode/components/sessions/session-attention-indicator'
 import { ScopeChip } from '@/features/command-palette/components/scope-chip'
 import { GitBranchIcon } from '@phosphor-icons/react'
 import { CommandItem, CommandShortcut } from '@workspace/ui/components/command'

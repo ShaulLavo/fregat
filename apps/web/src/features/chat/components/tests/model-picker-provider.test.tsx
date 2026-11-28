@@ -8,7 +8,7 @@ import {
   type ProviderModelOption,
 } from '@workspace/client-core/chat/providers/models'
 import { ChatModelPickerProvider } from '../../providers/model-picker-provider'
-import { useModelPicker } from '../../hooks/use-model-picker'
+import { useModelPicker } from '../../hooks/models/use-model-picker'
 import {
   resetChatInputDraftStore,
   useChatInputDraftStore,

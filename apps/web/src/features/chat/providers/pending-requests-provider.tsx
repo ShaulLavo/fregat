@@ -24,7 +24,7 @@ import {
 import {
   pendingRequestResponse,
   type PendingRequestMutation,
-} from '@/features/chat/utils/pending-request-response'
+} from '@/features/chat/utils/requests/pending-request-response'
 import { errorMessage } from '@/lib/error-message'
 
 const NO_ACTIVITIES: readonly OrchestrationSessionActivity[] = []

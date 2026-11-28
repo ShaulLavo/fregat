@@ -14,13 +14,16 @@ import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { chatAttachmentSchema } from '@workspace/contracts'
 import * as v from 'valibot'
-import { ChatFilePreview } from '../chat-file-preview'
+import { ChatFilePreview } from '../attachments/chat-file-preview'
 import {
   attachmentFileUrl,
   attachmentTextOptions,
   canPreviewAttachmentText,
-} from '../../utils/attachment-file'
-import { chatAttachmentImages, unrenderableChatAttachments } from '../../utils/attachment-image'
+} from '../../utils/attachments/attachment-file'
+import {
+  chatAttachmentImages,
+  unrenderableChatAttachments,
+} from '../../utils/attachments/attachment-image'
 import { expect, test } from '../../../../../test/fixtures'
 import { createTestQueryClient } from '../../../../../test/providers'
 import { renderWithProviders } from '../../../../../test/render'

@@ -2,7 +2,7 @@ import { expect, test } from '../../../../../test/fixtures'
 import {
   markdownServerFilePath,
   markdownWorkspaceFilePath,
-} from '@/features/chat/utils/markdown-workspace-path'
+} from '@/features/chat/utils/markdown/markdown-workspace-path'
 
 test('a file under the server root maps relative to it, whatever workspace the chat is in', () => {
   const root = '/work/projects/platform'
