@@ -1,15 +1,65 @@
-import { lstat, mkdir, readFile, realpath, rm, rmdir } from 'node:fs/promises'
+import { lstat, mkdir, readdir, readFile, realpath, rm, rmdir } from 'node:fs/promises'
 import path from 'node:path'
+import { worktreeIdSchema } from '@workspace/contracts'
 import * as v from 'valibot'
 import { writeFileAtomic } from '../../fs/atomic-write'
 import { fsyncPath } from '../../fs/fsync'
+import { tryFileLock, type FileLock } from '../../system/file-lock'
 import { renameExclusive } from './rename-exclusive'
 import { gitWorktreeErrors } from './worktree-errors'
 import { maybeStat } from './worktree-paths'
 
 const claimSchema = v.object({ token: v.pipe(v.string(), v.uuid()), directory: v.string() })
 type Claim = v.InferOutput<typeof claimSchema>
-export type CheckoutReservation = Claim & { index: string }
+export type CheckoutReservation = Claim & { index: string; registrationLock: string }
+
+export async function pendingCheckoutPaths(managedRoot: string) {
+  const root = path.join(managedRoot, '.reservations')
+  const state = await maybeStat(root)
+  if (!state) return []
+  if (!state.isDirectory() || (await realpath(root)) !== root)
+    throw identityChanged('reservation-root')
+  const paths: string[] = []
+  for (const entry of await readdir(root, { withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith('.json')) continue
+    const parsed = v.safeParse(worktreeIdSchema, entry.name.slice(0, -5))
+    if (parsed.success) paths.push(path.join(managedRoot, parsed.output))
+  }
+  return paths
+}
+
+export async function withCheckoutRegistration<T>(
+  reservation: CheckoutReservation,
+  action: (lock: FileLock) => Promise<T>,
+) {
+  const existing = await maybeStat(reservation.registrationLock)
+  if (existing && !existing.isFile()) throw identityChanged('registration-lock')
+  const lock = tryFileLock(reservation.registrationLock)
+  if (!lock) throw identityChanged('registration-active')
+  try {
+    return await action(lock)
+  } finally {
+    lock.release()
+  }
+}
+
+export async function recordCheckoutRegistration(reservation: CheckoutReservation) {
+  await writeFileAtomic(registrationRecord(reservation), reservation.token, {
+    durability: 'fsync-all',
+  })
+}
+
+export async function checkoutRegistrationStarted(reservation: CheckoutReservation) {
+  const record = registrationRecord(reservation)
+  return (
+    (await maybeStat(record))?.isFile() === true &&
+    (await readFile(record, 'utf8')) === reservation.token
+  )
+}
+
+function registrationRecord(reservation: CheckoutReservation) {
+  return `${reservation.registrationLock}.started`
+}
 
 export async function checkoutDirectoryIdentity(directory: string) {
   const entry = await lstat(directory, { bigint: true })
@@ -34,7 +84,7 @@ export class CheckoutReservations {
     if (destination) {
       if (!held || (await checkoutDirectoryIdentity(this.checkout)) !== held.directory)
         throw identityChanged('checkout-replaced')
-      return this.withIndex(held)
+      return this.withPaths(held)
     }
     const claim = held && (await maybeStat(this.staged(held.token))) ? held : await this.stage()
     const staging = this.staged(claim.token)
@@ -44,22 +94,25 @@ export class CheckoutReservations {
     )
       throw identityChanged('reservation-publication')
     await fsyncPath(path.dirname(this.checkout))
-    return this.withIndex(claim)
+    return this.withPaths(claim)
   }
 
   async forExistingDirectory() {
     const held = await this.read()
     if (!held || (await checkoutDirectoryIdentity(this.checkout)) !== held.directory) return null
-    return this.withIndex(held)
+    return this.withPaths(held)
   }
 
   async release(token: string) {
     const held = await this.read()
     if (!held || held.token !== token) return
-    const { index } = this.withIndex(held)
+    const reservation = this.withPaths(held)
+    const { index, registrationLock } = reservation
     await rm(index, { force: true })
     await rm(`${index}.lock`, { force: true })
     await rm(this.record)
+    await rm(registrationLock, { force: true })
+    await rm(registrationRecord(reservation), { force: true })
   }
 
   private async read() {
@@ -94,8 +147,12 @@ export class CheckoutReservations {
     return path.join(this.root, `${token}.directory`)
   }
 
-  private withIndex(claim: Claim): CheckoutReservation {
-    return { ...claim, index: path.join(this.root, `${claim.token}.index`) }
+  private withPaths(claim: Claim): CheckoutReservation {
+    return {
+      ...claim,
+      index: path.join(this.root, `${claim.token}.index`),
+      registrationLock: path.join(this.root, `${claim.token}.registration.lock`),
+    }
   }
 }
 

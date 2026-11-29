@@ -140,9 +140,16 @@ export async function hasWorktreeCommonDirectory({
 }
 
 export async function hasWorktreeAdministration(runner: GitRepositoryRunner, checkout: string) {
-  const root = path.join(await gitCommonDirectory(runner), 'worktrees')
+  return (await worktreeBacklinks(runner)).some(
+    (link) => link.pointer === path.join(checkout, '.git'),
+  )
+}
+
+export async function worktreeBacklinks(runner: GitRepositoryRunner) {
+  const repository = await gitCommonDirectory(runner)
+  const root = path.join(repository, 'worktrees')
   const administration = await maybeStat(root)
-  if (!administration) return false
+  if (!administration) return []
   if (
     !administration.isDirectory() ||
     administration.isSymbolicLink() ||
@@ -158,12 +165,14 @@ export async function hasWorktreeAdministration(runner: GitRepositoryRunner, che
     })
   }
   const entries = await readdir(root, { withFileTypes: true })
+  const links: (WorktreeAdministrationLink & { pointer: string })[] = []
   for (const entry of entries) {
     if (!entry.isDirectory()) continue
     const admin = path.join(root, entry.name)
-    if ((await worktreeBacklink(admin)) === path.join(checkout, '.git')) return true
+    const pointer = await worktreeBacklink(admin)
+    if (pointer) links.push({ repository, administration: admin, pointer })
   }
-  return false
+  return links
 }
 
 async function worktreeBacklink(admin: string) {

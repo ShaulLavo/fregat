@@ -38,8 +38,14 @@ import {
   readManagedCheckout,
   unlockCreatedCheckout,
 } from './utils/worktree-identity'
-import { CheckoutReservations, type CheckoutReservation } from './utils/worktree-reservation'
+import {
+  CheckoutReservations,
+  recordCheckoutRegistration,
+  withCheckoutRegistration,
+  type CheckoutReservation,
+} from './utils/worktree-reservation'
 import { admitCheckout, finishPartialRegistration } from './utils/worktree-admission'
+import { repairLinksBeforeListing } from './utils/worktree-link-recovery'
 import { gitCommonDirectory, withGitRepositoryLane } from './repository-lane'
 import { parseWorktreeList } from './worktree-list'
 import { trackRemoteBranch } from './pull-request'
@@ -234,7 +240,7 @@ export class GitWorktreeService {
     const absolutePath = await managedWorktreePath(runner, body.worktreeId)
     await assertManagedPath(runner, absolutePath)
     await this.assertRefExists(runner, body.baseCommit)
-    const entries = await this.worktrees(runner)
+    const entries = await this.worktrees(runner, absolutePath)
     const matches = entries.filter((entry) => entry.absolutePath === absolutePath)
     const existing = matches[0]
     if (matches.length > 1) throw checkoutAdmissionError(body, 'duplicate-backlinks')
@@ -311,19 +317,22 @@ export class GitWorktreeService {
     await this.createBranch(runner, body)
     // An interrupted Git add may leave a lock on its candidate index. The checkout's final
     // index stays free for recovery to publish after the files are populated.
-    await runner.run(
-      [
-        'worktree',
-        'add',
-        '--lock',
-        '--reason',
-        provisioningLock(reservation.token),
-        '--',
-        absolutePath,
-        body.branch,
-      ],
-      { env: { GIT_INDEX_FILE: reservation.index } },
-    )
+    await withCheckoutRegistration(reservation, async (lease) => {
+      await recordCheckoutRegistration(reservation)
+      await runner.run(
+        [
+          'worktree',
+          'add',
+          '--lock',
+          '--reason',
+          provisioningLock(reservation.token),
+          '--',
+          absolutePath,
+          body.branch,
+        ],
+        { env: { GIT_INDEX_FILE: reservation.index }, inheritedFd: lease.fd },
+      )
+    })
   }
 
   private async findCreatedCheckout(
@@ -499,9 +508,15 @@ export class GitWorktreeService {
     return runner.resolveWorkspacePath(input).absolutePath
   }
 
-  private async worktrees(runner: GitRepositoryRunner): Promise<GitWorktree[]> {
-    const result = await runner.run(['worktree', 'list', '--porcelain', '-z'])
+  private async worktrees(
+    runner: GitRepositoryRunner,
+    requestedCheckout?: string,
+  ): Promise<GitWorktree[]> {
     const managedRoot = await managedWorktreesRoot(runner)
+    const result = await withGitRepositoryLane(path.dirname(managedRoot), async () => {
+      await repairLinksBeforeListing(runner, managedRoot, requestedCheckout)
+      return runner.run(['worktree', 'list', '--porcelain', '-z'])
+    })
     return parseWorktreeList(result.stdout).map((parsed, index) => ({
       absolutePath: parsed.absolutePath,
       branch: parsed.branch,

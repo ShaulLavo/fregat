@@ -128,11 +128,12 @@ type GitCommandOptions = {
   allowFailure?: boolean
   env?: Readonly<Record<string, string>>
   input?: string
+  inheritedFd?: number
   maxOutputBytes?: number
   timeoutMs?: number
 }
 
-type GitRunOptions = Pick<GitCommandOptions, 'allowFailure' | 'env' | 'input'>
+type GitRunOptions = Pick<GitCommandOptions, 'allowFailure' | 'env' | 'input' | 'inheritedFd'>
 
 /**
  * A git command runner already bound to one resolved repository root. It is the
@@ -1734,6 +1735,7 @@ export class GitService {
       cwd,
       env: options.env,
       input: options.input,
+      inheritedFd: options.inheritedFd,
       maxOutputBytes: options.maxOutputBytes ?? this.maxCommandOutputBytes,
       timeoutMs: options.timeoutMs,
     })

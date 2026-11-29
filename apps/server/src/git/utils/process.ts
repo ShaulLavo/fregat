@@ -75,6 +75,7 @@ export type GitProcessInput = {
    */
   env?: Readonly<Record<string, string>>
   input?: string
+  inheritedFd?: number
   maxOutputBytes?: number
   timeoutMs?: number
 }
@@ -108,14 +109,16 @@ export async function runBoundedProcess(
 ): Promise<GitProcessResult> {
   const maxBytes = input.maxOutputBytes ?? MAX_OUTPUT_BYTES
   const timeoutMs = input.timeoutMs ?? NETWORK_TIMEOUT_MS
+  const stdin = input.input === undefined ? 'ignore' : 'pipe'
   const child = Bun.spawn(input.argv.slice(), {
     cwd: input.cwd,
     // Bun replaces the environment wholesale when `env` is set, so an override
     // has to be layered over the inherited one or git loses PATH and HOME.
     ...(input.env ? { env: { ...process.env, ...input.env } } : {}),
-    stderr: 'pipe',
-    stdin: input.input === undefined ? 'ignore' : 'pipe',
-    stdout: 'pipe',
+    stdio:
+      input.inheritedFd === undefined
+        ? [stdin, 'pipe', 'pipe']
+        : [stdin, 'pipe', 'pipe', input.inheritedFd],
     ...(input.processGroup ? { detached: true } : {}),
   })
   const control = createReadControl()

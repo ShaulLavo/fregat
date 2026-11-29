@@ -14,12 +14,12 @@ function flock(fd: number, operation: number) {
   return libc.flock(fd, operation)
 }
 
-export type FileLock = { release: () => void }
+export type FileLock = { readonly fd: number; release: () => void }
 
 /**
  * An exclusive flock held until `release` or process exit, or null while another holder has it.
  * The kernel drops it with its holder, so a crash leaves nothing stale and nothing is evicted.
- * Bun opens with O_CLOEXEC, so spawned children never inherit it.
+ * Bun opens with O_CLOEXEC. Callers can pass the descriptor explicitly when a child owns work.
  */
 export function tryFileLock(file: string): FileLock | null {
   mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
@@ -31,7 +31,7 @@ export function tryFileLock(file: string): FileLock | null {
     ftruncateSync(fd)
     writeSync(fd, `${process.pid}\n`, 0)
     retained = true
-    return { release: () => closeSync(fd) }
+    return { fd, release: () => closeSync(fd) }
   } finally {
     if (!retained) closeSync(fd)
   }
