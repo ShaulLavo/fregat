@@ -83,12 +83,12 @@ type TerminalConnection = {
 }
 
 type TerminalExitMessage = Extract<TerminalServerMessage, { type: 'exit' }>
-type RestartHandoff = {
-  exit:
-    | { kind: 'running' }
-    | { kind: 'published' }
-    | { kind: 'deferred'; message: TerminalExitMessage }
-}
+type StartupFrame = Extract<TerminalServerMessage, { type: 'output' | 'warning' }>
+type LeaseEnd =
+  | { kind: 'open' }
+  | { kind: 'ending'; completion: Promise<boolean> }
+  | { kind: 'retryable'; message: string }
+  | { kind: 'ended'; confirmedExit: boolean }
 
 const DEFAULT_COLS = 80
 const DEFAULT_ROWS = 24
@@ -397,25 +397,13 @@ export class TerminalService {
           fix: 'Restore the worktree before restarting this terminal.',
         })
       const previous = this.persistentSessions.get(key)
-      try {
-        const stopped = await previous?.stopForRestart()
-        if (stopped === false || (previous && this.persistentSessions.get(key) === previous))
-          throw createStructuredError({
-            code: 'terminal.RESTART_UNCONFIRMED',
-            status: 500,
-            message: 'Terminal restart could not finish.',
-            why: 'The old shell or its saved output could not be cleaned up.',
-            fix: 'Reconnect the terminal, then restart it again.',
-          })
-        await this.startReplacement(key, worktreeId, terminalId, root, previous)
-      } finally {
-        await previous?.abandonRestart()
-      }
+      const attempt = new TerminalRestartAttempt(previous)
+      await attempt.run(() => this.createReplacement(key, worktreeId, terminalId, root, previous))
     })
     return { restarted: true }
   }
 
-  private async startReplacement(
+  private async createReplacement(
     key: string,
     worktreeId: WorktreeId,
     terminalId: string,
@@ -448,24 +436,7 @@ export class TerminalService {
       sessionId: terminalId,
     })
     this.persistentSessions.set(key, session)
-    const started = await session.start().catch(async (error: unknown) => {
-      await session.dispose()
-      throw error
-    })
-    if (started) await this.activateSession(session, execution.lease)
-    else await session.dispose({ kill: false })
-    if (!session.acceptsViewers)
-      throw createStructuredError({
-        code: 'terminal.RESTART_FAILED',
-        status: 500,
-        message: 'Could not start the replacement terminal.',
-        why: 'The replacement shell did not stay open.',
-        fix: 'Check the configured shell and reconnect the terminal.',
-      })
-    for (const connection of previous?.completeRestart() ?? []) {
-      socketSessions.set(connection.key, session)
-      session.attach(connection)
-    }
+    return session
   }
 
   private agentSessions(sessionId: SessionId) {
@@ -651,7 +622,7 @@ export class TerminalService {
     this.persistentSessions.set(sessionKey, session)
     socketSessions.set(socket.key, session)
     if (await session.start(connection)) {
-      await this.activateSession(session, lease)
+      await session.activate()
       return
     }
 
@@ -685,15 +656,6 @@ export class TerminalService {
       return { lease: terminalAgentLease(lease, launch), env: launch.env, command: launch.command }
     } catch (error) {
       await lease.end()
-      throw error
-    }
-  }
-
-  private async activateSession(session: TerminalSession, lease: TerminalExecutionLease) {
-    try {
-      await lease.activate()
-    } catch (error) {
-      await session.dispose()
       throw error
     }
   }
@@ -735,12 +697,11 @@ export class TerminalService {
   }
 }
 
-export class TerminalSession {
+class TerminalSession {
   readonly worktreeId: WorktreeId
   private readonly lease: TerminalExecutionLease
-  private terminating = false
+  private leaseEnd: LeaseEnd = { kind: 'open' }
   private termination: Promise<boolean> | null = null
-  private disposal = Promise.resolve()
   private cols: number
   private rows: number
   private readonly cwd: string
@@ -757,14 +718,13 @@ export class TerminalSession {
   private readonly modes = new TerminalModes()
   private readonly connections = new Map<object, TerminalConnection>()
   private viewerCount = 0
-  private completion = Promise.resolve()
+  private completion = Promise.resolve(false)
   private repaintTimer: ReturnType<typeof setTimeout> | null = null
   private processTimer: ReturnType<typeof setTimeout> | null = null
   private processName: string | null = null
-  private disposed = false
   private deleteHistoryOnDispose = false
-  private restartHandoff: RestartHandoff | null = null
-  private finalizationFailed = false
+  private restartOwner: TerminalRestartAttempt | null = null
+  private startupReceiver: ((frame: StartupFrame) => void) | null = null
   private errorMessage: string | null = null
   private exitCode: number | null = null
   private exitSignal: NodeJS.Signals | null = null
@@ -837,37 +797,58 @@ export class TerminalSession {
   }
 
   get acceptsViewers() {
-    return !this.disposed && !this.terminating
+    return this.leaseEnd.kind === 'open' && this.termination === null && this.exitCode === null
   }
 
-  async stopForRestart() {
-    this.restartHandoff = { exit: { kind: this.exitCode === null ? 'running' : 'published' } }
-    this.cancelRepaint()
-    if (this.termination) return this.termination
-    if (this.pty && this.exitCode === null && !this.disposed) return this.requestTermination()
-    await this.dispose({ kill: false })
-    return true
+  holdViewersForRestart(owner: TerminalRestartAttempt) {
+    this.restartOwner = owner
   }
 
-  async abandonRestart() {
-    const handoff = this.restartHandoff
-    if (!handoff) return
-    if (handoff.exit.kind !== 'running') await this.completion
-    this.restartHandoff = null
-    if (handoff.exit.kind !== 'running') {
-      if (handoff.exit.kind === 'deferred') this.emit(handoff.exit.message)
+  async settleAbandonedRestart(owner: TerminalRestartAttempt) {
+    if (this.restartOwner !== owner) return
+    if (this.exitCode !== null) {
+      await this.completion
+      this.restartOwner = null
+      if (owner.deferredExit) this.emit(owner.deferredExit)
       this.closeConnections()
       return
     }
-    if (this.finalizationFailed) this.reportFinalizationFailure()
+    this.restartOwner = null
+    if (this.leaseEnd.kind === 'retryable') this.reportFinalizationFailure(this.leaseEnd.message)
   }
 
-  completeRestart() {
-    this.restartHandoff = null
-    const connections = [...this.connections.values()]
+  transferViewersForRestart() {
+    this.restartOwner = null
+    const viewers = Array.from(this.connections.values())
     this.connections.clear()
-    for (const connection of connections) this.send(connection, { type: 'cleared' })
-    return connections
+    return viewers
+  }
+
+  captureRestartFrames(receiver: ((frame: StartupFrame) => void) | null) {
+    this.startupReceiver = receiver
+  }
+
+  admitRestartViewers(viewers: readonly TerminalConnection[], frames: readonly StartupFrame[]) {
+    for (const connection of viewers) {
+      this.setConnection(connection)
+      socketSessions.set(connection.key, this)
+    }
+    this.emit({ type: 'cleared' })
+    this.emitReady(false)
+    // Keep capturing while sending these frames. A viewer can trigger output while acknowledging ready.
+    for (const frame of frames) this.broadcast(frame)
+    this.captureRestartFrames(null)
+    this.emit({ type: 'replay-complete' })
+    this.scheduleProcessPoll()
+  }
+
+  async activate() {
+    try {
+      await this.lease.activate()
+    } catch (error) {
+      await this.dispose()
+      throw error
+    }
   }
 
   async start(connection?: TerminalConnection) {
@@ -881,7 +862,7 @@ export class TerminalSession {
     const startupOutput = this.startupOutput
     this.startupOutput = null
     if (!spawnResult) return false
-    if (this.disposed || this.terminating) {
+    if (!this.acceptsViewers) {
       spawnResult.pty.kill()
       return false
     }
@@ -889,8 +870,10 @@ export class TerminalSession {
     this.pty = spawnResult.pty
     this.shell = spawnResult.shell
     this.completion = this.watchExit(this.pty)
-    this.emitReady(restoredHistory)
-    if (connection) this.send(connection, { type: 'replay-complete' })
+    if (connection) {
+      this.emitReady(restoredHistory)
+      this.send(connection, { type: 'replay-complete' })
+    }
     for (const { data, nextOffset } of startupOutput) this.handleOutput(data, nextOffset)
     this.scheduleProcessPoll()
     return true
@@ -902,7 +885,7 @@ export class TerminalSession {
         this.exitCode = exitCode
         this.exitSignal = signal
         const exit = { type: 'exit', exitCode } as const
-        if (this.restartHandoff) this.restartHandoff.exit = { kind: 'deferred', message: exit }
+        if (this.restartOwner) this.restartOwner.deferExit(exit)
         else this.emit(exit)
         return this.dispose({ kill: false })
       },
@@ -938,8 +921,7 @@ export class TerminalSession {
   }
 
   attach(connection: TerminalConnection) {
-    if (this.finalizationFailed) {
-      this.disposed = false
+    if (this.leaseEnd.kind === 'retryable') {
       this.setConnection(connection)
       void this.dispose({ kill: false })
       return
@@ -988,10 +970,10 @@ export class TerminalSession {
    */
   async closeIfIdle(shellCommand: ShellCommandReader) {
     const pty = this.pty
-    if (!pty || this.disposed || this.terminating || this.exitCode !== null) return false
+    if (!pty || !this.acceptsViewers) return false
     const mark = this.activityMark()
     if (await shellCommand(pty.pid)) return false
-    if (this.pty !== pty || this.disposed || this.terminating) return false
+    if (this.pty !== pty || !this.acceptsViewers) return false
     if (this.activityMark() !== mark) return false
     await this.dispose({ kill: true })
     return true
@@ -1004,10 +986,10 @@ export class TerminalSession {
 
   private async pollProcess() {
     const pty = this.pty
-    if (!pty || this.disposed || this.terminating) return
+    if (!pty || !this.acceptsViewers) return
 
     const name = await this.foregroundProcess(pty.pid)
-    if (this.pty !== pty || this.disposed) return
+    if (this.pty !== pty || !this.acceptsViewers) return
     if (name !== this.processName) {
       this.processName = name
       this.emit({ type: 'process', name })
@@ -1023,12 +1005,12 @@ export class TerminalSession {
   clearHistory() {
     this.history.clear({ keepOffset: true })
     this.emit({ type: 'cleared' })
-    if (!this.pty || this.disposed || this.terminating) return
+    if (!this.pty || !this.acceptsViewers) return
     this.pty.write('\f')
   }
 
   handleMessage(message: unknown) {
-    if (this.disposed || this.terminating) return
+    if (!this.acceptsViewers) return
 
     const parsed = parseTerminalClientMessage(message)
     if (!parsed) return
@@ -1059,67 +1041,71 @@ export class TerminalSession {
     }
   }
 
-  dispose(options: { kill?: boolean; deleteHistory?: boolean } = {}): Promise<void> {
+  dispose(options: { kill?: boolean; deleteHistory?: boolean } = {}): Promise<boolean> {
     this.deleteHistoryOnDispose ||= options.deleteHistory === true
-    if (this.finalizationFailed) this.disposed = false
-    if (this.disposed) return this.disposal
     this.cancelRepaint()
-    if ((options.kill ?? true) && this.pty && this.exitCode === null)
-      return this.requestTermination().then(() => {})
+    if (options.kill ?? true) {
+      if (this.termination) return this.termination
+      if (this.pty && this.acceptsViewers) return this.requestTermination()
+    }
+    return this.endLease()
+  }
 
-    this.disposed = true
-    this.terminating = true
-    const retrying = this.finalizationFailed
-    this.finalizationFailed = false
-    this.disposal = this.lease
-      .end()
+  private endLease(): Promise<boolean> {
+    const state = this.leaseEnd
+    if (state.kind === 'ending') return state.completion
+    if (state.kind === 'ended') return Promise.resolve(state.confirmedExit)
+    const completion = Promise.resolve()
+      .then(() => this.lease.end())
       .then(() => {
         if (this.deleteHistoryOnDispose) this.history.clear()
-        this.settleExitedViewers(retrying)
-        this.recordSession()
-        this.onDispose(this)
+        if (!this.restartOwner) this.closeExitedViewers(state.kind === 'retryable')
+        this.finishLease(true)
+        return true
       })
       .catch((error: unknown) => {
-        this.finalizationFailed = true
-        this.errorMessage = `${terminalSpawnErrorMessage(error)} Reopen this terminal to copy the conversation again.`
-        if (!this.restartHandoff) this.reportFinalizationFailure()
+        const message = `${terminalSpawnErrorMessage(error)} Reopen this terminal to copy the conversation again.`
+        this.leaseEnd = { kind: 'retryable', message }
+        this.errorMessage = message
+        if (!this.restartOwner) this.reportFinalizationFailure(message)
         recordProcessWarning('terminal.session.end_failed', {
           area: 'terminal',
           worktreeId: this.worktreeId,
           error,
         })
+        return false
       })
-    return this.disposal
+    this.leaseEnd = { kind: 'ending', completion }
+    return completion
   }
 
-  private settleExitedViewers(retrying: boolean) {
-    if (this.restartHandoff) return
+  private finishLease(confirmedExit: boolean) {
+    this.leaseEnd = { kind: 'ended', confirmedExit }
+    this.recordSession()
+    this.onDispose(this)
+  }
+
+  private closeExitedViewers(retrying: boolean) {
     if (retrying) this.emit({ type: 'exit', exitCode: this.exitCode })
     this.closeConnections()
   }
 
-  private reportFinalizationFailure() {
-    if (this.errorMessage !== null) this.emit({ type: 'error', message: this.errorMessage })
+  private reportFinalizationFailure(message: string) {
+    this.emit({ type: 'error', message })
     this.closeConnections()
   }
 
   private requestTermination() {
-    if (this.termination) return this.termination
-    if (this.terminating) return Promise.resolve(false)
-    this.terminating = true
-    this.termination = this.lease
-      .terminate()
-      .then(async () => {
+    const pending = Promise.resolve()
+      .then(() => this.lease.terminate())
+      .then(() => {
         if (this.exitCode === null) {
           this.closeRequested = true
           this.pty?.kill()
         }
-        await this.completion
-        return true
+        return this.completion
       })
       .catch((error: unknown) => {
-        this.termination = null
-        if (!this.disposed) this.terminating = false
         this.emit({ type: 'warning', message: terminalSpawnErrorMessage(error) })
         recordProcessWarning('terminal.session.termination_failed', {
           area: 'terminal',
@@ -1128,11 +1114,15 @@ export class TerminalSession {
         })
         return false
       })
-    return this.termination
+      .finally(() => {
+        this.termination = null
+        if (this.acceptsViewers) this.scheduleProcessPoll()
+      })
+    this.termination = pending
+    return pending
   }
 
   private handlePtyFailure(error: unknown) {
-    this.terminating = true
     recordProcessWarning('terminal.session.ownership_unconfirmed', {
       area: 'terminal',
       worktreeId: this.worktreeId,
@@ -1142,18 +1132,19 @@ export class TerminalSession {
     })
     if (errorStringField(error, 'code') === terminalHostErrors.HOST_UNREACHABLE.code)
       return this.releaseUnknown(error)
+    this.leaseEnd = { kind: 'ended', confirmedExit: false }
     this.emit({ type: 'error', message: 'The terminal did not close cleanly.' })
     this.closeConnections()
+    return false
   }
 
   /** The host is out of reach and the shell may live on: the lease records that, and a reopen starts fresh. */
   private releaseUnknown(error: unknown) {
-    this.disposed = true
     this.cancelProcessPoll()
     this.cancelRepaint()
     this.emit({ type: 'error', message: terminalSpawnErrorMessage(error) })
     this.closeConnections()
-    this.disposal = this.lease
+    const completion = this.lease
       .markUnknown()
       .catch((markError: unknown) =>
         recordProcessWarning('terminal.session.end_failed', {
@@ -1162,11 +1153,12 @@ export class TerminalSession {
           error: markError,
         }),
       )
-      .finally(() => {
-        this.recordSession()
-        this.onDispose(this)
+      .then(() => {
+        this.finishLease(false)
+        return false
       })
-    return this.disposal
+    this.leaseEnd = { kind: 'ending', completion }
+    return completion
   }
 
   private emitReady(restoredHistory: boolean) {
@@ -1302,6 +1294,14 @@ export class TerminalSession {
 
   private emit(message: TerminalServerMessage) {
     this.recordServerMessage(message)
+    if (this.startupReceiver && (message.type === 'output' || message.type === 'warning')) {
+      this.startupReceiver(message)
+      return
+    }
+    this.broadcast(message)
+  }
+
+  private broadcast(message: TerminalServerMessage) {
     for (const connection of this.connections.values()) this.send(connection, message)
   }
 
@@ -1380,6 +1380,68 @@ export class TerminalSession {
     }
 
     recordProcessInfo('terminal.session', context)
+  }
+}
+
+class TerminalRestartAttempt {
+  private readonly original: TerminalSession | undefined
+  private readonly startup: StartupFrame[] = []
+  private exit: TerminalExitMessage | null = null
+
+  constructor(original: TerminalSession | undefined) {
+    this.original = original
+  }
+
+  get deferredExit() {
+    return this.exit
+  }
+
+  deferExit(exit: TerminalExitMessage) {
+    this.exit = exit
+  }
+
+  async run(createReplacement: () => Promise<TerminalSession>) {
+    this.original?.holdViewersForRestart(this)
+    try {
+      if ((await this.original?.dispose()) === false)
+        throw createStructuredError({
+          code: 'terminal.RESTART_UNCONFIRMED',
+          status: 500,
+          message: 'Terminal restart could not finish.',
+          why: 'The old shell or its saved output could not be cleaned up.',
+          fix: 'Reconnect the terminal, then restart it again.',
+        })
+      await this.startReplacement(await createReplacement())
+    } finally {
+      await this.original?.settleAbandonedRestart(this)
+    }
+  }
+
+  private async startReplacement(replacement: TerminalSession) {
+    replacement.captureRestartFrames((frame) => this.startup.push(frame))
+    try {
+      const started = await replacement.start().catch(async (error: unknown) => {
+        await replacement.dispose()
+        throw error
+      })
+      if (started) await replacement.activate()
+      else await replacement.dispose({ kill: false })
+      if (!replacement.acceptsViewers)
+        throw createStructuredError({
+          code: 'terminal.RESTART_FAILED',
+          status: 500,
+          message: 'Could not start the replacement terminal.',
+          why: 'The replacement shell did not stay open.',
+          fix: 'Check the configured shell and reconnect the terminal.',
+        })
+      replacement.admitRestartViewers(
+        this.original?.transferViewersForRestart() ?? [],
+        this.startup,
+      )
+    } finally {
+      replacement.captureRestartFrames(null)
+      this.startup.length = 0
+    }
   }
 }
 
