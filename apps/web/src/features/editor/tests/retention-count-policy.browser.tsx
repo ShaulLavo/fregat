@@ -176,9 +176,7 @@ test(
           .map((entry) => entry.runtimeSessionId)
           .sort(),
         structuralSessions: sample.treeWorker?.documentCount ?? 0,
-        highlighterSessions: sample.inspections
-          .flatMap((inspection) => inspection.entries)
-          .filter((entry) => entry.family === 'highlighter').length,
+        highlighterSessions: sample.highlighterWorker?.highlight.documentCount ?? 0,
         tokenStoreBackingBytes: sample.inspections.reduce(
           (sum, inspection) => sum + inspection.tokenStoreBackingBytes,
           0,
@@ -415,7 +413,9 @@ async function verifyFixture(
       'canonical-b-survivor-redo',
       cycles,
     )
-    await record(await host.sample('environment-release-b-survives', cycles, [b]))
+    const survivor = await host.sample('environment-release-b-survives', cycles, [b])
+    await record(survivor)
+    expect(survivor.highlighterWorker?.highlight.documentCount).toBeGreaterThan(0)
     bView.dispose()
     host.release(b)
     host.application.dispose()
@@ -424,6 +424,7 @@ async function verifyFixture(
     expect(final.ownerCount).toBe(0)
     expect(final.treeWorker?.documentCount).toBe(0)
     expect(final.highlighterWorker?.documentCount).toBe(0)
+    expect(final.highlighterWorker?.highlight.documentCount).toBe(0)
     expect(final.treeOwner.lifecycle).toBe('ready')
     expect(final.highlighterOwner.lifecycle).toBe('ready')
   } finally {
@@ -653,6 +654,7 @@ async function verifyIdleInspectors(host: Host, b: Pair, fixture: string) {
   expect(before.highlighter.pendingRequests).toBe(0)
   expect(after.tree.pendingRequests).toBe(0)
   expect(after.highlighter.pendingRequests).toBe(0)
+  expect(highlighterWorker?.highlight.documentCount).toBeGreaterThan(0)
   expect(after.tree.workerGeneration).toBe(before.tree.workerGeneration)
   expect(after.highlighter.workerGeneration).toBe(before.highlighter.workerGeneration)
   expect(readNegative.reads.reduce((sum, read) => sum + read.fullTextReads, 0)).toBeGreaterThan(0)
