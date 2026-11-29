@@ -219,7 +219,7 @@ convenience cache is not migrated. If a cache is invalid, delete the file named 
 press Ctrl+R to retry.
 
 `workbench.colorTheme` selects light, dark, or terminal-derived system colors.
-`workbench.palette` selects Graphite or Sage. Syntax uses shared Shiki theme registration.
+`workbench.palette` selects Graphite or Sage. Syntax uses Tree-sitter highlighting with shared VS Code theme registration.
 Truecolor degrades to 256 or 16 colors according to terminal capabilities; `NO_COLOR` uses
 terminal defaults. `workbench.reduceMotion` slows the shared loaders.
 

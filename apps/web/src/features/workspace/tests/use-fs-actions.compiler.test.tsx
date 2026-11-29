@@ -1,7 +1,7 @@
 import { open } from 'node:fs/promises'
 import path from 'node:path'
 
-import { FileTreeModel } from '@shaulavo/workbench-tree'
+import { FileTreeModel } from '@shaulavo/workbench/tree/model'
 import { createEditorBufferSession } from '@singapore-editor/core/document'
 import { matchMutation } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'

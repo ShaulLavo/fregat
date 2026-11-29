@@ -117,7 +117,7 @@ test(
     const groups = harness.workspaceStore.getState().workbenchPanels.editorGroups
     const tab = selectedGroupTab(groups)
     if (!tab) throw new RangeError('known-good split tab unavailable')
-    const sessions = workerRuntimeSessionIds('shiki')
+    const sessions = workerRuntimeSessionIds('highlighter')
     const reference = currentTokenReference()
     expect(
       await harness.commands.placeTab({
@@ -135,7 +135,7 @@ test(
       )
       expect(tokenPaintMismatch(frame, reference)).toBeNull()
     }
-    expect(workerRuntimeSessionIds('shiki')).toEqual(sessions)
+    expect(workerRuntimeSessionIds('highlighter')).toEqual(sessions)
   },
 )
 
@@ -169,7 +169,7 @@ test.for([
     await triggerForesightIntent()
     await expect
       .poll(preparationRequestTypes, { timeout: 20_000 })
-      .toEqual(expect.arrayContaining(['open', 'parse', 'queryRange']))
+      .toEqual(expect.arrayContaining(['highlightOpen', 'parse', 'queryRange']))
     await awaitEditorSyntaxWorkerIdleFences()
     await Promise.resolve()
     const preparedAnalyses = [...harness.documentStore.getState().enumerateEditorAnalyses()]
@@ -283,8 +283,8 @@ test(
     await awaitEditorSyntaxWorkerIdleFences()
     await expect.poll(() => currentTokenPaint().runs.length, { timeout: 10_000 }).toBeGreaterThan(2)
     const reference = currentTokenReference()
-    const sessions = workerRuntimeSessionIds('shiki')
-    const structuralSessions = workerRuntimeSessionIds('tree-sitter')
+    const sessions = workerRuntimeSessionIds('highlighter')
+    const structuralSessions = workerRuntimeSessionIds('structural')
     for (let revisit = 0; revisit < 6; revisit++) {
       await requiredRuntime().commands.openSearchEditor(ROOT_PATH)
       removeEditorVisibleSnapshotCacheForPath(environmentScopedStorage(activeEnvironmentId()), {
@@ -295,8 +295,8 @@ test(
       expect(tokenPaintMismatch(requiredTokenPaint(frame.tokens), reference)).toBeNull()
       expect(frame.tokens?.rows.every((row) => row.presentation === 'live')).toBe(true)
     }
-    expect(workerRuntimeSessionIds('shiki')).toEqual(sessions)
-    expect(workerRuntimeSessionIds('tree-sitter')).toEqual(structuralSessions)
+    expect(workerRuntimeSessionIds('highlighter')).toEqual(sessions)
+    expect(workerRuntimeSessionIds('structural')).toEqual(structuralSessions)
   },
 )
 
@@ -329,7 +329,7 @@ test(
     const groups = harness.workspaceStore.getState().workbenchPanels.editorGroups
     const originalTab = selectedGroupTab(groups)
     if (!originalTab) throw new RangeError('split token paint tab unavailable')
-    const sessions = workerRuntimeSessionIds('shiki')
+    const sessions = workerRuntimeSessionIds('highlighter')
     const result = await harness.commands.placeTab({
       tabId: originalTab.id,
       mode: 'copy',
@@ -383,7 +383,7 @@ test(
     )
     expect(firstMismatch).toBeNull()
     expect(secondMismatch).toBeNull()
-    expect(workerRuntimeSessionIds('shiki')).toEqual(sessions)
+    expect(workerRuntimeSessionIds('highlighter')).toEqual(sessions)
     const secondViewport = document
       .querySelector(secondSelector)
       ?.closest<HTMLElement>('.editor-virtualized')
@@ -456,7 +456,7 @@ test(
       expect(firstController.getEditor()?.getSelections()).not.toEqual(
         secondController.getEditor()?.getSelections(),
       )
-      expect(workerRuntimeSessionIds('shiki')).toEqual(sessions)
+      expect(workerRuntimeSessionIds('highlighter')).toEqual(sessions)
     }
     await harness.commands.closeTab(copiedTab.id)
     await nextAnimationFrame()
@@ -527,10 +527,10 @@ test(
       .toBe(1)
     // Structural parsing is its own request and can land after the highlight has painted.
     await expect
-      .poll(() => workerRuntimeSessionIds('tree-sitter').length, { timeout: 10_000 })
+      .poll(() => workerRuntimeSessionIds('structural').length, { timeout: 10_000 })
       .toBe(1)
-    const highlighterRuntimeSessionIds = workerRuntimeSessionIds('shiki')
-    const structuralRuntimeSessionIds = workerRuntimeSessionIds('tree-sitter')
+    const highlighterRuntimeSessionIds = workerRuntimeSessionIds('highlighter')
+    const structuralRuntimeSessionIds = workerRuntimeSessionIds('structural')
     expect(highlighterRuntimeSessionIds).toHaveLength(1)
     expect(structuralRuntimeSessionIds).toHaveLength(1)
     expect(highlighterRuntimeSessionIds[0]).not.toBe(structuralRuntimeSessionIds[0])
@@ -658,8 +658,12 @@ test(
     await triggerForesightIntent()
     await expect.poll(workerRequestGate.heldTypes, { timeout: 20_000 }).toEqual(['queryRange'])
     // Both stages start together; Shiki finishes while Tree-sitter's query is held.
-    await expect.poll(() => workerRuntimeSessionIds('shiki').length, { timeout: 10_000 }).toBe(1)
-    await Promise.all(workerRuntimeSessionIds('shiki').map(awaitEditorSyntaxRuntimeSessionIdle))
+    await expect
+      .poll(() => workerRuntimeSessionIds('highlighter').length, { timeout: 10_000 })
+      .toBe(1)
+    await Promise.all(
+      workerRuntimeSessionIds('highlighter').map(awaitEditorSyntaxRuntimeSessionIdle),
+    )
     diagnostics = []
     performance.clearMarks('editor.worker.request')
     performance.clearMarks('editor.authoritative_text_paint')
@@ -719,9 +723,9 @@ test(
       })
       .toBe(1)
     await awaitEditorSyntaxWorkerIdleFences()
-    expect(workerRuntimeSessionIds('shiki')).toHaveLength(1)
-    expect(workerRuntimeSessionIds('tree-sitter')).toHaveLength(1)
-    expect(workerRequestCount('shiki', 'open')).toBe(1)
+    expect(workerRuntimeSessionIds('highlighter')).toHaveLength(1)
+    expect(workerRuntimeSessionIds('structural')).toHaveLength(1)
+    expect(workerRequestCount('tree-sitter', 'highlightOpen')).toBe(1)
     expect(workerRequestCount('tree-sitter', 'parse')).toBe(1)
     const result = await resetBenchmarkSample(sampleId)
     expect(result.preparedJoins).toBe(1)
@@ -746,7 +750,7 @@ test(
     await triggerForesightIntent()
     await expect
       .poll(preparationRequestTypes, { timeout: 20_000 })
-      .toEqual(expect.arrayContaining(['open', 'parse', 'queryRange']))
+      .toEqual(expect.arrayContaining(['highlightOpen', 'parse', 'queryRange']))
     await awaitEditorSyntaxWorkerIdleFences()
     const queryKey = fileSnapshotQueryOptions(PATH).queryKey
     const file = queryClient.getQueryData<FileResult>(queryKey)
@@ -924,7 +928,13 @@ function preparationRequestTypes(): string[] {
 }
 
 function postActivationTransferRequestTypes(): string[] {
-  const transferRequests = new Set(['open', 'parse', 'queryRange', 'edit'])
+  const transferRequests = new Set([
+    'highlightOpen',
+    'highlightEdit',
+    'parse',
+    'queryRange',
+    'edit',
+  ])
   return preparationRequestTypes().filter((type) => transferRequests.has(type))
 }
 
@@ -935,12 +945,19 @@ function workerRequestCount(family: string, type: string): number {
   }).length
 }
 
-function workerRuntimeSessionIds(family: string): string[] {
+function workerRuntimeSessionIds(role: 'highlighter' | 'structural'): string[] {
+  const types =
+    role === 'highlighter'
+      ? new Set(['highlightOpen', 'highlightEdit', 'highlightRecolor'])
+      : new Set(['parse', 'edit', 'queryRange'])
   return [
     ...new Set(
       performance
         .getEntriesByName('editor.worker.request', 'mark')
-        .filter((entry) => (entry as PerformanceMark).detail?.family === family)
+        .filter((entry) => {
+          const detail = (entry as PerformanceMark).detail
+          return detail?.family === 'tree-sitter' && types.has(detail?.type)
+        })
         .map((entry) => (entry as PerformanceMark).detail?.runtimeSessionId)
         .filter((runtimeSessionId): runtimeSessionId is string => Boolean(runtimeSessionId)),
     ),
@@ -1245,7 +1262,7 @@ function currentHighlighterRead() {
   })
   if (!lease) throw new RangeError('token paint highlighter unavailable')
   try {
-    expect(workerRuntimeSessionIds('shiki')).toContain(lease.runtimeSessionId)
+    expect(workerRuntimeSessionIds('highlighter')).toContain(lease.runtimeSessionId)
     const state = lease.read()
     return {
       kind: state.kind,

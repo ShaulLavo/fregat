@@ -5,7 +5,7 @@ import {
   type FileIconEntry,
   type FileIconRule,
   type FileIconRuleName,
-} from '@shaulavo/workbench-icons'
+} from '@shaulavo/workbench/icons/core'
 
 export type { FileIconEntry, FileIconRule }
 

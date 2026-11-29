@@ -22,7 +22,7 @@ export const treeMenuWheel: Scenario = {
         )
       }
       await openFixtureWorkspace(page, fixture)
-      const scroll = selectors.folderTree(page).locator(treeScrollSelectors.scroll)
+      const scroll = selectors.folderTreeScroll(page)
       const row = selectors.treeItem(page, 'item-00.ts')
       await row.waitFor()
       ok(await scroll.evaluate((node) => node.scrollHeight > node.clientHeight))

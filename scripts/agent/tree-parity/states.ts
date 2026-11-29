@@ -89,7 +89,7 @@ async function pointerAway(page: Page) {
 }
 
 async function scroller(page: Page) {
-  return selectors.folderTree(page).locator('[data-wb-tree-scroller]').first()
+  return page.locator('[data-file-tree] [data-wb-tree-scroller]').first()
 }
 
 export const PARITY_STATES: readonly ParityState[] = [

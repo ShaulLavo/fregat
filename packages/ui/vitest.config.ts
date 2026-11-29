@@ -18,5 +18,11 @@ export default defineConfig({
     environment: 'happy-dom',
     include: ['src/**/*.test.{ts,tsx}'],
     setupFiles: ['./test/env/dom.ts'],
+    server: {
+      deps: {
+        // @shaulavo/workbench imports package CSS side-effects that Node's ESM loader rejects.
+        inline: [/@shaulavo\/workbench/],
+      },
+    },
   },
 })

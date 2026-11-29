@@ -4,7 +4,7 @@ import { createClientInvariantError } from '@/lib/structured-errors'
 type RequestIdentity = {
   readonly id: number
   readonly type: string
-  readonly family: 'shiki' | 'tree-sitter' | 'unknown'
+  readonly family: 'tree-sitter' | 'unknown'
   readonly runtimeSessionId: string | null
 }
 
@@ -27,6 +27,7 @@ export function holdRetentionAcceptanceWorkerReply() {
   const replies: HeldReply[] = []
   let requestedType: string | null = null
   let requestedFamily: RequestIdentity['family'] | null = null
+  let holdAllMatching = false
   let restored = false
   Object.defineProperty(Worker.prototype, 'postMessage', {
     ...post,
@@ -52,7 +53,7 @@ export function holdRetentionAcceptanceWorkerReply() {
         const id = replyId(event.data)
         const request = id === null ? null : requests.get(this)?.get(id)
         if (request && requestedType === request.type && requestedFamily === request.family) {
-          requestedType = null
+          if (!holdAllMatching) requestedType = null
           replies.push({ worker: this, event, request })
           return
         }
@@ -62,6 +63,7 @@ export function holdRetentionAcceptanceWorkerReply() {
   })
   const release = () => {
     requestedType = null
+    holdAllMatching = false
     for (const reply of replies.splice(0)) {
       const listener = listeners.get(reply.worker)
       listener?.call(reply.worker, reply.event)
@@ -79,11 +81,16 @@ export function holdRetentionAcceptanceWorkerReply() {
   }
   onTestFinished(restore)
   return {
-    arm: (type: string, family: 'shiki' | 'tree-sitter') => {
+    arm: (
+      type: string,
+      family: 'tree-sitter' = 'tree-sitter',
+      options?: { readonly holdAll?: boolean },
+    ) => {
       if (requestedType || replies.length)
         throw createClientInvariantError('Retention acceptance worker gate already owns a response')
       requestedType = type
       requestedFamily = family
+      holdAllMatching = options?.holdAll === true
     },
     requests: () =>
       Array.from(requests.values()).flatMap((pending) => Array.from(pending.values())),
@@ -130,5 +137,5 @@ function requestFamily(type: string, runtimeSessionId: string | null): RequestId
     detail.runtimeSessionId !== runtimeSessionId
   )
     return 'unknown'
-  return detail.family === 'shiki' || detail.family === 'tree-sitter' ? detail.family : 'unknown'
+  return detail.family === 'tree-sitter' ? detail.family : 'unknown'
 }

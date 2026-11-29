@@ -1,11 +1,12 @@
 import {
-  bindingsForInput,
   compileKeymap,
   createKeyInput,
   detectPlatform,
-  parseRegisterableHotkey,
-  predicateDepth,
+  explainKeymap,
+  parseHotkey,
+  type KeymapEntry,
 } from '@shaulavo/hotkeys'
+import { predicateDepth } from '@shaulavo/hotkeys/adapter'
 import type { KeybindingOverrides } from '@workspace/contracts'
 import { isBindableChord, type PlatformName } from '@workspace/client-core/commands/chord'
 import { presetBinding } from '@/keymap/default-bindings'
@@ -64,7 +65,7 @@ function configuredBindings(
       })
       continue
     }
-    bindings.push(presetBinding({ ...entry, source: 'user' }, platform))
+    bindings.push(presetBinding(userKeymapEntry(entry), platform))
     if (command && !isPlatformCommandId(command))
       report.push({
         bindingId: `user:${index}`,
@@ -93,7 +94,8 @@ export function displayPlatformKeyBindings(
     if ('unbind' in binding.entry || !binding.command) return false
     const inputs = bindingInputs(binding, platform)
     return reportContextPaths(binding.context).some(
-      (stack) => bindingsForInput(compiled, inputs, stack).bindings[0]?.index === index,
+      (stack) =>
+        explainKeymap(compiled, inputs, { contextStack: stack }).active[0]?.index === index,
     )
   })
 }
@@ -124,7 +126,7 @@ export function keyBindingResolution(
     const inputs = bindingInputs(binding, platform)
     for (const stack of paths.values()) {
       if (predicateDepth(compiled.bindings[index]!.payload.predicate, stack) === null) continue
-      const selected = bindingsForInput(compiled, inputs, stack).bindings
+      const selected = explainKeymap(compiled, inputs, { contextStack: stack }).active
       const own = selected.find((candidate) => candidate.index === index)
       const winner = selected[0] ? configured.bindings[selected[0].index] : undefined
       if (winner === binding) continue
@@ -144,9 +146,20 @@ export function keyBindingResolution(
   return { bindings: configured.bindings, report }
 }
 
+function userKeymapEntry(entry: KeybindingOverrides[number]): KeymapEntry {
+  const shared = {
+    keys: entry.keys,
+    context: entry.context,
+    source: 'user' as const,
+  }
+  if ('unbind' in entry) return { ...shared, unbind: entry.unbind }
+  if (entry.command === null) return { ...shared, command: null }
+  return { ...shared, command: entry.command }
+}
+
 function bindingInputs(binding: PlatformKeyBinding, platform: PlatformName) {
   return binding.chord.map((stroke) => {
-    const parsed = parseRegisterableHotkey(stroke, platform)
+    const parsed = parseHotkey(stroke, platform)
     return createKeyInput({
       key: parsed.key ?? '',
       code: parsed.code,

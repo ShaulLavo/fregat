@@ -60,18 +60,37 @@ export const editorThemePreview: Scenario = {
     )
     const steadyStart = marks.filter((mark) => mark.name === 'theme-preview:hover')[1]!.at
     const finish = marks.find((mark) => mark.name === 'theme-preview:finished')!.at
-    // Snippet highlights for the palette's preview panel carry no document session.
-    const requests = marks.filter(
+    const steadyTreeSitter = marks.filter(
+      (mark) => mark.at >= steadyStart && mark.at < finish && mark.detail?.family === 'tree-sitter',
+    )
+    // One-shot palette preview snippets open and immediately dispose a transient session without recoloring.
+    const openedIds = new Set(
+      steadyTreeSitter
+        .filter((mark) => mark.detail?.type === 'highlightOpen')
+        .map((mark) => mark.detail?.runtimeSessionId),
+    )
+    const disposedIds = new Set(
+      steadyTreeSitter
+        .filter((mark) => mark.detail?.type === 'disposeDocument')
+        .map((mark) => mark.detail?.runtimeSessionId),
+    )
+    const recoloredIds = new Set(
+      steadyTreeSitter
+        .filter((mark) => mark.detail?.type === 'highlightRecolor')
+        .map((mark) => mark.detail?.runtimeSessionId),
+    )
+    const transientSnippetIds = new Set(
+      Array.from(openedIds).filter((id) => disposedIds.has(id) && !recoloredIds.has(id)),
+    )
+    const requests = steadyTreeSitter.filter(
       (mark) =>
-        mark.at >= steadyStart &&
-        mark.at < finish &&
-        mark.detail?.family === 'shiki' &&
-        mark.detail.type !== 'highlight',
+        (mark.detail.type === 'highlightRecolor' || mark.detail.type === 'highlightOpen') &&
+        !transientSnippetIds.has(mark.detail.runtimeSessionId),
     )
     await evidence.json('theme-worker-requests.json', { steadyStart, finish, requests })
     ok(requests.length > 0, 'Theme switches produce worker recolors')
     ok(
-      requests.every((mark) => mark.detail.type === 'recolor'),
+      requests.every((mark) => mark.detail.type === 'highlightRecolor'),
       'Theme switches keep documents open',
     )
     const switches = marks.filter((mark) => mark.name === 'theme-preview:hover').slice(1)

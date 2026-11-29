@@ -1,4 +1,4 @@
-import type { VscodeThemeRegistration } from '@singapore-editor/core/shiki'
+import type { VscodeThemeRegistration } from '@singapore-editor/core/rendering'
 
 type ThemeModule = { readonly default: VscodeThemeRegistration }
 

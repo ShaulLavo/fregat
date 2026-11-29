@@ -1,7 +1,7 @@
 import '@workspace/ui/globals.css'
 
-import { FileTreeModel } from '@shaulavo/workbench-tree'
-import { FileTreeView, type FileTreeViewHandle } from '@shaulavo/workbench-tree/react'
+import { FileTreeModel } from '@shaulavo/workbench/tree/model'
+import { FileTreeView, type FileTreeViewHandle } from '@shaulavo/workbench/tree'
 import { flushSync } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, expect, test } from 'vitest'
@@ -35,7 +35,7 @@ test('FileTreeView renders Fregat paths with filter, keyboard navigation, and in
         <FileTreeView
           className='h-full'
           filterPlaceholder='Filter files'
-          handleRef={handleRef}
+          ref={handleRef}
           label='Folder tree'
           model={model}
           onCreate={(parent, kind, name) => {

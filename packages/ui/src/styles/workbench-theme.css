@@ -1,0 +1,76 @@
+/* Fregat Graphite preset: maps Fregat palette/surface variables onto `--wb-*`
+ * with standalone Graphite fallbacks when rendered outside Fregat. */
+@layer theme, base, components, workbench, utilities, workbench-app;
+
+@layer workbench {
+  /* Single-attribute specificity (0,1,0): beats :where() defaults (0,0,0), yields to density/shell (0,2,0). */
+  :root,
+  [data-wb-theme='fregat'] {
+    --wb-font-ui: var(
+      --font-ui,
+      'Inter Variable',
+      -apple-system,
+      BlinkMacSystemFont,
+      'Segoe UI',
+      sans-serif
+    );
+    --wb-font-mono: var(
+      --font-code,
+      'JetBrains Mono Variable',
+      ui-monospace,
+      SFMono-Regular,
+      monospace
+    );
+
+    --wb-bg: var(--background, light-dark(oklch(0.97 0.006 70), oklch(0.145 0.006 70)));
+    --wb-bg-chrome: var(--background, light-dark(oklch(0.97 0.006 70), oklch(0.145 0.006 70)));
+    --wb-bg-panel: var(--card, light-dark(oklch(1 0 70), oklch(0.205 0.006 70)));
+    --wb-bg-well: var(--content-well, light-dark(oklch(0.97 0.006 70), oklch(0.145 0.006 70)));
+    --wb-bg-elevated: var(--popover-solid, light-dark(oklch(1 0 70), oklch(0.205 0.006 70)));
+    --wb-bg-input: var(--background, light-dark(oklch(0.97 0.006 70), oklch(0.145 0.006 70)));
+    --wb-bg-line: var(--row-hover, light-dark(rgb(20 20 20 / 0.05), rgb(250 250 250 / 0.07)));
+
+    --wb-row-hover: var(--row-hover, light-dark(rgb(20 20 20 / 0.05), rgb(250 250 250 / 0.07)));
+    --wb-row-active: var(--row-active, light-dark(rgb(20 20 20 / 0.08), rgb(250 250 250 / 0.1)));
+    --wb-row-selected: var(
+      --row-selected,
+      light-dark(rgb(20 20 20 / 0.12), rgb(250 250 250 / 0.14))
+    );
+
+    --wb-border: var(--border, light-dark(oklch(0.88 0.006 70), oklch(1 0 0 / 0.1)));
+    --wb-border-subtle: var(
+      --border-subtle,
+      color-mix(in oklch, var(--wb-border) 55%, transparent)
+    );
+    --wb-fg: var(--foreground, light-dark(oklch(0.145 0.006 70), oklch(0.985 0.006 70)));
+    --wb-fg-muted: var(--muted-foreground, light-dark(oklch(0.52 0.006 70), oklch(0.708 0.006 70)));
+    --wb-fg-subtle: color-mix(in oklch, var(--wb-fg-muted) 82%, transparent);
+
+    --wb-accent: var(--primary, light-dark(oklch(0.24 0.014 70), oklch(0.92 0.012 70)));
+    --wb-accent-fg: var(
+      --primary-foreground,
+      light-dark(oklch(0.985 0.006 70), oklch(0.22 0.014 70))
+    );
+    --wb-focus-ring: var(--ring, light-dark(oklch(0.62 0.006 70), oklch(0.556 0.006 70)));
+    --wb-caret: var(--wb-fg);
+
+    --wb-ok: var(--success, light-dark(oklch(0.54 0.1136 165), oklch(0.74 0.145 165)));
+    --wb-warn: var(--warning, light-dark(oklch(0.7 0.1432 92), oklch(0.82 0.14 92)));
+    --wb-danger: var(--destructive, light-dark(oklch(0.55 0.17 18), oklch(0.74 0.145 18)));
+    --wb-info: var(--info, light-dark(oklch(0.54 0.1076 230), oklch(0.74 0.145 230)));
+
+    --wb-bar-height: var(--bar-height, 2.5rem);
+    --wb-tree-indent: var(--tree-indent, 0.875rem);
+    --wb-tree-row-height: var(--density-row-height, 1.5rem);
+    --wb-tree-guide: var(--tree-guide, var(--wb-border));
+    --wb-tree-guide-active: var(--wb-fg-muted);
+    --wb-tab-accent: transparent;
+
+    --wb-term-bg: light-dark(#f5f5f3, #121211);
+    --wb-term-fg: light-dark(#181817, #f5f5f3);
+    --wb-term-cursor: light-dark(#242422, #e8e8e4);
+    --wb-term-cursor-accent: var(--wb-term-bg);
+    --wb-term-selection: light-dark(#d8dce6, #32363e);
+    --wb-term-selection-fg: var(--wb-term-fg);
+  }
+}

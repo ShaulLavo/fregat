@@ -1,4 +1,4 @@
-import { resolveListboxKeyAction } from '@shaulavo/workbench-ui'
+import { resolveListboxKeyAction } from '@shaulavo/workbench'
 
 export type ListboxRole = 'listbox' | 'tree' | 'tablist'
 

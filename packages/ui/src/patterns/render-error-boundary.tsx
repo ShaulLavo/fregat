@@ -1,7 +1,7 @@
 import {
   RenderErrorBoundary as WorkbenchRenderErrorBoundary,
   type RenderErrorFallbackProps,
-} from '@shaulavo/workbench-ui'
+} from '@shaulavo/workbench'
 import type { ErrorInfo, ReactNode } from 'react'
 
 import { RenderErrorState } from '@workspace/ui/patterns/render-error-state'

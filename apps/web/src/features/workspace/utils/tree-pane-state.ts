@@ -3,7 +3,7 @@ import {
   prepareFileTreeInput,
   type FileTreeModel,
   type PreparedFileTreeInput,
-} from '@shaulavo/workbench-tree'
+} from '@shaulavo/workbench/tree/model'
 
 import { containerTreePath } from '@/features/workspace/utils/entry-paths'
 import { isDirectoryEntry, type TreeEntry } from '@/lib/file-system-types'

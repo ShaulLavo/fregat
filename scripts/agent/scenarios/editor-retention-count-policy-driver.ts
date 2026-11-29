@@ -222,8 +222,6 @@ export default {
   ...base,
   root: ${JSON.stringify(join(repo, 'apps/web'))},
   optimizeDeps: { ...base.optimizeDeps, include: base.optimizeDeps.include.concat([
-    '@singapore-editor/core > @shikijs/engine-oniguruma',
-    '@singapore-editor/core > @shikijs/engine-oniguruma/wasm-inlined', 'shiki/core',
     '@singapore-editor/tree-sitter > tree-sitter-md', '@singapore-editor/tree-sitter > web-tree-sitter']) },
   server: { ...base.server, fs: { ...base.server.fs, allow: base.server.fs.allow.concat([${JSON.stringify(dependencyRoot)}]) } },
   test: {

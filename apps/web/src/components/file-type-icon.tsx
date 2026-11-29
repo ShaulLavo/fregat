@@ -1,5 +1,5 @@
 import { fileIconRule, type ResolvedFileIcon } from '@/lib/file-icons'
-import { FileTypeIcon as WorkbenchFileTypeIcon } from '@shaulavo/workbench-icons/react'
+import { FileTypeIcon as WorkbenchFileTypeIcon } from '@shaulavo/workbench/icons'
 
 /**
  * A file's glyph in its hue. `sprite` draws it through the document's `FileIconSprite`, one

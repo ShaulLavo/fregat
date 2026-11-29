@@ -96,8 +96,16 @@ test('production contracts bundles resolve the installed hotkeys export', async 
     const metadata = JSON.parse(await readFile(path.join(root, 'consumer.json'), 'utf8'))
     const inputs = Object.keys(metadata.inputs).map((input) => input.replaceAll('\\', '/'))
     const hotkeysInputs = inputs.filter((input) => input.includes('@shaulavo/hotkeys/'))
-    expect(hotkeysInputs).toHaveLength(1)
-    expect(hotkeysInputs[0]).toMatch(/@shaulavo\/hotkeys\/dist\/index\.js$/)
+    const hotkeysRoots = new Set(
+      hotkeysInputs.map((input) => input.split('/@shaulavo/hotkeys/')[0]),
+    )
+    expect(hotkeysRoots.size).toBe(1)
+    expect(hotkeysInputs.some((input) => input.endsWith('@shaulavo/hotkeys/dist/index.js'))).toBe(
+      true,
+    )
+    expect(hotkeysInputs.every((input) => /@shaulavo\/hotkeys\/dist\/[^/]+\.js$/.test(input))).toBe(
+      true,
+    )
     expect(inputs.filter((input) => input.includes('packages/hotkeys/'))).toEqual([])
   } finally {
     await rm(root, { recursive: true, force: true })

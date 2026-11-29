@@ -16,10 +16,10 @@ import { holdRetentionAcceptanceWorkerReply } from '../../../../test/factories/r
 
 const path = filesystemPath('repo/src/editor-tab-a.ts')
 
-test.for(['shiki', 'tree-sitter'] as const)(
+test.for(['highlighter', 'structural'] as const)(
   '$0 held real response across edit preserves typing and current ready output',
   { timeout: 30_000 },
-  async (family, context) => {
+  async (mode, context) => {
     vi.stubEnv('OBSERVABILITY_ENABLED', 'true')
     const originalUrl = location.href
     const tracedUrl = new URL(originalUrl)
@@ -48,14 +48,14 @@ test.for(['shiki', 'tree-sitter'] as const)(
       initial,
       path,
     )
-    gate.arm('edit', family)
+    gate.arm(mode === 'highlighter' ? 'highlightEdit' : 'edit', 'tree-sitter')
     controller.commands.edit({ from: 0, to: 0, text: '// held worker revision\n' })
     try {
       await expect.poll(() => gate.held().length).toBe(1)
     } finally {
       await context.annotate(
         JSON.stringify({
-          family,
+          mode,
           requests: gate.requests(),
           marks: performance.getEntriesByName('editor.worker.request').map((entry) => ({
             name: entry.name,
@@ -68,7 +68,7 @@ test.for(['shiki', 'tree-sitter'] as const)(
       )
     }
     await context.annotate(
-      JSON.stringify({ family, initial, held: gate.held() }),
+      JSON.stringify({ mode, initial, held: gate.held() }),
       'retention-acceptance-held-real-response',
     )
     const document = retentionAcceptanceSubject(app, path).document
@@ -98,7 +98,7 @@ test.for(['shiki', 'tree-sitter'] as const)(
       controller.commands.setSelection(0)
       controller.commands.focus()
       const before = document.buffer.materializeFullText()
-      if (family === 'shiki')
+      if (mode === 'highlighter')
         await expect.poll(() => controller.getSnapshot()?.syntaxStatus).toBe('ready')
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
       expect(observations.length).toBeGreaterThan(0)
@@ -130,13 +130,13 @@ test.for(['shiki', 'tree-sitter'] as const)(
       finalSample = captureRetentionAcceptancePaint(app, path, tab.id)
       assertRetentionAcceptancePaint(finalSample, current, path)
       if (typeof commands.retentionAcceptanceScreenshot === 'function')
-        await commands.retentionAcceptanceScreenshot(`held-edit-${family}`)
+        await commands.retentionAcceptanceScreenshot(`held-edit-${mode}`)
     } finally {
       recording = false
       cancelAnimationFrame(frameHandle)
       gate.release()
       await context.annotate(
-        JSON.stringify({ family, current: currentReference, finalSample, observations }),
+        JSON.stringify({ mode, current: currentReference, finalSample, observations }),
         'retention-acceptance-worker-raw-frames',
       )
     }

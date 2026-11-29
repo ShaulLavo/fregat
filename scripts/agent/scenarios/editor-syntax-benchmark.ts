@@ -35,14 +35,14 @@ declare global {
 }
 
 export function editorSyntaxBenchmark(
-  engine: 'native' | 'shiki',
+  engine: 'native' | 'vscode',
   settleBackground = false,
   palette: 'light' | 'dark' = 'dark',
 ): Scenario {
   return {
     name: `editor-syntax-${engine}${settleBackground ? '-settled' : ''}`,
     description:
-      'Compare native and Shiki highlighting on identical files with browser-only settings; capture worker requests, edits, and scrolling.',
+      'Compare built-in and VS Code-theme Tree-sitter highlighting on identical files with browser-only settings; capture worker requests, edits, and scrolling.',
     async run(page, { file, step }) {
       const url = new URL(page.url())
       const theme = engine === 'native' ? `tree-sitter-${palette}` : `github-${palette}`
@@ -171,8 +171,8 @@ async function assertHighlighting(page: Page, engine: string) {
     'Tree-sitter runs in both modes',
   )
   ok(
-    requests.some((request) => request.family === 'shiki') === (engine === 'shiki'),
-    'Expected highlighting engine runs',
+    requests.some((request) => request.type === 'highlightOpen') === (engine === 'vscode'),
+    'Expected highlighting mode runs',
   )
   const colors = await paintedTokenColors(selectors.editorGroupRows(page, 0).first())
   ok(new Set(colors).size > 1, 'Syntax colors are actually painted')
@@ -192,8 +192,7 @@ function observeWorkers() {
     constructor(url: string | URL, options?: WorkerOptions) {
       super(url, options)
       const path = String(url)
-      this.family = path.includes('shiki') ? 'shiki' : 'other'
-      if (path.includes('treeSitter.worker')) this.family = 'tree-sitter'
+      this.family = path.includes('treeSitter.worker') ? 'tree-sitter' : 'other'
       window.syntaxBenchmark.workers.push(path)
       this.addEventListener('message', (event: MessageEvent<unknown>) => {
         const data = record(event.data)
@@ -211,10 +210,18 @@ function observeWorkers() {
     override postMessage(message: unknown, options?: Transferable[] | StructuredSerializeOptions) {
       const data = record(message)
       const payload = record(data.payload)
-      if (['registerLanguages', 'parse', 'queryRange'].includes(String(payload.type)))
+      if (
+        [
+          'registerLanguages',
+          'parse',
+          'queryRange',
+          'highlightOpen',
+          'highlightEdit',
+          'highlightRecolor',
+          'highlightTheme',
+        ].includes(String(payload.type))
+      )
         this.family = 'tree-sitter'
-      if (['open', 'preload', 'recolor', 'theme'].includes(String(payload.type)))
-        this.family = 'shiki'
       if (this.family === 'other') {
         if (Array.isArray(options)) return super.postMessage(message, options)
         return super.postMessage(message, options)

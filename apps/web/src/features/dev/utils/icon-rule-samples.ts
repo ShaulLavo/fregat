@@ -3,7 +3,7 @@ import {
   FILE_ICON_FILE_NAMES,
   FILE_ICON_RULES,
   type FileIconRuleName,
-} from '@shaulavo/workbench-icons'
+} from '@shaulavo/workbench/icons/core'
 
 export type IconRuleSample = {
   readonly name: FileIconRuleName

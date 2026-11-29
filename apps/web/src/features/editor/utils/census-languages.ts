@@ -1,17 +1,19 @@
-import { shikiLanguageForDocument } from '@singapore-editor/core/shiki'
 import { HIGHLIGHTING_DOCUMENT_LANGUAGES } from '@singapore-editor/highlighting'
+import { treeSitterHighlightLanguageForDocument } from '@singapore-editor/tree-sitter'
 import { languageIdForFilePath, treeSitterLanguageId } from '@/lib/file-language'
 
 const PRELOAD_FILE_SHARE = 0.005
 
-export function shikiGrammarsForCensus(
+export function highlightingLanguagesForCensus(
   counts: Readonly<Record<string, number>>,
 ): readonly string[] {
-  return languagesAboveFloor(counts, (key) =>
-    shikiLanguageForDocument(
-      { documentId: key, languageId: languageIdForFilePath(key) },
-      HIGHLIGHTING_DOCUMENT_LANGUAGES,
-    ),
+  return languagesAboveFloor(
+    counts,
+    (key) =>
+      treeSitterHighlightLanguageForDocument(
+        { documentId: key, languageId: languageIdForFilePath(key) },
+        HIGHLIGHTING_DOCUMENT_LANGUAGES,
+      )?.languageId,
   )
 }
 

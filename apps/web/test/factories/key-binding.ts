@@ -13,16 +13,16 @@ export function binding(keys: string, options: BindingOptions = {}): PlatformKey
     throw createClientInvariantError(`Invalid test keybinding: ${keys}`)
   }
   const { platform = 'linux', ...overrides } = options
+  const command = 'command' in overrides ? (overrides.command ?? null) : 'workspace.saveFile'
+  const shared = {
+    keys,
+    context: overrides.context ?? 'Workspace',
+    source: overrides.source ?? 'default',
+  }
+  const entry =
+    overrides.entry ?? (command === null ? { ...shared, command: null } : { ...shared, command })
   return {
-    ...presetBinding(
-      overrides.entry ?? {
-        keys,
-        command: 'command' in overrides ? (overrides.command ?? null) : 'workspace.saveFile',
-        context: overrides.context ?? 'Workspace',
-        source: overrides.source ?? 'default',
-      },
-      platform,
-    ),
+    ...presetBinding(entry, platform),
     ...overrides,
   }
 }

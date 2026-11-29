@@ -22,7 +22,7 @@ test.each([
 
 test.each([
   "import { createTreeSitterWorkerOwner, createTreeSitterSyntaxProvider } from '@singapore-editor/tree-sitter'",
-  "import { createShikiHighlighterProvider } from '@singapore-editor/core/shiki'",
+  "import { createTreeSitterHighlighterProvider } from '@singapore-editor/highlighting'",
   'contributions.retain(operation, input); contributions.request(operation, input, demand)',
   "const note = 'changesSinceDocumentSyncPoint'; const object = { changesSinceDocumentSyncPoint() {} }",
   'class Consumer { private workerDocumentState = null }',

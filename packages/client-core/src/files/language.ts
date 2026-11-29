@@ -82,6 +82,7 @@ export const LANGUAGE_BY_EXTENSION: Record<string, EditorSyntaxLanguageId> = {
   '.rs': 'rust',
   '.ru': 'ruby',
   '.scala': 'scala',
+  '.scss': 'scss',
   '.sh': 'shellscript',
   '.sql': 'sql',
   '.stylelintrc': 'json',
@@ -131,9 +132,9 @@ export function languageIdForFilePath(filePath: string): EditorSyntaxLanguageId 
 /**
  * The protocol's name for a document, where it differs from the grammar name.
  *
- * `languageIdForFilePath` returns shiki grammar names, and shiki has no JSX-flavoured TypeScript
- * grammar, so `.tsx` is `typescript` there. Sending that in `didOpen` makes tsserver parse the file
- * as ScriptKind TS: JSX becomes a syntax error and formatting mangles it.
+ * `languageIdForFilePath` returns syntax language ids (`javascript` for `.jsx`, `tsx` for `.tsx`).
+ * Language servers expect `javascriptreact`, `typescriptreact`, and `jsonc` in `didOpen` so
+ * tsserver parses JSX cleanly.
  */
 const LSP_LANGUAGE_BY_EXTENSION: Record<string, string> = {
   '.jsx': 'javascriptreact',

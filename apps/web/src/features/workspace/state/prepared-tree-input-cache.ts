@@ -1,4 +1,4 @@
-import { prepareFileTreeInput, type PreparedFileTreeInput } from '@shaulavo/workbench-tree'
+import { prepareFileTreeInput, type PreparedFileTreeInput } from '@shaulavo/workbench/tree/model'
 
 const preparedInputByPaths = new WeakMap<readonly string[], PreparedFileTreeInput>()
 

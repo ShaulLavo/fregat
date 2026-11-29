@@ -1,5 +1,5 @@
-import type { FileTreeModel } from '@shaulavo/workbench-tree'
-import type { FileTreeViewHandle } from '@shaulavo/workbench-tree/react'
+import type { FileTreeModel } from '@shaulavo/workbench/tree/model'
+import type { FileTreeViewHandle } from '@shaulavo/workbench/tree'
 import { hashKey, useIsMutating, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 

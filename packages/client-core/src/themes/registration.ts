@@ -1,5 +1,8 @@
 import type { SYNTAX_THEME_MODES } from '@workspace/contracts'
-import type { VscodeThemeDefinition, VscodeThemeRegistration } from '@singapore-editor/core/shiki'
+import type {
+  VscodeThemeDefinition,
+  VscodeThemeRegistration,
+} from '@singapore-editor/core/rendering'
 
 import { createClientError } from '../errors'
 

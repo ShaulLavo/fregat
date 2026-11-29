@@ -1,4 +1,4 @@
-import type { ActivationFocusDecision } from '@shaulavo/workbench-core'
+import type { ActivationFocusDecision } from '@shaulavo/workbench/core'
 import { useSyncExternalStore } from 'react'
 
 type RecordedTabActivation = {

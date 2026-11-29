@@ -1,4 +1,4 @@
-import { FileTreeModel, prepareFileTreeInput } from '@shaulavo/workbench-tree'
+import { FileTreeModel, prepareFileTreeInput } from '@shaulavo/workbench/tree/model'
 
 const PATH_COUNTS = [10_000, 50_000] as const
 const WARMUP_ROUNDS = 3

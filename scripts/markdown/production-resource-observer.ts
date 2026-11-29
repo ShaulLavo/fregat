@@ -121,7 +121,7 @@ function acceptReply(
 export async function replaceProductionHighlightWorker(page: Page) {
   const workers = page
     .workers()
-    .filter((worker) => new URL(worker.url()).pathname.includes('/shiki.worker-'))
+    .filter((worker) => new URL(worker.url()).pathname.includes('/treeSitter.worker-'))
   const worker = workers[0]
   if (workers.length !== 1 || !worker)
     throw createScriptError('Worker replacement requires one active highlighting worker.', {

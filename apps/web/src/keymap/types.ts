@@ -1,5 +1,5 @@
 import type { nodeCommands } from '@/keymap/node-commands'
-import type { BindingSource, KeyChord, KeymapEntry } from '@shaulavo/hotkeys'
+import type { BindingSource, HotkeySequence, KeymapEntry } from '@shaulavo/hotkeys'
 import type { environmentCommands } from '@/keymap/environment-commands'
 
 // `import type` on purpose: it is erased, so the command table can keep reading
@@ -45,7 +45,7 @@ export type MenuSurfaceId =
 export type PlatformKeyBinding = {
   readonly entry: KeymapEntry
   readonly keys: string
-  readonly chord: KeyChord
+  readonly chord: HotkeySequence
   readonly command: PlatformCommandId | null
   readonly context?: string
   readonly source: BindingSource

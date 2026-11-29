@@ -1,5 +1,4 @@
-import type { EditorTheme } from '@singapore-editor/core/rendering'
-import type { VscodeThemeRegistration } from '@singapore-editor/core/shiki'
+import type { EditorTheme, VscodeThemeRegistration } from '@singapore-editor/core/rendering'
 import type { HighlightTheme } from '@singapore-editor/highlighting'
 
 export type CodeHighlighterColorMode = 'dark' | 'light'

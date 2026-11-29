@@ -1,5 +1,5 @@
 import '@workspace/ui/globals.css'
-import { InlineRenameInput as WorkbenchInlineRenameInput } from '@shaulavo/workbench-ui'
+import { InlineRenameInput as WorkbenchInlineRenameInput } from '@shaulavo/workbench'
 import { afterEach, expect, test } from 'vitest'
 
 import { InlineRenameInput } from '../inline-rename-input'

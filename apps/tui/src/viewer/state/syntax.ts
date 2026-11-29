@@ -1,45 +1,75 @@
-import { createIncrementalTokenizer } from '@singapore-editor/core/shiki'
-import { createBundledHighlighter } from 'shiki/core'
-import { bundledLanguages } from 'shiki/langs'
-import { bundledThemes } from 'shiki/themes'
-import { createOnigurumaEngine } from 'shiki/engine/oniguruma'
+import type { EditorToken } from '@singapore-editor/core/syntax'
+import { createHighlightingService, highlightLines } from '@singapore-editor/highlighting'
 import { languageIdForFilePath } from '@workspace/client-core/files/language'
+import { loadVscodeThemeRegistration } from '@workspace/client-core/themes/registration'
+
+type ViewerToken = {
+  readonly content: string
+  readonly color?: string
+}
+
+export type ViewerTokens = readonly (readonly ViewerToken[])[]
 
 export function createViewerSyntax() {
-  const createHighlighter = createBundledHighlighter<string, string>({
-    langs: bundledLanguages,
-    themes: bundledThemes,
-    engine: () => createOnigurumaEngine(import('shiki/wasm')),
+  let maxTokenizationLineLength = 20_000
+  const service = createHighlightingService({
+    maxTokenizationLineLength: () => maxTokenizationLineLength,
   })
-  const highlighter = createHighlighter({ themes: ['dark-plus', 'light-plus'], langs: [] })
+  const themes = new Map<'dark' | 'light', ReturnType<typeof loadVscodeThemeRegistration>>()
   let disposed = false
+
+  function loadTheme(appearance: 'dark' | 'light') {
+    const existing = themes.get(appearance)
+    if (existing) return existing
+    const loaded = loadVscodeThemeRegistration(`${appearance}-plus`)
+    themes.set(appearance, loaded)
+    return loaded
+  }
+
   return {
     async tokenize(
       path: string,
       content: string,
       appearance: 'dark' | 'light',
       maxLineLength: number,
-    ) {
-      const engine = await highlighter
-      const language = languageIdForFilePath(path) ?? 'text'
-      const registration = Object.entries(bundledLanguages).find(([name]) => name === language)?.[1]
-      if (!registration || disposed) return content.split('\n').map((text) => [{ content: text }])
-      await engine.loadLanguage(registration)
+    ): Promise<ViewerTokens> {
+      const language = languageIdForFilePath(path)
+      if (!language || !service.grammarFor(language) || disposed) return plainLines(content)
+      const registration = await loadTheme(appearance)
       if (disposed) return []
-      const { tokenizer } = await createIncrementalTokenizer({
-        highlighter: engine,
-        code: content,
-        lang: language,
-        theme: `${appearance}-plus`,
-        maxLineLength,
-      })
-      return tokenizer.getTokens()
+      maxTokenizationLineLength = maxLineLength
+      try {
+        const result = await service.highlight(content, {
+          language,
+          theme: {
+            format: 'vscode',
+            definition: { ...registration, name: `${appearance}-plus`, type: appearance },
+          },
+        })
+        if (disposed) return []
+        return highlightedLines(content, result.tokens)
+      } catch (error) {
+        if (disposed) return []
+        throw error
+      }
     },
     dispose() {
       disposed = true
-      void highlighter.then((engine) => engine.dispose())
+      void service.dispose()
     },
   }
 }
 
-export type ViewerTokens = Awaited<ReturnType<ReturnType<typeof createViewerSyntax>['tokenize']>>
+function plainLines(content: string): ViewerTokens {
+  return content.split('\n').map((text) => [{ content: text }])
+}
+
+function highlightedLines(content: string, tokens: readonly Readonly<EditorToken>[]): ViewerTokens {
+  return highlightLines(content, tokens).map((line) =>
+    line.map((segment) =>
+      segment.style?.color
+        ? { content: segment.text, color: segment.style.color }
+        : { content: segment.text },
+    ),
+  )
+}

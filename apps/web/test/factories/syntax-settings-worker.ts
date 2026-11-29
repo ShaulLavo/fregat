@@ -1,10 +1,10 @@
 import { onTestFinished } from 'vitest'
 import { createClientInvariantError } from '@/lib/structured-errors'
 
-type SyntaxWorkerFamily = 'shiki' | 'tree-sitter'
+type SyntaxWorkerRequestType = 'edit' | 'highlightEdit'
 type NativeRequest = {
   readonly id: number
-  readonly family: SyntaxWorkerFamily
+  readonly family: 'tree-sitter'
   readonly type: string
   readonly runtimeSessionId: string | null
 }
@@ -14,7 +14,7 @@ type NativeReply = {
   readonly request: NativeRequest
 }
 
-export function holdSyntaxWorkerReply(family: SyntaxWorkerFamily) {
+export function holdSyntaxWorkerReply(requestType: SyntaxWorkerRequestType) {
   const descriptor = Object.getOwnPropertyDescriptor(Worker.prototype, 'postMessage')
   if (!descriptor) throw createClientInvariantError('Native Worker postMessage is unavailable')
   const post = Worker.prototype.postMessage
@@ -29,7 +29,7 @@ export function holdSyntaxWorkerReply(family: SyntaxWorkerFamily) {
     const listener = (event: MessageEvent<unknown>) => {
       const id = messageId(event.data)
       const request = id === null ? undefined : pending.get(worker)?.get(id)
-      if (!armed || request?.type !== 'edit' || request.family !== family) return
+      if (!armed || request?.type !== requestType || request.family !== 'tree-sitter') return
       armed = false
       event.stopImmediatePropagation()
       held = { worker, event, request }
@@ -105,7 +105,7 @@ function nativeRequest(value: unknown): NativeRequest | null {
   if (!detail || typeof detail !== 'object' || !('family' in detail) || !('type' in detail))
     return null
   if (
-    (detail.family !== 'shiki' && detail.family !== 'tree-sitter') ||
+    detail.family !== 'tree-sitter' ||
     detail.type !== payload.type ||
     !('runtimeSessionId' in detail) ||
     detail.runtimeSessionId !== runtimeSessionId

@@ -1,7 +1,7 @@
 import {
   editorThemeFromVscodeTheme,
   type VscodeThemeRegistration,
-} from '@singapore-editor/core/shiki'
+} from '@singapore-editor/core/rendering'
 import {
   SyntaxStyle,
   type ThemeTokenStyle,

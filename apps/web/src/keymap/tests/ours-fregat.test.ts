@@ -1,10 +1,10 @@
 import {
   createKeyContext,
   parseContextPredicate,
-  predicateDepth,
   type ContextPredicate,
   type KeyContext,
 } from '@shaulavo/hotkeys'
+import { predicateDepth } from '@shaulavo/hotkeys/adapter'
 import { isBindableChord, normalizedChord } from '@workspace/client-core/commands/chord'
 import { expect, test } from '../../../test/fixtures'
 import { defaultPlatformKeyBindings } from '@/keymap/default-bindings'

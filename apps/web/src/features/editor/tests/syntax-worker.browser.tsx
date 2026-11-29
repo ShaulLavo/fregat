@@ -14,7 +14,7 @@ import {
   createTreeSitterSyntaxProvider,
   createTreeSitterWorkerOwner,
 } from '@singapore-editor/tree-sitter'
-import { TREE_SITTER_LANGUAGE_CONTRIBUTIONS } from '@singapore-editor/tree-sitter-languages'
+import { TREE_SITTER_LANGUAGE_CONTRIBUTIONS } from '@singapore-editor/tree-sitter-languages/catalog'
 import { resolveEditorShikiThemeRegistration } from '@/features/editor/state/color-theme-store'
 import { createPlatformEditorLoggingPlugin } from '@/features/editor/utils/plugins'
 import { clientLoggingEnabled, initializeClientLogging } from '@/lib/client-logging'
@@ -74,7 +74,7 @@ test('highlights TypeScript under an imported theme through the highlighting ser
     await expect
       .poll(() => appliedHighlightTokenCount(events), { timeout: 20_000 })
       .toBeGreaterThan(0)
-    expect(service.inspect().shiki?.lifecycle).toBe('ready')
+    expect(service.inspect().treeSitter?.lifecycle).toBe('ready')
     if (clientLoggingEnabled()) await new Promise((resolve) => setTimeout(resolve, 2_500))
   } finally {
     editor.dispose()
@@ -122,7 +122,7 @@ test('final runtime disposal preserves another runtime borrowing the real shared
     expect(documentA.analysis.borrowHighlighter(request)).toBeNull()
     await service.awaitRuntimeSessionIdle(leaseA.runtimeSessionId)
     expect(service.inspect().disposed).toBe(false)
-    expect(service.inspect().shiki?.lifecycle).toBe('ready')
+    expect(service.inspect().treeSitter?.lifecycle).toBe('ready')
 
     createEditorBufferSession(documentB.buffer).applyText('\nexport const survivor = 42\n')
     const currentB = await leaseB.refresh(documentB.buffer.getTextSnapshot())
@@ -134,7 +134,7 @@ test('final runtime disposal preserves another runtime borrowing the real shared
     b.dispose()
     expect(documentB.analysis.borrowHighlighter(request)).toBeNull()
     await service.awaitRuntimeSessionIdle(leaseB.runtimeSessionId)
-    expect(service.inspect().shiki?.lifecycle).toBe('ready')
+    expect(service.inspect().treeSitter?.lifecycle).toBe('ready')
   } finally {
     a.dispose()
     b.dispose()

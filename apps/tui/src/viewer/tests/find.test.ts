@@ -28,7 +28,7 @@ test('the viewer leaves a line over the tokenization limit as plain text', async
   }
 })
 
-test('actual Shiki tokenizer colors TypeScript without changing source text', async () => {
+test('actual Tree-sitter tokenizer colors TypeScript without changing source text', async () => {
   const syntax = createViewerSyntax()
   const source = 'const answer: number = 42;\n// unicode 😀'
   try {

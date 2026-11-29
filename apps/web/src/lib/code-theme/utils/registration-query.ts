@@ -1,6 +1,6 @@
 import { queryOptions } from '@tanstack/react-query'
 import { loadVscodeThemeRegistration } from '@workspace/client-core/themes/registration'
-import type { VscodeThemeDefinition } from '@singapore-editor/core/shiki'
+import type { VscodeThemeDefinition } from '@singapore-editor/core/rendering'
 import { shikiThemeContentHash } from '@/lib/code-theme/utils/content-hash'
 import { codeThemeQueryKeys } from '@/lib/code-theme/utils/query-keys'
 
