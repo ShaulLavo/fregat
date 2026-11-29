@@ -50,7 +50,7 @@ export async function sendFollowUp({
   const { draft } = input
   const key = scopedSessionKey(ref)
   const current = useChatInputDraftStore.getState().getDraft(target) === draft
-  const inputKey = hashKey([target, input.payload, input.alternate])
+  const inputKey = hashKey([target, input.payload])
   const previous = current ? directAttempts.get(key) : undefined
   const retained = previous?.inputKey === inputKey ? previous : undefined
   if (!retained) previous?.release()

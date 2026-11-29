@@ -15,7 +15,7 @@ const SEND_ERROR = 'The fixture lost the reply after committing the follow-up.'
 export const chatFollowUpRetry = isolatedNativeScenario({
   name: 'chat-follow-up-retry',
   description:
-    'Retry an existing-session send when the committed reply is replaced with an RPC error.',
+    'Retry a button send with the alternate shortcut after the committed reply is replaced with an RPC error.',
   fixture: new URL('../fixtures/native-conversation.mjs', import.meta.url),
   prepareWorktree: () => draftFixture('chat-follow-up-retry'),
   async drive(page, { orchestration, sessionId, step }) {
@@ -29,7 +29,9 @@ export const chatFollowUpRetry = isolatedNativeScenario({
       (command) => {
         if (command.sessionId !== sessionId || command.message.text !== PROMPT) return 'forward'
         commands.push(command)
-        return commands.length === 1 ? { failAfterCommit: SEND_ERROR } : 'forward'
+        if (commands.length === 1) return { failAfterCommit: SEND_ERROR }
+        blockConfirmation = false
+        return 'forward'
       },
       blocked,
     )
@@ -45,8 +47,8 @@ export const chatFollowUpRetry = isolatedNativeScenario({
     ])
     await step('committed-follow-up-awaiting-retry')
 
-    blockConfirmation = false
-    await selectors.chatSend(page).click()
+    await selectors.chatComposerSurface(page).click()
+    await page.keyboard.press('Control+Enter')
     await selectors.chatComposerSurface(page).getByText(PROMPT).waitFor({ state: 'detached' })
     await selectors.chatUserMessages(page).getByText(PROMPT).waitFor()
     deepStrictEqual(commands, [original, original])

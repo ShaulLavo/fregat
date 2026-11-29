@@ -272,7 +272,6 @@ for (const next of ['accepted', 'rejected', 'edited'] as const) {
     const input = {
       kind: 'draft',
       payload: message('Direct retry').payload,
-      alternate: false,
     } as const
     const drafts = useChatInputDraftStore.getState()
     if (next !== 'edited') drafts.setPrompt(target, input.payload.text)
@@ -304,13 +303,13 @@ for (const next of ['accepted', 'rejected', 'edited'] as const) {
         return { events: [] }
       },
     })
-    const send = (current = idle) =>
+    const send = (current = idle, alternate = false) =>
       sendFollowUp({
         transport,
         session: current,
         target,
         followUpBehavior: 'queue',
-        input: { ...input, draft: drafts.getDraft(target) },
+        input: { ...input, alternate, draft: drafts.getDraft(target) },
       })
 
     vi.useFakeTimers()
@@ -327,7 +326,7 @@ for (const next of ['accepted', 'rejected', 'edited'] as const) {
       return
     }
 
-    if (next === 'accepted') await expect(send(session())).resolves.toBe('sent')
+    if (next === 'accepted') await expect(send(idle, true)).resolves.toBe('sent')
     else await expect(send(session())).rejects.toThrow('The command was rejected.')
     expect(commands[1]).toEqual(commands[0])
     await expect(send()).rejects.toThrow('The command was rejected.')
