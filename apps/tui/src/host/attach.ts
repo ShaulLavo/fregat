@@ -1,6 +1,8 @@
 import type { openTerminalConnection, TerminalConnection } from '@/terminal/state/connection'
 import { createTuiError } from '@/host/utils/structured-errors'
 
+const CLEAR_ATTACHED_SCREEN = '\x1b[2J\x1b[H'
+
 export type AttachTerminalRequest = {
   readonly open: (output: Parameters<typeof openTerminalConnection>[2]) => TerminalConnection
   readonly signal: AbortSignal
@@ -32,6 +34,7 @@ export async function runTerminalAttach(
   const connection = request.open({
     signal: request.signal,
     onOutput: (data) => host.output.write(data),
+    onClear: () => host.output.write(CLEAR_ATTACHED_SCREEN),
     requestRender: () => connection.markRendered(),
   })
   const complete = Promise.withResolvers<void>()
@@ -50,7 +53,7 @@ export async function runTerminalAttach(
   host.input.on('data', decoder)
   try {
     // The renderer has released the host. The inner application negotiates its own modes.
-    host.output.write('\x1b[?1049h\x1b[2J\x1b[H')
+    host.output.write(`\x1b[?1049h${CLEAR_ATTACHED_SCREEN}`)
     host.input.setRawMode(true)
     host.input.resume()
     resize()

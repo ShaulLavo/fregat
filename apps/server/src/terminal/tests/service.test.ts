@@ -1108,6 +1108,100 @@ describe('terminal service', () => {
     expect(Buffer.concat(history.values()).toString()).toContain('after:original')
   })
 
+  it.each([
+    'refused during exit',
+    'refused after exit',
+    'accepted',
+    'replacement refused',
+  ] as const)('settles the original viewer for restart outcome %s', async (decision) => {
+    const root = await fixtureRoot()
+    const pty = createFakePtyFactory()
+    const { engine, database } = requiredFixture(root)
+    const terminating = Promise.withResolvers<void>()
+    const termination = Promise.withResolvers<void>()
+    const ending = Promise.withResolvers<void>()
+    const finishExit = Promise.withResolvers<void>()
+    let first = true
+    const service = testService(root, {
+      ptyFactory: pty.factory,
+      lifecycle: {
+        begin: async (id, key) => {
+          if (!first && decision === 'replacement refused')
+            throw new TypeError('Replacement refused by the fixture')
+          const lease = await engine.beginTerminalLease(id, key)
+          if (!first) return lease
+          first = false
+          return {
+            ...lease,
+            terminate: () => {
+              terminating.resolve()
+              return termination.promise
+            },
+            end: async () => {
+              ending.resolve()
+              await finishExit.promise
+              await lease.end()
+            },
+          }
+        },
+      },
+    })
+    const terminalId = 'exit-during-restart'
+    const socket = fakeSocket(root, '', terminalId)
+    const close = vi.spyOn(socket, 'close')
+    const routes = service.routes(auth())
+    const worktreeId = v.parse(worktreeIdSchema, registrations.get(root))
+    await routes.open(socket)
+    pty.ptys[0]!.emit(Buffer.from('original history'))
+    const restarting = service.restart({ worktreeId, terminalId })
+    const result = restarting.catch((error: unknown) => error)
+    try {
+      await terminating.promise
+      pty.ptys[0]!.exit(7)
+      await ending.promise
+      if (decision === 'refused after exit') {
+        finishExit.resolve()
+        await expect.poll(() => service.hasWorktreeRuntime(worktreeId)).toBe(false)
+      }
+      expect(socket.messages.filter((message) => message.type === 'exit')).toEqual([])
+      expect(close).not.toHaveBeenCalled()
+      if (decision === 'refused during exit' || decision === 'refused after exit')
+        termination.reject(new TypeError('Termination refused by the fixture'))
+      else termination.resolve()
+      if (decision === 'refused during exit') {
+        await expect
+          .poll(() => socket.messages.at(-1))
+          .toEqual({ type: 'warning', message: 'Termination refused by the fixture' })
+        expect(close).not.toHaveBeenCalled()
+      }
+      finishExit.resolve()
+      if (decision === 'accepted') {
+        expect(await result).toEqual({ restarted: true })
+        expect(socket.messages.filter((message) => message.type === 'ready')).toHaveLength(2)
+        expect(socket.messages.filter((message) => message.type === 'exit')).toEqual([])
+        expect(close).not.toHaveBeenCalled()
+        return
+      }
+      expect(await result).toMatchObject(
+        decision === 'replacement refused'
+          ? { message: 'Replacement refused by the fixture' }
+          : { code: 'terminal.RESTART_UNCONFIRMED' },
+      )
+      expect(socket.messages.filter((message) => message.type === 'exit')).toEqual([
+        { type: 'exit', exitCode: 7 },
+      ])
+      expect(close).toHaveBeenCalledOnce()
+      expect(pty.ptys).toHaveLength(1)
+      expect(service.hasWorktreeRuntime(worktreeId)).toBe(false)
+      const history = new TerminalHistory(database, terminalSessionKey(worktreeId, terminalId))
+      expect(Buffer.concat(history.values()).toString()).toBe('original history')
+    } finally {
+      termination.resolve()
+      finishExit.resolve()
+      await result
+    }
+  })
+
   it('spawns a native shell beneath the terminal host and streams its output', async () => {
     const root = await fixtureRoot()
     const host = await nativeHost()

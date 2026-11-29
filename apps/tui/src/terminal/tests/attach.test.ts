@@ -1,6 +1,7 @@
 import { inProcessServerSocketConstructor } from '@workspace/client-core/test/in-process-server-socket'
 import { createSocketProject } from '../../../test/factories/socket-project'
 import { recordingAttachHost } from '../../../test/factories/terminal-attach'
+import { createInProcessClient } from '../../../test/client'
 import { expect, test } from '../../../test/socket-fixtures'
 import { createDetachDecoder, runTerminalAttach } from '@/host/attach'
 import { openTerminalConnection } from '@/terminal/state/connection'
@@ -40,8 +41,9 @@ test.for(['detach', 'abort', 'disconnect'])(
       await expect.poll(() => pty.processes.length).toBe(1)
       host.input(new Uint8Array([0, 255, 3, 2]))
       expect(pty.processes[0]?.writes).toEqual([new Uint8Array([0, 255, 3, 2])])
-      pty.processes[0]?.emit(new Uint8Array([27, 91, 72, 240, 159]))
-      expect(host.writes).toContainEqual(new Uint8Array([27, 91, 72, 240, 159]))
+      const output = new TextEncoder().encode('\x1b[H😀')
+      pty.processes[0]?.emit(output)
+      expect(host.writes).toContainEqual(output)
       host.resize(101, 37)
       expect(pty.processes[0]?.resizes).toContainEqual([101, 37])
       if (ending === 'detach') {
@@ -54,9 +56,13 @@ test.for(['detach', 'abort', 'disconnect'])(
             data: JSON.stringify({ type: 'warning', message: 'History write failed.' }),
           }),
         )
-        sockets[0]?.dispatchEvent(new MessageEvent('message', { data: '{"type":"cleared"}' }))
         pty.processes[0]?.emit(suffix)
         expect(host.writes.slice(-2)).toEqual([prefix, suffix])
+        const client = createInProcessClient(socketServer)
+        const cleared = await client.terminal.clear.post({ worktreeId, terminalId: 'raw' })
+        expect(cleared.data).toEqual({ cleared: true })
+        expect(sockets[0]?.received).toContain('{"type":"cleared"}')
+        expect(host.writes.slice(-2)).toEqual([suffix, encoder.encode('\x1b[2J\x1b[H')])
         const input = encoder.encode('after warning')
         host.input(input)
         expect(pty.processes[0]?.writes.at(-1)).toEqual(input)
