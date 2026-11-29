@@ -18,6 +18,7 @@ import type { OrchestrationStreamInput } from '@workspace/client-core/transport/
 export type ChatTransport = {
   readonly environmentId: EnvironmentId
   readonly closed: boolean
+  readonly signal: AbortSignal
   close(): void
   retainSessionDetail(sessionId: SessionId): () => void
   loadEarlierPage(sessionId: SessionId): Promise<boolean>

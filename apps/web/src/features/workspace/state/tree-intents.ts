@@ -73,9 +73,7 @@ export function resetTreeIntents() {
 /**
  * The whole optimistic lifecycle for one tree change. The transport runs, the
  * tree queries are invalidated, and the patch stays projected until the
- * refetched model shows it or ten seconds pass. A refused transport reports
- * the error; a timeout only logs, because the tree is then simply showing
- * what the server knows.
+ * refetched model settles it.
  */
 export async function runTreeIntent<TResult>({
   patch,
@@ -85,7 +83,7 @@ export async function runTreeIntent<TResult>({
   rendersError,
 }: {
   readonly patch: TreePatch
-  readonly perform: () => Promise<TResult>
+  readonly perform: (signal: AbortSignal) => Promise<TResult>
   readonly queryClient: QueryClient
   /** Extra fields for the wide event, resolved after the transport so late values land. */
   readonly context?: () => Record<string, unknown>
@@ -98,9 +96,9 @@ export async function runTreeIntent<TResult>({
       mutationFn: () =>
         runIntent(treeIntents, patch, {
           resources: treePatchResources(patch),
-          perform: async () => {
+          perform: async (_intent, signal) => {
             try {
-              return await perform()
+              return await perform(signal)
             } finally {
               invalidateTreeQueries(queryClient)
             }
@@ -136,6 +134,7 @@ function settleTreeOutcome(
   rendersError: ((error: unknown) => boolean) | undefined,
 ) {
   if (outcome.ok) return
+  if (outcome.reason === 'aborted') return
   // The projection already dropped the patch; the failed entry has served its purpose.
   treeIntents.discardFailed(outcome.intentId)
   if (outcome.reason !== 'transport') return

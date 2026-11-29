@@ -1,5 +1,4 @@
 import { useQuery } from '@tanstack/react-query'
-import type { ComponentProps } from 'react'
 
 import { ModuleLoadError } from '@/components/module-load-error'
 import type { SettingsPage } from '@/features/settings/components/page'
@@ -7,7 +6,11 @@ import { PageLoading } from '@/features/settings/components/page-loading'
 import { settingsPageQueryOptions } from '@/features/settings/utils/page-query'
 import { resourceQueryClient } from '@/lib/resources/state/query-client'
 
-export function DeferredSettingsPage(props: ComponentProps<typeof SettingsPage>) {
+type SettingsHostProps = NonNullable<Parameters<typeof SettingsPage>[0]>
+
+export function DeferredSettingsPage(
+  props: SettingsHostProps & Required<Pick<SettingsHostProps, 'workspaceScope'>>,
+) {
   const query = useQuery(settingsPageQueryOptions, resourceQueryClient)
   if (query.isPending) return <PageLoading showJson={false} />
   if (query.isError)

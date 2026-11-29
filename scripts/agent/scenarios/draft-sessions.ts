@@ -1,8 +1,82 @@
 import type { Page } from 'playwright'
+import * as v from 'valibot'
+import {
+  orchestrationWsClientMessageSchema,
+  orchestrationWsServerMessageSchema,
+  type OrchestrationWsError,
+  type SessionId,
+  type SessionTurnStartCommand,
+} from '../../../packages/contracts/src/index'
 
 import { createGitFixture, fixtureGit, releaseFixture } from '../fixture-workspace'
 import { selectors } from '../selectors'
 import { dispatch, readShell } from './chat-verification'
+
+export async function routeDraftStarts(
+  page: Page,
+  intercept: (
+    command: SessionTurnStartCommand,
+  ) => 'forward' | 'hold-request' | 'hold-reply' | { refuse: string } | { failAfterCommit: string },
+  blockSessionRead?: (sessionId: string | null | undefined) => boolean,
+) {
+  await page.routeWebSocket(/\/orchestration\/rpc/, (socket) => {
+    const server = socket.connectToServer()
+    const replacedReplies = new Map<string, OrchestrationWsError | null>()
+    const sessions = new Map<string, SessionId>()
+    const fail = (requestId: string, error: OrchestrationWsError) =>
+      socket.send(JSON.stringify({ kind: 'response', requestId, ok: false, error }))
+    socket.onMessage((message) => {
+      const request = parseRpcMessage(message)
+      if (request?.kind === 'subscribe' && request.method === 'subscribeSession')
+        sessions.set(request.subscriptionId, request.sessionId)
+      if (request?.kind !== 'request') return server.send(message)
+      if (request.method === 'replayEvents' && blockSessionRead?.(request.input.sessionId))
+        return fail(request.requestId, { message: 'Fixture paused replay.', status: 503 })
+      if (request.method !== 'dispatchCommand' || request.command.type !== 'session.turn.start')
+        return server.send(message)
+      const route = intercept(request.command)
+      if (route === 'hold-request') return
+      if (typeof route === 'object' && 'refuse' in route)
+        return fail(request.requestId, {
+          message: route.refuse,
+          status: 409,
+          commandReceipt: 'rejected',
+        })
+      if (route === 'hold-reply') replacedReplies.set(request.requestId, null)
+      if (typeof route === 'object' && 'failAfterCommit' in route)
+        replacedReplies.set(request.requestId, { message: route.failAfterCommit, status: 500 })
+      server.send(message)
+    })
+    server.onMessage((message) => {
+      const response = v.safeParse(orchestrationWsServerMessageSchema, JSON.parse(String(message)))
+      if (
+        response.success &&
+        response.output.kind === 'subscription.next' &&
+        blockSessionRead?.(sessions.get(response.output.subscriptionId))
+      )
+        return
+      if (!response.success || response.output.kind !== 'response') return socket.send(message)
+      const { requestId } = response.output
+      const replaced = replacedReplies.get(requestId)
+      if (replaced === undefined) return socket.send(message)
+      replacedReplies.delete(requestId)
+      if (replaced && response.output.ok) fail(requestId, replaced)
+      else if (replaced) socket.send(message)
+    })
+  })
+}
+
+function parseRpcMessage(message: string | Buffer) {
+  const request = v.safeParse(orchestrationWsClientMessageSchema, JSON.parse(String(message)))
+  return request.success ? request.output : null
+}
+
+export function routeSessionSnapshots(page: Page, blocked: (sessionId: string | null) => boolean) {
+  return page.route(/\/orchestration\/session-detail(?:\?|$)/, (route) => {
+    const sessionId = new URL(route.request().url()).searchParams.get('sessionId')
+    return blocked(sessionId) ? route.abort('connectionreset') : route.continue()
+  })
+}
 
 /**
  * A vacated main chat is a draft: `t/new` until the composer claims an id, then `t/draft-<uuid>`

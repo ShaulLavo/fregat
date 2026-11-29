@@ -6,9 +6,12 @@ import {
   DEFAULT_RUNTIME_MODE,
   commandIdSchema,
   sessionIdSchema,
+  worktreeIdSchema,
 } from '@workspace/contracts'
+import { isOrchestrationCommandRejection } from '@workspace/client-core/transport/orchestration-rpc-client'
 import * as v from 'valibot'
 import { deferredSnapshotClient } from '../../../../../test/factories/deferred-snapshot-client'
+import { installTestEnvironment } from '../../../../../test/factories/client-binding'
 import { createChatTransport } from '@/features/chat/transport/create-chat-transport'
 import { activeServerOrigin, getClient, setActiveServerOrigin, setClient } from '@/lib/client'
 import { expect, test } from '../../../../../test/fixtures'
@@ -17,6 +20,45 @@ import { createInProcessClient } from '../../../../../test/client'
 import { inProcessOrchestrationSocketFactory } from '@workspace/client-core/test/in-process-orchestration-socket'
 
 const SESSION_ID = v.parse(sessionIdSchema, '0c9faaac-3e76-560c-a0e0-1adfa868c5c6')
+
+test('the RPC reports durable rejection only for the rejected command intent', async ({
+  client,
+  server,
+}) => {
+  const origin = 'http://localhost:39003'
+  const restore = await installTestEnvironment(origin, client)
+  const transport = createChatTransport(origin, {
+    createSocket: inProcessOrchestrationSocketFactory({
+      app: server.app,
+      clientOrigin: server.origin,
+    }),
+  })
+  const command = {
+    type: 'session.create',
+    commandId: v.parse(commandIdSchema, 'transport-rejected-command'),
+    sessionId: SESSION_ID,
+    worktreeTarget: {
+      kind: 'current',
+      worktreeId: v.parse(worktreeIdSchema, '11111111-2222-4333-8444-555555555555'),
+    },
+    title: 'Missing worktree',
+    modelSelection: { model: 'mock-model', providerInstanceId: DEFAULT_PROVIDER_INSTANCE_ID },
+    interactionMode: DEFAULT_INTERACTION_MODE,
+    runtimeMode: DEFAULT_RUNTIME_MODE,
+  } as const
+  try {
+    const reject = (candidate: Omit<typeof command, 'title'> & { title: string }) =>
+      transport.dispatchCommand(candidate).catch((error: unknown) => error)
+    expect(isOrchestrationCommandRejection(await reject(command))).toBe(true)
+    expect(isOrchestrationCommandRejection(await reject(command))).toBe(true)
+    const collision = await reject({ ...command, title: 'A different command intent' })
+    expect(collision).toMatchObject({ code: 'orchestration.COMMAND_ID_COLLISION' })
+    expect(isOrchestrationCommandRejection(collision)).toBe(false)
+  } finally {
+    transport.close()
+    restore()
+  }
+})
 
 test('two transports dispatch and read snapshots from their owning servers after an active switch', async () => {
   const serverA = await makeTestServer({ filesystemWatch: false })

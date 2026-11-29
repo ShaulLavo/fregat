@@ -23,11 +23,6 @@ import { expect, test } from '../../../../test/fixtures'
 import { fetchSettings, saveSettings } from '@/features/settings/utils/api'
 import { SettingsPage } from '../components/page'
 import { matchingSettingIds } from '@workspace/client-core/settings/search'
-import {
-  createEditorWorkspaceStore,
-  EditorWorkspaceStateContext,
-} from '@/features/editor/state/workspace-state'
-import { emptyWorkspaceState } from '@/features/workspace/state/cache'
 import { TestEditorStateProvider as EditorStateProvider } from '../../../../test/factories/editor-state-provider'
 import { selectSettingsScope } from '@/features/settings/state/scope-store'
 import { selectSettingsView } from '@/features/settings/state/view-store'
@@ -202,27 +197,8 @@ test(
   async ({ client }) => {
     expect(client).toBeDefined()
     await ensureFolderPath(filesystemPath('repo'), client)
-    const workspaceAddress = await registerTestWorkspaceAddress(client, 'repo')
-    // The Workspace tab is gated on a folder being open, so the page needs a
-    // workspace store with a root for the tab to be reachable at all.
-    const store = createEditorWorkspaceStore({
-      ...emptyWorkspaceState(),
-      rootFolder: {
-        workspaceAddress,
-        birthtimeMs: 0,
-        mtimeMs: 0,
-        name: 'repo',
-        path: filesystemPath('repo'),
-        size: 0,
-        type: 'directory',
-        version: '',
-      },
-    })
-    renderWithProviders(
-      <EditorWorkspaceStateContext.Provider value={store}>
-        <SettingsPage />
-      </EditorWorkspaceStateContext.Provider>,
-    )
+    await registerTestWorkspaceAddress(client, 'repo')
+    renderWithProviders(<SettingsPage workspaceScope={filesystemPath('repo')} />)
 
     await userEvent.click(await screen.findByRole('tab', { name: 'Workspace' }))
     await userEvent.type(await screen.findByRole('textbox', { name: 'Search settings' }), 'runtime')
@@ -439,7 +415,7 @@ test('settings JSON exposes its nested editor as the sole active surface', async
       <div data-workbench>
         <SettingsPage
           liveDocument={liveDocument}
-          rootPath={filesystemPath('/repo')}
+          workspaceScope={filesystemPath('/repo')}
           tabId={tabId('settings-tab')}
         />
       </div>
@@ -522,7 +498,7 @@ test('touch activation suppresses initial Settings search autofocus without bloc
       <div data-workbench>
         <SettingsPage
           liveDocument={liveDocument}
-          rootPath={filesystemPath('/repo')}
+          workspaceScope={filesystemPath('/repo')}
           tabId={settingsTab}
         />
       </div>

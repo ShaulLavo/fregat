@@ -7,7 +7,12 @@ import { selectSettingsScope, settingsScope } from '@/features/settings/state/sc
 import { selectSettingsView, settingsView } from '@/features/settings/state/view-store'
 import { selectSettingsSearch } from '@/features/settings/state/search-store'
 import { fetchSettings, saveSettings } from '@/features/settings/utils/api'
-import { documentKey, settingsJsonDocument, tabId } from '@/lib/documents/utils/identity'
+import {
+  documentKey,
+  filesystemPath,
+  settingsJsonDocument,
+  tabId,
+} from '@/lib/documents/utils/identity'
 import { EditorWorkspaceStateContext } from '@/features/editor/state/workspace-state'
 import { FocusService } from '@/lib/focus/state/service'
 import { expect, test } from '../../../../test/fixtures'
@@ -67,6 +72,7 @@ for (const initialView of ['json', 'form'] as const) {
         <EditorWorkspaceStateContext value={command.runtime.workspace}>
           <SettingsPage
             tabId={id}
+            workspaceScope={filesystemPath(server.root)}
             liveDocument={{
               ...shown,
               editability: 'editable',
@@ -124,10 +130,13 @@ for (const control of ['Workspace', 'Settings']) {
     selectSettingsScope('workspace')
     selectSettingsView('form')
     selectSettingsSearch('font size')
-    const rendered = renderWithProviders(<SettingsPage tabId={tabId('held-cancel')} />, {
-      queryClient: editorOwner,
-      settingsOwner: formOwner,
-    })
+    const rendered = renderWithProviders(
+      <SettingsPage tabId={tabId('held-cancel')} workspaceScope={filesystemPath(server.root)} />,
+      {
+        queryClient: editorOwner,
+        settingsOwner: formOwner,
+      },
+    )
     try {
       await userEvent.click(await screen.findByRole('tab', { name: 'Defaults' }))
       expect(screen.getByRole('status', { name: 'Loading settings view' })).toBeVisible()
@@ -182,10 +191,13 @@ for (const action of ['Enter', 'Reset to default', 'Reset all workspace settings
     selectSettingsScope('workspace')
     selectSettingsView('form')
     selectSettingsSearch('font size')
-    const rendered = renderWithProviders(<SettingsPage tabId={tabId('held-write')} />, {
-      queryClient: editorOwner,
-      settingsOwner: formOwner,
-    })
+    const rendered = renderWithProviders(
+      <SettingsPage tabId={tabId('held-write')} workspaceScope={filesystemPath(server.root)} />,
+      {
+        queryClient: editorOwner,
+        settingsOwner: formOwner,
+      },
+    )
     try {
       const input = await screen.findByRole('spinbutton', { name: 'Font size' })
       if (action === 'Reset to default')

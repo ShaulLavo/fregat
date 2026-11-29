@@ -1,8 +1,75 @@
 import { QueryClient, QueryObserver } from '@tanstack/query-core'
-import type { OrchestrationSessionDetailPage } from '@workspace/contracts'
-import { TEST_ENVIRONMENT_ID } from './chat'
+import {
+  orchestrationWsClientMessageSchema,
+  type OrchestrationSessionDetailPage,
+  type OrchestrationSessionDetailSnapshot,
+  type OrchestrationWsError,
+  type SessionTurnStartCommand,
+  type SessionTurnSteerCommand,
+} from '@workspace/contracts'
+import * as v from 'valibot'
+import { FakeOrchestrationSocket } from '@workspace/client-core/test/orchestration-socket'
+import { createOrchestrationRpcClient } from '@/features/chat/transport/orchestration-rpc-client'
+import { chatMessage, TEST_ENVIRONMENT_ID } from './chat'
 import type { ChatTransport } from '@/features/chat/transport/chat-transport'
 import { createClientError } from '@workspace/client-core/errors'
+
+export function snapshotWithAcceptedMessage(
+  snapshot: OrchestrationSessionDetailSnapshot,
+  command: SessionTurnStartCommand | SessionTurnSteerCommand,
+): OrchestrationSessionDetailSnapshot {
+  return {
+    ...snapshot,
+    snapshotSequence: snapshot.snapshotSequence + 1,
+    session: {
+      ...snapshot.session,
+      messages: snapshot.session.messages.concat([
+        chatMessage({
+          id: command.message.messageId,
+          sessionId: command.sessionId,
+          role: 'user',
+          text: command.message.text,
+          turnId: command.type === 'session.turn.steer' ? command.turnId : null,
+        }),
+      ]),
+    },
+  }
+}
+
+export function rpcCommandRejection(error: OrchestrationWsError): ChatTransport['dispatchCommand'] {
+  return rpcCommandFailure({ ...error, commandReceipt: 'rejected' })
+}
+
+export function rpcCommandFailure(error: OrchestrationWsError): ChatTransport['dispatchCommand'] {
+  return async (command) => {
+    const socket = new RejectionSocket(error)
+    const rpc = createOrchestrationRpcClient({
+      origin: 'http://fixture-rpc.test',
+      createSocket: () => {
+        queueMicrotask(() => socket.open())
+        return socket
+      },
+    })
+    try {
+      return await rpc.dispatchCommand(command)
+    } finally {
+      rpc.close()
+    }
+  }
+}
+
+class RejectionSocket extends FakeOrchestrationSocket {
+  constructor(private readonly error: OrchestrationWsError) {
+    super()
+  }
+
+  override send(data: string) {
+    super.send(data)
+    const request = v.parse(orchestrationWsClientMessageSchema, JSON.parse(data))
+    if (request.kind !== 'request') return
+    this.deliver({ kind: 'response', requestId: request.requestId, ok: false, error: this.error })
+  }
+}
 
 /**
  * A `ChatTransport` where every seam refuses loudly, for tests that exercise
@@ -21,6 +88,7 @@ export function unsupportedChatTransport(overrides: Partial<ChatTransport> = {})
   return {
     environmentId: TEST_ENVIRONMENT_ID,
     closed: false,
+    signal: new AbortController().signal,
     close: () => unsupported('close'),
     retainSessionDetail: () => unsupported('retainSessionDetail'),
     loadEarlierPage: () => unsupported('loadEarlierPage'),

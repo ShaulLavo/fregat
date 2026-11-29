@@ -37,7 +37,6 @@ import { useShortcutRows } from '@/features/settings/hooks/use-shortcut-rows'
 import { SettingsScrollerContext } from '@/features/settings/providers/scroller-context'
 import { StatusMessage } from '@/components/status-message'
 import { ViewToggle } from '@/features/settings/components/view-toggle'
-import { useHasWorkspace } from '@/features/settings/hooks/use-has-workspace'
 import { useSettingsSaving } from '@/features/settings/hooks/use-settings-saving'
 import { useHeldDisplay } from '@/features/settings/hooks/use-held-display'
 import { useSettingsOwner } from '@/lib/settings-owner/hooks/use-settings-owner'
@@ -58,13 +57,13 @@ import { useFocusTarget } from '@/lib/focus/hooks/use-target'
 export function SettingsPage({
   active = true,
   liveDocument = null,
-  rootPath = workspaceRoot(''),
   tabId,
+  workspaceScope = null,
 }: {
   active?: boolean
   liveDocument?: EditorRenderDocument | null
-  rootPath?: WorkspaceRoot
   tabId?: TabId
+  workspaceScope?: WorkspaceRoot | null
 } = {}) {
   const navigation = useNavigation()
   const phone = usePresentation() === 'sheet'
@@ -81,11 +80,11 @@ export function SettingsPage({
     liveDocument: shownDocument,
   } = useHeldDisplay(tabId, liveDocument)
   const isSaving = useSettingsSaving(owner)
-  const editorHasWorkspace = useHasWorkspace()
   const hasWorkspace =
-    showJson || editorOwner === settingsOwner
-      ? editorHasWorkspace
-      : Boolean(document.data?.layers.some((layer) => layer.id === 'workspace'))
+    workspaceScope !== null &&
+    (showJson ||
+      editorOwner === settingsOwner ||
+      document.data?.layers.some((layer) => layer.id === 'workspace') === true)
   const query = useSettingsSearch()
   // Defer the list so search keystrokes can paint before matching rows render.
   // The old list stays whole until the new list commits.
@@ -263,7 +262,7 @@ export function SettingsPage({
                 diagnostics={document.data.diagnostics}
                 file={selectedFile}
                 liveDocument={shownDocument}
-                rootPath={rootPath}
+                rootPath={workspaceScope ?? workspaceRoot('')}
                 scope={scope}
                 tabId={tabId}
               />

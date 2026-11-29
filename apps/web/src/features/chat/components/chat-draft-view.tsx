@@ -20,8 +20,7 @@ import {
 } from '@workspace/client-core/chat/commands'
 import { providerListQueryOptions } from '@/lib/provider-query'
 import { resolveChatModelSelection } from '@workspace/client-core/chat/providers/selection'
-import { dispatchChatCommand, replayAfterDispatch } from '@/features/chat/utils/command-dispatch'
-import { scheduleSessionProjectionSyncAfterDispatch } from '@/features/chat/utils/command-sync'
+import { dispatchChatCommand } from '@/features/chat/utils/command-dispatch'
 import { placeChatMessage } from '@/features/chat/state/place-chat-message'
 import { ChatComposerModesProvider } from '../providers/composer-modes-provider'
 import { useChatInputDraftStore, type ChatInputDraftTarget } from '../state/chat-input-draft-store'
@@ -35,6 +34,7 @@ import { fanOutWorktreeTarget } from '@/features/chat/utils/worktree-target'
 import { backgroundModelError, draftSendTargets } from '@/features/chat/utils/multiple-models'
 import { draftSubmissionKey } from '@/features/chat/utils/draft-submission-key'
 import { useNavigation } from '@/hooks/use-navigation'
+import { errorMessage } from '@/lib/error-message'
 
 export function ChatDraftView({
   disabled,
@@ -121,6 +121,14 @@ export function ChatDraftView({
     identity?.agent?.providerInstanceId === selectedProvider ? identity.agent : null
   function chooseAgent(name: string | null) {
     if (!identity || !selectedProvider) return
+    // Automatic promotion preserves receipts. Explicit choices replace conflicting requests.
+    for (const entry of unsettledSubmissions.current) {
+      const [key, { command }] = entry
+      if (command.modelSelection?.providerInstanceId !== selectedProvider) continue
+      if ((command.bootstrap?.createSession?.agent ?? null) === name) continue
+      unsettledSubmissions.current.delete(key)
+    }
+    if (name === (selectedAgent?.name ?? null)) return
     const agent = name ? { name, providerInstanceId: selectedProvider } : null
     useChatInputDraftStore.getState().setIdentity(draftTarget, { ...identity, agent })
   }
@@ -150,8 +158,8 @@ export function ChatDraftView({
     context: Record<string, unknown>,
     fanOut = false,
   ) {
+    const agent = agentForModel(payload.modelSelection)
     const retryKey = draftSubmissionKey({
-      agent: selectedAgent,
       payload,
       environmentId: transport.environmentId,
       worktreeTarget,
@@ -161,7 +169,7 @@ export function ChatDraftView({
       unsettledSubmissions.current.get(retryKey) ??
       createDraftSessionSubmission({
         ...payload,
-        agent: selectedAgent,
+        agent,
         createdAt: new Date().toISOString(),
         worktreeTarget:
           fanOut && worktree ? fanOutWorktreeTarget(worktreeTarget, worktree.id) : worktreeTarget,
@@ -181,33 +189,30 @@ export function ChatDraftView({
         terminalContextCount: payload.terminalContexts.length,
         textLength: payload.text.length,
       },
-      dispatchCommand: transport.dispatchCommand,
-      onAccepted: (result) =>
-        scheduleSessionProjectionSyncAfterDispatch({
-          transport,
-          replayAfterSequence: replayAfterDispatch(submission.command, result),
-          sessionId: submission.command.sessionId,
-        }),
-      placement: {
-        environmentId: transport.environmentId,
-        commandId: submission.command.commandId,
-        message: submission.optimisticMessage,
-      },
+      message: submission.optimisticMessage,
+      transport,
     })
-    if (outcome.ok) unsettledSubmissions.current.delete(retryKey)
-
-    return { ...outcome, sessionId: submission.command.sessionId }
+    if (
+      outcome.acceptance === 'rejected' &&
+      unsettledSubmissions.current.get(retryKey) === submission
+    ) {
+      unsettledSubmissions.current.delete(retryKey)
+    }
+    return { ...outcome, retryKey, sessionId: submission.command.sessionId }
   }
 
   function unsettledFanOut(payload: ChatInputSubmitPayload, worktreeTarget: SessionWorktreeTarget) {
     const retryKey = draftSubmissionKey({
-      agent: selectedAgent,
       payload,
       environmentId: transport.environmentId,
       worktreeTarget,
       fanOut: true,
     })
     return unsettledSubmissions.current.has(retryKey)
+  }
+
+  function agentForModel(model: ModelSelection) {
+    return selectedAgent?.providerInstanceId === model.providerInstanceId ? selectedAgent : null
   }
 
   /** `background` (Ctrl/Cmd+Enter) starts the session and keeps the user on a fresh draft. */
@@ -246,10 +251,13 @@ export function ChatDraftView({
       unsettledFanOut(payload, target),
     )
     if (!outcome.ok) {
-      setSendError(outcome.message)
+      if (outcome.reason !== 'aborted') {
+        setSendError(errorMessage(outcome.error, 'Chat command failed.'))
+      }
       return 'rejected'
     }
 
+    unsettledSubmissions.current.delete(outcome.retryKey)
     setSendError(null)
     // The next draft keeps this one's workspace mode and base branch; each start
     // in new-worktree mode declares its own worktree.
@@ -280,38 +288,40 @@ export function ChatDraftView({
     operation: unknown,
   ): Promise<ChatInputSubmitResult> {
     if (!worktree || !target) return 'rejected'
-    const started: SessionId[] = []
-    const failed: { model: ModelSelection; message: string }[] = []
+    const started = new Map<ModelSelection, { sessionId: SessionId; retryKey: string }>()
+    const failures: string[] = []
     for (const model of models) {
+      if (transport.signal.aborted) break
       const outcome = await startSession(
         { ...payload, modelSelection: model },
         target,
         { modelCount: models.length },
         true,
       )
-      if (outcome.ok) started.push(outcome.sessionId)
-      else failed.push({ model, message: outcome.message })
+      if (outcome.ok) {
+        started.set(model, outcome)
+        continue
+      }
+      if (outcome.reason === 'aborted') break
+      failures.push(errorMessage(outcome.error, 'Chat command failed.'))
     }
 
     const drafts = useChatInputDraftStore.getState()
-    const [firstFailure, ...otherFailures] = failed
-    if (firstFailure) {
-      drafts.setModelSelection(draftTarget, firstFailure.model)
-      drafts.setAdditionalModelSelections(
-        draftTarget,
-        otherFailures.map((entry) => entry.model),
-      )
-      setSendError(
-        `Started ${started.length} of ${models.length} sessions. ${firstFailure.message}`,
-      )
-      return 'rejected'
+    const [firstRemaining, ...otherRemaining] = models.filter((model) => !started.has(model))
+    if (!firstRemaining) drafts.clearDraft(draftTarget)
+    if (firstRemaining && started.size > 0) {
+      drafts.setModelSelection(draftTarget, firstRemaining, otherRemaining)
     }
+    for (const { retryKey } of started.values()) unsettledSubmissions.current.delete(retryKey)
 
-    setSendError(null)
-    // Every model has its session, so nothing of this draft is left to recover.
-    drafts.clearDraft(draftTarget)
-    const [first] = started
-    if (first && navigation.getSnapshot() === operation) onSessionCreated(first)
+    const [firstFailure] = failures
+    setSendError(
+      firstFailure ? `Started ${started.size} of ${models.length} sessions. ${firstFailure}` : null,
+    )
+    if (firstRemaining) return 'rejected'
+
+    const first = started.values().next().value
+    if (first && navigation.getSnapshot() === operation) onSessionCreated(first.sessionId)
 
     return 'sent'
   }

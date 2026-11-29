@@ -19,6 +19,34 @@ import { createTestQueryClient } from '../../../../test/providers'
 import { renderWithProviders } from '../../../../test/render'
 import { makeTestServer } from '../../../../test/server'
 
+test('a folderless settings host disables Workspace even when a separate form owner has a workspace layer', async ({
+  client,
+  server,
+}) => {
+  await client.fs['workspace-root'].post({ path: server.root })
+  const primary = createTestQueryClient()
+  const editor = createTestQueryClient()
+  const snapshot = await fetchSettings(undefined, client)
+  expect(snapshot.layers.some((layer) => layer.id === 'workspace')).toBe(true)
+  primary.setQueryData(settingsKeys.document(), snapshot)
+  selectSettingsScope('user')
+  selectSettingsView('form')
+  const rendered = renderWithProviders(<SettingsPage workspaceScope={null} />, {
+    settingsOwner: primary,
+    queryClient: editor,
+  })
+  try {
+    expect(await screen.findByRole('tab', { name: 'Workspace' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+  } finally {
+    rendered.unmount()
+    primary.clear()
+    editor.clear()
+  }
+})
+
 test('page reset follows the remote JSON document and returns to the primary owner in form view', async ({
   client,
 }) => {
