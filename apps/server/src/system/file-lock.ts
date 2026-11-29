@@ -4,6 +4,7 @@ import path from 'node:path'
 
 const LOCK_EX = 2
 const LOCK_NB = 4
+const LOCK_UN = 8
 
 let libc: { flock: (fd: number, operation: number) => number } | undefined
 
@@ -14,12 +15,11 @@ function flock(fd: number, operation: number) {
   return libc.flock(fd, operation)
 }
 
-export type FileLock = { release: () => void }
+export type FileLock = { readonly fd: number; unlock: () => boolean; release: () => void }
 
 /**
- * An exclusive flock held until `release` or process exit, or null while another holder has it.
- * The kernel drops it with its holder, so a crash leaves nothing stale and nothing is evicted.
- * Bun opens with O_CLOEXEC, so spawned children never inherit it.
+ * An exclusive flock, or null while another holder has it. Release closes this descriptor.
+ * An inherited descriptor keeps the lock alive until its last holder closes or explicitly unlocks.
  */
 export function tryFileLock(file: string): FileLock | null {
   mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
@@ -31,7 +31,7 @@ export function tryFileLock(file: string): FileLock | null {
     ftruncateSync(fd)
     writeSync(fd, `${process.pid}\n`, 0)
     retained = true
-    return { release: () => closeSync(fd) }
+    return { fd, unlock: () => flock(fd, LOCK_UN) === 0, release: () => closeSync(fd) }
   } finally {
     if (!retained) closeSync(fd)
   }

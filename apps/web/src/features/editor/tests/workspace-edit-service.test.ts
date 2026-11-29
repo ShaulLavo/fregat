@@ -984,6 +984,9 @@ test.describe('WorkspaceEditService', () => {
     await expect(harness.service.undo()).resolves.toBe(true)
     expect(harness.service.canRedoWorkspaceEdit()).toBe(true)
 
+    await harness.service.runWorkspaceMutation('reported', async () => undefined)
+    expect(harness.service.canRedoWorkspaceEdit()).toBe(true)
+
     await expect(applyImmediateEdit(harness, separate, 'S', 22)).resolves.toEqual({
       status: 'applied',
     })

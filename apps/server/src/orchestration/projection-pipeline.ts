@@ -444,6 +444,8 @@ export class OrchestrationProjectionPipeline {
     const row = {
       ...event.payload,
       ...lifecycleFields({ state: 'ready' }),
+      checkoutJson: event.payload.checkout ? JSON.stringify(event.payload.checkout) : null,
+      pullRequestOriginJson: null,
       baseBranch: null,
       operationId: null,
       retiredAt: null,

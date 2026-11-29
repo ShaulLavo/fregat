@@ -150,8 +150,76 @@ test('a stream acknowledgement that beats a failing response still closes the in
       },
     },
   )
-  expect(outcome).toMatchObject({ ok: false, reason: 'transport', intentId })
+  expect(outcome).toMatchObject({ ok: true, confirmedBy: 'acknowledgement', intentId })
   expect(queue.getState()).toMatchObject({ active: [], failed: [] })
+})
+
+test('an acknowledgement after a lost response confirms the intent', async () => {
+  const queue = createIntentQueue<Patch>()
+  const acknowledgement = source()
+  const events: IntentRunEvent[] = []
+  const lost = Promise.withResolvers<void>()
+  const run = runIntent(
+    queue,
+    { value: 1 },
+    {
+      perform: async () => {
+        throw new TypeError('Failed to fetch')
+      },
+      until: acknowledgement,
+      reconcile: {
+        canRecover: () => {
+          lost.resolve()
+          return true
+        },
+      },
+      record: (event) => events.push(event),
+    },
+  )
+  await lost.promise
+  expect(queue.getState().active).toHaveLength(1)
+  acknowledgement.notify(true)
+  expect(await run).toMatchObject({ ok: true, confirmedBy: 'acknowledgement' })
+  expect(queue.getState()).toMatchObject({ active: [], failed: [] })
+  expect(events.map((event) => event.outcome)).toEqual(['acknowledged'])
+})
+
+test('a lost response without acknowledgement preserves the transport error', async () => {
+  const queue = createIntentQueue<Patch>()
+  const error = new TypeError('Failed to fetch')
+  const outcome = await runIntent(
+    queue,
+    { value: 1 },
+    {
+      perform: async () => {
+        throw error
+      },
+      until: source(),
+      reconcile: { canRecover: () => true },
+    },
+  )
+  expect(outcome).toMatchObject({ ok: false, reason: 'transport', error })
+  expect(queue.getState().failed).toEqual([expect.objectContaining({ error })])
+})
+
+test('a reset owner cannot acknowledge a replacement intent with the same ID', async () => {
+  const queue = createIntentQueue<Patch>()
+  const response = Promise.withResolvers<string>()
+  const run = runIntent(
+    queue,
+    { value: 1 },
+    {
+      intentId: 'reused',
+      perform: () => response.promise,
+      until: source(true),
+    },
+  )
+  queue.reset()
+  const { intent: replacement } = queue.submit({ value: 2 }, { intentId: 'reused' })
+  response.resolve('obsolete')
+
+  expect(await run).toMatchObject({ ok: false, reason: 'aborted' })
+  expect(queue.getState().active).toEqual([replacement])
 })
 
 test('waitUntil resolves on the notification that satisfies it', async () => {

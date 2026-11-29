@@ -108,11 +108,21 @@ import { streamOverflow } from './stream-overflow'
 import { questionHistory } from './question-history'
 import { chatScreenshot } from './chat-screenshot'
 import { chatMultipleModels } from './chat-multiple-models'
+import { chatMixedProviderRetry } from './chat-mixed-provider-retry'
+import { chatFollowUpRetry } from './chat-follow-up-retry'
+import {
+  chatAmbiguousAgentRetry,
+  chatPostCommitErrorRetry,
+  chatRejectedAgentRetry,
+} from './chat-agent-retry'
 import { chatAssistantCitation } from './chat-assistant-citation'
 import { chatCitationElsewhere } from './chat-citation-elsewhere'
 import { chatFindingSource } from './chat-finding-source'
 import { chatReviewContext } from './chat-review-context'
-import { chatMultipleModelsLostAck } from './chat-multiple-models-lost-ack'
+import {
+  chatMultipleModelsLostAck,
+  chatMultipleModelsOwnerReplaced,
+} from './chat-multiple-models-lost-ack'
 import { chatDictation } from './chat-dictation'
 import { chatComposerEditing } from './chat-composer-editing'
 import { chatArtifactTemplate } from './chat-artifact-template'
@@ -481,6 +491,12 @@ import { treeParity } from './tree-parity'
 import { fileIconHues } from './file-icon-hues'
 import { filterFields } from './filter-fields'
 import { inlineRenameTree } from './inline-rename-tree'
+import {
+  treeDeleteConfirmationDeadline,
+  treeDeleteLostResponse,
+  treeDeleteStalledStat,
+  treeDeleteStalledReply,
+} from './tree-delete-lost-response'
 import { editorMissingFile } from './editor-missing-file'
 import { treeParityBehaviour } from './tree-parity-behaviour'
 import { treeMenuWheel } from './tree-menu-wheel'
@@ -546,6 +562,12 @@ export const scenarios: readonly Scenario[] = [
   chatFindingSource,
   chatReviewContext,
   chatMultipleModelsLostAck,
+  chatMultipleModelsOwnerReplaced,
+  chatMixedProviderRetry,
+  chatFollowUpRetry,
+  chatAmbiguousAgentRetry,
+  chatRejectedAgentRetry,
+  chatPostCommitErrorRetry,
   chatDictation,
   chatComposerEditing,
   chatArtifactTemplate,
@@ -951,6 +973,10 @@ export const scenarios: readonly Scenario[] = [
   treeParityBehaviour,
   treeMenuWheel,
   inlineRenameTree,
+  treeDeleteLostResponse,
+  treeDeleteConfirmationDeadline,
+  treeDeleteStalledStat,
+  treeDeleteStalledReply,
   editorMissingFile,
   filterFields,
   treeFileClicks,

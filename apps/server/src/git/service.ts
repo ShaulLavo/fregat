@@ -50,6 +50,7 @@ import {
   readPullRequest,
   resolvePullRequest,
   readPullRequestsByNumber,
+  PUSH_TO_UPSTREAM_KEY,
   type ForgeBoundaries,
 } from './pull-request'
 import {
@@ -83,6 +84,7 @@ import {
   reportGitCommand,
   runProcess,
   streamProcess,
+  type GitProcessLease,
 } from './utils/process'
 import type {
   GitBranchesResult,
@@ -131,12 +133,13 @@ type GitCommandOptions = {
   autoPullWrite?: GitProcessInput['autoPullWrite']
   env?: Readonly<Record<string, string>>
   input?: string
+  processLease?: GitProcessLease
   maxOutputBytes?: number
   timeoutMs?: number
   signal?: AbortSignal
 }
 
-type GitRunOptions = Pick<GitCommandOptions, 'allowFailure' | 'env' | 'input'>
+type GitRunOptions = Pick<GitCommandOptions, 'allowFailure' | 'env' | 'input' | 'processLease'>
 
 /**
  * A git command runner already bound to one resolved repository root. It is the
@@ -174,9 +177,6 @@ const STATUS_CACHE_CAPACITY = 2_048
  */
 const REPOSITORY_CACHE_TTL_MS = 60_000
 const REPOSITORY_CACHE_CAPACITY = 512
-
-/** Marks a branch whose pushes go to its differently named upstream: a pull request checkout. */
-const PUSH_TO_UPSTREAM_KEY = 'platformPushToUpstream'
 
 type CommitPlan =
   | { readonly kind: 'run'; readonly args: readonly string[] }
@@ -1039,17 +1039,6 @@ export class GitService {
     })
   }
 
-  /** Makes the checked-out branch track `remote/branch`, so its pushes and pull request follow it. */
-  async trackRemoteBranch(input: { path: string; remote: string; branch: string }) {
-    recordGitServiceOperation('track_remote_branch', input.path)
-    const repository = await this.requiredRepositoryLocation(input.path)
-    const root = repository.rootAbsolutePath
-    await this.git(root, ['fetch', '--', input.remote, input.branch])
-    await this.git(root, ['branch', `--set-upstream-to=${input.remote}/${input.branch}`])
-    const local = (await this.git(root, ['symbolic-ref', '--short', 'HEAD'])).stdout.trim()
-    await this.git(root, ['config', `branch.${local}.${PUSH_TO_UPSTREAM_KEY}`, 'true'])
-  }
-
   private async upstreamRef(cwd: string) {
     const result = await this.git(
       cwd,
@@ -1770,6 +1759,7 @@ export class GitService {
       cwd,
       env: options.env,
       input: options.input,
+      processLease: options.processLease,
       maxOutputBytes: options.maxOutputBytes ?? this.maxCommandOutputBytes,
       timeoutMs: options.timeoutMs,
       signal: options.signal,

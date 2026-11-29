@@ -6,7 +6,10 @@ import { selectServerConnection } from '../../environments/state/store'
 import { orchestrationServerConfig } from '../../../test/orchestration-server-config'
 import { rpcClientFixture } from '../../../test/rpc-client'
 import { FakeOrchestrationSocket } from '../../../test/orchestration-socket'
-import { isOrchestrationRpcServerError } from '../orchestration-rpc-client'
+import {
+  isOrchestrationCommandRejection,
+  isOrchestrationRpcServerError,
+} from '../orchestration-rpc-client'
 
 test('ready verifies a handshake without subscriptions or a global WebSocket', async () => {
   vi.stubGlobal('WebSocket', undefined)
@@ -183,32 +186,41 @@ test('a dropped command is rejected without opening another socket or resending'
   fixture.client.close()
 })
 
-test('dispatch errors identify an authoritative server response without relying on its code', async () => {
-  const fixture = rpcClientFixture()
-  const result = fixture.client
-    .dispatchCommand({
-      type: 'project.create',
-      commandId: v.parse(commandIdSchema, 'core-rejected-command'),
-      defaultModelSelection: null,
-      title: 'Project',
-      workspaceRoot: '/project',
+test.each([
+  [{ status: 500 }, false],
+  [{ status: 409 }, false],
+  [{ status: 409, commandReceipt: 'rejected' }, true],
+  [{ status: 500, commandReceipt: 'rejected' }, true],
+] as const)(
+  'a command error %j marks rejection only with a durable receipt',
+  async (error, rejected) => {
+    const fixture = rpcClientFixture()
+    const result = fixture.client
+      .dispatchCommand({
+        type: 'project.create',
+        commandId: v.parse(commandIdSchema, 'core-rejected-command'),
+        defaultModelSelection: null,
+        title: 'Project',
+        workspaceRoot: '/project',
+      })
+      .catch((error: unknown) => error)
+    fixture.socket.open()
+    await vi.waitFor(() => expect(fixture.socket.sent).toHaveLength(1))
+    const request = v.parse(orchestrationWsClientMessageSchema, JSON.parse(fixture.socket.sent[0]!))
+    if (request.kind !== 'request') return expect.unreachable('Expected an RPC request')
+    fixture.socket.deliver({
+      kind: 'response',
+      requestId: request.requestId,
+      ok: false,
+      error: { ...error, message: 'Command failed' },
     })
-    .catch((error: unknown) => error)
-  fixture.socket.open()
-  await vi.waitFor(() => expect(fixture.socket.sent).toHaveLength(1))
-  const request = v.parse(orchestrationWsClientMessageSchema, JSON.parse(fixture.socket.sent[0]!))
-  if (request.kind !== 'request') return expect.unreachable('Expected an RPC request')
-  fixture.socket.deliver({
-    kind: 'response',
-    requestId: request.requestId,
-    ok: false,
-    error: { message: 'Command rejected' },
-  })
-  const failure = await result
-  expect(failure).toMatchObject({ message: 'Command rejected' })
-  expect(isOrchestrationRpcServerError(failure)).toBe(true)
-  expect(isOrchestrationRpcServerError({ message: 'Command rejected' })).toBe(false)
-})
+    const failure = await result
+    expect(failure).toMatchObject({ message: 'Command failed' })
+    expect(isOrchestrationRpcServerError(failure)).toBe(true)
+    expect(isOrchestrationCommandRejection(failure)).toBe(rejected)
+    fixture.client.close()
+  },
+)
 
 async function subscriptionMessage(socket: FakeOrchestrationSocket) {
   await vi.waitFor(() => expect(socket.sent).toHaveLength(1))

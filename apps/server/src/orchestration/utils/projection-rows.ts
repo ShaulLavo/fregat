@@ -4,6 +4,7 @@ import {
   orchestrationProjectShellSchema,
   orchestrationWorktreeSchema,
   orchestrationWorktreeShellSchema,
+  worktreePullRequestOriginSchema,
   orchestrationSessionShellSchema,
   orchestrationSessionSchema,
   sessionRuntimeStateSchema,
@@ -34,10 +35,14 @@ export function projectShellFromRow(row: ProjectionProjectRow) {
   return v.parse(orchestrationProjectShellSchema, projectFromRow(row))
 }
 
-export function worktreeFromRow(row: ProjectionWorktreeRow) {
+function worktreeFromRow(row: ProjectionWorktreeRow) {
   return v.parse(orchestrationWorktreeSchema, {
     ...row,
     id: row.worktreeId,
+    checkout:
+      row.checkoutJson === null
+        ? checkoutWithoutEvidence(row.ownership)
+        : JSON.parse(row.checkoutJson),
     lifecycle: parseJson(row.lifecycleJson),
     worktreeCreationCapability: parseJson(row.creationCapabilityJson),
     cleanupEligibility: parseJson(row.cleanupEligibilityJson),
@@ -46,8 +51,25 @@ export function worktreeFromRow(row: ProjectionWorktreeRow) {
   })
 }
 
+function checkoutWithoutEvidence(ownership: ProjectionWorktreeRow['ownership']) {
+  if (ownership === 'platform' || ownership === 'unclaimed')
+    return { kind: 'managed', evidence: null }
+  return { kind: 'external' }
+}
+
 export function worktreeShellFromRow(row: ProjectionWorktreeRow) {
   return v.parse(orchestrationWorktreeShellSchema, worktreeFromRow(row))
+}
+
+export function projectedWorktreeFromRow(row: ProjectionWorktreeRow) {
+  return {
+    ...worktreeFromRow(row),
+    retirementSequence: row.retirementSequence,
+    pullRequestOrigin:
+      row.pullRequestOriginJson === null
+        ? undefined
+        : v.parse(worktreePullRequestOriginSchema, JSON.parse(row.pullRequestOriginJson)),
+  }
 }
 
 export function sessionShellFromRow(

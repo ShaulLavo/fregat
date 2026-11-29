@@ -30,6 +30,7 @@ export function createChatTransport(
 
   return {
     environmentId,
+    signal: lifetime.signal,
     get closed() {
       return rpc.closed
     },

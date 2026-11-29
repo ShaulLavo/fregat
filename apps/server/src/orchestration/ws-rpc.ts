@@ -297,7 +297,7 @@ async function handleOrchestrationRpcRequest(
     })
   } catch (error) {
     sendOrchestrationRpcMessage(socket, state, {
-      error: serializeOrchestrationRpcError(error),
+      error: requestError(engine, message, error),
       kind: 'response',
       ok: false,
       requestId: message.requestId,
@@ -308,6 +308,23 @@ async function handleOrchestrationRpcRequest(
       error,
     })
   }
+}
+
+function requestError(
+  engine: OrchestrationEngine,
+  request: OrchestrationWsRequest,
+  error: unknown,
+) {
+  const response = serializeOrchestrationRpcError(error)
+  if (request.method !== 'dispatchCommand') return response
+  try {
+    if (engine.clientCommandWasRejected(request.command)) {
+      return { ...response, commandReceipt: 'rejected' as const }
+    }
+  } catch {
+    // Receipt storage can be unavailable during the failure being reported.
+  }
+  return response
 }
 
 /**

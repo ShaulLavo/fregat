@@ -10,6 +10,7 @@ import type {
   OrchestrationSession,
   OrchestrationSessionShell,
   TurnId,
+  WorktreePullRequestOrigin,
 } from '@workspace/contracts'
 import { orchestrationErrors } from '../observability'
 import { sessionDomainErrors } from './structured-errors'
@@ -49,6 +50,7 @@ export type OrchestrationProjectedSession = OrchestrationSession & {
 
 export type OrchestrationProjectedWorktree = OrchestrationWorktree & {
   retirementSequence: number | null
+  pullRequestOrigin?: WorktreePullRequestOrigin
 }
 
 export type OrchestrationReadModel = {

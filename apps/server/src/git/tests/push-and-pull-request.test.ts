@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { createWorkspacePaths } from '../../fs/path'
 import { GitService } from '../service'
+import { GitWorktreeService } from '../worktrees'
 import { runGit } from '../../testing/git'
 
 const roots: string[] = []
@@ -60,7 +61,12 @@ describe('push', () => {
     await runGit(seed, ['push', 'origin', 'contributor/fix'])
     await runGit(work, ['checkout', '-b', 'pr/7'])
     const service = gitService(work)
-    await service.trackRemoteBranch({ path: work, remote: 'origin', branch: 'contributor/fix' })
+    await new GitWorktreeService(service).trackRemoteBranch({
+      path: work,
+      remote: 'origin',
+      branch: 'contributor/fix',
+      localBranch: 'pr/7',
+    })
     await runGit(work, ['reset', '--hard', 'origin/contributor/fix'])
     await commit(work, 'review\n', 'address review')
 

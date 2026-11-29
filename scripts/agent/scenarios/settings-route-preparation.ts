@@ -25,5 +25,19 @@ export const settingsRoutePreparation: Scenario = {
     await selectors.settingsSearch(page).waitFor()
     ok(new URL(page.url()).pathname.endsWith('/settings'), 'Forward returns to the settings route')
     await step('settings-history-restored')
+
+    const workspace = selectors.settingsScopeTab(page, 'Workspace')
+    await workspace.click()
+    await selectors.settingsScopeTab(page, 'Workspace', true).waitFor()
+    await step('workspace-scope-selected')
+
+    const folderless = new URL(settings)
+    folderless.pathname = settings.pathname.replace(/\/~[^/]+\//, '/~-/')
+    await page.goto(folderless.href)
+    await selectors.settingsDialog(page).waitFor()
+    await workspace.waitFor()
+    ok(await workspace.isDisabled(), 'The folderless dialog disables Workspace settings')
+    await selectors.settingsScopeTab(page, 'User', true).waitFor()
+    await step('folderless-settings-scope')
   },
 }

@@ -35,6 +35,7 @@ test('startup exposes an unprojected checkout whose directory name begins with t
   )
   expect(orphan).toMatchObject({
     ownership: 'unclaimed',
-    lifecycle: { state: 'orphaned', pathKind: 'legacy' },
+    lifecycle: { state: 'orphaned' },
+    checkout: { kind: 'managed', evidence: { canonicalPath: target } },
   })
 })

@@ -24,7 +24,12 @@ export function Approval({
     label: shortcuts ? `${index + 1} ${option.label}` : option.label,
     value: option.decision,
   }))
-  const focused = usePaneFocus({ id: 'agent-approval', area: 'chat', enabled: enabled && !busy })
+  const focused = usePaneFocus({
+    id: 'agent-approval',
+    area: 'chat',
+    enabled: enabled && !busy,
+    autoFocus: true,
+  })
   useKeyboard((event) => {
     if (!shortcuts || !focused || event.defaultPrevented || event.ctrl || event.meta) return
     const choice = choices[Number(event.name) - 1]

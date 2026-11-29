@@ -7,12 +7,10 @@ import { environmentIdentity } from './schema'
 import { dbErrors } from './structured-errors'
 
 /** Stamped in `PRAGMA user_version`. Any change to `SCHEMA` bumps it. */
-export const SCHEMA_VERSION = 1
+export const SCHEMA_VERSION = 2
 
 /**
- * Creates the schema in an empty database and accepts one already at
- * `SCHEMA_VERSION`. Anything else is refused: a database from another schema is
- * deleted by its owner, never repaired here.
+ * Creates an empty database or upgrades the previous worktree projection in place.
  */
 export function initializePlatformDatabase(
   database: PlatformDatabase = getDefaultPlatformDatabase(),
@@ -27,6 +25,7 @@ export function initializePlatformDatabase(
       // Re-read under the write lock: a peer process may have created it first.
       const found = userVersion(scoped)
       if (found === SCHEMA_VERSION) return
+      if (found === 1) return upgradeWorktreeProjection(scoped)
       const objectCount = schemaObjectCount(scoped)
       if (found !== 0 || objectCount > 0) throw schemaMismatch(scoped, found, objectCount)
 
@@ -47,6 +46,13 @@ function createSchema(database: PlatformDatabase) {
     .insert(environmentIdentity)
     .values({ id: crypto.randomUUID(), createdAt: new Date().toISOString() })
     .run()
+  database.run(sql.raw(`PRAGMA user_version = ${SCHEMA_VERSION}`))
+}
+
+function upgradeWorktreeProjection(database: PlatformDatabase) {
+  database.run(sql`ALTER TABLE projection_worktrees ADD COLUMN checkout_json TEXT`)
+  database.run(sql`ALTER TABLE projection_worktrees ADD COLUMN pull_request_origin_json TEXT`)
+  database.run(sql`ALTER TABLE projection_worktrees DROP COLUMN path_kind`)
   database.run(sql.raw(`PRAGMA user_version = ${SCHEMA_VERSION}`))
 }
 
@@ -168,7 +174,7 @@ const SCHEMA = [
   base_commit TEXT,
   head_commit TEXT,
   metadata_version INTEGER NOT NULL DEFAULT 0,
-  path_kind TEXT NOT NULL DEFAULT 'legacy',
+  checkout_json TEXT,
   lifecycle_json TEXT NOT NULL DEFAULT '{"state":"ready"}',
   operation_id TEXT,
   active_terminal_count INTEGER NOT NULL DEFAULT 0 CHECK (active_terminal_count >= 0),
@@ -179,6 +185,7 @@ const SCHEMA = [
   creation_capability_json TEXT NOT NULL DEFAULT '{"allowed":false,"reason":"base-not-ready"}',
   cleanup_eligibility_json TEXT NOT NULL DEFAULT '{"reason":"not-ready","nonDeletedSessionCount":0,"canResolveMissing":false}',
   pull_request_json TEXT,
+  pull_request_origin_json TEXT,
   setup_json TEXT,
   base_branch TEXT,
   FOREIGN KEY ("project_id") REFERENCES "projection_projects" ("project_id"),

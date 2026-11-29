@@ -1,4 +1,4 @@
-import { DEFAULT_SETTING_VALUES } from '@workspace/contracts'
+import { DEFAULT_SETTING_VALUES, parseTerminalServerMessage } from '@workspace/contracts'
 import type { TerminalAttachment } from '@shaulavo/workbench/core'
 import { TerminalView } from '@shaulavo/workbench/terminal'
 import { isCancelledError } from '@tanstack/query-core'
@@ -28,8 +28,10 @@ function mountFregatTerminalView(options: {
   readonly onAttachStart?: () => void
   readonly onAttached?: (terminal: Terminal, attachment: TerminalAttachment) => void
   readonly onReadyChange?: (ready: boolean) => void
+  readonly onExit?: (exitCode: number | null) => void
   readonly onReady: (terminal: Terminal) => void
   readonly onFailed: (message: string) => void
+  readonly onWarning?: (message: string) => void
 }) {
   const baseAdapter = createFregatTerminalAdapter({
     origin: primaryServerOrigin(),
@@ -37,6 +39,8 @@ function mountFregatTerminalView(options: {
     rootPath: '.',
     signal: options.signal,
     getSavedScroll: () => null,
+    onFailure: options.onFailed,
+    onWarning: options.onWarning ?? (() => {}),
   })
   const adapter = options.onAttachStart
     ? {
@@ -62,6 +66,7 @@ function mountFregatTerminalView(options: {
         onTerminalReady={options.onReady}
         onAttached={options.onAttached}
         onReadyChange={options.onReadyChange}
+        onExit={options.onExit}
         onError={() =>
           options.onFailed(
             'Could not open the terminal. Close this terminal tab and open a new one.',
@@ -224,8 +229,6 @@ test.each([false, true])(
       if (earlyRestore) window.dispatchEvent(new Event('pageshow'))
       await settled
       if (!earlyRestore) {
-        // Let the scheduled macrotask retry timer fire while the page is still hidden.
-        await new Promise((resolve) => setTimeout(resolve, 20))
         expect(client.getQueryState(queryKey)?.fetchStatus).toBe('idle')
         expect(onAttached).not.toHaveBeenCalled()
         expect(ready).toBe(false)
@@ -265,14 +268,21 @@ function invokeEventListener(
   else listener.handleEvent(event)
 }
 
-function createCloseHoldingWebSocket() {
+function captureTerminalSockets() {
   const NativeWebSocket = globalThis.WebSocket
-  const state = { socket: null as WebSocket | null, holdClose: false }
+  const state = {
+    socket: null as WebSocket | null,
+    opens: 0,
+    holdClose: false,
+    holdMessages: false,
+    closeAfterReplay: false,
+  }
 
   class CapturingWebSocket extends NativeWebSocket {
     constructor(url: string | URL, protocols?: string | string[]) {
       super(url, protocols)
       state.socket = this
+      state.opens += 1
     }
 
     override addEventListener(
@@ -280,13 +290,18 @@ function createCloseHoldingWebSocket() {
       listener: EventListenerOrEventListenerObject,
       options?: boolean | AddEventListenerOptions,
     ) {
-      if (type !== 'close') {
+      if (type !== 'close' && type !== 'message') {
         super.addEventListener(type, listener, options)
         return
       }
       const wrapped: EventListener = (event) => {
-        if (state.holdClose) return
+        if (type === 'close' && state.holdClose) return
+        if (type === 'message' && state.holdMessages) return
         invokeEventListener(this, listener, event)
+        if (!state.closeAfterReplay || !(event instanceof MessageEvent)) return
+        if (parseTerminalServerMessage(event.data)?.type !== 'replay-complete') return
+        this.close()
+        this.dispatchEvent(new Event('close'))
       }
       super.addEventListener(type, wrapped, options)
     }
@@ -296,11 +311,11 @@ function createCloseHoldingWebSocket() {
 }
 
 test(
-  'tryWrite reports false once the terminal socket is closing even before close fires',
+  'a terminal warning preserves a split ANSI sequence and live input until the socket closes',
   { timeout: 20_000 },
   async () => {
     await primaryQueryClient().query(terminalCheckoutQueryOptions('.'))
-    const { CapturingWebSocket, state: socketState } = createCloseHoldingWebSocket()
+    const { CapturingWebSocket, state: socketState } = captureTerminalSockets()
     vi.stubGlobal('WebSocket', CapturingWebSocket)
 
     const host = document.createElement('div')
@@ -310,6 +325,7 @@ test(
     let ready = false
     const onReady = vi.fn()
     const onFailed = vi.fn()
+    const onWarning = vi.fn()
     const controller = new AbortController()
     const { adapter, unmount } = mountFregatTerminalView({
       host,
@@ -323,6 +339,7 @@ test(
       },
       onReady,
       onFailed,
+      onWarning,
     })
     try {
       await expect.poll(() => ready, { timeout: 10_000 }).toBe(true)
@@ -331,6 +348,25 @@ test(
       expect(socketState.socket).not.toBeNull()
 
       const terminal = onReady.mock.calls[0]![0] as Terminal
+      const warning = 'Terminal output could not be saved for reconnect.'
+      const encoder = new TextEncoder()
+      socketState.socket!.dispatchEvent(
+        new MessageEvent('message', { data: encoder.encode('\r\n\x1b[31').buffer }),
+      )
+      socketState.socket!.dispatchEvent(
+        new MessageEvent('message', {
+          data: JSON.stringify({ type: 'warning', message: warning }),
+        }),
+      )
+      socketState.socket!.dispatchEvent(
+        new MessageEvent('message', { data: encoder.encode('mansi-marker\x1b[0m\r\n').buffer }),
+      )
+      await expect
+        .poll(() => terminal.visibleLines().map((line) => line.trim()))
+        .toContain('ansi-marker')
+      expect(terminal.visibleLines().join('\n')).not.toContain(warning)
+      expect(onWarning).toHaveBeenCalledExactlyOnceWith(warning)
+      expect(onFailed).not.toHaveBeenCalled()
       expect(adapter.tryWrite(attached!, 'echo open-socket-ok\r')).toBe(true)
       await expect
         .poll(() => terminal.visibleLines().join('\n'), { timeout: 10_000 })
@@ -345,6 +381,85 @@ test(
       controller.abort()
       unmount()
       host.remove()
+    }
+  },
+)
+
+test('restoring the page does not reopen an exited shell', { timeout: 20_000 }, async () => {
+  await primaryQueryClient().query(terminalCheckoutQueryOptions('.'))
+  const { CapturingWebSocket, state } = captureTerminalSockets()
+  vi.stubGlobal('WebSocket', CapturingWebSocket)
+  const controller = new AbortController()
+  const host = document.createElement('div')
+  host.className = 'h-96 w-96'
+  document.body.append(host)
+  const exited = vi.fn()
+  const painted = vi.fn()
+  const ready = vi.fn()
+  const attached = Promise.withResolvers<TerminalAttachment>()
+  const { adapter, unmount } = mountFregatTerminalView({
+    host,
+    sessionId: 'retained-exited-shell',
+    signal: controller.signal,
+    onAttached: (_terminal, attachment) => attached.resolve(attachment),
+    onFailed: vi.fn(),
+    onExit: exited,
+    onReady: painted,
+    onReadyChange: ready,
+  })
+  try {
+    await expect.poll(() => ready.mock.lastCall?.[0]).toBe(true)
+    expect(adapter.tryWrite(await attached.promise, 'exit 7\r')).toBe(true)
+    await expect.poll(() => exited.mock.lastCall?.[0]).toBe(7)
+    window.dispatchEvent(new Event('pagehide'))
+    window.dispatchEvent(new Event('pageshow'))
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    expect(state.opens).toBe(1)
+    expect(painted).toHaveBeenCalledOnce()
+  } finally {
+    controller.abort()
+    unmount()
+    host.remove()
+    vi.unstubAllGlobals()
+    window.dispatchEvent(new Event('pageshow'))
+  }
+})
+
+test.each([
+  ['deadline', 'The terminal did not become ready.'],
+  ['after replay', 'The terminal connection closed during startup.'],
+] as const)(
+  'reports terminal startup failure %s to the mounted view',
+  { timeout: 25_000 },
+  async (phase, message) => {
+    await primaryQueryClient().query(terminalCheckoutQueryOptions('.'))
+    const { CapturingWebSocket, state } = captureTerminalSockets()
+    state.holdMessages = phase === 'deadline'
+    state.closeAfterReplay = phase === 'after replay'
+    vi.stubGlobal('WebSocket', CapturingWebSocket)
+    const controller = new AbortController()
+    const host = document.createElement('div')
+    host.className = 'h-96 w-96'
+    document.body.append(host)
+    const onFailed = vi.fn()
+    const ready = vi.fn()
+    const { unmount } = mountFregatTerminalView({
+      host,
+      sessionId: `terminal-startup-${phase}`,
+      signal: controller.signal,
+      onFailed,
+      onReady: vi.fn(),
+      onReadyChange: ready,
+    })
+    try {
+      await expect.poll(() => state.socket?.readyState, { timeout: 20_000 }).toBe(WebSocket.CLOSED)
+      expect(ready).not.toHaveBeenCalledWith(true)
+      expect(onFailed).toHaveBeenCalledWith(message)
+    } finally {
+      controller.abort()
+      unmount()
+      host.remove()
+      vi.unstubAllGlobals()
     }
   },
 )

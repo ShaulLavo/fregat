@@ -547,7 +547,7 @@ function externalCheckout(
     baseCommit: null,
     headCommit: null,
     metadataVersion: 0,
-    pathKind: 'legacy',
+    checkout: { kind: 'external' },
     activeTerminalCount: 0,
     terminalOwnershipUnknown: false,
     pullRequest: null,

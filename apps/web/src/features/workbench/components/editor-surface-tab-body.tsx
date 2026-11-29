@@ -15,6 +15,7 @@ import { useEditorCommands } from '@/features/editor/hooks/use-editor-commands'
 import { useEditorDocumentState } from '@/features/editor/state/document-state'
 import { useWorkspaceEditHost } from '@/lib/workspace-edits/providers/host-context'
 import { useEditorUiState, useEditorUiStoreApi } from '@/features/editor/state/ui-state'
+import { useEditorWorkspaceState } from '@/features/editor/state/workspace-state'
 import { FileDocumentBody } from '@/features/workbench/components/file-document-body'
 import {
   EditorSurfaceActionsContext,
@@ -43,6 +44,7 @@ export function EditorSurfaceTabBody({
   rootPath: FilesystemPath
   tabId: TabId
 }) {
+  const workspaceScope = useEditorWorkspaceState((state) => state.rootFolder?.path ?? null)
   useSettingsJsonDocument(tabId, content)
   const target = content.kind === 'document' ? content.document : null
   const selectedConflict = target?.kind === 'conflict' ? target : null
@@ -208,8 +210,8 @@ export function EditorSurfaceTabBody({
       <DeferredSettingsPage
         active={active}
         liveDocument={selectedLiveDocument}
-        rootPath={rootPath}
         tabId={tabId}
+        workspaceScope={workspaceScope}
       />
     )
   }

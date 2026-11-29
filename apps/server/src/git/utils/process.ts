@@ -78,6 +78,14 @@ export type GitProcessLimit =
 /** A finished command, plus the limit that cut it short when one did. */
 export type GitProcessResult = GitCommandResult & { limit?: GitProcessLimit }
 
+export type GitProcessSettlement = { kind: 'exited'; exitCode: number } | { kind: 'interrupted' }
+
+export type GitProcessLease = {
+  readonly fd: number
+  processStarted: () => void
+  processSettled: (settlement: GitProcessSettlement) => void
+}
+
 export type GitProcessInput = {
   args: readonly string[]
   cwd: string
@@ -88,6 +96,7 @@ export type GitProcessInput = {
    */
   env?: Readonly<Record<string, string>>
   input?: string
+  processLease?: GitProcessLease
   maxOutputBytes?: number
   timeoutMs?: number
   signal?: AbortSignal
@@ -167,18 +176,26 @@ export async function runBoundedProcess(
         GIT_TRACE2_ENV_VARS: '',
       }
     : input.env
+  const stdin = input.input === undefined ? 'ignore' : 'pipe'
   const child = Bun.spawn(input.argv.slice(), {
     cwd: input.cwd,
     // Bun replaces the environment wholesale when `env` is set, so an override
     // has to be layered over the inherited one or git loses PATH and HOME.
     ...(commandEnv ? { env: { ...process.env, ...commandEnv } } : {}),
-    stderr: 'pipe',
-    stdin: input.input === undefined ? 'ignore' : 'pipe',
-    stdout: 'pipe',
+    stdio:
+      input.processLease === undefined
+        ? [stdin, 'pipe', 'pipe']
+        : [stdin, 'pipe', 'pipe', input.processLease.fd],
     ...(input.processGroup ? { detached: true } : {}),
   })
+  input.processLease?.processStarted()
   const control = createReadControl()
-  const stop = () => (input.processGroup ? killGroup(child) : killIfRunning(child))
+  let stoppedWhileRunning = false
+  const stop = () => {
+    stoppedWhileRunning ||= child.exitCode === null && child.signalCode === null
+    if (input.processGroup) killGroup(child)
+    else killIfRunning(child)
+  }
   // The unattended policy excludes write hooks. Let Git finish local writes before applying limits.
   let canStop = !protectedWrite
   let timedOut = false
@@ -244,6 +261,12 @@ export async function runBoundedProcess(
     clearTimeout(timer)
     input.signal?.removeEventListener('abort', onAbort)
     if (canStop || child.exitCode !== null) stop()
+    // A descendant can hold a pipe open after the original Git process exits.
+    input.processLease?.processSettled(
+      !stoppedWhileRunning && child.signalCode === null && child.exitCode !== null
+        ? { kind: 'exited', exitCode: child.exitCode }
+        : { kind: 'interrupted' },
+    )
   }
 }
 

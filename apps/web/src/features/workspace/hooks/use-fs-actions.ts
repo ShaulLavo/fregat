@@ -2,12 +2,17 @@ import type { FileTreeModel } from '@shaulavo/workbench/tree/model'
 import type { FileTreeViewHandle } from '@shaulavo/workbench/tree'
 import { hashKey, useIsMutating, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState, useSyncExternalStore, type RefObject } from 'react'
+import { isConnectivityError } from '@workspace/client-core/transport/connectivity-error'
+import { DEFAULT_ACKNOWLEDGEMENT_TIMEOUT_MS } from '@workspace/client-core/optimistic/run'
 
 import { useEditorCommands } from '@/features/editor/hooks/use-editor-commands'
 import { useWorkspaceMutationAllowed } from '@/features/editor/hooks/use-workspace-mutation-allowed'
 import { useOptionalWorkspaceEditService } from '@/features/editor/providers/workspace-edit-context'
 import { useEditorDocumentStoreApi } from '@/features/editor/state/document-state'
-import type { FileOperationLeg } from '@/features/editor/state/workspace-edit-service'
+import type {
+  FileOperationLeg,
+  WorkspaceMutationReporter,
+} from '@/features/editor/state/workspace-edit-service'
 import { useEditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
 import {
   fileOperationDocuments,
@@ -32,9 +37,15 @@ import { clientErrorMessage, toClientError } from '@/lib/client-error-taxonomy'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
 import { useUnavailableEnvironment } from '@/lib/environments/hooks/use-unavailable-environment'
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
-import { deletePath } from '@/lib/file-server'
+import type { Client } from '@/lib/client'
+import { deletePath, fetchTree, statPath } from '@/lib/file-server'
 import { isDirectoryEntry } from '@/lib/file-system-types'
-import { canonicalTreePath, toTreePath } from '@/lib/path-formatters'
+import {
+  canonicalTreePath,
+  parentFilesystemPath,
+  pathLeaf,
+  toTreePath,
+} from '@/lib/path-formatters'
 import { fileSystemKeys } from '@/lib/query-keys'
 import type { TreeModel, TreePathMove } from '@/lib/tree-model'
 
@@ -265,29 +276,33 @@ export function useFsActions({
   /** Only after the dialog has said so: the journal cannot hold this delete. */
   async function deleteForever(targets: readonly DeleteTarget[]) {
     let completedCount = 0
-    const outcome = await runTreeIntent({
-      patch: {
-        kind: 'delete',
-        rootPath,
-        treePaths: targets.map((target) => toTreePath(target.path, rootPath)),
-      },
-      queryClient,
-      perform: () => {
-        const remove = async (reportAffectedPaths?: (paths: readonly FilesystemPath[]) => void) => {
+    const run = (report?: WorkspaceMutationReporter) =>
+      runTreeIntent({
+        patch: {
+          kind: 'delete',
+          rootPath,
+          treePaths: targets.map((target) => toTreePath(target.path, rootPath)),
+        },
+        queryClient,
+        perform: async (signal) => {
           const client = clientForQueryClient(queryClient)
           for (const target of targets) {
-            await deletePath(target.path, target.isDirectory, client)
-            reportAffectedPaths?.([target.path])
+            await deletePermanentTarget(target, client, signal)
+            report?.([target.path])
             completedCount += 1
           }
-        }
-        if (!workspaceEdits) return remove()
-        return workspaceEdits.runWorkspaceMutation(
-          targets.map((target) => target.path),
-          (reportAffectedPaths) => remove(reportAffectedPaths),
-        )
-      },
-    })
+        },
+      })
+
+    let outcome: Awaited<ReturnType<typeof run>>
+    try {
+      outcome = workspaceEdits
+        ? await workspaceEdits.runWorkspaceMutation('reported', run)
+        : await run()
+    } catch (error) {
+      setDeleteError(clientErrorMessage(error))
+      return
+    }
     if (outcome.ok || outcome.reason !== 'transport') {
       closeDeleteDialog()
       return
@@ -355,6 +370,62 @@ export function useFsActions({
       targets: deleteTargets,
     },
   }
+}
+
+async function deletePermanentTarget(target: DeleteTarget, client: Client, signal: AbortSignal) {
+  signal.throwIfAborted()
+  const response = AbortSignal.any([
+    signal,
+    AbortSignal.timeout(DEFAULT_ACKNOWLEDGEMENT_TIMEOUT_MS),
+  ])
+  try {
+    await deletePath(target.path, target.isDirectory, client, response)
+  } catch (error) {
+    signal.throwIfAborted()
+    if (toClientError(error).category === 'not_found') return
+    if (!response.aborted && !isConnectivityError(error)) throw error
+    if (await confirmPermanentDelete(target.path, client, signal)) return
+    throw error
+  }
+}
+
+function confirmPermanentDelete(path: FilesystemPath, client: Client, owner: AbortSignal) {
+  if (owner.aborted) return Promise.resolve(false)
+  const reads = new AbortController()
+  const signal = AbortSignal.any([
+    owner,
+    reads.signal,
+    AbortSignal.timeout(DEFAULT_ACKNOWLEDGEMENT_TIMEOUT_MS),
+  ])
+  return new Promise<boolean>((resolve) => {
+    let pending = 2
+    function finish(confirmed: boolean) {
+      signal.removeEventListener('abort', abort)
+      reads.abort()
+      resolve(confirmed)
+    }
+    function abort() {
+      finish(false)
+    }
+    function report(missing: boolean) {
+      if (signal.aborted) return
+      pending -= 1
+      if (missing || pending === 0) finish(missing)
+    }
+
+    signal.addEventListener('abort', abort, { once: true })
+    const absentFromStat = statPath(path, signal, client).then(
+      () => false,
+      (error: unknown) => toClientError(error).category === 'not_found',
+    )
+    void absentFromStat.then(report, () => report(false))
+    void absentFromParent(path, signal, client).then(report, () => report(false))
+  })
+}
+
+async function absentFromParent(path: FilesystemPath, signal: AbortSignal, client: Client) {
+  const listing = await fetchTree(parentFilesystemPath(path), signal, client)
+  return !listing.entries.some((entry) => entry.name === pathLeaf(path))
 }
 
 function moveLeg(

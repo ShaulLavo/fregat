@@ -27,7 +27,7 @@ test('a risky approval takes no digit shortcut', async () => {
         },
       })
     })
-    await expect.poll(() => frame.renderer.currentFocusedRenderable?.id).toBe('agent-approval')
+    await expectFocus(frame, 'agent-approval')
     await act(async () => {
       frame.mockInput.pressKey('4')
       await frame.renderOnce()
@@ -47,7 +47,7 @@ test('an approval waits for typing to stop, preserves the draft, and sends only 
   const { frame, submission } = app
   assert(submission)
   try {
-    await expect.poll(() => frame.renderer.currentFocusedRenderable?.id).toBe('agent-composer')
+    await expectFocus(frame, 'agent-composer')
     const requestId = v.parse(approvalRequestIdSchema, 'approval-native')
     await act(async () => {
       await frame.mockInput.typeText('Keep typing ')
@@ -64,14 +64,12 @@ test('an approval waits for typing to stop, preserves the draft, and sends only 
     })
     expect(frame.captureCharFrame()).toContain('Keep typing 123 more draft')
     expect(server.providerAdapter.approvalResponses).toHaveLength(0)
-    await act(async () => {
-      await expect.poll(() => frame.renderer.currentFocusedRenderable?.id).toBe('agent-approval')
-    })
+    await expectFocus(frame, 'agent-approval')
     expect(server.providerAdapter.approvalResponses).toHaveLength(0)
     await runPaletteCommand(frame, 'Toggle session rail')
-    await expect.poll(() => frame.renderer.currentFocusedRenderable?.id).toBe('agent-rail')
+    await expectFocus(frame, 'agent-rail')
     await runPaletteCommand(frame, 'Toggle session rail')
-    await expect.poll(() => frame.renderer.currentFocusedRenderable?.id).toBe('agent-approval')
+    await expectFocus(frame, 'agent-approval')
     expect(server.providerAdapter.approvalResponses).toHaveLength(0)
     // Default options are Cancel, Deny, Allow for this session, Allow; 2 is Deny.
     await act(async () => {
@@ -98,8 +96,8 @@ test('an approval waits for typing to stop, preserves the draft, and sends only 
         return frame.captureCharFrame()
       })
       .toContain('Keep typing 123 more draft')
+    await expectFocus(frame, 'agent-composer')
     await act(async () => {
-      await expect.poll(() => frame.renderer.currentFocusedRenderable?.id).toBe('agent-composer')
       await frame.mockInput.typeText(' continued')
     })
     await act(async () => {
@@ -137,9 +135,7 @@ test('secret questions mask every character and send the complete answer on imme
         },
       })
     })
-    await act(async () => {
-      await expect.poll(() => frame.renderer.currentFocusedRenderable?.id).toBe('agent-question')
-    })
+    await expectFocus(frame, 'agent-question')
     await act(async () => {
       await frame.mockInput.typeText('private-value-29')
     })
@@ -160,6 +156,38 @@ test('secret questions mask every character and send the complete answer on imme
   } finally {
     await app.cleanup()
     await server.cleanup()
+  }
+})
+
+test('leaving a session during the typing cooldown keeps focus in the new draft', async ({
+  server,
+}) => {
+  const app = await renderAgentStage(server, { conversation: true, width: 60 })
+  const { frame, submission } = app
+  assert(submission)
+  const requestId = v.parse(approvalRequestIdSchema, 'approval-left-session')
+  try {
+    await act(async () => {
+      await appendAgentRequest(server, {
+        sessionId: submission.command.sessionId,
+        turnId: submission.command.turnId,
+        kind: 'approval.requested',
+        payload: { requestId, requestKind: 'command', detail: 'Run pwd?' },
+      })
+    })
+    await frame.renderOnce()
+    expect(frame.captureCharFrame()).toContain('Pause typing')
+    await runPaletteCommand(frame, 'New session')
+    await expectFocus(frame, 'agent-composer')
+    await act(async () => {
+      await frame.mockInput.typeText('2 in the new draft')
+    })
+    await frame.renderOnce()
+    expect(frame.captureCharFrame()).toContain('2 in the new draft')
+    expect(frame.captureCharFrame()).not.toContain('Approval needed')
+    expect(server.providerAdapter.approvalResponses).toHaveLength(0)
+  } finally {
+    await app.cleanup()
   }
 })
 
@@ -189,10 +217,8 @@ test('out-of-range question shortcuts preserve the supported choices', async ({ 
         },
       })
     })
+    await expectFocus(app.frame, 'agent-question')
     await act(async () => {
-      await expect
-        .poll(() => app.frame.renderer.currentFocusedRenderable?.id)
-        .toBe('agent-question')
       app.frame.mockInput.pressKey('9')
     })
     await act(async () => {
@@ -236,18 +262,14 @@ test.for([
           payload: { requestId, requestKind: 'command', detail: 'Run pwd?' },
         })
       })
-      await act(async () => {
-        await expect.poll(() => frame.renderer.currentFocusedRenderable?.id).toBe('agent-approval')
-      })
+      await expectFocus(frame, 'agent-approval')
       if (origin === 'agent-rail') await runPaletteCommand(frame, 'Toggle session rail')
       if (overlay === 'command-palette')
         await act(async () => {
           frame.mockInput.pressKey('F1')
         })
       if (overlay === 'agent-model-filter') await runPaletteCommand(frame, 'Choose model')
-      await act(async () => {
-        await expect.poll(() => frame.renderer.currentFocusedRenderable?.id).toBe(overlay)
-      })
+      await expectFocus(frame, overlay)
       await act(async () => {
         await appendAgentRequest(server, {
           ...ids,
@@ -262,13 +284,24 @@ test.for([
       await act(async () => {
         frame.mockInput.pressKey('ESCAPE')
       })
-      await act(async () => {
-        await expect
-          .poll(() => frame.renderer.currentFocusedRenderable?.id)
-          .toBe(origin === 'agent-approval' ? 'agent-composer' : 'agent-rail')
-      })
+      await expectFocus(frame, origin === 'agent-approval' ? 'agent-composer' : 'agent-rail')
     } finally {
       await app.cleanup()
     }
   },
 )
+
+async function expectFocus(
+  frame: Awaited<ReturnType<typeof renderAgentStage>>['frame'],
+  widget: string,
+) {
+  await expect
+    .poll(
+      async () => {
+        await frame.renderOnce()
+        return frame.renderer.currentFocusedRenderable?.id
+      },
+      { timeout: 5_000 },
+    )
+    .toBe(widget)
+}

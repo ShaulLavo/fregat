@@ -9,10 +9,10 @@ import { useSettingsReady } from '@/hooks/use-settings-ready'
 import { errorMessage } from '@/lib/error-message'
 import type { ChatTransport } from '../transport/chat-transport'
 import type { ChatInputSubmitPayload, ChatInputSubmitResult } from '../utils/composed-message'
-import type { ChatInputDraftTarget } from '../state/chat-input-draft-store'
+import { useChatInputDraftStore, type ChatInputDraftTarget } from '../state/chat-input-draft-store'
 import { queuedFollowUps, useFollowUpStore } from '../state/follow-up-store'
 import { restoreFollowUps } from '../state/restore-follow-ups'
-import { sendFollowUp } from '../state/send-follow-up'
+import { sendFollowUp, type FollowUpInput } from '../state/send-follow-up'
 import {
   followUpDue,
   followUpPhase,
@@ -50,11 +50,7 @@ export function useSessionComposer({
   const mutation = useMutation({
     mutationKey,
     scope: { id: `composer:${ref ? scopedSessionKey(ref) : 'none'}` },
-    mutationFn: async (
-      input:
-        | { kind: 'draft'; payload: ChatInputSubmitPayload; alternate: boolean }
-        | { kind: 'queued'; id: string },
-    ): Promise<ChatInputSubmitResult> => {
+    mutationFn: async (input: FollowUpInput): Promise<ChatInputSubmitResult> => {
       if (!session || !ref || blocked || !settingsReady) return 'rejected'
       return sendFollowUp({ transport, session, target, followUpBehavior, input })
     },
@@ -131,7 +127,12 @@ export function useSessionComposer({
         : null),
     send: (payload: ChatInputSubmitPayload, alternate = false) =>
       mutation
-        .mutateAsync({ kind: 'draft', payload, alternate })
+        .mutateAsync({
+          kind: 'draft',
+          payload,
+          alternate,
+          draft: useChatInputDraftStore.getState().getDraft(target),
+        })
         .catch((): ChatInputSubmitResult => 'rejected'),
     stop: () => stop.mutate(),
     sendNow: (id: string) => {

@@ -1,7 +1,7 @@
 import { stat } from 'node:fs/promises'
 
 import { committedFixture, fixtureGitOutput } from '../fixture-workspace'
-import { selectors, settleAnimations } from '../selectors'
+import { holdToConfirm, selectors, settleAnimations } from '../selectors'
 import { readShell } from './chat-verification'
 import { isolatedNativeScenario } from './native-provider-verification'
 import { createScriptError } from '../../structured-errors'
@@ -26,7 +26,8 @@ export const worktreeCleanupOnDelete = isolatedNativeScenario({
     await selectors.removeWorktreeSwitch(page).click()
     await settleAnimations(selectors.dialog(page))
     await step('delete-with-worktree')
-    await selectors.confirmSessionDelete(page).click()
+    const confirm = selectors.confirmSessionDelete(page)
+    await holdToConfirm(page, confirm, () => confirm.waitFor({ state: 'hidden' }))
     for (let attempt = 0; attempt < 200; attempt += 1) {
       const gone = await stat(worktreePath).then(
         () => false,

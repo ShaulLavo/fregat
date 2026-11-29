@@ -60,6 +60,32 @@ describe('platform database schema', () => {
     expect(schemaObjects(second)).toEqual(objects)
   })
 
+  it('upgrades v1 without deleting sessions or inferring checkout evidence', () => {
+    const handle = openTempDatabase()
+    initializePlatformDatabase(handle.db)
+    insertTopology(handle)
+    const identity = readEnvironmentIdentity(handle.db)
+    const sessions = handle.db.select().from(schema.projectionSessions).all()
+    handle.db.run(sql`ALTER TABLE projection_worktrees DROP COLUMN checkout_json`)
+    handle.db.run(sql`ALTER TABLE projection_worktrees DROP COLUMN pull_request_origin_json`)
+    handle.db.run(
+      sql`ALTER TABLE projection_worktrees ADD COLUMN path_kind TEXT NOT NULL DEFAULT 'legacy'`,
+    )
+    handle.db.run(
+      sql`UPDATE projection_worktrees SET kind = 'linked', ownership = 'platform', path_kind = 'id-derived'`,
+    )
+    handle.db.run(sql`PRAGMA user_version = 1`)
+
+    initializePlatformDatabase(handle.db)
+
+    expect(userVersion(handle)).toBe(SCHEMA_VERSION)
+    expect(readEnvironmentIdentity(handle.db)).toEqual(identity)
+    expect(handle.db.select().from(schema.projectionSessions).all()).toEqual(sessions)
+    expect(handle.db.select().from(schema.projectionWorktrees).all()).toMatchObject([
+      { ownership: 'platform', checkoutJson: null, pullRequestOriginJson: null },
+    ])
+  })
+
   it('refuses a database written by the migration ledger and leaves it untouched', () => {
     const handle = openTempDatabase()
     handle.db.run(

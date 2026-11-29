@@ -21,6 +21,7 @@ import { derivePendingApprovals } from '@workspace/client-core/chat/pending-appr
 import { derivePendingUserInputs } from '@workspace/client-core/chat/pending-user-input'
 import type { StageTarget } from '@/agent/utils/target'
 import type { SessionState, SettingsSession } from '@/connection/state/session'
+import { useRequestPresentation } from '@/agent-stage/hooks/use-request-presentation'
 import { useStage } from '@/agent-stage/hooks/use-stage'
 import { Composer } from '@/agent-stage/components/composer'
 import { Timeline } from '@/agent-stage/components/timeline'
@@ -87,8 +88,6 @@ export function AgentStage({
   const [providers, setProviders] = useState<readonly ProviderSnapshot[]>([])
   const [modal, setModal] = useState<Modal | null>(null)
   const [responding, setResponding] = useState<string | null>(null)
-  const [presentedRequest, setPresentedRequest] = useState<string | null>(null)
-  const lastTyped = useRef(0)
   const pendingSend = useRef(false)
   const focusedDraft = useRef<string | null>(null)
   const requestWasShown = useRef(false)
@@ -103,9 +102,9 @@ export function AgentStage({
   const approval = approvals[0]
   const question = approval ? undefined : questions[0]
   const pendingId = approval?.requestId ?? question?.requestId
-  const requestWidget = approval ? 'agent-approval' : 'agent-question'
   const inputAvailable = active && ready.connection.kind === 'live'
-  const showRequest = pendingId !== undefined && presentedRequest === pendingId
+  const requestKey = pendingId === undefined ? null : `${state.key}:${pendingId}`
+  const { shown: showRequest, onTyped } = useRequestPresentation(requestKey, inputAvailable)
   useEffect(() => {
     if (requestWasShown.current && !showRequest) {
       const snapshot = focus.getSnapshot()
@@ -118,33 +117,14 @@ export function AgentStage({
     requestWasShown.current = showRequest
     if (!active || showRequest || overlayFocused) return
     if (focusedDraft.current === state.key && !restoreRequestFocus.current) return
-    const timer = setTimeout(() => {
-      focusedDraft.current = state.key
-      restoreRequestFocus.current = false
-      focus.request({ kind: 'match', matches: (item) => item.widgetId === 'agent-composer' })
-    }, 0)
-    return () => clearTimeout(timer)
+    focusedDraft.current = state.key
+    restoreRequestFocus.current = false
+    const { token } = focus.request({
+      kind: 'match',
+      matches: (item) => item.widgetId === 'agent-composer',
+    })
+    return () => focus.cancelRequest(token)
   }, [state.key, active, showRequest, overlayFocused, focus])
-  useEffect(() => {
-    if (!pendingId || !active) return
-    const wait = () => {
-      if (Date.now() - lastTyped.current < 800) {
-        timer = setTimeout(wait, 200)
-        return
-      }
-      setPresentedRequest(pendingId)
-      timer = setTimeout(
-        () =>
-          focus.request({
-            kind: 'match',
-            matches: (item) => item.widgetId === requestWidget,
-          }),
-        0,
-      )
-    }
-    let timer = setTimeout(wait, 800)
-    return () => clearTimeout(timer)
-  }, [pendingId, active, requestWidget, focus])
   function close() {
     setModal(null)
     focus.request({ kind: 'match', matches: (item) => item.widgetId === 'agent-composer' })
@@ -521,9 +501,7 @@ export function AgentStage({
             void state.send(text)
           }}
           onComplete={(text) => setModal({ kind: 'completion', key: state.key, text })}
-          onTyped={() => {
-            lastTyped.current = Date.now()
-          }}
+          onTyped={onTyped}
           onPasteFile={(filename) => {
             void attachFile(filename)
           }}

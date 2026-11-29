@@ -69,6 +69,7 @@ describe('projectWorktreeEvent', () => {
     const shell = projectWorktreeEvent(undefined, event, 'git')
 
     expect(shell?.lifecycle).toEqual({ state: 'ready' })
+    expect(shell?.checkout).toEqual({ kind: 'external' })
     expect(shell?.worktreeCreationCapability).toEqual({ allowed: true })
   })
 })
@@ -105,12 +106,35 @@ function event(type: OrchestrationEventType, payload: object) {
   })
   if (
     parsed.type !== 'worktree.create-requested' &&
+    parsed.type !== 'worktree.orphan-registered' &&
     parsed.type !== 'worktree.released' &&
     parsed.type !== 'worktree.revived'
   )
     throw new TypeError('Unexpected fixture event')
   return parsed
 }
+
+test('an orphan projects its recorded identity and registration generation', () => {
+  const evidence = {
+    worktreeId,
+    canonicalPath: registration.canonicalPath,
+    registrationGeneration: 3,
+    repository: '/repo/.git',
+    administration: '/repo/.git/worktrees/checkout',
+    token: '228d51e5-4752-48b6-b322-ead82cef42e4',
+  }
+  const orphan = event('worktree.orphan-registered', {
+    ...registration,
+    registrationGeneration: evidence.registrationGeneration,
+    evidence,
+    headCommit: 'a'.repeat(40),
+    reason: 'unprojected-managed-path',
+  })
+  expect(projectWorktreeEvent(undefined, orphan, 'git')).toMatchObject({
+    registrationGeneration: 3,
+    checkout: { kind: 'managed', evidence },
+  })
+})
 
 test.each(['worktree.released', 'worktree.revived'] as const)(
   '%s clears the client creation parent',

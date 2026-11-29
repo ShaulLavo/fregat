@@ -59,7 +59,7 @@ import { ORCHESTRATION_PROJECTOR_NAME } from './projection-pipeline'
 import {
   projectFromRow,
   projectShellFromRow,
-  worktreeFromRow,
+  projectedWorktreeFromRow,
   worktreeShellFromRow,
   sessionFromRow,
   sessionShellFromRow,
@@ -112,10 +112,7 @@ export class OrchestrationSnapshotQuery {
       model.projects.set(row.projectId, projectFromRow(row))
     }
     for (const row of this.database.select().from(projectionWorktrees).all()) {
-      model.worktrees.set(row.worktreeId, {
-        ...worktreeFromRow(row),
-        retirementSequence: row.retirementSequence,
-      })
+      model.worktrees.set(row.worktreeId, projectedWorktreeFromRow(row))
     }
     for (const row of this.database.select().from(projectionSessions).all()) {
       const session = sessionFromRow(
@@ -171,11 +168,7 @@ export class OrchestrationSnapshotQuery {
         .from(projectionWorktrees)
         .where(eq(projectionWorktrees.worktreeId, worktreeId))
         .get()
-      if (row)
-        model.worktrees.set(row.worktreeId, {
-          ...worktreeFromRow(row),
-          retirementSequence: row.retirementSequence,
-        })
+      if (row) model.worktrees.set(row.worktreeId, projectedWorktreeFromRow(row))
     }
     for (const event of events) {
       if (event.type !== 'terminal.lease-updated') continue

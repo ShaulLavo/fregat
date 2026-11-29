@@ -1,4 +1,10 @@
-import { parsePullRequestReference } from '@workspace/contracts'
+import {
+  commandIdSchema,
+  jsonEqual,
+  parsePullRequestReference,
+  type CommandId,
+} from '@workspace/contracts'
+import * as v from 'valibot'
 import { selectWorktreeAtPath } from '@workspace/client-core/chat/selectors'
 import { resolveChatModelSelection } from '@workspace/client-core/chat/providers/selection'
 import { useQuery } from '@tanstack/react-query'
@@ -13,12 +19,19 @@ import {
 } from '@workspace/ui/components/dialog'
 import { Input } from '@workspace/ui/components/input'
 import { Spinner } from '@workspace/ui/components/spinner'
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 
 import { useActiveChatProjection } from '@/features/chat/hooks/use-active-projection'
 import { providerListQueryOptions } from '@/lib/provider-query'
 import { useStartPullRequestSessionMutation } from '@/features/chat-mode/hooks/use-start-pull-request-session-mutation'
+import type { StartPullRequestSessionInput } from '@/features/chat-mode/transport/pull-request-session'
 import { useEnvironmentId } from '@/lib/environments/hooks/use-environment-id'
+
+type Submission = {
+  intent: Omit<StartPullRequestSessionInput, 'commandId' | 'signal'>
+  commandId: CommandId
+  controller: AbortController
+}
 
 /** A pull request by URL, number or checkout command, opened as a session in its own worktree. */
 export function StartPullRequestSessionDialog({
@@ -33,6 +46,7 @@ export function StartPullRequestSessionDialog({
   const id = useId()
   const environmentId = useEnvironmentId()
   const start = useStartPullRequestSessionMutation()
+  const request = useRef<Submission | null>(null)
   const [reference, setReference] = useState('')
   const worktree = useActiveChatProjection((slice) =>
     rootPath === null ? undefined : selectWorktreeAtPath(slice, rootPath),
@@ -61,14 +75,38 @@ export function StartPullRequestSessionDialog({
 
   function submit() {
     if (!checkout || !modelSelection) return
+    const intent = {
+      environmentId,
+      worktreeId: checkout.worktree.id,
+      reference: reference.trim(),
+      modelSelection,
+    }
+    const previous = request.current
+    const commandId =
+      previous && jsonEqual(previous.intent, intent)
+        ? previous.commandId
+        : v.parse(commandIdSchema, crypto.randomUUID())
+    const controller = new AbortController()
+    request.current = { intent, commandId, controller }
     start.mutate(
-      { environmentId, worktreeId: checkout.worktree.id, reference, modelSelection },
-      { onSuccess: () => onOpenChange(false) },
+      { ...intent, commandId, signal: controller.signal },
+      {
+        onSuccess: () => {
+          if (controller.signal.aborted || request.current?.controller !== controller) return
+          request.current = null
+          onOpenChange(false)
+        },
+      },
     )
   }
 
+  function changeOpen(next: boolean) {
+    if (!next) request.current?.controller.abort()
+    onOpenChange(next)
+  }
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={changeOpen}>
       <DialogContent className='max-w-md'>
         <DialogHeader>
           <DialogTitle>Start from pull request</DialogTitle>
@@ -109,7 +147,7 @@ export function StartPullRequestSessionDialog({
           ) : null}
           {problem ? <p className='text-muted-foreground text-xs'>{problem}</p> : null}
           <DialogFooter>
-            <Button type='button' variant='outline' onClick={() => onOpenChange(false)}>
+            <Button type='button' variant='outline' onClick={() => changeOpen(false)}>
               Cancel
             </Button>
             <Button type='submit' disabled={!ready}>
