@@ -142,7 +142,7 @@ async function finishReftableRegistration(
   if (written) return publishRegistrationLock(lock, tableList, written)
   if (head.kind !== 'present') await requireUnpublishedHead(runner, lease.checkout)
   await recordCheckoutRegistration(partial.reservation)
-  await runner.run(['-C', lease.checkout, 'symbolic-ref', 'HEAD', ref], { inheritedFd: lease.fd })
+  await runner.run(['-C', lease.checkout, 'symbolic-ref', 'HEAD', ref], { processLease: lease })
 }
 
 async function requireUnpublishedHead(runner: GitRepositoryRunner, checkout: string) {

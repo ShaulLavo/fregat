@@ -8,13 +8,13 @@ import { tryFileLock } from '../../system/file-lock'
 import { renameExclusive } from './rename-exclusive'
 import { gitWorktreeErrors } from './worktree-errors'
 import { maybeStat } from './worktree-paths'
+import type { GitProcessLease } from './process'
 
 const claimSchema = v.object({ token: v.pipe(v.string(), v.uuid()), directory: v.string() })
 type Claim = v.InferOutput<typeof claimSchema>
 export type CheckoutReservation = Claim & { index: string; registrationLock: string }
-export type CheckoutLease = {
+export type CheckoutLease = GitProcessLease & {
   readonly checkout: string
-  readonly fd: number
   reserve: () => Promise<CheckoutReservation>
   releaseReservation: (token: string) => Promise<void>
 }
@@ -80,23 +80,33 @@ export class CheckoutReservations {
     if (existing && !existing.isFile()) throw identityChanged('registration-lock')
     const lock = tryFileLock(this.lockPath)
     if (!lock) throw identityChanged('registration-active')
-    let finalized = false
-    try {
-      const result = await action({
-        checkout: this.checkout,
-        fd: lock.fd,
-        reserve: () => this.reserve(),
-        releaseReservation: async (token) => {
-          await this.release(token)
-          finalized = true
-        },
-      })
-      // A hook helper can still hold the inherited descriptor after successful provisioning.
-      if (finalized && !lock.unlock()) throw identityChanged('registration-unlock')
-      return result
-    } finally {
-      lock.release()
+    let unsettledProcesses = 0
+    const lease: CheckoutLease = {
+      checkout: this.checkout,
+      fd: lock.fd,
+      processStarted() {
+        unsettledProcesses += 1
+      },
+      processSettled(settlement) {
+        if (settlement.kind === 'exited') unsettledProcesses -= 1
+      },
+      reserve: () => this.reserve(),
+      releaseReservation: (token) => this.release(token),
     }
+    let result: T
+    let unlocked: boolean
+    try {
+      result = await action(lease)
+    } finally {
+      // A naturally exited Git leaves only its helpers holding the inherited descriptor.
+      try {
+        unlocked = unsettledProcesses !== 0 || lock.unlock()
+      } finally {
+        lock.release()
+      }
+    }
+    if (!unlocked) throw identityChanged('registration-unlock')
+    return result
   }
 
   private async reserve(): Promise<CheckoutReservation> {

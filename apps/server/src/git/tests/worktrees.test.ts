@@ -46,6 +46,12 @@ const registrationBoundaries = [
   'HEAD.lock',
 ] as const
 
+function hookSettlement(outcome: 'succeeded' | 'refused' | 'interrupted') {
+  if (outcome === 'interrupted')
+    return 'case "$(ps -o args= -p "$PPID")" in *"worktree add"*"$PWD"*) kill -KILL "$PPID" ;; *) exit 98 ;; esac'
+  return outcome === 'succeeded' ? 'exit 0' : 'exit 1'
+}
+
 async function interruptedRegistration(
   fixture: Awaited<ReturnType<typeof fixtureRepo>>,
   boundary: (typeof registrationBoundaries)[number],
@@ -176,9 +182,11 @@ describe('worktree provisioning', () => {
     const reservations = new CheckoutReservations(prepared.absolutePath, prepared.worktreeId)
     const child = await reservations.withLease(async (lease) => {
       await recordCheckoutRegistration(reservation)
-      return Bun.spawn(['sh', '-c', 'read -r ignored'], {
+      const child = Bun.spawn(['sh', '-c', 'read -r ignored'], {
         stdio: ['pipe', 'ignore', 'ignore', lease.fd],
       })
+      lease.processStarted()
+      return child
     })
     try {
       await expect(
@@ -304,6 +312,7 @@ describe('worktree provisioning', () => {
           stdio: ['ignore', 'ignore', 'ignore', lease.fd],
         },
       )
+      lease.processStarted()
       return { child, reservation, leaseInode }
     })
     const admin = path.join(fixture.root, '.git', 'worktrees', worktreeA)
@@ -332,49 +341,66 @@ describe('worktree provisioning', () => {
     expect(await reservations.forExistingDirectory()).toBeNull()
   })
 
-  it('releases a finalized checkout lease while a hook helper is still alive', async () => {
-    const fixture = await fixtureRepo()
-    const prepared = await fixture.worktrees.prepareCreate({
-      path: fixture.root,
-      worktreeId: worktreeA,
-    })
-    const hooks = path.join(fixture.root, '.git', 'background-hooks')
-    const ready = path.join(hooks, 'ready')
-    const exit = path.join(hooks, 'exit')
-    const stopped = path.join(hooks, 'stopped')
-    await mkdir(hooks)
-    await writeFile(
-      path.join(hooks, 'post-checkout'),
-      [
-        '#!/bin/sh',
-        'dir=$(dirname "$0")',
-        '(',
-        '  : > "$dir/ready"',
-        '  while [ -d "$dir" ] && [ ! -e "$dir/exit" ]; do sleep 0.01; done',
-        '  : > "$dir/stopped"',
-        ') </dev/null >/dev/null 2>&1 &',
-        '',
-      ].join('\n'),
-      { mode: 0o755 },
-    )
-    await runGit(fixture.root, ['config', '--local', 'core.hooksPath', hooks])
-    try {
-      const created = await fixture.worktrees.create({ ...prepared, path: fixture.root })
-      await expect.poll(() => Bun.file(ready).exists()).toBe(true)
-      expect(await Bun.file(stopped).exists()).toBe(false)
-      const retried = await fixture.worktrees.create({ ...prepared, path: fixture.root })
-      expect(retried).toMatchObject({
-        created: false,
-        identity: created.identity,
-        worktree: { absolutePath: prepared.absolutePath, locked: false },
+  it.for(['succeeded', 'refused', 'interrupted'] as const)(
+    'settles the checkout lease when Git %s with a live hook helper',
+    async (outcome) => {
+      const fixture = await fixtureRepo()
+      const prepared = await fixture.worktrees.prepareCreate({
+        path: fixture.root,
+        worktreeId: worktreeA,
       })
-      expect(await Bun.file(stopped).exists()).toBe(false)
-    } finally {
-      await writeFile(exit, '')
-      if (await Bun.file(ready).exists())
-        await expect.poll(() => Bun.file(stopped).exists()).toBe(true)
-    }
-  })
+      const hooks = path.join(fixture.root, '.git', 'background-hooks')
+      const ready = path.join(hooks, 'ready')
+      const exit = path.join(hooks, 'exit')
+      const stopped = path.join(hooks, 'stopped')
+      await mkdir(hooks)
+      await writeFile(
+        path.join(hooks, 'post-checkout'),
+        [
+          '#!/bin/sh',
+          'dir=$(dirname "$0")',
+          '(',
+          '  : > "$dir/ready"',
+          '  while [ -d "$dir" ] && [ ! -e "$dir/exit" ]; do sleep 0.01; done',
+          '  : > "$dir/stopped"',
+          ') </dev/null >/dev/null 2>&1 &',
+          hookSettlement(outcome),
+          '',
+        ].join('\n'),
+        { mode: 0o755 },
+      )
+      await runGit(fixture.root, ['config', '--local', 'core.hooksPath', hooks])
+      const input = { ...prepared, path: fixture.root }
+      try {
+        const created = outcome === 'succeeded' ? await fixture.worktrees.create(input) : null
+        if (!created)
+          await expect(fixture.worktrees.create(input)).rejects.toMatchObject({
+            code: 'GIT_COMMAND_FAILED',
+          })
+        await expect.poll(() => Bun.file(ready).exists()).toBe(true)
+        expect(await Bun.file(stopped).exists()).toBe(false)
+        if (outcome === 'interrupted') {
+          await expect(fixture.worktrees.create(input)).rejects.toMatchObject({
+            code: gitWorktreeErrors.WORKTREE_IDENTITY_MISMATCH.code,
+          })
+        } else {
+          const retried = await fixture.worktrees.create(input)
+          expect(retried).toMatchObject({
+            created: false,
+            worktree: { absolutePath: prepared.absolutePath, locked: false },
+          })
+          if (created) expect(retried.identity).toMatchObject(created.identity)
+        }
+        expect(await Bun.file(stopped).exists()).toBe(false)
+      } finally {
+        await writeFile(exit, '')
+        if (await Bun.file(ready).exists())
+          await expect.poll(() => Bun.file(stopped).exists()).toBe(true)
+      }
+      if (outcome === 'interrupted')
+        expect((await fixture.worktrees.create(input)).worktree.locked).toBe(false)
+    },
+  )
 
   it.each([
     'replacement',

@@ -65,6 +65,14 @@ export type GitProcessLimit =
 /** A finished command, plus the limit that cut it short when one did. */
 export type GitProcessResult = GitCommandResult & { limit?: GitProcessLimit }
 
+export type GitProcessSettlement = { kind: 'exited'; exitCode: number } | { kind: 'interrupted' }
+
+export type GitProcessLease = {
+  readonly fd: number
+  processStarted: () => void
+  processSettled: (settlement: GitProcessSettlement) => void
+}
+
 export type GitProcessInput = {
   args: readonly string[]
   cwd: string
@@ -75,7 +83,7 @@ export type GitProcessInput = {
    */
   env?: Readonly<Record<string, string>>
   input?: string
-  inheritedFd?: number
+  processLease?: GitProcessLease
   maxOutputBytes?: number
   timeoutMs?: number
 }
@@ -116,11 +124,13 @@ export async function runBoundedProcess(
     // has to be layered over the inherited one or git loses PATH and HOME.
     ...(input.env ? { env: { ...process.env, ...input.env } } : {}),
     stdio:
-      input.inheritedFd === undefined
+      input.processLease === undefined
         ? [stdin, 'pipe', 'pipe']
-        : [stdin, 'pipe', 'pipe', input.inheritedFd],
+        : [stdin, 'pipe', 'pipe', input.processLease.fd],
     ...(input.processGroup ? { detached: true } : {}),
   })
+  input.processLease?.processStarted()
+  let settlement: GitProcessSettlement = { kind: 'interrupted' }
   const control = createReadControl()
   const stop = () => (input.processGroup ? killGroup(child) : killIfRunning(child))
   let timedOut = false
@@ -152,6 +162,8 @@ export async function runBoundedProcess(
     const exitCode = await child.exited
     input.signal?.throwIfAborted()
     const limit = processLimit({ maxBytes, stderr, stdout, timedOut, timeoutMs })
+    if (!limit && child.signalCode === null && child.exitCode !== null)
+      settlement = { kind: 'exited', exitCode }
     if (!limit) return { exitCode, stderr: stderr.text, stdout: stdout.text }
 
     return { exitCode, limit, stderr: '', stdout: '' }
@@ -159,6 +171,7 @@ export async function runBoundedProcess(
     clearTimeout(timer)
     input.signal?.removeEventListener('abort', onAbort)
     stop()
+    input.processLease?.processSettled(settlement)
   }
 }
 

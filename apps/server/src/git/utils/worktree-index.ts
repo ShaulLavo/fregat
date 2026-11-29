@@ -41,14 +41,14 @@ async function recoverIndex(
     // files are populated in the reserved checkout, where edits may have happened after the crash.
     await runner.run(
       ['-C', checkout, `--work-tree=${empty}`, 'read-tree', '--reset', '-u', 'HEAD'],
-      { env, inheritedFd: lease.fd },
+      { env, processLease: lease },
     )
     const missing = await runner.run(['-C', checkout, 'ls-files', '--deleted', '-z'], { env })
     if (missing.stdout)
       await runner.run(['-C', checkout, 'checkout-index', '-z', '--stdin'], {
         env,
         input: missing.stdout,
-        inheritedFd: lease.fd,
+        processLease: lease,
       })
     await publishIndex(recovered, index)
   } finally {

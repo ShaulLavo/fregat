@@ -31,7 +31,7 @@ export async function validateInitialReftable(
         `--object-format=${format}`,
         audit,
       ],
-      { inheritedFd: lease.fd },
+      { processLease: lease },
     )
     await copyFile(table, path.join(audit, 'reftable', filename))
     await writeFile(path.join(audit, 'reftable', 'tables.list'), contents)
@@ -54,7 +54,7 @@ async function verifyInitialRef(
   roots.add('logs')
   // Git omits dangling symrefs from for-each-ref. Materialize the isolated ref store to see them.
   await runner.run(['--git-dir', audit, 'refs', 'migrate', '--ref-format=files'], {
-    inheritedFd: lease.fd,
+    processLease: lease,
   })
   if (
     (await readFile(path.join(audit, 'HEAD'), 'utf8')) !== `ref: ${ref}\n` ||

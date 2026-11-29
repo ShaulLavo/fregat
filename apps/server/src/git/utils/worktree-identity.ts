@@ -70,7 +70,7 @@ export async function unlockCreatedCheckout(
   identity: ManagedCheckoutIdentity,
 ) {
   if (!(await ownsProvisioningLock(identity.administration, identity.token))) return false
-  await runner.run(['worktree', 'unlock', '--', lease.checkout], { inheritedFd: lease.fd })
+  await runner.run(['worktree', 'unlock', '--', lease.checkout], { processLease: lease })
   return true
 }
 

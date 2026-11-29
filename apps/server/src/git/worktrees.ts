@@ -341,7 +341,7 @@ export class GitWorktreeService {
         absolutePath,
         body.branch,
       ],
-      { env: { GIT_INDEX_FILE: reservation.index }, inheritedFd: lease.fd },
+      { env: { GIT_INDEX_FILE: reservation.index }, processLease: lease },
     )
   }
 
@@ -371,7 +371,7 @@ export class GitWorktreeService {
     await runner.run(['check-ref-format', ref])
     const created = await runner.run(
       ['update-ref', ref, body.baseCommit, '0'.repeat(body.baseCommit.length)],
-      { allowFailure: true, inheritedFd: lease.fd },
+      { allowFailure: true, processLease: lease },
     )
     if (created.exitCode === 0) return
     const current = await runner.run(['rev-parse', '--verify', ref], { allowFailure: true })
