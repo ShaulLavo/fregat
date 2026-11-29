@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import path from 'node:path'
 import type { NativeWatchHost } from '../native-watch-host'
 import type { WorkspacePaths } from '../path'
@@ -113,12 +114,13 @@ export class GitStateWatches {
 
 function gitWatchTargets(directories: GitDirectories) {
   const { gitDir, commonDir } = directories
-  const targets = [
-    { directory: gitDir, recursive: false, base: '' },
-    { directory: path.join(commonDir, 'refs'), recursive: true, base: 'refs' },
-  ]
-  // A linked worktree's HEAD and index are in its own directory; packed-refs and config are shared.
-  if (commonDir !== gitDir) targets.push({ directory: commonDir, recursive: false, base: '' })
+  const roots = commonDir === gitDir ? [gitDir] : [gitDir, commonDir]
+  const targets = roots.map((directory) => ({ directory, recursive: false, base: '' }))
+  targets.push({ directory: path.join(commonDir, 'refs'), recursive: true, base: 'refs' })
+  for (const root of roots) {
+    const directory = path.join(root, 'reftable')
+    if (existsSync(directory)) targets.push({ directory, recursive: false, base: 'reftable' })
+  }
   return targets
 }
 
