@@ -1,4 +1,13 @@
-import { mkdir, mkdtemp, readFile, realpath, rm, utimes, writeFile } from 'node:fs/promises'
+import {
+  appendFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  utimes,
+  writeFile,
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { GitAutoPullState } from '@workspace/contracts'
@@ -15,7 +24,7 @@ afterEach(async () => {
 })
 
 /** A bare remote, a checkout of it on `main`, and a second clone that pushes new commits. */
-async function fixture(enabled = true) {
+async function fixture({ enabled = true, blobless = false } = {}) {
   const base = await realpath(await mkdtemp(path.join(tmpdir(), 'platform-auto-pull-')))
   roots.push(base)
   const remote = path.join(base, 'remote.git')
@@ -26,7 +35,9 @@ async function fixture(enabled = true) {
   await identity(upstream)
   await commitFile(upstream, 'tracked.txt', 'one\n')
   await runGit(upstream, ['push', '--quiet', 'origin', 'main'])
-  await runGit(base, ['clone', '--quiet', remote, checkout])
+  if (blobless) await runGit(remote, ['config', 'uploadpack.allowFilter', 'true'])
+  const cloneOptions = blobless ? ['--no-local', '--filter=blob:none'] : []
+  await runGit(base, ['clone', '--quiet'].concat(cloneOptions, [remote, checkout]))
   await identity(checkout)
   const revisions: string[] = []
   const git = new GitService(createWorkspacePaths(base), {
@@ -41,7 +52,7 @@ async function fixture(enabled = true) {
   const head = async () => (await runGit(checkout, ['rev-parse', 'HEAD'])).stdout.trimEnd()
   const read = async () => (await git.status('checkout', true)).autoPull
   const maintain = (signal?: AbortSignal) => git.maintainAutoPull(checkout, signal)
-  return { checkout, upstream, git, advance, head, read, maintain, revisions }
+  return { checkout, remote, upstream, git, advance, head, read, maintain, revisions }
 }
 
 async function identity(root: string) {
@@ -82,6 +93,8 @@ describe('automatic default-branch pull', () => {
 
   it('fetches and fast-forwards an unobserved default-branch checkout', async () => {
     const repo = await fixture()
+    await runGit(repo.checkout, ['config', 'remote.origin.promisor', 'false'])
+    await runGit(repo.checkout, ['config', 'merge.verifySignatures', 'false'])
     await repo.advance(false)
     const target = (await runGit(repo.upstream, ['rev-parse', 'HEAD'])).stdout.trimEnd()
     await repo.maintain()
@@ -165,6 +178,119 @@ describe('automatic default-branch pull', () => {
       await maintenance
     }
   })
+
+  it('pauses a blobless checkout before a missing object can stall Git under the index lock', async () => {
+    const repo = await fixture({ blobless: true })
+    await repo.advance()
+    const original = await repo.head()
+    const target = (await runGit(repo.checkout, ['rev-parse', 'origin/main'])).stdout.trimEnd()
+    const objects = await runGit(repo.checkout, [
+      'rev-list',
+      '--objects',
+      '--missing=print',
+      'HEAD..origin/main',
+    ])
+    expect(objects.stdout).toMatch(/^\?[0-9a-f]+$/m)
+
+    const serverReply = Promise.withResolvers<Response>()
+    let requested = false
+    const remote = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch: () => {
+        requested = true
+        return serverReply.promise
+      },
+    })
+    const controller = new AbortController()
+    let maintenance: Promise<void> | undefined
+    let finished = false
+    const index = path.join(repo.checkout, '.git/index')
+    const originalIndex = await readFile(index)
+    try {
+      await runGit(repo.checkout, ['remote', 'set-url', 'origin', remote.url.href])
+      maintenance = repo.maintain(controller.signal).then(() => {
+        finished = true
+      })
+      await expect.poll(() => requested || finished, { timeout: 3_000 }).toBe(true)
+      controller.abort()
+      await expect.poll(() => finished, { timeout: 3_000 }).toBe(true)
+      expect(requested).toBe(false)
+      expect(await repo.head()).toBe(original)
+      expect(await readFile(index)).toEqual(originalIndex)
+      expect(await Bun.file(`${index}.lock`).exists()).toBe(false)
+      expect(await readFile(path.join(repo.checkout, 'tracked.txt'), 'utf8')).toBe('one\n')
+    } finally {
+      controller.abort()
+      serverReply.resolve(new Response(null, { status: 503 }))
+      await remote.stop(true)
+      await maintenance
+      await runGit(repo.checkout, ['remote', 'set-url', 'origin', repo.remote])
+    }
+    expect(await repo.head()).toBe(original)
+    expect(await Bun.file(`${index}.lock`).exists()).toBe(false)
+    expect(await repo.read()).toEqual(skipped('partial-clone'))
+    await runGit(repo.checkout, ['merge', '--ff-only', target])
+    expect(await repo.head()).toBe(target)
+  }, 10_000)
+
+  it.for([
+    ['merge.verifySignatures', 'true'],
+    ['branch.main.mergeOptions', '--verify-signatures'],
+  ] as const)(
+    'pauses checkout when %s requires an SSH signature verifier',
+    { timeout: 10_000 },
+    async ([setting, value], { skip }) => {
+      if (!Bun.which('ssh-keygen')) return skip('ssh-keygen is unavailable')
+      const repo = await fixture()
+      const key = path.join(repo.upstream, '.git/signing-key')
+      const keygen = Bun.spawn(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', key])
+      expect(await keygen.exited).toBe(0)
+      await runGit(repo.upstream, ['config', 'gpg.format', 'ssh'])
+      await runGit(repo.upstream, ['config', 'user.signingKey', key])
+      await runGit(repo.upstream, ['config', 'commit.gpgsign', 'true'])
+      await repo.advance()
+
+      const signers = path.join(repo.checkout, '.git/allowed-signers')
+      await writeFile(signers, `test@example.com ${await readFile(`${key}.pub`, 'utf8')}`)
+      const verifier = await blockingHook(repo.checkout, 'fixture-ssh-keygen', '', '.git')
+      const program = path.join(repo.checkout, '.git/fixture-ssh-keygen')
+      await appendFile(program, 'exec ssh-keygen "$@"\n')
+      await runGit(repo.checkout, ['config', 'gpg.ssh.allowedSignersFile', signers])
+      await runGit(repo.checkout, ['config', 'gpg.ssh.program', program])
+      await runGit(repo.checkout, ['config', setting, value])
+
+      const original = await repo.head()
+      const target = (await runGit(repo.checkout, ['rev-parse', 'origin/main'])).stdout.trimEnd()
+      const index = path.join(repo.checkout, '.git/index')
+      const originalIndex = await readFile(index)
+      const controller = new AbortController()
+      let finished = false
+      const maintenance = repo.maintain(controller.signal).then(() => (finished = true))
+      try {
+        await expect
+          .poll(async () => finished || (await verifier.entered()), { timeout: 3_000 })
+          .toBe(true)
+        controller.abort()
+        await expect.poll(() => finished, { timeout: 3_000 }).toBe(true)
+        expect(await verifier.entered()).toBe(false)
+        expect(await repo.head()).toBe(original)
+        expect(await readFile(index)).toEqual(originalIndex)
+        expect(await Bun.file(`${index}.lock`).exists()).toBe(false)
+        expect(await repo.read()).toEqual(skipped('merge-policy'))
+      } finally {
+        controller.abort()
+        await verifier.release()
+        await maintenance
+      }
+
+      expect(await repo.head()).toBe(original)
+      expect(await Bun.file(`${index}.lock`).exists()).toBe(false)
+      await runGit(repo.checkout, ['merge', '--ff-only', target])
+      expect(await verifier.entered()).toBe(true)
+      expect(await repo.head()).toBe(target)
+    },
+  )
 
   it('leaves a tracking ref and checkout alone when a prepared ref hook could block', async () => {
     const repo = await fixture()
@@ -355,7 +481,7 @@ describe('automatic default-branch pull', () => {
   })
 
   it('status polling never writes the index while repository mutations may run', async () => {
-    const repo = await fixture(false)
+    const repo = await fixture({ enabled: false })
     const index = path.join(repo.checkout, '.git', 'index')
     const before = await readFile(index)
     const changedStat = new Date(Date.now() + 60_000)
@@ -367,7 +493,7 @@ describe('automatic default-branch pull', () => {
   })
 
   it('reports null and never pulls when the policy is off', async () => {
-    const repo = await fixture(false)
+    const repo = await fixture({ enabled: false })
     await repo.advance()
     const before = await repo.head()
     expect(await repo.read()).toBeNull()

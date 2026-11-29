@@ -123,6 +123,7 @@ export async function runProcess(input: GitProcessInput): Promise<GitProcessResu
   return runBoundedProcess({
     ...input,
     argv: ['git', '-C', input.cwd].concat(input.args),
+    env: input.autoPullWrite ? { ...input.env, GIT_NO_LAZY_FETCH: '1' } : input.env,
     processGroup: input.signal !== undefined || input.autoPullWrite === 'fast-forward',
     timeoutMs: input.timeoutMs ?? defaultTimeoutMs(input.args),
   })

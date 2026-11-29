@@ -34,7 +34,7 @@ export const gitAutoPull: Scenario = {
   name: 'git-auto-pull',
   inspect: (page) => page.evaluate(readCaches),
   description:
-    'The Git panel shows when hooks, filters, or local changes pause auto-pull, when a fast-forward succeeds, and when a pull fails.',
+    'The Git panel shows when repository policy or local changes pause auto-pull, when a fast-forward succeeds, and when a pull fails.',
   async run(page, { step }) {
     const base = await mkdtemp(scratchPath('fregat-auto-pull-'))
     const remote = path.join(base, 'remote.git')
@@ -85,9 +85,17 @@ export const gitAutoPull: Scenario = {
         throw createScriptError('A dirty checkout was pulled')
       await step('paused-by-changes')
 
+      await fixtureGit(checkout, ['config', 'merge.verifySignatures', 'true'])
       await rm(path.join(checkout, 'scratch.txt'))
       const target = await revParse(checkout, 'origin/main')
       await paused.waitFor({ state: 'hidden', timeout: 20_000 })
+      await selectors
+        .autoPullStatus(page, 'Auto-pull paused: Git policy requires a manual pull')
+        .waitFor({ timeout: 20_000 })
+      if ((await revParse(checkout, 'HEAD')) === target)
+        throw createScriptError('Auto-pull advanced a checkout that requires verification')
+      await step('paused-by-merge-policy')
+      await fixtureGit(checkout, ['config', '--unset', 'merge.verifySignatures'])
       await selectors
         .autoPullStatus(page, 'Auto-pull paused: Git filters require a manual pull')
         .waitFor({ timeout: 20_000 })

@@ -139,6 +139,8 @@ export type GitAutoPullSkipReason =
   | 'changes'
   | 'hooks'
   | 'filters'
+  | 'partial-clone'
+  | 'merge-policy'
   | 'ahead'
   | 'diverged'
   | 'detached'

@@ -11,6 +11,10 @@ export function autoPullLabel(state: GitAutoPullState | null): string | null {
       return 'Auto-pull paused: Git hooks require a manual pull'
     case 'filters':
       return 'Auto-pull paused: Git filters require a manual pull'
+    case 'partial-clone':
+      return 'Auto-pull paused: partial clone needs a manual pull'
+    case 'merge-policy':
+      return 'Auto-pull paused: Git policy requires a manual pull'
     case 'ahead':
       return 'Auto-pull paused: this branch has commits you have not pushed'
     case 'diverged':

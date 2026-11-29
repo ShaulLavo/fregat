@@ -2,18 +2,13 @@ import {
   errorMessage,
   type GitAutoPullSkipReason,
   type GitAutoPullState,
-  nodeErrorCode,
 } from '@workspace/contracts'
-import { constants } from 'node:fs'
-import { access } from 'node:fs/promises'
-import path from 'node:path'
 import { recordProcessInfo, recordProcessWarning } from '../observability'
 import type { SettingsStore } from '../settings/store'
-import { checkoutNeedsFilters } from './checkout-filters'
 import { gitErrorMessage } from './command'
 import { parseRepositoryInfo } from './status'
+import { LOCAL_FAST_FORWARD, unattendedWriteBlock, type UnattendedGit } from './unattended-write'
 import { parseUpstreamRemote, type UpstreamFetcher } from './upstream-fetch'
-import type { GitProcessInput } from './utils/process'
 
 /** Whether automatic pull is on for the checkout at this absolute root. */
 export type AutoPullPolicy = (rootAbsolutePath: string) => Promise<boolean>
@@ -36,14 +31,6 @@ export function autoPullProjectPolicy(settings: Pick<SettingsStore, 'snapshot'>)
   return (id: string) => overrides[id] ?? values['git.autoPull']
 }
 
-type Run = (
-  root: string,
-  args: readonly string[],
-  options?: Pick<GitProcessInput, 'signal' | 'autoPullWrite' | 'input'> & {
-    allowFailure?: boolean
-  },
-) => Promise<{ exitCode: number; stdout: string; stderr: string }>
-
 const FAILURE_COOLDOWN_MS = 60_000
 const STATUS_UPSTREAM_PREFIX = '# branch.upstream '
 const CHECKOUT_STATUS_ARGS = ['status', '--porcelain=v2', '--branch', '-z', '--untracked-files=all']
@@ -63,7 +50,7 @@ export class AutoPull {
   private readonly pulling = new Set<string>()
   private readonly failures = new Map<string, { at: number; message: string }>()
   private readonly policy: AutoPullPolicy
-  private readonly run: Run
+  private readonly run: UnattendedGit
   private readonly now: () => number
   private readonly withLane: <T>(
     root: string,
@@ -75,7 +62,7 @@ export class AutoPull {
   constructor(options: {
     policy: AutoPullPolicy
     withLane: AutoPull['withLane']
-    run: Run
+    run: UnattendedGit
     now?: () => number
     onSettled: (root: string) => void
   }) {
@@ -100,12 +87,14 @@ export class AutoPull {
     if (active) return active
     const tracking = await this.defaultTracking(root, statusOutput)
     if ('state' in tracking) return tracking
-    if (await this.hasWriteHooks(root)) return skip('hooks', tracking.branch)
     const assessment = await assessCheckout(tracking, hasChanges)
-    if (assessment.state !== 'eligible') return assessment
-    if (await this.checkoutNeedsFilters(root, `refs/remotes/${tracking.upstream}`))
-      return skip('filters', tracking.branch)
-    return { state: 'waiting' }
+    const blocked = await unattendedWriteBlock(this.run, root, {
+      kind: 'checkout',
+      branch: tracking.branch,
+      target: assessment.state === 'eligible' ? `refs/remotes/${tracking.upstream}` : undefined,
+    })
+    if (blocked) return skip(blocked, tracking.branch)
+    return assessment.state === 'eligible' ? { state: 'waiting' } : assessment
   }
 
   async maintain(
@@ -121,7 +110,9 @@ export class AutoPull {
     try {
       const { stdout } = await this.run(root, CHECKOUT_STATUS_ARGS, { signal })
       const tracking = await this.defaultTracking(root, stdout, signal)
-      if ('state' in tracking || (await this.hasWriteHooks(root, signal))) return
+      if ('state' in tracking) return
+      const write = { kind: 'checkout', branch: tracking.branch } as const
+      if (await unattendedWriteBlock(this.run, root, write, signal)) return
       await this.update(root, stdout, tracking, signal)
       if (signal?.aborted || !(await this.enabled(root))) return
       const refreshed = await options.fetch(stdout, () =>
@@ -184,7 +175,7 @@ export class AutoPull {
     signal?: AbortSignal,
   ) {
     signal?.throwIfAborted()
-    if (await hasGitHook(this.run, root, 'reference-transaction', signal)) return false
+    if (await unattendedWriteBlock(this.run, root, { kind: 'tracking-ref' }, signal)) return false
     await this.run(root, ['update-ref', '-m', 'fetch: auto-pull', ref, next, previous], {
       signal,
       autoPullWrite: 'tracking-ref',
@@ -225,21 +216,6 @@ export class AutoPull {
     return { branch, upstream, remote, ahead, behind }
   }
 
-  private async hasWriteHooks(root: string, signal?: AbortSignal) {
-    const hooks = await Promise.all([
-      hasGitHook(this.run, root, 'reference-transaction', signal),
-      hasGitHook(this.run, root, 'post-index-change', signal),
-    ])
-    return hooks.includes(true)
-  }
-
-  private checkoutNeedsFilters(root: string, target: string, signal?: AbortSignal) {
-    return checkoutNeedsFilters(
-      (args, options) => this.run(root, args, { ...options, signal }),
-      target,
-    )
-  }
-
   private async remoteDefault(root: string, remote: string, signal?: AbortSignal) {
     const result = await this.run(root, ['rev-parse', '--abbrev-ref', `${remote}/HEAD`], {
       allowFailure: true,
@@ -259,31 +235,19 @@ export class AutoPull {
     if (!remote || (await this.remoteDefault(root, remote, signal)) !== upstream) return null
     if (info.ahead > 0 || info.behind === 0) return null
     if (hasChanges(status.stdout)) return null
-    const target = await this.run(root, ['rev-parse', '--verify', `refs/remotes/${upstream}`], {
-      signal,
-    })
-    const commit = target.stdout.trim()
-    if (await this.checkoutNeedsFilters(root, commit, signal)) return null
-    if (signal?.aborted || (await this.hasWriteHooks(root, signal))) return null
-    return this.run(
+    const target = await this.run(
       root,
-      [
-        '-c',
-        'maintenance.auto=false',
-        '-c',
-        'core.fsmonitor=false',
-        '-c',
-        'submodule.recurse=false',
-        'merge',
-        '--ff-only',
-        '--no-autostash',
-        '--no-squash',
-        '--no-stat',
-        '--no-overwrite-ignore',
-        commit,
-      ],
-      { allowFailure: true, signal, autoPullWrite: 'fast-forward' },
+      ['rev-parse', '--verify', `refs/remotes/${upstream}^{commit}`],
+      { signal },
     )
+    const commit = target.stdout.trim()
+    const write = { kind: 'checkout', branch, target: commit } as const
+    if (await unattendedWriteBlock(this.run, root, write, signal)) return null
+    return this.run(root, LOCAL_FAST_FORWARD.concat([commit]), {
+      allowFailure: true,
+      signal,
+      autoPullWrite: 'fast-forward',
+    })
   }
 
   private async pull(
@@ -338,26 +302,6 @@ async function assessCheckout(
   if (behind === 0) return { state: 'current' }
   if (await isDirty()) return skip('changes', branch)
   return { state: 'eligible', behind, branch, upstream }
-}
-
-export async function hasGitHook(
-  run: Run,
-  root: string,
-  hook: 'reference-transaction' | 'post-index-change',
-  signal?: AbortSignal,
-) {
-  const options = { allowFailure: true, signal }
-  const listed = await run(root, ['hook', 'list', '-z', hook], options)
-  if (listed.exitCode === 0) return true
-  if (listed.exitCode !== 1 && listed.exitCode !== 129) return true
-
-  // Older Git versions can only discover executable files in the hooks path.
-  const legacy = await run(root, ['rev-parse', '--git-path', `hooks/${hook}`], options)
-  if (legacy.exitCode !== 0) return true
-  return access(path.resolve(root, legacy.stdout.replace(/\r?\n$/, '')), constants.X_OK).then(
-    () => true,
-    (error: unknown) => !['EACCES', 'ENOENT', 'ENOTDIR'].includes(nodeErrorCode(error) ?? ''),
-  )
 }
 
 function hasChanges(statusOutput: string) {

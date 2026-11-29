@@ -63,7 +63,8 @@ import { gitCwdForPath, lexicalRepositoryRoot } from './repository'
 import { parseNumstat, untrackedLineStats, withLineStats } from './numstat'
 import { parseRepositoryInfo, parseStatus, statusMatchesPathspec } from './status'
 import { UpstreamFetchScheduler } from './upstream-fetch'
-import { AutoPull, hasGitHook, type AutoPullPolicy } from './auto-pull'
+import { AutoPull, type AutoPullPolicy } from './auto-pull'
+import { hasGitHook } from './unattended-write'
 import { cloneRepository } from './clone'
 import {
   hasSubmodules,
@@ -244,7 +245,7 @@ export class GitService {
     await Promise.all([...this.mutationListeners].map((listener) => listener(cwd)))
   }
 
-  private commonDirectory(cwd: string, signal?: AbortSignal) {
+  private commonDirectory(cwd: string, signal?: AbortSignal): Promise<string> {
     return gitCommonDirectory({
       rootAbsolutePath: cwd,
       run: (args) => this.git(cwd, args, { signal }),
@@ -1737,11 +1738,7 @@ export class GitService {
     return commitMessageTemplate(result.stdout)
   }
 
-  private async git(
-    cwd: string,
-    args: readonly string[],
-    options: GitCommandOptions = {},
-  ): Promise<GitCommandResult> {
+  private async git(cwd: string, args: readonly string[], options: GitCommandOptions = {}) {
     if (isReadOnlyGit(args))
       return this.runGit(cwd, args, {
         ...options,
