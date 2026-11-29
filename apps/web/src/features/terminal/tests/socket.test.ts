@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { encodeTerminalClientMessage } from '@/features/terminal/utils/socket'
+import { encodeTerminalClientMessage } from '@workspace/client-core/terminal/attachment'
 
 describe('terminal socket client', () => {
   it('sends input bytes unchanged, including partial UTF-8 and control bytes', () => {

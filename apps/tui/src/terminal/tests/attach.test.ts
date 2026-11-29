@@ -17,7 +17,7 @@ test.for(['detach', 'abort', 'disconnect'])(
     const task = runTerminalAttach(
       {
         signal: signal.signal,
-        open: () =>
+        open: (output) =>
           openTerminalConnection(
             {
               origin: socketServer.origin,
@@ -31,6 +31,7 @@ test.for(['detach', 'abort', 'disconnect'])(
               },
             },
             { worktreeId, terminalId: 'raw' },
+            output,
           ),
       },
       host.host,

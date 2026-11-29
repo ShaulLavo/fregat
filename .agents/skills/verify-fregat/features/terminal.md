@@ -20,6 +20,7 @@ The bottom panel's Terminal tab. `address` parameter `bottom=terminal` opens it.
 
 Registration is a query keyed by root path; the first tab per root pays it. Terminal input is binary WebSocket frames, not JSON.
 
+- `terminal-cancelled-startup`: hold the checkout request, cancel it on page departure, then type into the restored shell. Restore it again while visible and parked behind Problems. Verify one socket per restore and shell output after each paint.
 - `terminal-wasm-navigation-startup`: hold the real WASM request during startup, perform native navigation, and verify that the departed document starts no further acquisition. The destination opens a real terminal.
 
 - `terminal-history`: capture-owned shell IDs only; real output, second viewer replay, reconnect, shared Clear, empty replay afterward, and Restart shell replacing process state while both viewers stay connected. Explicitly clears and kills only its own terminals. The same scenario restarts its throwaway API and checks both viewers retain the live shell token and history.

@@ -5,6 +5,48 @@ import { Application } from '@/app/application'
 import { createTestSettingsSession } from '../../../test/factories/session'
 import { test, expect } from '../../../test/fixtures'
 import { renderTui } from '../../../test/render'
+import { createControlledInProcessTransport } from '../../../test/client'
+import { runPaletteCommand } from '../../../test/actions'
+
+test('losing the connection in an address dialog hands typing to cached settings search', async ({
+  server,
+}) => {
+  const transport = createControlledInProcessTransport(server)
+  const session = createTestSettingsSession(server, { createSocket: transport.createSocket })
+  await session.refresh()
+  const frame = await renderTui(
+    <Application
+      initialLocation={{ kind: 'settings', query: '' }}
+      session={session}
+      onExit={() => {}}
+      noColor
+    />,
+    { width: 110, height: 32, useThread: false, kittyKeyboard: true },
+  )
+  try {
+    await act(async () => {
+      await frame.mockInput.typeText('terminal')
+      frame.mockInput.pressKey('TAB')
+    })
+    expect(frame.renderer.currentFocusedRenderable?.id).toBe('settings-list')
+    await runPaletteCommand(frame, 'Open address')
+    expect(frame.renderer.currentFocusedRenderable?.id).toBe('address-input')
+    await act(async () => {
+      transport.sockets[0]?.serverClose({ code: 1006, wasClean: false })
+    })
+    expect(session.getSnapshot()).toMatchObject({ kind: 'ready', connection: { kind: 'offline' } })
+    expect(frame.renderer.currentFocusedRenderable?.id).toBe('settings-search')
+    await act(async () => {
+      await frame.mockInput.typeText(' font')
+    })
+    await frame.renderOnce()
+    expect(frame.captureCharFrame()).toContain('terminal font')
+  } finally {
+    await frame.cleanup()
+    session.dispose()
+    await session.flush()
+  }
+})
 
 test('pane commands and overlay dismissal focus the actual native widget', async ({ server }) => {
   const session = createTestSettingsSession(server)

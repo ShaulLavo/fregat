@@ -76,22 +76,30 @@ export function TerminalView({
   useEffect(() => {
     selectedText.current = ''
     terminal.current?.write('\x1b[2J\x1b[3J\x1b[H')
-    const current = openTerminalConnection(session, {
-      worktreeId,
-      terminalId,
-      agentSessionId,
-      cols: terminal.current?.width || 80,
-      rows: terminal.current?.height || 24,
-    })
+    const current = openTerminalConnection(
+      session,
+      {
+        worktreeId,
+        terminalId,
+        agentSessionId,
+        cols: terminal.current?.width || 80,
+        rows: terminal.current?.height || 24,
+      },
+      {
+        signal: session.signal,
+        onOutput: (bytes) => terminal.current?.write(bytes),
+        requestRender: () => renderer.requestRender(),
+      },
+    )
     connection.current = current
     setLive(current)
-    const output = current.observeOutput((bytes) => terminal.current?.write(bytes))
+    renderer.on('frame', current.markRendered)
     return () => {
-      output()
+      renderer.off('frame', current.markRendered)
       current.close()
       connection.current = null
     }
-  }, [session, worktreeId, terminalId, agentSessionId, scrollback, attempt])
+  }, [session, renderer, worktreeId, terminalId, agentSessionId, scrollback, attempt])
   useEffect(
     () => () => {
       void clipboard.dispose()
@@ -178,8 +186,12 @@ export function TerminalView({
             async () => {
               await attach.call(host, {
                 signal: session.signal,
-                open: () =>
-                  openTerminalConnection(session, { worktreeId, terminalId, agentSessionId }),
+                open: (output) =>
+                  openTerminalConnection(
+                    session,
+                    { worktreeId, terminalId, agentSessionId },
+                    output,
+                  ),
               })
             },
             () => {
