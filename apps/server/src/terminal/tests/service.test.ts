@@ -843,6 +843,29 @@ describe('terminal service', () => {
     expect(terminalOutputText(next.messages)).toBe('after clear')
   })
 
+  it('warns about a failed history write and still sends live output', async () => {
+    const root = await fixtureRoot()
+    const fixture = requiredFixture(root)
+    const pty = createFakePtyFactory()
+    const service = testService(root, { ptyFactory: pty.factory })
+    const socket = fakeSocket(root, '', 'failed-history-write')
+    await service.routes(auth()).open(socket)
+    fixture.sqlite.run(
+      "CREATE TRIGGER refuse_history_append BEFORE INSERT ON terminal_history_chunks BEGIN SELECT RAISE(ABORT, 'history write failed'); END",
+    )
+    try {
+      pty.ptys[0]?.emit(Buffer.from('live output'))
+      expect(socket.messages).toContainEqual({
+        type: 'warning',
+        message: 'Terminal output could not be saved for reconnect.',
+      })
+      expect(terminalOutputText(socket.messages)).toBe('live output')
+      expect(socket.closed).toBe(false)
+    } finally {
+      fixture.sqlite.run('DROP TRIGGER refuse_history_append')
+    }
+  })
+
   it('reports failed history cleanup instead of claiming kill succeeded', async () => {
     const root = await fixtureRoot()
     const fixture = requiredFixture(root)
@@ -1040,6 +1063,272 @@ describe('terminal service', () => {
     routes.message(socket, Buffer.from('printf "after:%s\\n" "${RESTART_TOKEN-unset}"\n'))
     await waitForTerminalOutput(socket.messages, 'after:unset')
     await service.dispose()
+  })
+
+  it('keeps the original native shell and its history when restart termination is refused', async () => {
+    const root = await fixtureRoot()
+    const host = await nativeHost()
+    const { engine, database } = requiredFixture(root)
+    const service = testService(root, {
+      env: { HOME: root, PATH: process.env.PATH, SHELL: '/bin/sh' },
+      ptyFactory: host.factory,
+      lifecycle: {
+        begin: async (id, key) => ({
+          ...(await engine.beginTerminalLease(id, key)),
+          terminate: async () => {
+            throw new TypeError('Termination refused by the fixture')
+          },
+        }),
+      },
+    })
+    const routes = service.routes(auth())
+    const terminalId = 'refused-restart'
+    const socket = fakeSocket(root, '', terminalId)
+    const worktreeId = v.parse(worktreeIdSchema, registrations.get(root))
+    await routes.open(socket)
+    routes.message(
+      socket,
+      Buffer.from('RESTART_TOKEN=original; printf "before:%s\\n" "$RESTART_TOKEN"\n'),
+    )
+    await waitForTerminalOutput(socket.messages, 'before:original')
+    await expect(service.restart({ worktreeId, terminalId })).rejects.toMatchObject({
+      code: 'terminal.RESTART_UNCONFIRMED',
+    })
+    expect(socket.messages).toContainEqual({
+      type: 'warning',
+      message: 'Termination refused by the fixture',
+    })
+    expect(socket.closed).toBe(false)
+    routes.message(socket, Buffer.from('printf "after:%s\\n" "$RESTART_TOKEN"; exit 7\n'))
+    await waitForTerminalOutput(socket.messages, 'after:original')
+    await expect.poll(() => service.hasWorktreeRuntime(worktreeId)).toBe(false)
+    expect(socket.messages.at(-1)).toEqual({ type: 'exit', exitCode: 7 })
+    expect(socket.closed).toBe(true)
+    const history = new TerminalHistory(database, terminalSessionKey(worktreeId, terminalId))
+    expect(Buffer.concat(history.values()).toString()).toContain('after:original')
+  })
+
+  it.each([
+    'refused during exit',
+    'refused after exit',
+    'accepted',
+    'replacement refused',
+  ] as const)('settles the original viewer for restart outcome %s', async (decision) => {
+    const root = await fixtureRoot()
+    const pty = createFakePtyFactory()
+    const { engine, database } = requiredFixture(root)
+    const terminating = Promise.withResolvers<void>()
+    const termination = Promise.withResolvers<void>()
+    const ending = Promise.withResolvers<void>()
+    const finishExit = Promise.withResolvers<void>()
+    let first = true
+    const service = testService(root, {
+      ptyFactory: pty.factory,
+      lifecycle: {
+        begin: async (id, key) => {
+          if (!first && decision === 'replacement refused')
+            throw new TypeError('Replacement refused by the fixture')
+          const lease = await engine.beginTerminalLease(id, key)
+          if (!first) return lease
+          first = false
+          return {
+            ...lease,
+            terminate: () => {
+              terminating.resolve()
+              return termination.promise
+            },
+            end: async () => {
+              ending.resolve()
+              await finishExit.promise
+              await lease.end()
+            },
+          }
+        },
+      },
+    })
+    const terminalId = 'exit-during-restart'
+    const socket = fakeSocket(root, '', terminalId)
+    const close = vi.spyOn(socket, 'close')
+    const routes = service.routes(auth())
+    const worktreeId = v.parse(worktreeIdSchema, registrations.get(root))
+    await routes.open(socket)
+    pty.ptys[0]!.emit(Buffer.from('original history'))
+    const restarting = service.restart({ worktreeId, terminalId })
+    const result = restarting.catch((error: unknown) => error)
+    try {
+      await terminating.promise
+      pty.ptys[0]!.exit(7)
+      await ending.promise
+      if (decision === 'refused after exit') {
+        finishExit.resolve()
+        await expect.poll(() => service.hasWorktreeRuntime(worktreeId)).toBe(false)
+      }
+      expect(socket.messages.filter((message) => message.type === 'exit')).toEqual([])
+      expect(close).not.toHaveBeenCalled()
+      if (decision === 'refused during exit' || decision === 'refused after exit')
+        termination.reject(new TypeError('Termination refused by the fixture'))
+      else termination.resolve()
+      if (decision === 'refused during exit') {
+        await expect
+          .poll(() => socket.messages.at(-1))
+          .toEqual({ type: 'warning', message: 'Termination refused by the fixture' })
+        expect(close).not.toHaveBeenCalled()
+      }
+      finishExit.resolve()
+      if (decision === 'accepted') {
+        expect(await result).toEqual({ restarted: true })
+        expect(socket.messages.filter((message) => message.type === 'ready')).toHaveLength(2)
+        expect(socket.messages.filter((message) => message.type === 'exit')).toEqual([])
+        expect(close).not.toHaveBeenCalled()
+        return
+      }
+      expect(await result).toMatchObject(
+        decision === 'replacement refused'
+          ? { message: 'Replacement refused by the fixture' }
+          : { code: 'terminal.RESTART_UNCONFIRMED' },
+      )
+      expect(socket.messages.filter((message) => message.type === 'exit')).toEqual([
+        { type: 'exit', exitCode: 7 },
+      ])
+      expect(close).toHaveBeenCalledOnce()
+      expect(pty.ptys).toHaveLength(1)
+      expect(service.hasWorktreeRuntime(worktreeId)).toBe(false)
+      const history = new TerminalHistory(database, terminalSessionKey(worktreeId, terminalId))
+      expect(Buffer.concat(history.values()).toString()).toBe('original history')
+    } finally {
+      termination.resolve()
+      finishExit.resolve()
+      await result
+    }
+  })
+
+  it('retries an exited lease on the next restart after finalization was refused', async () => {
+    const root = await fixtureRoot()
+    const { engine } = requiredFixture(root)
+    const pty = createFakePtyFactory()
+    let attempts = 0
+    const service = testService(root, {
+      ptyFactory: pty.factory,
+      lifecycle: {
+        begin: async (id, key) => {
+          const lease = await engine.beginTerminalLease(id, key)
+          if (attempts !== 0) return lease
+          return {
+            ...lease,
+            end: async () => {
+              attempts += 1
+              if (attempts === 1) throw new TypeError('Lease finalization refused by the fixture')
+              await lease.end()
+            },
+          }
+        },
+      },
+    })
+    const terminalId = 'retry-exited-lease'
+    const worktreeId = v.parse(worktreeIdSchema, registrations.get(root))
+    const original = fakeSocket(root, '', terminalId)
+    const close = vi.spyOn(original, 'close')
+    const routes = service.routes(auth())
+    await routes.open(original)
+    await expect(service.restart({ worktreeId, terminalId })).rejects.toMatchObject({
+      code: 'terminal.RESTART_UNCONFIRMED',
+    })
+    expect(attempts).toBe(1)
+    expect(original.messages.filter((frame) => frame.type === 'exit')).toHaveLength(1)
+    expect(close).toHaveBeenCalledOnce()
+    await expect(service.restart({ worktreeId, terminalId })).resolves.toEqual({ restarted: true })
+    expect(attempts).toBe(2)
+    expect(close).toHaveBeenCalledOnce()
+    expect(original.messages.filter((frame) => frame.type === 'exit')).toHaveLength(1)
+    expect(pty.ptys).toHaveLength(2)
+    const reopened = fakeSocket(root, '', terminalId)
+    await routes.open(reopened)
+    routes.message(reopened, Buffer.from('replacement input'))
+    expect(pty.ptys[1]?.writes).toContainEqual(Buffer.from('replacement input'))
+  })
+
+  it('disposes the current shell when its tab closes during replacement activation', async () => {
+    const root = await fixtureRoot()
+    const pty = createFakePtyFactory()
+    const { service, activating, activate } = serviceWithHeldReplacement(root, pty)
+    const terminalId = 'close-during-activation'
+    const worktreeId = v.parse(worktreeIdSchema, registrations.get(root))
+    const routes = service.routes(auth())
+    const viewer = fakeSocket(root, '', terminalId)
+    await routes.open(viewer)
+    const restarting = service.restart({ worktreeId, terminalId })
+    try {
+      await activating.promise
+      routes.message(viewer, { type: 'dispose' })
+      routes.close(viewer)
+      activate.resolve()
+      await restarting
+      await expect.poll(() => pty.ptys[1]?.killed).toBe(true)
+      await expect.poll(() => service.hasWorktreeRuntime(worktreeId)).toBe(false)
+    } finally {
+      activate.resolve()
+      await restarting.catch(() => {})
+    }
+  })
+
+  it('delivers replacement startup output and warnings once even when history rejects an append', async () => {
+    const root = await fixtureRoot()
+    const { sqlite } = requiredFixture(root)
+    const pty = createFakePtyFactory()
+    const { service, activating, activate } = serviceWithHeldReplacement(root, pty)
+    const terminalId = 'replacement-prompt'
+    const worktreeId = v.parse(worktreeIdSchema, registrations.get(root))
+    const routes = service.routes(auth())
+    const first = fakeSocket(root, '', terminalId)
+    const second = fakeSocket(root, '', terminalId)
+    const send = first.send.bind(first)
+    first.send = (frame) => {
+      send(frame)
+      if (parseTerminalServerMessage(frame)?.type === 'ready')
+        pty.ptys[1]?.emit(Buffer.from('during handoff\n'))
+    }
+    await routes.open(first)
+    await routes.open(second)
+    const afterInitialReady = first.messages.length
+    const restarting = service.restart({ worktreeId, terminalId })
+    try {
+      await activating.promise
+      sqlite.run(
+        "CREATE TRIGGER refuse_startup_append BEFORE INSERT ON terminal_history_chunks BEGIN SELECT RAISE(ABORT, 'startup append refused'); END",
+      )
+      try {
+        pty.ptys[1]!.emit(Buffer.from('unsaved prompt\n'))
+      } finally {
+        sqlite.run('DROP TRIGGER refuse_startup_append')
+      }
+      pty.ptys[1]!.emit(Buffer.from('saved output\n'))
+      expect(first.messages.slice(afterInitialReady)).toEqual([])
+      activate.resolve()
+      await restarting
+      pty.ptys[1]!.emit(Buffer.from('live output\n'))
+      for (const viewer of [first, second]) {
+        const frames = viewer.messages.slice(
+          viewer.messages.findIndex((frame) => frame.type === 'cleared'),
+        )
+        expect(frames.map((frame) => frame.type)).toEqual([
+          'cleared',
+          'ready',
+          'warning',
+          'output',
+          'output',
+          'output',
+          'replay-complete',
+          'output',
+        ])
+        expect(terminalOutputText(frames)).toBe(
+          'unsaved prompt\nsaved output\nduring handoff\nlive output\n',
+        )
+        expect(viewer.closed).toBe(false)
+      }
+    } finally {
+      activate.resolve()
+      await restarting.catch(() => {})
+    }
   })
 
   it('spawns a native shell beneath the terminal host and streams its output', async () => {
@@ -1469,6 +1758,30 @@ function recordingLease() {
     markUnknown: async () => {},
   }
   return lease
+}
+
+function serviceWithHeldReplacement(root: string, pty: ReturnType<typeof createFakePtyFactory>) {
+  const { engine } = requiredFixture(root)
+  const activating = Promise.withResolvers<void>()
+  const activate = Promise.withResolvers<void>()
+  const service = testService(root, {
+    ptyFactory: pty.factory,
+    lifecycle: {
+      begin: async (id, key) => {
+        const lease = await engine.beginTerminalLease(id, key)
+        if (pty.ptys.length === 0) return lease
+        return {
+          ...lease,
+          activate: async () => {
+            activating.resolve()
+            await activate.promise
+            await lease.activate()
+          },
+        }
+      },
+    },
+  })
+  return { service, activating, activate }
 }
 
 function testService(

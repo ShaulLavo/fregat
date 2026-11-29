@@ -235,6 +235,8 @@ export const orchestrationSessionStreamFrameSchema = v.union([
 
 export const orchestrationWsErrorSchema = v.object({
   code: v.optional(v.string()),
+  // Present when the server holds a durable rejection for this exact command.
+  commandReceipt: v.optional(v.literal('rejected')),
   message: v.string(),
   name: v.optional(v.string()),
   status: v.optional(nonNegativeIntegerSchema),

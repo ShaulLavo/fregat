@@ -784,6 +784,10 @@ export const selectors = {
     page.getByRole('button', { name: 'New file at workspace root', exact: true }),
   confirmTreeDelete: (page: Page) =>
     page.getByRole('dialog').getByRole('button', { name: /^Delete( permanently)?$/ }),
+  cancelTreeDelete: (page: Page) =>
+    page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }),
+  confirmPermanentTreeDelete: (page: Page) =>
+    page.getByRole('dialog').getByRole('button', { name: 'Delete permanently', exact: true }),
   fileConflict: (page: Page, name: string) =>
     page.getByRole('alertdialog', { name: `${name} changed on disk`, exact: true }),
   mergeConflictLensAction: (page: Page, label: string) =>
@@ -1441,6 +1445,10 @@ export const selectors = {
   terminalOutputTiming: (page: Page) =>
     selectors.terminalSurface(page).first().locator('[aria-label="Last output timing"]'),
   terminalOpening: (page: Page) => page.getByRole('status', { name: 'Opening terminal' }),
+  terminalAdvisory: (page: Page, message: string) =>
+    selectors.terminalSurface(page).first().getByRole('status').filter({ hasText: message }),
+  terminalRetryConnection: (page: Page) =>
+    selectors.terminalSurface(page).first().getByRole('button', { name: 'Retry connection' }),
   terminalSurface: (page: Page) =>
     page.locator('[data-slot="tool-pane"][aria-label="Terminal"]:visible'),
   terminalLiveCanvas: (page: Page) =>

@@ -3,8 +3,6 @@ import { isChatSessionBusy } from '@workspace/client-core/chat/session-busy'
 import type { ChatSession } from '@workspace/client-core/chat/types'
 import type { ChatInputSubmitPayload } from '../utils/composed-message'
 import type { ChatTransport } from '../transport/chat-transport'
-import { replayAfterDispatch } from '../utils/command-dispatch'
-import { syncSessionProjectionAfterDispatch } from '../utils/command-sync'
 import { placeChatMessage } from './place-chat-message'
 import type { MessageSubmission } from './follow-up-store'
 
@@ -18,21 +16,11 @@ export function messageSubmission(
   return createTurnSubmission(input)
 }
 
-export async function submitMessage(transport: ChatTransport, submission: MessageSubmission) {
-  const outcome = await placeChatMessage({
+export function submitMessage(transport: ChatTransport, submission: MessageSubmission) {
+  return placeChatMessage({
     action: 'chat.command.dispatch.summary',
     command: submission.command,
-    dispatchCommand: transport.dispatchCommand,
-    placement: {
-      environmentId: transport.environmentId,
-      commandId: submission.command.commandId,
-      message: submission.optimisticMessage,
-    },
-  })
-  if (!outcome.ok) throw outcome.error
-  await syncSessionProjectionAfterDispatch({
+    message: submission.optimisticMessage,
     transport,
-    replayAfterSequence: replayAfterDispatch(submission.command, outcome.result),
-    sessionId: submission.command.sessionId,
   })
 }

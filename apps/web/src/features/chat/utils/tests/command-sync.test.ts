@@ -1,6 +1,6 @@
 import { TEST_ENVIRONMENT_ID as FIXTURE_ENVIRONMENT_ID } from '../../../../../test/factories/chat'
 import { sessionShell as fixtureSessionShell } from '../../../../../test/factories/chat'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   DEFAULT_INTERACTION_MODE,
   DEFAULT_PROVIDER_INSTANCE_ID,
@@ -83,6 +83,44 @@ describe('chat command sync', () => {
       id: messageId,
       text: 'Hello',
     })
+  })
+
+  it('applies a snapshot while replay is pending and ignores replay from a closed owner', async () => {
+    const sessionId = v.parse(sessionIdSchema, 'ad686244-5b2e-59be-805f-ef86eac80feb')
+    const messageId = v.parse(messageIdSchema, 'message-1')
+    const lateMessageId = v.parse(messageIdSchema, 'late-message')
+    const owner = new AbortController()
+    const replay = Promise.withResolvers<{ events: OrchestrationEvent[] }>()
+    const transport = unsupportedChatTransport({
+      signal: owner.signal,
+      replayEvents: () => replay.promise,
+      sessionDetailSnapshot: async () =>
+        sessionDetailSnapshot({
+          messages: [message({ messageId, sessionId })],
+          sequence: 10,
+          sessionId,
+        }),
+    })
+    const messages = () =>
+      useChatProjectionStore.getState().slices[FIXTURE_ENVIRONMENT_ID]?.messageIdsBySessionId[
+        sessionId
+      ]
+    useChatProjectionStore.getState().resetChatProjection()
+    const syncing = syncSessionProjectionAfterDispatch({
+      transport,
+      replayAfterSequence: 8,
+      sessionId,
+    })
+    try {
+      await vi.waitFor(() => expect(messages()).toEqual([messageId]), { timeout: 5_000 })
+    } finally {
+      owner.abort()
+      replay.resolve({
+        events: [messageSentEvent({ messageId: lateMessageId, sequence: 11, sessionId })],
+      })
+      await syncing
+    }
+    expect(messages()).toEqual([messageId])
   })
 })
 

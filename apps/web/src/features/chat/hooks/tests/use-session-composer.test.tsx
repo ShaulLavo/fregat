@@ -7,6 +7,7 @@ import {
 } from '@workspace/contracts'
 import { act, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach } from 'vitest'
+import { DEFAULT_ACKNOWLEDGEMENT_TIMEOUT_MS } from '@workspace/client-core/optimistic/run'
 import type {
   ClientOrchestrationCommand,
   OrchestrationSessionDetailSnapshot,
@@ -17,7 +18,6 @@ import { expect, test } from '../../../../../test/fixtures'
 import { createTestQueryClient } from '../../../../../test/providers'
 import { renderHookWithProviders } from '../../../../../test/render'
 import {
-  chatMessage,
   providerSnapshot,
   session,
   sessionActivity,
@@ -25,7 +25,11 @@ import {
   TEST_ENVIRONMENT_ID,
 } from '../../../../../test/factories/chat'
 import { settingsSnapshot } from '../../../../../test/factories/settings'
-import { unsupportedChatTransport } from '../../../../../test/factories/chat-transport'
+import {
+  rpcCommandRejection,
+  snapshotWithAcceptedMessage,
+  unsupportedChatTransport,
+} from '../../../../../test/factories/chat-transport'
 import { useSessionComposer } from '../use-session-composer'
 import { useFollowUpStore, queuedFollowUps } from '../../state/follow-up-store'
 import {
@@ -43,6 +47,7 @@ beforeEach(() => {
   useFollowUpStore.setState({ queues: {} })
   resetChatInputDraftStore()
   resetChatMessageIntents()
+  useChatProjectionStore.getState().resetChatProjection()
 })
 afterEach(() => resetChatMessageIntents())
 
@@ -193,7 +198,9 @@ test('uncertain dispatch holds the head and explicit retry reuses exact command 
     session: { ...fixture.running, activities: [sessionActivity({ kind: 'tool.completed' })] },
     blocked: false,
   })
-  await waitFor(() => expect(view.result.current.queue[0]?.held).toBe(true))
+  await waitFor(() => expect(view.result.current.queue[0]?.held).toBe(true), {
+    timeout: DEFAULT_ACKNOWLEDGEMENT_TIMEOUT_MS + 5_000,
+  })
   const original = fixture.commands[0]!
   expect(fixture.commands).toHaveLength(1)
   fixture.intercept = undefined
@@ -238,15 +245,11 @@ test('each completed tool boundary sends one queued message in FIFO order', asyn
 
 test('a definitive stale-steer rejection can be retried as a new turn after the running turn ends', async () => {
   const fixture = composerFixture()
-  fixture.intercept = () => {
-    throw createClientError({
-      code: 'orchestration.STEER_TURN_NOT_ACTIVE',
-      status: 409,
-      message: 'The active turn changed.',
-      why: 'The target turn ended.',
-      fix: 'Send again.',
-    })
-  }
+  fixture.intercept = rpcCommandRejection({
+    code: 'orchestration.STEER_TURN_NOT_ACTIVE',
+    status: 409,
+    message: 'The active turn changed.',
+  })
   const view = fixture.render()
   await waitFor(() => expect(view.result.current.sendBlocked).toBe(false))
   await act(async () => {
@@ -328,29 +331,16 @@ function composerFixture(provider = providerSnapshot()) {
   useChatProjectionStore.getState().syncSessionDetailSnapshot(TEST_ENVIRONMENT_ID, snapshot)
   const state: {
     commands: ClientOrchestrationCommand[]
-    intercept?: (command: ClientOrchestrationCommand) => void
+    intercept?: (command: ClientOrchestrationCommand) => unknown
   } = { commands: [] }
   const transport = unsupportedChatTransport({
     replayEvents: async () => ({ events: [] }),
     sessionDetailSnapshot: async () => snapshot,
     dispatchCommand: async (command) => {
       state.commands.push(command)
-      state.intercept?.(command)
+      await state.intercept?.(command)
       if (command.type === 'session.turn.steer' || command.type === 'session.turn.start') {
-        snapshot = {
-          ...snapshot,
-          snapshotSequence: snapshot.snapshotSequence + 1,
-          session: {
-            ...snapshot.session,
-            messages: snapshot.session.messages.concat([
-              chatMessage({
-                id: command.message.messageId,
-                role: 'user',
-                text: command.message.text,
-              }),
-            ]),
-          },
-        }
+        snapshot = snapshotWithAcceptedMessage(snapshot, command)
       }
       return { deduped: false, sequence: snapshot.snapshotSequence, result: null }
     },

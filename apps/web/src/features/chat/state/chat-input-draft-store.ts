@@ -96,7 +96,11 @@ type ChatInputDraftActions = {
     target: ChatInputDraftTarget,
     interactionMode: InteractionMode | null,
   ) => void
-  setModelSelection: (target: ChatInputDraftTarget, modelSelection: ModelSelection | null) => void
+  setModelSelection: (
+    target: ChatInputDraftTarget,
+    modelSelection: ModelSelection | null,
+    additionalModelSelections?: ModelSelection[],
+  ) => void
   setAdditionalModelSelections: (target: ChatInputDraftTarget, selections: ModelSelection[]) => void
   setPrompt: (target: ChatInputDraftTarget, prompt: string) => void
   setRuntimeMode: (target: ChatInputDraftTarget, runtimeMode: RuntimeMode | null) => void
@@ -246,7 +250,7 @@ export const useChatInputDraftStore = create<ChatInputDraftStore>((set, get) => 
     )
     draftPersist.maybeExecute()
   },
-  setModelSelection: (target, modelSelection) => {
+  setModelSelection: (target, modelSelection, additionalModelSelections) => {
     set((state) =>
       updateDraftForTarget(state, target, (draft) => {
         const identity = draft.identity
@@ -256,6 +260,7 @@ export const useChatInputDraftStore = create<ChatInputDraftStore>((set, get) => 
           identity.agent.providerInstanceId !== modelSelection.providerInstanceId
         return withDraftPatch(draft, {
           modelSelection,
+          additionalModelSelections: additionalModelSelections ?? draft.additionalModelSelections,
           identity: changedProvider ? { ...identity, agent: null } : identity,
         })
       }),

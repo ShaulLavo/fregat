@@ -51,6 +51,7 @@ export type TerminalServerMessage =
   | { type: 'output'; data: Uint8Array }
   | { type: 'exit'; exitCode: number | null }
   | { type: 'error'; message: string }
+  | { type: 'warning'; message: string }
   | { type: 'process'; name: string | null }
 
 export function parseTerminalClientMessage(value: unknown): TerminalClientMessage | null {
@@ -73,7 +74,8 @@ export function parseTerminalServerMessage(value: unknown): TerminalServerMessag
   if (parsed.type === 'cleared') return { type: 'cleared' }
   if (parsed.type === 'ready') return terminalReadyMessage(parsed)
   if (parsed.type === 'exit') return terminalExitMessage(parsed)
-  if (parsed.type === 'error') return terminalErrorMessage(parsed)
+  if (parsed.type === 'error' || parsed.type === 'warning')
+    return terminalDiagnosticMessage(parsed.type, parsed.message)
   if (parsed.type === 'process') return terminalProcessMessage(parsed)
 
   return null
@@ -121,10 +123,13 @@ function terminalExitMessage(value: Record<string, unknown>): TerminalServerMess
   return { type: 'exit', exitCode: value.exitCode }
 }
 
-function terminalErrorMessage(value: Record<string, unknown>): TerminalServerMessage | null {
-  if (typeof value.message !== 'string') return null
+function terminalDiagnosticMessage(
+  type: 'error' | 'warning',
+  message: unknown,
+): TerminalServerMessage | null {
+  if (typeof message !== 'string') return null
 
-  return { type: 'error', message: value.message }
+  return { type, message }
 }
 
 function terminalProcessMessage(value: Record<string, unknown>): TerminalServerMessage | null {

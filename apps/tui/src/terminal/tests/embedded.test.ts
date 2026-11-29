@@ -19,6 +19,11 @@ test('binary socket output paints split UTF-8 and alternate screen; native keys 
       record: () => {},
     },
     { worktreeId, terminalId: 'embedded' },
+    {
+      signal: new AbortController().signal,
+      onOutput: (bytes) => terminal.write(bytes),
+      requestRender: () => frame.renderer.requestRender(),
+    },
   )
   const terminal = new EmbeddedTerminalRenderable(frame.renderer, {
     id: 'embedded',
@@ -28,9 +33,14 @@ test('binary socket output paints split UTF-8 and alternate screen; native keys 
     onTerminalResize: (cols, rows) => connection.resize(cols, rows),
   })
   frame.renderer.root.add(terminal)
-  const output = connection.observeOutput((bytes) => terminal.write(bytes))
+  frame.renderer.on('frame', connection.markRendered)
   try {
-    await expect.poll(() => connection.getSnapshot().kind).toBe('ready')
+    await expect
+      .poll(async () => {
+        await frame.renderOnce()
+        return connection.getSnapshot().kind
+      })
+      .toBe('ready')
     const bytes = new TextEncoder().encode('plain 😀 漢字\r\n')
     pty.processes[0]?.emit(bytes.subarray(0, 8))
     pty.processes[0]?.emit(bytes.subarray(8))
@@ -67,7 +77,7 @@ test('binary socket output paints split UTF-8 and alternate screen; native keys 
       ),
     ).toBe(true)
   } finally {
-    output()
+    frame.renderer.off('frame', connection.markRendered)
     connection.close(true)
     frame.renderer.destroy()
   }

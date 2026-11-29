@@ -279,6 +279,10 @@ export class OrchestrationEngine {
     }
   }
 
+  clientCommandWasRejected(command: ClientOrchestrationCommand): boolean {
+    return this.receipts.wasRejected(command)
+  }
+
   private async prepareAndDispatch(command: ClientOrchestrationCommand, fingerprint: string) {
     const existing = this.receipts.find(command.commandId)
     if (existing) return this.dispatchFromReceipt(existing, command.type, fingerprint)
@@ -830,7 +834,7 @@ export class OrchestrationEngine {
     fingerprint: string,
   ) {
     const reconciled = this.reconcileReadModel()
-    const durable = isDurableCommandRejection(error)
+    const durable = isDurableCommandRejection(error) && !this.receipts.find(command.commandId)
     if (durable) this.receipts.recordRejected(command, error, fingerprint)
 
     recordChatPipelineWarning('chat.pipeline.command.rejected', {

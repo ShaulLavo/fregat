@@ -14,6 +14,14 @@ The Files side panel is open by default in a workspace. `aria-label="Folder tree
 
 `look --selector '[aria-label="Folder tree"]'` for a screenshot of the tree alone. Tree mutations are workspace-edit intents; a proof reads the disk afterwards and `caches` to see the tree query refresh.
 
+`scenario tree-delete-lost-response` permanently deletes two fixture files after the journal reaches its storage limit. It drops the first delete response and its direct filesystem check, then verifies the batch reaches the second file and the dialog closes.
+
+`scenario tree-delete-confirmation-deadline` holds the parent directory listing after a lost delete reply and stat. The dialog can close when confirmation expires, and renaming the surviving file succeeds.
+
+`scenario tree-delete-stalled-stat` holds the direct stat after the first delete reply is lost. The fresh parent listing confirms the deletion while stat is pending, and the second file is deleted.
+
+`scenario tree-delete-stalled-reply` holds the first POST reply after the server removes the file. The client reaches its response deadline, confirms the first removal, and deletes the second file while the original reply is still held.
+
 ## Gotchas
 
 Mutations go through `runTreeIntent`, so the tree shows the change before the server confirms it. A refused change disappears from the projection; do not read the optimistic state as success.

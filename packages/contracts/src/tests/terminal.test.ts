@@ -97,6 +97,13 @@ describe('terminal protocol', () => {
       message: 'failed',
       type: 'error',
     })
+    expect(
+      parseTerminalServerMessage({ type: 'warning', message: 'history write failed' }),
+    ).toEqual({
+      message: 'history write failed',
+      type: 'warning',
+    })
+    expect(parseTerminalServerMessage({ type: 'warning', message: null })).toBeNull()
     expect(parseTerminalServerMessage({ type: 'exit', exitCode: Number.NaN })).toBeNull()
   })
 })

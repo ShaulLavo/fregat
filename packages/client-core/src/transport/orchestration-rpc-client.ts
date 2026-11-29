@@ -56,6 +56,15 @@ export function isOrchestrationRpcServerError(error: unknown) {
   return error !== null && typeof error === 'object' && serverError in error
 }
 
+export function isOrchestrationCommandRejection(error: unknown) {
+  return (
+    error !== null &&
+    typeof error === 'object' &&
+    serverError in error &&
+    error[serverError] === 'rejected'
+  )
+}
+
 const CONNECTION_FAILURE_CODES = new Set([
   'ORCHESTRATION_WS_CLOSED',
   'ORCHESTRATION_WS_CONNECT_TIMEOUT',
@@ -1032,7 +1041,7 @@ function createOrchestrationRpcServerError(error: OrchestrationWsError) {
       why: 'The server answered with an error.',
       fix: 'Try again. If it keeps failing, open the Logs panel to see what went wrong.',
     }),
-    { [serverError]: true },
+    { [serverError]: error.commandReceipt ?? 'response' },
   )
 }
 

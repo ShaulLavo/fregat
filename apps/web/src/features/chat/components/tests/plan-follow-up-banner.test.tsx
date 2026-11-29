@@ -12,6 +12,7 @@ import {
   type OrchestrationProposedPlan,
   type OrchestrationSessionDetailSnapshot,
   type SessionId,
+  type SessionTurnStartCommand,
 } from '@workspace/contracts'
 import * as v from 'valibot'
 
@@ -28,7 +29,12 @@ import {
   resetChatMessageIntents,
 } from '@/features/chat/state/chat-message-intents'
 import { useChatProjectionStore } from '@/features/chat/state/chat-projection-store'
-import { unsupportedChatTransport } from '../../../../../test/factories/chat-transport'
+import type { ChatTransport } from '@/features/chat/transport/chat-transport'
+import {
+  rpcCommandRejection,
+  snapshotWithAcceptedMessage,
+  unsupportedChatTransport,
+} from '../../../../../test/factories/chat-transport'
 import { expect, test } from '../../../../../test/fixtures'
 import { session as sessionFactory } from '../../../../../test/factories/chat'
 import { renderWithProviders } from '../../../../../test/render'
@@ -119,7 +125,9 @@ test('a sent follow-up leaves the composer draft empty', async () => {
 
   await userEvent.click(await screen.findByRole('button', { name: 'Refine' }))
 
-  expect(useChatInputDraftStore.getState().getDraft(draftTarget).prompt).toBe('')
+  await waitFor(() =>
+    expect(useChatInputDraftStore.getState().getDraft(draftTarget).prompt).toBe(''),
+  )
 })
 
 test('an implemented plan offers nothing — the loop is closed', () => {
@@ -165,17 +173,21 @@ test('the session a plan was split into is handed to the host to show', async ()
   // Reported rather than selected here: the sidebar panel and the chat stage
   // keep their selection in different places, and only the host knows which.
   const command = dispatched[0]
-  expect(created).toEqual([command?.type === 'session.turn.start' ? command.sessionId : null])
+  await waitFor(() =>
+    expect(created).toEqual([command?.type === 'session.turn.start' ? command.sessionId : null]),
+  )
 })
 
 test('a rejected split leaves the stage on the session that has the plan', async () => {
-  const { created } = renderBanner({ dispatch: () => Promise.reject(new Error('offline')) })
+  const { created } = renderBanner({ dispatch: planRefusal })
 
   await userEvent.click(screen.getByRole('button', { name: 'Implement in a new session' }))
 
   // No session was created, so nothing should be handed over to show.
   expect(created).toEqual([])
-  expect(await screen.findByRole('button', { name: 'Implement in a new session' })).toBeEnabled()
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Implement in a new session' })).toBeEnabled(),
+  )
 })
 
 test('typed feedback withdraws the new-session action — there is no plan to build yet', async () => {
@@ -202,7 +214,7 @@ test('the session holding the plan stops offering it once the build is split off
 })
 
 test('a host that cannot show the new session does not undo the accepted turn', async () => {
-  const { dispatched, snapshotRequests } = renderBanner({
+  const { created, dispatched, snapshotRequests } = renderBanner({
     onSessionCreated: () => {
       throw new Error('no stage for this session')
     },
@@ -214,19 +226,33 @@ test('a host that cannot show the new session does not undo the accepted turn', 
   // will answer stays on screen and the projection still catches up.
   const command = dispatched[0]
   const splitSessionId = command?.type === 'session.turn.start' ? command.sessionId : SESSION_ID
-  expect(pendingMessagesFor(splitSessionId)).toHaveLength(1)
   await waitFor(() => {
     expect(snapshotRequests).toContain(splitSessionId)
+    expect(created).toEqual([splitSessionId])
+    expect(
+      useChatProjectionStore.getState().slices[FIXTURE_ENVIRONMENT_ID]?.messageIdsBySessionId[
+        splitSessionId
+      ],
+    ).toEqual([command?.type === 'session.turn.start' ? command.message.messageId : null])
+    expect(pendingMessagesFor(splitSessionId)).toHaveLength(0)
   })
 })
 
 test('a rejected dispatch drops the optimistic message so the timeline stays honest', async () => {
-  renderBanner({ dispatch: () => Promise.reject(new Error('offline')) })
+  renderBanner({ dispatch: planRefusal })
 
   await userEvent.click(screen.getByRole('button', { name: 'Implement' }))
 
-  expect(pendingMessagesFor(SESSION_ID)).toHaveLength(0)
-  expect(await screen.findByRole('button', { name: 'Implement' })).toBeEnabled()
+  await waitFor(() => {
+    expect(pendingMessagesFor(SESSION_ID)).toHaveLength(0)
+    expect(screen.getByRole('button', { name: 'Implement' })).toBeEnabled()
+  })
+})
+
+const planRefusal = rpcCommandRejection({
+  code: 'TEST_REFUSED',
+  status: 409,
+  message: 'The plan changed.',
 })
 
 function renderBanner({
@@ -238,7 +264,7 @@ function renderBanner({
 }: {
   busy?: boolean
   disabledReason?: string | null
-  dispatch?: () => Promise<{ result: null; deduped: boolean; sequence: number }>
+  dispatch?: ChatTransport['dispatchCommand']
   onSessionCreated?: (sessionId: SessionId) => void
   plan?: Partial<OrchestrationProposedPlan>
 } = {}) {
@@ -273,25 +299,35 @@ function renderBanner({
   const created: SessionId[] = []
   const dispatched: ClientOrchestrationCommand[] = []
   const snapshotRequests: SessionId[] = []
+  let accepted: SessionTurnStartCommand | undefined
+  const detail = (sessionId: SessionId) => {
+    const snapshot = sessionId === seeded.id ? sourceSnapshot() : splitSessionSnapshot(sessionId)
+    return accepted?.sessionId === sessionId
+      ? snapshotWithAcceptedMessage(snapshot, accepted)
+      : snapshot
+  }
   const transport = unsupportedChatTransport({
     dispatchCommand: async (command) => {
       dispatched.push(command)
-      if (dispatch) return dispatch()
+      if (dispatch) return dispatch(command)
 
       // The source plan receives its own newer aggregate event on implementation.
       if (command.type === 'session.turn.start' && command.sourceProposedPlan) {
         implementedAt = '2026-05-28T00:00:09.000Z'
       }
 
-      return { result: null, deduped: false, sequence: 1 }
+      if (command.type === 'session.turn.start') accepted = command
+      return {
+        result: null,
+        deduped: false,
+        sequence: detail(accepted?.sessionId ?? seeded.id).snapshotSequence,
+      }
     },
     replayEvents: async () => ({ events: [] }),
     shellStream: async function* () {},
     sessionDetailSnapshot: async (sessionId) => {
       snapshotRequests.push(sessionId)
-      if (sessionId === seeded.id) return sourceSnapshot()
-
-      return splitSessionSnapshot(sessionId)
+      return detail(sessionId)
     },
     sessionDetailStream: async function* () {},
   })

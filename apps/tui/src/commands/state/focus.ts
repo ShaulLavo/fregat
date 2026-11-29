@@ -159,6 +159,11 @@ export class FocusRegistry {
     return { token, completion: completion.promise }
   }
 
+  cancelRequest(token: FocusRequestToken) {
+    if (this.pending?.token === token)
+      this.settle({ status: 'rejected', reason: 'destination-invalid' })
+  }
+
   focus(token: FocusToken) {
     const ticket = this.request({ kind: 'target', token })
     if (this.pending?.token === ticket.token) return true

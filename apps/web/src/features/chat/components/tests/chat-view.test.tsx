@@ -1,6 +1,5 @@
 import { settingsKeys } from '@workspace/client-core/settings/query-keys'
 import { settingsSnapshot } from '../../../../../test/factories/settings'
-import { createClientError } from '@workspace/client-core/errors'
 import { providerListQueryOptions } from '@/lib/provider-query'
 import {
   resetChatInputDraftStore,
@@ -41,7 +40,11 @@ import {
 } from '../../../../../test/factories/chat'
 import { renderCachedChatSelection } from '../../../../../test/factories/chat-view'
 import { stubEditorViewport } from '../../../../../test/env/editor-viewport'
-import { unsupportedChatTransport } from '../../../../../test/factories/chat-transport'
+import {
+  rpcCommandRejection,
+  snapshotWithAcceptedMessage,
+  unsupportedChatTransport,
+} from '../../../../../test/factories/chat-transport'
 
 afterEach(() => {
   expect(chatMessageIntents.getState().active).toEqual([])
@@ -321,29 +324,14 @@ test('correction retry consumes content while model and mode choices reach the n
     dispatchCommand: async (command) => {
       commands.push(command)
       if (commands.length === 1)
-        throw createClientError({
+        return rpcCommandRejection({
           code: 'STEER_TURN_NOT_ACTIVE',
           status: 409,
           message: 'Your message was not sent.',
-          why: 'The active turn changed.',
-          fix: 'Send again.',
-        })
-      if (command.type === 'session.turn.steer')
-        snapshot = {
-          ...snapshot,
-          snapshotSequence: 2,
-          session: {
-            ...snapshot.session,
-            messages: [
-              chatMessage({
-                id: command.message.messageId,
-                turnId: command.turnId,
-                role: 'user',
-                text: command.message.text,
-              }),
-            ],
-          },
-        }
+        })(command)
+      if (command.type === 'session.turn.steer' || command.type === 'session.turn.start') {
+        snapshot = snapshotWithAcceptedMessage(snapshot, command)
+      }
       return { deduped: false, result: null, sequence: snapshot.snapshotSequence }
     },
   })

@@ -1,11 +1,13 @@
 import {
   normalizeTerminalCols,
   normalizeTerminalRows,
-  parseTerminalServerMessage,
   type TerminalOpenInput,
 } from '@workspace/contracts'
+import {
+  attachTerminalSocket,
+  type TerminalAttachmentMessage,
+} from '@workspace/client-core/terminal/attachment'
 import type { SettingsSession } from '@/connection/state/session'
-import type { ServerSocket } from '@workspace/client-core/transport/socket'
 
 export type TerminalState =
   | { readonly kind: 'connecting' }
@@ -19,11 +21,22 @@ export type TerminalConnection = ReturnType<typeof openTerminalConnection>
 export function openTerminalConnection(
   session: Pick<SettingsSession, 'origin' | 'createServiceSocket' | 'record'>,
   input: TerminalOpenInput,
+  {
+    signal,
+    onOutput,
+    onClear,
+    onWarning,
+    requestRender,
+  }: {
+    readonly signal: AbortSignal
+    readonly onOutput: (data: Uint8Array) => void
+    readonly onClear?: () => void
+    readonly onWarning?: (message: string) => void
+    readonly requestRender: () => void
+  },
 ) {
-  let dimensions = {
-    cols: normalizeTerminalCols(input.cols) ?? 80,
-    rows: normalizeTerminalRows(input.rows) ?? 24,
-  }
+  signal.throwIfAborted()
+  let dimensions = terminalSize(input.cols, input.rows)
   const url = new URL('/terminal', session.origin)
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
   url.searchParams.set('worktreeId', input.worktreeId)
@@ -31,74 +44,51 @@ export function openTerminalConnection(
   if (input.agentSessionId) url.searchParams.set('agentSessionId', input.agentSessionId)
   url.searchParams.set('cols', String(dimensions.cols))
   url.searchParams.set('rows', String(dimensions.rows))
-  const socket: ServerSocket = session.createServiceSocket(url.href)
-  socket.binaryType = 'arraybuffer'
   const listeners = new Set<() => void>()
-  const outputs = new Set<(data: Uint8Array) => void>()
   let state: TerminalState = { kind: 'connecting' }
   const started = performance.now()
   let inputBytes = 0
   let outputBytes = 0
   let resizeCount = 0
   let recorded = false
-  let closed = false
-  const timeout = setTimeout(() => fail('The terminal did not become ready.'), 10_000)
-  timeout.unref?.()
+  const attachment = attachTerminalSocket(session.createServiceSocket(url.href), {
+    signal,
+    onMessage,
+    onWarning,
+    onReady: ({ cwd, shell }) => {
+      publish({ kind: 'ready', cwd, shell })
+      resize(dimensions.cols, dimensions.rows)
+    },
+    onDisconnect: (message) => {
+      publish({
+        kind: 'failed',
+        message: message ?? 'Terminal disconnected. Reopen it to reconnect.',
+      })
+      record()
+    },
+  })
 
   function publish(next: TerminalState) {
     state = next
     for (const listener of listeners) listener()
   }
-  function fail(message: string) {
-    if (closed) return
-    clearTimeout(timeout)
-    publish({ kind: 'failed', message })
-    record()
-    socket.close()
-  }
   function send(data: Uint8Array) {
-    if (closed || socket.readyState !== 1 || state.kind !== 'ready') return
-    inputBytes += data.byteLength
-    socket.send(data)
+    if (attachment.send({ type: 'input', data })) inputBytes += data.byteLength
   }
   function resize(cols: number, rows: number) {
-    dimensions = {
-      cols: normalizeTerminalCols(cols) ?? 80,
-      rows: normalizeTerminalRows(rows) ?? 24,
-    }
-    if (closed || socket.readyState !== 1 || state.kind !== 'ready') return
-    resizeCount += 1
-    socket.send(JSON.stringify({ type: 'resize', ...dimensions }))
+    dimensions = terminalSize(cols, rows)
+    if (state.kind === 'ready' && attachment.send({ type: 'resize', ...dimensions }))
+      resizeCount += 1
   }
-  function receive(event: MessageEvent) {
-    if (closed) return
-    const message = parseTerminalServerMessage(event.data)
-    if (!message) return fail('The server sent an invalid terminal frame.')
+  function onMessage(message: TerminalAttachmentMessage) {
     if (message.type === 'output') {
       outputBytes += message.data.byteLength
-      for (const output of outputs) output(message.data)
-      return
+      onOutput(message.data)
     }
-    clearTimeout(timeout)
-    if (message.type === 'cleared') {
-      const clear = new TextEncoder().encode('\x1b[2J\x1b[3J\x1b[H')
-      for (const output of outputs) output(clear)
-      return
-    }
-    if (message.type === 'ready') {
-      publish({ kind: 'ready', cwd: message.cwd, shell: message.shell })
-      resize(dimensions.cols, dimensions.rows)
-      return
-    }
-    if (message.type === 'exit') return publish({ kind: 'exited', exitCode: message.exitCode })
-    if (message.type === 'process' || message.type === 'replay-complete') return
-    fail(message.message)
-  }
-  function disconnected() {
-    clearTimeout(timeout)
-    if (closed || state.kind === 'failed' || state.kind === 'exited') return
-    publish({ kind: 'failed', message: 'Terminal disconnected. Reopen it to reconnect.' })
-    record()
+    if (message.type === 'cleared') onClear?.()
+    if (message.type === 'ready' && state.kind !== 'connecting') publish({ kind: 'connecting' })
+    if (message.type === 'replay-complete') requestRender()
+    if (message.type === 'exit') publish({ kind: 'exited', exitCode: message.exitCode })
   }
   function record() {
     if (recorded) return
@@ -116,10 +106,6 @@ export function openTerminalConnection(
       resizeCount,
     })
   }
-  const error = () => fail('The terminal connection failed.')
-  socket.addEventListener('message', receive)
-  socket.addEventListener('close', disconnected)
-  socket.addEventListener('error', error)
 
   return {
     getSnapshot: () => state,
@@ -129,27 +115,23 @@ export function openTerminalConnection(
         listeners.delete(listener)
       }
     },
-    observeOutput(listener: (data: Uint8Array) => void) {
-      outputs.add(listener)
-      return () => {
-        outputs.delete(listener)
-      }
-    },
+    markRendered: attachment.markRendered,
     send,
     resize,
     close(dispose = false) {
-      if (closed) return
-      closed = true
-      clearTimeout(timeout)
-      if (dispose && socket.readyState === 1) socket.send(JSON.stringify({ type: 'dispose' }))
-      socket.removeEventListener('message', receive)
-      socket.removeEventListener('close', disconnected)
-      socket.removeEventListener('error', error)
-      socket.close()
+      if (state.kind === 'closed') return
+      if (dispose) attachment.send({ type: 'dispose' })
+      attachment.close()
       record()
       publish({ kind: 'closed' })
       listeners.clear()
-      outputs.clear()
     },
+  }
+}
+
+function terminalSize(cols?: number, rows?: number) {
+  return {
+    cols: normalizeTerminalCols(cols) ?? 80,
+    rows: normalizeTerminalRows(rows) ?? 24,
   }
 }

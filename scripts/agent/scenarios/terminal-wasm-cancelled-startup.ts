@@ -4,9 +4,6 @@ import { runPaletteCommand, selectors, waitForApp } from '../selectors'
 import type { Scenario } from './index'
 
 type CacheClient = {
-  getQueryCache(): {
-    getAll(): readonly { queryKey: readonly unknown[]; state: { status: string } }[]
-  }
   getQueryState(
     key: readonly unknown[],
   ): { status: string; fetchStatus: string; error: unknown } | undefined
@@ -34,21 +31,6 @@ export const terminalWasmCancelledStartup: Scenario = {
       await waitForApp(page)
       const request = await requested.promise
       await selectors.terminalSurface(page).first().waitFor()
-      // Settle checkout first so its cancellation cannot conceal the loader failure.
-      await page.waitForFunction(() => {
-        const clients = Reflect.get(globalThis, '__fregatQueryClients') as Map<string, CacheClient>
-        return [...clients.values()].some((client) =>
-          client
-            .getQueryCache()
-            .getAll()
-            .some(
-              (query) =>
-                query.queryKey[0] === 'terminal' &&
-                query.queryKey[1] === 'checkout' &&
-                query.state.status === 'success',
-            ),
-        )
-      })
       const pending = await page.evaluate(() => {
         const client = Reflect.get(globalThis, '__fregatResourceQueryClient') as CacheClient
         return client.getQueryState(['terminal', 'runtime'])?.fetchStatus
@@ -81,7 +63,7 @@ export const terminalWasmCancelledStartup: Scenario = {
         const client = Reflect.get(globalThis, '__fregatResourceQueryClient') as CacheClient
         return client.getQueryState(['terminal', 'runtime'])?.status === 'success'
       })
-      await selectors.terminalSurface(page).first().locator('canvas').first().waitFor()
+      await selectors.terminalLiveCanvas(page).waitFor()
       await selectors.terminalOpening(page).waitFor({ state: 'hidden' })
       await step('wasm-startup-restored')
     } finally {

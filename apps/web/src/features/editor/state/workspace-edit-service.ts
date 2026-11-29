@@ -630,7 +630,7 @@ export class WorkspaceEditService {
   }
 
   async runWorkspaceMutation<T>(
-    affectedPaths: WorkspaceMutationAffectedPaths,
+    affectedPaths: WorkspaceMutationAffectedPaths | 'reported',
     operation: (reportAffectedPaths: WorkspaceMutationReporter) => Promise<T>,
   ): Promise<T> {
     void this.flushPendingWorkspaceMutationCleanup()
@@ -665,9 +665,11 @@ export class WorkspaceEditService {
         throw error
       }
 
-      let invalidatedPaths = affectedPaths
-      if (hasReport) invalidatedPaths = reportedAll ? 'all' : [...reportedPaths]
-      await this.invalidateHistoryForForward(invalidatedPaths)
+      if (hasReport) {
+        await this.invalidateHistoryForForward(reportedAll ? 'all' : Array.from(reportedPaths))
+      } else if (affectedPaths !== 'reported') {
+        await this.invalidateHistoryForForward(affectedPaths)
+      }
       return result
     } finally {
       this.releaseWorkspaceMutationReservation(reservation)

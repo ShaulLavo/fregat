@@ -1,7 +1,14 @@
-import { beforeEach } from 'vitest'
+import { beforeEach, vi } from 'vitest'
 import { installTestEnvironment } from '../../../../../test/factories/client-binding'
-import { resetChatMessageIntents } from '../chat-message-intents'
-import { MAX_CHAT_ATTACHMENTS } from '@workspace/contracts'
+import { chatMessageIntents, resetChatMessageIntents } from '../chat-message-intents'
+import {
+  eventIdSchema,
+  MAX_CHAT_ATTACHMENTS,
+  turnIdSchema,
+  type ClientOrchestrationCommand,
+  type OrchestrationEvent,
+} from '@workspace/contracts'
+import * as v from 'valibot'
 import { expect, test } from '../../../../../test/fixtures'
 import {
   fixtureEnvironmentId,
@@ -21,9 +28,14 @@ import {
   type ChatInputAttachment,
 } from '../chat-input-draft-store'
 import { restoreFollowUps } from '../restore-follow-ups'
-import { messageSubmission } from '../submit-message'
+import { messageSubmission, submitMessage } from '../submit-message'
+import { useChatProjectionStore } from '../chat-projection-store'
 import { sendFollowUp } from '../send-follow-up'
-import { unsupportedChatTransport } from '../../../../../test/factories/chat-transport'
+import {
+  rpcCommandFailure,
+  rpcCommandRejection,
+  unsupportedChatTransport,
+} from '../../../../../test/factories/chat-transport'
 import { followUpDue } from '../../utils/follow-up-policy'
 import {
   extractReviewComments,
@@ -166,7 +178,12 @@ test('a queued message returns its review comments to the composer as comments, 
     session: session(),
     target,
     followUpBehavior: 'queue',
-    input: { kind: 'draft', payload, alternate: false },
+    input: {
+      kind: 'draft',
+      payload,
+      alternate: false,
+      draft: useChatInputDraftStore.getState().getDraft(target),
+    },
   })
   expect(queued).toBe('queued')
   const [entry] = queuedFollowUps(useFollowUpStore.getState(), owner)
@@ -210,9 +227,11 @@ test('accepted sends return the sent result even if both projection reads fail',
 }) => {
   const restore = await installTestEnvironment('http://accepted-send.test', client)
   onTestFinished(() => {
+    vi.useRealTimers()
     resetChatMessageIntents()
     restore()
   })
+  vi.useFakeTimers()
   let dispatched = 0
   const transport = unsupportedChatTransport({
     dispatchCommand: async () => {
@@ -220,13 +239,230 @@ test('accepted sends return the sent result even if both projection reads fail',
       return { deduped: false, sequence: 2, result: null }
     },
   })
-  const result = await sendFollowUp({
+  const sending = sendFollowUp({
     transport,
     session: { ...session(), latestTurn: null, runtime: null },
     target,
     followUpBehavior: 'queue',
-    input: { kind: 'draft', payload: message('Accepted').payload, alternate: false },
+    input: {
+      kind: 'draft',
+      payload: message('Accepted').payload,
+      alternate: false,
+      draft: useChatInputDraftStore.getState().getDraft(target),
+    },
   })
-  expect(result).toBe('sent')
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(await sending).toBe('sent')
   expect(dispatched).toBe(1)
 })
+
+for (const next of ['accepted', 'rejected', 'edited'] as const) {
+  test(`a direct uncertain send retains its receipt until ${next}`, async ({
+    client,
+    onTestFinished,
+  }) => {
+    const restore = await installTestEnvironment('http://direct-send.test', client)
+    onTestFinished(() => {
+      vi.useRealTimers()
+      resetChatMessageIntents()
+      useChatProjectionStore.getState().resetChatProjection()
+      restore()
+    })
+    const idle = session({ latestTurn: null, runtime: null })
+    const input = {
+      kind: 'draft',
+      payload: message('Direct retry').payload,
+    } as const
+    const drafts = useChatInputDraftStore.getState()
+    if (next !== 'edited') drafts.setPrompt(target, input.payload.text)
+    const commands: ClientOrchestrationCommand[] = []
+    const recovery = Promise.withResolvers<void>()
+    const reject = rpcCommandRejection({ message: 'The command was rejected.', status: 409 })
+    const transport = unsupportedChatTransport({
+      dispatchCommand: async (command) => {
+        commands.push(command)
+        if (commands.length === 1)
+          return rpcCommandFailure({ status: 500, message: 'The result was not available.' })(
+            command,
+          )
+        if (commands.length === 2 && next === 'accepted' && command.type === 'session.turn.start') {
+          const optimistic = messageSubmission(idle, input.payload).optimisticMessage
+          useChatProjectionStore.getState().applyOrchestrationEvent(
+            owner.environmentId,
+            acceptedMessageEvent({
+              command,
+              optimisticMessage: { ...optimistic, id: command.message.messageId },
+            }),
+          )
+          return { result: null, sequence: 2, deduped: true }
+        }
+        return reject(command)
+      },
+      replayEvents: async () => {
+        recovery.resolve()
+        return { events: [] }
+      },
+    })
+    const send = (current = idle, alternate = false) =>
+      sendFollowUp({
+        transport,
+        session: current,
+        target,
+        followUpBehavior: 'queue',
+        input: { ...input, alternate, draft: drafts.getDraft(target) },
+      })
+
+    vi.useFakeTimers()
+    const first = expect(send()).rejects.toThrow('The result was not available.')
+    await recovery.promise
+    await vi.advanceTimersByTimeAsync(10_000)
+    await first
+
+    if (next === 'edited') {
+      drafts.setPrompt(target, 'An intermediate edit')
+      drafts.clearDraft(target)
+      await expect(send()).rejects.toThrow('The command was rejected.')
+      expect(commands[1]?.commandId).not.toBe(commands[0]?.commandId)
+      return
+    }
+
+    if (next === 'accepted') await expect(send(idle, true)).resolves.toBe('sent')
+    else await expect(send(session())).rejects.toThrow('The command was rejected.')
+    expect(commands[1]).toEqual(commands[0])
+    await expect(send()).rejects.toThrow('The command was rejected.')
+    expect(commands[2]?.commandId).not.toBe(commands[0]?.commandId)
+    expect(queuedFollowUps(useFollowUpStore.getState(), owner)).toEqual([])
+  })
+}
+
+for (const ordering of ['before', 'after', 'RPC failure'] as const) {
+  test(`an acknowledgement with ${ordering} response loss settles as sent`, async ({
+    client,
+    onTestFinished,
+  }) => {
+    const restore = await installTestEnvironment('http://lost-send.test', client)
+    const snapshot = Promise.withResolvers<never>()
+    onTestFinished(() => {
+      snapshot.reject(new TypeError('snapshot unavailable'))
+      vi.useRealTimers()
+      resetChatMessageIntents()
+      useChatProjectionStore.getState().resetChatProjection()
+      restore()
+    })
+    const submission = messageSubmission(session(), message('Accepted').payload)
+    const event = acceptedMessageEvent(submission)
+    const replay = Promise.withResolvers<{ events: OrchestrationEvent[] }>()
+    const reconciling = Promise.withResolvers<void>()
+    vi.useFakeTimers()
+    void snapshot.promise.catch(() => undefined)
+    const transport = unsupportedChatTransport({
+      dispatchCommand: async (command) => {
+        if (ordering === 'before')
+          useChatProjectionStore.getState().applyOrchestrationEvent(owner.environmentId, event)
+        if (ordering === 'RPC failure')
+          return rpcCommandFailure({ status: 500, message: 'Projection refresh failed.' })(command)
+        throw new TypeError('Failed to fetch')
+      },
+      replayEvents: () => {
+        reconciling.resolve()
+        return replay.promise
+      },
+      sessionDetailSnapshot: () => snapshot.promise,
+    })
+    const outcome = submitMessage(transport, submission)
+    if (ordering !== 'before') {
+      await reconciling.promise
+      expect(chatMessageIntents.getState().active).toHaveLength(1)
+      replay.resolve({ events: [event] })
+      await vi.advanceTimersByTimeAsync(10_000)
+    }
+
+    expect(await outcome).toMatchObject({ ok: true, confirmedBy: 'acknowledgement' })
+    expect(chatMessageIntents.getState()).toMatchObject({ active: [], failed: [] })
+  })
+}
+
+test('an obsolete chat transport cannot confirm the message using its replacement projection', async ({
+  client,
+  onTestFinished,
+}) => {
+  const restore = await installTestEnvironment('http://replaced-send.test', client)
+  onTestFinished(() => {
+    resetChatMessageIntents()
+    useChatProjectionStore.getState().resetChatProjection()
+    restore()
+  })
+  const ownerLifetime = new AbortController()
+  const reconciling = Promise.withResolvers<void>()
+  const response = Promise.withResolvers<{ events: OrchestrationEvent[] }>()
+  const submission = messageSubmission(session(), message('Old owner').payload)
+  const transport = unsupportedChatTransport({
+    signal: ownerLifetime.signal,
+    dispatchCommand: async () => {
+      throw new TypeError('Failed to fetch')
+    },
+    replayEvents: () => {
+      reconciling.resolve()
+      return response.promise
+    },
+  })
+  const outcome = submitMessage(transport, submission)
+  await reconciling.promise
+  ownerLifetime.abort()
+  const event = acceptedMessageEvent(submission)
+  useChatProjectionStore.getState().applyOrchestrationEvent(owner.environmentId, event)
+  response.resolve({ events: [event] })
+
+  expect(await outcome).toMatchObject({ ok: false, reason: 'aborted' })
+  expect(chatMessageIntents.getState()).toMatchObject({ active: [], failed: [] })
+})
+
+test('a send with neither a response nor a projected message returns the transport error', async ({
+  client,
+  onTestFinished,
+}) => {
+  const restore = await installTestEnvironment('http://unconfirmed-send.test', client)
+  onTestFinished(() => {
+    vi.useRealTimers()
+    resetChatMessageIntents()
+    restore()
+  })
+  vi.useFakeTimers()
+  const error = new TypeError('Failed to fetch')
+  const transport = unsupportedChatTransport({
+    dispatchCommand: async () => {
+      throw error
+    },
+    replayEvents: async () => ({ events: [] }),
+  })
+  const submission = messageSubmission(session(), message('Unconfirmed').payload)
+  const sending = submitMessage(transport, submission)
+  await vi.advanceTimersByTimeAsync(10_000)
+
+  expect(await sending).toMatchObject({ ok: false, reason: 'transport', error })
+  expect(chatMessageIntents.getState().active).toEqual([])
+})
+
+function acceptedMessageEvent(
+  submission: ReturnType<typeof messageSubmission>,
+): OrchestrationEvent {
+  const { command, optimisticMessage } = submission
+  return {
+    actorKind: 'client',
+    aggregateId: command.sessionId,
+    aggregateKind: 'session',
+    causationEventId: null,
+    commandId: command.commandId,
+    correlationId: null,
+    eventId: v.parse(eventIdSchema, `event-${command.commandId}`),
+    metadata: {},
+    occurredAt: optimisticMessage.createdAt,
+    payload: {
+      ...optimisticMessage,
+      messageId: optimisticMessage.id,
+      turnId: v.parse(turnIdSchema, 'turn-1'),
+    },
+    sequence: 2,
+    type: 'session.message-sent',
+  }
+}
