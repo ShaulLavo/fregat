@@ -83,6 +83,7 @@ type TerminalConnection = {
 }
 
 type TerminalExitMessage = Extract<TerminalServerMessage, { type: 'exit' }>
+type TerminalIoMessage = Exclude<TerminalClientMessage, { type: 'dispose' }>
 type StartupFrame = Extract<TerminalServerMessage, { type: 'output' | 'warning' }>
 type LeaseEnd =
   | { kind: 'open' }
@@ -294,8 +295,11 @@ export class TerminalService {
   }
 
   /** Ends a shell no panel is attached to; a mounted panel sends `dispose` over its own socket. */
-  async kill({ worktreeId, terminalId }: TerminalKillInput) {
-    const key = terminalSessionKey(worktreeId, terminalId)
+  kill({ worktreeId, terminalId }: TerminalKillInput) {
+    return this.killSession(terminalSessionKey(worktreeId, terminalId))
+  }
+
+  private async killSession(key: string) {
     let killed = false
     await this.runExclusive(key, async () => {
       const session = this.persistentSessions.get(key)
@@ -667,7 +671,19 @@ export class TerminalService {
     const session = socketSessions.get(socket.key)
     if (!session) return
 
-    session.handleMessage(message)
+    const parsed = parseTerminalClientMessage(message)
+    if (!parsed) return
+    if (parsed.type === 'dispose') {
+      void this.killSession(session.key).catch((error: unknown) =>
+        recordProcessWarning('terminal.session.socket_dispose_failed', {
+          area: 'terminal',
+          key: session.key,
+          error: operatorErrorSummary(error),
+        }),
+      )
+      return
+    }
+    session.handleMessage(parsed)
   }
 
   private close(ws: unknown) {
@@ -709,7 +725,7 @@ class TerminalSession {
   private readonly foregroundProcess: ForegroundProcessReader
   private readonly processPollMs: number
   private readonly command: readonly [string, ...string[]] | undefined
-  private readonly key: string
+  readonly key: string
   private readonly onDispose: (session: TerminalSession) => void
   private readonly ptyFactory: TerminalPtyFactory
   private readonly rootPath: string
@@ -1009,17 +1025,9 @@ class TerminalSession {
     this.pty.write('\f')
   }
 
-  handleMessage(message: unknown) {
-    if (!this.acceptsViewers) return
-
-    const parsed = parseTerminalClientMessage(message)
-    if (!parsed) return
+  handleMessage(parsed: TerminalIoMessage) {
+    if (!this.acceptsViewers || !this.pty) return
     this.recordClientMessage(parsed)
-    if (parsed.type === 'dispose') {
-      void this.dispose({ kill: true, deleteHistory: true })
-      return
-    }
-    if (!this.pty) return
 
     try {
       if (parsed.type === 'resize') {
@@ -1324,8 +1332,7 @@ class TerminalSession {
     }
   }
 
-  private recordClientMessage(message: TerminalClientMessage) {
-    if (message.type === 'dispose') return
+  private recordClientMessage(message: TerminalIoMessage) {
     if (message.type === 'input') {
       this.inputBytes += message.data.byteLength
       this.inputMessageCount += 1
@@ -1536,13 +1543,11 @@ function decodeSessionKey(
   }
 }
 
-function handleTerminalClientMessage(ptyProcess: Pty, message: TerminalClientMessage) {
+function handleTerminalClientMessage(ptyProcess: Pty, message: TerminalIoMessage) {
   if (message.type === 'input') {
     ptyProcess.write(message.data)
     return
   }
-  if (message.type !== 'resize') return
-
   ptyProcess.resize(message.cols, message.rows)
 }
 

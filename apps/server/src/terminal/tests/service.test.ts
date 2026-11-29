@@ -1247,29 +1247,35 @@ describe('terminal service', () => {
     expect(pty.ptys[1]?.writes).toContainEqual(Buffer.from('replacement input'))
   })
 
+  it('disposes the current shell when its tab closes during replacement activation', async () => {
+    const root = await fixtureRoot()
+    const pty = createFakePtyFactory()
+    const { service, activating, activate } = serviceWithHeldReplacement(root, pty)
+    const terminalId = 'close-during-activation'
+    const worktreeId = v.parse(worktreeIdSchema, registrations.get(root))
+    const routes = service.routes(auth())
+    const viewer = fakeSocket(root, '', terminalId)
+    await routes.open(viewer)
+    const restarting = service.restart({ worktreeId, terminalId })
+    try {
+      await activating.promise
+      routes.message(viewer, { type: 'dispose' })
+      routes.close(viewer)
+      activate.resolve()
+      await restarting
+      await expect.poll(() => pty.ptys[1]?.killed).toBe(true)
+      await expect.poll(() => service.hasWorktreeRuntime(worktreeId)).toBe(false)
+    } finally {
+      activate.resolve()
+      await restarting.catch(() => {})
+    }
+  })
+
   it('delivers replacement startup output and warnings once even when history rejects an append', async () => {
     const root = await fixtureRoot()
-    const { engine, sqlite } = requiredFixture(root)
-    const activating = Promise.withResolvers<void>()
-    const activate = Promise.withResolvers<void>()
+    const { sqlite } = requiredFixture(root)
     const pty = createFakePtyFactory()
-    const service = testService(root, {
-      ptyFactory: pty.factory,
-      lifecycle: {
-        begin: async (id, key) => {
-          const lease = await engine.beginTerminalLease(id, key)
-          if (pty.ptys.length === 0) return lease
-          return {
-            ...lease,
-            activate: async () => {
-              activating.resolve()
-              await activate.promise
-              await lease.activate()
-            },
-          }
-        },
-      },
-    })
+    const { service, activating, activate } = serviceWithHeldReplacement(root, pty)
     const terminalId = 'replacement-prompt'
     const worktreeId = v.parse(worktreeIdSchema, registrations.get(root))
     const routes = service.routes(auth())
@@ -1752,6 +1758,30 @@ function recordingLease() {
     markUnknown: async () => {},
   }
   return lease
+}
+
+function serviceWithHeldReplacement(root: string, pty: ReturnType<typeof createFakePtyFactory>) {
+  const { engine } = requiredFixture(root)
+  const activating = Promise.withResolvers<void>()
+  const activate = Promise.withResolvers<void>()
+  const service = testService(root, {
+    ptyFactory: pty.factory,
+    lifecycle: {
+      begin: async (id, key) => {
+        const lease = await engine.beginTerminalLease(id, key)
+        if (pty.ptys.length === 0) return lease
+        return {
+          ...lease,
+          activate: async () => {
+            activating.resolve()
+            await activate.promise
+            await lease.activate()
+          },
+        }
+      },
+    },
+  })
+  return { service, activating, activate }
 }
 
 function testService(
