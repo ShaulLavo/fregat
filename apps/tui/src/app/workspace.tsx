@@ -11,7 +11,7 @@ import { parsePickerPathInput } from '@workspace/client-core/files/path-input'
 import { createTuiError } from '@/host/utils/structured-errors'
 import { connectionFailure } from '@/connection/utils/failure'
 import { Toast } from '@/components/toast'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { commandById, type CommandId } from '@workspace/client-core/commands/catalog'
 
 import { useCommands } from '@/commands/hooks/use-commands'
@@ -56,6 +56,7 @@ export function Workspace({
     const initial = history.getSnapshot().current
     return initial.kind === 'settings' ? initial.query : ''
   })
+  const [settingsFocusRequest, requestSettingsFocus] = useState(0)
   const [fileFailure, setFileFailure] = useState<string | null>(null)
   const search = useRef(settingsQuery)
   const navigationRequest = useRef(0)
@@ -82,15 +83,31 @@ export function Workspace({
   const networkOverlay = overlay?.kind === 'address' || overlay?.kind === 'copy-address'
   const networkView = navigation.current.kind === 'files'
   useThemeCommands(state.owner, live)
+  const settingsShown = navigation.current.kind === 'settings'
+  const { focus } = commands
+  useEffect(() => {
+    if (!settingsShown || settingsFocusRequest === 0) return
+    const { token } = focus.request({
+      kind: 'match',
+      matches: (target) => target.screen === 'settings' && target.widgetId === 'settings-search',
+    })
+    return () => focus.cancelRequest(token)
+  }, [settingsShown, settingsFocusRequest, focus])
+  function openSettings(query?: string) {
+    const nextQuery = query ?? search.current
+    navigationRequest.current += 1
+    search.current = nextQuery
+    setSettingsQuery(nextQuery)
+    history.visit({ kind: 'settings', query: nextQuery })
+    setOverlay(null)
+    restore.current = undefined
+    requestSettingsFocus((request) => request + 1)
+  }
+  const openOfflineSettings = useEffectEvent(() => openSettings())
+  useEffect(() => {
+    if (!live && (networkOverlay || networkView)) openOfflineSettings()
+  }, [live, networkOverlay, networkView])
   useLayoutEffect(() => {
-    if (!live && (networkOverlay || networkView)) {
-      navigationRequest.current += 1
-      restore.current = overlay?.origin ?? null
-      history.visit({ kind: 'settings', query: search.current })
-      // oxlint-disable-next-line oxc-react-compiler/set-state-in-effect -- Close network surfaces before restoring cached-settings focus.
-      setOverlay(null)
-      return
-    }
     if (overlay?.kind === 'commands') return
     if (!overlay && restore.current !== undefined) {
       commands.focus.restore(restore.current)
@@ -100,7 +117,7 @@ export function Workspace({
     pendingCommand.current = null
     if (pending)
       void commands.bus.capture('palette', pending.origin).dispatch(pending.id).completion
-  }, [overlay, networkOverlay, networkView, live, commands, history])
+  }, [overlay, commands])
   function show(kind: DialogKind, origin: FocusToken | null, query?: string) {
     setOverlay({
       kind,
@@ -141,19 +158,6 @@ export function Workspace({
     if (!active) return false
     setOverlay(null)
     restore.current = active.origin
-  }
-  function openSettings(query?: string) {
-    const nextQuery = query ?? search.current
-    navigationRequest.current += 1
-    search.current = nextQuery
-    setSettingsQuery(nextQuery)
-    history.visit({ kind: 'settings', query: nextQuery })
-    if (currentOverlay.current) {
-      setOverlay(null)
-      restore.current = null
-      return
-    }
-    commands.focus.restore(null)
   }
   function navigate(direction: -1 | 1) {
     navigationRequest.current += 1
@@ -458,7 +462,7 @@ export function Workspace({
             onOpenFile={location.workbenchRoot === undefined ? undefined : openBrowserFile}
           />
         )}
-        {((live && overlay?.kind === 'address') || overlay?.kind === 'copy-address') && (
+        {live && (overlay?.kind === 'address' || overlay?.kind === 'copy-address') && (
           <AddressDialog
             key={overlay.kind}
             session={session}

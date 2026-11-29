@@ -1,8 +1,10 @@
-import type { TerminalConnection } from '@/terminal/state/connection'
+import type { openTerminalConnection, TerminalConnection } from '@/terminal/state/connection'
 import { createTuiError } from '@/host/utils/structured-errors'
 
+const CLEAR_ATTACHED_SCREEN = '\x1b[2J\x1b[H'
+
 export type AttachTerminalRequest = {
-  readonly open: () => TerminalConnection
+  readonly open: (output: Parameters<typeof openTerminalConnection>[2]) => TerminalConnection
   readonly signal: AbortSignal
 }
 
@@ -29,15 +31,18 @@ export async function runTerminalAttach(
   host: AttachHost = { input: process.stdin, output: process.stdout },
 ) {
   request.signal.throwIfAborted()
-  const connection = request.open()
+  const connection = request.open({
+    signal: request.signal,
+    onOutput: (data) => host.output.write(data),
+    onClear: () => host.output.write(CLEAR_ATTACHED_SCREEN),
+    requestRender: () => connection.markRendered(),
+  })
   const complete = Promise.withResolvers<void>()
   const wasRaw = host.input.isRaw ?? false
   const decoder = createDetachDecoder(connection.send, complete.resolve)
-  const output = connection.observeOutput((data) => host.output.write(data))
   const resize = () => connection.resize(host.output.columns || 80, host.output.rows || 24)
   const state = connection.subscribe(() => {
     const current = connection.getSnapshot()
-    if (current.kind === 'ready') return resize()
     if (current.kind === 'exited' || current.kind === 'closed') return complete.resolve()
     if (current.kind === 'failed')
       complete.reject(createTuiError(current.message, 'Reconnect to the terminal.'))
@@ -48,7 +53,7 @@ export async function runTerminalAttach(
   host.input.on('data', decoder)
   try {
     // The renderer has released the host. The inner application negotiates its own modes.
-    host.output.write('\x1b[?1049h\x1b[2J\x1b[H')
+    host.output.write(`\x1b[?1049h${CLEAR_ATTACHED_SCREEN}`)
     host.input.setRawMode(true)
     host.input.resume()
     resize()
@@ -58,7 +63,6 @@ export async function runTerminalAttach(
     host.input.off('data', decoder)
     host.output.off('resize', resize)
     request.signal.removeEventListener('abort', abort)
-    output()
     state()
     try {
       connection.close()

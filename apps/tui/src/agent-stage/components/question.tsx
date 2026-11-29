@@ -47,6 +47,7 @@ export function Question({
     area: 'chat',
     textEntry: question?.answerKind === 'text' || other,
     enabled: enabled && !busy,
+    autoFocus: true,
   })
   function next() {
     if (!question || !resolveUserInputAnswer(question, draftRef.current[question.id])) return
