@@ -63,6 +63,26 @@ export async function assertManagedPath(runner: GitRepositoryRunner, absolutePat
 }
 
 export async function verifyWorktreeAdministration(runner: GitRepositoryRunner, checkout: string) {
+  const location = await readWorktreeAdministrationLink(runner, checkout)
+  if (!(await hasWorktreeCommonDirectory(location)))
+    throw gitWorktreeErrors.WORKTREE_IDENTITY_MISMATCH({
+      internal: { check: 'missing-commondir' },
+    })
+  const observed = await gitCommonDirectory({
+    rootAbsolutePath: checkout,
+    run: (args) => runner.run(['-C', checkout].concat(args)),
+  })
+  if (observed !== location.repository)
+    throw gitWorktreeErrors.WORKTREE_IDENTITY_MISMATCH({
+      internal: { check: 'observed-common-dir' },
+    })
+  return location
+}
+
+export async function readWorktreeAdministrationLink(
+  runner: GitRepositoryRunner,
+  checkout: string,
+) {
   const common = await gitCommonDirectory(runner)
   const pointer = path.join(checkout, '.git')
   const pointerStat = await lstat(pointer)
@@ -83,34 +103,40 @@ export async function verifyWorktreeAdministration(runner: GitRepositoryRunner, 
     })
   const admin = path.resolve(checkout, match[1])
   const relative = relativeInsideRoot(path.join(common, 'worktrees'), admin)
-  if (!relative || relative.includes('/') || (await realpath(admin)) !== admin)
+  if (
+    !relative ||
+    relative.includes('/') ||
+    !(await maybeStat(admin))?.isDirectory() ||
+    (await realpath(admin)) !== admin
+  )
     throw gitWorktreeErrors.WORKTREE_IDENTITY_MISMATCH({
       internal: { check: 'admin-inside-common', relative: relative ?? null },
     })
-  const backlink = await readFile(path.join(admin, 'gitdir'), 'utf8')
-  const adminCommon = await readFile(path.join(admin, 'commondir'), 'utf8')
-  if (
-    path.resolve(admin, backlink.trimEnd()) !== pointer ||
-    (await realpath(path.resolve(admin, adminCommon.trim()))) !== common
-  ) {
+  if ((await worktreeBacklink(admin)) !== pointer)
     throw gitWorktreeErrors.WORKTREE_IDENTITY_MISMATCH({
-      internal: {
-        check: 'admin-backlink',
-        backlinkMatches: path.resolve(admin, backlink.trimEnd()) === pointer,
-        commonMatches: (await realpath(path.resolve(admin, adminCommon.trim()))) === common,
-      },
+      internal: { check: 'admin-backlink' },
     })
-  }
-  const observed = await gitCommonDirectory({
-    rootAbsolutePath: checkout,
-    run: (args) => runner.run(['-C', checkout].concat(args)),
-  })
-  if (observed !== common) {
-    throw gitWorktreeErrors.WORKTREE_IDENTITY_MISMATCH({
-      internal: { check: 'observed-common-dir' },
-    })
-  }
   return { repository: common, administration: admin }
+}
+
+export type WorktreeAdministrationLink = Awaited<ReturnType<typeof readWorktreeAdministrationLink>>
+
+export async function hasWorktreeCommonDirectory({
+  repository,
+  administration,
+}: WorktreeAdministrationLink) {
+  const commonPath = path.join(administration, 'commondir')
+  const entry = await maybeStat(commonPath)
+  if (!entry) return false
+  if (
+    !entry.isFile() ||
+    (await realpath(path.resolve(administration, (await readFile(commonPath, 'utf8')).trim()))) !==
+      repository
+  )
+    throw gitWorktreeErrors.WORKTREE_IDENTITY_MISMATCH({
+      internal: { check: 'admin-commondir' },
+    })
+  return true
 }
 
 export async function hasWorktreeAdministration(runner: GitRepositoryRunner, checkout: string) {
@@ -133,15 +159,23 @@ export async function hasWorktreeAdministration(runner: GitRepositoryRunner, che
   }
   const entries = await readdir(root, { withFileTypes: true })
   for (const entry of entries) {
-    if (!entry.isDirectory())
-      throw gitWorktreeErrors.WORKTREE_IDENTITY_MISMATCH({
-        internal: { check: 'admin-entry', entryName: entry.name },
-      })
+    if (!entry.isDirectory()) continue
     const admin = path.join(root, entry.name)
-    const pointer = await readFile(path.join(admin, 'gitdir'), 'utf8')
-    if (path.resolve(admin, pointer.trimEnd()) === path.join(checkout, '.git')) return true
+    if ((await worktreeBacklink(admin)) === path.join(checkout, '.git')) return true
   }
   return false
+}
+
+async function worktreeBacklink(admin: string) {
+  const backlink = path.join(admin, 'gitdir')
+  if (!(await maybeStat(backlink))?.isFile()) return null
+  try {
+    const pointer = (await readFile(backlink, 'utf8')).trimEnd()
+    return pointer ? path.resolve(admin, pointer) : null
+  } catch (error) {
+    if (nodeErrorCode(error) === 'ENOENT') return null
+    throw error
+  }
 }
 
 export async function maybeStat(target: string) {

@@ -1,4 +1,16 @@
-import { chmod, mkdir, readFile, rm, symlink, unlink, writeFile } from 'node:fs/promises'
+import {
+  chmod,
+  cp,
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  symlink,
+  unlink,
+  writeFile,
+} from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
@@ -10,6 +22,8 @@ import {
 import { runGit } from '../../testing/git'
 import { gitWorktreeCreateBodySchema } from '../contracts'
 import { gitWorktreeErrors } from '../utils/worktree-errors'
+import { provisioningLock } from '../utils/worktree-identity'
+import { CheckoutReservations } from '../utils/worktree-reservation'
 import * as v from 'valibot'
 
 const fixtures: Awaited<ReturnType<typeof gitWorktreeFixture>>[] = []
@@ -22,7 +36,115 @@ async function fixtureRepo() {
   return fixture
 }
 
+async function interruptedRegistration(
+  fixture: Awaited<ReturnType<typeof fixtureRepo>>,
+  boundary: 'admin directory' | 'commondir' | 'HEAD',
+) {
+  const prepared = await fixture.worktrees.prepareCreate({
+    path: fixture.root,
+    worktreeId: worktreeA,
+  })
+  const reservation = await new CheckoutReservations(
+    prepared.absolutePath,
+    prepared.worktreeId,
+  ).reserve()
+  const admin = path.join(fixture.root, '.git', 'worktrees', worktreeA)
+  if (boundary === 'admin directory') {
+    await runGit(fixture.root, ['branch', prepared.branch, prepared.baseCommit])
+    await mkdir(admin, { recursive: true })
+    return { prepared, admin }
+  }
+  await runGit(fixture.root, [
+    'worktree',
+    'add',
+    '--no-checkout',
+    '--lock',
+    '--reason',
+    provisioningLock(reservation.token),
+    '-b',
+    prepared.branch,
+    prepared.absolutePath,
+    prepared.baseCommit,
+  ])
+  await unlink(path.join(admin, 'HEAD'))
+  await rm(path.join(admin, 'logs'), { recursive: true, force: true })
+  if (boundary === 'commondir') {
+    await unlink(path.join(admin, 'commondir'))
+    await rm(path.join(admin, 'refs'), { recursive: true, force: true })
+  }
+  return { prepared, admin }
+}
+
 describe('worktree provisioning', () => {
+  it.each(['admin directory', 'commondir', 'HEAD'] as const)(
+    'resumes after interruption before %s and allows unrelated creation',
+    async (boundary) => {
+      const fixture = await fixtureRepo()
+      const { prepared, admin } = await interruptedRegistration(fixture, boundary)
+      const before = (await stat(prepared.absolutePath)).ino
+      await expect(
+        fixture.worktrees.previewRemoval({
+          path: fixture.root,
+          worktreeId: worktreeA,
+          worktreePath: prepared.absolutePath,
+          registrationGeneration: 0,
+          evidence: null,
+        }),
+      ).rejects.toThrow()
+      const second = await provisionWorktree(fixture, worktreeB)
+      expect(await readFile(path.join(second.worktree.absolutePath, 'tracked.txt'), 'utf8')).toBe(
+        'one\n',
+      )
+      const edit = 'preserve this checkout edit\n'
+      if (boundary !== 'admin directory')
+        await writeFile(path.join(prepared.absolutePath, 'tracked.txt'), edit)
+      const resumed = await fixture.worktrees.create({ ...prepared, path: fixture.root })
+      expect(resumed.worktree).toMatchObject({
+        branch: prepared.branch,
+        commit: prepared.baseCommit,
+        locked: false,
+      })
+      expect((await stat(prepared.absolutePath)).ino).toBe(before)
+      expect((await runGit(prepared.absolutePath, ['rev-parse', 'HEAD'])).stdout.trim()).toBe(
+        prepared.baseCommit,
+      )
+      expect(await readFile(path.join(prepared.absolutePath, 'tracked.txt'), 'utf8')).toBe(
+        boundary === 'admin directory' ? 'one\n' : edit,
+      )
+      if (boundary === 'admin directory') expect(await readdir(admin)).toEqual([])
+    },
+  )
+
+  it.each(['replacement', 'other lock', 'other backlink'] as const)(
+    'leaves incomplete administration untouched with %s',
+    async (kind) => {
+      const fixture = await fixtureRepo()
+      const { prepared, admin } = await interruptedRegistration(fixture, 'commondir')
+      if (kind === 'replacement') {
+        const original = path.join(fixture.root, '.git', 'original')
+        await rename(prepared.absolutePath, original)
+        await cp(original, prepared.absolutePath, { recursive: true })
+      }
+      if (kind === 'other lock') await writeFile(path.join(admin, 'locked'), 'independent lock\n')
+      if (kind === 'other backlink')
+        await writeFile(path.join(admin, 'gitdir'), path.join(fixture.root, 'other', '.git'))
+      const edit = path.join(prepared.absolutePath, 'untouched.txt')
+      await writeFile(edit, 'user data\n')
+      const before = await readdir(admin)
+      const gitdir = path.join(admin, 'gitdir')
+      const locked = path.join(admin, 'locked')
+      const backlink = await readFile(gitdir, 'utf8')
+      const lock = await readFile(locked, 'utf8')
+      await expect(
+        fixture.worktrees.create({ ...prepared, path: fixture.root }),
+      ).rejects.toMatchObject({ code: gitWorktreeErrors.WORKTREE_IDENTITY_MISMATCH.code })
+      expect(await readdir(admin)).toEqual(before)
+      expect(await readFile(gitdir, 'utf8')).toBe(backlink)
+      expect(await readFile(locked, 'utf8')).toBe(lock)
+      expect(await readFile(edit, 'utf8')).toBe('user data\n')
+    },
+  )
+
   it('reads attached and detached metadata when a tag shares the branch name', async () => {
     const fixture = await fixtureRepo()
     await runGit(fixture.root, ['tag', 'main'])

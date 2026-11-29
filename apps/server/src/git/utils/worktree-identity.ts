@@ -69,7 +69,7 @@ export async function unlockCreatedCheckout(
   return true
 }
 
-async function ownsProvisioningLock(administration: string, token: string) {
+export async function ownsProvisioningLock(administration: string, token: string) {
   const lock = path.join(administration, 'locked')
   return (
     (await maybeStat(lock))?.isFile() === true &&

@@ -39,6 +39,7 @@ import {
   unlockCreatedCheckout,
 } from './utils/worktree-identity'
 import { CheckoutReservations, type CheckoutReservation } from './utils/worktree-reservation'
+import { admitCheckout, finishPartialRegistration } from './utils/worktree-admission'
 import { gitCommonDirectory, withGitRepositoryLane } from './repository-lane'
 import { parseWorktreeList } from './worktree-list'
 import { trackRemoteBranch } from './pull-request'
@@ -233,19 +234,37 @@ export class GitWorktreeService {
     const absolutePath = await managedWorktreePath(runner, body.worktreeId)
     await assertManagedPath(runner, absolutePath)
     await this.assertRefExists(runner, body.baseCommit)
-    const existing = (await this.worktrees(runner)).find(
-      (entry) => entry.absolutePath === absolutePath,
-    )
-    if (existing) this.verifyCreated(existing, body)
+    const entries = await this.worktrees(runner)
+    const matches = entries.filter((entry) => entry.absolutePath === absolutePath)
+    const existing = matches[0]
+    if (matches.length > 1) throw checkoutAdmissionError(body, 'duplicate-backlinks')
     const reservations = new CheckoutReservations(absolutePath, body.worktreeId)
-    const marked = existing && (await readManagedCheckout(runner, absolutePath))
-    if (marked && marked.worktreeId !== body.worktreeId)
-      throw gitWorktreeErrors.WORKTREE_IDENTITY_MISMATCH({
-        internal: { at: 'resume-create', reason: 'worktree-id', worktreeId: body.worktreeId },
-      })
-    if (existing && marked) return this.finishCreate(runner, existing, marked, reservations, false)
-    const reservation = await reservations.reserve()
-    const worktree = existing ?? (await this.addCheckout(runner, absolutePath, body, reservation))
+    const admission = await admitCheckout(runner, absolutePath, existing, reservations)
+    if (admission.kind === 'unknown') throw checkoutAdmissionError(body, 'unknown-administration')
+    if (admission.kind === 'complete') {
+      if (!existing) throw checkoutAdmissionError(body, 'unlisted-administration')
+      this.verifyCreated(existing, body)
+      const marked = await readManagedCheckout(runner, absolutePath)
+      if (marked && marked.worktreeId !== body.worktreeId)
+        throw checkoutAdmissionError(body, 'worktree-id')
+      if (marked) return this.finishCreate(runner, existing, marked, reservations, false)
+    }
+    const reservation =
+      admission.kind === 'proven-partial' ? admission.reservation : await reservations.reserve()
+    if (admission.kind === 'proven-partial') {
+      if (
+        entries.some((entry) => entry.absolutePath !== absolutePath && entry.branch === body.branch)
+      )
+        throw checkoutAdmissionError(body, 'branch-in-use')
+      await this.createBranch(runner, body)
+      await finishPartialRegistration(runner, absolutePath, admission, body.branch)
+    }
+    if (admission.kind === 'unregistered')
+      await this.addCheckout(runner, absolutePath, body, reservation)
+    const worktree =
+      admission.kind === 'complete' && existing
+        ? existing
+        : await this.findCreatedCheckout(runner, absolutePath, body.worktreeId)
     this.verifyCreated(worktree, body)
     const identity = await finishCheckoutIdentity(
       runner,
@@ -253,7 +272,13 @@ export class GitWorktreeService {
       body.worktreeId,
       reservation,
     )
-    return this.finishCreate(runner, worktree, identity, reservations, !existing)
+    return this.finishCreate(
+      runner,
+      worktree,
+      identity,
+      reservations,
+      admission.kind === 'unregistered',
+    )
   }
 
   private async finishCreate(
@@ -299,13 +324,20 @@ export class GitWorktreeService {
       ],
       { env: { GIT_INDEX_FILE: reservation.index } },
     )
+  }
+
+  private async findCreatedCheckout(
+    runner: GitRepositoryRunner,
+    absolutePath: string,
+    worktreeId: GitWorktreeCreateBody['worktreeId'],
+  ) {
     const worktree = (await this.worktrees(runner)).find(
       (entry) => entry.absolutePath === absolutePath,
     )
     if (!worktree)
       throw gitWorktreeErrors.WORKTREE_NOT_FOUND({
         path: absolutePath,
-        internal: { at: 'create', reason: 'absent-after-add', worktreeId: body.worktreeId },
+        internal: { at: 'create', reason: 'absent-after-add', worktreeId },
       })
     return worktree
   }
@@ -580,6 +612,12 @@ export class GitWorktreeService {
 
     return result.exitCode === 0
   }
+}
+
+function checkoutAdmissionError(body: GitWorktreeCreateBody, reason: string) {
+  return gitWorktreeErrors.WORKTREE_IDENTITY_MISMATCH({
+    internal: { at: 'resume-create', reason, worktreeId: body.worktreeId },
+  })
 }
 
 function recordWorktreeOperation(

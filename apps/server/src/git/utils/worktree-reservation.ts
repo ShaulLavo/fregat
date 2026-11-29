@@ -47,6 +47,12 @@ export class CheckoutReservations {
     return this.withIndex(claim)
   }
 
+  async forExistingDirectory() {
+    const held = await this.read()
+    if (!held || (await checkoutDirectoryIdentity(this.checkout)) !== held.directory) return null
+    return this.withIndex(held)
+  }
+
   async release(token: string) {
     const held = await this.read()
     if (!held || held.token !== token) return
