@@ -1,4 +1,4 @@
-import { readFile, stat } from 'node:fs/promises'
+import { mkdir, readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, expect, test } from 'vitest'
 import { closeTestApps } from '../../../test/server'
@@ -15,9 +15,32 @@ afterEach(async () => {
   await closeTestApps()
 })
 
-test.each(['id-derived', 'legacy'] as const)(
+test('startup leaves an independently created checkout inside the managed root alone', async () => {
+  const fixture = await worktreeLifecycleFixture()
+  fixtures.push(fixture)
+  const stopped = await stopLifecycleEffects(fixture)
+  try {
+    const prepared = await stopped.git.prepareCreate({
+      path: fixture.root,
+      worktreeId: lifecycleWorktreeId,
+    })
+    await mkdir(path.dirname(prepared.absolutePath), { recursive: true })
+    await runGit(fixture.root, ['worktree', 'add', '-b', prepared.branch, prepared.absolutePath])
+    await fixture.restart()
+    expect(
+      (await fixture.engine.shellSnapshot()).worktrees.map((row) => row.canonicalPath),
+    ).not.toContain(prepared.absolutePath)
+    expect(await readFile(path.join(prepared.absolutePath, 'tracked.txt'), 'utf8')).toBe(
+      'initial\n',
+    )
+  } finally {
+    await stopped.engine.close()
+  }
+})
+
+test.each(['original', 'moved'] as const)(
   'startup exposes %s unprojected checkout and requires adoption before cleanup',
-  async (pathKind) => {
+  async (location) => {
     const fixture = await worktreeLifecycleFixture()
     fixtures.push(fixture)
     const stopped = await stopLifecycleEffects(fixture)
@@ -27,10 +50,10 @@ test.each(['id-derived', 'legacy'] as const)(
     })
     await stopped.git.create({ ...prepared, path: fixture.root })
     const target =
-      pathKind === 'legacy'
-        ? path.join(path.dirname(prepared.absolutePath), 'legacy-checkout')
+      location === 'moved'
+        ? path.join(path.dirname(prepared.absolutePath), 'moved-checkout')
         : prepared.absolutePath
-    if (pathKind === 'legacy')
+    if (location === 'moved')
       await runGit(fixture.root, ['worktree', 'move', prepared.absolutePath, target], {
         cwdMode: 'option',
       })
@@ -41,7 +64,16 @@ test.each(['id-derived', 'legacy'] as const)(
     )
     expect(orphan).toMatchObject({
       ownership: 'unclaimed',
-      lifecycle: { state: 'orphaned', pathKind },
+      id: prepared.worktreeId,
+      lifecycle: { state: 'orphaned' },
+      checkout: {
+        kind: 'managed',
+        evidence: {
+          worktreeId: prepared.worktreeId,
+          canonicalPath: target,
+          registrationGeneration: 0,
+        },
+      },
     })
     if (!orphan) throw new TypeError('Missing orphan')
     await expect(

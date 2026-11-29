@@ -1016,14 +1016,23 @@ export class GitService {
   }
 
   /** Makes the checked-out branch track `remote/branch`, so its pushes and pull request follow it. */
-  async trackRemoteBranch(input: { path: string; remote: string; branch: string }) {
+  async trackRemoteBranch(input: {
+    path: string
+    remote: string
+    branch: string
+    localBranch: string
+  }) {
     recordGitServiceOperation('track_remote_branch', input.path)
     const repository = await this.requiredRepositoryLocation(input.path)
     const root = repository.rootAbsolutePath
     await this.git(root, ['fetch', '--', input.remote, input.branch])
-    await this.git(root, ['branch', `--set-upstream-to=${input.remote}/${input.branch}`])
-    const local = (await this.git(root, ['symbolic-ref', '--short', 'HEAD'])).stdout.trim()
-    await this.git(root, ['config', `branch.${local}.${PUSH_TO_UPSTREAM_KEY}`, 'true'])
+    await this.git(root, [
+      'branch',
+      `--set-upstream-to=${input.remote}/${input.branch}`,
+      '--',
+      input.localBranch,
+    ])
+    await this.git(root, ['config', `branch.${input.localBranch}.${PUSH_TO_UPSTREAM_KEY}`, 'true'])
   }
 
   private async upstreamRef(cwd: string) {

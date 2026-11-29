@@ -24,9 +24,16 @@ export function applyWorktreeEvent(database: PlatformDatabase, event: Orchestrat
     case 'worktree.orphan-registered':
       orphan(database, event)
       return true
+    case 'worktree.checkout-bound':
+      update(database, event.payload.worktreeId, {
+        checkoutJson: JSON.stringify({ kind: 'managed', evidence: event.payload.evidence }),
+        updatedAt: event.payload.updatedAt,
+      })
+      return true
     case 'worktree.created':
       update(database, event.payload.worktreeId, {
         headCommit: event.payload.headCommit,
+        pullRequestOriginJson: null,
         updatedAt: event.payload.updatedAt,
         ...lifecycleFields({ state: 'ready' }),
       })
@@ -89,6 +96,8 @@ export function applyWorktreeEvent(database: PlatformDatabase, event: Orchestrat
     case 'worktree.released':
       update(database, event.payload.worktreeId, {
         ownership: 'external',
+        checkoutJson: JSON.stringify({ kind: 'external' }),
+        pullRequestOriginJson: null,
         baseBranch: null,
         updatedAt: event.payload.updatedAt,
       })
@@ -143,10 +152,13 @@ function provision(
   const row = {
     ...payload,
     ...(payload.setup ? { setupJson: JSON.stringify(payload.setup) } : {}),
+    pullRequestOriginJson: payload.pullRequestOrigin
+      ? JSON.stringify(payload.pullRequestOrigin)
+      : null,
     registrationGeneration: 0,
     kind: 'linked' as const,
     ownership: 'platform' as const,
-    pathKind: 'id-derived' as const,
+    checkoutJson: JSON.stringify({ kind: 'managed', evidence: null }),
     ...lifecycleFields({
       state: 'provisioning',
       operationId: payload.operationId,
@@ -182,10 +194,10 @@ function orphan(
     .insert(projectionWorktrees)
     .values({
       ...payload,
-      registrationGeneration: 0,
+      checkoutJson: JSON.stringify({ kind: 'managed', evidence: payload.evidence }),
       kind: 'linked',
       ownership: 'unclaimed',
-      ...lifecycleFields({ state: 'orphaned', reason: payload.reason, pathKind: payload.pathKind }),
+      ...lifecycleFields({ state: 'orphaned', reason: payload.reason }),
     })
     .run()
 }

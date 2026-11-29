@@ -74,13 +74,6 @@ export const sessionDomainErrors = defineErrorCatalog('orchestration', {
     why: 'A pull request session starts from a checkout of the repository the pull request is in.',
     fix: 'Open that repository as a project and start the session there.',
   },
-  PULL_REQUEST_WORKTREE_FAILED: {
-    status: 409,
-    message: ({ number }: { number: number }) =>
-      `The worktree for pull request #${number} could not be created.`,
-    why: 'The session started, but its worktree could not be created. The session shows why.',
-    fix: 'Open the session and try creating its worktree again.',
-  },
   AUTO_SETTLE_STALE: {
     status: 409,
     message: ({ sessionId }: { sessionId: string }) =>

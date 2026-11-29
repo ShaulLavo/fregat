@@ -1,6 +1,7 @@
 import { useMutation } from '@tanstack/react-query'
 import {
   sessionIdSchema,
+  type CommandId,
   type EnvironmentId,
   type ModelSelection,
   type WorktreeId,
@@ -16,18 +17,25 @@ import { getNavigation } from '@/state/navigation-binding'
 export function useStartPullRequestSessionMutation() {
   return useMutation({
     mutationFn: (input: {
+      commandId: CommandId
       environmentId: EnvironmentId
       worktreeId: WorktreeId
       reference: string
       modelSelection: ModelSelection
+      signal: AbortSignal
     }) => startPullRequestSession(input),
     mutationKey: chatModeMutationKeys.pullRequestSession(),
-    onError: (error) => notifyChatCommandError(error, 'Could not start from the pull request'),
-    onSuccess: (result, input) =>
-      getNavigation().openChat({
+    onError: (error, input) => {
+      if (!input.signal.aborted)
+        notifyChatCommandError(error, 'Could not start from the pull request')
+    },
+    onSuccess: (result, input) => {
+      if (input.signal.aborted) return
+      return getNavigation().openChat({
         environmentId: input.environmentId,
         sessionId: v.parse(sessionIdSchema, result.sessionId),
         surface: 'main',
-      }),
+      })
+    },
   })
 }

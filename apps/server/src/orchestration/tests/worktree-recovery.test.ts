@@ -1,4 +1,4 @@
-import { stat, writeFile } from 'node:fs/promises'
+import { readFile, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import * as v from 'valibot'
 import { orchestrationCommandSchema } from '@workspace/contracts'
@@ -110,13 +110,17 @@ test.each(['accepted', 'removed'] as const)(
         commandId: 'cleanup-crash',
       }),
     )
-    if (window === 'removed')
+    if (window === 'removed') {
+      if (worktree.checkout.kind !== 'managed') throw new TypeError('Expected managed checkout')
       await stopped.git.remove({
         path: fixture.root,
         worktreeId: lifecycleWorktreeId,
         worktreePath: worktree.canonicalPath,
+        registrationGeneration: worktree.registrationGeneration,
+        evidence: worktree.checkout.evidence,
         mode: 'safe',
       })
+    }
     await stopped.engine.close()
     await fixture.restart()
     expect(
@@ -158,4 +162,38 @@ test('force recovery rechecks ignored content changed after durable authorizatio
     (await fixture.engine.readModelSnapshot()).worktrees.get(lifecycleWorktreeId)?.lifecycle,
   ).toMatchObject({ state: 'cleanup-blocked', reason: 'needs-reconfirmation' })
   expect((await stat(worktree.canonicalPath)).isDirectory()).toBe(true)
+})
+
+test('a durable cleanup refuses Git administration reused by a replacement checkout', async () => {
+  const fixture = await worktreeLifecycleFixture()
+  fixtures.push(fixture)
+  const worktree = await fixture.create()
+  await fixture.command({ type: 'session.delete', sessionId: lifecycleSessionId })
+  await fixture.engine.providerRuntimeIdle()
+  const preview = await fixture.engine.worktreeCleanupPreview(worktree.id)
+  const stopped = await stopLifecycleEffects(fixture)
+  try {
+    await stopped.engine.dispatch(
+      v.parse(orchestrationCommandSchema, {
+        type: 'worktree.force-cleanup',
+        worktreeId: worktree.id,
+        commandId: 'cleanup-before-replacement',
+        authorization: preview.authorization,
+      }),
+    )
+    await runGit(fixture.root, ['worktree', 'remove', worktree.canonicalPath])
+    await runGit(fixture.root, [
+      'worktree',
+      'add',
+      worktree.canonicalPath,
+      `worktree/${worktree.id}`,
+    ])
+  } finally {
+    await stopped.engine.close()
+  }
+  await fixture.restart()
+  expect(
+    (await fixture.engine.readModelSnapshot()).worktrees.get(worktree.id)?.lifecycle,
+  ).toMatchObject({ state: 'cleanup-failed', errorCode: 'git.WORKTREE_IDENTITY_MISMATCH' })
+  expect(await readFile(path.join(worktree.canonicalPath, 'tracked.txt'), 'utf8')).toBe('initial\n')
 })

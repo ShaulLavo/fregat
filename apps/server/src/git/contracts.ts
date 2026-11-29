@@ -1,5 +1,10 @@
 import * as v from 'valibot'
-import { GIT_FORGE_KINDS, modelSelectionSchema, worktreeIdSchema } from '@workspace/contracts'
+import {
+  GIT_FORGE_KINDS,
+  managedCheckoutEvidenceSchema,
+  modelSelectionSchema,
+  worktreeIdSchema,
+} from '@workspace/contracts'
 import { booleanQueryValueSchema, pathSchema } from '../fs/contracts'
 
 export const gitPathQuerySchema = v.object({
@@ -168,7 +173,8 @@ export const gitWorktreeCreateBodySchema = v.object({
 export const gitWorktreeTargetSchema = v.object({
   ...gitWorktreeIdentityEntries,
   worktreePath: pathSchema,
-  pathKind: v.optional(v.picklist(['id-derived', 'legacy'])),
+  registrationGeneration: v.pipe(v.number(), v.integer(), v.minValue(0)),
+  evidence: v.nullable(managedCheckoutEvidenceSchema),
 })
 
 export const gitWorktreeRemoveBodySchema = v.variant('mode', [

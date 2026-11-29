@@ -1,7 +1,7 @@
 import { errorMessage, type WorktreeId } from '@workspace/contracts'
 
 /** Dependency installs are slow and healthy; a setup that never exits is not. */
-export const SETUP_TIMEOUT_MS = 30 * 60_000
+const SETUP_TIMEOUT_MS = 30 * 60_000
 const OUTPUT_LINES = 40
 const OUTPUT_DRAIN_MS = 1_000
 const LINE_LENGTH = 400

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, inArray, sql } from 'drizzle-orm'
 import * as v from 'valibot'
 import {
   ORCHESTRATION_REPLAY_MAX_EVENTS,
@@ -156,6 +156,25 @@ export class OrchestrationEventStore {
       .get()
 
     return row?.sequence ?? 0
+  }
+
+  worktreeCreationTransition(worktreeId: string, operationId: string) {
+    const row = this.database
+      .select()
+      .from(orchestrationEvents)
+      .where(
+        and(
+          eq(orchestrationEvents.aggregateKind, 'worktree'),
+          eq(orchestrationEvents.aggregateId, worktreeId),
+          inArray(orchestrationEvents.eventType, ['worktree.created', 'worktree.creation-failed']),
+          sql`json_extract(${orchestrationEvents.payloadJson}, '$.operationId') = ${operationId}`,
+        ),
+      )
+      .get()
+    const event = row ? rowToEvent(row) : null
+    return event?.type === 'worktree.created' || event?.type === 'worktree.creation-failed'
+      ? event
+      : null
   }
 
   /**

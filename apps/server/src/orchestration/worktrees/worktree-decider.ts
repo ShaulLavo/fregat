@@ -6,6 +6,8 @@ import type {
   WorktreeId,
   WorktreeProvisioning,
   WorktreeLifecycle,
+  ManagedCheckoutEvidence,
+  OrchestrationWorktree,
 } from '@workspace/contracts'
 import { jsonEqual } from '@workspace/contracts'
 import { event, one } from '../event-factory'
@@ -147,6 +149,8 @@ export function decideWorktreeLifecycle(
     case 'worktree.create.complete':
     case 'worktree.create.fail':
       return creationResult(command, model, at)
+    case 'worktree.checkout.bind':
+      return bindCheckout(command, model, at)
     case 'worktree.cleanup':
     case 'worktree.force-cleanup':
       return requestCleanup(command, model, at)
@@ -311,6 +315,7 @@ function retryCreation(
     branch: worktree.branch,
     path: worktree.path,
     canonicalPath: worktree.canonicalPath,
+    pullRequestOrigin: worktree.pullRequestOrigin,
     operationId: command.commandId,
     createdAt: worktree.createdAt,
     updatedAt: at,
@@ -324,13 +329,23 @@ function creationResult(
 ) {
   const worktree = requireWorktree(model, command.worktreeId)
   requireOperation(worktree.lifecycle, command, 'provisioning')
-  if (command.type === 'worktree.create.complete')
-    return one(command, at, 'worktree.created', {
+  if (command.type === 'worktree.create.complete') {
+    const created = one(command, at, 'worktree.created', {
       worktreeId: command.worktreeId,
       operationId: command.operationId,
       headCommit: command.headCommit,
       updatedAt: at,
     })
+    if (!worktree.pullRequestOrigin || worktree.lifecycle.state !== 'provisioning') return created
+    return created.concat(
+      event(command, at, 'worktree.pull-request-synced', {
+        worktreeId: worktree.id,
+        branch: worktree.lifecycle.branch,
+        pullRequest: worktree.pullRequestOrigin.association,
+        updatedAt: at,
+      }),
+    )
+  }
   return withBlockedReferences(
     command,
     model,
@@ -341,6 +356,42 @@ function creationResult(
       errorCode: command.errorCode,
       updatedAt: at,
     }),
+  )
+}
+
+function bindCheckout(
+  command: Extract<LifecycleCommand, { type: 'worktree.checkout.bind' }>,
+  model: OrchestrationReadModel,
+  at: string,
+) {
+  const worktree = requireWorktree(model, command.worktreeId)
+  requireOperation(worktree.lifecycle, command, 'provisioning')
+  const { evidence } = command
+  if (
+    worktree.checkout.kind !== 'managed' ||
+    !matchesRegistration(evidence, worktree) ||
+    (worktree.checkout.evidence && !jsonEqual(worktree.checkout.evidence, evidence))
+  )
+    throw worktreeLifecycleErrors.STALE_RESULT({
+      worktreeId: command.worktreeId,
+      internal: { at: command.type, ...worktreeFacts(command, worktree) },
+    })
+  if (worktree.checkout.evidence) return []
+  return one(command, at, 'worktree.checkout-bound', {
+    worktreeId: command.worktreeId,
+    evidence,
+    updatedAt: at,
+  })
+}
+
+function matchesRegistration(
+  evidence: ManagedCheckoutEvidence,
+  worktree: Pick<OrchestrationWorktree, 'id' | 'canonicalPath' | 'registrationGeneration'>,
+) {
+  return (
+    evidence.worktreeId === worktree.id &&
+    evidence.canonicalPath === worktree.canonicalPath &&
+    evidence.registrationGeneration === worktree.registrationGeneration
   )
 }
 
@@ -511,6 +562,11 @@ function registerOrphan(
   at: string,
 ) {
   requireProject(model, command.projectId)
+  if (!matchesRegistration(command.evidence, { ...command, id: command.worktreeId }))
+    throw worktreeLifecycleErrors.INVALID_PREPARATION({
+      worktreeId: command.worktreeId,
+      internal: { at: command.type, reason: 'registration-evidence' },
+    })
   if (model.worktrees.has(command.worktreeId))
     throw worktreeLifecycleErrors.DUPLICATE_ID({
       worktreeId: command.worktreeId,
@@ -533,7 +589,8 @@ function registerOrphan(
     path: command.path,
     branch: command.branch,
     headCommit: command.headCommit,
-    pathKind: command.pathKind,
+    registrationGeneration: command.registrationGeneration,
+    evidence: command.evidence,
     reason: command.reason,
     createdAt: at,
     updatedAt: at,

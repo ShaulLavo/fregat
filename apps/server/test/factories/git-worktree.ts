@@ -32,6 +32,17 @@ export async function provisionWorktree(
   return {
     prepared,
     ...created,
-    target: { path: fixture.root, worktreeId, worktreePath: created.worktree.absolutePath },
+    target: {
+      path: fixture.root,
+      worktreeId,
+      worktreePath: created.worktree.absolutePath,
+      registrationGeneration: 0,
+      evidence: {
+        ...created.identity,
+        worktreeId,
+        canonicalPath: created.worktree.absolutePath,
+        registrationGeneration: 0,
+      },
+    },
   }
 }

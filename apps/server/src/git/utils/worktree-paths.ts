@@ -81,9 +81,9 @@ export async function verifyWorktreeAdministration(runner: GitRepositoryRunner, 
     throw gitWorktreeErrors.WORKTREE_IDENTITY_MISMATCH({
       internal: { check: 'gitdir-line', contentLength: contents.length },
     })
-  const admin = await realpath(path.resolve(checkout, match[1]))
+  const admin = path.resolve(checkout, match[1])
   const relative = relativeInsideRoot(path.join(common, 'worktrees'), admin)
-  if (!relative || relative.includes('/'))
+  if (!relative || relative.includes('/') || (await realpath(admin)) !== admin)
     throw gitWorktreeErrors.WORKTREE_IDENTITY_MISMATCH({
       internal: { check: 'admin-inside-common', relative: relative ?? null },
     })
@@ -110,6 +110,7 @@ export async function verifyWorktreeAdministration(runner: GitRepositoryRunner, 
       internal: { check: 'observed-common-dir' },
     })
   }
+  return { repository: common, administration: admin }
 }
 
 export async function hasWorktreeAdministration(runner: GitRepositoryRunner, checkout: string) {

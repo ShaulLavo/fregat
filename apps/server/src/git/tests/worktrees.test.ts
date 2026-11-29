@@ -306,12 +306,29 @@ describe('guarded worktree removal', () => {
       fixture.worktrees.remove({ ...created.target, worktreePath: outside, mode: 'safe' }),
     ).rejects.toMatchObject({ code: gitWorktreeErrors.WORKTREE_OUTSIDE_REPOSITORY.code })
   })
-  it('requires an explicit legacy target for an adopted basename that differs from its ID', async () => {
+  it('requires matching registration evidence even for the expected path', async () => {
     const fixture = await fixtureRepo()
     const created = await provisionWorktree(fixture)
-    const legacy = { ...created.target, worktreeId: worktreeB, pathKind: 'legacy' as const }
-    expect((await fixture.worktrees.inspect(legacy)).pathExists).toBe(true)
-    expect((await fixture.worktrees.remove({ ...legacy, mode: 'safe' })).worktrees).toHaveLength(1)
+    await expect(
+      fixture.worktrees.previewRemoval({ ...created.target, registrationGeneration: 1 }),
+    ).rejects.toMatchObject({ code: gitWorktreeErrors.WORKTREE_IDENTITY_MISMATCH.code })
+    await expect(
+      fixture.worktrees.remove({ ...created.target, evidence: null, mode: 'safe' }),
+    ).rejects.toMatchObject({ code: gitWorktreeErrors.WORKTREE_IDENTITY_MISMATCH.code })
+    expect(await readFile(path.join(created.target.worktreePath, 'tracked.txt'), 'utf8')).toBe(
+      'one\n',
+    )
+  })
+
+  it('preserves a recreated checkout even when Git reuses the path, branch, and admin name', async () => {
+    const fixture = await fixtureRepo()
+    const { prepared, target } = await provisionWorktree(fixture)
+    await fixture.worktrees.remove({ ...target, mode: 'safe' })
+    await runGit(fixture.root, ['worktree', 'add', target.worktreePath, prepared.branch])
+    await expect(fixture.worktrees.remove({ ...target, mode: 'safe' })).rejects.toMatchObject({
+      code: gitWorktreeErrors.WORKTREE_IDENTITY_MISMATCH.code,
+    })
+    expect(await readFile(path.join(target.worktreePath, 'tracked.txt'), 'utf8')).toBe('one\n')
   })
 
   it('refuses a managed root replaced by a symlink and a target belonging to another repository', async () => {

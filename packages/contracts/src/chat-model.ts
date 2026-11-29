@@ -244,7 +244,7 @@ export const worktreeRegistrationEntries = {
     'baseCommit',
     'headCommit',
     'metadataVersion',
-    'pathKind',
+    'checkout',
     'activeTerminalCount',
     'terminalOwnershipUnknown',
     'externalDriverUnverified',

@@ -12,6 +12,24 @@ const count = v.pipe(v.number(), v.integer(), v.minValue(0))
 const operation = { operationId: commandIdSchema }
 const target = { commandId: commandIdSchema, worktreeId: worktreeIdSchema }
 
+export const managedCheckoutIdentitySchema = v.object({
+  repository: text,
+  administration: text,
+  token: v.pipe(v.string(), v.uuid()),
+})
+
+export const managedCheckoutEvidenceSchema = v.object({
+  ...managedCheckoutIdentitySchema.entries,
+  worktreeId: worktreeIdSchema,
+  canonicalPath: text,
+  registrationGeneration: count,
+})
+
+export const worktreeCheckoutSchema = v.variant('kind', [
+  v.object({ kind: v.literal('external') }),
+  v.object({ kind: v.literal('managed'), evidence: v.nullable(managedCheckoutEvidenceSchema) }),
+])
+
 export const sessionWorktreeTargetSchema = v.variant('kind', [
   v.strictObject({ kind: v.literal('current'), worktreeId: worktreeIdSchema }),
   v.strictObject({
@@ -48,7 +66,6 @@ export const worktreeLifecycleSchema = v.variant('state', [
   v.object({
     state: v.literal('orphaned'),
     reason: v.picklist(['unprojected-managed-path', 'stale-git-admin']),
-    pathKind: v.picklist(['id-derived', 'legacy']),
   }),
   v.object({ state: v.literal('missing') }),
   v.object({ state: v.literal('retired'), retiredAt: text }),
@@ -114,10 +131,21 @@ export const worktreeCleanupEligibilitySchema = v.object({
   canResolveMissing: v.boolean(),
 })
 
-/**
- * The pull request for a dedicated worktree's branch, as the forge last answered. `unknown` is a
- * failed lookup with nothing known before it; it never stands for "no pull request".
- */
+const foundPullRequestSchema = v.object({
+  status: v.literal('found'),
+  identity: v.optional(
+    v.object({ remoteUrl: text, number: v.pipe(v.number(), v.integer(), v.minValue(1)) }),
+  ),
+  number: v.pipe(v.number(), v.integer(), v.minValue(1)),
+  title: v.string(),
+  url: text,
+  state: v.picklist(['open', 'closed', 'merged']),
+  draft: v.boolean(),
+  /** When it was merged or closed; settlement compares it with the session's last request. */
+  closedAt: v.optional(v.nullable(v.string()), null),
+})
+
+/** The forge's last answer for a worktree branch. `unknown` records a failed lookup. */
 export const worktreePullRequestSchema = v.variant('status', [
   v.object({ status: v.literal('none') }),
   v.object({ status: v.literal('unknown') }),
@@ -125,20 +153,13 @@ export const worktreePullRequestSchema = v.variant('status', [
     status: v.literal('unsupported'),
     support: v.picklist(['cli-missing', 'unauthenticated', 'no-forge']),
   }),
-  v.object({
-    status: v.literal('found'),
-    identity: v.optional(
-      v.object({ remoteUrl: text, number: v.pipe(v.number(), v.integer(), v.minValue(1)) }),
-    ),
-    number: v.pipe(v.number(), v.integer(), v.minValue(1)),
-    title: v.string(),
-    url: text,
-    state: v.picklist(['open', 'closed', 'merged']),
-    draft: v.boolean(),
-    /** When it was merged or closed; settlement compares it with the session's last request. */
-    closedAt: v.optional(v.nullable(v.string()), null),
-  }),
+  foundPullRequestSchema,
 ])
+
+export const worktreePullRequestOriginSchema = v.object({
+  association: foundPullRequestSchema,
+  tracking: v.nullable(v.object({ remote: text, branch: text })),
+})
 
 /**
  * The project's setup script in this worktree. `queued` and `cancelling` are requests the
@@ -163,7 +184,7 @@ export const worktreeLifecycleEntries = {
   baseCommit: v.nullable(text),
   headCommit: v.nullable(text),
   metadataVersion: count,
-  pathKind: v.picklist(['id-derived', 'legacy']),
+  checkout: worktreeCheckoutSchema,
   activeTerminalCount: count,
   terminalOwnershipUnknown: v.boolean(),
   externalDriverUnverified: v.boolean(),
@@ -181,6 +202,7 @@ export const worktreeProvisioningSchema = v.object({
   branch: text,
   path: v.string(),
   canonicalPath: text,
+  pullRequestOrigin: v.optional(worktreePullRequestOriginSchema),
 })
 export const worktreeCleanupPreviewSchema = v.object({
   worktreeId: worktreeIdSchema,
@@ -251,6 +273,12 @@ export const worktreeInternalCommandSchemas = [
     ...operation,
     headCommit: text,
   }),
+  v.object({
+    ...target,
+    ...operation,
+    type: v.literal('worktree.checkout.bind'),
+    evidence: managedCheckoutEvidenceSchema,
+  }),
   v.object({ ...target, type: v.literal('worktree.create.fail'), ...operation, errorCode: text }),
   v.object({ ...cleanupResult, type: v.literal('worktree.cleanup.complete') }),
   v.variant(
@@ -285,7 +313,8 @@ export const worktreeInternalCommandSchemas = [
     canonicalPath: text,
     path: v.string(),
     ...metadata,
-    pathKind: v.picklist(['id-derived', 'legacy']),
+    registrationGeneration: count,
+    evidence: managedCheckoutEvidenceSchema,
     reason: v.picklist(['unprojected-managed-path', 'stale-git-admin']),
   }),
   v.object({ ...worktreeRetainCommandSchema.entries, verified: v.literal(true) }),
@@ -358,6 +387,7 @@ export const WORKTREE_EVENT_PAYLOADS = {
     updatedAt: text,
   }),
   'worktree.created': v.object({ ...changed, ...operation, headCommit: text }),
+  'worktree.checkout-bound': v.object({ ...changed, evidence: managedCheckoutEvidenceSchema }),
   'worktree.creation-failed': v.object({ ...changed, ...operation, errorCode: text }),
   'worktree.cleanup-requested': v.variant('mode', [
     v.object({ ...changed, ...operation, mode: v.literal('safe') }),
@@ -398,7 +428,8 @@ export const WORKTREE_EVENT_PAYLOADS = {
     canonicalPath: text,
     path: v.string(),
     ...metadata,
-    pathKind: v.picklist(['id-derived', 'legacy']),
+    registrationGeneration: v.optional(count, 0),
+    evidence: v.optional(v.nullable(managedCheckoutEvidenceSchema), null),
     reason: v.picklist(['unprojected-managed-path', 'stale-git-admin']),
     createdAt: text,
   }),
@@ -417,6 +448,9 @@ export const WORKTREE_EVENT_PAYLOADS = {
 } as const
 
 export type SessionWorktreeTarget = v.InferOutput<typeof sessionWorktreeTargetSchema>
+export type ManagedCheckoutIdentity = v.InferOutput<typeof managedCheckoutIdentitySchema>
+export type ManagedCheckoutEvidence = v.InferOutput<typeof managedCheckoutEvidenceSchema>
+export type WorktreePullRequestOrigin = v.InferOutput<typeof worktreePullRequestOriginSchema>
 export type WorktreeLifecycle = v.InferOutput<typeof worktreeLifecycleSchema>
 export type WorktreeProvisioning = v.InferOutput<typeof worktreeProvisioningSchema>
 export type WorktreeCleanupEligibility = v.InferOutput<typeof worktreeCleanupEligibilitySchema>

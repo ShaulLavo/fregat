@@ -60,7 +60,12 @@ describe('push', () => {
     await runGit(seed, ['push', 'origin', 'contributor/fix'])
     await runGit(work, ['checkout', '-b', 'pr/7'])
     const service = gitService(work)
-    await service.trackRemoteBranch({ path: work, remote: 'origin', branch: 'contributor/fix' })
+    await service.trackRemoteBranch({
+      path: work,
+      remote: 'origin',
+      branch: 'contributor/fix',
+      localBranch: 'pr/7',
+    })
     await runGit(work, ['reset', '--hard', 'origin/contributor/fix'])
     await commit(work, 'review\n', 'address review')
 
