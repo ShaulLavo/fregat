@@ -32,7 +32,13 @@ import {
   maybeStat,
   worktreeIdForPath,
 } from './utils/worktree-paths'
-import { finishCheckoutIdentity, readManagedCheckout } from './utils/worktree-identity'
+import {
+  finishCheckoutIdentity,
+  provisioningLock,
+  readManagedCheckout,
+  unlockCreatedCheckout,
+} from './utils/worktree-identity'
+import { CheckoutReservations, type CheckoutReservation } from './utils/worktree-reservation'
 import { gitCommonDirectory, withGitRepositoryLane } from './repository-lane'
 import { parseWorktreeList } from './worktree-list'
 import { trackRemoteBranch } from './pull-request'
@@ -230,17 +236,37 @@ export class GitWorktreeService {
     const existing = (await this.worktrees(runner)).find(
       (entry) => entry.absolutePath === absolutePath,
     )
-    const lockReason = `Fregat provisioning ${body.creationKey ?? crypto.randomUUID()}`
-    const worktree = existing ?? (await this.addCheckout(runner, absolutePath, body, lockReason))
+    if (existing) this.verifyCreated(existing, body)
+    const reservations = new CheckoutReservations(absolutePath, body.worktreeId)
+    const marked = existing && (await readManagedCheckout(runner, absolutePath))
+    if (marked && marked.worktreeId !== body.worktreeId)
+      throw gitWorktreeErrors.WORKTREE_IDENTITY_MISMATCH({
+        internal: { at: 'resume-create', reason: 'worktree-id', worktreeId: body.worktreeId },
+      })
+    if (existing && marked) return this.finishCreate(runner, existing, marked, reservations, false)
+    const reservation = await reservations.reserve()
+    const worktree = existing ?? (await this.addCheckout(runner, absolutePath, body, reservation))
     this.verifyCreated(worktree, body)
-    const { identity, unlocked } = await finishCheckoutIdentity(
+    const identity = await finishCheckoutIdentity(
       runner,
       absolutePath,
       body.worktreeId,
-      lockReason,
+      reservation,
     )
+    return this.finishCreate(runner, worktree, identity, reservations, !existing)
+  }
+
+  private async finishCreate(
+    runner: GitRepositoryRunner,
+    worktree: GitWorktree,
+    identity: ManagedCheckoutIdentity,
+    reservations: CheckoutReservations,
+    created: boolean,
+  ) {
+    const unlocked = await unlockCreatedCheckout(runner, worktree.absolutePath, identity)
+    await reservations.release(identity.token)
     return {
-      created: !existing,
+      created,
       worktree: { ...worktree, locked: worktree.locked && !unlocked },
       identity,
     }
@@ -250,28 +276,29 @@ export class GitWorktreeService {
     runner: GitRepositoryRunner,
     absolutePath: string,
     body: GitWorktreeCreateBody,
-    lockReason: string,
+    reservation: CheckoutReservation,
   ) {
-    if (
-      (await maybeStat(absolutePath)) ||
-      (await hasWorktreeAdministration(runner, absolutePath))
-    ) {
+    if (await hasWorktreeAdministration(runner, absolutePath)) {
       throw gitWorktreeErrors.WORKTREE_IDENTITY_MISMATCH({
         internal: { at: 'create', reason: 'path-occupied', worktreeId: body.worktreeId },
       })
     }
     await this.createBranch(runner, body)
-    // Git records this lock before it writes the checkout, so recovery can verify its own add.
-    await runner.run([
-      'worktree',
-      'add',
-      '--lock',
-      '--reason',
-      lockReason,
-      '--',
-      absolutePath,
-      body.branch,
-    ])
+    // An interrupted Git add may leave a lock on its candidate index. The checkout's final
+    // index stays free for recovery to publish after the files are populated.
+    await runner.run(
+      [
+        'worktree',
+        'add',
+        '--lock',
+        '--reason',
+        provisioningLock(reservation.token),
+        '--',
+        absolutePath,
+        body.branch,
+      ],
+      { env: { GIT_INDEX_FILE: reservation.index } },
+    )
     const worktree = (await this.worktrees(runner)).find(
       (entry) => entry.absolutePath === absolutePath,
     )

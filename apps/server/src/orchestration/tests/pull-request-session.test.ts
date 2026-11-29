@@ -440,3 +440,48 @@ test('a foreground setup failure keeps the session and the PR intent for worktre
   )
   expect(await fixture.engine.startPullRequestSession(input, waitForCheckout)).toEqual(failed)
 })
+
+test.each(['during creation', 'after restart'])(
+  'refreshes a stale Open PR with a deleted branch %s',
+  async (window) => {
+    let state = 'OPEN'
+    const observed: string[] = []
+    let removeBranch: (() => Promise<unknown>) | undefined
+    const forge = github(false, () => state)
+    const { fixture, bare } = await withPullRequest({
+      boundaries: {
+        run: async (request) => {
+          const response = await forge(request)
+          if (request.argv[1] !== 'pr' || request.argv[2] !== 'view') return response
+          observed.push(state)
+          if (observed.length !== 1) return response
+          await removeBranch?.()
+          if (window === 'during creation') state = 'MERGED'
+          return response
+        },
+      },
+    })
+    removeBranch = () => runGit(bare, ['update-ref', '-d', 'refs/heads/feature/pr'])
+    const started = await fixture.engine.startPullRequestSession(
+      startInput(fixture),
+      waitForCheckout,
+    )
+    if (window === 'after restart') {
+      expect(started.checkout).toMatchObject({ state: 'creation-failed' })
+      await fixture.restart()
+      state = 'MERGED'
+      await fixture.command({ type: 'worktree.retry', worktreeId: started.worktreeId })
+      await fixture.engine.providerRuntimeIdle()
+    }
+    await fixture.restart()
+    const worktree = (await fixture.engine.readModelSnapshot()).worktrees.get(started.worktreeId)
+    expect(worktree).toMatchObject({
+      lifecycle: { state: 'ready' },
+      pullRequest: { status: 'found', state: 'merged', number: 7 },
+    })
+    expect(observed).toContain('MERGED')
+    expect(await readFile(path.join(worktree?.canonicalPath ?? '', 'greeting.txt'), 'utf8')).toBe(
+      'hello from the pull request\n',
+    )
+  },
+)

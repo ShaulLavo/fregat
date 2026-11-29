@@ -1,7 +1,6 @@
 import { chmod, mkdir, readFile, rm, symlink, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { eventIdSchema } from '@workspace/contracts'
 import {
   gitWorktreeFixture,
   provisionWorktree,
@@ -183,7 +182,6 @@ describe('worktree provisioning', () => {
       fixture.worktrees.create({
         ...prepared,
         path: fixture.root,
-        creationKey: v.parse(eventIdSchema, 'fixture-provisioning-event'),
       }),
     ).rejects.toMatchObject({ code: gitWorktreeErrors.WORKTREE_IDENTITY_MISMATCH.code })
     const checkout = (await fixture.worktrees.entries(fixture.root)).find(

@@ -1,11 +1,18 @@
-import { lstat, readFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import path from 'node:path'
-import { nodeErrorCode, worktreeIdSchema } from '@workspace/contracts'
+import {
+  nodeErrorCode,
+  worktreeIdSchema,
+  type ManagedCheckoutIdentity,
+  type WorktreeId,
+} from '@workspace/contracts'
 import * as v from 'valibot'
 import type { GitRepositoryRunner } from '../service'
 import { writeFileAtomic } from '../../fs/atomic-write'
 import { gitWorktreeErrors } from './worktree-errors'
 import { maybeStat, verifyWorktreeAdministration } from './worktree-paths'
+import { checkoutDirectoryIdentity, type CheckoutReservation } from './worktree-reservation'
+import { finishCheckoutIndex } from './worktree-index'
 
 const markerName = 'fregat-checkout.json'
 const markerSchema = v.object({
@@ -16,55 +23,58 @@ const markerSchema = v.object({
 })
 type Administration = Awaited<ReturnType<typeof verifyWorktreeAdministration>>
 
-async function directoryIdentity(directory: string) {
-  const entry = await lstat(directory, { bigint: true })
-  return `${entry.dev}:${entry.ino}:${entry.birthtimeNs}`
+export function provisioningLock(token: string) {
+  return `Fregat provisioning ${token}`
 }
 
 export async function finishCheckoutIdentity(
   runner: GitRepositoryRunner,
   checkout: string,
-  worktreeId: v.InferOutput<typeof worktreeIdSchema>,
-  lockReason: string,
+  worktreeId: WorktreeId,
+  reservation: CheckoutReservation,
 ) {
   const location = await verifyWorktreeAdministration(runner, checkout)
-  const lock = path.join(location.administration, 'locked')
-  const ownsLock =
-    (await maybeStat(lock))?.isFile() === true &&
-    (await readFile(lock, 'utf8')).trimEnd() === lockReason
-  const marker = await verifiedMarker(location, checkout)
-  if (marker && marker.worktreeId !== worktreeId)
-    throw gitWorktreeErrors.WORKTREE_IDENTITY_MISMATCH({
-      internal: { at: 'resume-create', reason: 'worktree-id', worktreeId },
-    })
+  const admin = await checkoutDirectoryIdentity(location.administration)
   if (
-    !marker &&
-    (!ownsLock || !(await maybeStat(path.join(location.administration, 'index')))?.isFile())
+    !admin ||
+    (await checkoutDirectoryIdentity(checkout)) !== reservation.directory ||
+    !(await ownsProvisioningLock(location.administration, reservation.token))
   )
     throw gitWorktreeErrors.WORKTREE_IDENTITY_MISMATCH({
-      internal: { at: 'resume-create', reason: 'unfinished-or-unowned-checkout', worktreeId },
+      internal: { at: 'finish-checkout', reason: 'invalid-reservation', worktreeId },
     })
-  const identity = marker ?? (await writeMarker(location, checkout, worktreeId))
-  if (ownsLock) await runner.run(['worktree', 'unlock', '--', checkout])
-  return { identity, unlocked: ownsLock }
-}
-
-async function writeMarker(
-  location: Administration,
-  checkout: string,
-  worktreeId: v.InferOutput<typeof worktreeIdSchema>,
-) {
-  const token = crypto.randomUUID()
-  const marker = {
-    worktreeId,
-    token,
-    checkout: await directoryIdentity(checkout),
-    admin: await directoryIdentity(location.administration),
-  }
+  await finishCheckoutIndex(runner, checkout, location.administration, reservation.index)
+  if (
+    (await checkoutDirectoryIdentity(checkout)) !== reservation.directory ||
+    (await checkoutDirectoryIdentity(location.administration)) !== admin
+  )
+    throw gitWorktreeErrors.WORKTREE_IDENTITY_MISMATCH({
+      internal: { at: 'finish-checkout', reason: 'directory-replaced', worktreeId },
+    })
+  const { token } = reservation
+  const marker = { worktreeId, token, checkout: reservation.directory, admin }
   await writeFileAtomic(path.join(location.administration, markerName), JSON.stringify(marker), {
     durability: 'fsync-all',
   })
   return { ...location, token }
+}
+
+export async function unlockCreatedCheckout(
+  runner: GitRepositoryRunner,
+  checkout: string,
+  identity: ManagedCheckoutIdentity,
+) {
+  if (!(await ownsProvisioningLock(identity.administration, identity.token))) return false
+  await runner.run(['worktree', 'unlock', '--', checkout])
+  return true
+}
+
+async function ownsProvisioningLock(administration: string, token: string) {
+  const lock = path.join(administration, 'locked')
+  return (
+    (await maybeStat(lock))?.isFile() === true &&
+    (await readFile(lock, 'utf8')).trimEnd() === provisioningLock(token)
+  )
 }
 
 export async function readManagedCheckout(runner: GitRepositoryRunner, checkout: string) {
@@ -76,8 +86,8 @@ async function verifiedMarker(location: Administration, checkout: string) {
   const marker = await readMarker(markerPath)
   if (!marker) return null
   if (
-    marker.checkout !== (await directoryIdentity(checkout)) ||
-    marker.admin !== (await directoryIdentity(location.administration))
+    marker.checkout !== (await checkoutDirectoryIdentity(checkout)) ||
+    marker.admin !== (await checkoutDirectoryIdentity(location.administration))
   )
     throw gitWorktreeErrors.WORKTREE_IDENTITY_MISMATCH({
       internal: { at: 'managed-marker', reason: 'directory-identity' },

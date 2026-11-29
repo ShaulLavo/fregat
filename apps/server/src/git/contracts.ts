@@ -1,6 +1,5 @@
 import * as v from 'valibot'
 import {
-  eventIdSchema,
   GIT_FORGE_KINDS,
   managedCheckoutEvidenceSchema,
   modelSelectionSchema,
@@ -169,7 +168,6 @@ export const gitWorktreeCreateBodySchema = v.object({
   ...gitWorktreeIdentityEntries,
   baseCommit: gitObjectIdSchema,
   branch: gitRefNameSchema,
-  creationKey: v.optional(eventIdSchema),
 })
 
 export const gitWorktreeTargetSchema = v.object({

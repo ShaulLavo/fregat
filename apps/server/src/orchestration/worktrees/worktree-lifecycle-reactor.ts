@@ -5,7 +5,6 @@ import { lstat } from 'node:fs/promises'
 import {
   commandIdSchema,
   type CommandId,
-  type EventId,
   type OrchestrationCommand,
   type OrchestrationEvent,
   type WorktreeId,
@@ -16,6 +15,7 @@ import {
 } from '@workspace/contracts'
 import { outsideGitRepositoryLane } from '../../git/repository-lane'
 import { GitWorktreeService } from '../../git/worktrees'
+import type { GitService } from '../../git/service'
 import { gitWorktreeErrors } from '../../git/utils/worktree-errors'
 import type { ProviderService } from '../../provider/provider-service'
 import type { TerminalService } from '../../terminal/service'
@@ -33,14 +33,17 @@ import { setupScript } from '../utils/setup-script'
 
 type Cleanup = Extract<OrchestrationWorktree['lifecycle'], { state: 'cleanup-requested' }>
 type Provisioning = Extract<OrchestrationWorktree['lifecycle'], { state: 'provisioning' }>
+type PullRequestState = NonNullable<
+  Extract<OrchestrationCommand, { type: 'worktree.create.complete' }>['pullRequestState']
+>
 
 const SETUP_FAILED = 'worktree.SETUP_FAILED'
 const SETUP_CANCELLED = 'worktree.SETUP_CANCELLED'
 
 type WorktreeLifecycleReactorOptions = {
-  creationKey: (worktreeId: WorktreeId) => EventId | undefined
   paths: WorkspacePaths
   git: GitWorktreeService
+  resolvePullRequest: GitService['resolvePullRequest']
   gate: WorktreeExecutionGate
   provider: () => ProviderService | null
   terminal: TerminalService | undefined
@@ -256,7 +259,8 @@ export class WorktreeLifecycleReactor {
           return null
         },
       )
-      if (created) await this.completeCreation(created.worktree, created.state)
+      if (created)
+        await this.completeCreation(created.worktree, created.state, created.pullRequestState)
     } catch (error) {
       await this.operationFailure(worktreeId, operationId, error)
     }
@@ -302,7 +306,6 @@ export class WorktreeLifecycleReactor {
       worktreeId: worktree.id,
       baseCommit: state.baseCommit,
       branch: state.branch,
-      creationKey: this.options.creationKey(worktree.id),
     })
     await this.options.dispatch({
       type: 'worktree.checkout.bind',
@@ -317,19 +320,43 @@ export class WorktreeLifecycleReactor {
       commandId: commandKey('bind-checkout', worktree.id, state.operationId),
     })
     this.recoveryCreations?.set(worktree.id, result.created ? 'created' : 'adopted')
+    const pullRequestState = await this.trackPullRequest(worktree, state.branch)
+    return {
+      worktree: requireWorktree(this.options.getReadModel(), worktree.id),
+      state,
+      pullRequestState,
+    }
+  }
+
+  private async trackPullRequest(
+    worktree: OrchestrationProjectedWorktree,
+    localBranch: string,
+  ): Promise<PullRequestState | undefined> {
     const pullRequest = worktree.pullRequestOrigin
-    if (pullRequest?.tracking)
-      await this.options.git.trackRemoteBranch({
-        ...pullRequest.tracking,
-        path: worktree.canonicalPath,
-        localBranch: state.branch,
-        allowMissing: pullRequest.association.state !== 'open',
-      })
-    return { worktree: requireWorktree(this.options.getReadModel(), worktree.id), state }
+    if (!pullRequest?.tracking) return
+    const tracking = await this.options.git.trackRemoteBranch({
+      ...pullRequest.tracking,
+      path: worktree.canonicalPath,
+      localBranch,
+    })
+    if (tracking.kind === 'tracked' || pullRequest.association.state !== 'open') return
+    const identity = pullRequest.association.identity
+    if (!identity) throw tracking.error
+    const { detail } = await this.options.resolvePullRequest(
+      worktree.canonicalPath,
+      identity.number,
+      identity.remoteUrl,
+    )
+    if (detail.state === 'open') throw tracking.error
+    return { state: detail.state, closedAt: detail.closedAt ?? null }
   }
 
   /** Submodules and a foreground setup finish before the first turn runs, outside the repository lane. */
-  private async completeCreation(worktree: OrchestrationWorktree, state: Provisioning) {
+  private async completeCreation(
+    worktree: OrchestrationWorktree,
+    state: Provisioning,
+    pullRequestState?: PullRequestState,
+  ) {
     await this.initializeSubmodules(worktree)
     const script = worktree.setup?.state === 'skipped' ? null : this.setupScriptFor(worktree)
     // Boot awaits recovery, so waiting on setup here would hold every request; retry reruns it.
@@ -361,6 +388,7 @@ export class WorktreeLifecycleReactor {
       worktreeId: worktree.id,
       operationId: state.operationId,
       headCommit: state.baseCommit,
+      pullRequestState,
       commandId: commandKey('created', worktree.id, state.operationId),
     })
     if (!this.recovering) await this.releaseBlocked(worktree.id, state.operationId)

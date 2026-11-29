@@ -1241,11 +1241,12 @@ export class OrchestrationEngine {
         }
       },
     })
-    if (!this.registration) return
-    const git = new GitWorktreeService(this.registration.git)
+    const registration = this.registration
+    if (!registration) return
+    const git = new GitWorktreeService(registration.git)
     const reactor = new WorktreeLifecycleReactor({
       git,
-      creationKey: (worktreeId) => this.eventStore.worktreeCreationKey(worktreeId),
+      resolvePullRequest: (...args) => registration.git.resolvePullRequest(...args),
       paths: this.registration.paths,
       gate: this.worktreeExecutionGate,
       provider: () => this.providerService,

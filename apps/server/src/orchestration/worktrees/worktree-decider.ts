@@ -341,7 +341,7 @@ function creationResult(
       event(command, at, 'worktree.pull-request-synced', {
         worktreeId: worktree.id,
         branch: worktree.lifecycle.branch,
-        pullRequest: worktree.pullRequestOrigin.association,
+        pullRequest: { ...worktree.pullRequestOrigin.association, ...command.pullRequestState },
         updatedAt: at,
       }),
     )

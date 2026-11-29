@@ -272,6 +272,12 @@ export const worktreeInternalCommandSchemas = [
     type: v.literal('worktree.create.complete'),
     ...operation,
     headCommit: text,
+    pullRequestState: v.optional(
+      v.object({
+        state: v.picklist(['closed', 'merged']),
+        closedAt: v.nullable(v.string()),
+      }),
+    ),
   }),
   v.object({
     ...target,

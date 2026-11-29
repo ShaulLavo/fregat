@@ -66,7 +66,6 @@ describe('push', () => {
       remote: 'origin',
       branch: 'contributor/fix',
       localBranch: 'pr/7',
-      allowMissing: false,
     })
     await runGit(work, ['reset', '--hard', 'origin/contributor/fix'])
     await commit(work, 'review\n', 'address review')

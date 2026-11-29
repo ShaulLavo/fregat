@@ -25,19 +25,18 @@ export const PUSH_TO_UPSTREAM_KEY = 'platformPushToUpstream'
 
 export async function trackRemoteBranch(
   runner: GitRepositoryRunner,
-  input: { remote: string; branch: string; localBranch: string; allowMissing: boolean },
+  input: { remote: string; branch: string; localBranch: string },
 ) {
   const ref = `refs/heads/${input.branch}`
   try {
     await runner.run(['fetch', '--', input.remote, ref])
   } catch (error) {
-    if (!input.allowMissing || !(error instanceof FsError) || error.code !== 'GIT_COMMAND_FAILED')
-      throw error
+    if (!(error instanceof FsError) || error.code !== 'GIT_COMMAND_FAILED') throw error
     const remote = await runner.run(
       ['ls-remote', '--exit-code', '--refs', '--', input.remote, ref],
       { allowFailure: true },
     )
-    if (remote.exitCode === 2) return
+    if (remote.exitCode === 2) return { kind: 'missing' as const, error }
     throw error
   }
   await runner.run([
@@ -47,6 +46,7 @@ export async function trackRemoteBranch(
     input.localBranch,
   ])
   await runner.run(['config', `branch.${input.localBranch}.${PUSH_TO_UPSTREAM_KEY}`, 'true'])
+  return { kind: 'tracked' as const }
 }
 
 /**
