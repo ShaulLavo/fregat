@@ -112,6 +112,7 @@ type GitRepositoryRoot = {
 
 type GitServiceOptions = {
   autoPullPolicy?: AutoPullPolicy
+  onAutoPullSettled?: (rootPath: string) => void
   /** The forge CLIs and HTTP APIs; tests replace them, production spawns and fetches. */
   forgeBoundaries?: ForgeBoundaries
   diffConcurrency?: number
@@ -221,7 +222,11 @@ export class GitService {
           withLane: async (root, action) =>
             withGitRepositoryLane(await this.commonDirectory(root), action),
           run: (root, args, runOptions) => this.git(root, args, runOptions),
-          onSettled: (root) => this.invalidateStatus(root),
+          now: options.now,
+          onSettled: (root) => {
+            this.invalidateStatus(root)
+            options.onAutoPullSettled?.(this.paths.toRealRelative(root))
+          },
         })
       : null
   }
@@ -283,6 +288,21 @@ export class GitService {
       git: { fileCount: status.files.length, statusCacheHit: cacheHit },
     })
     return status
+  }
+
+  /** Called by repository maintenance for a registered, canonical checkout. */
+  async maintainAutoPull(root: string, signal?: AbortSignal) {
+    if (!this.autoPull || signal?.aborted || !(await this.autoPull.enabled(root))) return
+    const repository = await this.resolveRepositoryLocation(this.paths.toRealRelative(root), true)
+    if (repository?.rootAbsolutePath !== root || signal?.aborted) return
+    const args = ['status', '--porcelain=v2', '--branch', '-z']
+    const { stdout } = await this.git(root, args)
+    await this.autoPull.update(root, stdout, signal)
+    if (signal?.aborted || !(await this.autoPull.enabled(root))) return
+    if (!(await this.upstreamFetch.schedule(root, stdout))) return
+    if (signal?.aborted) return
+    const fetched = await this.git(root, args)
+    await this.autoPull.update(root, fetched.stdout, signal)
   }
 
   async diff(input = '', staged = false): Promise<GitFileDiff[]> {
@@ -1123,8 +1143,8 @@ export class GitService {
       uninitializedSubmoduleCount(repository.rootAbsolutePath, (args, options) =>
         this.git(repository.rootAbsolutePath, args, options),
       ),
-      this.autoPull?.evaluate(repository.rootAbsolutePath, result.stdout, () =>
-        repository.pathspec ? this.changedFileCount(repository) : Promise.resolve(files.length),
+      this.autoPull?.status(repository.rootAbsolutePath, result.stdout, async () =>
+        repository.pathspec ? (await this.changedFileCount(repository)) > 0 : files.length > 0,
       ) ?? null,
     ])
 
@@ -1178,7 +1198,7 @@ export class GitService {
    * window — a cache that can outlive the edit that invalidated it is a bug,
    * not a stale read.
    */
-  private invalidateStatus(rootAbsolutePath: string) {
+  invalidateStatus(rootAbsolutePath: string) {
     this.statuses.invalidatePrefix(`${rootAbsolutePath}\u0000`)
   }
 

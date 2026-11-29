@@ -5,7 +5,7 @@ import path from 'node:path'
 
 import { operatorErrorSummary, recordProcessWarning } from '../observability'
 
-const UPSTREAM_FETCH_INTERVAL_MS = 15_000
+export const UPSTREAM_FETCH_INTERVAL_MS = 15_000
 const UPSTREAM_FETCH_FAILURE_COOLDOWN_MS = 5_000
 const STATUS_UPSTREAM_PREFIX = '# branch.upstream '
 
@@ -45,20 +45,21 @@ export class UpstreamFetchScheduler {
     this.repositoryIdentity = options.repositoryIdentity ?? repositoryIdentity
   }
 
-  /** Never rejects; production callers fire-and-forget with `void`. */
+  /** Never rejects. Returns true after a successful fetch in this call. */
   async schedule(rootAbsolutePath: string, statusOutput: string) {
     const remote = parseUpstreamRemote(statusOutput)
-    if (!remote) return
+    if (!remote) return false
 
     const commonDir = await this.commonDir(rootAbsolutePath)
-    if (!commonDir) return
+    if (!commonDir) return false
 
     const key = `${commonDir}\u0000${remote}`
-    if (Date.now() < (this.nextFetchByKey.get(key) ?? 0)) return
+    if (Date.now() < (this.nextFetchByKey.get(key) ?? 0)) return false
     this.nextFetchByKey.set(key, Infinity)
     let cooldown = this.intervalMs
     try {
       await this.runFetch(rootAbsolutePath, remote)
+      return true
     } catch (error) {
       cooldown = this.failureCooldownMs
       recordProcessWarning('git.upstream_fetch.failed', {
@@ -68,8 +69,10 @@ export class UpstreamFetchScheduler {
         remote,
         root: rootAbsolutePath,
       })
+      return false
+    } finally {
+      this.nextFetchByKey.set(key, Date.now() + cooldown)
     }
-    this.nextFetchByKey.set(key, Date.now() + cooldown)
   }
 
   private async commonDir(rootAbsolutePath: string) {

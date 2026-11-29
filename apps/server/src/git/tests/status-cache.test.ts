@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createWorkspacePaths } from '../../fs/path'
+import { FileChangeHub } from '../../fs/watch/service'
 import { GitService } from '../service'
 import { runGit } from '../../testing/git'
 
@@ -47,6 +48,35 @@ describe('git status cache', () => {
     expect(staged.files.map((file) => file.status)).toEqual(['added'])
     expect((await service.status('')).files.map((file) => file.status)).toEqual(['added'])
   })
+
+  it.runIf(process.platform === 'linux')(
+    'drops the window before broadcasting a Git revision',
+    async () => {
+      const root = await fixtureRepo()
+      const paths = createWorkspacePaths(root)
+      const service = new GitService(paths, { now: () => 1_000 })
+      const hub = new FileChangeHub(paths, {
+        enabled: true,
+        onGitRevision: (checkout) => service.invalidateStatus(checkout),
+      })
+      const abort = new AbortController()
+      const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(5_000)])
+      const stream = hub.stream([''], signal, { git: true })
+      try {
+        expect((await stream.next()).value).toMatchObject({ type: 'ready' })
+        const before = (await service.status()).repository?.commit
+        await runGit(root, ['commit', '--allow-empty', '-m', 'external'])
+        const { stdout } = await runGit(root, ['rev-parse', 'HEAD'])
+        expect((await stream.next()).value).toMatchObject({ type: 'git', path: '' })
+        expect(before).not.toBe(stdout.trimEnd())
+        expect((await service.status()).repository?.commit).toBe(stdout.trimEnd())
+      } finally {
+        abort.abort()
+        await stream.return(undefined)
+        await hub.close()
+      }
+    },
+  )
 
   it('keeps a separate window per pathspec so a scoped read cannot answer a root read', async () => {
     const root = await fixtureRepo()

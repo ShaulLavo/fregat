@@ -84,7 +84,8 @@ for (const cached of [false, true]) {
         })
         expect(result.exitCode, result.stderr.toString()).toBe(0)
         expect(readFileSync(path.join(apt, 'apt-mirrors.txt'), 'utf8')).toBe(
-          'https://archive.ubuntu.com/ubuntu/\tpriority:2\n' +
+          'http://azure.archive.ubuntu.com/ubuntu/\n' +
+            'https://archive.ubuntu.com/ubuntu/\tpriority:2\n' +
             'https://security.ubuntu.com/ubuntu/\tpriority:3\n',
         )
         expect(readFileSync(output, 'utf8')).toMatch(

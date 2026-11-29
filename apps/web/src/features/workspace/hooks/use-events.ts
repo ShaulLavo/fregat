@@ -50,6 +50,7 @@ import {
   type DirectoryChurn,
 } from '@/features/workspace/utils/directory-churn'
 import { fileSystemKeys, gitKeys } from '@/lib/query-keys'
+import { invalidateCheckout } from '@/lib/invalidate-checkout'
 import { Throttler } from '@tanstack/react-pacer/throttler'
 import { toTreePath } from '@/lib/path-formatters'
 import { createWideEventScope } from '@/lib/wide-event-scope'
@@ -230,7 +231,7 @@ export function useWorkspaceEvents(rootFolder: PickedFsEntry | null) {
           }
           if (message.type === 'git') {
             eventsScope.increment('subscription.gitStateCount')
-            gitInvalidation.maybeExecute()
+            void invalidateCheckout(queryClient, message.path, rootPath)
             return
           }
           if (message.type === 'error') {

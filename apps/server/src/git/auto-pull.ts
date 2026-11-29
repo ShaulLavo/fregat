@@ -17,13 +17,17 @@ export async function autoPullEnabled(
   settings: Pick<SettingsStore, 'snapshot'>,
   projectId: () => Promise<string | null>,
 ) {
+  const enabled = autoPullProjectPolicy(settings)
+  if (!enabled) return false
+  const id = await projectId()
+  return id !== null && enabled(id)
+}
+
+export function autoPullProjectPolicy(settings: Pick<SettingsStore, 'snapshot'>) {
   const values = settings.snapshot().values
   const overrides = values['git.projectAutoPull']
-  // Status is polled every second per pane; the common case never resolves a project.
-  if (!values['git.autoPull'] && !Object.values(overrides).includes(true)) return false
-  const id = await projectId()
-  if (!id) return false
-  return overrides[id] ?? values['git.autoPull']
+  if (!values['git.autoPull'] && !Object.values(overrides).includes(true)) return null
+  return (id: string) => overrides[id] ?? values['git.autoPull']
 }
 
 type Run = (
@@ -32,15 +36,13 @@ type Run = (
   options?: { allowFailure?: boolean },
 ) => Promise<{ exitCode: number; stdout: string; stderr: string }>
 
-// A failed pull is not retried on every status poll.
 const FAILURE_COOLDOWN_MS = 60_000
 const STATUS_UPSTREAM_PREFIX = '# branch.upstream '
 
-/**
- * Keeps a project checkout on its default branch at its upstream. Evaluated on status reads,
- * after the background fetch has moved the upstream ref; the pull itself runs detached and
- * the next status read sees its result.
- */
+type Assessment =
+  | GitAutoPullState
+  | { state: 'eligible'; behind: number; branch: string; upstream: string }
+
 export class AutoPull {
   private readonly pulling = new Set<string>()
   private readonly failures = new Map<string, { at: number; message: string }>()
@@ -64,12 +66,32 @@ export class AutoPull {
     this.onSettled = options.onSettled
   }
 
-  async evaluate(
+  enabled(root: string) {
+    return this.policy(root).catch(() => false)
+  }
+
+  async status(
     root: string,
     statusOutput: string,
-    changedFileCount: () => Promise<number>,
+    hasChanges: () => Promise<boolean>,
   ): Promise<GitAutoPullState | null> {
-    if (!(await this.policy(root).catch(() => false))) return null
+    const assessment = await this.assess(root, statusOutput, hasChanges)
+    return assessment?.state === 'eligible' ? { state: 'waiting' } : assessment
+  }
+
+  async update(root: string, statusOutput: string, signal?: AbortSignal) {
+    const assessment = await this.assess(root, statusOutput, async () => hasChanges(statusOutput))
+    if (signal?.aborted || assessment?.state !== 'eligible' || this.pulling.has(root)) return
+    this.pulling.add(root)
+    await this.pull(root, assessment, signal)
+  }
+
+  private async assess(
+    root: string,
+    statusOutput: string,
+    isDirty: () => Promise<boolean>,
+  ): Promise<Assessment | null> {
+    if (!(await this.enabled(root))) return null
     if (this.pulling.has(root)) return { state: 'pulling' }
     const failure = this.failures.get(root)
     if (failure && this.now() - failure.at < FAILURE_COOLDOWN_MS)
@@ -88,11 +110,9 @@ export class AutoPull {
     if (info.ahead > 0 && info.behind > 0) return skip('diverged', defaultBranch)
     if (info.ahead > 0) return skip('ahead', defaultBranch)
     if (info.behind === 0) return { state: 'current' }
-    if ((await changedFileCount()) > 0) return skip('changes', defaultBranch)
+    if (await isDirty()) return skip('changes', defaultBranch)
 
-    this.pulling.add(root)
-    void this.pull(root, info.behind, info.branch, upstream)
-    return { state: 'pulling' }
+    return { state: 'eligible', behind: info.behind, branch: info.branch, upstream }
   }
 
   private async remoteDefault(root: string, remote: string) {
@@ -103,7 +123,8 @@ export class AutoPull {
     return result.exitCode === 0 && ref.startsWith(`${remote}/`) ? ref : null
   }
 
-  private async pullCurrent(root: string, branch: string, upstream: string) {
+  private async pullCurrent(root: string, branch: string, upstream: string, signal?: AbortSignal) {
+    if (signal?.aborted) return null
     if (!(await this.policy(root))) return null
     const status = await this.run(root, ['status', '--porcelain=v2', '--branch', '-z'])
     const info = parseRepositoryInfo(status.stdout, '')
@@ -111,16 +132,23 @@ export class AutoPull {
     const remote = parseUpstreamRemote(status.stdout)
     if (!remote || (await this.remoteDefault(root, remote)) !== upstream) return null
     if (info.ahead > 0 || info.behind === 0) return null
-    if (status.stdout.split('\0').some((line) => line && !line.startsWith('#'))) return null
+    if (hasChanges(status.stdout)) return null
     const target = await this.run(root, ['rev-parse', upstream])
+    if (signal?.aborted) return null
     return this.run(root, ['merge', '--ff-only', target.stdout.trim()], { allowFailure: true })
   }
 
   // `--ff-only` either moves HEAD or changes nothing; it never leaves a merge in progress.
-  private async pull(root: string, behind: number, branch: string, upstream: string) {
+  private async pull(
+    root: string,
+    { behind, branch, upstream }: Extract<Assessment, { state: 'eligible' }>,
+    signal?: AbortSignal,
+  ) {
     const startedAt = this.now()
     try {
-      const result = await this.withLane(root, () => this.pullCurrent(root, branch, upstream))
+      const result = await this.withLane(root, () =>
+        this.pullCurrent(root, branch, upstream, signal),
+      )
       if (!result) return
       if (result.exitCode !== 0) {
         const message = gitErrorMessage(result)
@@ -149,6 +177,10 @@ export class AutoPull {
       this.onSettled(root)
     }
   }
+}
+
+function hasChanges(statusOutput: string) {
+  return statusOutput.split('\0').some((line) => line && !line.startsWith('#'))
 }
 
 function skip(reason: GitAutoPullSkipReason, defaultBranch: string | null = null) {

@@ -147,6 +147,7 @@ export type GitAutoPullSkipReason =
 /** Whether a checkout can fast-forward to its upstream on its own, and why not. */
 export type GitAutoPullState =
   | { state: 'current' }
+  | { state: 'waiting' }
   | { state: 'pulling' }
   | { state: 'skipped'; reason: GitAutoPullSkipReason; defaultBranch: string | null }
   | { state: 'failed'; message: string }

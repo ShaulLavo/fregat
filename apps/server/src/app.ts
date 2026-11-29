@@ -95,7 +95,9 @@ import { DEFAULT_PROVIDER_INSTANCES } from './provider/drivers/built-in'
 import { mergeProviderInstanceConfigs } from './provider/utils/instance-config-merge'
 import { SettingsStore, type SettingsStoreOptions } from './settings/store'
 import { worktreeSubmoduleMode } from './git/submodules'
-import { autoPullEnabled } from './git/auto-pull'
+import { autoPullEnabled, autoPullProjectPolicy } from './git/auto-pull'
+import { UPSTREAM_FETCH_INTERVAL_MS } from './git/upstream-fetch'
+import { SweepScheduler } from './orchestration/sweep-scheduler'
 import { autoSettleRules } from './orchestration/utils/auto-settle-settings'
 import { readBranchPullRequests, type ForgeBoundaries } from './git/pull-request'
 import type { BranchPullRequestLookup } from './orchestration/pull-request-sync-reactor'
@@ -297,10 +299,14 @@ export function requestBodyLimit(maxTextFileBytes: number) {
 
 export function createApp(options: AppOptions) {
   const cwd = process.cwd()
-  const fs = new FileSystemService(options)
+  const fs = new FileSystemService({
+    ...options,
+    onGitRevision: (root) => git.invalidateStatus(root),
+  })
   const git = new GitService(fs.paths, {
     autoPullPolicy: (root) =>
       autoPullEnabled(settings, () => orchestration.checkoutProjectId(root)),
+    onAutoPullSettled: (path) => fs.changes.emit({ type: 'git', path }),
     maxDiffFileBytes: () => settings.snapshot().values['git.maxDiffFileSizeMiB'] * MIB,
     maxTextFileBytes: fs.info().maxTextFileBytes,
     forgeBoundaries: options.orchestration?.forgeBoundaries,
@@ -579,6 +585,7 @@ export function createApp(options: AppOptions) {
       ? { checkpointGit: git, providerService }
       : false,
   })
+  const autoPull = startAutoPullMaintenance(git, orchestration, settings)
   settings.onChange(() => {
     runDetached(() => orchestration.settleSessions(), { area: 'chat', operation: 'auto_settle' })
     runDetached(() => orchestration.cleanupWorktrees(), {
@@ -702,6 +709,7 @@ export function createApp(options: AppOptions) {
     sessionPush,
     mcpSignIns,
     stopDeviceSweep,
+    autoPull,
   )
   const update = new ServerUpdate({
     root: options.update?.root ?? null,
@@ -959,6 +967,7 @@ function appCleanup(
   sessionPush: SessionNoticePush,
   mcpSignIns: McpSignInAttempts,
   stopDeviceSweep: () => void,
+  stopAutoPull: () => Promise<void>,
 ) {
   let closed = false
 
@@ -966,6 +975,7 @@ function appCleanup(
     if (closed) return
 
     closed = true
+    const autoPullStopped = stopAutoPull()
     stopDeviceSweep()
     stopUsageRegistry()
     // A signal stop admits no provider start while the runtime shuts down.
@@ -983,6 +993,7 @@ function appCleanup(
     // native handle per app it builds.
     await providerUsage.close()
     await providerTranscriptHistory.close()
+    await autoPullStopped
     settings.close()
     await orchestration.close()
     await providerService.shutdown()
@@ -991,6 +1002,58 @@ function appCleanup(
     providerResetCredits.close()
     await fs.close()
     await flushObservability()
+  }
+}
+
+function startAutoPullMaintenance(
+  git: GitService,
+  orchestration: OrchestrationEngine,
+  settings: SettingsStore,
+) {
+  const controller = new AbortController()
+  const scheduler = new SweepScheduler({
+    area: 'git',
+    failureEvent: 'git.auto_pull.sweep_failed',
+    intervalMs: UPSTREAM_FETCH_INTERVAL_MS,
+    sweep: () => sweepAutoPull(git, orchestration, settings, controller.signal),
+  })
+  const stopSettings = settings.onChange(({ changedSettingIds }) => {
+    if (
+      changedSettingIds.includes('git.autoPull') ||
+      changedSettingIds.includes('git.projectAutoPull')
+    )
+      scheduler.schedule()
+  })
+  scheduler.start()
+  return () => {
+    stopSettings()
+    controller.abort()
+    return scheduler.close()
+  }
+}
+
+async function sweepAutoPull(
+  git: GitService,
+  orchestration: OrchestrationEngine,
+  settings: SettingsStore,
+  signal: AbortSignal,
+) {
+  const enabled = autoPullProjectPolicy(settings)
+  if (!enabled) return
+  const { projects, worktrees } = await orchestration.readModelSnapshot()
+  const roots = new Set<string>()
+  for (const worktree of worktrees.values()) {
+    if (worktree.retiredAt || worktree.lifecycle.state !== 'ready') continue
+    if (projects.get(worktree.projectId)?.repositoryKind !== 'git') continue
+    if (enabled(worktree.projectId)) roots.add(worktree.canonicalPath)
+  }
+  for (const root of roots) {
+    if (signal.aborted) return
+    await git
+      .maintainAutoPull(root, signal)
+      .catch((error: unknown) =>
+        recordProcessWarning('git.auto_pull.checkout_failed', { area: 'git', root, error }),
+      )
   }
 }
 

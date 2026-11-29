@@ -86,6 +86,7 @@ export type FileSystemServiceOptions = {
   /** Test seam: macOS's `/Volumes`. */
   volumesDirectory?: string
   watch?: boolean
+  onGitRevision?: (rootAbsolutePath: string) => void
   maxSearchContentBytes?: number
   maxTextFileBytes?: number
   treeConcurrency?: number
@@ -185,6 +186,7 @@ export class FileSystemService {
     this.treeConcurrency = options.treeConcurrency ?? DEFAULT_TREE_CONCURRENCY
     this.changes = new FileChangeHub(this.paths, {
       enabled: options.watch ?? true,
+      onGitRevision: options.onGitRevision,
     })
     this.workspaceEdits = new WorkspaceEditController({
       changes: this.changes,

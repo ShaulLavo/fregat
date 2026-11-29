@@ -215,7 +215,7 @@ export const SETTINGS_DOCUMENTATION = {
   'git.autoPull': {
     title: 'Keep the default branch current',
     details:
-      'Checked on each Git status read after the background fetch moves the upstream. After a failed pull the next try waits 60 seconds. The Git panel shows why a pull was skipped.',
+      'The server checks registered checkouts in the background. After a failed pull the next try waits 60 seconds. The Git panel shows why a pull was skipped.',
     description:
       'Pull new commits into a project’s default branch when the remote gets them. A checkout with uncommitted changes, unpushed commits or another branch checked out is left alone.',
     keywords: ['pull', 'fast-forward', 'fetch', 'default branch', 'main'],

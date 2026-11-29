@@ -1,8 +1,8 @@
-import { mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, realpath, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { GitAutoPullState } from '@workspace/contracts'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runGit } from '../../testing/git'
 import { createWorkspacePaths } from '../../fs/path'
 import { withGitRepositoryLane } from '../repository-lane'
@@ -16,7 +16,7 @@ afterEach(async () => {
 
 /** A bare remote, a checkout of it on `main`, and a second clone that pushes new commits. */
 async function fixture(enabled = true) {
-  const base = await mkdtemp(path.join(tmpdir(), 'platform-auto-pull-'))
+  const base = await realpath(await mkdtemp(path.join(tmpdir(), 'platform-auto-pull-')))
   roots.push(base)
   const remote = path.join(base, 'remote.git')
   const upstream = path.join(base, 'upstream')
@@ -28,26 +28,20 @@ async function fixture(enabled = true) {
   await runGit(upstream, ['push', '--quiet', 'origin', 'main'])
   await runGit(base, ['clone', '--quiet', remote, checkout])
   await identity(checkout)
+  const revisions: string[] = []
   const git = new GitService(createWorkspacePaths(base), {
     autoPullPolicy: async () => enabled,
+    onAutoPullSettled: (root) => revisions.push(root),
   })
-  const advance = async () => {
+  const advance = async (fetch = true) => {
     await commitFile(upstream, 'tracked.txt', `${Date.now()}\n`)
     await runGit(upstream, ['push', '--quiet', 'origin', 'main'])
-    await runGit(checkout, ['fetch', '--quiet', 'origin'])
+    if (fetch) await runGit(checkout, ['fetch', '--quiet', 'origin'])
   }
   const head = async () => (await runGit(checkout, ['rev-parse', 'HEAD'])).stdout.trimEnd()
   const read = async () => (await git.status('checkout', true)).autoPull
-  /** Reads until the detached pull settles. */
-  const settle = async () => {
-    for (let attempt = 0; attempt < 100; attempt += 1) {
-      const state = await read()
-      if (state?.state !== 'pulling') return state
-      await Bun.sleep(20)
-    }
-    throw new TypeError('auto pull never settled')
-  }
-  return { checkout, upstream, git, advance, head, read, settle }
+  const maintain = (signal?: AbortSignal) => git.maintainAutoPull(checkout, signal)
+  return { checkout, upstream, git, advance, head, read, maintain, revisions }
 }
 
 async function identity(root: string) {
@@ -65,14 +59,23 @@ const skipped = (reason: string, defaultBranch: string | null = 'main'): GitAuto
   ({ state: 'skipped', reason, defaultBranch }) as GitAutoPullState
 
 describe('automatic default-branch pull', () => {
-  it('fast-forwards a clean default-branch checkout that is behind', async () => {
+  it('never queues a fast-forward from concurrent status reads', async () => {
     const repo = await fixture()
-    expect(await repo.read()).toEqual({ state: 'current' })
     await repo.advance()
-    const target = (await runGit(repo.checkout, ['rev-parse', 'origin/main'])).stdout.trimEnd()
-    expect(await repo.read()).toEqual({ state: 'pulling' })
-    expect(await repo.settle()).toEqual({ state: 'current' })
+    const before = await repo.head()
+    const states = await Promise.all(Array.from({ length: 4 }, () => repo.read()))
+    expect(states).toEqual(Array.from({ length: 4 }, () => ({ state: 'waiting' })))
+    expect(await repo.head()).toBe(before)
+  })
+
+  it('fetches and fast-forwards an unobserved default-branch checkout', async () => {
+    const repo = await fixture()
+    await repo.advance(false)
+    const target = (await runGit(repo.upstream, ['rev-parse', 'HEAD'])).stdout.trimEnd()
+    await repo.maintain()
     expect(await repo.head()).toBe(target)
+    expect(await repo.read()).toEqual({ state: 'current' })
+    expect(repo.revisions).toEqual(['checkout'])
   })
 
   it('status polling never writes the index while repository mutations may run', async () => {
@@ -92,6 +95,7 @@ describe('automatic default-branch pull', () => {
     await repo.advance()
     const before = await repo.head()
     expect(await repo.read()).toBeNull()
+    await repo.maintain()
     expect(await repo.head()).toBe(before)
   })
 
@@ -112,6 +116,7 @@ describe('automatic default-branch pull', () => {
     await dirty(repo.checkout)
     const before = await repo.head()
     expect(await repo.read()).toEqual(skipped(reason))
+    await repo.maintain()
     expect(await repo.head()).toBe(before)
   })
 
@@ -164,13 +169,14 @@ describe('automatic default-branch pull', () => {
       await runGit(repo.checkout, ['branch', '--set-upstream-to=origin/main'])
     })
     await entered.promise
+    const maintenance = repo.maintain()
     try {
-      expect(await repo.read()).toEqual({ state: 'pulling' })
+      await vi.waitFor(async () => expect(await repo.read()).toEqual({ state: 'pulling' }))
     } finally {
       release.resolve()
+      await owner
+      await maintenance
     }
-    await owner
-    await repo.settle()
     expect(await repo.head()).toBe(before)
   })
 
@@ -184,17 +190,21 @@ describe('automatic default-branch pull', () => {
     expect(await repo.head()).toBe(before)
   })
 
-  it('reports a failed pull without a partial merge and does not retry every poll', async () => {
+  it('publishes a revision on failure and keeps the checkout unchanged through cooldown', async () => {
     const repo = await fixture()
     await repo.advance()
     const before = await repo.head()
     const lock = path.join(repo.checkout, '.git', 'index.lock')
     await writeFile(lock, '')
-    expect(await repo.read()).toEqual({ state: 'pulling' })
-    const failed = await repo.settle()
+    expect(await repo.read()).toEqual({ state: 'waiting' })
+    await repo.maintain()
+    const failed = (await repo.git.status('checkout')).autoPull
     expect(failed?.state).toBe('failed')
+    expect(repo.revisions).toEqual(['checkout'])
     await rm(lock)
+    await repo.maintain()
     expect((await repo.read())?.state).toBe('failed')
+    expect(repo.revisions).toEqual(['checkout'])
     expect(await repo.head()).toBe(before)
     expect((await runGit(repo.checkout, ['status', '--porcelain'])).stdout.trimEnd()).toBe('')
   })

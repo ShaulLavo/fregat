@@ -1,4 +1,5 @@
 import { scratchPath } from '../paths'
+import { readCaches } from '../cache-snapshot'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
@@ -30,8 +31,9 @@ async function commit(root: string, text: string) {
 
 export const gitAutoPull: Scenario = {
   name: 'git-auto-pull',
+  inspect: (page) => page.evaluate(readCaches),
   description:
-    'With Keep the default branch current on, a dirty checkout says why it is not pulled, and once clean it fast-forwards to its upstream.',
+    'A dirty checkout shows why auto-pull is paused. Removing the change lets it fast-forward. A failed fast-forward appears in the Git panel without a refresh.',
   async run(page, { step }) {
     const base = await mkdtemp(scratchPath('fregat-auto-pull-'))
     const remote = path.join(base, 'remote.git')
@@ -57,6 +59,7 @@ export const gitAutoPull: Scenario = {
       await openGitPanel(page)
 
       await writeFile(path.join(checkout, 'scratch.txt'), 'local work\n')
+      await selectors.gitChangeRow(page, 'scratch.txt').waitFor()
       await commit(upstream, 'two\n')
       await fixtureGit(upstream, ['push', '--quiet', 'origin', 'main'])
       await fixtureGit(checkout, ['fetch', '--quiet', 'origin'])
@@ -69,7 +72,7 @@ export const gitAutoPull: Scenario = {
       await rm(path.join(checkout, 'scratch.txt'))
       const target = await revParse(checkout, 'origin/main')
       await paused.waitFor({ state: 'hidden', timeout: 20_000 })
-      for (let attempt = 0; attempt < 50; attempt += 1) {
+      for (let attempt = 0; attempt < 125; attempt += 1) {
         if ((await revParse(checkout, 'HEAD')) === target) break
         await Bun.sleep(200)
       }
@@ -84,10 +87,36 @@ export const gitAutoPull: Scenario = {
         timeout: 15_000,
       })
       await step('fast-forwarded')
+
+      await verifyFailedPull(page, { checkout, upstream, step })
     } finally {
       if (before) await restoreUserSettings(page, fixtureApiBase(page), before, [key])
       await releaseFixture(checkout)
       await rm(base, { recursive: true, force: true })
     }
   },
+}
+
+async function verifyFailedPull(
+  page: Parameters<Scenario['run']>[0],
+  {
+    checkout,
+    upstream,
+    step,
+  }: { checkout: string; upstream: string; step: Parameters<Scenario['run']>[1]['step'] },
+) {
+  const lock = path.join(checkout, '.git', 'index.lock')
+  const before = await revParse(checkout, 'HEAD')
+  await writeFile(lock, '', { flag: 'wx' })
+  try {
+    await commit(upstream, 'three\n')
+    await fixtureGit(upstream, ['push', '--quiet', 'origin', 'main'])
+    await fixtureGit(checkout, ['fetch', '--quiet', 'origin'])
+    await selectors.autoPullStatus(page, /^Auto-pull failed:/).waitFor({ timeout: 25_000 })
+    if ((await revParse(checkout, 'HEAD')) !== before)
+      throw createScriptError('A failed fast-forward changed HEAD')
+    await step('failed-without-refresh')
+  } finally {
+    await rm(lock)
+  }
 }
