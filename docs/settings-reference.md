@@ -194,7 +194,7 @@ stays safe to read, share and export.
 
 ### Details
 
-- `git.autoPull`: Checked on each Git status read after the background fetch moves the upstream. After a failed pull the next try waits 60 seconds. The Git panel shows why a pull was skipped.
+- `git.autoPull`: The server checks registered checkouts in the background. After a failed pull the next try waits 60 seconds. The Git panel shows why a pull was skipped.
 - `git.worktreeSubmodules`: Runs git submodule update --init after the worktree is created, with --recursive in the recursive mode. Credential prompts are off and the step stops after 15 minutes. A failed step keeps the worktree, and the Git panel offers Initialize to retry.
 - `git.worktreeCleanupOnDelete`: While this is off, the delete dialog offers removal for that one deletion. node_modules is allowed because a package install recreates it.
 

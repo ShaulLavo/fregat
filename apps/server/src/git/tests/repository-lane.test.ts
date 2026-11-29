@@ -53,6 +53,41 @@ it('detaches reactor work so it cannot borrow its acceptance lane', async () => 
   expect(order).toEqual(['independent', 'acceptance', 'reactor'])
 })
 
+it('cancels a queued caller without releasing its predecessor’s lane', async () => {
+  const release = Promise.withResolvers<void>()
+  const held = Promise.withResolvers<void>()
+  const controller = new AbortController()
+  const order: string[] = []
+  const owner = withGitRepositoryLane('/repo', async () => {
+    held.resolve()
+    await release.promise
+    order.push('owner')
+  })
+  await held.promise
+  let cancellation: unknown
+  const waiting = withGitRepositoryLane(
+    '/repo',
+    async () => {
+      order.push('cancelled caller')
+    },
+    controller.signal,
+  ).catch((error: unknown) => {
+    cancellation = error
+  })
+  const next = withGitRepositoryLane('/repo', async () => {
+    order.push('next')
+  })
+  try {
+    controller.abort()
+    await expect.poll(() => cancellation).toBe(controller.signal.reason)
+    expect(order).toEqual([])
+  } finally {
+    release.resolve()
+    await Promise.all([owner, waiting, next])
+  }
+  expect(order).toEqual(['owner', 'next'])
+})
+
 it('releases streamed lanes even when iterator cleanup throws', async () => {
   const stream = withGitRepositoryLaneStream('/repo', async function* () {
     try {

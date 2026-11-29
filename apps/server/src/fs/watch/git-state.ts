@@ -1,5 +1,5 @@
+import { existsSync } from 'node:fs'
 import path from 'node:path'
-import type { WatchServerMessage } from '../contracts'
 import type { NativeWatchHost } from '../native-watch-host'
 import type { WorkspacePaths } from '../path'
 
@@ -13,6 +13,7 @@ type GitDirectories = {
 }
 
 type Entry = {
+  rootAbsolutePath: string
   holders: number
   closers: (() => void)[]
   timer: ReturnType<typeof setTimeout> | null
@@ -34,12 +35,12 @@ export class GitStateWatches {
   private readonly entries = new Map<string, Entry>()
   private readonly native: NativeWatchHost
   private readonly paths: WorkspacePaths
-  private readonly emit: (event: WatchServerMessage) => void
+  private readonly emit: (path: string, rootAbsolutePath: string) => void
 
   constructor(
     native: NativeWatchHost,
     paths: WorkspacePaths,
-    emit: (event: WatchServerMessage) => void,
+    emit: (path: string, rootAbsolutePath: string) => void,
   ) {
     this.native = native
     this.paths = paths
@@ -55,7 +56,12 @@ export class GitStateWatches {
       existing.holders += 1
       return () => this.release(worktree)
     }
-    const entry: Entry = { holders: 1, closers: [], timer: null }
+    const entry: Entry = {
+      rootAbsolutePath: directories.worktree,
+      holders: 1,
+      closers: [],
+      timer: null,
+    }
     this.entries.set(worktree, entry)
     const onEvent = (base: string, filename: string) => {
       if (isGitStateChange(base, filename)) this.schedule(worktree, entry)
@@ -84,7 +90,7 @@ export class GitStateWatches {
     if (entry.timer) return
     entry.timer = setTimeout(() => {
       entry.timer = null
-      if (this.entries.get(worktree) === entry) this.emit({ type: 'git', path: worktree })
+      if (this.entries.get(worktree) === entry) this.emit(worktree, entry.rootAbsolutePath)
     }, coalesceMs)
   }
 
@@ -108,12 +114,13 @@ export class GitStateWatches {
 
 function gitWatchTargets(directories: GitDirectories) {
   const { gitDir, commonDir } = directories
-  const targets = [
-    { directory: gitDir, recursive: false, base: '' },
-    { directory: path.join(commonDir, 'refs'), recursive: true, base: 'refs' },
-  ]
-  // A linked worktree's HEAD and index are in its own directory; packed-refs and config are shared.
-  if (commonDir !== gitDir) targets.push({ directory: commonDir, recursive: false, base: '' })
+  const roots = commonDir === gitDir ? [gitDir] : [gitDir, commonDir]
+  const targets = roots.map((directory) => ({ directory, recursive: false, base: '' }))
+  targets.push({ directory: path.join(commonDir, 'refs'), recursive: true, base: 'refs' })
+  for (const root of roots) {
+    const directory = path.join(root, 'reftable')
+    if (existsSync(directory)) targets.push({ directory, recursive: false, base: 'reftable' })
+  }
   return targets
 }
 

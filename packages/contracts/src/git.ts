@@ -137,6 +137,10 @@ export type GitStatusResult = {
 
 export type GitAutoPullSkipReason =
   | 'changes'
+  | 'hooks'
+  | 'filters'
+  | 'partial-clone'
+  | 'merge-policy'
   | 'ahead'
   | 'diverged'
   | 'detached'
@@ -147,6 +151,7 @@ export type GitAutoPullSkipReason =
 /** Whether a checkout can fast-forward to its upstream on its own, and why not. */
 export type GitAutoPullState =
   | { state: 'current' }
+  | { state: 'waiting' }
   | { state: 'pulling' }
   | { state: 'skipped'; reason: GitAutoPullSkipReason; defaultBranch: string | null }
   | { state: 'failed'; message: string }

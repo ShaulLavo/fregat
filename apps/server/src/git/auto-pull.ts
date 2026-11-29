@@ -7,7 +7,8 @@ import { recordProcessInfo, recordProcessWarning } from '../observability'
 import type { SettingsStore } from '../settings/store'
 import { gitErrorMessage } from './command'
 import { parseRepositoryInfo } from './status'
-import { parseUpstreamRemote } from './upstream-fetch'
+import { LOCAL_FAST_FORWARD, unattendedWriteBlock, type UnattendedGit } from './unattended-write'
+import { parseUpstreamRemote, type UpstreamFetcher } from './upstream-fetch'
 
 /** Whether automatic pull is on for the checkout at this absolute root. */
 export type AutoPullPolicy = (rootAbsolutePath: string) => Promise<boolean>
@@ -17,43 +18,51 @@ export async function autoPullEnabled(
   settings: Pick<SettingsStore, 'snapshot'>,
   projectId: () => Promise<string | null>,
 ) {
-  const values = settings.snapshot().values
-  const overrides = values['git.projectAutoPull']
-  // Status is polled every second per pane; the common case never resolves a project.
-  if (!values['git.autoPull'] && !Object.values(overrides).includes(true)) return false
+  const enabled = autoPullProjectPolicy(settings)
+  if (!enabled) return false
   const id = await projectId()
-  if (!id) return false
-  return overrides[id] ?? values['git.autoPull']
+  return id !== null && enabled(id)
 }
 
-type Run = (
-  root: string,
-  args: readonly string[],
-  options?: { allowFailure?: boolean },
-) => Promise<{ exitCode: number; stdout: string; stderr: string }>
+export function autoPullProjectPolicy(settings: Pick<SettingsStore, 'snapshot'>) {
+  const values = settings.snapshot().values
+  const overrides = values['git.projectAutoPull']
+  if (!values['git.autoPull'] && !Object.values(overrides).includes(true)) return null
+  return (id: string) => overrides[id] ?? values['git.autoPull']
+}
 
-// A failed pull is not retried on every status poll.
 const FAILURE_COOLDOWN_MS = 60_000
 const STATUS_UPSTREAM_PREFIX = '# branch.upstream '
+const CHECKOUT_STATUS_ARGS = ['status', '--porcelain=v2', '--branch', '-z', '--untracked-files=all']
 
-/**
- * Keeps a project checkout on its default branch at its upstream. Evaluated on status reads,
- * after the background fetch has moved the upstream ref; the pull itself runs detached and
- * the next status read sees its result.
- */
+type Assessment =
+  | GitAutoPullState
+  | { state: 'eligible'; behind: number; branch: string; upstream: string }
+type DefaultTracking = {
+  branch: string
+  upstream: string
+  remote: string
+  ahead: number
+  behind: number
+}
+
 export class AutoPull {
   private readonly pulling = new Set<string>()
   private readonly failures = new Map<string, { at: number; message: string }>()
   private readonly policy: AutoPullPolicy
-  private readonly run: Run
+  private readonly run: UnattendedGit
   private readonly now: () => number
-  private readonly withLane: <T>(root: string, action: () => Promise<T>) => Promise<T>
+  private readonly withLane: <T>(
+    root: string,
+    action: () => Promise<T>,
+    signal?: AbortSignal,
+  ) => Promise<T>
   private readonly onSettled: (root: string) => void
 
   constructor(options: {
     policy: AutoPullPolicy
-    withLane: <T>(root: string, action: () => Promise<T>) => Promise<T>
-    run: Run
+    withLane: AutoPull['withLane']
+    run: UnattendedGit
     now?: () => number
     onSettled: (root: string) => void
   }) {
@@ -64,63 +73,202 @@ export class AutoPull {
     this.onSettled = options.onSettled
   }
 
-  async evaluate(
+  private enabled(root: string) {
+    return this.policy(root).catch(() => false)
+  }
+
+  async status(
     root: string,
     statusOutput: string,
-    changedFileCount: () => Promise<number>,
+    hasChanges: () => Promise<boolean>,
   ): Promise<GitAutoPullState | null> {
-    if (!(await this.policy(root).catch(() => false))) return null
+    if (!(await this.enabled(root))) return null
+    const active = this.activeState(root)
+    if (active) return active
+    const tracking = await this.defaultTracking(root, statusOutput)
+    if ('state' in tracking) return tracking
+    const assessment = await assessCheckout(tracking, hasChanges)
+    const blocked = await unattendedWriteBlock(this.run, root, {
+      kind: 'checkout',
+      branch: tracking.branch,
+      target: assessment.state === 'eligible' ? `refs/remotes/${tracking.upstream}` : undefined,
+    })
+    if (blocked) return skip(blocked, tracking.branch)
+    return assessment.state === 'eligible' ? { state: 'waiting' } : assessment
+  }
+
+  async maintain(
+    root: string,
+    options: {
+      isCheckout: () => Promise<boolean>
+      fetch: (status: string, runFetch: UpstreamFetcher) => Promise<boolean>
+      signal?: AbortSignal
+    },
+  ) {
+    const { signal } = options
+    if (signal?.aborted || !(await this.enabled(root)) || !(await options.isCheckout())) return
+    try {
+      const { stdout } = await this.run(root, CHECKOUT_STATUS_ARGS, { signal })
+      const tracking = await this.defaultTracking(root, stdout, signal)
+      if ('state' in tracking) return
+      const write = { kind: 'checkout', branch: tracking.branch } as const
+      if (await unattendedWriteBlock(this.run, root, write, signal)) return
+      await this.update(root, stdout, tracking, signal)
+      if (signal?.aborted || !(await this.enabled(root))) return
+      const refreshed = await options.fetch(stdout, () =>
+        this.refreshUpstream(root, tracking, signal),
+      )
+      if (!refreshed) return
+      const fetched = await this.run(root, CHECKOUT_STATUS_ARGS, { signal })
+      const updated = await this.defaultTracking(root, fetched.stdout, signal)
+      if ('state' in updated) return
+      await this.update(root, fetched.stdout, updated, signal)
+    } catch (error) {
+      if (!signal?.aborted) throw error
+    }
+  }
+
+  private async refreshUpstream(
+    root: string,
+    { branch, upstream, remote }: DefaultTracking,
+    signal?: AbortSignal,
+  ) {
+    const trackingRef = `refs/remotes/${upstream}`
+    const previous = await this.run(root, ['rev-parse', '--verify', trackingRef], { signal })
+    const config = await this.run(root, ['config', '--get', `branch.${branch}.merge`], { signal })
+    const source = config.stdout.trim()
+    const listing = await this.run(root, ['ls-remote', '--refs', remote, source], { signal })
+    const [next, matchedRef] = listing.stdout.trimEnd().split('\t')
+    if (matchedRef !== source || !next || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(next))
+      return false
+    if (next === previous.stdout.trim()) return false
+
+    // The cancellable transport writes objects only. A local ref write runs under the lane.
+    await this.run(
+      root,
+      [
+        'fetch',
+        '--no-write-fetch-head',
+        '--no-auto-maintenance',
+        '--no-write-commit-graph',
+        '--no-tags',
+        '--no-prune',
+        '--no-recurse-submodules',
+        '--refmap=',
+        remote,
+        next,
+      ],
+      { signal },
+    )
+    return this.withLane(
+      root,
+      () => this.publishUpstream(root, trackingRef, next, previous.stdout.trim(), signal),
+      signal,
+    )
+  }
+
+  private async publishUpstream(
+    root: string,
+    ref: string,
+    next: string,
+    previous: string,
+    signal?: AbortSignal,
+  ) {
+    signal?.throwIfAborted()
+    if (await unattendedWriteBlock(this.run, root, { kind: 'tracking-ref' }, signal)) return false
+    try {
+      await this.run(root, ['update-ref', '-m', 'fetch: auto-pull', ref, next, previous], {
+        signal,
+        autoPullWrite: 'tracking-ref',
+      })
+      return true
+    } catch (error) {
+      if (signal?.aborted) throw error
+      this.failures.set(root, { at: this.now(), message: errorMessage(error) })
+      this.onSettled(root)
+      throw error
+    }
+  }
+
+  private async update(
+    root: string,
+    statusOutput: string,
+    tracking: DefaultTracking,
+    signal?: AbortSignal,
+  ) {
+    const assessment = await assessCheckout(tracking, async () => hasChanges(statusOutput))
+    if (signal?.aborted || assessment.state !== 'eligible' || this.activeState(root)) return
+    this.pulling.add(root)
+    await this.pull(root, assessment, signal)
+  }
+
+  private activeState(root: string): GitAutoPullState | null {
     if (this.pulling.has(root)) return { state: 'pulling' }
     const failure = this.failures.get(root)
     if (failure && this.now() - failure.at < FAILURE_COOLDOWN_MS)
       return { state: 'failed', message: failure.message }
-
-    const info = parseRepositoryInfo(statusOutput, '')
-    if (!info.branch) return skip('detached')
-    const upstream = upstreamRef(statusOutput)
-    const remote = parseUpstreamRemote(statusOutput)
-    if (!upstream || !remote) return skip('no-upstream')
-    const defaultRef = await this.remoteDefault(root, remote)
-    if (!defaultRef) return skip('no-default-branch')
-    const defaultBranch = defaultRef.slice(remote.length + 1)
-    if (upstream !== defaultRef || info.branch !== defaultBranch)
-      return skip('other-branch', defaultBranch)
-    if (info.ahead > 0 && info.behind > 0) return skip('diverged', defaultBranch)
-    if (info.ahead > 0) return skip('ahead', defaultBranch)
-    if (info.behind === 0) return { state: 'current' }
-    if ((await changedFileCount()) > 0) return skip('changes', defaultBranch)
-
-    this.pulling.add(root)
-    void this.pull(root, info.behind, info.branch, upstream)
-    return { state: 'pulling' }
+    return null
   }
 
-  private async remoteDefault(root: string, remote: string) {
+  private async defaultTracking(root: string, status: string, signal?: AbortSignal) {
+    const { branch, ahead, behind } = parseRepositoryInfo(status, '')
+    if (!branch) return skip('detached')
+    const upstream = upstreamRef(status)
+    const remote = parseUpstreamRemote(status)
+    if (!upstream || !remote) return skip('no-upstream')
+    const defaultRef = await this.remoteDefault(root, remote, signal)
+    if (!defaultRef) return skip('no-default-branch')
+    if (upstream !== defaultRef || upstream !== `${remote}/${branch}`)
+      return skip('other-branch', defaultRef.slice(remote.length + 1))
+    return { branch, upstream, remote, ahead, behind }
+  }
+
+  private async remoteDefault(root: string, remote: string, signal?: AbortSignal) {
     const result = await this.run(root, ['rev-parse', '--abbrev-ref', `${remote}/HEAD`], {
       allowFailure: true,
+      signal,
     })
     const ref = result.stdout.trim()
     return result.exitCode === 0 && ref.startsWith(`${remote}/`) ? ref : null
   }
 
-  private async pullCurrent(root: string, branch: string, upstream: string) {
+  private async pullCurrent(root: string, branch: string, upstream: string, signal?: AbortSignal) {
+    if (signal?.aborted) return null
     if (!(await this.policy(root))) return null
-    const status = await this.run(root, ['status', '--porcelain=v2', '--branch', '-z'])
+    const status = await this.run(root, CHECKOUT_STATUS_ARGS, { signal })
     const info = parseRepositoryInfo(status.stdout, '')
     if (info.branch !== branch || upstreamRef(status.stdout) !== upstream) return null
     const remote = parseUpstreamRemote(status.stdout)
-    if (!remote || (await this.remoteDefault(root, remote)) !== upstream) return null
+    if (!remote || (await this.remoteDefault(root, remote, signal)) !== upstream) return null
     if (info.ahead > 0 || info.behind === 0) return null
-    if (status.stdout.split('\0').some((line) => line && !line.startsWith('#'))) return null
-    const target = await this.run(root, ['rev-parse', upstream])
-    return this.run(root, ['merge', '--ff-only', target.stdout.trim()], { allowFailure: true })
+    if (hasChanges(status.stdout)) return null
+    const target = await this.run(
+      root,
+      ['rev-parse', '--verify', `refs/remotes/${upstream}^{commit}`],
+      { signal },
+    )
+    const commit = target.stdout.trim()
+    const write = { kind: 'checkout', branch, target: commit } as const
+    if (await unattendedWriteBlock(this.run, root, write, signal)) return null
+    return this.run(root, LOCAL_FAST_FORWARD.concat([commit]), {
+      allowFailure: true,
+      signal,
+      autoPullWrite: 'fast-forward',
+    })
   }
 
-  // `--ff-only` either moves HEAD or changes nothing; it never leaves a merge in progress.
-  private async pull(root: string, behind: number, branch: string, upstream: string) {
+  private async pull(
+    root: string,
+    { behind, branch, upstream }: Extract<Assessment, { state: 'eligible' }>,
+    signal?: AbortSignal,
+  ) {
     const startedAt = this.now()
     try {
-      const result = await this.withLane(root, () => this.pullCurrent(root, branch, upstream))
+      const result = await this.withLane(
+        root,
+        () => this.pullCurrent(root, branch, upstream, signal),
+        signal,
+      )
       if (!result) return
       if (result.exitCode !== 0) {
         const message = gitErrorMessage(result)
@@ -142,6 +290,7 @@ export class AutoPull {
         durationMs: this.now() - startedAt,
       })
     } catch (error) {
+      if (signal?.aborted) return
       this.failures.set(root, { at: this.now(), message: errorMessage(error) })
       recordProcessWarning('git.auto_pull.failed', { area: 'git', root, behind, error })
     } finally {
@@ -149,6 +298,21 @@ export class AutoPull {
       this.onSettled(root)
     }
   }
+}
+
+async function assessCheckout(
+  { branch, upstream, ahead, behind }: DefaultTracking,
+  isDirty: () => Promise<boolean>,
+): Promise<Assessment> {
+  if (ahead > 0 && behind > 0) return skip('diverged', branch)
+  if (ahead > 0) return skip('ahead', branch)
+  if (behind === 0) return { state: 'current' }
+  if (await isDirty()) return skip('changes', branch)
+  return { state: 'eligible', behind, branch, upstream }
+}
+
+function hasChanges(statusOutput: string) {
+  return statusOutput.split('\0').some((line) => line && !line.startsWith('#'))
 }
 
 function skip(reason: GitAutoPullSkipReason, defaultBranch: string | null = null) {

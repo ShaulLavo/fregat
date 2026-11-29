@@ -9,6 +9,7 @@ import type { WatchServerMessage } from '../contracts'
 import { createWorkspacePaths } from '../path'
 import { NativeWatchHost } from '../native-watch-host'
 import { FileChangeHub } from '../watch/service'
+import { runGit } from '../../testing/git'
 
 const roots: string[] = []
 const execFileAsync = promisify(execFile)
@@ -206,6 +207,51 @@ describe.runIf(process.platform === 'linux')('native watch structure changes', (
 })
 
 describe.runIf(process.platform === 'linux')('git state changes', () => {
+  it('reports reftable changes to shared and worktree-local refs', async ({ skip }) => {
+    const root = await fixtureRoot()
+    const repo = path.join(root, 'repo')
+    const linked = path.join(root, 'linked')
+    await mkdir(repo)
+    const init = await runGit(repo, ['init', '-q', '--ref-format=reftable', '-b', 'main'], {
+      allowFailure: true,
+    })
+    if (init.exitCode !== 0 && /unknown option/.test(init.stderr))
+      return skip('Git does not support reftable repositories')
+    expect(init.exitCode, init.stderr).toBe(0)
+    await runGit(repo, [
+      '-c',
+      'user.name=t',
+      '-c',
+      'user.email=t@t',
+      'commit',
+      '--allow-empty',
+      '-qm',
+      'root',
+    ])
+    await runGit(repo, ['worktree', 'add', '-qb', 'side', linked])
+    const hub = new FileChangeHub(createWorkspacePaths(root), { enabled: true })
+    const abort = new AbortController()
+    const checkout = collect(hub.stream(['repo'], abort.signal, { git: true }))
+    const worktree = collect(hub.stream(['linked'], abort.signal, { git: true }))
+    const revisionCount = (events: readonly WatchServerMessage[]) =>
+      events.filter((event) => event.type === 'git').length
+    try {
+      await expect
+        .poll(() => checkout[0]?.type === 'ready' && worktree[0]?.type === 'ready')
+        .toBe(true)
+      await runGit(repo, ['update-ref', 'refs/remotes/origin/main', 'HEAD'])
+      await expect.poll(() => revisionCount(checkout), { timeout: 3_000 }).toBeGreaterThan(0)
+      await expect.poll(() => revisionCount(worktree), { timeout: 3_000 }).toBeGreaterThan(0)
+
+      const before = revisionCount(worktree)
+      await runGit(linked, ['update-ref', 'refs/worktree/watch-proof', 'HEAD'])
+      await expect.poll(() => revisionCount(worktree), { timeout: 3_000 }).toBeGreaterThan(before)
+    } finally {
+      abort.abort()
+      await hub.close()
+    }
+  })
+
   // A commit made outside the app writes only git metadata, which the file stream drops.
   it('reports commits in a checkout, a linked worktree and a subfolder workspace', async () => {
     const base = await fixtureRoot()

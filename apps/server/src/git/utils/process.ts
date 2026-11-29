@@ -1,7 +1,10 @@
 import { defineErrorCatalog } from 'evlog'
 
-import { writeProcessInput } from '../command'
+import { FsError } from '../../fs/errors'
+import { limitText, recordGitCommand } from '../../observability'
+import { gitErrorMessage, writeProcessInput } from '../command'
 import type { GitCommandResult } from '../types'
+import { gitAction } from './command-kind'
 
 /**
  * Per-command output budget. 10 MB is the largest patch or listing we are
@@ -35,6 +38,16 @@ export const HOOK_TIMEOUT_MS = 15 * 60_000
 
 const NETWORK_ACTIONS = new Set(['clone', 'fetch', 'ls-remote', 'pull', 'remote'])
 const HOOK_ACTIONS = new Set(['am', 'cherry-pick', 'commit', 'merge', 'push', 'rebase', 'revert'])
+
+// The maintenance sweep can retry later. A protected write gives a busy ref back to its owner.
+const AUTO_PULL_REF_LOCK_ARGS = [
+  '-c',
+  'core.filesRefLockTimeout=0',
+  '-c',
+  'core.packedRefsTimeout=0',
+  '-c',
+  'reftable.lockTimeout=0',
+]
 
 export const gitProcessErrors = defineErrorCatalog('git', {
   COMMAND_TIMED_OUT: {
@@ -86,18 +99,54 @@ export type GitProcessInput = {
   processLease?: GitProcessLease
   maxOutputBytes?: number
   timeoutMs?: number
+  signal?: AbortSignal
+  autoPullWrite?: 'tracking-ref' | 'fast-forward'
+}
+
+export function reportGitCommand(
+  outcome: GitProcessResult,
+  {
+    action,
+    allowFailure,
+    durationMs,
+  }: { action: string; allowFailure: boolean; durationMs: number },
+): GitCommandResult {
+  const limitError = outcome.limit ? processLimitError(outcome.limit, action) : null
+  recordGitCommand({
+    action,
+    allowFailure,
+    durationMs,
+    exitCode: outcome.exitCode,
+    stderrTail: commandFailureTail(outcome, limitError),
+  })
+  if (limitError) throw limitError
+
+  const { exitCode, stderr, stdout } = outcome
+  if (allowFailure || exitCode === 0) return { exitCode, stderr, stdout }
+  throw new FsError('GIT_COMMAND_FAILED', gitErrorMessage(outcome))
+}
+
+function commandFailureTail(outcome: GitProcessResult, limitError: Error | null) {
+  if (limitError) return limitError.message
+  if (outcome.exitCode === 0) return undefined
+  return limitText(outcome.stderr, 500)
 }
 
 /**
- * Runs `git` with both of its unbounded edges closed: output is read through a
- * byte budget and the whole command is killed once its deadline passes. A
- * command that hits either limit comes back with `limit` set and no output —
- * callers turn that into `gitProcessErrors`, never into a usable result.
+ * Runs `git` with an output budget and deadline. Auto-pull defers termination
+ * until its local writes finish. If the command hits a limit, callers receive
+ * the limit and empty output.
  */
 export async function runProcess(input: GitProcessInput): Promise<GitProcessResult> {
+  input.signal?.throwIfAborted()
+  const git = ['git', '-C', input.cwd]
   return runBoundedProcess({
     ...input,
-    argv: ['git', '-C', input.cwd].concat(input.args),
+    argv: input.autoPullWrite
+      ? git.concat(AUTO_PULL_REF_LOCK_ARGS, input.args)
+      : git.concat(input.args),
+    env: input.autoPullWrite ? { ...input.env, GIT_NO_LAZY_FETCH: '1' } : input.env,
+    processGroup: input.signal !== undefined || input.autoPullWrite === 'fast-forward',
     timeoutMs: input.timeoutMs ?? defaultTimeoutMs(input.args),
   })
 }
@@ -112,17 +161,27 @@ export async function runBoundedProcess(
     argv: readonly string[]
     /** Kills the whole process group, so grandchildren (a spawned `tsc`) die with the child. */
     processGroup?: boolean
-    signal?: AbortSignal
   },
 ): Promise<GitProcessResult> {
   const maxBytes = input.maxOutputBytes ?? MAX_OUTPUT_BYTES
   const timeoutMs = input.timeoutMs ?? NETWORK_TIMEOUT_MS
+  const protectedWrite = input.autoPullWrite !== undefined
+  const observeMerge = input.autoPullWrite === 'fast-forward'
+  const commandEnv = observeMerge
+    ? {
+        ...input.env,
+        GIT_TRACE2_EVENT: '2',
+        GIT_TRACE2_EVENT_NESTING: '0',
+        GIT_TRACE2_CONFIG_PARAMS: '',
+        GIT_TRACE2_ENV_VARS: '',
+      }
+    : input.env
   const stdin = input.input === undefined ? 'ignore' : 'pipe'
   const child = Bun.spawn(input.argv.slice(), {
     cwd: input.cwd,
     // Bun replaces the environment wholesale when `env` is set, so an override
     // has to be layered over the inherited one or git loses PATH and HOME.
-    ...(input.env ? { env: { ...process.env, ...input.env } } : {}),
+    ...(commandEnv ? { env: { ...process.env, ...commandEnv } } : {}),
     stdio:
       input.processLease === undefined
         ? [stdin, 'pipe', 'pipe']
@@ -137,19 +196,35 @@ export async function runBoundedProcess(
     if (input.processGroup) killGroup(child)
     else killIfRunning(child)
   }
+  // The unattended policy excludes write hooks. Let Git finish local writes before applying limits.
+  let canStop = !protectedWrite
   let timedOut = false
+  let timer: ReturnType<typeof setTimeout> | undefined
   // Aborting the readers matters as much as the kill: git's own children (ssh,
   // git-remote-https) inherit the pipes, so waiting for EOF after killing git
   // would hang exactly as long as the command we are trying to bound.
-  const timer = setTimeout(() => {
-    timedOut = true
-    control.abort()
-    stop()
-  }, timeoutMs)
+  const startTimer = () => {
+    timer = setTimeout(() => {
+      timedOut = true
+      control.abort()
+      stop()
+    }, timeoutMs)
+  }
+  if (canStop) startTimer()
   const onAbort = () => {
+    if (!canStop) return
     control.abort()
     stop()
   }
+  const observeStderr = observeMerge
+    ? watchPostMerge(() => {
+        if (canStop) return
+        canStop = true
+        startTimer()
+        if (input.signal?.aborted) onAbort()
+      })
+    : undefined
+  const drainPastLimit = protectedWrite ? () => !canStop : undefined
   input.signal?.addEventListener('abort', onAbort, { once: true })
   if (input.signal?.aborted) onAbort()
 
@@ -157,28 +232,80 @@ export async function runBoundedProcess(
     if (input.input !== undefined) await writeProcessInput(child.stdin, input.input)
 
     const [stdout, stderr] = await Promise.all([
-      readCapped(child.stdout, maxBytes, control),
-      readCapped(child.stderr, maxBytes, control),
+      readCapped(child.stdout, maxBytes, control, { drainPastLimit }),
+      readCapped(child.stderr, maxBytes, control, {
+        drainPastLimit,
+        onText: observeStderr,
+      }),
     ])
     // A writer blocked on a full pipe never exits, so stop it before waiting.
-    if (stdout.truncated || stderr.truncated) stop()
+    if (canStop && (stdout.truncated || stderr.truncated)) stop()
 
     const exitCode = await child.exited
     input.signal?.throwIfAborted()
     const limit = processLimit({ maxBytes, stderr, stdout, timedOut, timeoutMs })
-    if (!limit) return { exitCode, stderr: stderr.text, stdout: stdout.text }
+    if (!limit)
+      return {
+        exitCode,
+        stderr: observeMerge
+          ? stderr.text
+              .split('\n')
+              .filter((line) => !traceEvent(line))
+              .join('\n')
+          : stderr.text,
+        stdout: stdout.text,
+      }
 
     return { exitCode, limit, stderr: '', stdout: '' }
   } finally {
     clearTimeout(timer)
     input.signal?.removeEventListener('abort', onAbort)
-    stop()
+    if (canStop || child.exitCode !== null) stop()
     // A descendant can hold a pipe open after the original Git process exits.
     input.processLease?.processSettled(
       !stoppedWhileRunning && child.signalCode === null && child.exitCode !== null
         ? { kind: 'exited', exitCode: child.exitCode }
         : { kind: 'interrupted' },
     )
+  }
+}
+
+// Git invokes post-merge after updating HEAD, the index, and the worktree.
+function watchPostMerge(reached: () => void) {
+  let remainder = ''
+  let session: string | undefined
+  let postMergeStarted = false
+  return (chunk: string) => {
+    if (postMergeStarted) return
+    const lines = (remainder + chunk).split('\n')
+    remainder = (lines.pop() ?? '').slice(-MAX_OUTPUT_BYTES)
+    for (const line of lines) {
+      const event = traceEvent(line)
+      if (!event) continue
+      if (event.event === 'version') session ??= event.sid
+      if (event.sid !== session || event.event !== 'child_start') continue
+      if (event.hook !== 'post-merge') continue
+      postMergeStarted = true
+      reached()
+      return
+    }
+  }
+}
+
+function traceEvent(line: string) {
+  if (!line.startsWith('{')) return null
+  try {
+    const event: unknown = JSON.parse(line)
+    if (!event || typeof event !== 'object' || !('event' in event) || !('sid' in event)) return null
+    if (typeof event.sid !== 'string' || typeof event.event !== 'string' || !('thread' in event))
+      return null
+    return {
+      event: event.event,
+      sid: event.sid,
+      hook: 'hook_name' in event ? event.hook_name : null,
+    }
+  } catch {
+    return null
   }
 }
 
@@ -196,7 +323,7 @@ export function processLimitError(limit: GitProcessLimit, action: string) {
 }
 
 export function defaultTimeoutMs(args: readonly string[]) {
-  const action = args[0] ?? ''
+  const action = gitAction(args)
   if (HOOK_ACTIONS.has(action)) return HOOK_TIMEOUT_MS
   if (NETWORK_ACTIONS.has(action)) return NETWORK_TIMEOUT_MS
 
@@ -215,6 +342,10 @@ export async function readCapped(
   stream: ReadableStream<Uint8Array>,
   maxBytes: number,
   control: ReadControl,
+  {
+    drainPastLimit,
+    onText,
+  }: { drainPastLimit?: () => boolean; onText?: (chunk: string) => void } = {},
 ): Promise<StreamRead> {
   const reader = stream.getReader()
   const decoder = new TextDecoder()
@@ -224,14 +355,22 @@ export async function readCapped(
   while (true) {
     const chunk = await Promise.race([reader.read(), control.aborted])
     if (chunk === ABORTED) return abandonRead(reader, bytes, maxBytes)
-    if (chunk.done) return { bytes, text: text + decoder.decode(), truncated: false }
+    if (chunk.done) {
+      const truncated = bytes > maxBytes
+      return { bytes, text: truncated ? '' : text + decoder.decode(), truncated }
+    }
 
     bytes += chunk.value.byteLength
-    if (bytes > maxBytes) {
-      control.abort()
-      return abandonRead(reader, bytes, maxBytes)
+    if (bytes <= maxBytes) {
+      const decoded = decoder.decode(chunk.value, { stream: true })
+      onText?.(decoded)
+      text += decoded
+      continue
     }
-    text += decoder.decode(chunk.value, { stream: true })
+    if (drainPastLimit?.()) onText?.(decoder.decode(chunk.value, { stream: true }))
+    if (drainPastLimit?.()) continue
+    control.abort()
+    return abandonRead(reader, bytes, maxBytes)
   }
 }
 

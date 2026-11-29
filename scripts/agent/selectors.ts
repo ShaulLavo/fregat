@@ -1391,7 +1391,7 @@ export const selectors = {
     page.locator(`span[title="${branch}"], span[title^="${branch} @ "]`),
   worktreeChip: (page: Page, worktreeId: string) =>
     page.locator(`nav[aria-label="Session"] [data-worktree-id="${worktreeId}"]`),
-  autoPullStatus: (page: Page, text: string) =>
+  autoPullStatus: (page: Page, text: string | RegExp) =>
     page.getByRole('region', { name: 'Git panel' }).getByText(text, { exact: true }),
   submodulesNotice: (page: Page) =>
     page.getByRole('alert').filter({ hasText: /submodules? (is|are) not initialized/ }),

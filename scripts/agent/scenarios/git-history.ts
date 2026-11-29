@@ -189,11 +189,13 @@ export const gitHistory: Scenario = {
     await selectors.historyFiles(page).first().press('Enter')
     await page.waitForURL(/historical/, { timeout: 15_000 })
     await selectors.historyDialog(page).waitFor({ state: 'hidden' })
+    await selectors.diffRows(page).first().waitFor()
     await step('historical-diff')
     await page.reload({ waitUntil: 'domcontentloaded' })
     await selectors.windowToolbar(page).waitFor({ timeout: 20_000 })
     if (!page.url().includes('historical'))
       throw createScriptError('Reload lost the historical diff source')
+    await selectors.diffRows(page).first().waitFor()
     await step('reloaded-diff')
   },
 }

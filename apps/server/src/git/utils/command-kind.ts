@@ -5,6 +5,7 @@
  */
 const READ_ONLY_GIT_ACTIONS = new Set([
   'cat-file',
+  'check-attr',
   'check-ref-format',
   'merge-base',
   'diff',
@@ -12,6 +13,7 @@ const READ_ONLY_GIT_ACTIONS = new Set([
   'for-each-ref',
   'hash-object',
   'log',
+  'ls-remote',
   'ls-files',
   'rev-parse',
   'show',
@@ -37,6 +39,7 @@ export function isReadOnlyGit(args: readonly string[]) {
   if (action === 'apply' && args.includes('--check')) return true
   const actionIndex = args.indexOf(action)
   if (action === 'config') return args.includes('--get-regexp') || args.includes('--get')
+  if (action === 'hook') return args[actionIndex + 1] === 'list'
   if (action === 'symbolic-ref')
     return (
       args.length === actionIndex + 3 &&

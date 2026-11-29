@@ -101,6 +101,7 @@ const unreadableSampleSize = 5
 
 export type WatchOptions = {
   enabled: boolean
+  onGitRevision?: (rootAbsolutePath: string) => void
   /** Directories every recursive watch may register together (`files.watchDirectoryLimit`). */
   directoryLimit?: () => number
   /** Test seam: a host whose worker can be made to fail. */
@@ -143,7 +144,10 @@ export class FileChangeHub {
     this.directoryLimit =
       options.directoryLimit ?? (() => DEFAULT_SETTING_VALUES['files.watchDirectoryLimit'])
     this.native = options.native ?? new NativeWatchHost()
-    this.gitState = new GitStateWatches(this.native, paths, (event) => this.emit(event))
+    this.gitState = new GitStateWatches(this.native, paths, (path, rootAbsolutePath) => {
+      options.onGitRevision?.(rootAbsolutePath)
+      this.emit({ type: 'git', path })
+    })
     this.openFiles = new OpenFileWatches(
       paths,
       (alias) =>

@@ -5,11 +5,15 @@ import path from 'node:path'
 
 import { operatorErrorSummary, recordProcessWarning } from '../observability'
 
-const UPSTREAM_FETCH_INTERVAL_MS = 15_000
+export const UPSTREAM_FETCH_INTERVAL_MS = 15_000
 const UPSTREAM_FETCH_FAILURE_COOLDOWN_MS = 5_000
 const STATUS_UPSTREAM_PREFIX = '# branch.upstream '
 
-type UpstreamFetcher = (rootAbsolutePath: string, remote: string) => Promise<void>
+export type UpstreamFetcher = (
+  rootAbsolutePath: string,
+  remote: string,
+  signal?: AbortSignal,
+) => Promise<boolean | void>
 
 type UpstreamFetchSchedulerOptions = {
   failureCooldownMs?: number
@@ -45,22 +49,28 @@ export class UpstreamFetchScheduler {
     this.repositoryIdentity = options.repositoryIdentity ?? repositoryIdentity
   }
 
-  /** Never rejects; production callers fire-and-forget with `void`. */
-  async schedule(rootAbsolutePath: string, statusOutput: string) {
+  /** Never rejects. Returns true after a successful fetch in this call. */
+  async schedule(
+    rootAbsolutePath: string,
+    statusOutput: string,
+    signal?: AbortSignal,
+    runFetch = this.runFetch,
+  ) {
     const remote = parseUpstreamRemote(statusOutput)
-    if (!remote) return
+    if (!remote || signal?.aborted) return false
 
     const commonDir = await this.commonDir(rootAbsolutePath)
-    if (!commonDir) return
+    if (!commonDir || signal?.aborted) return false
 
     const key = `${commonDir}\u0000${remote}`
-    if (Date.now() < (this.nextFetchByKey.get(key) ?? 0)) return
+    if (Date.now() < (this.nextFetchByKey.get(key) ?? 0)) return false
     this.nextFetchByKey.set(key, Infinity)
     let cooldown = this.intervalMs
     try {
-      await this.runFetch(rootAbsolutePath, remote)
+      return (await runFetch(rootAbsolutePath, remote, signal)) !== false
     } catch (error) {
       cooldown = this.failureCooldownMs
+      if (signal?.aborted) return false
       recordProcessWarning('git.upstream_fetch.failed', {
         area: 'git',
         error: operatorErrorSummary(error),
@@ -68,8 +78,10 @@ export class UpstreamFetchScheduler {
         remote,
         root: rootAbsolutePath,
       })
+      return false
+    } finally {
+      this.nextFetchByKey.set(key, Date.now() + cooldown)
     }
-    this.nextFetchByKey.set(key, Date.now() + cooldown)
   }
 
   private async commonDir(rootAbsolutePath: string) {

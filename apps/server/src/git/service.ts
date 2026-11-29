@@ -6,7 +6,7 @@ import { FsError } from '../fs/errors'
 import { DEFAULT_MAX_TEXT_FILE_BYTES } from '../fs/limits'
 import { parseRawDiff } from './raw-diff'
 import type { WorkspacePath, WorkspacePaths } from '../fs/path'
-import { limitText, recordGitCommand, recordRequestContext } from '../observability'
+import { recordRequestContext } from '../observability'
 import type {
   GitBranchRemoteState,
   GitCommitProgressEvent,
@@ -65,6 +65,7 @@ import { parseNumstat, untrackedLineStats, withLineStats } from './numstat'
 import { parseRepositoryInfo, parseStatus, statusMatchesPathspec } from './status'
 import { UpstreamFetchScheduler } from './upstream-fetch'
 import { AutoPull, type AutoPullPolicy } from './auto-pull'
+import { hasGitHook } from './unattended-write'
 import { cloneRepository } from './clone'
 import {
   hasSubmodules,
@@ -77,11 +78,12 @@ import { gitAction, isReadOnlyGit } from './utils/command-kind'
 import { gitPullRequestErrors } from './utils/pull-request-errors'
 import { conflictSummary, pullFailureReason } from './utils/pull-failure'
 import {
+  type GitProcessInput,
   MAX_OUTPUT_BYTES,
   processLimitError,
+  reportGitCommand,
   runProcess,
   streamProcess,
-  type GitProcessResult,
   type GitProcessLease,
 } from './utils/process'
 import type {
@@ -114,6 +116,7 @@ type GitRepositoryRoot = {
 
 type GitServiceOptions = {
   autoPullPolicy?: AutoPullPolicy
+  onAutoPullSettled?: (rootPath: string) => void
   /** The forge CLIs and HTTP APIs; tests replace them, production spawns and fetches. */
   forgeBoundaries?: ForgeBoundaries
   diffConcurrency?: number
@@ -127,11 +130,13 @@ type GitServiceOptions = {
 
 type GitCommandOptions = {
   allowFailure?: boolean
+  autoPullWrite?: GitProcessInput['autoPullWrite']
   env?: Readonly<Record<string, string>>
   input?: string
   processLease?: GitProcessLease
   maxOutputBytes?: number
   timeoutMs?: number
+  signal?: AbortSignal
 }
 
 type GitRunOptions = Pick<GitCommandOptions, 'allowFailure' | 'env' | 'input' | 'processLease'>
@@ -210,18 +215,23 @@ export class GitService {
     })
     this.upstreamFetch = new UpstreamFetchScheduler({
       resolveCommonDir: (rootAbsolutePath) => this.commonDirectory(rootAbsolutePath),
-      runFetch: async (rootAbsolutePath, remote) => {
-        await this.git(rootAbsolutePath, ['fetch', remote])
+      runFetch: async (root, remote) => {
+        if (await hasGitHook(this.git.bind(this), root, 'reference-transaction')) return false
+        await this.git(root, ['fetch', remote])
       },
     })
     this.forgeBoundaries = options.forgeBoundaries ?? {}
     this.autoPull = options.autoPullPolicy
       ? new AutoPull({
           policy: options.autoPullPolicy,
-          withLane: async (root, action) =>
-            withGitRepositoryLane(await this.commonDirectory(root), action),
+          withLane: async (root, action, signal) =>
+            withGitRepositoryLane(await this.commonDirectory(root, signal), action, signal),
           run: (root, args, runOptions) => this.git(root, args, runOptions),
-          onSettled: (root) => this.invalidateStatus(root),
+          now: options.now,
+          onSettled: (root) => {
+            this.invalidateStatus(root)
+            options.onAutoPullSettled?.(this.paths.toRealRelative(root))
+          },
         })
       : null
   }
@@ -235,8 +245,11 @@ export class GitService {
     await Promise.all([...this.mutationListeners].map((listener) => listener(cwd)))
   }
 
-  private commonDirectory(cwd: string) {
-    return gitCommonDirectory({ rootAbsolutePath: cwd, run: (args) => this.git(cwd, args) })
+  private commonDirectory(cwd: string, signal?: AbortSignal): Promise<string> {
+    return gitCommonDirectory({
+      rootAbsolutePath: cwd,
+      run: (args) => this.git(cwd, args, { signal }),
+    })
   }
 
   async repo(input = '', fresh = false) {
@@ -283,6 +296,17 @@ export class GitService {
       git: { fileCount: status.files.length, statusCacheHit: cacheHit },
     })
     return status
+  }
+
+  /** Called by repository maintenance for a registered, canonical checkout. */
+  async maintainAutoPull(root: string, signal?: AbortSignal) {
+    await this.autoPull?.maintain(root, {
+      isCheckout: async () =>
+        (await this.resolveRepositoryLocation(this.paths.toRealRelative(root), true))
+          ?.rootAbsolutePath === root,
+      fetch: (status, runFetch) => this.upstreamFetch.schedule(root, status, signal, runFetch),
+      signal,
+    })
   }
 
   async diff(input = '', staged = false): Promise<GitFileDiff[]> {
@@ -1112,8 +1136,8 @@ export class GitService {
       uninitializedSubmoduleCount(repository.rootAbsolutePath, (args, options) =>
         this.git(repository.rootAbsolutePath, args, options),
       ),
-      this.autoPull?.evaluate(repository.rootAbsolutePath, result.stdout, () =>
-        repository.pathspec ? this.changedFileCount(repository) : Promise.resolve(files.length),
+      this.autoPull?.status(repository.rootAbsolutePath, result.stdout, async () =>
+        repository.pathspec ? (await this.changedFileCount(repository)) > 0 : files.length > 0,
       ) ?? null,
     ])
 
@@ -1167,7 +1191,7 @@ export class GitService {
    * window — a cache that can outlive the edit that invalidated it is a bug,
    * not a stale read.
    */
-  private invalidateStatus(rootAbsolutePath: string) {
+  invalidateStatus(rootAbsolutePath: string) {
     this.statuses.invalidatePrefix(`${rootAbsolutePath}\u0000`)
   }
 
@@ -1703,25 +1727,25 @@ export class GitService {
     return commitMessageTemplate(result.stdout)
   }
 
-  private async git(
-    cwd: string,
-    args: readonly string[],
-    options: GitCommandOptions = {},
-  ): Promise<GitCommandResult> {
+  private async git(cwd: string, args: readonly string[], options: GitCommandOptions = {}) {
     if (isReadOnlyGit(args))
       return this.runGit(cwd, args, {
         ...options,
         // Status refreshes otherwise write the index outside the mutation lane.
         env: { ...options.env, GIT_OPTIONAL_LOCKS: '0' },
       })
-    const common = await this.commonDirectory(cwd)
-    return withGitRepositoryLane(common, async () => {
-      try {
-        return await this.runGit(cwd, args, options)
-      } finally {
-        await this.notifyMutation(cwd)
-      }
-    })
+    const common = await this.commonDirectory(cwd, options.signal)
+    return withGitRepositoryLane(
+      common,
+      async () => {
+        try {
+          return await this.runGit(cwd, args, options)
+        } finally {
+          if (!options.signal?.aborted) await this.notifyMutation(cwd)
+        }
+      },
+      options.signal,
+    )
   }
 
   private async runGit(
@@ -1730,7 +1754,6 @@ export class GitService {
     options: GitCommandOptions,
   ): Promise<GitCommandResult> {
     const startedAt = performance.now()
-    const action = gitAction(args)
     const outcome = await runProcess({
       args,
       cwd,
@@ -1739,6 +1762,8 @@ export class GitService {
       processLease: options.processLease,
       maxOutputBytes: options.maxOutputBytes ?? this.maxCommandOutputBytes,
       timeoutMs: options.timeoutMs,
+      signal: options.signal,
+      autoPullWrite: options.autoPullWrite,
     })
     // Invalidation lives at the chokepoint every git call already goes through,
     // including the checkpoint runner's plumbing. Unknown verbs count as writers,
@@ -1746,22 +1771,11 @@ export class GitService {
     // that outlives the change it should have seen. A failed write still
     // invalidates: a half-applied patch changed the tree too.
     if (!isReadOnlyGit(args)) this.invalidateStatus(cwd)
-    // A limit violation is not an "allowed failure": the command produced no
-    // usable output, so every caller has to hear about it.
-    const limitError = outcome.limit ? processLimitError(outcome.limit, action) : null
-    recordGitCommand({
-      action,
+    return reportGitCommand(outcome, {
+      action: gitAction(args),
       allowFailure: options.allowFailure ?? false,
       durationMs: elapsedMs(startedAt),
-      exitCode: outcome.exitCode,
-      stderrTail: commandFailureTail(outcome, limitError),
     })
-    if (limitError) throw limitError
-
-    const result = { exitCode: outcome.exitCode, stderr: outcome.stderr, stdout: outcome.stdout }
-    if (options.allowFailure || outcome.exitCode === 0) return result
-
-    throw new FsError('GIT_COMMAND_FAILED', gitErrorMessage(result))
   }
 }
 
@@ -1824,11 +1838,4 @@ function recordGitServiceOperation(
 /** NUL-joined so the root prefix can never be forged by a pathspec. */
 function statusCacheKey(repository: GitRepositoryLocation) {
   return `${repository.rootAbsolutePath}\u0000${repository.pathspec ?? ''}`
-}
-
-function commandFailureTail(outcome: GitProcessResult, limitError: Error | null) {
-  if (limitError) return limitError.message
-  if (outcome.exitCode === 0) return undefined
-
-  return limitText(outcome.stderr, 500)
 }

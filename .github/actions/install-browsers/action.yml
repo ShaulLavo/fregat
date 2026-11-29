@@ -68,7 +68,8 @@ runs:
         BROWSERS: ${{ inputs.browsers }}
       run: |
         set -euo pipefail
-        sudo sed -i '\|^http://azure\.archive\.ubuntu\.com/ubuntu/|d' /etc/apt/apt-mirrors.txt
+        # APT tries mirrors without an explicit priority after the numbered mirrors.
+        sudo sed -i -E 's|^(http://azure\.archive\.ubuntu\.com/ubuntu/)[[:blank:]]+priority:[0-9]+$|\1|' /etc/apt/apt-mirrors.txt
         archives="/tmp/playwright-apt"
         install -d -m 0755 "$archives"
         sudo install -d -o _apt -g root -m 0700 "$archives/partial"

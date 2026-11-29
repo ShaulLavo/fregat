@@ -21,11 +21,17 @@ export async function gitCommonDirectory(runner: CommonDirectoryRunner) {
   return realpath(path.resolve(runner.rootAbsolutePath, result.stdout.trim()))
 }
 
-export async function withGitRepositoryLane<T>(commonDirectory: string, action: () => Promise<T>) {
+export async function withGitRepositoryLane<T>(
+  commonDirectory: string,
+  action: () => Promise<T>,
+  signal?: AbortSignal,
+) {
+  signal?.throwIfAborted()
   if (holdsLane(commonDirectory)) return action()
 
-  const { context, release } = await acquireLane(commonDirectory)
+  const { context, release } = await acquireLane(commonDirectory, signal)
   try {
+    signal?.throwIfAborted()
     return await active.run(context, action)
   } finally {
     release()
@@ -57,18 +63,40 @@ function holdsLane(commonDirectory: string) {
   return active.getStore()?.get(commonDirectory)?.valid === true
 }
 
-async function acquireLane(commonDirectory: string) {
+async function acquireLane(commonDirectory: string, signal?: AbortSignal) {
   const previous = pending.get(commonDirectory) ?? Promise.resolve()
   const completion = Promise.withResolvers<void>()
-  pending.set(commonDirectory, completion.promise)
-  await previous
+  // A cancelled waiter can release its reservation before its predecessor finishes.
+  const tail = previous.then(() => completion.promise)
+  pending.set(commonDirectory, tail)
   const lease = { valid: true }
-  const context = new Map(active.getStore())
-  context.set(commonDirectory, lease)
   const release = () => {
     lease.valid = false
     completion.resolve()
-    if (pending.get(commonDirectory) === completion.promise) pending.delete(commonDirectory)
+    void tail.then(() => {
+      if (pending.get(commonDirectory) === tail) pending.delete(commonDirectory)
+    })
   }
+  try {
+    await waitForLane(previous, signal)
+  } catch (error) {
+    release()
+    throw error
+  }
+  const context = new Map(active.getStore())
+  context.set(commonDirectory, lease)
   return { context, release }
+}
+
+async function waitForLane(previous: Promise<void>, signal?: AbortSignal) {
+  if (!signal) return previous
+  signal.throwIfAborted()
+  const cancelled = Promise.withResolvers<never>()
+  const onAbort = () => cancelled.reject(signal.reason)
+  signal.addEventListener('abort', onAbort, { once: true })
+  try {
+    await Promise.race([previous, cancelled.promise])
+  } finally {
+    signal.removeEventListener('abort', onAbort)
+  }
 }
