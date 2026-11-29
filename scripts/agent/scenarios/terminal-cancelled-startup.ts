@@ -35,7 +35,54 @@ export const terminalCancelledStartup: Scenario = {
     await printMarker(page, second, 'HIDDEN')
     strictEqual(sockets.length, 3, 'Duplicate pageshow events do not start extra sockets')
     await step('restored-hidden-terminal')
+    await verifyStartupRetry(page, second, step)
   },
+}
+
+async function verifyStartupRetry(
+  page: Page,
+  current: WebSocket,
+  step: (label: string) => Promise<void>,
+) {
+  await page.evaluate(() => {
+    const NativeWebSocket = window.WebSocket
+    let held = false
+    window.WebSocket = class extends NativeWebSocket {
+      private readonly holdMessages: boolean
+
+      constructor(url: string | URL, protocols?: string | string[]) {
+        super(url, protocols)
+        this.holdMessages = !held && new URL(url, location.href).pathname.endsWith('/terminal')
+        if (this.holdMessages) held = true
+      }
+
+      override addEventListener(
+        type: string,
+        listener: EventListenerOrEventListenerObject,
+        options?: boolean | AddEventListenerOptions,
+      ) {
+        if (this.holdMessages && type === 'message') return
+        super.addEventListener(type, listener, options)
+      }
+    }
+  })
+  await restoreTerminal(page, current)
+  const retry = selectors.terminalRetryConnection(page)
+  await retry.waitFor({ timeout: 20_000 })
+  await selectors.terminalOpening(page).waitFor({ state: 'hidden' })
+  await step('startup-timeout')
+  const [resumed] = await Promise.all([
+    page.waitForEvent('websocket', {
+      predicate: (socket) => new URL(socket.url()).pathname.endsWith('/terminal'),
+    }),
+    retry.click(),
+  ])
+  strictEqual(
+    new URL(resumed.url()).searchParams.get('terminalId'),
+    new URL(current.url()).searchParams.get('terminalId'),
+  )
+  await printMarker(page, resumed, 'RETRIED')
+  await step('reconnected-after-timeout')
 }
 
 async function cancelCheckout(page: Page, step: (label: string) => Promise<void>) {

@@ -141,6 +141,7 @@ export interface CreateFregatTerminalAdapterOptions {
   readonly rootPath: string
   readonly signal?: AbortSignal
   readonly getSavedScroll: () => TerminalSavedScroll | null
+  readonly onFailure: (message: string) => void
 }
 
 export interface FregatTerminalAdapter extends TerminalAdapter {
@@ -153,6 +154,7 @@ export function createFregatTerminalAdapter({
   rootPath,
   signal: explicitSignal,
   getSavedScroll,
+  onFailure,
 }: CreateFregatTerminalAdapterOptions): FregatTerminalAdapter {
   const writers = new WeakMap<TerminalAttachment, (data: string) => boolean>()
 
@@ -177,6 +179,7 @@ export function createFregatTerminalAdapter({
         sessionId,
         owner: explicitSignal ?? environmentActivitySignal(origin),
         options,
+        onFailure,
       })
       writers.set(attachment, tryWrite)
       return attachment

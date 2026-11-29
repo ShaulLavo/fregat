@@ -1,6 +1,7 @@
 import { TerminalView } from '@shaulavo/workbench/terminal'
 import type { TerminalAttachment } from '@shaulavo/workbench/core'
 import { useQueryClient } from '@tanstack/react-query'
+import { Button } from '@workspace/ui/components/button'
 import { Spinner } from '@workspace/ui/components/spinner'
 import { cn } from '@workspace/ui/lib/utils'
 import { playFeedback } from '@workspace/ui/patterns/feedback-layer'
@@ -119,10 +120,9 @@ export function TerminalPanel({
   const terminalMountIdentity = `${origin}\u0000${focusIdentity}\u0000${scrollback}`
   const hasLivePaint = paintedIdentity === terminalMountIdentity
   const socketConnected = connectedIdentity === terminalMountIdentity && !machineUnavailable
-  const [terminalFailure, setTerminalFailure] = useState<{
-    identity: string
-    message: string
-  } | null>(null)
+  const [terminalEnd, setTerminalEnd] = useState<TerminalEnd | null>(null)
+  const end = terminalEnd?.identity === terminalMountIdentity ? terminalEnd : null
+  const [retryCount, setRetryCount] = useState(0)
   const outputTiming = useTerminalOutputTiming(liveTerminal, showOutputTiming && socketConnected)
   const registerTerminalLinks = useTerminalLinks(rootPath)
   useTerminalCommandInbox({
@@ -190,29 +190,21 @@ export function TerminalPanel({
     restoreFocusAfterRemountRef.current = terminalFocused ? focusIdentity : null
   })
 
-  const adapterKey = `${origin}\u0000${rootPath}`
-  const [adapterState, setAdapterState] = useState(() => ({
+  const adapterKey = `${terminalMountIdentity}\u0000${retryCount}`
+  const createAdapterState = () => ({
     key: adapterKey,
     adapter: createFregatTerminalAdapter({
       origin,
       client: clientForQueryClient(queryClient),
       rootPath,
       getSavedScroll: () => savedScrollStore.read(),
+      onFailure: (message) =>
+        setTerminalEnd({ kind: 'failed', identity: terminalMountIdentity, message }),
     }),
     loadRuntime: createFregatRuntimeLoader(origin),
-  }))
-  if (adapterState.key !== adapterKey) {
-    setAdapterState({
-      key: adapterKey,
-      adapter: createFregatTerminalAdapter({
-        origin,
-        client: clientForQueryClient(queryClient),
-        rootPath,
-        getSavedScroll: () => savedScrollStore.read(),
-      }),
-      loadRuntime: createFregatRuntimeLoader(origin),
-    })
-  }
+  })
+  const [adapterState, setAdapterState] = useState(createAdapterState)
+  if (adapterState.key !== adapterKey) setAdapterState(createAdapterState())
 
   const hotkeyScopeParent = keymap.parentFor('terminal')
   const [hotkeyState, setHotkeyState] = useState(() => ({
@@ -270,6 +262,7 @@ export function TerminalPanel({
     inputReadyRef.current = ready
     setConnectedIdentity(ready ? terminalMountIdentity : null)
     if (ready) {
+      setTerminalEnd(null)
       setPaintedIdentity(terminalMountIdentity)
       setInputGeneration((generation) => generation + 1)
       flushCapture()
@@ -389,15 +382,19 @@ export function TerminalPanel({
               scrollbackLengthRef.current = length
             }}
             onBell={() => playFeedback('bell', 'terminalBell')}
-            onExit={onExit}
+            onExit={(exitCode) => {
+              setTerminalEnd({ kind: 'exited', identity: terminalMountIdentity })
+              onExit?.(exitCode)
+            }}
             onProcessChange={onProcessChange}
             onTitleChange={onTitleChange}
             onContextMenuCapture={handleTerminalContextMenu}
             renderError={() => null}
             onError={(_message, cause) => {
-              setTerminalFailure({
+              setTerminalEnd({
+                kind: 'failed',
                 identity: terminalMountIdentity,
-                message: 'Could not open the terminal. Close this terminal tab and open a new one.',
+                message: 'Could not open the terminal.',
               })
               reportError(toClientError(cause))
             }}
@@ -422,26 +419,36 @@ export function TerminalPanel({
       ) : null}
       {outputTiming ? <OutputTiming timing={outputTiming} /> : null}
       {/* Keyed: the socket reconnects just after a restart ends, so the warning waits afresh. */}
-      {!socketConnected && (machineUnavailable || savedPaint || hasLivePaint) ? (
+      {!end && !socketConnected && (machineUnavailable || savedPaint || hasLivePaint) ? (
         <ConnectionNotice
           key={serverRestarting ? 'restarting' : 'pending'}
           restarting={serverRestarting}
           unreachable={unavailable ? (unavailable.label ?? unavailable.name) : null}
         />
       ) : null}
-      {!machineUnavailable && terminalFailure?.identity === terminalMountIdentity ? (
+      {!machineUnavailable && end?.kind === 'failed' ? (
         <div
           role='alert'
           className='absolute inset-0 flex flex-col items-center justify-center gap-(--density-gap-tight) p-4'
         >
-          <p className='text-destructive text-sm wrap-anywhere'>{terminalFailure.message}</p>
-          <FixWithAgentButton error={{ message: terminalFailure.message, title: 'Terminal' }} />
+          <p className='text-destructive text-sm wrap-anywhere'>{end.message}</p>
+          <div className='flex items-center gap-(--density-gap-tight)'>
+            <Button
+              variant='secondary'
+              size='sm'
+              onClick={() => {
+                setTerminalEnd(null)
+                setPaintedIdentity(null)
+                setRetryCount((count) => count + 1)
+              }}
+            >
+              Retry connection
+            </Button>
+            <FixWithAgentButton error={{ message: end.message, title: 'Terminal' }} />
+          </div>
         </div>
       ) : null}
-      {!machineUnavailable &&
-      !savedPaint &&
-      !hasLivePaint &&
-      terminalFailure?.identity !== terminalMountIdentity ? (
+      {!machineUnavailable && !savedPaint && !hasLivePaint && !end ? (
         <div className='pointer-events-none absolute inset-0 flex items-center justify-center'>
           <Spinner size='md' label='Opening terminal' />
         </div>
@@ -457,6 +464,10 @@ export function TerminalPanel({
     </ToolPane>
   )
 }
+
+type TerminalEnd =
+  | { kind: 'exited'; identity: string }
+  | { kind: 'failed'; identity: string; message: string }
 
 type TerminalPanelProps = ComponentPropsWithoutRef<'section'> & {
   active?: boolean

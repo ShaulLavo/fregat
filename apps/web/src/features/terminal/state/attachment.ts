@@ -24,6 +24,7 @@ type AttachmentInput = {
   readonly sessionId: string
   readonly owner: AbortSignal
   readonly options: TerminalAttachOptions
+  readonly onFailure: (message: string) => void
 }
 
 export async function attachFregatTerminal({
@@ -33,6 +34,7 @@ export async function attachFregatTerminal({
   sessionId,
   owner,
   options: { signal: view, initialSize, onEvent },
+  onFailure,
 }: AttachmentInput) {
   const lifetime = new AbortController()
   const signal = AbortSignal.any([view, owner, lifetime.signal])
@@ -58,7 +60,17 @@ export async function attachFregatTerminal({
 
   function receive(message: TerminalServerMessage) {
     onEvent(toStreamEvent(message))
-    if (message.type === 'exit') disconnect()
+    if (message.type === 'exit') finish()
+  }
+
+  function finish() {
+    detach()
+    onEvent({ type: 'disconnected', willReconnect: false })
+  }
+
+  function fail(message: string) {
+    finish()
+    onFailure(message)
   }
 
   function suspend() {
@@ -67,7 +79,7 @@ export async function attachFregatTerminal({
     disconnect()
     void open(true).catch((error: unknown) => {
       if (signal.aborted) return
-      onEvent({ type: 'error', message: toClientError(error).message })
+      fail(toClientError(error).message)
     })
   }
 
@@ -93,7 +105,7 @@ export async function attachFregatTerminal({
   }
 
   function onDisconnect(message: string | null) {
-    if (message !== null) onEvent({ type: 'error', message })
+    if (message !== null) return fail(message)
     disconnect()
   }
 
