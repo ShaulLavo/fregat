@@ -80,13 +80,20 @@ export class CheckoutReservations {
     if (existing && !existing.isFile()) throw identityChanged('registration-lock')
     const lock = tryFileLock(this.lockPath)
     if (!lock) throw identityChanged('registration-active')
+    let finalized = false
     try {
-      return await action({
+      const result = await action({
         checkout: this.checkout,
         fd: lock.fd,
         reserve: () => this.reserve(),
-        releaseReservation: (token) => this.release(token),
+        releaseReservation: async (token) => {
+          await this.release(token)
+          finalized = true
+        },
       })
+      // A hook helper can still hold the inherited descriptor after successful provisioning.
+      if (finalized && !lock.unlock()) throw identityChanged('registration-unlock')
+      return result
     } finally {
       lock.release()
     }

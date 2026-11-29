@@ -332,6 +332,50 @@ describe('worktree provisioning', () => {
     expect(await reservations.forExistingDirectory()).toBeNull()
   })
 
+  it('releases a finalized checkout lease while a hook helper is still alive', async () => {
+    const fixture = await fixtureRepo()
+    const prepared = await fixture.worktrees.prepareCreate({
+      path: fixture.root,
+      worktreeId: worktreeA,
+    })
+    const hooks = path.join(fixture.root, '.git', 'background-hooks')
+    const ready = path.join(hooks, 'ready')
+    const exit = path.join(hooks, 'exit')
+    const stopped = path.join(hooks, 'stopped')
+    await mkdir(hooks)
+    await writeFile(
+      path.join(hooks, 'post-checkout'),
+      [
+        '#!/bin/sh',
+        'dir=$(dirname "$0")',
+        '(',
+        '  : > "$dir/ready"',
+        '  while [ -d "$dir" ] && [ ! -e "$dir/exit" ]; do sleep 0.01; done',
+        '  : > "$dir/stopped"',
+        ') </dev/null >/dev/null 2>&1 &',
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    )
+    await runGit(fixture.root, ['config', '--local', 'core.hooksPath', hooks])
+    try {
+      const created = await fixture.worktrees.create({ ...prepared, path: fixture.root })
+      await expect.poll(() => Bun.file(ready).exists()).toBe(true)
+      expect(await Bun.file(stopped).exists()).toBe(false)
+      const retried = await fixture.worktrees.create({ ...prepared, path: fixture.root })
+      expect(retried).toMatchObject({
+        created: false,
+        identity: created.identity,
+        worktree: { absolutePath: prepared.absolutePath, locked: false },
+      })
+      expect(await Bun.file(stopped).exists()).toBe(false)
+    } finally {
+      await writeFile(exit, '')
+      if (await Bun.file(ready).exists())
+        await expect.poll(() => Bun.file(stopped).exists()).toBe(true)
+    }
+  })
+
   it.each([
     'replacement',
     'other lock',
