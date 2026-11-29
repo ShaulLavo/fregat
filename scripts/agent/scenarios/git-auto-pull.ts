@@ -34,7 +34,7 @@ export const gitAutoPull: Scenario = {
   name: 'git-auto-pull',
   inspect: (page) => page.evaluate(readCaches),
   description:
-    'The Git panel shows when a hook or local changes pause auto-pull, when a fast-forward succeeds, and when a pull fails.',
+    'The Git panel shows when hooks, filters, or local changes pause auto-pull, when a fast-forward succeeds, and when a pull fails.',
   async run(page, { step }) {
     const base = await mkdtemp(scratchPath('fregat-auto-pull-'))
     const remote = path.join(base, 'remote.git')
@@ -69,6 +69,13 @@ export const gitAutoPull: Scenario = {
       await step('paused-by-hooks')
       await rm(hook)
       await selectors.gitChangeRow(page, 'scratch.txt').waitFor()
+      await writeFile(path.join(upstream, '.gitattributes'), 'tracked.txt filter=fixture\n')
+      await fixtureGit(upstream, ['add', '.gitattributes'])
+      await fixtureGit(checkout, [
+        'config',
+        'filter.fixture.smudge',
+        'touch .git/filter-entered; cat',
+      ])
       await commit(upstream, 'two\n')
       await fixtureGit(upstream, ['push', '--quiet', 'origin', 'main'])
       await fixtureGit(checkout, ['fetch', '--quiet', 'origin'])
@@ -81,6 +88,15 @@ export const gitAutoPull: Scenario = {
       await rm(path.join(checkout, 'scratch.txt'))
       const target = await revParse(checkout, 'origin/main')
       await paused.waitFor({ state: 'hidden', timeout: 20_000 })
+      await selectors
+        .autoPullStatus(page, 'Auto-pull paused: Git filters require a manual pull')
+        .waitFor({ timeout: 20_000 })
+      if ((await revParse(checkout, 'HEAD')) === target)
+        throw createScriptError('Auto-pull advanced a checkout that needs a Git filter')
+      if (await Bun.file(path.join(checkout, '.git/filter-entered')).exists())
+        throw createScriptError('Auto-pull started a checkout filter')
+      await step('paused-by-filters')
+      await fixtureGit(checkout, ['config', '--remove-section', 'filter.fixture'])
       for (let attempt = 0; attempt < 125; attempt += 1) {
         if ((await revParse(checkout, 'HEAD')) === target) break
         await Bun.sleep(200)

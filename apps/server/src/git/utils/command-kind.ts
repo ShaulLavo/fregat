@@ -5,6 +5,7 @@
  */
 const READ_ONLY_GIT_ACTIONS = new Set([
   'cat-file',
+  'check-attr',
   'check-ref-format',
   'merge-base',
   'diff',

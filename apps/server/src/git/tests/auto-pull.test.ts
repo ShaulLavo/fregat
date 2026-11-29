@@ -260,6 +260,100 @@ describe('automatic default-branch pull', () => {
     }
   })
 
+  it.for(['smudge', 'process'] as const)(
+    'pauses before a target checkout can block in its %s filter',
+    async (kind) => {
+      const repo = await fixture()
+      await commitFile(repo.upstream, 'zzz.txt', 'new file\n')
+      await commitFile(repo.upstream, '.gitattributes', 'zzz.txt filter=fixture\n')
+      await repo.advance()
+      const entered = path.join(repo.checkout, '.git/filter-entered')
+      const release = path.join(repo.checkout, '.git/filter-release')
+      await writeFile(
+        path.join(repo.checkout, '.git/filter.sh'),
+        'touch .git/filter-entered\nwhile [ ! -f .git/filter-release ]; do sleep .05; done\n' +
+          (kind === 'smudge' ? 'sed "s/^/filtered /"\n' : 'exit 1\n'),
+      )
+      await runGit(repo.checkout, ['config', `filter.fixture.${kind}`, 'sh .git/filter.sh'])
+      const originalHead = await repo.head()
+      const index = path.join(repo.checkout, '.git/index')
+      const originalIndex = await readFile(index)
+      const controller = new AbortController()
+      let finished = false
+      const maintenance = repo.maintain(controller.signal).then(() => (finished = true))
+      try {
+        await expect
+          .poll(async () => finished || (await Bun.file(entered).exists()), { timeout: 3_000 })
+          .toBe(true)
+        controller.abort()
+        await expect.poll(() => finished, { timeout: 3_000 }).toBe(true)
+        expect(await Bun.file(release).exists()).toBe(false)
+        expect(await Bun.file(entered).exists()).toBe(false)
+        expect(await repo.head()).toBe(originalHead)
+        expect(await readFile(index)).toEqual(originalIndex)
+        expect(await Bun.file(`${index}.lock`).exists()).toBe(false)
+        expect(await readFile(path.join(repo.checkout, 'tracked.txt'), 'utf8')).toBe('one\n')
+        expect(await Bun.file(path.join(repo.checkout, 'zzz.txt')).exists()).toBe(false)
+        expect(await repo.read()).toEqual(skipped('filters'))
+      } finally {
+        controller.abort()
+        await writeFile(release, '')
+        await maintenance
+      }
+
+      if (kind !== 'smudge') return
+      await runGit(repo.checkout, ['merge', '--ff-only', 'origin/main'])
+      expect(await Bun.file(entered).exists()).toBe(true)
+      expect(await readFile(path.join(repo.checkout, 'zzz.txt'), 'utf8')).toBe(
+        'filtered new file\n',
+      )
+    },
+  )
+
+  it('fast-forwards past an unchanged path that has a smudge filter', async () => {
+    const repo = await fixture()
+    await commitFile(repo.upstream, 'filtered.txt', 'unchanged\n')
+    await commitFile(repo.upstream, '.gitattributes', 'filtered.txt filter=fixture\n')
+    await repo.advance()
+    await runGit(repo.checkout, ['merge', '--ff-only', 'origin/main'])
+    await runGit(repo.checkout, [
+      'config',
+      'filter.fixture.smudge',
+      'touch .git/filter-entered; cat',
+    ])
+    await repo.advance()
+
+    await repo.maintain()
+
+    expect(await repo.head()).toBe(
+      (await runGit(repo.upstream, ['rev-parse', 'HEAD'])).stdout.trim(),
+    )
+    expect(await Bun.file(path.join(repo.checkout, '.git/filter-entered')).exists()).toBe(false)
+  })
+
+  it('pauses when checkout can fall back to ignored local attributes', async () => {
+    const repo = await fixture()
+    await mkdir(path.join(repo.checkout, 'assets'))
+    await mkdir(path.join(repo.upstream, 'assets'))
+    await writeFile(path.join(repo.checkout, '.git/info/exclude'), 'assets/.gitattributes\n')
+    await writeFile(path.join(repo.checkout, 'assets/.gitattributes'), '*.txt filter=fixture\n')
+    await runGit(repo.checkout, [
+      'config',
+      'filter.fixture.smudge',
+      'touch .git/filter-entered; cat',
+    ])
+    await commitFile(repo.upstream, '.gitattributes', 'tracked.txt text\n')
+    await commitFile(repo.upstream, 'assets/incoming.txt', 'new file\n')
+    await repo.advance()
+    const originalHead = await repo.head()
+
+    await repo.maintain()
+
+    expect(await repo.head()).toBe(originalHead)
+    expect(await repo.read()).toEqual(skipped('filters'))
+    expect(await Bun.file(path.join(repo.checkout, '.git/filter-entered')).exists()).toBe(false)
+  })
+
   it('status polling never writes the index while repository mutations may run', async () => {
     const repo = await fixture(false)
     const index = path.join(repo.checkout, '.git', 'index')

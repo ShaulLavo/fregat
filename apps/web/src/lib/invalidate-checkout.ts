@@ -26,27 +26,30 @@ export async function invalidateCheckout(
     if (typeof path !== 'string' || !['diffs', 'file'].includes(String(queryKey[1]))) return false
     return rootPath === '' || path.startsWith(`${rootPath}/`)
   }
-  const pending = new Map<Query, Promise<unknown>>()
+  const pending = new Set<Query>()
   const matching = queryClient.getQueryCache().findAll({
     queryKey: gitKeys.all,
     predicate: checkoutQuery,
   })
   for (const query of matching) {
     if (query.state.fetchStatus === 'idle' || !followsCheckoutRevision(query)) continue
-    if (query.promise) pending.set(query, query.promise)
+    const request = query.promise
+    if (!request) continue
+    pending.add(query)
+    query.invalidate()
+    // Navigation can share this read, and it can pause offline while a write settles.
+    void request
+      .catch(() => undefined)
+      .then(() =>
+        queryClient.invalidateQueries(
+          { queryKey: query.queryKey, exact: true, predicate: (candidate) => candidate === query },
+          { cancelRefetch: false },
+        ),
+      )
   }
 
-  // Navigation can share a mounted query's promise. Refresh after that read publishes its result.
-  const deferred = Array.from(pending, async ([query, promise]) => {
-    await promise.catch(() => undefined)
-    await queryClient.invalidateQueries(
-      { queryKey: query.queryKey, exact: true, predicate: (candidate) => candidate === query },
-      { cancelRefetch: false },
-    )
-  })
-  const immediate = queryClient.invalidateQueries(
+  return queryClient.invalidateQueries(
     { queryKey: gitKeys.all, predicate: (query) => !pending.has(query) && checkoutQuery(query) },
     { cancelRefetch: false },
   )
-  await Promise.all(deferred.concat(immediate))
 }

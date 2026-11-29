@@ -1,4 +1,4 @@
-import { QueryClient, QueryObserver } from '@tanstack/react-query'
+import { MutationObserver, onlineManager, QueryClient, QueryObserver } from '@tanstack/react-query'
 import { invalidateCheckout } from '@/lib/invalidate-checkout'
 import { gitKeys } from '@/lib/query-keys'
 import { expect, test } from '../../../test/fixtures'
@@ -23,10 +23,9 @@ test.for([
   const unsubscribe = observer.subscribe(() => undefined)
   try {
     expect(reads).toBe(1)
-    const revised = invalidateCheckout(client, 'checkout', 'checkout/subfolder')
+    await invalidateCheckout(client, 'checkout', 'checkout/subfolder')
     first.resolve('before pull')
-    await revised
-    expect(client.getQueryData(key)).toBe('after pull')
+    await expect.poll(() => client.getQueryData(key)).toBe('after pull')
     expect(client.getQueryState(unrelated)?.isInvalidated).toBe(false)
   } finally {
     unsubscribe()
@@ -66,16 +65,15 @@ test('a checkout revision refreshes a mounted diff after its shared open settles
   const unsubscribe = observer.subscribe(() => undefined)
   try {
     const opened = client.query(options)
-    const revisions = [
+    await Promise.all([
       invalidateCheckout(client, 'checkout'),
       invalidateCheckout(client, 'checkout'),
-    ]
+    ])
     before.resolve('diff opened by navigation')
     await expect(opened).resolves.toBe('diff opened by navigation')
     after.resolve('diff after revision')
-    await Promise.all(revisions)
+    await expect.poll(() => observer.getCurrentResult().data).toBe('diff after revision')
     expect(reads).toBe(2)
-    expect(observer.getCurrentResult().data).toBe('diff after revision')
   } finally {
     before.resolve('done')
     after.resolve('done')
@@ -98,5 +96,55 @@ test('a checkout revision preserves an active diff at immutable blob IDs', async
   } finally {
     unsubscribe()
     client.clear()
+  }
+})
+
+test('a completed push settles while an offline diff waits to reconnect', async () => {
+  const client = new QueryClient()
+  const wasOnline = onlineManager.isOnline()
+  const key = gitKeys.diff('checkout/readme.md', false)
+  const entered = Promise.withResolvers<void>()
+  const reply = Promise.withResolvers<string>()
+  let reads = 0
+  const observer = new QueryObserver(client, {
+    queryKey: key,
+    queryFn: async () => (++reads === 1 ? 'before push' : 'after reconnect'),
+    initialData: 'before push',
+    staleTime: Infinity,
+  })
+  const push = new MutationObserver(client, {
+    mutationFn: () => {
+      entered.resolve()
+      return reply.promise
+    },
+    onSuccess: () => invalidateCheckout(client, 'checkout'),
+    scope: { id: 'checkout-remote' },
+  })
+  onlineManager.setOnline(true)
+  client.mount()
+  const unsubscribe = observer.subscribe(() => undefined)
+  const completed = push.mutate()
+  try {
+    await entered.promise
+    onlineManager.setOnline(false)
+    void observer.refetch({ cancelRefetch: false })
+    expect(observer.getCurrentResult().fetchStatus).toBe('paused')
+    reply.resolve('pushed')
+
+    await expect.poll(() => push.getCurrentResult().status).toBe('success')
+    expect(client.getQueryState(key)?.isInvalidated).toBe(true)
+    expect(observer.getCurrentResult().data).toBe('before push')
+    expect(reads).toBe(0)
+    onlineManager.setOnline(true)
+    await expect.poll(() => observer.getCurrentResult().data).toBe('after reconnect')
+    expect(reads).toBe(2)
+  } finally {
+    reply.resolve('pushed')
+    onlineManager.setOnline(true)
+    await completed
+    unsubscribe()
+    client.unmount()
+    client.clear()
+    onlineManager.setOnline(wasOnline)
   }
 })

@@ -138,6 +138,7 @@ export type GitStatusResult = {
 export type GitAutoPullSkipReason =
   | 'changes'
   | 'hooks'
+  | 'filters'
   | 'ahead'
   | 'diverged'
   | 'detached'

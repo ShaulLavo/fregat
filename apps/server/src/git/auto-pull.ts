@@ -9,6 +9,7 @@ import { access } from 'node:fs/promises'
 import path from 'node:path'
 import { recordProcessInfo, recordProcessWarning } from '../observability'
 import type { SettingsStore } from '../settings/store'
+import { checkoutNeedsFilters } from './checkout-filters'
 import { gitErrorMessage } from './command'
 import { parseRepositoryInfo } from './status'
 import { parseUpstreamRemote, type UpstreamFetcher } from './upstream-fetch'
@@ -38,7 +39,9 @@ export function autoPullProjectPolicy(settings: Pick<SettingsStore, 'snapshot'>)
 type Run = (
   root: string,
   args: readonly string[],
-  options?: Pick<GitProcessInput, 'signal' | 'autoPullWrite'> & { allowFailure?: boolean },
+  options?: Pick<GitProcessInput, 'signal' | 'autoPullWrite' | 'input'> & {
+    allowFailure?: boolean
+  },
 ) => Promise<{ exitCode: number; stdout: string; stderr: string }>
 
 const FAILURE_COOLDOWN_MS = 60_000
@@ -99,7 +102,10 @@ export class AutoPull {
     if ('state' in tracking) return tracking
     if (await this.hasWriteHooks(root)) return skip('hooks', tracking.branch)
     const assessment = await assessCheckout(tracking, hasChanges)
-    return assessment.state === 'eligible' ? { state: 'waiting' } : assessment
+    if (assessment.state !== 'eligible') return assessment
+    if (await this.checkoutNeedsFilters(root, `refs/remotes/${tracking.upstream}`))
+      return skip('filters', tracking.branch)
+    return { state: 'waiting' }
   }
 
   async maintain(
@@ -227,6 +233,13 @@ export class AutoPull {
     return hooks.includes(true)
   }
 
+  private checkoutNeedsFilters(root: string, target: string, signal?: AbortSignal) {
+    return checkoutNeedsFilters(
+      (args, options) => this.run(root, args, { ...options, signal }),
+      target,
+    )
+  }
+
   private async remoteDefault(root: string, remote: string, signal?: AbortSignal) {
     const result = await this.run(root, ['rev-parse', '--abbrev-ref', `${remote}/HEAD`], {
       allowFailure: true,
@@ -246,7 +259,11 @@ export class AutoPull {
     if (!remote || (await this.remoteDefault(root, remote, signal)) !== upstream) return null
     if (info.ahead > 0 || info.behind === 0) return null
     if (hasChanges(status.stdout)) return null
-    const target = await this.run(root, ['rev-parse', upstream], { signal })
+    const target = await this.run(root, ['rev-parse', '--verify', `refs/remotes/${upstream}`], {
+      signal,
+    })
+    const commit = target.stdout.trim()
+    if (await this.checkoutNeedsFilters(root, commit, signal)) return null
     if (signal?.aborted || (await this.hasWriteHooks(root, signal))) return null
     return this.run(
       root,
@@ -263,7 +280,7 @@ export class AutoPull {
         '--no-squash',
         '--no-stat',
         '--no-overwrite-ignore',
-        target.stdout.trim(),
+        commit,
       ],
       { allowFailure: true, signal, autoPullWrite: 'fast-forward' },
     )
