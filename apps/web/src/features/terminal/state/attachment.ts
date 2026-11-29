@@ -138,5 +138,6 @@ function toStreamEvent(message: TerminalServerMessage): TerminalStreamEvent {
   if (message.type === 'ready') {
     return { type: 'ready', restoredHistory: message.restoredHistory }
   }
+  if (message.type === 'warning') return { type: 'error', message: message.message }
   return message
 }

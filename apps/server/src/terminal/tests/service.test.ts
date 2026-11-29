@@ -843,6 +843,29 @@ describe('terminal service', () => {
     expect(terminalOutputText(next.messages)).toBe('after clear')
   })
 
+  it('warns about a failed history write and still sends live output', async () => {
+    const root = await fixtureRoot()
+    const fixture = requiredFixture(root)
+    const pty = createFakePtyFactory()
+    const service = testService(root, { ptyFactory: pty.factory })
+    const socket = fakeSocket(root, '', 'failed-history-write')
+    await service.routes(auth()).open(socket)
+    fixture.sqlite.run(
+      "CREATE TRIGGER refuse_history_append BEFORE INSERT ON terminal_history_chunks BEGIN SELECT RAISE(ABORT, 'history write failed'); END",
+    )
+    try {
+      pty.ptys[0]?.emit(Buffer.from('live output'))
+      expect(socket.messages).toContainEqual({
+        type: 'warning',
+        message: 'Terminal output could not be saved for reconnect.',
+      })
+      expect(terminalOutputText(socket.messages)).toBe('live output')
+      expect(socket.closed).toBe(false)
+    } finally {
+      fixture.sqlite.run('DROP TRIGGER refuse_history_append')
+    }
+  })
+
   it('reports failed history cleanup instead of claiming kill succeeded', async () => {
     const root = await fixtureRoot()
     const fixture = requiredFixture(root)

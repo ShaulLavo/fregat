@@ -60,8 +60,7 @@ export function attachTerminalSocket(
   }
 
   function disconnected() {
-    if (handshake.kind === 'waiting' || handshake.kind === 'replaying')
-      return fail('The terminal connection closed during startup.')
+    if (handshake.kind !== 'ready') return fail('The terminal connection closed during startup.')
     fail(null)
   }
 

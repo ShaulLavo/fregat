@@ -39,6 +39,7 @@ export function openTerminalConnection(
   url.searchParams.set('cols', String(dimensions.cols))
   url.searchParams.set('rows', String(dimensions.rows))
   const listeners = new Set<() => void>()
+  const encoder = new TextEncoder()
   let state: TerminalState = { kind: 'connecting' }
   const started = performance.now()
   let inputBytes = 0
@@ -78,7 +79,8 @@ export function openTerminalConnection(
       outputBytes += message.data.byteLength
       onOutput(message.data)
     }
-    if (message.type === 'cleared') onOutput(new TextEncoder().encode('\x1b[2J\x1b[3J\x1b[H'))
+    if (message.type === 'cleared') onOutput(encoder.encode('\x1b[2J\x1b[3J\x1b[H'))
+    if (message.type === 'warning') onOutput(encoder.encode(`\r\n${message.message}\r\n`))
     if (message.type === 'ready' && state.kind !== 'connecting') publish({ kind: 'connecting' })
     if (message.type === 'replay-complete') requestRender()
     if (message.type === 'exit') publish({ kind: 'exited', exitCode: message.exitCode })

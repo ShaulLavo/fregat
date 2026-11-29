@@ -1022,7 +1022,7 @@ export class TerminalSession {
         operation: parsed.type,
         error,
       })
-      this.emit({ type: 'error', message: terminalSpawnErrorMessage(error) })
+      this.emit({ type: 'warning', message: terminalSpawnErrorMessage(error) })
     }
   }
 
@@ -1075,7 +1075,7 @@ export class TerminalSession {
       })
       .catch((error: unknown) => {
         this.terminating = false
-        this.emit({ type: 'error', message: terminalSpawnErrorMessage(error) })
+        this.emit({ type: 'warning', message: terminalSpawnErrorMessage(error) })
         recordProcessWarning('terminal.session.termination_failed', {
           area: 'terminal',
           worktreeId: this.worktreeId,
@@ -1149,7 +1149,7 @@ export class TerminalSession {
         sessionId: this.sessionId,
         error,
       })
-      this.emit({ type: 'error', message: 'Terminal output could not be saved for reconnect.' })
+      this.emit({ type: 'warning', message: 'Terminal output could not be saved for reconnect.' })
     }
     this.emit({ type: 'output', data })
     this.finishRepaint()

@@ -1,4 +1,4 @@
-import { DEFAULT_SETTING_VALUES } from '@workspace/contracts'
+import { DEFAULT_SETTING_VALUES, parseTerminalServerMessage } from '@workspace/contracts'
 import type { TerminalAttachment } from '@shaulavo/workbench/core'
 import { TerminalView } from '@shaulavo/workbench/terminal'
 import { isCancelledError } from '@tanstack/query-core'
@@ -273,6 +273,7 @@ function captureTerminalSockets() {
     opens: 0,
     holdClose: false,
     holdMessages: false,
+    closeAfterReplay: false,
   }
 
   class CapturingWebSocket extends NativeWebSocket {
@@ -295,6 +296,10 @@ function captureTerminalSockets() {
         if (type === 'close' && state.holdClose) return
         if (type === 'message' && state.holdMessages) return
         invokeEventListener(this, listener, event)
+        if (!state.closeAfterReplay || !(event instanceof MessageEvent)) return
+        if (parseTerminalServerMessage(event.data)?.type !== 'replay-complete') return
+        this.close()
+        this.dispatchEvent(new Event('close'))
       }
       super.addEventListener(type, wrapped, options)
     }
@@ -304,7 +309,7 @@ function captureTerminalSockets() {
 }
 
 test(
-  'tryWrite reports false once the terminal socket is closing even before close fires',
+  'a terminal warning preserves live output and input until the socket closes',
   { timeout: 20_000 },
   async () => {
     await primaryQueryClient().query(terminalCheckoutQueryOptions('.'))
@@ -339,6 +344,14 @@ test(
       expect(socketState.socket).not.toBeNull()
 
       const terminal = onReady.mock.calls[0]![0] as Terminal
+      const warning = 'Terminal output could not be saved for reconnect.'
+      socketState.socket!.dispatchEvent(
+        new MessageEvent('message', {
+          data: JSON.stringify({ type: 'warning', message: warning }),
+        }),
+      )
+      await expect.poll(() => terminal.visibleLines().join('\n')).toContain(warning)
+      expect(onFailed).not.toHaveBeenCalled()
       expect(adapter.tryWrite(attached!, 'echo open-socket-ok\r')).toBe(true)
       await expect
         .poll(() => terminal.visibleLines().join('\n'), { timeout: 10_000 })
@@ -397,13 +410,17 @@ test('restoring the page does not reopen an exited shell', { timeout: 20_000 }, 
   }
 })
 
-test(
-  'a terminal startup deadline reports the failure to the mounted view',
+test.each([
+  ['deadline', 'The terminal did not become ready.'],
+  ['after replay', 'The terminal connection closed during startup.'],
+] as const)(
+  'reports terminal startup failure %s to the mounted view',
   { timeout: 25_000 },
-  async () => {
+  async (phase, message) => {
     await primaryQueryClient().query(terminalCheckoutQueryOptions('.'))
     const { CapturingWebSocket, state } = captureTerminalSockets()
-    state.holdMessages = true
+    state.holdMessages = phase === 'deadline'
+    state.closeAfterReplay = phase === 'after replay'
     vi.stubGlobal('WebSocket', CapturingWebSocket)
     const controller = new AbortController()
     const host = document.createElement('div')
@@ -413,7 +430,7 @@ test(
     const ready = vi.fn()
     const { unmount } = mountFregatTerminalView({
       host,
-      sessionId: 'terminal-startup-deadline',
+      sessionId: `terminal-startup-${phase}`,
       signal: controller.signal,
       onFailed,
       onReady: vi.fn(),
@@ -422,7 +439,7 @@ test(
     try {
       await expect.poll(() => state.socket?.readyState, { timeout: 20_000 }).toBe(WebSocket.CLOSED)
       expect(ready).not.toHaveBeenCalledWith(true)
-      expect(onFailed).toHaveBeenCalledWith('The terminal did not become ready.')
+      expect(onFailed).toHaveBeenCalledWith(message)
     } finally {
       controller.abort()
       unmount()
