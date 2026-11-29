@@ -51,6 +51,7 @@ export const gitAutoPull: Scenario = {
       await commit(upstream, 'one\n')
       await fixtureGit(upstream, ['push', '--quiet', 'origin', 'main'])
       await fixtureGit(base, ['clone', '--quiet', remote, checkout])
+      await writeFile(path.join(checkout, 'scratch.txt'), 'local work\n')
 
       await openFixtureWorkspace(page, checkout)
       const api = fixtureApiBase(page)
@@ -58,7 +59,6 @@ export const gitAutoPull: Scenario = {
       await writeSettings(page, api, [{ kind: 'set', key, value: true }])
       await openGitPanel(page)
 
-      await writeFile(path.join(checkout, 'scratch.txt'), 'local work\n')
       await selectors.gitChangeRow(page, 'scratch.txt').waitFor()
       await commit(upstream, 'two\n')
       await fixtureGit(upstream, ['push', '--quiet', 'origin', 'main'])

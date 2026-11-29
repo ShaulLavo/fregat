@@ -80,6 +80,7 @@ export type GitProcessInput = {
   maxOutputBytes?: number
   timeoutMs?: number
   signal?: AbortSignal
+  abortAfterPostMerge?: boolean
 }
 
 export function reportGitCommand(
@@ -141,11 +142,21 @@ export async function runBoundedProcess(
 ): Promise<GitProcessResult> {
   const maxBytes = input.maxOutputBytes ?? MAX_OUTPUT_BYTES
   const timeoutMs = input.timeoutMs ?? NETWORK_TIMEOUT_MS
+  const observeMerge = input.abortAfterPostMerge === true && input.signal !== undefined
+  const commandEnv = observeMerge
+    ? {
+        ...input.env,
+        GIT_TRACE2_EVENT: '2',
+        GIT_TRACE2_EVENT_NESTING: '0',
+        GIT_TRACE2_CONFIG_PARAMS: '',
+        GIT_TRACE2_ENV_VARS: '',
+      }
+    : input.env
   const child = Bun.spawn(input.argv.slice(), {
     cwd: input.cwd,
     // Bun replaces the environment wholesale when `env` is set, so an override
     // has to be layered over the inherited one or git loses PATH and HOME.
-    ...(input.env ? { env: { ...process.env, ...input.env } } : {}),
+    ...(commandEnv ? { env: { ...process.env, ...commandEnv } } : {}),
     stderr: 'pipe',
     stdin: input.input === undefined ? 'ignore' : 'pipe',
     stdout: 'pipe',
@@ -153,6 +164,7 @@ export async function runBoundedProcess(
   })
   const control = createReadControl()
   const stop = () => (input.processGroup ? killGroup(child) : killIfRunning(child))
+  let canAbort = !observeMerge
   let timedOut = false
   // Aborting the readers matters as much as the kill: git's own children (ssh,
   // git-remote-https) inherit the pipes, so waiting for EOF after killing git
@@ -163,9 +175,16 @@ export async function runBoundedProcess(
     stop()
   }, timeoutMs)
   const onAbort = () => {
+    if (!canAbort) return
     control.abort()
     stop()
   }
+  const observeStderr = observeMerge
+    ? watchPostMerge(() => {
+        canAbort = true
+        if (input.signal?.aborted) onAbort()
+      })
+    : undefined
   input.signal?.addEventListener('abort', onAbort, { once: true })
   if (input.signal?.aborted) onAbort()
 
@@ -174,7 +193,7 @@ export async function runBoundedProcess(
 
     const [stdout, stderr] = await Promise.all([
       readCapped(child.stdout, maxBytes, control),
-      readCapped(child.stderr, maxBytes, control),
+      readCapped(child.stderr, maxBytes, control, observeStderr),
     ])
     // A writer blocked on a full pipe never exits, so stop it before waiting.
     if (stdout.truncated || stderr.truncated) killIfRunning(child)
@@ -182,13 +201,57 @@ export async function runBoundedProcess(
     const exitCode = await child.exited
     input.signal?.throwIfAborted()
     const limit = processLimit({ maxBytes, stderr, stdout, timedOut, timeoutMs })
-    if (!limit) return { exitCode, stderr: stderr.text, stdout: stdout.text }
+    if (!limit)
+      return {
+        exitCode,
+        stderr: observeMerge
+          ? stderr.text
+              .split('\n')
+              .filter((line) => !traceEvent(line))
+              .join('\n')
+          : stderr.text,
+        stdout: stdout.text,
+      }
 
     return { exitCode, limit, stderr: '', stdout: '' }
   } finally {
     clearTimeout(timer)
     input.signal?.removeEventListener('abort', onAbort)
     stop()
+  }
+}
+
+// Git invokes post-merge after updating HEAD, the index, and the worktree.
+function watchPostMerge(reached: () => void) {
+  let remainder = ''
+  let session: string | undefined
+  return (chunk: string) => {
+    const lines = (remainder + chunk).split('\n')
+    remainder = lines.pop() ?? ''
+    for (const line of lines) {
+      const event = traceEvent(line)
+      if (!event) continue
+      if (event.event === 'version') session ??= event.sid
+      if (event.sid !== session || event.event !== 'child_start') continue
+      if (event.hook === 'post-merge') reached()
+    }
+  }
+}
+
+function traceEvent(line: string) {
+  if (!line.startsWith('{')) return null
+  try {
+    const event: unknown = JSON.parse(line)
+    if (!event || typeof event !== 'object' || !('event' in event) || !('sid' in event)) return null
+    if (typeof event.sid !== 'string' || typeof event.event !== 'string' || !('thread' in event))
+      return null
+    return {
+      event: event.event,
+      sid: event.sid,
+      hook: 'hook_name' in event ? event.hook_name : null,
+    }
+  } catch {
+    return null
   }
 }
 
@@ -225,6 +288,7 @@ export async function readCapped(
   stream: ReadableStream<Uint8Array>,
   maxBytes: number,
   control: ReadControl,
+  onText?: (chunk: string) => void,
 ): Promise<StreamRead> {
   const reader = stream.getReader()
   const decoder = new TextDecoder()
@@ -241,7 +305,9 @@ export async function readCapped(
       control.abort()
       return abandonRead(reader, bytes, maxBytes)
     }
-    text += decoder.decode(chunk.value, { stream: true })
+    const decoded = decoder.decode(chunk.value, { stream: true })
+    onText?.(decoded)
+    text += decoded
   }
 }
 

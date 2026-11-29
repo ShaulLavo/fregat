@@ -3,9 +3,12 @@ import { invalidateCheckout } from '@/lib/invalidate-checkout'
 import { gitKeys } from '@/lib/query-keys'
 import { expect, test } from '../../../test/fixtures'
 
-test('a checkout revision replaces an in-flight initial read in a subfolder view', async () => {
+test.for([
+  gitKeys.status('checkout/subfolder'),
+  gitKeys.branchRemoteState('checkout/subfolder'),
+  gitKeys.diff('checkout/subfolder/readme.md', false),
+] as const)('a checkout revision replaces an in-flight initial read of %j', async (key) => {
   const client = new QueryClient()
-  const key = gitKeys.status('checkout/subfolder')
   const unrelated = gitKeys.status('other')
   const first = Promise.withResolvers<string>()
   let reads = 0
@@ -45,6 +48,23 @@ test('a checkout revision preserves an imperative historical file read', async (
   } finally {
     response.resolve('historical contents')
     await opened.catch(() => undefined)
+    client.clear()
+  }
+})
+
+test('a checkout revision preserves an active diff at immutable blob IDs', async () => {
+  const client = new QueryClient()
+  const pending = Promise.withResolvers<string>()
+  const key = gitKeys.blobDiff({ path: 'readme.md', oldObjectId: 'old', newObjectId: 'new' })
+  const observer = new QueryObserver(client, { queryKey: key, queryFn: () => pending.promise })
+  const unsubscribe = observer.subscribe(() => undefined)
+  try {
+    const revised = invalidateCheckout(client, '')
+    pending.resolve('historical diff')
+    await revised
+    expect(client.getQueryData(key)).toBe('historical diff')
+  } finally {
+    unsubscribe()
     client.clear()
   }
 })

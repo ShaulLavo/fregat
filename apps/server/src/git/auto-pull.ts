@@ -7,7 +7,7 @@ import { recordProcessInfo, recordProcessWarning } from '../observability'
 import type { SettingsStore } from '../settings/store'
 import { gitErrorMessage } from './command'
 import { parseRepositoryInfo } from './status'
-import { parseUpstreamRemote } from './upstream-fetch'
+import { parseUpstreamRemote, type UpstreamFetcher } from './upstream-fetch'
 
 /** Whether automatic pull is on for the checkout at this absolute root. */
 export type AutoPullPolicy = (rootAbsolutePath: string) => Promise<boolean>
@@ -33,7 +33,7 @@ export function autoPullProjectPolicy(settings: Pick<SettingsStore, 'snapshot'>)
 type Run = (
   root: string,
   args: readonly string[],
-  options?: { allowFailure?: boolean; signal?: AbortSignal },
+  options?: { allowFailure?: boolean; signal?: AbortSignal; abortAfterPostMerge?: boolean },
 ) => Promise<{ exitCode: number; stdout: string; stderr: string }>
 
 const FAILURE_COOLDOWN_MS = 60_000
@@ -88,7 +88,7 @@ export class AutoPull {
     root: string,
     options: {
       isCheckout: () => Promise<boolean>
-      fetch: (status: string) => Promise<boolean>
+      fetch: (status: string, runFetch: UpstreamFetcher) => Promise<boolean>
       signal?: AbortSignal
     },
   ) {
@@ -98,12 +98,72 @@ export class AutoPull {
       const { stdout } = await this.run(root, CHECKOUT_STATUS_ARGS, { signal })
       await this.update(root, stdout, signal)
       if (signal?.aborted || !(await this.enabled(root))) return
-      if (!(await options.fetch(stdout))) return
+      const refreshed = await options.fetch(stdout, (_, remote) =>
+        this.refreshUpstream(root, remote, stdout, signal),
+      )
+      if (!refreshed) return
       const fetched = await this.run(root, CHECKOUT_STATUS_ARGS, { signal })
       await this.update(root, fetched.stdout, signal)
     } catch (error) {
       if (!signal?.aborted) throw error
     }
+  }
+
+  private async refreshUpstream(
+    root: string,
+    remote: string,
+    status: string,
+    signal?: AbortSignal,
+  ) {
+    const { branch } = parseRepositoryInfo(status, '')
+    const upstream = upstreamRef(status)
+    if (!branch || upstream !== `${remote}/${branch}`) return false
+    if ((await this.remoteDefault(root, remote, signal)) !== upstream) return false
+
+    const trackingRef = `refs/remotes/${upstream}`
+    const previous = await this.run(root, ['rev-parse', '--verify', trackingRef], { signal })
+    const config = await this.run(root, ['config', '--get', `branch.${branch}.merge`], { signal })
+    const source = config.stdout.trim()
+    const listing = await this.run(root, ['ls-remote', '--refs', remote, source], { signal })
+    const [next, matchedRef] = listing.stdout.trimEnd().split('\t')
+    if (matchedRef !== source || !next || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(next))
+      return false
+    if (next === previous.stdout.trim()) return false
+
+    // The cancellable transport writes objects only. A local ref write runs under the lane.
+    await this.run(
+      root,
+      [
+        'fetch',
+        '--no-write-fetch-head',
+        '--no-auto-maintenance',
+        '--no-write-commit-graph',
+        '--no-tags',
+        '--no-prune',
+        '--no-recurse-submodules',
+        '--refmap=',
+        remote,
+        next,
+      ],
+      { signal },
+    )
+    await this.withLane(
+      root,
+      () => this.publishUpstream(root, trackingRef, next, previous.stdout.trim(), signal),
+      signal,
+    )
+    return true
+  }
+
+  private async publishUpstream(
+    root: string,
+    ref: string,
+    next: string,
+    previous: string,
+    signal?: AbortSignal,
+  ) {
+    signal?.throwIfAborted()
+    await this.run(root, ['update-ref', '-m', 'fetch: auto-pull', ref, next, previous])
   }
 
   private async update(root: string, statusOutput: string, signal?: AbortSignal) {
@@ -169,7 +229,11 @@ export class AutoPull {
     if (hasChanges(status.stdout)) return null
     const target = await this.run(root, ['rev-parse', upstream], { signal })
     if (signal?.aborted) return null
-    return this.run(root, ['merge', '--ff-only', target.stdout.trim()], { allowFailure: true })
+    return this.run(root, ['merge', '--ff-only', '--no-overwrite-ignore', target.stdout.trim()], {
+      allowFailure: true,
+      signal,
+      abortAfterPostMerge: true,
+    })
   }
 
   // `--ff-only` either moves HEAD or changes nothing; it never leaves a merge in progress.

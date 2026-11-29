@@ -9,11 +9,11 @@ export const UPSTREAM_FETCH_INTERVAL_MS = 15_000
 const UPSTREAM_FETCH_FAILURE_COOLDOWN_MS = 5_000
 const STATUS_UPSTREAM_PREFIX = '# branch.upstream '
 
-type UpstreamFetcher = (
+export type UpstreamFetcher = (
   rootAbsolutePath: string,
   remote: string,
   signal?: AbortSignal,
-) => Promise<void>
+) => Promise<boolean | void>
 
 type UpstreamFetchSchedulerOptions = {
   failureCooldownMs?: number
@@ -50,7 +50,12 @@ export class UpstreamFetchScheduler {
   }
 
   /** Never rejects. Returns true after a successful fetch in this call. */
-  async schedule(rootAbsolutePath: string, statusOutput: string, signal?: AbortSignal) {
+  async schedule(
+    rootAbsolutePath: string,
+    statusOutput: string,
+    signal?: AbortSignal,
+    runFetch = this.runFetch,
+  ) {
     const remote = parseUpstreamRemote(statusOutput)
     if (!remote || signal?.aborted) return false
 
@@ -62,8 +67,7 @@ export class UpstreamFetchScheduler {
     this.nextFetchByKey.set(key, Infinity)
     let cooldown = this.intervalMs
     try {
-      await this.runFetch(rootAbsolutePath, remote, signal)
-      return true
+      return (await runFetch(rootAbsolutePath, remote, signal)) !== false
     } catch (error) {
       cooldown = this.failureCooldownMs
       if (signal?.aborted) return false

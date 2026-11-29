@@ -126,6 +126,7 @@ type GitServiceOptions = {
 
 type GitCommandOptions = {
   allowFailure?: boolean
+  abortAfterPostMerge?: boolean
   env?: Readonly<Record<string, string>>
   input?: string
   maxOutputBytes?: number
@@ -212,8 +213,8 @@ export class GitService {
     })
     this.upstreamFetch = new UpstreamFetchScheduler({
       resolveCommonDir: (rootAbsolutePath) => this.commonDirectory(rootAbsolutePath),
-      runFetch: async (rootAbsolutePath, remote, signal) => {
-        await this.git(rootAbsolutePath, ['fetch', remote], { signal })
+      runFetch: async (rootAbsolutePath, remote) => {
+        await this.git(rootAbsolutePath, ['fetch', remote])
       },
     })
     this.forgeBoundaries = options.forgeBoundaries ?? {}
@@ -300,7 +301,7 @@ export class GitService {
       isCheckout: async () =>
         (await this.resolveRepositoryLocation(this.paths.toRealRelative(root), true))
           ?.rootAbsolutePath === root,
-      fetch: (status) => this.upstreamFetch.schedule(root, status, signal),
+      fetch: (status, runFetch) => this.upstreamFetch.schedule(root, status, signal, runFetch),
       signal,
     })
   }
@@ -1773,6 +1774,7 @@ export class GitService {
       maxOutputBytes: options.maxOutputBytes ?? this.maxCommandOutputBytes,
       timeoutMs: options.timeoutMs,
       signal: options.signal,
+      abortAfterPostMerge: options.abortAfterPostMerge,
     })
     // Invalidation lives at the chokepoint every git call already goes through,
     // including the checkpoint runner's plumbing. Unknown verbs count as writers,

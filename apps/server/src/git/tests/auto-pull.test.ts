@@ -55,6 +55,18 @@ async function commitFile(root: string, name: string, text: string) {
   await runGit(root, ['commit', '--quiet', '-m', `edit ${name}`])
 }
 
+async function blockingHook(root: string, name: string, guard = '') {
+  await writeFile(
+    path.join(root, '.git/hooks', name),
+    `#!/bin/sh\n${guard}\ntouch .git/fixture-hook-entered\nwhile [ ! -f .git/fixture-hook-release ]; do sleep .05; done\n`,
+    { mode: 0o755 },
+  )
+  return {
+    entered: () => Bun.file(path.join(root, '.git/fixture-hook-entered')).exists(),
+    release: () => writeFile(path.join(root, '.git/fixture-hook-release'), ''),
+  }
+}
+
 const skipped = (reason: string, defaultBranch: string | null = 'main'): GitAutoPullState =>
   ({ state: 'skipped', reason, defaultBranch }) as GitAutoPullState
 
@@ -89,6 +101,20 @@ describe('automatic default-branch pull', () => {
     expect(await repo.read()).toEqual(skipped('changes'))
   })
 
+  it('preserves an ignored file when the upstream starts tracking the same path', async () => {
+    const repo = await fixture()
+    const local = path.join(repo.checkout, 'local.env')
+    await writeFile(path.join(repo.checkout, '.git/info/exclude'), 'local.env\n')
+    await writeFile(local, 'LOCAL=1\n')
+    await commitFile(repo.upstream, 'local.env', 'LOCAL=0\n')
+    await runGit(repo.upstream, ['push', '--quiet', 'origin', 'main'])
+    const before = await repo.head()
+    await repo.maintain()
+    expect(await readFile(local, 'utf8')).toBe('LOCAL=1\n')
+    expect(await repo.head()).toBe(before)
+    expect(repo.revisions).toEqual(['checkout'])
+  })
+
   it('cancels a stalled maintenance fetch without waiting for the remote', async () => {
     const repo = await fixture()
     const reply = Promise.withResolvers<Response>()
@@ -117,6 +143,58 @@ describe('automatic default-branch pull', () => {
       controller.abort()
       reply.resolve(new Response(null, { status: 503 }))
       await remote.stop(true)
+      await maintenance
+    }
+  })
+
+  it('lets an in-progress tracking ref update finish and leaves no lock on cancellation', async () => {
+    const repo = await fixture()
+    await repo.advance(false)
+    const hook = await blockingHook(
+      repo.checkout,
+      'reference-transaction',
+      '[ "$1" = prepared ] && grep -q "refs/remotes/origin/main$" || exit 0',
+    )
+    const controller = new AbortController()
+    const originalHead = await repo.head()
+    const maintenance = repo.maintain(controller.signal)
+    try {
+      await expect.poll(hook.entered, { timeout: 5_000 }).toBe(true)
+      controller.abort()
+      await hook.release()
+      await maintenance
+      expect(await repo.head()).toBe(originalHead)
+      const tracking = await runGit(repo.checkout, ['rev-parse', 'origin/main'])
+      const published = await runGit(repo.upstream, ['rev-parse', 'HEAD'])
+      expect(tracking.stdout).toBe(published.stdout)
+      await repo.advance()
+    } finally {
+      controller.abort()
+      await hook.release()
+      await maintenance
+    }
+  })
+
+  it('stops waiting for post-merge after the checkout update is committed', async () => {
+    const repo = await fixture()
+    await repo.advance()
+    const hook = await blockingHook(repo.checkout, 'post-merge')
+    const controller = new AbortController()
+    const target = await runGit(repo.upstream, ['rev-parse', 'HEAD'])
+    let finished = false
+    const maintenance = repo.maintain(controller.signal).then(() => {
+      finished = true
+    })
+    try {
+      await expect.poll(hook.entered, { timeout: 5_000 }).toBe(true)
+      expect(await repo.head()).toBe(target.stdout.trimEnd())
+      controller.abort()
+      await expect.poll(() => finished, { timeout: 5_000 }).toBe(true)
+      expect(await repo.head()).toBe(target.stdout.trimEnd())
+      expect((await runGit(repo.checkout, ['status', '--porcelain'])).stdout).toBe('')
+    } finally {
+      controller.abort()
+      await hook.release()
       await maintenance
     }
   })

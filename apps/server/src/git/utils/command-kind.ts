@@ -12,6 +12,7 @@ const READ_ONLY_GIT_ACTIONS = new Set([
   'for-each-ref',
   'hash-object',
   'log',
+  'ls-remote',
   'ls-files',
   'rev-parse',
   'show',
