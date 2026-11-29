@@ -286,9 +286,7 @@ export const projectionWorktrees = sqliteTable(
     baseCommit: text('base_commit'),
     headCommit: text('head_commit'),
     metadataVersion: integer('metadata_version').notNull().default(0),
-    pathKind: text('path_kind', { enum: ['id-derived', 'legacy'] })
-      .notNull()
-      .default('legacy'),
+    checkoutJson: text('checkout_json'),
     lifecycleJson: text('lifecycle_json').notNull().default('{"state":"ready"}'),
     lifecycleState: text('lifecycle_state').notNull().default('ready'),
     operationId: text('operation_id'),
@@ -307,6 +305,7 @@ export const projectionWorktrees = sqliteTable(
       .notNull()
       .default('{"reason":"not-ready","nonDeletedSessionCount":0,"canResolveMissing":false}'),
     pullRequestJson: text('pull_request_json'),
+    pullRequestOriginJson: text('pull_request_origin_json'),
     setupJson: text('setup_json'),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),

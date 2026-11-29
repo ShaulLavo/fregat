@@ -1,9 +1,15 @@
 import { createHash } from 'node:crypto'
 import * as v from 'valibot'
-import { projectIdSchema, worktreeIdSchema, type RepositoryIdentity } from '@workspace/contracts'
+import {
+  projectIdSchema,
+  sessionIdSchema,
+  worktreeIdSchema,
+  type RepositoryIdentity,
+} from '@workspace/contracts'
 
 const PROJECT_ID_NAMESPACE = '9497149c-4cca-4c3e-8846-f6733d6fb85f'
 const WORKTREE_ID_NAMESPACE = '53024065-1d42-4d11-b22f-5fbb93d10531'
+const PULL_REQUEST_SESSION_NAMESPACE = '752a318f-f85e-4a76-94aa-dcfa307dad3b'
 
 export function repositoryKey(identity: RepositoryIdentity) {
   return createHash('sha256').update(`${identity.source}\0${identity.canonical}`).digest('hex')
@@ -20,6 +26,19 @@ export function worktreeIdForCheckout(key: string, canonicalPath: string) {
 export function internalCommandKey(kind: string, ...parts: readonly (string | number)[]) {
   const fingerprint = createHash('sha256').update(JSON.stringify(parts)).digest('hex')
   return `${kind}:${fingerprint}`
+}
+
+export function pullRequestCreationIds(commandId: string) {
+  return {
+    sessionId: v.parse(
+      sessionIdSchema,
+      uuidV5(PULL_REQUEST_SESSION_NAMESPACE, `session:${commandId}`),
+    ),
+    worktreeId: v.parse(
+      worktreeIdSchema,
+      uuidV5(PULL_REQUEST_SESSION_NAMESPACE, `worktree:${commandId}`),
+    ),
+  }
 }
 
 function uuidV5(namespace: string, name: string) {

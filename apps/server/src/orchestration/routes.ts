@@ -10,6 +10,7 @@ import {
   orchestrationRevertCheckpointHunkInputSchema,
   sessionIdSchema,
   modelSelectionSchema,
+  commandIdSchema,
 } from '@workspace/contracts'
 
 import type { OrchestrationEngine } from './engine'
@@ -62,15 +63,17 @@ export function orchestrationRoutes(
       .post(
         '/pull-request-session',
         ({ body, request, server }) => {
-          // Fetch, checkout, submodules and a foreground setup outlast Bun's idle HTTP timeout.
           server?.timeout(request, 0)
-          return engine.startPullRequestSession(body)
+          const { waitForCheckout, ...input } = body
+          return engine.startPullRequestSession(input, { signal: request.signal, waitForCheckout })
         },
         {
           body: v.object({
+            commandId: commandIdSchema,
             worktreeId: worktreeIdSchema,
             reference: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(2048)),
             modelSelection: modelSelectionSchema,
+            waitForCheckout: v.optional(v.boolean()),
           }),
         },
       )

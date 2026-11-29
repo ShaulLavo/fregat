@@ -1,6 +1,8 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { Page } from 'playwright'
+import type { APIResponse, Page, Route } from 'playwright'
+import * as v from 'valibot'
+import { sessionIdSchema, worktreeIdSchema } from '../../../packages/contracts/src/index'
 
 import {
   committedFixture,
@@ -63,10 +65,46 @@ async function waitForSession(page: Page, base: string) {
   throw createScriptError('No session started from pull request 7')
 }
 
+const creationReceipt = v.object({ sessionId: sessionIdSchema, worktreeId: worktreeIdSchema })
+
+async function retryAfterLostResponse(page: Page, base: string) {
+  const endpoint = `${base}/pull-request-session`
+  const first = Promise.withResolvers<APIResponse>()
+  let interrupted = false
+  async function dropResponse(route: Route) {
+    if (interrupted || route.request().method() !== 'POST') return route.continue()
+    interrupted = true
+    try {
+      first.resolve(await route.fetch({ timeout: 20_000 }))
+    } catch (error) {
+      first.reject(error)
+    }
+    await route.abort('failed')
+  }
+  await page.route(endpoint, dropResponse)
+  try {
+    const start = selectors.buttonNamed(page, 'Start from #7')
+    await start.click()
+    const committed = v.parse(creationReceipt, await (await first.promise).json())
+    const [response] = await Promise.all([
+      page.waitForResponse(
+        (response) => response.url() === endpoint && response.request().method() === 'POST',
+      ),
+      start.click(),
+    ])
+    const retried = v.parse(creationReceipt, await response.json())
+    if (retried.sessionId !== committed.sessionId || retried.worktreeId !== committed.worktreeId)
+      throw createScriptError('Retry created another session after a lost response')
+    return committed
+  } finally {
+    await page.unroute(endpoint, dropResponse)
+  }
+}
+
 export const sessionPullRequestStart = isolatedNativeScenario({
   name: 'session-pull-request-start',
   description:
-    "Start a session from a GitHub pull request URL through the palette: it opens in its own worktree at the pull request's head, the header links the pull request, and a push lands on the pull request's branch.",
+    "Start a session from a GitHub pull request URL through the palette, retry after a lost response, and push from the original checkout to the pull request's branch.",
   fixture: new URL('../fixtures/native-checkpoint.mjs', import.meta.url),
   prepareWorktree: pullRequestCheckout,
   async prepareServer() {
@@ -85,16 +123,17 @@ export const sessionPullRequestStart = isolatedNativeScenario({
         defaultModelSelection: { providerInstanceId, model: 'gpt-5.5' },
       })
       await openFixtureWorkspace(page, worktreePath)
-      await runPaletteCommand(page, 'Start session from pull request…')
+      await runPaletteCommand(page, 'Start session from pull request…', 20_000)
       await selectors
         .dialog(page)
         .getByLabel('Pull request', { exact: true })
         .fill(PULL_REQUEST.url)
-      const start = selectors.buttonNamed(page, 'Start from #7')
       await settleAnimations(selectors.dialog(page))
       await step('reference-entered')
-      await start.click()
+      const committed = await retryAfterLostResponse(page, orchestration)
       started = await waitForSession(page, orchestration)
+      if (started.session.id !== committed.sessionId)
+        throw createScriptError('The original session is missing from the shell')
       await page.waitForURL((url) => url.href.includes(started?.session.id ?? '#'), {
         timeout: 20_000,
       })

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createWorkspacePaths } from '../../fs/path'
+import { tryFileLock } from '../../system/file-lock'
 import { withGitRepositoryLane, withGitRepositoryLaneStream } from '../repository-lane'
 import { GitService } from '../service'
 import {
@@ -11,6 +12,7 @@ import {
   HOOK_TIMEOUT_MS,
   gitProcessErrors,
   type GitProcessEvent,
+  type GitProcessSettlement,
   LOCAL_TIMEOUT_MS,
   NETWORK_TIMEOUT_MS,
   readCapped,
@@ -31,6 +33,69 @@ afterEach(async () => {
     await collection.promise
   }
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })))
+})
+
+describe('leased Git process settlement', () => {
+  it.for([
+    { name: 'successful exit', script: 'exit 0', expected: { kind: 'exited', exitCode: 0 } },
+    { name: 'refused exit', script: 'exit 1', expected: { kind: 'exited', exitCode: 1 } },
+    { name: 'normal exit 137', script: 'exit 137', expected: { kind: 'exited', exitCode: 137 } },
+    { name: 'signal exit', script: 'kill -KILL "$$"', expected: { kind: 'interrupted' } },
+    { name: 'timeout', script: 'exec sleep 60', timeoutMs: 100, expected: { kind: 'interrupted' } },
+    {
+      name: 'output limit',
+      script: 'printf too-much-output; exec sleep 60',
+      maxOutputBytes: 1,
+      expected: { kind: 'interrupted' },
+    },
+  ])(
+    'reports $name independently of Git success',
+    async ({ script, expected, timeoutMs, maxOutputBytes }) => {
+      const root = await mkdtemp(path.join(tmpdir(), 'git-process-lease-'))
+      roots.push(root)
+      const lock = tryFileLock(path.join(root, 'lease'))
+      if (!lock) throw new TypeError('Expected a new process lease')
+      const start = vi.fn()
+      const settle = vi.fn<(settlement: GitProcessSettlement) => void>()
+      try {
+        await runBoundedProcess({
+          argv: ['sh', '-c', script],
+          cwd: root,
+          timeoutMs,
+          maxOutputBytes,
+          processLease: { fd: lock.fd, processStarted: start, processSettled: settle },
+        })
+        expect(start).toHaveBeenCalledTimes(1)
+        expect(settle).toHaveBeenCalledTimes(1)
+        expect(settle).toHaveBeenCalledWith(expected)
+      } finally {
+        lock.release()
+      }
+    },
+  )
+
+  it('reports a natural Git exit when a helper still holds stderr at the deadline', async () => {
+    const root = await fixtureRepo()
+    const leaderFile = path.join(root, 'natural exit leader')
+    const childFile = path.join(root, 'stderr holder')
+    trackFixturePids([leaderFile, childFile])
+    const lock = tryFileLock(path.join(root, 'lease'))
+    if (!lock) throw new TypeError('Expected a new process lease')
+    const settle = vi.fn<(settlement: GitProcessSettlement) => void>()
+    try {
+      const result = await runProcess({
+        args: aliasArgs('hold-stderr', inheritedPipeScript('stderr', true)),
+        env: fixtureEnv(leaderFile, childFile),
+        cwd: root,
+        timeoutMs: 1_000,
+        processLease: { fd: lock.fd, processStarted: vi.fn(), processSettled: settle },
+      })
+      expect(result.limit).toEqual({ kind: 'timeout', timeoutMs: 1_000 })
+      expect(settle).toHaveBeenCalledExactlyOnceWith({ kind: 'exited', exitCode: 0 })
+    } finally {
+      lock.release()
+    }
+  })
 })
 
 describe('capped stream reads', () => {

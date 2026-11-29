@@ -14,6 +14,14 @@ type LifecycleCommandType = Extract<
 >['type']
 const lease = { terminalLeaseId: '8cd29f12-b782-4946-9ee1-9c911ec71b59', runtimeEpoch: 'epoch' }
 const result = { operationId: 'operation', mode: 'safe' }
+const evidence = {
+  worktreeId: MANAGED_ID,
+  canonicalPath: '/fixture',
+  registrationGeneration: 0,
+  repository: '/fixture/.git',
+  administration: '/fixture/.git/worktrees/example',
+  token: '8cd29f12-b782-4946-9ee1-9c911ec71b59',
+}
 const registration = {
   projectId: DOMAIN_IDS.project,
   canonicalPath: '/fixture',
@@ -47,6 +55,7 @@ const commands = {
     },
   },
   'worktree.create.complete': { operationId: 'operation', headCommit: 'head' },
+  'worktree.checkout.bind': { operationId: 'operation', evidence },
   'worktree.create.fail': { operationId: 'operation', errorCode: 'git.FAILURE' },
   'worktree.cleanup.complete': result,
   'worktree.cleanup.blocked': { ...result, reason: 'dirty', changedFileCount: 1 },
@@ -59,7 +68,8 @@ const commands = {
     path: '/fixture',
     branch: null,
     headCommit: null,
-    pathKind: 'legacy',
+    registrationGeneration: 0,
+    evidence,
     reason: 'unprojected-managed-path',
   },
   'worktree.pull-request.sync': { branch: 'main', pullRequest: { status: 'none' } },

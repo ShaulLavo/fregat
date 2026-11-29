@@ -65,6 +65,14 @@ export type GitProcessLimit =
 /** A finished command, plus the limit that cut it short when one did. */
 export type GitProcessResult = GitCommandResult & { limit?: GitProcessLimit }
 
+export type GitProcessSettlement = { kind: 'exited'; exitCode: number } | { kind: 'interrupted' }
+
+export type GitProcessLease = {
+  readonly fd: number
+  processStarted: () => void
+  processSettled: (settlement: GitProcessSettlement) => void
+}
+
 export type GitProcessInput = {
   args: readonly string[]
   cwd: string
@@ -75,6 +83,7 @@ export type GitProcessInput = {
    */
   env?: Readonly<Record<string, string>>
   input?: string
+  processLease?: GitProcessLease
   maxOutputBytes?: number
   timeoutMs?: number
 }
@@ -108,18 +117,26 @@ export async function runBoundedProcess(
 ): Promise<GitProcessResult> {
   const maxBytes = input.maxOutputBytes ?? MAX_OUTPUT_BYTES
   const timeoutMs = input.timeoutMs ?? NETWORK_TIMEOUT_MS
+  const stdin = input.input === undefined ? 'ignore' : 'pipe'
   const child = Bun.spawn(input.argv.slice(), {
     cwd: input.cwd,
     // Bun replaces the environment wholesale when `env` is set, so an override
     // has to be layered over the inherited one or git loses PATH and HOME.
     ...(input.env ? { env: { ...process.env, ...input.env } } : {}),
-    stderr: 'pipe',
-    stdin: input.input === undefined ? 'ignore' : 'pipe',
-    stdout: 'pipe',
+    stdio:
+      input.processLease === undefined
+        ? [stdin, 'pipe', 'pipe']
+        : [stdin, 'pipe', 'pipe', input.processLease.fd],
     ...(input.processGroup ? { detached: true } : {}),
   })
+  input.processLease?.processStarted()
   const control = createReadControl()
-  const stop = () => (input.processGroup ? killGroup(child) : killIfRunning(child))
+  let stoppedWhileRunning = false
+  const stop = () => {
+    stoppedWhileRunning ||= child.exitCode === null && child.signalCode === null
+    if (input.processGroup) killGroup(child)
+    else killIfRunning(child)
+  }
   let timedOut = false
   // Aborting the readers matters as much as the kill: git's own children (ssh,
   // git-remote-https) inherit the pipes, so waiting for EOF after killing git
@@ -144,7 +161,7 @@ export async function runBoundedProcess(
       readCapped(child.stderr, maxBytes, control),
     ])
     // A writer blocked on a full pipe never exits, so stop it before waiting.
-    if (stdout.truncated || stderr.truncated) killIfRunning(child)
+    if (stdout.truncated || stderr.truncated) stop()
 
     const exitCode = await child.exited
     input.signal?.throwIfAborted()
@@ -156,6 +173,12 @@ export async function runBoundedProcess(
     clearTimeout(timer)
     input.signal?.removeEventListener('abort', onAbort)
     stop()
+    // A descendant can hold a pipe open after the original Git process exits.
+    input.processLease?.processSettled(
+      !stoppedWhileRunning && child.signalCode === null && child.exitCode !== null
+        ? { kind: 'exited', exitCode: child.exitCode }
+        : { kind: 'interrupted' },
+    )
   }
 }
 

@@ -1,5 +1,5 @@
 import { sessionTitleEntries } from './session-titles'
-import { WORKTREE_EVENT_PAYLOADS } from './worktree-lifecycle'
+import { WORKTREE_EVENT_PAYLOADS, worktreeCheckoutSchema } from './worktree-lifecycle'
 import * as v from 'valibot'
 import { sessionLifecycleStateSchema } from './session-lifecycle'
 import {
@@ -96,6 +96,7 @@ export const projectDeletedPayloadSchema = v.object({
  */
 export const worktreeRegisteredPayloadSchema = v.object({
   ...worktreeRegistrationEntries,
+  checkout: v.optional(worktreeCheckoutSchema),
   retiredAt: v.optional(v.nullable(isoDateTimeSchema), null),
 })
 export const worktreeRetiredPayloadSchema = v.object({

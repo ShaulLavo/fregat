@@ -2,8 +2,9 @@ import type { WorkspacePaths } from '../../fs/path'
 import type {
   ClientOrchestrationCommand,
   OrchestrationCommand,
+  SessionWorktreeTarget,
   WorktreeId,
-  OrchestrationWorktree,
+  WorktreePullRequestOrigin,
 } from '@workspace/contracts'
 import { GitWorktreeService } from '../../git/worktrees'
 import type { OrchestrationReadModel } from '../read-model'
@@ -62,36 +63,14 @@ export class WorktreeCommandPreparation {
       target?.kind === 'new' &&
       (command.type === 'session.create' || command.type === 'session.turn.start')
     ) {
-      const base = requireReady(this.options.getReadModel(), target.baseWorktreeId)
-      const project = requireProject(this.options.getReadModel(), base.projectId)
-      if (project.repositoryKind !== 'git')
-        throw worktreeRuntimeErrors.NOT_GIT({
-          internal: {
-            projectId: base.projectId,
-            repositoryKind: project.repositoryKind,
-            baseWorktreeId: base.id,
-          },
-        })
-      const prepared = await this.options.git.prepareCreate({
-        path: base.canonicalPath,
-        worktreeId: target.worktreeId,
-        baseBranch: target.baseBranch,
-      })
-      const worktreeProvisioning = {
-        worktreeId: target.worktreeId,
-        baseWorktreeId: target.baseWorktreeId,
-        projectId: base.projectId,
-        baseBranch: prepared.baseBranch,
-        baseCommit: prepared.baseCommit,
-        branch: prepared.branch,
-        path: this.options.paths.toRealRelative(prepared.absolutePath),
-        canonicalPath: prepared.absolutePath,
-      }
+      const worktreeProvisioning = await this.prepareCreation(target)
       return { ...command, worktreeProvisioning, intentFingerprint: fingerprint }
     }
     if (command.type === 'worktree.retain' || command.type === 'worktree.adopt') {
       const worktree = requireWorktree(this.options.getReadModel(), command.worktreeId)
-      const observed = await this.options.git.inspect(await this.target(worktree))
+      const observed = await this.options.git.inspect(
+        await this.options.reactor.managedTarget(worktree),
+      )
       if (!observed.pathExists || !observed.worktree)
         throw worktreeRuntimeErrors.UNAVAILABLE({
           internal: {
@@ -135,13 +114,47 @@ export class WorktreeCommandPreparation {
     return command
   }
 
+  async prepareCreation(
+    target: Extract<SessionWorktreeTarget, { kind: 'new' }>,
+    pullRequestOrigin?: WorktreePullRequestOrigin,
+  ) {
+    const base = requireReady(this.options.getReadModel(), target.baseWorktreeId)
+    const project = requireProject(this.options.getReadModel(), base.projectId)
+    if (project.repositoryKind !== 'git')
+      throw worktreeRuntimeErrors.NOT_GIT({
+        internal: {
+          projectId: base.projectId,
+          repositoryKind: project.repositoryKind,
+          baseWorktreeId: base.id,
+        },
+      })
+    const prepared = await this.options.git.prepareCreate({
+      path: base.canonicalPath,
+      worktreeId: target.worktreeId,
+      baseBranch: target.baseBranch,
+    })
+    return {
+      worktreeId: target.worktreeId,
+      baseWorktreeId: target.baseWorktreeId,
+      projectId: base.projectId,
+      baseBranch: prepared.baseBranch,
+      baseCommit: prepared.baseCommit,
+      branch: prepared.branch,
+      path: this.options.paths.toRealRelative(prepared.absolutePath),
+      canonicalPath: prepared.absolutePath,
+      pullRequestOrigin,
+    }
+  }
+
   async cleanupPreview(worktreeId: WorktreeId) {
     const worktree = requireWorktree(this.options.getReadModel(), worktreeId)
     if (worktree.ownership !== 'platform')
       throw worktreeRuntimeErrors.UNAVAILABLE({
         internal: { at: 'cleanup-preview', worktreeId, ownership: worktree.ownership },
       })
-    const preview = await this.options.git.previewRemoval(await this.target(worktree))
+    const preview = await this.options.git.previewRemoval(
+      await this.options.reactor.managedTarget(worktree),
+    )
     return {
       worktreeId,
       changedFileCount: preview.changedFileCount,
@@ -162,7 +175,9 @@ export class WorktreeCommandPreparation {
       throw worktreeRuntimeErrors.ACTIVE({
         internal: { at: 'missing-preview', worktreeId, reason: 'runtime-blocker' },
       })
-    const observed = await this.options.git.inspect(await this.target(worktree))
+    const observed = await this.options.git.inspect(
+      await this.options.reactor.managedTarget(worktree),
+    )
     if (observed.pathExists || observed.adminExists)
       throw worktreeRuntimeErrors.UNAVAILABLE({
         internal: {
@@ -180,15 +195,6 @@ export class WorktreeCommandPreparation {
         pathAbsent: true as const,
         adminAbsent: true as const,
       },
-    }
-  }
-
-  private async target(worktree: OrchestrationWorktree) {
-    return {
-      path: await this.options.reactor.repositoryPath(worktree),
-      worktreeId: worktree.id,
-      worktreePath: worktree.canonicalPath,
-      pathKind: worktree.pathKind,
     }
   }
 }

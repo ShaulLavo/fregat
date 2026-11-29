@@ -25,6 +25,7 @@ export function projectWorktreeEvent(
           ...payload,
           kind: 'linked',
           ownership: 'platform',
+          checkout: { kind: 'managed', evidence: null },
           registrationGeneration: 0,
           retiredAt: null,
         },
@@ -37,7 +38,6 @@ export function projectWorktreeEvent(
       baseCommit: payload.baseCommit,
       baseBranch: payload.baseBranch ?? null,
       baseWorktreeId: payload.baseWorktreeId,
-      pathKind: 'id-derived',
       lifecycle: {
         state: 'provisioning',
         operationId: payload.operationId,
@@ -55,7 +55,8 @@ export function projectWorktreeEvent(
         ...payload,
         kind: 'linked',
         ownership: 'unclaimed',
-        registrationGeneration: 0,
+        registrationGeneration: payload.registrationGeneration,
+        checkout: { kind: 'managed', evidence: payload.evidence },
         retiredAt: null,
       },
       repositoryKind,
@@ -63,12 +64,17 @@ export function projectWorktreeEvent(
     return {
       ...base,
       headCommit: payload.headCommit,
-      pathKind: payload.pathKind,
-      lifecycle: { state: 'orphaned', reason: payload.reason, pathKind: payload.pathKind },
+      lifecycle: { state: 'orphaned', reason: payload.reason },
       worktreeCreationCapability: { allowed: false, reason: 'base-not-ready' },
     }
   }
   if (!held) return undefined
+  if (event.type === 'worktree.checkout-bound')
+    return {
+      ...held,
+      checkout: { kind: 'managed', evidence: event.payload.evidence },
+      updatedAt: event.payload.updatedAt,
+    }
   if (event.type === 'worktree.meta-updated')
     return {
       ...held,
@@ -96,11 +102,21 @@ export function projectWorktreeEvent(
   return {
     ...held,
     ownership,
+    checkout: event.type === 'worktree.released' ? { kind: 'external' } : held.checkout,
     baseBranch: event.type === 'worktree.released' ? null : held.baseBranch,
+    ...(event.type === 'worktree.adopted'
+      ? {
+          branch: event.payload.branch,
+          baseCommit: event.payload.headCommit,
+        }
+      : {}),
     lifecycle,
     retiredAt,
     operationId: 'operationId' in lifecycle ? lifecycle.operationId : null,
-    headCommit: event.type === 'worktree.created' ? event.payload.headCommit : held.headCommit,
+    headCommit:
+      event.type === 'worktree.created' || event.type === 'worktree.adopted'
+        ? event.payload.headCommit
+        : held.headCommit,
     removedAt: event.type === 'worktree.removed' ? event.payload.removedAt : held.removedAt,
     worktreeCreationCapability: worktreeCreationCapability(
       { lifecycle, retiredAt },
@@ -129,7 +145,7 @@ function registeredWorktree(
     baseCommit: null,
     headCommit: null,
     metadataVersion: 0,
-    pathKind: 'legacy',
+    checkout: payload.checkout ?? { kind: 'external' },
     activeTerminalCount: 0,
     terminalOwnershipUnknown: false,
     externalDriverUnverified: false,

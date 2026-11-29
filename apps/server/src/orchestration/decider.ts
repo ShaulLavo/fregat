@@ -96,6 +96,7 @@ function decideCommandEvents(
     case 'worktree.release':
     case 'worktree.resolve-missing':
     case 'worktree.create.complete':
+    case 'worktree.checkout.bind':
     case 'worktree.create.fail':
     case 'worktree.cleanup.complete':
     case 'worktree.cleanup.blocked':

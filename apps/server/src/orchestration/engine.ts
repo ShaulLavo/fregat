@@ -1,5 +1,4 @@
 import { AgentTerminalHistory } from './session-lifecycle/terminal-history'
-import { SETUP_TIMEOUT_MS } from './setup-runner'
 import { commandUploadClaim, ingestCommandAttachments } from './command-attachments'
 import { copyForkAttachments, discardUnclaimedForkAttachments } from '../attachments/fork'
 import { withAttachmentLanes } from '../attachments/lanes'
@@ -16,14 +15,15 @@ import { realpath } from 'node:fs/promises'
 import path from 'node:path'
 import { WorktreeExecutionGate } from './worktrees/worktree-execution-gate'
 import { WorktreeLifecycleReactor } from './worktrees/worktree-lifecycle-reactor'
+import { WorktreeCreationWait } from './worktrees/worktree-creation-wait'
 import { requireReadyWorktree } from './worktrees/worktree-decider'
+import { commitPullRequestSession } from './worktrees/pull-request-session'
 import { PullRequestSyncReactor, type BranchPullRequestLookup } from './pull-request-sync-reactor'
 import { SessionSettlementReactor } from './session-lifecycle/session-settlement-reactor'
 import { WorktreeCleanupReactor } from './worktrees/worktree-cleanup-reactor'
 import { autoSettlementAt, pendingPullRequest, type AutoSettleRules } from './utils/auto-settlement'
 import { WorktreeCommandPreparation } from './worktrees/worktree-command-preparation'
 import { TerminalLeaseController } from './terminal-lease-controller'
-import { remoteHost, remoteRepositoryPath } from '../git/forges/detect'
 import { GitWorktreeService } from '../git/worktrees'
 import { type TerminalService } from '../terminal/service'
 import type { HostSessionInfo } from '../terminal-host/protocol'
@@ -48,7 +48,6 @@ import {
   type BusySessionState,
   type WorktreeSubmoduleMode,
   parsePullRequestReference,
-  pullRequestReferenceRepository,
 } from '@workspace/contracts'
 import * as v from 'valibot'
 
@@ -72,7 +71,7 @@ import {
 } from './session-lifecycle/registration'
 import { registrationResult } from './session-lifecycle/registration-decider'
 import { commandFingerprint } from './utils/command-intent'
-import { internalCommandKey } from './utils/repository-ids'
+import { internalCommandKey, pullRequestCreationIds } from './utils/repository-ids'
 import { verifyReceiptIntent } from './command-receipts'
 import { sessionDomainErrors } from './structured-errors'
 import { runtimeInterruptedByRestart } from './utils/restart-interruption'
@@ -179,6 +178,7 @@ export class OrchestrationEngine {
   private readonly domainEvents = new OrchestrationDomainEventBus()
   private readonly receipts: OrchestrationCommandReceipts
   private readonly eventStore: OrchestrationEventStore
+  private readonly worktreeCreationWait: WorktreeCreationWait
   private readonly projectionPipeline: OrchestrationProjectionPipeline
   private providerCommandReactor: ProviderCommandReactor | null = null
   private readonly reactors = new ReactorScheduler()
@@ -209,6 +209,8 @@ export class OrchestrationEngine {
       dispatch: (command) => this.enqueue(command),
     })
     this.eventStore = new OrchestrationEventStore(database)
+    this.worktreeCreationWait = new WorktreeCreationWait(this.eventStore)
+    this.domainEvents.subscribe(this.worktreeCreationWait)
     this.receipts = new OrchestrationCommandReceipts(database)
     this.projectionPipeline = new OrchestrationProjectionPipeline(database, this.eventStore)
     this.snapshotQuery = new OrchestrationSnapshotQuery(
@@ -573,6 +575,7 @@ export class OrchestrationEngine {
     return this.reactors.idle()
   }
   async close() {
+    this.worktreeCreationWait.close()
     await this.ready
     await this.titleReactor?.close()
     await this.discovery?.close()
@@ -1242,10 +1245,12 @@ export class OrchestrationEngine {
         }
       },
     })
-    if (!this.registration) return
-    const git = new GitWorktreeService(this.registration.git)
+    const registration = this.registration
+    if (!registration) return
+    const git = new GitWorktreeService(registration.git)
     const reactor = new WorktreeLifecycleReactor({
       git,
+      resolvePullRequest: (...args) => registration.git.resolvePullRequest(...args),
       paths: this.registration.paths,
       gate: this.worktreeExecutionGate,
       provider: () => this.providerService,
@@ -1340,92 +1345,74 @@ export class OrchestrationEngine {
     if (worktree) await this.worktreeReactor?.refresh(worktree.id)
   }
 
-  /**
-   * A session in its own worktree at a pull request's head. The head is fetched to `pr/<n>`, the
-   * worktree starts from it, and for a pull request from this repository the worktree then
-   * tracks its branch, so pushes, the header and the pull request sync follow the request.
-   */
-  async startPullRequestSession(input: {
-    worktreeId: WorktreeId
-    reference: string
-    modelSelection: ModelSelection
-  }) {
+  async startPullRequestSession(
+    input: {
+      commandId: string
+      worktreeId: WorktreeId
+      reference: string
+      modelSelection: ModelSelection
+    },
+    options: { signal?: AbortSignal; waitForCheckout?: boolean } = {},
+  ) {
     await this.ready
+    const operationId = v.parse(
+      commandIdSchema,
+      internalCommandKey('pull-request-session', input.commandId),
+    )
+    const ids = pullRequestCreationIds(operationId)
+    const fingerprint = commandFingerprint(input)
+    if (!this.usePullRequestReceipt(operationId, fingerprint))
+      await this.commitPullRequestSession(
+        input,
+        { ...ids, operationId, fingerprint },
+        options.signal,
+      )
+    const checkout = options.waitForCheckout
+      ? await this.worktreeCreationWait.wait(ids.worktreeId, operationId, options.signal)
+      : null
+    return { ...ids, checkout }
+  }
+
+  private usePullRequestReceipt(operationId: string, fingerprint: string) {
+    const existing = this.receipts.find(operationId)
+    if (!existing) return false
+    this.dispatchFromReceipt(existing, 'session.create', fingerprint)
+    return true
+  }
+
+  private async commitPullRequestSession(
+    input: Parameters<OrchestrationEngine['startPullRequestSession']>[0],
+    receipt: ReturnType<typeof pullRequestCreationIds> & {
+      operationId: v.InferOutput<typeof commandIdSchema>
+      fingerprint: string
+    },
+    signal?: AbortSignal,
+  ) {
+    signal?.throwIfAborted()
     const number = parsePullRequestReference(input.reference)
     if (number === null)
       throw sessionDomainErrors.PULL_REQUEST_REFERENCE_INVALID({
         internal: { referenceLength: input.reference.length },
       })
-    if (!this.registration)
+    const preparation = this.worktreePreparation
+    if (!this.registration || !preparation)
       throw worktreeRuntimeErrors.UNAVAILABLE({ internal: { at: 'pull-request-session' } })
-    const git = this.registration.git
     const base = requireReadyWorktree(this.readModel, input.worktreeId)
-    const { detail, remoteName, remoteUrl } = await git.resolvePullRequest(base.path, number)
-    requireSameRepository(input.reference, remoteUrl)
-    const branch = `pr/${number}`
-    await git.fetchPullRequestHead({
-      path: base.path,
-      remote: detail.headSource?.url ?? remoteName,
-      expectedCommit: detail.headSource?.commit,
-      ref: detail.headFetchRef,
-      branch,
-    })
-    const sessionId = crypto.randomUUID()
-    const worktreeId = crypto.randomUUID()
-    await this.dispatchClientCommand({
-      type: 'session.create',
-      commandId: `pull-request-${crypto.randomUUID()}`,
-      sessionId,
-      title: `#${number} ${detail.title}`.slice(0, 200),
-      worktreeTarget: {
-        kind: 'new',
-        worktreeId,
-        baseWorktreeId: base.id,
-        baseBranch: branch,
-        skipSetup: detail.crossRepository,
-      },
-      modelSelection: input.modelSelection,
-    })
-    const worktree = await this.readyWorktree(worktreeId, number)
-    if (!detail.crossRepository)
-      await git.trackRemoteBranch({
-        path: worktree.path,
-        remote: remoteName,
-        branch: detail.headRefName,
-      })
-    await this.worktreeReactor?.refresh(worktree.id)
-    await this.enqueue({
-      type: 'worktree.pull-request.sync',
-      commandId: v.parse(commandIdSchema, `pr-association-${crypto.randomUUID()}`),
-      worktreeId: worktree.id,
-      branch: worktree.branch ?? '',
-      pullRequest: {
-        status: 'found',
-        ...detail,
-        closedAt: detail.closedAt ?? null,
-        identity: { remoteUrl, number },
-      },
-    })
-    this.pullRequestSync?.schedule()
-    return { sessionId, worktreeId, pullRequest: detail }
-  }
-
-  private async readyWorktree(worktreeId: string, number: number) {
-    // Include the runner's full setup deadline and a minute for checkout creation.
-    const attempts = (SETUP_TIMEOUT_MS + 60_000) / 100
-    for (let attempt = 0; attempt < attempts; attempt += 1) {
-      const worktree = this.readModel.worktrees.get(worktreeId)
-      if (worktree?.lifecycle.state === 'ready') return worktree
-      if (worktree?.lifecycle.state === 'creation-failed')
-        throw sessionDomainErrors.PULL_REQUEST_WORKTREE_FAILED({
-          number,
-          internal: { worktreeId, errorCode: worktree.lifecycle.errorCode },
-        })
-      await Bun.sleep(100)
-    }
-    throw sessionDomainErrors.PULL_REQUEST_WORKTREE_FAILED({
+    await commitPullRequestSession({
+      ...receipt,
+      git: this.registration.git,
+      preparation,
+      base,
       number,
-      internal: { worktreeId, reason: 'timeout' },
+      reference: input.reference,
+      modelSelection: input.modelSelection,
+      signal,
+      hasReceipt: () => this.usePullRequestReceipt(receipt.operationId, receipt.fingerprint),
+      commit: (command) =>
+        this.schedule(() => {
+          signal?.throwIfAborted()
+          this.dispatchNow(command, undefined, receipt.fingerprint)
+        }),
     })
   }
 
@@ -1627,21 +1614,4 @@ function previouslyRejectedCommandError(
 function receiptResult(result: OrchestrationCommandResult | null) {
   if (result && 'kind' in result) return { result: null, lifecycle: result }
   return { result }
-}
-
-/** A pasted URL names its repository; the same number in another one is another pull request. */
-function requireSameRepository(reference: string, remoteUrl: string) {
-  const named = pullRequestReferenceRepository(reference)
-  if (!named) return
-  const host = remoteHost(remoteUrl)
-  const path = remoteRepositoryPath(remoteUrl)?.toLowerCase()
-  if (named.host === host && named.path === path) return
-  throw sessionDomainErrors.PULL_REQUEST_OTHER_REPOSITORY({
-    repository: named.path,
-    internal: {
-      referenceHost: named.host,
-      remoteHost: host,
-      remotePathMatches: named.path === path,
-    },
-  })
 }

@@ -4,7 +4,6 @@ import path from 'node:path'
 import { lstat } from 'node:fs/promises'
 import {
   commandIdSchema,
-  worktreeIdSchema,
   type CommandId,
   type OrchestrationCommand,
   type OrchestrationEvent,
@@ -16,12 +15,17 @@ import {
 } from '@workspace/contracts'
 import { outsideGitRepositoryLane } from '../../git/repository-lane'
 import { GitWorktreeService } from '../../git/worktrees'
+import type { GitService } from '../../git/service'
 import { gitWorktreeErrors } from '../../git/utils/worktree-errors'
 import type { ProviderService } from '../../provider/provider-service'
 import type { TerminalService } from '../../terminal/service'
 import { recordProcessInfo, recordProcessWarning } from '../../observability'
 import { internalCommandKey } from '../utils/repository-ids'
-import { requireWorktree, type OrchestrationReadModel } from '../read-model'
+import {
+  requireWorktree,
+  type OrchestrationProjectedWorktree,
+  type OrchestrationReadModel,
+} from '../read-model'
 import { worktreeRuntimeErrors } from './worktree-runtime-errors'
 import type { WorktreeExecutionGate } from './worktree-execution-gate'
 import { SetupRunner } from '../setup-runner'
@@ -29,6 +33,9 @@ import { setupScript } from '../utils/setup-script'
 
 type Cleanup = Extract<OrchestrationWorktree['lifecycle'], { state: 'cleanup-requested' }>
 type Provisioning = Extract<OrchestrationWorktree['lifecycle'], { state: 'provisioning' }>
+type PullRequestState = NonNullable<
+  Extract<OrchestrationCommand, { type: 'worktree.create.complete' }>['pullRequestState']
+>
 
 const SETUP_FAILED = 'worktree.SETUP_FAILED'
 const SETUP_CANCELLED = 'worktree.SETUP_CANCELLED'
@@ -36,6 +43,7 @@ const SETUP_CANCELLED = 'worktree.SETUP_CANCELLED'
 type WorktreeLifecycleReactorOptions = {
   paths: WorkspacePaths
   git: GitWorktreeService
+  resolvePullRequest: GitService['resolvePullRequest']
   gate: WorktreeExecutionGate
   provider: () => ProviderService | null
   terminal: TerminalService | undefined
@@ -170,6 +178,20 @@ export class WorktreeLifecycleReactor {
     }
   }
 
+  async managedTarget(worktree: OrchestrationWorktree) {
+    if (worktree.checkout.kind !== 'managed')
+      throw worktreeRuntimeErrors.UNAVAILABLE({
+        internal: { at: 'managed-target', worktreeId: worktree.id, ownership: worktree.ownership },
+      })
+    return {
+      path: await this.repositoryPath(worktree),
+      worktreeId: worktree.id,
+      worktreePath: worktree.canonicalPath,
+      registrationGeneration: worktree.registrationGeneration,
+      evidence: worktree.checkout.evidence,
+    }
+  }
+
   async runtimeBlocker(
     worktree: OrchestrationWorktree,
   ): Promise<'active-runtime' | 'active-terminal' | null> {
@@ -203,14 +225,8 @@ export class WorktreeLifecycleReactor {
       await this.markMissing(worktree)
       return
     }
-    if (worktree.ownership === 'platform' || worktree.ownership === 'unclaimed') {
-      await this.options.git.inspect({
-        path: repository,
-        worktreeId,
-        worktreePath: worktree.canonicalPath,
-        pathKind: worktree.pathKind,
-      })
-    }
+    if (worktree.checkout.kind === 'managed' && worktree.checkout.evidence)
+      await this.options.git.inspect(await this.managedTarget(worktree))
     const metadata = await this.options.git.metadata({ path: worktree.canonicalPath })
     if (metadata.branch === worktree.branch && metadata.headCommit === worktree.headCommit) return
     await this.options.dispatch({
@@ -243,7 +259,8 @@ export class WorktreeLifecycleReactor {
           return null
         },
       )
-      if (created) await this.completeCreation(created.worktree, created.state)
+      if (created)
+        await this.completeCreation(created.worktree, created.state, created.pullRequestState)
     } catch (error) {
       await this.operationFailure(worktreeId, operationId, error)
     }
@@ -276,30 +293,70 @@ export class WorktreeLifecycleReactor {
     })
   }
 
-  private async provision(worktree: OrchestrationWorktree, state: Provisioning) {
-    try {
-      const result = await this.options.git.create({
-        path: await this.repositoryPath(worktree),
-        worktreeId: worktree.id,
-        baseCommit: state.baseCommit,
-        branch: state.branch,
-      })
-      this.recoveryCreations?.set(worktree.id, result.created ? 'created' : 'adopted')
-    } catch (error) {
-      await this.options.dispatch({
-        type: 'worktree.create.fail',
-        worktreeId: worktree.id,
-        operationId: state.operationId,
-        errorCode: errorCode(error),
-        commandId: commandKey('creation-failed', worktree.id, state.operationId),
-      })
-      return null
+  private async provision(worktree: OrchestrationProjectedWorktree, state: Provisioning) {
+    if (worktree.checkout.kind === 'managed' && worktree.checkout.evidence) {
+      const existing = await this.options.git.inspect(await this.managedTarget(worktree))
+      if (!existing.pathExists || !existing.worktree)
+        throw gitWorktreeErrors.WORKTREE_IDENTITY_MISMATCH({
+          internal: { at: 'resume-provisioning', worktreeId: worktree.id },
+        })
     }
-    return { worktree, state }
+    const result = await this.options.git.create({
+      path: await this.repositoryPath(worktree),
+      worktreeId: worktree.id,
+      baseCommit: state.baseCommit,
+      branch: state.branch,
+    })
+    await this.options.dispatch({
+      type: 'worktree.checkout.bind',
+      worktreeId: worktree.id,
+      operationId: state.operationId,
+      evidence: {
+        ...result.identity,
+        worktreeId: worktree.id,
+        canonicalPath: worktree.canonicalPath,
+        registrationGeneration: worktree.registrationGeneration,
+      },
+      commandId: commandKey('bind-checkout', worktree.id, state.operationId),
+    })
+    this.recoveryCreations?.set(worktree.id, result.created ? 'created' : 'adopted')
+    const pullRequestState = await this.trackPullRequest(worktree, state.branch)
+    return {
+      worktree: requireWorktree(this.options.getReadModel(), worktree.id),
+      state,
+      pullRequestState,
+    }
+  }
+
+  private async trackPullRequest(
+    worktree: OrchestrationProjectedWorktree,
+    localBranch: string,
+  ): Promise<PullRequestState | undefined> {
+    const pullRequest = worktree.pullRequestOrigin
+    if (!pullRequest?.tracking) return
+    const tracking = await this.options.git.trackRemoteBranch({
+      ...pullRequest.tracking,
+      path: worktree.canonicalPath,
+      localBranch,
+    })
+    if (tracking.kind === 'tracked' || pullRequest.association.state !== 'open') return
+    const identity = pullRequest.association.identity
+    if (!identity) throw tracking.error
+    const { detail } = await this.options.resolvePullRequest(
+      worktree.canonicalPath,
+      identity.number,
+      identity.remoteUrl,
+    )
+    if (detail.state === 'open') throw tracking.error
+    return { state: detail.state, closedAt: detail.closedAt ?? null }
   }
 
   /** Submodules and a foreground setup finish before the first turn runs, outside the repository lane. */
-  private async completeCreation(worktree: OrchestrationWorktree, state: Provisioning) {
+  private async completeCreation(
+    worktree: OrchestrationWorktree,
+    state: Provisioning,
+    pullRequestState?: PullRequestState,
+  ) {
     await this.initializeSubmodules(worktree)
     const script = worktree.setup?.state === 'skipped' ? null : this.setupScriptFor(worktree)
     // Boot awaits recovery, so waiting on setup here would hold every request; retry reruns it.
@@ -331,6 +388,7 @@ export class WorktreeLifecycleReactor {
       worktreeId: worktree.id,
       operationId: state.operationId,
       headCommit: state.baseCommit,
+      pullRequestState,
       commandId: commandKey('created', worktree.id, state.operationId),
     })
     if (!this.recovering) await this.releaseBlocked(worktree.id, state.operationId)
@@ -440,12 +498,7 @@ export class WorktreeLifecycleReactor {
     await this.setups.cancel(worktree.id)
     const blocker = await this.runtimeBlocker(worktree)
     if (blocker) return this.block(worktree, state, blocker)
-    const target = {
-      path: await this.repositoryPath(worktree),
-      worktreeId: worktree.id,
-      worktreePath: worktree.canonicalPath,
-      pathKind: worktree.pathKind,
-    }
+    const target = await this.managedTarget(worktree)
     try {
       const observed = await this.options.git.inspect(target)
       if (observed.pathExists || observed.adminExists) {
@@ -468,12 +521,7 @@ export class WorktreeLifecycleReactor {
       return this.block(worktree, state, 'needs-reconfirmation')
     if (errorCode(error) === gitWorktreeErrors.WORKTREE_DIRTY.code) {
       const preview = await this.options.git
-        .previewRemoval({
-          path: await this.repositoryPath(worktree),
-          worktreeId: worktree.id,
-          worktreePath: worktree.canonicalPath,
-          pathKind: worktree.pathKind,
-        })
+        .previewRemoval(await this.managedTarget(worktree))
         .catch(() => null)
       if (!preview) return this.failCleanup(worktree, state, error)
       await this.options.dispatch({
@@ -691,7 +739,9 @@ export class WorktreeLifecycleReactor {
         const common = await this.options.git.commonDirectory(worktree.canonicalPath)
         if (seen.has(common)) continue
         seen.add(common)
-        await this.registerOrphans(worktree)
+        await this.options.git.withRepositoryLane(worktree.canonicalPath, () =>
+          this.registerOrphans(worktree),
+        )
       } catch (error) {
         recordProcessWarning('worktree.orphans.failed', {
           area: 'worktree',
@@ -709,16 +759,15 @@ export class WorktreeLifecycleReactor {
       if (!relative || isOutsideRoot(relative) || relative.includes(path.sep)) continue
       if (
         [...this.options.getReadModel().worktrees.values()].some(
-          (row) => row.canonicalPath === entry.absolutePath,
+          (row) => !row.retiredAt && row.canonicalPath === entry.absolutePath,
         )
       )
         continue
-      const parsed = v.safeParse(worktreeIdSchema, path.basename(entry.absolutePath))
-      const availableId =
-        parsed.success && !this.options.getReadModel().worktrees.has(parsed.output)
-      const worktreeId = availableId
-        ? parsed.output
-        : v.parse(worktreeIdSchema, crypto.randomUUID())
+      const identity = await this.options.git
+        .managedCheckout(current.canonicalPath, entry)
+        .catch(() => null)
+      if (!identity || this.options.getReadModel().worktrees.has(identity.worktreeId)) continue
+      const { worktreeId } = identity
       await this.options.dispatch({
         type: 'worktree.orphan.register',
         worktreeId,
@@ -727,11 +776,10 @@ export class WorktreeLifecycleReactor {
         path: this.options.paths.toRealRelative(entry.absolutePath),
         branch: entry.branch,
         headCommit: entry.commit,
-        pathKind: availableId ? 'id-derived' : 'legacy',
-        reason: (await pathExists(entry.absolutePath))
-          ? 'unprojected-managed-path'
-          : 'stale-git-admin',
-        commandId: commandKey('orphan', current.projectId, entry.absolutePath),
+        registrationGeneration: 0,
+        evidence: { ...identity, canonicalPath: entry.absolutePath, registrationGeneration: 0 },
+        reason: 'unprojected-managed-path',
+        commandId: commandKey('orphan', current.projectId, worktreeId, identity.token),
       })
     }
   }

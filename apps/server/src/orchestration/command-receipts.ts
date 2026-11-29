@@ -165,6 +165,7 @@ export function commandAggregate(command: ReceiptCommand) {
     case 'worktree.setup.run':
     case 'worktree.setup.cancel':
     case 'worktree.orphan.register':
+    case 'worktree.checkout.bind':
     case 'terminal.lease.request':
     case 'terminal.lease.claim':
     case 'terminal.lease.activate':

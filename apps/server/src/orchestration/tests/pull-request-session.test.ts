@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import * as v from 'valibot'
 import { modelSelectionSchema } from '@workspace/contracts'
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, expect, test } from 'vitest'
 import { closeTestApps } from '../../../test/server'
 import { FIXTURE_MODEL } from '../../../test/factories/orchestration'
 import { runGit } from '../../testing/git'
@@ -22,6 +22,19 @@ afterEach(async () => {
 
 const REMOTE = 'https://github.com/acme/app.git'
 const MODEL = v.parse(modelSelectionSchema, FIXTURE_MODEL)
+const waitForCheckout = { waitForCheckout: true }
+
+function startInput(
+  fixture: Awaited<ReturnType<typeof worktreeLifecycleFixture>>,
+  reference = '#7',
+) {
+  return {
+    commandId: crypto.randomUUID(),
+    worktreeId: fixture.registration.worktreeId,
+    reference,
+    modelSelection: MODEL,
+  }
+}
 
 /** Signed-in `gh` that knows one pull request: #7 from `feature/pr`, same repository or a fork. */
 function github(crossRepository = false, state: () => string = () => 'OPEN'): RunProcess {
@@ -99,11 +112,11 @@ test('a pull request URL opens a session in its own worktree at the head, tracki
       return { kind: 'ready', pullRequests: new Map(branches.map((branch) => [branch, null])) }
     },
   })
-  const started = await fixture.engine.startPullRequestSession({
-    worktreeId: fixture.registration.worktreeId,
-    reference: 'https://github.com/acme/app/pull/7/files',
-    modelSelection: MODEL,
-  })
+  const started = await fixture.engine.startPullRequestSession(
+    startInput(fixture, 'https://github.com/acme/app/pull/7/files'),
+    waitForCheckout,
+  )
+  expect(started.checkout).toEqual({ state: 'ready' })
   const model = await fixture.engine.readModelSnapshot()
   const worktree = model.worktrees.get(started.worktreeId)
   expect(model.sessions.get(started.sessionId)?.title).toBe('#7 Add greeting')
@@ -148,11 +161,7 @@ test('a fork pull request starts at its head without tracking a branch this remo
       pullRequests: new Map(branches.map((branch) => [branch, null])),
     }),
   })
-  const started = await fixture.engine.startPullRequestSession({
-    worktreeId: fixture.registration.worktreeId,
-    reference: '#7',
-    modelSelection: MODEL,
-  })
+  const started = await fixture.engine.startPullRequestSession(startInput(fixture), waitForCheckout)
   const checkout =
     (await fixture.engine.readModelSnapshot()).worktrees.get(started.worktreeId)?.canonicalPath ??
     ''
@@ -173,11 +182,7 @@ test('a fork pull request starts at its head without tracking a branch this remo
 test('a reference that names no pull request starts nothing', async () => {
   const { fixture } = await withPullRequest()
   await expect(
-    fixture.engine.startPullRequestSession({
-      worktreeId: fixture.registration.worktreeId,
-      reference: 'feature/pr',
-      modelSelection: MODEL,
-    }),
+    fixture.engine.startPullRequestSession(startInput(fixture, 'feature/pr')),
   ).rejects.toThrow('That does not name a pull request.')
   expect((await fixture.engine.readModelSnapshot()).sessions.size).toBe(0)
 })
@@ -185,11 +190,9 @@ test('a reference that names no pull request starts nothing', async () => {
 test('a pull request URL from another repository starts nothing', async () => {
   const { fixture } = await withPullRequest()
   await expect(
-    fixture.engine.startPullRequestSession({
-      worktreeId: fixture.registration.worktreeId,
-      reference: 'https://github.com/other/lib/pull/7',
-      modelSelection: MODEL,
-    }),
+    fixture.engine.startPullRequestSession(
+      startInput(fixture, 'https://github.com/other/lib/pull/7'),
+    ),
   ).rejects.toThrow('That pull request belongs to other/lib')
   expect((await fixture.engine.readModelSnapshot()).sessions.size).toBe(0)
 })
@@ -261,11 +264,7 @@ test.for([false, true])(
       ['config', `url.${fork}.insteadOf`, 'https://bitbucket.org/contributor/app.git'],
       { cwdMode: 'option' },
     )
-    const starting = fixture.engine.startPullRequestSession({
-      worktreeId: fixture.registration.worktreeId,
-      reference: '#7',
-      modelSelection: MODEL,
-    })
+    const starting = fixture.engine.startPullRequestSession(startInput(fixture), waitForCheckout)
     if (changed) {
       await expect(starting).rejects.toMatchObject({ code: 'git.PULL_REQUEST_HEAD_CHANGED' })
       expect((await fixture.engine.readModelSnapshot()).sessions.size).toBe(0)
@@ -296,11 +295,7 @@ test.each([false, true])('fork PR skips automatic setup, foreground: %s', async 
       },
     ],
   })
-  const started = await fixture.engine.startPullRequestSession({
-    worktreeId: fixture.registration.worktreeId,
-    reference: '#7',
-    modelSelection: MODEL,
-  })
+  const started = await fixture.engine.startPullRequestSession(startInput(fixture), waitForCheckout)
   await fixture.engine.providerRuntimeIdle()
   const created = (await fixture.engine.readModelSnapshot()).worktrees.get(started.worktreeId)
   await expect(readFile(path.join(created?.canonicalPath ?? '', 'setup-ran'))).rejects.toThrow()
@@ -313,7 +308,7 @@ test.each([false, true])('fork PR skips automatic setup, foreground: %s', async 
     .toBe('executed\n')
 })
 
-test('PR association survives a foreground setup longer than ten minutes of polling', async () => {
+test('concurrent starts return the same receipt while a cancelled waiter leaves checkout running', async () => {
   const { fixture } = await withPullRequest()
   const release = path.join(fixture.root, 'release-setup')
   await fixture.command({
@@ -328,24 +323,165 @@ test('PR association survives a foreground setup longer than ten minutes of poll
       },
     ],
   })
-  const sleep = Bun.sleep
-  let polls = 0
-  const accelerated = vi.spyOn(Bun, 'sleep').mockImplementation(async () => {
-    polls += 1
-    if (polls === 6001) await writeFile(release, '')
-    await sleep(1)
-  })
+  const input = startInput(fixture)
+  const request = () =>
+    fixture.app.handle(
+      new Request('http://localhost/orchestration/pull-request-session', {
+        method: 'POST',
+        headers: { origin: 'http://localhost:5173', 'content-type': 'application/json' },
+        body: JSON.stringify(input),
+      }),
+    )
   try {
-    const started = await fixture.engine.startPullRequestSession({
-      worktreeId: fixture.registration.worktreeId,
-      reference: '#7',
-      modelSelection: MODEL,
+    const [response, duplicate] = await Promise.all([request(), request()])
+    expect(response.status, await response.clone().text()).toBe(200)
+    const started = await response.json()
+    expect(await duplicate.json()).toEqual(started)
+    const model = await fixture.engine.readModelSnapshot()
+    expect(model.worktrees.get(started.worktreeId)?.lifecycle.state).toBe('provisioning')
+    expect(model.sessions.size).toBe(1)
+    await expect(
+      fixture.engine.startPullRequestSession({ ...input, reference: '#8' }),
+    ).rejects.toMatchObject({
+      code: 'orchestration.COMMAND_ID_COLLISION',
     })
-    const created = (await fixture.engine.readModelSnapshot()).worktrees.get(started.worktreeId)
-    expect(created?.pullRequest).toMatchObject({ status: 'found', number: 7 })
-    expect(polls).toBeGreaterThan(6000)
+
+    const controller = new AbortController()
+    const cancelled = fixture.engine.startPullRequestSession(input, {
+      ...waitForCheckout,
+      signal: controller.signal,
+    })
+    const stillWaiting = fixture.engine.startPullRequestSession(input, waitForCheckout)
+    await Promise.resolve()
+    controller.abort()
+    expect(await cancelled).toEqual({ ...started, checkout: { state: 'cancelled' } })
+    await writeFile(release, '')
+    expect(await stillWaiting).toEqual({ ...started, checkout: { state: 'ready' } })
+    expect(
+      (await fixture.engine.readModelSnapshot()).worktrees.get(started.worktreeId)?.pullRequest,
+    ).toMatchObject({ status: 'found', number: 7 })
   } finally {
-    accelerated.mockRestore()
     await writeFile(release, '')
   }
-}, 20_000)
+})
+
+test('a failed PR branch setup has durable IDs and can resume tracking after restart', async () => {
+  const { fixture, bare } = await withPullRequest()
+  await runGit(bare, ['update-ref', '-d', 'refs/heads/feature/pr'])
+  const input = startInput(fixture)
+  const failed = await fixture.engine.startPullRequestSession(input, waitForCheckout)
+  expect(failed.checkout).toMatchObject({ state: 'creation-failed' })
+  expect(
+    (await fixture.engine.readModelSnapshot()).sessions.get(failed.sessionId)?.worktreeId,
+  ).toBe(failed.worktreeId)
+
+  await fixture.restart()
+  expect(await fixture.engine.startPullRequestSession(input, waitForCheckout)).toEqual(failed)
+  const head = (await runGit(bare, ['rev-parse', 'refs/pull/7/head'])).stdout.trim()
+  await runGit(bare, ['update-ref', 'refs/heads/feature/pr', head])
+  await fixture.command({ type: 'worktree.retry', worktreeId: failed.worktreeId })
+  await fixture.engine.providerRuntimeIdle()
+  expect((await fixture.engine.readModelSnapshot()).worktrees.get(failed.worktreeId)).toMatchObject(
+    {
+      lifecycle: { state: 'ready' },
+      pullRequest: { status: 'found', number: 7 },
+    },
+  )
+})
+
+test.each(['CLOSED', 'MERGED'])(
+  'a %s PR with a deleted branch opens at the saved head',
+  async (state) => {
+    const { fixture, bare } = await withPullRequest({ state: () => state })
+    await runGit(bare, ['update-ref', '-d', 'refs/heads/feature/pr'])
+    const started = await fixture.engine.startPullRequestSession(
+      startInput(fixture),
+      waitForCheckout,
+    )
+    expect(started.checkout).toEqual({ state: 'ready' })
+    await fixture.restart()
+    const model = await fixture.engine.readModelSnapshot()
+    const worktree = model.worktrees.get(started.worktreeId)
+    expect(model.sessions.get(started.sessionId)?.worktreeId).toBe(started.worktreeId)
+    expect(worktree).toMatchObject({
+      lifecycle: { state: 'ready' },
+      pullRequest: { status: 'found', number: 7, state: state.toLowerCase() },
+    })
+    const checkout = worktree?.canonicalPath ?? ''
+    expect(await readFile(path.join(checkout, 'greeting.txt'), 'utf8')).toBe(
+      'hello from the pull request\n',
+    )
+    await expect(runGit(checkout, ['rev-parse', '--abbrev-ref', '@{u}'])).rejects.toThrow()
+  },
+)
+
+test('a foreground setup failure keeps the session and the PR intent for worktree retry', async () => {
+  const { fixture } = await withPullRequest()
+  const setSetup = (command: string) =>
+    fixture.command({
+      type: 'project.meta.update',
+      projectId: fixture.registration.projectId,
+      scripts: [{ name: 'Install', command, runOnWorktreeCreate: true, waitForSetup: true }],
+    })
+  await setSetup('exit 2')
+  const input = startInput(fixture)
+  const failed = await fixture.engine.startPullRequestSession(input, waitForCheckout)
+  expect(failed.checkout).toEqual({ state: 'creation-failed', errorCode: 'worktree.SETUP_FAILED' })
+  expect(await fixture.engine.startPullRequestSession(input)).toEqual({ ...failed, checkout: null })
+  await setSetup('exit 0')
+  await fixture.command({ type: 'worktree.retry', worktreeId: failed.worktreeId })
+  await fixture.engine.providerRuntimeIdle()
+  expect((await fixture.engine.readModelSnapshot()).worktrees.get(failed.worktreeId)).toMatchObject(
+    {
+      lifecycle: { state: 'ready' },
+      setup: { state: 'done' },
+      pullRequest: { status: 'found', number: 7 },
+    },
+  )
+  expect(await fixture.engine.startPullRequestSession(input, waitForCheckout)).toEqual(failed)
+})
+
+test.each(['during creation', 'after restart'])(
+  'refreshes a stale Open PR with a deleted branch %s',
+  async (window) => {
+    let state = 'OPEN'
+    const observed: string[] = []
+    let removeBranch: (() => Promise<unknown>) | undefined
+    const forge = github(false, () => state)
+    const { fixture, bare } = await withPullRequest({
+      boundaries: {
+        run: async (request) => {
+          const response = await forge(request)
+          if (request.argv[1] !== 'pr' || request.argv[2] !== 'view') return response
+          observed.push(state)
+          if (observed.length !== 1) return response
+          await removeBranch?.()
+          if (window === 'during creation') state = 'MERGED'
+          return response
+        },
+      },
+    })
+    removeBranch = () => runGit(bare, ['update-ref', '-d', 'refs/heads/feature/pr'])
+    const started = await fixture.engine.startPullRequestSession(
+      startInput(fixture),
+      waitForCheckout,
+    )
+    if (window === 'after restart') {
+      expect(started.checkout).toMatchObject({ state: 'creation-failed' })
+      await fixture.restart()
+      state = 'MERGED'
+      await fixture.command({ type: 'worktree.retry', worktreeId: started.worktreeId })
+      await fixture.engine.providerRuntimeIdle()
+    }
+    await fixture.restart()
+    const worktree = (await fixture.engine.readModelSnapshot()).worktrees.get(started.worktreeId)
+    expect(worktree).toMatchObject({
+      lifecycle: { state: 'ready' },
+      pullRequest: { status: 'found', state: 'merged', number: 7 },
+    })
+    expect(observed).toContain('MERGED')
+    expect(await readFile(path.join(worktree?.canonicalPath ?? '', 'greeting.txt'), 'utf8')).toBe(
+      'hello from the pull request\n',
+    )
+  },
+)
