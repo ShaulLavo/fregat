@@ -33,11 +33,12 @@ export function autoPullProjectPolicy(settings: Pick<SettingsStore, 'snapshot'>)
 type Run = (
   root: string,
   args: readonly string[],
-  options?: { allowFailure?: boolean },
+  options?: { allowFailure?: boolean; signal?: AbortSignal },
 ) => Promise<{ exitCode: number; stdout: string; stderr: string }>
 
 const FAILURE_COOLDOWN_MS = 60_000
 const STATUS_UPSTREAM_PREFIX = '# branch.upstream '
+const CHECKOUT_STATUS_ARGS = ['status', '--porcelain=v2', '--branch', '-z', '--untracked-files=all']
 
 type Assessment =
   | GitAutoPullState
@@ -49,12 +50,16 @@ export class AutoPull {
   private readonly policy: AutoPullPolicy
   private readonly run: Run
   private readonly now: () => number
-  private readonly withLane: <T>(root: string, action: () => Promise<T>) => Promise<T>
+  private readonly withLane: <T>(
+    root: string,
+    action: () => Promise<T>,
+    signal?: AbortSignal,
+  ) => Promise<T>
   private readonly onSettled: (root: string) => void
 
   constructor(options: {
     policy: AutoPullPolicy
-    withLane: <T>(root: string, action: () => Promise<T>) => Promise<T>
+    withLane: AutoPull['withLane']
     run: Run
     now?: () => number
     onSettled: (root: string) => void
@@ -66,7 +71,7 @@ export class AutoPull {
     this.onSettled = options.onSettled
   }
 
-  enabled(root: string) {
+  private enabled(root: string) {
     return this.policy(root).catch(() => false)
   }
 
@@ -79,8 +84,35 @@ export class AutoPull {
     return assessment?.state === 'eligible' ? { state: 'waiting' } : assessment
   }
 
-  async update(root: string, statusOutput: string, signal?: AbortSignal) {
-    const assessment = await this.assess(root, statusOutput, async () => hasChanges(statusOutput))
+  async maintain(
+    root: string,
+    options: {
+      isCheckout: () => Promise<boolean>
+      fetch: (status: string) => Promise<boolean>
+      signal?: AbortSignal
+    },
+  ) {
+    const { signal } = options
+    if (signal?.aborted || !(await this.enabled(root)) || !(await options.isCheckout())) return
+    try {
+      const { stdout } = await this.run(root, CHECKOUT_STATUS_ARGS, { signal })
+      await this.update(root, stdout, signal)
+      if (signal?.aborted || !(await this.enabled(root))) return
+      if (!(await options.fetch(stdout))) return
+      const fetched = await this.run(root, CHECKOUT_STATUS_ARGS, { signal })
+      await this.update(root, fetched.stdout, signal)
+    } catch (error) {
+      if (!signal?.aborted) throw error
+    }
+  }
+
+  private async update(root: string, statusOutput: string, signal?: AbortSignal) {
+    const assessment = await this.assess(
+      root,
+      statusOutput,
+      async () => hasChanges(statusOutput),
+      signal,
+    )
     if (signal?.aborted || assessment?.state !== 'eligible' || this.pulling.has(root)) return
     this.pulling.add(root)
     await this.pull(root, assessment, signal)
@@ -90,6 +122,7 @@ export class AutoPull {
     root: string,
     statusOutput: string,
     isDirty: () => Promise<boolean>,
+    signal?: AbortSignal,
   ): Promise<Assessment | null> {
     if (!(await this.enabled(root))) return null
     if (this.pulling.has(root)) return { state: 'pulling' }
@@ -102,7 +135,7 @@ export class AutoPull {
     const upstream = upstreamRef(statusOutput)
     const remote = parseUpstreamRemote(statusOutput)
     if (!upstream || !remote) return skip('no-upstream')
-    const defaultRef = await this.remoteDefault(root, remote)
+    const defaultRef = await this.remoteDefault(root, remote, signal)
     if (!defaultRef) return skip('no-default-branch')
     const defaultBranch = defaultRef.slice(remote.length + 1)
     if (upstream !== defaultRef || info.branch !== defaultBranch)
@@ -115,9 +148,10 @@ export class AutoPull {
     return { state: 'eligible', behind: info.behind, branch: info.branch, upstream }
   }
 
-  private async remoteDefault(root: string, remote: string) {
+  private async remoteDefault(root: string, remote: string, signal?: AbortSignal) {
     const result = await this.run(root, ['rev-parse', '--abbrev-ref', `${remote}/HEAD`], {
       allowFailure: true,
+      signal,
     })
     const ref = result.stdout.trim()
     return result.exitCode === 0 && ref.startsWith(`${remote}/`) ? ref : null
@@ -126,14 +160,14 @@ export class AutoPull {
   private async pullCurrent(root: string, branch: string, upstream: string, signal?: AbortSignal) {
     if (signal?.aborted) return null
     if (!(await this.policy(root))) return null
-    const status = await this.run(root, ['status', '--porcelain=v2', '--branch', '-z'])
+    const status = await this.run(root, CHECKOUT_STATUS_ARGS, { signal })
     const info = parseRepositoryInfo(status.stdout, '')
     if (info.branch !== branch || upstreamRef(status.stdout) !== upstream) return null
     const remote = parseUpstreamRemote(status.stdout)
-    if (!remote || (await this.remoteDefault(root, remote)) !== upstream) return null
+    if (!remote || (await this.remoteDefault(root, remote, signal)) !== upstream) return null
     if (info.ahead > 0 || info.behind === 0) return null
     if (hasChanges(status.stdout)) return null
-    const target = await this.run(root, ['rev-parse', upstream])
+    const target = await this.run(root, ['rev-parse', upstream], { signal })
     if (signal?.aborted) return null
     return this.run(root, ['merge', '--ff-only', target.stdout.trim()], { allowFailure: true })
   }
@@ -146,8 +180,10 @@ export class AutoPull {
   ) {
     const startedAt = this.now()
     try {
-      const result = await this.withLane(root, () =>
-        this.pullCurrent(root, branch, upstream, signal),
+      const result = await this.withLane(
+        root,
+        () => this.pullCurrent(root, branch, upstream, signal),
+        signal,
       )
       if (!result) return
       if (result.exitCode !== 0) {
@@ -170,6 +206,7 @@ export class AutoPull {
         durationMs: this.now() - startedAt,
       })
     } catch (error) {
+      if (signal?.aborted) return
       this.failures.set(root, { at: this.now(), message: errorMessage(error) })
       recordProcessWarning('git.auto_pull.failed', { area: 'git', root, behind, error })
     } finally {

@@ -1,6 +1,8 @@
 import { defineErrorCatalog } from 'evlog'
 
-import { writeProcessInput } from '../command'
+import { FsError } from '../../fs/errors'
+import { limitText, recordGitCommand } from '../../observability'
+import { gitErrorMessage, writeProcessInput } from '../command'
 import type { GitCommandResult } from '../types'
 
 /**
@@ -77,6 +79,36 @@ export type GitProcessInput = {
   input?: string
   maxOutputBytes?: number
   timeoutMs?: number
+  signal?: AbortSignal
+}
+
+export function reportGitCommand(
+  outcome: GitProcessResult,
+  {
+    action,
+    allowFailure,
+    durationMs,
+  }: { action: string; allowFailure: boolean; durationMs: number },
+): GitCommandResult {
+  const limitError = outcome.limit ? processLimitError(outcome.limit, action) : null
+  recordGitCommand({
+    action,
+    allowFailure,
+    durationMs,
+    exitCode: outcome.exitCode,
+    stderrTail: commandFailureTail(outcome, limitError),
+  })
+  if (limitError) throw limitError
+
+  const { exitCode, stderr, stdout } = outcome
+  if (allowFailure || exitCode === 0) return { exitCode, stderr, stdout }
+  throw new FsError('GIT_COMMAND_FAILED', gitErrorMessage(outcome))
+}
+
+function commandFailureTail(outcome: GitProcessResult, limitError: Error | null) {
+  if (limitError) return limitError.message
+  if (outcome.exitCode === 0) return undefined
+  return limitText(outcome.stderr, 500)
 }
 
 /**
@@ -86,9 +118,11 @@ export type GitProcessInput = {
  * callers turn that into `gitProcessErrors`, never into a usable result.
  */
 export async function runProcess(input: GitProcessInput): Promise<GitProcessResult> {
+  input.signal?.throwIfAborted()
   return runBoundedProcess({
     ...input,
     argv: ['git', '-C', input.cwd].concat(input.args),
+    processGroup: input.signal !== undefined,
     timeoutMs: input.timeoutMs ?? defaultTimeoutMs(input.args),
   })
 }
@@ -103,7 +137,6 @@ export async function runBoundedProcess(
     argv: readonly string[]
     /** Kills the whole process group, so grandchildren (a spawned `tsc`) die with the child. */
     processGroup?: boolean
-    signal?: AbortSignal
   },
 ): Promise<GitProcessResult> {
   const maxBytes = input.maxOutputBytes ?? MAX_OUTPUT_BYTES

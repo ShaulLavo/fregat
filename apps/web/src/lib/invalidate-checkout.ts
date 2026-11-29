@@ -15,7 +15,7 @@ export async function invalidateCheckout(
       return rootPath === '' || path.startsWith(`${rootPath}/`)
     },
   }
-  // TanStack coalesces a refetch with an initial read until the first result exists.
-  await queryClient.cancelQueries(filters)
-  return queryClient.invalidateQueries(filters)
+  // Replace pending status reads that have an observer to restart them.
+  await queryClient.cancelQueries({ ...filters, queryKey: gitKeys.statuses(), type: 'active' })
+  return queryClient.invalidateQueries(filters, { cancelRefetch: false })
 }

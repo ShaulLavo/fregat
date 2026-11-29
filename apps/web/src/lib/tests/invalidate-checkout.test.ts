@@ -30,3 +30,21 @@ test('a checkout revision replaces an in-flight initial read in a subfolder view
     client.clear()
   }
 })
+
+test('a checkout revision preserves an imperative historical file read', async () => {
+  const client = new QueryClient()
+  const response = Promise.withResolvers<string>()
+  const opened = client.query({
+    queryKey: gitKeys.file('checkout/readme.md', 'historical-commit'),
+    queryFn: () => response.promise,
+  })
+  try {
+    await invalidateCheckout(client, 'checkout')
+    response.resolve('historical contents')
+    await expect(opened).resolves.toBe('historical contents')
+  } finally {
+    response.resolve('historical contents')
+    await opened.catch(() => undefined)
+    client.clear()
+  }
+})

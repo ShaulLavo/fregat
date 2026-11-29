@@ -9,7 +9,11 @@ export const UPSTREAM_FETCH_INTERVAL_MS = 15_000
 const UPSTREAM_FETCH_FAILURE_COOLDOWN_MS = 5_000
 const STATUS_UPSTREAM_PREFIX = '# branch.upstream '
 
-type UpstreamFetcher = (rootAbsolutePath: string, remote: string) => Promise<void>
+type UpstreamFetcher = (
+  rootAbsolutePath: string,
+  remote: string,
+  signal?: AbortSignal,
+) => Promise<void>
 
 type UpstreamFetchSchedulerOptions = {
   failureCooldownMs?: number
@@ -46,22 +50,23 @@ export class UpstreamFetchScheduler {
   }
 
   /** Never rejects. Returns true after a successful fetch in this call. */
-  async schedule(rootAbsolutePath: string, statusOutput: string) {
+  async schedule(rootAbsolutePath: string, statusOutput: string, signal?: AbortSignal) {
     const remote = parseUpstreamRemote(statusOutput)
-    if (!remote) return false
+    if (!remote || signal?.aborted) return false
 
     const commonDir = await this.commonDir(rootAbsolutePath)
-    if (!commonDir) return false
+    if (!commonDir || signal?.aborted) return false
 
     const key = `${commonDir}\u0000${remote}`
     if (Date.now() < (this.nextFetchByKey.get(key) ?? 0)) return false
     this.nextFetchByKey.set(key, Infinity)
     let cooldown = this.intervalMs
     try {
-      await this.runFetch(rootAbsolutePath, remote)
+      await this.runFetch(rootAbsolutePath, remote, signal)
       return true
     } catch (error) {
       cooldown = this.failureCooldownMs
+      if (signal?.aborted) return false
       recordProcessWarning('git.upstream_fetch.failed', {
         area: 'git',
         error: operatorErrorSummary(error),

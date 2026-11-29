@@ -78,6 +78,49 @@ describe('automatic default-branch pull', () => {
     expect(repo.revisions).toEqual(['checkout'])
   })
 
+  it('protects untracked files even when Git status hides them', async () => {
+    const repo = await fixture()
+    await repo.advance()
+    await runGit(repo.checkout, ['config', 'status.showUntrackedFiles', 'no'])
+    await writeFile(path.join(repo.checkout, 'new.txt'), 'local file\n')
+    const before = await repo.head()
+    await repo.maintain()
+    expect(await repo.head()).toBe(before)
+    expect(await repo.read()).toEqual(skipped('changes'))
+  })
+
+  it('cancels a stalled maintenance fetch without waiting for the remote', async () => {
+    const repo = await fixture()
+    const reply = Promise.withResolvers<Response>()
+    let entered = false
+    let finished = false
+    const remote = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch: () => {
+        entered = true
+        return reply.promise
+      },
+    })
+    const controller = new AbortController()
+    let maintenance: Promise<void> | undefined
+    try {
+      await runGit(repo.checkout, ['remote', 'set-url', 'origin', remote.url.href])
+      maintenance = repo.maintain(controller.signal).then(() => {
+        finished = true
+      })
+      await expect.poll(() => entered, { timeout: 3_000 }).toBe(true)
+      controller.abort()
+      await expect.poll(() => finished, { timeout: 3_000 }).toBe(true)
+      await maintenance
+    } finally {
+      controller.abort()
+      reply.resolve(new Response(null, { status: 503 }))
+      await remote.stop(true)
+      await maintenance
+    }
+  })
+
   it('status polling never writes the index while repository mutations may run', async () => {
     const repo = await fixture(false)
     const index = path.join(repo.checkout, '.git', 'index')
