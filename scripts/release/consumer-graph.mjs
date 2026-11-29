@@ -47,9 +47,7 @@ function resolvePackage(from, name, optional = false) {
   assert.equal(readManifest(root).name, name, `Unexpected package for ${name}: ${root}`)
   const relative = path.relative(root, entry)
   const inDist = relative.startsWith(`dist${path.sep}`)
-  const inSource =
-    relative.startsWith(`src${path.sep}`) || relative.includes(`${path.sep}src${path.sep}`)
-  const isBuiltRootJs = !inSource && /\.[cm]?js$/.test(relative)
+  const isBuiltRootJs = !relative.includes(path.sep) && /\.[cm]?js$/.test(relative)
   assert(inDist || isBuiltRootJs, `Unbuilt entrypoint: ${entry}`)
   return root
 }

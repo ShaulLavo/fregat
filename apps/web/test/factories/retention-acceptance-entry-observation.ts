@@ -105,7 +105,7 @@ export function captureRetentionAcceptanceEntry() {
           frame,
           why: 'projection requires calibrated metadata adapter',
         } as const
-      if (snapshot.paintLayers === null || !['ready', 'plain'].includes(snapshot.syntaxStatus))
+      if (isPendingReloadObservation(snapshot))
         return {
           kind: 'unready',
           path,
@@ -221,4 +221,16 @@ export function captureRetentionAcceptanceEntry() {
       }
     }),
   } as const
+}
+
+function isPendingReloadObservation(snapshot: {
+  readonly paintLayers: unknown
+  readonly syntaxStatus: string
+  readonly initialHighlightStatus: string
+}) {
+  return (
+    snapshot.paintLayers === null ||
+    !['ready', 'plain'].includes(snapshot.syntaxStatus) ||
+    snapshot.initialHighlightStatus === 'loading'
+  )
 }

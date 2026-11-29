@@ -143,7 +143,7 @@ test('rejects a scripts-only second hotkeys runtime', async () => {
   })
 })
 
-test('allows built root-level JS entrypoints and rejects src entrypoints', async () => {
+test('allows built root-level JS entrypoints and rejects non-dist nested entrypoints', async () => {
   await withWorkspace(async (workspace) => {
     await graphFixture(workspace)
     await workspace.put('node_modules/@shaulavo/web-tree-sitter-x', {
@@ -167,28 +167,30 @@ test('allows built root-level JS entrypoints and rejects src entrypoints', async
     })
   })
 
-  await withWorkspace(async (workspace) => {
-    await graphFixture(workspace)
-    await workspace.put('node_modules/@shaulavo/web-tree-sitter-x', {
-      name: '@shaulavo/web-tree-sitter-x',
-      exports: './src/index.js',
+  for (const nestedDir of ['src', 'unbuilt']) {
+    await withWorkspace(async (workspace) => {
+      await graphFixture(workspace)
+      await workspace.put('node_modules/@shaulavo/web-tree-sitter-x', {
+        name: '@shaulavo/web-tree-sitter-x',
+        exports: `./${nestedDir}/index.js`,
+      })
+      await mkdir(join(workspace.root, `node_modules/@shaulavo/web-tree-sitter-x/${nestedDir}`), {
+        recursive: true,
+      })
+      await writeFile(
+        join(workspace.root, `node_modules/@shaulavo/web-tree-sitter-x/${nestedDir}/index.js`),
+        'export const value = 1\n',
+      )
+      await workspace.put('apps/web', {
+        dependencies: {
+          '@singapore-editor/highlighting': '1.0.0',
+          '@shaulavo/hotkeys': '1.0.0',
+          '@shaulavo/web-tree-sitter-x': '0.28.6',
+        },
+      })
+      expect(() => verifyConsumerGraph(workspace.root, { producerFree: true })).toThrow(
+        /Unbuilt entrypoint/,
+      )
     })
-    await mkdir(join(workspace.root, 'node_modules/@shaulavo/web-tree-sitter-x/src'), {
-      recursive: true,
-    })
-    await writeFile(
-      join(workspace.root, 'node_modules/@shaulavo/web-tree-sitter-x/src/index.js'),
-      'export const value = 1\n',
-    )
-    await workspace.put('apps/web', {
-      dependencies: {
-        '@singapore-editor/highlighting': '1.0.0',
-        '@shaulavo/hotkeys': '1.0.0',
-        '@shaulavo/web-tree-sitter-x': '0.28.6',
-      },
-    })
-    expect(() => verifyConsumerGraph(workspace.root, { producerFree: true })).toThrow(
-      /Unbuilt entrypoint/,
-    )
-  })
+  }
 })

@@ -132,7 +132,7 @@ test(
       .toBe(1)
     await expect
       .poll(preparationRequestTypes, { timeout: 20_000 })
-      .toEqual(expect.arrayContaining(['open', 'parse', 'queryRange']))
+      .toEqual(expect.arrayContaining(['highlightOpen', 'parse', 'queryRange']))
     await awaitEditorSyntaxWorkerIdleFences()
 
     const activationPublication = observePreparedSelectionPublication(PREPARED_FILE_PATH)

@@ -33,18 +33,18 @@ export function comparisonReport(results: readonly unknown[]) {
   const rows = results.map((value) => {
     const row = v.parse(resultSchema, value)
     const metrics = row.metrics
-    return `| ${hostCell(row.host)} | ${rendererCell(row)} | ${row.sizeMiB} | ${row.highlighting} | ${row.status} | ${metrics?.highlighting?.state ?? 'unmeasured'} | ${rounded(metrics?.openToTextMs)} | ${rounded(metrics?.highlighting?.openToHighlightMs)} | ${rounded(metrics?.keyLatencyMs?.p95)} | ${rounded(metrics?.saveMs)} | ${workerMemory(metrics?.workersAfterOpen, 'shiki.worker')} | ${workerMemory(metrics?.workersAfterOpen, 'treeSitter.worker')} |`
+    return `| ${hostCell(row.host)} | ${rendererCell(row)} | ${row.sizeMiB} | ${row.highlighting} | ${row.status} | ${metrics?.highlighting?.state ?? 'unmeasured'} | ${rounded(metrics?.openToTextMs)} | ${rounded(metrics?.highlighting?.openToHighlightMs)} | ${rounded(metrics?.keyLatencyMs?.p95)} | ${rounded(metrics?.saveMs)} | ${workerMemory(metrics?.workersAfterOpen, 'treeSitter.worker')} |`
   })
   return [
     '# Large-file highlighting comparison',
     '',
     'Each row uses a fresh browser and API, the same deterministic corpus and typing/save sequence.',
-    'Shiki uses light-plus; Tree-sitter uses tree-sitter-light. Worker columns are JS heap plus external backing storage after opening and GC, in MiB. Unavailable measurements stay explicit.',
+    'VS Code mode uses light-plus (scope-mapped Tree-sitter); built-in mode uses tree-sitter-light (Tree-sitter captures). Worker column is JS heap plus external backing storage after opening and GC, in MiB. Unavailable measurements stay explicit.',
     "Renderer is the page rasterization path from Chromium's GPU feature status (chrome://gpu): software times include CPU rasterization and are not display latency on that host.",
-    'These are requested engines: configured large-file tiers can pause highlighting above their limit. Inspect screenshots and worker measurements before treating such rows as highlighting throughput.',
+    'These are requested theme modes: configured large-file tiers can pause highlighting above their limit. Inspect screenshots and worker measurements before treating such rows as highlighting throughput.',
     '',
-    '| Host | Renderer | MiB | Theme engine | Result | Syntax | Open ms | Color ms | Key p95 ms | Save ms | Shiki MiB | Tree-sitter MiB |',
-    '| --- | --- | ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |',
+    '| Host | Renderer | MiB | Theme mode | Result | Syntax | Open ms | Color ms | Key p95 ms | Save ms | Tree-sitter MiB |',
+    '| --- | --- | ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |',
   ]
     .concat(rows, [''])
     .join('\n')

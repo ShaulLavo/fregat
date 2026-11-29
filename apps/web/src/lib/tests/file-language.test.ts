@@ -1,6 +1,10 @@
 import { expect, test } from '../../../test/fixtures'
 import { languageIdForFilePath } from '@/lib/file-language'
-import { HIGHLIGHTING_DOCUMENT_LANGUAGES } from '@singapore-editor/highlighting'
+import {
+  HIGHLIGHTING_DOCUMENT_LANGUAGES,
+  highlightingGrammar,
+} from '@singapore-editor/highlighting'
+import { treeSitterHighlightLanguageForDocument } from '@singapore-editor/tree-sitter'
 
 test('keeps the tree-sitter-backed language ids stable', () => {
   expect(languageIdForFilePath('/repo/src/app.ts')).toBe('typescript')
@@ -67,7 +71,7 @@ test('gives every registry extension a language id, so its server is reachable',
   expect(languageIdForFilePath('/repo/Main.hs')).toBe('haskell')
   expect(languageIdForFilePath('/repo/Main.lhs')).toBe('haskell')
   expect(languageIdForFilePath('/repo/main.ml')).toBe('ocaml')
-  expect(languageIdForFilePath('/repo/main.mli')).toBe('ocaml')
+  expect(languageIdForFilePath('/repo/main.mli')).toBe('ocaml-interface')
   expect(languageIdForFilePath('/repo/core.clj')).toBe('clojure')
   expect(languageIdForFilePath('/repo/core.cljs')).toBe('clojure')
   expect(languageIdForFilePath('/repo/core.cljc')).toBe('clojure')
@@ -75,7 +79,7 @@ test('gives every registry extension a language id, so its server is reachable',
   expect(languageIdForFilePath('/repo/main.typ')).toBe('typst')
   expect(languageIdForFilePath('/repo/main.typc')).toBe('typst')
   expect(languageIdForFilePath('/repo/Program.fs')).toBe('fsharp')
-  expect(languageIdForFilePath('/repo/Program.fsi')).toBe('fsharp')
+  expect(languageIdForFilePath('/repo/Program.fsi')).toBe('fsharp-signature')
   expect(languageIdForFilePath('/repo/Program.fsx')).toBe('fsharp')
   expect(languageIdForFilePath('/repo/main.jl')).toBe('julia')
   expect(languageIdForFilePath('/repo/paper.tex')).toBe('latex')
@@ -106,15 +110,17 @@ test('covers the clangd extensions the table was missing', () => {
  * the file renders as plain text after the worker rejects — which is strictly
  * worse than having no row at all.
  */
-test('resolves every language id to a registered shiki grammar', () => {
+test('resolves every language id to a registered tree-sitter grammar', () => {
   const paths = [
     '/repo/main.zig',
     '/repo/flake.nix',
     '/repo/Main.hs',
     '/repo/main.ml',
+    '/repo/main.mli',
     '/repo/core.clj',
     '/repo/main.typ',
     '/repo/Program.fs',
+    '/repo/Program.fsi',
     '/repo/main.jl',
     '/repo/paper.tex',
     '/repo/refs.bib',
@@ -123,12 +129,19 @@ test('resolves every language id to a registered shiki grammar', () => {
     '/repo/Page.astro',
     '/repo/View.objc',
     '/repo/View.objcpp',
+    '/repo/styles.scss',
   ]
 
   for (const path of paths) {
     const languageId = languageIdForFilePath(path)
     expect(languageId).not.toBeNull()
-    expect(HIGHLIGHTING_DOCUMENT_LANGUAGES).toHaveProperty(languageId!)
+    expect(highlightingGrammar(languageId!)).not.toBeNull()
+    expect(
+      treeSitterHighlightLanguageForDocument(
+        { documentId: path, languageId: languageId! },
+        HIGHLIGHTING_DOCUMENT_LANGUAGES,
+      ),
+    ).not.toBeNull()
   }
 })
 

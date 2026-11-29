@@ -44,6 +44,18 @@ test('actual Tree-sitter tokenizer colors TypeScript without changing source tex
   }
 })
 
+test('unknown basenames like constructor and __proto__ fall back to plain text', async () => {
+  const syntax = createViewerSyntax()
+  try {
+    for (const filename of ['constructor', '__proto__', '/repo/constructor', '/repo/__proto__']) {
+      const tokens = await syntax.tokenize(filename, 'plain line', 'dark', 20_000)
+      expect(tokens).toEqual([[{ content: 'plain line' }]])
+    }
+  } finally {
+    syntax.dispose()
+  }
+})
+
 test('find painting spans syntax boundaries and keeps UTF-16 cursor positions intact', () => {
   const theme = resolveTheme('dark', 'dark', false)
   const text = '😀 value[0]'
