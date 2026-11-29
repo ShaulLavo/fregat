@@ -17,6 +17,7 @@ import { createWorkspacePaths } from '../../fs/path'
 import { withGitRepositoryLane } from '../repository-lane'
 import { autoPullEnabled } from '../auto-pull'
 import { GitService } from '../service'
+import { runProcess } from '../utils/process'
 
 const roots: string[] = []
 afterEach(async () => {
@@ -64,6 +65,22 @@ async function commitFile(root: string, name: string, text: string) {
   await writeFile(path.join(root, name), text)
   await runGit(root, ['add', name])
   await runGit(root, ['commit', '--quiet', '-m', `edit ${name}`])
+}
+
+async function holdRef(root: string, ref: string) {
+  await runGit(root, ['config', 'core.filesRefLockTimeout', '-1'])
+  const lock = path.join(root, '.git', `${ref}.lock`)
+  await writeFile(lock, 'owned by an external Git writer\n', { flag: 'wx' })
+  return lock
+}
+
+async function checkoutState(root: string) {
+  const [head, index, worktree] = await Promise.all([
+    runGit(root, ['rev-parse', 'HEAD']),
+    runGit(root, ['ls-files', '--stage']),
+    readFile(path.join(root, 'tracked.txt'), 'utf8'),
+  ])
+  return { head: head.stdout, index: index.stdout, worktree }
 }
 
 async function blockingHook(root: string, name: string, guard = '', directory = '.git/hooks') {
@@ -178,6 +195,129 @@ describe('automatic default-branch pull', () => {
       await maintenance
     }
   })
+
+  it('reports a held tracking ref while Git is configured to wait indefinitely', async () => {
+    const repo = await fixture()
+    const before = await checkoutState(repo.checkout)
+    await repo.advance(false)
+    const ref = 'refs/remotes/origin/main'
+    const lock = await holdRef(repo.checkout, ref)
+    let finished = false
+    const maintenance = repo.maintain().then(() => (finished = true))
+    try {
+      await expect.poll(() => finished, { timeout: 3_000 }).toBe(true)
+      expect((await repo.git.status('checkout')).autoPull).toMatchObject({
+        state: 'failed',
+        message: expect.stringContaining(`cannot lock ref '${ref}'`),
+      })
+      expect(repo.revisions).toEqual(['checkout'])
+      expect((await runGit(repo.checkout, ['rev-parse', ref])).stdout).toBe(before.head)
+      expect(await readFile(lock, 'utf8')).toBe('owned by an external Git writer\n')
+      expect(await checkoutState(repo.checkout)).toEqual(before)
+    } finally {
+      await rm(lock)
+      await maintenance
+    }
+    expect((await runGit(repo.checkout, ['rev-parse', ref])).stdout).toBe(before.head)
+    expect(
+      (await runGit(repo.checkout, ['config', '--get', 'core.filesRefLockTimeout'])).stdout.trim(),
+    ).toBe('-1')
+    await runGit(repo.checkout, ['fetch', '--quiet', 'origin'])
+    expect((await runGit(repo.checkout, ['rev-parse', ref])).stdout).not.toBe(before.head)
+  }, 10_000)
+
+  it('reports a held branch ref and preserves the failed native fast-forward outcome', async () => {
+    const repo = await fixture()
+    const base = path.dirname(repo.checkout)
+    const control = path.join(base, 'native-control')
+    await runGit(base, ['clone', '--quiet', repo.remote, control])
+    await repo.advance()
+    await runGit(control, ['fetch', '--quiet', 'origin'])
+    const original = await repo.head()
+    const ref = 'refs/heads/main'
+    const controlLock = await holdRef(control, ref)
+    try {
+      const native = await runGit(
+        control,
+        [
+          '-c',
+          'core.filesRefLockTimeout=0',
+          'merge',
+          '--ff-only',
+          '--no-overwrite-ignore',
+          'origin/main',
+        ],
+        { allowFailure: true },
+      )
+      expect(native.exitCode).not.toBe(0)
+      expect(native.stderr).toContain('cannot lock ref')
+    } finally {
+      await rm(controlLock)
+    }
+    const lock = await holdRef(repo.checkout, ref)
+    expect(await repo.read()).toEqual({ state: 'waiting' })
+    let finished = false
+    const maintenance = repo.maintain().then(() => (finished = true))
+    try {
+      await expect.poll(() => finished, { timeout: 3_000 }).toBe(true)
+      expect(await readFile(lock, 'utf8')).toBe('owned by an external Git writer\n')
+      expect(await checkoutState(repo.checkout)).toEqual(await checkoutState(control))
+      const status = await repo.git.status('checkout')
+      expect(status.autoPull).toMatchObject({
+        state: 'failed',
+        message: expect.stringContaining('cannot lock ref'),
+      })
+      expect(status.files).toMatchObject([
+        { path: 'checkout/tracked.txt', index: 'modified', worktree: 'unmodified' },
+      ])
+      expect(repo.revisions).toEqual(['checkout'])
+    } finally {
+      await rm(lock)
+      await maintenance
+    }
+    expect(await repo.head()).toBe(original)
+  }, 10_000)
+
+  it.for(['tracking-ref', 'fast-forward'] as const)(
+    'settles a cancelled protected %s while the external ref lock is still held',
+    async (autoPullWrite) => {
+      const repo = await fixture()
+      await repo.advance()
+      const old = (await repo.head()).trim()
+      const target = (await runGit(repo.checkout, ['rev-parse', 'origin/main'])).stdout.trim()
+      const tracking = autoPullWrite === 'tracking-ref'
+      const ref = tracking ? 'refs/remotes/origin/held' : 'refs/heads/main'
+      if (tracking) await runGit(repo.checkout, ['update-ref', ref, old])
+      const args = tracking ? ['update-ref', ref, target, old] : ['merge', '--ff-only', target]
+      const lock = await holdRef(repo.checkout, ref)
+      const controller = new AbortController()
+      const reason = Symbol('fixture cancelled')
+      let settled: unknown
+      const task = runProcess({
+        args,
+        cwd: repo.checkout,
+        signal: controller.signal,
+        autoPullWrite,
+      }).then(
+        () => {
+          settled = 'completed'
+        },
+        (error: unknown) => {
+          settled = error
+        },
+      )
+      try {
+        controller.abort(reason)
+        await expect.poll(() => settled, { timeout: 3_000 }).toBe(reason)
+        expect(await readFile(lock, 'utf8')).toBe('owned by an external Git writer\n')
+        expect((await runGit(repo.checkout, ['rev-parse', ref])).stdout.trim()).toBe(old)
+      } finally {
+        await rm(lock)
+        await task
+      }
+      expect((await runGit(repo.checkout, ['rev-parse', ref])).stdout.trim()).toBe(old)
+    },
+  )
 
   it('pauses a blobless checkout before a missing object can stall Git under the index lock', async () => {
     const repo = await fixture({ blobless: true })

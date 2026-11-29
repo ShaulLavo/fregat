@@ -176,11 +176,18 @@ export class AutoPull {
   ) {
     signal?.throwIfAborted()
     if (await unattendedWriteBlock(this.run, root, { kind: 'tracking-ref' }, signal)) return false
-    await this.run(root, ['update-ref', '-m', 'fetch: auto-pull', ref, next, previous], {
-      signal,
-      autoPullWrite: 'tracking-ref',
-    })
-    return true
+    try {
+      await this.run(root, ['update-ref', '-m', 'fetch: auto-pull', ref, next, previous], {
+        signal,
+        autoPullWrite: 'tracking-ref',
+      })
+      return true
+    } catch (error) {
+      if (signal?.aborted) throw error
+      this.failures.set(root, { at: this.now(), message: errorMessage(error) })
+      this.onSettled(root)
+      throw error
+    }
   }
 
   private async update(

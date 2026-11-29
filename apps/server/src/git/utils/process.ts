@@ -39,6 +39,16 @@ export const HOOK_TIMEOUT_MS = 15 * 60_000
 const NETWORK_ACTIONS = new Set(['clone', 'fetch', 'ls-remote', 'pull', 'remote'])
 const HOOK_ACTIONS = new Set(['am', 'cherry-pick', 'commit', 'merge', 'push', 'rebase', 'revert'])
 
+// The maintenance sweep can retry later. A protected write gives a busy ref back to its owner.
+const AUTO_PULL_REF_LOCK_ARGS = [
+  '-c',
+  'core.filesRefLockTimeout=0',
+  '-c',
+  'core.packedRefsTimeout=0',
+  '-c',
+  'reftable.lockTimeout=0',
+]
+
 export const gitProcessErrors = defineErrorCatalog('git', {
   COMMAND_TIMED_OUT: {
     status: 504,
@@ -120,9 +130,12 @@ function commandFailureTail(outcome: GitProcessResult, limitError: Error | null)
  */
 export async function runProcess(input: GitProcessInput): Promise<GitProcessResult> {
   input.signal?.throwIfAborted()
+  const git = ['git', '-C', input.cwd]
   return runBoundedProcess({
     ...input,
-    argv: ['git', '-C', input.cwd].concat(input.args),
+    argv: input.autoPullWrite
+      ? git.concat(AUTO_PULL_REF_LOCK_ARGS, input.args)
+      : git.concat(input.args),
     env: input.autoPullWrite ? { ...input.env, GIT_NO_LAZY_FETCH: '1' } : input.env,
     processGroup: input.signal !== undefined || input.autoPullWrite === 'fast-forward',
     timeoutMs: input.timeoutMs ?? defaultTimeoutMs(input.args),

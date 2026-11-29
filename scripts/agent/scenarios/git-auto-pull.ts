@@ -138,17 +138,21 @@ async function verifyFailedPull(
     step,
   }: { checkout: string; upstream: string; step: Parameters<Scenario['run']>[1]['step'] },
 ) {
-  const lock = path.join(checkout, '.git', 'index.lock')
+  const lock = path.join(checkout, '.git', 'refs', 'heads', 'main.lock')
   const before = await revParse(checkout, 'HEAD')
+  await fixtureGit(checkout, ['config', 'core.filesRefLockTimeout', '-1'])
   await writeFile(lock, '', { flag: 'wx' })
   try {
     await commit(upstream, 'three\n')
     await fixtureGit(upstream, ['push', '--quiet', 'origin', 'main'])
     await fixtureGit(checkout, ['fetch', '--quiet', 'origin'])
-    await selectors.autoPullStatus(page, /^Auto-pull failed:/).waitFor({ timeout: 25_000 })
+    await selectors
+      .autoPullStatus(page, /^Auto-pull failed: .*cannot lock ref/)
+      .waitFor({ timeout: 25_000 })
     if ((await revParse(checkout, 'HEAD')) !== before)
       throw createScriptError('A failed fast-forward changed HEAD')
-    await step('failed-without-refresh')
+    await selectors.gitChangeRow(page, 'tracked.txt').waitFor()
+    await step('branch-lock-failed-without-refresh')
   } finally {
     await rm(lock)
   }
