@@ -31,6 +31,7 @@ function mountFregatTerminalView(options: {
   readonly onExit?: (exitCode: number | null) => void
   readonly onReady: (terminal: Terminal) => void
   readonly onFailed: (message: string) => void
+  readonly onWarning?: (message: string) => void
 }) {
   const baseAdapter = createFregatTerminalAdapter({
     origin: primaryServerOrigin(),
@@ -39,6 +40,7 @@ function mountFregatTerminalView(options: {
     signal: options.signal,
     getSavedScroll: () => null,
     onFailure: options.onFailed,
+    onWarning: options.onWarning ?? (() => {}),
   })
   const adapter = options.onAttachStart
     ? {
@@ -309,7 +311,7 @@ function captureTerminalSockets() {
 }
 
 test(
-  'a terminal warning preserves live output and input until the socket closes',
+  'a terminal warning preserves a split ANSI sequence and live input until the socket closes',
   { timeout: 20_000 },
   async () => {
     await primaryQueryClient().query(terminalCheckoutQueryOptions('.'))
@@ -323,6 +325,7 @@ test(
     let ready = false
     const onReady = vi.fn()
     const onFailed = vi.fn()
+    const onWarning = vi.fn()
     const controller = new AbortController()
     const { adapter, unmount } = mountFregatTerminalView({
       host,
@@ -336,6 +339,7 @@ test(
       },
       onReady,
       onFailed,
+      onWarning,
     })
     try {
       await expect.poll(() => ready, { timeout: 10_000 }).toBe(true)
@@ -345,12 +349,23 @@ test(
 
       const terminal = onReady.mock.calls[0]![0] as Terminal
       const warning = 'Terminal output could not be saved for reconnect.'
+      const encoder = new TextEncoder()
+      socketState.socket!.dispatchEvent(
+        new MessageEvent('message', { data: encoder.encode('\r\n\x1b[31').buffer }),
+      )
       socketState.socket!.dispatchEvent(
         new MessageEvent('message', {
           data: JSON.stringify({ type: 'warning', message: warning }),
         }),
       )
-      await expect.poll(() => terminal.visibleLines().join('\n')).toContain(warning)
+      socketState.socket!.dispatchEvent(
+        new MessageEvent('message', { data: encoder.encode('mansi-marker\x1b[0m\r\n').buffer }),
+      )
+      await expect
+        .poll(() => terminal.visibleLines().map((line) => line.trim()))
+        .toContain('ansi-marker')
+      expect(terminal.visibleLines().join('\n')).not.toContain(warning)
+      expect(onWarning).toHaveBeenCalledExactlyOnceWith(warning)
       expect(onFailed).not.toHaveBeenCalled()
       expect(adapter.tryWrite(attached!, 'echo open-socket-ok\r')).toBe(true)
       await expect

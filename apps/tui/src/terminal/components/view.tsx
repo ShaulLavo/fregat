@@ -30,6 +30,8 @@ import type { Theme } from '@/theme/utils/theme'
 import { AgentNavigationContext } from '@/navigation/providers/agent-context'
 import type { TerminalContextSelection } from '@workspace/client-core/chat/terminal-context'
 
+const CLEAR_SCREEN = '\x1b[2J\x1b[3J\x1b[H'
+
 export function TerminalView({
   session,
   worktreeId,
@@ -66,6 +68,10 @@ export function TerminalView({
     live?.getSnapshot ?? connecting,
   )
   const [attempt, setAttempt] = useState(0)
+  const [advisory, setAdvisory] = useState<{
+    connection: TerminalConnection | null
+    message: string
+  } | null>(null)
   const [clipboard] = useState(() => createHostClipboard())
   const scrollback = useSettingValue(ready.owner, 'terminal.integrated.scrollback')
   const id = `terminal-${terminalId}`
@@ -75,8 +81,8 @@ export function TerminalView({
   }, [focus, id, enabled])
   useEffect(() => {
     selectedText.current = ''
-    terminal.current?.write('\x1b[2J\x1b[3J\x1b[H')
-    const current = openTerminalConnection(
+    terminal.current?.write(CLEAR_SCREEN)
+    const current: TerminalConnection = openTerminalConnection(
       session,
       {
         worktreeId,
@@ -88,6 +94,8 @@ export function TerminalView({
       {
         signal: session.signal,
         onOutput: (bytes) => terminal.current?.write(bytes),
+        onClear: () => terminal.current?.write(CLEAR_SCREEN),
+        onWarning: (message) => setAdvisory({ connection: current, message }),
         requestRender: () => renderer.requestRender(),
       },
     )
@@ -150,7 +158,7 @@ export function TerminalView({
       },
       'terminal.clear': {
         run: () => {
-          terminal.current?.write('\x1b[2J\x1b[3J\x1b[H')
+          terminal.current?.write(CLEAR_SCREEN)
         },
       },
       'terminal.copy': {
@@ -190,7 +198,10 @@ export function TerminalView({
                   openTerminalConnection(
                     session,
                     { worktreeId, terminalId, agentSessionId },
-                    output,
+                    {
+                      ...output,
+                      onWarning: (message) => setAdvisory({ connection: live, message }),
+                    },
                   ),
               })
             },
@@ -206,6 +217,12 @@ export function TerminalView({
     },
     enabled,
   )
+  const warning = advisory?.connection === live ? advisory.message : null
+  const status =
+    state.kind === 'ready'
+      ? (warning ??
+        `${commandShortcut(commands.bindings, 'terminal.attach')} attach · Ctrl+] d detaches · ${state.cwd}`)
+      : 'Terminal'
   return (
     <box flexDirection='column' flexGrow={1} minHeight={0} minWidth={0}>
       {state.kind === 'connecting' && (
@@ -245,10 +262,12 @@ export function TerminalView({
           if (!attached.current) connection.current?.resize(cols, rows)
         }}
       />
-      <text height={1} flexShrink={0} fg={theme.mutedForeground}>
-        {state.kind === 'ready'
-          ? `${commandShortcut(commands.bindings, 'terminal.attach')} attach · Ctrl+] d detaches · ${state.cwd}`
-          : 'Terminal'}
+      <text
+        height={1}
+        flexShrink={0}
+        fg={warning && state.kind === 'ready' ? theme.warning : theme.mutedForeground}
+      >
+        {status}
       </text>
     </box>
   )

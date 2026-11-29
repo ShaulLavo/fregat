@@ -397,8 +397,7 @@ export class TerminalService {
           fix: 'Restore the worktree before restarting this terminal.',
         })
       const previous = this.persistentSessions.get(key)
-      previous?.prepareRestart()
-      await previous?.dispose({ kill: true, deleteHistory: true })
+      await previous?.stopForRestart()
       if (previous && this.persistentSessions.get(key) === previous)
         throw createStructuredError({
           code: 'terminal.RESTART_UNCONFIRMED',
@@ -828,8 +827,9 @@ export class TerminalSession {
     return { cols: this.cols, rows: this.rows }
   }
 
-  prepareRestart() {
+  stopForRestart() {
     this.restarting = true
+    return this.dispose()
   }
 
   takeConnections() {
@@ -1048,6 +1048,7 @@ export class TerminalSession {
         this.onDispose(this)
       })
       .catch((error: unknown) => {
+        this.restarting = false
         this.finalizationFailed = true
         this.errorMessage = `${terminalSpawnErrorMessage(error)} Reopen this terminal to copy the conversation again.`
         this.emit({ type: 'error', message: this.errorMessage })
@@ -1074,7 +1075,10 @@ export class TerminalSession {
         return this.completion
       })
       .catch((error: unknown) => {
-        this.terminating = false
+        if (!this.disposed) {
+          this.terminating = false
+          this.restarting = false
+        }
         this.emit({ type: 'warning', message: terminalSpawnErrorMessage(error) })
         recordProcessWarning('terminal.session.termination_failed', {
           area: 'terminal',

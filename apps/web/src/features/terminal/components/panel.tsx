@@ -191,6 +191,8 @@ export function TerminalPanel({
   })
 
   const adapterKey = `${terminalMountIdentity}\u0000${retryCount}`
+  const [advisory, setAdvisory] = useState<{ key: string; message: string } | null>(null)
+  const warning = advisory?.key === adapterKey ? advisory.message : null
   const createAdapterState = () => ({
     key: adapterKey,
     adapter: createFregatTerminalAdapter({
@@ -200,6 +202,7 @@ export function TerminalPanel({
       getSavedScroll: () => savedScrollStore.read(),
       onFailure: (message) =>
         setTerminalEnd({ kind: 'failed', identity: terminalMountIdentity, message }),
+      onWarning: (message) => setAdvisory({ key: adapterKey, message }),
     }),
     loadRuntime: createFregatRuntimeLoader(origin),
   })
@@ -418,6 +421,14 @@ export function TerminalPanel({
         />
       ) : null}
       {outputTiming ? <OutputTiming timing={outputTiming} /> : null}
+      {socketConnected && warning ? (
+        <p
+          role='status'
+          className='bg-popover-solid text-warning pointer-events-none absolute right-0 bottom-0 max-w-full px-(--density-control-padding-x) py-(--density-section-gap) text-xs wrap-anywhere'
+        >
+          {warning}
+        </p>
+      ) : null}
       {/* Keyed: the socket reconnects just after a restart ends, so the warning waits afresh. */}
       {!end && !socketConnected && (machineUnavailable || savedPaint || hasLivePaint) ? (
         <ConnectionNotice

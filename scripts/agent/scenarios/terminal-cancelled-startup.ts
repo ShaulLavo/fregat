@@ -4,6 +4,7 @@ import { runPaletteCommand, selectors } from '../selectors'
 import type { Scenario } from './index'
 
 const checkoutRoute = '**/orchestration/commands**'
+const historyWarning = 'Terminal output could not be saved for reconnect.'
 
 export const terminalCancelledStartup: Scenario = {
   name: 'terminal-cancelled-startup',
@@ -44,15 +45,27 @@ async function verifyStartupRetry(
   current: WebSocket,
   step: (label: string) => Promise<void>,
 ) {
-  await page.evaluate(() => {
+  await page.evaluate((warning) => {
     const NativeWebSocket = window.WebSocket
     let held = false
+    let sendWarning: (() => void) | undefined
+    window.addEventListener('terminal-verification-warning', () => sendWarning?.())
     window.WebSocket = class extends NativeWebSocket {
       private readonly holdMessages: boolean
 
       constructor(url: string | URL, protocols?: string | string[]) {
         super(url, protocols)
-        this.holdMessages = !held && new URL(url, location.href).pathname.endsWith('/terminal')
+        const terminal = new URL(url, location.href).pathname.endsWith('/terminal')
+        this.holdMessages = !held && terminal
+        if (terminal) {
+          sendWarning = () => {
+            this.dispatchEvent(
+              new MessageEvent('message', {
+                data: JSON.stringify({ type: 'warning', message: warning }),
+              }),
+            )
+          }
+        }
         if (this.holdMessages) held = true
       }
 
@@ -65,7 +78,7 @@ async function verifyStartupRetry(
         super.addEventListener(type, listener, options)
       }
     }
-  })
+  }, historyWarning)
   await restoreTerminal(page, current)
   const retry = selectors.terminalRetryConnection(page)
   await retry.waitFor({ timeout: 20_000 })
@@ -83,6 +96,10 @@ async function verifyStartupRetry(
   )
   await printMarker(page, resumed, 'RETRIED')
   await step('reconnected-after-timeout')
+  await page.evaluate(() => window.dispatchEvent(new Event('terminal-verification-warning')))
+  await selectors.terminalAdvisory(page, historyWarning).waitFor()
+  await printMarker(page, resumed, 'AFTER_WARNING')
+  await step('connected-terminal-warning')
 }
 
 async function cancelCheckout(page: Page, step: (label: string) => Promise<void>) {

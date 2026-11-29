@@ -6,6 +6,10 @@ import {
 import type { ServerSocket } from '../transport/socket'
 
 type ReadyFrame = Extract<TerminalServerMessage, { type: 'ready' }>
+export type TerminalAttachmentMessage = Exclude<
+  TerminalServerMessage,
+  { type: 'error' | 'warning' }
+>
 
 type Handshake =
   | { readonly kind: 'waiting' }
@@ -15,8 +19,9 @@ type Handshake =
 
 type AttachmentOptions = {
   readonly signal: AbortSignal
-  readonly onMessage: (message: TerminalServerMessage) => void
+  readonly onMessage: (message: TerminalAttachmentMessage) => void
   readonly onReady?: (frame: ReadyFrame) => void
+  readonly onWarning?: (message: string) => void
   readonly onDisconnect: (failure: string | null) => void
 }
 
@@ -26,7 +31,7 @@ export function encodeTerminalClientMessage(message: TerminalClientMessage) {
 
 export function attachTerminalSocket(
   socket: ServerSocket,
-  { signal, onMessage, onReady, onDisconnect }: AttachmentOptions,
+  { signal, onMessage, onReady, onWarning, onDisconnect }: AttachmentOptions,
 ) {
   socket.binaryType = 'arraybuffer'
   let handshake: Handshake = { kind: 'waiting' }
@@ -69,6 +74,7 @@ export function attachTerminalSocket(
     const message = parseTerminalServerMessage(event.data)
     if (!message) return fail('The server sent an invalid terminal frame.')
     if (message.type === 'error') return fail(message.message)
+    if (message.type === 'warning') return onWarning?.(message.message)
     if (message.type === 'exit') close()
     if (message.type === 'ready') {
       if (handshake.kind === 'ready' || handshake.kind === 'awaiting-render')

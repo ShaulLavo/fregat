@@ -1,10 +1,8 @@
-import type {
-  TerminalAttachment,
-  TerminalAttachOptions,
-  TerminalStreamEvent,
-} from '@shaulavo/workbench/core'
-import { attachTerminalSocket } from '@workspace/client-core/terminal/attachment'
-import type { TerminalServerMessage } from '@workspace/contracts'
+import type { TerminalAttachment, TerminalAttachOptions } from '@shaulavo/workbench/core'
+import {
+  attachTerminalSocket,
+  type TerminalAttachmentMessage,
+} from '@workspace/client-core/terminal/attachment'
 
 import { acquireOnTerminalPage } from '@/features/terminal/state/page'
 import { fetchTerminalCheckout } from '@/features/terminal/state/register-checkout'
@@ -25,6 +23,7 @@ type AttachmentInput = {
   readonly owner: AbortSignal
   readonly options: TerminalAttachOptions
   readonly onFailure: (message: string) => void
+  readonly onWarning: (message: string) => void
 }
 
 export async function attachFregatTerminal({
@@ -35,6 +34,7 @@ export async function attachFregatTerminal({
   owner,
   options: { signal: view, initialSize, onEvent },
   onFailure,
+  onWarning,
 }: AttachmentInput) {
   const lifetime = new AbortController()
   const signal = AbortSignal.any([view, owner, lifetime.signal])
@@ -58,8 +58,8 @@ export async function attachFregatTerminal({
     onEvent({ type: 'disconnected', willReconnect: true })
   }
 
-  function receive(message: TerminalServerMessage) {
-    onEvent(toStreamEvent(message))
+  function receive(message: TerminalAttachmentMessage) {
+    onEvent(message)
     if (message.type === 'exit') finish()
   }
 
@@ -93,7 +93,12 @@ export async function attachFregatTerminal({
           client,
           signal,
         )
-        stream = attachTerminalSocket(socket, { signal, onMessage: receive, onDisconnect })
+        stream = attachTerminalSocket(socket, {
+          signal,
+          onMessage: receive,
+          onDisconnect,
+          onWarning,
+        })
         unregisterSession ??= registerTerminalSession(terminalSessionKey(rootPath, sessionId), {
           dispose: () => stream?.send({ type: 'dispose' }) ?? false,
         })
@@ -132,12 +137,4 @@ export async function attachFregatTerminal({
     detach,
   }
   return { attachment, tryWrite }
-}
-
-function toStreamEvent(message: TerminalServerMessage): TerminalStreamEvent {
-  if (message.type === 'ready') {
-    return { type: 'ready', restoredHistory: message.restoredHistory }
-  }
-  if (message.type === 'warning') return { type: 'error', message: message.message }
-  return message
 }

@@ -1065,6 +1065,49 @@ describe('terminal service', () => {
     await service.dispose()
   })
 
+  it('keeps the original native shell and its history when restart termination is refused', async () => {
+    const root = await fixtureRoot()
+    const host = await nativeHost()
+    const { engine, database } = requiredFixture(root)
+    const service = testService(root, {
+      env: { HOME: root, PATH: process.env.PATH, SHELL: '/bin/sh' },
+      ptyFactory: host.factory,
+      lifecycle: {
+        begin: async (id, key) => ({
+          ...(await engine.beginTerminalLease(id, key)),
+          terminate: async () => {
+            throw new TypeError('Termination refused by the fixture')
+          },
+        }),
+      },
+    })
+    const routes = service.routes(auth())
+    const terminalId = 'refused-restart'
+    const socket = fakeSocket(root, '', terminalId)
+    const worktreeId = v.parse(worktreeIdSchema, registrations.get(root))
+    await routes.open(socket)
+    routes.message(
+      socket,
+      Buffer.from('RESTART_TOKEN=original; printf "before:%s\\n" "$RESTART_TOKEN"\n'),
+    )
+    await waitForTerminalOutput(socket.messages, 'before:original')
+    await expect(service.restart({ worktreeId, terminalId })).rejects.toMatchObject({
+      code: 'terminal.RESTART_UNCONFIRMED',
+    })
+    expect(socket.messages).toContainEqual({
+      type: 'warning',
+      message: 'Termination refused by the fixture',
+    })
+    expect(socket.closed).toBe(false)
+    routes.message(socket, Buffer.from('printf "after:%s\\n" "$RESTART_TOKEN"; exit 7\n'))
+    await waitForTerminalOutput(socket.messages, 'after:original')
+    await expect.poll(() => service.hasWorktreeRuntime(worktreeId)).toBe(false)
+    expect(socket.messages.at(-1)).toEqual({ type: 'exit', exitCode: 7 })
+    expect(socket.closed).toBe(true)
+    const history = new TerminalHistory(database, terminalSessionKey(worktreeId, terminalId))
+    expect(Buffer.concat(history.values()).toString()).toContain('after:original')
+  })
+
   it('spawns a native shell beneath the terminal host and streams its output', async () => {
     const root = await fixtureRoot()
     const host = await nativeHost()

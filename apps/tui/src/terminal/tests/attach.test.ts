@@ -45,6 +45,21 @@ test.for(['detach', 'abort', 'disconnect'])(
       host.resize(101, 37)
       expect(pty.processes[0]?.resizes).toContainEqual([101, 37])
       if (ending === 'detach') {
+        const encoder = new TextEncoder()
+        const prefix = encoder.encode('\x1b[31')
+        const suffix = encoder.encode('mred\x1b[0m')
+        pty.processes[0]?.emit(prefix)
+        sockets[0]?.dispatchEvent(
+          new MessageEvent('message', {
+            data: JSON.stringify({ type: 'warning', message: 'History write failed.' }),
+          }),
+        )
+        sockets[0]?.dispatchEvent(new MessageEvent('message', { data: '{"type":"cleared"}' }))
+        pty.processes[0]?.emit(suffix)
+        expect(host.writes.slice(-2)).toEqual([prefix, suffix])
+        const input = encoder.encode('after warning')
+        host.input(input)
+        expect(pty.processes[0]?.writes.at(-1)).toEqual(input)
         host.input(new Uint8Array([29]))
         host.input(new Uint8Array([100, 120]))
         await task
