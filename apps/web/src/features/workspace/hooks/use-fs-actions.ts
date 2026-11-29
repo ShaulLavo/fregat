@@ -2,6 +2,7 @@ import type { FileTreeModel } from '@shaulavo/workbench/tree/model'
 import type { FileTreeViewHandle } from '@shaulavo/workbench/tree'
 import { hashKey, useIsMutating, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState, useSyncExternalStore, type RefObject } from 'react'
+import { isConnectivityError } from '@workspace/client-core/transport/connectivity-error'
 
 import { useEditorCommands } from '@/features/editor/hooks/use-editor-commands'
 import { useWorkspaceMutationAllowed } from '@/features/editor/hooks/use-workspace-mutation-allowed'
@@ -32,7 +33,8 @@ import { clientErrorMessage, toClientError } from '@/lib/client-error-taxonomy'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
 import { useUnavailableEnvironment } from '@/lib/environments/hooks/use-unavailable-environment'
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
-import { deletePath } from '@/lib/file-server'
+import type { Client } from '@/lib/client'
+import { deletePath, statPath } from '@/lib/file-server'
 import { isDirectoryEntry } from '@/lib/file-system-types'
 import { canonicalTreePath, toTreePath } from '@/lib/path-formatters'
 import { fileSystemKeys } from '@/lib/query-keys'
@@ -272,11 +274,12 @@ export function useFsActions({
         treePaths: targets.map((target) => toTreePath(target.path, rootPath)),
       },
       queryClient,
-      perform: () => {
+      reconcileLostResponse: true,
+      perform: (signal) => {
         const remove = async (reportAffectedPaths?: (paths: readonly FilesystemPath[]) => void) => {
           const client = clientForQueryClient(queryClient)
-          for (const target of targets) {
-            await deletePath(target.path, target.isDirectory, client)
+          for (const [index, target] of targets.entries()) {
+            await deletePermanentTarget(target, client, signal, index < targets.length - 1)
             reportAffectedPaths?.([target.path])
             completedCount += 1
           }
@@ -354,6 +357,26 @@ export function useFsActions({
       permanent: deletePermanently,
       targets: deleteTargets,
     },
+  }
+}
+
+async function deletePermanentTarget(
+  target: DeleteTarget,
+  client: Client,
+  signal: AbortSignal,
+  hasNext: boolean,
+) {
+  signal.throwIfAborted()
+  try {
+    await deletePath(target.path, target.isDirectory, client)
+  } catch (error) {
+    if (toClientError(error).category === 'not_found') return
+    if (!hasNext || !isConnectivityError(error)) throw error
+    const missing = await statPath(target.path, signal, client).then(
+      () => false,
+      (statError: unknown) => toClientError(statError).category === 'not_found',
+    )
+    if (!missing) throw error
   }
 }
 

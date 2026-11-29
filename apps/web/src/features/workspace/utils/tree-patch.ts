@@ -93,6 +93,29 @@ export function treePatchConfirmed(model: TreeModel, patch: TreePatch): boolean 
   }
 }
 
+/** Reconciliation after response loss needs observed entries and observed absences. */
+export function treePatchObserved(before: TreeModel, after: TreeModel, patch: TreePatch): boolean {
+  const added = (path: string) => observedAbsent(before, path) && hasEntry(after, path)
+  const removed = (path: string) => hasEntry(before, path) && observedAbsent(after, path)
+  switch (patch.kind) {
+    case 'create':
+      return added(patch.treePath)
+    case 'duplicate':
+      return added(patch.to)
+    case 'move':
+      return patch.moves.every((move) => removed(move.fromTreePath) && added(move.toTreePath))
+    case 'delete':
+      return patch.treePaths.every(removed)
+  }
+}
+
+function observedAbsent(model: TreeModel, treePath: string) {
+  return (
+    !hasEntry(model, treePath) &&
+    containerContentsLoaded(model.loadedDirectoryPaths, containerTreePath(treePath, false))
+  )
+}
+
 function destinationSettled(model: TreeModel, treePath: string) {
   if (hasEntry(model, treePath)) return true
   const container = containerTreePath(treePath, false)

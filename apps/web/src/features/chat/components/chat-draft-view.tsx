@@ -20,8 +20,7 @@ import {
 } from '@workspace/client-core/chat/commands'
 import { providerListQueryOptions } from '@/lib/provider-query'
 import { resolveChatModelSelection } from '@workspace/client-core/chat/providers/selection'
-import { dispatchChatCommand, replayAfterDispatch } from '@/features/chat/utils/command-dispatch'
-import { scheduleSessionProjectionSyncAfterDispatch } from '@/features/chat/utils/command-sync'
+import { dispatchChatCommand } from '@/features/chat/utils/command-dispatch'
 import { placeChatMessage } from '@/features/chat/state/place-chat-message'
 import { ChatComposerModesProvider } from '../providers/composer-modes-provider'
 import { useChatInputDraftStore, type ChatInputDraftTarget } from '../state/chat-input-draft-store'
@@ -35,6 +34,7 @@ import { fanOutWorktreeTarget } from '@/features/chat/utils/worktree-target'
 import { backgroundModelError, draftSendTargets } from '@/features/chat/utils/multiple-models'
 import { draftSubmissionKey } from '@/features/chat/utils/draft-submission-key'
 import { useNavigation } from '@/hooks/use-navigation'
+import { errorMessage } from '@/lib/error-message'
 
 export function ChatDraftView({
   disabled,
@@ -181,18 +181,8 @@ export function ChatDraftView({
         terminalContextCount: payload.terminalContexts.length,
         textLength: payload.text.length,
       },
-      dispatchCommand: transport.dispatchCommand,
-      onAccepted: (result) =>
-        scheduleSessionProjectionSyncAfterDispatch({
-          transport,
-          replayAfterSequence: replayAfterDispatch(submission.command, result),
-          sessionId: submission.command.sessionId,
-        }),
-      placement: {
-        environmentId: transport.environmentId,
-        commandId: submission.command.commandId,
-        message: submission.optimisticMessage,
-      },
+      message: submission.optimisticMessage,
+      transport,
     })
     if (outcome.ok) unsettledSubmissions.current.delete(retryKey)
 
@@ -246,7 +236,9 @@ export function ChatDraftView({
       unsettledFanOut(payload, target),
     )
     if (!outcome.ok) {
-      setSendError(outcome.message)
+      if (outcome.reason !== 'aborted') {
+        setSendError(errorMessage(outcome.error, 'Chat command failed.'))
+      }
       return 'rejected'
     }
 
@@ -289,8 +281,12 @@ export function ChatDraftView({
         { modelCount: models.length },
         true,
       )
-      if (outcome.ok) started.push(outcome.sessionId)
-      else failed.push({ model, message: outcome.message })
+      if (outcome.ok) {
+        started.push(outcome.sessionId)
+        continue
+      }
+      if (outcome.reason === 'aborted') return 'rejected'
+      failed.push({ model, message: errorMessage(outcome.error, 'Chat command failed.') })
     }
 
     const drafts = useChatInputDraftStore.getState()

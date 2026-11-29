@@ -1,22 +1,17 @@
 import { chatMutationKeys } from '@/features/chat/utils/mutation-keys'
-import type { ClientOrchestrationCommand, OrchestrationDispatchResult } from '@workspace/contracts'
+import type { ClientOrchestrationCommand, OrchestrationMessage } from '@workspace/contracts'
 import { runIntent } from '@workspace/client-core/optimistic/run'
+import { isOrchestrationRpcServerError } from '@workspace/client-core/transport/orchestration-rpc-client'
 
 import { log } from '@/lib/client-logging'
 import { confirmedEnvironmentOrigin } from '@/lib/environments/state/domain'
 import { queryClientFor } from '@/lib/environments/state/query-clients'
 import { runMutation } from '@/lib/mutations/run'
-import {
-  dispatchChatCommand,
-  type ChatCommandDispatchOutcome,
-  type DispatchCommand,
-} from '@/features/chat/utils/command-dispatch'
+import { dispatchChatCommand, replayAfterDispatch } from '@/features/chat/utils/command-dispatch'
+import { scheduleSessionProjectionSyncAfterDispatch } from '@/features/chat/utils/command-sync'
+import type { ChatTransport } from '@/features/chat/transport/chat-transport'
 import { optimisticMessageSummary } from '@/features/chat/utils/pipeline-logging'
-import {
-  chatMessageIntents,
-  chatMessageResource,
-  type ChatMessagePlacement,
-} from '@/features/chat/state/chat-message-intents'
+import { chatMessageIntents, chatMessageResource } from '@/features/chat/state/chat-message-intents'
 import {
   selectChatProjectionSlice,
   useChatProjectionStore,
@@ -24,76 +19,84 @@ import {
 
 const CHAT_MESSAGE_ACKNOWLEDGEMENT_TIMEOUT_MS = 10_000
 
-/**
- * The one way a user message reaches the server. The message is on screen from
- * the first line and stays until the session's projection carries its id,
- * which is the acknowledgement; a refused dispatch or a projection that never
- * catches up withdraws it.
- *
- * Resolves on the dispatch outcome, not the acknowledgement: the composer is
- * free again the moment the server accepts, and the intent keeps holding the
- * message on its own.
- */
 export function placeChatMessage({
   action,
   command,
   context,
-  dispatchCommand,
-  onAccepted,
-  placement,
+  message,
+  transport,
 }: {
   readonly action: string
   readonly command: ClientOrchestrationCommand
   readonly context?: Record<string, unknown>
-  readonly dispatchCommand: DispatchCommand
-  readonly onAccepted?: (result: OrchestrationDispatchResult) => void
-  readonly placement: ChatMessagePlacement
-}): Promise<ChatCommandDispatchOutcome> {
-  const { environmentId, message } = placement
+  readonly message: OrchestrationMessage
+  readonly transport: ChatTransport
+}) {
+  const { environmentId } = transport
+  const placement = { environmentId, commandId: command.commandId, message }
   const summary = optimisticMessageSummary({
-    commandId: placement.commandId,
+    commandId: command.commandId,
     messageId: message.id,
     textLength: message.text.length,
     sessionId: message.sessionId,
   })
+  const slice = () => selectChatProjectionSlice(useChatProjectionStore.getState(), environmentId)
+  const confirmed = () =>
+    slice().messageIdsBySessionId[message.sessionId]?.includes(message.id) === true
+  const sequence = () => slice().sessionDetailSequenceById[message.sessionId] ?? 0
+  let acceptedSequence = 0
+  const settled = () => confirmed() && sequence() >= acceptedSequence
+  const canRecover = (error: unknown) => !isOrchestrationRpcServerError(error)
 
-  return new Promise((resolve) => {
-    const intent = runIntent(chatMessageIntents, placement, {
-      resources: [chatMessageResource(placement)],
-      perform: async () => {
-        const outcome = await dispatchChatCommand({
-          action,
-          command,
-          context: { ...context, optimistic: summary },
-          dispatchCommand,
-          onAccepted,
-        })
-        resolve(outcome)
-        if (!outcome.ok) throw outcome.error
-        return outcome.result
-      },
-      until: {
-        subscribe: useChatProjectionStore.subscribe,
-        satisfied: () =>
-          selectChatProjectionSlice(
-            useChatProjectionStore.getState(),
-            environmentId,
-          ).messageIdsBySessionId[message.sessionId]?.includes(message.id) === true,
-        timeoutMs: CHAT_MESSAGE_ACKNOWLEDGEMENT_TIMEOUT_MS,
-      },
-      record: (event) =>
-        log[event.outcome === 'acknowledged' ? 'debug' : 'warn']({
-          action: 'chat.message.intent',
-          area: 'chat',
-          pipeline: 'chat',
-          ...summary,
-          ...event,
-        }),
+  async function perform(_intent: unknown, signal: AbortSignal) {
+    const sequenceBefore = sequence()
+    const outcome = await dispatchChatCommand({
+      action,
+      command,
+      context: { ...context, optimistic: summary },
+      dispatchCommand: transport.dispatchCommand,
     })
-    void runMutation(
-      queryClientFor(confirmedEnvironmentOrigin(environmentId)),
-      { mutationFn: () => intent, mutationKey: chatMutationKeys.message(message.id) },
-      undefined,
-    )
-  })
+    if (outcome.ok) acceptedSequence = outcome.result.sequence
+    if (!signal.aborted && !settled() && (outcome.ok || canRecover(outcome.error))) {
+      scheduleSessionProjectionSyncAfterDispatch({
+        transport,
+        replayAfterSequence: outcome.ok
+          ? replayAfterDispatch(command, outcome.result)
+          : sequenceBefore,
+        sessionId: message.sessionId,
+        signal,
+      })
+    }
+    if (!outcome.ok) throw outcome.error
+    return outcome.result
+  }
+
+  return runMutation(
+    queryClientFor(confirmedEnvironmentOrigin(environmentId)),
+    {
+      mutationFn: () =>
+        runIntent(chatMessageIntents, placement, {
+          resources: [chatMessageResource(placement)],
+          signal: transport.signal,
+          perform,
+          until: {
+            subscribe: useChatProjectionStore.subscribe,
+            satisfied: settled,
+            timeoutMs: CHAT_MESSAGE_ACKNOWLEDGEMENT_TIMEOUT_MS,
+            useResponseOnTimeout: true,
+          },
+          reconcile: { canRecover, satisfied: confirmed },
+          record: (event) =>
+            log[event.outcome === 'acknowledged' ? 'debug' : 'warn']({
+              action: 'chat.message.intent',
+              area: 'chat',
+              pipeline: 'chat',
+              ...summary,
+              ...event,
+            }),
+        }),
+      mutationKey: chatMutationKeys.message(message.id),
+    },
+    undefined,
+  )
 }

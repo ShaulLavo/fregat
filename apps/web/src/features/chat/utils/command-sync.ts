@@ -15,11 +15,14 @@ export async function syncSessionProjectionAfterDispatch({
   transport,
   replayAfterSequence,
   sessionId,
+  signal,
 }: {
   transport: ChatTransport
   replayAfterSequence: number
   sessionId: SessionId
+  signal?: AbortSignal
 }) {
+  if (signal?.aborted) return
   const startedAt = performance.now()
   const scope = createChatPipelineScope('chat.dispatch.sync.summary', {
     replayAfterSequence,
@@ -38,6 +41,7 @@ export async function syncSessionProjectionAfterDispatch({
       transport.sessionDetailSnapshot(sessionId),
     )
     const [replay, snapshot] = await Promise.allSettled([replayEvents, sessionDetailSnapshot])
+    if (signal?.aborted) return
     if (transport.closed || (replay.status === 'rejected' && snapshot.status === 'rejected')) {
       scope.warn('Session projection synchronization failed.', {
         sessionId,
@@ -60,24 +64,29 @@ export function scheduleSessionProjectionSyncAfterDispatch({
   transport,
   replayAfterSequence,
   sessionId,
+  signal,
 }: {
   transport: ChatTransport
   replayAfterSequence: number
   sessionId: SessionId
+  signal?: AbortSignal
 }) {
   logChatPipelineInfo('chat.dispatch.sync.scheduled', {
     replayAfterSequence,
     sessionId,
   })
 
-  void syncSessionProjectionAfterDispatch({ transport, replayAfterSequence, sessionId }).catch(
-    (error: unknown) => {
-      logChatPipelineWarn('chat.dispatch.sync.unhandled_failure', {
-        error,
-        sessionId,
-      })
-    },
-  )
+  void syncSessionProjectionAfterDispatch({
+    transport,
+    replayAfterSequence,
+    sessionId,
+    signal,
+  }).catch((error: unknown) => {
+    logChatPipelineWarn('chat.dispatch.sync.unhandled_failure', {
+      error,
+      sessionId,
+    })
+  })
 }
 
 function applyReplaySyncResult(

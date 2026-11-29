@@ -481,6 +481,7 @@ import { treeParity } from './tree-parity'
 import { fileIconHues } from './file-icon-hues'
 import { filterFields } from './filter-fields'
 import { inlineRenameTree } from './inline-rename-tree'
+import { treeDeleteLostResponse } from './tree-delete-lost-response'
 import { editorMissingFile } from './editor-missing-file'
 import { treeParityBehaviour } from './tree-parity-behaviour'
 import { treeMenuWheel } from './tree-menu-wheel'
@@ -951,6 +952,7 @@ export const scenarios: readonly Scenario[] = [
   treeParityBehaviour,
   treeMenuWheel,
   inlineRenameTree,
+  treeDeleteLostResponse,
   editorMissingFile,
   filterFields,
   treeFileClicks,

@@ -398,7 +398,7 @@ async function renameFixture(
     'identity-journal-operation-result',
   )
   expect(renamed.ok).toBe(true)
-  if (!renamed.ok) return null
+  if (!renamed.ok || renamed.confirmedBy !== 'response') return null
   return renamed.result.operationId
 }
 

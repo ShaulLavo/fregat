@@ -52,8 +52,10 @@ export async function sendFollowUp({
     return 'queued'
   }
   if (busy && correctionUnavailableReason(session)) return 'rejected'
-  await submitMessage(transport, messageSubmission(session, input.payload))
-  return 'sent'
+  const outcome = await submitMessage(transport, messageSubmission(session, input.payload))
+  if (outcome.ok) return 'sent'
+  if (outcome.reason === 'aborted') return 'rejected'
+  throw outcome.error
 }
 
 async function sendQueuedFollowUp({
@@ -71,7 +73,12 @@ async function sendQueuedFollowUp({
   if (!message) return 'rejected'
   const submission = message.submission ?? messageSubmission(session, message.payload)
   try {
-    await submitMessage(transport, submission)
+    const outcome = await submitMessage(transport, submission)
+    if (!outcome.ok && outcome.reason === 'aborted') {
+      store.hold(ref, { ...message, submission })
+      return 'rejected'
+    }
+    if (!outcome.ok) throw outcome.error
   } catch (error) {
     // Retry the same receipt: a dropped response does not mean the server rejected the message.
     const payload = rpcErrorPayload(error)

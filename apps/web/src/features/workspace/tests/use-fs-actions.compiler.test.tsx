@@ -24,6 +24,10 @@ import {
 } from '@/features/workspace/state/tree-intents'
 import { workspaceMutationKeys } from '@/features/workspace/utils/mutation-keys'
 import { getClient } from '@/lib/client'
+import {
+  originForQueryClient,
+  registerEnvironmentQueryClient,
+} from '@/lib/environments/state/query-clients'
 import { activeEditorTab as selectedGroupTab } from '@/lib/documents/utils/groups'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import {
@@ -43,6 +47,7 @@ import { TestEditorStateProvider } from '../../../../test/factories/editor-state
 import { registerTestWorkspaceAddress } from '../../../../test/factories/workspace-address'
 import { expect, test } from '../../../../test/fixtures'
 import { AppProviders, createTestQueryClient } from '../../../../test/providers'
+import { createObservedInProcessClient } from '../../../../test/client'
 
 for (const { isFolder, dirty } of [
   { isFolder: false, dirty: false },
@@ -291,6 +296,54 @@ test('a delete too large to undo asks again before deleting permanently', async 
   expect((await harness.history()).undo).toEqual([])
 
   harness.cleanUp()
+})
+
+test('a lost reply to the first permanent delete does not stop the second delete', async ({
+  client,
+  server,
+  onTestFinished,
+}) => {
+  await ensureFolderPath(filesystemPath('repo'), client)
+  const sparse = await open(path.join(server.root, 'repo/large.bin'), 'w')
+  try {
+    await sparse.truncate(129 * 1024 * 1024)
+  } finally {
+    await sparse.close()
+  }
+  await createFileContent(filesystemPath('repo/second.txt'), 'second', client)
+  const harness = await renderFsActions('repo')
+  onTestFinished(harness.cleanUp)
+  let dropped = false
+  const lossyClient = createObservedInProcessClient(server, async (request) => {
+    if (dropped || new URL(request.url).pathname !== '/fs/delete') return
+    const response = await client.fs.delete.post({ path: 'repo/large.bin' })
+    expect(response.status).toBe(200)
+    dropped = true
+    throw new TypeError('Failed to fetch')
+  })
+  registerEnvironmentQueryClient(
+    harness.queryClient,
+    originForQueryClient(harness.queryClient),
+    lossyClient,
+  )
+
+  act(() =>
+    harness.result.current.actions.requestDeleteMany(
+      ['large.bin', 'second.txt'].map((name) => ({
+        isDirectory: false,
+        name,
+        path: filesystemPath(`repo/${name}`),
+      })),
+    ),
+  )
+  act(() => harness.result.current.deleteDialog.onConfirm())
+  await waitFor(() => expect(harness.result.current.deleteDialog.permanent).toBe(true))
+  act(() => harness.result.current.deleteDialog.onConfirm())
+  await waitFor(async () => expect(await treePaths('repo')).toEqual([]))
+  const model = treeModel(await fetchTree(harness.rootPath, signal(), client), harness.rootPath)
+  act(() => harness.queryClient.setQueryData(fileSystemKeys.tree(harness.rootPath), model))
+  await waitFor(() => expect(harness.result.current.deleteDialog.targets).toEqual([]))
+  expect(dropped).toBe(true)
 })
 
 test('an undo survives a history refresh cancelling its read', async ({ client }) => {

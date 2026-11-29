@@ -71,7 +71,7 @@ export function SettingsDialog({
         </DialogHeader>
         {/* Mounted only while open so the settings query is not held warm — and
             so closing the dialog discards any half-typed provider config. */}
-        {open ? <DeferredSettingsPage /> : null}
+        {open ? <DeferredSettingsPage workspaceScope={null} /> : null}
       </DialogContent>
     </Dialog>
   )

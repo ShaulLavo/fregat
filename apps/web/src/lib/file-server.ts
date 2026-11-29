@@ -24,6 +24,7 @@ import { createCoalescedLogQueue } from '@/lib/coalesced-log'
 import { omitNullish } from '@/lib/objects'
 import { createRpcError } from '@/lib/structured-errors'
 import { collectWorkspaceSearch } from '@workspace/client-core/files/search-client'
+import { isConnectivityError } from '@workspace/client-core/transport/connectivity-error'
 import type {
   WorkspaceEditRecoverRequest,
   WorkspaceEditCategory,
@@ -527,6 +528,7 @@ export async function deletePath(path: FilesystemPath, recursive: boolean, clien
     async () => {
       const response = await client.fs.delete.post({ path, recursive })
 
+      if (isConnectivityError(response.error)) throw response.error
       if (response.error) throw createRpcError(response.error)
 
       return response.data as DeleteResult

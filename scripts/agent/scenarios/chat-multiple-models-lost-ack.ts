@@ -1,4 +1,4 @@
-import { ok, strictEqual } from 'node:assert/strict'
+import { deepStrictEqual, ok, strictEqual } from 'node:assert/strict'
 
 import { selectors } from '../selectors'
 import {
@@ -7,7 +7,6 @@ import {
   releaseStartedSessions,
   startedSessions,
 } from './draft-sessions'
-import { readShell } from './chat-verification'
 import { isolatedNativeScenario, nativeLog, sendPrompt } from './native-provider-verification'
 
 const PROMPT = 'Compare these two models, one reply lost.'
@@ -22,23 +21,16 @@ function frame(message: string | Buffer): RpcFrame | null {
   }
 }
 
-// A lost acknowledgment must reuse the accepted start through every composer submit path.
 export const chatMultipleModelsLostAck = isolatedNativeScenario({
   name: 'chat-multiple-models-lost-ack',
   description:
-    'Send one draft to two models while the server’s reply to the second start is dropped and its socket closed: the draft keeps only the unconfirmed model, and retrying with Send, Enter, Ctrl+Enter or Cmd+Enter resends the same start, which the server answers as done. Two sessions and one provider turn per model.',
+    'Send a draft to two models and drop the second reply. The session projection confirms delivery and each model runs once.',
   fixture: new URL('../fixtures/native-codex.mjs', import.meta.url),
   prepareWorktree: () => draftFixture('multiple-models-lost-ack'),
-  async drive(page, context) {
-    const fixtureUrl = page.url()
-    for (const retry of ['Control+Enter', 'Meta+Enter', 'Enter', 'button']) {
-      await page.goto(fixtureUrl)
-      await verifyRetry(page, context, retry)
-    }
-  },
+  drive: verifyDelivery,
 })
 
-async function verifyRetry(
+async function verifyDelivery(
   page: Parameters<Parameters<typeof isolatedNativeScenario>[0]['drive']>[0],
   {
     step,
@@ -48,7 +40,6 @@ async function verifyRetry(
     providerInstanceId,
     root,
   }: Parameters<Parameters<typeof isolatedNativeScenario>[0]['drive']>[1],
-  retry: string,
 ) {
   const previousStarts = (await nativeLog(root)).filter(
     (entry) => entry.event === 'turn/start',
@@ -89,51 +80,26 @@ async function verifyRetry(
   await selectors.modelPickerTrigger(page).getByText('+1', { exact: true }).waitFor()
 
   await sendPrompt(page, PROMPT)
-  let started = await startedSessions(page, orchestration, { count: 2, projectId, sessionId })
+  const started = await startedSessions(page, orchestration, { count: 2, projectId, sessionId })
   try {
     ok(dropped, 'The second start reply was dropped and its socket closed')
-    // The server did start both; the client only heard about the first.
     strictEqual(started.length, 2)
-    await selectors.modelPickerTrigger(page).getByText('gpt-5.5-mini').waitFor()
-    strictEqual(await selectors.modelPickerTrigger(page).getByText('+1').count(), 0)
-    strictEqual((await selectors.chatComposerSurface(page).textContent())?.trim(), PROMPT)
-    await step(`${retry}-unconfirmed-model-stays-on-the-draft`)
-
-    const draftUrl = page.url()
-    if (retry === 'button') await selectors.chatSend(page).click()
-    else await selectors.chatMessage(page).press(retry)
-    await selectors
-      .chatMessage(page)
-      .getByText(PROMPT)
-      .waitFor({ state: 'detached', timeout: 30_000 })
-    if (retry === 'Control+Enter' || retry === 'Meta+Enter')
-      strictEqual(page.url(), draftUrl, 'A background retry keeps the user on a fresh draft')
-    await Bun.sleep(1_000)
-    started = await startedSessions(page, orchestration, { count: 2, projectId, sessionId })
-    const shell = await readShell(page, orchestration)
-    const linked = shell.sessions.filter((session) =>
-      shell.worktrees.some(
-        (tree) =>
-          tree.id === session.worktreeId && tree.projectId === projectId && tree.kind === 'linked',
-      ),
-    )
-    strictEqual(
-      shell.sessions.filter((session) =>
-        shell.worktrees.some(
-          (tree) => tree.id === session.worktreeId && tree.projectId === projectId,
-        ),
-      ).length,
-      3,
-      'The fixture session and exactly two model sessions remain after retry',
-    )
-    strictEqual(linked.length, 2, 'The retry is the same start, never a third session')
-    const starts = (await nativeLog(root))
-      .filter((entry) => entry.event === 'turn/start')
-      .slice(previousStarts)
-    strictEqual(starts.filter((entry) => entry.model === 'gpt-5.5-mini').length, 1)
-    strictEqual(starts.filter((entry) => entry.model === 'gpt-5.5').length, 1)
-    await step(`${retry}-retry-starts-nothing-twice`)
+    await selectors.chatUserMessages(page).getByText(PROMPT).waitFor({ timeout: 30_000 })
+    await selectors.chatComposerSurface(page).getByText(PROMPT).waitFor({ state: 'detached' })
+    await expectModelStarts(root, previousStarts)
+    await step('both-models-confirmed-after-response-loss')
   } finally {
     await releaseStartedSessions(page, orchestration, started)
   }
+}
+
+async function expectModelStarts(root: string, previousStarts: number) {
+  let starts: Awaited<ReturnType<typeof nativeLog>> = []
+  for (let attempt = 0; attempt < 100 && starts.length < 2; attempt += 1) {
+    starts = (await nativeLog(root))
+      .filter((entry) => entry.event === 'turn/start')
+      .slice(previousStarts)
+    if (starts.length < 2) await Bun.sleep(200)
+  }
+  deepStrictEqual(starts.map((entry) => entry.model).sort(), ['gpt-5.5', 'gpt-5.5-mini'])
 }

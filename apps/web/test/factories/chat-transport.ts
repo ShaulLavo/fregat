@@ -21,6 +21,7 @@ export function unsupportedChatTransport(overrides: Partial<ChatTransport> = {})
   return {
     environmentId: TEST_ENVIRONMENT_ID,
     closed: false,
+    signal: new AbortController().signal,
     close: () => unsupported('close'),
     retainSessionDetail: () => unsupported('retainSessionDetail'),
     loadEarlierPage: () => unsupported('loadEarlierPage'),

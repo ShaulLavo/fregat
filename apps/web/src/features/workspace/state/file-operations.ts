@@ -122,7 +122,9 @@ export async function runFileOperation(
     context: () => ({ label, legCount: legs.length, operationId: landed?.operationId ?? null }),
     rendersError,
   })
-  if (outcome.ok && announce) announceOperation(runtime, label, outcome.result.operationId)
+  if (outcome.ok && outcome.confirmedBy === 'response' && announce) {
+    announceOperation(runtime, label, outcome.result.operationId)
+  }
   return outcome
 }
 

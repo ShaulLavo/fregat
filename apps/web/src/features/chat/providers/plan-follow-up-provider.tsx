@@ -15,7 +15,6 @@ import {
   createTurnSubmission,
   type SourceProposedPlanReference,
 } from '@workspace/client-core/chat/commands'
-import { replayAfterDispatch } from '@/features/chat/utils/command-dispatch'
 import { scheduleSessionProjectionSyncAfterDispatch } from '@/features/chat/utils/command-sync'
 import { chatInputUploadAttachments } from '@/features/chat/utils/input-attachments'
 import {
@@ -177,7 +176,9 @@ async function dispatchPlanFollowUpTurn({
       terminalContextCount: draft.terminalContexts.length,
     },
     transport,
-    onAccepted: () => drafts.clearDraft(draftTarget),
+    onAccepted: () => {
+      if (drafts.getDraft(draftTarget) === draft) drafts.clearDraft(draftTarget)
+    },
     optimisticMessage: submission.optimisticMessage,
     planSessionId: plan.sessionId,
   })
@@ -260,27 +261,20 @@ async function dispatchPlanTurn({
     action,
     command,
     context: { ...context, planSessionResynced: planSessionId !== command.sessionId },
-    dispatchCommand: transport.dispatchCommand,
-    // Runs on a command the server accepted, so nothing here can roll the
-    // message back: the turn it answers is already running.
-    onAccepted: (result) => {
-      syncSessionsAfterPlanTurn({
-        transport,
-        planSessionId,
-        replayAfterSequence: replayAfterDispatch(command, result),
-        turnSessionId: command.sessionId,
-      })
-      onAccepted()
-    },
-    placement: {
-      environmentId: transport.environmentId,
-      commandId: command.commandId,
-      message: optimisticMessage,
-    },
+    message: optimisticMessage,
+    transport,
   })
 
-  if (!outcome.ok) notifyChatCommandError(outcome.error, 'Could not send the plan follow-up')
-  return outcome.ok
+  if (!outcome.ok) {
+    if (outcome.reason !== 'aborted') {
+      notifyChatCommandError(outcome.error, 'Could not send the plan follow-up')
+    }
+    return false
+  }
+
+  if (planSessionId !== command.sessionId) syncSourcePlanSession(transport, planSessionId)
+  onAccepted()
+  return true
 }
 
 /**
@@ -290,24 +284,7 @@ async function dispatchPlanTurn({
  * its detail stream (filtered by session) will never mention it. Without a resnapshot
  * here the source session keeps offering to implement a plan that is already building.
  */
-function syncSessionsAfterPlanTurn({
-  transport,
-  planSessionId,
-  replayAfterSequence,
-  turnSessionId,
-}: {
-  transport: ChatTransport
-  planSessionId: SessionId
-  replayAfterSequence: number
-  turnSessionId: SessionId
-}) {
-  scheduleSessionProjectionSyncAfterDispatch({
-    transport,
-    replayAfterSequence,
-    sessionId: turnSessionId,
-  })
-  if (planSessionId === turnSessionId) return
-
+function syncSourcePlanSession(transport: ChatTransport, planSessionId: SessionId) {
   // The plan's session ran no turn of its own, so there is no tail to replay past
   // what it already holds; the snapshot half of the sync is what carries the stamp.
   const planSessionSequence =
