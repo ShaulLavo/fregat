@@ -38,6 +38,7 @@ export function isReadOnlyGit(args: readonly string[]) {
   if (action === 'apply' && args.includes('--check')) return true
   const actionIndex = args.indexOf(action)
   if (action === 'config') return args.includes('--get-regexp') || args.includes('--get')
+  if (action === 'hook') return args[actionIndex + 1] === 'list'
   if (action === 'symbolic-ref')
     return (
       args.length === actionIndex + 3 &&

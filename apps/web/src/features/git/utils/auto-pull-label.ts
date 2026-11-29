@@ -7,6 +7,8 @@ export function autoPullLabel(state: GitAutoPullState | null): string | null {
   switch (state.reason) {
     case 'changes':
       return 'Auto-pull paused: uncommitted changes'
+    case 'hooks':
+      return 'Auto-pull paused: Git hooks require a manual pull'
     case 'ahead':
       return 'Auto-pull paused: this branch has commits you have not pushed'
     case 'diverged':

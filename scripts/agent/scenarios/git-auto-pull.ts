@@ -12,6 +12,7 @@ import {
 } from '../fixture-workspace'
 import { openGitPanel, selectors } from '../selectors'
 import {
+  registerFixtureProject,
   settingsSnapshot,
   restoreUserSettings,
   writeSettings,
@@ -33,7 +34,7 @@ export const gitAutoPull: Scenario = {
   name: 'git-auto-pull',
   inspect: (page) => page.evaluate(readCaches),
   description:
-    'A dirty checkout shows why auto-pull is paused. Removing the change lets it fast-forward. A failed fast-forward appears in the Git panel without a refresh.',
+    'The Git panel shows when a hook or local changes pause auto-pull, when a fast-forward succeeds, and when a pull fails.',
   async run(page, { step }) {
     const base = await mkdtemp(scratchPath('fregat-auto-pull-'))
     const remote = path.join(base, 'remote.git')
@@ -52,13 +53,21 @@ export const gitAutoPull: Scenario = {
       await fixtureGit(upstream, ['push', '--quiet', 'origin', 'main'])
       await fixtureGit(base, ['clone', '--quiet', remote, checkout])
       await writeFile(path.join(checkout, 'scratch.txt'), 'local work\n')
+      const hook = path.join(checkout, '.git', 'hooks', 'reference-transaction')
+      await writeFile(hook, '#!/bin/sh\ntest "$1" != prepared\n', { mode: 0o755 })
 
-      await openFixtureWorkspace(page, checkout)
       const api = fixtureApiBase(page)
       before = await settingsSnapshot(page, api)
+      await registerFixtureProject(page, `${api}/orchestration`, checkout)
       await writeSettings(page, api, [{ kind: 'set', key, value: true }])
+      await openFixtureWorkspace(page, checkout)
       await openGitPanel(page)
 
+      await selectors
+        .autoPullStatus(page, 'Auto-pull paused: Git hooks require a manual pull')
+        .waitFor({ timeout: 20_000 })
+      await step('paused-by-hooks')
+      await rm(hook)
       await selectors.gitChangeRow(page, 'scratch.txt').waitFor()
       await commit(upstream, 'two\n')
       await fixtureGit(upstream, ['push', '--quiet', 'origin', 'main'])

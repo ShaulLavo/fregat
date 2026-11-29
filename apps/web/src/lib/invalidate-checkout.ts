@@ -26,14 +26,27 @@ export async function invalidateCheckout(
     if (typeof path !== 'string' || !['diffs', 'file'].includes(String(queryKey[1]))) return false
     return rootPath === '' || path.startsWith(`${rootPath}/`)
   }
-  // Only active reads can restart immediately. File-at-ref reads also serve navigation directly.
-  await queryClient.cancelQueries({
+  const pending = new Map<Query, Promise<unknown>>()
+  const matching = queryClient.getQueryCache().findAll({
     queryKey: gitKeys.all,
-    type: 'active',
-    predicate: (query) => followsCheckoutRevision(query) && checkoutQuery(query),
+    predicate: checkoutQuery,
   })
-  return queryClient.invalidateQueries(
-    { queryKey: gitKeys.all, predicate: checkoutQuery },
+  for (const query of matching) {
+    if (query.state.fetchStatus === 'idle' || !followsCheckoutRevision(query)) continue
+    if (query.promise) pending.set(query, query.promise)
+  }
+
+  // Navigation can share a mounted query's promise. Refresh after that read publishes its result.
+  const deferred = Array.from(pending, async ([query, promise]) => {
+    await promise.catch(() => undefined)
+    await queryClient.invalidateQueries(
+      { queryKey: query.queryKey, exact: true, predicate: (candidate) => candidate === query },
+      { cancelRefetch: false },
+    )
+  })
+  const immediate = queryClient.invalidateQueries(
+    { queryKey: gitKeys.all, predicate: (query) => !pending.has(query) && checkoutQuery(query) },
     { cancelRefetch: false },
   )
+  await Promise.all(deferred.concat(immediate))
 }

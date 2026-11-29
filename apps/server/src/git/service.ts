@@ -63,7 +63,7 @@ import { gitCwdForPath, lexicalRepositoryRoot } from './repository'
 import { parseNumstat, untrackedLineStats, withLineStats } from './numstat'
 import { parseRepositoryInfo, parseStatus, statusMatchesPathspec } from './status'
 import { UpstreamFetchScheduler } from './upstream-fetch'
-import { AutoPull, type AutoPullPolicy } from './auto-pull'
+import { AutoPull, hasGitHook, type AutoPullPolicy } from './auto-pull'
 import { cloneRepository } from './clone'
 import {
   hasSubmodules,
@@ -76,6 +76,7 @@ import { gitAction, isReadOnlyGit } from './utils/command-kind'
 import { gitPullRequestErrors } from './utils/pull-request-errors'
 import { conflictSummary, pullFailureReason } from './utils/pull-failure'
 import {
+  type GitProcessInput,
   MAX_OUTPUT_BYTES,
   processLimitError,
   reportGitCommand,
@@ -126,7 +127,7 @@ type GitServiceOptions = {
 
 type GitCommandOptions = {
   allowFailure?: boolean
-  abortAfterPostMerge?: boolean
+  autoPullWrite?: GitProcessInput['autoPullWrite']
   env?: Readonly<Record<string, string>>
   input?: string
   maxOutputBytes?: number
@@ -213,8 +214,9 @@ export class GitService {
     })
     this.upstreamFetch = new UpstreamFetchScheduler({
       resolveCommonDir: (rootAbsolutePath) => this.commonDirectory(rootAbsolutePath),
-      runFetch: async (rootAbsolutePath, remote) => {
-        await this.git(rootAbsolutePath, ['fetch', remote])
+      runFetch: async (root, remote) => {
+        if (await hasGitHook(this.git.bind(this), root, 'reference-transaction')) return false
+        await this.git(root, ['fetch', remote])
       },
     })
     this.forgeBoundaries = options.forgeBoundaries ?? {}
@@ -1774,7 +1776,7 @@ export class GitService {
       maxOutputBytes: options.maxOutputBytes ?? this.maxCommandOutputBytes,
       timeoutMs: options.timeoutMs,
       signal: options.signal,
-      abortAfterPostMerge: options.abortAfterPostMerge,
+      autoPullWrite: options.autoPullWrite,
     })
     // Invalidation lives at the chokepoint every git call already goes through,
     // including the checkpoint runner's plumbing. Unknown verbs count as writers,

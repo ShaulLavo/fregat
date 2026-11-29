@@ -52,6 +52,38 @@ test('a checkout revision preserves an imperative historical file read', async (
   }
 })
 
+test('a checkout revision refreshes a mounted diff after its shared open settles', async () => {
+  const client = new QueryClient()
+  const before = Promise.withResolvers<string>()
+  const after = Promise.withResolvers<string>()
+  const key = gitKeys.diff('checkout/readme.md', false)
+  let reads = 0
+  const options = {
+    queryKey: key,
+    queryFn: () => (++reads === 1 ? before.promise : after.promise),
+  }
+  const observer = new QueryObserver(client, options)
+  const unsubscribe = observer.subscribe(() => undefined)
+  try {
+    const opened = client.query(options)
+    const revisions = [
+      invalidateCheckout(client, 'checkout'),
+      invalidateCheckout(client, 'checkout'),
+    ]
+    before.resolve('diff opened by navigation')
+    await expect(opened).resolves.toBe('diff opened by navigation')
+    after.resolve('diff after revision')
+    await Promise.all(revisions)
+    expect(reads).toBe(2)
+    expect(observer.getCurrentResult().data).toBe('diff after revision')
+  } finally {
+    before.resolve('done')
+    after.resolve('done')
+    unsubscribe()
+    client.clear()
+  }
+})
+
 test('a checkout revision preserves an active diff at immutable blob IDs', async () => {
   const client = new QueryClient()
   const pending = Promise.withResolvers<string>()

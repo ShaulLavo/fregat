@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, realpath, rm, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { GitAutoPullState } from '@workspace/contracts'
@@ -55,9 +55,9 @@ async function commitFile(root: string, name: string, text: string) {
   await runGit(root, ['commit', '--quiet', '-m', `edit ${name}`])
 }
 
-async function blockingHook(root: string, name: string, guard = '') {
+async function blockingHook(root: string, name: string, guard = '', directory = '.git/hooks') {
   await writeFile(
-    path.join(root, '.git/hooks', name),
+    path.join(root, directory, name),
     `#!/bin/sh\n${guard}\ntouch .git/fixture-hook-entered\nwhile [ ! -f .git/fixture-hook-release ]; do sleep .05; done\n`,
     { mode: 0o755 },
   )
@@ -88,6 +88,25 @@ describe('automatic default-branch pull', () => {
     expect(await repo.head()).toBe(target)
     expect(await repo.read()).toEqual({ state: 'current' })
     expect(repo.revisions).toEqual(['checkout'])
+  })
+
+  it('leaves the shared fetch slot for a linked default checkout after a feature checkout', async () => {
+    const repo = await fixture()
+    const linked = path.join(path.dirname(repo.checkout), 'linked-main')
+    await runGit(repo.checkout, ['checkout', '-b', 'feature', '--track', 'origin/main'])
+    await runGit(repo.checkout, ['worktree', 'add', linked, 'main'])
+    const original = await repo.head()
+    await repo.advance(false)
+
+    await repo.maintain()
+    await repo.git.maintainAutoPull(linked)
+
+    const target = await runGit(repo.upstream, ['rev-parse', 'HEAD'])
+    expect((await runGit(linked, ['rev-parse', 'HEAD', 'origin/main'])).stdout).toBe(
+      target.stdout.repeat(2),
+    )
+    expect(await repo.head()).toBe(original)
+    expect(repo.revisions).toEqual(['linked-main'])
   })
 
   it('protects untracked files even when Git status hides them', async () => {
@@ -147,7 +166,7 @@ describe('automatic default-branch pull', () => {
     }
   })
 
-  it('lets an in-progress tracking ref update finish and leaves no lock on cancellation', async () => {
+  it('leaves a tracking ref and checkout alone when a prepared ref hook could block', async () => {
     const repo = await fixture()
     await repo.advance(false)
     const hook = await blockingHook(
@@ -157,23 +176,61 @@ describe('automatic default-branch pull', () => {
     )
     const controller = new AbortController()
     const originalHead = await repo.head()
-    const maintenance = repo.maintain(controller.signal)
+    let finished = false
+    const maintenance = repo.maintain(controller.signal).then(() => (finished = true))
     try {
-      await expect.poll(hook.entered, { timeout: 5_000 }).toBe(true)
+      await expect.poll(() => finished, { timeout: 3_000 }).toBe(true)
       controller.abort()
-      await hook.release()
-      await maintenance
+      expect(await hook.entered()).toBe(false)
       expect(await repo.head()).toBe(originalHead)
       const tracking = await runGit(repo.checkout, ['rev-parse', 'origin/main'])
-      const published = await runGit(repo.upstream, ['rev-parse', 'HEAD'])
-      expect(tracking.stdout).toBe(published.stdout)
-      await repo.advance()
+      expect(tracking.stdout.trimEnd()).toBe(originalHead)
+      expect(
+        await Bun.file(path.join(repo.checkout, '.git/refs/remotes/origin/main.lock')).exists(),
+      ).toBe(false)
+      await hook.release()
+      await runGit(repo.checkout, ['fetch', '--quiet', 'origin'])
+      expect(await hook.entered()).toBe(true)
     } finally {
       controller.abort()
       await hook.release()
       await maintenance
     }
   })
+
+  it.for(['reference-transaction', 'post-index-change'] as const)(
+    'pauses an already-fetched checkout with %s at a relative hooks path',
+    async (name) => {
+      const repo = await fixture()
+      await repo.advance()
+      await mkdir(path.join(repo.checkout, '.git/custom-hooks'))
+      await runGit(repo.checkout, ['config', 'core.hooksPath', '.git/custom-hooks'])
+      const guard =
+        name === 'reference-transaction'
+          ? '[ "$1" = prepared ] && grep -q "refs/heads/main$" || exit 0'
+          : ''
+      const hook = await blockingHook(repo.checkout, name, guard, '.git/custom-hooks')
+      const original = await repo.head()
+      const controller = new AbortController()
+      let finished = false
+      const maintenance = repo.maintain(controller.signal).then(() => (finished = true))
+      try {
+        await expect.poll(() => finished, { timeout: 3_000 }).toBe(true)
+        controller.abort()
+        expect(await hook.entered()).toBe(false)
+        expect(await repo.head()).toBe(original)
+        expect(await readFile(path.join(repo.checkout, 'tracked.txt'), 'utf8')).toBe('one\n')
+        expect(
+          (await runGit(repo.checkout, ['--no-optional-locks', 'status', '--porcelain'])).stdout,
+        ).toBe('')
+        expect(await repo.read()).toEqual(skipped('hooks'))
+      } finally {
+        controller.abort()
+        await hook.release()
+        await maintenance
+      }
+    },
+  )
 
   it('stops waiting for post-merge after the checkout update is committed', async () => {
     const repo = await fixture()
@@ -192,6 +249,10 @@ describe('automatic default-branch pull', () => {
       await expect.poll(() => finished, { timeout: 5_000 }).toBe(true)
       expect(await repo.head()).toBe(target.stdout.trimEnd())
       expect((await runGit(repo.checkout, ['status', '--porcelain'])).stdout).toBe('')
+      expect(await Bun.file(path.join(repo.checkout, '.git/index.lock')).exists()).toBe(false)
+      expect(await Bun.file(path.join(repo.checkout, '.git/refs/heads/main.lock')).exists()).toBe(
+        false,
+      )
     } finally {
       controller.abort()
       await hook.release()

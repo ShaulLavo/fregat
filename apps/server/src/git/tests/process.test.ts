@@ -113,6 +113,28 @@ describe('git process limits', () => {
     expect(observedBytes).toBeGreaterThan(1024)
   })
 
+  it('lets an unattended fast-forward commit even when its output reaches the cap', async () => {
+    const cwd = await fixtureRepo()
+    await runProcess({ args: ['switch', '-c', 'update'], cwd })
+    await writeFile(path.join(cwd, 'tracked.txt'), 'two\n')
+    await runProcess({ args: ['commit', '-am', 'update'], cwd })
+    await runProcess({ args: ['switch', 'main'], cwd })
+
+    const result = await runProcess({
+      args: ['merge', '--ff-only', 'update'],
+      cwd,
+      maxOutputBytes: 1,
+      autoPullWrite: 'fast-forward',
+    })
+
+    expect(result.exitCode).toBe(0)
+    expect(result.limit?.kind).toBe('output-limit')
+    expect(await readFile(path.join(cwd, 'tracked.txt'), 'utf8')).toBe('two\n')
+    const refs = await runProcess({ args: ['rev-parse', 'HEAD', 'update'], cwd })
+    const [head, target] = refs.stdout.trimEnd().split('\n')
+    expect(head).toBe(target)
+  })
+
   it('kills a command that never exits and reports the timeout', async () => {
     const root = await fixtureRepo()
     const startedAt = performance.now()
