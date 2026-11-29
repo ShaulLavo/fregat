@@ -23,11 +23,7 @@ import { runGit } from '../../testing/git'
 import { gitWorktreeCreateBodySchema } from '../contracts'
 import { gitWorktreeErrors } from '../utils/worktree-errors'
 import { provisioningLock } from '../utils/worktree-identity'
-import {
-  CheckoutReservations,
-  recordCheckoutRegistration,
-  withCheckoutRegistration,
-} from '../utils/worktree-reservation'
+import { CheckoutReservations, recordCheckoutRegistration } from '../utils/worktree-reservation'
 import * as v from 'valibot'
 
 const fixtures: Awaited<ReturnType<typeof gitWorktreeFixture>>[] = []
@@ -58,10 +54,8 @@ async function interruptedRegistration(
     path: fixture.root,
     worktreeId: worktreeA,
   })
-  const reservation = await new CheckoutReservations(
-    prepared.absolutePath,
-    prepared.worktreeId,
-  ).reserve()
+  const reservations = new CheckoutReservations(prepared.absolutePath, prepared.worktreeId)
+  const reservation = await reservations.withLease((lease) => lease.reserve())
   const admin = path.join(fixture.root, '.git', 'worktrees', worktreeA)
   if (boundary === 'admin directory') {
     await runGit(fixture.root, ['branch', prepared.branch, prepared.baseCommit])
@@ -179,7 +173,8 @@ describe('worktree provisioning', () => {
   it('preserves a ref lock while a child still holds the provisioning lease', async () => {
     const fixture = await fixtureRepo()
     const { prepared, admin, reservation } = await interruptedRegistration(fixture, 'HEAD.lock')
-    const child = await withCheckoutRegistration(reservation, async (lease) => {
+    const reservations = new CheckoutReservations(prepared.absolutePath, prepared.worktreeId)
+    const child = await reservations.withLease(async (lease) => {
       await recordCheckoutRegistration(reservation)
       return Bun.spawn(['sh', '-c', 'read -r ignored'], {
         stdio: ['pipe', 'ignore', 'ignore', lease.fd],
@@ -197,6 +192,144 @@ describe('worktree provisioning', () => {
     expect(
       (await fixture.worktrees.create({ ...prepared, path: fixture.root })).worktree.branch,
     ).toBe(prepared.branch)
+  })
+
+  it('publishes a recorded HEAD lock containing the intended symref', async () => {
+    const fixture = await fixtureRepo()
+    const { prepared, admin, reservation } = await interruptedRegistration(fixture, 'HEAD.lock')
+    const lock = path.join(admin, 'HEAD.lock')
+    await writeFile(lock, `ref: refs/heads/${prepared.branch}\n`)
+    await recordCheckoutRegistration(reservation)
+    const inode = (await stat(lock)).ino
+    const resumed = await fixture.worktrees.create({ ...prepared, path: fixture.root })
+    expect(resumed.worktree).toMatchObject({
+      branch: prepared.branch,
+      commit: prepared.baseCommit,
+      locked: false,
+    })
+    expect((await stat(path.join(admin, 'HEAD'))).ino).toBe(inode)
+  })
+
+  it.for(['expected', 'unknown', 'dangling ref'] as const)(
+    'handles a populated reftable lock with %s contents',
+    async (kind, { skip }) => {
+      const fixture = await fixtureRepo()
+      const migrated = await runGit(fixture.root, ['refs', 'migrate', '--ref-format=reftable'], {
+        allowFailure: true,
+      })
+      if (migrated.exitCode !== 0 && /not a git command|unknown option/.test(migrated.stderr))
+        return skip('Git refs migrate is unavailable')
+      expect(migrated.exitCode, migrated.stderr).toBe(0)
+      const { prepared, admin, reservation } = await interruptedRegistration(fixture, 'HEAD')
+      const tables = path.join(admin, 'reftable', 'tables.list')
+      const lock = `${tables}.lock`
+      await writeFile(path.join(admin, 'HEAD'), 'ref: refs/heads/.invalid\n')
+      if (kind === 'dangling ref') {
+        await rm(path.dirname(tables), { recursive: true })
+        await mkdir(path.dirname(tables))
+        const runner = await fixture.git.repositoryRunner(fixture.root)
+        const written = await runner.run(['-C', prepared.absolutePath, 'update-ref', '--stdin'], {
+          allowFailure: true,
+          input: `symref-create HEAD refs/heads/${prepared.branch}\nsymref-create refs/worktree/independent refs/heads/absent\n`,
+        })
+        if (written.exitCode !== 0 && written.stderr.includes('unknown command'))
+          return skip('Git symref transactions are unavailable')
+        expect(written.exitCode, written.stderr).toBe(0)
+      }
+      await rename(tables, lock)
+      await recordCheckoutRegistration(reservation)
+      if (kind === 'unknown') await writeFile(lock, 'independent ref data\n')
+      if (kind !== 'expected') {
+        const contents = await readFile(lock, 'utf8')
+        await expect(
+          fixture.worktrees.create({ ...prepared, path: fixture.root }),
+        ).rejects.toMatchObject({ code: gitWorktreeErrors.WORKTREE_IDENTITY_MISMATCH.code })
+        expect(await readFile(lock, 'utf8')).toBe(contents)
+        return
+      }
+      const inode = (await stat(lock)).ino
+      const resumed = await fixture.worktrees.create({ ...prepared, path: fixture.root })
+      expect(resumed.worktree).toMatchObject({
+        branch: prepared.branch,
+        commit: prepared.baseCommit,
+        locked: false,
+      })
+      expect((await stat(tables)).ino).toBe(inode)
+    },
+  )
+
+  it('holds publication and reservation cleanup while Git runs its checkout hook', async () => {
+    const fixture = await fixtureRepo()
+    const prepared = await fixture.worktrees.prepareCreate({
+      path: fixture.root,
+      worktreeId: worktreeA,
+    })
+    const reservations = new CheckoutReservations(prepared.absolutePath, prepared.worktreeId)
+    const hooks = path.join(fixture.root, '.git', 'blocking-hooks')
+    const ready = path.join(hooks, 'ready')
+    const exit = path.join(hooks, 'exit')
+    await mkdir(hooks)
+    await writeFile(
+      path.join(hooks, 'post-checkout'),
+      '#!/bin/sh\n: > "$FREGAT_HOOK_READY"\nwhile [ ! -e "$FREGAT_HOOK_EXIT" ]; do sleep 0.01; done\n',
+      { mode: 0o755 },
+    )
+    await runGit(fixture.root, ['config', '--local', 'core.hooksPath', hooks])
+    const { child, reservation, leaseInode } = await reservations.withLease(async (lease) => {
+      const reservation = await lease.reserve()
+      await recordCheckoutRegistration(reservation)
+      const leaseInode = (await stat(reservation.registrationLock)).ino
+      const child = Bun.spawn(
+        [
+          'git',
+          '-C',
+          fixture.root,
+          'worktree',
+          'add',
+          '--lock',
+          '--reason',
+          provisioningLock(reservation.token),
+          '-b',
+          prepared.branch,
+          prepared.absolutePath,
+          prepared.baseCommit,
+        ],
+        {
+          env: {
+            ...process.env,
+            GIT_INDEX_FILE: reservation.index,
+            FREGAT_HOOK_READY: ready,
+            FREGAT_HOOK_EXIT: exit,
+          },
+          stdio: ['ignore', 'ignore', 'ignore', lease.fd],
+        },
+      )
+      return { child, reservation, leaseInode }
+    })
+    const admin = path.join(fixture.root, '.git', 'worktrees', worktreeA)
+    const marker = path.join(admin, 'fregat-checkout.json')
+    try {
+      await expect.poll(() => Bun.file(ready).exists()).toBe(true)
+      expect((await runGit(prepared.absolutePath, ['rev-parse', 'HEAD'])).stdout.trim()).toBe(
+        prepared.baseCommit,
+      )
+      await expect(
+        fixture.worktrees.create({ ...prepared, path: fixture.root }),
+      ).rejects.toMatchObject({ code: gitWorktreeErrors.WORKTREE_IDENTITY_MISMATCH.code })
+      await expect(stat(marker)).rejects.toMatchObject({ code: 'ENOENT' })
+      expect(await readFile(path.join(admin, 'locked'), 'utf8')).toContain(
+        provisioningLock(reservation.token),
+      )
+      expect(await reservations.forExistingDirectory()).toEqual(reservation)
+    } finally {
+      await writeFile(exit, '')
+      await child.exited
+    }
+    expect(child.exitCode).toBe(0)
+    const resumed = await fixture.worktrees.create({ ...prepared, path: fixture.root })
+    expect(resumed.worktree.locked).toBe(false)
+    expect((await stat(reservation.registrationLock)).ino).toBe(leaseInode)
+    expect(await reservations.forExistingDirectory()).toBeNull()
   })
 
   it.each([

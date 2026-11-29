@@ -14,15 +14,17 @@ import {
   checkoutDirectoryIdentity,
   checkoutRegistrationStarted,
   recordCheckoutRegistration,
-  withCheckoutRegistration,
+  type CheckoutLease,
   type CheckoutReservation,
   type CheckoutReservations,
 } from './worktree-reservation'
 import {
   changedRegistration,
+  publishRegistrationLock,
   registrationFile,
   repairRegistrationFile,
 } from './worktree-registration-file'
+import { validateInitialReftable } from './worktree-reftable'
 
 type ProvenPartial = {
   kind: 'proven-partial'
@@ -79,23 +81,23 @@ export async function admitCheckout(
 
 export async function finishPartialRegistration(
   runner: GitRepositoryRunner,
-  checkout: string,
+  lease: CheckoutLease,
   partial: ProvenPartial,
   branch: string,
 ) {
-  await withCheckoutRegistration(partial.reservation, async (lease) => {
-    await verifyPartialRegistration(runner, checkout, partial)
-    const headPath = path.join(partial.location.administration, 'HEAD')
-    const head = await registrationFile(headPath)
-    const phase = head.kind === 'present' && head.text === REFTABLE_HEAD ? 'placeholder' : head.kind
-    if (phase !== partial.head || head.kind === 'unknown') throw changedRegistration('head-changed')
-    const ref = `refs/heads/${branch}`
-    if (partial.format === 'files' && head.kind !== 'present') {
-      await clearAbandonedRefLock(`${headPath}.lock`, partial.reservation)
-      return repairRegistrationFile(headPath, head, `ref: ${ref}\n`)
-    }
-    await finishReftableRegistration(runner, checkout, partial, headPath, head, ref, lease.fd)
-  })
+  await verifyPartialRegistration(runner, lease.checkout, partial)
+  const headPath = path.join(partial.location.administration, 'HEAD')
+  const head = await registrationFile(headPath)
+  const phase = head.kind === 'present' && head.text === REFTABLE_HEAD ? 'placeholder' : head.kind
+  if (phase !== partial.head || head.kind === 'unknown') throw changedRegistration('head-changed')
+  const ref = `refs/heads/${branch}`
+  if (partial.format === 'reftable')
+    return finishReftableRegistration(runner, lease, partial, headPath, head, ref)
+  if (head.kind === 'present') throw changedRegistration('head-published')
+  const written = await recoverableRefLock(`${headPath}.lock`, partial.reservation)
+  if (!written) return repairRegistrationFile(headPath, head, `ref: ${ref}\n`)
+  if (written.text !== `ref: ${ref}\n`) throw changedRegistration('unexpected-head-ref')
+  await publishRegistrationLock(`${headPath}.lock`, headPath, written)
 }
 
 async function verifyPartialRegistration(
@@ -118,22 +120,29 @@ async function verifyPartialRegistration(
 
 async function finishReftableRegistration(
   runner: GitRepositoryRunner,
-  checkout: string,
+  lease: CheckoutLease,
   partial: ProvenPartial,
   headPath: string,
   head: Exclude<Awaited<ReturnType<typeof registrationFile>>, { kind: 'unknown' }>,
   ref: string,
-  inheritedFd: number,
 ) {
-  if (head.kind === 'present') await requireUnpublishedHead(runner, checkout)
+  if (head.kind === 'present') await requireUnpublishedHead(runner, lease.checkout)
   // Reftable uses a placeholder HEAD to recognize the worktree. Git writes the real symref to its table.
   const tables = path.join(partial.location.administration, 'reftable')
   await mkdir(tables, { recursive: true })
   if ((await realpath(tables)) !== tables) throw changedRegistration('reftable-path')
-  await clearAbandonedRefLock(path.join(tables, 'tables.list.lock'), partial.reservation)
+  const tableList = path.join(tables, 'tables.list')
+  const lock = `${tableList}.lock`
+  const written = await recoverableRefLock(lock, partial.reservation)
+  if (written) {
+    if (await maybeStat(tableList)) throw changedRegistration('ref-already-published')
+    await validateInitialReftable(runner, tables, written.text, ref, partial.reservation, lease)
+  }
   if (head.kind !== 'present') await repairRegistrationFile(headPath, head, REFTABLE_HEAD)
+  if (written) return publishRegistrationLock(lock, tableList, written)
+  if (head.kind !== 'present') await requireUnpublishedHead(runner, lease.checkout)
   await recordCheckoutRegistration(partial.reservation)
-  await runner.run(['-C', checkout, 'symbolic-ref', 'HEAD', ref], { inheritedFd })
+  await runner.run(['-C', lease.checkout, 'symbolic-ref', 'HEAD', ref], { inheritedFd: lease.fd })
 }
 
 async function requireUnpublishedHead(runner: GitRepositoryRunner, checkout: string) {
@@ -146,10 +155,15 @@ async function requireUnpublishedHead(runner: GitRepositoryRunner, checkout: str
   if (symbolic.exitCode === 0 || commit.exitCode === 0) throw changedRegistration('head-published')
 }
 
-async function clearAbandonedRefLock(target: string, reservation: CheckoutReservation) {
-  const lock = await maybeStat(target)
-  if (!lock) return
-  if (!lock.isFile() || lock.size !== 0 || !(await checkoutRegistrationStarted(reservation)))
+async function recoverableRefLock(target: string, reservation: CheckoutReservation) {
+  const lock = await registrationFile(target)
+  if (lock.kind === 'missing') return null
+  if (lock.kind === 'unknown' || !(await checkoutRegistrationStarted(reservation)))
     throw changedRegistration('unproven-ref-lock')
+  if (lock.kind === 'present') return lock
+  const current = await registrationFile(target)
+  if (current.kind !== 'empty' || current.device !== lock.device || current.inode !== lock.inode)
+    throw changedRegistration('ref-lock-changed')
   await unlink(target)
+  return null
 }

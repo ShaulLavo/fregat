@@ -6,7 +6,7 @@ import {
   checkoutDirectoryIdentity,
   CheckoutReservations,
   pendingCheckoutPaths,
-  withCheckoutRegistration,
+  type CheckoutLease,
 } from './worktree-reservation'
 import {
   changedRegistration,
@@ -17,7 +17,7 @@ import {
 export async function repairLinksBeforeListing(
   runner: GitRepositoryRunner,
   managedRoot: string,
-  requestedCheckout?: string,
+  held?: CheckoutLease,
 ) {
   const paths = await pendingCheckoutPaths(managedRoot)
   if (!paths.length) return
@@ -28,8 +28,8 @@ export async function repairLinksBeforeListing(
     const link = byPointer.get(path.join(checkout, '.git'))
     if (!link) continue
     const common = await maybeStat(path.join(link.administration, 'commondir'))
-    if (checkout !== requestedCheckout && !(common?.isFile() && common.size === 0)) continue
-    await repairLinks(runner, checkout, link)
+    if (checkout !== held?.checkout && !(common?.isFile() && common.size === 0)) continue
+    await repairLinks(runner, checkout, link, held)
   }
 }
 
@@ -37,6 +37,7 @@ async function repairLinks(
   runner: GitRepositoryRunner,
   checkout: string,
   link: WorktreeAdministrationLink,
+  held?: CheckoutLease,
 ) {
   if (!(await maybeStat(checkout))?.isDirectory()) return
   const reservations = new CheckoutReservations(checkout, path.basename(checkout))
@@ -45,7 +46,7 @@ async function repairLinks(
   const adminIdentity = await checkoutDirectoryIdentity(link.administration)
   const planned = await readLinks(checkout, link)
   if (!planned || !needsRepair(planned)) return
-  await withCheckoutRegistration(reservation, async () => {
+  const repair = async () => {
     const links = (await worktreeBacklinks(runner)).filter(
       (entry) => entry.pointer === path.join(checkout, '.git'),
     )
@@ -72,7 +73,9 @@ async function repairLinks(
         fields.common,
         `${path.relative(link.administration, link.repository)}\n`,
       )
-  })
+  }
+  if (held?.checkout === checkout) await repair()
+  else await reservations.withLease(repair)
 }
 
 async function readLinks(checkout: string, link: WorktreeAdministrationLink) {

@@ -11,7 +11,11 @@ import type { GitRepositoryRunner } from '../service'
 import { writeFileAtomic } from '../../fs/atomic-write'
 import { gitWorktreeErrors } from './worktree-errors'
 import { maybeStat, verifyWorktreeAdministration } from './worktree-paths'
-import { checkoutDirectoryIdentity, type CheckoutReservation } from './worktree-reservation'
+import {
+  checkoutDirectoryIdentity,
+  type CheckoutLease,
+  type CheckoutReservation,
+} from './worktree-reservation'
 import { finishCheckoutIndex } from './worktree-index'
 
 const markerName = 'fregat-checkout.json'
@@ -32,6 +36,7 @@ export async function finishCheckoutIdentity(
   checkout: string,
   worktreeId: WorktreeId,
   reservation: CheckoutReservation,
+  lease: CheckoutLease,
 ) {
   const location = await verifyWorktreeAdministration(runner, checkout)
   const admin = await checkoutDirectoryIdentity(location.administration)
@@ -43,7 +48,7 @@ export async function finishCheckoutIdentity(
     throw gitWorktreeErrors.WORKTREE_IDENTITY_MISMATCH({
       internal: { at: 'finish-checkout', reason: 'invalid-reservation', worktreeId },
     })
-  await finishCheckoutIndex(runner, checkout, location.administration, reservation.index)
+  await finishCheckoutIndex(runner, checkout, location.administration, reservation.index, lease)
   if (
     (await checkoutDirectoryIdentity(checkout)) !== reservation.directory ||
     (await checkoutDirectoryIdentity(location.administration)) !== admin
@@ -61,11 +66,11 @@ export async function finishCheckoutIdentity(
 
 export async function unlockCreatedCheckout(
   runner: GitRepositoryRunner,
-  checkout: string,
+  lease: CheckoutLease,
   identity: ManagedCheckoutIdentity,
 ) {
   if (!(await ownsProvisioningLock(identity.administration, identity.token))) return false
-  await runner.run(['worktree', 'unlock', '--', checkout])
+  await runner.run(['worktree', 'unlock', '--', lease.checkout], { inheritedFd: lease.fd })
   return true
 }
 

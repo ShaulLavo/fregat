@@ -41,7 +41,7 @@ import {
 import {
   CheckoutReservations,
   recordCheckoutRegistration,
-  withCheckoutRegistration,
+  type CheckoutLease,
   type CheckoutReservation,
 } from './utils/worktree-reservation'
 import { admitCheckout, finishPartialRegistration } from './utils/worktree-admission'
@@ -240,11 +240,23 @@ export class GitWorktreeService {
     const absolutePath = await managedWorktreePath(runner, body.worktreeId)
     await assertManagedPath(runner, absolutePath)
     await this.assertRefExists(runner, body.baseCommit)
-    const entries = await this.worktrees(runner, absolutePath)
+    const reservations = new CheckoutReservations(absolutePath, body.worktreeId)
+    return reservations.withLease((lease) =>
+      this.provisionCheckout(runner, body, reservations, lease),
+    )
+  }
+
+  private async provisionCheckout(
+    runner: GitRepositoryRunner,
+    body: GitWorktreeCreateBody,
+    reservations: CheckoutReservations,
+    lease: CheckoutLease,
+  ) {
+    const absolutePath = lease.checkout
+    const entries = await this.worktrees(runner, lease)
     const matches = entries.filter((entry) => entry.absolutePath === absolutePath)
     const existing = matches[0]
     if (matches.length > 1) throw checkoutAdmissionError(body, 'duplicate-backlinks')
-    const reservations = new CheckoutReservations(absolutePath, body.worktreeId)
     const admission = await admitCheckout(runner, absolutePath, existing, reservations)
     if (admission.kind === 'unknown') throw checkoutAdmissionError(body, 'unknown-administration')
     if (admission.kind === 'complete') {
@@ -253,49 +265,48 @@ export class GitWorktreeService {
       const marked = await readManagedCheckout(runner, absolutePath)
       if (marked && marked.worktreeId !== body.worktreeId)
         throw checkoutAdmissionError(body, 'worktree-id')
-      if (marked) return this.finishCreate(runner, existing, marked, reservations, false)
+      if (marked) {
+        const pending = await reservations.forExistingDirectory()
+        if (!pending) return { created: false, worktree: existing, identity: marked }
+        if (pending.token !== marked.token) throw checkoutAdmissionError(body, 'reservation-token')
+        return this.finishCreate(runner, existing, marked, lease, false)
+      }
     }
     const reservation =
-      admission.kind === 'proven-partial' ? admission.reservation : await reservations.reserve()
+      admission.kind === 'proven-partial' ? admission.reservation : await lease.reserve()
     if (admission.kind === 'proven-partial') {
       if (
         entries.some((entry) => entry.absolutePath !== absolutePath && entry.branch === body.branch)
       )
         throw checkoutAdmissionError(body, 'branch-in-use')
-      await this.createBranch(runner, body)
-      await finishPartialRegistration(runner, absolutePath, admission, body.branch)
+      await this.createBranch(runner, body, lease)
+      await finishPartialRegistration(runner, lease, admission, body.branch)
     }
-    if (admission.kind === 'unregistered')
-      await this.addCheckout(runner, absolutePath, body, reservation)
+    if (admission.kind === 'unregistered') await this.addCheckout(runner, body, reservation, lease)
     const worktree =
       admission.kind === 'complete' && existing
         ? existing
-        : await this.findCreatedCheckout(runner, absolutePath, body.worktreeId)
+        : await this.findCreatedCheckout(runner, lease, body.worktreeId)
     this.verifyCreated(worktree, body)
     const identity = await finishCheckoutIdentity(
       runner,
       absolutePath,
       body.worktreeId,
       reservation,
+      lease,
     )
-    return this.finishCreate(
-      runner,
-      worktree,
-      identity,
-      reservations,
-      admission.kind === 'unregistered',
-    )
+    return this.finishCreate(runner, worktree, identity, lease, admission.kind === 'unregistered')
   }
 
   private async finishCreate(
     runner: GitRepositoryRunner,
     worktree: GitWorktree,
     identity: ManagedCheckoutIdentity,
-    reservations: CheckoutReservations,
+    lease: CheckoutLease,
     created: boolean,
   ) {
-    const unlocked = await unlockCreatedCheckout(runner, worktree.absolutePath, identity)
-    await reservations.release(identity.token)
+    const unlocked = await unlockCreatedCheckout(runner, lease, identity)
+    await lease.releaseReservation(identity.token)
     return {
       created,
       worktree: { ...worktree, locked: worktree.locked && !unlocked },
@@ -305,42 +316,42 @@ export class GitWorktreeService {
 
   private async addCheckout(
     runner: GitRepositoryRunner,
-    absolutePath: string,
     body: GitWorktreeCreateBody,
     reservation: CheckoutReservation,
+    lease: CheckoutLease,
   ) {
+    const absolutePath = lease.checkout
     if (await hasWorktreeAdministration(runner, absolutePath)) {
       throw gitWorktreeErrors.WORKTREE_IDENTITY_MISMATCH({
         internal: { at: 'create', reason: 'path-occupied', worktreeId: body.worktreeId },
       })
     }
-    await this.createBranch(runner, body)
+    await this.createBranch(runner, body, lease)
     // An interrupted Git add may leave a lock on its candidate index. The checkout's final
     // index stays free for recovery to publish after the files are populated.
-    await withCheckoutRegistration(reservation, async (lease) => {
-      await recordCheckoutRegistration(reservation)
-      await runner.run(
-        [
-          'worktree',
-          'add',
-          '--lock',
-          '--reason',
-          provisioningLock(reservation.token),
-          '--',
-          absolutePath,
-          body.branch,
-        ],
-        { env: { GIT_INDEX_FILE: reservation.index }, inheritedFd: lease.fd },
-      )
-    })
+    await recordCheckoutRegistration(reservation)
+    await runner.run(
+      [
+        'worktree',
+        'add',
+        '--lock',
+        '--reason',
+        provisioningLock(reservation.token),
+        '--',
+        absolutePath,
+        body.branch,
+      ],
+      { env: { GIT_INDEX_FILE: reservation.index }, inheritedFd: lease.fd },
+    )
   }
 
   private async findCreatedCheckout(
     runner: GitRepositoryRunner,
-    absolutePath: string,
+    lease: CheckoutLease,
     worktreeId: GitWorktreeCreateBody['worktreeId'],
   ) {
-    const worktree = (await this.worktrees(runner)).find(
+    const absolutePath = lease.checkout
+    const worktree = (await this.worktrees(runner, lease)).find(
       (entry) => entry.absolutePath === absolutePath,
     )
     if (!worktree)
@@ -351,12 +362,16 @@ export class GitWorktreeService {
     return worktree
   }
 
-  private async createBranch(runner: GitRepositoryRunner, body: GitWorktreeCreateBody) {
+  private async createBranch(
+    runner: GitRepositoryRunner,
+    body: GitWorktreeCreateBody,
+    lease: CheckoutLease,
+  ) {
     const ref = `refs/heads/${body.branch}`
     await runner.run(['check-ref-format', ref])
     const created = await runner.run(
       ['update-ref', ref, body.baseCommit, '0'.repeat(body.baseCommit.length)],
-      { allowFailure: true },
+      { allowFailure: true, inheritedFd: lease.fd },
     )
     if (created.exitCode === 0) return
     const current = await runner.run(['rev-parse', '--verify', ref], { allowFailure: true })
@@ -510,11 +525,11 @@ export class GitWorktreeService {
 
   private async worktrees(
     runner: GitRepositoryRunner,
-    requestedCheckout?: string,
+    lease?: CheckoutLease,
   ): Promise<GitWorktree[]> {
     const managedRoot = await managedWorktreesRoot(runner)
     const result = await withGitRepositoryLane(path.dirname(managedRoot), async () => {
-      await repairLinksBeforeListing(runner, managedRoot, requestedCheckout)
+      await repairLinksBeforeListing(runner, managedRoot, lease)
       return runner.run(['worktree', 'list', '--porcelain', '-z'])
     })
     return parseWorktreeList(result.stdout).map((parsed, index) => ({

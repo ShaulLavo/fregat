@@ -4,7 +4,7 @@ import { worktreeIdSchema } from '@workspace/contracts'
 import * as v from 'valibot'
 import { writeFileAtomic } from '../../fs/atomic-write'
 import { fsyncPath } from '../../fs/fsync'
-import { tryFileLock, type FileLock } from '../../system/file-lock'
+import { tryFileLock } from '../../system/file-lock'
 import { renameExclusive } from './rename-exclusive'
 import { gitWorktreeErrors } from './worktree-errors'
 import { maybeStat } from './worktree-paths'
@@ -12,6 +12,12 @@ import { maybeStat } from './worktree-paths'
 const claimSchema = v.object({ token: v.pipe(v.string(), v.uuid()), directory: v.string() })
 type Claim = v.InferOutput<typeof claimSchema>
 export type CheckoutReservation = Claim & { index: string; registrationLock: string }
+export type CheckoutLease = {
+  readonly checkout: string
+  readonly fd: number
+  reserve: () => Promise<CheckoutReservation>
+  releaseReservation: (token: string) => Promise<void>
+}
 
 export async function pendingCheckoutPaths(managedRoot: string) {
   const root = path.join(managedRoot, '.reservations')
@@ -26,21 +32,6 @@ export async function pendingCheckoutPaths(managedRoot: string) {
     if (parsed.success) paths.push(path.join(managedRoot, parsed.output))
   }
   return paths
-}
-
-export async function withCheckoutRegistration<T>(
-  reservation: CheckoutReservation,
-  action: (lock: FileLock) => Promise<T>,
-) {
-  const existing = await maybeStat(reservation.registrationLock)
-  if (existing && !existing.isFile()) throw identityChanged('registration-lock')
-  const lock = tryFileLock(reservation.registrationLock)
-  if (!lock) throw identityChanged('registration-active')
-  try {
-    return await action(lock)
-  } finally {
-    lock.release()
-  }
 }
 
 export async function recordCheckoutRegistration(reservation: CheckoutReservation) {
@@ -58,7 +49,10 @@ export async function checkoutRegistrationStarted(reservation: CheckoutReservati
 }
 
 function registrationRecord(reservation: CheckoutReservation) {
-  return `${reservation.registrationLock}.started`
+  return path.join(
+    path.dirname(reservation.index),
+    `${reservation.token}.registration.lock.started`,
+  )
 }
 
 export async function checkoutDirectoryIdentity(directory: string) {
@@ -70,15 +64,35 @@ export class CheckoutReservations {
   private readonly checkout: string
   private readonly root: string
   private readonly record: string
+  private readonly lockPath: string
 
   constructor(checkout: string, worktreeId: string) {
     this.checkout = checkout
     this.root = path.join(path.dirname(checkout), '.reservations')
     this.record = path.join(this.root, `${worktreeId}.json`)
+    this.lockPath = path.join(this.root, `${worktreeId}.registration.lock`)
   }
 
-  async reserve(): Promise<CheckoutReservation> {
+  async withLease<T>(action: (lease: CheckoutLease) => Promise<T>) {
     await mkdir(this.root, { recursive: true, mode: 0o700 })
+    await this.verifyRoot()
+    const existing = await maybeStat(this.lockPath)
+    if (existing && !existing.isFile()) throw identityChanged('registration-lock')
+    const lock = tryFileLock(this.lockPath)
+    if (!lock) throw identityChanged('registration-active')
+    try {
+      return await action({
+        checkout: this.checkout,
+        fd: lock.fd,
+        reserve: () => this.reserve(),
+        releaseReservation: (token) => this.release(token),
+      })
+    } finally {
+      lock.release()
+    }
+  }
+
+  private async reserve(): Promise<CheckoutReservation> {
     const held = await this.read()
     const destination = await maybeStat(this.checkout)
     if (destination) {
@@ -103,27 +117,32 @@ export class CheckoutReservations {
     return this.withPaths(held)
   }
 
-  async release(token: string) {
+  private async release(token: string) {
     const held = await this.read()
     if (!held || held.token !== token) return
     const reservation = this.withPaths(held)
-    const { index, registrationLock } = reservation
+    const { index } = reservation
     await rm(index, { force: true })
     await rm(`${index}.lock`, { force: true })
-    await rm(this.record)
-    await rm(registrationLock, { force: true })
     await rm(registrationRecord(reservation), { force: true })
+    await rm(this.record)
+    // The lease file stays at one inode across reservations and concurrent opens.
   }
 
   private async read() {
-    const root = await maybeStat(this.root)
-    if (!root) return null
-    if (!root.isDirectory() || (await realpath(this.root)) !== this.root)
-      throw identityChanged('reservation-root')
+    if (!(await this.verifyRoot())) return null
     const record = await maybeStat(this.record)
     if (!record) return null
     if (!record.isFile()) throw identityChanged('reservation-record')
     return v.parse(claimSchema, JSON.parse(await readFile(this.record, 'utf8')))
+  }
+
+  private async verifyRoot() {
+    const root = await maybeStat(this.root)
+    if (!root) return false
+    if (!root.isDirectory() || (await realpath(this.root)) !== this.root)
+      throw identityChanged('reservation-root')
+    return true
   }
 
   private async stage(): Promise<Claim> {
@@ -151,7 +170,7 @@ export class CheckoutReservations {
     return {
       ...claim,
       index: path.join(this.root, `${claim.token}.index`),
-      registrationLock: path.join(this.root, `${claim.token}.registration.lock`),
+      registrationLock: this.lockPath,
     }
   }
 }
