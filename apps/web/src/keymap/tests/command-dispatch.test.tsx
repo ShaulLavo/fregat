@@ -12,6 +12,7 @@ import type {
   UnsavedDialogTarget,
 } from '@/features/editor/hooks/use-dirty-tab-close'
 import type {
+  WorkspaceEditService,
   WorkspaceEditServiceSnapshot,
   WorkspaceMutationReporter,
 } from '@/features/editor/state/workspace-edit-service'
@@ -367,7 +368,7 @@ test.each(['workspace.saveFile', 'workspace.saveAllFiles'] as const)(
 )
 
 async function runTestWorkspaceMutation<T>(
-  _affectedPaths: readonly string[] | 'all',
+  _affectedPaths: Parameters<WorkspaceEditService['runWorkspaceMutation']>[0],
   operation: (reportAffectedPaths: WorkspaceMutationReporter) => Promise<T>,
 ): Promise<T> {
   return operation(() => undefined)

@@ -247,7 +247,10 @@ for (const ordering of ['before', 'after'] as const) {
     onTestFinished,
   }) => {
     const restore = await installTestEnvironment('http://lost-send.test', client)
+    const snapshot = Promise.withResolvers<never>()
     onTestFinished(() => {
+      snapshot.reject(new TypeError('snapshot unavailable'))
+      vi.useRealTimers()
       resetChatMessageIntents()
       useChatProjectionStore.getState().resetChatProjection()
       restore()
@@ -256,6 +259,8 @@ for (const ordering of ['before', 'after'] as const) {
     const event = acceptedMessageEvent(submission)
     const replay = Promise.withResolvers<{ events: OrchestrationEvent[] }>()
     const reconciling = Promise.withResolvers<void>()
+    vi.useFakeTimers()
+    void snapshot.promise.catch(() => undefined)
     const transport = unsupportedChatTransport({
       dispatchCommand: async () => {
         if (ordering === 'before')
@@ -266,12 +271,14 @@ for (const ordering of ['before', 'after'] as const) {
         reconciling.resolve()
         return replay.promise
       },
+      sessionDetailSnapshot: () => snapshot.promise,
     })
     const outcome = submitMessage(transport, submission)
     if (ordering === 'after') {
       await reconciling.promise
       expect(chatMessageIntents.getState().active).toHaveLength(1)
       replay.resolve({ events: [event] })
+      await vi.advanceTimersByTimeAsync(10_000)
     }
 
     expect(await outcome).toMatchObject({ ok: true, confirmedBy: 'acknowledgement' })

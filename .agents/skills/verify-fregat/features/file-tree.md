@@ -14,7 +14,7 @@ The Files side panel is open by default in a workspace. `aria-label="Folder tree
 
 `look --selector '[aria-label="Folder tree"]'` for a screenshot of the tree alone. Tree mutations are workspace-edit intents; a proof reads the disk afterwards and `caches` to see the tree query refresh.
 
-`scenario tree-delete-lost-response` permanently deletes a sparse fixture file after the journal reaches its storage limit. It drops the delete response after the server removes the file, then checks the disk, the tree row and the confirmation dialog.
+`scenario tree-delete-lost-response` permanently deletes a sparse fixture file after the journal reaches its storage limit. It drops the delete response and the direct filesystem check after the server removes the file, then checks the disk, the tree row and the confirmation dialog.
 
 ## Gotchas
 

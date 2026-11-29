@@ -8,7 +8,10 @@ import { useEditorCommands } from '@/features/editor/hooks/use-editor-commands'
 import { useWorkspaceMutationAllowed } from '@/features/editor/hooks/use-workspace-mutation-allowed'
 import { useOptionalWorkspaceEditService } from '@/features/editor/providers/workspace-edit-context'
 import { useEditorDocumentStoreApi } from '@/features/editor/state/document-state'
-import type { FileOperationLeg } from '@/features/editor/state/workspace-edit-service'
+import type {
+  FileOperationLeg,
+  WorkspaceMutationReporter,
+} from '@/features/editor/state/workspace-edit-service'
 import { useEditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
 import {
   fileOperationDocuments,
@@ -267,30 +270,39 @@ export function useFsActions({
   /** Only after the dialog has said so: the journal cannot hold this delete. */
   async function deleteForever(targets: readonly DeleteTarget[]) {
     let completedCount = 0
-    const outcome = await runTreeIntent({
-      patch: {
-        kind: 'delete',
-        rootPath,
-        treePaths: targets.map((target) => toTreePath(target.path, rootPath)),
-      },
-      queryClient,
-      reconcileLostResponse: true,
-      perform: (signal) => {
-        const remove = async (reportAffectedPaths?: (paths: readonly FilesystemPath[]) => void) => {
+    const run = async (report?: WorkspaceMutationReporter) => {
+      const outcome = await runTreeIntent({
+        patch: {
+          kind: 'delete',
+          rootPath,
+          treePaths: targets.map((target) => toTreePath(target.path, rootPath)),
+        },
+        queryClient,
+        reconcileLostResponse: true,
+        perform: async (signal) => {
           const client = clientForQueryClient(queryClient)
-          for (const [index, target] of targets.entries()) {
-            await deletePermanentTarget(target, client, signal, index < targets.length - 1)
-            reportAffectedPaths?.([target.path])
+          for (const target of targets) {
+            await deletePermanentTarget(target, client, signal)
+            report?.([target.path])
             completedCount += 1
           }
-        }
-        if (!workspaceEdits) return remove()
-        return workspaceEdits.runWorkspaceMutation(
-          targets.map((target) => target.path),
-          (reportAffectedPaths) => remove(reportAffectedPaths),
-        )
-      },
-    })
+        },
+      })
+      if (outcome.ok && outcome.confirmedBy === 'acknowledgement') {
+        report?.(targets.slice(completedCount).map((target) => target.path))
+      }
+      return outcome
+    }
+
+    let outcome: Awaited<ReturnType<typeof run>>
+    try {
+      outcome = workspaceEdits
+        ? await workspaceEdits.runWorkspaceMutation('reported', run)
+        : await run()
+    } catch (error) {
+      setDeleteError(clientErrorMessage(error))
+      return
+    }
     if (outcome.ok || outcome.reason !== 'transport') {
       closeDeleteDialog()
       return
@@ -360,18 +372,13 @@ export function useFsActions({
   }
 }
 
-async function deletePermanentTarget(
-  target: DeleteTarget,
-  client: Client,
-  signal: AbortSignal,
-  hasNext: boolean,
-) {
+async function deletePermanentTarget(target: DeleteTarget, client: Client, signal: AbortSignal) {
   signal.throwIfAborted()
   try {
     await deletePath(target.path, target.isDirectory, client)
   } catch (error) {
     if (toClientError(error).category === 'not_found') return
-    if (!hasNext || !isConnectivityError(error)) throw error
+    if (!isConnectivityError(error)) throw error
     const missing = await statPath(target.path, signal, client).then(
       () => false,
       (statError: unknown) => toClientError(statError).category === 'not_found',

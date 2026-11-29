@@ -48,6 +48,10 @@ import { registerTestWorkspaceAddress } from '../../../../test/factories/workspa
 import { expect, test } from '../../../../test/fixtures'
 import { AppProviders, createTestQueryClient } from '../../../../test/providers'
 import { createObservedInProcessClient } from '../../../../test/client'
+import {
+  prepareTextTarget,
+  textChangePreview,
+} from '../../../../test/factories/workspace-text-changes'
 
 for (const { isFolder, dirty } of [
   { isFolder: false, dirty: false },
@@ -344,6 +348,72 @@ test('a lost reply to the first permanent delete does not stop the second delete
   act(() => harness.queryClient.setQueryData(fileSystemKeys.tree(harness.rootPath), model))
   await waitFor(() => expect(harness.result.current.deleteDialog.targets).toEqual([]))
   expect(dropped).toBe(true)
+})
+
+test('a tree-confirmed final permanent delete settles edit history before closing', async ({
+  client,
+  server,
+  onTestFinished,
+}) => {
+  await ensureFolderPath(filesystemPath('repo'), client)
+  const target = filesystemPath('repo/large.bin')
+  const sparse = await open(path.join(server.root, target), 'w')
+  try {
+    await sparse.truncate(129 * 1024 * 1024)
+  } finally {
+    await sparse.close()
+  }
+  await createFileContent(filesystemPath('repo/edit.ts'), 'needle', client)
+  const harness = await renderFsActions('repo')
+  onTestFinished(harness.cleanUp)
+  const { workspaceEditService } = harness.result.current.runtime
+  await act(async () => {
+    const pending = workspaceEditService.applyTextChange({
+      source: 'search-replace',
+      signal: signal(),
+      prepare: async (operation) => ({
+        label: 'Replace',
+        requireConfirmation: true,
+        targets: [await prepareTextTarget(operation, 'repo/edit.ts')],
+      }),
+    })
+    workspaceEditService.confirmPreview(await textChangePreview(workspaceEditService))
+    expect(await pending).toEqual({ status: 'applied' })
+    expect(await workspaceEditService.undo()).toBe(true)
+  })
+  expect(workspaceEditService.canRedoWorkspaceEdit()).toBe(true)
+
+  let dropped = false
+  const lossyClient = createObservedInProcessClient(server, async (request) => {
+    const url = new URL(request.url)
+    if (dropped && url.pathname === '/fs/stat') throw new TypeError('Failed to fetch')
+    if (dropped || url.pathname !== '/fs/delete') return
+    expect((await client.fs.delete.post({ path: target })).status).toBe(200)
+    dropped = true
+    throw new TypeError('Failed to fetch')
+  })
+  registerEnvironmentQueryClient(
+    harness.queryClient,
+    originForQueryClient(harness.queryClient),
+    lossyClient,
+  )
+  act(() =>
+    harness.result.current.actions.requestDelete({
+      isDirectory: false,
+      name: 'large.bin',
+      path: target,
+    }),
+  )
+  act(() => harness.result.current.deleteDialog.onConfirm())
+  await waitFor(() => expect(harness.result.current.deleteDialog.permanent).toBe(true))
+  act(() => harness.result.current.deleteDialog.onConfirm())
+  await waitFor(() => expect(dropped).toBe(true))
+  expect(workspaceEditService.canSwitchRoot()).toBe(false)
+  const model = treeModel(await fetchTree(harness.rootPath, signal(), client), harness.rootPath)
+  act(() => harness.queryClient.setQueryData(fileSystemKeys.tree(harness.rootPath), model))
+
+  await waitFor(() => expect(harness.result.current.deleteDialog.targets).toEqual([]))
+  expect(workspaceEditService.canRedoWorkspaceEdit()).toBe(false)
 })
 
 test('an undo survives a history refresh cancelling its read', async ({ client }) => {

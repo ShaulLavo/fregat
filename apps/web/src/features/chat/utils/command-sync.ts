@@ -22,7 +22,8 @@ export async function syncSessionProjectionAfterDispatch({
   sessionId: SessionId
   signal?: AbortSignal
 }) {
-  if (signal?.aborted) return
+  const current = () => !signal?.aborted && !transport.signal.aborted && !transport.closed
+  if (!current()) return
   const startedAt = performance.now()
   const scope = createChatPipelineScope('chat.dispatch.sync.summary', {
     replayAfterSequence,
@@ -31,33 +32,56 @@ export async function syncSessionProjectionAfterDispatch({
   scope.increment('sync.startCount')
 
   try {
-    const replayEvents = Promise.resolve().then(() =>
-      transport.replayEvents({
-        afterSequence: Math.max(0, replayAfterSequence),
-        sessionId,
-      }),
+    const replayEvents = applyProjectionRead(
+      () => transport.replayEvents({ afterSequence: Math.max(0, replayAfterSequence), sessionId }),
+      (result) => {
+        if (!current()) return
+        applyReplaySyncResult(
+          scope,
+          useChatProjectionStore.getState(),
+          transport.environmentId,
+          result,
+          replayAfterSequence,
+        )
+      },
     )
-    const sessionDetailSnapshot = Promise.resolve().then(() =>
-      transport.sessionDetailSnapshot(sessionId),
+    const sessionDetailSnapshot = applyProjectionRead(
+      () => transport.sessionDetailSnapshot(sessionId),
+      (result) => {
+        if (!current()) return
+        applySnapshotSyncResult(
+          scope,
+          useChatProjectionStore.getState(),
+          transport.environmentId,
+          result,
+        )
+      },
     )
-    const [replay, snapshot] = await Promise.allSettled([replayEvents, sessionDetailSnapshot])
-    if (signal?.aborted) return
-    if (transport.closed || (replay.status === 'rejected' && snapshot.status === 'rejected')) {
+    const [replayStatus, snapshotStatus] = await Promise.all([replayEvents, sessionDetailSnapshot])
+    if (current() && replayStatus === 'rejected' && snapshotStatus === 'rejected') {
       scope.warn('Session projection synchronization failed.', {
         sessionId,
-        transportClosed: transport.closed,
-        replayStatus: replay.status,
-        snapshotStatus: snapshot.status,
+        replayStatus,
+        snapshotStatus,
       })
-      return
     }
-    const store = useChatProjectionStore.getState()
-
-    applyReplaySyncResult(scope, store, transport.environmentId, replay, replayAfterSequence)
-    applySnapshotSyncResult(scope, store, transport.environmentId, snapshot)
   } finally {
     scope.end({ durationMs: elapsedMs(startedAt) })
   }
+}
+
+async function applyProjectionRead<T>(
+  read: () => Promise<T>,
+  apply: (result: PromiseSettledResult<T>) => void,
+) {
+  const result = await Promise.resolve()
+    .then(read)
+    .then<PromiseSettledResult<T>, PromiseSettledResult<T>>(
+      (value) => ({ status: 'fulfilled', value }),
+      (reason: unknown) => ({ status: 'rejected', reason }),
+    )
+  apply(result)
+  return result.status
 }
 
 export function scheduleSessionProjectionSyncAfterDispatch({

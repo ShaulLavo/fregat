@@ -7,7 +7,8 @@ import type { Scenario } from './index'
 
 export const treeDeleteLostResponse: Scenario = {
   name: 'tree-delete-lost-response',
-  description: 'Permanently delete a file whose server response is lost after the file is removed.',
+  description:
+    'Permanently delete a file and confirm it through the tree when the delete reply and the direct stat are lost.',
   requiresIsolatedServer: true,
   async run(page, { step }) {
     const fixture = await committedFixture('tree-delete-lost-response')
@@ -22,6 +23,13 @@ export const treeDeleteLostResponse: Scenario = {
       }
       await openFixtureWorkspace(page, fixture.path)
       let dropped = false
+      let statDropped = false
+      await page.route(/\/fs\/stat\?/, (route) => {
+        const path = new URL(route.request().url()).searchParams.get('path')
+        if (!dropped || !path?.endsWith(`/${target}`)) return route.continue()
+        statDropped = true
+        return route.abort('connectionreset')
+      })
       await page.route(
         '**/fs/delete',
         async (route) => {
@@ -45,6 +53,7 @@ export const treeDeleteLostResponse: Scenario = {
       await confirm.waitFor({ state: 'hidden' })
       await row.waitFor({ state: 'hidden' })
       ok(dropped, 'The browser dropped the delete response')
+      ok(statDropped, 'The browser dropped the direct filesystem check')
       await rejects(stat(file), { code: 'ENOENT' })
       ok((await selectors.toast(page, 'Could not reach the server.').count()) === 0)
       await step('tree-confirmed-delete-after-response-loss')
