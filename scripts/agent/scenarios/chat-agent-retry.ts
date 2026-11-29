@@ -4,7 +4,12 @@ import type { SessionTurnStartCommand } from '../../../packages/contracts/src/in
 import { selectors } from '../selectors'
 import { replaceTransport } from './chat-multiple-models-lost-ack'
 import { dispatch, readShell } from './chat-verification'
-import { draftFixture, openIsolatedDraft, routeDraftStarts } from './draft-sessions'
+import {
+  draftFixture,
+  openIsolatedDraft,
+  routeDraftStarts,
+  routeSessionSnapshots,
+} from './draft-sessions'
 import { isolatedNativeScenario, sendPrompt, writeSettings } from './native-provider-verification'
 
 const PROMPT = 'Retry this draft using the selected agent.'
@@ -153,10 +158,7 @@ async function interceptAgentStarts(page: Page, mode: RetryMode) {
   let blockRecovery = mode === 'after-commit'
   const blocksSession = (sessionId: string | null | undefined) =>
     blockRecovery && sessionId !== undefined && sessionId === commands[0]?.sessionId
-  await page.route(/\/orchestration\/session-detail(?:\?|$)/, (route) => {
-    const sessionId = new URL(route.request().url()).searchParams.get('sessionId')
-    return blocksSession(sessionId) ? route.abort('connectionreset') : route.continue()
-  })
+  await routeSessionSnapshots(page, blocksSession)
   await routeDraftStarts(
     page,
     (command) => {

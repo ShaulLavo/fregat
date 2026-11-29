@@ -5,6 +5,7 @@ import {
   eventIdSchema,
   MAX_CHAT_ATTACHMENTS,
   turnIdSchema,
+  type ClientOrchestrationCommand,
   type OrchestrationEvent,
 } from '@workspace/contracts'
 import * as v from 'valibot'
@@ -32,6 +33,7 @@ import { useChatProjectionStore } from '../chat-projection-store'
 import { sendFollowUp } from '../send-follow-up'
 import {
   rpcCommandFailure,
+  rpcCommandRejection,
   unsupportedChatTransport,
 } from '../../../../../test/factories/chat-transport'
 import { followUpDue } from '../../utils/follow-up-policy'
@@ -176,7 +178,12 @@ test('a queued message returns its review comments to the composer as comments, 
     session: session(),
     target,
     followUpBehavior: 'queue',
-    input: { kind: 'draft', payload, alternate: false },
+    input: {
+      kind: 'draft',
+      payload,
+      alternate: false,
+      draft: useChatInputDraftStore.getState().getDraft(target),
+    },
   })
   expect(queued).toBe('queued')
   const [entry] = queuedFollowUps(useFollowUpStore.getState(), owner)
@@ -237,12 +244,97 @@ test('accepted sends return the sent result even if both projection reads fail',
     session: { ...session(), latestTurn: null, runtime: null },
     target,
     followUpBehavior: 'queue',
-    input: { kind: 'draft', payload: message('Accepted').payload, alternate: false },
+    input: {
+      kind: 'draft',
+      payload: message('Accepted').payload,
+      alternate: false,
+      draft: useChatInputDraftStore.getState().getDraft(target),
+    },
   })
   await vi.advanceTimersByTimeAsync(10_000)
   expect(await sending).toBe('sent')
   expect(dispatched).toBe(1)
 })
+
+for (const next of ['accepted', 'rejected', 'edited'] as const) {
+  test(`a direct uncertain send retains its receipt until ${next}`, async ({
+    client,
+    onTestFinished,
+  }) => {
+    const restore = await installTestEnvironment('http://direct-send.test', client)
+    onTestFinished(() => {
+      vi.useRealTimers()
+      resetChatMessageIntents()
+      useChatProjectionStore.getState().resetChatProjection()
+      restore()
+    })
+    const idle = session({ latestTurn: null, runtime: null })
+    const input = {
+      kind: 'draft',
+      payload: message('Direct retry').payload,
+      alternate: false,
+    } as const
+    const drafts = useChatInputDraftStore.getState()
+    if (next !== 'edited') drafts.setPrompt(target, input.payload.text)
+    const commands: ClientOrchestrationCommand[] = []
+    const recovery = Promise.withResolvers<void>()
+    const reject = rpcCommandRejection({ message: 'The command was rejected.', status: 409 })
+    const transport = unsupportedChatTransport({
+      dispatchCommand: async (command) => {
+        commands.push(command)
+        if (commands.length === 1)
+          return rpcCommandFailure({ status: 500, message: 'The result was not available.' })(
+            command,
+          )
+        if (commands.length === 2 && next === 'accepted' && command.type === 'session.turn.start') {
+          const optimistic = messageSubmission(idle, input.payload).optimisticMessage
+          useChatProjectionStore.getState().applyOrchestrationEvent(
+            owner.environmentId,
+            acceptedMessageEvent({
+              command,
+              optimisticMessage: { ...optimistic, id: command.message.messageId },
+            }),
+          )
+          return { result: null, sequence: 2, deduped: true }
+        }
+        return reject(command)
+      },
+      replayEvents: async () => {
+        recovery.resolve()
+        return { events: [] }
+      },
+    })
+    const send = (current = idle) =>
+      sendFollowUp({
+        transport,
+        session: current,
+        target,
+        followUpBehavior: 'queue',
+        input: { ...input, draft: drafts.getDraft(target) },
+      })
+
+    vi.useFakeTimers()
+    const first = expect(send()).rejects.toThrow('The result was not available.')
+    await recovery.promise
+    await vi.advanceTimersByTimeAsync(10_000)
+    await first
+
+    if (next === 'edited') {
+      drafts.setPrompt(target, 'An intermediate edit')
+      drafts.clearDraft(target)
+      await expect(send()).rejects.toThrow('The command was rejected.')
+      expect(commands[1]?.commandId).not.toBe(commands[0]?.commandId)
+      return
+    }
+
+    if (next === 'accepted') await expect(send(session())).resolves.toBe('sent')
+    else await expect(send(session())).rejects.toThrow('The command was rejected.')
+    expect(commands[1]).toEqual(commands[0])
+    await expect(send()).rejects.toThrow('The command was rejected.')
+    expect(commands[2]?.commandId).not.toBe(commands[0]?.commandId)
+    expect(queuedFollowUps(useFollowUpStore.getState(), owner)).toEqual([])
+  })
+}
 
 for (const ordering of ['before', 'after', 'RPC failure'] as const) {
   test(`an acknowledgement with ${ordering} response loss settles as sent`, async ({

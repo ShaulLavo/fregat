@@ -303,71 +303,80 @@ test('a delete too large to undo asks again before deleting permanently', async 
   harness.cleanUp()
 })
 
-test('a fresh directory listing confirms the first permanent delete while its stat is stalled', async ({
-  client,
-  server,
-  onTestFinished,
-}) => {
-  await ensureFolderPath(filesystemPath('repo'), client)
-  const sparse = await open(path.join(server.root, 'repo/large.bin'), 'w')
-  try {
-    await sparse.truncate(129 * 1024 * 1024)
-  } finally {
-    await sparse.close()
-  }
-  await createFileContent(filesystemPath('repo/second.txt'), 'second', client)
-  await createFileContent(filesystemPath('repo/edit.ts'), 'needle', client)
-  const harness = await renderFsActions('repo')
-  onTestFinished(harness.cleanUp)
-  const { workspaceEditService } = harness.result.current.runtime
-  await prepareRedo(workspaceEditService)
-  expect(workspaceEditService.canRedoWorkspaceEdit()).toBe(true)
-  const heldStat = Promise.withResolvers<Request>()
-  const release = Promise.withResolvers<void>()
-  onTestFinished(() => release.resolve())
-  let dropped = false
-  const lossyClient = createObservedInProcessClient(server, async (request) => {
-    const url = new URL(request.url)
-    if (
-      dropped &&
-      url.pathname === '/fs/stat' &&
-      url.searchParams.get('path') === 'repo/large.bin'
-    ) {
-      heldStat.resolve(request)
-      await waitForAbortOrRelease(request, release.promise)
+for (const stalled of ['stat', 'reply'] as const) {
+  test(`the first permanent delete can settle with its ${stalled} stalled`, async ({
+    client,
+    server,
+    onTestFinished,
+  }) => {
+    await ensureFolderPath(filesystemPath('repo'), client)
+    const sparse = await open(path.join(server.root, 'repo/large.bin'), 'w')
+    try {
+      await sparse.truncate(129 * 1024 * 1024)
+    } finally {
+      await sparse.close()
     }
-    if (dropped || url.pathname !== '/fs/delete') return
-    const response = await client.fs.delete.post({ path: 'repo/large.bin' })
-    expect(response.status).toBe(200)
-    dropped = true
-    throw new TypeError('Failed to fetch')
-  })
-  registerEnvironmentQueryClient(
-    harness.queryClient,
-    originForQueryClient(harness.queryClient),
-    lossyClient,
-  )
+    await createFileContent(filesystemPath('repo/second.txt'), 'second', client)
+    await createFileContent(filesystemPath('repo/edit.ts'), 'needle', client)
+    const harness = await renderFsActions('repo')
+    onTestFinished(harness.cleanUp)
+    const { workspaceEditService } = harness.result.current.runtime
+    await prepareRedo(workspaceEditService)
+    expect(workspaceEditService.canRedoWorkspaceEdit()).toBe(true)
+    const held = Promise.withResolvers<Request>()
+    const release = Promise.withResolvers<void>()
+    onTestFinished(() => release.resolve())
+    let dropped = false
+    const lossyClient = createObservedInProcessClient(server, async (request) => {
+      const url = new URL(request.url)
+      if (
+        stalled === 'stat' &&
+        dropped &&
+        url.pathname === '/fs/stat' &&
+        url.searchParams.get('path') === 'repo/large.bin'
+      ) {
+        held.resolve(request)
+        await waitForAbortOrRelease(request, release.promise)
+      }
+      if (dropped || url.pathname !== '/fs/delete') return
+      const response = await client.fs.delete.post({ path: 'repo/large.bin' })
+      expect(response.status).toBe(200)
+      dropped = true
+      if (stalled === 'reply') {
+        held.resolve(request)
+        await waitForAbortOrRelease(request, release.promise)
+      }
+      throw new TypeError('Failed to fetch')
+    })
+    registerEnvironmentQueryClient(
+      harness.queryClient,
+      originForQueryClient(harness.queryClient),
+      lossyClient,
+    )
 
-  act(() =>
-    harness.result.current.actions.requestDeleteMany(
-      ['large.bin', 'second.txt'].map((name) => ({
-        isDirectory: false,
-        name,
-        path: filesystemPath(`repo/${name}`),
-      })),
-    ),
-  )
-  act(() => harness.result.current.deleteDialog.onConfirm())
-  await waitFor(() => expect(harness.result.current.deleteDialog.permanent).toBe(true))
-  act(() => harness.result.current.deleteDialog.onConfirm())
-  await waitFor(async () => expect(await treePaths('repo')).toEqual(['repo/edit.ts']))
-  const model = treeModel(await fetchTree(harness.rootPath, signal(), client), harness.rootPath)
-  act(() => harness.queryClient.setQueryData(fileSystemKeys.tree(harness.rootPath), model))
-  await waitFor(() => expect(harness.result.current.deleteDialog.targets).toEqual([]))
-  expect(dropped).toBe(true)
-  expect((await heldStat.promise).signal.aborted).toBe(true)
-  expect(workspaceEditService.canRedoWorkspaceEdit()).toBe(false)
-})
+    act(() =>
+      harness.result.current.actions.requestDeleteMany(
+        ['large.bin', 'second.txt'].map((name) => ({
+          isDirectory: false,
+          name,
+          path: filesystemPath(`repo/${name}`),
+        })),
+      ),
+    )
+    act(() => harness.result.current.deleteDialog.onConfirm())
+    await waitFor(() => expect(harness.result.current.deleteDialog.permanent).toBe(true))
+    act(() => harness.result.current.deleteDialog.onConfirm())
+    await waitFor(async () => expect(await treePaths('repo')).toEqual(['repo/edit.ts']), {
+      timeout: DEFAULT_ACKNOWLEDGEMENT_TIMEOUT_MS + 5_000,
+    })
+    const model = treeModel(await fetchTree(harness.rootPath, signal(), client), harness.rootPath)
+    act(() => harness.queryClient.setQueryData(fileSystemKeys.tree(harness.rootPath), model))
+    await waitFor(() => expect(harness.result.current.deleteDialog.targets).toEqual([]))
+    expect(dropped).toBe(true)
+    expect((await held.promise).signal.aborted).toBe(true)
+    expect(workspaceEditService.canRedoWorkspaceEdit()).toBe(false)
+  })
+}
 
 test('a tree-confirmed final permanent delete settles edit history before closing', async ({
   client,

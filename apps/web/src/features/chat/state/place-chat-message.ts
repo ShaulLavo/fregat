@@ -19,7 +19,7 @@ import {
 
 const CHAT_MESSAGE_ACKNOWLEDGEMENT_TIMEOUT_MS = 10_000
 
-export function placeChatMessage({
+export async function placeChatMessage({
   action,
   command,
   context,
@@ -71,7 +71,7 @@ export function placeChatMessage({
     return outcome.result
   }
 
-  return runMutation(
+  const outcome = await runMutation(
     queryClientFor(confirmedEnvironmentOrigin(environmentId)),
     {
       mutationFn: () =>
@@ -99,4 +99,9 @@ export function placeChatMessage({
     },
     undefined,
   )
+  if (outcome.ok) return { ...outcome, acceptance: 'accepted' as const }
+  if (outcome.reason === 'transport' && !canRecover(outcome.error)) {
+    return { ...outcome, acceptance: 'rejected' as const }
+  }
+  return { ...outcome, acceptance: 'unknown' as const }
 }

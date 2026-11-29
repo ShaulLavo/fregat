@@ -17,17 +17,20 @@ export async function routeDraftStarts(
   intercept: (
     command: SessionTurnStartCommand,
   ) => 'forward' | 'hold-request' | 'hold-reply' | { refuse: string } | { failAfterCommit: string },
-  blockReplay?: (sessionId: SessionId | undefined) => boolean,
+  blockSessionRead?: (sessionId: string | null | undefined) => boolean,
 ) {
   await page.routeWebSocket(/\/orchestration\/rpc/, (socket) => {
     const server = socket.connectToServer()
     const replacedReplies = new Map<string, OrchestrationWsError | null>()
+    const sessions = new Map<string, SessionId>()
     const fail = (requestId: string, error: OrchestrationWsError) =>
       socket.send(JSON.stringify({ kind: 'response', requestId, ok: false, error }))
     socket.onMessage((message) => {
-      const request = parseRpcRequest(message)
-      if (!request) return server.send(message)
-      if (request.method === 'replayEvents' && blockReplay?.(request.input.sessionId))
+      const request = parseRpcMessage(message)
+      if (request?.kind === 'subscribe' && request.method === 'subscribeSession')
+        sessions.set(request.subscriptionId, request.sessionId)
+      if (request?.kind !== 'request') return server.send(message)
+      if (request.method === 'replayEvents' && blockSessionRead?.(request.input.sessionId))
         return fail(request.requestId, { message: 'Fixture paused replay.', status: 503 })
       if (request.method !== 'dispatchCommand' || request.command.type !== 'session.turn.start')
         return server.send(message)
@@ -46,6 +49,12 @@ export async function routeDraftStarts(
     })
     server.onMessage((message) => {
       const response = v.safeParse(orchestrationWsServerMessageSchema, JSON.parse(String(message)))
+      if (
+        response.success &&
+        response.output.kind === 'subscription.next' &&
+        blockSessionRead?.(sessions.get(response.output.subscriptionId))
+      )
+        return
       if (!response.success || response.output.kind !== 'response') return socket.send(message)
       const { requestId } = response.output
       const replaced = replacedReplies.get(requestId)
@@ -57,9 +66,16 @@ export async function routeDraftStarts(
   })
 }
 
-function parseRpcRequest(message: string | Buffer) {
+function parseRpcMessage(message: string | Buffer) {
   const request = v.safeParse(orchestrationWsClientMessageSchema, JSON.parse(String(message)))
-  return request.success && request.output.kind === 'request' ? request.output : null
+  return request.success ? request.output : null
+}
+
+export function routeSessionSnapshots(page: Page, blocked: (sessionId: string | null) => boolean) {
+  return page.route(/\/orchestration\/session-detail(?:\?|$)/, (route) => {
+    const sessionId = new URL(route.request().url()).searchParams.get('sessionId')
+    return blocked(sessionId) ? route.abort('connectionreset') : route.continue()
+  })
 }
 
 /**

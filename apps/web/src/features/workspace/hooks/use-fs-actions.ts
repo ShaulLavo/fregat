@@ -374,11 +374,16 @@ export function useFsActions({
 
 async function deletePermanentTarget(target: DeleteTarget, client: Client, signal: AbortSignal) {
   signal.throwIfAborted()
+  const response = AbortSignal.any([
+    signal,
+    AbortSignal.timeout(DEFAULT_ACKNOWLEDGEMENT_TIMEOUT_MS),
+  ])
   try {
-    await deletePath(target.path, target.isDirectory, client)
+    await deletePath(target.path, target.isDirectory, client, response)
   } catch (error) {
+    signal.throwIfAborted()
     if (toClientError(error).category === 'not_found') return
-    if (!isConnectivityError(error)) throw error
+    if (!response.aborted && !isConnectivityError(error)) throw error
     if (await confirmPermanentDelete(target.path, client, signal)) return
     throw error
   }

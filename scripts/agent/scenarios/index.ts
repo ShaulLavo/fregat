@@ -109,6 +109,7 @@ import { questionHistory } from './question-history'
 import { chatScreenshot } from './chat-screenshot'
 import { chatMultipleModels } from './chat-multiple-models'
 import { chatMixedProviderRetry } from './chat-mixed-provider-retry'
+import { chatFollowUpRetry } from './chat-follow-up-retry'
 import {
   chatAmbiguousAgentRetry,
   chatPostCommitErrorRetry,
@@ -494,6 +495,7 @@ import {
   treeDeleteConfirmationDeadline,
   treeDeleteLostResponse,
   treeDeleteStalledStat,
+  treeDeleteStalledReply,
 } from './tree-delete-lost-response'
 import { editorMissingFile } from './editor-missing-file'
 import { treeParityBehaviour } from './tree-parity-behaviour'
@@ -562,6 +564,7 @@ export const scenarios: readonly Scenario[] = [
   chatMultipleModelsLostAck,
   chatMultipleModelsOwnerReplaced,
   chatMixedProviderRetry,
+  chatFollowUpRetry,
   chatAmbiguousAgentRetry,
   chatRejectedAgentRetry,
   chatPostCommitErrorRetry,
@@ -973,6 +976,7 @@ export const scenarios: readonly Scenario[] = [
   treeDeleteLostResponse,
   treeDeleteConfirmationDeadline,
   treeDeleteStalledStat,
+  treeDeleteStalledReply,
   editorMissingFile,
   filterFields,
   treeFileClicks,

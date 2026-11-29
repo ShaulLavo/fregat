@@ -514,7 +514,12 @@ export async function copyPath(from: FilesystemPath, to: FilesystemPath, client:
   )
 }
 
-export async function deletePath(path: FilesystemPath, recursive: boolean, client: Client) {
+export async function deletePath(
+  path: FilesystemPath,
+  recursive: boolean,
+  client: Client,
+  signal?: AbortSignal,
+) {
   return observeClientOperation(
     {
       ...clientLogContext(client),
@@ -524,9 +529,11 @@ export async function deletePath(path: FilesystemPath, recursive: boolean, clien
       path,
       recursive,
       route: '/fs/delete',
+      signal,
     },
     async () => {
-      const response = await client.fs.delete.post({ path, recursive })
+      const response = await client.fs.delete.post({ path, recursive }, { fetch: { signal } })
+      signal?.throwIfAborted()
 
       if (isConnectivityError(response.error)) throw response.error
       if (response.error) throw createRpcError(response.error)

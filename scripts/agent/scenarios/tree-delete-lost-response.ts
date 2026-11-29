@@ -7,19 +7,28 @@ import type { Scenario } from './index'
 
 export const treeDeleteLostResponse = batchDeleteScenario('drop')
 export const treeDeleteStalledStat = batchDeleteScenario('stall')
+export const treeDeleteStalledReply = batchDeleteScenario('hold-reply')
 
-function batchDeleteScenario(statMode: 'drop' | 'stall'): Scenario {
+function batchDeleteScenario(fault: 'drop' | 'stall' | 'hold-reply'): Scenario {
+  const names = {
+    drop: 'tree-delete-lost-response',
+    stall: 'tree-delete-stalled-stat',
+    'hold-reply': 'tree-delete-stalled-reply',
+  }
   return {
-    name: statMode === 'stall' ? 'tree-delete-stalled-stat' : 'tree-delete-lost-response',
+    name: names[fault],
     description:
-      'Confirm the first permanent delete through a fresh listing when its reply is lost and its stat is unavailable.',
+      fault === 'hold-reply'
+        ? 'Confirm a committed delete and advance the batch while the first POST reply is still held.'
+        : 'Confirm the first permanent delete through a fresh listing when its reply is lost and its stat is unavailable.',
     requiresIsolatedServer: true,
     async run(page, { step }) {
-      const fixture = await committedFixture('tree-delete-lost-response')
+      const fixture = await committedFixture(names[fault])
       const target = 'large.bin'
       const file = path.join(fixture.path, target)
       const statStarted = Promise.withResolvers<void>()
       const releaseStat = Promise.withResolvers<void>()
+      const releaseReply = Promise.withResolvers<void>()
       try {
         await createSparseFile(file)
         await openFixtureWorkspace(page, fixture.path)
@@ -28,14 +37,14 @@ function batchDeleteScenario(statMode: 'drop' | 'stall'): Scenario {
         let droppedPath: string | undefined
         await page.route(/\/fs\/stat\?/, async (route) => {
           const path = new URL(route.request().url()).searchParams.get('path')
-          if (!dropped || path !== droppedPath) return route.continue()
+          if (!dropped || path !== droppedPath || fault === 'hold-reply') return route.continue()
           statDropped = true
           statStarted.resolve()
-          if (statMode === 'stall') await releaseStat.promise
+          if (fault === 'stall') await releaseStat.promise
           await route.abort('connectionreset').catch(() => undefined)
         })
         await page.route(/\/fs\/tree\?/, async (route) => {
-          if (dropped && statMode === 'stall') await statStarted.promise
+          if (dropped && fault === 'stall') await statStarted.promise
           await route.continue().catch(() => undefined)
         })
         await page.route(
@@ -45,7 +54,8 @@ function batchDeleteScenario(statMode: 'drop' | 'stall'): Scenario {
             ok(response.ok(), 'The delete committed before its response was lost')
             droppedPath = route.request().postDataJSON().path
             dropped = true
-            await route.abort('connectionreset')
+            if (fault === 'hold-reply') await releaseReply.promise
+            await route.abort('connectionreset').catch(() => undefined)
           },
           { times: 1 },
         )
@@ -65,7 +75,8 @@ function batchDeleteScenario(statMode: 'drop' | 'stall'): Scenario {
         await row.waitFor({ state: 'hidden' })
         await secondRow.waitFor({ state: 'hidden' })
         ok(dropped, 'The browser dropped the delete response')
-        ok(statDropped, 'The browser dropped the direct filesystem check')
+        if (fault !== 'hold-reply')
+          ok(statDropped, 'The browser dropped the direct filesystem check')
         await rejects(stat(file), { code: 'ENOENT' })
         await rejects(stat(path.join(fixture.path, 'a.txt')), { code: 'ENOENT' })
         ok((await selectors.toast(page, 'Could not reach the server.').count()) === 0)
@@ -73,6 +84,7 @@ function batchDeleteScenario(statMode: 'drop' | 'stall'): Scenario {
       } finally {
         statStarted.resolve()
         releaseStat.resolve()
+        releaseReply.resolve()
         await fixture.release()
       }
     },
