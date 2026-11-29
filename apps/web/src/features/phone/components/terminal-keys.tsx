@@ -10,7 +10,7 @@ import {
   dispatchTerminalHardwareKey,
   TERMINAL_KEYS,
   type TerminalKey,
-} from '@shaulavo/workbench-terminal'
+} from '@shaulavo/workbench/terminal'
 import { PaneBar } from '@workspace/ui/components/pane-bar'
 import { useEffect, useState, type RefObject } from 'react'
 

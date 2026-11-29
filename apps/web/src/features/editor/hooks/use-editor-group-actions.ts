@@ -1,4 +1,4 @@
-import type { ActivationFocusDecision } from '@shaulavo/workbench-core'
+import type { ActivationFocusDecision } from '@shaulavo/workbench/core'
 import { useEditorCommands } from '@/features/editor/hooks/use-editor-commands'
 import { useEditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
 import { documentSourcePath } from '@/lib/documents/utils/capabilities'

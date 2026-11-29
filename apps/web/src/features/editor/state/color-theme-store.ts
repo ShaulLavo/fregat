@@ -1,11 +1,10 @@
-import type { EditorTheme } from '@singapore-editor/core/rendering'
 import {
   editorThemeFromVscodeTheme,
   VSCODE_THEMES,
+  type EditorTheme,
   type VscodeThemeDefinition,
   type VscodeThemeRegistration,
-} from '@singapore-editor/core/shiki'
-import type { ShikiWorkerThemeRegistration } from '@singapore-editor/core/shiki'
+} from '@singapore-editor/core/rendering'
 import { createStore } from 'zustand/vanilla'
 
 import {
@@ -139,27 +138,27 @@ export function activeShikiThemeId(): string {
 }
 
 /**
- * The registration the Shiki worker should use for `themeId`, if it has finished loading.
+ * The registration the highlighter worker should use for `themeId`, if it has finished loading.
  */
 export function getLoadedVscodeThemeRegistration(
   themeId: string,
-): ShikiWorkerThemeRegistration | undefined {
+): VscodeThemeRegistration | undefined {
   const registration = resourceQueryClient.getQueryData(
     themeRegistrationQueryOptions(themeId).queryKey,
   )?.registration
   if (!registration?.name) return undefined
 
-  return registration as ShikiWorkerThemeRegistration
+  return registration
 }
 
 export async function resolveEditorShikiThemeRegistration(
   themeId: string,
-): Promise<ShikiWorkerThemeRegistration> {
+): Promise<VscodeThemeRegistration> {
   await ensureRegistrationLoaded(themeId)
   const registration = getLoadedVscodeThemeRegistration(themeId)
   if (registration) return registration
 
-  throw createClientInvariantError(`Shiki theme registration did not load: ${themeId}`)
+  throw createClientInvariantError(`Code theme registration did not load: ${themeId}`)
 }
 
 export function getResolvedShikiThemeContentHash(themeId: string): string {

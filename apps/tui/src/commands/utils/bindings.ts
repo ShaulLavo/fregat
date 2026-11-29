@@ -9,11 +9,12 @@ import {
 } from '@workspace/client-core/commands/chord'
 import { FOCUS_AREAS, type FocusArea } from '@workspace/client-core/commands/focus'
 import {
-  bindingsForInput,
   compileKeymap,
   createKeyInput,
+  explainKeymap,
   parseHotkey,
   parseKeyContext,
+  type KeymapEntry,
 } from '@shaulavo/hotkeys'
 
 export type TerminalBinding = {
@@ -30,18 +31,19 @@ export type BindingDiagnostic = {
   readonly reason: string
 }
 
+export function terminalBindingEntry(binding: TerminalBinding): KeymapEntry {
+  const shared = {
+    keys: binding.keys,
+    context: terminalBindingContext(binding),
+    source: binding.source,
+  }
+  if (binding.unbind) return { ...shared, unbind: binding.unbind }
+  if (binding.command === null) return { ...shared, command: null }
+  return { ...shared, command: binding.command }
+}
+
 export function commandShortcut(bindings: readonly TerminalBinding[], command: CommandId) {
-  const keymap = compileKeymap(
-    bindings.map((binding) => ({
-      keys: binding.keys,
-      context: terminalBindingContext(binding),
-      source: binding.source,
-      ...('unbind' in binding && binding.unbind
-        ? { unbind: binding.unbind }
-        : { command: binding.command }),
-    })),
-    'linux',
-  )
+  const keymap = compileKeymap(bindings.map(terminalBindingEntry), 'linux')
   const contexts = FOCUS_AREAS.map((area) => [
     parseKeyContext('Workspace'),
     parseKeyContext(terminalBindingContext({ pane: area })),
@@ -59,7 +61,8 @@ export function commandShortcut(bindings: readonly TerminalBinding[], command: C
           })
         })
         return contexts.some(
-          (stack) => bindingsForInput(keymap, inputs, stack).bindings[0]?.index === index,
+          (stack) =>
+            explainKeymap(keymap, inputs, { contextStack: stack }).active[0]?.index === index,
         )
       })
       .map((binding) => binding.keys)
@@ -118,15 +121,7 @@ export function effectiveTerminalBindings(overrides: KeybindingOverrides, kitty 
       ...('unbind' in entry ? { unbind: entry.unbind } : {}),
     })
   }
-  const compiled = compileKeymap(
-    bindings.map((binding) => ({
-      keys: binding.keys,
-      context: terminalBindingContext(binding),
-      source: binding.source,
-      ...(binding.unbind ? { unbind: binding.unbind } : { command: binding.command }),
-    })),
-    'linux',
-  )
+  const compiled = compileKeymap(bindings.map(terminalBindingEntry), 'linux')
   const stacks = FOCUS_AREAS.map((area) => [
     parseKeyContext('Workspace'),
     parseKeyContext(terminalBindingContext({ pane: area })),
@@ -143,7 +138,7 @@ export function effectiveTerminalBindings(overrides: KeybindingOverrides, kitty 
     })
     const winners = new Set<string>()
     for (const stack of stacks) {
-      const selected = bindingsForInput(compiled, inputs, stack).bindings
+      const selected = explainKeymap(compiled, inputs, { contextStack: stack }).active
       if (!selected.some((candidate) => candidate.index === index)) continue
       const winner = selected[0] ? bindings[selected[0].index] : undefined
       if (winner?.source === 'user' && winner.command !== binding.command)

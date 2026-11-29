@@ -1,4 +1,4 @@
-import type { ActivationFocusDecision } from '@shaulavo/workbench-core'
+import type { ActivationFocusDecision } from '@shaulavo/workbench/core'
 import { testTabContent } from '../../../../../test/factories/document-targets'
 import { tabId } from '@/lib/documents/utils/identity'
 import { groupId } from '@/lib/documents/utils/group-types'

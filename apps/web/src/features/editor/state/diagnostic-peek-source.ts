@@ -16,7 +16,7 @@ import type {
 import {
   copyDiagnosticPeekClientRect,
   type DiagnosticPeekClientRect,
-} from '@shaulavo/workbench-editor/lsp'
+} from '@shaulavo/workbench/editor/lsp'
 import {
   diagnosticMessageText,
   diagnosticSeverityLabel,

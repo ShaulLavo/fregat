@@ -1,6 +1,9 @@
 import { createContext } from 'react'
-import type { EditorTheme } from '@singapore-editor/core/rendering'
-import type { VscodeThemeDefinition, VscodeThemeRegistration } from '@singapore-editor/core/shiki'
+import type {
+  EditorTheme,
+  VscodeThemeDefinition,
+  VscodeThemeRegistration,
+} from '@singapore-editor/core/rendering'
 import type { SettingsSubmission } from '@workspace/client-core/settings/intent-store'
 
 export type EditorColorThemeState = {

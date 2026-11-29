@@ -1,4 +1,4 @@
-import type { GitStatusCode } from '@shaulavo/workbench-core'
+import type { GitStatusCode } from '@shaulavo/workbench/core'
 import type { GitFileStatus, GitTreeStatus } from '@workspace/contracts'
 
 import { toTreePath } from '@/lib/path-formatters'

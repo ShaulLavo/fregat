@@ -1,4 +1,4 @@
-import { bindingsForInput, compileKeymap, createKeyInput, parseKeyContext } from '@shaulavo/hotkeys'
+import { compileKeymap, createKeyInput, explainKeymap, parseKeyContext } from '@shaulavo/hotkeys'
 import { expect, test } from '../../../test/fixtures'
 import { binding } from '../../../test/factories/key-binding'
 import { keyBindingResolution, resolvedPlatformKeyBindings } from '@/keymap/active-bindings'
@@ -14,11 +14,9 @@ function selected(
     entries.map(({ entry }) => entry),
     'linux',
   )
-  return bindingsForInput(
-    compiled,
-    [createKeyInput({ key: 'B', modifiers: { ctrl: true } })],
-    context.map(parseKeyContext),
-  ).bindings.map(({ command }) => command)
+  return explainKeymap(compiled, [createKeyInput({ key: 'B', modifiers: { ctrl: true } })], {
+    contextStack: context.map(parseKeyContext),
+  }).active.map(({ command }) => command)
 }
 
 test('ours preserves the pinned translation apart from the approved four document-navigation rows', () => {
@@ -73,28 +71,28 @@ test('generic Editor preset rows exclude widget fields while explicit Find rows 
       createKeyInput({ key: 'Z', modifiers: { ctrl: true } }),
     ])
       expect(
-        bindingsForInput(compiled, [input], stack).bindings.filter(({ command }) =>
+        explainKeymap(compiled, [input], { contextStack: stack }).active.filter(({ command }) =>
           command === null ? false : editorCommandIdFromPlatform(command) !== null,
         ),
       ).toEqual([])
     expect(
-      bindingsForInput(compiled, [createKeyInput({ key: 'Escape' })], stack).bindings.map(
-        (row) => row.command,
-      ),
+      explainKeymap(compiled, [createKeyInput({ key: 'Escape' })], {
+        contextStack: stack,
+      }).active.map((row) => row.command),
     ).toContain('closeFind')
   }
 })
 
 test('Escape in the text closes the completion list, then the signature hint, then find', () => {
   const escape = (preset: 'ours' | 'zed' | 'vscode', editor: string) =>
-    bindingsForInput(
+    explainKeymap(
       compileKeymap(
         defaultPlatformKeyBindings('linux', preset).map(({ entry }) => entry),
         'linux',
       ),
       [createKeyInput({ key: 'Escape' })],
-      ['Workspace', editor].map(parseKeyContext),
-    ).bindings[0]?.command
+      { contextStack: ['Workspace', editor].map(parseKeyContext) },
+    ).active[0]?.command
   for (const preset of ['ours', 'zed', 'vscode'] as const) {
     expect(
       escape(preset, 'Editor writable suggestWidgetVisible parameterHintsVisible findVisible'),
@@ -232,15 +230,15 @@ test('VSCode global session Undo and Redo keep native owners even with empty loc
     const command = shift ? 'workspace.redoSessionAction' : 'workspace.undoSessionAction'
     for (const contexts of [['Workspace'], ['Workspace', 'Chat'], ['Workspace', 'Sidebar', 'Git']])
       expect(
-        bindingsForInput(compiled, [input], contexts.map(parseKeyContext)).bindings.map(
-          ({ command }) => command,
-        ),
+        explainKeymap(compiled, [input], {
+          contextStack: contexts.map(parseKeyContext),
+        }).active.map(({ command }) => command),
       ).toContain(command)
     for (const owner of ['Editor', 'Terminal', 'FileTree'])
       expect(
-        bindingsForInput(compiled, [input], ['Workspace', owner].map(parseKeyContext)).bindings.map(
-          ({ command }) => command,
-        ),
+        explainKeymap(compiled, [input], {
+          contextStack: ['Workspace', owner].map(parseKeyContext),
+        }).active.map(({ command }) => command),
         owner,
       ).not.toContain(command)
   }

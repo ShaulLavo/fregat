@@ -1,10 +1,11 @@
 {
-  "shikiVersion": "4.4.3",
+  "treeSitterLanguagesVersion": "0.2.20",
+  "fregatLanguageCount": 56,
   "canonicalCount": 242,
   "counts": {
     "verified": 0,
-    "partial": 24,
-    "candidate": 218,
+    "partial": 59,
+    "candidate": 183,
     "blocked": 0
   },
   "specialModes": [
@@ -32,7 +33,7 @@
     },
     {
       "id": "actionscript-3",
-      "aliases": ["actionscript", "as3"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -55,7 +56,7 @@
     },
     {
       "id": "ahk",
-      "aliases": ["ahk1"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -145,7 +146,7 @@
     },
     {
       "id": "asciidoc",
-      "aliases": ["adoc"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -203,7 +204,7 @@
     },
     {
       "id": "bat",
-      "aliases": ["batch", "cmd"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -226,7 +227,7 @@
     },
     {
       "id": "berry",
-      "aliases": ["be"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -236,16 +237,18 @@
     },
     {
       "id": "bibtex",
-      "aliases": [],
-      "state": "candidate",
-      "source": {
-        "git": "https://github.com/latex-lsp/tree-sitter-bibtex",
-        "rev": "8d04ed27b3bc7929f14b7df9236797dab9f3fa66"
+      "aliases": ["bib"],
+      "nativeId": "bibtex",
+      "state": "partial",
+      "capabilities": {
+        "highlighting": "partial",
+        "injections": "none",
+        "detection": "verified",
+        "folds": "none"
       },
-      "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
-      "gap": "Parser and query bundle have not passed runtime admission.",
-      "nextAction": "Pin sources, build WASM, check predicates and captures, and add language fixtures.",
-      "capabilities": null
+      "evidence": "Editor: test/admission.test.ts; test/native-coverage.browser.test.ts",
+      "gap": "Curated captures and worker edits pass; full language coverage and folds are not established.",
+      "nextAction": "Broaden expected-category and edit fixtures; verify remaining embedded languages and structural capabilities."
     },
     {
       "id": "bicep",
@@ -262,7 +265,7 @@
     },
     {
       "id": "bird2",
-      "aliases": ["bird"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -285,7 +288,7 @@
     },
     {
       "id": "bsl",
-      "aliases": ["1c"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -323,7 +326,7 @@
     },
     {
       "id": "cadence",
-      "aliases": ["cdc"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -346,7 +349,7 @@
     },
     {
       "id": "chapel",
-      "aliases": ["chpl"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -370,15 +373,17 @@
     {
       "id": "clojure",
       "aliases": ["clj"],
-      "state": "candidate",
-      "source": {
-        "git": "https://github.com/sogaiu/tree-sitter-clojure",
-        "rev": "e43eff80d17cf34852dcd92ca5e6986d23a7040f"
+      "nativeId": "clojure",
+      "state": "partial",
+      "capabilities": {
+        "highlighting": "partial",
+        "injections": "none",
+        "detection": "verified",
+        "folds": "none"
       },
-      "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
-      "gap": "Parser and query bundle have not passed runtime admission.",
-      "nextAction": "Pin sources, build WASM, check predicates and captures, and add language fixtures.",
-      "capabilities": null
+      "evidence": "Editor: test/admission.test.ts; test/native-coverage.browser.test.ts",
+      "gap": "Curated captures and worker edits pass; full language coverage and folds are not established.",
+      "nextAction": "Broaden expected-category and edit fixtures; verify remaining embedded languages and structural capabilities."
     },
     {
       "id": "cmake",
@@ -415,7 +420,7 @@
     },
     {
       "id": "codeql",
-      "aliases": ["ql"],
+      "aliases": [],
       "state": "candidate",
       "source": {
         "git": "https://github.com/tree-sitter/tree-sitter-ql",
@@ -428,7 +433,7 @@
     },
     {
       "id": "coffee",
-      "aliases": ["coffeescript"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -438,7 +443,7 @@
     },
     {
       "id": "common-lisp",
-      "aliases": ["lisp"],
+      "aliases": [],
       "state": "candidate",
       "source": {
         "git": "https://github.com/tree-sitter-grammars/tree-sitter-commonlisp",
@@ -489,7 +494,7 @@
     },
     {
       "id": "csharp",
-      "aliases": ["c#", "cs"],
+      "aliases": ["c-sharp", "cs"],
       "nativeId": "csharp",
       "state": "partial",
       "capabilities": {
@@ -545,7 +550,7 @@
     },
     {
       "id": "cypher",
-      "aliases": ["cql"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -569,15 +574,17 @@
     {
       "id": "dart",
       "aliases": [],
-      "state": "candidate",
-      "source": {
-        "git": "https://github.com/UserNobody14/tree-sitter-dart",
-        "rev": "a9bdfa3db2fbc9b9f12c93450d04a671f33a5102"
+      "nativeId": "dart",
+      "state": "partial",
+      "capabilities": {
+        "highlighting": "partial",
+        "injections": "none",
+        "detection": "verified",
+        "folds": "none"
       },
-      "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
-      "gap": "Parser and query bundle have not passed runtime admission.",
-      "nextAction": "Pin sources, build WASM, check predicates and captures, and add language fixtures.",
-      "capabilities": null
+      "evidence": "Editor: test/admission.test.ts; test/native-coverage.browser.test.ts",
+      "gap": "Curated captures and worker edits pass; full language coverage and folds are not established.",
+      "nextAction": "Broaden expected-category and edit fixtures; verify remaining embedded languages and structural capabilities."
     },
     {
       "id": "dax",
@@ -601,26 +608,33 @@
     },
     {
       "id": "diff",
-      "aliases": [],
-      "state": "candidate",
-      "source": {
-        "git": "https://github.com/the-mikedavis/tree-sitter-diff",
-        "rev": "2520c3f934b3179bb540d23e0ef45f75304b5fed"
+      "aliases": ["patch"],
+      "nativeId": "diff",
+      "state": "partial",
+      "capabilities": {
+        "highlighting": "partial",
+        "injections": "none",
+        "detection": "verified",
+        "folds": "none"
       },
-      "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
-      "gap": "Parser and query bundle have not passed runtime admission.",
-      "nextAction": "Pin sources, build WASM, check predicates and captures, and add language fixtures.",
-      "capabilities": null
+      "evidence": "Editor: test/admission.test.ts; test/native-coverage.browser.test.ts",
+      "gap": "Curated captures and worker edits pass; full language coverage and folds are not established.",
+      "nextAction": "Broaden expected-category and edit fixtures; verify remaining embedded languages and structural capabilities."
     },
     {
       "id": "docker",
-      "aliases": ["dockerfile"],
-      "state": "candidate",
-      "source": null,
-      "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
-      "gap": "No direct canonical match in the pinned Helix grammar inventory.",
-      "nextAction": "Check the Tree-sitter parser registry and verify a matching grammar repository.",
-      "capabilities": null
+      "aliases": ["docker"],
+      "nativeId": "dockerfile",
+      "state": "partial",
+      "capabilities": {
+        "highlighting": "partial",
+        "injections": "none",
+        "detection": "verified",
+        "folds": "none"
+      },
+      "evidence": "Editor: test/admission.test.ts; test/native-coverage.browser.test.ts",
+      "gap": "Curated captures and worker edits pass; full language coverage and folds are not established.",
+      "nextAction": "Broaden expected-category and edit fixtures; verify remaining embedded languages and structural capabilities."
     },
     {
       "id": "dotenv",
@@ -655,15 +669,17 @@
     {
       "id": "elixir",
       "aliases": [],
-      "state": "candidate",
-      "source": {
-        "git": "https://github.com/elixir-lang/tree-sitter-elixir",
-        "rev": "7937d3b4d65fa574163cfa59394515d3c1cf16f4"
+      "nativeId": "elixir",
+      "state": "partial",
+      "capabilities": {
+        "highlighting": "partial",
+        "injections": "none",
+        "detection": "verified",
+        "folds": "none"
       },
-      "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
-      "gap": "Parser and query bundle have not passed runtime admission.",
-      "nextAction": "Pin sources, build WASM, check predicates and captures, and add language fixtures.",
-      "capabilities": null
+      "evidence": "Editor: test/admission.test.ts; test/native-coverage.browser.test.ts",
+      "gap": "Curated captures and worker edits pass; full language coverage and folds are not established.",
+      "nextAction": "Broaden expected-category and edit fixtures; verify remaining embedded languages and structural capabilities."
     },
     {
       "id": "elm",
@@ -680,7 +696,7 @@
     },
     {
       "id": "emacs-lisp",
-      "aliases": ["elisp"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -703,7 +719,7 @@
     },
     {
       "id": "erlang",
-      "aliases": ["erl"],
+      "aliases": [],
       "state": "candidate",
       "source": {
         "git": "https://github.com/the-mikedavis/tree-sitter-erlang",
@@ -742,7 +758,7 @@
     },
     {
       "id": "fluent",
-      "aliases": ["ftl"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -752,7 +768,7 @@
     },
     {
       "id": "fortran-fixed-form",
-      "aliases": ["f", "for", "f77"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -762,7 +778,7 @@
     },
     {
       "id": "fortran-free-form",
-      "aliases": ["f90", "f95", "f03", "f08", "f18"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -773,20 +789,21 @@
     {
       "id": "fsharp",
       "aliases": ["f#", "fs"],
-      "state": "candidate",
-      "source": {
-        "git": "https://github.com/ionide/tree-sitter-fsharp",
-        "rev": "cfc12456941da47b64b7a3994f8dccdc9fe7d2c9",
-        "subpath": "fsharp"
+      "nativeId": "fsharp",
+      "state": "partial",
+      "capabilities": {
+        "highlighting": "partial",
+        "injections": "none",
+        "detection": "verified",
+        "folds": "none"
       },
-      "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
-      "gap": "Parser and query bundle have not passed runtime admission.",
-      "nextAction": "Pin sources, build WASM, check predicates and captures, and add language fixtures.",
-      "capabilities": null
+      "evidence": "Editor: test/admission.test.ts; test/native-coverage.browser.test.ts",
+      "gap": "Curated captures and worker edits pass; full language coverage and folds are not established.",
+      "nextAction": "Broaden expected-category and edit fixtures; verify remaining embedded languages and structural capabilities."
     },
     {
       "id": "gdresource",
-      "aliases": ["tscn", "tres"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -796,7 +813,7 @@
     },
     {
       "id": "gdscript",
-      "aliases": ["gd"],
+      "aliases": [],
       "state": "candidate",
       "source": {
         "git": "https://github.com/PrestonKnopp/tree-sitter-gdscript",
@@ -869,19 +886,21 @@
     {
       "id": "gleam",
       "aliases": [],
-      "state": "candidate",
-      "source": {
-        "git": "https://github.com/gleam-lang/tree-sitter-gleam",
-        "rev": "c610c282ef73f830d80c1f0999dce8e83f024ef5"
+      "nativeId": "gleam",
+      "state": "partial",
+      "capabilities": {
+        "highlighting": "partial",
+        "injections": "none",
+        "detection": "verified",
+        "folds": "none"
       },
-      "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
-      "gap": "Parser and query bundle have not passed runtime admission.",
-      "nextAction": "Pin sources, build WASM, check predicates and captures, and add language fixtures.",
-      "capabilities": null
+      "evidence": "Editor: test/admission.test.ts; test/native-coverage.browser.test.ts",
+      "gap": "Curated captures and worker edits pass; full language coverage and folds are not established.",
+      "nextAction": "Broaden expected-category and edit fixtures; verify remaining embedded languages and structural capabilities."
     },
     {
       "id": "glimmer-js",
-      "aliases": ["gjs"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -891,7 +910,7 @@
     },
     {
       "id": "glimmer-ts",
-      "aliases": ["gts"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -940,7 +959,7 @@
     },
     {
       "id": "go",
-      "aliases": [],
+      "aliases": ["golang"],
       "nativeId": "go",
       "state": "partial",
       "capabilities": {
@@ -956,15 +975,17 @@
     {
       "id": "graphql",
       "aliases": ["gql"],
-      "state": "candidate",
-      "source": {
-        "git": "https://github.com/bkegley/tree-sitter-graphql",
-        "rev": "5e66e961eee421786bdda8495ed1db045e06b5fe"
+      "nativeId": "graphql",
+      "state": "partial",
+      "capabilities": {
+        "highlighting": "partial",
+        "injections": "none",
+        "detection": "verified",
+        "folds": "none"
       },
-      "evidence": "tree-sitter-graphql@1.0.0",
-      "gap": "No WASM artifact or highlight query in the package.",
-      "nextAction": "Build pinned grammar and source a compatible query bundle.",
-      "capabilities": null
+      "evidence": "Editor: test/admission.test.ts; test/native-coverage.browser.test.ts",
+      "gap": "Curated captures and worker edits pass; full language coverage and folds are not established.",
+      "nextAction": "Broaden expected-category and edit fixtures; verify remaining embedded languages and structural capabilities."
     },
     {
       "id": "groovy",
@@ -1001,7 +1022,7 @@
     },
     {
       "id": "handlebars",
-      "aliases": ["hbs"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -1012,15 +1033,17 @@
     {
       "id": "haskell",
       "aliases": ["hs"],
-      "state": "candidate",
-      "source": {
-        "git": "https://github.com/tree-sitter/tree-sitter-haskell",
-        "rev": "0975ef72fc3c47b530309ca93937d7d143523628"
+      "nativeId": "haskell",
+      "state": "partial",
+      "capabilities": {
+        "highlighting": "partial",
+        "injections": "none",
+        "detection": "verified",
+        "folds": "none"
       },
-      "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
-      "gap": "Parser and query bundle have not passed runtime admission.",
-      "nextAction": "Pin sources, build WASM, check predicates and captures, and add language fixtures.",
-      "capabilities": null
+      "evidence": "Editor: test/admission.test.ts; test/native-coverage.browser.test.ts",
+      "gap": "Curated captures and worker edits pass; full language coverage and folds are not established.",
+      "nextAction": "Broaden expected-category and edit fixtures; verify remaining embedded languages and structural capabilities."
     },
     {
       "id": "haxe",
@@ -1037,16 +1060,18 @@
     },
     {
       "id": "hcl",
-      "aliases": [],
-      "state": "candidate",
-      "source": {
-        "git": "https://github.com/tree-sitter-grammars/tree-sitter-hcl",
-        "rev": "64ad62785d442eb4d45df3a1764962dafd5bc98b"
+      "aliases": ["hcl", "tf", "tfvars"],
+      "nativeId": "terraform",
+      "state": "partial",
+      "capabilities": {
+        "highlighting": "partial",
+        "injections": "none",
+        "detection": "verified",
+        "folds": "none"
       },
-      "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
-      "gap": "Parser and query bundle have not passed runtime admission.",
-      "nextAction": "Pin sources, build WASM, check predicates and captures, and add language fixtures.",
-      "capabilities": null
+      "evidence": "Editor: test/admission.test.ts; test/native-coverage.browser.test.ts",
+      "gap": "Curated captures and worker edits pass; full language coverage and folds are not established.",
+      "nextAction": "Broaden expected-category and edit fixtures; verify remaining embedded languages and structural capabilities."
     },
     {
       "id": "hjson",
@@ -1152,15 +1177,17 @@
     {
       "id": "ini",
       "aliases": ["properties"],
-      "state": "candidate",
-      "source": {
-        "git": "https://github.com/justinmk/tree-sitter-ini",
-        "rev": "e4018b5176132b4f3c5d6e61cea383f42288d0f5"
+      "nativeId": "ini",
+      "state": "partial",
+      "capabilities": {
+        "highlighting": "partial",
+        "injections": "none",
+        "detection": "verified",
+        "folds": "none"
       },
-      "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
-      "gap": "Parser and query bundle have not passed runtime admission.",
-      "nextAction": "Pin sources, build WASM, check predicates and captures, and add language fixtures.",
-      "capabilities": null
+      "evidence": "Editor: test/admission.test.ts; test/native-coverage.browser.test.ts",
+      "gap": "Curated captures and worker edits pass; full language coverage and folds are not established.",
+      "nextAction": "Broaden expected-category and edit fixtures; verify remaining embedded languages and structural capabilities."
     },
     {
       "id": "java",
@@ -1179,7 +1206,7 @@
     },
     {
       "id": "javascript",
-      "aliases": ["js", "cjs", "mjs"],
+      "aliases": ["javascriptreact", "js", "jsx", "node"],
       "nativeId": "javascript",
       "state": "partial",
       "capabilities": {
@@ -1232,29 +1259,33 @@
     },
     {
       "id": "json5",
-      "aliases": [],
-      "state": "candidate",
-      "source": {
-        "git": "https://github.com/Joakker/tree-sitter-json5",
-        "rev": "248b8564567087d7866be76569b182f6dd7e14e9"
+      "aliases": ["json5"],
+      "nativeId": "jsonc",
+      "state": "partial",
+      "capabilities": {
+        "highlighting": "partial",
+        "injections": "none",
+        "detection": "verified",
+        "folds": "none"
       },
-      "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
-      "gap": "Parser and query bundle have not passed runtime admission.",
-      "nextAction": "Pin sources, build WASM, check predicates and captures, and add language fixtures.",
-      "capabilities": null
+      "evidence": "Editor: test/admission.test.ts; test/native-coverage.browser.test.ts",
+      "gap": "Curated captures and worker edits pass; full language coverage and folds are not established.",
+      "nextAction": "Broaden expected-category and edit fixtures; verify remaining embedded languages and structural capabilities."
     },
     {
       "id": "jsonc",
-      "aliases": [],
-      "state": "candidate",
-      "source": {
-        "git": "https://github.com/tree-sitter/tree-sitter-json",
-        "rev": "001c28d7a29832b06b0e831ec77845553c89b56d"
+      "aliases": ["json5"],
+      "nativeId": "jsonc",
+      "state": "partial",
+      "capabilities": {
+        "highlighting": "partial",
+        "injections": "none",
+        "detection": "verified",
+        "folds": "none"
       },
-      "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
-      "gap": "Parser and query bundle have not passed runtime admission.",
-      "nextAction": "Pin sources, build WASM, check predicates and captures, and add language fixtures.",
-      "capabilities": null
+      "evidence": "Editor: test/admission.test.ts; test/native-coverage.browser.test.ts",
+      "gap": "Curated captures and worker edits pass; full language coverage and folds are not established.",
+      "nextAction": "Broaden expected-category and edit fixtures; verify remaining embedded languages and structural capabilities."
     },
     {
       "id": "jsonl",
@@ -1281,7 +1312,7 @@
     },
     {
       "id": "jssm",
-      "aliases": ["fsl"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -1291,7 +1322,7 @@
     },
     {
       "id": "jsx",
-      "aliases": [],
+      "aliases": ["javascriptreact", "js", "jsx", "node"],
       "nativeId": "javascript",
       "state": "partial",
       "capabilities": {
@@ -1307,19 +1338,21 @@
     {
       "id": "julia",
       "aliases": ["jl"],
-      "state": "candidate",
-      "source": {
-        "git": "https://github.com/tree-sitter/tree-sitter-julia",
-        "rev": "e0f9dcd180fdcfcfa8d79a3531e11d99e79321d3"
+      "nativeId": "julia",
+      "state": "partial",
+      "capabilities": {
+        "highlighting": "partial",
+        "injections": "none",
+        "detection": "verified",
+        "folds": "none"
       },
-      "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
-      "gap": "Parser and query bundle have not passed runtime admission.",
-      "nextAction": "Pin sources, build WASM, check predicates and captures, and add language fixtures.",
-      "capabilities": null
+      "evidence": "Editor: test/admission.test.ts; test/native-coverage.browser.test.ts",
+      "gap": "Curated captures and worker edits pass; full language coverage and folds are not established.",
+      "nextAction": "Broaden expected-category and edit fixtures; verify remaining embedded languages and structural capabilities."
     },
     {
       "id": "just",
-      "aliases": ["justfile"],
+      "aliases": [],
       "state": "candidate",
       "source": {
         "git": "https://github.com/poliorcetics/tree-sitter-just",
@@ -1346,19 +1379,21 @@
     {
       "id": "kotlin",
       "aliases": ["kt", "kts"],
-      "state": "candidate",
-      "source": {
-        "git": "https://github.com/fwcd/tree-sitter-kotlin",
-        "rev": "f66d2908542e93c0204c6c241f794afe4e9cd5d1"
+      "nativeId": "kotlin",
+      "state": "partial",
+      "capabilities": {
+        "highlighting": "partial",
+        "injections": "none",
+        "detection": "verified",
+        "folds": "none"
       },
-      "evidence": "tree-sitter-kotlin@0.3.8/queries/highlights.scm",
-      "gap": "Uses lua-match? predicates; runtime has no Lua pattern evaluator.",
-      "nextAction": "Adapt Lua patterns with equivalence fixtures before admission.",
-      "capabilities": null
+      "evidence": "Editor: test/admission.test.ts; test/native-coverage.browser.test.ts",
+      "gap": "Curated captures and worker edits pass; full language coverage and folds are not established.",
+      "nextAction": "Broaden expected-category and edit fixtures; verify remaining embedded languages and structural capabilities."
     },
     {
       "id": "kusto",
-      "aliases": ["kql"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -1368,20 +1403,22 @@
     },
     {
       "id": "latex",
-      "aliases": [],
-      "state": "candidate",
-      "source": {
-        "git": "https://github.com/latex-lsp/tree-sitter-latex",
-        "rev": "8c75e93cd08ccb7ce1ccab22c1fbd6360e3bcea6"
+      "aliases": ["tex"],
+      "nativeId": "latex",
+      "state": "partial",
+      "capabilities": {
+        "highlighting": "partial",
+        "injections": "none",
+        "detection": "verified",
+        "folds": "none"
       },
-      "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
-      "gap": "Parser and query bundle have not passed runtime admission.",
-      "nextAction": "Pin sources, build WASM, check predicates and captures, and add language fixtures.",
-      "capabilities": null
+      "evidence": "Editor: test/admission.test.ts; test/native-coverage.browser.test.ts",
+      "gap": "Curated captures and worker edits pass; full language coverage and folds are not established.",
+      "nextAction": "Broaden expected-category and edit fixtures; verify remaining embedded languages and structural capabilities."
     },
     {
       "id": "lean",
-      "aliases": ["lean4"],
+      "aliases": [],
       "state": "candidate",
       "source": {
         "git": "https://github.com/Julian/tree-sitter-lean",
@@ -1481,20 +1518,22 @@
     },
     {
       "id": "make",
-      "aliases": ["makefile"],
-      "state": "candidate",
-      "source": {
-        "git": "https://github.com/alemuller/tree-sitter-make",
-        "rev": "a4b9187417d6be349ee5fd4b6e77b4172c6827dd"
+      "aliases": ["make"],
+      "nativeId": "makefile",
+      "state": "partial",
+      "capabilities": {
+        "highlighting": "partial",
+        "injections": "none",
+        "detection": "verified",
+        "folds": "none"
       },
-      "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
-      "gap": "Parser and query bundle have not passed runtime admission.",
-      "nextAction": "Pin sources, build WASM, check predicates and captures, and add language fixtures.",
-      "capabilities": null
+      "evidence": "Editor: test/admission.test.ts; test/native-coverage.browser.test.ts",
+      "gap": "Curated captures and worker edits pass; full language coverage and folds are not established.",
+      "nextAction": "Broaden expected-category and edit fixtures; verify remaining embedded languages and structural capabilities."
     },
     {
       "id": "markdown",
-      "aliases": ["md"],
+      "aliases": ["md", "gfm"],
       "nativeId": "markdown",
       "state": "partial",
       "capabilities": {
@@ -1557,7 +1596,7 @@
     },
     {
       "id": "mermaid",
-      "aliases": ["mmd"],
+      "aliases": [],
       "state": "candidate",
       "source": {
         "git": "https://github.com/monaqa/tree-sitter-mermaid",
@@ -1570,7 +1609,7 @@
     },
     {
       "id": "mipsasm",
-      "aliases": ["mips"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -1593,7 +1632,7 @@
     },
     {
       "id": "moonbit",
-      "aliases": ["mbt", "mbti"],
+      "aliases": [],
       "state": "candidate",
       "source": {
         "git": "https://github.com/moonbitlang/tree-sitter-moonbit",
@@ -1619,7 +1658,7 @@
     },
     {
       "id": "narrat",
-      "aliases": ["nar"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -1629,7 +1668,7 @@
     },
     {
       "id": "nextflow",
-      "aliases": ["nf"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -1676,15 +1715,17 @@
     {
       "id": "nix",
       "aliases": [],
-      "state": "candidate",
-      "source": {
-        "git": "https://github.com/numtide/tree-sitter-nix",
-        "rev": "70f34e95e30b7ebcc40815d4385d68576c4a15cd"
+      "nativeId": "nix",
+      "state": "partial",
+      "capabilities": {
+        "highlighting": "partial",
+        "injections": "none",
+        "detection": "verified",
+        "folds": "none"
       },
-      "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
-      "gap": "Parser and query bundle have not passed runtime admission.",
-      "nextAction": "Pin sources, build WASM, check predicates and captures, and add language fixtures.",
-      "capabilities": null
+      "evidence": "Editor: test/admission.test.ts; test/native-coverage.browser.test.ts",
+      "gap": "Curated captures and worker edits pass; full language coverage and folds are not established.",
+      "nextAction": "Broaden expected-category and edit fixtures; verify remaining embedded languages and structural capabilities."
     },
     {
       "id": "nsis",
@@ -1698,7 +1739,7 @@
     },
     {
       "id": "nushell",
-      "aliases": ["nu"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -1709,36 +1750,47 @@
     {
       "id": "objective-c",
       "aliases": ["objc"],
-      "state": "candidate",
-      "source": null,
-      "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
-      "gap": "No direct canonical match in the pinned Helix grammar inventory.",
-      "nextAction": "Check the Tree-sitter parser registry and verify a matching grammar repository.",
-      "capabilities": null
+      "nativeId": "objective-c",
+      "state": "partial",
+      "capabilities": {
+        "highlighting": "partial",
+        "injections": "none",
+        "detection": "verified",
+        "folds": "none"
+      },
+      "evidence": "Editor: test/admission.test.ts; test/native-coverage.browser.test.ts",
+      "gap": "Curated captures and worker edits pass; full language coverage and folds are not established.",
+      "nextAction": "Broaden expected-category and edit fixtures; verify remaining embedded languages and structural capabilities."
     },
     {
       "id": "objective-cpp",
-      "aliases": [],
-      "state": "candidate",
-      "source": null,
-      "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
-      "gap": "No direct canonical match in the pinned Helix grammar inventory.",
-      "nextAction": "Check the Tree-sitter parser registry and verify a matching grammar repository.",
-      "capabilities": null
+      "aliases": ["objcpp"],
+      "nativeId": "objective-cpp",
+      "state": "partial",
+      "capabilities": {
+        "highlighting": "partial",
+        "injections": "none",
+        "detection": "verified",
+        "folds": "none"
+      },
+      "evidence": "Editor: test/admission.test.ts; test/native-coverage.browser.test.ts",
+      "gap": "Curated captures and worker edits pass; full language coverage and folds are not established.",
+      "nextAction": "Broaden expected-category and edit fixtures; verify remaining embedded languages and structural capabilities."
     },
     {
       "id": "ocaml",
       "aliases": [],
-      "state": "candidate",
-      "source": {
-        "git": "https://github.com/tree-sitter/tree-sitter-ocaml",
-        "rev": "59e2b9f63526db8b95cf59dde6b2402ec2e48b52",
-        "subpath": "grammars/ocaml"
+      "nativeId": "ocaml",
+      "state": "partial",
+      "capabilities": {
+        "highlighting": "partial",
+        "injections": "none",
+        "detection": "verified",
+        "folds": "none"
       },
-      "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
-      "gap": "Parser and query bundle have not passed runtime admission.",
-      "nextAction": "Pin sources, build WASM, check predicates and captures, and add language fixtures.",
-      "capabilities": null
+      "evidence": "Editor: test/admission.test.ts; test/native-coverage.browser.test.ts",
+      "gap": "Curated captures and worker edits pass; full language coverage and folds are not established.",
+      "nextAction": "Broaden expected-category and edit fixtures; verify remaining embedded languages and structural capabilities."
     },
     {
       "id": "odin",
@@ -1755,7 +1807,7 @@
     },
     {
       "id": "openscad",
-      "aliases": ["scad"],
+      "aliases": [],
       "state": "candidate",
       "source": {
         "git": "https://github.com/openscad/tree-sitter-openscad",
@@ -1845,7 +1897,7 @@
     },
     {
       "id": "po",
-      "aliases": ["pot", "potx"],
+      "aliases": [],
       "state": "candidate",
       "source": {
         "git": "https://github.com/erasin/tree-sitter-po",
@@ -1889,28 +1941,32 @@
     {
       "id": "powershell",
       "aliases": ["ps", "ps1", "pwsh"],
-      "state": "candidate",
-      "source": {
-        "git": "https://github.com/airbus-cert/tree-sitter-powershell",
-        "rev": "c9316be0faca5d5b9fd3b57350de650755f42dc0"
+      "nativeId": "powershell",
+      "state": "partial",
+      "capabilities": {
+        "highlighting": "partial",
+        "injections": "none",
+        "detection": "verified",
+        "folds": "none"
       },
-      "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
-      "gap": "Parser and query bundle have not passed runtime admission.",
-      "nextAction": "Pin sources, build WASM, check predicates and captures, and add language fixtures.",
-      "capabilities": null
+      "evidence": "Editor: test/admission.test.ts; test/native-coverage.browser.test.ts",
+      "gap": "Curated captures and worker edits pass; full language coverage and folds are not established.",
+      "nextAction": "Broaden expected-category and edit fixtures; verify remaining embedded languages and structural capabilities."
     },
     {
       "id": "prisma",
       "aliases": [],
-      "state": "candidate",
-      "source": {
-        "git": "https://github.com/victorhqc/tree-sitter-prisma",
-        "rev": "eca2596a355b1a9952b4f80f8f9caed300a272b5"
+      "nativeId": "prisma",
+      "state": "partial",
+      "capabilities": {
+        "highlighting": "partial",
+        "injections": "none",
+        "detection": "verified",
+        "folds": "none"
       },
-      "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
-      "gap": "Parser and query bundle have not passed runtime admission.",
-      "nextAction": "Pin sources, build WASM, check predicates and captures, and add language fixtures.",
-      "capabilities": null
+      "evidence": "Editor: test/admission.test.ts; test/native-coverage.browser.test.ts",
+      "gap": "Curated captures and worker edits pass; full language coverage and folds are not established.",
+      "nextAction": "Broaden expected-category and edit fixtures; verify remaining embedded languages and structural capabilities."
     },
     {
       "id": "prolog",
@@ -1928,7 +1984,7 @@
     },
     {
       "id": "proto",
-      "aliases": ["protobuf"],
+      "aliases": [],
       "state": "candidate",
       "source": {
         "git": "https://github.com/sdoerner/tree-sitter-proto",
@@ -1941,7 +1997,7 @@
     },
     {
       "id": "pug",
-      "aliases": ["jade"],
+      "aliases": [],
       "state": "candidate",
       "source": {
         "git": "https://github.com/zealot128/tree-sitter-pug",
@@ -2029,15 +2085,17 @@
     {
       "id": "r",
       "aliases": [],
-      "state": "candidate",
-      "source": {
-        "git": "https://github.com/r-lib/tree-sitter-r",
-        "rev": "0e6ef7741712c09dc3ee6e81c42e919820cc65ef"
+      "nativeId": "r",
+      "state": "partial",
+      "capabilities": {
+        "highlighting": "partial",
+        "injections": "none",
+        "detection": "verified",
+        "folds": "none"
       },
-      "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
-      "gap": "Parser and query bundle have not passed runtime admission.",
-      "nextAction": "Pin sources, build WASM, check predicates and captures, and add language fixtures.",
-      "capabilities": null
+      "evidence": "Editor: test/admission.test.ts; test/native-coverage.browser.test.ts",
+      "gap": "Curated captures and worker edits pass; full language coverage and folds are not established.",
+      "nextAction": "Broaden expected-category and edit fixtures; verify remaining embedded languages and structural capabilities."
     },
     {
       "id": "racket",
@@ -2054,7 +2112,7 @@
     },
     {
       "id": "raku",
-      "aliases": ["perl6"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -2074,7 +2132,7 @@
     },
     {
       "id": "rbs",
-      "aliases": ["ruby-signature"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -2094,7 +2152,7 @@
     },
     {
       "id": "regexp",
-      "aliases": ["regex"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -2161,15 +2219,17 @@
     {
       "id": "ruby",
       "aliases": ["rb"],
-      "state": "candidate",
-      "source": {
-        "git": "https://github.com/tree-sitter/tree-sitter-ruby",
-        "rev": "ad907a69da0c8a4f7a943a7fe012712208da6dee"
+      "nativeId": "ruby",
+      "state": "partial",
+      "capabilities": {
+        "highlighting": "partial",
+        "injections": "none",
+        "detection": "verified",
+        "folds": "none"
       },
-      "evidence": "tree-sitter-ruby@0.23.1/queries/highlights.scm",
-      "gap": "Uses is-not? local; runtime does not evaluate lexical locals.",
-      "nextAction": "Implement scoped locals before admitting these queries.",
-      "capabilities": null
+      "evidence": "Editor: test/admission.test.ts; test/native-coverage.browser.test.ts",
+      "gap": "Curated captures and worker edits pass; full language coverage and folds are not established.",
+      "nextAction": "Broaden expected-category and edit fixtures; verify remaining embedded languages and structural capabilities."
     },
     {
       "id": "rust",
@@ -2209,15 +2269,17 @@
     {
       "id": "scala",
       "aliases": [],
-      "state": "candidate",
-      "source": {
-        "git": "https://github.com/tree-sitter/tree-sitter-scala",
-        "rev": "4d081d98670ff6e98ca42c085294fc75eec15e1d"
+      "nativeId": "scala",
+      "state": "partial",
+      "capabilities": {
+        "highlighting": "partial",
+        "injections": "none",
+        "detection": "verified",
+        "folds": "none"
       },
-      "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
-      "gap": "Parser and query bundle have not passed runtime admission.",
-      "nextAction": "Pin sources, build WASM, check predicates and captures, and add language fixtures.",
-      "capabilities": null
+      "evidence": "Editor: test/admission.test.ts; test/native-coverage.browser.test.ts",
+      "gap": "Curated captures and worker edits pass; full language coverage and folds are not established.",
+      "nextAction": "Broaden expected-category and edit fixtures; verify remaining embedded languages and structural capabilities."
     },
     {
       "id": "scheme",
@@ -2235,19 +2297,21 @@
     {
       "id": "scss",
       "aliases": [],
-      "state": "candidate",
-      "source": {
-        "git": "https://github.com/serenadeai/tree-sitter-scss",
-        "rev": "c478c6868648eff49eb04a4df90d703dc45b312a"
+      "nativeId": "scss",
+      "state": "partial",
+      "capabilities": {
+        "highlighting": "partial",
+        "injections": "none",
+        "detection": "verified",
+        "folds": "none"
       },
-      "evidence": "tree-sitter-scss@1.0.0",
-      "gap": "No WASM artifact; query requires CSS inheritance and capture adaptation.",
-      "nextAction": "Build pinned source and compose CSS queries with SCSS fixtures.",
-      "capabilities": null
+      "evidence": "Editor: test/admission.test.ts; test/native-coverage.browser.test.ts",
+      "gap": "Curated captures and worker edits pass; full language coverage and folds are not established.",
+      "nextAction": "Broaden expected-category and edit fixtures; verify remaining embedded languages and structural capabilities."
     },
     {
       "id": "sdbl",
-      "aliases": ["1c-query"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -2257,7 +2321,7 @@
     },
     {
       "id": "shaderlab",
-      "aliases": ["shader"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -2267,7 +2331,7 @@
     },
     {
       "id": "shellscript",
-      "aliases": ["bash", "sh", "shell", "zsh"],
+      "aliases": ["bash", "sh", "zsh"],
       "nativeId": "shellscript",
       "state": "partial",
       "capabilities": {
@@ -2282,7 +2346,7 @@
     },
     {
       "id": "shellsession",
-      "aliases": ["console"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -2328,7 +2392,7 @@
     },
     {
       "id": "soy",
-      "aliases": ["closure-templates"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -2348,7 +2412,7 @@
     },
     {
       "id": "splunk",
-      "aliases": ["spl"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -2393,7 +2457,7 @@
     },
     {
       "id": "stylus",
-      "aliases": ["styl"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -2403,7 +2467,7 @@
     },
     {
       "id": "surrealql",
-      "aliases": ["surql"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -2429,15 +2493,17 @@
     {
       "id": "swift",
       "aliases": [],
-      "state": "candidate",
-      "source": {
-        "git": "https://github.com/alex-pinkus/tree-sitter-swift",
-        "rev": "7b7909f2f6b9414be0958275f4c8e5d69c3bca43"
+      "nativeId": "swift",
+      "state": "partial",
+      "capabilities": {
+        "highlighting": "partial",
+        "injections": "none",
+        "detection": "verified",
+        "folds": "none"
       },
-      "evidence": "tree-sitter-swift@0.7.1",
-      "gap": "Package does not ship WASM; parser build and query adaptation remain untested.",
-      "nextAction": "Compile the pinned parser and test Swift interpolation and raw strings.",
-      "capabilities": null
+      "evidence": "Editor: test/admission.test.ts; test/native-coverage.browser.test.ts",
+      "gap": "Curated captures and worker edits pass; full language coverage and folds are not established.",
+      "nextAction": "Broaden expected-category and edit fixtures; verify remaining embedded languages and structural capabilities."
     },
     {
       "id": "system-verilog",
@@ -2464,7 +2530,7 @@
     },
     {
       "id": "talonscript",
-      "aliases": ["talon"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -2510,23 +2576,33 @@
     },
     {
       "id": "terraform",
-      "aliases": ["tf", "tfvars"],
-      "state": "candidate",
-      "source": null,
-      "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
-      "gap": "No direct canonical match in the pinned Helix grammar inventory.",
-      "nextAction": "Check the Tree-sitter parser registry and verify a matching grammar repository.",
-      "capabilities": null
+      "aliases": ["hcl", "tf", "tfvars"],
+      "nativeId": "terraform",
+      "state": "partial",
+      "capabilities": {
+        "highlighting": "partial",
+        "injections": "none",
+        "detection": "verified",
+        "folds": "none"
+      },
+      "evidence": "Editor: test/admission.test.ts; test/native-coverage.browser.test.ts",
+      "gap": "Curated captures and worker edits pass; full language coverage and folds are not established.",
+      "nextAction": "Broaden expected-category and edit fixtures; verify remaining embedded languages and structural capabilities."
     },
     {
       "id": "tex",
-      "aliases": [],
-      "state": "candidate",
-      "source": null,
-      "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
-      "gap": "No direct canonical match in the pinned Helix grammar inventory.",
-      "nextAction": "Check the Tree-sitter parser registry and verify a matching grammar repository.",
-      "capabilities": null
+      "aliases": ["tex"],
+      "nativeId": "latex",
+      "state": "partial",
+      "capabilities": {
+        "highlighting": "partial",
+        "injections": "none",
+        "detection": "verified",
+        "folds": "none"
+      },
+      "evidence": "Editor: test/admission.test.ts; test/native-coverage.browser.test.ts",
+      "gap": "Curated captures and worker edits pass; full language coverage and folds are not established.",
+      "nextAction": "Broaden expected-category and edit fixtures; verify remaining embedded languages and structural capabilities."
     },
     {
       "id": "toml",
@@ -2545,7 +2621,7 @@
     },
     {
       "id": "ts-tags",
-      "aliases": ["lit"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -2565,7 +2641,7 @@
     },
     {
       "id": "tsx",
-      "aliases": [],
+      "aliases": ["typescriptreact"],
       "nativeId": "tsx",
       "state": "partial",
       "capabilities": {
@@ -2603,7 +2679,7 @@
     },
     {
       "id": "typescript",
-      "aliases": ["ts", "cts", "mts"],
+      "aliases": ["ts"],
       "nativeId": "typescript",
       "state": "partial",
       "capabilities": {
@@ -2618,7 +2694,7 @@
     },
     {
       "id": "typespec",
-      "aliases": ["tsp"],
+      "aliases": [],
       "state": "candidate",
       "source": {
         "git": "https://github.com/happenslol/tree-sitter-typespec",
@@ -2632,15 +2708,17 @@
     {
       "id": "typst",
       "aliases": ["typ"],
-      "state": "candidate",
-      "source": {
-        "git": "https://github.com/uben0/tree-sitter-typst",
-        "rev": "13863ddcbaa7b68ee6221cea2e3143415e64aea4"
+      "nativeId": "typst",
+      "state": "partial",
+      "capabilities": {
+        "highlighting": "partial",
+        "injections": "none",
+        "detection": "verified",
+        "folds": "none"
       },
-      "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
-      "gap": "Parser and query bundle have not passed runtime admission.",
-      "nextAction": "Pin sources, build WASM, check predicates and captures, and add language fixtures.",
-      "capabilities": null
+      "evidence": "Editor: test/admission.test.ts; test/native-coverage.browser.test.ts",
+      "gap": "Curated captures and worker edits pass; full language coverage and folds are not established.",
+      "nextAction": "Broaden expected-category and edit fixtures; verify remaining embedded languages and structural capabilities."
     },
     {
       "id": "v",
@@ -2707,7 +2785,7 @@
     },
     {
       "id": "viml",
-      "aliases": ["vim", "vimscript"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -2718,15 +2796,17 @@
     {
       "id": "vue",
       "aliases": [],
-      "state": "candidate",
-      "source": {
-        "git": "https://github.com/ikatyang/tree-sitter-vue",
-        "rev": "91fe2754796cd8fba5f229505a23fa08f3546c06"
+      "nativeId": "vue",
+      "state": "partial",
+      "capabilities": {
+        "highlighting": "partial",
+        "injections": "partial",
+        "detection": "verified",
+        "folds": "none"
       },
-      "evidence": "tree-sitter-vue@0.2.1",
-      "gap": "Package has neither WASM nor queries.",
-      "nextAction": "Build a pinned parser and admit a maintained query bundle.",
-      "capabilities": null
+      "evidence": "Editor: test/admission.test.ts; test/native-coverage.browser.test.ts",
+      "gap": "Curated captures and worker edits pass; full language coverage and folds are not established.",
+      "nextAction": "Broaden expected-category and edit fixtures; verify remaining embedded languages and structural capabilities."
     },
     {
       "id": "vue-html",
@@ -2750,7 +2830,7 @@
     },
     {
       "id": "vyper",
-      "aliases": ["vy"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -2770,7 +2850,7 @@
     },
     {
       "id": "wenyan",
-      "aliases": ["文言"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -2793,7 +2873,7 @@
     },
     {
       "id": "wikitext",
-      "aliases": ["mediawiki", "wiki"],
+      "aliases": [],
       "state": "candidate",
       "source": {
         "git": "https://github.com/santhoshtr/tree-sitter-wikitext",
@@ -2819,7 +2899,7 @@
     },
     {
       "id": "wolfram",
-      "aliases": ["wl"],
+      "aliases": [],
       "state": "candidate",
       "source": null,
       "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
@@ -2830,15 +2910,17 @@
     {
       "id": "xml",
       "aliases": [],
-      "state": "candidate",
-      "source": {
-        "git": "https://github.com/RenjiSann/tree-sitter-xml",
-        "rev": "48a7c2b6fb9d515577e115e6788937e837815651"
+      "nativeId": "xml",
+      "state": "partial",
+      "capabilities": {
+        "highlighting": "partial",
+        "injections": "none",
+        "detection": "verified",
+        "folds": "none"
       },
-      "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
-      "gap": "Parser and query bundle have not passed runtime admission.",
-      "nextAction": "Pin sources, build WASM, check predicates and captures, and add language fixtures.",
-      "capabilities": null
+      "evidence": "Editor: test/admission.test.ts; test/native-coverage.browser.test.ts",
+      "gap": "Curated captures and worker edits pass; full language coverage and folds are not established.",
+      "nextAction": "Broaden expected-category and edit fixtures; verify remaining embedded languages and structural capabilities."
     },
     {
       "id": "xsl",
@@ -2877,16 +2959,18 @@
     },
     {
       "id": "zig",
-      "aliases": [],
-      "state": "candidate",
-      "source": {
-        "git": "https://github.com/tree-sitter-grammars/tree-sitter-zig",
-        "rev": "6479aa13f32f701c383083d8b28360ebd682fb7d"
+      "aliases": ["zon"],
+      "nativeId": "zig",
+      "state": "partial",
+      "capabilities": {
+        "highlighting": "partial",
+        "injections": "none",
+        "detection": "verified",
+        "folds": "none"
       },
-      "evidence": "Helix 079a789e8cb08ead67f19e1971a1b7438b37354b languages.toml",
-      "gap": "Parser and query bundle have not passed runtime admission.",
-      "nextAction": "Pin sources, build WASM, check predicates and captures, and add language fixtures.",
-      "capabilities": null
+      "evidence": "Editor: test/admission.test.ts; test/native-coverage.browser.test.ts",
+      "gap": "Curated captures and worker edits pass; full language coverage and folds are not established.",
+      "nextAction": "Broaden expected-category and edit fixtures; verify remaining embedded languages and structural capabilities."
     }
   ]
 }

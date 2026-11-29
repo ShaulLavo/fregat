@@ -1,12 +1,12 @@
 import '@/features/workspace/components/tree-pane.css'
 
 import { WarningCircleIcon } from '@phosphor-icons/react'
-import { ancestorsOf, FileTreeModel, topLevelPaths } from '@shaulavo/workbench-tree'
+import { ancestorsOf, FileTreeModel, topLevelPaths } from '@shaulavo/workbench/tree/model'
 import {
   FileTreeView,
   type FileTreeKeyboardCommand,
   type FileTreeViewHandle,
-} from '@shaulavo/workbench-tree/react'
+} from '@shaulavo/workbench/tree'
 import { useIsFetching, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@workspace/ui/components/button'
 import { EmptyState } from '@workspace/ui/components/empty-state'
@@ -453,7 +453,7 @@ function ReadyTreePane({
         className='h-full'
         externalCommands={EXTERNAL_TREE_COMMANDS}
         filterPlaceholder='Filter files'
-        handleRef={treeHandleRef}
+        ref={treeHandleRef}
         initialScrollTop={restored?.record.scrollTop}
         label='Folder tree'
         loadingPaths={loadingPaths}

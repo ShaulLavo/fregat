@@ -76,10 +76,10 @@ type PointInput =
         | 'workerGenerations'
         | 'inspections'
         | 'treeWorker'
-        | 'shikiWorker'
+        | 'highlighterWorker'
         | 'queriedTokenBacking'
         | 'treeOwner'
-        | 'shikiOwner'
+        | 'highlighterOwner'
         | 'bound'
         | 'a'
         | 'b'
@@ -211,10 +211,10 @@ async function sharedCategories(run: Run, fixture: RetentionFixture, signal: Abo
         workerGenerations,
         inspections,
         treeWorker,
-        shikiWorker,
+        highlighterWorker,
         queriedTokenBacking,
         treeOwner,
-        shikiOwner,
+        highlighterOwner,
         bound,
         a,
         b,
@@ -230,10 +230,10 @@ async function sharedCategories(run: Run, fixture: RetentionFixture, signal: Abo
           workerGenerations,
           inspections,
           treeWorker,
-          shikiWorker,
+          highlighterWorker,
           queriedTokenBacking,
           treeOwner,
-          shikiOwner,
+          highlighterOwner,
           bound,
           a,
           b,
@@ -253,9 +253,10 @@ async function sharedCategories(run: Run, fixture: RetentionFixture, signal: Abo
       expect(receipt.outcome).toBe('observed')
       expect(receipt.sourceHead).toBe(run.sourceHead)
       await host.settle()
-      expect([host.tree.inspect().workerGeneration, host.shiki.inspect().workerGeneration]).toEqual(
-        sample.workerGenerations.afterFrameAndWorkerFences,
-      )
+      expect([
+        host.tree.inspect().workerGeneration,
+        host.highlighterOwner.inspect().workerGeneration,
+      ]).toEqual(sample.workerGenerations.afterFrameAndWorkerFences)
       assertStablePoint(beforePoint, scalarPoint(host))
       expect(host.b.buffer).toBe(beforeBuffer)
       expect(native.editor.getBufferSession()?.buffer).toBe(beforeBuffer)
@@ -428,7 +429,7 @@ async function sharedCategories(run: Run, fixture: RetentionFixture, signal: Abo
     await abortCleanup
     await attempt(secondary, 'host-dispose', () => host?.dispose())
     await attempt(secondary, 'tree-worker-dispose', () => host?.tree.dispose())
-    await attempt(secondary, 'shiki-worker-dispose', () => host?.shiki.dispose())
+    await attempt(secondary, 'highlighter-worker-dispose', () => host?.highlighterOwner.dispose())
     await attempt(secondary, 'after-cleanup-receipt', () =>
       commands.categoryPoint({
         kind: 'archive',

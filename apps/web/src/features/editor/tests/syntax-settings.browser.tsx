@@ -157,7 +157,7 @@ async function recordInitialSyntaxReadiness(context: TestContext, packet: unknow
 }
 
 test('calibrates the native worker delivery gate', async (context) => {
-  const gate = holdSyntaxWorkerReply('shiki')
+  const gate = holdSyntaxWorkerReply('highlightEdit')
   const url = URL.createObjectURL(
     new Blob(['onmessage = (event) => postMessage(event.data)'], { type: 'text/javascript' }),
   )
@@ -167,9 +167,12 @@ test('calibrates the native worker delivery gate', async (context) => {
   try {
     gate.arm()
     performance.mark('editor.worker.request', {
-      detail: { family: 'shiki', type: 'edit', runtimeSessionId: 'calibration' },
+      detail: { family: 'tree-sitter', type: 'highlightEdit', runtimeSessionId: 'calibration' },
     })
-    worker.postMessage({ id: 1, payload: { type: 'edit', runtimeSessionId: 'calibration' } })
+    worker.postMessage({
+      id: 1,
+      payload: { type: 'highlightEdit', runtimeSessionId: 'calibration' },
+    })
     await expect.poll(() => gate.held()).not.toBeNull()
     await context.annotate(
       JSON.stringify({ held: gate.held(), delivered }),
@@ -341,9 +344,9 @@ test.for(['dark-plus', 'tree-sitter-dark'] as const)(
   },
 )
 
-test.for(['shiki', 'tree-sitter'] as const)(
+test.for(['highlighter', 'structural'] as const)(
   '%s late native edit reply cannot repaint a disabled view',
-  async (family, context) => {
+  async (mode, context) => {
     vi.stubEnv('OBSERVABILITY_ENABLED', 'true')
     const original = location.href
     const url = new URL(original)
@@ -355,9 +358,9 @@ test.for(['shiki', 'tree-sitter'] as const)(
       installEditorPerformanceTraceFromUrl()
       vi.unstubAllEnvs()
     })
-    const gate = holdSyntaxWorkerReply(family)
+    const gate = holdSyntaxWorkerReply(mode === 'highlighter' ? 'highlightEdit' : 'edit')
     const app = await mountRetentionAcceptanceApp([], 'surfaces', <SyntaxSettingsFixture />)
-    const theme = family === 'shiki' ? 'dark-plus' : 'tree-sitter-dark'
+    const theme = mode === 'highlighter' ? 'dark-plus' : 'tree-sitter-dark'
     previewEditorTheme('dark', theme)
     await expect.poll(() => app.read().theme.appliedThemeId).toBe(theme)
     await ensureFileSnapshotQuery(app.queryClient, path)
@@ -386,10 +389,10 @@ test.for(['shiki', 'tree-sitter'] as const)(
         })
         .toBe('ready')
     } catch (error) {
-      await recordInitialSyntaxReadiness(context, { phase: 'late-reply-initial', family, lastPoll })
+      await recordInitialSyntaxReadiness(context, { phase: 'late-reply-initial', mode, lastPoll })
       throw error
     }
-    await recordInitialSyntaxReadiness(context, { phase: 'late-reply-initial', family, lastPoll })
+    await recordInitialSyntaxReadiness(context, { phase: 'late-reply-initial', mode, lastPoll })
     const originalSource = paint().source
     gate.arm()
     controller.commands.edit({ from: 0, to: 0, text: '// delayed syntax\n' })
@@ -400,7 +403,7 @@ test.for(['shiki', 'tree-sitter'] as const)(
       await expect.poll(() => controller.getSnapshot()?.syntaxStatus).toBe('plain')
       await expect.poll(() => paint().frame.runs).toEqual([])
       await context.annotate(
-        JSON.stringify({ family, held: gate.held(), disabled: paint() }),
+        JSON.stringify({ mode, held: gate.held(), disabled: paint() }),
         'held-disabled',
       )
       gate.release()
@@ -423,7 +426,7 @@ test.for(['shiki', 'tree-sitter'] as const)(
       expect(controller.commands.dispatchCommand('undo')).toBe(true)
       await awaitEditorSyntaxWorkerIdleFences()
       await expect.poll(() => paint().source).toBe(originalSource)
-      await context.annotate(JSON.stringify({ family, enabled: paint() }), 'held-reenabled-current')
+      await context.annotate(JSON.stringify({ mode, enabled: paint() }), 'held-reenabled-current')
     } finally {
       gate.release()
       if (!readSettingsMirror()['editor.syntaxHighlighting.enabled']) {

@@ -5,10 +5,7 @@ import type {
   DocumentWorkerSourceCommand,
   DocumentWorkerSourceResult,
 } from '@singapore-editor/core/internal/document-worker'
-import type {
-  ShikiWorkerLanguageRegistration,
-  ShikiWorkerThemeRegistration,
-} from '@singapore-editor/core/shiki'
+import type { VscodeThemeRegistration } from '@singapore-editor/core/rendering'
 import type { TreeSitterWorkerOwner } from '@singapore-editor/tree-sitter'
 
 // The owners expose these payload-bearing methods through symbol keys in their public declarations.
@@ -24,35 +21,35 @@ type TreeSitterRangePayload = Parameters<NonNullable<TreeSitterBackend['queryRan
 type TreeSitterResult =
   | Awaited<ReturnType<TreeSitterBackend['parse']>>
   | Awaited<ReturnType<NonNullable<TreeSitterBackend['queryRange']>>>
-type ShikiOpenPayload = {
-  readonly type: 'open'
+
+type HighlightOpenPayload = {
+  readonly type: 'highlightOpen'
   readonly source: DocumentWorkerReadReference
   readonly documentId: string
   readonly runtimeSessionId: string
-  readonly lang: string
-  readonly theme: string
-  readonly languageRegistrations: readonly ShikiWorkerLanguageRegistration[]
-  readonly themeRegistration: ShikiWorkerThemeRegistration
-  readonly themeRegistrations: readonly ShikiWorkerThemeRegistration[]
+  readonly languageId: string
+  readonly themeRevision: string
+  readonly themeRegistration: VscodeThemeRegistration
   readonly maxLineLength: number
 }
 
-type ShikiEditPayload = {
-  readonly type: 'edit'
+type HighlightEditPayload = {
+  readonly type: 'highlightEdit'
   readonly source: DocumentWorkerReadReference
   readonly previousPoint: DocumentWorkerPoint
   readonly documentId: string
   readonly runtimeSessionId: string
-  readonly lang: string
-  readonly theme: string
+  readonly languageId: string
+  readonly themeRevision: string
+  readonly themeRegistration: VscodeThemeRegistration
   readonly edits: readonly TextEdit[]
 }
 
-type ShikiThemePayload = {
-  readonly type: 'theme'
-  readonly theme: string
-  readonly themeRegistration: ShikiWorkerThemeRegistration
-  readonly themeRegistrations: readonly ShikiWorkerThemeRegistration[]
+type HighlightThemePayload = {
+  readonly type: 'highlightTheme' | 'highlightRecolor'
+  readonly runtimeSessionId?: string
+  readonly themeRevision: string
+  readonly themeRegistration: VscodeThemeRegistration
 }
 
 type SourcePayload = {
@@ -90,7 +87,7 @@ export type SyntaxWorkerRequest = {
   readonly id: number
   readonly payload:
     | TreeSitterFixturePayload
-    | ShikiOpenPayload
-    | ShikiEditPayload
-    | ShikiThemePayload
+    | HighlightOpenPayload
+    | HighlightEditPayload
+    | HighlightThemePayload
 }

@@ -176,7 +176,7 @@ test(
           .map((entry) => entry.runtimeSessionId)
           .sort(),
         structuralSessions: sample.treeWorker?.documentCount ?? 0,
-        highlighterSessions: sample.shikiWorker?.documentCount ?? 0,
+        highlighterSessions: sample.highlighterWorker?.highlight.documentCount ?? 0,
         tokenStoreBackingBytes: sample.inspections.reduce(
           (sum, inspection) => sum + inspection.tokenStoreBackingBytes,
           0,
@@ -199,7 +199,7 @@ test(
     expect(samples).toHaveLength(20)
     await host.dispose()
     expect(await host.tree.inspectRetention()).toBeNull()
-    expect(await host.shiki.inspectRetention()).toBeNull()
+    expect(await host.highlighterOwner.inspectRetention()).toBeNull()
   },
 )
 
@@ -413,7 +413,9 @@ async function verifyFixture(
       'canonical-b-survivor-redo',
       cycles,
     )
-    await record(await host.sample('environment-release-b-survives', cycles, [b]))
+    const survivor = await host.sample('environment-release-b-survives', cycles, [b])
+    await record(survivor)
+    expect(survivor.highlighterWorker?.highlight.documentCount).toBeGreaterThan(0)
     bView.dispose()
     host.release(b)
     host.application.dispose()
@@ -421,9 +423,10 @@ async function verifyFixture(
     await record(final)
     expect(final.ownerCount).toBe(0)
     expect(final.treeWorker?.documentCount).toBe(0)
-    expect(final.shikiWorker?.documentCount).toBe(0)
+    expect(final.highlighterWorker?.documentCount).toBe(0)
+    expect(final.highlighterWorker?.highlight.documentCount).toBe(0)
     expect(final.treeOwner.lifecycle).toBe('ready')
-    expect(final.shikiOwner.lifecycle).toBe('ready')
+    expect(final.highlighterOwner.lifecycle).toBe('ready')
   } finally {
     bView?.dispose()
     host.release(b)
@@ -440,11 +443,11 @@ async function verifyFixture(
     arm: 'terminal-workers',
     cycle: cycles,
     tree: await host.tree.inspectRetention(),
-    shiki: await host.shiki.inspectRetention(),
+    highlighter: await host.highlighterOwner.inspectRetention(),
   }
   await record(terminal)
   expect(terminal.tree).toBeNull()
-  expect(terminal.shiki).toBeNull()
+  expect(terminal.highlighter).toBeNull()
 }
 
 type Host = Awaited<ReturnType<typeof retentionCountHost>>
@@ -562,10 +565,7 @@ async function verifyCycle(host: Host, b: Pair, bIds: readonly string[], cycle: 
   await record(end)
   expect(end.bound.passes).toBe(true)
   expect(end.treeOwner.pendingRequests).toBe(0)
-  expect(end.shikiOwner.pendingRequests).toBe(0)
-  expect(end.shikiWorker?.retiredRuntimeCount).toBeLessThanOrEqual(
-    end.shikiWorker?.retiredRuntimeLimit ?? 0,
-  )
+  expect(end.highlighterOwner.pendingRequests).toBe(0)
 }
 
 function activeRuntimeIds(analysis: Host['a']['analysis']) {
@@ -615,13 +615,13 @@ async function contentHash(text: string) {
 
 async function verifyIdleInspectors(host: Host, b: Pair, fixture: string) {
   await host.refresh(b, host.b.analysis)
-  await Promise.all([host.tree.awaitIdleFence(), host.shiki.awaitIdleFence()])
-  const before = { tree: host.tree.inspect(), shiki: host.shiki.inspect() }
-  const [treeWorker, shikiWorker] = await Promise.all([
+  await Promise.all([host.tree.awaitIdleFence(), host.highlighterOwner.awaitIdleFence()])
+  const before = { tree: host.tree.inspect(), highlighter: host.highlighterOwner.inspect() }
+  const [treeWorker, highlighterWorker] = await Promise.all([
     host.tree.inspectRetention(),
-    host.shiki.inspectRetention(),
+    host.highlighterOwner.inspectRetention(),
   ])
-  const after = { tree: host.tree.inspect(), shiki: host.shiki.inspect() }
+  const after = { tree: host.tree.inspect(), highlighter: host.highlighterOwner.inspect() }
   const beforeScheduledNegative = host.observation.snapshot().generation
   const scheduledNegative = host.observation.calibrate()
   const scheduledNegativeEvents = host.observation.changesSince(beforeScheduledNegative)
@@ -636,7 +636,7 @@ async function verifyIdleInspectors(host: Host, b: Pair, fixture: string) {
     before,
     after,
     treeWorker,
-    shikiWorker,
+    highlighterWorker,
     scheduledNegative,
     scheduledNegativeEvents,
     fullRangeReadNegative: {
@@ -651,11 +651,12 @@ async function verifyIdleInspectors(host: Host, b: Pair, fixture: string) {
     cause: { kind: 'schedule', key: 'verification-delayed-control' },
   })
   expect(before.tree.pendingRequests).toBe(0)
-  expect(before.shiki.pendingRequests).toBe(0)
+  expect(before.highlighter.pendingRequests).toBe(0)
   expect(after.tree.pendingRequests).toBe(0)
-  expect(after.shiki.pendingRequests).toBe(0)
+  expect(after.highlighter.pendingRequests).toBe(0)
+  expect(highlighterWorker?.highlight.documentCount).toBeGreaterThan(0)
   expect(after.tree.workerGeneration).toBe(before.tree.workerGeneration)
-  expect(after.shiki.workerGeneration).toBe(before.shiki.workerGeneration)
+  expect(after.highlighter.workerGeneration).toBe(before.highlighter.workerGeneration)
   expect(readNegative.reads.reduce((sum, read) => sum + read.fullTextReads, 0)).toBeGreaterThan(0)
 }
 

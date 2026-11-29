@@ -1,6 +1,6 @@
 import { DEFAULT_SETTING_VALUES } from '@workspace/contracts'
-import type { TerminalAttachment } from '@shaulavo/workbench-core'
-import { TerminalView } from '@shaulavo/workbench-terminal'
+import type { TerminalAttachment } from '@shaulavo/workbench/core'
+import { TerminalView } from '@shaulavo/workbench/terminal'
 import { isCancelledError } from '@tanstack/query-core'
 import { GhosttyRuntime, type Terminal } from 'ghostty-webgpu'
 import { flushSync } from 'react-dom'

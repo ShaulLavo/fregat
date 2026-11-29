@@ -22,14 +22,12 @@ class SyntaxWorker extends EventTarget implements Worker {
   onmessageerror: Worker['onmessageerror'] = null
   private readonly reader = new DocumentWorkerReader()
   private readonly documents = new Map<string, DocumentWorkerRead>()
-  private readonly shiki: boolean
   private terminated = false
   constructor(
-    url: string | URL,
+    _url: string | URL,
     private readonly options: SyntaxWorkerOptions,
   ) {
     super()
-    this.shiki = String(url).toLowerCase().includes('shiki')
     this.options.workers.add(this)
   }
   postMessage(request: Request): void {
@@ -63,11 +61,18 @@ class SyntaxWorker extends EventTarget implements Worker {
     this.options.workers.delete(this)
   }
   private answer(payload: Request['payload']): unknown {
-    if (payload.type === 'source') {
-      const source = this.reader.apply(payload.command)
-      return this.shiki ? { source } : source
+    if (payload.type === 'source') return this.reader.apply(payload.command)
+    if (payload.type === 'highlightTheme') return { theme: { foregroundColor: '#ffffff' } }
+    if (payload.type === 'highlightRecolor') {
+      const read = payload.runtimeSessionId
+        ? this.documents.get(payload.runtimeSessionId)
+        : undefined
+      const text = read?.isValid() ? read.text.readRange(0, read.text.length) : ''
+      return {
+        theme: { foregroundColor: '#ffffff' },
+        tokensPacked: packEditorTokens(this.options.tokensForText(text)),
+      }
     }
-    if (payload.type === 'theme') return { theme: { foregroundColor: '#ffffff' } }
     if (payload.type === 'disposeDocument') {
       this.documents.get(payload.runtimeSessionId)?.dispose()
       this.documents.delete(payload.runtimeSessionId)
@@ -76,7 +81,8 @@ class SyntaxWorker extends EventTarget implements Worker {
     if (
       payload.type !== 'parse' &&
       payload.type !== 'edit' &&
-      payload.type !== 'open' &&
+      payload.type !== 'highlightOpen' &&
+      payload.type !== 'highlightEdit' &&
       payload.type !== 'queryRange'
     )
       return undefined
@@ -93,7 +99,8 @@ class SyntaxWorker extends EventTarget implements Worker {
     this.options.reads.push(text)
     this.options.onRead(text)
     const tokensPacked = packEditorTokens(this.options.tokensForText(text))
-    if (!('snapshotVersion' in payload)) return { tokensPacked }
+    if (payload.type === 'highlightOpen' || payload.type === 'highlightEdit')
+      return { tokensPacked }
     const result = {
       documentId: payload.documentId,
       snapshotVersion: payload.snapshotVersion,

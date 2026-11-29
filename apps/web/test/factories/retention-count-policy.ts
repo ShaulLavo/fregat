@@ -19,14 +19,12 @@ import {
 import { EditorTokenStore } from '@singapore-editor/core/syntax'
 import type { EditorHighlighterProvider } from '@singapore-editor/core/extensions'
 import {
-  createShikiWorkerOwner,
-  createShikiHighlighterProvider,
-} from '@singapore-editor/core/shiki'
-import {
+  createTreeSitterHighlighterProvider,
   createTreeSitterSyntaxProvider,
   createTreeSitterWorkerOwner,
 } from '@singapore-editor/tree-sitter'
-import { TREE_SITTER_LANGUAGE_CONTRIBUTIONS } from '@singapore-editor/tree-sitter-languages'
+import { TREE_SITTER_LANGUAGE_CONTRIBUTIONS } from '@singapore-editor/tree-sitter-languages/catalog'
+import { loadVscodeThemeRegistration } from '@workspace/client-core/themes/registration'
 import { emptyWorkspaceState } from '@/features/workspace/state/cache'
 import { createApplicationRuntime } from '@/state/application-runtime'
 import { primaryQueryClient } from '@/lib/environments/state/query-clients'
@@ -336,12 +334,7 @@ function observeRetentionWork() {
 }
 
 export async function retentionCountHost(fixture: RetentionFixture, signal: AbortSignal) {
-  const [language, theme] = await Promise.all([
-    fixture.language === 'typescript'
-      ? import('shiki/langs/typescript.mjs')
-      : import('shiki/langs/markdown.mjs'),
-    import('shiki/themes/github-dark.mjs'),
-  ])
+  const themeRegistration = await loadVscodeThemeRegistration('github-dark')
   const queries = primaryQueryClient()
   const previousSettings = queries.getQueryData(settingsKeys.document())
   const initialOrigin = activeServerOrigin()
@@ -373,23 +366,25 @@ export async function retentionCountHost(fixture: RetentionFixture, signal: Abor
   const structuralProvider = createTreeSitterSyntaxProvider({ workerOwner: tree })
   for (const contribution of TREE_SITTER_LANGUAGE_CONTRIBUTIONS)
     structuralProvider.registerLanguage(contribution)
-  const shiki = createShikiWorkerOwner()
+  const highlighterOwner = createTreeSitterWorkerOwner()
   const highlighterProvider: EditorHighlighterProvider = {
-    operation: createShikiHighlighterProvider({
-      workerOwner: shiki,
+    operation: createTreeSitterHighlighterProvider({
+      workerOwner: highlighterOwner,
+      languageResolver: structuralProvider,
       languages: { [fixture.language]: fixture.language },
       theme: 'github-dark',
-      resolveLanguage: async () => language.default,
-      resolveTheme: async () => ({ ...theme.default, name: 'github-dark' }),
+      resolveTheme: async () => ({ ...themeRegistration, name: 'github-dark' }),
     }).operation,
   }
   const failedHighlighterProvider: EditorHighlighterProvider = {
-    operation: createShikiHighlighterProvider({
-      workerOwner: shiki,
+    operation: createTreeSitterHighlighterProvider({
+      workerOwner: highlighterOwner,
+      languageResolver: structuralProvider,
       languages: { 'retention-unregistered-language': 'retention-unregistered-language' },
       theme: 'github-dark',
-      resolveLanguage: async () => language.default,
-      resolveTheme: async () => ({ ...theme.default, name: 'github-dark' }),
+      resolveTheme: async () => {
+        throw new TypeError('Retention failure control theme unavailable')
+      },
     }).operation,
   }
   const source = retentionFixtureText(fixture)
@@ -831,9 +826,9 @@ export async function retentionCountHost(fixture: RetentionFixture, signal: Abor
     await observation.frame(signal)
     await Promise.resolve()
     await expect.poll(hasPendingRetentionMutation).toBe(false)
-    await Promise.all([tree.awaitIdleFence(), shiki.awaitIdleFence()])
+    await Promise.all([tree.awaitIdleFence(), highlighterOwner.awaitIdleFence()])
     await expect
-      .poll(() => tree.inspect().pendingRequests + shiki.inspect().pendingRequests)
+      .poll(() => tree.inspect().pendingRequests + highlighterOwner.inspect().pendingRequests)
       .toBe(0)
     await Promise.resolve()
     await expect.poll(hasPendingRetentionMutation).toBe(false)
@@ -841,14 +836,14 @@ export async function retentionCountHost(fixture: RetentionFixture, signal: Abor
     let state = observation.snapshot()
     while (state.frames + state.scheduled.length > 0) {
       await observation.frame(signal)
-      await Promise.all([tree.awaitIdleFence(), shiki.awaitIdleFence()])
+      await Promise.all([tree.awaitIdleFence(), highlighterOwner.awaitIdleFence()])
       await expect.poll(hasPendingRetentionMutation).toBe(false)
       state = observation.snapshot()
     }
     expect(state.frames + state.scheduled.length).toBe(0)
-    await Promise.all([tree.awaitIdleFence(), shiki.awaitIdleFence()])
+    await Promise.all([tree.awaitIdleFence(), highlighterOwner.awaitIdleFence()])
     await expect
-      .poll(() => tree.inspect().pendingRequests + shiki.inspect().pendingRequests)
+      .poll(() => tree.inspect().pendingRequests + highlighterOwner.inspect().pendingRequests)
       .toBe(0)
   }
   function census() {
@@ -879,12 +874,18 @@ export async function retentionCountHost(fixture: RetentionFixture, signal: Abor
     }
     const observationBeforeInspectors = observation.snapshot()
     const consistentGeneration = observationBeforeInspectors.generation
-    const generationsBefore = [tree.inspect().workerGeneration, shiki.inspect().workerGeneration]
-    const [treeWorker, shikiWorker] = await Promise.all([
+    const generationsBefore = [
+      tree.inspect().workerGeneration,
+      highlighterOwner.inspect().workerGeneration,
+    ]
+    const [treeWorker, highlighterWorker] = await Promise.all([
       tree.inspectRetention(),
-      shiki.inspectRetention(),
+      highlighterOwner.inspectRetention(),
     ])
-    const generationsAfter = [tree.inspect().workerGeneration, shiki.inspect().workerGeneration]
+    const generationsAfter = [
+      tree.inspect().workerGeneration,
+      highlighterOwner.inspect().workerGeneration,
+    ]
     const finalObservation = observation.snapshot()
     const eventsDuringInspectors = observation.changesSince(consistentGeneration)
     const tokenStores = pairs.flatMap((pair) => {
@@ -923,8 +924,8 @@ export async function retentionCountHost(fixture: RetentionFixture, signal: Abor
       ),
       treeOwner: tree.inspect(),
       treeWorker,
-      shikiOwner: shiki.inspect(),
-      shikiWorker,
+      highlighterOwner: highlighterOwner.inspect(),
+      highlighterWorker,
       queriedTokenBacking: EditorTokenStore.inspectRetention(tokenStores),
       retentionMutations: queries
         .getMutationCache()
@@ -960,7 +961,7 @@ export async function retentionCountHost(fixture: RetentionFixture, signal: Abor
       application.dispose()
     } finally {
       for (const stop of stopPublications) stop()
-      await Promise.all([tree.dispose(), shiki.dispose()])
+      await Promise.all([tree.dispose(), highlighterOwner.dispose()])
       useEnvironmentsStore.setState(previousEnvironments, true)
       if (previousSettings === undefined)
         queries.removeQueries({ queryKey: settingsKeys.document(), exact: true })
@@ -1000,7 +1001,7 @@ export async function retentionCountHost(fixture: RetentionFixture, signal: Abor
     dirtySnapshot,
     survivorEditor,
     tree,
-    shiki,
+    highlighterOwner,
     dispose,
   }
 }

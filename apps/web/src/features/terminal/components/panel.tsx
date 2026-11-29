@@ -1,5 +1,5 @@
-import { TerminalView } from '@shaulavo/workbench-terminal'
-import type { TerminalAttachment } from '@shaulavo/workbench-core'
+import { TerminalView } from '@shaulavo/workbench/terminal'
+import type { TerminalAttachment } from '@shaulavo/workbench/core'
 import { useQueryClient } from '@tanstack/react-query'
 import { Spinner } from '@workspace/ui/components/spinner'
 import { cn } from '@workspace/ui/lib/utils'
@@ -363,7 +363,7 @@ export function TerminalPanel({
             sessionId={sessionId}
             active={active}
             loadRuntime={adapterState.loadRuntime}
-            themeOverride={themeStore.subscribable}
+            theme={themeStore.subscribable}
             backgroundOpacity={0}
             cursorBlink={cursorBlink}
             scrollbackLimit={scrollback}

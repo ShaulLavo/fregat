@@ -158,3 +158,77 @@ test.each([
 ] satisfies ReloadInput['frame'][])('rejects an unqualified prebinding mount %#', (invalid) => {
   expect(retentionAcceptanceReloadFrameOutcome({ ...input, frame: invalid }).kind).toBe('mismatch')
 })
+
+test('admits plain canonical source while structural syntax is ready and highlight is loading', () => {
+  const source = input.settledReference.source
+  const identity = input.settledReference.identity
+  const pendingView = {
+    kind: 'unready',
+    path,
+    headerPath: path,
+    source,
+    currentIdentity: identity,
+    syntaxStatus: 'ready',
+    initialHighlightStatus: 'loading',
+    paintLayers: {},
+    frame: {
+      at: 10,
+      window: { start: 0, end: 2 },
+      rows: [
+        {
+          start: 0,
+          end: source.length - 1,
+          text: source.slice(0, -1),
+          mapping: 'source',
+          presentation: 'live',
+        },
+        {
+          start: source.length,
+          end: source.length,
+          text: '',
+          mapping: 'source',
+          presentation: 'live',
+        },
+      ],
+      runs: [],
+      identity,
+    },
+  } as const
+  const pendingFrame = {
+    ...frame,
+    rows: [
+      {
+        text: source.slice(0, -1),
+        html: `<div class="editor-virtualized-row">${source.slice(0, -1)}</div>`,
+        visible: true,
+        runs: [],
+      },
+    ],
+    input: { mounted: true, readonly: false, disabled: false },
+    observation: { kind: 'mounted', views: [pendingView] },
+  } satisfies ReloadInput['frame']
+
+  expect(
+    retentionAcceptanceReloadFrameOutcome({
+      ...input,
+      syntax: 'colored',
+      admission: 'source',
+      frame: pendingFrame,
+    }).kind,
+  ).toBe('pending')
+
+  expect(
+    retentionAcceptanceReloadFrameOutcome({
+      ...input,
+      syntax: 'colored',
+      admission: 'source',
+      frame: {
+        ...pendingFrame,
+        observation: {
+          kind: 'mounted',
+          views: [{ ...pendingView, initialHighlightStatus: 'painted' }],
+        },
+      },
+    }).kind,
+  ).toBe('mismatch')
+})

@@ -100,7 +100,10 @@ export const workbenchAlignmentSelectors = {
     ),
   title: (page: Page) => workbenchAlignmentSelectors.header(page).locator('.font-medium').first(),
   filterField: (page: Page) =>
-    selectors.folderTree(page).locator('[data-wb-filter-field], [data-slot="input-group"]').first(),
+    page
+      .locator(folderTreeShadowHost)
+      .locator('[data-wb-filter-field], [data-slot="input-group"]')
+      .first(),
   lanes: (page: Page) =>
     selectors
       .folderTree(page)
@@ -116,7 +119,7 @@ export const workbenchAlignmentSelectors = {
       '[data-workbench] [data-slot="tool-pane-header"], [data-workbench] [data-slot="filter-field"], [data-workbench] [data-wb-filter-field], [data-workbench] [data-editor-tab-strip], [data-workbench] [data-slot="pane-bar"]',
     ),
   filter: (page: Page) => page.getByRole('textbox', { name: 'Filter files', exact: true }),
-  scroll: (page: Page) => selectors.folderTree(page).locator('[data-wb-tree-scroller]'),
+  scroll: (page: Page) => page.locator(folderTreeShadowHost).locator('[data-wb-tree-scroller]'),
   flowRows: (page: Page) => selectors.folderTree(page).locator('[data-wb-tree-row]'),
   railTab: (page: Page, name: string) =>
     page

@@ -1,14 +1,13 @@
 import {
   detectPlatform,
-  normalizeRegisterableHotkey,
+  normalizeHotkey,
   parseHotkey,
-  validateHotkey,
+  parseShortcut,
+  type HotkeySequence,
   type ParsedHotkey,
   type RawHotkey,
 } from '@shaulavo/hotkeys'
 import { MAX_KEYBINDING_CHORD_STROKES } from '@workspace/contracts'
-
-import type { KeyChord } from '@shaulavo/hotkeys'
 
 export type PlatformName = ReturnType<typeof detectPlatform>
 
@@ -23,8 +22,8 @@ export function chordStrokes(keys: string): readonly string[] {
   return keys.split(' ')
 }
 
-export function chordKeys(chord: KeyChord, platform: PlatformName): string {
-  return chord.map((stroke) => normalizeRegisterableHotkey(stroke, platform)).join(' ')
+export function chordKeys(chord: HotkeySequence, platform: PlatformName): string {
+  return chord.map((stroke) => normalizeHotkey(stroke, { mode: 'adaptive', platform })).join(' ')
 }
 
 export function isBindableChord(keys: string): boolean {
@@ -38,9 +37,9 @@ export function isBindableChord(keys: string): boolean {
 }
 
 /** Call only after validating external keys with isBindableChord. */
-export function parsedChord(keys: string, platform: PlatformName): KeyChord {
+export function parsedChord(keys: string, platform: PlatformName): HotkeySequence {
   const [first, ...rest] = keys.split(' ')
-  return [rawStroke(first, platform), ...rest.map((stroke) => rawStroke(stroke, platform))]
+  return [rawStroke(first, platform)].concat(rest.map((stroke) => rawStroke(stroke, platform)))
 }
 
 export function normalizedChord(keys: string, platform: PlatformName = detectPlatform()): string {
@@ -56,9 +55,9 @@ export function parseKeyStroke(stroke: string, platform: PlatformName): KeyStrok
 function isBindableStroke(stroke: string): boolean {
   if (!stroke || /\s/u.test(stroke)) return false
   if (!parseKeyStroke(stroke, 'mac')) return false
-  const result = validateHotkey(stroke)
+  const result = parseShortcut(stroke)
   // Unknown keys are only warnings in the library, but no keyboard can produce them.
-  return result.valid && result.warnings.length === 0
+  return result.ok && result.warnings.length === 0
 }
 
 function rawStroke(keys: string, platform: PlatformName): RawHotkey {

@@ -31,7 +31,9 @@ export function languageIdForFilePath(
   const basename = filePath
     .slice(Math.max(filePath.lastIndexOf('/'), filePath.lastIndexOf('\\')) + 1)
     .toLowerCase()
-  const filenameLanguage = nativeFilenames.get(basename) ?? LANGUAGE_BY_BASENAME[basename]
+  const filenameLanguage =
+    nativeFilenames.get(basename) ??
+    (Object.hasOwn(LANGUAGE_BY_BASENAME, basename) ? LANGUAGE_BY_BASENAME[basename] : undefined)
   if (filenameLanguage) return filenameLanguage
   const extension = extensions.find(([extension]) => basename.endsWith(extension))
   if (extension) return extension[1]

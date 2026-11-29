@@ -16,7 +16,7 @@ import {
   vscodeInlineSuggestPack,
   type EditorKeymapPack,
 } from '@singapore-editor/core/keymap'
-import { detectPlatform, type KeymapEntry } from '@shaulavo/hotkeys'
+import { detectPlatform, type HotkeyStroke, type KeymapEntry } from '@shaulavo/hotkeys'
 import { chordKeys, parsedChord, type PlatformName } from '@workspace/client-core/commands/chord'
 import type { KeybindingPreset } from '@workspace/client-core/commands/metadata'
 
@@ -72,17 +72,17 @@ export function defaultPlatformKeyBindings(
     const patch =
       preset === 'ours' ? oursRuntimePatches.find((entry) => entry[0] === index) : undefined
     const action = patch?.[1] ?? command
-    return presetBinding(
-      {
-        keys,
-        command: action === null ? null : (editorCommandIdFromPlatform(action) ?? action),
-        context: patch?.[2] ?? context,
-        ...(args === undefined ? {} : { args }),
-        source: 'default',
-      },
-      platform,
-      upstreamCommand,
-    )
+    const entry: KeymapEntry =
+      action === null
+        ? { keys, command: null, context: patch?.[2] ?? context, source: 'default' }
+        : {
+            keys,
+            command: editorCommandIdFromPlatform(action) ?? action,
+            context: patch?.[2] ?? context,
+            ...(args === undefined ? {} : { args }),
+            source: 'default',
+          }
+    return presetBinding(entry, platform, upstreamCommand)
   })
   const fregat = preset === 'ours' ? fregatBindings(platform, bindings) : []
   const cancel = editorCancelRows(platform).map((entry) => presetBinding(entry, platform))
@@ -124,12 +124,13 @@ function editorCancelRows(platform: PlatformName) {
     )
 }
 
-function isEscape(keys: KeymapEntry['keys']) {
-  if (typeof keys === 'string') return keys === 'Escape'
-  if (keys.length !== 1) return false
-  const [stroke] = keys
+function isHotkeySequence(keys: KeymapEntry['keys']): keys is readonly HotkeyStroke[] {
+  return Array.isArray(keys)
+}
+
+function isEscapeStroke(stroke: HotkeyStroke) {
+  if (typeof stroke === 'string') return stroke === 'Escape'
   return (
-    typeof stroke === 'object' &&
     stroke.key === 'Escape' &&
     !stroke.alt &&
     !stroke.ctrl &&
@@ -137,6 +138,12 @@ function isEscape(keys: KeymapEntry['keys']) {
     !stroke.shift &&
     !stroke.meta
   )
+}
+
+function isEscape(keys: KeymapEntry['keys']) {
+  if (typeof keys === 'string') return keys === 'Escape'
+  if (isHotkeySequence(keys)) return keys.length === 1 && isEscapeStroke(keys[0]!)
+  return isEscapeStroke(keys)
 }
 
 type ApplicationRow = (typeof vscodeApp)[number]
@@ -198,7 +205,7 @@ export function presetBinding(
   upstreamCommandId?: string,
   yieldsToTextEntry?: boolean,
 ): PlatformKeyBinding {
-  const chord = typeof entry.keys === 'string' ? parsedChord(entry.keys, platform) : entry.keys
+  const chord = entryChord(entry.keys, platform)
   const rawCommand = 'command' in entry ? entry.command : entry.unbind
   const candidate = rawCommand === null ? null : platformCommand(rawCommand)
   const editorCandidate =
@@ -226,6 +233,12 @@ export function presetBinding(
     upstreamCommandId,
     yieldsToTextEntry,
   }
+}
+
+function entryChord(keys: KeymapEntry['keys'], platform: PlatformName) {
+  if (typeof keys === 'string') return parsedChord(keys, platform)
+  if (isHotkeySequence(keys)) return keys
+  return [keys]
 }
 
 function editorPresetContext(context: string): string {

@@ -38,7 +38,6 @@ import {
   assertRetentionAcceptancePaint,
 } from '../../../../test/factories/retention-acceptance-paint'
 import { tokenPaintMismatch } from '../../../../../../scripts/agent/scenarios/editor-tab-hover-highlights-probe'
-import { createShikiWorkerOwner } from '@singapore-editor/core/shiki'
 import { createEditorTextBuffer } from '@singapore-editor/core/document'
 import { createEditorDocumentAnalysis } from '@singapore-editor/core/editor'
 import {
@@ -46,46 +45,37 @@ import {
   createTreeSitterWorkerOwner,
   TreeSitterWorkerOwner,
 } from '@singapore-editor/tree-sitter'
-import { TYPESCRIPT_TREE_SITTER_LANGUAGE } from '@singapore-editor/tree-sitter-languages'
+import { TYPESCRIPT_TREE_SITTER_LANGUAGE } from '@singapore-editor/tree-sitter-languages/typescript'
 import { highlightingService } from '@/lib/highlighting/state/service'
 
 const sourcePath = filesystemPath('repo/src/editor-tab-a.ts')
 const cases = [
-  { family: 'shiki', axis: 'theme' },
-  { family: 'tree-sitter', axis: 'theme' },
-  { family: 'shiki', axis: 'language' },
-  { family: 'tree-sitter', axis: 'language' },
-  { family: 'shiki', axis: 'provider' },
-  { family: 'tree-sitter', axis: 'provider' },
-  { family: 'shiki', axis: 'configuration' },
-  { family: 'tree-sitter', axis: 'configuration' },
+  { mode: 'highlighter', axis: 'theme' },
+  { mode: 'structural', axis: 'theme' },
+  { mode: 'highlighter', axis: 'language' },
+  { mode: 'structural', axis: 'language' },
+  { mode: 'highlighter', axis: 'provider' },
+  { mode: 'structural', axis: 'provider' },
+  { mode: 'highlighter', axis: 'configuration' },
+  { mode: 'structural', axis: 'configuration' },
 ] as const
 
-test.for(['shiki', 'tree-sitter'] as const)(
-  '$0 native gate retains actual SDK pending request and unsettled idle fence',
+test(
+  'tree-sitter native gate retains actual SDK pending request and unsettled idle fence',
   { timeout: 30_000 },
-  async (family, context) => {
+  async (context) => {
     installTrace(context)
     const gate = holdRetentionIdentityWorkerReply()
-    const sdk = family === 'shiki' ? createShikiWorkerOwner() : createTreeSitterWorkerOwner()
+    const sdk = createTreeSitterWorkerOwner()
     context.onTestFinished(async () => {
       gate.release()
       await sdk.dispose()
     })
-    if (sdk instanceof TreeSitterWorkerOwner) await warmIdentityTreeOwner(sdk)
-    else
-      await sdk.loadTheme({
-        theme: 'identity-sdk-wire',
-        registrations: {
-          languageRegistrations: [],
-          themeRegistration: { name: 'identity-sdk-wire', fg: '#ffffff', bg: '#000000' },
-          themeRegistrations: [],
-        },
-      })
+    await warmIdentityTreeOwner(sdk)
     await sdk.awaitIdleFence()
     const before = sdk.inspect()
     expect(before.pendingRequests).toBe(0)
-    gate.arm('idleFence', family)
+    gate.arm('idleFence', 'tree-sitter')
     const fence = sdk.awaitIdleFence()
     try {
       await expect.poll(() => gate.held().length).toBe(1)
@@ -96,7 +86,14 @@ test.for(['shiki', 'tree-sitter'] as const)(
         frame().then(() => 'animation-frame' as const),
       ])
       await context.annotate(
-        JSON.stringify({ family, before, pending, beforeForward, held, requests: gate.requests() }),
+        JSON.stringify({
+          family: 'tree-sitter',
+          before,
+          pending,
+          beforeForward,
+          held,
+          requests: gate.requests(),
+        }),
         'identity-actual-sdk-wire-before-forward',
       )
       expect(pending.pendingRequests).toBe(1)
@@ -107,7 +104,7 @@ test.for(['shiki', 'tree-sitter'] as const)(
       const after = sdk.inspect()
       expect(after.pendingRequests).toBe(0)
       await context.annotate(
-        JSON.stringify({ family, after, originalFenceSettled: true }),
+        JSON.stringify({ family: 'tree-sitter', after, originalFenceSettled: true }),
         'identity-actual-sdk-wire-after-forward',
       )
     } finally {
@@ -143,9 +140,9 @@ async function warmIdentityTreeOwner(owner: TreeSitterWorkerOwner) {
 }
 
 test.for(cases)(
-  '$family held native reply across application $axis change',
+  '$mode held native reply across application $axis change',
   { timeout: 45_000 },
-  async ({ family, axis }, context) => {
+  async ({ mode, axis }, context) => {
     installTrace(context)
     const gate = holdRetentionIdentityWorkerReply()
     const app = await mountRetentionAcceptanceApp(
@@ -154,7 +151,7 @@ test.for(cases)(
       <RetentionIdentityEntry filesystem={axis === 'language'} />,
     )
     const initialPath =
-      axis === 'language' ? filesystemPath(`repo/src/identity-language-${family}.ts`) : sourcePath
+      axis === 'language' ? filesystemPath(`repo/src/identity-language-${mode}.ts`) : sourcePath
     const cleanupLanguageFixture =
       axis === 'language' ? await createLanguageFixture(app, initialPath, context) : null
     await ensureFileSnapshotQuery(app.queryClient, initialPath)
@@ -177,7 +174,7 @@ test.for(cases)(
       JSON.stringify({ initialInput, initial, initialSample, controls }),
       'identity-known-good-calibration',
     )
-    gate.arm('edit', family)
+    gate.arm(mode === 'highlighter' ? 'highlightEdit' : 'edit', 'tree-sitter')
     controller.commands.edit({ from: 0, to: 0, text: '// held identity response\n' })
     await expect.poll(() => gate.held().length).toBe(1)
     let path = initialPath
@@ -227,15 +224,15 @@ test.for(cases)(
           frame().then(() => 'animation-frame' as const),
         ])
         await context.annotate(
-          JSON.stringify({ family, runtimeSessionId, sdkAtHold, beforeForward, held: gate.held() }),
+          JSON.stringify({ mode, runtimeSessionId, sdkAtHold, beforeForward, held: gate.held() }),
           'identity-application-native-runtime-before-forward',
         )
         expect(beforeForward).toBe('animation-frame')
-        if (family === 'shiki') expect(sdkAtHold.shiki?.pendingRequests).toBeGreaterThan(0)
+        expect(sdkAtHold.treeSitter?.pendingRequests).toBeGreaterThan(0)
       }
       phase = 'identity-change-requested-response-held'
       if (axis === 'language') {
-        path = filesystemPath(`repo/src/identity-language-${family}.js`)
+        path = filesystemPath(`repo/src/identity-language-${mode}.js`)
         renameOperationId = await renameFixture(app, initialPath, path, context)
         const disk = await app.queryClient.query({
           queryKey: ['retention-identity-disk', path],
@@ -281,7 +278,7 @@ test.for(cases)(
       await frame()
       expect(gate.held()).toHaveLength(1)
       await context.annotate(
-        JSON.stringify({ family, axis, changed, held: gate.held(), requests: gate.requests() }),
+        JSON.stringify({ mode, axis, changed, held: gate.held(), requests: gate.requests() }),
         'identity-held-native-packet',
       )
       phase = 'old-response-released'
@@ -316,12 +313,12 @@ test.for(cases)(
       }
       const archived = await referenceFrames(observations)
       await context.annotate(
-        JSON.stringify({ family, axis, current, finalSample, archived, requests: gate.requests() }),
+        JSON.stringify({ mode, axis, current, finalSample, archived, requests: gate.requests() }),
         'identity-complete-frame-references',
       )
       for (const observation of archived) assertFrame(observation)
       if (typeof commands.retentionAcceptanceScreenshot === 'function')
-        await commands.retentionAcceptanceScreenshot(`identity-${axis}-${family}`)
+        await commands.retentionAcceptanceScreenshot(`identity-${axis}-${mode}`)
     } finally {
       recording = false
       cancelAnimationFrame(handle)
@@ -329,7 +326,7 @@ test.for(cases)(
       const archived = await referenceFrames(observations)
       await context.annotate(
         JSON.stringify({
-          family,
+          mode,
           axis,
           current,
           finalSample,
@@ -465,10 +462,10 @@ async function removeLanguageFixture(
   return outcomes
 }
 
-test.for(['shiki', 'tree-sitter'] as const)(
+test.for(['highlighter', 'structural'] as const)(
   '$0 cold actual app attachment remains truthful before native readiness',
   { timeout: 45_000 },
-  async (family, context) => {
+  async (mode, context) => {
     installTrace(context)
     const gate = holdRetentionIdentityWorkerReply()
     const app = await mountRetentionAcceptanceApp([], 'surfaces', <RetentionIdentityEntry />)
@@ -477,7 +474,7 @@ test.for(['shiki', 'tree-sitter'] as const)(
       app.read().documents.getState().getLiveEditorDocument(fileDocumentKey(sourcePath)),
     ).toBeFalsy()
     expect(app.read().ui.getState().controllersByTabId.size).toBe(0)
-    gate.arm(family === 'shiki' ? 'open' : 'parse', family)
+    gate.arm(mode === 'highlighter' ? 'highlightOpen' : 'parse', 'tree-sitter', { holdAll: true })
     expect(await app.read().commands.openFileSurface(sourcePath)).toMatchObject({
       status: 'applied',
     })
@@ -513,7 +510,7 @@ test.for(['shiki', 'tree-sitter'] as const)(
       try {
         await expect.poll(() => gate.held().length).toBe(1)
       } catch (error) {
-        await recordColdHoldFailure(family, context, {
+        await recordColdHoldFailure(mode, context, {
           configuration: () => retentionIdentityColdFailureConfiguration(app),
           controller: () => retentionIdentityColdFailureOwner(app, sourcePath, tab.id),
           held: () => gate.held(),
@@ -536,13 +533,13 @@ test.for(['shiki', 'tree-sitter'] as const)(
         retentionAcceptanceSubject(app, sourcePath).document.buffer.materializeFullText(),
       ).toBe('x' + before)
       await frame()
-      expect(gate.held()).toHaveLength(1)
+      expect(gate.held().length).toBeGreaterThanOrEqual(1)
       expect(
         controller.getSnapshot()?.syntaxStatus === 'ready' &&
           controller.getSnapshot()?.initialHighlightStatus === 'painted',
       ).toBe(false)
       await context.annotate(
-        JSON.stringify({ family, held, requests: gate.requests() }),
+        JSON.stringify({ mode, held, requests: gate.requests() }),
         'identity-cold-held-native-packet',
       )
       phase = 'cold-native-response-released'
@@ -557,19 +554,19 @@ test.for(['shiki', 'tree-sitter'] as const)(
       assertRetentionAcceptancePaint(finalSample, current, sourcePath)
       const archived = await referenceFrames(observations)
       await context.annotate(
-        JSON.stringify({ family, current, finalSample, archived, requests: gate.requests() }),
+        JSON.stringify({ mode, current, finalSample, archived, requests: gate.requests() }),
         'identity-cold-complete-frame-references',
       )
       for (const observation of archived) assertFrame(observation)
       if (typeof commands.retentionAcceptanceScreenshot === 'function')
-        await commands.retentionAcceptanceScreenshot(`identity-cold-${family}`)
+        await commands.retentionAcceptanceScreenshot(`identity-cold-${mode}`)
     } finally {
       recording = false
       cancelAnimationFrame(handle)
       gate.release()
       const archived = await referenceFrames(observations)
       await context.annotate(
-        JSON.stringify({ family, current, finalSample, archived, requests: gate.requests() }),
+        JSON.stringify({ mode, current, finalSample, archived, requests: gate.requests() }),
         'identity-cold-final-raw-receipt',
       )
     }
@@ -661,17 +658,17 @@ function frame() {
 }
 
 async function recordColdHoldFailure(
-  family: 'shiki' | 'tree-sitter',
+  mode: 'highlighter' | 'structural',
   context: TestContext,
   readers: Readonly<Record<string, () => unknown>>,
 ) {
-  if (family !== 'tree-sitter') return
+  if (mode !== 'structural') return
   try {
     const facts = Object.fromEntries(
       Object.entries(readers).map(([name, read]) => [name, readColdFailureFact(read)]),
     )
     const packet = {
-      family,
+      mode,
       point: 'cold-held-poll-failure-before-cleanup',
       at: performance.now(),
       facts,

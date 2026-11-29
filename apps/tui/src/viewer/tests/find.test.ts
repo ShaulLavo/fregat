@@ -28,7 +28,7 @@ test('the viewer leaves a line over the tokenization limit as plain text', async
   }
 })
 
-test('actual Shiki tokenizer colors TypeScript without changing source text', async () => {
+test('actual Tree-sitter tokenizer colors TypeScript without changing source text', async () => {
   const syntax = createViewerSyntax()
   const source = 'const answer: number = 42;\n// unicode 😀'
   try {
@@ -39,6 +39,18 @@ test('actual Shiki tokenizer colors TypeScript without changing source text', as
     expect(
       new Set(tokens.flat().flatMap((token) => ('color' in token ? [token.color] : []))).size,
     ).toBeGreaterThan(2)
+  } finally {
+    syntax.dispose()
+  }
+})
+
+test('unknown basenames like constructor and __proto__ fall back to plain text', async () => {
+  const syntax = createViewerSyntax()
+  try {
+    for (const filename of ['constructor', '__proto__', '/repo/constructor', '/repo/__proto__']) {
+      const tokens = await syntax.tokenize(filename, 'plain line', 'dark', 20_000)
+      expect(tokens).toEqual([[{ content: 'plain line' }]])
+    }
   } finally {
     syntax.dispose()
   }

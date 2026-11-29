@@ -1,5 +1,8 @@
-import type { EditorTheme } from '@singapore-editor/core/rendering'
-import { VSCODE_THEMES, type VscodeThemeDefinition } from '@singapore-editor/core/shiki'
+import {
+  VSCODE_THEMES,
+  type EditorTheme,
+  type VscodeThemeDefinition,
+} from '@singapore-editor/core/rendering'
 
 export type EditorColorModeType = 'dark' | 'light'
 

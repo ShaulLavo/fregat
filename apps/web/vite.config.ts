@@ -100,8 +100,11 @@ export default defineConfig(({ command, isPreview }) => {
       ),
     },
     optimizeDeps: {
-      // Theme subpaths are loaded after boot and must survive optimizer cache invalidation.
-      exclude: ['@shikijs/themes', 'ghostty-webgpu'].concat(packages.map((pkg) => pkg.name)),
+      // Theme subpaths are loaded after boot and must survive optimizer cache invalidation;
+      // keeping highlighting unbundled lets its default theme import resolve its own @shikijs/themes.
+      exclude: ['@shikijs/themes', '@singapore-editor/highlighting', 'ghostty-webgpu'].concat(
+        packages.map((pkg) => pkg.name),
+      ),
       // Linked workspace imports and editor workers can enter the graph after boot.
       // Prebundle their dependencies so opening a lazy screen keeps the optimizer graph.
       include: [
@@ -110,13 +113,7 @@ export default defineConfig(({ command, isPreview }) => {
         '@singapore-editor/markdown > micromark-util-decode-string',
         '@singapore-editor/markdown > micromark-util-normalize-identifier',
         '@singapore-editor/markdown > tree-sitter-md',
-        '@singapore-editor/core > @shikijs/engine-oniguruma',
-        '@singapore-editor/core > @shikijs/engine-oniguruma/wasm-inlined',
-        '@singapore-editor/core > shiki/core',
-        '@singapore-editor/core > shiki/textmate',
         '@singapore-editor/diff > diff',
-        '@singapore-editor/highlighting > shiki/langs',
-        '@singapore-editor/highlighting > shiki/themes',
         '@singapore-editor/plugin-ui > remark-stringify',
         '@singapore-editor/spellcheck > cspell-trie-lib',
         '@singapore-editor/tree-sitter > web-tree-sitter',

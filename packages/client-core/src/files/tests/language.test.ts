@@ -24,14 +24,20 @@ describe('languageIdForFilePath', () => {
   it('returns null for what it cannot name, never a text fallback', () => {
     expect(languageIdForFilePath('/repo/unknown.xyz')).toBeNull()
     expect(languageIdForFilePath('/repo/no-extension-file')).toBeNull()
+    expect(languageIdForFilePath('/repo/constructor')).toBeNull()
+    expect(languageIdForFilePath('/repo/__proto__')).toBeNull()
   })
 })
 
 describe('lspLanguageIdForPath', () => {
-  it('renames the JSX-bearing extensions the grammar table calls plain ts/js', () => {
+  it('renames extensions whose LSP protocol id differs from the grammar id', () => {
     expect(languageIdForFilePath('/a/b/Row.tsx')).toBe('tsx')
     expect(lspLanguageIdForPath('/a/b/Row.tsx')).toBe('typescriptreact')
     expect(lspLanguageIdForPath('/a/b/Row.jsx')).toBe('javascriptreact')
+    expect(languageIdForFilePath('/a/b/main.mli')).toBe('ocaml-interface')
+    expect(lspLanguageIdForPath('/a/b/main.mli')).toBe('ocaml.interface')
+    expect(languageIdForFilePath('/a/b/Program.fsi')).toBe('fsharp-signature')
+    expect(lspLanguageIdForPath('/a/b/Program.fsi')).toBe('fsharp')
   })
 
   it('leaves everything else to the grammar id', () => {

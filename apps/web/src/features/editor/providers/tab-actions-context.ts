@@ -1,4 +1,4 @@
-import type { ActivationFocusDecision } from '@shaulavo/workbench-core'
+import type { ActivationFocusDecision } from '@shaulavo/workbench/core'
 import type { TabId } from '@/lib/documents/utils/types'
 import { createContext } from 'react'
 

@@ -4,7 +4,7 @@ import {
   normalizeTreePath,
   prepareFileTreeInput,
   type TreeEntryRow,
-} from '@shaulavo/workbench-tree'
+} from '@shaulavo/workbench/tree/model'
 import type { FileTreeEntry, GitFileStatus } from '@workspace/contracts'
 import { readDirectory } from '@workspace/client-core/files/read'
 import { createRpcError } from '@workspace/client-core/transport/rpc-error'

@@ -1,7 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { languageCensusQueryOptions } from '@/features/editor/utils/language-census-query'
 import {
-  shikiGrammarsForCensus,
+  highlightingLanguagesForCensus,
   treeSitterLanguagesForCensus,
 } from '@/features/editor/utils/census-languages'
 import type { HighlightingLanguage } from '@singapore-editor/highlighting'
@@ -12,7 +12,7 @@ type CensusSource = {
   readonly root: () => string | null
 }
 
-// The shared Shiki provider outlives workspace and machine switches; the active editor runtime
+// The shared highlighting provider outlives workspace and machine switches; the active editor runtime
 // binds its source on resume.
 let activeSource: CensusSource | null = null
 
@@ -28,7 +28,7 @@ export function bindLanguageCensus(source: CensusSource): () => void {
 /** Null until a census is usable: the highlighting service then prepares its default grammars. */
 export function workspacePreloadLanguages(): readonly string[] | null {
   const counts = usableCensusCounts()
-  return counts ? shikiGrammarsForCensus(counts) : null
+  return counts ? highlightingLanguagesForCensus(counts) : null
 }
 
 /** Tree-sitter warms nothing without a census: compiling every bundled grammar is the cost. */

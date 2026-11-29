@@ -2,7 +2,7 @@ import {
   dismissSoftKeyboardOnTouchActivation,
   ensurePointerModalityTracking,
   resolveActivationFocus,
-} from '@shaulavo/workbench-core'
+} from '@shaulavo/workbench/core'
 import { useEditorDocumentState } from '@/features/editor/state/document-state'
 import { documentKey } from '@/lib/documents/utils/identity'
 import { skipToken, useQuery } from '@tanstack/react-query'

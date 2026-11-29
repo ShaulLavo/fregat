@@ -3,7 +3,7 @@
 Source paths in this document are relative to [`editor/`](https://github.com/ShaulLavo/singapore/tree/d44f7ffa2112417fcc919e1ee4ac5e801f054432) unless qualified.
 
 - Status: Approved
-- Landed: Steps 1 to 4 in `@singapore-editor/collaboration@0.0.10`
+- Landed: Steps 1 to 4 in `@singapore-editor/collaboration@0.0.10+` (pinned at `0.0.12`)
 - Kind: Implementation
 - Owner: Editor
 - Priority: P2

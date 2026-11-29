@@ -1,7 +1,7 @@
 import {
   InlineRenameInput as WorkbenchInlineRenameInput,
   type InlineRenameInputProps as WorkbenchInlineRenameInputProps,
-} from '@shaulavo/workbench-ui'
+} from '@shaulavo/workbench'
 
 import { INPUT_CLASS_NAME } from '@workspace/ui/components/input'
 import { cn } from '@workspace/ui/lib/utils'

@@ -1,16 +1,14 @@
 import {
   createDispatcher,
-  keyInputFromTerminalKey,
-  terminalKeyEffects,
   parseHotkey,
   type CompiledBinding,
   type FocusNode,
-  type KeymapEntry,
 } from '@shaulavo/hotkeys'
+import { keyInputFromTerminalKey, terminalKeyEffects } from '@shaulavo/hotkeys/terminal'
 import type { CommandBus } from '@/commands/state/bus'
 import type { FocusRegistry } from '@/commands/state/focus'
 import type { TerminalBinding } from '@/commands/utils/bindings'
-import { terminalBindingContext } from '@/commands/utils/bindings'
+import { terminalBindingContext, terminalBindingEntry } from '@/commands/utils/bindings'
 import type { TerminalKeyEvent } from '@/commands/utils/keyboard'
 import { normalizedChord, CHORD_TIMEOUT_MS } from '@workspace/client-core/commands/chord'
 import type { CommandId } from '@workspace/client-core/commands/catalog'
@@ -34,19 +32,20 @@ export function createKeymapSession(options: Options) {
   const dispatcher = createDispatcher<TerminalKeyEvent>({
     platform: 'linux',
     timeoutMs: CHORD_TIMEOUT_MS,
-    keymap: bindings.map(toEntry),
+    keymap: bindings.map(terminalBindingEntry),
     effects: terminalKeyEffects,
     isAvailable,
     onPendingChange(pending) {
+      const prefix = pending ? `${normalizedChord(pending.keys, 'linux')} ` : null
       options.onPendingChange(
-        pending
+        pending && prefix
           ? {
               keys: pending.keys,
               commands: bindings.filter(
                 (binding): binding is TerminalBinding & { readonly command: CommandId } =>
                   binding.command !== null &&
                   !binding.unbind &&
-                  normalizedChord(binding.keys, 'linux').startsWith(`${pending.keys} `),
+                  normalizedChord(binding.keys, 'linux').startsWith(prefix),
               ),
             }
           : null,
@@ -134,7 +133,7 @@ export function createKeymapSession(options: Options) {
     updateBindings(next: readonly TerminalBinding[]) {
       bindings = next
       for (const binding of next) registerCommand(binding)
-      dispatcher.setKeymap(next.map(toEntry))
+      dispatcher.setKeymap(next.map(terminalBindingEntry))
     },
     dispose() {
       disposed = true
@@ -143,15 +142,4 @@ export function createKeymapSession(options: Options) {
       dispatcher.dispose()
     },
   }
-}
-
-function toEntry(binding: TerminalBinding): KeymapEntry {
-  const shared = {
-    keys: binding.keys,
-    context: terminalBindingContext(binding),
-    source: binding.source,
-  }
-  return binding.unbind
-    ? { ...shared, unbind: binding.unbind }
-    : { ...shared, command: binding.command }
 }

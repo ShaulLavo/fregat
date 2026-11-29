@@ -1,4 +1,4 @@
-import { FileTreeModel } from '@shaulavo/workbench-tree'
+import { FileTreeModel } from '@shaulavo/workbench/tree/model'
 import { describe } from 'vitest'
 
 import { preparedTreeInputForPaths } from '@/features/workspace/state/prepared-tree-input-cache'

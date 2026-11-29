@@ -7,8 +7,8 @@ import type {
   TerminalSavedScroll,
   TerminalSessionInfo,
   TerminalStreamEvent,
-} from '@shaulavo/workbench-core'
-import type { TerminalThemeInput } from '@shaulavo/workbench-terminal'
+} from '@shaulavo/workbench/core'
+import type { TerminalThemeInput } from '@shaulavo/workbench/terminal'
 import type { ServerSocket } from '@workspace/client-core/transport/socket'
 import { parseTerminalServerMessage, type TerminalServerMessage } from '@workspace/contracts'
 import type { TerminalColors } from '@workspace/contracts/themes/palette-rendering'

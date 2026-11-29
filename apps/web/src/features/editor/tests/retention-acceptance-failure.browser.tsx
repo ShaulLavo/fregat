@@ -51,7 +51,7 @@ test.for([
       class extends NativeWorker {
         constructor(url: string | URL, options?: WorkerOptions) {
           const target = String(url)
-          if (target.includes('shiki.worker')) {
+          if (target.includes('treeSitter.worker')) {
             unavailable.push(target)
             super(new URL('/__unavailable-highlighter-worker__.js', location.origin), options)
             return

@@ -2,7 +2,7 @@ import {
   documentAnalysisAllowed as workbenchDocumentAnalysisAllowed,
   documentFeatureTier as workbenchDocumentFeatureTier,
   MI_CODE_UNITS,
-} from '@shaulavo/workbench-editor'
+} from '@shaulavo/workbench/editor'
 
 export { MI_CODE_UNITS }
 

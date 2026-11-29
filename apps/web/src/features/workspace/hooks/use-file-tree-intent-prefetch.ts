@@ -1,4 +1,4 @@
-import type { FileTreeModel } from '@shaulavo/workbench-tree'
+import type { FileTreeModel } from '@shaulavo/workbench/tree/model'
 import { useEffect, useEffectEvent, useLayoutEffect, useRef } from 'react'
 
 import { useFileTreeActions } from '@/features/workspace/hooks/use-file-tree-actions'

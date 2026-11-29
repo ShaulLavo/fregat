@@ -4,7 +4,7 @@ import {
   createTreeSitterSyntaxProvider,
   createTreeSitterWorkerOwner,
 } from '@singapore-editor/tree-sitter'
-import { TREE_SITTER_LANGUAGE_CONTRIBUTIONS } from '@singapore-editor/tree-sitter-languages'
+import { TREE_SITTER_LANGUAGE_CONTRIBUTIONS } from '@singapore-editor/tree-sitter-languages/catalog'
 import { expect, test } from '../fixtures'
 
 test.skipIf(typeof Worker === 'undefined')(

@@ -14,7 +14,7 @@ import { workerHeaps } from './workers'
 import { typingCost } from './typing-cost'
 import { readTrace } from '../agent/trace-types'
 
-export type Highlighting = 'default' | 'shiki' | 'tree-sitter'
+export type Highlighting = 'default' | 'vscode' | 'tree-sitter'
 
 export type CaseOptions = {
   readonly analysis?: 'default' | 'on' | 'off'
@@ -138,8 +138,22 @@ async function exercise(
     )
     strictEqual(
       workersAfterOpen.some((worker) => worker.url.includes('shiki.worker')),
-      options.highlighting === 'shiki',
-      'The requested highlighting engine must own the active workers',
+      false,
+      'Tree-sitter owns all highlighting workers with no Shiki worker present',
+    )
+    const workerRequestTypes = await page.evaluate(() =>
+      performance
+        .getEntriesByName('editor.worker.request')
+        .filter(
+          (entry): entry is PerformanceMark =>
+            entry instanceof PerformanceMark && entry.detail?.family === 'tree-sitter',
+        )
+        .map((entry) => String(entry.detail?.type ?? '')),
+    )
+    strictEqual(
+      workerRequestTypes.includes('highlightOpen'),
+      options.highlighting === 'vscode',
+      'The requested theme mode must exercise the expected Tree-sitter highlighting path',
     )
   }
   await writeFile(
@@ -241,9 +255,9 @@ export async function runCase(options: CaseOptions) {
         : {
             'workbench.colorTheme': 'light',
             'editor.codeTheme.light':
-              options.highlighting === 'shiki' ? 'light-plus' : 'tree-sitter-light',
+              options.highlighting === 'vscode' ? 'light-plus' : 'tree-sitter-light',
             'editor.codeTheme.dark':
-              options.highlighting === 'shiki' ? 'dark-plus' : 'tree-sitter-dark',
+              options.highlighting === 'vscode' ? 'dark-plus' : 'tree-sitter-dark',
           }),
     },
   })
@@ -253,6 +267,9 @@ export async function runCase(options: CaseOptions) {
     args: ['--enable-precise-memory-info', '--disable-frame-rate-limit', '--disable-gpu-vsync'],
   })
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } })
+  await page.addInitScript(() => {
+    Reflect.set(globalThis, '__editorPerfTrace', {})
+  })
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   const metadata = {

@@ -28,7 +28,7 @@ export const LANGUAGE_BY_EXTENSION: Record<string, EditorSyntaxLanguageId> = {
   '.ex': 'elixir',
   '.exs': 'elixir',
   '.fs': 'fsharp',
-  '.fsi': 'fsharp',
+  '.fsi': 'fsharp-signature',
   '.fsscript': 'fsharp',
   '.fsx': 'fsharp',
   '.gemspec': 'ruby',
@@ -63,7 +63,7 @@ export const LANGUAGE_BY_EXTENSION: Record<string, EditorSyntaxLanguageId> = {
   '.mjs': 'javascript',
   '.mk': 'makefile',
   '.ml': 'ocaml',
-  '.mli': 'ocaml',
+  '.mli': 'ocaml-interface',
   '.mts': 'typescript',
   '.nix': 'nix',
   '.objc': 'objective-c',
@@ -82,6 +82,7 @@ export const LANGUAGE_BY_EXTENSION: Record<string, EditorSyntaxLanguageId> = {
   '.rs': 'rust',
   '.ru': 'ruby',
   '.scala': 'scala',
+  '.scss': 'scss',
   '.sh': 'shellscript',
   '.sql': 'sql',
   '.stylelintrc': 'json',
@@ -125,18 +126,24 @@ export function languageIdForFilePath(filePath: string): EditorSyntaxLanguageId 
   const basename = filePath
     .slice(Math.max(filePath.lastIndexOf('/'), filePath.lastIndexOf('\\')) + 1)
     .toLowerCase()
-  return LANGUAGE_BY_BASENAME[basename] ?? LANGUAGE_BY_EXTENSION[extensionOf(basename)] ?? null
+  if (Object.hasOwn(LANGUAGE_BY_BASENAME, basename)) return LANGUAGE_BY_BASENAME[basename] ?? null
+  const extension = extensionOf(basename)
+  return Object.hasOwn(LANGUAGE_BY_EXTENSION, extension)
+    ? (LANGUAGE_BY_EXTENSION[extension] ?? null)
+    : null
 }
 
 /**
  * The protocol's name for a document, where it differs from the grammar name.
  *
- * `languageIdForFilePath` returns shiki grammar names, and shiki has no JSX-flavoured TypeScript
- * grammar, so `.tsx` is `typescript` there. Sending that in `didOpen` makes tsserver parse the file
- * as ScriptKind TS: JSX becomes a syntax error and formatting mangles it.
+ * `languageIdForFilePath` returns syntax language ids (`javascript` for `.jsx`, `tsx` for `.tsx`).
+ * Language servers expect `javascriptreact`, `typescriptreact`, and `jsonc` in `didOpen` so
+ * tsserver parses JSX cleanly.
  */
 const LSP_LANGUAGE_BY_EXTENSION: Record<string, string> = {
+  '.fsi': 'fsharp',
   '.jsx': 'javascriptreact',
+  '.mli': 'ocaml.interface',
   '.tsx': 'typescriptreact',
   '.jsonc': 'jsonc',
 }
@@ -166,7 +173,9 @@ export function lspLanguageIdForPath(pathOrUri: string): string | undefined {
   const extension = extensionOf(name)
   if (extension === '.json' && isJsoncDocument(name, segments)) return 'jsonc'
 
-  return LSP_LANGUAGE_BY_EXTENSION[extension]
+  return Object.hasOwn(LSP_LANGUAGE_BY_EXTENSION, extension)
+    ? LSP_LANGUAGE_BY_EXTENSION[extension]
+    : undefined
 }
 
 function isJsoncDocument(name: string, segments: readonly string[]) {

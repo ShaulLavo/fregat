@@ -33,7 +33,7 @@ test('sprite icons use the symbol the document sprite defines, in their hue', ()
   const svg = container.querySelector('svg[data-wb-icon]')!
   const href = svg.querySelector('use')!.getAttribute('href')!
 
-  expect(container.querySelector(`[data-wb-icon-sprite] symbol${href}`)).not.toBeNull()
+  expect(document.querySelector(`[data-wb-icon-sprite] symbol${href}`)).not.toBeNull()
   expect(svg.getAttribute('data-wb-icon-hue')).toBe('blue')
   expect(svg.querySelector('path')).toBeNull()
 })

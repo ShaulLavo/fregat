@@ -33,7 +33,7 @@ const { values } = parseArgs({
 
 if (values.help) {
   console.log(
-    'bun run bench:large-file [--sizes 0.0625,1,10,50,100,150,200] [--analysis default|on|off] [--ext txt|ts] [--highlighting shiki,tree-sitter] [--two-byte] [--profile] [--out DIR] [--web-root BUILT_WEB] [--keys 30] [--settle-ms 10000] [--memory-mib 8192]',
+    'bun run bench:large-file [--sizes 0.0625,1,10,50,100,150,200] [--analysis default|on|off] [--ext txt|ts] [--highlighting vscode,tree-sitter] [--two-byte] [--profile] [--out DIR] [--web-root BUILT_WEB] [--keys 30] [--settle-ms 10000] [--memory-mib 8192]',
   )
   process.exit(0)
 }
@@ -167,8 +167,8 @@ console.log(`Evidence: ${output}`)
 process.exitCode = failures > 0 ? 1 : 0
 
 function highlightingMode(value: string): Highlighting {
-  if (value === 'default' || value === 'shiki' || value === 'tree-sitter') return value
-  throw createScriptError('--highlighting accepts default, shiki or tree-sitter')
+  if (value === 'default' || value === 'vscode' || value === 'tree-sitter') return value
+  throw createScriptError('--highlighting accepts default, vscode or tree-sitter')
 }
 
 function positiveInteger(raw: string, name: string) {
