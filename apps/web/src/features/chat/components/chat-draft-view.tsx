@@ -121,6 +121,14 @@ export function ChatDraftView({
     identity?.agent?.providerInstanceId === selectedProvider ? identity.agent : null
   function chooseAgent(name: string | null) {
     if (!identity || !selectedProvider) return
+    if (name === (selectedAgent?.name ?? null)) return
+    // A receipt survives automatic model promotion. An explicit agent change starts a new request.
+    for (const entry of unsettledSubmissions.current) {
+      const [key, { command }] = entry
+      if (command.modelSelection?.providerInstanceId === selectedProvider) {
+        unsettledSubmissions.current.delete(key)
+      }
+    }
     const agent = name ? { name, providerInstanceId: selectedProvider } : null
     useChatInputDraftStore.getState().setIdentity(draftTarget, { ...identity, agent })
   }
@@ -152,7 +160,6 @@ export function ChatDraftView({
   ) {
     const agent = agentForModel(payload.modelSelection)
     const retryKey = draftSubmissionKey({
-      agent,
       payload,
       environmentId: transport.environmentId,
       worktreeTarget,
@@ -190,7 +197,6 @@ export function ChatDraftView({
 
   function unsettledFanOut(payload: ChatInputSubmitPayload, worktreeTarget: SessionWorktreeTarget) {
     const retryKey = draftSubmissionKey({
-      agent: agentForModel(payload.modelSelection),
       payload,
       environmentId: transport.environmentId,
       worktreeTarget,

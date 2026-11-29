@@ -1,6 +1,7 @@
 import { useActiveChatProjection } from '@/features/chat/hooks/use-active-projection'
 import { notifyChatCommandError } from '@/features/chat/notify-command-error'
 import { chatSubmissionValidation } from '@/features/chat/utils/submission-validation'
+import { logChatPipelineWarn } from '@/features/chat/utils/pipeline-logging'
 import type {
   OrchestrationMessage,
   OrchestrationProposedPlan,
@@ -273,7 +274,11 @@ async function dispatchPlanTurn({
   }
 
   if (planSessionId !== command.sessionId) syncSourcePlanSession(transport, planSessionId)
-  onAccepted()
+  try {
+    onAccepted()
+  } catch (error) {
+    logChatPipelineWarn('chat.plan_follow_up.host_failed', { sessionId: command.sessionId, error })
+  }
   return true
 }
 

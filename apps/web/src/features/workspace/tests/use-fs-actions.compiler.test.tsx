@@ -302,7 +302,7 @@ test('a delete too large to undo asks again before deleting permanently', async 
   harness.cleanUp()
 })
 
-test('a lost reply to the first permanent delete does not stop the second delete', async ({
+test('fresh directory confirmation of the first permanent delete lets the next delete run', async ({
   client,
   server,
   onTestFinished,
@@ -319,7 +319,15 @@ test('a lost reply to the first permanent delete does not stop the second delete
   onTestFinished(harness.cleanUp)
   let dropped = false
   const lossyClient = createObservedInProcessClient(server, async (request) => {
-    if (dropped || new URL(request.url).pathname !== '/fs/delete') return
+    const url = new URL(request.url)
+    if (
+      dropped &&
+      url.pathname === '/fs/stat' &&
+      url.searchParams.get('path') === 'repo/large.bin'
+    ) {
+      throw new TypeError('Failed to fetch')
+    }
+    if (dropped || url.pathname !== '/fs/delete') return
     const response = await client.fs.delete.post({ path: 'repo/large.bin' })
     expect(response.status).toBe(200)
     dropped = true

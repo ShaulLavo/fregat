@@ -108,6 +108,7 @@ import { streamOverflow } from './stream-overflow'
 import { questionHistory } from './question-history'
 import { chatScreenshot } from './chat-screenshot'
 import { chatMultipleModels } from './chat-multiple-models'
+import { chatMixedProviderRetry } from './chat-mixed-provider-retry'
 import { chatAssistantCitation } from './chat-assistant-citation'
 import { chatCitationElsewhere } from './chat-citation-elsewhere'
 import { chatFindingSource } from './chat-finding-source'
@@ -551,6 +552,7 @@ export const scenarios: readonly Scenario[] = [
   chatReviewContext,
   chatMultipleModelsLostAck,
   chatMultipleModelsOwnerReplaced,
+  chatMixedProviderRetry,
   chatDictation,
   chatComposerEditing,
   chatArtifactTemplate,

@@ -190,7 +190,7 @@ async function selectTwoModels(page: Parameters<typeof verifyDelivery>[0]) {
   await selectors.modelPickerTrigger(page).getByText('+1', { exact: true }).waitFor()
 }
 
-async function replaceTransport(page: Parameters<typeof verifyDelivery>[0], origin: string) {
+export async function replaceTransport(page: Parameters<typeof verifyDelivery>[0], origin: string) {
   await page.evaluate(async (apiOrigin) => {
     const ownersPath = '/src/features/chat/state/active-transports.ts'
     const transportPath = '/src/features/chat/transport/create-chat-transport.ts'

@@ -37,9 +37,14 @@ import type { FilesystemPath } from '@/lib/documents/utils/types'
 import { useUnavailableEnvironment } from '@/lib/environments/hooks/use-unavailable-environment'
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
 import type { Client } from '@/lib/client'
-import { deletePath, statPath } from '@/lib/file-server'
+import { deletePath, fetchTree, statPath } from '@/lib/file-server'
 import { isDirectoryEntry } from '@/lib/file-system-types'
-import { canonicalTreePath, toTreePath } from '@/lib/path-formatters'
+import {
+  canonicalTreePath,
+  parentFilesystemPath,
+  pathLeaf,
+  toTreePath,
+} from '@/lib/path-formatters'
 import { fileSystemKeys } from '@/lib/query-keys'
 import type { TreeModel, TreePathMove } from '@/lib/tree-model'
 
@@ -270,15 +275,14 @@ export function useFsActions({
   /** Only after the dialog has said so: the journal cannot hold this delete. */
   async function deleteForever(targets: readonly DeleteTarget[]) {
     let completedCount = 0
-    const run = async (report?: WorkspaceMutationReporter) => {
-      const outcome = await runTreeIntent({
+    const run = (report?: WorkspaceMutationReporter) =>
+      runTreeIntent({
         patch: {
           kind: 'delete',
           rootPath,
           treePaths: targets.map((target) => toTreePath(target.path, rootPath)),
         },
         queryClient,
-        reconcileLostResponse: true,
         perform: async (signal) => {
           const client = clientForQueryClient(queryClient)
           for (const target of targets) {
@@ -288,11 +292,6 @@ export function useFsActions({
           }
         },
       })
-      if (outcome.ok && outcome.confirmedBy === 'acknowledgement') {
-        report?.(targets.slice(completedCount).map((target) => target.path))
-      }
-      return outcome
-    }
 
     let outcome: Awaited<ReturnType<typeof run>>
     try {
@@ -383,8 +382,14 @@ async function deletePermanentTarget(target: DeleteTarget, client: Client, signa
       () => false,
       (statError: unknown) => toClientError(statError).category === 'not_found',
     )
-    if (!missing) throw error
+    if (missing || (await absentFromParent(target.path, signal, client))) return
+    throw error
   }
+}
+
+async function absentFromParent(path: FilesystemPath, signal: AbortSignal, client: Client) {
+  const listing = await fetchTree(parentFilesystemPath(path), signal, client).catch(() => null)
+  return listing !== null && !listing.entries.some((entry) => entry.name === pathLeaf(path))
 }
 
 function moveLeg(

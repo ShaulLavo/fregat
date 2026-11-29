@@ -1,5 +1,4 @@
 import type { QueryClient } from '@tanstack/react-query'
-import { isConnectivityError } from '@workspace/client-core/transport/connectivity-error'
 import { createIntentQueue, type Intent } from '@workspace/client-core/optimistic/queue'
 import { projectIntents } from '@workspace/client-core/optimistic/projection'
 import {
@@ -22,7 +21,6 @@ import { workspaceMutationKeys } from '@/features/workspace/utils/mutation-keys'
 import {
   applyTreePatch,
   treePatchConfirmed,
-  treePatchObserved,
   treePatchPaths,
   treePatchResources,
   type TreePatch,
@@ -75,15 +73,13 @@ export function resetTreeIntents() {
 /**
  * The whole optimistic lifecycle for one tree change. The transport runs, the
  * tree queries are invalidated, and the patch stays projected until the
- * refetched model settles it. After a lost response, only an observed change
- * from the original tree confirms the operation.
+ * refetched model settles it.
  */
 export async function runTreeIntent<TResult>({
   patch,
   perform,
   queryClient,
   context,
-  reconcileLostResponse,
   rendersError,
 }: {
   readonly patch: TreePatch
@@ -91,19 +87,14 @@ export async function runTreeIntent<TResult>({
   readonly queryClient: QueryClient
   /** Extra fields for the wide event, resolved after the transport so late values land. */
   readonly context?: () => Record<string, unknown>
-  /** Direct writes can reconcile against the tree. Journaled writes check their transaction. */
-  readonly reconcileLostResponse?: boolean
   /** Failures the caller shows itself, such as a delete too large to undo. */
   readonly rendersError?: (error: unknown) => boolean
 }): Promise<IntentOutcome<TResult>> {
-  const key = fileSystemKeys.tree(patch.rootPath)
-  const read = () => queryClient.getQueryData<TreeModel>(key)
   const outcome = await runMutation(
     queryClient,
     {
-      mutationFn: () => {
-        const before = reconcileLostResponse ? read() : undefined
-        return runIntent(treeIntents, patch, {
+      mutationFn: () =>
+        runIntent(treeIntents, patch, {
           resources: treePatchResources(patch),
           perform: async (_intent, signal) => {
             try {
@@ -113,18 +104,8 @@ export async function runTreeIntent<TResult>({
             }
           },
           until: confirmedTreeAcknowledgement(queryClient, patch),
-          reconcile: before
-            ? {
-                canRecover: isConnectivityError,
-                satisfied: () => {
-                  const confirmed = read()
-                  return confirmed !== undefined && treePatchObserved(before, confirmed, patch)
-                },
-              }
-            : undefined,
           record: (event) => recordTreeIntent(patch, event, context?.()),
-        })
-      },
+        }),
       mutationKey: workspaceMutationKeys.tree(patch.kind, patch.rootPath),
     },
     undefined,

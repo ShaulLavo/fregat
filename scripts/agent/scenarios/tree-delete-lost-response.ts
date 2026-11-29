@@ -8,7 +8,7 @@ import type { Scenario } from './index'
 export const treeDeleteLostResponse: Scenario = {
   name: 'tree-delete-lost-response',
   description:
-    'Permanently delete a file and confirm it through the tree when the delete reply and the direct stat are lost.',
+    'Permanently delete two files. The first target must settle and the batch must advance when its reply and stat are lost.',
   requiresIsolatedServer: true,
   async run(page, { step }) {
     const fixture = await committedFixture('tree-delete-lost-response')
@@ -24,9 +24,10 @@ export const treeDeleteLostResponse: Scenario = {
       await openFixtureWorkspace(page, fixture.path)
       let dropped = false
       let statDropped = false
+      let droppedPath: string | undefined
       await page.route(/\/fs\/stat\?/, (route) => {
         const path = new URL(route.request().url()).searchParams.get('path')
-        if (!dropped || !path?.endsWith(`/${target}`)) return route.continue()
+        if (!dropped || path !== droppedPath) return route.continue()
         statDropped = true
         return route.abort('connectionreset')
       })
@@ -35,6 +36,7 @@ export const treeDeleteLostResponse: Scenario = {
         async (route) => {
           const response = await route.fetch()
           ok(response.ok(), 'The delete committed before its response was lost')
+          droppedPath = route.request().postDataJSON().path
           dropped = true
           await route.abort('connectionreset')
         },
@@ -42,8 +44,10 @@ export const treeDeleteLostResponse: Scenario = {
       )
 
       const row = selectors.treeItem(page, target)
-      await row.click({ button: 'right' })
-      await selectors.menuItem(page, 'Delete').click()
+      const secondRow = selectors.treeItem(page, 'a.txt')
+      await row.click()
+      await secondRow.click({ modifiers: ['Control'] })
+      await page.keyboard.press('Delete')
       const confirm = selectors.confirmTreeDelete(page)
       await confirm.click()
       await selectors.confirmPermanentTreeDelete(page).waitFor()
@@ -52,9 +56,11 @@ export const treeDeleteLostResponse: Scenario = {
 
       await confirm.waitFor({ state: 'hidden' })
       await row.waitFor({ state: 'hidden' })
+      await secondRow.waitFor({ state: 'hidden' })
       ok(dropped, 'The browser dropped the delete response')
       ok(statDropped, 'The browser dropped the direct filesystem check')
       await rejects(stat(file), { code: 'ENOENT' })
+      await rejects(stat(path.join(fixture.path, 'a.txt')), { code: 'ENOENT' })
       ok((await selectors.toast(page, 'Could not reach the server.').count()) === 0)
       await step('tree-confirmed-delete-after-response-loss')
     } finally {
