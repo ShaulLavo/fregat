@@ -130,9 +130,13 @@ export async function runBoundedProcess(
     ...(input.processGroup ? { detached: true } : {}),
   })
   input.processLease?.processStarted()
-  let settlement: GitProcessSettlement = { kind: 'interrupted' }
   const control = createReadControl()
-  const stop = () => (input.processGroup ? killGroup(child) : killIfRunning(child))
+  let stoppedWhileRunning = false
+  const stop = () => {
+    stoppedWhileRunning ||= child.exitCode === null && child.signalCode === null
+    if (input.processGroup) killGroup(child)
+    else killIfRunning(child)
+  }
   let timedOut = false
   // Aborting the readers matters as much as the kill: git's own children (ssh,
   // git-remote-https) inherit the pipes, so waiting for EOF after killing git
@@ -157,13 +161,11 @@ export async function runBoundedProcess(
       readCapped(child.stderr, maxBytes, control),
     ])
     // A writer blocked on a full pipe never exits, so stop it before waiting.
-    if (stdout.truncated || stderr.truncated) killIfRunning(child)
+    if (stdout.truncated || stderr.truncated) stop()
 
     const exitCode = await child.exited
     input.signal?.throwIfAborted()
     const limit = processLimit({ maxBytes, stderr, stdout, timedOut, timeoutMs })
-    if (!limit && child.signalCode === null && child.exitCode !== null)
-      settlement = { kind: 'exited', exitCode }
     if (!limit) return { exitCode, stderr: stderr.text, stdout: stdout.text }
 
     return { exitCode, limit, stderr: '', stdout: '' }
@@ -171,7 +173,12 @@ export async function runBoundedProcess(
     clearTimeout(timer)
     input.signal?.removeEventListener('abort', onAbort)
     stop()
-    input.processLease?.processSettled(settlement)
+    // A descendant can hold a pipe open after the original Git process exits.
+    input.processLease?.processSettled(
+      !stoppedWhileRunning && child.signalCode === null && child.exitCode !== null
+        ? { kind: 'exited', exitCode: child.exitCode }
+        : { kind: 'interrupted' },
+    )
   }
 }
 
