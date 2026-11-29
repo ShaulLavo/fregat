@@ -16,6 +16,8 @@ The Files side panel is open by default in a workspace. `aria-label="Folder tree
 
 `scenario tree-delete-lost-response` permanently deletes two fixture files after the journal reaches its storage limit. It drops the first delete response and its direct filesystem check, then verifies the batch reaches the second file and the dialog closes.
 
+`scenario tree-delete-confirmation-deadline` holds the parent directory listing after a lost delete reply and stat. The dialog can close when confirmation expires, and renaming the surviving file succeeds.
+
 ## Gotchas
 
 Mutations go through `runTreeIntent`, so the tree shows the change before the server confirms it. A refused change disappears from the projection; do not read the optimistic state as success.

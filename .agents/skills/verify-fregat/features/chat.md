@@ -144,6 +144,7 @@ Each surface lists the states it must survive and the scenario that drives each 
 - `chat-multiple-models-lost-ack`: Drops the reply to one of two model starts and holds its HTTP snapshot. Replay confirms delivery and each fixture model starts one turn.
 - `chat-multiple-models-owner-replaced`: Replaces the active transport during the second start. The draft retains the remaining model, and retry sends its original command without starting the first model again.
 - `chat-multiple-models-mixed-provider-retry`: Promotes a different provider after an interrupted batch. Retry preserves the already committed command's agent and IDs, with one session per model.
+- `chat-agent-retry-rejected` and `chat-agent-retry-ambiguous`: Re-select Default agent after switching away from a custom agent's provider and back. A definitive RPC rejection releases the old command. An explicit agent choice replaces a conflicting command after an uncertain send.
   `chat-draft-context-strip` also opens Manage worktrees, checks the shared release confirmation and cancels it while retaining the checkout.
 
 `trace chat-stream` uses the isolated native fixture to expand a running command and follow its completed output past the detail height cap. Command output is published on completion; reasoning renders separately. It records the running command, capped output and completed turn without contacting a provider.

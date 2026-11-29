@@ -6,6 +6,7 @@ import { createEditorBufferSession } from '@singapore-editor/core/document'
 import { matchMutation } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { fileOperationWriteId } from '@workspace/contracts'
+import { DEFAULT_ACKNOWLEDGEMENT_TIMEOUT_MS } from '@workspace/client-core/optimistic/run'
 import type { ReactNode } from 'react'
 
 import { useEditorCommands } from '@/features/editor/hooks/use-editor-commands'
@@ -375,20 +376,7 @@ test('a tree-confirmed final permanent delete settles edit history before closin
   const harness = await renderFsActions('repo')
   onTestFinished(harness.cleanUp)
   const { workspaceEditService } = harness.result.current.runtime
-  await act(async () => {
-    const pending = workspaceEditService.applyTextChange({
-      source: 'search-replace',
-      signal: signal(),
-      prepare: async (operation) => ({
-        label: 'Replace',
-        requireConfirmation: true,
-        targets: [await prepareTextTarget(operation, 'repo/edit.ts')],
-      }),
-    })
-    workspaceEditService.confirmPreview(await textChangePreview(workspaceEditService))
-    expect(await pending).toEqual({ status: 'applied' })
-    expect(await workspaceEditService.undo()).toBe(true)
-  })
+  await prepareRedo(workspaceEditService)
   expect(workspaceEditService.canRedoWorkspaceEdit()).toBe(true)
 
   let dropped = false
@@ -423,6 +411,120 @@ test('a tree-confirmed final permanent delete settles edit history before closin
   await waitFor(() => expect(harness.result.current.deleteDialog.targets).toEqual([]))
   expect(workspaceEditService.canRedoWorkspaceEdit()).toBe(false)
 })
+
+test('a stalled confirmation releases the reservation and settles the confirmed prefix', async ({
+  client,
+  server,
+  onTestFinished,
+}) => {
+  await ensureFolderPath(filesystemPath('repo'), client)
+  await createFileContent(filesystemPath('repo/first.txt'), 'first', client)
+  await createFileContent(filesystemPath('repo/edit.ts'), 'needle', client)
+  const target = filesystemPath('repo/large.bin')
+  const sparse = await open(path.join(server.root, target), 'w')
+  try {
+    await sparse.truncate(129 * 1024 * 1024)
+  } finally {
+    await sparse.close()
+  }
+  const harness = await renderFsActions('repo')
+  onTestFinished(harness.cleanUp)
+  const { workspaceEditService } = harness.result.current.runtime
+  await prepareRedo(workspaceEditService)
+  expect(workspaceEditService.canRedoWorkspaceEdit()).toBe(true)
+
+  const statRequest = Promise.withResolvers<Request>()
+  const parentRequest = Promise.withResolvers<Request>()
+  const releaseParent = Promise.withResolvers<void>()
+  onTestFinished(() => releaseParent.resolve())
+  let dropped = false
+  const lossyClient = createObservedInProcessClient(server, async (request) => {
+    const url = new URL(request.url)
+    if (url.pathname === '/fs/delete' && (await request.clone().json()).path === target) {
+      expect((await client.fs.delete.post({ path: target })).status).toBe(200)
+      dropped = true
+      throw new TypeError('Failed to fetch')
+    }
+    if (!dropped) return
+    if (url.pathname === '/fs/stat') {
+      statRequest.resolve(request)
+      throw new TypeError('Failed to fetch')
+    }
+    if (url.pathname === '/fs/tree') {
+      parentRequest.resolve(request)
+      await waitForAbortOrRelease(request, releaseParent.promise)
+    }
+  })
+  registerEnvironmentQueryClient(
+    harness.queryClient,
+    originForQueryClient(harness.queryClient),
+    lossyClient,
+  )
+  act(() =>
+    harness.result.current.actions.requestDeleteMany(
+      ['first.txt', 'large.bin', 'edit.ts'].map((name) => ({
+        isDirectory: false,
+        name,
+        path: filesystemPath(`repo/${name}`),
+      })),
+    ),
+  )
+  act(() => harness.result.current.deleteDialog.onConfirm())
+  await waitFor(() => expect(harness.result.current.deleteDialog.permanent).toBe(true))
+  act(() => harness.result.current.deleteDialog.onConfirm())
+  const [stat, parent] = await Promise.all([statRequest.promise, parentRequest.promise])
+  expect(workspaceEditService.canSwitchRoot()).toBe(false)
+
+  await waitFor(
+    () =>
+      expect(harness.result.current.deleteDialog.targets.map((target) => target.name)).toEqual([
+        'large.bin',
+        'edit.ts',
+      ]),
+    {
+      timeout: DEFAULT_ACKNOWLEDGEMENT_TIMEOUT_MS + 5_000,
+    },
+  )
+  expect(stat.signal.aborted).toBe(true)
+  expect(parent.signal.aborted).toBe(true)
+  expect(workspaceEditService.canSwitchRoot()).toBe(true)
+  expect(workspaceEditService.canRedoWorkspaceEdit()).toBe(false)
+  expect(await treePaths('repo')).toEqual(['repo/edit.ts'])
+})
+
+async function prepareRedo(
+  service: Awaited<
+    ReturnType<typeof renderFsActions>
+  >['result']['current']['runtime']['workspaceEditService'],
+) {
+  await act(async () => {
+    const pending = service.applyTextChange({
+      source: 'search-replace',
+      signal: signal(),
+      prepare: async (operation) => ({
+        label: 'Replace',
+        requireConfirmation: true,
+        targets: [await prepareTextTarget(operation, 'repo/edit.ts')],
+      }),
+    })
+    service.confirmPreview(await textChangePreview(service))
+    expect(await pending).toEqual({ status: 'applied' })
+    expect(await service.undo()).toBe(true)
+  })
+}
+
+async function waitForAbortOrRelease(request: Request, release: Promise<void>) {
+  const signal = request.signal
+  signal.throwIfAborted()
+  const aborted = Promise.withResolvers<never>()
+  const abort = () => aborted.reject(signal.reason)
+  signal.addEventListener('abort', abort, { once: true })
+  try {
+    await Promise.race([aborted.promise, release])
+  } finally {
+    signal.removeEventListener('abort', abort)
+  }
+}
 
 test('an undo survives a history refresh cancelling its read', async ({ client }) => {
   void client

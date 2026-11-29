@@ -2,8 +2,6 @@ import { deepStrictEqual, strictEqual } from 'node:assert/strict'
 import type { Page } from 'playwright'
 import * as v from 'valibot'
 import {
-  orchestrationWsClientMessageSchema,
-  orchestrationWsServerMessageSchema,
   providerInstanceIdSchema,
   type ProviderInstanceId,
   type SessionTurnStartCommand,
@@ -14,6 +12,7 @@ import {
   draftFixture,
   openIsolatedDraft,
   releaseStartedSessions,
+  routeDraftStarts,
   startedSessions,
 } from './draft-sessions'
 import { isolatedNativeScenario, sendPrompt, writeSettings } from './native-provider-verification'
@@ -79,61 +78,24 @@ export const chatMixedProviderRetry = isolatedNativeScenario({
 
 async function interceptStarts(page: Page, providerA: string, providerB: string) {
   let refused = false
-  let withheldId: string | undefined
   const withheld: SessionTurnStartCommand[] = []
   const retried: SessionTurnStartCommand[] = []
-  await page.routeWebSocket(/\/orchestration\/rpc/, (socket) => {
-    const server = socket.connectToServer()
-    socket.onMessage((message) => {
-      const request = v.safeParse(orchestrationWsClientMessageSchema, JSON.parse(String(message)))
-      if (
-        !request.success ||
-        request.output.kind !== 'request' ||
-        request.output.method !== 'dispatchCommand'
-      ) {
-        server.send(message)
-        return
-      }
-      const { command, requestId } = request.output
-      if (
-        command.type === 'session.turn.start' &&
-        command.modelSelection?.providerInstanceId === providerB &&
-        !refused
-      ) {
-        refused = true
-        socket.send(
-          JSON.stringify({
-            kind: 'response',
-            requestId,
-            ok: false,
-            error: { message: 'Fixture refused the first attempt.', status: 409 },
-          }),
-        )
-        return
-      }
-      if (
-        command.type === 'session.turn.start' &&
-        command.modelSelection?.providerInstanceId === providerA &&
-        command.modelSelection.model === 'gpt-5.5-mini'
-      ) {
-        if (withheldId) retried.push(command)
-        else {
-          withheldId = requestId
-          withheld.push(command)
-        }
-      }
-      server.send(message)
-    })
-    server.onMessage((message) => {
-      const response = v.safeParse(orchestrationWsServerMessageSchema, JSON.parse(String(message)))
-      if (
-        response.success &&
-        response.output.kind === 'response' &&
-        response.output.requestId === withheldId
-      )
-        return
-      socket.send(message)
-    })
+  await routeDraftStarts(page, (command) => {
+    if (command.modelSelection?.providerInstanceId === providerB && !refused) {
+      refused = true
+      return { refuse: 'Fixture refused the first attempt.' }
+    }
+    if (
+      command.modelSelection?.providerInstanceId !== providerA ||
+      command.modelSelection.model !== 'gpt-5.5-mini'
+    )
+      return 'forward'
+    if (withheld.length === 0) {
+      withheld.push(command)
+      return 'hold-reply'
+    }
+    retried.push(command)
+    return 'forward'
   })
   return { withheld, retried }
 }

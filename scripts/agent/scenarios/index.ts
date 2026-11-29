@@ -109,6 +109,7 @@ import { questionHistory } from './question-history'
 import { chatScreenshot } from './chat-screenshot'
 import { chatMultipleModels } from './chat-multiple-models'
 import { chatMixedProviderRetry } from './chat-mixed-provider-retry'
+import { chatAmbiguousAgentRetry, chatRejectedAgentRetry } from './chat-agent-retry'
 import { chatAssistantCitation } from './chat-assistant-citation'
 import { chatCitationElsewhere } from './chat-citation-elsewhere'
 import { chatFindingSource } from './chat-finding-source'
@@ -485,7 +486,7 @@ import { treeParity } from './tree-parity'
 import { fileIconHues } from './file-icon-hues'
 import { filterFields } from './filter-fields'
 import { inlineRenameTree } from './inline-rename-tree'
-import { treeDeleteLostResponse } from './tree-delete-lost-response'
+import { treeDeleteConfirmationDeadline, treeDeleteLostResponse } from './tree-delete-lost-response'
 import { editorMissingFile } from './editor-missing-file'
 import { treeParityBehaviour } from './tree-parity-behaviour'
 import { treeMenuWheel } from './tree-menu-wheel'
@@ -553,6 +554,8 @@ export const scenarios: readonly Scenario[] = [
   chatMultipleModelsLostAck,
   chatMultipleModelsOwnerReplaced,
   chatMixedProviderRetry,
+  chatAmbiguousAgentRetry,
+  chatRejectedAgentRetry,
   chatDictation,
   chatComposerEditing,
   chatArtifactTemplate,
@@ -959,6 +962,7 @@ export const scenarios: readonly Scenario[] = [
   treeMenuWheel,
   inlineRenameTree,
   treeDeleteLostResponse,
+  treeDeleteConfirmationDeadline,
   editorMissingFile,
   filterFields,
   treeFileClicks,

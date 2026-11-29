@@ -1,8 +1,69 @@
 import type { Page } from 'playwright'
+import * as v from 'valibot'
+import {
+  orchestrationWsClientMessageSchema,
+  orchestrationWsServerMessageSchema,
+  type SessionTurnStartCommand,
+} from '../../../packages/contracts/src/index'
 
 import { createGitFixture, fixtureGit, releaseFixture } from '../fixture-workspace'
 import { selectors } from '../selectors'
 import { dispatch, readShell } from './chat-verification'
+
+export async function routeDraftStarts(
+  page: Page,
+  intercept: (
+    command: SessionTurnStartCommand,
+  ) => 'forward' | 'hold-request' | 'hold-reply' | { refuse: string },
+) {
+  await page.routeWebSocket(/\/orchestration\/rpc/, (socket) => {
+    const server = socket.connectToServer()
+    const heldReplies = new Set<string>()
+    socket.onMessage((message) => {
+      const request = draftStartRequest(message)
+      if (!request) return server.send(message)
+
+      const { command, requestId } = request
+      const route = intercept(command)
+      if (route === 'hold-request') return
+      if (typeof route === 'object') {
+        socket.send(
+          JSON.stringify({
+            kind: 'response',
+            requestId,
+            ok: false,
+            error: { message: route.refuse, status: 409 },
+          }),
+        )
+        return
+      }
+      if (route === 'hold-reply') heldReplies.add(requestId)
+      server.send(message)
+    })
+    server.onMessage((message) => {
+      const response = v.safeParse(orchestrationWsServerMessageSchema, JSON.parse(String(message)))
+      if (
+        response.success &&
+        response.output.kind === 'response' &&
+        heldReplies.has(response.output.requestId)
+      )
+        return
+      socket.send(message)
+    })
+  })
+}
+
+function draftStartRequest(message: string | Buffer) {
+  const request = v.safeParse(orchestrationWsClientMessageSchema, JSON.parse(String(message)))
+  if (
+    !request.success ||
+    request.output.kind !== 'request' ||
+    request.output.method !== 'dispatchCommand'
+  )
+    return null
+  const { command, requestId } = request.output
+  return command.type === 'session.turn.start' ? { command, requestId } : null
+}
 
 /**
  * A vacated main chat is a draft: `t/new` until the composer claims an id, then `t/draft-<uuid>`

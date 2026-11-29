@@ -3,6 +3,7 @@ import type { FileTreeViewHandle } from '@shaulavo/workbench/tree'
 import { hashKey, useIsMutating, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import { isConnectivityError } from '@workspace/client-core/transport/connectivity-error'
+import { DEFAULT_ACKNOWLEDGEMENT_TIMEOUT_MS } from '@workspace/client-core/optimistic/run'
 
 import { useEditorCommands } from '@/features/editor/hooks/use-editor-commands'
 import { useWorkspaceMutationAllowed } from '@/features/editor/hooks/use-workspace-mutation-allowed'
@@ -378,11 +379,17 @@ async function deletePermanentTarget(target: DeleteTarget, client: Client, signa
   } catch (error) {
     if (toClientError(error).category === 'not_found') return
     if (!isConnectivityError(error)) throw error
-    const missing = await statPath(target.path, signal, client).then(
+    const confirmation = AbortSignal.any([
+      signal,
+      AbortSignal.timeout(DEFAULT_ACKNOWLEDGEMENT_TIMEOUT_MS),
+    ])
+    if (confirmation.aborted) throw error
+    const missing = await statPath(target.path, confirmation, client).then(
       () => false,
       (statError: unknown) => toClientError(statError).category === 'not_found',
     )
-    if (missing || (await absentFromParent(target.path, signal, client))) return
+    if (confirmation.aborted) throw error
+    if (missing || (await absentFromParent(target.path, confirmation, client))) return
     throw error
   }
 }

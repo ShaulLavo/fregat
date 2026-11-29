@@ -11,6 +11,7 @@ import type {
 } from '@workspace/contracts'
 import { useQuery } from '@tanstack/react-query'
 import { use, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { isOrchestrationRpcServerError } from '@workspace/client-core/transport/orchestration-rpc-client'
 
 import { notifyChatCommandError } from '@/features/chat/notify-command-error'
 import type { ChatTransport } from '@/features/chat/transport/chat-transport'
@@ -121,14 +122,14 @@ export function ChatDraftView({
     identity?.agent?.providerInstanceId === selectedProvider ? identity.agent : null
   function chooseAgent(name: string | null) {
     if (!identity || !selectedProvider) return
-    if (name === (selectedAgent?.name ?? null)) return
-    // A receipt survives automatic model promotion. An explicit agent change starts a new request.
+    // Automatic promotion preserves receipts. Explicit choices replace conflicting requests.
     for (const entry of unsettledSubmissions.current) {
       const [key, { command }] = entry
-      if (command.modelSelection?.providerInstanceId === selectedProvider) {
-        unsettledSubmissions.current.delete(key)
-      }
+      if (command.modelSelection?.providerInstanceId !== selectedProvider) continue
+      if ((command.bootstrap?.createSession?.agent ?? null) === name) continue
+      unsettledSubmissions.current.delete(key)
     }
+    if (name === (selectedAgent?.name ?? null)) return
     const agent = name ? { name, providerInstanceId: selectedProvider } : null
     useChatInputDraftStore.getState().setIdentity(draftTarget, { ...identity, agent })
   }
@@ -192,6 +193,14 @@ export function ChatDraftView({
       message: submission.optimisticMessage,
       transport,
     })
+    if (
+      !outcome.ok &&
+      outcome.reason === 'transport' &&
+      isOrchestrationRpcServerError(outcome.error) &&
+      unsettledSubmissions.current.get(retryKey) === submission
+    ) {
+      unsettledSubmissions.current.delete(retryKey)
+    }
     return { ...outcome, retryKey, sessionId: submission.command.sessionId }
   }
 
