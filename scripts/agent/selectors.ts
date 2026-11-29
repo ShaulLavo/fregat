@@ -1837,12 +1837,12 @@ export async function openFileFromTree(page: Page, name: string) {
   await selectors.editorInput(page).first().waitFor({ timeout: 15_000 })
 }
 
-export async function runPaletteCommand(page: Page, title: string) {
+export async function runPaletteCommand(page: Page, title: string, timeout = 5_000) {
   await pressShortcut(page, chords.commandPalette)
   const input = selectors.paletteInput(page)
   await input.waitFor({ timeout: 5_000 })
   await input.fill(`>${title}`)
-  await selectors.commandOption(page, title).first().click({ timeout: 5_000 })
+  await selectors.commandOption(page, title).first().click({ timeout })
 }
 
 export async function chooseColorMode(page: Page, value: 'light' | 'dark' | 'system') {

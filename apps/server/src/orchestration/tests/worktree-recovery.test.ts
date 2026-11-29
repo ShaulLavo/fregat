@@ -1,4 +1,4 @@
-import { readFile, stat, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import * as v from 'valibot'
 import { orchestrationCommandSchema } from '@workspace/contracts'
@@ -12,6 +12,7 @@ import {
   worktreeLifecycleFixture,
 } from '../../../test/factories/worktree-lifecycle'
 import { runGit } from '../../testing/git'
+import { OrchestrationEventStore } from '../event-store'
 
 const fixtures: Awaited<ReturnType<typeof worktreeLifecycleFixture>>[] = []
 afterEach(async () => {
@@ -19,7 +20,7 @@ afterEach(async () => {
   await closeTestApps()
 })
 
-test.each(['intent', 'branch', 'checkout', 'ready'] as const)(
+test.each(['intent', 'branch', 'git checkout before marker', 'checkout', 'ready'] as const)(
   'restart recovers the %s crash window and releases the original turn once',
   async (window) => {
     const fixture = await worktreeLifecycleFixture()
@@ -64,8 +65,24 @@ test.each(['intent', 'branch', 'checkout', 'ready'] as const)(
         ['update-ref', `refs/heads/${prepared.branch}`, prepared.baseCommit, '0'.repeat(40)],
         { cwdMode: 'option' },
       )
-    if (window === 'checkout' || window === 'ready')
-      await stopped.git.create({ ...prepared, path: fixture.root })
+    const creationKey = new OrchestrationEventStore(fixture.database.db).worktreeCreationKey(
+      lifecycleWorktreeId,
+    )
+    if (!creationKey) throw new TypeError('Expected a committed worktree creation request')
+    const input = { ...prepared, path: fixture.root, creationKey }
+    if (window === 'git checkout before marker') {
+      await leaveCheckoutBeforeMarker(fixture.root, () => stopped.git.create(input))
+      expect(await readFile(path.join(prepared.absolutePath, 'tracked.txt'), 'utf8')).toBe(
+        'initial\n',
+      )
+      const before = (await stopped.git.entries(fixture.root)).find(
+        (entry) => entry.absolutePath === prepared.absolutePath,
+      )
+      if (!before) throw new TypeError('Expected Git to have added the checkout')
+      expect(before.locked).toBe(true)
+      expect(await stopped.git.managedCheckout(fixture.root, before)).toBeNull()
+    }
+    if (window === 'checkout' || window === 'ready') await stopped.git.create(input)
     if (window === 'ready')
       await stopped.engine.dispatch(
         v.parse(orchestrationCommandSchema, {
@@ -85,6 +102,11 @@ test.each(['intent', 'branch', 'checkout', 'ready'] as const)(
     expect(fixture.adapter.startedTurns).toHaveLength(1)
     expect(fixture.adapter.startedTurns[0]?.cwd).toBe(prepared.absolutePath)
     expect(
+      (await stopped.git.entries(fixture.root)).find(
+        (entry) => entry.absolutePath === prepared.absolutePath,
+      )?.locked,
+    ).toBe(false)
+    expect(
       (await fixture.engine.sessionDetailSnapshot(lifecycleSessionId)).session.messages.filter(
         (message) => message.role === 'user',
       ),
@@ -93,6 +115,17 @@ test.each(['intent', 'branch', 'checkout', 'ready'] as const)(
     expect(fixture.adapter.startedTurns).toHaveLength(0)
   },
 )
+
+async function leaveCheckoutBeforeMarker(root: string, create: () => Promise<unknown>) {
+  const hooks = await mkdtemp(path.join(root, '.git', 'recovery-hooks-'))
+  try {
+    await writeFile(path.join(hooks, 'post-checkout'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
+    await runGit(root, ['config', '--local', 'core.hooksPath', hooks])
+    await expect(create()).rejects.toMatchObject({ code: 'GIT_COMMAND_FAILED' })
+  } finally {
+    await rm(hooks, { recursive: true, force: true })
+  }
+}
 
 test.each(['accepted', 'removed'] as const)(
   'safe cleanup recovers after %s and retains its branch',

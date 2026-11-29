@@ -1,4 +1,9 @@
-import { commandIdSchema, parsePullRequestReference } from '@workspace/contracts'
+import {
+  commandIdSchema,
+  jsonEqual,
+  parsePullRequestReference,
+  type CommandId,
+} from '@workspace/contracts'
 import * as v from 'valibot'
 import { selectWorktreeAtPath } from '@workspace/client-core/chat/selectors'
 import { resolveChatModelSelection } from '@workspace/client-core/chat/providers/selection'
@@ -19,7 +24,14 @@ import { useId, useRef, useState } from 'react'
 import { useActiveChatProjection } from '@/features/chat/hooks/use-active-projection'
 import { providerListQueryOptions } from '@/lib/provider-query'
 import { useStartPullRequestSessionMutation } from '@/features/chat-mode/hooks/use-start-pull-request-session-mutation'
+import type { StartPullRequestSessionInput } from '@/features/chat-mode/transport/pull-request-session'
 import { useEnvironmentId } from '@/lib/environments/hooks/use-environment-id'
+
+type Submission = {
+  intent: Omit<StartPullRequestSessionInput, 'commandId' | 'signal'>
+  commandId: CommandId
+  controller: AbortController
+}
 
 /** A pull request by URL, number or checkout command, opened as a session in its own worktree. */
 export function StartPullRequestSessionDialog({
@@ -34,7 +46,7 @@ export function StartPullRequestSessionDialog({
   const id = useId()
   const environmentId = useEnvironmentId()
   const start = useStartPullRequestSessionMutation()
-  const request = useRef<AbortController | null>(null)
+  const request = useRef<Submission | null>(null)
   const [reference, setReference] = useState('')
   const worktree = useActiveChatProjection((slice) =>
     rootPath === null ? undefined : selectWorktreeAtPath(slice, rootPath),
@@ -63,27 +75,33 @@ export function StartPullRequestSessionDialog({
 
   function submit() {
     if (!checkout || !modelSelection) return
+    const intent = {
+      environmentId,
+      worktreeId: checkout.worktree.id,
+      reference: reference.trim(),
+      modelSelection,
+    }
+    const previous = request.current
+    const commandId =
+      previous && jsonEqual(previous.intent, intent)
+        ? previous.commandId
+        : v.parse(commandIdSchema, crypto.randomUUID())
     const controller = new AbortController()
-    request.current = controller
+    request.current = { intent, commandId, controller }
     start.mutate(
-      {
-        commandId: v.parse(commandIdSchema, crypto.randomUUID()),
-        environmentId,
-        worktreeId: checkout.worktree.id,
-        reference,
-        modelSelection,
-        signal: controller.signal,
-      },
+      { ...intent, commandId, signal: controller.signal },
       {
         onSuccess: () => {
-          if (!controller.signal.aborted) onOpenChange(false)
+          if (controller.signal.aborted || request.current?.controller !== controller) return
+          request.current = null
+          onOpenChange(false)
         },
       },
     )
   }
 
   function changeOpen(next: boolean) {
-    if (!next) request.current?.abort()
+    if (!next) request.current?.controller.abort()
     onOpenChange(next)
   }
 

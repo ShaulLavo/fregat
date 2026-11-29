@@ -5,6 +5,7 @@ import { lstat } from 'node:fs/promises'
 import {
   commandIdSchema,
   type CommandId,
+  type EventId,
   type OrchestrationCommand,
   type OrchestrationEvent,
   type WorktreeId,
@@ -37,6 +38,7 @@ const SETUP_FAILED = 'worktree.SETUP_FAILED'
 const SETUP_CANCELLED = 'worktree.SETUP_CANCELLED'
 
 type WorktreeLifecycleReactorOptions = {
+  creationKey: (worktreeId: WorktreeId) => EventId | undefined
   paths: WorkspacePaths
   git: GitWorktreeService
   gate: WorktreeExecutionGate
@@ -300,6 +302,7 @@ export class WorktreeLifecycleReactor {
       worktreeId: worktree.id,
       baseCommit: state.baseCommit,
       branch: state.branch,
+      creationKey: this.options.creationKey(worktree.id),
     })
     await this.options.dispatch({
       type: 'worktree.checkout.bind',
@@ -314,12 +317,13 @@ export class WorktreeLifecycleReactor {
       commandId: commandKey('bind-checkout', worktree.id, state.operationId),
     })
     this.recoveryCreations?.set(worktree.id, result.created ? 'created' : 'adopted')
-    const tracking = worktree.pullRequestOrigin?.tracking
-    if (tracking)
+    const pullRequest = worktree.pullRequestOrigin
+    if (pullRequest?.tracking)
       await this.options.git.trackRemoteBranch({
-        ...tracking,
+        ...pullRequest.tracking,
         path: worktree.canonicalPath,
         localBranch: state.branch,
+        allowMissing: pullRequest.association.state !== 'open',
       })
     return { worktree: requireWorktree(this.options.getReadModel(), worktree.id), state }
   }

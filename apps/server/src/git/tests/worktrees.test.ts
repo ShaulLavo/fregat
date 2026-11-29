@@ -1,6 +1,7 @@
 import { chmod, mkdir, readFile, rm, symlink, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { eventIdSchema } from '@workspace/contracts'
 import {
   gitWorktreeFixture,
   provisionWorktree,
@@ -159,6 +160,39 @@ describe('worktree provisioning', () => {
     )
     await writeFile(path.join(first.worktree.absolutePath, 'only-a'), 'a')
     expect(await Bun.file(path.join(second.worktree.absolutePath, 'only-a')).exists()).toBe(false)
+  })
+
+  it('keeps a matching checkout with an independently created Git lock untouched', async () => {
+    const fixture = await fixtureRepo()
+    const prepared = await fixture.worktrees.prepareCreate({
+      path: fixture.root,
+      worktreeId: worktreeA,
+    })
+    await runGit(fixture.root, [
+      'worktree',
+      'add',
+      '--lock',
+      '--reason',
+      'User-owned checkout',
+      '-b',
+      prepared.branch,
+      prepared.absolutePath,
+      prepared.baseCommit,
+    ])
+    await expect(
+      fixture.worktrees.create({
+        ...prepared,
+        path: fixture.root,
+        creationKey: v.parse(eventIdSchema, 'fixture-provisioning-event'),
+      }),
+    ).rejects.toMatchObject({ code: gitWorktreeErrors.WORKTREE_IDENTITY_MISMATCH.code })
+    const checkout = (await fixture.worktrees.entries(fixture.root)).find(
+      (entry) => entry.absolutePath === prepared.absolutePath,
+    )
+    if (!checkout) throw new TypeError('Expected independent checkout to survive')
+    expect(checkout.locked).toBe(true)
+    expect(await fixture.worktrees.managedCheckout(fixture.root, checkout)).toBeNull()
+    expect(await readFile(path.join(prepared.absolutePath, 'tracked.txt'), 'utf8')).toBe('one\n')
   })
   it('rejects invalid identifiers before filesystem access', () => {
     expect(

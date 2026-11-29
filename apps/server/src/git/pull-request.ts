@@ -17,6 +17,37 @@ import { forgeProvider, resolveForgeContext } from './forges/registry'
 import type { CreatedRepository, ForgeContext, RunProcess } from './forges/types'
 import { gitPullRequestErrors } from './utils/pull-request-errors'
 import { runBoundedProcess } from './utils/process'
+import { FsError } from '../fs/errors'
+import type { GitRepositoryRunner } from './service'
+
+/** A pull request checkout pushes to its differently named upstream. */
+export const PUSH_TO_UPSTREAM_KEY = 'platformPushToUpstream'
+
+export async function trackRemoteBranch(
+  runner: GitRepositoryRunner,
+  input: { remote: string; branch: string; localBranch: string; allowMissing: boolean },
+) {
+  const ref = `refs/heads/${input.branch}`
+  try {
+    await runner.run(['fetch', '--', input.remote, ref])
+  } catch (error) {
+    if (!input.allowMissing || !(error instanceof FsError) || error.code !== 'GIT_COMMAND_FAILED')
+      throw error
+    const remote = await runner.run(
+      ['ls-remote', '--exit-code', '--refs', '--', input.remote, ref],
+      { allowFailure: true },
+    )
+    if (remote.exitCode === 2) return
+    throw error
+  }
+  await runner.run([
+    'branch',
+    `--set-upstream-to=${input.remote}/${input.branch}`,
+    '--',
+    input.localBranch,
+  ])
+  await runner.run(['config', `branch.${input.localBranch}.${PUSH_TO_UPSTREAM_KEY}`, 'true'])
+}
 
 /**
  * Whether a forge CLI works here changes when someone installs it or signs in, not between two

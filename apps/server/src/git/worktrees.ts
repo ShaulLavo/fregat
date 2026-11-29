@@ -32,9 +32,10 @@ import {
   maybeStat,
   worktreeIdForPath,
 } from './utils/worktree-paths'
-import { markCreatedCheckout, readManagedCheckout } from './utils/worktree-identity'
+import { finishCheckoutIdentity, readManagedCheckout } from './utils/worktree-identity'
 import { gitCommonDirectory, withGitRepositoryLane } from './repository-lane'
 import { parseWorktreeList } from './worktree-list'
+import { trackRemoteBranch } from './pull-request'
 
 export class GitWorktreeService {
   private readonly git: GitService
@@ -130,8 +131,9 @@ export class GitWorktreeService {
     return this.git.updateSubmodules(worktreePath, mode)
   }
 
-  trackRemoteBranch(input: Parameters<GitService['trackRemoteBranch']>[0]) {
-    return this.git.trackRemoteBranch(input)
+  async trackRemoteBranch(input: Parameters<typeof trackRemoteBranch>[1] & { path: string }) {
+    recordWorktreeOperation('track_remote_branch', input.path)
+    return trackRemoteBranch(await this.git.repositoryRunner(input.path), input)
   }
 
   async managedCheckout(repository: string, worktree: GitWorktree) {
@@ -228,15 +230,28 @@ export class GitWorktreeService {
     const existing = (await this.worktrees(runner)).find(
       (entry) => entry.absolutePath === absolutePath,
     )
-    if (existing) {
-      this.verifyCreated(existing, body)
-      const marker = await readManagedCheckout(runner, absolutePath)
-      if (marker?.worktreeId !== body.worktreeId)
-        throw gitWorktreeErrors.WORKTREE_IDENTITY_MISMATCH({
-          internal: { at: 'resume-create', worktreeId: body.worktreeId },
-        })
-      return { created: false, worktree: existing, identity: marker }
+    const lockReason = `Fregat provisioning ${body.creationKey ?? crypto.randomUUID()}`
+    const worktree = existing ?? (await this.addCheckout(runner, absolutePath, body, lockReason))
+    this.verifyCreated(worktree, body)
+    const { identity, unlocked } = await finishCheckoutIdentity(
+      runner,
+      absolutePath,
+      body.worktreeId,
+      lockReason,
+    )
+    return {
+      created: !existing,
+      worktree: { ...worktree, locked: worktree.locked && !unlocked },
+      identity,
     }
+  }
+
+  private async addCheckout(
+    runner: GitRepositoryRunner,
+    absolutePath: string,
+    body: GitWorktreeCreateBody,
+    lockReason: string,
+  ) {
     if (
       (await maybeStat(absolutePath)) ||
       (await hasWorktreeAdministration(runner, absolutePath))
@@ -246,7 +261,17 @@ export class GitWorktreeService {
       })
     }
     await this.createBranch(runner, body)
-    await runner.run(['worktree', 'add', '--', absolutePath, body.branch])
+    // Git records this lock before it writes the checkout, so recovery can verify its own add.
+    await runner.run([
+      'worktree',
+      'add',
+      '--lock',
+      '--reason',
+      lockReason,
+      '--',
+      absolutePath,
+      body.branch,
+    ])
     const worktree = (await this.worktrees(runner)).find(
       (entry) => entry.absolutePath === absolutePath,
     )
@@ -255,9 +280,7 @@ export class GitWorktreeService {
         path: absolutePath,
         internal: { at: 'create', reason: 'absent-after-add', worktreeId: body.worktreeId },
       })
-    this.verifyCreated(worktree, body)
-    const identity = await markCreatedCheckout(runner, absolutePath, body.worktreeId)
-    return { created: true, worktree, identity }
+    return worktree
   }
 
   private async createBranch(runner: GitRepositoryRunner, body: GitWorktreeCreateBody) {

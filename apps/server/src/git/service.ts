@@ -50,6 +50,7 @@ import {
   readPullRequest,
   resolvePullRequest,
   readPullRequestsByNumber,
+  PUSH_TO_UPSTREAM_KEY,
   type ForgeBoundaries,
 } from './pull-request'
 import {
@@ -169,9 +170,6 @@ const STATUS_CACHE_CAPACITY = 2_048
  */
 const REPOSITORY_CACHE_TTL_MS = 60_000
 const REPOSITORY_CACHE_CAPACITY = 512
-
-/** Marks a branch whose pushes go to its differently named upstream: a pull request checkout. */
-const PUSH_TO_UPSTREAM_KEY = 'platformPushToUpstream'
 
 type CommitPlan =
   | { readonly kind: 'run'; readonly args: readonly string[] }
@@ -1013,26 +1011,6 @@ export class GitService {
       }
       await this.git(root, ['branch', '-f', '--', input.branch, head.stdout.trim()])
     })
-  }
-
-  /** Makes the checked-out branch track `remote/branch`, so its pushes and pull request follow it. */
-  async trackRemoteBranch(input: {
-    path: string
-    remote: string
-    branch: string
-    localBranch: string
-  }) {
-    recordGitServiceOperation('track_remote_branch', input.path)
-    const repository = await this.requiredRepositoryLocation(input.path)
-    const root = repository.rootAbsolutePath
-    await this.git(root, ['fetch', '--', input.remote, input.branch])
-    await this.git(root, [
-      'branch',
-      `--set-upstream-to=${input.remote}/${input.branch}`,
-      '--',
-      input.localBranch,
-    ])
-    await this.git(root, ['config', `branch.${input.localBranch}.${PUSH_TO_UPSTREAM_KEY}`, 'true'])
   }
 
   private async upstreamRef(cwd: string) {

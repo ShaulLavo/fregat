@@ -2,6 +2,7 @@ import { and, asc, desc, eq, gt, inArray, sql } from 'drizzle-orm'
 import * as v from 'valibot'
 import {
   ORCHESTRATION_REPLAY_MAX_EVENTS,
+  eventIdSchema,
   orchestrationEventMetadataSchema,
   orchestrationEventSchema,
   type OrchestrationEvent,
@@ -156,6 +157,23 @@ export class OrchestrationEventStore {
       .get()
 
     return row?.sequence ?? 0
+  }
+
+  worktreeCreationKey(worktreeId: string) {
+    const row = this.database
+      .select({ eventId: orchestrationEvents.eventId })
+      .from(orchestrationEvents)
+      .where(
+        and(
+          eq(orchestrationEvents.aggregateKind, 'worktree'),
+          eq(orchestrationEvents.aggregateId, worktreeId),
+          eq(orchestrationEvents.eventType, 'worktree.create-requested'),
+        ),
+      )
+      .orderBy(asc(orchestrationEvents.sequence))
+      .limit(1)
+      .get()
+    return row ? v.parse(eventIdSchema, row.eventId) : undefined
   }
 
   worktreeCreationTransition(worktreeId: string, operationId: string) {

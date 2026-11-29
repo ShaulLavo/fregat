@@ -389,6 +389,32 @@ test('a failed PR branch setup has durable IDs and can resume tracking after res
   )
 })
 
+test.each(['CLOSED', 'MERGED'])(
+  'a %s PR with a deleted branch opens at the saved head',
+  async (state) => {
+    const { fixture, bare } = await withPullRequest({ state: () => state })
+    await runGit(bare, ['update-ref', '-d', 'refs/heads/feature/pr'])
+    const started = await fixture.engine.startPullRequestSession(
+      startInput(fixture),
+      waitForCheckout,
+    )
+    expect(started.checkout).toEqual({ state: 'ready' })
+    await fixture.restart()
+    const model = await fixture.engine.readModelSnapshot()
+    const worktree = model.worktrees.get(started.worktreeId)
+    expect(model.sessions.get(started.sessionId)?.worktreeId).toBe(started.worktreeId)
+    expect(worktree).toMatchObject({
+      lifecycle: { state: 'ready' },
+      pullRequest: { status: 'found', number: 7, state: state.toLowerCase() },
+    })
+    const checkout = worktree?.canonicalPath ?? ''
+    expect(await readFile(path.join(checkout, 'greeting.txt'), 'utf8')).toBe(
+      'hello from the pull request\n',
+    )
+    await expect(runGit(checkout, ['rev-parse', '--abbrev-ref', '@{u}'])).rejects.toThrow()
+  },
+)
+
 test('a foreground setup failure keeps the session and the PR intent for worktree retry', async () => {
   const { fixture } = await withPullRequest()
   const setSetup = (command: string) =>
