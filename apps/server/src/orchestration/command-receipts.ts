@@ -45,6 +45,14 @@ export class OrchestrationCommandReceipts {
     return row ? rowToReceipt(row) : null
   }
 
+  wasRejected(command: ClientOrchestrationCommand): boolean {
+    const receipt = this.find(command.commandId)
+    return (
+      receipt?.status === 'rejected' &&
+      receiptMatches(receipt, command.type, commandFingerprint(command))
+    )
+  }
+
   recordAccepted(
     command: OrchestrationCommand,
     sequence: number,
@@ -242,8 +250,16 @@ export function verifyReceiptIntent(
   commandType: string,
   fingerprint: string,
 ) {
-  if (receipt.commandType === commandType && receipt.intentFingerprint === fingerprint) return
+  if (receiptMatches(receipt, commandType, fingerprint)) return
   throw sessionDomainErrors.COMMAND_ID_COLLISION({ commandId: receipt.commandId })
+}
+
+function receiptMatches(
+  receipt: OrchestrationCommandReceipt,
+  commandType: string,
+  fingerprint: string,
+) {
+  return receipt.commandType === commandType && receipt.intentFingerprint === fingerprint
 }
 
 function receiptIdentity(command: ReceiptCommand, intentFingerprint: string) {

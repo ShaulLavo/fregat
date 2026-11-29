@@ -1,7 +1,6 @@
 import { isChatSessionBusy } from '@workspace/client-core/chat/session-busy'
 import type { ChatSession } from '@workspace/client-core/chat/types'
-import { errorNumberField, errorStringField } from '@workspace/contracts'
-import { rpcErrorPayload } from '@workspace/client-core/transport/rpc-error'
+import { isOrchestrationCommandRejection } from '@workspace/client-core/transport/orchestration-rpc-client'
 import type { ChatTransport } from '../transport/chat-transport'
 import type { ChatInputSubmitPayload, ChatInputSubmitResult } from '../utils/composed-message'
 import { latestCompletedToolActivityId } from '../utils/follow-up-policy'
@@ -81,11 +80,10 @@ async function sendQueuedFollowUp({
     if (!outcome.ok) throw outcome.error
   } catch (error) {
     // Retry the same receipt: a dropped response does not mean the server rejected the message.
-    const payload = rpcErrorPayload(error)
-    const rejected =
-      errorNumberField(payload, 'status') === 409 &&
-      errorStringField(payload, 'code') === 'orchestration.STEER_TURN_NOT_ACTIVE'
-    store.hold(ref, { ...message, submission: rejected ? null : submission })
+    store.hold(ref, {
+      ...message,
+      submission: isOrchestrationCommandRejection(error) ? null : submission,
+    })
     throw error
   }
   await releaseUnusedDraftAttachments(ref.environmentId, message.content.attachments)

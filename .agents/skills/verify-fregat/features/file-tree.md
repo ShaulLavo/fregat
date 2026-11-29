@@ -18,6 +18,8 @@ The Files side panel is open by default in a workspace. `aria-label="Folder tree
 
 `scenario tree-delete-confirmation-deadline` holds the parent directory listing after a lost delete reply and stat. The dialog can close when confirmation expires, and renaming the surviving file succeeds.
 
+`scenario tree-delete-stalled-stat` holds the direct stat after the first delete reply is lost. The fresh parent listing confirms the deletion while stat is pending, and the second file is deleted.
+
 ## Gotchas
 
 Mutations go through `runTreeIntent`, so the tree shows the change before the server confirms it. A refused change disappears from the projection; do not read the optimistic state as success.

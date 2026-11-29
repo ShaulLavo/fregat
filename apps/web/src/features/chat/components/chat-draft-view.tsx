@@ -11,7 +11,7 @@ import type {
 } from '@workspace/contracts'
 import { useQuery } from '@tanstack/react-query'
 import { use, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { isOrchestrationRpcServerError } from '@workspace/client-core/transport/orchestration-rpc-client'
+import { isOrchestrationCommandRejection } from '@workspace/client-core/transport/orchestration-rpc-client'
 
 import { notifyChatCommandError } from '@/features/chat/notify-command-error'
 import type { ChatTransport } from '@/features/chat/transport/chat-transport'
@@ -196,7 +196,7 @@ export function ChatDraftView({
     if (
       !outcome.ok &&
       outcome.reason === 'transport' &&
-      isOrchestrationRpcServerError(outcome.error) &&
+      isOrchestrationCommandRejection(outcome.error) &&
       unsettledSubmissions.current.get(retryKey) === submission
     ) {
       unsettledSubmissions.current.delete(retryKey)

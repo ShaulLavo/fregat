@@ -303,7 +303,7 @@ test('a delete too large to undo asks again before deleting permanently', async 
   harness.cleanUp()
 })
 
-test('fresh directory confirmation of the first permanent delete lets the next delete run', async ({
+test('a fresh directory listing confirms the first permanent delete while its stat is stalled', async ({
   client,
   server,
   onTestFinished,
@@ -316,8 +316,15 @@ test('fresh directory confirmation of the first permanent delete lets the next d
     await sparse.close()
   }
   await createFileContent(filesystemPath('repo/second.txt'), 'second', client)
+  await createFileContent(filesystemPath('repo/edit.ts'), 'needle', client)
   const harness = await renderFsActions('repo')
   onTestFinished(harness.cleanUp)
+  const { workspaceEditService } = harness.result.current.runtime
+  await prepareRedo(workspaceEditService)
+  expect(workspaceEditService.canRedoWorkspaceEdit()).toBe(true)
+  const heldStat = Promise.withResolvers<Request>()
+  const release = Promise.withResolvers<void>()
+  onTestFinished(() => release.resolve())
   let dropped = false
   const lossyClient = createObservedInProcessClient(server, async (request) => {
     const url = new URL(request.url)
@@ -326,7 +333,8 @@ test('fresh directory confirmation of the first permanent delete lets the next d
       url.pathname === '/fs/stat' &&
       url.searchParams.get('path') === 'repo/large.bin'
     ) {
-      throw new TypeError('Failed to fetch')
+      heldStat.resolve(request)
+      await waitForAbortOrRelease(request, release.promise)
     }
     if (dropped || url.pathname !== '/fs/delete') return
     const response = await client.fs.delete.post({ path: 'repo/large.bin' })
@@ -352,11 +360,13 @@ test('fresh directory confirmation of the first permanent delete lets the next d
   act(() => harness.result.current.deleteDialog.onConfirm())
   await waitFor(() => expect(harness.result.current.deleteDialog.permanent).toBe(true))
   act(() => harness.result.current.deleteDialog.onConfirm())
-  await waitFor(async () => expect(await treePaths('repo')).toEqual([]))
+  await waitFor(async () => expect(await treePaths('repo')).toEqual(['repo/edit.ts']))
   const model = treeModel(await fetchTree(harness.rootPath, signal(), client), harness.rootPath)
   act(() => harness.queryClient.setQueryData(fileSystemKeys.tree(harness.rootPath), model))
   await waitFor(() => expect(harness.result.current.deleteDialog.targets).toEqual([]))
   expect(dropped).toBe(true)
+  expect((await heldStat.promise).signal.aborted).toBe(true)
+  expect(workspaceEditService.canRedoWorkspaceEdit()).toBe(false)
 })
 
 test('a tree-confirmed final permanent delete settles edit history before closing', async ({

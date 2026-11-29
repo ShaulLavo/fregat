@@ -30,7 +30,10 @@ import { restoreFollowUps } from '../restore-follow-ups'
 import { messageSubmission, submitMessage } from '../submit-message'
 import { useChatProjectionStore } from '../chat-projection-store'
 import { sendFollowUp } from '../send-follow-up'
-import { unsupportedChatTransport } from '../../../../../test/factories/chat-transport'
+import {
+  rpcCommandFailure,
+  unsupportedChatTransport,
+} from '../../../../../test/factories/chat-transport'
 import { followUpDue } from '../../utils/follow-up-policy'
 import {
   extractReviewComments,
@@ -241,8 +244,8 @@ test('accepted sends return the sent result even if both projection reads fail',
   expect(dispatched).toBe(1)
 })
 
-for (const ordering of ['before', 'after'] as const) {
-  test(`a message echoed ${ordering} response loss settles as sent`, async ({
+for (const ordering of ['before', 'after', 'RPC failure'] as const) {
+  test(`an acknowledgement with ${ordering} response loss settles as sent`, async ({
     client,
     onTestFinished,
   }) => {
@@ -262,9 +265,11 @@ for (const ordering of ['before', 'after'] as const) {
     vi.useFakeTimers()
     void snapshot.promise.catch(() => undefined)
     const transport = unsupportedChatTransport({
-      dispatchCommand: async () => {
+      dispatchCommand: async (command) => {
         if (ordering === 'before')
           useChatProjectionStore.getState().applyOrchestrationEvent(owner.environmentId, event)
+        if (ordering === 'RPC failure')
+          return rpcCommandFailure({ status: 500, message: 'Projection refresh failed.' })(command)
         throw new TypeError('Failed to fetch')
       },
       replayEvents: () => {
@@ -274,7 +279,7 @@ for (const ordering of ['before', 'after'] as const) {
       sessionDetailSnapshot: () => snapshot.promise,
     })
     const outcome = submitMessage(transport, submission)
-    if (ordering === 'after') {
+    if (ordering !== 'before') {
       await reconciling.promise
       expect(chatMessageIntents.getState().active).toHaveLength(1)
       replay.resolve({ events: [event] })

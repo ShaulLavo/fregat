@@ -37,6 +37,10 @@ export function snapshotWithAcceptedMessage(
 }
 
 export function rpcCommandRejection(error: OrchestrationWsError): ChatTransport['dispatchCommand'] {
+  return rpcCommandFailure({ ...error, commandReceipt: 'rejected' })
+}
+
+export function rpcCommandFailure(error: OrchestrationWsError): ChatTransport['dispatchCommand'] {
   return async (command) => {
     const socket = new RejectionSocket(error)
     const rpc = createOrchestrationRpcClient({

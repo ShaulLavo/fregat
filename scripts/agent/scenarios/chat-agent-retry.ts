@@ -1,4 +1,4 @@
-import { notStrictEqual, strictEqual } from 'node:assert/strict'
+import { deepStrictEqual, notStrictEqual, ok, strictEqual } from 'node:assert/strict'
 import type { Page } from 'playwright'
 import type { SessionTurnStartCommand } from '../../../packages/contracts/src/index'
 import { selectors } from '../selectors'
@@ -9,15 +9,21 @@ import { isolatedNativeScenario, sendPrompt, writeSettings } from './native-prov
 
 const PROMPT = 'Retry this draft using the selected agent.'
 const REFUSAL = 'The fixture refused this draft.'
+const POST_COMMIT_ERROR = 'The fixture lost the reply after committing this draft.'
+
+type RetryMode = 'rejected' | 'ambiguous' | 'after-commit'
 
 export const chatRejectedAgentRetry = agentRetryScenario('rejected')
 export const chatAmbiguousAgentRetry = agentRetryScenario('ambiguous')
+export const chatPostCommitErrorRetry = agentRetryScenario('after-commit')
 
-function agentRetryScenario(mode: 'rejected' | 'ambiguous') {
+function agentRetryScenario(mode: RetryMode) {
   return isolatedNativeScenario({
     name: `chat-agent-retry-${mode}`,
     description:
-      'Retry a draft after an explicit agent re-selection and verify the submitted command.',
+      mode === 'after-commit'
+        ? 'Retry a committed draft after a generic RPC error and confirm it keeps the same command.'
+        : 'Retry a draft after an explicit agent re-selection and verify the submitted command.',
     fixture: new URL('../fixtures/native-codex.mjs', import.meta.url),
     prepareWorktree: () => draftFixture(`agent-retry-${mode}`),
     async drive(page, { orchestration, projectId, step }) {
@@ -36,7 +42,7 @@ function agentRetryScenario(mode: 'rejected' | 'ambiguous') {
           },
         })),
       )
-      const { commands, firstRequest } = await interceptAgentStarts(page, mode)
+      const { commands, firstRequest, resumeRecovery } = await interceptAgentStarts(page, mode)
       await page.reload()
       await selectors.chatMessage(page).waitFor()
       await openIsolatedDraft(page, { orchestration, projectId, providerInstanceId: providers[0]! })
@@ -44,6 +50,10 @@ function agentRetryScenario(mode: 'rejected' | 'ambiguous') {
       try {
         await sendPrompt(page, PROMPT)
         await firstRequest
+        if (mode === 'after-commit') {
+          await retryAfterCommit({ page, orchestration, commands, resumeRecovery, step })
+          return
+        }
         await interruptFirstAttempt(page, mode, orchestration)
         await selectProvider(page, 'Retry agent fixture 2')
         await selectProvider(page, 'Retry agent fixture 1')
@@ -59,6 +69,40 @@ function agentRetryScenario(mode: 'rejected' | 'ambiguous') {
       }
     },
   })
+}
+
+async function retryAfterCommit({
+  page,
+  orchestration,
+  commands,
+  resumeRecovery,
+  step,
+}: {
+  page: Page
+  orchestration: string
+  commands: readonly SessionTurnStartCommand[]
+  resumeRecovery: () => void
+  step: (label: string) => Promise<void>
+}) {
+  await page.getByText(POST_COMMIT_ERROR, { exact: true }).waitFor({ timeout: 20_000 })
+  const original = commands[0]
+  ok(original, 'The original command was submitted')
+  ok(
+    (await readShell(page, orchestration)).sessions.some(
+      (session) => session.id === original.sessionId,
+    ),
+  )
+  await step('committed-start-awaiting-retry')
+  resumeRecovery()
+  await selectors.chatSend(page).click()
+  await selectors.chatUserMessages(page).getByText(PROMPT).waitFor()
+  deepStrictEqual(commands, [original, original])
+  const sentSessions = new Set(commands.map((command) => command.sessionId))
+  const matching = (await readShell(page, orchestration)).sessions.filter((session) =>
+    sentSessions.has(session.id),
+  )
+  strictEqual(matching.length, 1)
+  await step('retry-reused-the-committed-command')
 }
 
 async function selectAgent(page: Page, name: string) {
@@ -103,18 +147,37 @@ function assertAgentRetry(
   notStrictEqual(final?.message.messageId, first?.message.messageId)
 }
 
-async function interceptAgentStarts(page: Page, mode: 'rejected' | 'ambiguous') {
+async function interceptAgentStarts(page: Page, mode: RetryMode) {
   const commands: SessionTurnStartCommand[] = []
   const firstRequest = Promise.withResolvers<void>()
-  await routeDraftStarts(page, (command) => {
-    if (command.message.text !== PROMPT) return 'forward'
-    commands.push(command)
-    firstRequest.resolve()
-    if (mode === 'ambiguous' && commands.length === 1) return 'hold-request'
-    if (mode === 'rejected' && commands.length <= 2) return { refuse: REFUSAL }
-    return 'forward'
+  let blockRecovery = mode === 'after-commit'
+  const blocksSession = (sessionId: string | null | undefined) =>
+    blockRecovery && sessionId !== undefined && sessionId === commands[0]?.sessionId
+  await page.route(/\/orchestration\/session-detail(?:\?|$)/, (route) => {
+    const sessionId = new URL(route.request().url()).searchParams.get('sessionId')
+    return blocksSession(sessionId) ? route.abort('connectionreset') : route.continue()
   })
-  return { commands, firstRequest: firstRequest.promise }
+  await routeDraftStarts(
+    page,
+    (command) => {
+      if (command.message.text !== PROMPT) return 'forward'
+      commands.push(command)
+      firstRequest.resolve()
+      if (mode === 'ambiguous' && commands.length === 1) return 'hold-request'
+      if (mode === 'rejected' && commands.length <= 2) return { refuse: REFUSAL }
+      if (mode === 'after-commit' && commands.length === 1)
+        return { failAfterCommit: POST_COMMIT_ERROR }
+      return 'forward'
+    },
+    blocksSession,
+  )
+  return {
+    commands,
+    firstRequest: firstRequest.promise,
+    resumeRecovery: () => {
+      blockRecovery = false
+    },
+  }
 }
 
 async function cleanupAgentStarts(

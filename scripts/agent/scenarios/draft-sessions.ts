@@ -3,6 +3,8 @@ import * as v from 'valibot'
 import {
   orchestrationWsClientMessageSchema,
   orchestrationWsServerMessageSchema,
+  type OrchestrationWsError,
+  type SessionId,
   type SessionTurnStartCommand,
 } from '../../../packages/contracts/src/index'
 
@@ -14,55 +16,50 @@ export async function routeDraftStarts(
   page: Page,
   intercept: (
     command: SessionTurnStartCommand,
-  ) => 'forward' | 'hold-request' | 'hold-reply' | { refuse: string },
+  ) => 'forward' | 'hold-request' | 'hold-reply' | { refuse: string } | { failAfterCommit: string },
+  blockReplay?: (sessionId: SessionId | undefined) => boolean,
 ) {
   await page.routeWebSocket(/\/orchestration\/rpc/, (socket) => {
     const server = socket.connectToServer()
-    const heldReplies = new Set<string>()
+    const replacedReplies = new Map<string, OrchestrationWsError | null>()
+    const fail = (requestId: string, error: OrchestrationWsError) =>
+      socket.send(JSON.stringify({ kind: 'response', requestId, ok: false, error }))
     socket.onMessage((message) => {
-      const request = draftStartRequest(message)
+      const request = parseRpcRequest(message)
       if (!request) return server.send(message)
-
-      const { command, requestId } = request
-      const route = intercept(command)
+      if (request.method === 'replayEvents' && blockReplay?.(request.input.sessionId))
+        return fail(request.requestId, { message: 'Fixture paused replay.', status: 503 })
+      if (request.method !== 'dispatchCommand' || request.command.type !== 'session.turn.start')
+        return server.send(message)
+      const route = intercept(request.command)
       if (route === 'hold-request') return
-      if (typeof route === 'object') {
-        socket.send(
-          JSON.stringify({
-            kind: 'response',
-            requestId,
-            ok: false,
-            error: { message: route.refuse, status: 409 },
-          }),
-        )
-        return
-      }
-      if (route === 'hold-reply') heldReplies.add(requestId)
+      if (typeof route === 'object' && 'refuse' in route)
+        return fail(request.requestId, {
+          message: route.refuse,
+          status: 409,
+          commandReceipt: 'rejected',
+        })
+      if (route === 'hold-reply') replacedReplies.set(request.requestId, null)
+      if (typeof route === 'object' && 'failAfterCommit' in route)
+        replacedReplies.set(request.requestId, { message: route.failAfterCommit, status: 500 })
       server.send(message)
     })
     server.onMessage((message) => {
       const response = v.safeParse(orchestrationWsServerMessageSchema, JSON.parse(String(message)))
-      if (
-        response.success &&
-        response.output.kind === 'response' &&
-        heldReplies.has(response.output.requestId)
-      )
-        return
-      socket.send(message)
+      if (!response.success || response.output.kind !== 'response') return socket.send(message)
+      const { requestId } = response.output
+      const replaced = replacedReplies.get(requestId)
+      if (replaced === undefined) return socket.send(message)
+      replacedReplies.delete(requestId)
+      if (replaced && response.output.ok) fail(requestId, replaced)
+      else if (replaced) socket.send(message)
     })
   })
 }
 
-function draftStartRequest(message: string | Buffer) {
+function parseRpcRequest(message: string | Buffer) {
   const request = v.safeParse(orchestrationWsClientMessageSchema, JSON.parse(String(message)))
-  if (
-    !request.success ||
-    request.output.kind !== 'request' ||
-    request.output.method !== 'dispatchCommand'
-  )
-    return null
-  const { command, requestId } = request.output
-  return command.type === 'session.turn.start' ? { command, requestId } : null
+  return request.success && request.output.kind === 'request' ? request.output : null
 }
 
 /**

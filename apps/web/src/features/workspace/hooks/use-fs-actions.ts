@@ -379,24 +379,48 @@ async function deletePermanentTarget(target: DeleteTarget, client: Client, signa
   } catch (error) {
     if (toClientError(error).category === 'not_found') return
     if (!isConnectivityError(error)) throw error
-    const confirmation = AbortSignal.any([
-      signal,
-      AbortSignal.timeout(DEFAULT_ACKNOWLEDGEMENT_TIMEOUT_MS),
-    ])
-    if (confirmation.aborted) throw error
-    const missing = await statPath(target.path, confirmation, client).then(
-      () => false,
-      (statError: unknown) => toClientError(statError).category === 'not_found',
-    )
-    if (confirmation.aborted) throw error
-    if (missing || (await absentFromParent(target.path, confirmation, client))) return
+    if (await confirmPermanentDelete(target.path, client, signal)) return
     throw error
   }
 }
 
+function confirmPermanentDelete(path: FilesystemPath, client: Client, owner: AbortSignal) {
+  if (owner.aborted) return Promise.resolve(false)
+  const reads = new AbortController()
+  const signal = AbortSignal.any([
+    owner,
+    reads.signal,
+    AbortSignal.timeout(DEFAULT_ACKNOWLEDGEMENT_TIMEOUT_MS),
+  ])
+  return new Promise<boolean>((resolve) => {
+    let pending = 2
+    function finish(confirmed: boolean) {
+      signal.removeEventListener('abort', abort)
+      reads.abort()
+      resolve(confirmed)
+    }
+    function abort() {
+      finish(false)
+    }
+    function report(missing: boolean) {
+      if (signal.aborted) return
+      pending -= 1
+      if (missing || pending === 0) finish(missing)
+    }
+
+    signal.addEventListener('abort', abort, { once: true })
+    const absentFromStat = statPath(path, signal, client).then(
+      () => false,
+      (error: unknown) => toClientError(error).category === 'not_found',
+    )
+    void absentFromStat.then(report, () => report(false))
+    void absentFromParent(path, signal, client).then(report, () => report(false))
+  })
+}
+
 async function absentFromParent(path: FilesystemPath, signal: AbortSignal, client: Client) {
-  const listing = await fetchTree(parentFilesystemPath(path), signal, client).catch(() => null)
-  return listing !== null && !listing.entries.some((entry) => entry.name === pathLeaf(path))
+  const listing = await fetchTree(parentFilesystemPath(path), signal, client)
+  return !listing.entries.some((entry) => entry.name === pathLeaf(path))
 }
 
 function moveLeg(

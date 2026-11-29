@@ -5,63 +5,78 @@ import { committedFixture, openFixtureWorkspace } from '../fixture-workspace'
 import { selectors } from '../selectors'
 import type { Scenario } from './index'
 
-export const treeDeleteLostResponse: Scenario = {
-  name: 'tree-delete-lost-response',
-  description:
-    'Permanently delete two files. The first target must settle and the batch must advance when its reply and stat are lost.',
-  requiresIsolatedServer: true,
-  async run(page, { step }) {
-    const fixture = await committedFixture('tree-delete-lost-response')
-    const target = 'large.bin'
-    const file = path.join(fixture.path, target)
-    try {
-      await createSparseFile(file)
-      await openFixtureWorkspace(page, fixture.path)
-      let dropped = false
-      let statDropped = false
-      let droppedPath: string | undefined
-      await page.route(/\/fs\/stat\?/, (route) => {
-        const path = new URL(route.request().url()).searchParams.get('path')
-        if (!dropped || path !== droppedPath) return route.continue()
-        statDropped = true
-        return route.abort('connectionreset')
-      })
-      await page.route(
-        '**/fs/delete',
-        async (route) => {
-          const response = await route.fetch()
-          ok(response.ok(), 'The delete committed before its response was lost')
-          droppedPath = route.request().postDataJSON().path
-          dropped = true
-          await route.abort('connectionreset')
-        },
-        { times: 1 },
-      )
+export const treeDeleteLostResponse = batchDeleteScenario('drop')
+export const treeDeleteStalledStat = batchDeleteScenario('stall')
 
-      const row = selectors.treeItem(page, target)
-      const secondRow = selectors.treeItem(page, 'a.txt')
-      await row.click()
-      await secondRow.click({ modifiers: ['Control'] })
-      await page.keyboard.press('Delete')
-      const confirm = selectors.confirmTreeDelete(page)
-      await confirm.click()
-      await selectors.confirmPermanentTreeDelete(page).waitFor()
-      await step('permanent-delete-confirmation')
-      await confirm.click()
+function batchDeleteScenario(statMode: 'drop' | 'stall'): Scenario {
+  return {
+    name: statMode === 'stall' ? 'tree-delete-stalled-stat' : 'tree-delete-lost-response',
+    description:
+      'Confirm the first permanent delete through a fresh listing when its reply is lost and its stat is unavailable.',
+    requiresIsolatedServer: true,
+    async run(page, { step }) {
+      const fixture = await committedFixture('tree-delete-lost-response')
+      const target = 'large.bin'
+      const file = path.join(fixture.path, target)
+      const statStarted = Promise.withResolvers<void>()
+      const releaseStat = Promise.withResolvers<void>()
+      try {
+        await createSparseFile(file)
+        await openFixtureWorkspace(page, fixture.path)
+        let dropped = false
+        let statDropped = false
+        let droppedPath: string | undefined
+        await page.route(/\/fs\/stat\?/, async (route) => {
+          const path = new URL(route.request().url()).searchParams.get('path')
+          if (!dropped || path !== droppedPath) return route.continue()
+          statDropped = true
+          statStarted.resolve()
+          if (statMode === 'stall') await releaseStat.promise
+          await route.abort('connectionreset').catch(() => undefined)
+        })
+        await page.route(/\/fs\/tree\?/, async (route) => {
+          if (dropped && statMode === 'stall') await statStarted.promise
+          await route.continue().catch(() => undefined)
+        })
+        await page.route(
+          '**/fs/delete',
+          async (route) => {
+            const response = await route.fetch()
+            ok(response.ok(), 'The delete committed before its response was lost')
+            droppedPath = route.request().postDataJSON().path
+            dropped = true
+            await route.abort('connectionreset')
+          },
+          { times: 1 },
+        )
 
-      await confirm.waitFor({ state: 'hidden' })
-      await row.waitFor({ state: 'hidden' })
-      await secondRow.waitFor({ state: 'hidden' })
-      ok(dropped, 'The browser dropped the delete response')
-      ok(statDropped, 'The browser dropped the direct filesystem check')
-      await rejects(stat(file), { code: 'ENOENT' })
-      await rejects(stat(path.join(fixture.path, 'a.txt')), { code: 'ENOENT' })
-      ok((await selectors.toast(page, 'Could not reach the server.').count()) === 0)
-      await step('tree-confirmed-delete-after-response-loss')
-    } finally {
-      await fixture.release()
-    }
-  },
+        const row = selectors.treeItem(page, target)
+        const secondRow = selectors.treeItem(page, 'a.txt')
+        await row.click()
+        await secondRow.click({ modifiers: ['Control'] })
+        await page.keyboard.press('Delete')
+        const confirm = selectors.confirmTreeDelete(page)
+        await confirm.click()
+        await selectors.confirmPermanentTreeDelete(page).waitFor()
+        await step('permanent-delete-confirmation')
+        await confirm.click()
+
+        await confirm.waitFor({ state: 'hidden' })
+        await row.waitFor({ state: 'hidden' })
+        await secondRow.waitFor({ state: 'hidden' })
+        ok(dropped, 'The browser dropped the delete response')
+        ok(statDropped, 'The browser dropped the direct filesystem check')
+        await rejects(stat(file), { code: 'ENOENT' })
+        await rejects(stat(path.join(fixture.path, 'a.txt')), { code: 'ENOENT' })
+        ok((await selectors.toast(page, 'Could not reach the server.').count()) === 0)
+        await step('tree-confirmed-delete-after-response-loss')
+      } finally {
+        statStarted.resolve()
+        releaseStat.resolve()
+        await fixture.release()
+      }
+    },
+  }
 }
 
 export const treeDeleteConfirmationDeadline: Scenario = {
@@ -119,7 +134,6 @@ async function holdDeleteConfirmation(
   held: () => void,
 ) {
   let droppedPath: string | undefined
-  let statDropped = false
   await page.route(
     '**/fs/delete',
     async (route) => {
@@ -133,11 +147,10 @@ async function holdDeleteConfirmation(
   await page.route(/\/fs\/stat\?/, (route) => {
     const requestedPath = new URL(route.request().url()).searchParams.get('path')
     if (requestedPath !== droppedPath) return route.continue()
-    statDropped = true
     return route.abort('connectionreset')
   })
   await page.route(/\/fs\/tree\?/, async (route) => {
-    if (statDropped) {
+    if (droppedPath !== undefined) {
       held()
       await release
     }

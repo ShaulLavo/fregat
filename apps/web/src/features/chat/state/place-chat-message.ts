@@ -1,7 +1,7 @@
 import { chatMutationKeys } from '@/features/chat/utils/mutation-keys'
 import type { ClientOrchestrationCommand, OrchestrationMessage } from '@workspace/contracts'
 import { runIntent } from '@workspace/client-core/optimistic/run'
-import { isOrchestrationRpcServerError } from '@workspace/client-core/transport/orchestration-rpc-client'
+import { isOrchestrationCommandRejection } from '@workspace/client-core/transport/orchestration-rpc-client'
 
 import { log } from '@/lib/client-logging'
 import { confirmedEnvironmentOrigin } from '@/lib/environments/state/domain'
@@ -46,7 +46,7 @@ export function placeChatMessage({
   const sequence = () => slice().sessionDetailSequenceById[message.sessionId] ?? 0
   let acceptedSequence = 0
   const settled = () => confirmed() && sequence() >= acceptedSequence
-  const canRecover = (error: unknown) => !isOrchestrationRpcServerError(error)
+  const canRecover = (error: unknown) => !isOrchestrationCommandRejection(error)
 
   async function perform(_intent: unknown, signal: AbortSignal) {
     const sequenceBefore = sequence()
