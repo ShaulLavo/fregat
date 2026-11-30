@@ -1,5 +1,5 @@
-import { atomicTemporaryPath, commitAtomicWrite, stageAtomicWrite } from './atomic-write'
-import { fsyncVia } from './fsync'
+import { atomicTemporaryPath, commitAtomicWrite, stageAtomicWrite } from './io/atomic-write'
+import { fsyncVia } from './io/fsync'
 import { statOptionalVia } from './mutation-target'
 import { isOutsideRoot } from './path'
 import type { Dirent, Stats } from 'node:fs'

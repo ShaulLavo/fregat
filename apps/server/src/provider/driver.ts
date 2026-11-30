@@ -89,6 +89,8 @@ export type ProviderDriver<Config> = {
    */
   create: (input: ProviderDriverCreateInput<Config>) => Promise<ProviderInstanceHandle>
   defaultConfig: () => Config
+  /** Model for discovered sessions when their project uses a different provider. */
+  defaultModel?: string
   displayName: string
   driverKind: ProviderDriverKind
   /** Env vars derived from this instance's config (its home / credential dir). */

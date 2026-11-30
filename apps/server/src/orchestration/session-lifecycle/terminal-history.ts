@@ -1,3 +1,4 @@
+import { terminalSessionErrors } from '../../terminal/session-errors'
 import {
   commandIdSchema,
   errorStringField,
@@ -16,9 +17,9 @@ import { terminalHistoryMessages } from '../utils/terminal-history'
 import { historyRevision } from '../utils/import-history'
 import { internalCommandKey } from '../utils/repository-ids'
 import { sessionIdentityErrors } from '../../provider/structured-errors'
-import type { ProviderService } from '../../provider/provider-service'
+import type { ProviderTerminalPort } from './provider-port'
 import type { AgentTerminalResolver, AgentTerminalProcess } from '../../terminal/agent-launch'
-import { terminalSessionKey } from '../../terminal/service'
+import { terminalSessionKey } from '../../terminal/session-key'
 import type { HostSessionInfo } from '../../terminal-host/protocol'
 import {
   recordChatPipelineInfo,
@@ -26,7 +27,7 @@ import {
 } from '../../observability/chat-pipeline'
 
 type TerminalHistoryOptions = {
-  readonly provider: () => ProviderService | null
+  readonly provider: () => ProviderTerminalPort | null
   readonly leases: TerminalLeaseController
   readonly readModel: () => Pick<OrchestrationReadModel, 'worktrees' | 'terminalLeases'>
   readonly hostSessions: () => Promise<readonly HostSessionInfo[] | null>
@@ -46,7 +47,7 @@ export class AgentTerminalHistory {
 
   async reserve(
     session: OrchestrationProjectedSession,
-    provider: ProviderService,
+    provider: ProviderTerminalPort,
     lease: Parameters<AgentTerminalResolver>[0],
   ) {
     const sessionId = session.id
@@ -66,14 +67,14 @@ export class AgentTerminalHistory {
     lease,
   }: {
     session: OrchestrationProjectedSession
-    provider: ProviderService
+    provider: ProviderTerminalPort
     launch: AgentTerminalProcess
     lease: Parameters<AgentTerminalResolver>[0]
   }) {
     const worktree = this.options.readModel().worktrees.get(session.worktreeId)
     if (!worktree) {
       launch.release()
-      throw sessionIdentityErrors.TERMINAL_SESSION_INVALID({
+      throw terminalSessionErrors.TERMINAL_SESSION_INVALID({
         internal: {
           at: 'terminal-launch',
           sessionId: session.id,
@@ -117,7 +118,7 @@ export class AgentTerminalHistory {
     }
   }
 
-  private async appendTerminalHistory(provider: ProviderService, handoff: TerminalHandoff) {
+  private async appendTerminalHistory(provider: ProviderTerminalPort, handoff: TerminalHandoff) {
     provider.markTerminalHistoryPending(handoff.sessionId)
     try {
       const after = await provider.readSessionHistory(handoff)
@@ -239,7 +240,7 @@ export class AgentTerminalHistory {
 
   private async recoverTerminalHandoff(
     handoff: TerminalHandoff,
-    provider: ProviderService,
+    provider: ProviderTerminalPort,
     sessions: ReadonlyMap<string, HostSessionInfo> | null,
   ) {
     const key = terminalSessionKey(handoff.worktreeId, handoff.sessionId, handoff.sessionId)
@@ -268,7 +269,7 @@ export class AgentTerminalHistory {
     )
   }
 
-  private retryTerminalHistory(handoff: TerminalHandoff, provider: ProviderService) {
+  private retryTerminalHistory(handoff: TerminalHandoff, provider: ProviderTerminalPort) {
     const existing = this.recoveries.get(handoff.sessionId)
     if (existing) return existing
     const recovery = this.finishTerminalHistoryRecovery(handoff, provider).finally(() => {
@@ -278,7 +279,10 @@ export class AgentTerminalHistory {
     return recovery
   }
 
-  private async finishTerminalHistoryRecovery(handoff: TerminalHandoff, provider: ProviderService) {
+  private async finishTerminalHistoryRecovery(
+    handoff: TerminalHandoff,
+    provider: ProviderTerminalPort,
+  ) {
     if (handoff.phase === 'active')
       throw sessionIdentityErrors.TERMINAL_OWNERSHIP_UNKNOWN({
         internal: { at: 'history-recovery', sessionId: handoff.sessionId, phase: handoff.phase },

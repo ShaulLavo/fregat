@@ -23,13 +23,9 @@ import type {
   TurnId,
 } from '@workspace/contracts'
 import * as v from 'valibot'
-import {
-  commandIdSchema,
-  DEFAULT_CODEX_PROVIDER_SETTINGS,
-  DEFAULT_RUNTIME_MODE,
-} from '@workspace/contracts'
+import { commandIdSchema, DEFAULT_RUNTIME_MODE } from '@workspace/contracts'
 import type { SessionRuntimeStatus } from '@workspace/contracts'
-import type { ProviderService } from '../provider/provider-service'
+import type { ProviderCommandPort } from './session-lifecycle/provider-port'
 import type { ProviderRuntimeStartPayload } from '../provider/session-payload'
 import type { ProviderRuntimeEvent } from '../provider/types'
 import type { GitService } from '../git/service'
@@ -81,7 +77,7 @@ export class ProviderCommandReactor {
   private readonly handledTurnStarts: BoundedTtlCache<string, true>
   private readonly ingestion: ProviderRuntimeIngestion
   private readonly pendingProviderActions = new Set<Promise<void>>()
-  private readonly providerService: ProviderService
+  private readonly providerService: ProviderCommandPort
   private readonly worker: SerialWorker<ProviderIntentEvent>
 
   constructor({
@@ -102,7 +98,7 @@ export class ProviderCommandReactor {
     getReadModel: () => OrchestrationReadModel
     ingestion: ProviderRuntimeIngestion
     now?: () => number
-    providerService: ProviderService
+    providerService: ProviderCommandPort
     turnStartKeyTtlMs?: number
   }) {
     this.attachmentsDir = attachmentsDir ?? defaultAttachmentsDir()
@@ -890,7 +886,7 @@ export class ProviderCommandReactor {
       eventId: runtimeEventId('provider-session'),
       lastError: input.lastError,
       providerInstanceId: input.providerInstanceId,
-      providerName: providerDisplayName(input.providerInstanceId),
+      providerName: this.providerService.instanceDisplayLabel(input.providerInstanceId),
       providerBindingHandle: input.providerBindingHandle,
       runtimeEpoch: input.runtimeEpoch,
       runtimeMode: input.runtimeMode,
@@ -1093,14 +1089,6 @@ function respondFailure(error: unknown) {
 
   const gone = sessionIdentityErrors.REQUEST_GONE
   return { code, detail: `${gone.message}. ${gone.fix}` }
-}
-
-function providerDisplayName(providerInstanceId: ModelSelection['providerInstanceId']) {
-  if (providerInstanceId === DEFAULT_CODEX_PROVIDER_SETTINGS.providerInstanceId) {
-    return DEFAULT_CODEX_PROVIDER_SETTINGS.displayLabel
-  }
-
-  return providerInstanceId
 }
 
 type ProviderSessionContext = {

@@ -1,7 +1,7 @@
 import { sameWorkspaceSearchQuery } from '@/features/search/utils/buffer-query'
 import type { WorkspaceSearchQuery } from '@workspace/contracts'
 
-import { type SearchBufferSnapshot } from '@/features/search/state/buffer-state'
+import type { SearchBufferSnapshot } from '@/features/search/state/buffer-state'
 
 export function shouldStartWorkspaceSearch(
   snapshot: SearchBufferSnapshot | null,

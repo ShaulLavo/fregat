@@ -13,8 +13,8 @@ import {
 import { link, mkdir, open, readFile, rename, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { isRecord } from '@workspace/utils/objects'
-import { fsyncPath } from '../fs/fsync'
-import { textFileVersion } from '../fs/version'
+import { fsyncPath } from '../fs/io/fsync'
+import { textFileVersion } from '../fs/io/version'
 import { settingsErrors } from './structured-errors'
 import { type SettingsWriteLease, withSettingsWriteCoordinator } from './write-coordinator'
 

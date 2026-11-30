@@ -15,7 +15,7 @@ import {
   type ProviderUsageFeed,
   type ProviderUsageResult,
 } from '@workspace/contracts'
-import { writeFileAtomicSync } from '../fs/atomic-write'
+import { writeFileAtomicSync } from '../fs/io/atomic-write'
 import { isEvlogError } from '../observability/structured-errors'
 import { sessionIdentityErrors } from './structured-errors'
 import { recordChatPipelineInfo, recordChatPipelineWarning } from '../observability/chat-pipeline'

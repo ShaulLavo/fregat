@@ -1,4 +1,4 @@
-import { sortedDirents } from './dirents'
+import { sortedDirents } from './io/dirents'
 import { joinRelative } from './search/shared'
 import {
   errorMessage,
@@ -20,7 +20,7 @@ import {
 } from './search/gitignore'
 import { readEntryStats, type FsEntryStats } from './stat'
 import { recordProcessInfo } from '../observability'
-import { fileVersion } from './version'
+import { fileVersion } from './io/version'
 
 const SNIFF_BYTES = 512
 const DEFAULT_INDEX_UPDATE_COALESCE_MS = 25

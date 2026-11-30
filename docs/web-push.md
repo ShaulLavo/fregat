@@ -23,7 +23,7 @@ with every Platform tab closed. Tapping it opens that session.
   session seen for the first time is baselined, as in the tab.
 - **Suppression.** The web app reports `{ kind: 'presence', focused }` over the orchestration
   WebSocket after each handshake and on every focus, blur and visibility change
-  (`features/chat/transport/window-presence.ts`, `OrchestrationRpcClient`'s `presence` option).
+  (`lib/chat-session/transport/window-presence.ts`, `OrchestrationRpcClient`'s `presence` option).
   The server keeps the focused sockets (`orchestration/client-presence.ts`); a closed socket stops
   counting. While any window reports focused, the server records the notice as suppressed and sends
   nothing, because browsers expect every push to show a notification. The message is why the

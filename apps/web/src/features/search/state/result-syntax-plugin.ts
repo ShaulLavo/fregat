@@ -16,9 +16,9 @@ import {
 } from '@singapore-editor/core/editor'
 
 import { SEARCH_RESULT_FILE_DOCUMENT_ID_PREFIX } from '@/features/search/utils/result-editor-constants'
-import {
-  type SearchResultSyntaxCache,
-  type SearchResultSyntaxLease,
+import type {
+  SearchResultSyntaxCache,
+  SearchResultSyntaxLease,
 } from '@/features/search/state/result-syntax-cache'
 
 type SearchResultSyntaxLine = {

@@ -26,11 +26,11 @@ import type {
   WorkspaceEditOperationEvent,
   WorkspaceEditOperationEventOptions,
 } from '@/features/editor/state/edit/workspace-edit-operation-event'
-import {
-  type FileSyncService,
-  type WorkspaceFileInspection,
-  type WorkspaceFileSnapshot,
-  type WorkspaceMutationProjectionReceipt,
+import type {
+  FileSyncService,
+  WorkspaceFileInspection,
+  WorkspaceFileSnapshot,
+  WorkspaceMutationProjectionReceipt,
 } from '@/features/editor/state/document/file-sync-service'
 import type { DiffFile } from '@singapore-editor/diff'
 import type { SnapshotComparisonRead } from '@/lib/comparisons/snapshot-comparison'

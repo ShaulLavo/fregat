@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import path from 'node:path'
-import { fsyncPath } from '../../fs/fsync'
+import { fsyncPath } from '../../fs/io/fsync'
 import type { GitRepositoryRunner } from '../service'
 import { renameExclusive } from './rename-exclusive'
 import { gitWorktreeErrors } from './worktree-errors'

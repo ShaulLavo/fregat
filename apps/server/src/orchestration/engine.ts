@@ -1,3 +1,4 @@
+import { terminalSessionErrors } from '../terminal/session-errors'
 import { AgentTerminalHistory } from './session-lifecycle/terminal-history'
 import { commandUploadClaim, ingestCommandAttachments } from './command-attachments'
 import { copyForkAttachments, discardUnclaimedForkAttachments } from '../attachments/fork'
@@ -86,12 +87,11 @@ import { importedHistoryMessages, historyRevision } from './utils/import-history
 import type { ProviderHistoryMessage } from '../provider/types'
 import { checkpointErrors } from './structured-errors'
 import { resolveSessionOwner } from './session-lifecycle/session-owner'
-import {
-  createDefaultProviderAdapterRegistry,
-  type ProviderAdapterRegistry,
-} from '../provider/provider-adapter-registry'
-import { ProviderService } from '../provider/provider-service'
-import { ProviderSessionDirectory } from '../provider/provider-session-directory'
+import type {
+  OrchestrationProvider,
+  ProviderCommandPort,
+  ProviderTitlePort,
+} from './session-lifecycle/provider-port'
 import type { GitService } from '../git/service'
 import {
   orchestrationCommandSummary,
@@ -110,6 +110,18 @@ import {
   type OrchestrationStreamOptions,
 } from './streams'
 
+type OrchestrationTerminal = Pick<
+  TerminalService,
+  'closeIdleWorktreeShells' | 'closeSessionTerminals' | 'hasWorktreeRuntime' | 'listHostSessions'
+>
+
+type OrchestrationProviderOptions =
+  | { service: OrchestrationProvider; runtime?: undefined }
+  | {
+      service: OrchestrationProvider & ProviderCommandPort & ProviderTitlePort
+      runtime: { checkpointGit?: GitService }
+    }
+
 export type OrchestrationEngineOptions = {
   responseStreamingMode?: (
     projectId: string,
@@ -126,17 +138,10 @@ export type OrchestrationEngineOptions = {
   pullRequestLookup?: BranchPullRequestLookup
 
   keepImportedSessionsUpdated?: () => boolean
-  providerService?: ProviderService
-  terminalService?: TerminalService
+  provider?: OrchestrationProviderOptions
+  terminalService?: OrchestrationTerminal
   registration?: RegistrationBoundary
   attachmentsDir?: string
-  providerRuntime?:
-    | boolean
-    | {
-        adapterRegistry?: ProviderAdapterRegistry
-        checkpointGit?: GitService
-        providerService?: ProviderService
-      }
 }
 
 type OrchestrationCommandSummary = ReturnType<typeof orchestrationCommandSummary>
@@ -169,8 +174,8 @@ export class OrchestrationEngine {
   private worktreeCleanup: WorktreeCleanupReactor | null = null
   private titleReactor: SessionTitleReactor | null = null
   private readonly keepImportedSessionsUpdated: () => boolean
-  private providerService: ProviderService | null = null
-  private readonly terminalService: TerminalService | null
+  private readonly providerService: OrchestrationProvider | null
+  private readonly terminalService: OrchestrationTerminal | null
   private readonly registration: RegistrationBoundary | undefined
   private readonly preparationLanes = new Map<string, Promise<OrchestrationDispatchResult>>()
   readonly ready: Promise<void>
@@ -193,7 +198,7 @@ export class OrchestrationEngine {
     this.database = database
     this.attachmentOwnership = createAttachmentOwnership(database)
     this.registration = options.registration
-    this.providerService = options.providerService ?? null
+    this.providerService = options.provider?.service ?? null
     this.terminalService = options.terminalService ?? null
     this.terminalLeases = new TerminalLeaseController({
       gate: this.worktreeExecutionGate,
@@ -708,7 +713,7 @@ export class OrchestrationEngine {
     switch (command.type) {
       case 'session.terminal-history.append':
         if (!this.providerService)
-          throw sessionIdentityErrors.TERMINAL_SESSION_INVALID({
+          throw terminalSessionErrors.TERMINAL_SESSION_INVALID({
             internal: { at: 'terminal-history-append', reason: 'no-provider-service' },
           })
         this.providerService.requireTerminalOwnership(command.sessionId)
@@ -928,7 +933,7 @@ export class OrchestrationEngine {
     })
   }
 
-  private createDeletionReactor(terminals: TerminalService | undefined) {
+  private createDeletionReactor(terminals: OrchestrationTerminal | undefined) {
     const reactor = new SessionDeletionReactor({
       terminals: terminals ?? null,
       attachmentsDir: this.attachmentsDir,
@@ -945,7 +950,7 @@ export class OrchestrationEngine {
     })
   }
 
-  private createIdleShellReactor(terminals: TerminalService | undefined) {
+  private createIdleShellReactor(terminals: OrchestrationTerminal | undefined) {
     if (!terminals) return
     const reactor = new IdleShellReactor({ getReadModel: () => this.readModel, terminals })
     this.idleShellReactor = reactor
@@ -1292,7 +1297,7 @@ export class OrchestrationEngine {
     const { sessionId, worktreeId } = input
     const session = this.readModel.sessions.get(sessionId)
     if (!session || session.deletedAt || session.worktreeId !== worktreeId || !this.providerService)
-      throw sessionIdentityErrors.TERMINAL_SESSION_INVALID({
+      throw terminalSessionErrors.TERMINAL_SESSION_INVALID({
         internal: {
           at: 'terminal-handoff',
           sessionId,
@@ -1310,7 +1315,7 @@ export class OrchestrationEngine {
       status === 'starting' ||
       status === 'waiting'
     )
-      throw sessionIdentityErrors.TERMINAL_SESSION_INVALID({
+      throw terminalSessionErrors.TERMINAL_SESSION_INVALID({
         internal: {
           at: 'terminal-handoff-busy',
           sessionId,
@@ -1518,10 +1523,7 @@ export class OrchestrationEngine {
   }
 
   // Deployments without Git have no checkpoint work to schedule.
-  private subscribeCheckpointReactor(
-    git: GitService | undefined,
-    _providerService: ProviderService,
-  ) {
+  private subscribeCheckpointReactor(git: GitService | undefined) {
     if (!git) return
 
     const checkpointReactor = new CheckpointReactor({
@@ -1539,18 +1541,11 @@ export class OrchestrationEngine {
   }
 
   private createProviderCommandReactor(options: OrchestrationEngineOptions) {
-    if (!options.providerRuntime) return null
-
-    const providerRuntimeOptions =
-      typeof options.providerRuntime === 'object' ? options.providerRuntime : null
-    const providerService =
-      providerRuntimeOptions?.providerService ??
-      new ProviderService({
-        adapterRegistry:
-          providerRuntimeOptions?.adapterRegistry ??
-          createDefaultProviderAdapterRegistry([], { services: { cwd: process.cwd() } }),
-        sessionDirectory: new ProviderSessionDirectory(this.database),
-      })
+    if (!options.provider?.runtime) return null
+    const {
+      service: providerService,
+      runtime: { checkpointGit },
+    } = options.provider
     const ingestion = new ProviderRuntimeIngestion(
       (command, source) => this.enqueueProviderCommand(command, source),
       {
@@ -1560,7 +1555,6 @@ export class OrchestrationEngine {
       },
     )
 
-    this.providerService = providerService
     if (options.titleModel) {
       const titleReactor = new SessionTitleReactor({
         attachmentsDir: this.attachmentsDir,
@@ -1578,12 +1572,12 @@ export class OrchestrationEngine {
         isIdle: () => titleReactor.isIdle(),
       })
     }
-    this.subscribeCheckpointReactor(providerRuntimeOptions?.checkpointGit, providerService)
+    this.subscribeCheckpointReactor(checkpointGit)
 
     const providerCommandReactor = new ProviderCommandReactor({
       attachmentsDir: this.attachmentsDir,
       beforeTurnStart: (sessionId) => this.turnPrerequisitesSettled(sessionId),
-      checkpointGit: providerRuntimeOptions?.checkpointGit ?? null,
+      checkpointGit: checkpointGit ?? null,
       dispatch: (command) => this.dispatch(command),
       getReadModel: () => this.readModel,
       ingestion,

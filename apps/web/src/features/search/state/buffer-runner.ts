@@ -6,10 +6,7 @@ import type {
   WorkspaceSearchQuery,
 } from '@workspace/contracts'
 
-import {
-  type SearchBufferStore,
-  type SearchBufferSnapshot,
-} from '@/features/search/state/buffer-state'
+import type { SearchBufferStore, SearchBufferSnapshot } from '@/features/search/state/buffer-state'
 import { errorMessage } from '@/lib/errors/error-message'
 import {
   CompositeSearchProvider,

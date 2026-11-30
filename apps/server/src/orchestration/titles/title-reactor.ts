@@ -9,7 +9,7 @@ import {
   type OrchestrationEvent,
   type SessionId,
 } from '@workspace/contracts'
-import type { ProviderService } from '../../provider/provider-service'
+import type { ProviderTitlePort } from '../session-lifecycle/provider-port'
 import type { OrchestrationReadModel, OrchestrationProjectedSession } from '../read-model'
 import { formatSessionTitleContext, type SessionTitleMessage } from './title-context'
 import { generateSessionTitle } from './title-generation'
@@ -17,7 +17,7 @@ import { recordChatPipelineWarning } from '../../observability/chat-pipeline'
 
 type Dependencies = {
   attachmentsDir: string
-  service: ProviderService
+  service: ProviderTitlePort
   messages: (sessionId: SessionId) => readonly SessionTitleMessage[]
   model: () => OrchestrationReadModel
   selection: (projectId: string) => Promise<ModelSelection>
