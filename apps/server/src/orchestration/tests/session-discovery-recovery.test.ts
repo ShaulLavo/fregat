@@ -76,6 +76,9 @@ describe('session discovery reconciliation', () => {
       expect(await reconciler.scan()).toMatchObject({ scanned: 105, imported: 105, skipped: {} })
       expect(calls).toEqual([[fixture.main]])
       expect(
+        (await fixture.engine.readModelSnapshot()).sessions.get(rows[0]!.sessionId)?.modelSelection,
+      ).toEqual({ providerInstanceId: instance, model: 'fixture-discovery-model' })
+      expect(
         (await fixture.engine.shellSnapshot()).sessions.map((session) => session.id).sort(),
       ).toEqual(rows.map((row) => row.sessionId).sort())
     } finally {

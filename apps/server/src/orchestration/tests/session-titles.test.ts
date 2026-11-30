@@ -83,8 +83,8 @@ test('real provider generation uses the configured model and settles pending sta
   })
   const runtime = mockRuntime(adapter)
   const fixture = await createOrchestrationFixture({
+    runtime,
     engineOptions: {
-      providerRuntime: runtime,
       titleModel: async () =>
         v.parse(modelSelectionSchema, { ...FIXTURE_MODEL, model: 'title-model' }),
     },
@@ -120,8 +120,8 @@ test('first prompt generates and refines a provisional title once the parent com
   })
   const runtime = mockRuntime(adapter)
   const fixture = await createOrchestrationFixture({
+    runtime,
     engineOptions: {
-      providerRuntime: runtime,
       titleModel: async () =>
         v.parse(modelSelectionSchema, { ...FIXTURE_MODEL, model: 'title-model' }),
     },
@@ -195,8 +195,8 @@ test('generation failure clears pending and remains retryable', async () => {
   const adapter = new MockProviderAdapter({ shouldFail: true })
   const runtime = mockRuntime(adapter)
   const fixture = await createOrchestrationFixture({
+    runtime,
     engineOptions: {
-      providerRuntime: runtime,
       titleModel: async () => v.parse(modelSelectionSchema, FIXTURE_MODEL),
     },
   })

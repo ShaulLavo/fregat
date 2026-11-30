@@ -1,3 +1,4 @@
+import { testProviderRuntime } from '../../../test/factories/orchestration'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -60,12 +61,12 @@ describe('orchestration engine', () => {
     const adapter = new MockProviderAdapter()
     const engine = new OrchestrationEngine(fixture.database, {
       attachmentsDir,
-      providerRuntime: {
+      provider: testProviderRuntime(fixture.database, {
         adapterRegistry: new ProviderAdapterRegistry({
           services: { cwd: process.cwd() },
           adapters: [adapter],
         }),
-      },
+      }),
     })
     const sourceSessionId = '00000000-0000-4000-8000-000000000001'
     const forkId = '00000000-0000-4000-8000-000000000004'
@@ -915,13 +916,13 @@ describe('orchestration engine', () => {
         beforeComplete: () => writeFile(path.join(root, 'app.txt'), turnFileContent),
       })
       const engine = new OrchestrationEngine(fixture.database, {
-        providerRuntime: {
+        provider: testProviderRuntime(fixture.database, {
           checkpointGit: new GitService(createWorkspacePaths(root)),
           adapterRegistry: new ProviderAdapterRegistry({
             services: { cwd: process.cwd() },
             adapters: [adapter],
           }),
-        },
+        }),
       })
       const turnTwoRef = checkpointRefForSessionTurn('00000000-0000-4000-8000-000000000001', 2)
 
@@ -1398,12 +1399,12 @@ function createRuntimeEngine(
   adapter: MockProviderAdapter,
 ) {
   return new OrchestrationEngine(fixture.database, {
-    providerRuntime: {
+    provider: testProviderRuntime(fixture.database, {
       adapterRegistry: new ProviderAdapterRegistry({
         services: { cwd: process.cwd() },
         adapters: [adapter],
       }),
-    },
+    }),
   })
 }
 

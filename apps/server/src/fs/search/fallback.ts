@@ -1,4 +1,4 @@
-import { sortedDirents } from '../dirents'
+import { sortedDirents } from '../io/dirents'
 import { createReadStream } from 'node:fs'
 import { readdir } from 'node:fs/promises'
 import path from 'node:path'

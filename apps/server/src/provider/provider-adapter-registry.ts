@@ -1,3 +1,4 @@
+import { terminalSessionErrors } from '../terminal/session-errors'
 import { statSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import path from 'node:path'
@@ -8,7 +9,6 @@ import type { AgentTerminalProcess } from '../terminal/agent-launch'
 export type AgentTerminalReservation = Omit<AgentTerminalProcess, 'command'> & {
   readonly resolveCommand: () => Promise<AgentTerminalProcess['command']>
 }
-import { sessionIdentityErrors } from './structured-errors'
 import { claudeTerminalResumeArgv } from './utils/claude-terminal-resume'
 import { createInternalError, providerErrors } from '../observability/structured-errors'
 
@@ -371,7 +371,7 @@ export class ProviderAdapterRegistry {
   ): AgentTerminalReservation {
     const instance = this.instances.get(providerInstanceId)
     if (!instance || instance.config.driverKind !== 'claude' || instance.config.enabled === false)
-      throw sessionIdentityErrors.TERMINAL_UNSUPPORTED({
+      throw terminalSessionErrors.TERMINAL_UNSUPPORTED({
         internal: {
           providerInstanceId,
           sessionId,
@@ -388,6 +388,19 @@ export class ProviderAdapterRegistry {
       release: lease.release,
       resolveCommand: async () => [(await adapter.executablePath?.()) ?? 'claude', ...args],
     }
+  }
+
+  instanceDisplayLabel(providerInstanceId: ProviderInstanceId) {
+    const config = this.instances.get(providerInstanceId)?.config
+    if (!config) return providerInstanceId
+    return (
+      config.displayLabel ?? this.drivers.get(config.driverKind)?.displayName ?? providerInstanceId
+    )
+  }
+
+  defaultModelForInstance(providerInstanceId: ProviderInstanceId) {
+    const driverKind = this.instances.get(providerInstanceId)?.config.driverKind
+    return driverKind ? (this.drivers.get(driverKind)?.defaultModel ?? null) : null
   }
 
   async getInstanceRoutingInfo(

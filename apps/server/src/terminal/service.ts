@@ -6,7 +6,8 @@ import { isNonEmptyString as isString } from '@workspace/utils/objects'
 import { adaptWebSocket, webSocketQueryValue } from '../utils/websocket'
 import { elapsedMs } from '@workspace/utils/timing'
 import { terminalAgentLease, type AgentTerminalResolver } from './agent-launch'
-import { sessionIdentityErrors } from '../provider/structured-errors'
+import { decodeSessionKey, ownedByAgentSession, terminalSessionKey } from './session-key'
+import { terminalSessionErrors } from './session-errors'
 import type { TerminalExecutionLease, TerminalLeaseBoundary } from './lease'
 import { TerminalModes } from './modes'
 import * as v from 'valibot'
@@ -648,7 +649,7 @@ export class TerminalService {
     if (!sessionId) return { lease, env: this.env }
     try {
       if (!this.resolveAgentSession)
-        throw sessionIdentityErrors.TERMINAL_UNSUPPORTED({
+        throw terminalSessionErrors.TERMINAL_UNSUPPORTED({
           internal: { at: 'terminal-service', sessionId, worktreeId, reason: 'no-resolver' },
         })
       const launch = await this.resolveAgentSession({
@@ -1508,39 +1509,6 @@ function openInputFromWebSocketData(data: unknown): TerminalOpenInput | null {
 function optionalQueryNumber(data: unknown, key: string) {
   const value = webSocketQueryValue(data, key)
   return value === null ? undefined : Number(value)
-}
-
-/** Exported so the orchestration engine can rebuild an agent handoff's key at boot. */
-export function terminalSessionKey(
-  worktreeId: WorktreeId,
-  sessionId: string,
-  agentSessionId?: TerminalOpenInput['agentSessionId'],
-) {
-  return JSON.stringify([
-    worktreeId,
-    agentSessionId ? 'agent' : 'shell',
-    agentSessionId ?? sessionId,
-  ])
-}
-
-function ownedByAgentSession(key: string, sessionId: SessionId) {
-  const decoded = decodeSessionKey(key)
-  return decoded?.kind === 'agent' && decoded.sessionId === sessionId
-}
-
-function decodeSessionKey(
-  key: string,
-): { worktreeId: WorktreeId; kind: 'shell' | 'agent'; sessionId: string } | null {
-  try {
-    const parsed: unknown = JSON.parse(key)
-    if (!Array.isArray(parsed) || parsed.length !== 3) return null
-    const [worktreeId, kind, id] = parsed as unknown[]
-    if (typeof worktreeId !== 'string' || typeof id !== 'string') return null
-    if (kind !== 'shell' && kind !== 'agent') return null
-    return { worktreeId: worktreeId as WorktreeId, kind, sessionId: id }
-  } catch {
-    return null
-  }
 }
 
 function handleTerminalClientMessage(ptyProcess: Pty, message: TerminalIoMessage) {

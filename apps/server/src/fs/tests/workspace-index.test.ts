@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { createWorkspacePaths } from '../path'
 import type { WatchServerMessage } from '../contracts'
 import { FileSystemService, type FileSystemServiceOptions } from '../service'
-import { textFileVersion } from '../version'
+import { textFileVersion } from '../io/version'
 import { WorkspaceIndex, buildWorkspaceIndex, watchWorkspaceIndex } from '../workspace-index'
 
 // Tests must not depend on whatever the developer has in their global git

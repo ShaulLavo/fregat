@@ -3,7 +3,7 @@ import { sanitizeSessionTitle } from './title-normalization'
 import { sessionTitlePrompt } from './title-prompt'
 import { defineErrorCatalog } from 'evlog'
 import type { ChatAttachment, ModelSelection, ProviderSnapshot } from '@workspace/contracts'
-import type { ProviderService } from '../../provider/provider-service'
+import type { ProviderTitlePort } from '../session-lifecycle/provider-port'
 
 const DEFAULT_TITLE_MODELS: Readonly<Record<string, string>> = {
   codex: 'gpt-5.6-luna',
@@ -46,7 +46,7 @@ export function selectTitleModel(
 }
 
 export async function generateSessionTitle(
-  service: ProviderService,
+  service: ProviderTitlePort,
   input: {
     cwd: string
     attachmentsDir: string

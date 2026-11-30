@@ -3508,7 +3508,7 @@ describe('CodexProviderAdapter', () => {
             modelSelection: providerTurnInput().modelSelection,
             worktreeTarget: { kind: 'current', worktreeId: registration.result.worktreeId },
           })
-          await fixture.restart({ adapterRegistry: registry, providerService: service })
+          await fixture.restart({ providerService: service })
           await fixture.startTurn()
           await fixture.engine.providerRuntimeIdle()
           const sessionId = v.parse(sessionIdSchema, FIXTURE_SESSION_ID)

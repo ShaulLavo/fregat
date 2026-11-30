@@ -1,6 +1,6 @@
 import { copyFile, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { fsyncPath } from '../../fs/fsync'
+import { fsyncPath } from '../../fs/io/fsync'
 import type { GitRepositoryRunner } from '../service'
 import { maybeStat } from './worktree-paths'
 import { changedRegistration } from './worktree-registration-file'

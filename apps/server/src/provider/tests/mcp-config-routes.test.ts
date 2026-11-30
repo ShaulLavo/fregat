@@ -9,7 +9,8 @@ import type { App } from '../../app'
 import { closeTestApps, createTestApp } from '../../../test/server'
 import { resolveFakeClaudeExecutable } from '../../../test/factories/claude-models'
 import { signedInClaudeAuth } from '../../../test/factories/fake-claude-query'
-import { ClaudeProviderAdapter, type ClaudeCreateQuery } from '../adapters/claude'
+import { ClaudeProviderAdapter } from '../adapters/claude'
+import type { ClaudeCreateQuery } from '../adapters/claude-probes'
 import type { ProviderMcpConfigAccess } from '../types'
 import {
   approveProjectMcpServer,

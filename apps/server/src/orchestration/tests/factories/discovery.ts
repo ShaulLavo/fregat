@@ -96,7 +96,6 @@ export async function discoveryFixture() {
   const registration = { git, paths }
   const engine = new OrchestrationEngine(persistence.database, {
     registration,
-    providerRuntime: false,
   })
   await engine.ready
   return {
@@ -116,7 +115,7 @@ export async function discoveryFixture() {
     ) => engine.importSessionHistory(sessionId, history, sourceUpdatedAt),
     providerHistory: {
       readSessionHistory: async () => discoveryHistory(),
-      importSources: () => [],
+      defaultModelForInstance: () => 'fixture-discovery-model',
       importSessionUsage: async () => 0,
     },
     getReadModel: () => persistence.snapshots.fullReadModel(),
