@@ -642,6 +642,7 @@ export type ProviderAdapter = {
   cancelSignIn?: (input: { attemptId: string }) => Promise<ProviderLoginAttempt | null>
   capabilities: ProviderAdapterCapabilities
   driverKind: ProviderDriverKind
+  readonly defaultModel?: string
   discoverSessions?: (input: ProviderSessionDiscoveryInput) => Promise<ProviderDiscoveredSession[]>
   /** The CLI this instance spawns. */
   executablePath?: () => Promise<string>

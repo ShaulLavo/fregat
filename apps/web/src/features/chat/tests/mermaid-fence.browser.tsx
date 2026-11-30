@@ -301,13 +301,16 @@ describe('mermaid fences', () => {
   it('renders a diagram, math, raw HTML, and highlighted code together', async () => {
     const text = `${DIAGRAM}\n<kbd>Ctrl</kbd>\n\n$$\nx^2\n$$\n\n\`\`\`typescript\nconst value = 1\n\`\`\`\n`
     renderDiagram(false, text)
-    await vi.waitFor(() => expect(mermaidDiagram()).not.toBeNull(), { timeout: 15_000 })
-    await vi.waitFor(() => expect(document.querySelector('kbd')?.textContent).toBe('Ctrl'))
-    await vi.waitFor(() => expect(document.querySelector('.katex')).not.toBeNull())
-    await vi.waitFor(() =>
-      expect(
-        document.querySelector('[data-language="typescript"] span[style*="color"]'),
-      ).not.toBeNull(),
+    await vi.waitFor(
+      () => {
+        expect(mermaidDiagram()).not.toBeNull()
+        expect(document.querySelector('kbd')?.textContent).toBe('Ctrl')
+        expect(document.querySelector('.katex')).not.toBeNull()
+        expect(
+          document.querySelector('[data-language="typescript"] span[style*="color"]'),
+        ).not.toBeNull()
+      },
+      { timeout: 15_000 },
     )
   }, 30_000)
 

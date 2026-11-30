@@ -1,3 +1,4 @@
+import { terminalSessionErrors } from '../terminal/session-errors'
 import type { ProviderUsagePurpose } from '@workspace/contracts'
 import { BackgroundTaskRegistry } from './background-liveness'
 import type { McpGrantRegistry } from '../mcp/grants'
@@ -756,6 +757,14 @@ export class ProviderService {
     return active.some((binding) => binding.providerInstanceId === providerInstanceId)
   }
 
+  instanceDisplayLabel(providerInstanceId: ProviderInstanceId) {
+    return this.adapterRegistry.instanceDisplayLabel(providerInstanceId)
+  }
+
+  defaultModelForInstance(providerInstanceId: ProviderInstanceId) {
+    return this.adapterRegistry.defaultModelForInstance(providerInstanceId)
+  }
+
   discoveryInstances() {
     return this.adapterRegistry
       .listInstances()
@@ -913,7 +922,7 @@ export class ProviderService {
 
   requireTerminalOwnership(sessionId: SessionId) {
     if (!this.externalSessions.has(sessionId))
-      throw sessionIdentityErrors.TERMINAL_SESSION_INVALID({
+      throw terminalSessionErrors.TERMINAL_SESSION_INVALID({
         internal: { sessionId, trackedTerminalSessions: this.externalSessions.size },
       })
   }
