@@ -9,7 +9,7 @@ import { Toaster } from '@workspace/ui/components/sonner'
 import { ConnectionGate } from '@/features/environments/components/connection-gate'
 import { EditorColorThemeProvider } from '@/components/editor-color-theme-provider'
 import { LanguageServerMatchProvider } from '@/features/editor/providers/language-server-match-provider'
-import { EditorStateProvider } from '@/features/editor/providers/state-provider'
+import { WorkspaceEditorProvider } from '@/components/workspace-editor-provider'
 import { AppearanceProvider } from '@/features/settings/providers/appearance-provider'
 import { useApplicationRuntime } from '@/hooks/use-application-runtime'
 import { FeedbackLayer } from '@/components/feedback-layer'
@@ -30,7 +30,9 @@ export function ActiveEnvironmentApplication({ children }: { readonly children: 
               <LanguageServerMatchProvider>
                 <AppearanceProvider>
                   <EditorColorThemeProvider>
-                    <EditorStateProvider runtime={active.editor}>{children}</EditorStateProvider>
+                    <WorkspaceEditorProvider runtime={active.editor}>
+                      {children}
+                    </WorkspaceEditorProvider>
                     <TooltipLayer />
                     <FeedbackLayer />
                     <FileIconSprite />
