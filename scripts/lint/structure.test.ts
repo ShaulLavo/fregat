@@ -10,13 +10,9 @@ const unknot = fileURLToPath(import.meta.resolve('unknot/bin/unknot.mjs'))
 test('requires exact cycle edges under the selected apps', () => {
   const root = mkdtempSync(join(tmpdir(), 'fregat-structure-'))
   try {
-    writeFixture(root, 'apps/web/src/alpha/entry.ts', 'export const alpha = 1')
-    writeFixture(root, 'apps/web/src/beta/entry.ts', 'export const beta = 2')
-    writeFixture(root, 'apps/web/src/alpha/use-beta.ts', "export { beta } from '../beta/entry'")
-    writeFixture(root, 'apps/web/src/beta/use-alpha.ts', "export { alpha } from '../alpha/entry'")
+    writeFixture(root, 'apps/web/src/entry.ts', 'export const web = 1')
     writeFixture(root, 'apps/server/src/entry.ts', 'export const server = 1')
     writeFixture(root, 'apps/tui/src/entry.ts', 'export const tui = 1')
-    recordBaseline(root)
 
     writeCycle(root, 'references/fixture')
     expect(check(root).exitCode).toBe(0)
@@ -48,21 +44,12 @@ test('requires exact cycle edges under the selected apps', () => {
     const sideEffect = check(root)
     expect(sideEffect.exitCode).toBe(1)
     expect(sideEffect.stderr.toString()).toContain('src/alpha/cycle.ts imports src/beta/cycle.ts')
-
-    rmSync(join(root, 'apps/web/src/alpha/cycle.ts'))
-    rmSync(join(root, 'apps/web/src/beta/cycle.ts'))
-    rmSync(join(root, 'apps/web/src/beta/use-alpha.ts'))
-    const fixed = check(root)
-    expect(fixed.exitCode).toBe(1)
-    expect(fixed.stderr.toString()).toContain(
-      'Remove from apps/web/.unknot.allow: module-cycle src/alpha <-> src/beta',
-    )
   } finally {
     rmSync(root, { force: true, recursive: true })
   }
 }, 60_000)
 
-test('detects a new folder dependency inside an existing cycle', () => {
+test('reports folder cycles even when the legacy baseline contains the same edges', () => {
   const root = mkdtempSync(join(tmpdir(), 'fregat-structure-folders-'))
   try {
     writeFixture(root, 'apps/web/src/alpha/entry.ts', 'export const alpha = 1')
@@ -73,17 +60,17 @@ test('detects a new folder dependency inside an existing cycle', () => {
     writeFixture(root, 'apps/web/src/gamma/use-alpha.ts', "export { alpha } from '../alpha/entry'")
     writeFixture(root, 'apps/server/src/entry.ts', 'export const server = 1')
     writeFixture(root, 'apps/tui/src/entry.ts', 'export const tui = 1')
-    recordBaseline(root)
-    expect(check(root).exitCode).toBe(0)
-
-    writeFixture(root, 'apps/web/src/beta/use-alpha.ts', "export { alpha } from '../alpha/entry'")
     const result = check(root)
     expect(result.exitCode).toBe(1)
     const diagnostics = result.stderr.toString()
-    expect(diagnostics).toContain('apps/web/src/beta/use-alpha.ts [module-cycle-edge]')
-    expect(diagnostics).toContain('src/beta -> src/alpha')
+    expect(diagnostics).toContain('apps/web/src/beta/use-gamma.ts [module-cycle-edge]')
+    expect(diagnostics).toContain('src/beta -> src/gamma')
     expect(diagnostics).not.toContain('[import-cycle-edge]')
-    expect(diagnostics).not.toContain('[module-cycle]')
+
+    recordBaseline(root)
+    const allowed = check(root)
+    expect(allowed.exitCode).toBe(1)
+    expect(allowed.stderr.toString()).toBe(diagnostics)
   } finally {
     rmSync(root, { force: true, recursive: true })
   }
