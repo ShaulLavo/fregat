@@ -6,7 +6,7 @@ const { reports } = vi.hoisted(() => ({
   reports: [] as Record<string, unknown>[],
 }))
 
-vi.mock('@/lib/client-error-reporting', () => ({
+vi.mock('@/lib/client-logging/client-error-reporting', () => ({
   reportClientError: (report: Record<string, unknown>) => {
     reports.push(report)
   },

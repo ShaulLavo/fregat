@@ -23,7 +23,7 @@ const dependencies = vi.hoisted(() => ({
 vi.mock('@/features/editor/hooks/use-runtime', () => ({
   useEditorRuntime: () => dependencies.runtime,
 }))
-vi.mock('@/features/editor/state/language-server-match-context', () => ({
+vi.mock('@/features/editor/state/language/language-server-match-context', () => ({
   useLanguageServerMatchConfiguration: () => dependencies.configuration,
 }))
 vi.mock('@/features/editor/hooks/use-language-server-matches', () => ({
@@ -32,7 +32,7 @@ vi.mock('@/features/editor/hooks/use-language-server-matches', () => ({
 vi.mock('@/lib/file-open-intent/providers/context', () => ({
   useFileOpenIntent: () => dependencies.fileOpenIntent,
 }))
-vi.mock('@/lib/diagnostic-ai/hooks/use-diagnostic-fix', () => ({
+vi.mock('@/lib/chat-session/diagnostic-ai/hooks/use-diagnostic-fix', () => ({
   useDiagnosticFix: () => ({ available: true, mutation: { mutateAsync: dependencies.apply } }),
 }))
 vi.mock('@tanstack/react-query', async (importOriginal) => ({
@@ -49,7 +49,7 @@ vi.mock('@/features/editor/hooks/use-document-feature-tier', () => ({
 vi.mock('@/lib/environments/state/query-clients', () => ({
   originForQueryClient: () => 'http://localhost:3001',
 }))
-vi.mock('@/features/editor/state/language-server-plugin', () => ({
+vi.mock('@/features/editor/state/language/language-server-plugin', () => ({
   createMatchedLanguageServerPlugin: vi.fn(() => ({ name: 'test-lsp', activate: () => [] })),
 }))
 

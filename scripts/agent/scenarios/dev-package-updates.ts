@@ -63,7 +63,7 @@ export const devPackageUpdates: Scenario = {
     strictEqual(startupReloads, 0, 'Cold dependency loading must avoid optimizer page reloads')
     await step('mounted-editor-and-terminal')
     for (const relative of [
-      'apps/web/src/features/editor/utils/render-document.ts',
+      'apps/web/src/lib/editor-documents/render-document.ts',
       'apps/web/src/features/terminal/components/panel.tsx',
     ]) {
       const before = await page.evaluate(() => performance.timeOrigin)
