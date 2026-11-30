@@ -8,18 +8,20 @@ type SpellingMenuOptions = {
   readonly suggestions: readonly string[] | null
   readonly hasWorkspace: boolean
   readonly replace: (suggestion: string) => void
-  readonly accept: (target: 'user' | 'workspace') => void
+  readonly accept: ((target: 'user' | 'workspace') => void) | null
 }
 
 /** The section a right-click on a marked word leads with: replacements, then the dictionaries. */
 export function spellingMenuSection(options: SpellingMenuOptions): MenuSection {
-  const { word } = options
+  const { word, accept } = options
+  const suggestions = suggestionItems(word, options)
+  if (!accept) return section('spelling', suggestions)
   const dictionaries = [
     actionItem({
       id: 'spelling.addToDictionary',
       icon: BookOpenIcon,
       label: 'Add to Dictionary',
-      run: () => options.accept('user'),
+      run: () => accept('user'),
     }),
   ].concat(
     options.hasWorkspace
@@ -28,12 +30,12 @@ export function spellingMenuSection(options: SpellingMenuOptions): MenuSection {
             id: 'spelling.addToWorkspaceDictionary',
             icon: BookBookmarkIcon,
             label: 'Add to Workspace Dictionary',
-            run: () => options.accept('workspace'),
+            run: () => accept('workspace'),
           }),
         ]
       : [],
   )
-  return section('spelling', suggestionItems(word, options).concat(dictionaries))
+  return section('spelling', suggestions.concat(dictionaries))
 }
 
 function suggestionItems(word: string, options: SpellingMenuOptions) {

@@ -39,13 +39,6 @@ const editorScrollPositionsByInstanceId = new Map<string, EditorScrollPosition>(
 const PLATFORM_EDITOR_LOGGING_PLUGIN = createEditorLoggingPlugin(logEditorEvent, {
   name: 'platform.editor-logging',
 })
-const PLATFORM_SEARCH_RESULT_EDITOR_LOGGING_PLUGIN = createEditorLoggingPlugin(
-  logSearchResultEditorEvent,
-  {
-    name: 'platform.search-result-editor-logging',
-  },
-)
-
 export type CriticalEditorCorePluginOptions = {
   readonly analysisAllowed: boolean
   readonly syntaxHighlightingEnabled: boolean
@@ -150,10 +143,6 @@ export function createPlatformEditorLoggingPlugin(): EditorPlugin {
   return PLATFORM_EDITOR_LOGGING_PLUGIN
 }
 
-export function createPlatformSearchResultEditorLoggingPlugin(): EditorPlugin {
-  return PLATFORM_SEARCH_RESULT_EDITOR_LOGGING_PLUGIN
-}
-
 function logEditorEvent(event: EditorLogEvent): void {
   cacheEditorScrollPosition(event)
   if (event.action === 'editor.viewport.changed') return
@@ -189,16 +178,6 @@ function editorLogLevel(event: EditorLogEvent) {
 
   if (event.action === 'editor.lifecycle.summary') return 'info'
   return 'debug'
-}
-
-function logSearchResultEditorEvent(event: EditorLogEvent): void {
-  if (event.level !== 'warn' && event.level !== 'error') return
-
-  log[event.level]({
-    ...event,
-    area: 'editor',
-    surface: 'search-result',
-  })
 }
 
 function cacheEditorScrollPosition(event: EditorLogEvent): void {

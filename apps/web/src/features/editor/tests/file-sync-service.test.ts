@@ -1,3 +1,4 @@
+import { emptyWorkspaceState } from '@/features/workspace/state/cache'
 import {
   materializeFileSnapshot,
   materializeFileSnapshotText,
@@ -12,7 +13,7 @@ import { testDocumentKey } from '../../../../test/factories/document-targets'
 import { createFileSyncPorts } from '@/features/editor/utils/file-sync-ports'
 import { createEditorDocumentStore } from '@/features/editor/state/document-state'
 import { watchFileAvailability } from '@/features/editor/state/file-availability'
-import { createEditorWorkspaceStore } from '@/features/editor/state/workspace-state'
+import { createEditorWorkspaceStore } from '@/lib/workbench-layout/workspace-store'
 import {
   FileSyncService,
   type FileSyncWriteFileContent,
@@ -51,7 +52,7 @@ describe('FileSyncService', () => {
       if (dirty) createEditorBufferSession(document.buffer).applyText('!')
       const stop = watchFileAvailability({
         documentStore: store,
-        workspaceStore: createEditorWorkspaceStore(),
+        workspaceStore: createEditorWorkspaceStore(emptyWorkspaceState()),
         queryClient,
       })
       try {
@@ -103,7 +104,7 @@ describe('FileSyncService', () => {
     createEditorBufferSession(document.buffer).applyText('!')
     const stop = watchFileAvailability({
       documentStore: store,
-      workspaceStore: createEditorWorkspaceStore(),
+      workspaceStore: createEditorWorkspaceStore(emptyWorkspaceState()),
       queryClient,
     })
     try {

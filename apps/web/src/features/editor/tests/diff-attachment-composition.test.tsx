@@ -79,7 +79,7 @@ test('installed Git origins retain real scope, captured pair and equal-text subj
   const inputs = [f.input, f.stagedInput, f.historicalInput, secondHistorical, capturedInput]
   const service = new WorkspaceDocumentService(() => undefined, f.scope.environmentId)
   const leases = inputs.map((input) =>
-    service.acquireSnapshotComparison({ input, signal: new AbortController().signal }),
+    service.comparisons.acquireSnapshotComparison({ input, signal: new AbortController().signal }),
   )
   try {
     const attachments = leases.map((lease, index) => {

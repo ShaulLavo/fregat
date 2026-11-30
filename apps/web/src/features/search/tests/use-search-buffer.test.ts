@@ -18,7 +18,7 @@ import {
   clientOnlyWorkspaceSearchProvider,
   createFirstPaintSearchEventBatcher,
   runSearch,
-} from '@/features/search/utils/buffer-runner'
+} from '@/features/search/state/buffer-runner'
 import {
   createSearchBufferStore,
   type SearchBufferStoreApi,
@@ -296,7 +296,7 @@ describe('workspace search dirty buffer overlay', () => {
     expect(provider).not.toBeNull()
 
     const overlayRunId = store.getState().startSearch(query)
-    await runSearch(provider!, query, overlayRunId, store, new AbortController().signal)
+    await runSearch(provider!, query, overlayRunId, store.getState(), new AbortController().signal)
 
     expect(store.getState().active?.matches).toMatchObject([
       { path: 'repo/src/other.ts', source: 'disk' },
@@ -322,7 +322,7 @@ describe('workspace search dirty buffer overlay', () => {
     expect(provider).not.toBeNull()
 
     const settleRunId = store.getState().startSearch(query)
-    await runSearch(provider!, query, settleRunId, store, new AbortController().signal)
+    await runSearch(provider!, query, settleRunId, store.getState(), new AbortController().signal)
 
     expect(store.getState().active?.matches).toMatchObject([
       { path: 'repo/src/saved.ts', source: 'disk' },
@@ -421,7 +421,7 @@ describe('workspace search first paint gate', () => {
       },
     }
 
-    await runSearch(provider, query, runId, store, new AbortController().signal, {
+    await runSearch(provider, query, runId, store.getState(), new AbortController().signal, {
       deferInitialOpenBufferMatches: true,
     })
 
@@ -448,7 +448,7 @@ describe('workspace search event batching', () => {
       },
     }
 
-    await runSearch(provider, query, 1, recorder.store, new AbortController().signal)
+    await runSearch(provider, query, 1, recorder.store.getState(), new AbortController().signal)
 
     const batches = appendedEventBatches(recorder.calls)
     expect(batches).toHaveLength(1)
@@ -469,7 +469,7 @@ describe('workspace search event batching', () => {
       },
     }
 
-    await runSearch(provider, query, 1, recorder.store, new AbortController().signal)
+    await runSearch(provider, query, 1, recorder.store.getState(), new AbortController().signal)
 
     expect(recorder.calls).toEqual([{ events: [match, done], runId: 1, type: 'appendEvents' }])
   })
@@ -493,7 +493,7 @@ describe('workspace search event batching', () => {
     }
 
     try {
-      const search = runSearch(provider, query, 1, recorder.store, controller.signal)
+      const search = runSearch(provider, query, 1, recorder.store.getState(), controller.signal)
 
       await matchReleased
       expect(appendedEventBatches(recorder.calls)).toEqual([])

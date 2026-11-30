@@ -1,24 +1,24 @@
 import { describe, expect, it } from 'vitest'
 
-import { compareSearchFileNames, compareSearchPaths } from '@/features/search/utils/sort'
+import { compareFileNames, compareFilePaths } from '@/lib/file-path-order'
 
 describe('search sort', () => {
   it('sorts file names with numeric chunks', () => {
     const names = ['file-10.ts', 'file-2.ts', 'file-1.ts']
 
-    expect(names.sort(compareSearchFileNames)).toEqual(['file-1.ts', 'file-2.ts', 'file-10.ts'])
+    expect(names.sort(compareFileNames)).toEqual(['file-1.ts', 'file-2.ts', 'file-10.ts'])
   })
 
   it('uses raw filename ordering as the case-insensitive tiebreaker', () => {
     const names = ['app.ts', 'App.ts']
 
-    expect(names.sort(compareSearchFileNames)).toEqual(['App.ts', 'app.ts'])
+    expect(names.sort(compareFileNames)).toEqual(['App.ts', 'app.ts'])
   })
 
   it('sorts path components case-insensitively before filenames', () => {
     const paths = ['repo/Src/file-10.ts', 'repo/docs/file-1.ts', 'repo/src/file-2.ts']
 
-    expect(paths.sort(compareSearchPaths)).toEqual([
+    expect(paths.sort(compareFilePaths)).toEqual([
       'repo/docs/file-1.ts',
       'repo/src/file-2.ts',
       'repo/Src/file-10.ts',
@@ -32,7 +32,7 @@ describe('search sort', () => {
       sensitivity: 'base',
     })
 
-    expect(names.toSorted(compareSearchFileNames)).toEqual(
+    expect(names.toSorted(compareFileNames)).toEqual(
       names.toSorted((left, right) => collator.compare(left, right)),
     )
   })

@@ -22,7 +22,7 @@ export async function createSavedComparisonFixture(root: string, client: Client)
     scope,
     path,
     acquire: (signal = new AbortController().signal) =>
-      service.acquireSavedComparison({ scope, saved, signal }),
+      service.comparisons.acquireSavedComparison({ scope, saved, signal }),
     async readSavedFile(path: FilesystemPath, content: string) {
       await writeFile(join(root, path), content)
       return fetchFile(path, new AbortController().signal, client)

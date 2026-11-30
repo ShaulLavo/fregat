@@ -11,12 +11,10 @@ import type {
   RequestCloseTab,
   UnsavedDialogTarget,
 } from '@/features/editor/hooks/use-dirty-tab-close'
-import type {
-  WorkspaceEditService,
-  WorkspaceEditServiceSnapshot,
-  WorkspaceMutationReporter,
-} from '@/features/editor/state/workspace-edit-service'
-import { activeEditorTabForWorkbenchPanels } from '@/features/workbench/utils/panels'
+import type { WorkspaceEditService } from '@/features/editor/state/workspace-edit-service'
+import type { WorkspaceEditServiceSnapshot } from '@/features/editor/state/workspace-edit-types'
+import type { WorkspaceMutationReporter } from '@/lib/workspace-edits/utils/types'
+import { activeEditorTabForWorkbenchPanels } from '@/lib/workbench-layout/panels'
 import type { FocusArea, FocusTargetId, FocusTargetRegistration } from '@/lib/focus/state/service'
 import { FocusService, focusTargetById } from '@/lib/focus/state/service'
 import {

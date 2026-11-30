@@ -1,6 +1,6 @@
 import { useNavigation } from '@/hooks/use-navigation'
 import { selectSettingsProject } from '@/lib/project-settings/state/selection'
-import { activeEditorTabForWorkbenchPanels } from '@/features/workbench/utils/panels'
+import { activeEditorTabForWorkbenchPanels } from '@/lib/workbench-layout/panels'
 import { wallpaperLibraryOptions } from '@/lib/wallpapers/state/queries'
 import { selectSettingsSearch } from '@/features/settings/state/search-store'
 import { selectSettingsView } from '@/features/settings/state/view-store'
@@ -27,8 +27,8 @@ import { useEditorDocumentStoreApi } from '@/features/editor/state/document-stat
 import {
   useEditorWorkspaceStoreApi,
   useEditorWorkspaceState,
-} from '@/features/editor/state/workspace-state'
-import { useWorkspaceEditService } from '@/features/editor/providers/workspace-edit-context'
+} from '@/lib/workbench-layout/workspace-store'
+import { useWorkspaceEditService } from '@/features/editor/state/workspace-edit-context'
 import { useOpenFileAtRef } from '@/features/git/hooks/use-open-file-at-ref'
 import { SettingsDialog } from '@/features/settings/components/dialog'
 import { useSettingValue } from '@/hooks/use-setting-value'

@@ -124,7 +124,7 @@ test('retains exact actual segment snapshots through independent views and last 
     parse(environmentIdSchema, '22222222-2222-4222-8222-222222222222'),
   )
   expect(() =>
-    foreign.acquireSnapshotComparison({ input, signal: new AbortController().signal }),
+    foreign.comparisons.acquireSnapshotComparison({ input, signal: new AbortController().signal }),
   ).toThrow()
   foreign.dispose()
   firstController.abort()

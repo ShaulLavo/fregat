@@ -1,9 +1,9 @@
 import { useEffect } from 'react'
 
 import {
-  useEditorDocumentStoreApi,
-  useEditorDocumentState,
-} from '@/features/editor/state/document-state'
+  useSearchDocumentSource,
+  useSearchDocumentState,
+} from '@/features/search/state/document-source'
 import {
   dirtySearchDocuments,
   dirtySearchRevisionKey,
@@ -13,7 +13,7 @@ import { workspaceSearchQuery } from '@/features/search/utils/buffer-query'
 import { useSearchBufferStoreApi } from '@/features/search/state/buffer-state'
 import { useDebouncedValue } from '@tanstack/react-pacer/debouncer'
 
-import { clientOnlyWorkspaceSearchProvider, runSearch } from '@/features/search/utils/buffer-runner'
+import { clientOnlyWorkspaceSearchProvider, runSearch } from '@/features/search/state/buffer-runner'
 
 const DIRTY_BUFFER_DEBOUNCE_MS = 220
 
@@ -25,8 +25,8 @@ export function useRunDirtySearchBufferOverlay(
   const { caseSensitive, excludeGlobText, filtersVisible, includeGlobText, matchMode, wholeWord } =
     searchOptions
   const store = useSearchBufferStoreApi()
-  const documentStore = useEditorDocumentStoreApi()
-  const dirtyRevisionKey = useEditorDocumentState((state) =>
+  const documentStore = useSearchDocumentSource()
+  const dirtyRevisionKey = useSearchDocumentState((state) =>
     query
       ? dirtySearchRevisionKey(
           state.liveDocumentsByKey,
@@ -66,7 +66,7 @@ export function useRunDirtySearchBufferOverlay(
     const controller = new AbortController()
     const runId = store.getState().startSearch(searchQuery)
 
-    void runSearch(provider, searchQuery, runId, store, controller.signal)
+    void runSearch(provider, searchQuery, runId, store.getState(), controller.signal)
 
     return () => controller.abort()
   }, [

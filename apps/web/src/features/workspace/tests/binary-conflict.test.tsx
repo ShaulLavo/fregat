@@ -1,3 +1,4 @@
+import { presentFilesystemConflict } from '@/features/workspace/components/filesystem-conflict-toast'
 import { confirmedEnvironmentId } from '@/lib/environments/state/domain'
 import { originForQueryClient } from '@/lib/environments/state/query-clients'
 import { rename, writeFile } from 'node:fs/promises'
@@ -68,6 +69,7 @@ for (const event of ['changed', 'renamed'] as const) {
         signal: new AbortController().signal,
         client,
         conflictStore,
+        presentConflict: presentFilesystemConflict,
         queryClient,
         discardLiveEditorDocument: commands.discardLiveEditorDocument,
         ensureUnsyncedEditorDocument: state.ensureUnsyncedEditorDocument,

@@ -1,3 +1,4 @@
+import { presentFilesystemConflict } from '@/features/workspace/components/filesystem-conflict-toast'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createConflictCompletionFixture } from '../../../../test/factories/conflict-completion'
@@ -82,6 +83,7 @@ test('Compare on the conflict toast opens the conflict editor in its own tab', a
         fetchFile: (target, signal) => fetchFile(target, signal, getClient()),
         forceReplaceLiveEditorDocument: documentState.forceReplaceLiveEditorDocument,
         getLiveEditorDocument: documentState.getLiveEditorDocument,
+        presentConflict: presentFilesystemConflict,
         queryClient,
         renameLiveEditorDocument: commands.renameLiveEditorDocument,
         setFileOrphaned: documentState.setFileOrphaned,

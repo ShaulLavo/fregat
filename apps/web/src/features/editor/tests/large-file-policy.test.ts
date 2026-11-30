@@ -4,7 +4,7 @@ import { filesystemPath } from '@/lib/documents/utils/identity'
 import { testDocumentKey } from '../../../../test/factories/document-targets'
 import { createEditorDocumentAnalysis } from '@singapore-editor/core/editor'
 import { createEditorTextBuffer } from '@singapore-editor/core/document'
-import { createPlatformFileOpenPreparer } from '@/features/editor/utils/prepared-document'
+import { createPlatformFileOpenPreparer } from '@/features/editor/state/prepared-document'
 
 test('analysis and minimap have independent inclusive UTF-16 bounds', () => {
   expect(documentFeatureTier(20 * MI_CODE_UNITS, 20, 50)).toBe(3)

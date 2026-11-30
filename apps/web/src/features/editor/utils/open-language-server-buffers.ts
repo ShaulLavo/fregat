@@ -1,6 +1,6 @@
 import type { DocumentKey } from '@/lib/documents/utils/types'
 import type { EditorTextBuffer } from '@singapore-editor/core/document'
-import type { EditorWorkspaceStore } from '@/features/editor/state/workspace-state'
+import type { EditorWorkspaceStore } from '@/lib/workbench-layout/workspace-store'
 import type { EditorDocumentStore } from '@/features/editor/state/document-state'
 import { allEditorTabs } from '@/lib/documents/utils/groups'
 import { documentKey } from '@/lib/documents/utils/identity'

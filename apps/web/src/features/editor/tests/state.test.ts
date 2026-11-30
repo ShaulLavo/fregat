@@ -13,7 +13,7 @@ import {
   documentTargets,
 } from '../../../../test/factories/document-targets'
 import { filesystemPath, tabId as testTabId } from '@/lib/documents/utils/identity'
-import { createDefaultWorkbenchLayout } from '@/features/workbench/utils/layout'
+import { createDefaultWorkbenchLayout } from '@/lib/workbench-layout/layout'
 import { createDefaultChatModePanels } from '@/features/chat-mode/utils/panels'
 import { QueryClient } from '@tanstack/react-query'
 import { createEditorBufferSession, type EditorTextBuffer } from '@singapore-editor/core/document'
@@ -29,14 +29,15 @@ import { createEditorUiStore } from '@/features/editor/state/ui-state'
 import {
   createEditorWorkspaceStore,
   selectedTabContentForRoot,
-} from '@/features/editor/state/workspace-state'
+} from '@/lib/workbench-layout/workspace-store'
 import { createSearchBufferStore } from '@/features/search/state/buffer-state'
 import {
   createDefaultWorkbenchPanels,
   openEditorContentInWorkbenchPanels,
-} from '@/features/workbench/utils/panels'
+} from '@/lib/workbench-layout/panels'
 import type { WorkspaceRootFolder } from '@/lib/file-system-types'
-import type { CachedWorkspaceSlice, CachedWorkspaceState } from '@/features/workspace/state/cache'
+import type { CachedWorkspaceSlice } from '@/lib/workbench-layout/workspace'
+import type { CachedWorkspaceState } from '@/features/workspace/state/cache'
 import { createFileOpenIntentServiceOwner } from '@/lib/file-open-intent/state/service'
 import { fileSnapshotQueryOptions } from '@/lib/file-snapshot-query-cache'
 import { watchFileAvailability } from '@/features/editor/state/file-availability'

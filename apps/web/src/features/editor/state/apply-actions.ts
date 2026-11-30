@@ -42,7 +42,7 @@ import {
   editorWorkspaceSelectionForWorkbenchPanels,
   type EditorWorkspaceStore,
   type EditorWorkspaceStoreApi,
-} from '@/features/editor/state/workspace-state'
+} from '@/lib/workbench-layout/workspace-store'
 import {
   closeEditorTabInWorkbenchPanels,
   editorOpenContentsForWorkbenchPanels,
@@ -51,8 +51,7 @@ import {
   editorTabRecordsForWorkbenchPanels,
   activeEditorTabForWorkbenchPanels,
   type WorkbenchPanels,
-} from '@/features/workbench/utils/panels'
-import type { SearchBufferStoreApi } from '@/features/search/state/buffer-state'
+} from '@/lib/workbench-layout/panels'
 import { log } from '@/lib/client-logging'
 import { createWideEventScope } from '@/lib/wide-event-scope'
 import {
@@ -97,6 +96,10 @@ export type EditorActivation = {
   setRoot(rootPath: FilesystemPath | null): void
 }
 
+export type SearchWorkspace = {
+  readonly getState: () => { readonly switchWorkspace: (root: string | null) => void }
+}
+
 export function createEditorApplyActions({
   activation,
   documentStore,
@@ -109,7 +112,7 @@ export function createEditorApplyActions({
   documentStore: EditorDocumentStoreApi
   /** Injected so this module stays off `features/settings` and a test can pin it. */
   retainedTextBudget: () => number
-  searchStore: SearchBufferStoreApi
+  searchStore: SearchWorkspace
   uiStore: EditorUiStoreApi
   workspaceStore: EditorWorkspaceStoreApi
 }): EditorApplyActions {
@@ -281,7 +284,7 @@ function switchRootFolder(
     activation: EditorActivation
     documentStore: EditorDocumentStoreApi
     retainedTextBudget: () => number
-    searchStore: SearchBufferStoreApi
+    searchStore: SearchWorkspace
     uiStore: EditorUiStoreApi
     workspaceStore: EditorWorkspaceStoreApi
   },

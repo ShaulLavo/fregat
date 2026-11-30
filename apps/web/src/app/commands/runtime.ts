@@ -12,7 +12,7 @@ import { activeTabDocument, sameTabContent } from '@/lib/documents/utils/tabs'
 import {
   activeEditorContentForWorkbenchPanels,
   activeEditorTabForWorkbenchPanels,
-} from '@/features/workbench/utils/panels'
+} from '@/lib/workbench-layout/panels'
 import { focusTargetById, type FocusService } from '@/lib/focus/state/service'
 import { matchesActiveSurface } from '@/lib/focus/utils/active-surface'
 import type { WorkspaceCommandRuntime, WorkspaceCommandSnapshot } from './runtime-types'

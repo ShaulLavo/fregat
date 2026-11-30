@@ -1,6 +1,6 @@
 import { useState } from 'react'
 
-import { useEditorWorkspaceState } from '@/features/editor/state/workspace-state'
+import { useEditorWorkspaceState } from '@/lib/workbench-layout/workspace-store'
 import { useSettingValue } from '@/hooks/use-setting-value'
 import { tabFileResource } from '@/lib/documents/utils/capabilities'
 import { activeEditorTab } from '@/lib/documents/utils/groups'

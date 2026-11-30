@@ -15,25 +15,27 @@ import type {
 } from '@/lib/documents/utils/types'
 import {
   WorkspaceDocumentService,
-  type EditorDocumentView,
-  type LiveEditorDocument,
-  type LiveEditorViewDocument,
-  type UnsyncedLiveEditorDocumentInput,
   type WorkspaceDocumentServiceState,
-  type WorkspaceDocumentDeleteProjection,
-  type WorkspaceDocumentProjection,
-  type WorkspaceDocumentMutationLeaseResult,
-  type WorkspaceDocumentMutationLeaseSet,
-  type WorkspaceDocumentRecoveryConflictResult,
-  type WorkspaceDocumentRecoveryLeaseTransfer,
-  type WorkspaceDocumentRecoveryLeaseTransferPreparationResult,
-  type WorkspaceDocumentPathReservation,
-  type WorkspaceDocumentPathReservationRequest,
-  type WorkspaceDocumentPathReservationResult,
-  type ReleaseWorkspaceDocumentPathReservationResult,
-  type WorkspaceDocumentRenameProjection,
-  type WorkspaceDocumentTargetStamp,
 } from '@/features/editor/state/workspace-document-service'
+import type {
+  EditorDocumentView,
+  LiveEditorDocument,
+  LiveEditorViewDocument,
+  UnsyncedLiveEditorDocumentInput,
+  WorkspaceDocumentDeleteProjection,
+  WorkspaceDocumentProjection,
+  WorkspaceDocumentMutationLeaseResult,
+  WorkspaceDocumentMutationLeaseSet,
+  WorkspaceDocumentRecoveryConflictResult,
+  WorkspaceDocumentRecoveryLeaseTransfer,
+  WorkspaceDocumentRecoveryLeaseTransferPreparationResult,
+  WorkspaceDocumentPathReservation,
+  WorkspaceDocumentPathReservationRequest,
+  WorkspaceDocumentPathReservationResult,
+  ReleaseWorkspaceDocumentPathReservationResult,
+  WorkspaceDocumentRenameProjection,
+  WorkspaceDocumentTargetStamp,
+} from '@/lib/editor-documents/types'
 
 export type { LiveEditorDocument, UnsyncedLiveEditorDocumentInput }
 
@@ -49,13 +51,13 @@ type CreateEditorDocumentStoreOptions = {
 }
 
 type EditorDocumentStoreActions = {
-  setPreviewScope: WorkspaceDocumentService['setPreviewScope']
-  acquireLivePreview: WorkspaceDocumentService['acquireLivePreview']
-  adoptPreviewCapture: WorkspaceDocumentService['adoptPreviewCapture']
+  setPreviewScope: WorkspaceDocumentService['comparisons']['setPreviewScope']
+  acquireLivePreview: WorkspaceDocumentService['comparisons']['acquireLivePreview']
+  adoptPreviewCapture: WorkspaceDocumentService['comparisons']['adoptPreviewCapture']
   acquireFilePreparation: WorkspaceDocumentService['acquireFilePreparation']
   enumerateEditorAnalyses: WorkspaceDocumentService['enumerateEditorAnalyses']
   subscribeEditorAnalyses: WorkspaceDocumentService['subscribeEditorAnalyses']
-  acquireSettingsComparison: WorkspaceDocumentService['acquireSettingsComparison']
+  acquireSettingsComparison: WorkspaceDocumentService['comparisons']['acquireSettingsComparison']
   acquireSnapshotComparison: (
     request: import('@/lib/snapshot-comparison').SnapshotComparisonRequest,
   ) => import('@/lib/snapshot-comparison').SnapshotComparisonLease
@@ -220,9 +222,9 @@ export function createEditorDocumentStore(options: CreateEditorDocumentStoreOpti
 
       return {
         ...service.state(),
-        setPreviewScope: (root, origin) => service.setPreviewScope(root, origin),
-        acquireLivePreview: (request) => service.acquireLivePreview(request),
-        adoptPreviewCapture: (request) => service.adoptPreviewCapture(request),
+        setPreviewScope: (root, origin) => service.comparisons.setPreviewScope(root, origin),
+        acquireLivePreview: (request) => service.comparisons.acquireLivePreview(request),
+        adoptPreviewCapture: (request) => service.comparisons.adoptPreviewCapture(request),
         acquireFilePreparation: (input) => {
           const source = service.acquireFilePreparation(input)
           publish()
@@ -230,13 +232,15 @@ export function createEditorDocumentStore(options: CreateEditorDocumentStoreOpti
         },
         enumerateEditorAnalyses: () => service.enumerateEditorAnalyses(),
         subscribeEditorAnalyses: (listener) => service.subscribeEditorAnalyses(listener),
-        acquireSettingsComparison: (request) => service.acquireSettingsComparison(request),
-        acquireSnapshotComparison: (request) => service.acquireSnapshotComparison(request),
+        acquireSettingsComparison: (request) =>
+          service.comparisons.acquireSettingsComparison(request),
+        acquireSnapshotComparison: (request) =>
+          service.comparisons.acquireSnapshotComparison(request),
         prepareSnapshotComparisonTab: (tabId, request) =>
-          service.prepareSnapshotComparisonTab(tabId, request),
+          service.comparisons.prepareSnapshotComparisonTab(tabId, request),
         prepareSavedComparisonTab: (tabId, request) =>
-          service.prepareSavedComparisonTab(tabId, request),
-        acquireSavedComparison: (request) => service.acquireSavedComparison(request),
+          service.comparisons.prepareSavedComparisonTab(tabId, request),
+        acquireSavedComparison: (request) => service.comparisons.acquireSavedComparison(request),
         disposeEditorDocuments: () => {
           service.dispose()
           publish()
@@ -319,9 +323,9 @@ export function createEditorDocumentStore(options: CreateEditorDocumentStoreOpti
         prepareWorkspaceDocumentTarget: (documentKey) => service.prepareTargetStamp(documentKey),
         isWorkspaceDocumentTargetCurrent: (stamp) => service.isTargetStampCurrent(stamp),
         prepareWorkspaceDocumentDelete: (path, reservation) =>
-          service.prepareDeleteProjection(path, reservation),
+          service.projections.prepareDeleteProjection(path, reservation),
         prepareWorkspaceDocumentRename: (from, to, reservation) =>
-          service.prepareRenameProjection(from, to, reservation),
+          service.projections.prepareRenameProjection(from, to, reservation),
         prepareWorkspaceDocumentPathReservation: (path) => service.preparePathReservation(path),
         reserveWorkspaceDocumentPaths: (requests, ownerId) =>
           service.reservePaths(requests, ownerId),
@@ -354,12 +358,12 @@ export function createEditorDocumentStore(options: CreateEditorDocumentStoreOpti
           return conflictedPaths
         },
         commitWorkspaceDocumentProjection: (projection) => {
-          const committed = service.commitProjection(projection)
+          const committed = service.projections.commitProjection(projection)
           if (committed) publish()
           return committed
         },
         rollbackWorkspaceDocumentProjection: (projection) => {
-          const rolledBack = service.rollbackProjection(projection)
+          const rolledBack = service.projections.rollbackProjection(projection)
           if (rolledBack) publish()
           return rolledBack
         },

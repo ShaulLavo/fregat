@@ -3,7 +3,7 @@ import {
   normalizeWorkbenchLayout,
   setWorkbenchMainLayout,
   setWorkbenchOuterLayout,
-} from '@/features/workbench/utils/layout'
+} from '@/lib/workbench-layout/layout'
 import { expect, test } from '../../../../../test/fixtures'
 
 test('normalizes out-of-range pane dimensions back to the defaults', () => {

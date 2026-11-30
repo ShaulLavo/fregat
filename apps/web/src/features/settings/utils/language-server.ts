@@ -1,6 +1,6 @@
 import { SETTINGS_JSON_SCHEMA } from '@workspace/contracts'
 
-import type { LanguageServerDocumentTarget } from '@/features/editor/utils/language-server-plugin'
+import type { LanguageServerDocumentTarget } from '@/lib/language-server-document'
 import { languageServerDocument } from '@/lib/language-server-document'
 import { settingsTab, tabDocuments } from '@/lib/documents/utils/tabs'
 

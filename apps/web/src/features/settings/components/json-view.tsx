@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { SettingsComparisonPresentation } from '@/lib/diff-attachment'
 import { Editor } from '@/features/editor/components/editor'
-import type { EditorRenderDocument } from '@/features/editor/utils/render-document'
+import type { EditorRenderDocument } from '@/lib/editor-documents/render-document'
 import type { SettingsDiagnostic, SettingsLayerFile } from '@workspace/contracts'
 
 import { DefaultsBanner } from '@/features/settings/components/defaults-banner'

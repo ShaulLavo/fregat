@@ -13,7 +13,7 @@ import { isDirectoryEntry } from '@/lib/file-system-types'
 import {
   selectedTabContentForRoot,
   useEditorWorkspaceStoreApi,
-} from '@/features/editor/state/workspace-state'
+} from '@/lib/workbench-layout/workspace-store'
 import {
   FILE_TREE_PREFETCH_STALE_MS,
   treeDirectoryPrefetchKey,

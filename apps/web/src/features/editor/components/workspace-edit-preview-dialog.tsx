@@ -34,11 +34,11 @@ import { resourceQueryClient } from '@/lib/resources/state/query-client'
 import { runMutation } from '@/lib/mutations/run'
 
 import { useWorkspaceEditState } from '@/features/editor/hooks/use-workspace-edit-state'
-import { useWorkspaceEditService } from '@/features/editor/providers/workspace-edit-context'
+import { useWorkspaceEditService } from '@/features/editor/state/workspace-edit-context'
 import type {
   WorkspaceEditPreview,
   WorkspaceEditPreviewRow,
-} from '@/features/editor/state/workspace-edit-service'
+} from '@/features/editor/state/workspace-edit-types'
 import { selectWorkspaceEditPreview } from '@/features/editor/utils/workspace-edit-dialog-state'
 import { useFocusService } from '@/lib/focus/hooks/use-service'
 import type { FocusTargetToken } from '@/lib/focus/state/service'

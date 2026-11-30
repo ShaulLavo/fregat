@@ -8,7 +8,7 @@ import { createEditorBufferSession } from '@singapore-editor/core/document'
 import { createEditorDocumentStore } from '@/features/editor/state/document-state'
 import { fileDocumentKey, filesystemPath } from '@/lib/documents/utils/identity'
 import { useLanguageServerPlugin } from '@/features/editor/hooks/use-lsp-plugin'
-import { createMatchedLanguageServerPlugin } from '@/features/editor/utils/language-server-plugin'
+import { createMatchedLanguageServerPlugin } from '@/features/editor/state/language-server-plugin'
 
 const dependencies = vi.hoisted(() => ({
   runtime: {} as {
@@ -23,7 +23,7 @@ const dependencies = vi.hoisted(() => ({
 vi.mock('@/features/editor/hooks/use-runtime', () => ({
   useEditorRuntime: () => dependencies.runtime,
 }))
-vi.mock('@/features/editor/providers/language-server-match-context', () => ({
+vi.mock('@/features/editor/state/language-server-match-context', () => ({
   useLanguageServerMatchConfiguration: () => dependencies.configuration,
 }))
 vi.mock('@/features/editor/hooks/use-language-server-matches', () => ({
@@ -49,7 +49,7 @@ vi.mock('@/features/editor/hooks/use-document-feature-tier', () => ({
 vi.mock('@/lib/environments/state/query-clients', () => ({
   originForQueryClient: () => 'http://localhost:3001',
 }))
-vi.mock('@/features/editor/utils/language-server-plugin', () => ({
+vi.mock('@/features/editor/state/language-server-plugin', () => ({
   createMatchedLanguageServerPlugin: vi.fn(() => ({ name: 'test-lsp', activate: () => [] })),
 }))
 

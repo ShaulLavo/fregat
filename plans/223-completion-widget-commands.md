@@ -43,7 +43,7 @@ page navigation, accept, hide, and signature close/next/previous commands.
 [packages/lsp-plugin/src/completionCommit.ts](/work/projects/Editor/packages/lsp-plugin/src/completionCommit.ts), and
 [packages/lsp-plugin/src/signatureHelpController.ts](/work/projects/Editor/packages/lsp-plugin/src/signatureHelpController.ts) own widget state and edits.
 Fregat attaches them in
-[language-server-plugin.ts](../apps/web/src/features/editor/utils/language-server-plugin.ts).
+[language-server-plugin.ts](../apps/web/src/features/editor/state/language-server-plugin.ts).
 There are no first/last or explicit replace/compose entries in that command map.
 
 ## Design

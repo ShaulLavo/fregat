@@ -16,12 +16,12 @@ import {
 import {
   readSessionSelectionCache,
   writeSessionSelectionCache,
-  emptyWorkspaceSlice,
   readWorkspaceCache,
   writeRootFolderCache,
   writeWorkspaceIndexCache,
   writeWorkspaceSliceCache,
 } from '@/features/workspace/state/cache'
+import { emptyWorkspaceSlice } from '@/lib/workbench-layout/workspace'
 import { workspaceSliceStorageKey } from '@/features/workspace/utils/cache-keys'
 import { TEST_PROJECT_ID, TEST_SESSION_ID, TEST_WORKTREE_ID } from '../../../../test/factories/chat'
 import {

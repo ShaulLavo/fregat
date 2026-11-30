@@ -39,3 +39,4 @@ export const SEARCH_RESULT_FILE_EDITOR_TEXT_METRICS = {
   characterWidth: EXCERPT_EDITOR_CHARACTER_WIDTH,
   rowHeight: EXCERPT_EDITOR_LINE_HEIGHT,
 } satisfies BrowserTextMetrics
+export const SEARCH_RESULT_FILE_DOCUMENT_ID_PREFIX = 'search-result-file:'

@@ -1,9 +1,10 @@
+import { emptyWorkspaceState } from '@/features/workspace/state/cache'
 import { mkdir } from 'node:fs/promises'
 import path from 'node:path'
 import * as v from 'valibot'
 import { healthDescriptorSchema } from '@workspace/contracts'
 import { queryClientFor } from '@/lib/environments/state/query-clients'
-import { createEditorWorkspaceStore } from '@/features/editor/state/workspace-state'
+import { createEditorWorkspaceStore } from '@/lib/workbench-layout/workspace-store'
 import {
   activateWorkspaceRoot,
   useActiveProjectStore,
@@ -37,7 +38,7 @@ test('an abandoned open hands the active project back and records no recent', as
       {
         queryClient: queryClientFor(ORIGIN),
         switchRootFolder: (entry) => switched.push(entry.path),
-        workspaceStore: createEditorWorkspaceStore(),
+        workspaceStore: createEditorWorkspaceStore(emptyWorkspaceState()),
         workspaceEdits: null,
       },
       'next',
@@ -84,7 +85,7 @@ test('an abandoned open leaves a newer open of the same folder in charge', async
   const owner = {
     queryClient: queryClientFor(ORIGIN),
     switchRootFolder: (entry: { readonly path: string }) => switched.push(entry.path),
-    workspaceStore: createEditorWorkspaceStore(),
+    workspaceStore: createEditorWorkspaceStore(emptyWorkspaceState()),
     workspaceEdits: null,
   }
   const abort = new AbortController()
@@ -130,7 +131,7 @@ test('when every open of a folder is abandoned, the project goes back to the las
   const owner = {
     queryClient: queryClientFor(ORIGIN),
     switchRootFolder: (entry: { readonly path: string }) => switched.push(entry.path),
-    workspaceStore: createEditorWorkspaceStore(),
+    workspaceStore: createEditorWorkspaceStore(emptyWorkspaceState()),
     workspaceEdits: null,
   }
   const aborts = [new AbortController(), new AbortController()]
@@ -167,7 +168,7 @@ test('a switch that throws hands the active project back', async ({ client, serv
         switchRootFolder: () => {
           throw new TypeError('switch failed')
         },
-        workspaceStore: createEditorWorkspaceStore(),
+        workspaceStore: createEditorWorkspaceStore(emptyWorkspaceState()),
         workspaceEdits: null,
       },
       'next',
@@ -198,7 +199,7 @@ test('an older response cannot take the folder from a newer open of it', async (
   })
   const restore = scopeAddressEnvironment(ORIGIN, descriptor.environmentId, observed)
   activateWorkspaceRoot('previous')
-  const workspaceStore = createEditorWorkspaceStore()
+  const workspaceStore = createEditorWorkspaceStore(emptyWorkspaceState())
   const switched: string[] = []
   const owner = (switchRootFolder: (entry: { readonly path: string }) => void) => ({
     queryClient: queryClientFor(ORIGIN),

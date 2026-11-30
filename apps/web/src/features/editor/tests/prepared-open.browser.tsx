@@ -34,12 +34,12 @@ import {
   disposeEditorSyntaxHighlighting,
   editorHighlighterProvider,
 } from '@/features/editor/state/syntax-highlighting'
-import { editorPreparedDocumentTags } from '@/features/editor/utils/prepared-document'
+import { editorPreparedDocumentTags } from '@/features/editor/state/prepared-document'
 import {
   useEditorWorkspaceState,
   useEditorWorkspaceStoreApi,
   type EditorWorkspaceStoreApi,
-} from '@/features/editor/state/workspace-state'
+} from '@/lib/workbench-layout/workspace-store'
 import { EditorSurfaceTabBody } from '@/features/workbench/components/editor-surface-tab-body'
 import { useEditorTabIntentPrefetch } from '@/features/workspace/hooks/use-tab-intent-prefetch'
 import { createIntentPrefetchRegistry } from '@/features/workspace/utils/intent-prefetch-registry'

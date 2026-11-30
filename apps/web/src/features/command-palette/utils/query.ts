@@ -16,8 +16,8 @@ import { comparisonDisplayPath, tabPalettePresentation } from '@/lib/documents/u
 import { sameTabContent, tabContentKey } from '@/lib/documents/utils/tabs'
 import type { TabContent } from '@/lib/documents/utils/types'
 import { commandShortcut } from '@/keymap/utils/format-keys'
-import type { EditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
-import { activeEditorTabForWorkbenchPanels } from '@/features/workbench/utils/panels'
+import type { EditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
+import { activeEditorTabForWorkbenchPanels } from '@/lib/workbench-layout/panels'
 import { isFileEntry } from '@/lib/file-system-types'
 import type { CommandInvocation, CommandOutcome } from '@/keymap/state/command-bus'
 import type {

@@ -21,13 +21,13 @@ import { vi } from 'vitest'
 
 import { WorkspaceEditPreviewDialog } from '@/features/editor/components/workspace-edit-preview-dialog'
 import { WorkspaceEditRecoveryDialog } from '@/features/editor/components/workspace-edit-recovery-dialog'
-import { WorkspaceEditServiceContext } from '@/features/editor/providers/workspace-edit-context'
+import { WorkspaceEditServiceContext } from '@/features/editor/state/workspace-edit-context'
+import type { WorkspaceEditService } from '@/features/editor/state/workspace-edit-service'
 import type {
   WorkspaceEditPreview,
   WorkspaceEditRecovery,
-  WorkspaceEditService,
   WorkspaceEditServiceSnapshot,
-} from '@/features/editor/state/workspace-edit-service'
+} from '@/features/editor/state/workspace-edit-types'
 import { FocusService } from '@/lib/focus/state/service'
 import { expect, test } from '../../../../test/fixtures'
 import { renderWithProviders } from '../../../../test/render'

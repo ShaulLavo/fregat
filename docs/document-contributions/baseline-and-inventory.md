@@ -228,7 +228,7 @@ so new browser rendering, latency measurements and package release changes are o
 | Hardware           | Intel Core i7-14700K, 31 GB RAM, shared with other workloads (runs went through the 3-slot memory wrapper)                                                                                                                                        |
 | Capability flags   | The browser probe records `crossOriginIsolated` and `SharedArrayBuffer` per run. Platform passes no `useSharedBuffers`; deleting the SAB text arm is proposed and not landed                                                                      |
 
-Platform's enabled contributions for an ordinary file (`features/editor/utils/plugins.ts:35`):
+Platform's enabled contributions for an ordinary file (`features/editor/state/plugins.ts:35`):
 Tree-sitter syntax always, plus Shiki when the selected theme is not a built-in
 (`state/syntax-highlighting.ts:47`); line and fold gutters; minimap (default on,
 `editor.minimap.enabled`); find; merge conflicts; bracket match; occurrence highlight; document

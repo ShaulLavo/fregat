@@ -1,12 +1,13 @@
+import { useEditorCommands } from '@/features/editor/hooks/use-editor-commands'
 import type { GitFileStatus } from '@workspace/contracts'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
 import { minimumGroupSize } from '@/lib/documents/utils/group-layout'
-import { EMPTY_GIT_FILES } from '@/features/workspace/utils/tab-model'
-import type { EditorTabConflictMap } from '@/features/workspace/utils/tab-types'
-import type { WorkbenchPanels } from '@/features/workbench/utils/panels'
+import { EMPTY_GIT_FILES } from '@/lib/workbench-layout/tab-model'
+import type { EditorTabConflictMap } from '@/lib/workbench-layout/tab-types'
+import type { WorkbenchPanels } from '@/lib/workbench-layout/panels'
 import { EditorGroup } from '@/features/workbench/components/editor-group'
 import { EditorGroupsLayout } from '@/features/workbench/components/editor-groups-layout'
-import { EditorGroupsDragProvider } from '@/features/workbench/providers/editor-groups-drag-provider'
+import { EditorGroupsDragProvider } from '@/features/workbench/components/editor-groups-drag-provider'
 
 export function CodePanel({
   conflicts,
@@ -19,6 +20,7 @@ export function CodePanel({
   readonly panels: WorkbenchPanels
   readonly rootPath: FilesystemPath
 }) {
+  const { resizeEditorSplit } = useEditorCommands()
   const minimum = minimumGroupSize(panels.editorGroups.root)
 
   return (
@@ -31,6 +33,7 @@ export function CodePanel({
           <EditorGroupsLayout
             activeGroupId={panels.editorGroups.activeGroupId}
             node={panels.editorGroups.root}
+            onResize={(input) => void resizeEditorSplit(input)}
             renderGroup={(group, active) => (
               <EditorGroup
                 active={active}

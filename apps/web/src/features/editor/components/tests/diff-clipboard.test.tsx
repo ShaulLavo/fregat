@@ -53,7 +53,7 @@ test('a mixed deletion and addition selection copies the actual admitted Git tex
   stubHighlightApi()
   const f = await createSnapshotComparisonFixture(server.root, client)
   const owner = new WorkspaceDocumentService(() => undefined, f.scope.environmentId)
-  const lease = owner.acquireSnapshotComparison({
+  const lease = owner.comparisons.acquireSnapshotComparison({
     input: f.input,
     signal: new AbortController().signal,
   })

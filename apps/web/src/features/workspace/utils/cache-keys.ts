@@ -1,6 +1,6 @@
 import type { WorktreeId } from '@workspace/contracts'
 import { workspaceCacheStorageKey } from '@/lib/workspace-cache-keys'
-import { workspaceLocationId } from '@/features/workspace/utils/location'
+import { workspaceLocationId } from '@/lib/workspace-location'
 
 export function workspaceSliceStorageKey(rootPath: string, worktreeId: WorktreeId | null = null) {
   return `${workspaceCacheStorageKey('workspace:')}${workspaceLocationId(rootPath, worktreeId)}`

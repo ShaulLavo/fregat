@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 
-import { useEditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
+import { useEditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import type { WorkspaceRootFolder } from '@/lib/file-system-types'
 
 export function ChatProofWorkspace({

@@ -1,5 +1,5 @@
 import { fileSnapshotQueryOptions } from '@/lib/file-snapshot-query-cache'
-import { editorTabRecordsForWorkbenchPanels } from '@/features/workbench/utils/panels'
+import { editorTabRecordsForWorkbenchPanels } from '@/lib/workbench-layout/panels'
 import {
   testTabContent,
   testDocumentRef,

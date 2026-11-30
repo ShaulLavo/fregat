@@ -13,7 +13,7 @@ import {
   setWorkbenchBottomTab,
   setWorkbenchSidebarTab,
   type WorkbenchPanels,
-} from '@/features/workbench/utils/panels'
+} from '@/lib/workbench-layout/panels'
 import type { CachedWorkspaceState } from '@/features/workspace/state/cache'
 import { activeEditorGroup, allEditorTabs } from '@/lib/documents/utils/groups'
 import { sameTabContent } from '@/lib/documents/utils/tabs'

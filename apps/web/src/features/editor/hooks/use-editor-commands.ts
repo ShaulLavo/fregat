@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { useEditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
+import { useEditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import { useNavigation } from '@/hooks/use-navigation'
 
 export function useEditorCommands() {

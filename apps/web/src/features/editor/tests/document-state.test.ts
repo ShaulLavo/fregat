@@ -9,7 +9,7 @@ import { describe } from 'vitest'
 import { expect, test as it } from '../../../../test/fixtures'
 
 import { createEditorDocumentStore } from '@/features/editor/state/document-state'
-import { supportsTextFile } from '@/features/editor/state/workspace-document-service'
+import { supportsTextFile } from '@/lib/file-snapshot'
 import type { FileResult } from '@/lib/file-system-types'
 import {
   acquireDocumentMutationLease,

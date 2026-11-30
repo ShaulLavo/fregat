@@ -21,10 +21,8 @@ import {
   type WorkspaceMutationTransition,
   type WorkspaceMutationTransport,
 } from '@/features/editor/state/file-sync-service'
-import {
-  WorkspaceEditService,
-  type WorkspaceEditServicePhase,
-} from '@/features/editor/state/workspace-edit-service'
+import { WorkspaceEditService } from '@/features/editor/state/workspace-edit-service'
+import type { WorkspaceEditServicePhase } from '@/features/editor/state/workspace-edit-types'
 import { createFileSyncPorts } from '@/features/editor/utils/file-sync-ports'
 import {
   replaceWorkspaceSearchMatches,

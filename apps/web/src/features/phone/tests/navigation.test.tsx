@@ -12,7 +12,7 @@ import { expect, test } from '../../../../test/fixtures'
 import { createChatNavigationFixture } from '../../../../test/factories/chat-navigation'
 import { DOMAIN_SESSION } from '../../../../test/factories/session-domain'
 import { editorTabContents, pressBack } from '../../../../test/address'
-import type { EditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
+import type { EditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 
 afterEach(() =>
   useShellStore.setState({ kind: 'workbench', phoneScreen: null, deskMode: null, phoneTab: null }),

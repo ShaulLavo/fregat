@@ -86,7 +86,7 @@ test('calibrates actual projection identity and refuses an unrelated displayed c
 }) => {
   const fixture = await createSnapshotComparisonFixture(server.root, client)
   const service = new WorkspaceDocumentService(() => undefined, fixture.scope.environmentId)
-  const lease = service.acquireSnapshotComparison({
+  const lease = service.comparisons.acquireSnapshotComparison({
     input: fixture.input,
     signal: new AbortController().signal,
   })
@@ -117,7 +117,7 @@ test('actual moving Git revision updates the retained subject and installed proj
 }) => {
   const fixture = await createSnapshotComparisonFixture(server.root, client)
   const service = new WorkspaceDocumentService(() => undefined, fixture.scope.environmentId)
-  const lease = service.acquireSnapshotComparison({
+  const lease = service.comparisons.acquireSnapshotComparison({
     input: fixture.input,
     signal: new AbortController().signal,
   })

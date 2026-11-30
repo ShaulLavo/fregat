@@ -8,7 +8,7 @@ import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
 import { settingsKeys } from '@workspace/client-core/settings/query-keys'
 import { tabId, documentKey, settingsJsonDocument } from '@/lib/documents/utils/identity'
 import { createEditorTextBuffer, createEditorViewSession } from '@singapore-editor/core/document'
-import type { EditorRenderDocument } from '@/features/editor/utils/render-document'
+import type { EditorRenderDocument } from '@/lib/editor-documents/render-document'
 import { expect, test } from '../../../../test/fixtures'
 import { createTestQueryClient } from '../../../../test/providers'
 

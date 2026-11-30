@@ -16,13 +16,13 @@ import { fetchWorkspaceEditHistory } from '@/lib/file-server'
 import { runMutation } from '@/lib/mutations/run'
 import { fileSystemKeys } from '@/lib/query-keys'
 import type { EditorDocumentStoreApi } from '@/features/editor/state/document-state'
+import type { WorkspaceFileMutations } from '@/lib/workspace-edits/providers/file-mutations'
 import type {
   DocumentMove,
   FileOperationDocuments,
   FileOperationLeg,
-  WorkspaceEditService,
-} from '@/features/editor/state/workspace-edit-service'
-import type { EditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
+} from '@/lib/workspace-edits/utils/types'
+import type { EditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import { runTreeIntent } from '@/features/workspace/state/tree-intents'
 import { editorPathRenames } from '@/features/workspace/utils/editor-path-renames'
 import { invalidateTreeQueries } from '@/features/workspace/utils/invalidate-queries'
@@ -35,7 +35,7 @@ export type FileOperationRuntime = {
   readonly queryClient: QueryClient
   readonly rootPath: FilesystemPath
   readonly workspaceEdits: Pick<
-    WorkspaceEditService,
+    WorkspaceFileMutations,
     'applyFileOperation' | 'discoverRecovery' | 'reverseFileOperation'
   >
 }

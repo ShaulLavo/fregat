@@ -1,3 +1,5 @@
+import { type CachedWorkspaceSlice, emptyWorkspaceSlice } from '@/lib/workbench-layout/workspace'
+import type { CachedSearchBufferState } from '@/lib/workspace-search-cache'
 import { readTerminalNamespace } from '@/lib/terminal-namespace'
 import { readReloadCache } from '@/lib/reload-cache'
 import { entryTypeSchema, workspaceSearchMatchSchema } from '@workspace/contracts'
@@ -7,28 +9,20 @@ import {
   locationWorktreeId,
   type WorkspaceLocation,
   type WorktreeIdsByRootPath,
-} from '@/features/workspace/utils/location'
+} from '@/lib/workspace-location'
 import type { ScopedStorage } from '@/lib/environments/state/scoped-storage'
 import { createDefaultGitHistoryView, gitHistoryViewSchema } from '@/lib/git-history-view'
 import type { WorkspaceRootFolder } from '@/lib/file-system-types'
-import {
-  createDefaultChatModePanels,
-  isChatModeToolTab,
-  type ChatModePanels,
-  type ChatModeToolTab,
-} from '@/features/chat-mode/utils/panels'
+import { createDefaultChatModePanels, isChatModeToolTab } from '@/features/chat-mode/utils/panels'
+import type { ChatModePanels, ChatModeToolTab } from '@/lib/workbench-layout/chat-panels'
 import type { ChatSelection } from '@/lib/chat-selection'
 import {
   createDefaultWorkbenchLayout,
   normalizeWorkbenchLayout,
   type WorkbenchLayout,
-} from '@/features/workbench/utils/layout'
+} from '@/lib/workbench-layout/layout'
 import { DEFAULT_WORKSPACE_UI_MODE, isWorkspaceUiMode, type WorkspaceUiMode } from '@/lib/ui-mode'
-import {
-  createDefaultWorkbenchPanels,
-  normalizeWorkbenchPanels,
-  type WorkbenchPanels,
-} from '@/features/workbench/utils/panels'
+import { normalizeWorkbenchPanels } from '@/lib/workbench-layout/panels'
 import { log } from '@/lib/client-logging'
 import { removeEditorVisibleSnapshotCacheForRoot } from '@/lib/editor-visible-snapshot-cache'
 import {
@@ -53,23 +47,13 @@ import {
   decodeTabContent,
   type StoredTabContent,
 } from '@/lib/documents/utils/storage-codec'
-import type {
-  EditorViewScrollPosition,
-  ReopenScrollPosition,
-  TabContent,
-  TabId,
-  WorkspaceRoot,
-} from '@/lib/documents/utils/types'
+import type { TabContent, TabId, WorkspaceRoot } from '@/lib/documents/utils/types'
 import {
   environmentIdSchema,
   workspaceAddressSchema,
   projectIdSchema,
   sessionIdSchema,
   type WorktreeId,
-  type WorkspaceSearchMatch,
-  type WorkspaceSearchMatchMode,
-  type WorkspaceSearchQuery,
-  type WorkspaceSearchWarningEvent,
 } from '@workspace/contracts'
 import * as v from 'valibot'
 import {
@@ -95,29 +79,6 @@ import {
  * not to protect any one write.
  */
 export const WORKSPACE_SLICE_LIMIT = 8
-
-export type CachedSearchBufferState = {
-  activeResultId: string | null
-  caseSensitive: boolean
-  collapsedPaths: string[]
-  excludeGlobText: string
-  filtersVisible: boolean
-  includeGlobText: string
-  matchMode: WorkspaceSearchMatchMode
-  matches: WorkspaceSearchMatch[]
-  query: string
-  queryHistory: string[]
-  replaceHistory: string[]
-  replaceText: string
-  replaceVisible: boolean
-  resultsQuery: string
-  resultsSearchQuery: WorkspaceSearchQuery | null
-  rootPath: string
-  totalCount: number
-  truncated: boolean
-  warnings: WorkspaceSearchWarningEvent[]
-  wholeWord: boolean
-}
 
 const pickedEntryFields = {
   workspaceAddress: workspaceAddressSchema,
@@ -353,15 +314,6 @@ const chatModeSelectionSchema = v.union([
 ])
 
 const AUTO_SESSION_SELECTION: ChatSelection = { kind: 'auto' }
-
-/** Each checkout keeps an independent editor slice. */
-export type CachedWorkspaceSlice = {
-  editorHistory: readonly TabContent[]
-  recentlyClosedTabs: readonly TabContent[]
-  reopenScrollPositions: readonly ReopenScrollPosition[]
-  viewScrollPositions: readonly EditorViewScrollPosition[]
-  workbenchPanels: WorkbenchPanels
-}
 
 export type CachedWorkspaceState = {
   worktreeIdByRootPath: WorktreeIdsByRootPath
@@ -775,16 +727,6 @@ function supersededCacheKeys(storage: ScopedStorage) {
   }
 
   return keys
-}
-
-export function emptyWorkspaceSlice(): CachedWorkspaceSlice {
-  return {
-    editorHistory: [],
-    recentlyClosedTabs: [],
-    reopenScrollPositions: [],
-    viewScrollPositions: [],
-    workbenchPanels: createDefaultWorkbenchPanels(readTerminalNamespace()),
-  }
 }
 
 export function emptyWorkspaceState(): CachedWorkspaceState {

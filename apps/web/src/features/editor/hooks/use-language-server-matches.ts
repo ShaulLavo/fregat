@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 
-import type { LanguageServerMatch } from '@/features/editor/utils/language-server-plugin'
+import type { LspMatch as LanguageServerMatch } from '@workspace/contracts'
 import { languageServerMatchQueryOptions } from '@/features/editor/utils/language-server-match-query'
-import { useLanguageServerMatchConfiguration } from '@/features/editor/providers/language-server-match-context'
+import { useLanguageServerMatchConfiguration } from '@/features/editor/state/language-server-match-context'
 
 const NO_LANGUAGE_SERVER_MATCHES: readonly LanguageServerMatch[] = []
 

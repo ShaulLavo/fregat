@@ -23,7 +23,7 @@ import { capturedReviewDocument } from '@/lib/documents/utils/comparisons'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { documentTab } from '@/lib/documents/utils/tabs'
 import { fileSnapshotQueryOptions } from '@/lib/file-snapshot-query-cache'
-import { useEditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
+import { useEditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import { useNavigation } from '@/hooks/use-navigation'
 
 /** How far back a cited reply is looked for before it counts as gone. */

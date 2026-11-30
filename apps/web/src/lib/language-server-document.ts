@@ -1,3 +1,4 @@
+import type { LspFeatureId } from '@workspace/contracts'
 import { fileUriForPath } from '@workspace/contracts'
 
 import { encodedViewTarget } from '@/lib/documents/utils/codec'
@@ -17,4 +18,12 @@ export function languageServerDocument(document: DocumentRef): LanguageServerDoc
     return { key: documentKey(document), uri: encodedViewTarget(document) }
   }
   return null
+}
+
+export type LanguageServerDocumentTarget = {
+  readonly matchPath: string
+  readonly disabledFeatures?: readonly LspFeatureId[]
+  readonly sharedNotificationsByServer?: Readonly<
+    Record<string, readonly { method: string; params: unknown }[]>
+  >
 }

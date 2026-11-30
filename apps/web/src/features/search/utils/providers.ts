@@ -20,7 +20,7 @@ import {
 
 import { log } from '@/lib/client-logging'
 import { streamWorkspaceSearch } from '@workspace/client-core/files/search-client'
-import { compareSearchPaths } from '@/features/search/utils/sort'
+import { compareFilePaths } from '@/lib/file-path-order'
 
 export type SearchProvider = {
   search(query: WorkspaceSearchQuery, signal?: AbortSignal): AsyncIterable<WorkspaceSearchEvent>
@@ -49,7 +49,7 @@ export class OpenBufferSearchProvider implements SearchProvider {
   private documents: readonly OpenBufferSearchDocument[]
 
   constructor(documents: readonly OpenBufferSearchDocument[]) {
-    this.documents = documents.toSorted((a, b) => compareSearchPaths(a.path, b.path))
+    this.documents = documents.toSorted((a, b) => compareFilePaths(a.path, b.path))
   }
 
   async *search(

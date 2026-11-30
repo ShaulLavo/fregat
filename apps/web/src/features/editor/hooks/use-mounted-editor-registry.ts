@@ -1,6 +1,6 @@
 import { use } from 'react'
 
-import { MountedEditorContext } from '@/features/editor/providers/mounted-editor-context'
+import { MountedEditorContext } from '@/features/editor/state/mounted-editor-context'
 import { requireContext } from '@/lib/require-context'
 
 export function useMountedEditorRegistry() {

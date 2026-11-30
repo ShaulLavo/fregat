@@ -1,3 +1,8 @@
+import { SearchSurface } from '@/features/workbench/components/search-surface'
+import {
+  useEditorTabSurfaces,
+  type SettingsTabSurfaceProps,
+} from '@/features/workbench/state/editor-tab-surfaces'
 import { documentKey, fileDocument, fileResource } from '@/lib/documents/utils/identity'
 import { filesystemResource } from '@/lib/documents/utils/capabilities'
 import { documentTab } from '@/lib/documents/utils/tabs'
@@ -7,23 +12,20 @@ import { useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from 'react
 import {
   joinedEditorRenderDocument,
   readyFile,
-} from '@/features/workspace/utils/editor-render-document'
+} from '@/lib/editor-documents/joined-render-document'
 import { useConflictEditorResolution } from '@/features/workspace/hooks/use-conflict-editor-resolution'
-import { SearchPane } from '@/features/workspace/components/search-pane'
 import { useEditorRuntime } from '@/features/editor/hooks/use-runtime'
 import { useEditorCommands } from '@/features/editor/hooks/use-editor-commands'
 import { useEditorDocumentState } from '@/features/editor/state/document-state'
 import { useWorkspaceEditHost } from '@/lib/workspace-edits/providers/host-context'
 import { useEditorUiState, useEditorUiStoreApi } from '@/features/editor/state/ui-state'
-import { useEditorWorkspaceState } from '@/features/editor/state/workspace-state'
+import { useEditorWorkspaceState } from '@/lib/workbench-layout/workspace-store'
 import { FileDocumentBody } from '@/features/workbench/components/file-document-body'
 import {
   EditorSurfaceActionsContext,
   type EditorSurfaceActions,
 } from '@/features/workbench/providers/editor-surface-actions-context'
-import { DeferredSettingsPage } from '@/features/settings/components/deferred-page'
-import { useSettingsJsonDocument } from '@/features/settings/hooks/use-settings-json-document'
-import { useSelectedFile } from '@/features/workspace/hooks/use-selected-file'
+import { useSelectedFile } from '@/hooks/use-selected-file'
 import type { DocumentSessionChange } from '@singapore-editor/core/document'
 import type { LanguageServerDefinitionTarget } from '@singapore-editor/lsp-plugin/websocket'
 import type { LanguageServerReferencesResult } from '@singapore-editor/lsp-plugin'
@@ -45,7 +47,6 @@ export function EditorSurfaceTabBody({
   tabId: TabId
 }) {
   const workspaceScope = useEditorWorkspaceState((state) => state.rootFolder?.path ?? null)
-  useSettingsJsonDocument(tabId, content)
   const target = content.kind === 'document' ? content.document : null
   const selectedConflict = target?.kind === 'conflict' ? target : null
   const selectedReference = target?.kind === 'git-ref' ? target : null
@@ -207,7 +208,7 @@ export function EditorSurfaceTabBody({
   // give it a spinner for a file that does not exist.
   if (content.kind === 'settings') {
     return (
-      <DeferredSettingsPage
+      <SettingsSurface
         active={active}
         liveDocument={selectedLiveDocument}
         tabId={tabId}
@@ -217,7 +218,7 @@ export function EditorSurfaceTabBody({
   }
 
   if (target?.kind === 'search') {
-    return <SearchPane compact={false} rootPath={target.root} />
+    return <SearchSurface compact={false} rootPath={target.root} />
   }
 
   return (
@@ -236,4 +237,9 @@ export function EditorSurfaceTabBody({
       />
     </EditorSurfaceActionsContext>
   )
+}
+
+function SettingsSurface(props: SettingsTabSurfaceProps) {
+  const { Settings } = useEditorTabSurfaces()
+  return <Settings {...props} />
 }

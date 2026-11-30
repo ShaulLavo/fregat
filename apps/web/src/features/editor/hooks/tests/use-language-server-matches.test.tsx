@@ -4,7 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
 import { useLanguageServerMatches } from '@/features/editor/hooks/use-language-server-matches'
-import { useLanguageServerMatchConfiguration } from '@/features/editor/providers/language-server-match-context'
+import { useLanguageServerMatchConfiguration } from '@/features/editor/state/language-server-match-context'
 import { languageServerMatchQueryOptions } from '@/features/editor/utils/language-server-match-query'
 import { settingsKeys } from '@workspace/client-core/settings/query-keys'
 import { expect, test } from '../../../../../test/fixtures'

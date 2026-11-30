@@ -29,10 +29,10 @@ import { markerStore } from '@/lib/markers/store'
 import { createEditorRuntime, type EditorRuntime } from '@/features/editor/state/runtime'
 import { createInactiveAnalysisRetention } from '@/features/editor/state/inactive-analysis-retention'
 import { inactiveAnalysisEntryLimitFromSettings } from '@/features/editor/utils/inactive-analysis-budget'
-import type { EditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
+import type { EditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import type { EditorDocumentAnalysis } from '@singapore-editor/core/editor'
 import type { QueryClient } from '@tanstack/react-query'
-import type { EditorPreparedEnvironment } from '@/features/editor/utils/prepared-document'
+import type { EditorPreparedEnvironment } from '@/features/editor/state/prepared-document'
 import {
   readWorkspaceCache,
   writeSessionSelectionCache,

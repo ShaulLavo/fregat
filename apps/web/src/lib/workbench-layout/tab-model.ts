@@ -3,7 +3,7 @@ import type {
   EditorTabConflictMap,
   EditorTabDiffSource,
   EditorTabModel,
-} from '@/features/workspace/utils/tab-types'
+} from '@/lib/workbench-layout/tab-types'
 import { gitStatusSymbol, type GitSymbolSource } from '@/lib/git-status-symbols'
 
 import { iconForEntry } from '@/lib/file-icons'

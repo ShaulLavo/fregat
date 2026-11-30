@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
 import { useEffect } from 'react'
 
-import { useEditorDocumentStoreApi } from '@/features/editor/state/document-state'
+import { useSearchDocumentSource } from '@/features/search/state/document-source'
 import { dirtySearchDocuments } from '@/features/search/state/dirty-documents'
 import type { WorkspaceSearchQueryOptions } from '@/features/search/utils/buffer-query'
 import { workspaceSearchQuery } from '@/features/search/utils/buffer-query'
@@ -11,7 +11,7 @@ import {
   runSearch,
   shouldDeferInitialOpenBufferMatches,
   workspaceSearchProvider,
-} from '@/features/search/utils/buffer-runner'
+} from '@/features/search/state/buffer-runner'
 import { shouldStartWorkspaceSearch } from '@/features/search/utils/run-state'
 import { useRunDirtySearchBufferOverlay } from '@/features/search/hooks/use-run-dirty-buffer-overlay'
 
@@ -28,7 +28,7 @@ export function useRunSearchBuffer(
     state.active?.rootPath === rootPath ? state.active.query : '',
   )
   const client = clientForQueryClient(useQueryClient())
-  const documentStore = useEditorDocumentStoreApi()
+  const documentStore = useSearchDocumentSource()
 
   useEffect(() => {
     if (!query || query !== currentQuery) return
@@ -58,7 +58,7 @@ export function useRunSearchBuffer(
     )
     const runId = store.getState().startSearch(searchQuery)
 
-    void runSearch(provider, searchQuery, runId, store, controller.signal, {
+    void runSearch(provider, searchQuery, runId, store.getState(), controller.signal, {
       deferInitialOpenBufferMatches,
     })
 

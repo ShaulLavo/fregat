@@ -3,7 +3,7 @@ import { normalizeWorkspaceRoot } from '@workspace/client-core/files/path'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
 import { workspaceRelativePath } from '@/lib/workspace-relative-path'
-import type { WorkspaceEditRoot } from '@/features/editor/state/workspace-edit-service'
+import type { WorkspaceEditRoot } from '@/lib/workspace-edits/utils/types'
 
 export function workspaceEditRelativePath(
   rootPath: FilesystemPath,

@@ -7,7 +7,7 @@ import { useEffect, useEffectEvent } from 'react'
 
 import { TestEditorStateProvider as EditorStateProvider } from '../../../../../test/factories/editor-state-provider'
 import { useEditorUiState } from '@/features/editor/state/ui-state'
-import { useEditorWorkspaceState } from '@/features/editor/state/workspace-state'
+import { useEditorWorkspaceState } from '@/lib/workbench-layout/workspace-store'
 import { useTerminalLinks } from '@/features/terminal/hooks/use-links'
 import { expect, test } from '../../../../../test/fixtures'
 import { renderWithProviders } from '../../../../../test/render'

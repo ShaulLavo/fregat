@@ -7,10 +7,7 @@ import {
 import type { DocumentKey, SettingsDocumentRef } from '@/lib/documents/utils/types'
 import type { QueryClient } from '@tanstack/react-query'
 
-import type {
-  EditorDocumentStoreApi,
-  LiveEditorDocument,
-} from '@/features/editor/state/document-state'
+import type { LiveEditorDocument } from '@/lib/editor-documents/types'
 import { clientInstanceId } from '@/lib/instance-id'
 import { runMutation } from '@/lib/mutations/run'
 import {
@@ -31,6 +28,25 @@ import {
   refreshConfirmedSettings,
 } from '@/lib/settings-owner/state/snapshot-admission'
 
+type SettingsDocumentStore = {
+  readonly getState: () => {
+    readonly getLiveEditorDocument: (key: DocumentKey) => LiveEditorDocument | null
+    readonly dirtyDocumentKeys: ReadonlySet<DocumentKey>
+    readonly markSettingsDocumentSaved: (input: {
+      readonly documentKey: DocumentKey
+      readonly revision: string
+      readonly savedContentRevision: string
+      readonly savedText: string
+    }) => boolean
+    readonly markSettingsDocumentConflict: (
+      key: DocumentKey,
+      confirmedText: string | null,
+      revision: string | null,
+    ) => boolean
+    readonly replaceUnsyncedEditorDocumentText: (key: DocumentKey, text: string) => boolean
+  }
+}
+
 let fallbackRawWriteSequence = 0
 
 /** Saves raw JSON with compare-and-swap; semantic controls never use this path. */
@@ -38,7 +54,7 @@ export class SettingsSyncService {
   private readonly client: Client
 
   constructor(
-    private readonly documentStore: EditorDocumentStoreApi,
+    private readonly documentStore: SettingsDocumentStore,
     private readonly queryClient: QueryClient,
   ) {
     this.client = clientForQueryClient(queryClient)

@@ -4,7 +4,7 @@ import { isEditorTabDirty } from '@/features/workspace/utils/tab-dirty'
 import { horizontalListSortingStrategy, SortableContext } from '@dnd-kit/sortable'
 
 import type { TabId } from '@/lib/documents/utils/types'
-import type { EditorTabModel } from '@/features/workspace/utils/tab-types'
+import type { EditorTabModel } from '@/lib/workbench-layout/tab-types'
 import { useEditorDocumentState } from '@/features/editor/state/document-state'
 import { editorTabCloseTargets } from '@/features/workbench/utils/editor-tab-close-targets'
 import type { GroupId } from '@/lib/documents/utils/group-types'

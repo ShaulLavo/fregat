@@ -5,7 +5,7 @@ import { groupLeaf, groupTree, groupBranch } from '../../../../../test/factories
 import {
   editorTabRecordsForWorkbenchPanels,
   activeEditorTabForWorkbenchPanels,
-} from '@/features/workbench/utils/panels'
+} from '@/lib/workbench-layout/panels'
 import { decodeTabContent } from '@/lib/documents/utils/storage-codec'
 import { TEST_SESSION_ID } from '../../../../../test/factories/chat'
 import { filesystemPath, tabId, workspaceRoot } from '@/lib/documents/utils/identity'
@@ -32,13 +32,10 @@ import {
   openEditorContentInWorkbenchPanels,
   setWorkbenchBottomTab,
   setWorkbenchSidebarTab,
-} from '@/features/workbench/utils/panels'
+} from '@/lib/workbench-layout/panels'
 import {
   WORKSPACE_SLICE_LIMIT,
-  emptyWorkspaceSlice,
   readWorkspaceCache,
-  type CachedSearchBufferState,
-  type CachedWorkspaceSlice,
   writeRootFolderCache,
   writeChatModePanelsCache,
   writeSearchBufferCache,
@@ -48,13 +45,15 @@ import {
   writeWorkspaceIndexCache,
   writeWorkspaceSliceCache,
 } from '@/features/workspace/state/cache'
+import { emptyWorkspaceSlice, type CachedWorkspaceSlice } from '@/lib/workbench-layout/workspace'
+import type { CachedSearchBufferState } from '@/lib/workspace-search-cache'
 import { WORKSPACE_CACHE_STORAGE_KEYS } from '@/lib/workspace-cache-keys'
 import {
   searchBufferStorageKey,
   workspaceSliceStorageKey,
 } from '@/features/workspace/utils/cache-keys'
 import { createDefaultChatModePanels } from '@/features/chat-mode/utils/panels'
-import { createDefaultWorkbenchLayout } from '@/features/workbench/utils/layout'
+import { createDefaultWorkbenchLayout } from '@/lib/workbench-layout/layout'
 import { DEFAULT_WORKSPACE_UI_MODE } from '@/lib/ui-mode'
 import {
   EDITOR_VISIBLE_SNAPSHOT_CACHE_STORAGE_KEY,

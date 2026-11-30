@@ -1,6 +1,6 @@
 import { use } from 'react'
 
-import { EditorTabActionsContext } from '@/features/editor/providers/tab-actions-context'
+import { EditorTabActionsContext } from '@/features/editor/state/tab-actions-context'
 import { requireContext } from '@/lib/require-context'
 
 export function useEditorTabActions() {

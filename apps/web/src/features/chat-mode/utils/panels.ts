@@ -1,17 +1,4 @@
-export type ChatModeToolTab =
-  | 'editor'
-  | 'files'
-  | 'git'
-  | 'logs'
-  | 'problems'
-  | 'search'
-  | 'terminal'
-
-export type ChatModePanels = {
-  readonly activeToolTab: ChatModeToolTab
-  readonly sessionRailOpen: boolean
-  readonly toolPaneOpen: boolean
-}
+import type { ChatModePanels, ChatModeToolTab } from '@/lib/workbench-layout/chat-panels'
 
 export const CHAT_MODE_TOOL_TABS: readonly ChatModeToolTab[] = [
   'git',

@@ -10,14 +10,14 @@ import { createPortal } from 'react-dom'
 import { restrictToWindowEdges } from '@dnd-kit/modifiers'
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 import { useEditorGroupActions } from '@/features/editor/hooks/use-editor-group-actions'
-import { useEditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
+import { useEditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import { EditorDragPreview } from '@/features/workbench/components/editor-drag-preview'
 import { MoveTabToGroupDialog } from '@/features/workbench/components/move-tab-to-group-dialog'
 import { useTabStripSensors } from '@/features/workbench/hooks/use-tab-strip-sensors'
 import {
   EditorDragContext,
   type EditorDragState,
-} from '@/features/workbench/providers/editor-drag-context'
+} from '@/features/workbench/state/editor-drag-context'
 import { editorDropPreview } from '@/features/workbench/state/editor-drop-target'
 import {
   dragMode,

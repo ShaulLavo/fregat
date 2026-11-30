@@ -10,7 +10,7 @@ import {
 import {
   useEditorWorkspaceState,
   useEditorWorkspaceStoreApi,
-} from '@/features/editor/state/workspace-state'
+} from '@/lib/workbench-layout/workspace-store'
 import {
   showWorkbenchBottomTab,
   showWorkbenchSidebarTab,
@@ -20,7 +20,7 @@ import {
   WORKBENCH_SIDEBAR_TABS,
   workbenchBottomTabLabel,
   workbenchSidebarTabLabel,
-} from '@/features/workbench/utils/panels'
+} from '@/lib/workbench-layout/panels'
 import {
   PaneHostContext,
   type PaneHost,

@@ -6,14 +6,13 @@ import { isConnectivityError } from '@workspace/client-core/transport/connectivi
 import { DEFAULT_ACKNOWLEDGEMENT_TIMEOUT_MS } from '@workspace/client-core/optimistic/run'
 
 import { useEditorCommands } from '@/features/editor/hooks/use-editor-commands'
-import { useWorkspaceMutationAllowed } from '@/features/editor/hooks/use-workspace-mutation-allowed'
-import { useOptionalWorkspaceEditService } from '@/features/editor/providers/workspace-edit-context'
+import {
+  useMutationAdmission,
+  useWorkspaceFileMutations,
+} from '@/lib/workspace-edits/providers/file-mutations'
 import { useEditorDocumentStoreApi } from '@/features/editor/state/document-state'
-import type {
-  FileOperationLeg,
-  WorkspaceMutationReporter,
-} from '@/features/editor/state/workspace-edit-service'
-import { useEditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
+import type { FileOperationLeg, WorkspaceMutationReporter } from '@/lib/workspace-edits/utils/types'
+import { useEditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import {
   fileOperationDocuments,
   runFileOperation,
@@ -93,8 +92,8 @@ export function useFsActions({
 }) {
   const queryClient = useQueryClient()
   const unavailable = useUnavailableEnvironment()
-  const workspaceMutationAllowed = useWorkspaceMutationAllowed()
-  const workspaceEdits = useOptionalWorkspaceEditService()
+  const workspaceEdits = useWorkspaceFileMutations()
+  const workspaceMutationAllowed = useMutationAdmission(workspaceEdits)
   const treeKey = fileSystemKeys.tree(rootPath)
   const treeHash = hashKey(treeKey)
   // Query observers retain their last result when removeQueries removes their query.

@@ -5,7 +5,7 @@ import { useNavigation } from '@/hooks/use-navigation'
 import { FixWithAgentButton } from '@/components/fix-with-agent-button'
 import { WorkspaceSwitchPending } from '@/app/workspace-switch-pending'
 import { Button } from '@workspace/ui/components/button'
-import { useEditorWorkspaceState } from '@/features/editor/state/workspace-state'
+import { useEditorWorkspaceState } from '@/lib/workbench-layout/workspace-store'
 
 export function NavigationStatus() {
   const navigation = useNavigation()

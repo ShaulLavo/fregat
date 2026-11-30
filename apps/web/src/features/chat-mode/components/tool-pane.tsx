@@ -4,7 +4,7 @@ import type { GitFileStatus } from '@workspace/contracts'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 
 import { SearchPane } from '@/features/workspace/components/search-pane'
-import type { EditorTabConflictMap } from '@/features/workspace/utils/tab-types'
+import type { EditorTabConflictMap } from '@/lib/workbench-layout/tab-types'
 import { useSessionToolRoot } from '@/features/chat-mode/hooks/use-session-tool-root'
 import { useSessionCheckoutRefresh } from '@/features/chat-mode/hooks/use-session-checkout-refresh'
 import type { SessionDiffScopeState } from '@/lib/chat-session/hooks/use-session-diff-scope'
@@ -17,8 +17,8 @@ import { GitPaneHeader } from '@/features/workbench/components/git-pane-header'
 import { GitToolPane } from '@/features/chat-mode/components/git-tool-pane'
 import { SessionTerminal } from '@/features/chat-mode/components/session-terminal'
 import { ToolPaneHeader } from '@/components/tool-pane-header'
-import type { WorkbenchPanels } from '@/features/workbench/utils/panels'
-import type { ChatModeToolTab } from '@/features/chat-mode/utils/panels'
+import type { WorkbenchPanels } from '@/lib/workbench-layout/panels'
+import type { ChatModeToolTab } from '@/lib/workbench-layout/chat-panels'
 
 export function ToolPane({
   conflicts,

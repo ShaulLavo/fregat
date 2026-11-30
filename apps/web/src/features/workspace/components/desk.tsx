@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { useEditorWorkspaceState } from '@/features/editor/state/workspace-state'
+import { useEditorWorkspaceState } from '@/lib/workbench-layout/workspace-store'
 import { EditorSurfaceLayoutView } from '@/features/workbench/components/editor-surface-layout-view'
 import { useRestoreDeskMode } from '@/features/workspace/hooks/use-restore-desk-mode'
 import type { FilesystemPath } from '@/lib/documents/utils/types'

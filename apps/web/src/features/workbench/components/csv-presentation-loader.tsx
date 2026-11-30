@@ -15,7 +15,7 @@ export function loadCsvPresentationMutationOptions(client: QueryClient) {
     scope: { id: 'csv-presentation' },
     retry: false,
     mutationFn: async () => {
-      const presentation = await import('@/features/workbench/utils/csv-presentation')
+      const presentation = await import('@/features/workbench/components/csv-presentation')
       return presentation.prepareCsvPresentation(client)
     },
   })

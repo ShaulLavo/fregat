@@ -15,7 +15,7 @@ import { ChangeGroupHeader } from '@/features/git/components/change-group-header
 import { useOpenDiffDocument } from '@/features/git/hooks/use-open-diff-document'
 import { ChangesContext } from '@/features/git/providers/changes-context'
 import { useGitState } from '@/features/git/state/store'
-import { useEditorWorkspaceState } from '@/features/editor/state/workspace-state'
+import { useEditorWorkspaceState } from '@/lib/workbench-layout/workspace-store'
 import {
   changeEntries,
   changeListboxItems,

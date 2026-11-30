@@ -1,3 +1,4 @@
+import { WorkspaceConflictNotificationContext } from '@/features/workspace/state/conflict-notification-context'
 import {
   captureFilesystemLocal,
   type FilesystemLocalCapture,
@@ -7,7 +8,7 @@ import {
 import { confirmedEnvironmentId } from '@/lib/environments/state/domain'
 import type { SnapshotComparisonScope } from '@/lib/documents/utils/snapshot-comparison'
 import { isPdfFile } from '@/lib/pdf-viewer/format'
-import { supportsTextFile } from '@/features/editor/state/workspace-document-service'
+import { supportsTextFile } from '@/lib/file-snapshot'
 import { materializeFileSnapshot, type FileSnapshot } from '@/lib/file-snapshot'
 import { parentPath } from '@/lib/path-formatters'
 import { startWorkspaceEventStreams } from '@/features/workspace/state/event-streams'
@@ -32,7 +33,7 @@ import {
   useEditorDocumentStoreApi,
   type LiveEditorDocument,
 } from '@/features/editor/state/document-state'
-import { useEditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
+import { useEditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import { toClientError } from '@/lib/client-error-taxonomy'
 import { reportError } from '@/lib/client-error-feedback'
 import {
@@ -82,7 +83,7 @@ import {
   useQueryClient,
   type QueryClient,
 } from '@tanstack/react-query'
-import { useEffect, useEffectEvent } from 'react'
+import { use, useEffect, useEffectEvent } from 'react'
 import type { TreeEntry, WatchServerMessage } from '@workspace/contracts'
 import { useWorkspaceEditEventClassifier } from '@/lib/workspace-edits/providers/host-context'
 import { planWorkspaceEditAwareEventBatch } from '@/features/workspace/utils/workspace-edit-events'
@@ -105,6 +106,7 @@ const GIT_INVALIDATION_THROTTLE_MS = 2_000
 
 export function useWorkspaceEvents(rootFolder: PickedFsEntry | null) {
   const queryClient = useQueryClient()
+  const presentConflict = use(WorkspaceConflictNotificationContext)
   const conflictStore = useEditorConflictStoreApi()
   const documentStore = useEditorDocumentStoreApi()
   const workspaceStore = useEditorWorkspaceStoreApi()
@@ -135,6 +137,7 @@ export function useWorkspaceEvents(rootFolder: PickedFsEntry | null) {
         isOwnWorkspaceEditEvent,
         openFilePaths: filePathsForTabs(workspaceState.openTabContents),
         queryClient,
+        presentConflict,
         renameLiveEditorDocument,
         rootPath: currentRootPath,
         scheduleGitInvalidation,
@@ -171,6 +174,7 @@ export function useWorkspaceEvents(rootFolder: PickedFsEntry | null) {
         setFileOrphaned: documentState.setFileOrphaned,
         openFilePaths: readyFiles ?? filePathsForTabs(workspaceState.openTabContents),
         queryClient,
+        presentConflict,
         renameLiveEditorDocument,
         rootPath: currentRootPath,
         scheduleGitInvalidation,
@@ -488,6 +492,7 @@ async function applyWorkspaceEventPlan({
   ignoreOpenFileRefreshErrors = false,
   plan,
   queryClient,
+  presentConflict,
   renameLiveEditorDocument,
   rootPath,
   scheduleGitInvalidation,
@@ -506,6 +511,7 @@ async function applyWorkspaceEventPlan({
   ignoreOpenFileRefreshErrors?: boolean
   plan: WorkspaceEventPlan
   queryClient: ReturnType<typeof useQueryClient>
+  presentConflict?: WorkspaceConflictContext['presentConflict']
   renameLiveEditorDocument: (from: FilesystemPath, to: FilesystemPath) => { wasDirty: boolean }
   rootPath: string
   scheduleGitInvalidation: () => void
@@ -527,6 +533,7 @@ async function applyWorkspaceEventPlan({
     getLiveEditorDocument,
     setFileOrphaned,
     queryClient,
+    presentConflict,
     renameLiveEditorDocument,
     selectContent,
   }

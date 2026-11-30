@@ -1,49 +1,41 @@
+import type { ReactNode } from 'react'
 import { cn } from '@workspace/ui/lib/utils'
 import { usePanelSurface } from '@/hooks/use-panel-surface'
 import { RailTabs } from '@/components/rail-tabs'
 import { PaneHostProvider } from '@/providers/pane-host-provider'
-import type { GitFileStatus } from '@workspace/contracts'
-import type { FilesystemPath } from '@/lib/documents/utils/types'
 import {
   ResizableHandle,
   ResizablePanel,
   ResizablePanelGroup,
 } from '@workspace/ui/components/resizable'
 
-import type { EditorTabConflictMap } from '@/features/workspace/utils/tab-types'
-
-import { BottomPanel } from '@/features/workbench/components/bottom-panel'
 import { ClosedSidebarHints } from '@/features/workbench/components/closed-sidebar-hints'
-import { CodePanel } from '@/features/workbench/components/code-panel'
-import { SidebarPanel } from '@/features/workbench/components/sidebar-panel'
 import {
   setWorkbenchMainLayout,
   setWorkbenchOuterLayout,
   type WorkbenchLayout,
-} from '@/features/workbench/utils/layout'
+} from '@/lib/workbench-layout/layout'
 import {
   BOTTOM_MAX_SIZE,
   BOTTOM_MIN_SIZE,
   SIDEBAR_MAX_SIZE,
   SIDEBAR_MIN_SIZE,
   type WorkbenchPanels,
-} from '@/features/workbench/utils/panels'
+} from '@/lib/workbench-layout/panels'
 
 export function WorkbenchLayout({
-  conflicts,
-
-  gitFiles,
+  bottom,
+  editor,
+  sidebar,
   layout,
   panels,
-  rootPath,
   onLayoutChange,
 }: {
-  readonly conflicts: EditorTabConflictMap
-
-  readonly gitFiles: readonly GitFileStatus[]
+  readonly bottom: ReactNode
+  readonly editor: ReactNode
+  readonly sidebar: ReactNode
   readonly layout: WorkbenchLayout
-  readonly panels: WorkbenchPanels
-  readonly rootPath: FilesystemPath
+  readonly panels: Pick<WorkbenchPanels, 'bottomPanelOpen' | 'sidebarOpen' | 'sidebarRailOpen'>
   readonly onLayoutChange: (layout: WorkbenchLayout) => void
 }) {
   const surface = usePanelSurface()
@@ -90,9 +82,7 @@ export function WorkbenchLayout({
               maxSize={SIDEBAR_MAX_SIZE}
               minSize={SIDEBAR_MIN_SIZE}
             >
-              <PaneHostProvider kind='workbench-sidebar'>
-                <SidebarPanel panels={panels} rootPath={rootPath} />
-              </PaneHostProvider>
+              <PaneHostProvider kind='workbench-sidebar'>{sidebar}</PaneHostProvider>
             </ResizablePanel>
             <ResizableHandle id='sidebar-handle' withHandle />
           </>
@@ -110,12 +100,7 @@ export function WorkbenchLayout({
               id='editor'
               minSize={160}
             >
-              <CodePanel
-                conflicts={conflicts}
-                gitFiles={gitFiles}
-                panels={panels}
-                rootPath={rootPath}
-              />
+              {editor}
             </ResizablePanel>
             {panels.bottomPanelOpen ? (
               <>
@@ -126,9 +111,7 @@ export function WorkbenchLayout({
                   maxSize={BOTTOM_MAX_SIZE}
                   minSize={BOTTOM_MIN_SIZE}
                 >
-                  <PaneHostProvider kind='workbench-bottom'>
-                    <BottomPanel panels={panels} rootPath={rootPath} />
-                  </PaneHostProvider>
+                  <PaneHostProvider kind='workbench-bottom'>{bottom}</PaneHostProvider>
                 </ResizablePanel>
               </>
             ) : null}

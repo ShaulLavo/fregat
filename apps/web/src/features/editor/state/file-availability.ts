@@ -1,6 +1,6 @@
 import type { QueryClient, QueryCacheNotifyEvent } from '@tanstack/react-query'
 import type { EditorDocumentStoreApi } from '@/features/editor/state/document-state'
-import type { EditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
+import type { EditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import { allEditorTabs } from '@/lib/documents/utils/groups'
 import { fileDocumentKey } from '@/lib/documents/utils/identity'
 import { toClientError } from '@/lib/client-error-taxonomy'

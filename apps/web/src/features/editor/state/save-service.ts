@@ -1,6 +1,9 @@
 import type { MutationOptions, QueryClient } from '@tanstack/react-query'
 
-import type { EditorDocumentStoreApi } from '@/features/editor/state/document-state'
+import type {
+  EditorDocumentStoreApi,
+  LiveEditorDocument,
+} from '@/features/editor/state/document-state'
 import type { FileSyncService } from '@/features/editor/state/file-sync-service'
 import type { WorkspaceEditService } from '@/features/editor/state/workspace-edit-service'
 import { EDITOR_SAVE_SCOPE, editorMutationKeys } from '@/features/editor/utils/mutation-keys'
@@ -12,14 +15,16 @@ import {
 } from '@/features/editor/utils/save'
 import type { DocumentKey } from '@/lib/documents/utils/types'
 import { runMutation } from '@/lib/mutations/run'
-import type { SettingsSyncService } from '@/features/settings/state/sync-service'
+export type SettingsDocumentPersistence = {
+  readonly save: (document: LiveEditorDocument) => Promise<boolean>
+}
 
 export class EditorSaveService {
   constructor(
     private readonly documentStore: EditorDocumentStoreApi,
     private readonly queryClient: QueryClient,
     private readonly fileSync: FileSyncService,
-    private readonly settingsSync: SettingsSyncService,
+    private readonly settingsSync: SettingsDocumentPersistence,
     private readonly workspaceEdits: WorkspaceEditService | null,
   ) {}
 

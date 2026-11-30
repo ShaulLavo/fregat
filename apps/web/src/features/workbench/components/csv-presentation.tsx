@@ -7,7 +7,7 @@ import { csvPresentationQueryKeys } from '@/features/workbench/utils/query-keys'
 import type {
   CsvPreparedPresentation,
   CsvPresentationModule,
-} from '@/features/workbench/utils/csv-presentation-loader'
+} from '@/features/workbench/components/csv-presentation-loader'
 
 export async function prepareCsvPresentation(
   client: QueryClient,

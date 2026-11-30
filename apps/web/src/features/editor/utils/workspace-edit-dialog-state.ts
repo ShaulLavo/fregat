@@ -1,4 +1,4 @@
-import type { WorkspaceEditServiceSnapshot } from '@/features/editor/state/workspace-edit-service'
+import type { WorkspaceEditServiceSnapshot } from '@/features/editor/state/workspace-edit-types'
 
 export function selectWorkspaceEditPreview(
   snapshot: WorkspaceEditServiceSnapshot,

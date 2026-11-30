@@ -26,6 +26,7 @@ import {
   SEARCH_RESULT_FILE_EDITOR_FULL_RENDER_LINE_LIMIT,
   SEARCH_RESULT_FILE_EDITOR_LINE_OVERSCAN,
   SEARCH_RESULT_FILE_EDITOR_ROW_GAP,
+  SEARCH_RESULT_FILE_DOCUMENT_ID_PREFIX,
   SEARCH_RESULT_VIRTUAL_BASE_MIN_OVERSCAN,
   SEARCH_RESULT_VIRTUAL_BASE_OVERSCAN_RATIO,
   SEARCH_RESULT_VIRTUAL_FAST_MIN_OVERSCAN,
@@ -47,8 +48,6 @@ import type {
 const PASSIVE_MATCH_STYLE = {
   backgroundColor: 'var(--search-result-match-background)',
 } satisfies Partial<CSSStyleDeclaration>
-
-export const SEARCH_RESULT_FILE_DOCUMENT_ID_PREFIX = 'search-result-file:'
 
 const ACTIVE_MATCH_STYLE = {
   backgroundColor: 'var(--search-result-match-active-background)',

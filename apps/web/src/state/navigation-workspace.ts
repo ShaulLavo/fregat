@@ -20,7 +20,7 @@ import { fetchOrchestrationShellSnapshotHttp } from '@/lib/chat-session/transpor
 import {
   activeEditorTabForWorkbenchPanels,
   editorOpenContentsForWorkbenchPanels,
-} from '@/features/workbench/utils/panels'
+} from '@/lib/workbench-layout/panels'
 import { readSessionSelectionCache, readWorkspaceCache } from '@/features/workspace/state/cache'
 import { confirmedEnvironmentId, confirmedEnvironmentOrigin } from '@/lib/environments/state/domain'
 import { environmentScopedStorage } from '@/lib/environments/state/scoped-storage'

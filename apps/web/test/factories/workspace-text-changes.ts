@@ -3,10 +3,8 @@ import { onTestFinished } from 'vitest'
 import { QueryClient } from '@tanstack/react-query'
 import { createEditorDocumentStore } from '@/features/editor/state/document-state'
 import { FileSyncService } from '@/features/editor/state/file-sync-service'
-import {
-  WorkspaceEditService,
-  type WorkspaceEditRoot,
-} from '@/features/editor/state/workspace-edit-service'
+import { WorkspaceEditService } from '@/features/editor/state/workspace-edit-service'
+import type { WorkspaceEditRoot } from '@/lib/workspace-edits/utils/types'
 import { createFileSyncPorts } from '@/features/editor/utils/file-sync-ports'
 import type { Client } from '@/lib/client'
 import { clientLogContext } from '@/lib/environments/state/log-context'

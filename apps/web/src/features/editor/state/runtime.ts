@@ -2,7 +2,7 @@ import { SpellcheckService } from '@singapore-editor/spellcheck'
 import { editorQueryKeys } from '@/features/editor/utils/query-keys'
 import { LanguageServerDocuments } from '@/features/editor/state/language-server-documents'
 import { openLanguageServerBuffers } from '@/features/editor/utils/open-language-server-buffers'
-import { activeEditorTabForWorkbenchPanels } from '@/features/workbench/utils/panels'
+import { activeEditorTabForWorkbenchPanels } from '@/lib/workbench-layout/panels'
 import { clientLogContext } from '@/lib/environments/state/log-context'
 import { clientForQueryClient, originForQueryClient } from '@/lib/environments/state/query-clients'
 import { fileDocumentKey, filesystemPath } from '@/lib/documents/utils/identity'
@@ -19,30 +19,33 @@ import {
   type CommitMessageDraft,
   type GitStoreApi,
 } from '@/features/git/state/store'
-import { workspaceLocationId } from '@/features/workspace/utils/location'
+import { workspaceLocationId } from '@/lib/workspace-location'
 import type { ScopedStorage } from '@/lib/environments/state/scoped-storage'
 import { LanguageServerDocumentSyncController } from '@singapore-editor/lsp-plugin/document-sync-controller'
 import type { QueryClient } from '@tanstack/react-query'
 
 import type { WorkspaceEditHost } from '@/lib/workspace-edits/providers/host-context'
 import { createEditorConflictStore } from '@/features/editor/state/conflict-state'
-import { createEditorActivation } from '@/features/editor/state/apply-actions'
+import { createEditorActivation, type SearchWorkspace } from '@/features/editor/state/apply-actions'
 import { fileSnapshotQueryOptions } from '@/lib/file-snapshot-query-cache'
-import { createEditorDocumentStore } from '@/features/editor/state/document-state'
+import {
+  createEditorDocumentStore,
+  type EditorDocumentStoreApi,
+} from '@/features/editor/state/document-state'
 import { createEditorOpenBenchmarkControl } from '@/features/editor/state/editor-open-benchmark-control'
 import { FileSyncService } from '@/features/editor/state/file-sync-service'
-import { EditorSaveService } from '@/features/editor/state/save-service'
+import {
+  EditorSaveService,
+  type SettingsDocumentPersistence,
+} from '@/features/editor/state/save-service'
 import { MountedEditorRegistry } from '@/features/editor/state/mounted-editor-registry'
 import { createEditorUiStore } from '@/features/editor/state/ui-state'
-import { createEditorWorkspaceStore } from '@/features/editor/state/workspace-state'
+import type { EditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import { WorkspaceEditService } from '@/features/editor/state/workspace-edit-service'
 import {
   createPlatformFileOpenPreparer,
   type EditorPreparedEnvironment,
-} from '@/features/editor/utils/prepared-document'
-import { createSearchBufferStore } from '@/features/search/state/buffer-state'
-import { SettingsSyncService } from '@/features/settings/state/sync-service'
-import type { CachedWorkspaceState } from '@/features/workspace/state/cache'
+} from '@/features/editor/state/prepared-document'
 import { log } from '@/lib/client-logging'
 import { HistoryPersistenceService } from '@/features/editor/state/history-persistence'
 import { createFileOpenIntentServiceOwner } from '@/lib/file-open-intent/state/service'
@@ -55,19 +58,24 @@ import { watchFileAvailability } from '@/features/editor/state/file-availability
 
 export type EditorRuntime = ReturnType<typeof createEditorRuntime>
 
-export function createEditorRuntime({
+export function createEditorRuntime<SearchStore extends SearchWorkspace>({
   queryClient,
-  workspaceCache,
+  workspaceStore,
+  searchBufferStore,
+  onHistorySettled,
+  settingsPersistence,
   storage,
   preparation,
 }: {
   readonly queryClient: QueryClient
   readonly storage: ScopedStorage
-  readonly workspaceCache: CachedWorkspaceState
+  readonly workspaceStore: EditorWorkspaceStoreApi
+  readonly searchBufferStore: SearchStore
+  readonly onHistorySettled: (rootPath: FilesystemPath) => void
+  readonly settingsPersistence: (documents: EditorDocumentStoreApi) => SettingsDocumentPersistence
   readonly preparation: EditorPreparedEnvironment
 }) {
   const conflictStore = createEditorConflictStore()
-  const workspaceStore = createEditorWorkspaceStore(workspaceCache)
   const gitStores = new Map<string, GitStoreApi>()
   const bindWorktrees = () => {
     const worktrees =
@@ -86,10 +94,6 @@ export function createEditorRuntime({
     environmentId: storage.environmentId,
     scrollPositionSeeds: workspaceStore.getState().reopenScrollPositions,
     viewScrollPositionSeeds: workspaceStore.getState().viewScrollPositions,
-  })
-  const searchBufferStore = createSearchBufferStore({
-    cachedByRootPath: workspaceCache.searchBuffers,
-    rootPath: workspaceCache.rootFolder?.path ?? null,
   })
   const uiStore = createEditorUiStore()
   const mountedEditors = new MountedEditorRegistry()
@@ -196,16 +200,18 @@ export function createEditorRuntime({
   let disposed = false
   let recoveryDiscovery: { readonly generation: number; readonly promise: Promise<void> } | null =
     null
+  const getOperationRoot = () => workspaceRoot(workspaceStore, rootGeneration)
   const workspaceEditService = new WorkspaceEditService({
     owner: clientLogContext(clientForQueryClient(queryClient)),
     documentStore,
     documentSyncController,
     fileSync,
-    getRoot: () => workspaceRoot(workspaceStore, rootGeneration),
-    onHistorySettled: (rootPath) => searchBufferStore.getState().requestSearchRefresh(rootPath),
+    getRoot: getOperationRoot,
+    onHistorySettled,
   })
   const workspaceEditHost: WorkspaceEditHost = {
     documentSyncController,
+    fileOperationOwner: { getRoot: getOperationRoot, issueWriteId: fileSync.issueWriteId },
     isOwnEvent: (writeId) =>
       workspaceEditService.isOwnEvent(writeId) || fileSync.isOwnWriteEvent(writeId),
     onApplyWorkspaceEdit: workspaceEditService.onApplyWorkspaceEdit,
@@ -214,7 +220,7 @@ export function createEditorRuntime({
     documentStore,
     queryClient,
     fileSync,
-    new SettingsSyncService(documentStore, queryClient),
+    settingsPersistence(documentStore),
     workspaceEditService,
   )
   const editorOpenBenchmarkControl = createEditorOpenBenchmarkControl({
@@ -311,7 +317,7 @@ export function createEditorRuntime({
 
   return {
     previewSource,
-    getOperationRoot: () => workspaceRoot(workspaceStore, rootGeneration),
+    getOperationRoot,
     issueFileWriteId: fileSync.issueWriteId,
     storage,
     queryClient,
@@ -388,7 +394,7 @@ export function createEditorRuntime({
 function retainedScrollPosition(
   path: FilesystemPath,
   documentStore: ReturnType<typeof createEditorDocumentStore>,
-  workspaceStore: ReturnType<typeof createEditorWorkspaceStore>,
+  workspaceStore: EditorWorkspaceStoreApi,
 ) {
   const documents = documentStore.getState()
   const workspace = workspaceStore.getState()
@@ -422,7 +428,7 @@ function retainedScrollPosition(
   )
 }
 
-function workspaceRoot(store: ReturnType<typeof createEditorWorkspaceStore>, generation: number) {
+function workspaceRoot(store: EditorWorkspaceStoreApi, generation: number) {
   const root = store.getState().rootFolder
   if (!root) return null
   const normalized = root.path.replaceAll('\\', '/').replace(/^\/+|\/+$/gu, '')

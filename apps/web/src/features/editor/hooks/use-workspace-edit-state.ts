@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 
-import { useWorkspaceEditService } from '@/features/editor/providers/workspace-edit-context'
-import type { WorkspaceEditServiceSnapshot } from '@/features/editor/state/workspace-edit-service'
+import { useWorkspaceEditService } from '@/features/editor/state/workspace-edit-context'
+import type { WorkspaceEditServiceSnapshot } from '@/features/editor/state/workspace-edit-types'
 
 export function useWorkspaceEditState<T>(select: (snapshot: WorkspaceEditServiceSnapshot) => T): T {
   const service = useWorkspaceEditService()

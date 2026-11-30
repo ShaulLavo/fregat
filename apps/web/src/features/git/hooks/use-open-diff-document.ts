@@ -1,4 +1,4 @@
-import { useEditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
+import { useEditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import { useNavigation } from '@/hooks/use-navigation'
 import type { ChangeRow } from '@/features/git/utils/types'
 import { useState } from 'react'

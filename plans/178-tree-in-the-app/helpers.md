@@ -24,7 +24,7 @@ Seven comparators decide file order today, with at least three behaviours:
 | Where                                                      | How                                                  |
 | ---------------------------------------------------------- | ---------------------------------------------------- |
 | `packages/tree/src/utils/path-store/sort.ts`               | hand-written natural tokens, folders first           |
-| `features/search/utils/sort.ts`                            | collator plus an ASCII fast path, per path component |
+| `lib/file-path-order.ts`                                   | collator plus an ASCII fast path, per path component |
 | `features/file-picker/utils/sort-entries.ts`, `model.ts`   | `Intl.Collator` numeric; plain `localeCompare`       |
 | `features/chat/utils/turn-diff-tree.ts:39,188`             | `localeCompare` numeric, sensitivity `base`          |
 | `features/git/utils/change-rows.ts:37`                     | `compareStatusPaths`                                 |

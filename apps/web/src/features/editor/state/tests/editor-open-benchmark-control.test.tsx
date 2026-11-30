@@ -1,3 +1,4 @@
+import { emptyWorkspaceState } from '@/features/workspace/state/cache'
 import { testWorkspaceAddress } from '../../../../../test/factories/workspace-address'
 import { allEditorTabs, selectEditorGroupTab } from '@/lib/documents/utils/groups'
 import { groupBranch, groupLeaf, groupTree } from '../../../../../test/factories/editor-groups'
@@ -10,9 +11,9 @@ import { expect, test } from '../../../../../test/fixtures'
 import { createEditorOpenBenchmarkControl } from '@/features/editor/state/editor-open-benchmark-control'
 import { createEditorDocumentStore } from '@/features/editor/state/document-state'
 import { createEditorUiStore } from '@/features/editor/state/ui-state'
-import { createEditorWorkspaceStore } from '@/features/editor/state/workspace-state'
+import { createEditorWorkspaceStore } from '@/lib/workbench-layout/workspace-store'
 import { createSearchBufferStore } from '@/features/search/state/buffer-state'
-import { createDefaultWorkbenchPanels } from '@/features/workbench/utils/panels'
+import { createDefaultWorkbenchPanels } from '@/lib/workbench-layout/panels'
 import { createEditorTabRecord, sameTabContent } from '@/lib/documents/utils/tabs'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { testTabContent, testDocumentKey } from '../../../../../test/factories/document-targets'
@@ -112,7 +113,7 @@ describe('editor-open benchmark control', () => {
   test('rejects a target shared by multiple tabs before closing either tab', async () => {
     const path = '/repo/a.ts'
     const inert = createEditorTabRecord(testTabContent('search-buffer:%2Frepo'))
-    const workspaceStore = createEditorWorkspaceStore()
+    const workspaceStore = createEditorWorkspaceStore(emptyWorkspaceState())
     workspaceStore.getState().switchWorkspace(rootFolder())
     workspaceStore.getState().setWorkbenchPanels({
       ...createDefaultWorkbenchPanels(),
@@ -165,7 +166,7 @@ describe('editor-open benchmark control', () => {
   test('waits for the next task and frame before requiring the target editor to unmount', async () => {
     const path = '/repo/a.ts'
     const inert = createEditorTabRecord(testTabContent('search-buffer:%2Frepo'))
-    const workspaceStore = createEditorWorkspaceStore()
+    const workspaceStore = createEditorWorkspaceStore(emptyWorkspaceState())
     workspaceStore.getState().switchWorkspace(rootFolder())
     workspaceStore.getState().setWorkbenchPanels({
       ...createDefaultWorkbenchPanels(),
@@ -437,7 +438,7 @@ const inertActivation: EditorActivation = {
 
 function workspaceWithInertTab() {
   const inert = createEditorTabRecord(testTabContent('search-buffer:%2Frepo'))
-  const workspaceStore = createEditorWorkspaceStore()
+  const workspaceStore = createEditorWorkspaceStore(emptyWorkspaceState())
   workspaceStore.getState().switchWorkspace(rootFolder())
   workspaceStore.getState().setWorkbenchPanels({
     ...createDefaultWorkbenchPanels(),

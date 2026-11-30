@@ -1,4 +1,4 @@
-import type { EditorTabModel } from '@/features/workspace/utils/tab-types'
+import type { EditorTabModel } from '@/lib/workbench-layout/tab-types'
 import { editorTitleActions } from '@/features/workbench/utils/editor-title-actions'
 import { fileDocument, fileResource, filesystemPath } from '@/lib/documents/utils/identity'
 import type { TabContent } from '@/lib/documents/utils/types'

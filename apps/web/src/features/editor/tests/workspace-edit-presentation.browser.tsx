@@ -1,7 +1,7 @@
 import { screen } from '@testing-library/react'
 import { renderWithProviders } from '../../../../test/render'
 import { EditorDocumentStateContext } from '@/features/editor/state/document-state'
-import { WorkspaceEditServiceContext } from '@/features/editor/providers/workspace-edit-context'
+import { WorkspaceEditServiceContext } from '@/features/editor/state/workspace-edit-context'
 import { resourceQueryClient } from '@/lib/resources/state/query-client'
 import { editorQueryKeys } from '@/features/editor/utils/query-keys'
 import '@workspace/ui/globals.css'
@@ -17,7 +17,7 @@ import type {
   DiffPanePublicationEvent,
   DiffPanePublication,
 } from '@/features/editor/state/tab-presentation'
-import type { WorkspaceEditPreview } from '@/features/editor/state/workspace-edit-service'
+import type { WorkspaceEditPreview } from '@/features/editor/state/workspace-edit-types'
 import { mountDiffProjectionControl } from '../../../../test/factories/diff-attachment'
 import { createWorkspaceTextComparison } from '../../../../test/factories/workspace-text-changes'
 

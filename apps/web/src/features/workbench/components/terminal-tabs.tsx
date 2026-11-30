@@ -2,7 +2,7 @@ import { DeferredTerminalPanel } from '@/features/terminal/components/deferred-p
 import { RenderErrorBoundary } from '@workspace/ui/patterns/render-error-boundary'
 import { TerminalList } from '@/features/workbench/components/terminal-list'
 import { useTerminalTabActions } from '@/features/workbench/hooks/use-terminal-tab-actions'
-import type { WorkbenchPanels } from '@/features/workbench/utils/panels'
+import type { WorkbenchPanels } from '@/lib/workbench-layout/panels'
 import { Button } from '@workspace/ui/components/button'
 import {
   PersistedResizablePanelGroup,

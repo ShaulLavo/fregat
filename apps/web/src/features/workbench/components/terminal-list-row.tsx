@@ -7,7 +7,7 @@ import { useEffect, useRef, type KeyboardEvent, type MouseEvent } from 'react'
 
 import { InlineRenameInput } from '@workspace/ui/patterns/inline-rename-input'
 import { terminalTabMenu } from '@/features/workbench/utils/terminal-tab-menu'
-import { terminalTabLabel, type TerminalTabRecord } from '@/features/workbench/utils/terminal-tabs'
+import { terminalTabLabel, type TerminalTabRecord } from '@/lib/workbench-layout/terminal-tabs'
 import { MenuSurface } from '@/keymap/menus/components/surface'
 import { TabTrailingSlot } from '@/features/workbench/components/tab-trailing-slot'
 import { cn } from '@workspace/ui/lib/utils'

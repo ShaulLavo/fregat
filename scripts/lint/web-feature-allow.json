@@ -1,6 +1,36 @@
 [
   {
     "from": "address",
+    "to": "chat",
+    "module": "features/chat/state/chat-projection-store.ts",
+    "reason": "owner: URL restoration coordinates feature state; this module supplies selectChatProjectionSlice, useChatProjectionStore."
+  },
+  {
+    "from": "address",
+    "to": "chat",
+    "module": "features/chat/state/session-diff-scope-store.ts",
+    "reason": "owner: URL restoration coordinates feature state; this module supplies useSessionDiffScopeStore."
+  },
+  {
+    "from": "address",
+    "to": "chat",
+    "module": "features/chat/state/sidebar-selection-store.ts",
+    "reason": "owner: URL restoration coordinates feature state; this module supplies useSidebarSelectionStore, type SidebarSelection."
+  },
+  {
+    "from": "address",
+    "to": "chat",
+    "module": "features/chat/transport/orchestration-http-snapshots.ts",
+    "reason": "owner: URL restoration coordinates feature state; this module supplies fetchOrchestrationShellSnapshotHttp."
+  },
+  {
+    "from": "address",
+    "to": "chat",
+    "module": "features/chat/utils/session-diff-scope-storage.ts",
+    "reason": "owner: URL restoration coordinates feature state; this module supplies DEFAULT_SESSION_DIFF_SCOPE."
+  },
+  {
+    "from": "address",
     "to": "chat-mode",
     "module": "features/chat-mode/state/session-rail-store.ts",
     "reason": "owner: URL restoration coordinates feature state; this module supplies useSessionRailStore."
@@ -16,12 +46,6 @@
     "to": "chat-mode",
     "module": "features/chat-mode/utils/panels.ts",
     "reason": "owner: URL restoration coordinates feature state; this module supplies createDefaultChatModePanels, isChatModeToolTab, showChatModeToolTab."
-  },
-  {
-    "from": "address",
-    "to": "chat",
-    "module": "features/chat/state/sidebar-selection-store.ts",
-    "reason": "owner: URL restoration coordinates feature state; this module supplies useSidebarSelectionStore, type SidebarSelection."
   },
   {
     "from": "address",
@@ -102,10 +126,142 @@
     "reason": "owner: URL restoration coordinates feature state; this module supplies isEditorTabDirty."
   },
   {
+    "from": "chat",
+    "to": "chat-mode",
+    "module": "features/chat-mode/providers/session-context.ts",
+    "reason": "couple: Chat mode and chat share one session lifecycle through useChatModeSession; merge their ownership in a later pass."
+  },
+  {
+    "from": "chat",
+    "to": "editor",
+    "module": "features/editor/hooks/use-editor-commands.ts",
+    "reason": "shared → lib: useEditorCommands is reused by chat outside editor; move this shared behavior with its consumers."
+  },
+  {
+    "from": "chat",
+    "to": "editor",
+    "module": "features/editor/state/workspace-state.tsx",
+    "reason": "couple: chat and editor coordinate the same document or session state through useEditorWorkspaceStoreApi; separate that ownership before draining this edge."
+  },
+  {
+    "from": "chat-mode",
+    "to": "chat",
+    "module": "features/chat/components/chat-draft-view.tsx",
+    "reason": "couple: Chat mode and chat share one session lifecycle through ChatDraftView; merge their ownership in a later pass."
+  },
+  {
+    "from": "chat-mode",
+    "to": "chat",
+    "module": "features/chat/components/chat-view.tsx",
+    "reason": "couple: Chat mode and chat share one session lifecycle through ChatView; merge their ownership in a later pass."
+  },
+  {
+    "from": "chat-mode",
+    "to": "chat",
+    "module": "features/chat/components/context-usage-ring.tsx",
+    "reason": "couple: Chat mode and chat share one session lifecycle through ContextUsageRing; merge their ownership in a later pass."
+  },
+  {
+    "from": "chat-mode",
+    "to": "chat",
+    "module": "features/chat/components/session-agent-chip.tsx",
+    "reason": "couple: the stage header names the agent the chat session runs as, like ContextUsageRing; merge their ownership in a later pass."
+  },
+  {
+    "from": "chat-mode",
+    "to": "chat",
+    "module": "features/chat/components/session-controls.tsx",
+    "reason": "couple: the stage header shows the chat session's live controls (review, background tasks, goal, schedules, tools), like ContextUsageRing; merge their ownership in a later pass."
+  },
+  {
+    "from": "chat-mode",
+    "to": "chat",
+    "module": "features/chat/hooks/use-active-projection.ts",
+    "reason": "couple: Chat mode and chat share one session lifecycle through useActiveChatProjection; merge their ownership in a later pass."
+  },
+  {
+    "from": "chat-mode",
+    "to": "chat",
+    "module": "features/chat/hooks/use-chat-transport.ts",
+    "reason": "couple: Chat mode and chat share one session lifecycle through useChatTransport; merge their ownership in a later pass."
+  },
+  {
+    "from": "chat-mode",
+    "to": "chat",
+    "module": "features/chat/hooks/use-session-diff-scope.ts",
+    "reason": "couple: Chat mode and chat share one session lifecycle through useSessionDiffScope; merge their ownership in a later pass."
+  },
+  {
+    "from": "chat-mode",
+    "to": "chat",
+    "module": "features/chat/hooks/use-workspace-chat-project.ts",
+    "reason": "couple: Chat mode and chat share one session lifecycle through useWorkspaceChatProject; merge their ownership in a later pass."
+  },
+  {
+    "from": "chat-mode",
+    "to": "chat",
+    "module": "features/chat/notify-command-error.ts",
+    "reason": "couple: Chat mode and chat share one session lifecycle through notifyChatCommandError; merge their ownership in a later pass."
+  },
+  {
+    "from": "chat-mode",
+    "to": "chat",
+    "module": "features/chat/providers/transport-provider.tsx",
+    "reason": "couple: Chat mode and chat share one session lifecycle through ChatTransportProvider; merge their ownership in a later pass."
+  },
+  {
+    "from": "chat-mode",
+    "to": "chat",
+    "module": "features/chat/state/active-projection.ts",
+    "reason": "couple: Chat mode and chat share one session lifecycle through activeChatProjection; merge their ownership in a later pass."
+  },
+  {
+    "from": "chat-mode",
+    "to": "chat",
+    "module": "features/chat/state/active-transports.ts",
+    "reason": "couple: Chat mode and chat share one session lifecycle through dispatchCommandForEnvironment; merge their ownership in a later pass."
+  },
+  {
+    "from": "chat-mode",
+    "to": "chat",
+    "module": "features/chat/state/chat-projection-store.ts",
+    "reason": "couple: Chat mode and chat share one session lifecycle through selectChatProjectionSlice, useChatProjectionStore; merge their ownership in a later pass."
+  },
+  {
+    "from": "chat-mode",
+    "to": "chat",
+    "module": "features/chat/transport/chat-transport.ts",
+    "reason": "couple: Chat mode and chat share one session lifecycle through ChatTransport; merge their ownership in a later pass."
+  },
+  {
+    "from": "chat-mode",
+    "to": "chat",
+    "module": "features/chat/transport/orchestration-http-snapshots.ts",
+    "reason": "couple: Chat mode and chat share one session lifecycle through fetchOrchestrationShellSnapshotHttp; merge their ownership in a later pass."
+  },
+  {
+    "from": "chat-mode",
+    "to": "chat",
+    "module": "features/chat/utils/command-dispatch.ts",
+    "reason": "couple: Chat mode and chat share one session lifecycle through dispatchChatCommand; merge their ownership in a later pass."
+  },
+  {
+    "from": "chat-mode",
+    "to": "chat",
+    "module": "features/chat/utils/formatters.ts",
+    "reason": "couple: Chat mode and chat share one session lifecycle through formatChatRelativeTime; merge their ownership in a later pass."
+  },
+  {
     "from": "chat-mode",
     "to": "command-palette",
     "module": "features/command-palette/utils/query.ts",
     "reason": "shared → lib: sessionProjectRowTitle is reused by chat-mode outside command-palette; move this shared behavior with its consumers."
+  },
+  {
+    "from": "chat-mode",
+    "to": "editor",
+    "module": "features/editor/state/conflict-state.tsx",
+    "reason": "couple: chat-mode and editor coordinate the same document or session state through useEditorConflictState; separate that ownership before draining this edge."
   },
   {
     "from": "chat-mode",
@@ -124,6 +280,18 @@
     "to": "git",
     "module": "features/git/components/panel.tsx",
     "reason": "owner: The chat mode tool area composes this pane through Panel as GitPanel."
+  },
+  {
+    "from": "chat-mode",
+    "to": "git",
+    "module": "features/git/hooks/use-panel-root.ts",
+    "reason": "owner: The composed Git header and body share the root held until status and visible history are ready."
+  },
+  {
+    "from": "chat-mode",
+    "to": "git",
+    "module": "features/git/hooks/use-status.ts",
+    "reason": "shared → lib: useStatus is reused by chat-mode outside git; move this shared behavior with its consumers."
   },
   {
     "from": "chat-mode",
@@ -198,22 +366,28 @@
     "reason": "shared → lib: EditorTabConflictMap is reused by chat-mode outside workspace; move this shared behavior with its consumers."
   },
   {
-    "from": "chat",
-    "to": "editor",
-    "module": "features/editor/hooks/use-editor-commands.ts",
-    "reason": "shared → lib: useEditorCommands is reused by chat outside editor; move this shared behavior with its consumers."
+    "from": "command-palette",
+    "to": "chat",
+    "module": "features/chat/hooks/use-active-projection.ts",
+    "reason": "owner: The palette assembles commands and search results across features; this module supplies useActiveChatProjection."
   },
   {
-    "from": "chat",
-    "to": "editor",
-    "module": "features/editor/state/workspace-state.tsx",
-    "reason": "couple: chat and editor coordinate the same document or session state through useEditorWorkspaceStoreApi; separate that ownership before draining this edge."
+    "from": "command-palette",
+    "to": "chat",
+    "module": "features/chat/utils/formatters.ts",
+    "reason": "owner: The palette assembles commands and search results across features; this module supplies formatChatRelativeTime."
   },
   {
     "from": "command-palette",
     "to": "chat-mode",
     "module": "features/chat-mode/components/session-attention-indicator.tsx",
     "reason": "owner: The palette assembles commands and search results across features; this module supplies SessionAttentionIndicator."
+  },
+  {
+    "from": "command-palette",
+    "to": "chat-mode",
+    "module": "features/chat-mode/hooks/use-import-project-scripts.ts",
+    "reason": "owner: The palette assembles commands and search results across features; this module supplies useImportProjectScripts."
   },
   {
     "from": "command-palette",
@@ -230,14 +404,14 @@
   {
     "from": "command-palette",
     "to": "chat-mode",
-    "module": "features/chat-mode/hooks/use-import-project-scripts.ts",
-    "reason": "owner: The palette assembles commands and search results across features; this module supplies useImportProjectScripts."
+    "module": "features/chat-mode/state/session-commands.ts",
+    "reason": "owner: The palette assembles commands and search results across features; this module supplies openSessionRow, startSessionDraft."
   },
   {
     "from": "command-palette",
     "to": "chat-mode",
-    "module": "features/chat-mode/state/session-commands.ts",
-    "reason": "owner: The palette assembles commands and search results across features; this module supplies openSessionRow, startSessionDraft."
+    "module": "features/chat-mode/state/session-read-store.ts",
+    "reason": "owner: The palette assembles commands and search results across features; this module supplies useSessionReadStore."
   },
   {
     "from": "command-palette",
@@ -310,6 +484,54 @@
     "to": "workspace",
     "module": "features/workspace/hooks/use-tree.ts",
     "reason": "owner: The palette assembles commands and search results across features; this module supplies useWorkspaceTreeState."
+  },
+  {
+    "from": "dev",
+    "to": "onboarding",
+    "module": "features/onboarding/components/choose-dialog.tsx",
+    "reason": "owner: the /dev gallery shows the first-workspace screens over fixture state, so desktop and phone captures need no fresh state home."
+  },
+  {
+    "from": "dev",
+    "to": "onboarding",
+    "module": "features/onboarding/components/empty-chat.tsx",
+    "reason": "owner: the /dev gallery shows the first-workspace screens over fixture state, so desktop and phone captures need no fresh state home."
+  },
+  {
+    "from": "dev",
+    "to": "onboarding",
+    "module": "features/onboarding/components/progress-dialog.tsx",
+    "reason": "owner: the /dev gallery shows the first-workspace screens over fixture state, so desktop and phone captures need no fresh state home."
+  },
+  {
+    "from": "dev",
+    "to": "server-update",
+    "module": "features/server-update/components/update-popover.tsx",
+    "reason": "owner: the /dev gallery renders the update confirmation with fixture sessions and unsaved files for desktop and phone verification."
+  },
+  {
+    "from": "dev",
+    "to": "settings",
+    "module": "features/settings/components/shortcut-recorder.tsx",
+    "reason": "owner: the /dev gallery shows the settings shortcut rows and recorder over fixture overrides, so a phone check needs no settings state."
+  },
+  {
+    "from": "dev",
+    "to": "settings",
+    "module": "features/settings/components/shortcut-row.tsx",
+    "reason": "owner: the /dev gallery shows the settings shortcut rows and recorder over fixture overrides, so a phone check needs no settings state."
+  },
+  {
+    "from": "dev",
+    "to": "settings",
+    "module": "features/settings/utils/shortcut-rows.ts",
+    "reason": "owner: the /dev gallery shows the settings shortcut rows and recorder over fixture overrides, so a phone check needs no settings state."
+  },
+  {
+    "from": "editor",
+    "to": "chat",
+    "module": "features/chat/state/chat-projection-store.ts",
+    "reason": "couple: editor and chat coordinate the same document or session state through useChatProjectionStore; separate that ownership before draining this edge."
   },
   {
     "from": "editor",
@@ -445,6 +667,18 @@
   },
   {
     "from": "phone",
+    "to": "chat",
+    "module": "features/chat/hooks/use-session-diff-scope.ts",
+    "reason": "owner: the phone shell composes its screens from the real chat, git and editor features, not copies of them."
+  },
+  {
+    "from": "phone",
+    "to": "chat-mode",
+    "module": "features/chat-mode/components/chat-stage.tsx",
+    "reason": "owner: the phone shell composes its screens from the real chat, git and editor features, not copies of them."
+  },
+  {
+    "from": "phone",
     "to": "chat-mode",
     "module": "features/chat-mode/components/git-tool-pane.tsx",
     "reason": "owner: the phone shell composes its screens from the real chat, git and editor features, not copies of them."
@@ -483,6 +717,12 @@
     "from": "phone",
     "to": "chat-mode",
     "module": "features/chat-mode/hooks/use-session-tool-root.ts",
+    "reason": "owner: the phone shell composes its screens from the real chat, git and editor features, not copies of them."
+  },
+  {
+    "from": "phone",
+    "to": "chat-mode",
+    "module": "features/chat-mode/providers/session-provider.tsx",
     "reason": "owner: the phone shell composes its screens from the real chat, git and editor features, not copies of them."
   },
   {
@@ -543,6 +783,12 @@
     "from": "phone",
     "to": "workbench",
     "module": "features/workbench/components/editor-group.tsx",
+    "reason": "owner: the phone shell composes its screens from the real chat, git and editor features, not copies of them."
+  },
+  {
+    "from": "phone",
+    "to": "workbench",
+    "module": "features/workbench/components/editor-groups-drag-provider.tsx",
     "reason": "owner: the phone shell composes its screens from the real chat, git and editor features, not copies of them."
   },
   {
@@ -634,6 +880,12 @@
     "to": "chat",
     "module": "features/chat/components/deferred-side-panel.tsx",
     "reason": "owner: The workbench composes feature panes and their commands; this module supplies ChatSidePanel."
+  },
+  {
+    "from": "workbench",
+    "to": "chat",
+    "module": "features/chat/hooks/use-active-projection.ts",
+    "reason": "owner: The workbench composes feature panes and their commands; this module supplies useActiveChatProjection."
   },
   {
     "from": "workbench",
@@ -766,6 +1018,18 @@
     "to": "git",
     "module": "features/git/components/remote-actions.tsx",
     "reason": "owner: The workbench composes feature panes and their commands; this module supplies RemoteActions."
+  },
+  {
+    "from": "workbench",
+    "to": "git",
+    "module": "features/git/hooks/use-diff-document-diffs.ts",
+    "reason": "owner: workbench coordinates the comparison tab label and body; Git supplies readiness for the patch and its complete blobs."
+  },
+  {
+    "from": "workbench",
+    "to": "git",
+    "module": "features/git/hooks/use-panel-root.ts",
+    "reason": "owner: The composed Git header and body share the root held until status and visible history are ready."
   },
   {
     "from": "workbench",
@@ -908,6 +1172,12 @@
   {
     "from": "workspace",
     "to": "chat-mode",
+    "module": "features/chat-mode/components/deferred-surface.tsx",
+    "reason": "owner: Workspace selects the chat mode surface as one of its root layouts."
+  },
+  {
+    "from": "workspace",
+    "to": "chat-mode",
     "module": "features/chat-mode/utils/panels.ts",
     "reason": "shared → lib: createDefaultChatModePanels, isChatModeToolTab, type ChatModePanels, type ChatModeToolTab is reused by workspace outside chat-mode; move this shared behavior with its consumers."
   },
@@ -998,12 +1268,6 @@
   {
     "from": "workspace",
     "to": "git",
-    "module": "features/git/hooks/use-status.ts",
-    "reason": "shared → lib: useStatus is reused by workspace outside git; move this shared behavior with its consumers."
-  },
-  {
-    "from": "workspace",
-    "to": "git",
     "module": "features/git/hooks/use-discard-paths-mutation.ts",
     "reason": "shared → lib: useDiscardPathsMutation is reused by workspace outside git; move this shared behavior with its consumers."
   },
@@ -1016,14 +1280,32 @@
   {
     "from": "workspace",
     "to": "git",
+    "module": "features/git/hooks/use-status.ts",
+    "reason": "shared → lib: useStatus is reused by workspace outside git; move this shared behavior with its consumers."
+  },
+  {
+    "from": "workspace",
+    "to": "git",
     "module": "features/git/hooks/use-unstage-paths-mutation.ts",
     "reason": "shared → lib: useUnstagePathsMutation is reused by workspace outside git; move this shared behavior with its consumers."
   },
   {
     "from": "workspace",
     "to": "git",
+    "module": "features/git/providers/store-provider.tsx",
+    "reason": "couple: workspace and git coordinate the same document or session state through GitStoreProvider; separate that ownership before draining this edge."
+  },
+  {
+    "from": "workspace",
+    "to": "git",
     "module": "features/git/utils/status-entries-for-tree.ts",
     "reason": "shared → lib: statusEntriesForTree is reused by workspace outside git; move this shared behavior with its consumers."
+  },
+  {
+    "from": "workspace",
+    "to": "phone",
+    "module": "features/phone/components/shell.tsx",
+    "reason": "owner: the workspace view loads one shell per device, and the phone shell is one of the two."
   },
   {
     "from": "workspace",
@@ -1156,65 +1438,5 @@
     "to": "workbench",
     "module": "features/workbench/utils/panels.ts",
     "reason": "shared → lib: createDefaultWorkbenchPanels, normalizeWorkbenchPanels, type WorkbenchPanels is reused by workspace outside workbench; move this shared behavior with its consumers."
-  },
-  {
-    "from": "dev",
-    "to": "settings",
-    "module": "features/settings/components/shortcut-recorder.tsx",
-    "reason": "owner: the /dev gallery shows the settings shortcut rows and recorder over fixture overrides, so a phone check needs no settings state."
-  },
-  {
-    "from": "dev",
-    "to": "settings",
-    "module": "features/settings/components/shortcut-row.tsx",
-    "reason": "owner: the /dev gallery shows the settings shortcut rows and recorder over fixture overrides, so a phone check needs no settings state."
-  },
-  {
-    "from": "dev",
-    "to": "settings",
-    "module": "features/settings/utils/shortcut-rows.ts",
-    "reason": "owner: the /dev gallery shows the settings shortcut rows and recorder over fixture overrides, so a phone check needs no settings state."
-  },
-  {
-    "from": "workbench",
-    "to": "git",
-    "module": "features/git/hooks/use-diff-document-diffs.ts",
-    "reason": "owner: workbench coordinates the comparison tab label and body; Git supplies readiness for the patch and its complete blobs."
-  },
-  {
-    "from": "chat-mode",
-    "to": "git",
-    "module": "features/git/hooks/use-panel-root.ts",
-    "reason": "owner: The composed Git header and body share the root held until status and visible history are ready."
-  },
-  {
-    "from": "workbench",
-    "to": "git",
-    "module": "features/git/hooks/use-panel-root.ts",
-    "reason": "owner: The composed Git header and body share the root held until status and visible history are ready."
-  },
-  {
-    "from": "dev",
-    "to": "server-update",
-    "module": "features/server-update/components/update-popover.tsx",
-    "reason": "owner: the /dev gallery renders the update confirmation with fixture sessions and unsaved files for desktop and phone verification."
-  },
-  {
-    "from": "dev",
-    "to": "onboarding",
-    "module": "features/onboarding/components/choose-dialog.tsx",
-    "reason": "owner: the /dev gallery shows the first-workspace screens over fixture state, so desktop and phone captures need no fresh state home."
-  },
-  {
-    "from": "dev",
-    "to": "onboarding",
-    "module": "features/onboarding/components/empty-chat.tsx",
-    "reason": "owner: the /dev gallery shows the first-workspace screens over fixture state, so desktop and phone captures need no fresh state home."
-  },
-  {
-    "from": "dev",
-    "to": "onboarding",
-    "module": "features/onboarding/components/progress-dialog.tsx",
-    "reason": "owner: the /dev gallery shows the first-workspace screens over fixture state, so desktop and phone captures need no fresh state home."
   }
 ]

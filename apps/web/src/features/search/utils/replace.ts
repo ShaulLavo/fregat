@@ -1,6 +1,6 @@
 import { expandRegexReplacement } from '@workspace/client-core/files/search-replace'
 import { isWholeWordMatch } from '@workspace/contracts'
-import { textSnapshotLineRange } from '@/features/editor/utils/text-snapshot'
+import { textSnapshotLineRange } from '@/lib/editor-documents/text-snapshot'
 import type { TextEdit, TextSnapshot } from '@singapore-editor/core/document'
 import type { WorkspaceSearchMatch, WorkspaceSearchQuery } from '@workspace/contracts'
 

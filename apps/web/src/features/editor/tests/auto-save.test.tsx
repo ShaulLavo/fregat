@@ -18,7 +18,7 @@ import { DEFAULT_SETTING_VALUES, type SettingId, type SettingsValues } from '@wo
 
 import { expect, test } from '../../../../test/fixtures'
 import { EditorDocumentStateContext } from '@/features/editor/state/document-state'
-import { EditorRuntimeContext } from '@/features/editor/providers/runtime-context'
+import { EditorRuntimeContext } from '@/features/editor/state/runtime-context'
 import { createTestEditorRuntime } from '../../../../test/factories/editor-runtime'
 import { useAutoSave } from '@/features/editor/hooks/use-auto-save'
 import { settingsKeys } from '@workspace/client-core/settings/query-keys'

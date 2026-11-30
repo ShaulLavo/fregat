@@ -1,5 +1,5 @@
 import type { DocumentKey, DocumentRef } from '@/lib/documents/utils/types'
-import type { EditorRenderDocument } from '@/features/editor/utils/render-document'
+import type { EditorRenderDocument } from '@/lib/editor-documents/render-document'
 import type { FileSnapshot } from '@/lib/file-snapshot'
 import type { LoadState } from '@/lib/load-state'
 

@@ -1,3 +1,4 @@
+import { languageServerMatches } from '@/features/editor/utils/language-server-match-query'
 import {
   LSP_SERVER_EXITED as EDITOR_SERVER_EXITED,
   LspServerExitedError,
@@ -35,8 +36,8 @@ vi.mock('@singapore-editor/lsp-plugin/websocket', () => ({
   },
 }))
 
-const { createMatchedLanguageServerPlugin, languageServerMatches } =
-  await import('@/features/editor/utils/language-server-plugin')
+const { createMatchedLanguageServerPlugin } =
+  await import('@/features/editor/state/language-server-plugin')
 
 const onApplyWorkspaceEdit = vi.fn(async () => ({ status: 'applied' as const }))
 const documentSyncController = new LanguageServerDocumentSyncController()

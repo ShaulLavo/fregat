@@ -4,7 +4,7 @@ import { useNavigation } from '@/hooks/use-navigation'
 import {
   useEditorWorkspaceState,
   useEditorWorkspaceStoreApi,
-} from '@/features/editor/state/workspace-state'
+} from '@/lib/workbench-layout/workspace-store'
 import { watchRootValidation } from '@/features/workspace/state/root-validation'
 
 export function useValidateRootFolder() {

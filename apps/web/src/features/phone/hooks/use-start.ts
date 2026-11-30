@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent } from 'react'
 
-import { useEditorWorkspaceState } from '@/features/editor/state/workspace-state'
+import { useEditorWorkspaceState } from '@/lib/workbench-layout/workspace-store'
 import { rememberDeskMode } from '@/lib/shell/state/store'
 
 /** A narrowed desktop window returns to its previous mode when it widens. */
