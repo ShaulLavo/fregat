@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { useEditorDocumentStoreApi } from '@/features/editor/state/document-state'
-import { useOptionalWorkspaceEditService } from '@/features/editor/providers/workspace-edit-context'
+import { useOptionalWorkspaceEditService } from '@/features/editor/state/workspace-edit-context'
 import { createUndoBarrierPlugin, notifyUndoBarrier } from '@/keymap/state/undo-barrier'
 import type { DocumentKey } from '@/lib/documents/utils/types'
 

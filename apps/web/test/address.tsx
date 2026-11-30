@@ -36,16 +36,16 @@ import {
 import {
   useEditorWorkspaceStoreApi,
   type EditorWorkspaceStoreApi,
-} from '@/features/editor/state/workspace-state'
+} from '@/lib/workbench-layout/workspace-store'
 import {
   useEditorDocumentStoreApi,
   type EditorDocumentStoreApi,
 } from '@/features/editor/state/document-state'
-import { createDefaultWorkbenchLayout } from '@/features/workbench/utils/layout'
+import { createDefaultWorkbenchLayout } from '@/lib/workbench-layout/layout'
 import {
   createDefaultWorkbenchPanels,
   openEditorContentInWorkbenchPanels,
-} from '@/features/workbench/utils/panels'
+} from '@/lib/workbench-layout/panels'
 
 import { renderApplication } from './render'
 

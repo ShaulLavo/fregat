@@ -1,3 +1,4 @@
+import { emptyWorkspaceState } from '@/features/workspace/state/cache'
 import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
@@ -6,7 +7,7 @@ import { createNavigatorHeaderStore } from '@/features/workbench/state/navigator
 import {
   createEditorWorkspaceStore,
   EditorWorkspaceStateContext,
-} from '@/features/editor/state/workspace-state'
+} from '@/lib/workbench-layout/workspace-store'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { treeModel } from '@/lib/tree-model'
 import { expect, test } from '../../../../../test/fixtures'
@@ -17,7 +18,7 @@ const ROOT = filesystemPath('/work/project')
 function renderHeader() {
   const header = createNavigatorHeaderStore()
   const view = renderWithProviders(
-    <EditorWorkspaceStateContext value={createEditorWorkspaceStore()}>
+    <EditorWorkspaceStateContext value={createEditorWorkspaceStore(emptyWorkspaceState())}>
       <FileNavigatorHeader
         headerStore={header.store}
         loading={false}

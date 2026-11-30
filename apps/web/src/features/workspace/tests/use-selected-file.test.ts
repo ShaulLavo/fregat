@@ -3,7 +3,7 @@ import { describe } from 'vitest'
 
 import { expect, test } from '../../../../test/fixtures'
 
-import { fileLoadState } from '@/features/workspace/hooks/use-selected-file'
+import { fileLoadState } from '@/hooks/use-selected-file'
 import type { FileResult } from '@/lib/file-system-types'
 
 describe('fileLoadState', () => {

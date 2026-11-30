@@ -2,7 +2,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import type { EditorCommands } from '@/features/editor/state/commands'
 import type { EditorDocumentStoreApi } from '@/features/editor/state/document-state'
 import type { EditorUiStoreApi } from '@/features/editor/state/ui-state'
-import type { EditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
+import type { EditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import {
   placementMutationOptions,
   resizeMutationOptions,

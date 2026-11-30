@@ -5,7 +5,7 @@ import { useEditorDocumentState } from '@/features/editor/state/document-state'
 import { useSettingsDocument } from '@/features/settings/hooks/use-settings-document'
 import { useSettingsScope } from '@/features/settings/state/scope-store'
 import { useSettingsView } from '@/features/settings/state/view-store'
-import type { TabContent, TabId } from '@/lib/documents/utils/types'
+import type { TabId } from '@/lib/documents/utils/types'
 import { documentKey, settingsJsonDocument } from '@/lib/documents/utils/identity'
 import { useDefaultsFile } from '@/features/settings/hooks/use-defaults-file'
 
@@ -27,11 +27,11 @@ import { useDefaultsFile } from '@/features/settings/hooks/use-defaults-file'
  * revision they hash to, so the buffer and the page cannot disagree about which
  * version they are looking at.
  */
-export function useSettingsJsonDocument(tabId: TabId, content: TabContent) {
+export function useSettingsJsonDocument(tabId: TabId) {
   const scope = useSettingsScope()
   const view = useSettingsView()
   const settings = useSettingsDocument(useQueryClient())
-  const active = content.kind === 'settings' && view === 'json'
+  const active = view === 'json'
   const key = active ? documentKey(settingsJsonDocument(scope)) : null
   const defaults = useDefaultsFile(active && scope === 'default')
   const layer =

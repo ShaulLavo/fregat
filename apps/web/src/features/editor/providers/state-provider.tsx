@@ -2,18 +2,17 @@ import { useLayoutEffect, useSyncExternalStore, type ReactNode } from 'react'
 
 import { useLanguageCensus } from '@/features/editor/hooks/use-language-census'
 import { useEditorColorTheme } from '@/lib/editor-theme/hooks/use-editor-color-theme'
-import { useLanguageServerMatchConfiguration } from '@/features/editor/providers/language-server-match-context'
+import { useLanguageServerMatchConfiguration } from '@/features/editor/state/language-server-match-context'
 import { MountedEditorProvider } from '@/features/editor/providers/mounted-editor-provider'
-import { EditorRuntimeContext } from '@/features/editor/providers/runtime-context'
+import { EditorRuntimeContext } from '@/features/editor/state/runtime-context'
 import { WorkspaceEditProvider } from '@/features/editor/providers/workspace-edit-provider'
 import { EditorConflictStateContext } from '@/features/editor/state/conflict-state'
 import { EditorDocumentStateContext } from '@/features/editor/state/document-state'
 import type { EditorRuntime } from '@/features/editor/state/runtime'
 import { EditorUiStateContext } from '@/features/editor/state/ui-state'
-import { EditorWorkspaceStateContext } from '@/features/editor/state/workspace-state'
+import { EditorWorkspaceStateContext } from '@/lib/workbench-layout/workspace-store'
 import { languageServerMatchQueryOptions } from '@/features/editor/utils/language-server-match-query'
-import { createPlatformFileOpenPreparer } from '@/features/editor/utils/prepared-document'
-import { SearchBufferStateContext } from '@/features/search/state/buffer-state'
+import { createPlatformFileOpenPreparer } from '@/features/editor/state/prepared-document'
 import { useSettingValue } from '@/hooks/use-setting-value'
 import { FileOpenIntentProvider } from '@/lib/file-open-intent/providers/context'
 
@@ -76,20 +75,18 @@ export function EditorStateProvider({
       <EditorWorkspaceStateContext value={runtime.workspaceStore}>
         <EditorConflictStateContext value={runtime.conflictStore}>
           <EditorDocumentStateContext value={runtime.documentStore}>
-            <SearchBufferStateContext value={runtime.searchBufferStore}>
-              <EditorUiStateContext value={runtime.uiStore}>
-                <FileOpenIntentProvider value={fileOpenIntent}>
-                  <MountedEditorProvider registry={runtime.mountedEditors}>
-                    <WorkspaceEditProvider
-                      host={runtime.workspaceEditHost}
-                      service={runtime.workspaceEditService}
-                    >
-                      {children}
-                    </WorkspaceEditProvider>
-                  </MountedEditorProvider>
-                </FileOpenIntentProvider>
-              </EditorUiStateContext>
-            </SearchBufferStateContext>
+            <EditorUiStateContext value={runtime.uiStore}>
+              <FileOpenIntentProvider value={fileOpenIntent}>
+                <MountedEditorProvider registry={runtime.mountedEditors}>
+                  <WorkspaceEditProvider
+                    host={runtime.workspaceEditHost}
+                    service={runtime.workspaceEditService}
+                  >
+                    {children}
+                  </WorkspaceEditProvider>
+                </MountedEditorProvider>
+              </FileOpenIntentProvider>
+            </EditorUiStateContext>
           </EditorDocumentStateContext>
         </EditorConflictStateContext>
       </EditorWorkspaceStateContext>

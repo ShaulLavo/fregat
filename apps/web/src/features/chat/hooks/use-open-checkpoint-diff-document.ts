@@ -6,7 +6,7 @@ import { useEditorCommands } from '@/features/editor/hooks/use-editor-commands'
 import { documentTab } from '@/lib/documents/utils/tabs'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { checkpointRequest } from '@/lib/documents/utils/comparisons'
-import { useEditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
+import { useEditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import { checkpointAvailability } from '@/lib/checkpoint-availability'
 import {
   cachedCountedTurnDiff,

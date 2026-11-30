@@ -1,32 +1,35 @@
+import { toast } from 'sonner'
+import type {
+  FilesystemConflictNotification,
+  PresentFilesystemConflict,
+} from '@/features/workspace/state/conflict-notification-context'
 import { Button } from '@workspace/ui/components/button'
 import { Spinner } from '@workspace/ui/components/spinner'
 import { WarningIcon } from '@phosphor-icons/react'
-import { useMutationState, type QueryClient } from '@tanstack/react-query'
+import { useMutationState } from '@tanstack/react-query'
 
 import type { FilesystemConflict } from '@/features/editor/state/conflict-state'
 import type { ConflictResolutionSource } from '@/features/workspace/utils/conflict-resolution-mutation'
 import { workspaceMutationKeys } from '@/features/workspace/utils/mutation-keys'
 import { basename, displayPath } from '@/lib/path-formatters'
 
-type FilesystemConflictToastProps = {
-  conflict: FilesystemConflict
-  onOpenDiff: () => void
-  onOverrideLocal: () => void
-  onOverrideRemote: () => void
-  queryClient: QueryClient
-}
+export const presentFilesystemConflict: PresentFilesystemConflict = (notification) =>
+  toast(() => <FilesystemConflictToast {...notification} />, {
+    id: notification.conflict.toastId,
+    duration: Infinity,
+  })
 
 /**
  * VS Code's save-conflict notification: the file on disk is newer than the buffer, so compare the
  * two, save the buffer over the disk, or load the disk version into the buffer.
  */
-export function FilesystemConflictToast({
+function FilesystemConflictToast({
   conflict,
   onOpenDiff,
   onOverrideLocal,
   onOverrideRemote,
   queryClient,
-}: FilesystemConflictToastProps) {
+}: FilesystemConflictNotification) {
   const [pending] = useMutationState(
     {
       filters: {

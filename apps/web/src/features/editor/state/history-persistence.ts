@@ -5,7 +5,7 @@ import {
   readStoredHistory,
   writeStoredHistory,
 } from '@/features/editor/state/history-store'
-import type { LiveEditorDocument } from '@/features/editor/state/workspace-document-service'
+import type { LiveEditorDocument } from '@/lib/editor-documents/types'
 import { editorMutationKeys } from '@/features/editor/utils/mutation-keys'
 import { editorQueryKeys } from '@/features/editor/utils/query-keys'
 import { log } from '@/lib/client-logging'

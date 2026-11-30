@@ -4,20 +4,25 @@ import {
   ResizablePanel,
   ResizablePanelGroup,
 } from '@workspace/ui/components/resizable'
-import { useEditorCommands } from '@/features/editor/hooks/use-editor-commands'
 import { minimumGroupSize } from '@/lib/documents/utils/group-layout'
-import type { EditorGroup, GroupId, GroupNode } from '@/lib/documents/utils/group-types'
+import type {
+  EditorGroup,
+  GroupId,
+  GroupNode,
+  GroupResize,
+} from '@/lib/documents/utils/group-types'
 
 export function EditorGroupsLayout({
   activeGroupId,
   node,
   renderGroup,
+  onResize,
 }: {
   readonly activeGroupId: GroupId
   readonly node: GroupNode
+  readonly onResize: (input: GroupResize) => void
   readonly renderGroup: (group: EditorGroup, active: boolean) => ReactNode
 }) {
-  const commands = useEditorCommands()
   if (node.kind === 'group') return renderGroup(node, node.id === activeGroupId)
 
   const childIds = node.children.map(({ node: child }) => child.id)
@@ -31,7 +36,7 @@ export function EditorGroupsLayout({
       orientation={node.axis}
       onLayoutChanged={(sizes, meta) => {
         if (!meta.isUserInteraction) return
-        void commands.resizeEditorSplit({
+        onResize({
           splitId: node.id,
           children: childIds.map((id) => ({ id, size: sizes[id] ?? 0 })),
         })
@@ -52,6 +57,7 @@ export function EditorGroupsLayout({
                 activeGroupId={activeGroupId}
                 node={child}
                 renderGroup={renderGroup}
+                onResize={onResize}
               />
             </ResizablePanel>
           </Fragment>

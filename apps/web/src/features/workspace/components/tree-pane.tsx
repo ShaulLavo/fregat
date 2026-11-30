@@ -26,7 +26,7 @@ import { useEditorCommands } from '@/features/editor/hooks/use-editor-commands'
 import {
   selectedTabContentForRoot,
   useEditorWorkspaceState,
-} from '@/features/editor/state/workspace-state'
+} from '@/lib/workbench-layout/workspace-store'
 import type { TreeGitStatusEntry } from '@/features/git/utils/status-entries-for-tree'
 import { DeleteEntryDialog } from '@/features/workspace/components/delete-entry-dialog'
 import { TreeRowMenu } from '@/features/workspace/components/row-menu'

@@ -10,7 +10,7 @@ import {
 import { cn } from '@workspace/ui/lib/utils'
 import { RenderErrorBoundary } from '@workspace/ui/patterns/render-error-boundary'
 
-import type { EditorTabConflictMap } from '@/features/workspace/utils/tab-types'
+import type { EditorTabConflictMap } from '@/lib/workbench-layout/tab-types'
 import { ChatStage } from '@/features/chat-mode/components/chat-stage'
 import { SessionRail } from '@/features/chat-mode/components/session-rail'
 import { ToolPane } from '@/features/chat-mode/components/tool-pane'
@@ -22,10 +22,10 @@ import {
   TOOL_PANE_MAX_SIZE,
   TOOL_PANE_MIN_SIZE,
   chatModeToolTabLabel,
-  type ChatModePanels,
 } from '@/features/chat-mode/utils/panels'
+import type { ChatModePanels } from '@/lib/workbench-layout/chat-panels'
 
-import type { WorkbenchPanels } from '@/features/workbench/utils/panels'
+import type { WorkbenchPanels } from '@/lib/workbench-layout/panels'
 
 export function ChatModeLayout({
   conflicts,

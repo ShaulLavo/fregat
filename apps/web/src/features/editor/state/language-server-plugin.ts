@@ -23,7 +23,6 @@ import { createLanguageServerSetPlugin } from '@singapore-editor/lsp-plugin/webs
 import {
   fileUriForPath,
   errorMessage,
-  LSP_FEATURE_IDS,
   LSP_SEMANTIC_TOKENS_REFRESH,
   type LspFeatureId,
   type LspMatch,
@@ -47,17 +46,12 @@ import { environmentClientFor } from '@/lib/client'
 import { environmentActivitySignal } from '@/lib/environments/state/activity'
 import { markerStore } from '@/lib/markers/store'
 import { log } from '@/lib/client-logging'
-import type { LanguageServerDocument } from '@/lib/language-server-document'
+import type {
+  LanguageServerDocument,
+  LanguageServerDocumentTarget,
+} from '@/lib/language-server-document'
 
-export type LanguageServerMatch = LspMatch
-
-export type LanguageServerDocumentTarget = {
-  readonly matchPath: string
-  readonly disabledFeatures?: readonly LspFeatureId[]
-  readonly sharedNotificationsByServer?: Readonly<
-    Record<string, readonly { method: string; params: unknown }[]>
-  >
-}
+type LanguageServerMatch = LspMatch
 
 type MatchedLanguageServerPluginOptions = {
   document: LanguageServerDocument | null
@@ -440,39 +434,6 @@ function languageServerRoute(rootPath: string, matchPath: string, serverId: stri
   url.searchParams.set('path', matchPath)
   url.searchParams.set('server', serverId)
   return url
-}
-
-export function languageServerMatches(value: unknown): readonly LanguageServerMatch[] {
-  if (!Array.isArray(value)) return []
-  return value.flatMap((item) => {
-    const match = languageServerMatch(item)
-    return match ? [match] : []
-  })
-}
-
-function languageServerMatch(value: unknown): LanguageServerMatch | null {
-  if (!value || typeof value !== 'object') return null
-
-  const match = value as Record<string, unknown>
-  if (typeof match.root !== 'string') return null
-  if (typeof match.serverId !== 'string') return null
-  const features = languageServerFeatures(match.features)
-  if (!features) return null
-
-  return { root: match.root, serverId: match.serverId, features }
-}
-
-function languageServerFeatures(value: unknown): LanguageServerMatch['features'] | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
-
-  const features: Partial<Record<LspFeatureId, number>> = {}
-  for (const [feature, rank] of Object.entries(value)) {
-    if (!LSP_FEATURE_IDS.includes(feature as LspFeatureId)) return null
-    if (typeof rank !== 'number' || !Number.isInteger(rank) || rank < 0) return null
-    features[feature as LspFeatureId] = rank
-  }
-
-  return features
 }
 
 function relayStatus(

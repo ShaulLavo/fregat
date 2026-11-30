@@ -7,7 +7,7 @@ import {
   DialogTitle,
 } from '@workspace/ui/components/dialog'
 import { useEditorUiState } from '@/features/editor/state/ui-state'
-import { useEditorWorkspaceState } from '@/features/editor/state/workspace-state'
+import { useEditorWorkspaceState } from '@/lib/workbench-layout/workspace-store'
 import { useEditorGroupActions } from '@/features/editor/hooks/use-editor-group-actions'
 import { allEditorGroups, groupForTab } from '@/lib/documents/utils/groups'
 import { tabLabel } from '@/lib/documents/utils/labels'

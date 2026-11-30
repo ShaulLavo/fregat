@@ -10,7 +10,7 @@ import {
   allEditorTabs,
   groupById,
 } from '@/lib/documents/utils/groups'
-import { editorTabRecordsForWorkbenchPanels } from '@/features/workbench/utils/panels'
+import { editorTabRecordsForWorkbenchPanels } from '@/lib/workbench-layout/panels'
 import { filesystemPath, tabId as testTabId } from '@/lib/documents/utils/identity'
 import { testDocumentKey, testTabContents } from '../../../../test/factories/document-targets'
 import { mkdir, rm } from 'node:fs/promises'

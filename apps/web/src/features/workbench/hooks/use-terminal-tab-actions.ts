@@ -1,5 +1,5 @@
 import { readTerminalNamespace } from '@/lib/terminal-namespace'
-import { useEditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
+import { useEditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import { clientForQueryClient, originForQueryClient } from '@/lib/environments/state/query-clients'
 import { useQueryClient } from '@tanstack/react-query'
 import { killTerminalTab } from '@/features/workbench/state/kill-terminal-tab'
@@ -11,7 +11,7 @@ import {
   setTerminalTabProcessInWorkbenchPanels,
   setTerminalTabShellTitleInWorkbenchPanels,
   type WorkbenchPanels,
-} from '@/features/workbench/utils/panels'
+} from '@/lib/workbench-layout/panels'
 import { useFocusService } from '@/lib/focus/hooks/use-service'
 import { focusTargetById } from '@/lib/focus/state/service'
 

@@ -23,16 +23,17 @@ import {
   type EditorDocumentStoreApi,
 } from '@/features/editor/state/document-state'
 import { createEditorUiStore } from '@/features/editor/state/ui-state'
-import type { WorkspaceMutationReporter } from '@/features/editor/state/workspace-edit-service'
+import type { WorkspaceMutationReporter } from '@/lib/workspace-edits/utils/types'
 import {
   createEditorWorkspaceStore,
   type EditorWorkspaceStoreApi,
-} from '@/features/editor/state/workspace-state'
+} from '@/lib/workbench-layout/workspace-store'
 import { DEFAULT_DIFF_VIEW_MODE } from '@/features/editor/utils/diff-view-mode'
 import { createSearchBufferStore } from '@/features/search/state/buffer-state'
 import type { SettingsSubmission } from '@workspace/client-core/settings/intent-store'
-import { createDefaultWorkbenchLayout } from '@/features/workbench/utils/layout'
-import { emptyWorkspaceSlice, type CachedWorkspaceState } from '@/features/workspace/state/cache'
+import { createDefaultWorkbenchLayout } from '@/lib/workbench-layout/layout'
+import { emptyWorkspaceSlice } from '@/lib/workbench-layout/workspace'
+import type { CachedWorkspaceState } from '@/features/workspace/state/cache'
 import { defaultPlatformKeyBindings } from '@/keymap/default-bindings'
 import { displayPlatformKeyBindings } from '@/keymap/active-bindings'
 import { KeyBindingsContext } from '@/keymap/providers/bindings-context'

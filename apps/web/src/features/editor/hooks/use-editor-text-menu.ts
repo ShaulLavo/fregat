@@ -1,9 +1,10 @@
+import { use } from 'react'
+import { EditorSpellingSettingsContext } from '@/features/editor/state/spelling-settings-context'
 import type { Editor } from '@singapore-editor/core/editor'
 import { EDITOR_SPELLCHECK_FEATURE } from '@singapore-editor/spellcheck'
 import { useQuery } from '@tanstack/react-query'
 
-import { useSettingsActions } from '@/features/settings/hooks/use-settings-actions'
-import { useEditorWorkspaceState } from '@/features/editor/state/workspace-state'
+import { useEditorWorkspaceState } from '@/lib/workbench-layout/workspace-store'
 import { spellingMenuSection } from '@/features/editor/utils/spelling-menu'
 import { spellingSuggestionsQueryOptions } from '@/features/editor/utils/spelling-query'
 import { editorTextMenu } from '@/features/editor/utils/text-menu'
@@ -19,7 +20,7 @@ export function useEditorTextMenu(editor: Editor | null, offset: number | null) 
   const issue = spelling && offset !== null ? spelling.issueAt(offset) : null
   const suggestions = useQuery(spellingSuggestionsQueryOptions(spelling, issue))
   const hasWorkspace = useEditorWorkspaceState((state) => state.rootFolder !== null)
-  const { setSpellingWord } = useSettingsActions()
+  const accept = use(EditorSpellingSettingsContext)
 
   if (!spelling || !issue) return editorTextMenu(null, markdown)
   return editorTextMenu(
@@ -28,7 +29,7 @@ export function useEditorTextMenu(editor: Editor | null, offset: number | null) 
       suggestions: suggestions.data ?? null,
       hasWorkspace,
       replace: (word) => spelling.replace(issue.start, word),
-      accept: (target) => setSpellingWord(issue.word, true, target),
+      accept: accept && ((target) => accept(issue.word, target)),
     }),
     markdown,
   )

@@ -14,7 +14,7 @@ import { activeTabDocument, sameTabContent } from '@/lib/documents/utils/tabs'
 import {
   activeEditorContentForWorkbenchPanels,
   activeEditorTabForWorkbenchPanels,
-} from '@/features/workbench/utils/panels'
+} from '@/lib/workbench-layout/panels'
 import type {
   PlatformCommandTarget,
   WorkspaceCommandHandlerContext,

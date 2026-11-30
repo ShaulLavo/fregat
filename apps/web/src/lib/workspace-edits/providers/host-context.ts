@@ -1,3 +1,5 @@
+import { requireContext } from '@/lib/require-context'
+import type { WorkspaceEditRoot } from '@/lib/workspace-edits/utils/types'
 import { LanguageServerDocumentSyncController } from '@singapore-editor/lsp-plugin/document-sync-controller'
 import type { ApplyWorkspaceEditResult, OnApplyWorkspaceEdit } from '@singapore-editor/lsp-plugin'
 import { createContext, use } from 'react'
@@ -10,7 +12,13 @@ const unsupportedWorkspaceEditResult: ApplyWorkspaceEditResult = {
 
 const rejectWorkspaceEdit: OnApplyWorkspaceEdit = async () => unsupportedWorkspaceEditResult
 
+type WorkspaceFileOperationOwner = {
+  readonly getRoot: () => WorkspaceEditRoot | null
+  readonly issueWriteId: () => string
+}
+
 export type WorkspaceEditHost = {
+  readonly fileOperationOwner?: WorkspaceFileOperationOwner
   readonly documentSyncController: LanguageServerDocumentSyncController
   readonly isOwnEvent: (writeId: string) => boolean
   readonly onApplyWorkspaceEdit: OnApplyWorkspaceEdit
@@ -34,4 +42,10 @@ export function useWorkspaceEditEventClassifier(): WorkspaceEditHost['isOwnEvent
 
 export function useWorkspaceDocumentSyncController(): LanguageServerDocumentSyncController {
   return use(WorkspaceEditHostContext).documentSyncController
+}
+
+export function useWorkspaceFileOperationOwner(): WorkspaceFileOperationOwner {
+  const owner = use(WorkspaceEditHostContext).fileOperationOwner
+  requireContext(owner, 'Workspace file operations need a document owner.')
+  return owner
 }

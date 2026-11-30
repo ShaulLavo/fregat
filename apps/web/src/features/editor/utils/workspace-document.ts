@@ -2,12 +2,12 @@ import {
   editorHistoryForClosedContent,
   editorHistoryForRenamedFile,
 } from '@/features/editor/utils/tab-history'
-import type { CachedWorkspaceSlice } from '@/features/workspace/state/cache'
+import type { CachedWorkspaceSlice } from '@/lib/workbench-layout/workspace'
 import {
   closeEditorContentInWorkbenchPanels,
   editorTabRecordsForWorkbenchPanels,
   renameEditorFileInWorkbenchPanels,
-} from '@/features/workbench/utils/panels'
+} from '@/lib/workbench-layout/panels'
 import { documentTab, rekeyTabFile, sameTabContent } from '@/lib/documents/utils/tabs'
 import { fileDocument, fileResource } from '@/lib/documents/utils/identity'
 import type {

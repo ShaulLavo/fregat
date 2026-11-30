@@ -38,18 +38,18 @@ import {
   type WorkspaceMutationTransition,
   type WorkspaceMutationTransport,
 } from '@/features/editor/state/file-sync-service'
-import {
-  WorkspaceEditService,
-  type WorkspaceEditOperationEventPort,
-  type WorkspaceEditPathInspection,
-  type WorkspaceEditRoot,
-  type WorkspaceEditServicePhase,
-} from '@/features/editor/state/workspace-edit-service'
+import { WorkspaceEditService } from '@/features/editor/state/workspace-edit-service'
+import type {
+  WorkspaceEditOperationEventPort,
+  WorkspaceEditPathInspection,
+  WorkspaceEditServicePhase,
+} from '@/features/editor/state/workspace-edit-types'
+import type { WorkspaceEditRoot } from '@/lib/workspace-edits/utils/types'
 import { createClientInvariantError } from '@/lib/structured-errors'
 import { filesystemResource } from '@/lib/documents/utils/capabilities'
 import { fileSystemKeys } from '@/lib/query-keys'
 import type { TreeModel } from '@/lib/tree-model'
-import type { DocumentRef } from '@/lib/documents/utils/types'
+import type { DocumentRef, FilesystemPath } from '@/lib/documents/utils/types'
 import type { FileResult, TreeEntry } from '@/lib/file-system-types'
 import { expect, test } from '../../../../test/fixtures'
 
@@ -1269,7 +1269,7 @@ test.describe('WorkspaceEditService', () => {
     groups[3]!.affectedPaths = ['/chain/c', '/chain/d']
     const staleTarget = groups[3]!.receipts.keys().next().value
     if (!staleTarget) throw new RangeError('expected history target')
-    staleTarget.currentPath = '/repo/missing-history-target.ts'
+    groups[3]!.paths.set(staleTarget, filesystemPath('/repo/missing-history-target.ts'))
 
     await expect(harness.service.undo()).resolves.toBe(false)
 
@@ -1505,7 +1505,8 @@ class CapturedWorkspaceOperationEvent implements WorkspaceEditOperationEventPort
 
 type MutableTestHistoryGroup = {
   affectedPaths: readonly string[]
-  readonly receipts: Map<{ currentPath: string }, unknown>
+  readonly paths: Map<object, FilesystemPath>
+  readonly receipts: ReadonlyMap<object, unknown>
 }
 
 function mutableUndoGroups(service: WorkspaceEditService): MutableTestHistoryGroup[] {

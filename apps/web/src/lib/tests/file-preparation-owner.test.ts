@@ -6,7 +6,7 @@ import { filesystemPath, tabId } from '@/lib/documents/utils/identity'
 import { registerEnvironmentQueryClient } from '@/lib/environments/state/query-clients'
 import { ensureFileSnapshotQuery, fileSnapshotQueryOptions } from '@/lib/file-snapshot-query-cache'
 import { fileSnapshotPathFromQueryKey } from '@/lib/file-snapshot-cache-policy'
-import { createPlatformFileOpenPreparer } from '@/features/editor/utils/prepared-document'
+import { createPlatformFileOpenPreparer } from '@/features/editor/state/prepared-document'
 import { expect, test } from '../../../test/fixtures'
 import { createGatedMutationClient } from '../../../test/factories/gated-mutation-client'
 import {

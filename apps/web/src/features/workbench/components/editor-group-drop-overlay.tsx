@@ -1,7 +1,7 @@
 import { useDroppable } from '@dnd-kit/core'
 import { use } from 'react'
 import type { GroupId } from '@/lib/documents/utils/group-types'
-import { EditorDragContext } from '@/features/workbench/providers/editor-drag-context'
+import { EditorDragContext } from '@/features/workbench/state/editor-drag-context'
 import { dropLabel } from '@/features/workbench/utils/editor-drag'
 import { cn } from '@workspace/ui/lib/utils'
 import { Badge } from '@workspace/ui/components/badge'

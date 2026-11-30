@@ -16,7 +16,7 @@ import { GitBranchIcon, GitDiffIcon } from '@phosphor-icons/react'
 import { History } from '@/features/git/components/history'
 import { useNavigation } from '@/hooks/use-navigation'
 
-import { useEditorWorkspaceState } from '@/features/editor/state/workspace-state'
+import { useEditorWorkspaceState } from '@/lib/workbench-layout/workspace-store'
 import { clientErrorMessage } from '@/lib/client-error-taxonomy'
 import { useStatusDisplay } from '@/features/git/hooks/use-status-display'
 

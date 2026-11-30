@@ -1,5 +1,5 @@
 import { use } from 'react'
-import { EditorDragContext } from '@/features/workbench/providers/editor-drag-context'
+import { EditorDragContext } from '@/features/workbench/state/editor-drag-context'
 import type { GroupId } from '@/lib/documents/utils/group-types'
 import type { TabId } from '@/lib/documents/utils/types'
 

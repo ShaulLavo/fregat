@@ -13,12 +13,13 @@ import {
   type PointerEvent,
 } from 'react'
 
-import { editorSyntaxProvider } from '@/features/editor/state/syntax-highlighting'
-import { createPlatformSearchResultEditorLoggingPlugin } from '@/features/editor/utils/plugins'
+import { highlightingService } from '@/lib/highlighting/state/service'
+import { searchResultSyntaxCache } from '@/features/search/state/result-syntax-cache'
+import { searchResultEditorLoggingPlugin } from '@/features/search/state/result-editor-logging'
 import { useSearchResultActions } from '@/features/search/hooks/use-result-actions'
 import { SearchResultFileLineActions } from '@/features/search/components/result-file-line-actions'
 import { SearchResultSourceLineGutter } from '@/features/search/components/result-source-line-gutter'
-import { createSearchResultSyntaxHighlightingPlugin } from '@/features/search/utils/result-syntax-plugin'
+import { createSearchResultSyntaxHighlightingPlugin } from '@/features/search/state/result-syntax-plugin'
 import {
   EXCERPT_EDITOR_FONT_SIZE,
   EXCERPT_EDITOR_LINE_HEIGHT,
@@ -94,7 +95,11 @@ export const SearchResultFileEditor = memo(
     const rangeDecorations = parked
       ? []
       : searchResultFileRangeDecorations(visibleDocument, activeResultId)
-    const syntaxPlugins = [createSearchResultSyntaxHighlightingPlugin(editorSyntaxProvider())]
+    const syntaxPlugins = [
+      createSearchResultSyntaxHighlightingPlugin(
+        searchResultSyntaxCache(highlightingService().syntaxProvider()),
+      ),
+    ]
     const plugins = createFileResultEditorPlugins(syntaxPlugins)
     const editorStyle = searchResultFileEditorStyle(visibleDocument)
     const controller = useEditor({
@@ -263,5 +268,5 @@ export const SearchResultFileEditor = memo(
 )
 
 function createFileResultEditorPlugins(syntaxPlugins: readonly EditorPlugin[]) {
-  return syntaxPlugins.concat([createPlatformSearchResultEditorLoggingPlugin()])
+  return syntaxPlugins.concat([searchResultEditorLoggingPlugin])
 }

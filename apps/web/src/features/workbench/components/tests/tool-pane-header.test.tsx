@@ -1,3 +1,4 @@
+import { emptyWorkspaceState } from '@/features/workspace/state/cache'
 import { fireEvent, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
@@ -7,7 +8,7 @@ import { chatModeToolTabLabel } from '@/features/chat-mode/utils/panels'
 import {
   createEditorWorkspaceStore,
   EditorWorkspaceStateContext,
-} from '@/features/editor/state/workspace-state'
+} from '@/lib/workbench-layout/workspace-store'
 import { expect, test } from '../../../../../test/fixtures'
 import { renderWithProviders } from '../../../../../test/render'
 
@@ -15,7 +16,7 @@ test.each(['files', 'git', 'logs', 'problems', 'search', 'terminal'] as const)(
   'uses the chat rail label in the %s tool header',
   (tab) => {
     renderWithProviders(
-      <EditorWorkspaceStateContext value={createEditorWorkspaceStore()}>
+      <EditorWorkspaceStateContext value={createEditorWorkspaceStore(emptyWorkspaceState())}>
         <ToolPaneHeader tab={tab} />
       </EditorWorkspaceStateContext>,
     )
@@ -37,7 +38,7 @@ function hostWithHide(onHide: () => void): PaneHost {
 test('a header inside a pane host offers Hide for that host', async () => {
   let hidden = 0
   renderWithProviders(
-    <EditorWorkspaceStateContext value={createEditorWorkspaceStore()}>
+    <EditorWorkspaceStateContext value={createEditorWorkspaceStore(emptyWorkspaceState())}>
       <PaneHostContext value={hostWithHide(() => (hidden += 1))}>
         <ToolPaneHeader tab='terminal' />
       </PaneHostContext>
@@ -52,7 +53,7 @@ test('a header inside a pane host offers Hide for that host', async () => {
 
 test('a header outside every host has no pane menu', () => {
   renderWithProviders(
-    <EditorWorkspaceStateContext value={createEditorWorkspaceStore()}>
+    <EditorWorkspaceStateContext value={createEditorWorkspaceStore(emptyWorkspaceState())}>
       <ToolPaneHeader tab='terminal' />
     </EditorWorkspaceStateContext>,
   )

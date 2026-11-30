@@ -13,7 +13,7 @@ import {
   settingsJsonDocument,
   tabId,
 } from '@/lib/documents/utils/identity'
-import { EditorWorkspaceStateContext } from '@/features/editor/state/workspace-state'
+import { EditorWorkspaceStateContext } from '@/lib/workbench-layout/workspace-store'
 import { FocusService } from '@/lib/focus/state/service'
 import { expect, test } from '../../../../test/fixtures'
 import { createTestQueryClient } from '../../../../test/providers'

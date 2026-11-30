@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-import { MountedEditorContext } from '@/features/editor/providers/mounted-editor-context'
+import { MountedEditorContext } from '@/features/editor/state/mounted-editor-context'
 import type { MountedEditorRegistry } from '@/features/editor/state/mounted-editor-registry'
 
 export function MountedEditorProvider({

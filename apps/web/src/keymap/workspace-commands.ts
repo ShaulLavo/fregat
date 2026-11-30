@@ -112,7 +112,7 @@ import {
   type TerminalTabDirection,
   type WorkbenchPanels,
   type WorkbenchSidebarTab,
-} from '@/features/workbench/utils/panels'
+} from '@/lib/workbench-layout/panels'
 import { killTerminalTab } from '@/features/workbench/state/kill-terminal-tab'
 import { fetchFile } from '@/lib/file-server'
 import { setFileSnapshotQueryData } from '@/lib/file-snapshot-query-cache'

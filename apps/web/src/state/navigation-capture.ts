@@ -29,11 +29,11 @@ import {
   createDefaultWorkbenchPanels,
   activeEditorTabForWorkbenchPanels,
   editorOpenContentsForWorkbenchPanels,
-} from '@/features/workbench/utils/panels'
+} from '@/lib/workbench-layout/panels'
 import { readSettingsCategory } from '@/features/settings/state/category-store'
 import { settingsCategorySlug } from '@/features/address/utils/settings-category'
 import type { EditorUiStoreApi } from '@/features/editor/state/ui-state'
-import type { EditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
+import type { EditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import type { ApplicationRuntime } from '@/state/application-runtime'
 import { documentTokenForContent } from '@/features/address/utils/document-token'
 import type { Address } from '@workspace/client-core/address/grammar'

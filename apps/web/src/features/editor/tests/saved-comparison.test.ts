@@ -210,8 +210,8 @@ test('prepares independent tab interests before publication and releases each wi
     saved: fixture.saved,
     signal: new AbortController().signal,
   }
-  const first = fixture.service.prepareSavedComparisonTab(tabId('first'), request)
-  const second = fixture.service.prepareSavedComparisonTab(tabId('second'), {
+  const first = fixture.service.comparisons.prepareSavedComparisonTab(tabId('first'), request)
+  const second = fixture.service.comparisons.prepareSavedComparisonTab(tabId('second'), {
     ...request,
     signal: new AbortController().signal,
   })
@@ -346,7 +346,7 @@ test('destination comparison pins the clean renamed buffer and keeps Undo and ta
   const source = fixture.acquire()
   const to = filesystemPath('repo/renamed.ts')
   const saved = await fixture.readSavedFile(to, 'export const destination = 9\n')
-  const destination = fixture.service.acquireSavedComparison({
+  const destination = fixture.service.comparisons.acquireSavedComparison({
     scope: fixture.scope,
     saved,
     signal: new AbortController().signal,

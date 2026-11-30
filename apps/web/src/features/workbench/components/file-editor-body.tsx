@@ -26,7 +26,7 @@ import { useEditorColorTheme } from '@/lib/editor-theme/hooks/use-editor-color-t
 import { Spinner } from '@workspace/ui/components/spinner'
 import { cn } from '@workspace/ui/lib/utils'
 import { LanguageServerReferencesPane } from '@/features/editor/components/language-server-references-pane'
-import type { EditorRenderDocument } from '@/features/editor/utils/render-document'
+import type { EditorRenderDocument } from '@/lib/editor-documents/render-document'
 import { DiffView } from '@/features/git/components/diff-view'
 import { useEditorSurfaceActions } from '@/features/workbench/hooks/use-editor-surface-actions'
 import { useEditorVisibleSnapshot } from '@/features/workbench/hooks/use-editor-visible-snapshot'

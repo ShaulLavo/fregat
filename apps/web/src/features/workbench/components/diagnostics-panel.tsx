@@ -8,7 +8,7 @@ import { useEditorLanguageServerStatus } from '@/features/editor/hooks/use-edito
 import { useEditorCommands } from '@/features/editor/hooks/use-editor-commands'
 import { createEditorLanguageServerStatusSource } from '@/features/editor/state/language-server-status-source'
 import { useEditorUiState, useEditorUiStoreApi } from '@/features/editor/state/ui-state'
-import { useEditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
+import { useEditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import { activeEditorTab } from '@/lib/documents/utils/groups'
 import { useMarkerResources } from '@/hooks/use-markers'
 import { DiagnosticsLoading } from '@/features/workbench/components/diagnostics-loading'

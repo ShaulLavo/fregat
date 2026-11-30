@@ -1,8 +1,8 @@
 import type { LanguageServerDefinitionTarget } from '@singapore-editor/lsp-plugin/websocket'
 import type { DocumentKey } from '@/lib/documents/utils/types'
 import type { LiveEditorDocument } from '@/features/editor/state/document-state'
-import { textSnapshotLineRange } from '@/features/editor/utils/text-snapshot'
-import { compareSearchPaths } from '@/features/search/utils/sort'
+import { textSnapshotLineRange } from '@/lib/editor-documents/text-snapshot'
+import { compareFilePaths } from '@/lib/file-path-order'
 import { basename, parentPath, toTreePath } from '@/lib/path-formatters'
 
 export type ReferenceGroup = {
@@ -24,7 +24,7 @@ export function referenceGroups(
   }
 
   return Array.from(byPath.entries())
-    .sort(([left], [right]) => compareSearchPaths(left, right))
+    .sort(([left], [right]) => compareFilePaths(left, right))
     .map(([path, pathTargets]) => ({
       name: basename(path),
       path,

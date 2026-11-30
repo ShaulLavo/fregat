@@ -10,18 +10,18 @@ import { createClientError } from '@workspace/client-core/errors'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
 import type { WorkspaceEditPrepareRequest } from '@/lib/file-system-types'
 import { log } from '@/lib/client-logging'
-import type { FileSyncService } from '@/features/editor/state/file-sync-service'
+import type { WorkspaceEditPersistencePort } from '@/features/editor/state/workspace-edit-types'
 import type {
   DocumentMove,
   FileOperationDocuments,
   FileOperationLeg,
   WorkspaceEditRoot,
-} from '@/features/editor/state/workspace-edit-service'
+} from '@/lib/workspace-edits/utils/types'
 import {
   workspaceDocumentPath,
   workspaceEditRelativePath,
   workspaceEditRequestPath,
-} from '@/features/editor/utils/workspace-edit-paths'
+} from '@/lib/workspace-edits/utils/paths'
 import {
   secureOperationId,
   workspaceEditPrepareBody,
@@ -31,7 +31,7 @@ type FileOperationPorts = {
   /** This window moves its documents itself, so its own events must not move them again. */
   readonly claimEvents: (writeId: string) => void
   readonly documents: FileOperationDocuments
-  readonly fileSync: FileSyncService
+  readonly fileSync: WorkspaceEditPersistencePort
   readonly root: WorkspaceEditRoot
 }
 
@@ -105,7 +105,7 @@ export function fileOperationHistoryLegs(
 }
 
 async function commitPrepared(
-  fileSync: FileSyncService,
+  fileSync: WorkspaceEditPersistencePort,
   prepared: WorkspaceEditResult,
   label: string,
 ): Promise<WorkspaceEditResult> {
@@ -146,7 +146,10 @@ async function landLocally(
 }
 
 /** Puts a half-done transition back where it started; the server keeps a partial one for recovery. */
-async function settleAbandoned(fileSync: FileSyncService, operationId: string): Promise<void> {
+async function settleAbandoned(
+  fileSync: WorkspaceEditPersistencePort,
+  operationId: string,
+): Promise<void> {
   try {
     const status = await fileSync.statusWorkspaceMutation(operationId)
     if (!status.found) return

@@ -1,4 +1,4 @@
-import { createDefaultWorkbenchPanels } from '@/features/workbench/utils/panels'
+import { createDefaultWorkbenchPanels } from '@/lib/workbench-layout/panels'
 import { activeEditorGroup } from '@/lib/documents/utils/groups'
 import { tabId } from '@/lib/documents/utils/identity'
 import { FocusService } from '@/lib/focus/state/service'

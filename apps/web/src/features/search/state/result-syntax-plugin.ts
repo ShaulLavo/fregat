@@ -15,9 +15,8 @@ import {
   type DocumentRead,
 } from '@singapore-editor/core/editor'
 
-import { SEARCH_RESULT_FILE_DOCUMENT_ID_PREFIX } from '@/features/search/utils/result-editor'
+import { SEARCH_RESULT_FILE_DOCUMENT_ID_PREFIX } from '@/features/search/utils/result-editor-constants'
 import {
-  searchResultSyntaxCache,
   type SearchResultSyntaxCache,
   type SearchResultSyntaxLease,
 } from '@/features/search/state/result-syntax-cache'
@@ -29,19 +28,17 @@ type SearchResultSyntaxLine = {
 }
 
 export function createSearchResultSyntaxHighlightingPlugin(
-  syntaxProvider: EditorSyntaxProvider,
+  cache: SearchResultSyntaxCache,
 ): EditorPlugin {
   return {
     name: 'platform.search-result-syntax',
-    activate: (context) =>
-      context.registerSyntaxProvider(createSearchResultSyntaxProvider(syntaxProvider)),
+    activate: (context) => context.registerSyntaxProvider(createSearchResultSyntaxProvider(cache)),
   }
 }
 
 export function createSearchResultSyntaxProvider(
-  syntaxProvider: EditorSyntaxProvider,
+  cache: SearchResultSyntaxCache,
 ): EditorSyntaxProvider {
-  const cache = searchResultSyntaxCache(syntaxProvider)
   return {
     operation: createEditorStructuralOperation((options) => {
       if (!searchResultSyntaxSessionOptions(options)) return null

@@ -1,8 +1,8 @@
-import { EMPTY_GIT_FILES } from '@/features/workspace/utils/tab-model'
+import { EMPTY_GIT_FILES } from '@/lib/workbench-layout/tab-model'
 import { ChatModeLayout } from '@/features/chat-mode/components/layout'
 import { ChatModeSessionProvider } from '@/features/chat-mode/providers/session-provider'
 import { useEditorConflictState } from '@/features/editor/state/conflict-state'
-import { useEditorWorkspaceState } from '@/features/editor/state/workspace-state'
+import { useEditorWorkspaceState } from '@/lib/workbench-layout/workspace-store'
 import { useStatus } from '@/features/git/hooks/use-status'
 
 export function ChatModeSurfaceView({ rootPath }: { readonly rootPath: string }) {

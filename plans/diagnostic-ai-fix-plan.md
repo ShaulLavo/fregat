@@ -35,7 +35,7 @@ The paths below are relative to `/work/projects/platform` unless marked as Edito
 | Keyboard diagnostic popup | `apps/web/src/features/editor/components/diagnostic-peek.tsx`; `state/diagnostic-peek-source.ts`                 | Add the action and retain the original diagnostic range and version in the model. Geometry offsets and severity text alone are insufficient. |
 | Problems list             | `apps/web/src/features/workbench/components/diagnostic-list.tsx`                                                 | Add an action per diagnostic outside the existing row button. Preserve list navigation and provide keyboard access to the action.            |
 
-Pass the host callback through `features/editor/hooks/use-lsp-plugin.ts` and `features/editor/utils/language-server-plugin.ts`. Update the linked Editor package declarations and every consumer together. The Editor package owns generic diagnostic actions, while Platform supplies the AI label and behavior.
+Pass the host callback through `features/editor/hooks/use-lsp-plugin.ts` and `features/editor/state/language-server-plugin.ts`. Update the linked Editor package declarations and every consumer together. The Editor package owns generic diagnostic actions, while Platform supplies the AI label and behavior.
 
 Use shared `Button` and loader primitives in React. Keep hover actions reachable by keyboard and pointer without the hover closing during activation. Always offer the action for errors and warnings, including diagnostics without a source, code, related information, or native fix. Hint and information diagnostics can use the same action.
 

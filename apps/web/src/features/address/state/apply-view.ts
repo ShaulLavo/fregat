@@ -28,7 +28,7 @@ import { clientForQueryClient } from '@/lib/environments/state/query-clients'
 import { useEnvironmentsStore } from '@/lib/environments/state/store'
 import { clientErrorDescription, toClientError } from '@/lib/client-error-taxonomy'
 import type { ApplicationRuntime } from '@/state/application-runtime'
-import type { EditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
+import type { EditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import { intentForAddress } from '@/features/address/utils/intent'
 import { toast } from 'sonner'
 

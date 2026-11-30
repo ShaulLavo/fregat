@@ -8,7 +8,7 @@ import { EditorTabPlaceholder } from '@/features/editor/components/tab-placehold
 import { useDiffLanguageContext } from '@/features/editor/hooks/use-diff-language-context'
 import { useSavedComparison } from '@/features/editor/hooks/use-saved-comparison'
 import type { DiffLanguageHost } from '@/features/editor/utils/diff-language-context'
-import { useSelectedFile } from '@/features/workspace/hooks/use-selected-file'
+import { useSelectedFile } from '@/hooks/use-selected-file'
 import { useSettingValue } from '@/hooks/use-setting-value'
 
 export function CompareSavedView({

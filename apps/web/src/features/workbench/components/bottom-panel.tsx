@@ -21,7 +21,7 @@ import {
   workbenchBottomTabLabel,
   type WorkbenchBottomTab,
   type WorkbenchPanels,
-} from '@/features/workbench/utils/panels'
+} from '@/lib/workbench-layout/panels'
 import { cn } from '@workspace/ui/lib/utils'
 
 export function BottomPanel({

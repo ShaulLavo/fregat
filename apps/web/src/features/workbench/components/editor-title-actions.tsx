@@ -1,5 +1,5 @@
 import { ToolbarButton } from '@/components/toolbar-button'
-import type { EditorTabModel } from '@/features/workspace/utils/tab-types'
+import type { EditorTabModel } from '@/lib/workbench-layout/tab-types'
 import { useSettingValue } from '@/hooks/use-setting-value'
 import { editorTitleActions } from '@/keymap/editor-title-actions'
 import { useCommand } from '@/keymap/hooks/use-command'

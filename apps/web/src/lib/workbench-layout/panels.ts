@@ -22,7 +22,7 @@ import type { FilesystemPath, TabContent, TabId } from '@/lib/documents/utils/ty
 import {
   createTerminalTabRecord,
   type TerminalTabRecord,
-} from '@/features/workbench/utils/terminal-tabs'
+} from '@/lib/workbench-layout/terminal-tabs'
 
 export type WorkbenchSidebarTab = 'chat' | 'files' | 'git' | 'logs' | 'search'
 

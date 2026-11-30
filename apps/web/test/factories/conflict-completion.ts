@@ -1,3 +1,4 @@
+import { presentFilesystemConflict } from '@/features/workspace/components/filesystem-conflict-toast'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -36,6 +37,7 @@ export async function createConflictCompletionFixture(server: TestServer) {
     client: transport,
     conflictStore,
     queryClient,
+    presentConflict: presentFilesystemConflict,
     discardLiveEditorDocument: runtime.commands.discardLiveEditorDocument,
     ensureUnsyncedEditorDocument: documents.ensureUnsyncedEditorDocument,
     fetchFile: (target, signal) => fetchFile(target, signal, transport),

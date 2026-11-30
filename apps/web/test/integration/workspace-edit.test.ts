@@ -24,10 +24,8 @@ import {
 import { fileDocumentKey, filesystemPath, tabId } from '@/lib/documents/utils/identity'
 import { createEditorDocumentStore } from '@/features/editor/state/document-state'
 import { FileSyncService } from '@/features/editor/state/file-sync-service'
-import {
-  WorkspaceEditService,
-  type WorkspaceEditServicePhase,
-} from '@/features/editor/state/workspace-edit-service'
+import { WorkspaceEditService } from '@/features/editor/state/workspace-edit-service'
+import type { WorkspaceEditServicePhase } from '@/features/editor/state/workspace-edit-types'
 import { getClient, setClient } from '@/lib/client'
 import { fetchFile, fetchTree, writeFileContent } from '@/lib/file-server'
 import { fileSystemKeys } from '@/lib/query-keys'

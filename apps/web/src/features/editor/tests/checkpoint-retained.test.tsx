@@ -18,8 +18,8 @@ import {
   originForQueryClient,
   registerEnvironmentQueryClient,
 } from '@/lib/environments/state/query-clients'
+import { emptyWorkspaceSlice } from '@/lib/workbench-layout/workspace'
 import {
-  emptyWorkspaceSlice,
   readWorkspaceCache,
   writeRootFolderCache,
   writeWorkspaceSliceCache,

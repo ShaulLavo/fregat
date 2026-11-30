@@ -20,7 +20,8 @@ import {
   type SearchBufferFacts,
 } from '@/features/address/utils/search-params'
 import type { SessionDiffScope } from '@/features/chat/utils/session-diff-scope-storage'
-import { isChatModeToolTab, type ChatModeToolTab } from '@/features/chat-mode/utils/panels'
+import { isChatModeToolTab } from '@/features/chat-mode/utils/panels'
+import type { ChatModeToolTab } from '@/lib/workbench-layout/chat-panels'
 import type { LogsFilterState } from '@workspace/client-core/logs/filters'
 
 export type WorkspaceView = {

@@ -1,6 +1,6 @@
 import { captureFilesystemLocal, type FilesystemLocalCapture } from '@/lib/snapshot-comparison'
 import { retainFilesystemConflict } from '@/features/workspace/state/event-conflict-adapter'
-import { supportsTextFile } from '@/features/editor/state/workspace-document-service'
+import { supportsTextFile } from '@/lib/file-snapshot'
 import { parentFilesystemPath } from '@/lib/path-formatters'
 import type { TextSnapshot } from '@singapore-editor/core/document'
 import { parseMergeConflicts } from '@singapore-editor/core/editor'
@@ -22,8 +22,8 @@ import type {
 import type {
   WorkspaceDocumentTargetStamp,
   WorkspaceDocumentPathReservationRequest,
-} from '@/features/editor/state/workspace-document-service'
-import type { WorkspaceEditRoot } from '@/features/editor/state/workspace-edit-service'
+} from '@/lib/editor-documents/types'
+import type { WorkspaceEditRoot } from '@/lib/workspace-edits/utils/types'
 import { textSnapshotEqualsText } from '@/lib/text-snapshot-equality'
 import { observeClientOperation } from '@/lib/client-logging'
 import type { Client } from '@/lib/client'

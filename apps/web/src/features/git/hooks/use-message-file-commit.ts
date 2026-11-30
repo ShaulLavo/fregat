@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent } from 'react'
 
-import { useEditorWorkspaceState } from '@/features/editor/state/workspace-state'
+import { useEditorWorkspaceState } from '@/lib/workbench-layout/workspace-store'
 import { useGitState } from '@/features/git/state/store'
 import { allEditorTabs } from '@/lib/documents/utils/groups'
 import { documentKey, fileDocumentKey, filesystemPath } from '@/lib/documents/utils/identity'

@@ -1,3 +1,4 @@
+import type { LspMatch as LanguageServerMatch } from '@workspace/contracts'
 import { useQueryClient } from '@tanstack/react-query'
 import { originForQueryClient } from '@/lib/environments/state/query-clients'
 import type { EditorTheme } from '@singapore-editor/core/rendering'
@@ -14,10 +15,7 @@ import { documentUriToFileName } from '@singapore-editor/lsp-plugin/paths'
 
 import { useLanguageServerMatches } from '@/features/editor/hooks/use-language-server-matches'
 import { diffLanguageServerConnectionProvider } from '@/features/editor/state/language-server-connection-pool'
-import {
-  languageServerLaneOptions,
-  type LanguageServerMatch,
-} from '@/features/editor/utils/language-server-plugin'
+import { languageServerLaneOptions } from '@/features/editor/state/language-server-plugin'
 import {
   createDiffLanguagePlugin,
   type DiffAskTarget,

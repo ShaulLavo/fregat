@@ -1,14 +1,15 @@
-import { useNavigation } from '@/hooks/use-navigation'
-import { useEditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
-
 import type { SearchBufferOptionPatch } from '@/features/search/state/buffer-state'
 import { useSearchBufferStoreApi } from '@/features/search/state/buffer-state'
 import type { WorkspaceSearchQueryOptions } from '@/features/search/utils/buffer-query'
 import { useSearchBufferValue } from '@/features/search/hooks/use-buffer-value'
 
-export function useSearchBufferInputs(rootPath: string) {
-  const navigation = useNavigation()
-  const owner = useEditorWorkspaceStoreApi()
+type SearchQueryActions = {
+  readonly setQuery: (query: string) => void
+  readonly setSearchOptions: (options: SearchBufferOptionPatch) => void
+  readonly selectQueryHistory: (direction: 1 | -1) => void
+}
+
+export function useSearchBufferInputs(rootPath: string, actions: SearchQueryActions) {
   const caseSensitive = useSearchBufferValue(rootPath, (snapshot) => snapshot.caseSensitive, false)
   const excludeGlobText = useSearchBufferValue(rootPath, (snapshot) => snapshot.excludeGlobText, '')
   const filtersVisible = useSearchBufferValue(
@@ -42,19 +43,19 @@ export function useSearchBufferInputs(rootPath: string) {
   }
 
   function setQuery(nextQuery: string) {
-    void navigation.setSearchQuery(nextQuery, owner, rootPath)
+    actions.setQuery(nextQuery)
   }
 
   function setSearchOptions(options: SearchBufferOptionPatch) {
-    void navigation.setSearchOptions(options, owner, rootPath)
+    actions.setSearchOptions(options)
   }
 
   function selectNextQuery() {
-    void navigation.selectSearchQueryHistory(1, owner, rootPath)
+    actions.selectQueryHistory(1)
   }
 
   function selectPreviousQuery() {
-    void navigation.selectSearchQueryHistory(-1, owner, rootPath)
+    actions.selectQueryHistory(-1)
   }
 
   function setReplaceText(nextReplaceText: string) {

@@ -16,11 +16,8 @@ import { tabId, workspaceRoot } from '@/lib/documents/utils/identity'
 import { fetchFile } from '@/lib/file-server'
 import { fetchDiff } from '@/lib/git-diff-query'
 import { snapshotDocument } from '@/lib/documents/utils/comparisons'
-import {
-  writeRootFolderCache,
-  writeWorkspaceSliceCache,
-  emptyWorkspaceSlice,
-} from '@/features/workspace/state/cache'
+import { writeRootFolderCache, writeWorkspaceSliceCache } from '@/features/workspace/state/cache'
+import { emptyWorkspaceSlice } from '@/lib/workbench-layout/workspace'
 import { environmentWindowStorage } from '@/lib/environments/state/window-storage'
 import { expect, test } from '../../../../test/fixtures'
 import { renderWithProviders } from '../../../../test/render'

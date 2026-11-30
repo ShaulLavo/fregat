@@ -1,3 +1,4 @@
+import { UnsavedChangesDialog } from '@/features/editor/components/unsaved-changes-dialog'
 import '@workspace/ui/globals.css'
 import { useLayoutEffect, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
@@ -10,7 +11,7 @@ import { useEditorUiStoreApi } from '@/features/editor/state/ui-state'
 import {
   useEditorWorkspaceState,
   useEditorWorkspaceStoreApi,
-} from '@/features/editor/state/workspace-state'
+} from '@/lib/workbench-layout/workspace-store'
 import {
   resetEditorColorThemeStore,
   syncEditorThemeSelection,
@@ -28,7 +29,7 @@ import { RetentionAcceptanceIntent } from './retention-acceptance-intent'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
 import { EditorTabActionsProvider } from '@/features/editor/providers/tab-actions-provider'
 import { useDirtyTabCloseRequest } from '@/features/editor/hooks/use-dirty-tab-close'
-import { EditorGroupsDragProvider } from '@/features/workbench/providers/editor-groups-drag-provider'
+import { EditorGroupsDragProvider } from '@/features/workbench/components/editor-groups-drag-provider'
 
 type AcceptancePrediction = { readonly path: FilesystemPath; readonly slot: string }
 
@@ -120,7 +121,7 @@ function RetentionAcceptanceApp({
   const theme = useEditorColorTheme()
   const interests = useFileOpenIntent()
   const groups = useEditorWorkspaceState((state) => state.workbenchPanels.editorGroups)
-  const { dirtyTabCloseDialog, requestCloseTab, requestCloseTabs } = useDirtyTabCloseRequest()
+  const { closeDialog, requestCloseTab, requestCloseTabs } = useDirtyTabCloseRequest()
   useLayoutEffect(() => {
     capture({ commands, documents, workspace, ui, theme, interests })
     return () => capture(null)
@@ -151,7 +152,7 @@ function RetentionAcceptanceApp({
             ))}
           </div>
         </div>
-        {dirtyTabCloseDialog}
+        <UnsavedChangesDialog {...closeDialog} />
       </EditorGroupsDragProvider>
     </EditorTabActionsProvider>
   )

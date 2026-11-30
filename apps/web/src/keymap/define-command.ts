@@ -13,16 +13,16 @@ import type { Icon } from '@phosphor-icons/react'
 import type { QueryClient } from '@tanstack/react-query'
 
 import type { EditorCommands } from '@/features/editor/state/commands'
-import type { EditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
+import type { EditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import type { EditorUiStoreApi } from '@/features/editor/state/ui-state'
 import type { Theme } from '@/features/settings/providers/theme-context'
 import type { SettingsSubmission } from '@workspace/client-core/settings/intent-store'
-import type { ChatModePanels } from '@/features/chat-mode/utils/panels'
+import type { ChatModePanels } from '@/lib/workbench-layout/chat-panels'
 import type { RequestCloseTab } from '@/features/editor/hooks/use-dirty-tab-close'
 import type { EditorDocumentStoreApi } from '@/features/editor/state/document-state'
 import type { EditorDiffViewMode } from '@/features/editor/utils/diff-view-mode'
 import type { WorkspaceEditService } from '@/features/editor/state/workspace-edit-service'
-import type { WorkbenchPanels } from '@/features/workbench/utils/panels'
+import type { WorkbenchPanels } from '@/lib/workbench-layout/panels'
 import type {
   AsyncCommandStart,
   CommandHandlerContext,

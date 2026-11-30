@@ -1,6 +1,6 @@
 import { expect } from 'vitest'
 import { editorHighlighterProvider } from '@/features/editor/state/syntax-highlighting'
-import { editorPreparedDocumentTags } from '@/features/editor/utils/prepared-document'
+import { editorPreparedDocumentTags } from '@/features/editor/state/prepared-document'
 import { allEditorGroups } from '@/lib/documents/utils/groups'
 import { fileDocumentKey } from '@/lib/documents/utils/identity'
 import type { FilesystemPath, TabId } from '@/lib/documents/utils/types'

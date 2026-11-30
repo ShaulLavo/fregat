@@ -16,7 +16,7 @@ import {
 } from '@singapore-editor/tree-sitter'
 import { TREE_SITTER_LANGUAGE_CONTRIBUTIONS } from '@singapore-editor/tree-sitter-languages/catalog'
 import { resolveEditorShikiThemeRegistration } from '@/features/editor/state/color-theme-store'
-import { createPlatformEditorLoggingPlugin } from '@/features/editor/utils/plugins'
+import { createPlatformEditorLoggingPlugin } from '@/features/editor/state/plugins'
 import { clientLoggingEnabled, initializeClientLogging } from '@/lib/client-logging'
 
 test('parses chat-model.ts through the editor Tree-sitter worker', async () => {

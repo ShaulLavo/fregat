@@ -5,7 +5,7 @@ import { WorkspaceDocumentService } from '@/features/editor/state/workspace-docu
 import {
   createPlatformFileOpenPreparer,
   type EditorPreparedEnvironment,
-} from '@/features/editor/utils/prepared-document'
+} from '@/features/editor/state/prepared-document'
 import { fileDocumentKey } from '@/lib/documents/utils/identity'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
 import type { FileResult } from '@/lib/file-system-types'

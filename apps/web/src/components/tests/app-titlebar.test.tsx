@@ -1,7 +1,7 @@
 import { testWorkspaceAddress } from '../../../test/factories/workspace-address'
 import { testTabContent } from '../../../test/factories/document-targets'
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import { createDefaultWorkbenchLayout } from '@/features/workbench/utils/layout'
+import { createDefaultWorkbenchLayout } from '@/lib/workbench-layout/layout'
 import { act, screen } from '@testing-library/react'
 import { afterEach } from 'vitest'
 
@@ -10,12 +10,12 @@ import { TestEditorStateProvider as EditorStateProvider } from '../../../test/fa
 import {
   createEditorWorkspaceStore,
   EditorWorkspaceStateContext,
-} from '@/features/editor/state/workspace-state'
+} from '@/lib/workbench-layout/workspace-store'
 import { createDefaultChatModePanels } from '@/features/chat-mode/utils/panels'
 import {
   createDefaultWorkbenchPanels,
   openEditorContentInWorkbenchPanels,
-} from '@/features/workbench/utils/panels'
+} from '@/lib/workbench-layout/panels'
 import { NATIVE_WINDOW_DRAG_CLASS } from '@/lib/platform/window-drag'
 import { expect, test } from '../../../test/fixtures'
 import { renderWithProviders } from '../../../test/render'
@@ -145,7 +145,6 @@ function createTitlebarStore() {
       type: 'directory',
       version: '',
     },
-    searchBuffers: {},
     uiMode: 'workbench',
     workbenchLayout: createDefaultWorkbenchLayout(),
     worktreeIdByRootPath: {},

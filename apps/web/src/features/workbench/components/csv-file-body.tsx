@@ -8,7 +8,7 @@ import { useCsvPresentation } from '@/features/workbench/state/csv-presentation'
 import {
   loadCsvPresentationMutationOptions,
   type CsvPresentationModule,
-} from '@/features/workbench/utils/csv-presentation-loader'
+} from '@/features/workbench/components/csv-presentation-loader'
 import { csvPresentationQueryKeys } from '@/features/workbench/utils/query-keys'
 import type { TabId } from '@/lib/documents/utils/types'
 

@@ -71,7 +71,7 @@ import { useEditorCommands } from '@/features/editor/hooks/use-editor-commands'
 import {
   useEditorWorkspaceState,
   useEditorWorkspaceStoreApi,
-} from '@/features/editor/state/workspace-state'
+} from '@/lib/workbench-layout/workspace-store'
 import { useTheme } from '@/features/settings/hooks/use-theme'
 import { useTerminalCommandInboxStore } from '@/features/terminal/state/command-inbox-store'
 import { useWorkspaceTreeState } from '@/features/workspace/hooks/use-tree'

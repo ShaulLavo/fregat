@@ -23,11 +23,11 @@ test('an attached partial source has zero LSP document admission beside a comple
   stubHighlightApi()
   const f = await createSnapshotComparisonFixture(server.root, client)
   const service = new WorkspaceDocumentService(() => undefined, f.scope.environmentId)
-  const full = service.acquireSnapshotComparison({
+  const full = service.comparisons.acquireSnapshotComparison({
     input: f.input,
     signal: new AbortController().signal,
   })
-  const partial = service.acquireSnapshotComparison({
+  const partial = service.comparisons.acquireSnapshotComparison({
     input: snapshotComparisonInput({
       scope: f.scope,
       comparison: f.stagedInput.comparison,
@@ -147,7 +147,10 @@ test('actual binary, unavailable, missing and complete-empty captures keep disti
   const owner = new WorkspaceDocumentService(() => undefined, f.scope.environmentId)
   try {
     for (const input of [emptyInput, binaryInput, missingInput]) {
-      const lease = owner.acquireSnapshotComparison({ input, signal: new AbortController().signal })
+      const lease = owner.comparisons.acquireSnapshotComparison({
+        input,
+        signal: new AbortController().signal,
+      })
       const read = lease.read()
       if (read.kind !== 'ready' || read.input.kind !== 'snapshot')
         throw new RangeError('Actual capture required')

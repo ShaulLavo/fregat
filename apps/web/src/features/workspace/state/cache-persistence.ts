@@ -9,7 +9,7 @@ import type { EditorDocumentStoreApi } from '@/features/editor/state/document-st
 import type {
   EditorWorkspaceStore,
   EditorWorkspaceStoreApi,
-} from '@/features/editor/state/workspace-state'
+} from '@/lib/workbench-layout/workspace-store'
 import {
   cachedSearchBufferState,
   type SearchBufferSnapshot,
@@ -18,8 +18,6 @@ import {
 } from '@/features/search/state/buffer-state'
 import {
   readWorkspaceCheckoutIds,
-  type CachedSearchBufferState,
-  type CachedWorkspaceSlice,
   writeChatModePanelsCache,
   writeRootFolderCache,
   writeSearchBufferCache,
@@ -28,6 +26,8 @@ import {
   writeWorkspaceIndexCache,
   writeWorkspaceSliceCache,
 } from '@/features/workspace/state/cache'
+import type { CachedSearchBufferState } from '@/lib/workspace-search-cache'
+import type { CachedWorkspaceSlice } from '@/lib/workbench-layout/workspace'
 import { addLifecycleFlush } from '@/lib/lifecycle-flush'
 
 const WORKSPACE_CACHE_WRITE_DEBOUNCE_MS = 350

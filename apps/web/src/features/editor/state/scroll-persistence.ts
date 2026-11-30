@@ -1,6 +1,6 @@
 import type { EditorDocumentStoreApi } from '@/features/editor/state/document-state'
-import type { EditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
-import { editorTabRecordsForWorkbenchPanels } from '@/features/workbench/utils/panels'
+import type { EditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
+import { editorTabRecordsForWorkbenchPanels } from '@/lib/workbench-layout/panels'
 import type { EditorViewScrollPosition, ReopenScrollPosition } from '@/lib/documents/utils/types'
 
 export function captureEditorScrollPositions(

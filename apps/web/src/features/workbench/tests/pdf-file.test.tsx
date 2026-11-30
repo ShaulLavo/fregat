@@ -7,7 +7,7 @@ import { createAddressTestRuntime } from '../../../../test/factories/address-run
 import { makePdf } from '../../../../test/factories/pdf'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { fileSystemKeys } from '@/lib/query-keys'
-import { useSelectedFile } from '@/features/workspace/hooks/use-selected-file'
+import { useSelectedFile } from '@/hooks/use-selected-file'
 import { usePdfFileSource } from '@/hooks/use-pdf-file-source'
 
 for (const oversized of [false, true]) {

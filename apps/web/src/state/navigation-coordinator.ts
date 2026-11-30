@@ -33,7 +33,7 @@ import { errorMessage } from '@/lib/error-message'
 import { log } from '@/lib/client-logging'
 import type { ApplicationRuntime } from '@/state/application-runtime'
 import type { WorktreeId } from '@workspace/contracts'
-import type { EditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
+import type { EditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import type { ApplicationRouter } from '@/state/router'
 import { captureAddress } from '@/state/navigation-capture'
 import {

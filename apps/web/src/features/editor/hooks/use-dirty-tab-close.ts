@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useEditorRuntime } from '@/features/editor/hooks/use-runtime'
 import type { EditorSaveService } from '@/features/editor/state/save-service'
 
-import { UnsavedChangesDialog } from '@/features/editor/components/unsaved-changes-dialog'
 import { useWorkspaceMutationAllowed } from '@/features/editor/hooks/use-workspace-mutation-allowed'
 import { documentKey } from '@/lib/documents/utils/identity'
 import { documentSourcePath } from '@/lib/documents/utils/capabilities'
@@ -11,13 +10,13 @@ import type { EditorTabRecord, TabContent, TabId } from '@/lib/documents/utils/t
 import { isDirtyLiveEditorDocument, isSavableEditorDocument } from '@/features/editor/utils/save'
 import { useEditorCommands } from '@/features/editor/hooks/use-editor-commands'
 import { useEditorDocumentStoreApi } from '@/features/editor/state/document-state'
-import { useEditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
+import { useEditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import {
   activeEditorTabForWorkbenchPanels,
   editorContentCountsForWorkbenchPanels,
   editorTabRecordsForWorkbenchPanels,
   type WorkbenchPanels,
-} from '@/features/workbench/utils/panels'
+} from '@/lib/workbench-layout/panels'
 import { clientErrorMessage } from '@/lib/client-error-taxonomy'
 import { useFocusService } from '@/lib/focus/hooks/use-service'
 import {
@@ -266,20 +265,18 @@ export function useDirtyTabCloseRequest() {
   ])
 
   return {
-    dirtyTabCloseDialog: (
-      <UnsavedChangesDialog
-        canSave={canSavePendingContent}
-        error={saveError}
-        open={pendingContent !== null}
-        content={pendingContent}
-        saving={saving}
-        target={pendingClose?.dialogTarget ?? null}
-        onCancel={handleCancel}
-        onDiscard={handleDiscard}
-        onOpenChange={handleOpenChange}
-        onSave={handleSave}
-      />
-    ),
+    closeDialog: {
+      canSave: canSavePendingContent,
+      error: saveError,
+      open: pendingContent !== null,
+      content: pendingContent,
+      saving,
+      target: pendingClose?.dialogTarget ?? null,
+      onCancel: handleCancel,
+      onDiscard: handleDiscard,
+      onOpenChange: handleOpenChange,
+      onSave: handleSave,
+    },
     requestCloseTab,
     requestCloseTabs,
   }

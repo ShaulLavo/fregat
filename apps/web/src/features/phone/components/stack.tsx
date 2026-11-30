@@ -1,5 +1,5 @@
 import { useShellStore } from '@/lib/shell/state/store'
-import { useEditorWorkspaceState } from '@/features/editor/state/workspace-state'
+import { useEditorWorkspaceState } from '@/lib/workbench-layout/workspace-store'
 import { useSessionDiffScope } from '@/features/chat/hooks/use-session-diff-scope'
 import { useSessionCheckoutRefresh } from '@/features/chat-mode/hooks/use-session-checkout-refresh'
 import { useSessionSelectionStore } from '@/features/chat-mode/state/session-selection-store'

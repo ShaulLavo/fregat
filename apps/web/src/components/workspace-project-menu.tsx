@@ -15,7 +15,7 @@ import { originForQueryClient } from '@/lib/environments/state/query-clients'
 import { useCommand } from '@/keymap/hooks/use-command'
 
 import { selectChatProjects, selectCurrentWorktree } from '@workspace/client-core/chat/selectors'
-import { useEditorWorkspaceState } from '@/features/editor/state/workspace-state'
+import { useEditorWorkspaceState } from '@/lib/workbench-layout/workspace-store'
 import { useProjectMenuEntries } from '@/features/workbench/hooks/use-project-menu-entries'
 import { LoadingState } from '@workspace/ui/components/loading-state'
 import { useOpenWorkspaceRoot } from '@/features/workspace/hooks/use-open-root'

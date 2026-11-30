@@ -1,8 +1,9 @@
+import { UnsavedChangesDialog } from '@/features/editor/components/unsaved-changes-dialog'
 import { allEditorTabs } from '@/lib/documents/utils/groups'
 import { Button } from '@workspace/ui/components/button'
 import { useDirtyTabCloseRequest } from '@/features/editor/hooks/use-dirty-tab-close'
 import { useEditorCommands } from '@/features/editor/hooks/use-editor-commands'
-import { useEditorWorkspaceState } from '@/features/editor/state/workspace-state'
+import { useEditorWorkspaceState } from '@/lib/workbench-layout/workspace-store'
 
 export function SettingsLifecycle() {
   const close = useDirtyTabCloseRequest()
@@ -22,7 +23,7 @@ export function SettingsLifecycle() {
         </Button>
       ))}
       <output aria-label='Settings tab count'>{tabs.length}</output>
-      {close.dirtyTabCloseDialog}
+      <UnsavedChangesDialog {...close.closeDialog} />
     </div>
   )
 }

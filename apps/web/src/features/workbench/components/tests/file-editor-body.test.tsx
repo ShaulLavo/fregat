@@ -21,7 +21,7 @@ import { Editor } from '@/features/editor/components/editor'
 import { notifyChangedFilesystemConflict } from '@/features/workspace/state/event-conflict-adapter'
 import { fetchFile } from '@/lib/file-server'
 
-import type { EditorRenderDocument } from '@/features/editor/utils/render-document'
+import type { EditorRenderDocument } from '@/lib/editor-documents/render-document'
 import { TestEditorStateProvider as EditorStateProvider } from '../../../../../test/factories/editor-state-provider'
 import { FileEditorBody } from '@/features/workbench/components/file-editor-body'
 import {

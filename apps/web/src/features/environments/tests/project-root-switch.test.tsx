@@ -7,7 +7,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { join } from 'node:path'
 import { rm } from 'node:fs/promises'
 
-import { useEditorWorkspaceState } from '@/features/editor/state/workspace-state'
+import { useEditorWorkspaceState } from '@/lib/workbench-layout/workspace-store'
 import { useValidateRootFolder } from '@/features/workspace/hooks/use-validate-root-folder'
 import { useActiveProjectStore } from '@/features/workspace/state/active-project'
 import { readWorkspaceCache, writeRootFolderCache } from '@/features/workspace/state/cache'

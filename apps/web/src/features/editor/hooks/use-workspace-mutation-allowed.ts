@@ -1,15 +1,6 @@
-import { emptySubscription } from '@workspace/utils/subscriptions'
-import { useSyncExternalStore } from 'react'
-
-import { useOptionalWorkspaceEditService } from '@/features/editor/providers/workspace-edit-context'
-
-const mutationAllowedWithoutService = () => true
+import { useOptionalWorkspaceEditService } from '@/features/editor/state/workspace-edit-context'
+import { useMutationAdmission } from '@/lib/workspace-edits/providers/file-mutations'
 
 export function useWorkspaceMutationAllowed(): boolean {
-  const service = useOptionalWorkspaceEditService()
-  return useSyncExternalStore(
-    service?.subscribe ?? emptySubscription,
-    service ? service.canMutateWorkspace : mutationAllowedWithoutService,
-    service ? service.canMutateWorkspace : mutationAllowedWithoutService,
-  )
+  return useMutationAdmission(useOptionalWorkspaceEditService())
 }

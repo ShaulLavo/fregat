@@ -1,3 +1,4 @@
+import { sameWorkspaceSearchQuery } from '@/features/search/utils/buffer-query'
 import type { Client } from '@/lib/client'
 import type {
   WorkspaceSearchEvent,
@@ -6,9 +7,8 @@ import type {
 } from '@workspace/contracts'
 
 import {
-  type SearchBufferStoreApi,
+  type SearchBufferStore,
   type SearchBufferSnapshot,
-  sameWorkspaceSearchQuery,
 } from '@/features/search/state/buffer-state'
 import { errorMessage } from '@/lib/error-message'
 import {
@@ -23,6 +23,8 @@ const SEARCH_FIRST_BATCH_DELAY_MS = 0
 const SEARCH_STEADY_BATCH_DELAY_MS = 48
 const SEARCH_FRAME_FALLBACK_MS = 16
 
+type SearchEventSink = Pick<SearchBufferStore, 'appendEvent' | 'appendEvents' | 'failSearch'>
+
 type SearchRunOptions = {
   deferInitialOpenBufferMatches?: boolean
 }
@@ -31,12 +33,12 @@ export async function runSearch(
   provider: SearchProvider,
   query: WorkspaceSearchQuery,
   runId: number,
-  store: SearchBufferStoreApi,
+  sink: SearchEventSink,
   signal: AbortSignal,
   options: SearchRunOptions = {},
 ) {
   const batcher = createFirstPaintSearchEventBatcher(
-    createSearchEventBatcher(runId, store),
+    createSearchEventBatcher(runId, sink),
     options.deferInitialOpenBufferMatches === true,
   )
 
@@ -50,7 +52,7 @@ export async function runSearch(
 
       if (event.type === 'error') {
         batcher.fail()
-        store.getState().appendEvent(runId, event)
+        sink.appendEvent(runId, event)
         continue
       }
 
@@ -61,7 +63,7 @@ export async function runSearch(
     if (isAbortError(error)) return
 
     batcher.fail()
-    store.getState().failSearch(runId, errorMessage(error, 'Search failed.'))
+    sink.failSearch(runId, errorMessage(error, 'Search failed.'))
   } finally {
     batcher.dispose()
   }
@@ -130,7 +132,7 @@ function isOpenBufferMatchEvent(event: WorkspaceSearchEvent) {
   return event.type === 'match' && event.match.source === 'open-buffer'
 }
 
-function createSearchEventBatcher(runId: number, store: SearchBufferStoreApi): SearchEventBatcher {
+function createSearchEventBatcher(runId: number, sink: SearchEventSink): SearchEventBatcher {
   let pending: WorkspaceSearchEvent[] = []
   let delayTimer: ReturnType<typeof setTimeout> | null = null
   let cancelFrame: (() => void) | null = null
@@ -163,7 +165,7 @@ function createSearchEventBatcher(runId: number, store: SearchBufferStoreApi): S
     pending = []
     flushedOnce = true
     clearScheduledFlush()
-    store.getState().appendEvents(runId, events)
+    sink.appendEvents(runId, events)
   }
 
   function scheduleFrameFlush() {

@@ -49,6 +49,10 @@ export const searchReplaceRefresh: Scenario = {
         { times: 1 },
       )
       await selectors.workspaceReplaceAll(page).click()
+      const previewRows = selectors.workspaceEditPreviewRows(page)
+      await previewRows.last().waitFor()
+      for (const row of await previewRows.all()) await row.scrollIntoViewIfNeeded()
+      await step('reviewed-previews')
       await selectors.workspaceEditApplyAll(page).click()
       await selectors.textAnywhere(page, '3 matches replaced.').waitFor()
       await expectDisk(fixture, true)

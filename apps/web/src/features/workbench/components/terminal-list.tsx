@@ -10,7 +10,7 @@ import { TerminalListRow } from '@/features/workbench/components/terminal-list-r
 import { useTabStripSensors } from '@/features/workbench/hooks/use-tab-strip-sensors'
 import { useTerminalTabActions } from '@/features/workbench/hooks/use-terminal-tab-actions'
 import { tabReorderIntent } from '@/features/workbench/utils/tab-dnd'
-import type { TerminalTabRecord } from '@/features/workbench/utils/terminal-tabs'
+import type { TerminalTabRecord } from '@/lib/workbench-layout/terminal-tabs'
 import { log } from '@/lib/client-logging'
 
 const TERMINAL_LIST_DND_MODIFIERS = [restrictToVerticalAxis]

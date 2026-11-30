@@ -34,8 +34,8 @@ Zed targets the focused dock or all visible docks, takes an optional `px` delta 
 
 ## Existing implementation
 
-[apps/web/src/features/workbench/utils/panels.ts](../apps/web/src/features/workbench/utils/panels.ts) models sidebar/bottom visibility and
-active tools; [apps/web/src/features/workbench/utils/layout.ts](../apps/web/src/features/workbench/utils/layout.ts) persists normalized pane sizes.
+[apps/web/src/lib/workbench-layout/panels.ts](../apps/web/src/lib/workbench-layout/panels.ts) models sidebar/bottom visibility and
+active tools; [apps/web/src/lib/workbench-layout/layout.ts](../apps/web/src/lib/workbench-layout/layout.ts) persists normalized pane sizes.
 [packages/client-core/src/chat/rail/project-order.ts](../packages/client-core/src/chat/rail/project-order.ts) supplies project ordering.
 [apps/web/src/keymap/workspace-commands.ts](../apps/web/src/keymap/workspace-commands.ts) already routes sidebar commands by app mode.
 Plan 209 establishes independent session/project-tool columns; the current layout has no

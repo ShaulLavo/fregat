@@ -16,7 +16,7 @@ import type { EditorDocumentAnalysis } from '@singapore-editor/core/editor'
 import { createEditorBufferSession, type EditorTextBuffer } from '@singapore-editor/core/document'
 import { expect, test } from '../../../../test/fixtures'
 import { retentionProvider } from '../../../../test/factories/retention-provider'
-import { createPlatformFileOpenPreparer } from '@/features/editor/utils/prepared-document'
+import { createPlatformFileOpenPreparer } from '@/features/editor/state/prepared-document'
 import { preparationEnvironment } from '../../../../test/factories/file-preparation'
 import { preparedLeaseFor } from '../../../../test/factories/prepared-document'
 import { vi } from 'vitest'
@@ -233,14 +233,14 @@ test('delete rollback restores bookkeeping before a membership callback edits it
   const documents = new WorkspaceDocumentService()
   onTestFinished(() => documents.dispose())
   const before = documents.ensureLiveDocument(file)
-  const projection = documents.prepareDeleteProjection(path)!
-  expect(documents.commitProjection(projection)).toBe(true)
+  const projection = documents.projections.prepareDeleteProjection(path)!
+  expect(documents.projections.commitProjection(projection)).toBe(true)
   const stop = documents.subscribeEditorAnalyses(() => {
     const current = documents.getLiveDocument(before.key)
     if (current) createEditorBufferSession(current.buffer).applyText(' edited')
   })
   onTestFinished(stop)
-  expect(documents.rollbackProjection(projection)).toBe(true)
+  expect(documents.projections.rollbackProjection(projection)).toBe(true)
   const current = documents.getLiveDocument(before.key)!
   expect(current.buffer).toBe(before.buffer)
   expect(current.buffer.materializeFullText()).toBe('const restored = true\n edited')

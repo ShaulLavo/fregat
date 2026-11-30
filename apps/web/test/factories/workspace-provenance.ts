@@ -6,9 +6,9 @@ import { allEditorTabs } from '@/lib/documents/utils/groups'
 import {
   createDefaultWorkbenchPanels,
   openEditorContentInWorkbenchPanels,
-} from '@/features/workbench/utils/panels'
+} from '@/lib/workbench-layout/panels'
+import { emptyWorkspaceSlice } from '@/lib/workbench-layout/workspace'
 import {
-  emptyWorkspaceSlice,
   writeRootFolderCache,
   writeWorkspaceIndexCache,
   writeWorkspaceSliceCache,

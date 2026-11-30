@@ -1,3 +1,4 @@
+import { isPdfFile } from '@/lib/pdf-viewer/format'
 import { pieceTableDocumentText, type DocumentTextSnapshot } from '@singapore-editor/core/document'
 import type { FileResult } from '@/lib/file-system-types'
 
@@ -20,4 +21,8 @@ export function materializeFileSnapshot(file: FileSnapshot): FileResult {
   if ('content' in file) return file
   const { textSnapshot, ...metadata } = file
   return { ...metadata, content: textSnapshot.materializeFullText() }
+}
+
+export function supportsTextFile(file: FileSnapshot): boolean {
+  return !file.seemsBinary && !isPdfFile(file.path)
 }

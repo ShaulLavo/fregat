@@ -1,4 +1,4 @@
-import { useEditorWorkspaceState } from '@/features/editor/state/workspace-state'
+import { useEditorWorkspaceState } from '@/lib/workbench-layout/workspace-store'
 import { EditorSurfaceLayoutView } from '@/features/workbench/components/editor-surface-layout-view'
 import { ChatModeSurfaceView } from '@/features/chat-mode/components/surface-view'
 import { KeepAliveProvider } from '@/lib/keep-alive/providers/keep-alive-provider'

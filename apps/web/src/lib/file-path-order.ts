@@ -20,7 +20,7 @@ const fileNameCompareCache = new Map<string, number>()
 const pathComponentLowerCaseCache = new Map<string, string>()
 const pathPartsCache = new Map<string, readonly string[]>()
 
-export function compareSearchPaths(left: string, right: string) {
+export function compareFilePaths(left: string, right: string) {
   const leftParts = pathParts(left)
   const rightParts = pathParts(right)
 
@@ -31,7 +31,7 @@ export function compareSearchPaths(left: string, right: string) {
     const rightIsFileName = index === rightParts.length - 1
 
     if (leftIsFileName && rightIsFileName) {
-      return compareSearchFileNames(leftPart, rightPart)
+      return compareFileNames(leftPart, rightPart)
     }
     if (leftIsFileName) return -1
     if (rightIsFileName) return 1
@@ -41,16 +41,16 @@ export function compareSearchPaths(left: string, right: string) {
   }
 }
 
-export function compareSearchFileNames(left: string, right: string) {
+export function compareFileNames(left: string, right: string) {
   if (left === right) return 0
 
-  const fastResult = compareFastSearchFileNames(left, right)
+  const fastResult = compareFastFileNames(left, right)
   if (fastResult !== null) return fastResult
 
-  return compareSearchFileNamesWithCollator(left, right)
+  return compareFileNamesWithCollator(left, right)
 }
 
-function compareSearchFileNamesWithCollator(left: string, right: string) {
+function compareFileNamesWithCollator(left: string, right: string) {
   const cached = cachedFileNameComparison(left, right)
   if (cached !== null) return cached
 
@@ -61,7 +61,7 @@ function compareSearchFileNamesWithCollator(left: string, right: string) {
   return comparison
 }
 
-function compareFastSearchFileNames(left: string, right: string) {
+function compareFastFileNames(left: string, right: string) {
   let leftIndex = 0
   let rightIndex = 0
 

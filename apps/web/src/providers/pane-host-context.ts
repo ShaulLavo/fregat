@@ -1,7 +1,7 @@
 import { createContext } from 'react'
 
-import type { ChatModeToolTab } from '@/features/chat-mode/utils/panels'
-import type { WorkbenchBottomTab, WorkbenchSidebarTab } from '@/features/workbench/utils/panels'
+import type { ChatModeToolTab } from '@/lib/workbench-layout/chat-panels'
+import type { WorkbenchBottomTab, WorkbenchSidebarTab } from '@/lib/workbench-layout/panels'
 
 /** One view a host can show, with its actions already bound to that host. */
 export type PaneHostView<Tab extends string = string> = {

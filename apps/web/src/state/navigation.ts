@@ -77,7 +77,7 @@ import {
   useChatProjectionStore,
   selectChatProjectionSlice,
 } from '@/features/chat/state/chat-projection-store'
-import type { EditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
+import type { EditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import {
   createEditorApplyActions,
   activateWorkbenchSelection,
@@ -91,12 +91,9 @@ import {
   type WorkbenchPanels,
   type WorkbenchSidebarTab,
   type WorkbenchBottomTab,
-} from '@/features/workbench/utils/panels'
-import {
-  showChatModeToolTab,
-  type ChatModePanels,
-  type ChatModeToolTab,
-} from '@/features/chat-mode/utils/panels'
+} from '@/lib/workbench-layout/panels'
+import { showChatModeToolTab } from '@/features/chat-mode/utils/panels'
+import type { ChatModePanels, ChatModeToolTab } from '@/lib/workbench-layout/chat-panels'
 import {
   editorHistoryForSelection,
   previousOpenTabContent,

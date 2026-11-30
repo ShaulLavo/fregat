@@ -1,7 +1,7 @@
 import { useSortable } from '@dnd-kit/sortable'
 
 import type { EditorTabCloseTarget } from '@/features/workspace/utils/tab-close-targets'
-import type { EditorTabModel } from '@/features/workspace/utils/tab-types'
+import type { EditorTabModel } from '@/lib/workbench-layout/tab-types'
 import { EditorTabButton } from '@/features/workbench/components/editor-tab-button'
 import type { GroupId } from '@/lib/documents/utils/group-types'
 

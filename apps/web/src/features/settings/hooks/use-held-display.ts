@@ -8,7 +8,7 @@ import { useSettingsScope } from '@/features/settings/state/scope-store'
 import { useDefaultsFile } from '@/features/settings/hooks/use-defaults-file'
 import { useSettingsView } from '@/features/settings/state/view-store'
 import { documentKey, settingsJsonDocument } from '@/lib/documents/utils/identity'
-import type { EditorRenderDocument } from '@/features/editor/utils/render-document'
+import type { EditorRenderDocument } from '@/lib/editor-documents/render-document'
 import type { TabId } from '@/lib/documents/utils/types'
 
 export function useHeldDisplay(

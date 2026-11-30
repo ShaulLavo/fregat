@@ -36,7 +36,7 @@ import {
   useEditorWorkspaceStoreApi,
   type EditorWorkspaceStore,
   type EditorWorkspaceStoreApi,
-} from '@/features/editor/state/workspace-state'
+} from '@/lib/workbench-layout/workspace-store'
 import { settingsKeys } from '@workspace/client-core/settings/query-keys'
 import { fileSystemKeys } from '@/lib/query-keys'
 import { EditorSurfaceTabBody } from '@/features/workbench/components/editor-surface-tab-body'

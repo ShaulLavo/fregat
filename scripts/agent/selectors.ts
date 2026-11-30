@@ -1088,6 +1088,7 @@ export const selectors = {
   editorCursorLineRow: (page: Page) => page.locator('.editor-virtualized-cursor-line-row:visible'),
   editorTabNamed: (page: Page, label: RegExp) =>
     page.locator('[data-editor-tab-path]').filter({ hasText: label }),
+  workspaceEditPreviewRows: (page: Page) => page.getByRole('dialog').getByRole('listitem'),
   workspaceEditApplyAll: (page: Page) =>
     page.getByRole('button', { name: 'Make these changes', exact: true }),
   toast: (page: Page, title: string) => page.locator('[data-sonner-toast]', { hasText: title }),

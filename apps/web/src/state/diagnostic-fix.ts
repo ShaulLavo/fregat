@@ -1,7 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query'
 
 import type { EditorDocumentStoreApi } from '@/features/editor/state/document-state'
-import type { EditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
+import type { EditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import { log } from '@/lib/client-logging'
 import type { ComposerAttach } from '@/lib/composer-attach/providers/context'
 import type { RequestDiagnosticFix } from '@/lib/diagnostic-ai/providers/context'

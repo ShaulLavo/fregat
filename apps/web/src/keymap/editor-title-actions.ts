@@ -1,7 +1,7 @@
 import { ColumnsIcon, RowsIcon, type Icon } from '@phosphor-icons/react'
 
 import type { EditorDiffViewMode } from '@/features/editor/utils/diff-view-mode'
-import type { EditorTabModel } from '@/features/workspace/utils/tab-types'
+import type { EditorTabModel } from '@/lib/workbench-layout/tab-types'
 import { commitMessageFilePath } from '@/keymap/utils/commit-message-file'
 import { isMarkdownPath } from '@/lib/markdown-mode/utils/mode'
 import { commandIcons, platformCommand } from './table'

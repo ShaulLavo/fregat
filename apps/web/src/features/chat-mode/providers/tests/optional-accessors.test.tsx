@@ -7,7 +7,7 @@ import {
 import {
   useOptionalWorkspaceEditService,
   useWorkspaceEditService,
-} from '@/features/editor/providers/workspace-edit-context'
+} from '@/features/editor/state/workspace-edit-context'
 import { expect, test } from '../../../../../test/fixtures'
 
 // The command palette mounts above both providers, so a throwing optional accessor takes it down.

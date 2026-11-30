@@ -1,17 +1,17 @@
 import type { OrchestrationWorktreeShell, WorktreeId } from '@workspace/contracts'
-import type { WorktreeIdsByRootPath } from '@/features/workspace/utils/location'
+import type { WorktreeIdsByRootPath } from '@/lib/workspace-location'
 import type { WorkspaceRootFolder } from '@/lib/file-system-types'
-import type { ChatModePanels } from '@/features/chat-mode/utils/panels'
-import type { WorkbenchLayout } from '@/features/workbench/utils/layout'
+import type { ChatModePanels } from '@/lib/workbench-layout/chat-panels'
+import type { WorkbenchLayout } from '@/lib/workbench-layout/layout'
 import type { WorkspaceUiMode } from '@/lib/ui-mode'
 import {
   activeEditorContentForWorkbenchPanels,
   editorOpenContentsForWorkbenchPanels,
   normalizeWorkbenchPanels,
   type WorkbenchPanels,
-} from '@/features/workbench/utils/panels'
-import type { CachedWorkspaceSlice, CachedWorkspaceState } from '@/features/workspace/state/cache'
-import { emptyWorkspaceSlice, emptyWorkspaceState } from '@/features/workspace/state/cache'
+} from '@/lib/workbench-layout/panels'
+import type { CachedWorkspaceSlice } from '@/lib/workbench-layout/workspace'
+import { emptyWorkspaceSlice } from '@/lib/workbench-layout/workspace'
 import { createStoreContext } from '@/lib/store-context'
 import { sameTabContent, tabContentKey } from '@/lib/documents/utils/tabs'
 import type {
@@ -21,6 +21,16 @@ import type {
 } from '@/lib/documents/utils/types'
 import { subscribeWithSelector } from 'zustand/middleware'
 import { createStore, type Mutate, type StoreApi } from 'zustand/vanilla'
+
+type WorkspaceSessionSeed = {
+  readonly worktreeIdByRootPath: WorktreeIdsByRootPath
+  readonly chatModePanels: ChatModePanels
+  readonly rootFolder: WorkspaceRootFolder | null
+  readonly uiMode: WorkspaceUiMode
+  readonly workbenchLayout: WorkbenchLayout
+  readonly workspaces: Readonly<Record<string, CachedWorkspaceSlice>>
+  readonly workspaceOrder: readonly string[]
+}
 
 /** What a project remembers while it is not the open one. */
 type ParkedWorkspace = CachedWorkspaceSlice & {
@@ -74,9 +84,7 @@ export const {
   'useEditorWorkspaceStoreApi must be used within EditorStateProvider',
 )
 
-export function createEditorWorkspaceStore(
-  initialState: CachedWorkspaceState = emptyWorkspaceState(),
-) {
+export function createEditorWorkspaceStore(initialState: WorkspaceSessionSeed) {
   const activeRootPath = initialState.rootFolder?.path ?? null
 
   return createStore<EditorWorkspaceStore>()(
@@ -191,7 +199,7 @@ function activeWorkspaceState(slice: CachedWorkspaceSlice) {
   }
 }
 
-function sliceForRootPath(state: CachedWorkspaceState, rootPath: string | null) {
+function sliceForRootPath(state: WorkspaceSessionSeed, rootPath: string | null) {
   if (rootPath === null) return emptyWorkspaceSlice()
 
   return state.workspaces[rootPath] ?? emptyWorkspaceSlice()
@@ -201,7 +209,7 @@ function sliceForRootPath(state: CachedWorkspaceState, rootPath: string | null) 
  * Restored slices share one timestamp base: the cache records order, not wall-clock
  * recency, so the index position is the only ranking signal that survives a restart.
  */
-function parkedWorkspacesFromCache(state: CachedWorkspaceState, activeRootPath: string | null) {
+function parkedWorkspacesFromCache(state: WorkspaceSessionSeed, activeRootPath: string | null) {
   const parked = new Map<string, ParkedWorkspace>()
   const restoredAt = Date.now()
 

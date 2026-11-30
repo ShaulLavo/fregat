@@ -24,8 +24,8 @@ import { HistoryClearDialog } from '@/features/editor/components/history-clear-d
 import { HistoryGraphStrip } from '@/features/editor/components/history-graph-strip'
 import { useHistoryViewer } from '@/features/editor/hooks/use-history-viewer'
 import { useTabPresentation } from '@/features/editor/hooks/use-tab-presentation'
-import { useOptionalWorkspaceEditService } from '@/features/editor/providers/workspace-edit-context'
-import type { HistoryBarrierGroup } from '@/features/editor/state/workspace-edit-service'
+import { useOptionalWorkspaceEditService } from '@/features/editor/state/workspace-edit-context'
+import type { HistoryBarrierGroup } from '@/features/editor/state/workspace-edit-types'
 import { basename } from '@/lib/path-formatters'
 import {
   historyClearMutationOptions,
