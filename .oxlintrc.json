@@ -41,6 +41,7 @@
     "platform-boundaries/lib-imports": "error",
     "platform-boundaries/composition-state-imports": "error",
     "platform-boundaries/app-imports": "error",
+    "platform-boundaries/keymap-imports": "error",
     "platform-boundaries/document-dependencies": "error",
     "platform-boundaries/document-codecs": "error",
     "platform-boundaries/feature-imports": "error"

@@ -2,7 +2,8 @@ import { toast } from 'sonner'
 import type { EditorPlugin } from '@singapore-editor/core/extensions'
 
 import type { FocusTargetId } from '@workspace/client-core/commands/focus'
-import type { WorkspaceCommandRuntime } from '@/keymap/define-command'
+import type { EditorDocumentStoreApi } from '@/features/editor/state/document-state'
+import type { WorkspaceEditService } from '@/features/editor/state/workspace-edit-service'
 import type { DocumentKey } from '@/lib/documents/utils/types'
 
 const UNDO_BARRIER_TOAST_ID = 'editor-undo-barrier'
@@ -12,11 +13,8 @@ const UNDO_BARRIER_TOAST_ID = 'editor-undo-barrier'
  * editor reports nothing when it stops there. Say so, and offer the command that does cross it.
  */
 type UndoBarrierRuntime = {
-  readonly documents: Pick<WorkspaceCommandRuntime['documents'], 'store'>
-  readonly workspaceEdits: Pick<
-    WorkspaceCommandRuntime['workspaceEdits'],
-    'hasHistoryBarrier' | 'undo'
-  >
+  readonly documents: { readonly store: EditorDocumentStoreApi }
+  readonly workspaceEdits: Pick<WorkspaceEditService, 'hasHistoryBarrier' | 'undo'>
 }
 
 export function notifyUndoBarrier(runtime: UndoBarrierRuntime, target: FocusTargetId): void {

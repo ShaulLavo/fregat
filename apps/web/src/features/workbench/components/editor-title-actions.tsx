@@ -1,7 +1,7 @@
 import { ToolbarButton } from '@/components/toolbar-button'
 import type { EditorTabModel } from '@/features/workspace/utils/tab-types'
 import { useSettingValue } from '@/hooks/use-setting-value'
-import { editorTitleActions } from '@/keymap/editor-title-actions'
+import { editorTitleActions } from '@/features/workbench/utils/editor-title-actions'
 import { useCommand } from '@/keymap/hooks/use-command'
 
 const SOURCE = { kind: 'programmatic', caller: 'workbench.editor-title-actions' } as const

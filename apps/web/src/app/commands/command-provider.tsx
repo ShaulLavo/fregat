@@ -4,6 +4,7 @@ import { activeEditorTabForWorkbenchPanels } from '@/features/workbench/utils/pa
 import { wallpaperLibraryOptions } from '@/lib/wallpapers/state/queries'
 import { selectSettingsSearch } from '@/features/settings/state/search-store'
 import { selectSettingsView } from '@/features/settings/state/view-store'
+import { selectSettingsCategory } from '@/features/settings/state/category-store'
 import { selectSettingsScope } from '@/features/settings/state/scope-store'
 import { useEditorRuntime } from '@/features/editor/hooks/use-runtime'
 import { filesystemPath } from '@/lib/documents/utils/identity'
@@ -13,13 +14,12 @@ import { CloneRepositoryDialog } from '@/features/git/components/clone-repositor
 import { StartPullRequestSessionDialog } from '@/features/chat-mode/components/start-pull-request-session-dialog'
 import { parentPath } from '@/lib/path-formatters'
 import { workspaceRoot } from '@/lib/documents/utils/identity'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { use, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { DEFAULT_SETTING_VALUES, type SettingsSnapshot } from '@workspace/contracts'
 
-import { AppKeymapController } from '@/app-keymap-controller'
+import { PendingChordIndicator } from '@/keymap/components/pending-chord-indicator'
 import { CommandPalette } from '@/components/command-palette'
-import type { PaletteScope } from '@/features/command-palette/utils/types'
 import { paletteScopeForPrefix } from '@/features/command-palette/utils/query'
 import { useEditorTabActions } from '@/features/editor/hooks/use-editor-tab-actions'
 import { useEditorCommands } from '@/features/editor/hooks/use-editor-commands'
@@ -45,10 +45,16 @@ import { KeyBindingsContext } from '@/keymap/providers/bindings-context'
 import { createComposerAttach } from '@/features/chat/state/composer-attach'
 import { useAppKeymap } from '@/keymap/use-app-keymap'
 import type { WindowKeymap } from '@/keymap/state/window-keymap'
-import type { WorkspaceCommandRuntime, WorkspaceCommandSnapshot } from '@/keymap/define-command'
-import { CommandContext, type CommandContextValue } from '@/keymap/providers/command-context'
-import { useBusBinding } from '@/keymap/hooks/use-bus-binding'
-import { openWorkspaceSettings } from '@/keymap/state/runtime'
+import type { WorkspaceCommandRuntime, WorkspaceCommandSnapshot } from './runtime-types'
+import {
+  CommandContext,
+  type CommandContextValue,
+  type PaletteScope,
+} from '@/keymap/providers/command-context'
+import { useCommandBus } from '@/keymap/hooks/use-command-bus'
+import { requireContext } from '@/lib/require-context'
+import { CommandBindingContext } from './binding-context'
+import { openWorkspaceSettings } from './runtime'
 import { useFocusService } from '@/lib/focus/hooks/use-service'
 import {
   focusTargetById,
@@ -199,7 +205,9 @@ export function CommandProvider({ children }: { readonly children: ReactNode }) 
     return paletteSearchRef.current
   }
 
-  const { binding, bus } = useBusBinding()
+  const binding = use(CommandBindingContext)
+  requireContext(binding, 'CommandBusProvider is missing')
+  const bus = useCommandBus()
   const keymapRef = useRef<WindowKeymap | null>(null)
   const [runtime] = useState<WorkspaceCommandRuntime>(() => ({
     keymap: {
@@ -285,7 +293,6 @@ export function CommandProvider({ children }: { readonly children: ReactNode }) 
           .completion
       },
       openPicker: () => workspace.getState().openPicker(),
-      openWorkspaceRoot: (rootPath) => adaptersRef.current.openWorkspaceRoot(rootPath),
       showCommandPalette: (initialSearch = '', origin) => {
         if (!paletteOpenRef.current) setPaletteOrigin(origin ?? focus.captureOrigin())
 
@@ -294,7 +301,8 @@ export function CommandProvider({ children }: { readonly children: ReactNode }) 
         setPaletteOpenState(true)
         return focus.request(focusTargetById({ kind: 'command-palette' }))
       },
-      showSettings: (origin, search) => {
+      showSettings: (origin, search, project) => {
+        if (project) selectProjectSettings(project)
         if (search !== undefined) {
           selectSettingsProject(null)
           selectSettingsSearch(search)
@@ -412,7 +420,6 @@ export function CommandProvider({ children }: { readonly children: ReactNode }) 
     bus,
     keymap,
     closePalette,
-    openWorkspaceRoot,
     paletteOpen,
     paletteOrigin,
     paletteScope,
@@ -457,11 +464,19 @@ export function CommandProvider({ children }: { readonly children: ReactNode }) 
           }}
         />
       ) : null}
-      <AppKeymapController />
+      <PendingChordIndicator pending={pendingChord} />
       <CommandPalette />
       <SettingsDialog open={settingsOpen} onOpenChange={handleSettingsOpenChange} />
     </CommandContext>
   )
+}
+
+function selectProjectSettings(project: Parameters<typeof selectSettingsProject>[0]) {
+  selectSettingsScope('user')
+  selectSettingsView('form')
+  selectSettingsSearch('')
+  selectSettingsCategory(null)
+  selectSettingsProject(project)
 }
 
 // Read at dispatch, so a command sees a settings write the tree has not rendered yet.

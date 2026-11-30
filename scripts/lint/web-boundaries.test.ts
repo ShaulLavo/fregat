@@ -61,7 +61,7 @@ const probes: readonly Probe[] = [
     {
       file: 'apps/web/src/keymap/composition-reexport.ts',
       source: "export { createNavigation } from '../state/navigation'",
-      rules: ['composition-state-imports'],
+      rules: ['composition-state-imports', 'keymap-imports'],
     },
     {
       file: 'apps/web/src/lib/composition-lazy.ts',
@@ -112,7 +112,7 @@ const probes: readonly Probe[] = [
     {
       file: 'apps/web/src/keymap/compose.ts',
       source: "export * from '@/app/shell'",
-      rules: ['app-imports'],
+      rules: ['app-imports', 'keymap-imports'],
     },
     {
       file: 'apps/web/src/app/shell.tsx',
@@ -122,6 +122,26 @@ const probes: readonly Probe[] = [
     {
       file: 'apps/web/src/main.tsx',
       source: "export * from '@/app/shell'",
+      rules: [],
+    },
+    {
+      file: 'apps/web/src/keymap/provider.ts',
+      source: "import('../app/commands/provider')",
+      rules: ['app-imports', 'keymap-imports'],
+    },
+    {
+      file: 'apps/web/src/keymap/context.ts',
+      source: "import type { Store } from '@/features/example/store'; export type Value = Store",
+      rules: ['keymap-imports'],
+    },
+    {
+      file: 'apps/web/src/keymap/tests/provider.test.tsx',
+      source: "export { provider } from '@/app/commands/provider'",
+      rules: [],
+    },
+    {
+      file: 'apps/web/src/keymap/target.ts',
+      source: "export type { Target } from '@/lib/focus/state/service'",
       rules: [],
     },
     {

@@ -4,7 +4,7 @@ import type { environmentCommands } from '@/keymap/environment-commands'
 
 // `import type` on purpose: it is erased, so the command table can keep reading
 // `ITEM_POSITIONS` from here without a runtime cycle.
-import type { WorkspaceCommandId } from '@/keymap/workspace-commands'
+import type { workspaceCommands } from '@/keymap/workspace-commands'
 import type { editorCommands } from '@/keymap/editor-commands'
 
 export {
@@ -17,7 +17,7 @@ type EditorPlatformCommandId = (typeof editorCommands)[number]['id']
 
 export type PlatformCommandId =
   | (typeof nodeCommands)[number]['id']
-  | WorkspaceCommandId
+  | (typeof workspaceCommands)[number]['id']
   | EditorPlatformCommandId
   | (typeof environmentCommands)[number]['id']
 

@@ -1,23 +1,16 @@
 import type { ChatNavigation } from '@/lib/navigation/chat'
 import type { Navigation } from '@/state/navigation'
 import type { ComposerAttach } from '@/lib/composer-attach/providers/context'
-import type {
-  DocumentRef,
-  FilesystemPath,
-  TabContent,
-  TabId,
-  WorkspaceRoot,
-} from '@/lib/documents/utils/types'
-import type { CommandMetadata, CommandExecution } from '@workspace/client-core/commands/metadata'
-import type { EditorKeymapContext } from '@singapore-editor/core/editor'
+import type { FilesystemPath, TabContent, WorkspaceRoot } from '@/lib/documents/utils/types'
+import type { CommandMetadata } from '@workspace/client-core/commands/metadata'
 import type { EditorSaveService } from '@/features/editor/state/save-service'
-import type { Icon } from '@phosphor-icons/react'
 import type { QueryClient } from '@tanstack/react-query'
 
 import type { EditorCommands } from '@/features/editor/state/commands'
 import type { EditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
 import type { EditorUiStoreApi } from '@/features/editor/state/ui-state'
 import type { Theme } from '@/features/settings/providers/theme-context'
+import type { SettingsProject } from '@/lib/project-settings/state/selection'
 import type { SettingsSubmission } from '@workspace/client-core/settings/intent-store'
 import type { ChatModePanels } from '@/features/chat-mode/utils/panels'
 import type { RequestCloseTab } from '@/features/editor/hooks/use-dirty-tab-close'
@@ -31,15 +24,11 @@ import type {
   CommandInvocation,
   ImmediateCommandDisposition,
 } from '@/keymap/state/command-bus'
-import type { FocusService, FocusTargetToken, ResolvedFocusTarget } from '@/lib/focus/state/service'
-import type { WorkspaceUiMode } from '@/lib/ui-mode'
+import type { FocusService, FocusTargetToken } from '@/lib/focus/state/service'
+import type { PlatformCommandSnapshot, PlatformCommandTarget } from '@/keymap/state/targets'
 
-export type WorkspaceCommandSnapshot = {
-  readonly activeDocumentSavable: boolean
+export type WorkspaceCommandSnapshot = PlatformCommandSnapshot & {
   readonly activeTabContent: TabContent | null
-  readonly activeDocument: DocumentRef | null
-  readonly activeTabId: TabId | null
-  readonly chatMode: boolean
   readonly chatModePanels: ChatModePanels
   readonly diffViewMode: EditorDiffViewMode
   readonly fileOperationRedoable: boolean
@@ -47,10 +36,7 @@ export type WorkspaceCommandSnapshot = {
   readonly rootPath: WorkspaceRoot | null
   readonly sessionActionUndoable: boolean
   readonly sessionActionRedoable: boolean
-  readonly uiMode: WorkspaceUiMode
-  readonly wallpaperEnabled: boolean
   readonly workbenchPanels: WorkbenchPanels
-  readonly workspaceOpen: boolean
   readonly workspaceEditRedoable: boolean
   readonly workspaceEditUndoable: boolean
   readonly workspaceMutable: boolean
@@ -94,9 +80,6 @@ export type WorkspaceCommandRuntime = {
   }
   readonly shell: {
     readonly openPicker: () => void
-    readonly openWorkspaceRoot: (
-      rootPath: WorkspaceRoot,
-    ) => Promise<'already-open' | 'failed' | 'opened' | 'superseded'>
     readonly showEnvironmentDialog: (mode: 'switch' | 'connect' | 'disconnect') => void
     readonly showMachines: () => void
     readonly showCloneRepository: () => void
@@ -108,6 +91,7 @@ export type WorkspaceCommandRuntime = {
     readonly showSettings: (
       origin?: FocusTargetToken | null,
       search?: string,
+      project?: SettingsProject,
     ) => import('@/lib/focus/state/service').FocusTransitionTicket
   }
   readonly tabs: {
@@ -128,27 +112,6 @@ export type WorkspaceCommandRuntime = {
   >
 }
 
-export type PlatformCommandTarget =
-  | {
-      readonly kind: 'diagnostic' | 'checkpoint-change'
-      readonly token: FocusTargetToken
-      readonly execute: () => boolean
-      readonly logIdentity: string
-    }
-  | {
-      readonly keymapContext: EditorKeymapContext | null
-      readonly inputElement: HTMLElement | null
-      readonly focusTarget: ResolvedFocusTarget
-      readonly kind: 'editor'
-      readonly logIdentity: string
-      readonly token: FocusTargetToken
-      readonly writable: boolean
-    }
-  | {
-      readonly kind: 'workspace'
-      readonly logIdentity: 'workspace'
-    }
-
 export type WorkspaceCommandHandlerContext = CommandHandlerContext<
   WorkspaceCommandRuntime,
   WorkspaceCommandSnapshot,
@@ -156,25 +119,8 @@ export type WorkspaceCommandHandlerContext = CommandHandlerContext<
   CommandInvocation
 >
 
-type CommandBase<Id extends string> = CommandMetadata<Id> & { readonly icon?: Icon }
-
-export type WorkspaceCommand<
-  Id extends string = string,
-  Execution extends CommandExecution = CommandExecution,
-> = Omit<CommandBase<Id>, 'execution'> & {
-  readonly execution: Execution
-  readonly run: (
+export type CommandHandlers<Entries extends CommandMetadata> = {
+  readonly [Entry in Entries as Entry['id']]: (
     context: WorkspaceCommandHandlerContext,
-  ) => Execution extends 'sync' ? ImmediateCommandDisposition : AsyncCommandStart
-}
-
-export function defineCommand<
-  const Id extends
-    | `wallpaper.${string}`
-    | `workspace.${string}`
-    | `environment.${string}`
-    | `fileTree.${string}`,
-  const Execution extends CommandExecution,
->(command: WorkspaceCommand<Id, Execution>): WorkspaceCommand<Id, Execution> {
-  return command
+  ) => Entry['execution'] extends 'sync' ? ImmediateCommandDisposition : AsyncCommandStart
 }

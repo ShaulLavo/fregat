@@ -1,5 +1,5 @@
 import type { EditorTabModel } from '@/features/workspace/utils/tab-types'
-import { editorTitleActions } from '@/keymap/editor-title-actions'
+import { editorTitleActions } from '@/features/workbench/utils/editor-title-actions'
 import { fileDocument, fileResource, filesystemPath } from '@/lib/documents/utils/identity'
 import type { TabContent } from '@/lib/documents/utils/types'
 import { expect, test } from '../../../test/fixtures'

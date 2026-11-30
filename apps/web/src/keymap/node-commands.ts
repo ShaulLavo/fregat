@@ -1,4 +1,3 @@
-import type { WorkspaceCommandHandlerContext } from '@/keymap/define-command'
 import { chatCommandMetadata } from '@workspace/client-core/commands/chat'
 import { workbenchCommandMetadata } from '@workspace/client-core/commands/workbench'
 import {
@@ -23,16 +22,9 @@ type NodeCommandMetadata =
   | (typeof questionCommandMetadata)[number]
   | (typeof localCommandMetadata)[number]
 const selectedMetadata: readonly NodeCommandMetadata[] = baseMetadata
-const metadata = selectedMetadata.concat(questionCommandMetadata, localCommandMetadata)
+// The bus forwards these commands to mounted nodes synchronously.
+export const nodeCommands = selectedMetadata
+  .concat(questionCommandMetadata, localCommandMetadata)
+  .map((command) => ({ ...command, execution: 'sync' as const }))
 
-// Mounted feature nodes execute these commands; the workspace ancestor declines them.
-export const nodeCommands = metadata.map((command) => ({
-  ...command,
-  execution: 'sync' as const,
-  run: ({ runtime, invocation }: WorkspaceCommandHandlerContext) =>
-    runtime.keymap.dispatch(command.id, invocation)
-      ? { status: 'handled' as const }
-      : { status: 'unhandled' as const, reason: 'handler-declined' as const },
-}))
-
-export const nodeCommandIds: ReadonlySet<string> = new Set(metadata.map(({ id }) => id))
+export const nodeCommandIds: ReadonlySet<string> = new Set(nodeCommands.map(({ id }) => id))

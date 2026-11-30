@@ -1,16 +1,16 @@
 import { ColumnsIcon, RowsIcon, type Icon } from '@phosphor-icons/react'
 
-import type { EditorDiffViewMode } from '@/features/editor/utils/diff-view-mode'
-import type { EditorTabModel } from '@/features/workspace/utils/tab-types'
+import type { SettingsSnapshot } from '@workspace/contracts'
+import type { TabContent } from '@/lib/documents/utils/types'
 import { commitMessageFilePath } from '@/keymap/utils/commit-message-file'
 import { isMarkdownPath } from '@/lib/markdown-mode/utils/mode'
-import { commandIcons, platformCommand } from './table'
-import type { PlatformCommandId } from './types'
+import { commandIcons, platformCommand } from '@/keymap/table'
+import type { PlatformCommandId } from '@/keymap/types'
 
 /** What a title action may look at: the active tab, plus the view state its buttons reflect. */
 export type EditorTitleContext = {
-  readonly tab: EditorTabModel
-  readonly diffViewMode: EditorDiffViewMode
+  readonly tab: { readonly content: TabContent; readonly mergeConflicts: boolean }
+  readonly diffViewMode: SettingsSnapshot['values']['editor.diff.viewMode']
 }
 
 type EditorTitlePresentation = { readonly icon: Icon; readonly label: string }

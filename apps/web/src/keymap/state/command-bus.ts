@@ -17,6 +17,7 @@ import {
   type CommandWhenTarget,
 } from '@/keymap/utils/when'
 import type { MenuSurfaceId } from '@/keymap/types'
+import type { SettingsProject } from '@/lib/project-settings/state/selection'
 
 type CommandSource =
   | { readonly kind: 'keybinding' }
@@ -27,6 +28,7 @@ type CommandSource =
 export type CommandInvocation = {
   readonly event?: unknown
   readonly origin?: unknown
+  readonly input?: { readonly kind: 'project-settings'; readonly project: SettingsProject }
   readonly source: CommandSource
 }
 
@@ -102,7 +104,7 @@ export type SyncWorkspaceCommandDefinition<
   readonly run: (
     context: CommandHandlerContext<Runtime, Snapshot, Target, Invocation>,
   ) => ImmediateCommandDisposition
-  readonly target: 'workspace'
+  readonly target: Exclude<CommandTargetKind, 'editor'>
 }
 
 export type AsyncWorkspaceCommandDefinition<
@@ -116,7 +118,7 @@ export type AsyncWorkspaceCommandDefinition<
   readonly run: (
     context: CommandHandlerContext<Runtime, Snapshot, Target, Invocation>,
   ) => AsyncCommandStart
-  readonly target: 'workspace'
+  readonly target: Exclude<CommandTargetKind, 'editor'>
 }
 
 export type CommandDefinition<
@@ -130,7 +132,7 @@ export type CommandDefinition<
   | SyncWorkspaceCommandDefinition<Id, Runtime, Snapshot, Target, Invocation>
   | AsyncWorkspaceCommandDefinition<Id, Runtime, Snapshot, Target, Invocation>
 
-export type ReadyCommandInspection<
+type ReadyCommandInspection<
   Id extends string,
   Runtime,
   Snapshot extends CommandWhenSnapshot,
@@ -158,7 +160,7 @@ type DisabledCommandInspection<
   readonly target: Target | null
 }
 
-export type CommandInspection<
+type CommandInspection<
   Id extends string,
   Runtime,
   Snapshot extends CommandWhenSnapshot,
@@ -225,7 +227,7 @@ const commandInspectionDisabledReasons = {
   unknownCommand: 'Command is not registered.',
 } as const
 
-export class CommandBus<
+class CommandBus<
   Id extends string,
   Runtime,
   Snapshot extends CommandWhenSnapshot,
