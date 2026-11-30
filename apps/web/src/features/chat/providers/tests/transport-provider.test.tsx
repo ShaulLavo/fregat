@@ -1,9 +1,9 @@
 import { StrictMode } from 'react'
 import { act } from '@testing-library/react'
-import { ChatTransportProvider } from '@/features/chat/providers/transport-provider'
-import { useChatTransport } from '@/features/chat/hooks/use-chat-transport'
-import { registerChatTransport } from '@/features/chat/state/active-transports'
-import { createChatTransport } from '@/features/chat/transport/create-chat-transport'
+import { ChatTransportProvider } from '@/lib/chat-session/providers/transport-provider'
+import { useChatTransport } from '@/lib/chat-session/hooks/use-chat-transport'
+import { registerChatTransport } from '@/lib/chat-session/state/active-transports'
+import { createChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
 import { activeServerOrigin } from '@/lib/client'
 import { useEnvironmentsStore } from '@/lib/environments/state/store'
 import { selectServerConnection } from '@workspace/client-core/environments/state/store'
@@ -16,7 +16,7 @@ function TransportProbe() {
 }
 
 test('StrictMode and workbench unmount preserve the application-owned transport until disconnect', () => {
-  const transport = createChatTransport(activeServerOrigin())
+  const transport = createChatSessionRuntime(activeServerOrigin())
   const disconnect = registerChatTransport(transport)
   const view = renderWithProviders(
     <StrictMode>
@@ -35,7 +35,7 @@ test('StrictMode and workbench unmount preserve the application-owned transport 
 test('identity drift keeps the retained chat readable', () => {
   const previous = useEnvironmentsStore.getState()
   const origin = activeServerOrigin()
-  const transport = createChatTransport(origin)
+  const transport = createChatSessionRuntime(origin)
   const disconnect = registerChatTransport(transport)
   const view = renderWithProviders(
     <ChatTransportProvider>

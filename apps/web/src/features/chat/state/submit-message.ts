@@ -2,7 +2,7 @@ import { createSteerSubmission, createTurnSubmission } from '@workspace/client-c
 import { isChatSessionBusy } from '@workspace/client-core/chat/session-busy'
 import type { ChatSession } from '@workspace/client-core/chat/types'
 import type { ChatInputSubmitPayload } from '../utils/composed-message'
-import type { ChatTransport } from '../transport/chat-transport'
+import type { ChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
 import { placeChatMessage } from './place-chat-message'
 import type { MessageSubmission } from './follow-up-store'
 
@@ -16,7 +16,7 @@ export function messageSubmission(
   return createTurnSubmission(input)
 }
 
-export function submitMessage(transport: ChatTransport, submission: MessageSubmission) {
+export function submitMessage(transport: ChatSessionRuntime, submission: MessageSubmission) {
   return placeChatMessage({
     action: 'chat.command.dispatch.summary',
     command: submission.command,

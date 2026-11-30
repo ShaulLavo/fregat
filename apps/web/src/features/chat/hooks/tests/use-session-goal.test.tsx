@@ -3,7 +3,7 @@ import * as v from 'valibot'
 import { environmentIdSchema, sessionIdSchema } from '@workspace/contracts'
 import { useSessionGoal } from '@/features/chat/hooks/use-session-goal'
 import { sessionGoalKeys } from '@/features/chat/utils/query-keys'
-import { useChatProjectionStore } from '@/features/chat/state/chat-projection-store'
+import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
 import { test, expect } from '../../../../../test/fixtures'
 import {
   session,

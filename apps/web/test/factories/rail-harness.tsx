@@ -28,11 +28,11 @@ import {
   ChatModeSessionContext,
   type ChatModeSession,
 } from '@/features/chat-mode/providers/session-context'
-import { ChatRailOrderProvider } from '@/features/chat-mode/providers/rail-order-provider'
-import { SessionRail } from '@/features/chat-mode/components/session-rail'
+import { ChatRailOrderProvider } from '@/features/chat-mode/components/rail-order-provider'
+import { ChatModeRail } from '@/app/chat-mode-rail'
 import { ProjectDeleteDialog } from '@/features/chat-mode/components/project-delete-dialog'
 import { ProjectRenameDialog } from '@/features/chat-mode/components/project-rename-dialog'
-import { StageHeader } from '@/features/chat-mode/components/stage-header'
+import { ChatStageHeader } from '@/app/chat-stage-header'
 import { sessionRailModel } from '@workspace/client-core/chat/rail/model'
 import { currentRailEnvironments } from '@/features/chat-mode/state/rail-environments'
 import {
@@ -43,9 +43,9 @@ import { resetRailOrderIntents } from '@/features/chat-mode/state/rail-order-int
 import { resetSessionUndo } from '@/features/chat-mode/state/session-undo'
 import { useSessionRailStore } from '@/features/chat-mode/state/session-rail-store'
 import { useSessionMultiSelectStore } from '@/features/chat-mode/state/session-multi-select-store'
-import { useChatProjectionStore } from '@/features/chat/state/chat-projection-store'
-import { createChatTransport } from '@/features/chat/transport/create-chat-transport'
-import { fetchOrchestrationShellSnapshotHttp } from '@/features/chat/transport/orchestration-http-snapshots'
+import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
+import { createChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
+import { fetchOrchestrationShellSnapshotHttp } from '@/lib/chat-session/transport/orchestration-http-snapshots'
 import { createProjectRegistrationCommand } from '@workspace/client-core/chat/registration'
 import { useEnvironmentsStore } from '@/lib/environments/state/store'
 import {
@@ -168,7 +168,7 @@ export async function createRailHarness(
   if (firstSessionId)
     useSessionSelectionStore.getState().restoreSession(environmentId, projectId, firstSessionId)
   const navigation = createTestNavigation({ application })
-  const transport = createChatTransport(origin, {
+  const transport = createChatSessionRuntime(origin, {
     createSocket: inProcessOrchestrationSocketFactory({
       app: server.app,
       clientOrigin: server.origin,
@@ -248,14 +248,14 @@ export function renderRailHarness(
     <ChatRailOrderProvider>
       {children}
       {header ? (
-        <StageHeader
+        <ChatStageHeader
           contextUsage={null}
           projectTitle={harness.context.project?.title ?? null}
           session={row}
         />
       ) : (
         <Profiler id='rail' onRender={onRender}>
-          <SessionRail />
+          <ChatModeRail />
         </Profiler>
       )}
       <DeferredSessionDialogs />
@@ -279,7 +279,7 @@ export function renderSessionHeaders(harness: RailHarness) {
     harness,
     <>
       <section aria-label='Stage header'>
-        <StageHeader
+        <ChatStageHeader
           contextUsage={null}
           projectTitle={harness.context.project?.title ?? null}
           session={row}

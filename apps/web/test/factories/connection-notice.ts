@@ -2,7 +2,7 @@ import * as v from 'valibot'
 import { environmentIdSchema, type ConnectionError } from '@workspace/contracts'
 import { createEnvironmentEntry } from '@workspace/client-core/environments/utils/connection'
 import { inProcessOrchestrationSocketFactory } from '@workspace/client-core/test/in-process-orchestration-socket'
-import { createChatTransport } from '@/features/chat/transport/create-chat-transport'
+import { createChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
 import { createTestEnvironmentConnections } from './environment-connections'
 import { activeServerOrigin, primaryServerOrigin, setActiveServerOrigin } from '@/lib/client'
 import { useEnvironmentsStore } from '@/lib/environments/state/store'
@@ -57,7 +57,7 @@ export async function createConnectionNoticeFixture(
   const connections = createTestEnvironmentConnections(
     { 'shaul-mac': { kind: 'origin', url: remote } },
     (origin) =>
-      createChatTransport(origin, {
+      createChatSessionRuntime(origin, {
         createSocket: inProcessOrchestrationSocketFactory({
           app: remoteServer.app,
           clientOrigin: remoteServer.origin,

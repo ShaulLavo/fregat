@@ -213,7 +213,7 @@ function sessionRowForWorktree(page: Page, worktreeId: string) {
 }
 
 export const deferredChatModuleRoutes = {
-  workspace: '**/src/features/chat-mode/components/surface-view.tsx*',
+  workspace: '**/src/app/chat-mode-surface.tsx*',
   panel: '**/src/features/chat/components/chat-side-panel.tsx*',
 } as const
 
@@ -1242,6 +1242,7 @@ export const selectors = {
   dictationPreview: (page: Page) => page.locator('[data-dictation-preview]'),
   dictationCaret: (page: Page) => page.locator('[data-dictation-caret]'),
   chatMessage: (page: Page) => page.getByRole('textbox', { name: 'Message', exact: true }),
+  chatComposerStatus: (page: Page) => page.locator('[data-composer-activity]').getByRole('status'),
   chatComposerSurface: (page: Page) =>
     page.locator(`${chatComposerSelector} ${editorViewportSelector}`),
   waitForChatText: (page: Page, text: string) =>

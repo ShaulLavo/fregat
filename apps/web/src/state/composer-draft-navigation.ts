@@ -5,7 +5,7 @@ import { useChatInputDraftStore } from '@/features/chat/state/chat-input-draft-s
 import {
   selectChatProjectionSlice,
   useChatProjectionStore,
-} from '@/features/chat/state/chat-projection-store'
+} from '@/lib/chat-session/state/chat-projection-store'
 import type { ComposerDestination } from '@/lib/composer-attach/providers/context'
 import { confirmedEnvironmentId } from '@/lib/environments/state/domain'
 import { useEnvironmentsStore } from '@/lib/environments/state/store'

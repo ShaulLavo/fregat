@@ -2,7 +2,7 @@ import { inProcessOrchestrationSocketFactory } from '@workspace/client-core/test
 import type { OrchestrationWsClientMessage } from '@workspace/contracts'
 import { onTestFinished, vi } from 'vitest'
 
-import { createOrchestrationRpcClient } from '@/features/chat/transport/orchestration-rpc-client'
+import { createOrchestrationRpcClient } from '@/lib/chat-session/transport/orchestration-rpc-client'
 import { activeServerOrigin } from '@/lib/client'
 import { expect, test } from '../../../../../test/fixtures'
 

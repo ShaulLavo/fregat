@@ -1,7 +1,7 @@
 import { queryOptions } from '@tanstack/react-query'
 import type { ScopedSessionRef } from '@workspace/contracts'
 
-import { fetchOrchestrationSessionTranscriptHttp } from '@/features/chat/transport/orchestration-http-snapshots'
+import { fetchOrchestrationSessionTranscriptHttp } from '@/lib/chat-session/transport/orchestration-http-snapshots'
 import { downloadTextFile } from '@/features/chat/utils/download-text-file'
 import { sessionTranscriptKeys } from '@/features/chat/utils/query-keys'
 import {

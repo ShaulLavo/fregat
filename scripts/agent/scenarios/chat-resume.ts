@@ -9,7 +9,7 @@ import { sendPrompt } from './native-provider-verification'
 export const chatResume: Scenario = {
   name: 'chat-resume',
   description:
-    'A finished mobile chat recovers from a suspended-page socket loss without touching the composer.',
+    'A finished chat recovers from a suspended-page socket loss without touching the composer.',
   async run(page, { step }) {
     const orchestration = await openChat(page)
     const session = await createMockProviderSession(page, orchestration, {
@@ -57,8 +57,8 @@ export const chatResume: Scenario = {
         Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
         document.dispatchEvent(new Event('visibilitychange'))
       })
-      const notice = page
-        .getByRole('status')
+      const notice = selectors
+        .chatComposerStatus(page)
         .filter({ hasText: /Reconnecting|disconnected|Syncing/ })
       await notice.waitFor({ timeout: 5_000 })
       equal(await page.getByText(/WebSocket closed|inspect the server WebSocket logs/).count(), 0)

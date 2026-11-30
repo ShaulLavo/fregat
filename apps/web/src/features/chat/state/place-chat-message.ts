@@ -7,15 +7,15 @@ import { log } from '@/lib/client-logging'
 import { confirmedEnvironmentOrigin } from '@/lib/environments/state/domain'
 import { queryClientFor } from '@/lib/environments/state/query-clients'
 import { runMutation } from '@/lib/mutations/run'
-import { dispatchChatCommand, replayAfterDispatch } from '@/features/chat/utils/command-dispatch'
-import { scheduleSessionProjectionSyncAfterDispatch } from '@/features/chat/utils/command-sync'
-import type { ChatTransport } from '@/features/chat/transport/chat-transport'
-import { optimisticMessageSummary } from '@/features/chat/utils/pipeline-logging'
+import { dispatchChatCommand, replayAfterDispatch } from '@/lib/chat-session/utils/command-dispatch'
+import { scheduleSessionProjectionSyncAfterDispatch } from '@/lib/chat-session/state/command-sync'
+import type { ChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
+import { optimisticMessageSummary } from '@/lib/chat-session/utils/pipeline-logging'
 import { chatMessageIntents, chatMessageResource } from '@/features/chat/state/chat-message-intents'
 import {
   selectChatProjectionSlice,
   useChatProjectionStore,
-} from '@/features/chat/state/chat-projection-store'
+} from '@/lib/chat-session/state/chat-projection-store'
 
 const CHAT_MESSAGE_ACKNOWLEDGEMENT_TIMEOUT_MS = 10_000
 
@@ -30,7 +30,7 @@ export async function placeChatMessage({
   readonly command: ClientOrchestrationCommand
   readonly context?: Record<string, unknown>
   readonly message: OrchestrationMessage
-  readonly transport: ChatTransport
+  readonly transport: ChatSessionRuntime
 }) {
   const { environmentId } = transport
   const placement = { environmentId, commandId: command.commandId, message }

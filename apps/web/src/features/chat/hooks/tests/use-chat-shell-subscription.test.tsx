@@ -7,10 +7,10 @@ import type {
 } from '@workspace/contracts'
 import { act, renderHook, waitFor } from '@testing-library/react'
 
-import { createOrchestrationRpcClient } from '@/features/chat/transport/orchestration-rpc-client'
+import { createOrchestrationRpcClient } from '@/lib/chat-session/transport/orchestration-rpc-client'
 import { FakeOrchestrationSocket } from '@workspace/client-core/test/orchestration-socket'
 import { useChatShellSubscription } from '@/features/chat/hooks/use-chat-shell-subscription'
-import { useChatProjectionStore } from '@/features/chat/state/chat-projection-store'
+import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
 import { createClientError } from '@workspace/client-core/errors'
 import { unsupportedChatTransport } from '../../../../../test/factories/chat-transport'
 import { expect, test } from '../../../../../test/fixtures'

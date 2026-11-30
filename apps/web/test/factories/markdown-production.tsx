@@ -29,7 +29,7 @@ import type { Observation } from '../../../../packages/markdown/test/qualificati
 import type { ChatSession } from '@workspace/client-core/chat/types'
 import { messageIdSchema } from '@workspace/contracts'
 import * as v from 'valibot'
-import { clearTimelineReload } from '@/features/chat/state/timeline-reload'
+import { clearTimelineReload } from '@/lib/chat-session/state/timeline-reload-storage'
 import { chatMessage, session, TEST_ENVIRONMENT_ID } from './chat'
 import { productionAssetKind } from './markdown-production-assets'
 import { ProductionMarkdownTimeline } from './markdown-timeline-scene'

@@ -13,7 +13,7 @@ import {
   readPersistedSessionDiffScopes,
   writePersistedSessionDiffScopes,
   nextSessionDiffScopeStamp,
-} from '@/features/chat/utils/session-diff-scope-storage'
+} from '@/lib/chat-session/utils/session-diff-scope-storage'
 import { readPersistedChatInputDrafts } from '@/features/chat/utils/draft-storage'
 import {
   readPersistedSessionReads,

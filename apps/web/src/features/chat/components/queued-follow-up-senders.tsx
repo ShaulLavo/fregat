@@ -7,13 +7,13 @@ import { createChatSessionSelector } from '@workspace/client-core/chat/selectors
 
 import { useComposerConnection } from '@/features/chat/hooks/use-composer-connection'
 import { useSessionComposer } from '@/features/chat/hooks/use-session-composer'
-import { activeTransports } from '@/features/chat/state/active-transports'
+import { activeTransports } from '@/lib/chat-session/state/active-transports'
 import {
   selectChatProjectionSlice,
   useChatProjectionStore,
-} from '@/features/chat/state/chat-projection-store'
+} from '@/lib/chat-session/state/chat-projection-store'
 import { queuedSessions, useFollowUpStore } from '@/features/chat/state/follow-up-store'
-import type { ChatTransport } from '@/features/chat/transport/chat-transport'
+import type { ChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
 import { chatMutationKeys } from '@/features/chat/utils/mutation-keys'
 import { queryClientFor } from '@/lib/environments/state/query-clients'
 import { useEnvironmentsStore } from '@/lib/environments/state/store'
@@ -54,7 +54,7 @@ function FollowUpDrain({
   transport,
 }: {
   readonly sessionRef: ScopedSessionRef
-  readonly transport: ChatTransport
+  readonly transport: ChatSessionRuntime
 }) {
   // Manual memo: the store keys on this selector's identity.
   const selector = useMemo(

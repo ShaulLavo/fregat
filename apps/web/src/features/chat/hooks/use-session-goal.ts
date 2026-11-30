@@ -4,7 +4,7 @@ import type { ScopedSessionRef } from '@workspace/contracts'
 import {
   selectChatProjectionSlice,
   useChatProjectionStore,
-} from '@/features/chat/state/chat-projection-store'
+} from '@/lib/chat-session/state/chat-projection-store'
 import { fetchSessionGoal } from '@/features/chat/transport/session-goal'
 import { sessionGoalKeys } from '@/features/chat/utils/query-keys'
 

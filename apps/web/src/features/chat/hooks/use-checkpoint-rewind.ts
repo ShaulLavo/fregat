@@ -11,13 +11,13 @@ import {
   useChatInputDraftStore,
   type ChatInputDraftTarget,
 } from '@/features/chat/state/chat-input-draft-store'
-import { useChatProjectionStore } from '@/features/chat/state/chat-projection-store'
-import type { ChatTransport } from '@/features/chat/transport/chat-transport'
+import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
+import type { ChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
 import { chatMutationKeys } from '@/features/chat/utils/mutation-keys'
 import { awaitRewind, prepareRewindAttachments } from '@/features/chat/utils/rewind'
-import { dispatchChatCommand } from '@/features/chat/utils/command-dispatch'
+import { dispatchChatCommand } from '@/lib/chat-session/utils/command-dispatch'
 import { confirmedEnvironmentOrigin } from '@/lib/environments/state/domain'
-import { createChatPipelineScope } from '@/features/chat/utils/pipeline-logging'
+import { createChatPipelineScope } from '@/lib/chat-session/utils/pipeline-logging'
 import { serverEndpoint } from '@/lib/client'
 import { addReviewComment } from '@/lib/review-draft/state/store'
 import { createClientInvariantError } from '@/lib/structured-errors'
@@ -29,7 +29,7 @@ export type CheckpointRewindVariables = {
   restoreFiles: boolean
 }
 
-export function useCheckpointRewind(transport: ChatTransport, sessionId: SessionId | null) {
+export function useCheckpointRewind(transport: ChatSessionRuntime, sessionId: SessionId | null) {
   return useMutation({
     mutationKey: chatMutationKeys.rewind(transport.environmentId, sessionId),
     scope: { id: `chat-rewind:${transport.environmentId}:${sessionId}` },
@@ -39,7 +39,7 @@ export function useCheckpointRewind(transport: ChatTransport, sessionId: Session
 
 // Outside the hook: React Compiler cannot lower the `try`/`finally` that closes the wide event.
 async function rewind(
-  transport: ChatTransport,
+  transport: ChatSessionRuntime,
   { target, message, turnCount, restoreFiles }: CheckpointRewindVariables,
 ) {
   const scope = createChatPipelineScope('chat.checkpoint_rewind.summary', {

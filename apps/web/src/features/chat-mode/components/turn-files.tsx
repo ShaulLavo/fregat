@@ -15,9 +15,9 @@ import { useFocusTarget } from '@/lib/focus/hooks/use-target'
 import { GitFileRow } from '@/components/git-file-row'
 import { TurnHunkRow } from '@/features/chat-mode/components/turn-hunk-row'
 import { turnTreeRows, type TurnTreeRow } from '@/features/chat-mode/utils/turn-tree'
-import { useActiveChatProjection } from '@/features/chat/hooks/use-active-projection'
+import { useActiveChatProjection } from '@/lib/chat-session/hooks/use-active-projection'
 import { useCheckpointHunkRevert } from '@/features/chat-mode/hooks/use-checkpoint-hunk-revert'
-import type { useSessionDiffScope } from '@/features/chat/hooks/use-session-diff-scope'
+import type { SessionDiffScopeState } from '@/lib/chat-session/hooks/use-session-diff-scope'
 import {
   checkpointHunkStatesQueryOptions,
   turnHunksQueryOptions,
@@ -36,7 +36,7 @@ export function TurnFiles({
   rootPath: nextRootPath,
   onOpenFile: nextOpenFile,
 }: {
-  summary: NonNullable<ReturnType<typeof useSessionDiffScope>['turnSummary']>
+  summary: NonNullable<SessionDiffScopeState['turnSummary']>
   /** The session's worktree; rows name files relative to it, as the Working tree scope does. */
   rootPath: string
   onOpenFile: (path: string) => void

@@ -14,7 +14,7 @@ import {
   createDraftSessionSubmission,
   createTurnSubmission,
 } from '@workspace/client-core/chat/commands'
-import { dispatchChatCommand, replayAfterDispatch } from '@/features/chat/utils/command-dispatch'
+import { dispatchChatCommand, replayAfterDispatch } from '@/lib/chat-session/utils/command-dispatch'
 
 const MODEL_SELECTION = {
   model: 'codex-test',

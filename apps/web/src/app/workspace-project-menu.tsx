@@ -1,4 +1,4 @@
-import { useActiveChatProjection } from '@/features/chat/hooks/use-active-projection'
+import { useActiveChatProjection } from '@/lib/chat-session/hooks/use-active-projection'
 import {
   CaretDownIcon,
   FolderOpenIcon,

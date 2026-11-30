@@ -1,10 +1,10 @@
 import { LoadingState } from '@workspace/ui/components/loading-state'
-import { useChatTransport } from '@/features/chat/hooks/use-chat-transport'
+import { useChatTransport } from '@/lib/chat-session/hooks/use-chat-transport'
+import { captureTimelineReload } from '@/features/chat/state/timeline-reload'
 import {
-  captureTimelineReload,
   flushTimelineReload,
   readTimelineReload,
-} from '@/features/chat/state/timeline-reload'
+} from '@/lib/chat-session/state/timeline-reload-storage'
 import { addLifecycleFlush } from '@/lib/lifecycle-flush'
 import { cn } from '@workspace/ui/lib/utils'
 import { TailJumpButton } from '@workspace/ui/patterns/tail-jump-button'

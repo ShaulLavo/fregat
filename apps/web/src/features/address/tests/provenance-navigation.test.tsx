@@ -16,8 +16,8 @@ import { panelsForAddress } from '@/features/address/utils/cache'
 import { activeEditorTabForWorkbenchPanels } from '@/features/workbench/utils/panels'
 import { emptyAddress } from '@workspace/client-core/address/grammar'
 import { workspaceToken } from '@workspace/client-core/address/workspace'
-import { createChatTransport } from '@/features/chat/transport/create-chat-transport'
-import { ChatTransportContext } from '@/features/chat/providers/transport-context'
+import { createChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
+import { ChatTransportContext } from '@/lib/chat-session/providers/transport-context'
 import { useOpenReviewSource } from '@/features/chat/hooks/use-open-review-source'
 import type { SentReviewComment } from '@workspace/client-core/chat/review-comments'
 import { TEST_SESSION_ID } from '../../../../test/factories/chat'
@@ -116,7 +116,7 @@ test('the deleted review quote opener retains its fixed pair after the worktree 
     initialEntries: [`/~${workspaceToken(workspaceAddress)}/workbench/f/a.ts`],
   })
   await waitForNavigation(navigation)
-  const transport = createChatTransport(activeServerOrigin())
+  const transport = createChatSessionRuntime(activeServerOrigin())
   const comment: SentReviewComment = {
     author: 'user',
     body: 'Review the deleted line',

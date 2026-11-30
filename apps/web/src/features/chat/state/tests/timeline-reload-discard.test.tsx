@@ -5,7 +5,7 @@ import {
   clearTimelineReload,
   discardTimelineReloadForSessions,
   readTimelineReload,
-} from '@/features/chat/state/timeline-reload'
+} from '@/lib/chat-session/state/timeline-reload-storage'
 
 const KEY = 'chat.timeline-view.v1'
 

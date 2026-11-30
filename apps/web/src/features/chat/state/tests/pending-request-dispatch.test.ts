@@ -10,7 +10,7 @@ import { createTestQueryClient } from '../../../../../test/providers'
 import { sessionShell, TEST_ENVIRONMENT_ID } from '../../../../../test/factories/chat'
 import { unsupportedChatTransport } from '../../../../../test/factories/chat-transport'
 import { pendingRequestMutationOptions } from '../pending-request-dispatch'
-import { useChatProjectionStore } from '../chat-projection-store'
+import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
 
 const session = sessionShell()
 const requestId = v.parse(approvalRequestIdSchema, 'req-sync')

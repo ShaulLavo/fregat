@@ -108,7 +108,7 @@ async function seedExtraModels(
   await page.evaluate(
     async ({ providerA, providerB }) => {
       const draftsPath = '/src/features/chat/state/chat-input-draft-store.ts'
-      const ownersPath = '/src/features/chat/state/active-transports.ts'
+      const ownersPath = '/src/lib/chat-session/state/active-transports.ts'
       const { useChatInputDraftStore } = await import(draftsPath)
       const { activeTransports } = await import(ownersPath)
       const store = useChatInputDraftStore.getState()

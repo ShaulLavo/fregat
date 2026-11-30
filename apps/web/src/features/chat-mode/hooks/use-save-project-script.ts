@@ -1,8 +1,8 @@
 import type { OrchestrationProjectScript } from '@workspace/contracts'
 
 import { createProjectScriptsCommand } from '@workspace/client-core/chat/commands'
-import { dispatchChatCommand } from '@/features/chat/utils/command-dispatch'
-import { notifyChatCommandError } from '@/features/chat/notify-command-error'
+import { dispatchChatCommand } from '@/lib/chat-session/utils/command-dispatch'
+import { notifyChatCommandError } from '@/lib/chat-session/utils/notify-command-error'
 import { useOptionalChatModeSession } from '@/features/chat-mode/providers/session-context'
 
 /**

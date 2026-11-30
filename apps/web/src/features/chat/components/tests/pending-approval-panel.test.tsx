@@ -8,9 +8,9 @@ import { eventIdSchema, type ClientOrchestrationCommand } from '@workspace/contr
 import * as v from 'valibot'
 
 import { PendingApprovalPanel } from '@/features/chat/components/pending-approval-panel'
-import { ChatPendingRequestsProvider } from '@/features/chat/providers/pending-requests-provider'
+import { ChatPendingRequestsProvider } from '@/features/chat/components/pending-requests-provider'
 import { unsupportedChatTransport } from '../../../../../test/factories/chat-transport'
-import { useChatProjectionStore } from '@/features/chat/state/chat-projection-store'
+import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
 import { expect, test } from '../../../../../test/fixtures'
 import { sessionActivity, session as sessionFactory } from '../../../../../test/factories/chat'
 import { renderWithProviders } from '../../../../../test/render'

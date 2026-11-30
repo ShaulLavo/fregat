@@ -8,9 +8,9 @@ import {
   type SessionLifecycleUndoKind,
 } from '@workspace/client-core/chat/rail/lifecycle-undo'
 import type { HistoryDirection } from '@workspace/client-core/history/undo-stack'
-import { dispatchChatCommand } from '@/features/chat/utils/command-dispatch'
-import { dispatchCommandForEnvironment } from '@/features/chat/state/active-transports'
-import { notifyChatCommandError } from '@/features/chat/notify-command-error'
+import { dispatchChatCommand } from '@/lib/chat-session/utils/command-dispatch'
+import { dispatchCommandForEnvironment } from '@/lib/chat-session/state/active-transports'
+import { notifyChatCommandError } from '@/lib/chat-session/utils/notify-command-error'
 import { updateSessionRead } from '@/features/chat-mode/state/session-read-actions'
 import { CHAT_SESSION_SCOPE, chatModeMutationKeys } from '@/features/chat-mode/utils/mutation-keys'
 import { runMutation } from '@/lib/mutations/run'
@@ -22,10 +22,11 @@ import { sessionArchive } from '@/features/chat-mode/state/removal'
 import { batchDetail } from '@/features/chat-mode/utils/session-undo'
 import {
   sessionUndoHistory as history,
+  sessionUndoStore,
   type SessionUndoEntry,
 } from '@/features/chat-mode/state/session-undo-history'
-import { SessionUndoNoticeAction } from '@/features/chat-mode/components/session-undo-notice-action'
-import { SessionUndoNoticeTitle } from '@/features/chat-mode/components/session-undo-notice-title'
+import { SessionUndoNoticeAction } from '@/features/chat-mode/components/undo/notice-action'
+import { SessionUndoNoticeTitle } from '@/features/chat-mode/components/undo/notice-title'
 
 type SessionUndoNavigation = Pick<ChatNavigation, 'openChat' | 'reconcileSessions'>
 
@@ -104,7 +105,12 @@ function showNotice(
   const shortcut = direction === 'undo' ? undoShortcuts.get(id) : null
   // The title reads the batch, so a row forgotten later lowers its count in place.
   toast(
-    createElement(SessionUndoNoticeTitle, { batchId: id, undone: direction === 'redo', ...title }),
+    createElement(SessionUndoNoticeTitle, {
+      batchId: id,
+      store: sessionUndoStore,
+      undone: direction === 'redo',
+      ...title,
+    }),
     {
       id: noticeId(id),
       duration: NOTICE_DURATION_MS,
@@ -112,6 +118,7 @@ function showNotice(
       action: createElement(SessionUndoNoticeAction, {
         batchId: id,
         direction,
+        store: sessionUndoStore,
         onClick: () => void stepSessionHistory(navigation, direction, id),
       }),
       onAutoClose: () => expireBatch(id),

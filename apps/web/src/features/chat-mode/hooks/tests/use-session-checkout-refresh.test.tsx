@@ -1,6 +1,6 @@
 import { act, screen, waitFor } from '@testing-library/react'
 import { useSessionCheckoutRefresh } from '@/features/chat-mode/hooks/use-session-checkout-refresh'
-import { useChatProjectionStore } from '@/features/chat/state/chat-projection-store'
+import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
 import { gitKeys } from '@/lib/query-keys'
 import { expect, test } from '../../../../../test/fixtures'
 import { createRailHarness, renderInRailHarness } from '../../../../../test/factories/rail-harness'

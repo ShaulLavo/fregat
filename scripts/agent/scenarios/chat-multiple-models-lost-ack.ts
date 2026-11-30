@@ -192,11 +192,11 @@ async function selectTwoModels(page: Parameters<typeof verifyDelivery>[0]) {
 
 export async function replaceTransport(page: Parameters<typeof verifyDelivery>[0], origin: string) {
   await page.evaluate(async (apiOrigin) => {
-    const ownersPath = '/src/features/chat/state/active-transports.ts'
-    const transportPath = '/src/features/chat/transport/create-chat-transport.ts'
+    const ownersPath = '/src/lib/chat-session/state/active-transports.ts'
+    const transportPath = '/src/lib/chat-session/state/session-runtime.ts'
     const owners = await import(ownersPath)
-    const { createChatTransport } = await import(transportPath)
-    owners.registerChatTransport(createChatTransport(apiOrigin))
+    const { createChatSessionRuntime } = await import(transportPath)
+    owners.registerChatTransport(createChatSessionRuntime(apiOrigin))
   }, origin)
 }
 

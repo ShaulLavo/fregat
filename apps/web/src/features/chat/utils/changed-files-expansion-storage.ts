@@ -1,4 +1,4 @@
-import { createScopedRecordStorage } from '@/features/chat/utils/scoped-record-storage'
+import { createScopedRecordStorage } from '@/lib/chat-session/utils/scoped-record-storage'
 import type { ScopedStorage } from '@/lib/environments/state/scoped-storage'
 import * as v from 'valibot'
 

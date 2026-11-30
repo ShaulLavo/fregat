@@ -7,7 +7,7 @@ import { log } from '@/lib/client-logging'
 import {
   isBlockedStreamError,
   STREAM_RECONNECT_DELAYS_MS,
-} from '@/features/chat/utils/stream-reconnect'
+} from '@/lib/chat-session/utils/stream-reconnect'
 import { createEnvironmentRecovery } from '@/state/environment-recovery'
 import { createWideEventScope } from '@/lib/wide-event-scope'
 

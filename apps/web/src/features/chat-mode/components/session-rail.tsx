@@ -43,7 +43,7 @@ import { MachineConnectionRows } from '@/features/chat-mode/components/machine-c
 import { useRailDragSensors } from '@/features/chat-mode/hooks/use-rail-drag-sensors'
 import { useSessionSearch } from '@/features/chat-mode/hooks/use-session-search'
 import { useChatRailOrder } from '@/features/chat-mode/providers/rail-order-context'
-import { useChatModeSession } from '@/features/chat-mode/providers/session-context'
+import type { ChatModeSession } from '@/features/chat-mode/providers/session-context'
 import { useRailOrderOverrides } from '@/features/chat-mode/hooks/use-rail-order-overrides'
 import {
   clearSessionMultiSelect,
@@ -69,10 +69,17 @@ import { cn } from '@workspace/ui/lib/utils'
 const EMPTY_SEARCH_MATCHES = {}
 const RAIL_DND_MODIFIERS = [restrictToVerticalAxis]
 
+export type SessionRailSession = Pick<
+  ChatModeSession,
+  'activeSession' | 'addProject' | 'project' | 'ready' | 'transport'
+>
+
 export function SessionRail({
+  session,
   standalone = false,
   onReady,
 }: {
+  readonly session: SessionRailSession
   /**
    * The list is a screen of its own (the phone's first screen): no session is open beside it to
    * mark, and a press on a row is a scroll or a menu, never a drag.
@@ -80,7 +87,7 @@ export function SessionRail({
   readonly standalone?: boolean
   readonly onReady?: () => void
 }) {
-  const { activeSession, addProject, project, ready, transport } = useChatModeSession()
+  const { activeSession, addProject, project, ready, transport } = session
   useEffect(() => {
     if (!ready || !onReady) return
     // The loaded rail gets its first paint before a caller prepares its next screen.

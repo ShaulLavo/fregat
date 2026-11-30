@@ -8,13 +8,24 @@ import { useHeldUntilReady } from '@/hooks/use-held-until-ready'
 import { useWarmOverlays } from '@/features/phone/hooks/use-warm-overlays'
 import { resourceQueryClient } from '@/lib/resources/state/query-client'
 import type { PhoneLevel } from '@/features/phone/utils/level'
-import { screenQueryOptions, type ScreenProps } from '@/features/phone/utils/screen-query'
+import {
+  screenQueryOptions,
+  type ScreenProps,
+  type SessionScreenLoader,
+} from '@/features/phone/utils/screen-query'
 
 /** The screen on top of the stack; the one below stays up until the next one's chunk is in. */
-export function Screen({ level, ...props }: ScreenProps & { readonly level: PhoneLevel }) {
-  const wanted = useQuery(screenQueryOptions(level), resourceQueryClient)
+export function Screen({
+  level,
+  loadSession,
+  ...props
+}: ScreenProps & {
+  readonly level: PhoneLevel
+  readonly loadSession: SessionScreenLoader
+}) {
+  const wanted = useQuery(screenQueryOptions(level, loadSession), resourceQueryClient)
   const shown = useHeldUntilReady(level, wanted.isSuccess)
-  const query = useQuery(screenQueryOptions(shown), resourceQueryClient)
+  const query = useQuery(screenQueryOptions(shown, loadSession), resourceQueryClient)
   const frameRef = useRef<HTMLDivElement>(null)
   useWarmOverlays(shown, query.isSuccess)
   const previousShown = useRef(shown)

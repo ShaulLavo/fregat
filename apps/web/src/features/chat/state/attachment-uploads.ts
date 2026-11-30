@@ -11,7 +11,7 @@ import { confirmedEnvironmentOrigin } from '@/lib/environments/state/domain'
 import { environmentClientFor, serverEndpoint } from '@/lib/client'
 import { createClientInvariantError } from '@/lib/structured-errors'
 import { readAttachmentBlob, storeAttachmentBlob, deleteAttachmentBlob } from './attachment-blobs'
-import { createChatPipelineScope } from '../utils/pipeline-logging'
+import { createChatPipelineScope } from '@/lib/chat-session/utils/pipeline-logging'
 
 const controllers = new Map<string, AbortController>()
 function attachmentBlobKey(environmentId: EnvironmentId, id: string) {

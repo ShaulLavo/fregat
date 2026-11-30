@@ -7,12 +7,12 @@ import {
 import * as v from 'valibot'
 
 import { activeServerOrigin } from '@/lib/client'
-import { createChatTransport } from '@/features/chat/transport/create-chat-transport'
+import { createChatTransport } from '@/lib/chat-session/transport/create-chat-transport'
 import {
   fetchOrchestrationShellSnapshotHttp,
   fetchOrchestrationSessionDetailSnapshotHttp,
-} from '@/features/chat/transport/orchestration-http-snapshots'
-import { isBlockedStreamError } from '@/features/chat/utils/stream-reconnect'
+} from '@/lib/chat-session/transport/orchestration-http-snapshots'
+import { isBlockedStreamError } from '@/lib/chat-session/utils/stream-reconnect'
 import { expect, test } from '../../../../../test/fixtures'
 
 import { useEnvironmentsStore } from '@/lib/environments/state/store'

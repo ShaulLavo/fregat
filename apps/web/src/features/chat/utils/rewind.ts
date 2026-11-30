@@ -5,7 +5,7 @@ import {
   type OrchestrationMessage,
   type SessionCheckpointRevertCommand,
 } from '@workspace/contracts'
-import type { ChatTransport } from '@/features/chat/transport/chat-transport'
+import type { ChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
 import type { ChatInputAttachment } from '@/features/chat/state/chat-input-draft-store'
 import { createClientInvariantError } from '@/lib/structured-errors'
 
@@ -50,7 +50,7 @@ export async function prepareRewindAttachments(
 }
 
 export async function awaitRewind(
-  transport: ChatTransport,
+  transport: ChatSessionRuntime,
   command: SessionCheckpointRevertCommand,
   afterSequence: number,
 ) {

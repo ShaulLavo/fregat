@@ -11,7 +11,7 @@ import * as v from 'valibot'
 import { inProcessOrchestrationSocketFactory } from '@workspace/client-core/test/in-process-orchestration-socket'
 import { FakeOrchestrationSocket } from '@workspace/client-core/test/orchestration-socket'
 import { createEnvironmentEntry } from '@workspace/client-core/environments/utils/connection'
-import { createChatTransport } from '@/features/chat/transport/create-chat-transport'
+import { createChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
 import { createEnvironmentConnections } from '@/state/environment-connections'
 import { createApplicationRuntime } from '@/state/application-runtime'
 import { readWorkspaceCache } from '@/features/workspace/state/cache'
@@ -26,8 +26,8 @@ import {
   setClient,
   setActiveServerOrigin,
 } from '@/lib/client'
-import { useChatProjectionStore } from '@/features/chat/state/chat-projection-store'
-import { activeTransports } from '@/features/chat/state/active-transports'
+import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
+import { activeTransports } from '@/lib/chat-session/state/active-transports'
 import { createProjectRegistrationCommand } from '@workspace/client-core/chat/registration'
 import { installTestClient } from './client-binding'
 import { createInProcessClient } from '../client'
@@ -98,7 +98,7 @@ export async function createFederationHarness(serverA: TestServer, remote?: Test
   const held = new Map<string, (() => void)[]>()
   const connections = createEnvironmentConnections({
     createTransport: (origin) =>
-      createChatTransport(origin, {
+      createChatSessionRuntime(origin, {
         createSocket: (url) => {
           const owner = origin === originA ? serverA : serverB
           const socket = unavailable.has(origin)

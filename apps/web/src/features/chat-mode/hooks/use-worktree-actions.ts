@@ -1,15 +1,15 @@
 import type { ClientOrchestrationCommand, ScopedWorktreeRef } from '@workspace/contracts'
 import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
-import { dispatchCommandForEnvironment } from '@/features/chat/state/active-transports'
-import { dispatchChatCommand } from '@/features/chat/utils/command-dispatch'
+import { dispatchCommandForEnvironment } from '@/lib/chat-session/state/active-transports'
+import { dispatchChatCommand } from '@/lib/chat-session/utils/command-dispatch'
 import {
   worktreeActionCommand,
   confirmedWorktreeCommand,
   type WorktreeAction,
   type WorktreeConfirmation,
 } from '@workspace/client-core/chat/worktrees/commands'
-import { settleShellSnapshot } from '@/features/chat-mode/state/settle-shell-snapshot'
+import { settleShellSnapshot } from '@/lib/chat-session/state/settle-shell-snapshot'
 import { worktreeConfirmationPreview } from '@/features/chat-mode/transport/worktree-preview'
 import { chatModeMutationKeys, chatWorktreeScope } from '@/features/chat-mode/utils/mutation-keys'
 import { errorMessage } from '@/lib/error-message'

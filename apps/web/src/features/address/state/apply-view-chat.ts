@@ -7,11 +7,11 @@ import { useSessionSelectionStore } from '@/features/chat-mode/state/session-sel
 import {
   selectChatProjectionSlice,
   useChatProjectionStore,
-} from '@/features/chat/state/chat-projection-store'
-import { useSessionDiffScopeStore } from '@/features/chat/state/session-diff-scope-store'
+} from '@/lib/chat-session/state/chat-projection-store'
+import { useSessionDiffScopeStore } from '@/lib/chat-session/state/session-diff-scope-store'
 import { useSidebarSelectionStore } from '@/features/chat/state/sidebar-selection-store'
 import type { ChatSelection } from '@/lib/chat-selection'
-import { DEFAULT_SESSION_DIFF_SCOPE } from '@/features/chat/utils/session-diff-scope-storage'
+import { DEFAULT_SESSION_DIFF_SCOPE } from '@/lib/chat-session/utils/session-diff-scope-storage'
 
 type PreparedChat = {
   readonly kind: 'ready'

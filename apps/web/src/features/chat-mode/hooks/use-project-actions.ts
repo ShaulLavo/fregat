@@ -2,8 +2,8 @@ import { useApplicationRuntime } from '@/hooks/use-application-runtime'
 import { projectSessions, removedProjectRoot } from '@/features/chat-mode/state/removal'
 import { useMutation } from '@tanstack/react-query'
 import { createProjectDeleteCommand } from '@workspace/client-core/chat/commands'
-import { dispatchChatCommand } from '@/features/chat/utils/command-dispatch'
-import { dispatchCommandForEnvironment } from '@/features/chat/state/active-transports'
+import { dispatchChatCommand } from '@/lib/chat-session/utils/command-dispatch'
+import { dispatchCommandForEnvironment } from '@/lib/chat-session/state/active-transports'
 import { useSessionActions } from '@/features/chat-mode/hooks/use-session-actions'
 import {
   useProjectDeleteRequestStore,

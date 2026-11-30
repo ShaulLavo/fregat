@@ -2,8 +2,8 @@ import { useMutation } from '@tanstack/react-query'
 import type { InteractionMode, RuntimeMode, ScopedSessionRef } from '@workspace/contracts'
 import { createSessionCompactCommand } from '@workspace/client-core/chat/commands'
 
-import { dispatchCommandForEnvironment } from '@/features/chat/state/active-transports'
-import { dispatchChatCommand } from '@/features/chat/utils/command-dispatch'
+import { dispatchCommandForEnvironment } from '@/lib/chat-session/state/active-transports'
+import { dispatchChatCommand } from '@/lib/chat-session/utils/command-dispatch'
 import { chatMutationKeys } from '@/features/chat/utils/mutation-keys'
 import { toastError } from '@/lib/toast-error'
 

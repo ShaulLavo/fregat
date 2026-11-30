@@ -17,7 +17,7 @@ import { useWorktreeManagerStore } from '@/features/chat-mode/state/worktree-man
 import {
   selectChatProjectionSlice,
   useChatProjectionStore,
-} from '@/features/chat/state/chat-projection-store'
+} from '@/lib/chat-session/state/chat-projection-store'
 import {
   sessionDeletePrompt,
   sessionDeleteTitle,

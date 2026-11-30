@@ -1,6 +1,6 @@
 import { paletteQueryKeys } from '@/features/command-palette/utils/query-keys'
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import { useActiveChatProjection } from '@/features/chat/hooks/use-active-projection'
+import { useActiveChatProjection } from '@/lib/chat-session/hooks/use-active-projection'
 import type { Client } from '@/lib/client'
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
 import { useQuery } from '@tanstack/react-query'

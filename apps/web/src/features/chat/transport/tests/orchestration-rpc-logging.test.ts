@@ -1,8 +1,8 @@
 import { initLogger, type WideEvent } from 'evlog'
 import { vi } from 'vitest'
 
-import { createOrchestrationRpcClient } from '@/features/chat/transport/orchestration-rpc-client'
-import { createRpcEventScope } from '@/features/chat/transport/rpc-event-scope'
+import { createOrchestrationRpcClient } from '@/lib/chat-session/transport/orchestration-rpc-client'
+import { createRpcEventScope } from '@/lib/chat-session/transport/rpc-event-scope'
 import { replaceEnvironmentEndpoint } from '@/lib/client'
 import { FakeOrchestrationSocket } from '@workspace/client-core/test/orchestration-socket'
 import { expect, test } from '../../../../../test/fixtures'

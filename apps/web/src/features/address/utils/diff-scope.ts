@@ -1,4 +1,4 @@
-import type { SessionDiffScope } from '@/features/chat/utils/session-diff-scope-storage'
+import type { SessionDiffScope } from '@/lib/chat-session/utils/session-diff-scope-storage'
 import type { TurnId } from '@workspace/contracts'
 
 /**

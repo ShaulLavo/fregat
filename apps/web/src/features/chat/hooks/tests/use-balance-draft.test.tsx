@@ -9,7 +9,7 @@ import { createTestNavigation } from '../../../../../test/factories/navigation'
 import {
   useChatProjectionStore,
   selectChatProjectionSlice,
-} from '../../state/chat-projection-store'
+} from '@/lib/chat-session/state/chat-projection-store'
 import { act, waitFor } from '@testing-library/react'
 import { settingsKeys } from '@workspace/client-core/settings/query-keys'
 import { createEnvironmentEntry } from '@workspace/client-core/environments/utils/connection'

@@ -18,8 +18,8 @@ import {
 import * as v from 'valibot'
 
 import { unsupportedChatTransport } from '../../../../../test/factories/chat-transport'
-import { useChatProjectionStore } from '@/features/chat/state/chat-projection-store'
-import { syncSessionProjectionAfterDispatch } from '@/features/chat/utils/command-sync'
+import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
+import { syncSessionProjectionAfterDispatch } from '@/lib/chat-session/state/command-sync'
 
 describe('chat command sync', () => {
   it('replays accepted session events into the projection store', async () => {

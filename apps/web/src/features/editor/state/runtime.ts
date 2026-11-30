@@ -13,7 +13,7 @@ import type { FilesystemPath, TabId } from '@/lib/documents/utils/types'
 import { allEditorTabs } from '@/lib/documents/utils/groups'
 import { createSnapshotComparisonOwner } from '@/features/editor/state/snapshot-comparison-owner'
 import type { ScopedWorktreeRef } from '@workspace/contracts'
-import { useChatProjectionStore } from '@/features/chat/state/chat-projection-store'
+import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
 import {
   createGitStore,
   type CommitMessageDraft,

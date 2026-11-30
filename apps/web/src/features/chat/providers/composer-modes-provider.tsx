@@ -5,12 +5,12 @@ import type {
 } from '@workspace/contracts'
 import type { ReactNode } from 'react'
 
-import type { ChatTransport } from '@/features/chat/transport/chat-transport'
+import type { ChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
 import {
   createInteractionModeSetCommand,
   createRuntimeModeSetCommand,
 } from '@workspace/client-core/chat/commands'
-import { dispatchChatCommand } from '@/features/chat/utils/command-dispatch'
+import { dispatchChatCommand } from '@/lib/chat-session/utils/command-dispatch'
 import {
   ChatComposerModesContext,
   type ChatComposerModes,
@@ -20,7 +20,7 @@ import {
   type ChatInputDraftTarget,
 } from '@/features/chat/state/chat-input-draft-store'
 
-type DispatchCommand = ChatTransport['dispatchCommand']
+type DispatchCommand = ChatSessionRuntime['dispatchCommand']
 type ModeSetCommand = SessionInteractionModeSetCommand | SessionRuntimeModeSetCommand
 
 /**
@@ -30,7 +30,7 @@ type ModeSetCommand = SessionInteractionModeSetCommand | SessionRuntimeModeSetCo
  * it was created with, so the sidebar and any other client read the wrong mode.
  *
  * The dispatch seam arrives as a prop rather than being reached for, which keeps
- * the menu renderable against any `ChatTransport`, including the real
+ * the menu renderable against any `ChatSessionRuntime`, including the real
  * in-process one under test.
  *
  * `sessionId` is null on the draft composer, where there is no session to set a

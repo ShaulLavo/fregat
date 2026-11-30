@@ -6,7 +6,7 @@ import { confirmedEnvironmentId } from '@/lib/environments/state/domain'
 import {
   useChatProjectionStore,
   selectChatProjectionSlice,
-} from '@/features/chat/state/chat-projection-store'
+} from '@/lib/chat-session/state/chat-projection-store'
 import { scopedSessionKey, type EnvironmentId, type ProjectId } from '@workspace/contracts'
 import { useEnvironmentsStore } from '@/lib/environments/state/store'
 import {
@@ -15,7 +15,7 @@ import {
 } from '@/features/address/utils/snapshot'
 import { useSessionSelectionStore } from '@/features/chat-mode/state/session-selection-store'
 import { useSessionRailStore } from '@/features/chat-mode/state/session-rail-store'
-import { useSessionDiffScopeStore } from '@/features/chat/state/session-diff-scope-store'
+import { useSessionDiffScopeStore } from '@/lib/chat-session/state/session-diff-scope-store'
 import { useSidebarSelectionStore } from '@/features/chat/state/sidebar-selection-store'
 import { diffScopeParam } from '@/features/address/utils/diff-scope'
 import { sessionTokenFor } from '@/features/address/utils/session-token'

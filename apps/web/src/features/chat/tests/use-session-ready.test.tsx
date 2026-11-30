@@ -1,10 +1,10 @@
-import { useSessionReady } from '@/features/chat/hooks/use-active-projection'
+import { useSessionReady } from '@/lib/chat-session/hooks/use-session-ready'
 import { act, renderHook } from '@testing-library/react'
 import { FakeOrchestrationSocket } from '@workspace/client-core/test/orchestration-socket'
 import { useHeldUntilReady } from '@/hooks/use-held-until-ready'
-import { useChatProjectionStore } from '@/features/chat/state/chat-projection-store'
-import { useSessionDetailSyncStore } from '@/features/chat/state/session-detail-sync-store'
-import { createChatTransport } from '@/features/chat/transport/create-chat-transport'
+import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
+import { useSessionDetailSyncStore } from '@/lib/chat-session/state/session-detail-sync-store'
+import { createChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
 import { activeServerOrigin } from '@/lib/client'
 import { test, expect } from '../../../../test/fixtures'
 import { session, shellSnapshot, TEST_ENVIRONMENT_ID } from '../../../../test/factories/chat'
@@ -21,7 +21,7 @@ test.for(['blocked', 'reconnecting'] as const)(
       title: 'bravo',
       id: v.parse(sessionIdSchema, 'ba158dd2-aafb-45f7-8d61-f701a86dcd60'),
     })
-    const transport = createChatTransport(activeServerOrigin(), {
+    const transport = createChatSessionRuntime(activeServerOrigin(), {
       createSocket: () => new FakeOrchestrationSocket(),
     })
     const store = useChatProjectionStore.getState()

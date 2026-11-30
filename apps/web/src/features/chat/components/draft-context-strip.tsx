@@ -19,7 +19,7 @@ import { worktreeLabel } from '@workspace/client-core/chat/worktrees/label'
 import {
   selectChatProjectionSlice,
   useChatProjectionStore,
-} from '@/features/chat/state/chat-projection-store'
+} from '@/lib/chat-session/state/chat-projection-store'
 import { Phase } from '@/lib/environments/components/phase'
 import { basename } from '@/lib/path-formatters'
 import { useMoveDraft } from '../hooks/use-move-draft'

@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ProviderInstanceId, SessionId } from '@workspace/contracts'
 import { useEffect } from 'react'
 
-import { useActiveChatProjection } from '@/features/chat/hooks/use-active-projection'
+import { useActiveChatProjection } from '@/lib/chat-session/hooks/use-active-projection'
 import { providerUsageQueryOptions } from '@/lib/provider-usage'
 import { providerUsageKeys } from '@/features/chat/utils/query-keys'
 import { accountsUsageFor } from '@/lib/provider-usage'

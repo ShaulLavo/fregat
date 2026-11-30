@@ -2,7 +2,7 @@ import { selectWorktreeAtPath } from '@workspace/client-core/chat/selectors'
 import {
   selectChatProjectionSlice,
   useChatProjectionStore,
-} from '@/features/chat/state/chat-projection-store'
+} from '@/lib/chat-session/state/chat-projection-store'
 import { waitFor } from '@testing-library/react'
 import { onTestFinished } from 'vitest'
 

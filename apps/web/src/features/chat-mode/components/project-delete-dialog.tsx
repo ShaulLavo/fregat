@@ -1,7 +1,7 @@
 import {
   selectChatProjectionSlice,
   useChatProjectionStore,
-} from '@/features/chat/state/chat-projection-store'
+} from '@/lib/chat-session/state/chat-projection-store'
 import { useWorktreeManagerStore } from '@/features/chat-mode/state/worktree-manager-store'
 import { Button } from '@workspace/ui/components/button'
 import {

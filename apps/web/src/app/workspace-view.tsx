@@ -1,6 +1,6 @@
 import { SearchRuntime } from '@/features/workspace/components/search-runtime'
 import { GitStoreProvider } from '@/features/git/providers/store-provider'
-import { useDisplayedShell } from '@/features/workspace/hooks/use-displayed-shell'
+import { useDisplayedShell } from '@/app/use-displayed-shell'
 import type { PickedFsEntry } from '@/lib/file-system-types'
 import { KeepAliveProvider } from '@/lib/keep-alive/providers/keep-alive-provider'
 import { DeferredThemeStudioSlot } from '@/app/deferred-theme-studio-slot'

@@ -9,9 +9,9 @@ import {
 } from '@workspace/contracts'
 import * as v from 'valibot'
 import { FakeOrchestrationSocket } from '@workspace/client-core/test/orchestration-socket'
-import { createOrchestrationRpcClient } from '@/features/chat/transport/orchestration-rpc-client'
+import { createOrchestrationRpcClient } from '@/lib/chat-session/transport/orchestration-rpc-client'
 import { chatMessage, TEST_ENVIRONMENT_ID } from './chat'
-import type { ChatTransport } from '@/features/chat/transport/chat-transport'
+import type { ChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
 import { createClientError } from '@workspace/client-core/errors'
 
 export function snapshotWithAcceptedMessage(
@@ -36,11 +36,15 @@ export function snapshotWithAcceptedMessage(
   }
 }
 
-export function rpcCommandRejection(error: OrchestrationWsError): ChatTransport['dispatchCommand'] {
+export function rpcCommandRejection(
+  error: OrchestrationWsError,
+): ChatSessionRuntime['dispatchCommand'] {
   return rpcCommandFailure({ ...error, commandReceipt: 'rejected' })
 }
 
-export function rpcCommandFailure(error: OrchestrationWsError): ChatTransport['dispatchCommand'] {
+export function rpcCommandFailure(
+  error: OrchestrationWsError,
+): ChatSessionRuntime['dispatchCommand'] {
   return async (command) => {
     const socket = new RejectionSocket(error)
     const rpc = createOrchestrationRpcClient({
@@ -72,7 +76,7 @@ class RejectionSocket extends FakeOrchestrationSocket {
 }
 
 /**
- * A `ChatTransport` where every seam refuses loudly, for tests that exercise
+ * A `ChatSessionRuntime` where every seam refuses loudly, for tests that exercise
  * one of them. Overriding only what a test drives keeps the refusal as the
  * assertion: a call the test did not intend fails with the method's name rather
  * than returning a plausible empty value and passing for the wrong reason.
@@ -80,7 +84,9 @@ class RejectionSocket extends FakeOrchestrationSocket {
  * It also means adding a transport method does not need an edit in every test
  * that happens to build an transport.
  */
-export function unsupportedChatTransport(overrides: Partial<ChatTransport> = {}): ChatTransport {
+export function unsupportedChatTransport(
+  overrides: Partial<ChatSessionRuntime> = {},
+): ChatSessionRuntime {
   const earlier = new QueryObserver<OrchestrationSessionDetailPage>(new QueryClient(), {
     queryKey: ['test', 'earlier'],
     enabled: false,

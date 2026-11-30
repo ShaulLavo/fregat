@@ -17,11 +17,14 @@ import { createClientError } from '@workspace/client-core/errors'
 import { expect, test } from '../../../../../test/fixtures'
 import { unsupportedChatTransport } from '../../../../../test/factories/chat-transport'
 import { shellSnapshot, sessionShell } from '../../../../../test/factories/chat'
-import { useChatProjectionStore } from '../chat-projection-store'
-import { selectSessionDetailSync, useSessionDetailSyncStore } from '../session-detail-sync-store'
-import { createSessionDetailSubscriptionCache } from '../session-detail-subscriptions'
+import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
+import {
+  selectSessionDetailSync,
+  useSessionDetailSyncStore,
+} from '@/lib/chat-session/state/session-detail-sync-store'
+import { createSessionDetailSubscriptionCache } from '@/lib/chat-session/state/session-detail-subscriptions'
 import { inProcessOrchestrationSocketFactory } from '@workspace/client-core/test/in-process-orchestration-socket'
-import { createOrchestrationRpcClient } from '@/features/chat/transport/orchestration-rpc-client'
+import { createOrchestrationRpcClient } from '@/lib/chat-session/transport/orchestration-rpc-client'
 import { createWorkspaceProjectCommand } from '@workspace/client-core/chat/commands'
 import {
   DEFAULT_PROVIDER_INSTANCE_ID,

@@ -8,13 +8,13 @@ import type {
 import { selectChatSessionById } from '@workspace/client-core/chat/selectors'
 import { toast } from 'sonner'
 
-import { useChatTransport } from '@/features/chat/hooks/use-chat-transport'
+import { useChatTransport } from '@/lib/chat-session/hooks/use-chat-transport'
 import { fileReferenceDefinitionTarget } from '@/features/chat/hooks/use-open-file-reference'
 import { useEditorCommands } from '@/features/editor/hooks/use-editor-commands'
 import {
   selectChatProjectionSlice,
   useChatProjectionStore,
-} from '@/features/chat/state/chat-projection-store'
+} from '@/lib/chat-session/state/chat-projection-store'
 import { useTimelineRevealStore } from '@/features/chat/state/timeline-reveal-store'
 import { chatMutationKeys } from '@/features/chat/utils/mutation-keys'
 import { blockQuoteLines, diffQuoteLines, linesMatch } from '@/features/chat/utils/review-source'

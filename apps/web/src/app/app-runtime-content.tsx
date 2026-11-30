@@ -6,7 +6,7 @@ import { useAutoSave } from '@/features/editor/hooks/use-auto-save'
 import { CommandProvider } from '@/app/commands/command-provider'
 import { ComposerAttachProvider } from '@/providers/composer-attach-provider'
 import { DiagnosticFixProvider } from '@/providers/diagnostic-fix-provider'
-import { useDisplayedShell } from '@/features/workspace/hooks/use-displayed-shell'
+import { useDisplayedShell } from '@/app/use-displayed-shell'
 import { PresentationContext } from '@workspace/ui/patterns/sheet'
 import { WorkspaceEditPreviewDialog } from '@/features/editor/components/workspace-edit-preview-dialog'
 

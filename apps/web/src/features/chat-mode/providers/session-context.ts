@@ -1,13 +1,13 @@
 import type { OrchestrationProjectShell, OrchestrationWorktreeShell } from '@workspace/contracts'
 import { createContext, use } from 'react'
 
-import type { ChatTransport } from '@/features/chat/transport/chat-transport'
+import type { ChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
 import type { ActiveSession } from '@/features/chat-mode/utils/active-session'
 import { requireContext } from '@/lib/require-context'
 
 export type ChatModeSession = {
   readonly activeSession: ActiveSession
-  readonly transport: ChatTransport
+  readonly transport: ChatSessionRuntime
   readonly error: string | null
   /** Opens the folder picker so a directory can join the rail as a project. */
   readonly addProject: () => void

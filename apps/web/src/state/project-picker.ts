@@ -1,12 +1,12 @@
 import type { EnvironmentId, WorktreeId } from '@workspace/contracts'
-import { transportFor } from '@/features/chat/state/active-transports'
+import { transportFor } from '@/lib/chat-session/state/active-transports'
 import {
   selectChatProjectionSlice,
   useChatProjectionStore,
-} from '@/features/chat/state/chat-projection-store'
+} from '@/lib/chat-session/state/chat-projection-store'
 import { createWorkspaceProjectCommand } from '@workspace/client-core/chat/commands'
-import { dispatchChatCommand } from '@/features/chat/utils/command-dispatch'
-import { settleShellSnapshot } from '@/features/chat-mode/state/settle-shell-snapshot'
+import { dispatchChatCommand } from '@/lib/chat-session/utils/command-dispatch'
+import { settleShellSnapshot } from '@/lib/chat-session/state/settle-shell-snapshot'
 import { toClientError } from '@/lib/client-error-taxonomy'
 import type { ConfirmedMachine } from '@/lib/environments/utils/machines'
 import { createClientInvariantError } from '@/lib/structured-errors'

@@ -12,15 +12,15 @@ import type {
 import { useQuery } from '@tanstack/react-query'
 import { use, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import { notifyChatCommandError } from '@/features/chat/notify-command-error'
-import type { ChatTransport } from '@/features/chat/transport/chat-transport'
+import { notifyChatCommandError } from '@/lib/chat-session/utils/notify-command-error'
+import type { ChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
 import {
   createDraftSessionSubmission,
   createProjectDefaultModelCommand,
 } from '@workspace/client-core/chat/commands'
 import { providerListQueryOptions } from '@/lib/provider-query'
 import { resolveChatModelSelection } from '@workspace/client-core/chat/providers/selection'
-import { dispatchChatCommand } from '@/features/chat/utils/command-dispatch'
+import { dispatchChatCommand } from '@/lib/chat-session/utils/command-dispatch'
 import { placeChatMessage } from '@/features/chat/state/place-chat-message'
 import { ChatComposerModesProvider } from '../providers/composer-modes-provider'
 import { useChatInputDraftStore, type ChatInputDraftTarget } from '../state/chat-input-draft-store'
@@ -48,7 +48,7 @@ export function ChatDraftView({
 }: {
   disabled: boolean
   draftId: string
-  transport: ChatTransport
+  transport: ChatSessionRuntime
   onSessionCreated: (sessionId: SessionId) => void
   project: OrchestrationProjectShell | null
   worktree: OrchestrationWorktreeShell | null

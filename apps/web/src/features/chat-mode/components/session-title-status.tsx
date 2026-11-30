@@ -4,7 +4,7 @@ import { Spinner } from '@workspace/ui/components/spinner'
 import {
   selectChatProjectionSlice,
   useChatProjectionStore,
-} from '@/features/chat/state/chat-projection-store'
+} from '@/lib/chat-session/state/chat-projection-store'
 
 export function SessionTitleStatus({ sessionRef }: { readonly sessionRef: ScopedSessionRef }) {
   const status = useChatProjectionStore(

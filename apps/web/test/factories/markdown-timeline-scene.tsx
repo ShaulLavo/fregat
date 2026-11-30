@@ -4,10 +4,10 @@ import { useEffect, useLayoutEffect, useState } from 'react'
 import { ChatInput } from '@/features/chat/components/chat-input'
 import { MessagesTimeline } from '@/features/chat/components/messages-timeline'
 import { ChatComposerModesProvider } from '@/features/chat/providers/composer-modes-provider'
-import { ChatProviderSignInProvider } from '@/features/chat/providers/provider-sign-in-provider'
-import { ChatTimelineActionsProvider } from '@/features/chat/providers/timeline-actions-provider'
-import { ChatTransportContext } from '@/features/chat/providers/transport-context'
-import { createChatTransport } from '@/features/chat/transport/create-chat-transport'
+import { ChatProviderSignInProvider } from '@/features/chat/components/provider-sign-in-provider'
+import { ChatTimelineActionsProvider } from '@/features/chat/components/timeline-actions-provider'
+import { ChatTransportContext } from '@/lib/chat-session/providers/transport-context'
+import { createChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
 import { activeServerOrigin } from '@/lib/client'
 import { createClientInvariantError } from '@/lib/structured-errors'
 import { TEST_ENVIRONMENT_ID } from './chat'
@@ -21,7 +21,7 @@ export function ProductionMarkdownTimeline({
   readonly revision: number
   readonly onCommitted: (timestamp: number) => void
 }) {
-  const [transport] = useState(() => createChatTransport(activeServerOrigin()))
+  const [transport] = useState(() => createChatSessionRuntime(activeServerOrigin()))
   useEffect(() => () => transport.close(), [transport])
   useLayoutEffect(() => onCommitted(performance.now()), [onCommitted, revision])
   const busy = session.messages.at(-1)?.streaming ?? false

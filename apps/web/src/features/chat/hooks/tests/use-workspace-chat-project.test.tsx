@@ -5,8 +5,8 @@ import {
   shellSnapshot,
 } from '../../../../../test/factories/chat'
 import { renderHook, waitFor } from '@testing-library/react'
-import { useWorkspaceChatProject } from '@/features/chat/hooks/use-workspace-chat-project'
-import { useChatProjectionStore } from '@/features/chat/state/chat-projection-store'
+import { useWorkspaceChatProject } from '@/lib/chat-session/hooks/use-workspace-chat-project'
+import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
 import { unsupportedChatTransport } from '../../../../../test/factories/chat-transport'
 import { expect, test } from '../../../../../test/fixtures'
 

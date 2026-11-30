@@ -2,7 +2,7 @@ import type { ClientOrchestrationCommand } from '@workspace/contracts'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
-import type { ChatTransport } from '@/features/chat/transport/chat-transport'
+import type { ChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
 import { StageEmptyState } from '@/features/chat-mode/components/stage-empty-state'
 import {
   ChatModeSessionContext,
@@ -66,7 +66,7 @@ function renderEmptyState({
         deduped: false,
         sequence: 1,
       }),
-    } as ChatTransport,
+    } as ChatSessionRuntime,
     error,
     project: null,
     worktree: null,

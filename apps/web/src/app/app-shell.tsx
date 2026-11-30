@@ -6,7 +6,7 @@ import { Wallpaper } from '@/app/wallpaper'
 import { usePanelSurface } from '@/hooks/use-panel-surface'
 import { cn } from '@workspace/ui/lib/utils'
 import { useFocusTarget } from '@/lib/focus/hooks/use-target'
-import { useDisplayedShell } from '@/features/workspace/hooks/use-displayed-shell'
+import { useDisplayedShell } from '@/app/use-displayed-shell'
 
 export function AppShell({
   dirtyTabCloseDialog,

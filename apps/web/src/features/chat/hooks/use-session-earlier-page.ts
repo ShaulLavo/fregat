@@ -1,8 +1,8 @@
-import { useActiveChatProjection } from '@/features/chat/hooks/use-active-projection'
+import { useActiveChatProjection } from '@/lib/chat-session/hooks/use-active-projection'
 import type { SessionId } from '@workspace/contracts'
 
 import { selectChatSessionHasEarlier } from '@workspace/client-core/chat/selectors'
-import { useChatTransport } from '@/features/chat/hooks/use-chat-transport'
+import { useChatTransport } from '@/lib/chat-session/hooks/use-chat-transport'
 import { useSyncExternalStore } from 'react'
 import { errorMessage } from '@/lib/error-message'
 

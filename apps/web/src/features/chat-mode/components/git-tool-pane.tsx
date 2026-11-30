@@ -7,10 +7,8 @@ import { checkpointAvailability } from '@/lib/checkpoint-availability'
 import { TurnFiles } from '@/features/chat-mode/components/turn-files'
 import { CheckpointLoading } from '@/features/chat-mode/components/checkpoint-loading'
 import { CheckpointState } from '@/features/chat-mode/components/checkpoint-state'
-import type { useSessionDiffScope } from '@/features/chat/hooks/use-session-diff-scope'
+import type { SessionDiffScopeState } from '@/lib/chat-session/hooks/use-session-diff-scope'
 import { Panel as GitPanel } from '@/features/git/components/panel'
-
-type SessionDiffScopeState = ReturnType<typeof useSessionDiffScope>
 
 /**
  * Mounts the header itself rather than reusing `GitChangesPanel`, which carries

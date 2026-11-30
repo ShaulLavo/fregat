@@ -1,7 +1,7 @@
 import { restartGateSignature } from '@/features/chat/utils/restart-gate-signature'
 import { createReloadSafetyStore } from '@/lib/reload-safety'
 import { documentSourcePath } from '@/lib/documents/utils/capabilities'
-import { useChatProjectionStore } from '@/features/chat/state/chat-projection-store'
+import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
 import { updateIntentStore } from '@/features/server-update/state/intent'
 import { serverUpdateQueryKeys } from '@/features/server-update/utils/query-keys'
 import { prepareSearchReload } from '@/features/search/state/result-scroll-state'

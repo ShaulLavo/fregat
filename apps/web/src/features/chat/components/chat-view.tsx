@@ -1,7 +1,7 @@
 import { ComposerRootsContext } from '@/lib/composer-attach/providers/roots-context'
 import { ChatWorkspaceRootContext } from '@/features/chat/providers/workspace-root-context'
 import { LoadingState } from '@workspace/ui/components/loading-state'
-import { useActiveChatProjection } from '@/features/chat/hooks/use-active-projection'
+import { useChatProjection } from '@/lib/chat-session/hooks/use-chat-projection'
 import { useComposerConnection } from '@/features/chat/hooks/use-composer-connection'
 import { ComposerActivityStatus } from '@/features/chat/components/composer-activity-status'
 import {
@@ -11,14 +11,14 @@ import {
 import type { ModelSelection, SessionId } from '@workspace/contracts'
 import { use, useEffect, useMemo, useState } from 'react'
 
-import { notifyChatCommandError } from '@/features/chat/notify-command-error'
-import type { ChatTransport } from '@/features/chat/transport/chat-transport'
+import { notifyChatCommandError } from '@/lib/chat-session/utils/notify-command-error'
+import type { ChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
 import { createProjectDefaultModelCommand } from '@workspace/client-core/chat/commands'
-import { dispatchChatCommand } from '@/features/chat/utils/command-dispatch'
+import { dispatchChatCommand } from '@/lib/chat-session/utils/command-dispatch'
 import { isChatSessionBusy } from '@workspace/client-core/chat/session-busy'
 import { createChatSessionSelector } from '@workspace/client-core/chat/selectors'
 import { useOptimisticMessages } from '@/features/chat/hooks/use-optimistic-messages'
-import { ChatTransportContext } from '@/features/chat/providers/transport-context'
+import { ChatTransportContext } from '@/lib/chat-session/providers/transport-context'
 import { ChatInput } from './chat-input'
 import { QueuedMessages } from './queued-messages'
 import { useSessionComposer } from '../hooks/use-session-composer'
@@ -30,9 +30,9 @@ import { PendingApprovalPanel } from './pending-approval-panel'
 import { PendingUserInputPanel } from './pending-user-input-panel'
 import { PlanFollowUpBanner } from './plan-follow-up-banner'
 import { ChatComposerModesProvider } from '../providers/composer-modes-provider'
-import { ChatPendingRequestsProvider } from '../providers/pending-requests-provider'
-import { ChatPlanFollowUpProvider } from '../providers/plan-follow-up-provider'
-import { ChatTimelineActionsProvider } from '../providers/timeline-actions-provider'
+import { ChatPendingRequestsProvider } from '@/features/chat/components/pending-requests-provider'
+import { ChatPlanFollowUpProvider } from '@/features/chat/components/plan-follow-up-provider'
+import { ChatTimelineActionsProvider } from '@/features/chat/components/timeline-actions-provider'
 import type { ChatInputDraftTarget } from '../state/chat-input-draft-store'
 import { useCheckpointRewind } from '@/features/chat/hooks/use-checkpoint-rewind'
 import { errorMessage } from '@/lib/error-message'
@@ -47,7 +47,7 @@ export function ChatView({
 }: {
   switching?: boolean
   activeSessionId: SessionId | null
-  transport: ChatTransport
+  transport: ChatSessionRuntime
   /**
    * Puts a session this view created — splitting a plan off to build it — on
    * screen. Each host keeps its own selection, so only it can honour this.
@@ -70,8 +70,9 @@ export function ChatView({
     rootPath,
   }
   const outerRoots = use(ComposerRootsContext)
-  const session = useActiveChatProjection(sessionSelector)
-  const currentDetail = useActiveChatProjection(
+  const session = useChatProjection(transport.environmentId, sessionSelector)
+  const currentDetail = useChatProjection(
+    transport.environmentId,
     (state) =>
       activeSessionId !== null && state.sessionDetailSequenceById[activeSessionId] !== undefined,
   )

@@ -2,7 +2,7 @@ import { useMutation } from '@tanstack/react-query'
 import { sessionIdSchema } from '@workspace/contracts'
 import * as v from 'valibot'
 
-import { notifyChatCommandError } from '@/features/chat/notify-command-error'
+import { notifyChatCommandError } from '@/lib/chat-session/utils/notify-command-error'
 import { startPullRequestSession } from '@/features/chat-mode/transport/pull-request-session'
 import { chatModeMutationKeys } from '@/features/chat-mode/utils/mutation-keys'
 import { useNavigation } from '@/hooks/use-navigation'

@@ -26,9 +26,9 @@ import {
   viewedSessionSurface,
 } from '@/features/chat-mode/utils/session-undo'
 import { useSessionUndoShortcut } from '@/features/chat-mode/hooks/use-session-undo-shortcut'
-import { dispatchChatCommand } from '@/features/chat/utils/command-dispatch'
-import { notifyChatCommandError } from '@/features/chat/notify-command-error'
-import { dispatchCommandForEnvironment } from '@/features/chat/state/active-transports'
+import { dispatchChatCommand } from '@/lib/chat-session/utils/command-dispatch'
+import { notifyChatCommandError } from '@/lib/chat-session/utils/notify-command-error'
+import { dispatchCommandForEnvironment } from '@/lib/chat-session/state/active-transports'
 import {
   createSessionLifecycleCommand,
   type SessionLifecycleChange,

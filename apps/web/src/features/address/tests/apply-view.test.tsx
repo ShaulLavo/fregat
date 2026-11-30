@@ -26,7 +26,7 @@ import { useSessionRailStore } from '@/features/chat-mode/state/session-rail-sto
 import { useSidebarSelectionStore } from '@/features/chat/state/sidebar-selection-store'
 import { makeSessionDomainFixture, DOMAIN_SESSION } from '../../../../test/factories/session-domain'
 import { useSessionSelectionStore } from '@/features/chat-mode/state/session-selection-store'
-import { useSessionDiffScopeStore } from '@/features/chat/state/session-diff-scope-store'
+import { useSessionDiffScopeStore } from '@/lib/chat-session/state/session-diff-scope-store'
 import { scopedSessionKey } from '@workspace/contracts'
 
 test('a missing saved workspace shows its recovery guidance', async ({ client, server }) => {

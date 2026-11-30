@@ -16,7 +16,7 @@ import { useSessionGoal } from '@/features/chat/hooks/use-session-goal'
 import {
   selectChatProjectionSlice,
   useChatProjectionStore,
-} from '@/features/chat/state/chat-projection-store'
+} from '@/lib/chat-session/state/chat-projection-store'
 import { goalStatusLabel } from '@/features/chat/utils/goal-labels'
 import { chatMutationKeys } from '@/features/chat/utils/mutation-keys'
 

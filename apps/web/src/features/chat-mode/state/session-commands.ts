@@ -6,11 +6,11 @@ import {
   type ScopedWorktreeRef,
 } from '@workspace/contracts'
 import { selectCurrentWorktree, selectWorktreeAtPath } from '@workspace/client-core/chat/selectors'
-import { activeChatProjection } from '@/features/chat/state/active-projection'
+import { activeChatProjection } from '@/lib/chat-session/state/active-projection'
 import {
   useChatProjectionStore,
   selectChatProjectionSlice,
-} from '@/features/chat/state/chat-projection-store'
+} from '@/lib/chat-session/state/chat-projection-store'
 import { railOrderOverrides } from '@/features/chat-mode/state/rail-order-intents'
 import { useSessionMultiSelectStore } from '@/features/chat-mode/state/session-multi-select-store'
 import { useSessionRailStore } from '@/features/chat-mode/state/session-rail-store'

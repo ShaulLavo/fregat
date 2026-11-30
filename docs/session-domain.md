@@ -101,7 +101,7 @@ same committed batch.
 ## Environment ownership in the web app
 
 [Scoped references](../packages/contracts/src/chat-ids.ts) pair each domain ID with a confirmed
-`EnvironmentId`. The [web projection store](../apps/web/src/features/chat/state/chat-projection-store.ts)
+`EnvironmentId`. The [web projection store](../apps/web/src/lib/chat-session/state/chat-projection-store.ts)
 retains a normalized slice per environment. Transports, drafts, selections, and pending work retain
 their owner across asynchronous operations. Selecting a session activates its environment and opens
 its checkout through the target editor runtime before publishing selection.

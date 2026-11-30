@@ -7,7 +7,7 @@ import {
 import {
   useChatProjectionStore,
   selectChatProjectionSlice,
-} from '@/features/chat/state/chat-projection-store'
+} from '@/lib/chat-session/state/chat-projection-store'
 import { compareSessionsByActivity } from '@workspace/client-core/chat/rail/session-order'
 import { readSettingsMirror } from '@/lib/settings-boot-mirror'
 import { scopedSessionKey } from '@workspace/contracts'

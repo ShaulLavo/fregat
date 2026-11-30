@@ -3,7 +3,7 @@ import { unsupportedChatTransport } from '../../../../../test/factories/chat-tra
 import { act, fireEvent, waitFor } from '@testing-library/react'
 import { beforeEach, vi } from 'vitest'
 import { ChatInput } from '../chat-input'
-import { ChatProviderSignInProvider } from '../../providers/provider-sign-in-provider'
+import { ChatProviderSignInProvider } from '@/features/chat/components/provider-sign-in-provider'
 import {
   resetChatInputDraftStore,
   useChatInputDraftStore,

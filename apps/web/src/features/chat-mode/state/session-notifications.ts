@@ -1,7 +1,7 @@
 import { createSessionNotificationTracker, type NotificationMode } from '@workspace/contracts'
 import type { SessionRailEnvironment } from '@workspace/client-core/chat/rail/model'
 import { createNotificationHost } from '@/features/chat-mode/state/notification-host'
-import { useChatProjectionStore } from '@/features/chat/state/chat-projection-store'
+import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
 import { useEnvironmentsStore } from '@/lib/environments/state/store'
 import { createRailEnvironmentsSelector } from '@/features/chat-mode/state/rail-environments'
 

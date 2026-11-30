@@ -6,7 +6,7 @@ import { environmentIdSchema, scopedSessionKey } from '@workspace/contracts'
 import { useSessionSearch } from '@/features/chat-mode/hooks/use-session-search'
 import { useSessionSearchStore } from '@/features/chat-mode/state/session-search-store'
 import { useSessionRailStore } from '@/features/chat-mode/state/session-rail-store'
-import { useChatProjectionStore } from '@/features/chat/state/chat-projection-store'
+import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
 import { useEnvironmentsStore } from '@/lib/environments/state/store'
 import {
   queryClientFor,
@@ -14,7 +14,7 @@ import {
 } from '@/lib/environments/state/query-clients'
 import { createEnvironmentEntry } from '@workspace/client-core/environments/utils/connection'
 import { activeServerOrigin } from '@/lib/client'
-import { fetchOrchestrationShellSnapshotHttp } from '@/features/chat/transport/orchestration-http-snapshots'
+import { fetchOrchestrationShellSnapshotHttp } from '@/lib/chat-session/transport/orchestration-http-snapshots'
 import { renderHookWithProviders } from '../../../../../test/render'
 import { createRailHarness } from '../../../../../test/factories/rail-harness'
 import { seedSearchSession } from '../../../../../test/factories/session-search'

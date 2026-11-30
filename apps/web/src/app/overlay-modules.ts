@@ -1,7 +1,7 @@
 import { queryOptions } from '@tanstack/react-query'
 
 import { sessionDialogsModuleQueryOptions } from '@/features/chat-mode/utils/session-dialogs-query'
-import { providerSignInDialogModuleQueryOptions } from '@/features/chat/utils/sign-in-dialog-module'
+import { providerSignInDialogModuleQueryOptions } from '@/features/chat/components/sign-in-dialog-module'
 import { pickerDialogModuleQueryOptions } from '@/features/environments/utils/picker-dialog-module'
 import { resourceQueryClient } from '@/lib/resources/state/query-client'
 

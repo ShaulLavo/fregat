@@ -9,7 +9,7 @@ import userEvent from '@testing-library/user-event'
 
 import { ModelOptionsMenu } from '@/features/chat/components/model-options-menu'
 import { providerListQueryOptions } from '@/lib/provider-query'
-import { ChatModelPickerProvider } from '@/features/chat/providers/model-picker-provider'
+import { ChatModelPickerProvider } from '@/features/chat/components/model-picker-provider'
 import {
   resetChatInputDraftStore,
   useChatInputDraftStore,
