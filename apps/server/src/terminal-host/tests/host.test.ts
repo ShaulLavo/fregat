@@ -143,6 +143,51 @@ navigate() { builtin cd "$@"; }
   )
 }
 
+it('keeps Bash prompt reports with a user DEBUG trap', async () => {
+  const host = await testHost()
+  writeFileSync(path.join(host.stateRoot, '.bashrc'), "trap 'true' DEBUG\n")
+  let output = ''
+  const pty = await host.client.spawn({
+    key: 'directory-user-debug',
+    command: ['bash'],
+    cwd: host.stateRoot,
+    env: { HOME: host.stateRoot, PATH: process.env.PATH, TERM: 'dumb' },
+    onData: (bytes) => {
+      output += Buffer.from(bytes).toString()
+    },
+    reportDirectory: true,
+  })
+  await expect.poll(() => output).toContain(`\x1b]7;${pathToFileURL(host.stateRoot).href}\x07`)
+  pty.write('trap -p DEBUG\n')
+  await expect.poll(() => output).toContain("trap -- 'true' DEBUG")
+})
+
+it('loads the configured sh startup and restores the parent directory after a subshell', async () => {
+  const host = await testHost()
+  const nested = path.join(host.stateRoot, 'nested')
+  mkdirSync(nested)
+  writeFileSync(path.join(host.stateRoot, '.shrc'), "printf 'USER_RC_LOADED\\n'\n")
+  let output = ''
+  const pty = await host.client.spawn({
+    key: 'directory-sh-subshell',
+    command: ['sh'],
+    cwd: host.stateRoot,
+    env: { ENV: '$HOME/.shrc', HOME: host.stateRoot, PATH: process.env.PATH, TERM: 'dumb' },
+    onData: (bytes) => {
+      output += Buffer.from(bytes).toString()
+    },
+    reportDirectory: true,
+  })
+  const rootReport = `\x1b]7;${pathToFileURL(host.stateRoot).href}\x07`
+  const nestedReport = `\x1b]7;${pathToFileURL(nested).href}\x07`
+  await expect.poll(() => output).toContain(rootReport)
+  expect(output).toContain('USER_RC_LOADED')
+  pty.write("(cd nested && printf '%s%s\\n' CHILD_ PATH)\n")
+  await expect.poll(() => output).toContain('CHILD_PATH')
+  expect(output.slice(0, output.indexOf('CHILD_PATH'))).toContain(nestedReport)
+  await expect.poll(() => output.slice(output.indexOf('CHILD_PATH'))).toContain(rootReport)
+})
+
 it('reports one gap when the ring dropped output while no client was attached', async () => {
   const host = await testHost()
   // Well past the ring while detached: 3 MiB of output.

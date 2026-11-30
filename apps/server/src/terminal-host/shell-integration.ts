@@ -31,14 +31,11 @@ cd() {
 
 const BASH_STARTUP =
   POSIX_REPORTER +
+  POSIX_DIRECTORY_CHANGE +
   String.raw`
 if [[ -r ~/.bashrc ]]; then
   . ~/.bashrc
 fi
-if [[ -n $(builtin trap -p DEBUG) ]] || shopt -q extdebug; then
-  return
-fi
-
 __fregat_reported_directory=$PWD
 __fregat_observe_directory() {
   if [[ "$PWD" != "$__fregat_reported_directory" ]]; then
@@ -47,7 +44,9 @@ __fregat_observe_directory() {
   fi
   return 0
 }
-builtin trap '__fregat_observe_directory' DEBUG
+if [[ -z $(builtin trap -p DEBUG) ]] && ! shopt -q extdebug; then
+  builtin trap '__fregat_observe_directory' DEBUG
+fi
 
 if [[ $(builtin declare -p PROMPT_COMMAND 2>/dev/null) == 'declare -a '* ]]; then
   PROMPT_COMMAND=(__fregat_report_directory "\${PROMPT_COMMAND[@]}")
@@ -63,11 +62,17 @@ const SH_STARTUP =
 if [ "\${_FREGAT_ORIGINAL_ENV+x}" ]; then
   export ENV=$_FREGAT_ORIGINAL_ENV
   unset _FREGAT_ORIGINAL_ENV
-  if [ -r "$ENV" ]; then . "$ENV"; fi
+  case "$ENV" in
+    '$HOME/'*) __fregat_user_env=$HOME/\${ENV#'$HOME/'} ;;
+    '\${HOME}/'*) __fregat_user_env=$HOME/\${ENV#'\${HOME}/'} ;;
+    *) __fregat_user_env=$ENV ;;
+  esac
+  if [ -r "$__fregat_user_env" ]; then . "$__fregat_user_env"; fi
+  unset __fregat_user_env
 else
   unset ENV
 fi
-__fregat_report_directory
+PS1='$(__fregat_report_directory)'"\${PS1-}"
 `.replaceAll('\\${', '${')
 
 const ZSH_STARTUP =
