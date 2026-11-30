@@ -33,9 +33,7 @@ async function largeFolderFixture(slug: string, directories: number) {
 }
 
 async function pickFolder(page: Page, parent: string, name: string) {
-  await selectors.projectMenu(page).click()
-  await selectors.openFolderMenu(page).click()
-  await selectors.pickerDialog(page).waitFor()
+  await openFolderPickerList(page)
   await selectors.pickerGoToFolder(page).click()
   await selectors.pickerFolderPath(page).fill(parent)
   await selectors.pickerFolderPath(page).press('Enter')
@@ -132,16 +130,8 @@ export const workspaceOpenUnreadableChild: Scenario = {
       await step('live')
 
       const fix = selectors.treeItemFixWithAi(page, 'locked')
-      const box = await fix.boundingBox()
-      ok(box, 'The fix icon must be laid out')
-      await selectors.treeItem(page, 'locked').hover()
-      // Along the row to the icon, the path a person's pointer takes after reading the row.
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 8 })
-      await page
-        .locator('[data-slot="tooltip-content"]')
-        .filter({ hasText: 'Fix with AI' })
-        .waitFor()
-      await step('fix-with-ai-tooltip')
+      await fix.waitFor()
+      await step('fix-with-ai-action')
       await fix.click()
       await page.getByText('cannot read', { exact: false }).first().waitFor({ timeout: 10_000 })
       await step('fix-with-ai-chat')

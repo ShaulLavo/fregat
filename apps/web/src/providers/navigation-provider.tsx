@@ -1,4 +1,6 @@
-import { useEffect, type ReactNode } from 'react'
+import { createAgentErrorActions } from '@/lib/fix-with-agent'
+import { AgentErrorActionsContext } from '@/lib/agent-error-actions-context'
+import { useEffect, useMemo, type ReactNode } from 'react'
 import { RouterProvider } from '@tanstack/react-router'
 import { NavigationContext } from '@/providers/navigation-context'
 import type { Navigation } from '@/state/navigation'
@@ -10,6 +12,8 @@ export function NavigationProvider({
   readonly navigation: Navigation
   readonly children: ReactNode
 }) {
+  const errorActions = useMemo(() => createAgentErrorActions(navigation), [navigation])
+
   useEffect(() => {
     const flush = () => navigation.router.history.flush()
     window.addEventListener('pagehide', flush)
@@ -21,7 +25,7 @@ export function NavigationProvider({
   return (
     <NavigationContext value={navigation}>
       <RouterProvider router={navigation.router} />
-      {children}
+      <AgentErrorActionsContext value={errorActions}>{children}</AgentErrorActionsContext>
     </NavigationContext>
   )
 }

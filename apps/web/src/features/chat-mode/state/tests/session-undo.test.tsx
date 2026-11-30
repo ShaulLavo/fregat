@@ -1,3 +1,4 @@
+import { createTestNavigation } from '../../../../../test/factories/navigation'
 import { afterEach, vi } from 'vitest'
 import { act, fireEvent, screen, within, waitFor } from '@testing-library/react'
 import { Toaster } from '@workspace/ui/components/sonner'
@@ -54,9 +55,20 @@ function entry(id: string) {
 test('each action gets its own notice, and its Undo ends when that notice closes', () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   renderWithProviders(<Toaster />)
+  const navigation = createTestNavigation()
   act(() => {
-    offerSessionUndo({ kind: 'settle', entries: [entry('a')], detail: '', shortcut: null })
-    offerSessionUndo({ kind: 'archive', entries: [entry('b')], detail: '', shortcut: null })
+    offerSessionUndo(navigation, {
+      kind: 'settle',
+      entries: [entry('a')],
+      detail: '',
+      shortcut: null,
+    })
+    offerSessionUndo(navigation, {
+      kind: 'archive',
+      entries: [entry('b')],
+      detail: '',
+      shortcut: null,
+    })
   })
   // Sonner adds toasts on a timer.
   act(() => vi.advanceTimersByTime(0))
@@ -71,8 +83,19 @@ test('each action gets its own notice, and its Undo ends when that notice closes
 })
 
 test('forgetting every row of an action drops that action from the history', () => {
-  offerSessionUndo({ kind: 'settle', entries: [entry('a')], detail: '', shortcut: null })
-  offerSessionUndo({ kind: 'archive', entries: [entry('b')], detail: '', shortcut: null })
+  const navigation = createTestNavigation()
+  offerSessionUndo(navigation, {
+    kind: 'settle',
+    entries: [entry('a')],
+    detail: '',
+    shortcut: null,
+  })
+  offerSessionUndo(navigation, {
+    kind: 'archive',
+    entries: [entry('b')],
+    detail: '',
+    shortcut: null,
+  })
   forgetSessionUndo([entry('b').ref])
   expect(useSessionUndoStore.getState().undo.map((batch) => batch.kind)).toEqual(['settle'])
 })
@@ -80,8 +103,9 @@ test('forgetting every row of an action drops that action from the history', () 
 test('forgetting one row of a bulk action lowers the count its notice shows', () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   renderWithProviders(<Toaster />)
+  const navigation = createTestNavigation()
   act(() => {
-    offerSessionUndo({
+    offerSessionUndo(navigation, {
       kind: 'archive',
       entries: [entry('a'), entry('b')],
       detail: '',
@@ -100,14 +124,25 @@ test('evicting an old batch closes its notice', () => {
     toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'],
   })
   renderWithProviders(<Toaster />)
+  const navigation = createTestNavigation()
   act(() =>
-    offerSessionUndo({ kind: 'archive', entries: [entry('old')], detail: '', shortcut: null }),
+    offerSessionUndo(navigation, {
+      kind: 'archive',
+      entries: [entry('old')],
+      detail: '',
+      shortcut: null,
+    }),
   )
   act(() => vi.advanceTimersByTime(0))
   expect(screen.getByText('1 archived')).toBeTruthy()
   act(() => {
     for (let i = 0; i < 50; i++)
-      offerSessionUndo({ kind: 'settle', entries: [entry(String(i))], detail: '', shortcut: null })
+      offerSessionUndo(navigation, {
+        kind: 'settle',
+        entries: [entry(String(i))],
+        detail: '',
+        shortcut: null,
+      })
   })
   // Separate acts: the dismissal must commit before Sonner schedules its exit delay.
   act(() => vi.advanceTimersByTime(50))
@@ -118,9 +153,20 @@ test('evicting an old batch closes its notice', () => {
 
 test('a failed restore closes notices for earlier receipts it invalidates', async () => {
   renderWithProviders(<Toaster />)
+  const navigation = createTestNavigation()
   act(() => {
-    offerSessionUndo({ kind: 'archive', entries: [entry('a')], detail: '', shortcut: null })
-    offerSessionUndo({ kind: 'settle', entries: [entry('a')], detail: '', shortcut: null })
+    offerSessionUndo(navigation, {
+      kind: 'archive',
+      entries: [entry('a')],
+      detail: '',
+      shortcut: null,
+    })
+    offerSessionUndo(navigation, {
+      kind: 'settle',
+      entries: [entry('a')],
+      detail: '',
+      shortcut: null,
+    })
   })
   await screen.findByText('1 archived')
   await act(async () => {

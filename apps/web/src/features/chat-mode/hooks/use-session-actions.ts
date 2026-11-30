@@ -60,6 +60,7 @@ type SessionCommandVariables = {
 }
 
 export function useSessionActions() {
+  const navigation = useNavigation()
   const requestSnooze = useSessionSnoozeRequestStore((state) => state.requestSnooze)
   const shortcut = useSessionUndoShortcut()
   const lifecycle = useMutation(
@@ -104,7 +105,7 @@ export function useSessionActions() {
         const detail = batchDetail(result)
         const kind = lifecycleUndoKind(change.type)
         if (kind && result.undo.length) {
-          offerSessionUndo({ kind, entries: result.undo, detail, shortcut })
+          offerSessionUndo(navigation, { kind, entries: result.undo, detail, shortcut })
           return
         }
         forgetSessionUndo(result.succeeded)
@@ -113,7 +114,6 @@ export function useSessionActions() {
     },
     primaryQueryClient(),
   )
-  const navigation = useNavigation()
   const confirmSessionDelete = useSettingValue('chat.confirmSessionDelete')
   const requestDelete = useSessionDeleteRequestStore((state) => state.requestDelete)
   const dismissDelete = useSessionDeleteRequestStore((state) => state.dismissDelete)
@@ -193,7 +193,7 @@ export function useSessionActions() {
     return { undo: entry ? { ...entry, reopen } : null, navigationFailed: navigated === 'failed' }
   }
   function offerArchiveUndo(entries: readonly SessionUndoEntry[], detail: string) {
-    offerSessionUndo({ kind: 'archive', entries, detail, shortcut })
+    offerSessionUndo(navigation, { kind: 'archive', entries, detail, shortcut })
   }
   async function confirmDelete(
     request: SessionDeleteRequest,

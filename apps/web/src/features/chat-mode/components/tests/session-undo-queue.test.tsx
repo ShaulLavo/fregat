@@ -23,7 +23,7 @@ test('a new action dismisses the discarded Redo notice', async ({ client, server
   renderRailHarness(h)
   await menu('Mark as settled', 'First')
   await act(async () => {
-    expect(await undoLatestSessionAction()).toBe(true)
+    expect(await undoLatestSessionAction(h.navigation)).toBe(true)
   })
   await screen.findByText('Undid 1 settled')
   await menu('Mark as settled', 'Second')
@@ -54,15 +54,15 @@ test('selecting an older same-row notice preserves newer undo', async ({ client,
   )
   expect(useSessionUndoStore.getState().undo).toHaveLength(2)
   await act(async () => {
-    expect(await undoLatestSessionAction()).toBe(true)
+    expect(await undoLatestSessionAction(h.navigation)).toBe(true)
   })
   expect(within(older as HTMLElement).getByRole('button', { name: 'Undo' })).toBeEnabled()
   await userEvent.click(within(older as HTMLElement).getByRole('button', { name: 'Undo' }))
   await waitFor(() => expect(useSessionUndoStore.getState().undo).toHaveLength(0))
   expect((await h.refresh()).sessions.find((s) => s.id === ref.sessionId)?.snoozedUntil).toBeNull()
   await act(async () => {
-    expect(await redoLatestSessionAction()).toBe(true)
-    expect(await redoLatestSessionAction()).toBe(true)
+    expect(await redoLatestSessionAction(h.navigation)).toBe(true)
+    expect(await redoLatestSessionAction(h.navigation)).toBe(true)
   })
   expect((await h.refresh()).sessions.find((s) => s.id === ref.sessionId)?.settledOverride).toBe(
     'settled',
@@ -95,8 +95,8 @@ test('two queued Undo requests undo two distinct batches', async ({ client, serv
     undefined,
   )
   await ready
-  const first = undoLatestSessionAction()
-  const second = undoLatestSessionAction()
+  const first = undoLatestSessionAction(h.navigation)
+  const second = undoLatestSessionAction(h.navigation)
   release()
   let results: boolean[] = []
   await act(async () => {
@@ -131,7 +131,7 @@ test('claimed Undo survives its notice dismissal while queued', async ({ client,
     undefined,
   )
   await ready
-  const pending = undoLatestSessionAction()
+  const pending = undoLatestSessionAction(h.navigation)
   await waitFor(() => expect(screen.queryByText('1 settled')).toBeNull())
   expect(useSessionUndoStore.getState().undo).toHaveLength(1)
   release()

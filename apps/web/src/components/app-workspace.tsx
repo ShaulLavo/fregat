@@ -1,3 +1,6 @@
+import { useNavigation } from '@/hooks/use-navigation'
+import { toClientError } from '@/lib/client-error-taxonomy'
+import { reportError } from '@/lib/client-error-feedback'
 import { DeferredFirstWorkspace } from '@/features/onboarding/components/deferred-first-workspace'
 import { LoadingState } from '@workspace/ui/components/loading-state'
 import { ProjectPicker } from '@/features/environments/components/project-picker'
@@ -17,6 +20,7 @@ import { log } from '@/lib/client-logging'
 import type { PickedFsEntry } from '@/lib/file-system-types'
 
 export function AppWorkspace({ restoringWorkspace }: { readonly restoringWorkspace: boolean }) {
+  const { openMachineProject } = useNavigation()
   const machines = useConnectedMachines()
   const origin = originForQueryClient(useQueryClient())
   const chooseMachine = machines.length > 1 || origin !== primaryServerOrigin()
@@ -56,13 +60,21 @@ export function AppWorkspace({ restoringWorkspace }: { readonly restoringWorkspa
         ) : (
           // The shell decides its own chrome before any workspace exists: a phone gets phone screens.
           <ShellBody query={query} rootPath={null}>
-            <DeferredFirstWorkspace />
+            <DeferredFirstWorkspace openProject={openMachineProject} />
           </ShellBody>
         )}
       </div>
       {picker}
       {pickerOpen && chooseMachine ? (
-        <ProjectPicker machines={machines} onClose={() => setPickerOpen(false)} />
+        <ProjectPicker
+          machines={machines}
+          onClose={() => setPickerOpen(false)}
+          onPick={(machine, path) => {
+            void openMachineProject(machine, path).catch((error: unknown) => {
+              reportError(toClientError(error))
+            })
+          }}
+        />
       ) : null}
     </>
   )

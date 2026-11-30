@@ -8,10 +8,9 @@ import { createWorkspaceProjectCommand } from '@workspace/client-core/chat/comma
 import { dispatchChatCommand } from '@/features/chat/utils/command-dispatch'
 import { settleShellSnapshot } from '@/features/chat-mode/state/settle-shell-snapshot'
 import { toClientError } from '@/lib/client-error-taxonomy'
-import { reportError } from '@/lib/client-error-feedback'
 import type { ConfirmedMachine } from '@/lib/environments/utils/machines'
 import { createClientInvariantError } from '@/lib/structured-errors'
-import type { Navigation } from '@/state/navigation'
+import type { NavigationResult } from '@/lib/navigation/result'
 
 /**
  * Registers the folder as a project on its machine, then opens it; throws when the machine
@@ -19,7 +18,10 @@ import type { Navigation } from '@/state/navigation'
  * in `project` at once.
  */
 export async function openMachineProject(
-  navigation: Navigation,
+  openWorkspace: (target: {
+    environmentId: EnvironmentId
+    path: string
+  }) => Promise<NavigationResult>,
   machine: ConfirmedMachine,
   path: string,
 ) {
@@ -41,20 +43,8 @@ export async function openMachineProject(
   // The command answers before its event arrives; the machine's snapshot already holds the project.
   if (project && !projected(machine.environmentId, project.worktreeId))
     await settleShellSnapshot(machine.environmentId)
-  const opened = await navigation.openWorkspace({ environmentId: machine.environmentId, path })
+  const opened = await openWorkspace({ environmentId: machine.environmentId, path })
   return { opened, project }
-}
-
-export async function openPickedMachineProject(
-  navigation: Navigation,
-  machine: ConfirmedMachine,
-  path: string,
-) {
-  try {
-    await openMachineProject(navigation, machine, path)
-  } catch (error) {
-    reportError(toClientError(error))
-  }
 }
 
 function projected(environmentId: EnvironmentId, worktreeId: WorktreeId) {

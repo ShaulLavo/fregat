@@ -1,3 +1,4 @@
+import { createTestNavigation } from '../../../../../test/factories/navigation'
 import { waitFor } from '@testing-library/react'
 import { scopedSessionKey } from '@workspace/contracts'
 import {
@@ -18,6 +19,7 @@ test('a later owner rejection preserves the first canonical key and withdraws ev
   server,
 }) => {
   const h = await createFederationHarness(server)
+  const navigation = createTestNavigation({ application: h.application })
   const local = await registerFederatedProject(h.serverA, h.clientA, 'local-drop')
   const remote = await registerFederatedProject(h.serverB, h.clientB, 'remote-drop')
   await h.clientA.orchestration.commands.post(
@@ -60,7 +62,7 @@ test('a later owner rejection preserves the first canonical key and withdraws ev
     createSessionArchiveCommand({ sessionId: remote.sessionId }),
   )
   try {
-    const outcome = await reorderRailSession({ activeId: localKey, overId: remoteKey })
+    const outcome = await reorderRailSession(navigation, { activeId: localKey, overId: remoteKey })
     expect(outcome?.ok).toBe(false)
     expect(
       (await h.clientA.orchestration['shell-snapshot'].get()).data!.sessions[0]!.pinOrderKey,
@@ -78,6 +80,7 @@ test('a middle-owner transport failure keeps the confirmed key and rolls back on
   server,
 }) => {
   const h = await createFederationHarness(server)
+  const navigation = createTestNavigation({ application: h.application })
   const local = await registerFederatedProject(h.serverA, h.clientA, 'local-transport-drop')
   const remote = await registerFederatedProject(
     h.serverB,
@@ -121,7 +124,9 @@ test('a middle-owner transport failure keeps the confirmed key and rolls back on
     send(raw)
   }
   try {
-    expect((await reorderRailSession({ activeId: localKey, overId: remoteKey }))?.ok).toBe(false)
+    expect(
+      (await reorderRailSession(navigation, { activeId: localKey, overId: remoteKey }))?.ok,
+    ).toBe(false)
     expect(interrupted).toBe(1)
     const localSession = (await h.clientA.orchestration['shell-snapshot'].get()).data!.sessions[0]!
     const remoteSession = (await h.clientB.orchestration['shell-snapshot'].get()).data!.sessions[0]!

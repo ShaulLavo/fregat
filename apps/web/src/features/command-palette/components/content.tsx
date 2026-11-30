@@ -1,3 +1,4 @@
+import { useNavigation } from '@/hooks/use-navigation'
 import { CodeThemePreviewPanel } from '@/features/command-palette/components/code-theme-preview-panel'
 import { FilePreviewPanel } from '@/features/command-palette/components/file-preview-panel'
 import {
@@ -93,6 +94,7 @@ export function CommandPaletteContent() {
     setPaletteOpen,
     setPaletteSearch,
   } = useCommand()
+  const navigation = useNavigation()
   const focus = useFocusService()
   const workspace = useEditorWorkspaceStoreApi()
   const { selectTheme } = useEditorColorTheme()
@@ -353,7 +355,7 @@ export function CommandPaletteContent() {
         await revealDestination('workspace.revealTerminal')
       },
       selectSession: async (session) => {
-        if (!(await openSessionRow(session))) return
+        if (!(await openSessionRow(navigation, session))) return
         await revealDestination('workspace.showChatMode')
       },
       selectSymbol: async (symbol) => {
@@ -370,7 +372,7 @@ export function CommandPaletteContent() {
         closePalette(false)
       },
       startSessionDraft: async (ref) => {
-        if (!(await startSessionDraft(ref))) return
+        if (!(await startSessionDraft(navigation, ref))) return
         await revealDestination('workspace.showChatMode')
       },
     }
@@ -378,6 +380,7 @@ export function CommandPaletteContent() {
     bus,
     closePalette,
     focus,
+    navigation,
     openDefinition,
     paletteOrigin,
     queueTerminalCommand,

@@ -39,6 +39,7 @@ test('partial bulk snooze clears selection before every command and Undo include
   useSessionMultiSelectStore.setState({ refs, anchor: refs[0] })
   const hook = renderHookWithProviders(() => useSessionActions(), {
     application: harness.application,
+    navigation: harness.navigation,
     queryClient: harness.application.getSnapshot().queryClient,
   })
   await act(async () => {
@@ -63,7 +64,7 @@ test('partial bulk snooze clears selection before every command and Undo include
       .map((session) => session.id),
   ).toEqual([harness.sessionIds[0], harness.sessionIds[2]])
   await act(async () => {
-    await undoLatestSessionAction()
+    await undoLatestSessionAction(harness.navigation)
   })
   expect((await harness.refresh()).sessions.every((session) => session.snoozedUntil === null)).toBe(
     true,

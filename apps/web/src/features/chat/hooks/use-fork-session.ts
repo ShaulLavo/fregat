@@ -7,10 +7,11 @@ import { dispatchChatCommand } from '@/features/chat/utils/command-dispatch'
 import { chatMutationKeys } from '@/features/chat/utils/mutation-keys'
 import { errorMessage } from '@/lib/error-message'
 import { toastError } from '@/lib/toast-error'
-import { getNavigation } from '@/state/navigation-binding'
+import { useNavigation } from '@/hooks/use-navigation'
 
 /** Branches a new session off a finished turn and opens it. */
 export function useForkSession(sourceSessionId: SessionId) {
+  const { openChat } = useNavigation()
   const transport = useChatTransport()
   return useMutation({
     mutationKey: chatMutationKeys.fork(transport.environmentId, sourceSessionId),
@@ -23,7 +24,7 @@ export function useForkSession(sourceSessionId: SessionId) {
       })
       if (!outcome.ok) throw outcome.error
 
-      await getNavigation().openChat({
+      await openChat({
         environmentId: transport.environmentId,
         sessionId: command.sessionId,
         surface: 'main',

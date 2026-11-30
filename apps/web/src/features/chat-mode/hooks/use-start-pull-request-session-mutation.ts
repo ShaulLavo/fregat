@@ -5,10 +5,11 @@ import * as v from 'valibot'
 import { notifyChatCommandError } from '@/features/chat/notify-command-error'
 import { startPullRequestSession } from '@/features/chat-mode/transport/pull-request-session'
 import { chatModeMutationKeys } from '@/features/chat-mode/utils/mutation-keys'
-import { getNavigation } from '@/state/navigation-binding'
+import { useNavigation } from '@/hooks/use-navigation'
 
 /** Starts a session on a pull request's head, in its own worktree, and opens it. */
 export function useStartPullRequestSessionMutation() {
+  const { openChat } = useNavigation()
   return useMutation({
     mutationFn: startPullRequestSession,
     mutationKey: chatModeMutationKeys.pullRequestSession(),
@@ -18,7 +19,7 @@ export function useStartPullRequestSessionMutation() {
     },
     onSuccess: (result, input) => {
       if (input.signal.aborted) return
-      return getNavigation().openChat({
+      return openChat({
         environmentId: input.environmentId,
         sessionId: v.parse(sessionIdSchema, result.sessionId),
         surface: 'main',

@@ -6,7 +6,7 @@ import { activeEditorTab } from '@/lib/documents/utils/groups'
 import { useFocusService } from '@/lib/focus/hooks/use-service'
 import { recordTabActivationFocus } from '@/lib/focus/state/tab-activation-focus'
 import { matchesActiveSurface } from '@/lib/focus/utils/active-surface'
-import type { NavigationResult } from '@/state/navigation-coordinator'
+import type { NavigationResult } from '@/lib/navigation/result'
 
 export function useEditorGroupActions() {
   const commands = useEditorCommands()

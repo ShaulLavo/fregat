@@ -1,3 +1,5 @@
+import { pageLocalEntryDepth } from '@/lib/navigation/page-history'
+import type { NavigationResult } from '@/lib/navigation/result'
 import {
   viewForAddress,
   addressForView,
@@ -41,11 +43,6 @@ import {
   rememberPendingPublication,
   takePendingPublication,
 } from '@/state/navigation-publication'
-
-export type NavigationResult =
-  | { readonly status: 'applied' }
-  | { readonly status: 'unavailable'; readonly reason: string }
-  | { readonly status: 'superseded' }
 
 /** What a pending navigation is opening, when the destination names something worth showing. */
 export type NavigationTarget = { readonly name: string; readonly path: string }
@@ -116,16 +113,6 @@ type Destination = {
   readonly commitEditorState?: (owner: EditorWorkspaceStoreApi) => boolean
   readonly editorOwner?: EditorOperationOwner
   readonly draftWorktreeId?: WorktreeId
-}
-
-/**
- * Marks a history entry a surface pushes over the current page, such as a picker's folder, so the
- * system Back gesture can step through it. The address is unchanged, so navigation ignores it.
- */
-export const PAGE_LOCAL_ENTRY_KEY = 'pageLocalDepth'
-
-function isPageLocalEntry(state: unknown) {
-  return typeof (state as Record<string, unknown> | undefined)?.[PAGE_LOCAL_ENTRY_KEY] === 'number'
 }
 
 export function createNavigationCoordinator(router: ApplicationRouter, initial: AddressIntent) {
@@ -604,7 +591,7 @@ export function createNavigationCoordinator(router: ApplicationRouter, initial: 
   function onHistory({ action }: Parameters<Parameters<typeof router.history.subscribe>[0]>[0]) {
     const href = router.history.location.href
     observedIdentity = historyIdentity()
-    if (isPageLocalEntry(router.history.location.state)) return
+    if (pageLocalEntryDepth(router.history.location.state) !== null) return
     const traversing = action.type === 'BACK' || action.type === 'FORWARD' || action.type === 'GO'
     if (!traversing && publication?.href === href) return
     if (!traversing && operation?.writing && operation.href === href) {
@@ -627,14 +614,14 @@ export function createNavigationCoordinator(router: ApplicationRouter, initial: 
     subscriptions = [
       router.history.subscribe(onHistory),
       router.subscribe('onBeforeNavigate', () => {
-        if (isPageLocalEntry(router.history.location.state)) return
+        if (pageLocalEntryDepth(router.history.location.state) !== null) return
         const href = router.history.location.href
         if (publication?.href === href) return
         if (!operation || (operation.href !== null && operation.href !== href))
           begin('navigate', href)
       }),
       router.subscribe('onResolved', () => {
-        if (isPageLocalEntry(router.history.location.state)) return
+        if (pageLocalEntryDepth(router.history.location.state) !== null) return
         void apply()
       }),
     ]

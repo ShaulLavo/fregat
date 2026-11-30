@@ -43,6 +43,7 @@ import {
   type SessionLifecycleUndoEntry,
 } from '@workspace/client-core/chat/rail/lifecycle-undo'
 import { forgetSessionUndo, offerSessionUndo } from '@/features/chat-mode/state/session-undo'
+import type { ChatNavigation } from '@/lib/navigation/chat'
 import { dropUndoKind } from '@/features/chat-mode/utils/session-undo'
 
 type Drop = { readonly activeId: string; readonly overId: string | null }
@@ -73,7 +74,10 @@ export function reorderRailProject({ activeId, overId }: Drop) {
   )
 }
 
-export function reorderRailSession({ activeId, overId, undoShortcut }: SessionDrop) {
+export function reorderRailSession(
+  navigation: Pick<ChatNavigation, 'openChat' | 'reconcileSessions'>,
+  { activeId, overId, undoShortcut }: SessionDrop,
+) {
   if (!overId) return
   const environments = currentRailEnvironments()
   const model = railOrderModel()
@@ -139,7 +143,7 @@ export function reorderRailSession({ activeId, overId, undoShortcut }: SessionDr
   return performSessionDrop(patch).then((outcome) => {
     if (!outcome.ok) return outcome
     if (!kind) return outcome
-    offerSessionUndo({
+    offerSessionUndo(navigation, {
       kind,
       entries: outcome.result ? [{ ...outcome.result, reopen: null }] : [],
       detail: '',

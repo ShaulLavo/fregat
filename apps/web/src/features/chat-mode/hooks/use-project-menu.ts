@@ -1,3 +1,4 @@
+import { useNavigation } from '@/hooks/use-navigation'
 import { useWorktreeManagerStore } from '@/features/chat-mode/state/worktree-manager-store'
 import { useProjectActions } from '@/features/chat-mode/hooks/use-project-actions'
 import { startSessionDraft } from '@/features/chat-mode/state/session-commands'
@@ -18,6 +19,7 @@ export function useProjectMenu(group: SessionRailGroup) {
   const scope = useSessionRailStore((state) => state.scope)
   const setScope = useSessionRailStore((state) => state.setScope)
   const toggleProjectCollapsed = useSessionRailStore((state) => state.toggleProjectCollapsed)
+  const navigation = useNavigation()
   const openProjectSettings = useOpenProjectSettings()
   const { project } = group
   return projectMenu({
@@ -30,7 +32,7 @@ export function useProjectMenu(group: SessionRailGroup) {
     collapsed: group.collapsed,
     copyPath: () => void copyTextToClipboard(project.workspaceRoot, 'path'),
     deleteProject: () => actions.deleteProject(project),
-    newSession: () => startSessionDraft(project.ref),
+    newSession: () => startSessionDraft(navigation, project.ref),
     manageWorktrees: () => useWorktreeManagerStore.getState().openManager(project.ref),
     openSettings: () => openProjectSettings({ ref: project.ref, title: project.title }),
     renameProject: () =>

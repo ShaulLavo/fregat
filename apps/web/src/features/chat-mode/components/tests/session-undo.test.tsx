@@ -32,10 +32,9 @@ import { fileOperationHistoryQuery } from '@/features/workspace/state/file-opera
 import { useKeymapNode } from '@/keymap/hooks/use-keymap-node'
 import { useFocusTarget } from '@/lib/focus/hooks/use-target'
 import { FocusService } from '@/lib/focus/state/service'
-import { getNavigation } from '@/state/navigation-binding'
 import { createRailHarness, renderRailHarness } from '../../../../../test/factories/rail-harness'
 import { createObservedInProcessClient } from '../../../../../test/client'
-import { renderHookWithProviders, renderWithProviders } from '../../../../../test/render'
+import { renderHookWithProviders } from '../../../../../test/render'
 import { expect, test } from '../../../../../test/fixtures'
 
 async function menu(label: string, title = 'First') {
@@ -247,22 +246,22 @@ test('archiving the viewed session opens a draft, and Undo unarchives it and ope
   const first = h.sessionIds[0]!
   renderRailHarness(h, false, undefined, undefined, 'vscode')
   await act(async () => {
-    await getNavigation().openChat({
+    await h.navigation.openChat({
       environmentId: h.environmentId,
       sessionId: first,
       surface: 'main',
     })
   })
-  expect(getNavigation().currentAddress().document).toBe(`t/${first}`)
+  expect(h.navigation.currentAddress().document).toBe(`t/${first}`)
   await menu('Archive')
-  await waitFor(() => expect(getNavigation().currentAddress().document).not.toBe(`t/${first}`))
+  await waitFor(() => expect(h.navigation.currentAddress().document).not.toBe(`t/${first}`))
   await userEvent.click(await undoButton('1 archived'))
   await waitFor(async () =>
     expect(
       (await h.refresh()).sessions.find((session) => session.id === first)?.archivedAt,
     ).toBeNull(),
   )
-  await waitFor(() => expect(getNavigation().currentAddress().document).toBe(`t/${first}`))
+  await waitFor(() => expect(h.navigation.currentAddress().document).toBe(`t/${first}`))
 })
 
 test('two archives stack two notices; each Undo restores its own row and offers Redo', async ({
@@ -374,7 +373,7 @@ test('dragging a pinned row to Settled offers the same Undo, which restores its 
   await h.refresh()
   renderRailHarness(h, false, undefined, undefined, 'vscode')
   const current = async () => (await h.refresh()).sessions.find((session) => session.id === first)!
-  const outcome = await reorderRailSession({
+  const outcome = await reorderRailSession(h.navigation, {
     activeId: scopedSessionKey({ environmentId: h.environmentId, sessionId: first }),
     overId: railMarkerId('settled-placeholder'),
   })
@@ -403,7 +402,7 @@ test('dragging a pin into Active offers an unpin Undo that restores its pin key'
   await h.refresh()
   renderRailHarness(h, false, undefined, undefined, 'vscode')
   const current = async () => (await h.refresh()).sessions.find((session) => session.id === first)!
-  const outcome = await reorderRailSession({
+  const outcome = await reorderRailSession(h.navigation, {
     activeId: scopedSessionKey({ environmentId: h.environmentId, sessionId: first }),
     overId: scopedSessionKey({ environmentId: h.environmentId, sessionId: second }),
   })
@@ -468,38 +467,38 @@ test('archiving the session open in the side chat reopens it there on Undo', asy
 }) => {
   const h = await createRailHarness(client, server)
   const [first, second] = h.sessionIds as [SessionId, SessionId]
-  renderRailHarness(h, false, undefined, undefined, 'vscode')
-  renderWithProviders(
+  renderRailHarness(
+    h,
+    false,
+    undefined,
+    undefined,
+    'vscode',
     <SideChatReconciler environmentId={h.environmentId} projectId={h.projectId} />,
-    {
-      application: h.application,
-      queryClient: h.application.getSnapshot().queryClient,
-    },
   )
   const token = tokenForChatReference({ kind: 'session', sessionId: first })
   await act(async () => {
-    await getNavigation().openChat({
+    await h.navigation.openChat({
       environmentId: h.environmentId,
       projectId: h.projectId,
       sessionId: first,
       surface: 'sidebar',
     })
-    await getNavigation().openChat({
+    await h.navigation.openChat({
       environmentId: h.environmentId,
       sessionId: second,
       surface: 'main',
     })
   })
-  expect(getNavigation().currentAddress()).toMatchObject({ chat: token, document: `t/${second}` })
+  expect(h.navigation.currentAddress()).toMatchObject({ chat: token, document: `t/${second}` })
   await menu('Archive')
-  await waitFor(() => expect(getNavigation().currentAddress().chat).not.toBe(token))
+  await waitFor(() => expect(h.navigation.currentAddress().chat).not.toBe(token))
   await userEvent.click(await undoButton('1 archived'))
   await waitFor(async () =>
     expect(
       (await h.refresh()).sessions.find((session) => session.id === first)?.archivedAt,
     ).toBeNull(),
   )
-  await waitFor(() => expect(getNavigation().currentAddress().chat).toBe(token))
+  await waitFor(() => expect(h.navigation.currentAddress().chat).toBe(token))
 })
 
 /** The side chat's own reconciler, which moves the reader off a session the moment it leaves the list. */
@@ -579,12 +578,12 @@ test('another client changing the row blocks stale Undo and clears its redo hist
     }),
   )
   await act(async () => {
-    expect(await undoLatestSessionAction()).toBe(false)
+    expect(await undoLatestSessionAction(h.navigation)).toBe(false)
   })
   expect((await h.refresh()).sessions.find((item) => item.id === first)?.snoozedUntil).toBe(
     '2099-01-02T00:00:00.000Z',
   )
-  expect(await redoLatestSessionAction()).toBe(false)
+  expect(await redoLatestSessionAction(h.navigation)).toBe(false)
 })
 
 function UndoSurface({

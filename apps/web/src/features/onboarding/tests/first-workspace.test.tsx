@@ -40,8 +40,10 @@ test('a fresh install opens the remote folder on its own machine, apart from the
   await mkdir(join(h.serverA.root, 'same'))
   await mkdir(join(h.serverB.root, 'same'))
   await mkdir(join(h.serverB.root, 'only-on-b'))
-  await renderWithLoadedDialogs(<FirstWorkspace />, {
+  const navigation = createTestNavigation({ application: h.application })
+  await renderWithLoadedDialogs(<FirstWorkspace openProject={navigation.openMachineProject} />, {
     application: h.application,
+    navigation,
     connections: h.connections,
     queryClient: queryClientFor(h.originA),
   })
@@ -71,10 +73,10 @@ test('the chosen folder opens its chat while the machine has not yet sent the pr
   await mkdir(join(h.serverB.root, 'held'))
   const navigation = createTestNavigation({ application: h.application })
   onTestFinished(() => navigation.dispose())
-  await renderWithLoadedDialogs(<FirstWorkspace />, {
+  await renderWithLoadedDialogs(<FirstWorkspace openProject={navigation.openMachineProject} />, {
     application: h.application,
-    connections: h.connections,
     navigation,
+    connections: h.connections,
     queryClient: queryClientFor(h.originA),
   })
 
@@ -101,8 +103,10 @@ test('cancelling the remote folder step opens nothing and keeps the machine', as
   server,
 }) => {
   const h = await renderFirstWorkspace(server)
-  await renderWithLoadedDialogs(<FirstWorkspace />, {
+  const navigation = createTestNavigation({ application: h.application })
+  await renderWithLoadedDialogs(<FirstWorkspace openProject={navigation.openMachineProject} />, {
     application: h.application,
+    navigation,
     connections: h.connections,
     queryClient: queryClientFor(h.originA),
   })
@@ -135,8 +139,10 @@ test('a later empty workspace offers both actions without opening the choice', a
   const h = await renderFirstWorkspace(server)
   await mkdir(join(h.serverA.root, 'earlier'))
   await h.clientA.fs.recents.post({ path: 'earlier' })
-  await renderWithLoadedDialogs(<FirstWorkspace />, {
+  const navigation = createTestNavigation({ application: h.application })
+  await renderWithLoadedDialogs(<FirstWorkspace openProject={navigation.openMachineProject} />, {
     application: h.application,
+    navigation,
     connections: h.connections,
     queryClient: queryClientFor(h.originA),
   })

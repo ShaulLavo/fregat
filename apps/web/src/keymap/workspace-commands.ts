@@ -48,14 +48,13 @@ import {
 } from '@phosphor-icons/react'
 import type { QueryClient } from '@tanstack/react-query'
 
-import { getNavigation } from '@/state/navigation-binding'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import {
   fileOperationDocuments,
   reverseLatestFileOperation,
   type FileOperationRuntime,
 } from '@/features/workspace/state/file-operations'
-import type { NavigationResult } from '@/state/navigation-coordinator'
+import type { NavigationResult } from '@/lib/navigation/result'
 import {
   jumpToSession,
   selectAdjacentSession,
@@ -253,12 +252,11 @@ function reverseFileOperationStart(
 ) {
   const rootPath = snapshot.rootPath
   if (!rootPath) return declined
-  const commands = getNavigation().editorCommands(runtime.workspace)
   const fileOperations: FileOperationRuntime = {
     documents: fileOperationDocuments({
       documentStore: runtime.documents.store,
       queryClient: runtime.documents.queryClient,
-      renameLiveEditorDocument: commands.renameLiveEditorDocument,
+      renameLiveEditorDocument: runtime.editor.renameLiveEditorDocument,
       workspaceStore: runtime.workspace,
     }),
     queryClient: runtime.documents.queryClient,
@@ -380,7 +378,7 @@ function focusFileTree(
   const rootPath = snapshot.rootPath
   if (!rootPath) return declined
   return afterNavigation(
-    getNavigation().setWorkbenchPanels(
+    runtime.navigation.setWorkbenchPanels(
       showWorkbenchSidebarTab(snapshot.workbenchPanels, 'files'),
       runtime.workspace,
       'workbench',
@@ -470,7 +468,7 @@ function focusActiveSurface(runtime: WorkspaceCommandRuntime): StartedCommand {
       !workspace.chatModePanels.toolPaneOpen
     )
       return afterNavigation(
-        getNavigation().setChatModePanels(
+        runtime.navigation.setChatModePanels(
           showChatModeToolTab(workspace.chatModePanels, 'editor'),
           runtime.workspace,
         ),
@@ -565,7 +563,7 @@ function toggleWorkbenchSidebar({ runtime, snapshot }: WorkspaceCommandHandlerCo
   )
   const stranded = !panels.sidebarOpen && focusInsideSidebar()
   return afterNavigation(
-    getNavigation().setWorkbenchPanels(panels, runtime.workspace, 'workbench'),
+    runtime.navigation.setWorkbenchPanels(panels, runtime.workspace, 'workbench'),
     () => (stranded ? focusActiveSurfaceOrShell(runtime) : handled),
   )
 }
@@ -574,7 +572,7 @@ function toggleSessionRail({ runtime, snapshot }: WorkspaceCommandHandlerContext
   const open = !snapshot.chatModePanels.sessionRailOpen
   const stranded = !open && focusInsideSidebar()
   return afterNavigation(
-    getNavigation().setChatModePanels(
+    runtime.navigation.setChatModePanels(
       setChatModeSessionRailOpen(snapshot.chatModePanels, open),
       runtime.workspace,
     ),
@@ -642,7 +640,9 @@ function selectItemCommands() {
       ...selectItemMetadata(position),
       run: (context) => {
         if (context.snapshot.uiMode === 'chat')
-          return switchSessionCommand(context, () => jumpToSession(position))
+          return switchSessionCommand(context, () =>
+            jumpToSession(context.runtime.navigation, position),
+          )
         const group = activeEditorGroup(context.snapshot.workbenchPanels.editorGroups)
         return selectEditorTab(
           context.runtime,
@@ -657,7 +657,9 @@ function selectItemCommands() {
 function adjacentItemHandler(direction: SessionTraversalDirection) {
   return (context: WorkspaceCommandHandlerContext) => {
     if (context.snapshot.uiMode === 'chat')
-      return switchSessionCommand(context, () => selectAdjacentSession(direction))
+      return switchSessionCommand(context, () =>
+        selectAdjacentSession(context.runtime.navigation, direction),
+      )
     const group = activeEditorGroup(context.snapshot.workbenchPanels.editorGroups)
     return selectEditorTab(context.runtime, group, adjacentTab(group, direction))
   }
@@ -712,7 +714,7 @@ function toggleSidebarPanel(
     : showWorkbenchSidebarTab(current, tab)
   const stranded = !panels.sidebarOpen && focusInsideSidebar()
   return afterNavigation(
-    getNavigation().setWorkbenchPanels(panels, runtime.workspace, 'workbench'),
+    runtime.navigation.setWorkbenchPanels(panels, runtime.workspace, 'workbench'),
     () => {
       if (panels.sidebarOpen) return focusSidebarPanel(runtime, rootPath, tab)
       return stranded ? focusActiveSurfaceOrShell(runtime) : handled
@@ -762,12 +764,12 @@ const baseWorkspaceCommands = [
   defineCommand({
     ...workspaceCommandMetadata['workspace.undoSessionAction'],
     icon: ArrowCounterClockwiseIcon,
-    run: () => operationStart(undoLatestSessionAction()),
+    run: ({ runtime }) => operationStart(undoLatestSessionAction(runtime.navigation)),
   }),
   defineCommand({
     ...workspaceCommandMetadata['workspace.redoSessionAction'],
     icon: ArrowClockwiseIcon,
-    run: () => operationStart(redoLatestSessionAction()),
+    run: ({ runtime }) => operationStart(redoLatestSessionAction(runtime.navigation)),
   }),
   defineCommand({
     ...workspaceCommandMetadata['fileTree.undo'],
@@ -1159,7 +1161,7 @@ const baseWorkspaceCommands = [
         ? showWorkbenchBottomTab(snapshot.workbenchPanels, 'terminal')
         : toggleWorkbenchBottomTab(snapshot.workbenchPanels, 'terminal')
       return afterNavigation(
-        getNavigation().setWorkbenchPanels(panels, runtime.workspace, 'workbench'),
+        runtime.navigation.setWorkbenchPanels(panels, runtime.workspace, 'workbench'),
         () => {
           if (!panels.bottomPanelOpen) return handled
           return focusActiveTerminalStart(runtime, rootPath, panels)
@@ -1234,7 +1236,7 @@ const baseWorkspaceCommands = [
       if (!rootPath) return declined
 
       return afterNavigation(
-        getNavigation().setWorkbenchPanels(
+        runtime.navigation.setWorkbenchPanels(
           showWorkbenchSidebarTab(snapshot.workbenchPanels, 'git'),
           runtime.workspace,
           'workbench',
@@ -1245,23 +1247,23 @@ const baseWorkspaceCommands = [
   }),
   defineCommand({
     ...workspaceCommandMetadata['workspace.copyAddress'],
-    run: () => {
+    run: ({ runtime }) => {
       return resolvedOperationStart(
-        copyTextToClipboard(getNavigation().copyAddress().href, 'address'),
+        copyTextToClipboard(runtime.navigation.copyAddress().href, 'address'),
       )
     },
   }),
   defineCommand({
     ...workspaceCommandMetadata['workspace.navigateBack'],
-    run: () => {
-      getNavigation().back()
+    run: ({ runtime }) => {
+      runtime.navigation.back()
       return handled
     },
   }),
   defineCommand({
     ...workspaceCommandMetadata['workspace.navigateForward'],
-    run: () => {
-      getNavigation().forward()
+    run: ({ runtime }) => {
+      runtime.navigation.forward()
       return handled
     },
   }),
@@ -1270,7 +1272,7 @@ const baseWorkspaceCommands = [
     run: ({ runtime, snapshot }) => {
       if (snapshot.uiMode !== 'chat') {
         return afterNavigation(
-          getNavigation().setWorkbenchPanels(
+          runtime.navigation.setWorkbenchPanels(
             showWorkbenchSidebarTab(snapshot.workbenchPanels, 'chat'),
             runtime.workspace,
           ),
@@ -1289,7 +1291,7 @@ const baseWorkspaceCommands = [
 
       const panels = showWorkbenchBottomTab(snapshot.workbenchPanels, 'terminal')
       return afterNavigation(
-        getNavigation().setWorkbenchPanels(panels, runtime.workspace, 'workbench'),
+        runtime.navigation.setWorkbenchPanels(panels, runtime.workspace, 'workbench'),
         () => focusActiveTerminalStart(runtime, rootPath, panels),
       )
     },
@@ -1306,7 +1308,7 @@ const baseWorkspaceCommands = [
         'terminal',
       )
       return afterNavigation(
-        getNavigation().setWorkbenchPanels(panels, runtime.workspace, 'workbench'),
+        runtime.navigation.setWorkbenchPanels(panels, runtime.workspace, 'workbench'),
         () => focusActiveTerminalStart(runtime, rootPath, panels),
       )
     },
@@ -1360,9 +1362,9 @@ const baseWorkspaceCommands = [
   defineCommand({
     ...workspaceCommandMetadata['workspace.newChat'],
     icon: ChatCircleIcon,
-    run: ({ snapshot }) => {
+    run: ({ runtime, snapshot }) => {
       const start = snapshot.uiMode === 'chat' ? startScopedSessionDraft : startSidebarSessionDraft
-      const started = start()
+      const started = start(runtime.navigation)
       return operationStart(started instanceof Promise ? started : Promise.resolve(started))
     },
   }),
@@ -1411,7 +1413,7 @@ const baseWorkspaceCommands = [
     ...workspaceCommandMetadata['workspace.toggleUiMode'],
     run: ({ runtime, snapshot }) => {
       const nextMode = toggledWorkspaceUiMode(snapshot.uiMode)
-      return afterNavigation(getNavigation().setMode(nextMode, runtime.workspace), () => {
+      return afterNavigation(runtime.navigation.setMode(nextMode, runtime.workspace), () => {
         if (nextMode === 'chat') return chatFocusStart(runtime, snapshot.rootPath, 'chat')
         return focusWorkbench(runtime)
       })
@@ -1420,7 +1422,7 @@ const baseWorkspaceCommands = [
   defineCommand({
     ...workspaceCommandMetadata['workspace.showChatMode'],
     run: ({ runtime, snapshot }) => {
-      return afterNavigation(getNavigation().setMode('chat', runtime.workspace), () =>
+      return afterNavigation(runtime.navigation.setMode('chat', runtime.workspace), () =>
         chatFocusStart(runtime, snapshot.rootPath, 'chat'),
       )
     },
@@ -1428,7 +1430,7 @@ const baseWorkspaceCommands = [
   defineCommand({
     ...workspaceCommandMetadata['workspace.showWorkbenchMode'],
     run: ({ runtime }) => {
-      return afterNavigation(getNavigation().setMode('workbench', runtime.workspace), () =>
+      return afterNavigation(runtime.navigation.setMode('workbench', runtime.workspace), () =>
         focusWorkbench(runtime),
       )
     },
@@ -1488,7 +1490,8 @@ const baseWorkspaceCommands = [
   }),
   defineCommand({
     ...workspaceCommandMetadata['workspace.newSession'],
-    run: (context) => runSessionCommand(context, startScopedSessionDraft),
+    run: (context) =>
+      runSessionCommand(context, () => startScopedSessionDraft(context.runtime.navigation)),
   }),
   defineCommand({
     ...workspaceCommandMetadata['workspace.exportTranscript'],

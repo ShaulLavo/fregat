@@ -1,3 +1,4 @@
+import { useNavigation } from '@/hooks/use-navigation'
 import { PlusIcon } from '@phosphor-icons/react'
 
 import { StageNotice } from '@/features/chat-mode/components/stage-notice'
@@ -11,6 +12,7 @@ import { Button } from '@workspace/ui/components/button'
  * session" forever, which is indistinguishable from an app that stopped responding.
  */
 export function SessionMissingState() {
+  const navigation = useNavigation()
   const { project, transport } = useChatModeSession()
 
   return (
@@ -23,7 +25,10 @@ export function SessionMissingState() {
           size='sm'
           type='button'
           onClick={() =>
-            startSessionDraft({ environmentId: transport.environmentId, projectId: project.id })
+            startSessionDraft(navigation, {
+              environmentId: transport.environmentId,
+              projectId: project.id,
+            })
           }
         >
           <PlusIcon data-icon='inline-start' />

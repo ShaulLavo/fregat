@@ -13,6 +13,7 @@ import { EmptyState } from '@workspace/ui/components/empty-state'
 import { useRowHeight } from '@workspace/ui/patterns/use-row-height'
 import {
   memo,
+  use,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -64,7 +65,7 @@ import { tabFileResource } from '@/lib/documents/utils/capabilities'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
 import { useEditorColorTheme } from '@/lib/editor-theme/hooks/use-editor-color-theme'
 import { isDirectoryEntry } from '@/lib/file-system-types'
-import { fixWithAgent } from '@/lib/fix-with-agent'
+import { AgentErrorActionsContext } from '@/lib/agent-error-actions-context'
 import { useFocusTarget } from '@/lib/focus/hooks/use-target'
 import { addLifecycleFlush } from '@/lib/lifecycle-flush'
 import type { LoadState } from '@/lib/load-state'
@@ -121,6 +122,7 @@ function ReadyTreePane({
   // Confirmed entries plus this root's pending intents: what the rows should show.
   const model = useProjectedTreeModel(confirmed, rootPath)
   const { editorTheme } = useEditorColorTheme()
+  const { fixWithAgent } = use(AgentErrorActionsContext)
   const rowHeight = useRowHeight()
   const selectedFilePath = useEditorWorkspaceState(
     (store) => tabFileResource(selectedTabContentForRoot(store, rootPath))?.path ?? null,

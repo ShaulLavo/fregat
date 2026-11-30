@@ -24,21 +24,28 @@ import { activeWorktree } from '@/features/chat-mode/utils/active-worktree'
 import { sessionRailModel, type SessionRailItem } from '@workspace/client-core/chat/rail/model'
 import { useActiveProjectStore } from '@/features/workspace/state/active-project'
 import { activeEnvironmentId } from '@/lib/environments/state/domain'
-import { getNavigation } from '@/state/navigation-binding'
+import type { ChatNavigation } from '@/lib/navigation/chat'
 import { isPhoneShell } from '@/lib/shell/state/store'
 export type SessionTraversalDirection = 'next' | 'previous'
 export type SessionOpenOptions = {
   readonly baseWorktree?: ScopedWorktreeRef
 }
-export async function openSessionRow(session: SessionRailItem) {
-  const result = await getNavigation().openChat({
+export async function openSessionRow(
+  navigation: Pick<ChatNavigation, 'openChat'>,
+  session: SessionRailItem,
+) {
+  const result = await navigation.openChat({
     environmentId: session.environmentId,
     sessionId: session.id,
     surface: 'main',
   })
   return result.status === 'applied'
 }
-export function activateSessionRow(session: SessionRailItem, intent: SessionClickIntent) {
+export function activateSessionRow(
+  navigation: Pick<ChatNavigation, 'openChat'>,
+  session: SessionRailItem,
+  intent: SessionClickIntent,
+) {
   const multi = useSessionMultiSelectStore.getState()
   if (intent === 'toggle') {
     multi.toggle(session.ref)
@@ -53,20 +60,24 @@ export function activateSessionRow(session: SessionRailItem, intent: SessionClic
   }
   if (isPhoneShell()) multi.clear()
   else multi.markOnly(session.ref)
-  return openSessionRow(session)
+  return openSessionRow(navigation, session)
 }
 export function clearSessionMultiSelect() {
   useSessionMultiSelectStore.getState().clear()
 }
-export async function startSessionDraft(ref: ScopedProjectRef, options: SessionOpenOptions = {}) {
+export async function startSessionDraft(
+  navigation: Pick<ChatNavigation, 'startDraft'>,
+  ref: ScopedProjectRef,
+  options: SessionOpenOptions = {},
+) {
   const base = options.baseWorktree
   if (base && base.environmentId !== ref.environmentId) return false
-  const result = await getNavigation().startDraft(ref, base?.worktreeId)
+  const result = await navigation.startDraft(ref, base?.worktreeId)
   return result.status === 'applied'
 }
-export function startScopedSessionDraft() {
+export function startScopedSessionDraft(navigation: Pick<ChatNavigation, 'startDraft'>) {
   const project = draftProject()
-  return project ? startProjectDraft(project) : false
+  return project ? startProjectDraft(navigation, project) : false
 }
 function draftProject(): ScopedProjectRef | null {
   const scope = useSessionRailStore.getState().scope
@@ -85,7 +96,10 @@ function draftProject(): ScopedProjectRef | null {
   )
   return selected?.ref ?? group.ref
 }
-function startProjectDraft({ environmentId, projectId }: ScopedProjectRef) {
+function startProjectDraft(
+  navigation: Pick<ChatNavigation, 'startDraft'>,
+  { environmentId, projectId }: ScopedProjectRef,
+) {
   const { selection, restored, draftWorktreeId } = useSessionSelectionStore.getState()
   const slice = selectChatProjectionSlice(useChatProjectionStore.getState(), environmentId)
   const resolved = activeProjectSession({
@@ -106,16 +120,17 @@ function startProjectDraft({ environmentId, projectId }: ScopedProjectRef) {
   })
   if (!worktree) return false
   return startSessionDraft(
+    navigation,
     { environmentId, projectId },
     { baseWorktree: { environmentId, worktreeId: worktree.id } },
   )
 }
 /** A fresh draft in the workbench's Chat panel, which holds one project's sessions. */
-export async function startSidebarSessionDraft() {
+export async function startSidebarSessionDraft(navigation: Pick<ChatNavigation, 'openChat'>) {
   const projectId = activeProjectId()
   if (!projectId) return false
 
-  const result = await getNavigation().openChat({
+  const result = await navigation.openChat({
     environmentId: activeEnvironmentId(),
     newDraft: true,
     projectId,
@@ -124,23 +139,31 @@ export async function startSidebarSessionDraft() {
   })
   return result.status === 'applied'
 }
-export function selectAdjacentSession(direction: SessionTraversalDirection) {
+export function selectAdjacentSession(
+  navigation: Pick<ChatNavigation, 'openChat'>,
+  direction: SessionTraversalDirection,
+) {
   const sessions = visibleSessions()
   if (!sessions.length) return false
   const index = sessions.findIndex((session) => session.key === selectedSessionKey())
-  if (index < 0) return openSessionAt(sessions, direction === 'next' ? 0 : sessions.length - 1)
+  if (index < 0)
+    return openSessionAt(navigation, sessions, direction === 'next' ? 0 : sessions.length - 1)
   const step = direction === 'next' ? 1 : -1
-  return openSessionAt(sessions, (index + step + sessions.length) % sessions.length)
+  return openSessionAt(navigation, sessions, (index + step + sessions.length) % sessions.length)
 }
 /** Positions 1–8 open that row; 9 opens the last, as it selects the last tab. */
-export function jumpToSession(position: number) {
+export function jumpToSession(navigation: Pick<ChatNavigation, 'openChat'>, position: number) {
   const sessions = visibleSessions()
-  return openSessionAt(sessions, position === 9 ? sessions.length - 1 : position - 1)
+  return openSessionAt(navigation, sessions, position === 9 ? sessions.length - 1 : position - 1)
 }
-function openSessionAt(sessions: readonly SessionRailItem[], index: number) {
+function openSessionAt(
+  navigation: Pick<ChatNavigation, 'openChat'>,
+  sessions: readonly SessionRailItem[],
+  index: number,
+) {
   const session = sessions[index]
   if (!session) return false
-  return activateSessionRow(session, 'open')
+  return activateSessionRow(navigation, session, 'open')
 }
 // The rail's displayed order: grouped by project, collapsed groups showing only the active row.
 function visibleSessions() {

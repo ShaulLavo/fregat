@@ -24,7 +24,7 @@ import { filesystemPath } from '@/lib/documents/utils/identity'
 import { documentTab } from '@/lib/documents/utils/tabs'
 import { fileSnapshotQueryOptions } from '@/lib/file-snapshot-query-cache'
 import { useEditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
-import { getNavigation } from '@/state/navigation-binding'
+import { useNavigation } from '@/hooks/use-navigation'
 
 /** How far back a cited reply is looked for before it counts as gone. */
 const MAX_EARLIER_PAGES = 50
@@ -43,6 +43,7 @@ type Anchored<K extends ReviewCommentAnchor['kind']> = SentReviewComment & {
  * session first. A source that no longer reads as quoted is reported, never swapped for others.
  */
 export function useOpenReviewSource(hostSessionId: SessionId) {
+  const { openChat } = useNavigation()
   const transport = useChatTransport()
   const queryClient = useQueryClient()
   const { openDefinition, openTabContent } = useEditorCommands()
@@ -136,7 +137,7 @@ export function useOpenReviewSource(hostSessionId: SessionId) {
   async function showSession(sessionId: SessionId): Promise<Outcome> {
     if (sessionId === hostSessionId) return 'opened'
     if (!session(environmentId, sessionId)) return 'missing'
-    const navigation = await getNavigation().openChat({ environmentId, sessionId, surface: 'main' })
+    const navigation = await openChat({ environmentId, sessionId, surface: 'main' })
     if (navigation.status === 'superseded') return 'left'
     if (navigation.status !== 'applied') return 'missing'
     return (await sessionDetailLoaded(environmentId, sessionId)) ? 'opened' : 'missing'

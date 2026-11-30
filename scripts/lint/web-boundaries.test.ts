@@ -53,6 +53,37 @@ const probes: readonly Probe[] = [
       rules: [],
     },
     {
+      file: 'apps/web/src/features/alpha/composition-value.ts',
+      source:
+        "import { type Navigation, createNavigation } from '@/state/navigation'; export { createNavigation }",
+      rules: ['composition-state-imports'],
+    },
+    {
+      file: 'apps/web/src/keymap/composition-reexport.ts',
+      source: "export { createNavigation } from '../state/navigation'",
+      rules: ['composition-state-imports'],
+    },
+    {
+      file: 'apps/web/src/lib/composition-lazy.ts',
+      source: "import('@/state/navigation')",
+      rules: ['composition-state-imports'],
+    },
+    {
+      file: 'apps/web/src/features/alpha/composition-types.ts',
+      source: "import { type Navigation } from '@/state/navigation'; export type { Navigation }",
+      rules: [],
+    },
+    {
+      file: 'apps/web/src/features/alpha/composition-import-type.ts',
+      source: "export type Navigation = import('@/state/navigation').Navigation",
+      rules: [],
+    },
+    {
+      file: 'apps/web/src/components/composition.ts',
+      source: "export { createNavigation } from '@/state/navigation'",
+      rules: [],
+    },
+    {
       file: 'apps/web/src/lib/alias.ts',
       source: "import { value } from '@/features/example/value'; export { value }",
       rules: ['lib-imports'],

@@ -1,3 +1,5 @@
+import type { ChatNavigation } from '@/lib/navigation/chat'
+import type { Navigation } from '@/state/navigation'
 import type { ComposerAttach } from '@/lib/composer-attach/providers/context'
 import type {
   DocumentRef,
@@ -67,6 +69,11 @@ export type WorkspaceCommandRuntime = {
   }
   readonly editor: EditorCommands
   readonly editorUi: EditorUiStoreApi
+  readonly navigation: ChatNavigation &
+    Pick<
+      Navigation,
+      'back' | 'forward' | 'copyAddress' | 'setWorkbenchPanels' | 'setChatModePanels' | 'setMode'
+    >
   readonly files: {
     readonly openFileAtRef: (path: FilesystemPath, ref: string) => Promise<boolean>
   }
