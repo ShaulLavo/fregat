@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { createRoot } from 'react-dom/client'
-import * as providers from '../test/render.tsx'
+import { AppProviders, createTestQueryClient } from '../test/providers.tsx'
 import * as editor from '../test/factories/editor-state-provider.tsx'
 import * as transport from '@/lib/chat-session/providers/transport-context.ts'
 import * as timelineActions from '@/features/chat/components/timeline/timeline-actions-provider.tsx'
@@ -25,7 +25,7 @@ useEnvironmentsStore.getState().recordDescriptor(activeServerOrigin(), {
   platform: { os: 'linux', arch: 'x64' },
 })
 const root = createRoot(document.getElementById('proof-root'))
-const queryClient = providers.createTestQueryClient()
+const queryClient = createTestQueryClient()
 const longMessage = Array.from(
   { length: 32 },
   (_, index) =>
@@ -47,7 +47,7 @@ window.chatScrollProof = {
     const session = activeSession ?? factories.session({ latestTurn: null, messages: nextMessages })
     root.render(
       React.createElement(
-        providers.AppProviders,
+        AppProviders,
         { queryClient },
         React.createElement(
           editor.TestEditorStateProvider,

@@ -16,6 +16,18 @@ const baselineModules = [
   'src/features/chat/components/timeline/messages-timeline.tsx',
   'src/features/chat/utils/timeline/timeline-scroll-anchoring.ts',
 ]
+const baselineMovedImports = {
+  'features/chat/utils/timeline-items': 'features/chat/utils/timeline/timeline-items',
+  'features/chat/utils/timeline-scroll-anchoring':
+    'features/chat/utils/timeline/timeline-scroll-anchoring',
+  'features/chat/components/timeline-row': 'features/chat/components/timeline/timeline-row',
+  'features/chat/hooks/use-restoring-checkpoint':
+    'features/chat/hooks/timeline/use-restoring-checkpoint',
+  'features/chat/utils/checkpoint-restore': 'features/chat/utils/timeline/checkpoint-restore',
+  'features/chat/components/timeline-viewport':
+    'features/chat/components/timeline/timeline-viewport',
+  'features/chat/utils/tool-label': 'features/chat/utils/timeline/tool-label',
+}
 await mkdir(artifactDirectory, { recursive: true })
 const browser = await chromium.launch({ channel: 'chromium', headless: true })
 const context = await browser.newContext({
@@ -458,7 +470,13 @@ async function buildProof(outDir) {
           if (!module) return
           const text = await readFile(resolve(baselineSourceDirectory, basename(module)), 'utf8')
           loadedBaselineModules.add(module)
-          return text
+          return Object.entries(baselineMovedImports).reduce(
+            (source, [before, after]) =>
+              source
+                .replaceAll(`'@/${before}'`, `'@/${after}'`)
+                .replaceAll(`"@/${before}"`, `"@/${after}"`),
+            text,
+          )
         },
       },
     ],
