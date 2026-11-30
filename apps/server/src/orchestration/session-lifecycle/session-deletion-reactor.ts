@@ -11,7 +11,7 @@ import {
 import { deleteAttachmentBlobs } from '../../attachments/store'
 import { sessionAttachments } from './session-attachments'
 import type { OrchestrationDatabase } from '../event-store'
-import type { ProviderService } from '../../provider/provider-service'
+import type { ProviderDeletionPort } from './provider-port'
 import type { OrchestrationReadModel } from '../read-model'
 import type { TerminalService } from '../../terminal/service'
 
@@ -27,7 +27,7 @@ import { sessionDomainErrors } from '../structured-errors'
 type Options = {
   attachmentsDir: string
   database: OrchestrationDatabase
-  providerService: ProviderService | null
+  providerService: ProviderDeletionPort | null
   getReadModel: () => OrchestrationReadModel
   dispatch: (command: OrchestrationCommand) => Promise<unknown>
   /** Closes the terminals the session itself owns; worktree shells stay open. */

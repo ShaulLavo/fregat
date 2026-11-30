@@ -11,7 +11,7 @@ import {
 } from '@workspace/contracts'
 import * as v from 'valibot'
 import { afterEach, describe, expect, it } from 'vitest'
-import { textFileVersion } from '../../fs/version'
+import { textFileVersion } from '../../fs/io/version'
 import { isEvlogError } from '../../observability/structured-errors'
 import { SettingsStore, type SettingsStoreOptions } from '../store'
 import { settingsWriteContendedError } from '../structured-errors'
