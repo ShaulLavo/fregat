@@ -26,6 +26,7 @@ useEnvironmentsStore.getState().recordDescriptor(activeServerOrigin(), {
 })
 const root = createRoot(document.getElementById('proof-root'))
 const queryClient = createTestQueryClient()
+const chatTransport = transportFactories.unsupportedChatTransport()
 const longMessage = Array.from(
   { length: 32 },
   (_, index) =>
@@ -54,7 +55,7 @@ window.chatScrollProof = {
           null,
           React.createElement(
             transport.ChatTransportContext,
-            { value: transportFactories.unsupportedChatTransport() },
+            { value: chatTransport },
             React.createElement(
               timelineActions.ChatTimelineActionsProvider,
               { revertToCheckpoint() {} },
@@ -304,7 +305,7 @@ function workSession(kind) {
 }
 
 function renderComposer(session) {
-  const dispatchCommand = transportFactories.unsupportedChatTransport().dispatchCommand
+  const { dispatchCommand } = chatTransport
   const draftTarget = {
     environmentId: factories.TEST_ENVIRONMENT_ID,
     rootPath: '.',
@@ -318,7 +319,7 @@ function renderComposer(session) {
       { dispatchCommand, draftTarget, sessionId: session.id },
       React.createElement(
         ChatPendingRequestsProvider,
-        { dispatchCommand, sessionId: session.id },
+        { transport: chatTransport, sessionId: session.id },
         React.createElement(
           'div',
           { 'data-proof-composer': true, className: 'shrink-0' },

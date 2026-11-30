@@ -117,7 +117,7 @@ function readPosition(page) {
   return page.evaluate(() => {
     const transcript = document.querySelector('[role="log"]')
     const body = document.querySelector('[data-user-message-collapsible="true"]')
-    const jump = document.querySelector('[aria-label="Scroll to latest message"]')
+    const jump = document.querySelector('[data-slot="tail-jump-button"]')
     return {
       scrollTop: transcript.scrollTop,
       scrollHeight: transcript.scrollHeight,
@@ -207,7 +207,7 @@ async function captureHistoryScrolling(page) {
   await page.mouse.wheel(0, -100000)
   await page.waitForTimeout(400)
   assert.equal(await live.count(), 0, 'The restoration check must unmount the live row.')
-  await page.getByRole('button', { name: 'Scroll to latest message' }).click()
+  await page.getByRole('button', { name: /^(Follow output|\d+ new messages?)$/ }).click()
   await page.waitForTimeout(300)
   const restored = await readInnerScroll(group)
   assert.equal(restored.top, beforeUnmount.top, 'Virtual unmounting must preserve group scroll.')
@@ -253,16 +253,14 @@ async function captureDisclosureAndTextGrowth(page, group) {
   assert.ok(streamed.maximum > before.maximum, 'The streamed text must grow its parent group.')
   assert.equal(
     streamed.top,
-    streamed.maximum,
-    'A group at its end must follow streamed child text.',
+    before.top,
+    'Growing an expanded tool row must preserve the parent group position.',
   )
+  await group.evaluate((element) => (element.scrollTop = element.scrollHeight))
+  await page.waitForTimeout(200)
   await showLongWork(page, { count: 31, outputLines: 4 })
   const appended = await readInnerScroll(group)
-  assert.equal(
-    appended.top,
-    appended.maximum,
-    'Streamed text must not disarm following later actions.',
-  )
+  assert.equal(appended.top, appended.maximum, 'A group at its end must follow appended actions.')
   await group.getByRole('button').nth(29).click()
   return { opened, before, streamed, appended }
 }
@@ -280,7 +278,7 @@ function readInnerScroll(locator) {
 }
 
 async function captureViewportResize(page) {
-  await page.getByRole('button', { name: 'Scroll to latest message' }).click()
+  await page.getByRole('button', { name: /^(Follow output|\d+ new messages?)$/ }).click()
   await page.setViewportSize({ width: 1100, height: 720 })
   await page.waitForTimeout(300)
   const position = await readPosition(page)
@@ -306,7 +304,8 @@ async function captureWorkStates(page) {
   await page.evaluate(() => window.chatScrollProof.showWork('next-tool'))
   await page.waitForTimeout(250)
   const live = page.locator('[data-live-activity]')
-  await live.getByRole('button').first().click()
+  const liveToggle = live.getByRole('button', { name: 'Running bun' })
+  if ((await liveToggle.getAttribute('aria-expanded')) !== 'true') await liveToggle.click()
   await openSearchOutput(live)
   await page.screenshot({ path: resolve(artifactDirectory, 'after-work-expanded.png') })
   await page.setViewportSize({ width: 320, height: 740 })
@@ -337,7 +336,7 @@ async function assertWorkState(page, kind) {
     return
   }
   if (kind === 'stopped') {
-    assert.equal(await transcript.getByText('You stopped after 12s', { exact: true }).count(), 1)
+    assert.equal(await transcript.getByText('Stopped after 12s', { exact: true }).count(), 1)
     return
   }
   assert.equal(
@@ -360,6 +359,7 @@ async function assertCompletedFold(page) {
   await toggle.click()
   assert.equal(await toggle.getAttribute('aria-expanded'), 'true')
   assert.equal(await toggle.innerText(), 'Worked for 12s · Hide steps')
+  await fold.getByRole('button', { name: /^Ran 2 commands/ }).click()
   await openSearchOutput(fold)
   await page.screenshot({ path: resolve(artifactDirectory, 'after-work-completed-expanded.png') })
   return {
@@ -371,15 +371,13 @@ async function assertCompletedFold(page) {
 }
 
 async function openSearchOutput(container) {
-  const commandToggle = container.locator('button:has(> span[title="Ran rg"])')
-  assert.equal(await commandToggle.locator('[title="Ran rg"]').innerText(), 'Ran rg')
+  const searchCommand =
+    '/usr/bin/bash -lc "rg -n gutter-background packages/ui/src/styles/globals.css"'
+  const commandToggle = container.getByRole('button', { name: searchCommand })
   if ((await commandToggle.getAttribute('aria-expanded')) !== 'true') await commandToggle.click()
   const command = container.locator('pre[aria-label="Command"]')
   const output = container.locator('pre[aria-label="Output"]')
-  assert.equal(
-    await command.innerText(),
-    '/usr/bin/bash -lc "rg -n gutter-background packages/ui/src/styles/globals.css"',
-  )
+  assert.equal(await command.innerText(), searchCommand)
   const text = await output.innerText()
   assert.equal(text.split('\n').length, 35, 'Expanded history must expose every output line.')
   assert.equal(
