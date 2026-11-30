@@ -2,12 +2,7 @@ import { useEffect, useState } from 'react'
 
 import { useAttachToComposer } from '@/lib/chat-session/composer-attach/hooks/use-attach-to-composer'
 import { isClipboardReadBlocked } from '@/features/terminal/utils/clipboard'
-import {
-  pasteFromClipboard,
-  resetTerminal,
-  selectAllInTerminal,
-  type TerminalMenuTarget,
-} from '@/features/terminal/utils/commands'
+import { pasteFromClipboard, type TerminalMenuTarget } from '@/features/terminal/utils/commands'
 import { terminalMenu } from '@/features/terminal/utils/menu'
 import { copyTextToClipboard } from '@/lib/platform/clipboard'
 
@@ -33,9 +28,6 @@ export function useTerminalMenu(target: TerminalMenuTarget, rootPath: string) {
   }, [])
 
   return terminalMenu({
-    // Both read the snapshot taken when the menu opened, never the live
-    // terminal: ghostty drops the selection from a document `click` handler as
-    // the portalled item is pressed, so a run-time read is always empty.
     askAgent: () => attachTerminalContext(target.contextSelection),
     canAskAgent: target.contextSelection !== null,
     clear: target.clearHistory,
@@ -46,9 +38,10 @@ export function useTerminalMenu(target: TerminalMenuTarget, rootPath: string) {
     paste: () => void pasteFromClipboard(target.terminal),
     pasteBlocked,
     rendererBackend: target.rendererBackend,
-    reset: () => resetTerminal(target.terminal),
+    redraw: () => target.terminal.sendInput('\f'),
+    reset: () => target.terminal.reset(),
     scrollToBottom: () => target.terminal.scrollToBottom(),
     scrollToTop: () => target.terminal.scrollToTop(),
-    selectAll: () => selectAllInTerminal(target.terminal),
+    selectAll: () => target.terminal.selectAll(),
   })
 }

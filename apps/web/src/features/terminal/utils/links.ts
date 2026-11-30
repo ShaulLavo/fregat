@@ -1,46 +1,19 @@
 import { looksLikeHostname } from '@/lib/platform/hostname'
 import { pathLeaf } from '@/lib/documents/utils/path-formatters'
-import {
-  resolveInlineCodeFileReference,
-  type MarkdownFileReference,
-} from '@/features/chat/utils/markdown/markdown-file-links'
-import type { LinkLineSnapshot } from 'ghostty-webgpu'
+import { parseInlineCodeFilePosition } from '@/features/chat/utils/markdown/markdown-file-links'
+import type { LogicalLinkRange, TerminalLogicalLine } from 'ghostty-webgpu'
 
-/**
- * The slice of ghostty's `IBufferLine` link detection reads — the cell-level
- * shape its own URL provider uses, plus the wrap flag. Structural rather than
- * the interface itself so detection can be exercised without a WASM terminal.
- */
-export type TerminalBufferLine = {
-  readonly getCell: (x: number) => { readonly getCodepoint: () => number } | undefined
-  /** True when this row continues the row above it. */
-  readonly isWrapped: boolean
-  readonly length: number
-}
-
-export type TerminalBufferLineReader = (row: number) => TerminalBufferLine | undefined
-
-/** Inclusive at both ends and 0-based: the coordinates ghostty's `ILink` wants. */
-type TerminalLinkRange = {
-  readonly end: TerminalBufferPosition
-  readonly start: TerminalBufferPosition
+export type TerminalLinkTarget = {
+  readonly path: string
+  readonly directoryUri?: string
 }
 
 export type TerminalPathLink = {
-  readonly range: TerminalLinkRange
-  readonly reference: MarkdownFileReference
+  readonly range: LogicalLinkRange
+  readonly target: TerminalLinkTarget
+  readonly line: number | null
+  readonly column: number | null
   readonly text: string
-}
-
-export type TerminalSnapshotPathLink = {
-  readonly range: { readonly end: number; readonly start: number }
-  readonly reference: MarkdownFileReference
-  readonly text: string
-}
-
-type TerminalBufferPosition = {
-  readonly x: number
-  readonly y: number
 }
 
 type TerminalPathMatch = {
@@ -52,18 +25,6 @@ type TerminalPathMatch = {
 /** A token narrowed to its path part, with how far into the token that part sits. */
 type PathCandidate = {
   readonly shift: number
-  readonly text: string
-}
-
-type WrappedTerminalLine = {
-  readonly segments: readonly WrappedTerminalLineSegment[]
-  readonly text: string
-}
-
-type WrappedTerminalLineSegment = {
-  readonly endIndex: number
-  readonly row: number
-  readonly startIndex: number
   readonly text: string
 }
 
@@ -104,137 +65,26 @@ const URL_SCHEME = /^[A-Za-z][A-Za-z\d+.-]*:\/\//u
  */
 const MAX_CANDIDATE_LENGTH = 1024
 
-const MAX_CODEPOINT = 0x10_ffff
-
-/**
- * Every file reference on the logical line that `row` belongs to.
- *
- * A terminal token is a whitespace-delimited literal, the same thing an inline
- * code span in a transcript is, so which candidates are really files — and how a
- * relative one resolves — stays with the shared resolver instead of becoming a
- * second policy that drifts from it. What terminals print and transcripts do not
- * (user agents, host:port pairs, `ERROR:`-prefixed paths) is decided here.
- *
- * Known limitation: a relative path resolves against `rootPath`, the panel's
- * root, because ghostty-webgpu reports no OSC 7 cwd. After `cd apps/web`, output
- * saying `src/foo.ts:3` means `<root>/apps/web/src/foo.ts` and this resolves it
- * to `<root>/src/foo.ts`. Nothing here can tell the two apart, so the click path
- * (`use-terminal-links.ts`) stats the file and surfaces a not-found error rather
- * than opening a tab on a path that does not exist.
- */
-export function readTerminalPathLinks({
-  getLine,
-  rootPath,
-  row,
-}: {
-  readonly getLine: TerminalBufferLineReader
-  readonly rootPath: string | null
-  readonly row: number
-}): TerminalPathLink[] {
-  const line = collectWrappedLine(row, getLine)
-  if (!line) return []
-
+export function readTerminalPathLinks(line: TerminalLogicalLine): TerminalPathLink[] {
   const links: TerminalPathLink[] = []
-  for (const match of pathMatches(line.text)) {
-    const reference = resolveInlineCodeFileReference(match.text, rootPath)
-    if (!reference) continue
+  const start = line.complete ? 0 : tokenEnd(line.text, 0)
+  for (const match of pathMatches(line.text, start)) {
+    const position = parseInlineCodeFilePosition(match.text)
+    if (!position || position.bare.startsWith('~/')) continue
 
-    links.push({ range: linkRange(line, match), reference, text: match.text })
-  }
-
-  return links
-}
-
-/** Native link providers resolve one rendered row at a time. */
-export function readTerminalSnapshotPathLinks({
-  line,
-  rootPath,
-}: {
-  readonly line: LinkLineSnapshot
-  readonly rootPath: string | null
-}): TerminalSnapshotPathLink[] {
-  const links: TerminalSnapshotPathLink[] = []
-  for (const match of pathMatches(line.text)) {
-    const reference = resolveInlineCodeFileReference(match.text, rootPath)
-    if (!reference) continue
-
-    const start = line.startCellByTextBoundary[match.start]
-    const end = line.endCellByTextBoundary[match.end]
-    if (start === undefined || end === undefined) continue
-    links.push({ range: { end, start }, reference, text: match.text })
+    const directory = line.workingDirectories.find(
+      (span) => span.textStart <= match.start && span.textEnd >= match.end,
+    )
+    if (!directory && !position.bare.startsWith('/')) continue
+    links.push({
+      target: { path: position.bare, directoryUri: directory?.directory.uri },
+      range: { textStart: match.start, textEnd: match.end },
+      line: position.line,
+      column: position.column,
+      text: match.text,
+    })
   }
   return links
-}
-
-/**
- * Rebuilds the logical line the row belongs to. A path the emulator soft-wrapped
- * is still one path, and a detector that reads a single row only ever sees the
- * two halves — neither of which looks like a file.
- */
-function collectWrappedLine(
-  row: number,
-  getLine: TerminalBufferLineReader,
-): WrappedTerminalLine | null {
-  const anchor = getLine(row)
-  if (!anchor) return null
-
-  const segments: WrappedTerminalLineSegment[] = []
-  let current = firstRowOfWrappedLine(row, anchor, getLine)
-  let startIndex = 0
-
-  while (true) {
-    const line = getLine(current)
-    if (!line) break
-
-    const text = bufferLineText(line)
-    segments.push({ endIndex: startIndex + text.length, row: current, startIndex, text })
-    startIndex += text.length
-
-    if (!getLine(current + 1)?.isWrapped) break
-    current += 1
-  }
-
-  return { segments, text: segments.map((segment) => segment.text).join('') }
-}
-
-function firstRowOfWrappedLine(
-  row: number,
-  anchor: TerminalBufferLine,
-  getLine: TerminalBufferLineReader,
-) {
-  let first = row
-  let line = anchor
-
-  while (first > 0 && line.isWrapped) {
-    const previous = getLine(first - 1)
-    if (!previous) break
-
-    first -= 1
-    line = previous
-  }
-
-  return first
-}
-
-/**
- * Blank and control cells become spaces so a character index is also a column:
- * ghostty's `translateToString` drops them, which slides every later column left
- * and puts the link's range on the wrong cells.
- */
-function bufferLineText(line: TerminalBufferLine) {
-  const characters: string[] = []
-
-  for (let x = 0; x < line.length; x += 1) {
-    const codepoint = line.getCell(x)?.getCodepoint() ?? 0
-    if (codepoint < 32 || codepoint > MAX_CODEPOINT) {
-      characters.push(' ')
-      continue
-    }
-
-    characters.push(String.fromCodePoint(codepoint))
-  }
-
-  return characters.join('')
 }
 
 /**
@@ -247,9 +97,9 @@ function bufferLineText(line: TerminalBufferLine) {
  * scan is a single left-to-right pass instead: each character is visited once,
  * and no pattern ever runs over more than `MAX_CANDIDATE_LENGTH` characters.
  */
-function pathMatches(text: string): TerminalPathMatch[] {
+function pathMatches(text: string, start: number): TerminalPathMatch[] {
   const matches: TerminalPathMatch[] = []
-  let index = 0
+  let index = start
 
   while (index < text.length) {
     if (TOKEN_BOUNDARY.has(text[index] ?? '')) {
@@ -365,25 +215,4 @@ function withoutNumericSuffix(candidate: string) {
   if (/\D/u.test(digits)) return candidate
 
   return candidate.slice(0, colon)
-}
-
-function linkRange(line: WrappedTerminalLine, match: TerminalPathMatch): TerminalLinkRange {
-  return {
-    end: bufferPosition(line.segments, match.end - 1),
-    start: bufferPosition(line.segments, match.start),
-  }
-}
-
-function bufferPosition(
-  segments: readonly WrappedTerminalLineSegment[],
-  index: number,
-): TerminalBufferPosition {
-  for (const segment of segments) {
-    if (index >= segment.endIndex) continue
-
-    return { x: index - segment.startIndex, y: segment.row }
-  }
-
-  const last = segments[segments.length - 1]
-  return { x: Math.max(0, (last?.text.length ?? 1) - 1), y: last?.row ?? 0 }
 }

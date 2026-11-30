@@ -31,6 +31,25 @@ export function decideRegistration(
   requireRegistrationIdentity(command, model)
   const project = model.projects.get(command.projectId)
   const worktree = model.worktrees.get(command.worktreeId)
+  if (command.reuseManagedCheckout) {
+    if (
+      project &&
+      !project.deletedAt &&
+      worktree?.checkout.kind === 'managed' &&
+      !worktree.retiredAt &&
+      worktree.lifecycle.state === 'ready' &&
+      worktree.registrationGeneration === command.registrationGeneration
+    )
+      return []
+    throw sessionDomainErrors.WORKTREE_NOT_FOUND({
+      worktreeId: command.worktreeId,
+      internal: {
+        preparedGeneration: command.registrationGeneration,
+        currentGeneration: worktree?.registrationGeneration ?? null,
+        lifecycle: worktree?.lifecycle.state ?? null,
+      },
+    })
+  }
   if (project?.deletedAt) requireProviderOwnershipReleased(model, command.projectId)
   if (!project?.deletedAt && worktree?.retiredAt)
     requireProviderOwnershipReleased(model, command.projectId, command.worktreeId)

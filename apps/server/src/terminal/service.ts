@@ -13,7 +13,6 @@ import { TerminalModes } from './modes'
 import * as v from 'valibot'
 import {
   terminalOpenInputSchema,
-  TERMINAL_MAX_COLS,
   type TerminalKillInput,
   type TerminalClearInput,
   type TerminalRestartInput,
@@ -48,7 +47,7 @@ import {
   type ForegroundProcessReader,
   type ShellCommandReader,
 } from './foreground'
-import { hostPtyFactory, TerminalHostClient } from './host-client'
+import { HostPty, hostPtyFactory, TerminalHostClient } from './host-client'
 import { terminalHostErrors, type HostSessionInfo } from '../terminal-host/protocol'
 import { isTestProcess, platformHomePath } from '../home'
 
@@ -95,8 +94,6 @@ type LeaseEnd =
 const DEFAULT_COLS = 80
 const DEFAULT_ROWS = 24
 const TERMINAL_PROCESS_POLL_MS = 1000
-const REPAINT_RESTORE_DELAY_MS = 50
-const REPAINT_COLUMN_DELTA = 1
 const GAP_MESSAGE = new TextEncoder().encode('\r\nOutput lost while the server was down.\r\n')
 
 export class TerminalService {
@@ -736,7 +733,6 @@ class TerminalSession {
   private readonly connections = new Map<object, TerminalConnection>()
   private viewerCount = 0
   private completion = Promise.resolve(false)
-  private repaintTimer: ReturnType<typeof setTimeout> | null = null
   private processTimer: ReturnType<typeof setTimeout> | null = null
   private processName: string | null = null
   private deleteHistoryOnDispose = false
@@ -933,7 +929,6 @@ class TerminalSession {
   /** Drops this server's connection to the host without touching the lease or the shell. */
   detachFromHost() {
     this.cancelProcessPoll()
-    this.cancelRepaint()
     this.closeConnections()
   }
 
@@ -960,7 +955,7 @@ class TerminalSession {
     this.send(connection, { type: 'replay-complete' })
     if (this.processName !== null)
       this.send(connection, { type: 'process', name: this.processName })
-    this.repaint()
+    if (this.pty instanceof HostPty) this.pty.redraw(this.modes.inBandResize)
     this.scheduleProcessPoll()
   }
 
@@ -1022,8 +1017,6 @@ class TerminalSession {
   clearHistory() {
     this.history.clear({ keepOffset: true })
     this.emit({ type: 'cleared' })
-    if (!this.pty || !this.acceptsViewers) return
-    this.pty.write('\f')
   }
 
   handleMessage(parsed: TerminalIoMessage) {
@@ -1034,7 +1027,6 @@ class TerminalSession {
       if (parsed.type === 'resize') {
         this.cols = parsed.cols
         this.rows = parsed.rows
-        this.cancelRepaint()
       }
       handleTerminalClientMessage(this.pty, parsed)
       if (parsed.type === 'resize') this.reportResize(parsed.cols, parsed.rows)
@@ -1052,7 +1044,6 @@ class TerminalSession {
 
   dispose(options: { kill?: boolean; deleteHistory?: boolean } = {}): Promise<boolean> {
     this.deleteHistoryOnDispose ||= options.deleteHistory === true
-    this.cancelRepaint()
     if (options.kill ?? true) {
       if (this.termination) return this.termination
       if (this.pty && this.acceptsViewers) return this.requestTermination()
@@ -1150,7 +1141,6 @@ class TerminalSession {
   /** The host is out of reach and the shell may live on: the lease records that, and a reopen starts fresh. */
   private releaseUnknown(error: unknown) {
     this.cancelProcessPoll()
-    this.cancelRepaint()
     this.emit({ type: 'error', message: terminalSpawnErrorMessage(error) })
     this.closeConnections()
     const completion = this.lease
@@ -1199,7 +1189,6 @@ class TerminalSession {
       this.emit({ type: 'warning', message: 'Terminal output could not be saved for reconnect.' })
     }
     this.emit({ type: 'output', data })
-    this.finishRepaint()
   }
 
   /** The host's ring already dropped bytes between `from` and `to`; the panel sees one line for it. */
@@ -1221,43 +1210,8 @@ class TerminalSession {
     for (const connection of connections) connection.close()
   }
 
-  private repaint() {
-    if (!this.pty) return
-    this.cancelRepaint()
-    // Restore after output so a fullscreen program observes both sizes instead of coalescing SIGWINCH.
-    this.repaintTimer = setTimeout(() => this.finishRepaint(), REPAINT_RESTORE_DELAY_MS)
-    this.repaintTimer.unref?.()
-    const delta = this.cols >= TERMINAL_MAX_COLS ? -REPAINT_COLUMN_DELTA : REPAINT_COLUMN_DELTA
-    this.resizeForRepaint(this.cols + delta, this.rows)
-  }
-
-  private finishRepaint() {
-    if (!this.repaintTimer || !this.pty) return
-    this.cancelRepaint()
-    this.resizeForRepaint(this.cols, this.rows)
-  }
-
   private reportResize(cols: number, rows: number) {
     if (this.modes.inBandResize) this.pty?.write(`\x1b[48;${rows};${cols};0;0t`)
-  }
-
-  private resizeForRepaint(cols: number, rows: number) {
-    try {
-      this.pty?.resize(cols, rows)
-      this.reportResize(cols, rows)
-    } catch (error) {
-      recordProcessWarning('terminal.session.repaint_failed', {
-        area: 'terminal',
-        worktreeId: this.worktreeId,
-        sessionId: this.sessionId,
-        error,
-      })
-    }
-  }
-
-  private cancelRepaint() {
-    if (this.repaintTimer) clearTimeout(this.repaintTimer)
-    this.repaintTimer = null
   }
 
   private async spawnPty() {

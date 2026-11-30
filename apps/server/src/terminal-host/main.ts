@@ -351,7 +351,8 @@ export class HostConnection implements SessionSubscriber {
 
     const session = this.host.session(control.session)
     if (!session || session.exit) return
-    if (control.type === 'resize') return session.pty.resize(control.cols, control.rows)
+    if (control.type === 'resize') return session.resize(control.cols, control.rows)
+    if (control.type === 'redraw') return session.redraw(control.inBandResize)
     process.kill(session.pid, control.signal)
   }
 }

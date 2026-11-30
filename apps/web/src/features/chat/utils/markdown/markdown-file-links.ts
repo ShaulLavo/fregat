@@ -68,6 +68,11 @@ export function resolveInlineCodeFileReference(
   code: string,
   rootPath: string | null,
 ): MarkdownFileReference | null {
+  const position = parseInlineCodeFilePosition(code)
+  return position && fileReference(position, rootPath)
+}
+
+export function parseInlineCodeFilePosition(code: string): PositionedPath | null {
   const candidate = code.trim().replaceAll('\\', '/')
   if (candidate.length === 0) return null
   if (INLINE_CODE_DISQUALIFIER.test(candidate)) return null
@@ -80,7 +85,7 @@ export function resolveInlineCodeFileReference(
   if (isHostnameReference(position.bare.split('/')[0] ?? position.bare, positioned)) return null
   if (!positioned && !FILE_EXTENSION.test(pathLeaf(position.bare))) return null
 
-  return fileReference(position, rootPath)
+  return position
 }
 
 type PositionedPath = {

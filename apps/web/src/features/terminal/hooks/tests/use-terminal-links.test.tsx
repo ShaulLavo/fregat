@@ -1,9 +1,10 @@
 import { tabFileResource } from '@/lib/documents/utils/capabilities'
 import { act, waitFor } from '@testing-library/react'
-import type { Terminal, LinkLineSnapshot, LinkProvider } from 'ghostty-webgpu'
+import type { Terminal, LinkLineSnapshot, LinkProvider, LinkProviderContext } from 'ghostty-webgpu'
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { useEffect, useEffectEvent } from 'react'
+import { pathToFileURL } from 'node:url'
+import { useEffect } from 'react'
 
 import { TestEditorStateProvider as EditorStateProvider } from '../../../../../test/factories/editor-state-provider'
 import { useEditorUiState } from '@/features/editor/state/ui-state'
@@ -27,12 +28,6 @@ import { navigationWorkspace } from '../../../../../test/factories/navigation-wo
 import { seedWorkspaceCache } from '../../../../../test/address'
 import { createTestApplicationRuntime } from '../../../../../test/factories/application-runtime'
 
-const COLUMNS = 24
-/**
- * A project folder inside the server's workspace. Every path reaches the fs
- * routes relative to that workspace root — never absolute — so the panel's
- * `rootPath` carries the same relative form the real app passes it.
- */
 const PROJECT_ROOT = 'repo'
 
 test('the provider is registered with the terminal and asked for every row', async ({
@@ -53,7 +48,7 @@ test('the provider is registered with the terminal and asked for every row', asy
   expect(await provideLinks(terminal, 1)).toBeUndefined()
 })
 
-test('a link range is 0-based and inclusive at both ends', async ({ client, server }) => {
+test('a logical link uses half-open UTF-16 offsets', async ({ client, server }) => {
   const row = '  at src/a.ts:3'
   const terminal = fakeTerminal([row])
   await renderTerminalLinks(client, server, terminal)
@@ -61,10 +56,7 @@ test('a link range is 0-based and inclusive at both ends', async ({ client, serv
   await waitFor(() => expect(terminal.providers).toHaveLength(1))
   const link = (await provideLinks(terminal, 0))?.[0]
 
-  expect(link?.range).toEqual({ end: 14, start: 5 })
-  // The cells the range names must be exactly the link's own text — an
-  // exclusive end or a 1-based column would paint the underline off by one.
-  expect(row.slice(link?.range.start, (link?.range.end ?? 0) + 1)).toBe(link?.text)
+  expect(link?.range).toEqual({ textStart: 5, textEnd: row.length })
 })
 
 test('an activated native link opens the file without a second modifier gate', async ({
@@ -94,8 +86,10 @@ test('an absolute path opens the file the stat confirmed, inside the project or 
   client,
   server,
 }) => {
-  // Stack traces print absolute paths; the terminal reads them against the server root.
-  const terminal = fakeTerminal(['  at /repo/src/a.ts:3', '  at /other/b.ts:3'])
+  const terminal = fakeTerminal([
+    `  at ${path.join(server.root, 'repo/src/a.ts')}:3`,
+    `  at ${path.join(server.root, 'other/b.ts')}:3`,
+  ])
   const opened = openedPaths()
   const { getByTestId } = await renderTerminalLinks(client, server, terminal, opened)
   await writeWorkspaceFile(server.root, 'src/a.ts')
@@ -112,6 +106,29 @@ test('an absolute path opens the file the stat confirmed, inside the project or 
   expect(opened.paths).toEqual(['repo/src/a.ts', 'other/b.ts'])
 })
 
+test('historical output opens the file under the directory that produced it', async ({
+  client,
+  server,
+}) => {
+  const checkout = path.join(server.root, PROJECT_ROOT)
+  const terminal = fakeTerminal(
+    ['  at src/a.ts:3', '  at src/a.ts:3'],
+    [pathToFileURL(path.join(checkout, 'nested cwd')).href, pathToFileURL(checkout).href],
+  )
+  const opened = openedPaths()
+  const { getByTestId } = await renderTerminalLinks(client, server, terminal, opened)
+  await writeWorkspaceFile(server.root, 'nested cwd/src/a.ts')
+  await writeWorkspaceFile(server.root, 'src/a.ts')
+
+  await activateLink(terminal, 0, clickEvent())
+  await waitFor(() =>
+    expect(getByTestId('selected-path')).toHaveTextContent('repo/nested cwd/src/a.ts'),
+  )
+  await activateLink(terminal, 1, clickEvent())
+  await waitFor(() => expect(getByTestId('selected-path')).toHaveTextContent('repo/src/a.ts'))
+  expect(opened.paths).toEqual(['repo/nested cwd/src/a.ts', 'repo/src/a.ts'])
+})
+
 test('a path that is not on disk reports instead of opening a phantom tab', async ({
   client,
   server,
@@ -119,9 +136,6 @@ test('a path that is not on disk reports instead of opening a phantom tab', asyn
   const terminal = fakeTerminal(['  at src/gone.ts:3', '  at src/a.ts:3'])
   const opened = openedPaths()
   const { getByTestId } = await renderTerminalLinks(client, server, terminal, opened)
-  // What `cd apps/web && bun test` produces: output relative to a cwd this side
-  // cannot see, resolved against the panel root into a file that is not there.
-  // Opening a tab on it would read as the file having come up empty.
   await writeWorkspaceFile(server.root, 'src/a.ts')
   // Ground truth from the same server the click will ask: one path is a real
   // file, the other was never written.
@@ -139,7 +153,7 @@ test('a retained terminal validates and opens on its owner after another server 
   server,
 }) => {
   const secondServer = await makeTestServer({ filesystemWatch: false })
-  const gate = createRequestGate((request) => new URL(request.url).pathname === '/fs/stat')
+  const gate = createRequestGate((request) => new URL(request.url).pathname === '/fs/stat-local')
   const client = createObservedInProcessClient(server, gate.beforeRequest)
   const restore = installTestClient(client)
   const terminal = fakeTerminal(['  at src/a.ts:3'])
@@ -179,7 +193,7 @@ test('a slow link validation cannot replace the navigation from a newer click', 
 }) => {
   const gate = createRequestGate((request) => {
     const url = new URL(request.url)
-    return url.pathname === '/fs/stat' && url.searchParams.get('path') === 'repo/src/a.ts'
+    return url.pathname === '/fs/stat-local' && url.searchParams.get('path') === 'src/a.ts'
   })
   const client = createObservedInProcessClient(server, gate.beforeRequest)
   const restore = installTestClient(client)
@@ -232,6 +246,7 @@ async function renderTerminalLinks(
   terminal: FakeTerminal,
   opened: OpenedPaths = openedPaths(),
 ) {
+  terminal.defaultDirectory = pathToFileURL(path.join(server.root, PROJECT_ROOT)).href
   const workspace = await navigationWorkspace(client, server)
   seedWorkspaceCache(workspace)
   const application = createTestApplicationRuntime()
@@ -246,15 +261,14 @@ async function renderTerminalLinks(
   )
 }
 
-function TerminalLinkHost({ rootPath, terminal }: { rootPath: string; terminal: Terminal }) {
-  const registerTerminalLinks = useTerminalLinks(rootPath)
-  // Mirrors the panel: ghostty hands the terminal over once, long after mount.
-  const registerWhenReady = useEffectEvent(() => registerTerminalLinks(terminal))
-
-  useEffect(() => {
-    registerWhenReady()
-  }, [terminal])
-
+function TerminalLinkHost({
+  rootPath,
+  terminal,
+}: {
+  rootPath: string
+  terminal: FakeTerminal['terminal']
+}) {
+  useTerminalLinks(terminal, rootPath)
   return null
 }
 
@@ -292,7 +306,21 @@ async function provideLinks(terminal: FakeTerminal, row: number) {
   const provider = terminal.providers[0]
   const content = terminal.rows[row]
   if (!provider || content === undefined) return undefined
-  return provider.provideLinks(linkLine(content), row)
+  const uri = terminal.directories?.[row] ?? terminal.defaultDirectory
+  const context: LinkProviderContext = {
+    bufferRow: row,
+    logicalLine: {
+      cells: [],
+      complete: true,
+      firstRow: row,
+      lastRow: row,
+      text: content,
+      workingDirectories: uri
+        ? [{ directory: { source: 'osc', uri }, textStart: 0, textEnd: content.length }]
+        : [],
+    },
+  }
+  return provider.provideLinks(linkLine(content), row, context)
 }
 
 function clickEvent() {
@@ -306,7 +334,9 @@ type OpenedPaths = {
 type FakeTerminal = {
   readonly providers: LinkProvider<Event>[]
   readonly rows: readonly string[]
-  readonly terminal: Terminal
+  readonly terminal: Pick<Terminal, 'registerLinkProvider'>
+  readonly directories?: readonly string[]
+  defaultDirectory?: string
 }
 
 /**
@@ -314,20 +344,20 @@ type FakeTerminal = {
  * The provider only touches `registerLinkProvider`, so the fake is exactly that
  * surface and the line snapshots come from the native provider boundary.
  */
-function fakeTerminal(rows: readonly string[]): FakeTerminal {
+function fakeTerminal(rows: readonly string[], directories?: readonly string[]): FakeTerminal {
   const providers: LinkProvider<Event>[] = []
   const terminal = {
     registerLinkProvider: (provider: LinkProvider<Event>) => {
       providers.push(provider)
-      return { dispose: () => {}, token: Symbol('test-link-provider') }
+      return { dispose: () => providers.splice(providers.indexOf(provider), 1), token: Symbol() }
     },
   }
 
-  return { providers, rows, terminal: terminal as unknown as Terminal }
+  return { providers, rows, directories, terminal }
 }
 
 function linkLine(content: string): LinkLineSnapshot {
-  const text = content.padEnd(COLUMNS, ' ')
+  const text = content
   const cells = Array.from(text, (value) => ({ text: value }))
   const textStartByCell = cells.map((_cell, index) => index)
   const textEndByCell = cells.map((_cell, index) => index + 1)
