@@ -60,6 +60,7 @@ describe('provider driver registry', () => {
       drivers: [
         {
           ...mockDriver,
+          defaultModel: 'fixture-discovery-model',
           create: async (input) => {
             const handle = await mockDriver.create(input)
             Object.assign(handle.adapter, {
@@ -74,12 +75,20 @@ describe('provider driver registry', () => {
     registries.push(registry)
     await registry.reconcile([
       { driverKind: MOCK_DRIVER_KIND, providerInstanceId: WORK },
-      { driverKind: MOCK_DRIVER_KIND, providerInstanceId: PERSONAL, enabled: true },
+      {
+        driverKind: MOCK_DRIVER_KIND,
+        providerInstanceId: PERSONAL,
+        enabled: true,
+        displayLabel: 'Personal fixture',
+      },
     ])
     expect(registry.importSources().map((source) => source.providerInstanceId)).toEqual([
       WORK,
       PERSONAL,
     ])
+    expect(registry.defaultModelForInstance(PERSONAL)).toBe('fixture-discovery-model')
+    expect(registry.instanceDisplayLabel(WORK)).toBe(mockDriver.displayName)
+    expect(registry.instanceDisplayLabel(PERSONAL)).toBe('Personal fixture')
 
     await registry.reconcile([
       { driverKind: MOCK_DRIVER_KIND, providerInstanceId: WORK, enabled: false },

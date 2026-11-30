@@ -9,7 +9,7 @@ import {
 } from '@workspace/contracts'
 import * as v from 'valibot'
 import type { GitRepositoryRunner } from '../service'
-import { writeFileAtomic } from '../../fs/atomic-write'
+import { writeFileAtomic } from '../../fs/io/atomic-write'
 import { gitWorktreeErrors } from './worktree-errors'
 import { maybeStat, verifyWorktreeAdministration } from './worktree-paths'
 import {

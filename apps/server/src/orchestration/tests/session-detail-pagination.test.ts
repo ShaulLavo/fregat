@@ -155,7 +155,7 @@ describe('session detail pagination', () => {
   it('is reachable from the engine, which is what the RPC method calls', async () => {
     // The page query is only useful if something client-facing can reach it;
     // it spent a release complete and unexposed.
-    const engine = new OrchestrationEngine(fixture.database, { providerRuntime: false })
+    const engine = new OrchestrationEngine(fixture.database)
     const page = await engine.sessionDetailPage({ limit: 3, sessionId: SESSION_ID })
 
     expect(page.messages.map((message) => message.id)).toEqual(

@@ -3,12 +3,12 @@ import type { Stats } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { FsError, mapNodeError } from './errors'
-import { writeFileAtomic } from './atomic-write'
+import { writeFileAtomic } from './io/atomic-write'
 import { statOptional, type MutationTarget } from './mutation-target'
 import { assertFile } from './stat'
 import { isByteExactText, isValidUtf8 } from '@workspace/contracts/text-encoding'
 import type { WriteBody } from './contracts'
-import { fileVersion, textFileVersion } from './version'
+import { fileVersion, textFileVersion } from './io/version'
 
 const temporaryFilePrefix = `.platform-write-${randomUUID()}-`
 let issuedTemporaryFileCount = 0

@@ -2,8 +2,8 @@ import { isSettingId } from '@workspace/contracts'
 import { statSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { parseTree } from 'jsonc-parser'
-import { writeFileAtomicSync } from '../fs/atomic-write'
-import { textFileVersion } from '../fs/version'
+import { writeFileAtomicSync } from '../fs/io/atomic-write'
+import { textFileVersion } from '../fs/io/version'
 import {
   discardStagedSettingsFile,
   editSettingsText,

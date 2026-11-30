@@ -2,7 +2,7 @@ import { access, mkdir } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import path from 'node:path'
 import * as v from 'valibot'
-import { writeFileAtomic } from '../fs/atomic-write'
+import { writeFileAtomic } from '../fs/io/atomic-write'
 import { createStructuredError } from '../observability/structured-errors'
 import { shellQuote } from '../utils/shell'
 import {

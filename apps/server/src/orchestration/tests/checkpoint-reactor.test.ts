@@ -1,3 +1,4 @@
+import { testProviderRuntime } from '../../../test/factories/orchestration'
 import { createInternalError } from '../../observability/structured-errors'
 import { OrchestrationSnapshotQuery } from '../snapshot-query'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -491,13 +492,13 @@ function checkpointEngine(
   adapter: MockProviderAdapter,
 ) {
   return new OrchestrationEngine(fixture.database, {
-    providerRuntime: {
+    provider: testProviderRuntime(fixture.database, {
       adapterRegistry: new ProviderAdapterRegistry({
         services: { cwd: process.cwd() },
         adapters: [adapter],
       }),
       checkpointGit: new GitService(createWorkspacePaths(root)),
-    },
+    }),
   })
 }
 

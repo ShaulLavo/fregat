@@ -8,7 +8,7 @@ import type {
 } from '@workspace/contracts'
 import { FsError, mapNodeError } from './errors'
 import { resolveExistingPath, type WorkspacePaths } from './path'
-import { fileVersion } from './version'
+import { fileVersion } from './io/version'
 
 export type FsEntryStats = EntryTypeCarrier & {
   displayStats: Stats

@@ -27,6 +27,7 @@ import {
 import { requireWorktree } from '../../orchestration/read-model'
 import { terminalHostErrors } from '../../terminal-host/protocol'
 import { TerminalHistory } from '../history'
+import { terminalSessionKey } from '../session-key'
 import { projectionTerminalLeases } from '../../db/schema'
 import { createAuthConfig } from '../../auth'
 import { createWorkspacePaths, type WorkspacePaths } from '../../fs/path'
@@ -35,12 +36,7 @@ import {
   initializeObservability,
   resetObservabilityForTests,
 } from '../../observability/runtime'
-import {
-  TerminalService,
-  terminalSessionKey,
-  type TerminalPtyFactory,
-  type TerminalServiceOptions,
-} from '../service'
+import { TerminalService, type TerminalPtyFactory, type TerminalServiceOptions } from '../service'
 
 const TRUSTED_ORIGIN = 'http://localhost:5173'
 const fixtures = new Map<string, Awaited<ReturnType<typeof createOrchestrationFixture>>>()
