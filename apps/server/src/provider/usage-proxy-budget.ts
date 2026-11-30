@@ -1,7 +1,7 @@
 import { readFileSync, statSync } from 'node:fs'
 import * as v from 'valibot'
 import { nodeErrorCode, type ProviderAccountUsage } from '@workspace/contracts'
-import { writeFileAtomicSync } from '../fs/atomic-write'
+import { writeFileAtomicSync } from '../fs/io/atomic-write'
 import { tryFileLock, type FileLock } from '../system/file-lock'
 import { recordChatPipelineWarning } from '../observability/chat-pipeline'
 

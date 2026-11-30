@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { createWorkspacePaths } from '../path'
 import { writeTextFile } from '../write'
-import { textFileVersion } from '../version'
+import { textFileVersion } from '../io/version'
 import {
   lstatOptional,
   resolveMutationTarget,

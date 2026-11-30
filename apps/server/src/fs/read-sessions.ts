@@ -5,7 +5,7 @@ import { DEFAULT_SETTING_VALUES } from '@workspace/contracts'
 import { recordProcessWarning } from '../observability'
 import { FsError, mapNodeError } from './errors'
 import { resolveExistingPath, type WorkspacePaths } from './path'
-import { textFileVersion } from './version'
+import { textFileVersion } from './io/version'
 
 export type ReadSessionLimits = { maxSessions: number; maxRangeBytes: number; idleMs: number }
 type Session = {

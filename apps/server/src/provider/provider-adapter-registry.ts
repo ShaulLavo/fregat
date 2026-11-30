@@ -1,3 +1,4 @@
+import { terminalSessionErrors } from '../terminal/session-errors'
 import { statSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import path from 'node:path'
@@ -8,7 +9,6 @@ import type { AgentTerminalProcess } from '../terminal/agent-launch'
 export type AgentTerminalReservation = Omit<AgentTerminalProcess, 'command'> & {
   readonly resolveCommand: () => Promise<AgentTerminalProcess['command']>
 }
-import { sessionIdentityErrors } from './structured-errors'
 import { claudeTerminalResumeArgv } from './utils/claude-terminal-resume'
 import { createInternalError, providerErrors } from '../observability/structured-errors'
 
@@ -73,6 +73,7 @@ type LiveProviderInstance = {
   env: NodeJS.ProcessEnv
   adapter: ProviderAdapter
   config: ProviderInstanceConfig
+  defaultModel: string | null
   credentialPaths: readonly string[]
   dispose: () => Promise<void>
 }
@@ -371,7 +372,7 @@ export class ProviderAdapterRegistry {
   ): AgentTerminalReservation {
     const instance = this.instances.get(providerInstanceId)
     if (!instance || instance.config.driverKind !== 'claude' || instance.config.enabled === false)
-      throw sessionIdentityErrors.TERMINAL_UNSUPPORTED({
+      throw terminalSessionErrors.TERMINAL_UNSUPPORTED({
         internal: {
           providerInstanceId,
           sessionId,
@@ -388,6 +389,18 @@ export class ProviderAdapterRegistry {
       release: lease.release,
       resolveCommand: async () => [(await adapter.executablePath?.()) ?? 'claude', ...args],
     }
+  }
+
+  instanceDisplayLabel(providerInstanceId: ProviderInstanceId) {
+    const config = this.instances.get(providerInstanceId)?.config
+    if (!config) return providerInstanceId
+    return (
+      config.displayLabel ?? this.drivers.get(config.driverKind)?.displayName ?? providerInstanceId
+    )
+  }
+
+  defaultModelForInstance(providerInstanceId: ProviderInstanceId) {
+    return this.instances.get(providerInstanceId)?.defaultModel ?? null
   }
 
   async getInstanceRoutingInfo(
@@ -461,6 +474,8 @@ export class ProviderAdapterRegistry {
     this.instances.set(providerInstanceId, {
       adapter,
       config: { driverKind: adapter.driverKind, providerInstanceId },
+      defaultModel:
+        adapter.defaultModel ?? this.drivers.get(adapter.driverKind)?.defaultModel ?? null,
       env: process.env,
       credentialPaths: [],
       dispose: () => adapter.stopAll(),
@@ -540,6 +555,7 @@ export class ProviderAdapterRegistry {
     this.instances.set(entry.providerInstanceId, {
       adapter: handle.adapter,
       config: entry,
+      defaultModel: driver.defaultModel ?? handle.adapter.defaultModel ?? null,
       env,
       credentialPaths: driver.credentialPaths({ config, env }),
       dispose: handle.dispose,

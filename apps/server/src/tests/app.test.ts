@@ -20,7 +20,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { closeTestApps, createTestApp } from '../../test/server'
 import { testSettingsOptions } from '../settings/testing'
-import { textFileVersion } from '../fs/version'
+import { textFileVersion } from '../fs/io/version'
 import { FsError } from '../fs/errors'
 import {
   nodeWorkspaceEditFileSystemDriver,

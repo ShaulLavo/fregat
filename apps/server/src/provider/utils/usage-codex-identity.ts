@@ -2,7 +2,7 @@ import { createHmac, randomBytes } from 'node:crypto'
 import { mkdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import type { ProviderAccountUsage } from '@workspace/contracts'
-import { writeFileAtomicSync } from '../../fs/atomic-write'
+import { writeFileAtomicSync } from '../../fs/io/atomic-write'
 
 const proxyIdentities = new WeakMap<ProviderAccountUsage, string>()
 

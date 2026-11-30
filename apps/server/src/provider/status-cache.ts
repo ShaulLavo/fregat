@@ -7,7 +7,7 @@ import {
   type ProviderSnapshot,
 } from '@workspace/contracts'
 import * as v from 'valibot'
-import { writeFileAtomicSync } from '../fs/atomic-write'
+import { writeFileAtomicSync } from '../fs/io/atomic-write'
 import { recordChatPipelineWarning } from '../observability/chat-pipeline'
 import { platformHomePath } from '../home'
 

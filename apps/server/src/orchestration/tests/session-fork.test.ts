@@ -118,7 +118,7 @@ test.each([
       }),
     )
     fixture.pipeline.applyEvents(fixture.append(messages))
-    const engine = new OrchestrationEngine(fixture.database, { providerRuntime: false })
+    const engine = new OrchestrationEngine(fixture.database)
     try {
       await engine.dispatch(fork(turnId))
       expect((await engine.sessionTranscript(FORK_ID)).session.messages).toHaveLength(count)

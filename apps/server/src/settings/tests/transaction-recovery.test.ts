@@ -2,7 +2,7 @@ import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'n
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { textFileVersion } from '../../fs/version'
+import { textFileVersion } from '../../fs/io/version'
 import { testSettingsOptions } from '../testing'
 import { SettingsStore, type SettingsStoreOptions } from '../store'
 import { settingsErrors } from '../structured-errors'

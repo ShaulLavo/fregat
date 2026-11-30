@@ -23,7 +23,7 @@ import {
   writeFileAtomicSync,
   type AtomicWriteDriver,
   type AtomicWriteDurability,
-} from '../atomic-write'
+} from '../io/atomic-write'
 
 const directories: string[] = []
 
