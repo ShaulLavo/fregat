@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { createRoot } from 'react-dom/client'
-import * as providers from '../test/render.tsx'
+import { AppProviders, createTestQueryClient } from '../test/providers.tsx'
 import * as editor from '../test/factories/editor-state-provider.tsx'
 import * as transport from '@/lib/chat-session/providers/transport-context.ts'
 import * as timelineActions from '@/features/chat/components/timeline/timeline-actions-provider.tsx'
@@ -25,7 +25,8 @@ useEnvironmentsStore.getState().recordDescriptor(activeServerOrigin(), {
   platform: { os: 'linux', arch: 'x64' },
 })
 const root = createRoot(document.getElementById('proof-root'))
-const queryClient = providers.createTestQueryClient()
+const queryClient = createTestQueryClient()
+const chatTransport = transportFactories.unsupportedChatTransport()
 const longMessage = Array.from(
   { length: 32 },
   (_, index) =>
@@ -47,14 +48,14 @@ window.chatScrollProof = {
     const session = activeSession ?? factories.session({ latestTurn: null, messages: nextMessages })
     root.render(
       React.createElement(
-        providers.AppProviders,
+        AppProviders,
         { queryClient },
         React.createElement(
           editor.TestEditorStateProvider,
           null,
           React.createElement(
             transport.ChatTransportContext,
-            { value: transportFactories.unsupportedChatTransport() },
+            { value: chatTransport },
             React.createElement(
               timelineActions.ChatTimelineActionsProvider,
               { revertToCheckpoint() {} },
@@ -304,7 +305,7 @@ function workSession(kind) {
 }
 
 function renderComposer(session) {
-  const dispatchCommand = transportFactories.unsupportedChatTransport().dispatchCommand
+  const { dispatchCommand } = chatTransport
   const draftTarget = {
     environmentId: factories.TEST_ENVIRONMENT_ID,
     rootPath: '.',
@@ -318,7 +319,7 @@ function renderComposer(session) {
       { dispatchCommand, draftTarget, sessionId: session.id },
       React.createElement(
         ChatPendingRequestsProvider,
-        { dispatchCommand, sessionId: session.id },
+        { transport: chatTransport, sessionId: session.id },
         React.createElement(
           'div',
           { 'data-proof-composer': true, className: 'shrink-0' },
