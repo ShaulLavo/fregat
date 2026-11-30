@@ -69,9 +69,19 @@ const probes: readonly Probe[] = [
       rules: ['composition-state-imports'],
     },
     {
-      file: 'apps/web/src/features/alpha/composition-types.ts',
+      file: 'apps/web/src/features/alpha/composition-inline-types.ts',
       source: "import { type Navigation } from '@/state/navigation'; export type { Navigation }",
+      rules: ['composition-state-imports'],
+    },
+    {
+      file: 'apps/web/src/features/alpha/composition-types.ts',
+      source: "import type { Navigation } from '@/state/navigation'; export type { Navigation }",
       rules: [],
+    },
+    {
+      file: 'apps/web/src/features/alpha/composition-inline-export.ts',
+      source: "export { type Navigation } from '@/state/navigation'",
+      rules: ['composition-state-imports'],
     },
     {
       file: 'apps/web/src/features/alpha/composition-import-type.ts',

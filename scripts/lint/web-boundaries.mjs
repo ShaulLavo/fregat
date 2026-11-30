@@ -77,14 +77,7 @@ function rule(description, create) {
 }
 
 function isTypeOnlyImport(node) {
-  if (node.type === 'TSImportType' || node.importKind === 'type' || node.exportKind === 'type')
-    return true
-  return (
-    node.specifiers?.length > 0 &&
-    node.specifiers.every(
-      (specifier) => specifier.importKind === 'type' || specifier.exportKind === 'type',
-    )
-  )
+  return node.type === 'TSImportType' || node.importKind === 'type' || node.exportKind === 'type'
 }
 
 function featureImportsRule(context) {
