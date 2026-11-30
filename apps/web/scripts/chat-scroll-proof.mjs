@@ -323,6 +323,10 @@ async function captureWorkStates(page) {
 async function assertWorkState(page, kind) {
   const transcript = page.getByRole('log', { name: 'Messages' })
   const live = transcript.locator('[data-live-activity]')
+  assert.equal(
+    await transcript.getByText('This row could not be shown', { exact: true }).count(),
+    0,
+  )
   const active = kind === 'running' || kind === 'next-tool'
   assert.equal(await live.count(), active ? 1 : 0, `${kind} must have the correct live row count.`)
   assert.equal(
@@ -337,6 +341,10 @@ async function assertWorkState(page, kind) {
   }
   if (kind === 'stopped') {
     assert.equal(await transcript.getByText('Stopped after 12s', { exact: true }).count(), 1)
+    for (const name of ['Continue', 'Resend message']) {
+      const button = transcript.getByRole('button', { name, exact: true })
+      assert.ok((await button.isVisible()) && (await button.isEnabled()), name)
+    }
     return
   }
   assert.equal(

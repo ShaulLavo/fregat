@@ -58,7 +58,10 @@ window.chatScrollProof = {
             { value: chatTransport },
             React.createElement(
               timelineActions.ChatTimelineActionsProvider,
-              { revertToCheckpoint() {} },
+              {
+                retry: { blocked: false, carryOn() {}, tryAgain() {} },
+                revertToCheckpoint() {},
+              },
               React.createElement(
                 'main',
                 {

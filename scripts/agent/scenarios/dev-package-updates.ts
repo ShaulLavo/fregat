@@ -16,11 +16,31 @@ export const devPackageUpdates: Scenario = {
     'Verify consumer reloads restore the editor and terminal while installed package artifacts stay inert.',
   inspect: async (page) => inspection.get(page) ?? null,
   async run(page, { file, step }) {
-    const events: { file: string; before: number; after: number }[] = []
+    const events: { file: string; before: number; after: number; connection: number }[] = []
     const hmr: unknown[] = []
     inspection.set(page, { events, hmr })
     const waitForModules = trackModules(page)
-    const connections: { ready: boolean; output: string }[] = []
+    let documentRevision = 0
+    const connections: {
+      documentRevision: number
+      ready: boolean
+      closed: boolean
+      output: string
+    }[] = []
+    page.on('request', (request) => {
+      if (request.isNavigationRequest() && request.frame() === page.mainFrame())
+        documentRevision += 1
+    })
+    const currentConnection = () => {
+      const connection = connections.at(-1)
+      if (connection?.documentRevision === documentRevision && !connection.closed) return connection
+    }
+    const hasTerminalOutput = () => {
+      const connection = currentConnection()
+      return (
+        connection?.ready === true && /(?:^|\r?\n)DEV_PACKAGE_REPLAY\r?\n/.test(connection.output)
+      )
+    }
     page.on('websocket', (socket) => {
       if (!new URL(socket.url()).pathname.endsWith('/terminal')) {
         if (new URL(socket.url()).host !== new URL(page.url()).host) return
@@ -29,8 +49,11 @@ export const devPackageUpdates: Scenario = {
         })
         return
       }
-      const connection = { ready: false, output: '' }
+      const connection = { documentRevision, ready: false, closed: false, output: '' }
       connections.push(connection)
+      socket.on('close', () => {
+        connection.closed = true
+      })
       socket.on('framereceived', ({ payload }) => {
         if (typeof payload !== 'string') {
           connection.output += payload.toString('utf8')
@@ -43,17 +66,14 @@ export const devPackageUpdates: Scenario = {
     await waitForApp(page)
     await openFileByName(page, file)
     await selectors.terminalSurface(page).first().waitFor()
-    await waitForTerminal(page, () => connections.at(-1)?.ready === true)
+    await waitForTerminal(page, () => currentConnection()?.ready === true)
     await selectors
       .terminalSurface(page)
       .first()
       .click({ position: { x: 100, y: 60 } })
     await page.keyboard.type("printf '\\nDEV_PACKAGE_REPLAY\\n'")
     await page.keyboard.press('Enter')
-    await waitForTerminal(
-      page,
-      () => connections.at(-1)?.output.includes('DEV_PACKAGE_REPLAY') === true,
-    )
+    await waitForTerminal(page, hasTerminalOutput)
     await waitForModules()
     const startupReloads = hmr.filter(
       (event) =>
@@ -77,15 +97,10 @@ export const devPackageUpdates: Scenario = {
       await Promise.all([loaded, utimes(source, changedAt, changedAt)])
       await selectors.editorInput(page).first().waitFor({ timeout: 30_000 })
       await selectors.terminalSurface(page).first().locator('canvas').first().waitFor()
-      await waitForTerminal(
-        page,
-        () =>
-          connections.at(-1)?.ready === true &&
-          connections.at(-1)?.output.includes('DEV_PACKAGE_REPLAY') === true,
-      )
+      await waitForTerminal(page, hasTerminalOutput)
       await waitForModules()
       const after = await page.evaluate(() => performance.timeOrigin)
-      events.push({ file: relative, before, after })
+      events.push({ file: relative, before, after, connection: connections.length })
       await step(`updated-${events.length}`)
     }
     for (const specifier of ['@singapore-editor/react', 'ghostty-webgpu']) {
