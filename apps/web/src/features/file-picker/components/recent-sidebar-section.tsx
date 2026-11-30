@@ -4,7 +4,7 @@ import type { EntriesLoadState } from '@/features/file-picker/utils/model'
 
 import { RecentShortcut } from '@/features/file-picker/components/recent-shortcut'
 import { RecentSidebarNote } from '@/features/file-picker/components/recent-sidebar-note'
-import { RecentsLoading } from '@/features/file-picker/components/recents-loading'
+import { RecentsLoading } from '@/features/file-picker/components/loading/recents-loading'
 
 export function RecentSidebarSection({
   currentPath,

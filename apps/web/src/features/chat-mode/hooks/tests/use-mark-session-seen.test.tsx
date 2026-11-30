@@ -1,7 +1,7 @@
 import { act, waitFor } from '@testing-library/react'
 import { scopedSessionKey } from '@workspace/contracts'
 import { useMarkSessionSeen } from '@/features/chat-mode/hooks/use-mark-session-seen'
-import { useSessionReadStore } from '@/features/chat-mode/state/session-read-store'
+import { useSessionReadStore } from '@/lib/session-history/state/read-store'
 import { TEST_SESSION_ID, TEST_ENVIRONMENT_ID } from '../../../../../test/factories/chat'
 import { renderHookWithProviders } from '../../../../../test/render'
 import { expect, test } from '../../../../../test/fixtures'

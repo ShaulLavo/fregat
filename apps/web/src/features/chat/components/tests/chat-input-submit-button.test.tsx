@@ -1,6 +1,6 @@
 import { settingsKeys } from '@workspace/client-core/settings/query-keys'
 import { saveSettings } from '@/features/settings/utils/api'
-import { resetSettingsSnapshotAdmission } from '@/features/settings/state/snapshot-admission'
+import { resetSettingsSnapshotAdmission } from '@/lib/settings-owner/state/snapshot-admission'
 import { Profiler } from 'react'
 import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'

@@ -7,7 +7,7 @@ import { toast } from 'sonner'
 import { Toaster } from '@workspace/ui/components/sonner'
 
 import { PushSection } from '@/features/settings/components/push-section'
-import { useSettingsProjection } from '@/features/settings/hooks/use-settings-projection'
+import { useSettingsProjection } from '@/lib/settings-owner/hooks/use-settings-projection'
 import { SettingsPage } from '@/features/settings/components/page'
 import {
   pushThisDeviceQueryOptions,

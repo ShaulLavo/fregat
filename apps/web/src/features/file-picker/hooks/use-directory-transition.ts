@@ -1,4 +1,4 @@
-import { directoryQueryOptions } from '@/features/file-picker/utils/directory-query'
+import { directoryQueryOptions } from '@/features/file-picker/state/directory-query'
 import { hasPrefetchRoom } from '@/lib/intent-prefetch/state/scheduler'
 import { filePickerKeys } from '@/lib/query-keys'
 import { errorMessage } from '@/lib/error-message'

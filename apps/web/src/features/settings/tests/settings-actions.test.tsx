@@ -24,8 +24,9 @@ import {
 import {
   admitSettingsEvent,
   resetSettingsSnapshotAdmission,
-} from '@/features/settings/state/snapshot-admission'
-import { fetchSettings, saveSettings } from '@/features/settings/utils/api'
+} from '@/lib/settings-owner/state/snapshot-admission'
+import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
+import { saveSettings } from '@/features/settings/utils/api'
 import { projectSettings } from '@workspace/client-core/settings/projection'
 import { settingsKeys } from '@workspace/client-core/settings/query-keys'
 

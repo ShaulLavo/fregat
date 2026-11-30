@@ -8,14 +8,16 @@ export const deferredDialogs: Scenario = {
     'Delay dialog modules, retain palette typing, and cancel then reopen a loading picker.',
   async run(page, { step }) {
     const paletteRoute = '**/src/features/command-palette/components/content.tsx*'
-    const pickerRoute = '**/src/components/file-picker-dialog.tsx*'
+    const pickerRoute = '**/src/features/file-picker/components/dialog.tsx*'
     const palette = Promise.withResolvers<void>()
     const picker = Promise.withResolvers<void>()
+    let pickerLoads = 0
     await page.route(paletteRoute, async (route) => {
       await palette.promise
       await route.continue()
     })
     await page.route(pickerRoute, async (route) => {
+      pickerLoads += 1
       await picker.promise
       await route.continue()
     })
@@ -48,6 +50,7 @@ export const deferredDialogs: Scenario = {
       picker.resolve()
       await selectors.pickerDialog(page).waitFor()
       await selectors.pickerSearch(page).waitFor()
+      strictEqual(pickerLoads, 1, 'Reopening reuses the in-flight picker module')
       await step('picker-loaded-after-reopening')
       await page.keyboard.press('Escape')
     } finally {

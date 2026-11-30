@@ -1,13 +1,15 @@
-import { renderHook, waitFor } from '@testing-library/react'
+import { waitFor } from '@testing-library/react'
 import { afterEach } from 'vitest'
 
-import { overlayQueryKeys } from '@/components/utils/query-keys'
+import { sessionDialogsModuleQueryOptions } from '@/features/chat-mode/utils/session-dialogs-query'
+import { themeStudioSlotModuleQueryOptions } from '@/app/overlay-modules'
+import { renderHookWithProviders } from '../../../../test/render'
 import { useWarmOverlays } from '@/features/phone/hooks/use-warm-overlays'
 import type { PhoneLevel } from '@/features/phone/utils/level'
 import { resourceQueryClient } from '@/lib/resources/state/query-client'
 import { expect, test } from '../../../../test/fixtures'
 
-const keys = [overlayQueryKeys.sessionDialogs, overlayQueryKeys.themeStudioSlot]
+const keys = [sessionDialogsModuleQueryOptions.queryKey, themeStudioSlotModuleQueryOptions.queryKey]
 
 afterEach(() => {
   for (const queryKey of keys) resourceQueryClient.removeQueries({ exact: true, queryKey })
@@ -18,7 +20,7 @@ function status(queryKey: (typeof keys)[number]) {
 }
 
 test('a phone opened straight into a session warms the closed dialogs once the screen shows', async () => {
-  const { rerender } = renderHook(
+  const { rerender } = renderHookWithProviders(
     ({ level, shown }: { level: PhoneLevel; shown: boolean }) => useWarmOverlays(level, shown),
     { initialProps: { level: 'session', shown: false } },
   )
@@ -30,7 +32,7 @@ test('a phone opened straight into a session warms the closed dialogs once the s
 })
 
 test('the session list leaves warming to its own readiness', async () => {
-  renderHook(() => useWarmOverlays('sessions', true))
+  renderHookWithProviders(() => useWarmOverlays('sessions', true))
   await new Promise((resolve) => setTimeout(resolve, 50))
   expect(keys.map(status)).toEqual([undefined, undefined])
 })

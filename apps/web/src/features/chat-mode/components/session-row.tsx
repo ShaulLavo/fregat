@@ -14,11 +14,11 @@ import { SessionPullRequestBadge } from '@/features/chat-mode/components/session
 
 import { formatChatRelativeTime } from '@/features/chat/utils/formatters'
 import { useCoarseNow } from '@/hooks/use-coarse-now'
-import { SessionRename } from '@/components/session-rename'
+import { SessionRename } from '@/features/chat-mode/components/session-rename'
 import { SessionRowSnippet } from '@/features/chat-mode/components/session-row-snippet'
 import { activateSessionRow } from '@/features/chat-mode/state/session-commands'
 import { useSessionMultiSelectStore } from '@/features/chat-mode/state/session-multi-select-store'
-import { useSessionRailStore } from '@/features/chat-mode/state/session-rail-store'
+import { useSessionRenaming } from '@/hooks/use-session-renaming'
 import { sessionClickIntent } from '@workspace/client-core/chat/rail/multi-select'
 import type { SessionRailItem } from '@workspace/client-core/chat/rail/model'
 import { cn } from '@workspace/ui/lib/utils'
@@ -36,7 +36,7 @@ export function SessionRow({ session }: { readonly session: SessionRailItem }) {
   const keyShortcuts = useKeyShortcuts(itemCommand)
   const nowMs = useCoarseNow()
   const wokeAt = useSessionWake(session.ref)
-  const renaming = useSessionRailStore((state) => state.renaming)
+  const renaming = useSessionRenaming(session, 'rail')
   const marked = useSessionMultiSelectStore((state) =>
     state.refs.some((ref) => scopedSessionKey(ref) === session.key),
   )
@@ -49,7 +49,7 @@ export function SessionRow({ session }: { readonly session: SessionRailItem }) {
     data: { kind: 'session', groupKey: session.projectGroupKey, shelf: session.placement },
   })
 
-  if (renaming?.surface === 'rail' && scopedSessionKey(renaming.ref) === session.key) {
+  if (renaming) {
     return (
       <SessionRename
         className='bg-accent text-foreground h-auto border-transparent px-(--density-row-padding-x) py-(--density-row-padding-y) text-xs leading-5'

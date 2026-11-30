@@ -9,7 +9,7 @@ import { isDirectoryEntry } from '@/lib/file-system-types'
 import { INTENT_PREFETCH_HIT_SLOP_PX } from '@/lib/intent-prefetch-options'
 import { EntryIcon } from '@/features/file-picker/components/entry-icon'
 import { ENTRY_NAME_TEXT } from '@/features/file-picker/utils/rows'
-import { DIRECTORY_QUERY_STALE_MS } from '@/features/file-picker/utils/directory-query'
+import { DIRECTORY_QUERY_STALE_MS } from '@/features/file-picker/state/directory-query'
 
 /** A name and its icon; a folder carries the caret that says a column opens to its right. */
 export function ColumnRow({

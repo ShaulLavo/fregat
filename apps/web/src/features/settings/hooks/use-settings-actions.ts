@@ -6,7 +6,7 @@ import {
 } from '@/features/settings/utils/mutation-keys'
 import { nowMs } from '@workspace/utils/timing'
 import { shownColorMode, type ThemeBundle, type ThemeId } from '@workspace/contracts'
-import { systemColorMode } from '@/features/settings/state/system-color-mode'
+import { systemColorMode } from '@/lib/settings-owner/state/system-color-mode'
 import {
   SETTING_IDS,
   deriveWriteTarget,
@@ -68,7 +68,7 @@ import {
 import {
   admitSettingsMutationResult,
   refreshConfirmedSettings,
-} from '@/features/settings/state/snapshot-admission'
+} from '@/lib/settings-owner/state/snapshot-admission'
 import { annotateClientError, clientErrorMetadata } from '@/lib/client-error-context'
 import { log } from '@/lib/client-logging'
 import { clientInstanceId } from '@/lib/instance-id'

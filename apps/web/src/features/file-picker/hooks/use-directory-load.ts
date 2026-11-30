@@ -2,7 +2,7 @@ import type { ServerInfo } from '@/lib/file-system-types'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { directoryLoadState } from '@/features/file-picker/utils/load-state'
-import { directoryQueryOptions } from '@/features/file-picker/utils/directory-query'
+import { directoryQueryOptions } from '@/features/file-picker/state/directory-query'
 import { filePickerKeys } from '@/lib/query-keys'
 
 export function useDirectoryLoad({

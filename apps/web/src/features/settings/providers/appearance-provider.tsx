@@ -1,4 +1,4 @@
-import { useSystemColorMode } from '@/features/settings/hooks/use-system-color-mode'
+import { useSystemColorMode } from '@/lib/settings-owner/hooks/use-system-color-mode'
 import { useTransitionedColorMode } from '@/features/settings/hooks/use-transitioned-color-mode'
 import { useThemeApplicationLog } from '@/features/settings/hooks/use-theme-application-log'
 import {
@@ -8,7 +8,7 @@ import {
   type ThemeVariantPatch,
   type ColorMode,
 } from '@workspace/contracts'
-import { AppearancePreviewContext } from '@/features/settings/providers/appearance-preview-context'
+import { AppearancePreviewContext } from '@/lib/settings-owner/providers/appearance-preview-context'
 import {
   ViewTransition,
   useEffect,
@@ -39,8 +39,8 @@ import { applyPaletteStylesheet } from '@/lib/appearance/utils/palette-style'
 import { useBundleLibrary } from '@/features/settings/hooks/use-bundle-library'
 import { usePaletteCatalog } from '@/features/settings/hooks/use-palette-catalog'
 import { useSettingsActions } from '@/features/settings/hooks/use-settings-actions'
-import { useSettingsDocument } from '@/features/settings/hooks/use-settings-document'
-import { useSettingsProjection } from '@/features/settings/hooks/use-settings-projection'
+import { useSettingsDocument } from '@/lib/settings-owner/hooks/use-settings-document'
+import { useSettingsProjection } from '@/lib/settings-owner/hooks/use-settings-projection'
 import { ThemeContext, type Theme } from '@/features/settings/providers/theme-context'
 import {
   FontPreviewContext,

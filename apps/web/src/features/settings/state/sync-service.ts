@@ -29,7 +29,7 @@ import { settingsKeys } from '@workspace/client-core/settings/query-keys'
 import {
   admitSettingsRawResult,
   refreshConfirmedSettings,
-} from '@/features/settings/state/snapshot-admission'
+} from '@/lib/settings-owner/state/snapshot-admission'
 
 let fallbackRawWriteSequence = 0
 

@@ -4,7 +4,7 @@ import { LoadingState } from '@workspace/ui/components/loading-state'
 
 import type { FsEntry } from '@/lib/file-system-types'
 import { EntryIcon } from '@/features/file-picker/components/entry-icon'
-import { directoryQueryOptions } from '@/features/file-picker/utils/directory-query'
+import { directoryQueryOptions } from '@/features/file-picker/state/directory-query'
 import { folderEntries } from '@/features/file-picker/utils/model'
 import { sortFilePickerEntries } from '@/features/file-picker/utils/sort-entries'
 import { ENTRY_NAME_TEXT } from '@/features/file-picker/utils/rows'

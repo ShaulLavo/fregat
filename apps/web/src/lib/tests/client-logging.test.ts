@@ -14,7 +14,7 @@ import type { ActiveSettingsIntent } from '@workspace/client-core/settings/inten
 import { settingsMutationLogContext } from '@/features/settings/utils/mutation-observability'
 import { log, observeClientOperation } from '@/lib/client-logging'
 import { superviseSettingsStream } from '@/features/settings/hooks/use-settings-stream'
-import { resetSettingsSnapshotAdmission } from '@/features/settings/state/snapshot-admission'
+import { resetSettingsSnapshotAdmission } from '@/lib/settings-owner/state/snapshot-admission'
 import { originForQueryClient } from '@/lib/environments/state/query-clients'
 import { createWideEventScope } from '@/lib/wide-event-scope'
 

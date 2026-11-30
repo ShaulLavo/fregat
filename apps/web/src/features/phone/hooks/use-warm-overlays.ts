@@ -1,6 +1,6 @@
-import { useEffect } from 'react'
+import { useContext, useEffect } from 'react'
 
-import { warmDeferredOverlays } from '@/components/utils/overlay-modules'
+import { PhoneShellSlotsContext } from '@/features/phone/providers/shell-slots-context'
 import type { PhoneLevel } from '@/features/phone/utils/level'
 
 /**
@@ -9,13 +9,14 @@ import type { PhoneLevel } from '@/features/phone/utils/level'
  * reuse the cached module queries, so each overlay downloads once per page.
  */
 export function useWarmOverlays(level: PhoneLevel, shown: boolean) {
+  const warmOverlays = useContext(PhoneShellSlotsContext)?.warmOverlays
   useEffect(() => {
-    if (!shown || level === 'sessions') return
+    if (!shown || level === 'sessions' || !warmOverlays) return
     if (!('requestIdleCallback' in window)) {
-      const timer = setTimeout(warmDeferredOverlays, 2000)
+      const timer = setTimeout(warmOverlays, 2000)
       return () => clearTimeout(timer)
     }
-    const handle = window.requestIdleCallback(warmDeferredOverlays)
+    const handle = window.requestIdleCallback(warmOverlays)
     return () => window.cancelIdleCallback(handle)
-  }, [level, shown])
+  }, [level, shown, warmOverlays])
 }

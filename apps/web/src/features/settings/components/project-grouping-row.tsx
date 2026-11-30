@@ -1,7 +1,7 @@
 import { scopedProjectKey, type ScopedProjectRef } from '@workspace/contracts'
 
 import { ProjectSettingRow } from '@/features/settings/components/project-setting-row'
-import { useSettingsProjection } from '@/features/settings/hooks/use-settings-projection'
+import { useSettingsProjection } from '@/lib/settings-owner/hooks/use-settings-projection'
 import type { ProjectSettingRow as Row } from '@/features/settings/utils/project-settings'
 import { DEFAULT_CHOICE } from '@/features/settings/utils/project-settings'
 import { settingOptionTitle } from '@workspace/client-core/settings/humanize'

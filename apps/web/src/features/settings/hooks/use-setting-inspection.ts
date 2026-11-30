@@ -1,6 +1,6 @@
 import { settingRowIds } from '@workspace/contracts/settings/presentation'
 import { customizesThemePart, shownColorMode, themePartSlot } from '@workspace/contracts'
-import { systemColorMode } from '@/features/settings/state/system-color-mode'
+import { systemColorMode } from '@/lib/settings-owner/state/system-color-mode'
 import {
   descriptorFor,
   inspectSetting,
@@ -13,7 +13,7 @@ import {
   type SettingsWriteTarget,
 } from '@workspace/contracts'
 
-import type { SettingsProjection } from '@/features/settings/hooks/use-settings-projection'
+import type { SettingsProjection } from '@workspace/client-core/settings/projection'
 
 export type SettingInspection = {
   /**

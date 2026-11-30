@@ -132,6 +132,23 @@ export default {
         })
       },
     ),
+    'app-imports': rule(
+      'Shared UI and hooks cannot import feature code, and app composition is private to the entry point.',
+      (context) => {
+        const location = sourceLocation(context.filename ?? context.getFilename())
+        if (!location || isTest(location.filename)) return {}
+        const from = location.relative
+        const shared = from.startsWith('components/') || from.startsWith('hooks/')
+        const composition = from.startsWith('app/') || from === 'main.tsx'
+        return importVisitors((node) => {
+          const source = importValue(node)
+          if (!source) return
+          const to = webRelative(resolvedImport(source, location), location.root)
+          if ((shared && to.startsWith('features/')) || (!composition && to.startsWith('app/')))
+            context.report({ node, messageId: 'boundary' })
+        })
+      },
+    ),
     'document-dependencies': rule(
       'The document domain and its path helpers may depend only on protected pure modules and public contract types/schemas.',
       (context) => {

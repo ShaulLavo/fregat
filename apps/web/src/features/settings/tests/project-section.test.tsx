@@ -11,7 +11,7 @@ import * as v from 'valibot'
 
 import { getClient } from '@/lib/client'
 import { activeEnvironmentId } from '@/lib/environments/state/domain'
-import { fetchSettings } from '@/features/settings/utils/api'
+import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
 import { ProjectSection } from '@/features/settings/components/project-section'
 import { renderWithProviders } from '../../../../test/render'
 import { expect, test } from '../../../../test/fixtures'

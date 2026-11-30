@@ -5,7 +5,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import userEvent from '@testing-library/user-event'
 import { vi } from 'vitest'
 
-import { CommandPalette } from '@/components/command-palette'
+import { CommandPalette } from '@/features/command-palette/components/dialog'
 import { TestEditorStateProvider as EditorStateProvider } from '../../../../test/factories/editor-state-provider'
 import type {
   SettingsIntentSettlement,

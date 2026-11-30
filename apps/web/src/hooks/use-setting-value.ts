@@ -1,17 +1,12 @@
 import { useContext } from 'react'
-import { AppearancePreviewContext } from '@/features/settings/providers/appearance-preview-context'
+import { AppearancePreviewContext } from '@/lib/settings-owner/providers/appearance-preview-context'
 import type { SettingId, SettingsValues } from '@workspace/contracts'
 
-import { useSettingsProjection } from '@/features/settings/hooks/use-settings-projection'
+import { useSettingsProjection } from '@/lib/settings-owner/hooks/use-settings-projection'
 import { readSettingBootValue } from '@/lib/settings-boot-mirror'
 import { APPEARANCE_BOOT_KEYS } from '@workspace/contracts/html-bootstrap'
 
-/**
- * One setting, with its validated boot mirror or registry default until the snapshot lands.
- *
- * The read every consumer outside this feature uses, so no component has to
- * index the raw document or know the query key.
- */
+/** One setting from the appearance preview, scoped projection, or validated boot mirror. */
 export function useSettingValue<K extends SettingId>(key: K): SettingsValues[K] {
   const preview = useContext(AppearancePreviewContext)
   const projection = useSettingsProjection()

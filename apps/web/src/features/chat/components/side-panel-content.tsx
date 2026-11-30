@@ -1,5 +1,4 @@
 import { useHeldUntilReady } from '@/hooks/use-held-until-ready'
-import { useSessionReady } from '@/hooks/use-session-ready'
 import { useChatInputDraftStore } from '../state/chat-input-draft-store'
 import { useSidebarSelectionStore } from '../state/sidebar-selection-store'
 import { useNavigation } from '@/hooks/use-navigation'
@@ -7,7 +6,10 @@ import { LoadingState } from '@workspace/ui/components/loading-state'
 import type { SessionId, WorktreeId } from '@workspace/contracts'
 import { selectChatSessionById, selectCurrentWorktree } from '@workspace/client-core/chat/selectors'
 import { useSessionRailItem } from '@/hooks/use-session-rail-item'
-import { useActiveChatProjection } from '@/features/chat/hooks/use-active-projection'
+import {
+  useActiveChatProjection,
+  useSessionReady,
+} from '@/features/chat/hooks/use-active-projection'
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
 import { useActiveChatSessionId } from '../hooks/use-active-chat-session-id'

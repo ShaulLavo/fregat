@@ -15,7 +15,7 @@ import { chatSessionPreview, formatChatDateLabel } from '@/features/chat/utils/f
 import { SessionControls } from '@/features/chat/components/session-controls'
 import { ToolPaneHeader } from '@/components/tool-pane-header'
 import { SessionActionsButton } from '@/components/session-actions-button'
-import { SessionRename } from '@/components/session-rename'
+import { SessionRenameField } from '@/components/session-slots'
 import { useSessionRenaming } from '@/hooks/use-session-renaming'
 import type { ChatSessionListProjection } from '@workspace/client-core/chat/selectors'
 
@@ -128,7 +128,7 @@ export function ChatPanelHeader({
       }
       detail={
         editing && session ? (
-          <SessionRename
+          <SessionRenameField
             className='text-foreground h-(--density-control-height-sm) min-w-0 flex-1 px-(--density-row-padding-x) text-xs font-medium'
             session={session}
           />

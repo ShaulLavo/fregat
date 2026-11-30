@@ -1,6 +1,6 @@
 import { Button } from '@workspace/ui/components/button'
 import { EmptyState } from '@workspace/ui/components/empty-state'
-import { IconsLoading } from '@/features/file-picker/components/icons-loading'
+import { IconsLoading } from '@/features/file-picker/components/loading/icons-loading'
 import { useListbox } from '@workspace/ui/patterns/use-listbox'
 import { VirtualList, type VirtualListHandle } from '@workspace/ui/patterns/virtual-list'
 import { useRef, type KeyboardEvent, type RefObject } from 'react'

@@ -4,10 +4,8 @@ import { useState } from 'react'
 import { Button } from '@workspace/ui/components/button'
 import type { SessionRailItem } from '@workspace/client-core/chat/rail/model'
 
-import { useSessionMenuActions } from '@/hooks/use-session-menu-actions'
-import type { SessionRenameSurface } from '@/features/chat-mode/state/session-rail-store'
-import { MenuSurface } from '@/keymap/menus/components/surface'
-import { sessionActionsMenu } from '@/keymap/menus/utils/session-actions-menu'
+import type { SessionRenameSurface } from '@/lib/session-history/state/rename-store'
+import { SessionMenuOutlet } from '@/components/session-slots'
 import { rectAnchor, type MenuAnchor } from '@/keymap/menus/utils/virtual-anchor'
 
 /**
@@ -22,7 +20,6 @@ export function SessionActionsButton({
   readonly session: SessionRailItem
   readonly surface: Exclude<SessionRenameSurface, 'rail'>
 }) {
-  const menu = sessionActionsMenu(useSessionMenuActions(session, surface))
   const [anchor, setAnchor] = useState<MenuAnchor | null>(null)
 
   return (
@@ -48,12 +45,10 @@ export function SessionActionsButton({
         />
         <TooltipContent>{'Session actions'}</TooltipContent>
       </Tooltip>
-      <MenuSurface
+      <SessionMenuOutlet
         anchor={anchor}
-        className='w-56'
-        menu={menu}
-        open={anchor !== null}
-        surface='chat.session'
+        session={session}
+        surface={surface}
         onOpenChange={(open) => {
           if (open) return
           setAnchor(null)

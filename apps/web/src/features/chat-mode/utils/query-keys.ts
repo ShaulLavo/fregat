@@ -10,3 +10,7 @@ export const chatNotificationQueryKeys = {
 export const chatModeViewQueryKeys = {
   module: ['chat-mode', 'surfaceModule'] as const,
 }
+
+export const sessionDialogsQueryKeys = {
+  module: ['overlay', 'session-dialogs', 'module'] as const,
+}

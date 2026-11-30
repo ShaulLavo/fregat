@@ -1,5 +1,5 @@
 {
-  "src/components/app-shell.test.tsx": 0.6,
+  "src/app/app-shell.test.tsx": 0.6,
   "src/components/logging-error-boundary.test.tsx": 0.5,
   "src/components/tests/app-titlebar.test.tsx": 0.6,
   "src/components/tests/compact-diff-count.test.ts": 0,

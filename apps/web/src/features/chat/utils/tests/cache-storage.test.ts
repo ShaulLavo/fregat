@@ -18,7 +18,7 @@ import { readPersistedChatInputDrafts } from '@/features/chat/utils/draft-storag
 import {
   readPersistedSessionReads,
   writePersistedSessionReads,
-} from '@/features/chat-mode/utils/session-read-storage'
+} from '@/lib/session-history/utils/read-storage'
 import { readPersistedRailCollapse } from '@/features/chat-mode/utils/rail-collapse-storage'
 import { createPromptStashStore } from '@/features/chat/state/prompt-stash-store'
 import { createEnvironmentRecordPersistence } from '@/lib/environments/state/record-persistence'

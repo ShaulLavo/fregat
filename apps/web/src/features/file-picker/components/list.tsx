@@ -6,7 +6,7 @@ import { VirtualList, type VirtualListHandle } from '@workspace/ui/patterns/virt
 import { useListbox } from '@workspace/ui/patterns/use-listbox'
 import type { FsEntry } from '@/lib/file-system-types'
 import { isDirectoryEntry, isFileEntry } from '@/lib/file-system-types'
-import { ListLoading } from '@/features/file-picker/components/list-loading'
+import { ListLoading } from '@/features/file-picker/components/loading/list-loading'
 import { FileRow } from '@/features/file-picker/components/file-row'
 import { TouchRow } from '@/features/file-picker/components/touch-row'
 import { useFilePickerSessionActions } from '@/features/file-picker/hooks/use-file-picker-session-actions'

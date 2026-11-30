@@ -9,7 +9,7 @@ import { useLayoutEffect } from 'react'
 
 import { createTestQueryClient } from '../../../../test/providers'
 import { expect, test } from '../../../../test/fixtures'
-import { useSettingsProjection } from '../hooks/use-settings-projection'
+import { useSettingsProjection } from '@/lib/settings-owner/hooks/use-settings-projection'
 import { AppearanceProvider } from '../providers/appearance-provider'
 import { settingsKeys } from '@workspace/client-core/settings/query-keys'
 

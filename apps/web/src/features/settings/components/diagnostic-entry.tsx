@@ -9,7 +9,7 @@ import { settingsDiagnosticLabel } from '@workspace/client-core/settings/diagnos
 import { Button } from '@workspace/ui/components/button'
 
 import { useSettingsActions } from '@/features/settings/hooks/use-settings-actions'
-import { useSettingsProjection } from '@/features/settings/hooks/use-settings-projection'
+import { useSettingsProjection } from '@/lib/settings-owner/hooks/use-settings-projection'
 import { selectSettingsScope } from '@/features/settings/state/scope-store'
 import { selectSettingsSearch } from '@/features/settings/state/search-store'
 import { selectSettingsView } from '@/features/settings/state/view-store'

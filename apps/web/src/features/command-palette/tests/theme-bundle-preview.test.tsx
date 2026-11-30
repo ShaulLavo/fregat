@@ -7,8 +7,8 @@ import { createTestQueryClient } from '../../../../test/providers'
 import { renderWithLoadedDialogs } from '../../../../test/render'
 import { createTestApplicationRuntime } from '../../../../test/factories/application-runtime'
 import { TestEditorStateProvider } from '../../../../test/factories/editor-state-provider'
-import { CommandPalette } from '@/components/command-palette'
-import { fetchSettings } from '@/features/settings/utils/api'
+import { CommandPalette } from '@/features/command-palette/components/dialog'
+import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
 import { settingsKeys } from '@workspace/client-core/settings/query-keys'
 
 test('theme preview cancels without saving and selection writes the bundle', async ({

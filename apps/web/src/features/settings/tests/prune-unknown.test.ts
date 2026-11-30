@@ -1,7 +1,7 @@
 import { chmod, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { expect, test } from '../../../../test/fixtures'
-import { fetchSettings } from '../utils/api'
+import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
 
 test('boot removes retired user keys while preserving known settings and workspace bytes', async ({
   server,

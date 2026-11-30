@@ -1,3 +1,4 @@
+import { ProductUi } from '@/app/product-ui'
 import { installHtmlBootstrap } from './factories/html-bootstrap'
 import { readHtmlBootstrap } from '@/lib/html-bootstrap'
 import { ComposerAttachProvider } from '@/providers/composer-attach-provider'
@@ -93,7 +94,9 @@ export function AppProviders({
   const content = (
     <EnvironmentConnectionsContext value={connections ?? navigationOwner.connections}>
       <TooltipProvider delay={0}>
-        <ComposerAttachProvider>{children}</ComposerAttachProvider>
+        <ComposerAttachProvider>
+          <ProductUi>{children}</ProductUi>
+        </ComposerAttachProvider>
       </TooltipProvider>
     </EnvironmentConnectionsContext>
   )

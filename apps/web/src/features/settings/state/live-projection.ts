@@ -1,5 +1,5 @@
 import { resolveThemeSettings } from '@workspace/contracts'
-import { systemColorMode } from '@/features/settings/state/system-color-mode'
+import { systemColorMode } from '@/lib/settings-owner/state/system-color-mode'
 import { hashKey, type QueryClient } from '@tanstack/react-query'
 import type {
   SettingId,

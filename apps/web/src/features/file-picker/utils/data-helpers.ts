@@ -1,31 +1,17 @@
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import type { FsEntry } from '@/lib/file-system-types'
-import { isDirectoryEntry } from '@/lib/file-system-types'
 import {
   createFolderPath,
   fetchRecentEntries as fetchSharedRecentEntries,
   fetchServerInfo as fetchSharedServerInfo,
-  fetchTree,
-  statPath,
 } from '@/lib/file-server'
 import { createClientError } from '@workspace/client-core/errors'
-import { clientErrors, createRpcError } from '@/lib/structured-errors'
+import { createRpcError } from '@/lib/structured-errors'
 import type { Client } from '@/lib/client'
 import { clientLogContext } from '@/lib/environments/state/log-context'
 import { observeClientOperation } from '@/lib/client-logging'
-import { streamWorkspaceSearch } from '@workspace/client-core/files/search-client'
 
-import { basename, joinPaths, type DirectoryFsEntry } from '@/features/file-picker/utils/model'
-import { streamPickerSearchEntries } from '@/features/file-picker/state/search'
-
-export type DirectoryLoadData = {
-  currentEntry: DirectoryFsEntry | null
-  entries: readonly FsEntry[]
-}
-
-export type DirectoryLoadOptions = {
-  showHidden?: boolean
-}
+import { joinPaths } from '@/features/file-picker/utils/model'
 
 export type CreatePickerFolderRequest = {
   name: string
@@ -35,23 +21,6 @@ export type CreatePickerFolderRequest = {
 const RECENT_LIMIT = 30
 const MAX_FOLDER_NAME_BYTES = 255
 const utf8Encoder = new TextEncoder()
-
-export async function loadDirectoryData(
-  path: string,
-  query: string,
-  signal: AbortSignal,
-  onEntries: (entries: FsEntry[]) => void,
-  options: DirectoryLoadOptions = {},
-  client: Client,
-): Promise<DirectoryLoadData> {
-  const showHidden = options.showHidden ?? false
-  const [currentEntry, entries] = await Promise.all([
-    fetchCurrentEntry(path, signal, client),
-    loadEntries(path, query, showHidden, signal, onEntries, client),
-  ])
-
-  return { currentEntry, entries }
-}
 
 export function fetchServerInfo(signal: AbortSignal, client: Client) {
   return fetchSharedServerInfo(signal, client)
@@ -125,53 +94,6 @@ export function visiblePickerEntries<TEntries extends readonly FsEntry[]>(
 function hasHiddenPathSegment(path: string, currentPath: string) {
   const relativePath = pathBelowCurrent(path, currentPath)
   return relativePath.split('/').some((segment) => segment.startsWith('.'))
-}
-
-async function loadEntries(
-  path: string,
-  query: string,
-  showHidden: boolean,
-  signal: AbortSignal,
-  onEntries: (entries: FsEntry[]) => void,
-  client: Client,
-) {
-  const trimmedQuery = query.trim()
-  if (!trimmedQuery) return fetchTreeEntries(path, showHidden, signal, client)
-
-  const entries = await streamPickerSearchEntries(
-    path,
-    trimmedQuery,
-    signal,
-    (next) => {
-      onEntries(visiblePickerEntries(next, path, showHidden))
-    },
-    { showHidden, search: (query, signal) => streamWorkspaceSearch(query, signal, client) },
-  )
-
-  return visiblePickerEntries(entries, path, showHidden)
-}
-
-async function fetchCurrentEntry(path: string, signal: AbortSignal, client: Client) {
-  const entry = await statPath(filesystemPath(path), signal, client)
-  if (!isDirectoryEntry(entry)) {
-    throw clientErrors.CURRENT_PATH_NOT_FOLDER({ internal: { entryType: entry.type } })
-  }
-
-  return {
-    ...entry,
-    name: basename(entry.path),
-    type: entry.type,
-  } as DirectoryFsEntry
-}
-
-async function fetchTreeEntries(
-  path: string,
-  showHidden: boolean,
-  signal: AbortSignal,
-  client: Client,
-) {
-  const result = await fetchTree(filesystemPath(path), signal, client)
-  return visiblePickerEntries(result.entries, path, showHidden)
 }
 
 function pathBelowCurrent(path: string, currentPath: string) {

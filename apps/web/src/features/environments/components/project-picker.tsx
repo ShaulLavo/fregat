@@ -9,7 +9,7 @@ import {
   DialogTitle,
 } from '@workspace/ui/components/dialog'
 
-import { DeferredFilePickerDialog } from '@/components/deferred-file-picker-dialog'
+import { FilePicker } from '@/components/file-picker'
 import { Phase } from '@/lib/environments/components/phase'
 import { queryClientFor } from '@/lib/environments/state/query-clients'
 import type { ConfirmedMachine } from '@/lib/environments/utils/machines'
@@ -29,7 +29,7 @@ export function ProjectPicker({
   if (selected) {
     return (
       <QueryClientProvider key={selected.environmentId} client={queryClientFor(selected.origin)}>
-        <DeferredFilePickerDialog
+        <FilePicker
           open
           value={null}
           onOpenChange={(open) => {

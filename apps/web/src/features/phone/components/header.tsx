@@ -1,8 +1,9 @@
+import { useContext } from 'react'
 import type { ReactNode } from 'react'
 import { PaneBar } from '@workspace/ui/components/pane-bar'
 import { cn } from '@workspace/ui/lib/utils'
 
-import { ServerUpdateStatus } from '@/components/server-update-status'
+import { PhoneShellSlotsContext } from '@/features/phone/providers/shell-slots-context'
 import { useNativeMacOverlay } from '@/components/use-native-mac-overlay'
 import { BackButton } from '@/features/phone/components/back-button'
 import { PaletteButton } from '@/features/phone/components/palette-button'
@@ -22,6 +23,7 @@ export function Header({
 }) {
   const nativeMacOverlay = useNativeMacOverlay()
 
+  const UpdateStatus = useContext(PhoneShellSlotsContext)?.UpdateStatus
   return (
     <PaneBar as='header' className={cn('text-foreground', nativeMacOverlay && 'pl-[4.75rem]')}>
       <BackButton />
@@ -36,7 +38,7 @@ export function Header({
         ) : null}
       </div>
       <div className='flex shrink-0 items-center gap-(--density-gap-tight)'>
-        <ServerUpdateStatus />
+        {UpdateStatus ? <UpdateStatus /> : null}
         {actions}
         <PaletteButton />
       </div>

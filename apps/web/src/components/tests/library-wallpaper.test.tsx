@@ -5,9 +5,9 @@ import { test, expect } from '../../../test/fixtures'
 import { omarchyCatalogWebp, wallpaperPng } from '../../../test/factories/wallpaper'
 import { createTestQueryClient } from '../../../test/providers'
 import { renderWithProviders } from '../../../test/render'
-import { Wallpaper } from '@/components/wallpaper'
+import { Wallpaper } from '@/app/wallpaper'
 import { LibraryWallpaper } from '@/components/library-wallpaper'
-import { refreshConfirmedSettings } from '@/features/settings/state/snapshot-admission'
+import { refreshConfirmedSettings } from '@/lib/settings-owner/state/snapshot-admission'
 
 test.afterEach(() => {
   vi.restoreAllMocks()

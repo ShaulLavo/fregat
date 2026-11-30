@@ -398,12 +398,6 @@
   {
     "from": "command-palette",
     "to": "chat-mode",
-    "module": "features/chat-mode/state/session-read-store.ts",
-    "reason": "owner: The palette assembles commands and search results across features; this module supplies useSessionReadStore."
-  },
-  {
-    "from": "command-palette",
-    "to": "chat-mode",
     "module": "features/chat-mode/utils/project-scripts.ts",
     "reason": "owner: The palette assembles commands and search results across features; this module supplies ProjectScriptSuggestion."
   },
@@ -1228,12 +1222,6 @@
     "to": "git",
     "module": "features/git/hooks/use-unstage-paths-mutation.ts",
     "reason": "shared → lib: useUnstagePathsMutation is reused by workspace outside git; move this shared behavior with its consumers."
-  },
-  {
-    "from": "workspace",
-    "to": "git",
-    "module": "features/git/providers/store-provider.tsx",
-    "reason": "couple: workspace and git coordinate the same document or session state through GitStoreProvider; separate that ownership before draining this edge."
   },
   {
     "from": "workspace",

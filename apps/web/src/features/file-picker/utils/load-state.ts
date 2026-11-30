@@ -4,7 +4,7 @@ import type { UseQueryResult } from '@tanstack/react-query'
 import { errorMessage } from '@/lib/error-message'
 import { loadingLoadState, type EntriesLoadState } from '@/features/file-picker/utils/model'
 
-import type { DirectoryLoadData } from '@/features/file-picker/utils/data-helpers'
+import type { DirectoryLoadData } from '@/features/file-picker/state/directory-query'
 
 export function directoryLoadState(
   query: UseQueryResult<DirectoryLoadData>,

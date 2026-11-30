@@ -25,7 +25,8 @@ import {
   queryClientFor,
   registerEnvironmentQueryClient,
 } from '@/lib/environments/state/query-clients'
-import { fetchSettings, saveSettings } from '@/features/settings/utils/api'
+import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
+import { saveSettings } from '@/features/settings/utils/api'
 import { createClientInvariantError } from '@/lib/structured-errors'
 import { useChatInputDraftStore } from '../../state/chat-input-draft-store'
 import { useBalanceDraft } from '../use-balance-draft'

@@ -1,6 +1,6 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useSessionRailStore } from '@/features/chat-mode/state/session-rail-store'
+import { useSessionRenameStore } from '@/lib/session-history/state/rename-store'
 import { createRailHarness, renderRailHarness } from '../../../../../test/factories/rail-harness'
 import { expect, test } from '../../../../../test/fixtures'
 
@@ -12,7 +12,7 @@ test('header rename targets the selected scoped session on its real server', asy
   renderRailHarness(h, true)
   await userEvent.click(screen.getByRole('button', { name: 'Session actions' }))
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Rename' }))
-  expect(useSessionRailStore.getState().renaming).toEqual({
+  expect(useSessionRenameStore.getState().renaming).toEqual({
     surface: 'header',
     ref: { environmentId: h.environmentId, sessionId: h.sessionIds[0] },
   })
