@@ -1,3 +1,6 @@
+import { openMachineProject } from '@/state/project-picker'
+import type { OpenMachineProject } from '@/lib/navigation/project'
+import type { SessionRemoval } from '@/lib/navigation/chat'
 import { diffQueryOptions } from '@/lib/git-diff-query'
 import { claimDiffIntent } from '@/lib/intent-prefetch/state/query-intent'
 import { workspacePathLeaf } from '@workspace/client-core/files/path'
@@ -46,8 +49,6 @@ import { environmentScopedStorage } from '@/lib/environments/state/scoped-storag
 import { selectWorktreeAtPath } from '@workspace/client-core/chat/selectors'
 import type {
   EnvironmentId,
-  ProjectId,
-  SessionId,
   ScopedProjectRef,
   WorktreeId,
   ScopedSessionRef,
@@ -62,7 +63,8 @@ import type { PhoneScreen } from '@workspace/client-core/address/grammar'
 import { isPhoneShell } from '@/lib/shell/state/store'
 import { withPhoneTab } from '@/state/navigation-phone-tab'
 import type { LanguageServerDefinitionTarget } from '@singapore-editor/lsp-plugin/websocket'
-import { createNavigationCoordinator, type NavigationResult } from '@/state/navigation-coordinator'
+import { createNavigationCoordinator } from '@/state/navigation-coordinator'
+import type { NavigationResult } from '@/lib/navigation/result'
 import type { ApplicationRouter } from '@/state/router'
 import type { AddressIntent } from '@/features/address/utils/intent'
 import { documentTokenForContent } from '@/features/address/utils/document-token'
@@ -724,6 +726,8 @@ export function createNavigation(
     openChat,
     ...createComposerDraftNavigation(coordinator, openChat),
     openWorkspace,
+    openMachineProject: ((machine, path) =>
+      openMachineProject(openWorkspace, machine, path)) satisfies OpenMachineProject,
     openDiff({
       owner,
       row,
@@ -982,12 +986,7 @@ export function createNavigation(
       projectId,
       removedSessionIds,
       successorSessionId,
-    }: {
-      readonly environmentId: EnvironmentId
-      readonly removedSessionIds: readonly SessionId[]
-      readonly projectId: ProjectId
-      readonly successorSessionId: SessionId | null
-    }) {
+    }: SessionRemoval) {
       const current = coordinator.currentAddress()
       const owner = coordinator.getApplication()?.getSnapshot()
       const removed = new Set(removedSessionIds.map((id) => `t/${id}`))

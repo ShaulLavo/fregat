@@ -25,7 +25,6 @@ import { createBootRuntime } from '@/state/bootstrap-runtime'
 import { createBootstrap } from '@/state/bootstrap'
 import { WorkspaceEditService } from '@/features/editor/state/workspace-edit-service'
 import { vi } from 'vitest'
-import { getNavigation } from '@/state/navigation-binding'
 import { createTestNavigation } from '../../../../test/factories/navigation'
 import { currentRailEnvironments } from '@/features/chat-mode/state/rail-environments'
 import { createInProcessClient } from '../../../../test/client'
@@ -48,7 +47,6 @@ test('warm bootstrap exists before mount and effect replay retains the same runt
   const boot = createBootstrap(navigation)
   const application = boot.getState().application
   try {
-    expect(getNavigation()).toBe(navigation)
     expect(application).not.toBeNull()
     expect(() => assertEnvironmentWritable(origin)).toThrow()
     // main.tsx claims a pairing link between these two calls, so nothing may reach the machine yet.

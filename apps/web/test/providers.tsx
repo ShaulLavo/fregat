@@ -17,7 +17,6 @@ import { createCommandRuntimeBinding } from '@/keymap/state/runtime-binding'
 import { ApplicationRuntimeProvider } from '@/providers/application-runtime-provider'
 import { createApplicationRuntime, type ApplicationRuntime } from '@/state/application-runtime'
 import { NavigationProvider } from '@/providers/navigation-provider'
-import { bindNavigation } from '@/state/navigation-binding'
 import type { Navigation } from '@/state/navigation'
 import { createTestNavigation } from './factories/navigation'
 import { readWorkspaceCache } from '@/features/workspace/state/cache'
@@ -79,15 +78,11 @@ export function AppProviders({
       })
     const activeNavigation = navigation ?? createTestNavigation({ application: navigationOwner })
     const detach = activeNavigation.attach(navigationOwner)
-    // Binding in an effect is safe only here: children mount after setRuntime below.
-    // App code binds at boot, in createBootstrap.
-    const unbind = bindNavigation(activeNavigation)
     navigationOwner.start()
     // Runtime subscriptions belong to this effect's lifetime, including StrictMode replay.
     // oxlint-disable-next-line oxc-react-compiler/set-state-in-effect
     setRuntime({ application: navigationOwner, navigation: activeNavigation })
     return () => {
-      unbind()
       detach()
       if (!navigation) activeNavigation.dispose()
       if (!application) navigationOwner.dispose()

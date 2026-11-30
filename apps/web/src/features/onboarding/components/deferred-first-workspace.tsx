@@ -1,3 +1,4 @@
+import type { OpenMachineProject } from '@/lib/navigation/project'
 import { useQuery } from '@tanstack/react-query'
 import { Spinner } from '@workspace/ui/components/spinner'
 import { RenderErrorBoundary } from '@workspace/ui/patterns/render-error-boundary'
@@ -7,7 +8,11 @@ import { firstWorkspaceModuleQueryOptions } from '@/features/onboarding/utils/mo
 import { resourceQueryClient } from '@/lib/resources/state/query-client'
 
 /** The empty chat and its project choice, loaded on demand. */
-export function DeferredFirstWorkspace() {
+export function DeferredFirstWorkspace({
+  openProject,
+}: {
+  readonly openProject: OpenMachineProject
+}) {
   const query = useQuery(firstWorkspaceModuleQueryOptions, resourceQueryClient)
   if (query.isPending)
     return (
@@ -23,7 +28,7 @@ export function DeferredFirstWorkspace() {
   const { FirstWorkspace } = query.data
   return (
     <RenderErrorBoundary label='new chat'>
-      <FirstWorkspace />
+      <FirstWorkspace openProject={openProject} />
     </RenderErrorBoundary>
   )
 }

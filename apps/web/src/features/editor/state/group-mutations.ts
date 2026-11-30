@@ -1,7 +1,7 @@
 import { mutationOptions } from '@tanstack/react-query'
 import { editorMutationKeys } from '@/features/editor/utils/mutation-keys'
 import type { TabPlacement, GroupResize } from '@/lib/documents/utils/group-types'
-import type { NavigationResult } from '@/state/navigation-coordinator'
+import type { NavigationResult } from '@/lib/navigation/result'
 
 export function placementMutationOptions(
   scope: string,

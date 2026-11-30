@@ -1,3 +1,4 @@
+import { useNavigation } from '@/hooks/use-navigation'
 import { SessionTitleStatus } from '@/features/chat-mode/components/session-title-status'
 import { useSessionWake } from '@/features/chat-mode/hooks/use-session-wake'
 import { ListRow } from '@workspace/ui/patterns/list-row'
@@ -29,6 +30,7 @@ export function SessionRow({ session }: { readonly session: SessionRailItem }) {
   // Subscribed rather than read in render: an in-render `Date.now()` is frozen
   // by the React Compiler's memo scope, which would leave every idle row's
   // label stuck at whatever it said when the row mounted.
+  const navigation = useNavigation()
   const { rowProps, active, position } = useSessionListRow(session.key)
   const itemCommand = position ? selectItemCommandId(position) : null
   const keyShortcuts = useKeyShortcuts(itemCommand)
@@ -83,7 +85,7 @@ export function SessionRow({ session }: { readonly session: SessionRailItem }) {
           rowProps.onClick(event)
           return
         }
-        void activateSessionRow(session, intent)
+        void activateSessionRow(navigation, session, intent)
       }}
     >
       <ShortcutHintBadge className='top-1 left-0.5' command={itemCommand} />

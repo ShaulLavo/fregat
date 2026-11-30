@@ -11,19 +11,18 @@ import {
 
 import { DeferredFilePickerDialog } from '@/components/deferred-file-picker-dialog'
 import { Phase } from '@/lib/environments/components/phase'
-import { useNavigation } from '@/hooks/use-navigation'
 import { queryClientFor } from '@/lib/environments/state/query-clients'
 import type { ConfirmedMachine } from '@/lib/environments/utils/machines'
-import { openPickedMachineProject } from '@/state/project-picker'
 
 export function ProjectPicker({
   machines,
   onClose,
+  onPick,
 }: {
   readonly machines: readonly ConfirmedMachine[]
   readonly onClose: () => void
+  readonly onPick: (machine: ConfirmedMachine, path: string) => void
 }) {
-  const navigation = useNavigation()
   const [selected, setSelected] = useState<ConfirmedMachine | null>(() =>
     machines.length === 1 && machines[0]?.phase === 'live' ? machines[0] : null,
   )
@@ -37,7 +36,7 @@ export function ProjectPicker({
             if (!open) onClose()
           }}
           onPick={(entry) => {
-            void openPickedMachineProject(navigation, selected, entry.path)
+            onPick(selected, entry.path)
             onClose()
           }}
         />

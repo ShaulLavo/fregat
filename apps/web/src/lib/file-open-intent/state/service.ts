@@ -9,7 +9,7 @@ import type {
   EditorScrollPosition,
 } from '@singapore-editor/core/editor'
 import type { FileSnapshot } from '@/lib/file-snapshot'
-import { fileSnapshotPathFromQueryKey } from '@/lib/file-snapshot-cache-policy'
+import { fileSnapshotPathFromQueryKey } from '@/lib/query-keys'
 import type { WideEventScope } from '@workspace/observability/scope'
 import { createClientInvariantError } from '@/lib/structured-errors'
 import { FileOpenIntentServiceState, inertInterest } from './operations'

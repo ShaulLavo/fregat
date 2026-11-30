@@ -1,3 +1,4 @@
+import { createTestNavigation } from './navigation'
 import { detectPlatform } from '@shaulavo/hotkeys'
 import type { KeybindingPreset } from '@workspace/client-core/commands/metadata'
 import { defaultPlatformKeyBindings } from '@/keymap/default-bindings'
@@ -165,6 +166,7 @@ export async function createRailHarness(
   const firstSessionId = sessionIds[0]
   if (firstSessionId)
     useSessionSelectionStore.getState().restoreSession(environmentId, projectId, firstSessionId)
+  const navigation = createTestNavigation({ application })
   const transport = createChatTransport(origin, {
     createSocket: inProcessOrchestrationSocketFactory({
       app: server.app,
@@ -186,6 +188,7 @@ export async function createRailHarness(
   onTestFinished(() => {
     toast.dismiss()
     transport.close()
+    navigation.dispose()
     application.dispose()
     useEnvironmentsStore.setState(previousEnvironments, true)
     setActiveServerOrigin(previousOrigin)
@@ -200,6 +203,7 @@ export async function createRailHarness(
     dispatch,
     refresh,
     application,
+    navigation,
   }
 }
 type RailHarness = Awaited<ReturnType<typeof createRailHarness>>
@@ -221,6 +225,7 @@ export function renderInRailHarness(
     </EditorStateProvider>,
     {
       application: harness.application,
+      navigation: harness.navigation,
       command: { bindings: defaultPlatformKeyBindings(detectPlatform(), preset) },
       focusService,
       queryClient: harness.application.getSnapshot().queryClient,

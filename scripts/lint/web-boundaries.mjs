@@ -76,6 +76,10 @@ function rule(description, create) {
   }
 }
 
+function isTypeOnlyImport(node) {
+  return node.type === 'TSImportType' || node.importKind === 'type' || node.exportKind === 'type'
+}
+
 function featureImportsRule(context) {
   const location = sourceLocation(context.filename ?? context.getFilename())
   if (!location || isTest(location.filename)) return {}
@@ -114,6 +118,20 @@ export default {
         if (relative.startsWith('features/')) context.report({ node, messageId: 'boundary' })
       })
     }),
+    'composition-state-imports': rule(
+      'Features, shared libraries and command modules receive application state capabilities from composition.',
+      (context) => {
+        const location = sourceLocation(context.filename ?? context.getFilename())
+        if (!location || isTest(location.filename)) return {}
+        if (!/^(?:features|lib|keymap)\//.test(location.relative)) return {}
+        return importVisitors((node) => {
+          const source = importValue(node)
+          if (!source || isTypeOnlyImport(node)) return
+          const relative = webRelative(resolvedImport(source, location), location.root)
+          if (relative.startsWith('state/')) context.report({ node, messageId: 'boundary' })
+        })
+      },
+    ),
     'document-dependencies': rule(
       'The document domain and its path helpers may depend only on protected pure modules and public contract types/schemas.',
       (context) => {

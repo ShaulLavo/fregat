@@ -1,3 +1,4 @@
+import type { OpenMachineProject } from '@/lib/navigation/project'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 
@@ -21,12 +22,12 @@ import { CHOOSE, CLOSED, LOCAL, REMOTE, leaving, type Step } from '@/features/on
  * No folder open: the empty chat, and the choice of where its project lives. A fresh install
  * (no recent folders) opens the choice on arrival; later the same two actions wait in the chat.
  */
-export function FirstWorkspace() {
+export function FirstWorkspace({ openProject }: { readonly openProject: OpenMachineProject }) {
   const label = usePrimaryMachineLabel()
   const primary = useConnectedMachines().find((machine) => machine.kind === 'primary')
   const recents = useQuery(recentFoldersQueryOptions({ enabled: true }))
   const [chosen, setStep] = useState<Step | null>(null)
-  const open = useOpenProject()
+  const open = useOpenProject(openProject)
   const step = chosen ?? (recents.data?.length === 0 ? CHOOSE : CLOSED)
   // A new step starts clean: the last attempt's error and retry belong to the step it failed in.
   const go = (next: Step) => {

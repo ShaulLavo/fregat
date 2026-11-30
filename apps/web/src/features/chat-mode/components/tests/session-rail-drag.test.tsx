@@ -87,7 +87,7 @@ test('reordering scopes session ids before dispatch and materializes visible key
   )?.pinOrderKey
   const first = scopedSessionKey({ environmentId: h.environmentId, sessionId: h.sessionIds[0]! })
   const second = scopedSessionKey({ environmentId: h.environmentId, sessionId: h.sessionIds[1]! })
-  reorderRailSession({ activeId: first, overId: second })
+  reorderRailSession(h.navigation, { activeId: first, overId: second })
   await waitFor(async () =>
     expect(
       (await h.refresh()).sessions.find((session) => session.id === h.sessionIds[0])?.pinOrderKey,
@@ -104,7 +104,7 @@ test('archived sessions cannot acquire a new pin order through the rail', async 
   const h = await createRailHarness(client, server)
   await h.dispatch(createSessionArchiveCommand({ sessionId: h.sessionIds[0]! }))
   await h.refresh()
-  reorderRailSession({
+  reorderRailSession(h.navigation, {
     activeId: scopedSessionKey({ environmentId: h.environmentId, sessionId: h.sessionIds[0]! }),
     overId: scopedSessionKey({ environmentId: h.environmentId, sessionId: h.sessionIds[1]! }),
   })
@@ -155,7 +155,7 @@ test('non-draggable active sessions remain accessible navigation buttons', async
   const h = await createRailHarness(client, server)
   renderRailHarness(h)
   expect(screen.getByTitle('First')).not.toHaveAttribute('aria-disabled', 'true')
-  reorderRailSession({
+  reorderRailSession(h.navigation, {
     activeId: scopedSessionKey({ environmentId: h.environmentId, sessionId: h.sessionIds[0]! }),
     overId: scopedSessionKey({ environmentId: h.environmentId, sessionId: h.sessionIds[1]! }),
   })
@@ -190,7 +190,10 @@ test('structural shelf drops persist pin, settle and active placement with compl
     marker: 'pinned-header' | 'settled-placeholder' | 'active-placeholder',
     matches: (session: Awaited<ReturnType<typeof h.refresh>>['sessions'][number]) => boolean,
   ) => {
-    const result = reorderRailSession({ activeId: first, overId: railMarkerId(marker) })
+    const result = reorderRailSession(h.navigation, {
+      activeId: first,
+      overId: railMarkerId(marker),
+    })
     await waitFor(async () =>
       expect(
         matches((await h.refresh()).sessions.find((session) => session.id === h.sessionIds[0])!),
@@ -279,7 +282,7 @@ test('a reorder forgets stale undo for every keyless neighbour it materializes',
   for (const sessionId of h.sessionIds) {
     const result = await h.dispatch(createSessionLifecycleCommand(sessionId, { type: 'pin' }))
     const entry = sessionLifecycleUndoEntry({ environmentId: h.environmentId, sessionId }, result)!
-    offerSessionUndo({
+    offerSessionUndo(h.navigation, {
       kind: 'unpin',
       entries: [{ ...entry, reopen: null }],
       detail: '',
@@ -288,7 +291,7 @@ test('a reorder forgets stale undo for every keyless neighbour it materializes',
   }
   await h.refresh()
   renderRailHarness(h)
-  const outcome = await reorderRailSession({
+  const outcome = await reorderRailSession(h.navigation, {
     activeId: scopedSessionKey({ environmentId: h.environmentId, sessionId: h.sessionIds[0]! }),
     overId: scopedSessionKey({ environmentId: h.environmentId, sessionId: h.sessionIds[1]! }),
   })
@@ -314,7 +317,7 @@ test('an interleaved unpin drop forgets its older undo when it cannot offer a re
   const result = await h.dispatch(
     createSessionLifecycleCommand(sessionId, { type: 'pin', orderKey: 'm' }),
   )
-  offerSessionUndo({
+  offerSessionUndo(h.navigation, {
     kind: 'unpin',
     entries: [{ ...sessionLifecycleUndoEntry(ref, result)!, reopen: null }],
     detail: '',
@@ -323,7 +326,7 @@ test('an interleaved unpin drop forgets its older undo when it cannot offer a re
   await h.refresh()
   renderRailHarness(h)
   target = sessionId
-  const outcome = await reorderRailSession({
+  const outcome = await reorderRailSession(h.navigation, {
     activeId: scopedSessionKey(ref),
     overId: scopedSessionKey({ environmentId: h.environmentId, sessionId: h.sessionIds[1]! }),
   })
@@ -350,7 +353,7 @@ test('a session drop waits behind a running Undo step', async ({ client, server 
   )
   const first = scopedSessionKey({ environmentId: h.environmentId, sessionId: h.sessionIds[0]! })
   const second = scopedSessionKey({ environmentId: h.environmentId, sessionId: h.sessionIds[1]! })
-  const dropped = reorderRailSession({ activeId: first, overId: second })
+  const dropped = reorderRailSession(h.navigation, { activeId: first, overId: second })
   await new Promise((resolve) => setTimeout(resolve, 50))
   expect(
     (await h.refresh()).sessions.find((session) => session.id === h.sessionIds[0])?.pinOrderKey,
@@ -384,7 +387,10 @@ test('a filtered pinned drop reserves a snoozed sibling key and materializes vis
   const [first, second, hidden] = h.sessionIds
   const key = (sessionId: typeof first) =>
     scopedSessionKey({ environmentId: h.environmentId, sessionId: sessionId! })
-  const outcome = await reorderRailSession({ activeId: key(first), overId: key(second) })
+  const outcome = await reorderRailSession(h.navigation, {
+    activeId: key(first),
+    overId: key(second),
+  })
   expect(outcome?.ok).toBe(true)
   const sessions = (await h.refresh()).sessions
   expect(sessions.find((session) => session.id === first)?.pinOrderKey).not.toBeNull()

@@ -28,7 +28,7 @@ import {
   type FocusTargetToken,
 } from '@/lib/focus/state/service'
 import { matchesActiveSurface } from '@/lib/focus/utils/active-surface'
-import type { NavigationResult } from '@/state/navigation-coordinator'
+import type { NavigationResult } from '@/lib/navigation/result'
 
 declare const unsavedDialogTargetBrand: unique symbol
 
@@ -379,9 +379,7 @@ async function saveAndClosePendingTab(pendingClose: PendingClose, context: SaveA
 
 type SaveAndCloseContext = {
   advancePendingClose: () => void
-  closeTabs: (
-    tabIds: readonly TabId[],
-  ) => Promise<import('@/state/navigation-coordinator').NavigationResult>
+  closeTabs: (tabIds: readonly TabId[]) => Promise<NavigationResult>
   documentStore: ReturnType<typeof useEditorDocumentStoreApi>
   saveService: EditorSaveService
   setSaveError: (error: string | null) => void

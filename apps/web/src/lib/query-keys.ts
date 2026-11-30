@@ -1,3 +1,8 @@
+import type { QueryFilters, QueryKey } from '@tanstack/react-query'
+
+import { filesystemPath } from '@/lib/documents/utils/identity'
+import type { FilesystemPath } from '@/lib/documents/utils/types'
+
 // Query keys used by one feature live in that feature; this module holds shared groups.
 export const fileSystemKeys = {
   all: ['file-system'] as const,
@@ -78,4 +83,26 @@ export const documentSymbolKeys = {
 export const providerQueryKeys = {
   all: ['providers'] as const,
   list: () => [...providerQueryKeys.all, 'list'] as const,
+}
+
+export function isFileSnapshotQueryKey(
+  queryKey: QueryKey,
+): queryKey is ReturnType<typeof fileSystemKeys.fileSnapshot> {
+  return (
+    queryKey.length === 3 &&
+    queryKey[0] === fileSystemKeys.all[0] &&
+    queryKey[1] === fileSystemKeys.fileSnapshots()[1] &&
+    typeof queryKey[2] === 'string'
+  )
+}
+
+/** Every file-snapshot read, and no other query under the snapshot key family. */
+export const fileSnapshotReads: QueryFilters = {
+  predicate: (query) => isFileSnapshotQueryKey(query.queryKey),
+}
+
+export function fileSnapshotPathFromQueryKey(queryKey: QueryKey): FilesystemPath | null {
+  if (!isFileSnapshotQueryKey(queryKey)) return null
+
+  return filesystemPath(queryKey[2])
 }

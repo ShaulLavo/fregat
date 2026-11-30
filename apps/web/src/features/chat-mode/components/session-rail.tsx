@@ -177,7 +177,7 @@ export function SessionRail({
   function selectSession(id: string) {
     setCursor({ owner: activeSessionKey, id })
     const session = visibleSessions.find((item) => item.key === id)
-    if (session) void activateSessionRow(session, 'open')
+    if (session) void activateSessionRow(navigation, session, 'open')
   }
   function commitRow(id: string) {
     const group = model.groups.find((item) => item.key === id)
@@ -277,7 +277,7 @@ export function SessionRail({
           size='sm'
           type='button'
           variant='ghost'
-          onClick={startScopedSessionDraft}
+          onClick={() => void startScopedSessionDraft(navigation)}
         >
           <PlusIcon className='size-(--icon-size) shrink-0' weight='bold' />
           <span className='truncate'>New session</span>

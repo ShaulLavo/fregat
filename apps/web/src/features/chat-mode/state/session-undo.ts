@@ -17,7 +17,7 @@ import { runMutation } from '@/lib/mutations/run'
 import { primaryQueryClient } from '@/lib/environments/state/query-clients'
 import { toastError } from '@/lib/toast-error'
 import { errorMessage } from '@/lib/error-message'
-import { getNavigation } from '@/state/navigation-binding'
+import type { ChatNavigation } from '@/lib/navigation/chat'
 import { sessionArchive } from '@/features/chat-mode/state/removal'
 import { batchDetail } from '@/features/chat-mode/utils/session-undo'
 import {
@@ -26,6 +26,8 @@ import {
 } from '@/features/chat-mode/state/session-undo-history'
 import { SessionUndoNoticeAction } from '@/features/chat-mode/components/session-undo-notice-action'
 import { SessionUndoNoticeTitle } from '@/features/chat-mode/components/session-undo-notice-title'
+
+type SessionUndoNavigation = Pick<ChatNavigation, 'openChat' | 'reconcileSessions'>
 
 const NOTICE_DURATION_MS = 5_000
 // A step closes its notice at once but runs behind queued lifecycle mutations; the close must not expire it.
@@ -47,21 +49,24 @@ export function sessionRedoAvailable() {
 }
 
 /** Records the action and gives it its own notice; the action stays undoable while the notice shows. */
-export function offerSessionUndo({
-  kind,
-  entries,
-  detail,
-  shortcut,
-}: {
-  readonly kind: SessionLifecycleUndoKind
-  readonly entries: readonly SessionUndoEntry[]
-  readonly detail: string
-  readonly shortcut: string | null
-}) {
+export function offerSessionUndo(
+  navigation: SessionUndoNavigation,
+  {
+    kind,
+    entries,
+    detail,
+    shortcut,
+  }: {
+    readonly kind: SessionLifecycleUndoKind
+    readonly entries: readonly SessionUndoEntry[]
+    readonly detail: string
+    readonly shortcut: string | null
+  },
+) {
   const id = history.record(kind, entries)
   if (id === null) return
   undoShortcuts.set(id, shortcut)
-  showNotice(id, 'undo', { kind, detail, count: entries.length })
+  showNotice(navigation, id, 'undo', { kind, detail, count: entries.length })
 }
 export function forgetSessionUndo(refs: readonly ScopedSessionRef[]) {
   history.forget(refs)
@@ -72,11 +77,11 @@ export function resetSessionUndo() {
   claimed.clear()
   for (const id of ids) closeNotice(id)
 }
-export function undoLatestSessionAction() {
-  return stepSessionHistory('undo')
+export function undoLatestSessionAction(navigation: SessionUndoNavigation) {
+  return stepSessionHistory(navigation, 'undo')
 }
-export function redoLatestSessionAction() {
-  return stepSessionHistory('redo')
+export function redoLatestSessionAction(navigation: SessionUndoNavigation) {
+  return stepSessionHistory(navigation, 'redo')
 }
 
 function batchIds() {
@@ -87,6 +92,7 @@ function noticeId(id: number) {
   return `session-lifecycle-undo-${id}`
 }
 function showNotice(
+  navigation: SessionUndoNavigation,
   id: number,
   direction: HistoryDirection,
   title: {
@@ -106,7 +112,7 @@ function showNotice(
       action: createElement(SessionUndoNoticeAction, {
         batchId: id,
         direction,
-        onClick: () => void stepSessionHistory(direction, id),
+        onClick: () => void stepSessionHistory(navigation, direction, id),
       }),
       onAutoClose: () => expireBatch(id),
       onDismiss: () => expireBatch(id),
@@ -123,7 +129,11 @@ function expireBatch(id: number) {
   history.expire(id)
 }
 
-async function stepSessionHistory(direction: HistoryDirection, id?: number) {
+async function stepSessionHistory(
+  navigation: SessionUndoNavigation,
+  direction: HistoryDirection,
+  id?: number,
+) {
   if (id !== undefined && !canStepSessionLifecycleBatch(history.getSnapshot()[direction], id))
     return false
   const batch = history
@@ -139,25 +149,35 @@ async function stepSessionHistory(direction: HistoryDirection, id?: number) {
     {
       mutationKey: chatModeMutationKeys.lifecycleUndo(),
       scope: { id: CHAT_SESSION_SCOPE },
-      mutationFn: () => stepBatch(direction, batch.id),
+      mutationFn: () => stepBatch(navigation, direction, batch.id),
     },
     undefined,
   )
 }
 
-async function stepBatch(direction: HistoryDirection, id: number) {
-  const result = await history.step(direction, restoreSession, id).finally(() => claimed.delete(id))
+async function stepBatch(
+  navigation: SessionUndoNavigation,
+  direction: HistoryDirection,
+  id: number,
+) {
+  const result = await history
+    .step(direction, (entry) => restoreSession(navigation, entry), id)
+    .finally(() => claimed.delete(id))
   const shortcut = undoShortcuts.get(id) ?? null
   const retained = history.getSnapshot()[direction].find((batch) => batch.id === id)
   if (retained) {
-    showNotice(id, direction, { kind: retained.kind, detail: '', count: retained.entries.length })
+    showNotice(navigation, id, direction, {
+      kind: retained.kind,
+      detail: '',
+      count: retained.entries.length,
+    })
     return false
   }
   undoShortcuts.delete(id)
   if (result.inverse) {
     const { inverse } = result
     undoShortcuts.set(inverse.id, shortcut)
-    showNotice(inverse.id, direction === 'undo' ? 'redo' : 'undo', {
+    showNotice(navigation, inverse.id, direction === 'undo' ? 'redo' : 'undo', {
       kind: inverse.kind,
       detail: batchDetail({ failed: result.failed }),
       count: inverse.entries.length,
@@ -166,7 +186,10 @@ async function stepBatch(direction: HistoryDirection, id: number) {
   return result.applied.length > 0 && result.failed === 0
 }
 
-async function restoreSession(entry: SessionUndoEntry): Promise<SessionUndoEntry | null> {
+async function restoreSession(
+  navigation: SessionUndoNavigation,
+  entry: SessionUndoEntry,
+): Promise<SessionUndoEntry | null> {
   const removal = entry.before.archivedAt ? sessionArchive(entry.ref) : null
   const outcome = await dispatchChatCommand({
     action: 'chat.session.lifecycle.restore',
@@ -180,21 +203,22 @@ async function restoreSession(entry: SessionUndoEntry): Promise<SessionUndoEntry
   const inverse = sessionLifecycleUndoEntry(entry.ref, outcome.result)
   if (!inverse) return null
   if (!entry.before.snoozedUntil) updateSessionRead(entry.ref, 'wake')
-  await restoreNavigation(entry, removal)
+  await restoreNavigation(navigation, entry, removal)
   return { ...inverse, reopen: entry.reopen }
 }
 
 async function restoreNavigation(
+  navigation: SessionUndoNavigation,
   entry: SessionUndoEntry,
   removal: ReturnType<typeof sessionArchive>,
 ) {
   try {
     if (removal) {
-      await getNavigation().reconcileSessions(removal)
+      await navigation.reconcileSessions(removal)
       return
     }
     if (!entry.reopen || entry.before.archivedAt) return
-    const result = await getNavigation().openChat({ ...entry.ref, ...entry.reopen })
+    const result = await navigation.openChat({ ...entry.ref, ...entry.reopen })
     if (result.status !== 'unavailable') return
     toastError('Session restored, but navigation failed', { description: result.reason })
   } catch (error) {

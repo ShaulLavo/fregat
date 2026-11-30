@@ -21,7 +21,7 @@ import { createProjectRegistrationCommand } from '@workspace/client-core/chat/re
 import { expect, test } from '../../../test/fixtures'
 import { renderWithProviders } from '../../../test/render'
 import { waitForNavigation } from '../../../test/address'
-import { getNavigation } from '@/state/navigation-binding'
+import { createTestNavigation } from '../../../test/factories/navigation'
 import { currentRailEnvironments } from '@/features/chat-mode/state/rail-environments'
 import { sessionRailModel } from '@workspace/client-core/chat/rail/model'
 import type { ProjectId } from '@workspace/contracts'
@@ -67,9 +67,10 @@ test('jumping selects the requested scoped row only after its real root opens', 
   server,
 }) => {
   const h = await createRailHarness(client, server, ['First', 'Second', 'Third'])
-  renderWithProviders(<></>, { application: h.application })
-  await waitForNavigation(getNavigation())
-  expect(await jumpToSession(2)).toBe(true)
+  const navigation = createTestNavigation({ application: h.application })
+  renderWithProviders(<></>, { application: h.application, navigation })
+  await waitForNavigation(navigation)
+  expect(await jumpToSession(navigation, 2)).toBe(true)
   expect(selectedSessionId()).toBe(h.sessionIds[1])
   expect(h.application.getSnapshot().editor.workspaceStore.getState().rootFolder?.path).toBe(
     h.context.worktree!.path,
@@ -80,12 +81,13 @@ test('the ninth position opens the last session, as it selects the last tab', as
   server,
 }) => {
   const h = await createRailHarness(client, server, ['First', 'Second', 'Third'])
-  renderWithProviders(<></>, { application: h.application })
-  await waitForNavigation(getNavigation())
-  expect(await jumpToSession(3)).toBe(true)
+  const navigation = createTestNavigation({ application: h.application })
+  renderWithProviders(<></>, { application: h.application, navigation })
+  await waitForNavigation(navigation)
+  expect(await jumpToSession(navigation, 3)).toBe(true)
   const last = selectedSessionId()
-  expect(await jumpToSession(1)).toBe(true)
-  expect(await jumpToSession(9)).toBe(true)
+  expect(await jumpToSession(navigation, 1)).toBe(true)
+  expect(await jumpToSession(navigation, 9)).toBe(true)
   expect(selectedSessionId()).toBe(last)
 })
 test('session navigation and new drafts accept the workspace root empty relative path', async ({
@@ -93,8 +95,9 @@ test('session navigation and new drafts accept the workspace root empty relative
   server,
 }) => {
   const h = await createRailHarness(client, server, [])
-  renderWithProviders(<></>, { application: h.application })
-  await waitForNavigation(getNavigation())
+  const navigation = createTestNavigation({ application: h.application })
+  renderWithProviders(<></>, { application: h.application, navigation })
+  await waitForNavigation(navigation)
   const registration = await h.dispatch(
     createProjectRegistrationCommand({ workspaceRoot: '', title: 'Workspace root' }),
   )
@@ -109,9 +112,9 @@ test('session navigation and new drafts accept the workspace root empty relative
   const snapshot = await h.refresh()
   expect(snapshot.worktrees.find((worktree) => worktree.id === owner.worktreeId)?.path).toBe('')
   scopeRailTo(owner.projectId)
-  const opened = await jumpToSession(1)
+  const opened = await jumpToSession(navigation, 1)
   const selected = selectedSessionId()
-  const drafted = await startScopedSessionDraft()
+  const drafted = await startScopedSessionDraft(navigation)
   expect({ opened, drafted }).toEqual({ opened: true, drafted: true })
   expect(selected).toBe(submission.command.sessionId)
   expect(useSessionSelectionStore.getState().draftWorktreeId).toBe(owner.worktreeId)
@@ -121,11 +124,13 @@ test.for([false, true])(
   'a keyboard chat switch focuses the new composer unless another chat is picked first (picked=%s)',
   async (picked, { client, server }) => {
     const h = await createRailHarness(client, server, ['First', 'Second', 'Third'])
-    renderWithProviders(<></>, { application: h.application })
-    await waitForNavigation(getNavigation())
+    const navigation = createTestNavigation({ application: h.application })
+    renderWithProviders(<></>, { application: h.application, navigation })
+    await waitForNavigation(navigation)
     const focus = new FocusService()
     const { bus } = createTestCommandRuntime({
       application: h.application,
+      navigation,
       focus,
       queryClient: createTestQueryClient(),
     })
@@ -133,7 +138,7 @@ test.for([false, true])(
       source: { kind: 'programmatic', caller: 'test' },
     })
     await vi.waitFor(() => expect(selectedSessionId()).toBe(h.sessionIds[1]))
-    if (picked) expect(await jumpToSession(3)).toBe(true)
+    if (picked) expect(await jumpToSession(navigation, 3)).toBe(true)
     const root = h.application.getSnapshot().editor.workspaceStore.getState().rootFolder!.path
     const layout = document.createElement('div')
     layout.dataset.chatMode = ''
@@ -162,38 +167,41 @@ test.for([false, true])(
 )
 test('jumping past the end preserves selection', async ({ client, server }) => {
   const h = await createRailHarness(client, server)
-  renderWithProviders(<></>, { application: h.application })
-  await waitForNavigation(getNavigation())
-  await jumpToSession(1)
+  const navigation = createTestNavigation({ application: h.application })
+  renderWithProviders(<></>, { application: h.application, navigation })
+  await waitForNavigation(navigation)
+  await jumpToSession(navigation, 1)
   const selected = selectedSessionId()
-  expect(await jumpToSession(3)).toBe(false)
+  expect(await jumpToSession(navigation, 3)).toBe(false)
   expect(selectedSessionId()).toBe(selected)
   expect(h.sessionIds).toContain(selected)
 })
 test('next and previous traverse the visible order and wrap', async ({ client, server }) => {
   const h = await createRailHarness(client, server, ['First', 'Second', 'Third'])
-  renderWithProviders(<></>, { application: h.application })
-  await waitForNavigation(getNavigation())
-  await jumpToSession(1)
+  const navigation = createTestNavigation({ application: h.application })
+  renderWithProviders(<></>, { application: h.application, navigation })
+  await waitForNavigation(navigation)
+  await jumpToSession(navigation, 1)
   const first = selectedSessionId()
-  await selectAdjacentSession('next')
+  await selectAdjacentSession(navigation, 'next')
   const second = selectedSessionId()
   expect(second).not.toBe(first)
-  await selectAdjacentSession('previous')
+  await selectAdjacentSession(navigation, 'previous')
   expect(selectedSessionId()).toBe(first)
-  await selectAdjacentSession('previous')
+  await selectAdjacentSession(navigation, 'previous')
   expect(selectedSessionId()).not.toBe(first)
-  await selectAdjacentSession('next')
+  await selectAdjacentSession(navigation, 'next')
   expect(selectedSessionId()).toBe(first)
 })
 test('traversal uses the same filtered rows as the rail', async ({ client, server }) => {
   const h = await createRailHarness(client, server)
-  renderWithProviders(<></>, { application: h.application })
-  await waitForNavigation(getNavigation())
+  const navigation = createTestNavigation({ application: h.application })
+  renderWithProviders(<></>, { application: h.application, navigation })
+  await waitForNavigation(navigation)
   useSessionRailStore.getState().setQuery('Second')
-  expect(await jumpToSession(1)).toBe(true)
+  expect(await jumpToSession(navigation, 1)).toBe(true)
   expect(selectedSessionId()).toBe(h.sessionIds[1])
-  await selectAdjacentSession('next')
+  await selectAdjacentSession(navigation, 'next')
   expect(selectedSessionId()).toBe(h.sessionIds[1])
 })
 test('new session uses the scoped project and leaves the archive view', async ({
@@ -201,11 +209,12 @@ test('new session uses the scoped project and leaves the archive view', async ({
   server,
 }) => {
   const h = await createRailHarness(client, server)
-  renderWithProviders(<></>, { application: h.application })
-  await waitForNavigation(getNavigation())
+  const navigation = createTestNavigation({ application: h.application })
+  renderWithProviders(<></>, { application: h.application, navigation })
+  await waitForNavigation(navigation)
   scopeRailTo(h.projectId)
   useSessionRailStore.getState().setView('archived')
-  expect(await startScopedSessionDraft()).toBe(true)
+  expect(await startScopedSessionDraft(navigation)).toBe(true)
   expect(useSessionSelectionStore.getState().selection).toEqual({
     kind: 'draft',
     draftId: expect.any(String),
@@ -220,8 +229,9 @@ test('an active-session draft preserves its missing checkout identity while open
   server,
 }) => {
   const h = await createWorktreeLifecycleHarness(client, server)
-  renderWithProviders(<></>, { application: h.application })
-  await waitForNavigation(getNavigation())
+  const navigation = createTestNavigation({ application: h.application })
+  renderWithProviders(<></>, { application: h.application, navigation })
+  await waitForNavigation(navigation)
   const target = newWorktreeTarget(h.worktreeId)
   const sessionId = await h.create(target)
   const worktree = await h.worktree(target.worktreeId)
@@ -231,13 +241,13 @@ test('an active-session draft preserves its missing checkout identity while open
   expect((await h.worktree(target.worktreeId)).lifecycle.state).toBe('missing')
   useSessionSelectionStore.getState().selectSession(h.environmentId, h.projectId, sessionId)
   scopeRailTo(h.projectId)
-  expect(await startScopedSessionDraft()).toBe(true)
+  expect(await startScopedSessionDraft(navigation)).toBe(true)
   expect(useSessionSelectionStore.getState().draftWorktreeId).toBe(target.worktreeId)
   expect(h.application.getSnapshot().editor.workspaceStore.getState().rootFolder?.path).toBe(
     (await h.worktree()).path,
   )
   const draftGeneration = useSessionSelectionStore.getState().draftGeneration
-  expect(await getNavigation().setRail('archived')).toEqual({ status: 'applied' })
+  expect(await navigation.setRail('archived')).toEqual({ status: 'applied' })
   expect(useSessionSelectionStore.getState().draftWorktreeId).toBe(target.worktreeId)
   expect(useSessionSelectionStore.getState().draftGeneration).toBe(draftGeneration)
 })
@@ -247,18 +257,19 @@ test('new session uses the linked checkout of the session selected automatically
   server,
 }) => {
   const h = await createWorktreeLifecycleHarness(client, server)
-  renderWithProviders(<></>, { application: h.application })
-  await waitForNavigation(getNavigation())
+  const navigation = createTestNavigation({ application: h.application })
+  renderWithProviders(<></>, { application: h.application, navigation })
+  await waitForNavigation(navigation)
   const target = newWorktreeTarget(h.worktreeId)
   await h.create(target)
   scopeRailTo(h.projectId)
   expect(useSessionSelectionStore.getState().selection).toEqual({ kind: 'auto' })
-  expect(await startScopedSessionDraft()).toBe(true)
+  expect(await startScopedSessionDraft(navigation)).toBe(true)
   expect(useSessionSelectionStore.getState().draftWorktreeId).toBe(target.worktreeId)
   expect(h.application.getSnapshot().editor.workspaceStore.getState().rootFolder?.path).toBe(
     (await h.worktree(target.worktreeId)).path,
   )
-  expect(await startScopedSessionDraft()).toBe(true)
+  expect(await startScopedSessionDraft(navigation)).toBe(true)
   expect(useSessionSelectionStore.getState().draftWorktreeId).toBe(target.worktreeId)
 })
 /** Scopes the rail the way the project menu does: by the group key, not the project id. */

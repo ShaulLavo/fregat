@@ -20,7 +20,6 @@ import { ActiveEnvironmentApplication } from '@/components/active-environment-ap
 import { ApplicationRuntimeProvider } from '@/providers/application-runtime-provider'
 import type { ApplicationRuntime } from '@/state/application-runtime'
 import { NavigationProvider } from '@/providers/navigation-provider'
-import { bindNavigation } from '@/state/navigation-binding'
 import type { Navigation } from '@/state/navigation'
 import { createTestNavigation } from './factories/navigation'
 import type { EnvironmentConnections } from '@/state/environment-connections'
@@ -126,7 +125,6 @@ export function renderApplication(
 ) {
   seedHtmlTheme('dark')
   const detach = navigation.attach(application)
-  const unbind = bindNavigation(navigation)
   application.start()
   const rendered = render(
     <StrictMode>
@@ -148,7 +146,6 @@ export function renderApplication(
     navigation,
     unmount() {
       rendered.unmount()
-      unbind()
       detach()
       navigation.dispose()
     },

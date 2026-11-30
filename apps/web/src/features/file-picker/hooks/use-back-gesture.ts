@@ -2,12 +2,10 @@ import { dismissTopSheet } from '@workspace/ui/patterns/sheet'
 import { useEffect, useEffectEvent, useRef } from 'react'
 
 import { useNavigation } from '@/hooks/use-navigation'
-import { PAGE_LOCAL_ENTRY_KEY as DEPTH_KEY } from '@/state/navigation-coordinator'
-
-function entryDepth(state: unknown) {
-  const depth = (state as Record<string, unknown> | undefined)?.[DEPTH_KEY]
-  return typeof depth === 'number' ? depth : null
-}
+import {
+  PAGE_LOCAL_ENTRY_KEY as DEPTH_KEY,
+  pageLocalEntryDepth,
+} from '@/lib/navigation/page-history'
 
 function markEntry(depth: number | null) {
   const { [DEPTH_KEY]: _previous, ...state } = window.history.state ?? {}
@@ -70,7 +68,7 @@ export function usePickerBackGesture({
     () =>
       history.subscribe(({ action }) => {
         if (action.type === 'PUSH' || action.type === 'REPLACE') return
-        const reached = entryDepth(window.history.state)
+        const reached = pageLocalEntryDepth(window.history.state)
         if (reached === null || reached >= pushed.current) return
         // Back closes an open sheet (Places, New folder, the menu) first and keeps the folder. The
         // router's Back blocker misses these entries: they share its index, so it sees a GO.

@@ -1,7 +1,5 @@
-import type { Query, QueryClient, QueryFilters, QueryKey } from '@tanstack/react-query'
-import { filesystemPath } from '@/lib/documents/utils/identity'
-import type { FilesystemPath } from '@/lib/documents/utils/types'
-import { fileSystemKeys } from '@/lib/query-keys'
+import type { Query, QueryClient } from '@tanstack/react-query'
+import { fileSystemKeys, isFileSnapshotQueryKey } from '@/lib/query-keys'
 
 const FILE_SNAPSHOT_QUERY_CACHE_LIMIT = 64
 
@@ -58,26 +56,4 @@ function isCachedFileSnapshotQuery(query: Query) {
 
 function compareFileSnapshotQueriesForEviction(left: Query, right: Query) {
   return left.state.dataUpdatedAt - right.state.dataUpdatedAt
-}
-
-function isFileSnapshotQueryKey(
-  queryKey: QueryKey,
-): queryKey is ReturnType<typeof fileSystemKeys.fileSnapshot> {
-  return (
-    queryKey.length === 3 &&
-    queryKey[0] === fileSystemKeys.all[0] &&
-    queryKey[1] === fileSystemKeys.fileSnapshots()[1] &&
-    typeof queryKey[2] === 'string'
-  )
-}
-
-/** Every file-snapshot read, and no other query under the snapshot key family. */
-export const fileSnapshotReads: QueryFilters = {
-  predicate: (query) => isFileSnapshotQueryKey(query.queryKey),
-}
-
-export function fileSnapshotPathFromQueryKey(queryKey: QueryKey): FilesystemPath | null {
-  if (!isFileSnapshotQueryKey(queryKey)) return null
-
-  return filesystemPath(queryKey[2])
 }

@@ -15,7 +15,7 @@ import {
   FILE_SNAPSHOT_STALE_MS,
   fileSnapshotQueryOptions,
 } from '@/lib/file-snapshot-query-cache'
-import { fileSnapshotReads } from '@/lib/file-snapshot-cache-policy'
+import { fileSnapshotReads } from '@/lib/query-keys'
 import {
   hasPrefetchRoom,
   prefetchSurfaceEnabled,

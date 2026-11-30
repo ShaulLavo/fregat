@@ -1,3 +1,4 @@
+import type { ChatDestination } from '@/lib/navigation/chat'
 import { recoverableDraft } from '@/features/chat/state/chat-input-draft-store'
 import { supersededNavigation } from '@/state/navigation-result'
 import { editorDocumentToken } from '@workspace/client-core/address/grammar'
@@ -19,7 +20,6 @@ import type {
   OrchestrationWorktreeShell,
   ProjectId,
   SessionId,
-  WorktreeId,
 } from '@workspace/contracts'
 import {
   useChatProjectionStore,
@@ -43,16 +43,7 @@ export function createChatNavigation(coordinator: ReturnType<typeof createNaviga
     replace = false,
     newDraft = false,
     draftId,
-  }: {
-    readonly environmentId: EnvironmentId
-    readonly sessionId: SessionId | null
-    readonly projectId?: ProjectId
-    readonly worktreeId?: WorktreeId
-    readonly surface: 'main' | 'sidebar'
-    readonly replace?: boolean
-    readonly newDraft?: boolean
-    readonly draftId?: string
-  }) {
+  }: ChatDestination) {
     if (
       surface === 'sidebar' &&
       !sidebarOwnerMatches(coordinator.getApplication(), environmentId, projectId)

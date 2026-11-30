@@ -1,3 +1,4 @@
+import { useNavigation } from '@/hooks/use-navigation'
 import { selectSettingsProject } from '@/lib/project-settings/state/selection'
 import { activeEditorTabForWorkbenchPanels } from '@/features/workbench/utils/panels'
 import { wallpaperLibraryOptions } from '@/lib/wallpapers/state/queries'
@@ -106,6 +107,7 @@ export function CommandProvider({ children }: { readonly children: ReactNode }) 
   const queryClient = useQueryClient()
   const settingsOwner = useSettingsOwner()
   const editor = useEditorCommands()
+  const navigation = useNavigation()
   const openFileAtRef = useOpenFileAtRef()
   const openWorkspaceRoot = useOpenWorkspaceRoot()
   const { requestCloseTab } = useEditorTabActions()
@@ -204,7 +206,8 @@ export function CommandProvider({ children }: { readonly children: ReactNode }) 
       dispatch: (command, invocation) =>
         keymapRef.current?.dispatchCommand(command, invocation) ?? false,
     },
-    composer: createComposerAttach(bus),
+    composer: createComposerAttach(bus, navigation.startComposerDraft),
+    navigation,
     documents: { queryClient, store: documentStore, save: editorRuntime.saveService },
     editorUi: editorRuntime.uiStore,
     editor: {

@@ -1,3 +1,4 @@
+import { createTestNavigation } from '../../../../test/factories/navigation'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { screen, waitFor } from '@testing-library/react'
@@ -27,13 +28,16 @@ test.for(['row', 'path'])(
     // The folder list is virtualized and mounts no rows while its scroll box measures zero.
     const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(600)
     onTestFinished(() => height.mockRestore())
+    const navigation = createTestNavigation({ application: h.application })
     await renderWithLoadedDialogs(
       <ProjectPicker
         machines={connectedMachines(useEnvironmentsStore.getState().entries)}
         onClose={() => {}}
+        onPick={(machine, path) => void navigation.openMachineProject(machine, path)}
       />,
       {
         application: h.application,
+        navigation,
         connections: h.connections,
         queryClient: queryClientFor(h.originA),
       },

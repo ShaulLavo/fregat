@@ -1,3 +1,4 @@
+import { createTestNavigation } from './navigation'
 import { testWorkspaceAddress } from './workspace-address'
 import { allEditorTabs } from '@/lib/documents/utils/groups'
 import { createTestGroupCommands } from './editor-group-commands'
@@ -110,12 +111,16 @@ export function createTestCommandRuntime({
 }): TestCommandRuntime {
   // The runtime is built before its bus, so the composer dispatches through a late binding.
   const late: { bus: PlatformCommandBus | null } = { bus: null }
-  const composer = createComposerAttach({
-    dispatch: (...args) => {
-      if (!late.bus) throw new Error('The test command bus is not built yet')
-      return late.bus.dispatch(...args)
+  const navigator = navigation ?? createTestNavigation({ application })
+  const composer = createComposerAttach(
+    {
+      dispatch: (...args) => {
+        if (!late.bus) throw new Error('The test command bus is not built yet')
+        return late.bus.dispatch(...args)
+      },
     },
-  })
+    navigator.startComposerDraft,
+  )
   let keymap: WindowKeymap | null = null
   const keymapRuntime = {
     dispatch: (command: string, invocation: Parameters<WindowKeymap['dispatchCommand']>[1]) =>
@@ -127,8 +132,8 @@ export function createTestCommandRuntime({
     options,
     composer,
     keymapRuntime,
+    navigator,
     application,
-    navigation,
   )
   const captureSnapshot = () => ({
     ...captureCommandSnapshot(runtime),
@@ -323,8 +328,8 @@ function createRuntime(
   options: TestCommandRuntimeOptions,
   composer: WorkspaceCommandRuntime['composer'],
   keymap: WorkspaceCommandRuntime['keymap'],
+  navigation: Navigation,
   application?: ApplicationRuntime,
-  navigation?: Navigation,
 ): WorkspaceCommandRuntime {
   const overrides = options.runtime
   const owner = application?.getSnapshot().editor
@@ -349,7 +354,7 @@ function createRuntime(
     ...overrides?.documents,
   }
   const editor =
-    navigation && owner?.workspaceStore === workspace && owner.documentStore === store
+    owner?.workspaceStore === workspace && owner.documentStore === store
       ? { ...navigation.editorCommands(workspace), ...overrides?.editor }
       : createTestEditor(documents.store, workspace, queryClient, overrides?.editor)
   const files: WorkspaceCommandRuntime['files'] = {
@@ -403,6 +408,7 @@ function createRuntime(
     documents,
     editor,
     editorUi: owner?.uiStore ?? createEditorUiStore(),
+    navigation,
     files,
     focus,
     git,

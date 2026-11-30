@@ -3,14 +3,16 @@ import type { ComposerAttach, ComposerDestination } from '@/lib/composer-attach/
 import type { PlatformCommandBus } from '@/keymap/providers/command-context'
 
 import type { TerminalContextSelection } from '@workspace/client-core/chat/terminal-context'
-import { getNavigation } from '@/state/navigation-binding'
 import { useComposerInboxStore } from './composer-inbox-store'
 
 /**
  * Chat's side of the attach seam: queue the capture for its workspace's composer and bring
  * the composer on screen. Built once per command bus, for React surfaces and commands alike.
  */
-export function createComposerAttach(bus: Pick<PlatformCommandBus, 'dispatch'>): ComposerAttach {
+export function createComposerAttach(
+  bus: Pick<PlatformCommandBus, 'dispatch'>,
+  startDraft: (destination: ComposerDestination, prompt: string) => Promise<boolean>,
+): ComposerAttach {
   const reveal = (
     source: string,
     destination: ComposerDestination,
@@ -77,7 +79,7 @@ export function createComposerAttach(bus: Pick<PlatformCommandBus, 'dispatch'>):
   ) => {
     if (text.trim().length === 0) return false
 
-    const opened = await getNavigation().startComposerDraft(destination, text)
+    const opened = await startDraft(destination, text)
     log.info({
       action: 'chat.composer_attach',
       area: 'chat',
