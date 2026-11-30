@@ -73,6 +73,7 @@ type LiveProviderInstance = {
   env: NodeJS.ProcessEnv
   adapter: ProviderAdapter
   config: ProviderInstanceConfig
+  defaultModel: string | null
   credentialPaths: readonly string[]
   dispose: () => Promise<void>
 }
@@ -399,8 +400,7 @@ export class ProviderAdapterRegistry {
   }
 
   defaultModelForInstance(providerInstanceId: ProviderInstanceId) {
-    const driverKind = this.instances.get(providerInstanceId)?.config.driverKind
-    return driverKind ? (this.drivers.get(driverKind)?.defaultModel ?? null) : null
+    return this.instances.get(providerInstanceId)?.defaultModel ?? null
   }
 
   async getInstanceRoutingInfo(
@@ -474,6 +474,8 @@ export class ProviderAdapterRegistry {
     this.instances.set(providerInstanceId, {
       adapter,
       config: { driverKind: adapter.driverKind, providerInstanceId },
+      defaultModel:
+        adapter.defaultModel ?? this.drivers.get(adapter.driverKind)?.defaultModel ?? null,
       env: process.env,
       credentialPaths: [],
       dispose: () => adapter.stopAll(),
@@ -553,6 +555,7 @@ export class ProviderAdapterRegistry {
     this.instances.set(entry.providerInstanceId, {
       adapter: handle.adapter,
       config: entry,
+      defaultModel: driver.defaultModel ?? handle.adapter.defaultModel ?? null,
       env,
       credentialPaths: driver.credentialPaths({ config, env }),
       dispose: handle.dispose,

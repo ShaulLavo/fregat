@@ -45,7 +45,7 @@ import {
 } from './utils/claude-auth'
 import { type ClaudeExecutable, resolveClaudeExecutable } from './utils/claude-executable'
 import { claudeForkPoint } from './utils/claude-fork'
-import { claudeCatalog, type ClaudeCatalog } from './utils/claude-models'
+import { DEFAULT_CLAUDE_MODEL, claudeCatalog, type ClaudeCatalog } from './utils/claude-models'
 import { claudeModelId } from './utils/claude-query-options'
 import { claudeReasoning, claudeReasoningKey } from './utils/claude-reasoning'
 import {
@@ -129,6 +129,7 @@ export class ClaudeProviderAdapter
   readonly adapterKey: ProviderInstanceId
   readonly capabilities = CLAUDE_ADAPTER_CAPABILITIES
   readonly driverKind = DEFAULT_CLAUDE_PROVIDER_SETTINGS.driverKind
+  readonly defaultModel = DEFAULT_CLAUDE_MODEL
   private readonly agentDiagnostics: AgentDiagnosticsSource | null
   private readonly attachmentsDir: string
   private readonly auth: ClaudeAuthRunner

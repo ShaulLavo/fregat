@@ -1,11 +1,17 @@
 import { mkdir, symlink } from 'node:fs/promises'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import * as v from 'valibot'
 import { providerInstanceIdSchema, sessionIdSchema } from '@workspace/contracts'
 import { SessionDiscoveryReconciler } from '../session-lifecycle/session-discovery'
-import { discoveryFixture } from './factories/discovery'
+import { discoveryFixture, discoveryHistory } from './factories/discovery'
 import type { ProviderDiscoveredSession } from '../../provider/types'
+import { closeTestApps, createTestApp } from '../../../test/server'
+import { orchestrationForApp } from '../../app'
+import { ClaudeProviderAdapter } from '../../provider/adapters/claude'
+import { DEFAULT_CLAUDE_MODEL } from '../../provider/adapters/utils/claude-models'
+import { ProviderAdapterRegistry } from '../../provider/provider-adapter-registry'
+import { testSettingsOptions } from '../../settings/testing'
 
 const instance = v.parse(providerInstanceIdSchema, 'claude-work')
 const otherInstance = v.parse(providerInstanceIdSchema, 'claude-other')
@@ -17,6 +23,55 @@ function metadata(cwd: string | null): ProviderDiscoveredSession {
 }
 
 describe('session discovery reconciliation', () => {
+  it('imports a transcript through HTTP from an adopted Claude adapter without a driver', async () => {
+    const fixture = await discoveryFixture()
+    onTestFinished(async () => {
+      await closeTestApps()
+      await fixture.close()
+    })
+    const adapter = new ClaudeProviderAdapter({
+      providerInstanceId: instance,
+      env: {},
+      attachmentsDir: path.join(fixture.root, 'attachments'),
+      projectMcpApprovalsFile: path.join(fixture.root, 'mcp.json'),
+      discoveryRunner: async () => [metadata(fixture.main)],
+      historyRunner: async ({ request }) => ('usage' in request ? [] : discoveryHistory()),
+    })
+    const providerAdapterRegistry = new ProviderAdapterRegistry({
+      adapters: [adapter],
+      services: { cwd: fixture.main },
+    })
+    const origin = 'http://localhost:5173'
+    const app = createTestApp({
+      auth: { allowedOrigins: [origin] },
+      settings: testSettingsOptions(fixture.root),
+      watch: false,
+      workspaceRoot: fixture.root,
+      orchestration: { providerRuntime: true, providerAdapterRegistry },
+    })
+    const engine = orchestrationForApp(app)
+    await engine.dispatchClientCommand({
+      type: 'project.create',
+      commandId: 'register-adopted-claude',
+      title: 'Fixture project',
+      workspaceRoot: fixture.main,
+    })
+
+    const response = await app.handle(
+      new Request('http://local/orchestration/session-import', {
+        method: 'POST',
+        headers: { origin, 'content-type': 'application/json' },
+        body: JSON.stringify({ providerInstanceId: instance }),
+      }),
+    )
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ imported: 1, skipped: {} })
+    expect((await engine.readModelSnapshot()).sessions.get(sessionId)?.modelSelection).toEqual({
+      providerInstanceId: instance,
+      model: DEFAULT_CLAUDE_MODEL,
+    })
+  })
+
   it('retries a failed usage read while the imported messages remain unchanged', async () => {
     const fixture = await discoveryFixture()
     let reads = 0

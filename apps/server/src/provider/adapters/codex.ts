@@ -54,7 +54,7 @@ import {
   codexHistoryResponseSchema,
   codexRolloutPathSchema,
 } from './utils/codex-history'
-import { normalizeCodexModel } from './utils/codex-models'
+import { DEFAULT_CODEX_MODEL, normalizeCodexModel } from './utils/codex-models'
 import { codexTurnExists } from './utils/codex-rewind'
 import {
   CODEX_MCP_SCOPES,
@@ -113,6 +113,7 @@ export class CodexProviderAdapter
   readonly adapterKey: ProviderInstanceId
   readonly capabilities = CODEX_ADAPTER_CAPABILITIES
   readonly driverKind = DEFAULT_CODEX_PROVIDER_SETTINGS.driverKind
+  readonly defaultModel = DEFAULT_CODEX_MODEL
   private readonly attachmentsDir: string
   private readonly env: NodeJS.ProcessEnv
   private readonly clients = new Map<SessionId, CodexAppServerRpcClient>()
