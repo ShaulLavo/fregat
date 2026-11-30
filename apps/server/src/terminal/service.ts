@@ -54,7 +54,6 @@ import { isTestProcess, platformHomePath } from '../home'
 /** `key` names the shell in the terminal host, which a later server attaches to. */
 export type TerminalPtyOptions = Omit<SpawnPtyOptions, 'onData'> & {
   readonly key: string
-  readonly reportDirectory?: boolean
   readonly onData: (bytes: Uint8Array, offset?: number) => void
 }
 export type TerminalPtyFactory = (options: TerminalPtyOptions) => Pty | Promise<Pty>
@@ -1246,7 +1245,6 @@ class TerminalSession {
           env: terminalEnv(this.env),
           rows: this.rows,
           command,
-          reportDirectory: this.command === undefined,
           onData: (data, offset) =>
             this.handleOutput(data, offset === undefined ? undefined : offset + data.byteLength),
         }),

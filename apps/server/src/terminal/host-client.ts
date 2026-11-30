@@ -429,7 +429,6 @@ class HostConnection {
         env: definedEnv(options.env ?? process.env),
         cols: cols ?? 80,
         rows: rows ?? 24,
-        reportDirectory: options.reportDirectory,
       }),
       (reply) => this.adopt(reply, { onData }),
     )

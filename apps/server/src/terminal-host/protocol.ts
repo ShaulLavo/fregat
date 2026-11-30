@@ -135,7 +135,6 @@ export const clientControlSchema = v.variant('type', [
     env: v.record(v.string(), v.string()),
     cols: dimensionSchema,
     rows: dimensionSchema,
-    reportDirectory: v.optional(v.boolean()),
   }),
   v.object({
     type: v.literal('attach'),

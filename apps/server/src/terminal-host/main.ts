@@ -26,7 +26,6 @@ import {
 import { HostSession, type SessionSubscriber } from './session'
 import { processStart } from './identity'
 import { acquireHostLock } from './lock'
-import { shellLaunchWithDirectoryReports } from './shell-integration'
 import { readReleaseInfoSync, releaseFileFor } from '../web/release'
 import {
   flushObservability,
@@ -113,17 +112,14 @@ class TerminalHost {
     const [program, ...args] = control.command
     if (program === undefined)
       return { type: 'error', request: control.request, code: 'invalid', message: 'No command.' }
-    const launch = { command: [program, ...args] as const, env: control.env }
-    const shell = control.reportDirectory
-      ? shellLaunchWithDirectoryReports(launch, this.paths.directory)
-      : launch
     const previous = this.byKey.get(control.key)
     // Built first: a spawn that throws leaves the key's current shell running.
     const session = new HostSession({
       id: this.nextSession++,
       key: control.key,
-      ...shell,
+      command: [program, ...args],
       cwd: control.cwd,
+      env: control.env,
       cols: control.cols,
       rows: control.rows,
       onExit: (ended) => this.ended(ended),
