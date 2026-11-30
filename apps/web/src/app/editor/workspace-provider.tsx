@@ -4,7 +4,7 @@ import { EditorSpellingSettingsContext } from '@/features/editor/state/spelling-
 import { useSettingsActions } from '@/features/settings/hooks/use-settings-actions'
 import { DeferredSettingsPage } from '@/features/settings/components/deferred-page'
 import { useSettingsJsonDocument } from '@/features/settings/hooks/use-settings-json-document'
-import { SearchPane } from '@/features/workspace/components/search-pane'
+import { DeferredSearchPane } from './deferred-search-pane'
 import {
   EditorTabSurfacesContext,
   type SettingsTabSurfaceProps,
@@ -42,7 +42,7 @@ export function WorkspaceEditorProvider({
   )
 }
 
-const editorTabSurfaces = { Settings: SettingsTabSurface, Search: SearchPane }
+const editorTabSurfaces = { Settings: SettingsTabSurface, Search: DeferredSearchPane }
 
 function SettingsTabSurface(props: SettingsTabSurfaceProps) {
   useSettingsJsonDocument(props.tabId)

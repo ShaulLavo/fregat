@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
-import { dirname, resolve } from 'node:path'
+import { basename, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -13,8 +13,8 @@ const artifactDirectory = process.env.CHAT_PROOF_ARTIFACTS ?? '/work/tmp/platfor
 const phase = process.argv[2] ?? 'after'
 const baselineSourceDirectory = process.env.CHAT_PROOF_BASELINE_SOURCE
 const baselineModules = [
-  'src/features/chat/components/messages-timeline.tsx',
-  'src/features/chat/utils/timeline-scroll-anchoring.ts',
+  'src/features/chat/components/timeline/messages-timeline.tsx',
+  'src/features/chat/utils/timeline/timeline-scroll-anchoring.ts',
 ]
 await mkdir(artifactDirectory, { recursive: true })
 const browser = await chromium.launch({ channel: 'chromium', headless: true })
@@ -441,6 +441,7 @@ async function assertNarrowOutputReachable(page, live) {
 async function buildProof(outDir) {
   const appRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
   const entryId = resolve(appRoot, 'scripts/chat-scroll-proof-entry.mjs')
+  const loadedBaselineModules = new Set()
   await build({
     configFile: false,
     root: appRoot,
@@ -452,17 +453,12 @@ async function buildProof(outDir) {
       {
         name: 'chat-scroll-proof',
         async load(id) {
-          // NOT-PORTABLE: Missing external baseline inputs can make a baseline run use current code.
           if (!baselineSourceDirectory) return
-          if (id.endsWith('/src/features/chat/components/messages-timeline.tsx')) {
-            return readFile(resolve(baselineSourceDirectory, 'messages-timeline.tsx'), 'utf8')
-          }
-          if (id.endsWith('/src/features/chat/utils/timeline-scroll-anchoring.ts')) {
-            return readFile(
-              resolve(baselineSourceDirectory, 'timeline-scroll-anchoring.ts'),
-              'utf8',
-            )
-          }
+          const module = baselineModules.find((relative) => id.endsWith(`/${relative}`))
+          if (!module) return
+          const text = await readFile(resolve(baselineSourceDirectory, basename(module)), 'utf8')
+          loadedBaselineModules.add(module)
+          return text
         },
       },
     ],
@@ -478,6 +474,12 @@ async function buildProof(outDir) {
       rollupOptions: { input: entryId, output: { entryFileNames: 'proof.js' } },
     },
   })
+  if (baselineSourceDirectory)
+    assert.equal(
+      loadedBaselineModules.size,
+      baselineModules.length,
+      'The chat proof build did not load every baseline module',
+    )
   const assets = await import('node:fs/promises').then(({ readdir }) =>
     readdir(resolve(outDir, 'assets')),
   )
