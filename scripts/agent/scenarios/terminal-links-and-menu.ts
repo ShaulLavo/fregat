@@ -48,8 +48,10 @@ export const terminalLinksAndMenu: Scenario = {
       })
       await selectors.terminalInputGeneration(page).waitFor()
       await selectors.terminalLiveCanvas(page).click()
-      await page.keyboard.type('sh emit.sh')
-      await page.keyboard.press('Enter')
+      await runShellCommand(page, 'cd nested')
+      await runShellCommand(page, 'sh ../emit.sh')
+      await runShellCommand(page, 'cd ..')
+      await runShellCommand(page, "printf '%s%s\\n' PWD_MOVED_ AFTER_OUTPUT")
       await selectors.terminalDomRows(page).filter({ hasText: MARKER }).waitFor()
       await clickWrappedReference(page)
       await selectors.editorTab(page, path.join(fixture.path.slice(1), 'nested', FILE)).waitFor()
@@ -94,17 +96,12 @@ async function writeLinkFixture(fixture: string) {
     await mkdir(path.dirname(file), { recursive: true })
     await writeFile(file, `// ${contents}\nexport const source = '${contents}'\n`)
   }
-  await writeFile(
-    path.join(fixture, 'emit.sh'),
-    [
-      'cd nested || exit 1',
-      `printf '\\033]7;file://localhost%s\\007' "$PWD"`,
-      `printf '\\nAT %s\\n' '${REFERENCE}'`,
-      'cd .. || exit 1',
-      `printf '\\033]7;file://localhost%s\\007' "$PWD"`,
-      `printf '%s\\n' '${MARKER}'`,
-    ].join('\n'),
-  )
+  await writeFile(path.join(fixture, 'emit.sh'), `printf '\\nAT %s\\n' '${REFERENCE}'\n`)
+}
+
+async function runShellCommand(page: Page, command: string) {
+  await page.keyboard.type(command)
+  await page.keyboard.press('Enter')
 }
 
 async function clickWrappedReference(page: Page) {

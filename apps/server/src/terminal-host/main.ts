@@ -26,6 +26,7 @@ import {
 import { HostSession, type SessionSubscriber } from './session'
 import { processStart } from './identity'
 import { acquireHostLock } from './lock'
+import { shellCommandWithDirectoryReports } from './shell-integration'
 import { readReleaseInfoSync, releaseFileFor } from '../web/release'
 import {
   flushObservability,
@@ -117,7 +118,9 @@ class TerminalHost {
     const session = new HostSession({
       id: this.nextSession++,
       key: control.key,
-      command: [program, ...args],
+      command: control.reportDirectory
+        ? shellCommandWithDirectoryReports(program, args, this.paths.directory)
+        : [program, ...args],
       cwd: control.cwd,
       env: control.env,
       cols: control.cols,

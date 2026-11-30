@@ -36,6 +36,7 @@ export async function prepareProjectRegistration(
   const existing = Array.from(model.worktrees.values()).find(
     (worktree) => worktree.canonicalPath === canonicalPath && !worktree.retiredAt,
   )
+  const reuseManagedCheckout = existing?.checkout.kind === 'managed' ? true : undefined
   if (existing?.checkout.kind === 'managed') {
     const runner = await boundary.git.repositoryRunner(boundary.paths.toRealRelative(canonicalPath))
     await verifyManagedCheckoutEvidence(runner, {
@@ -74,6 +75,7 @@ export async function prepareProjectRegistration(
     createdAt: previous?.createdAt ?? at,
     updatedAt: at,
     intentFingerprint,
+    reuseManagedCheckout,
   }
 }
 

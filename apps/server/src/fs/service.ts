@@ -302,8 +302,8 @@ export class FileSystemService {
     )
   }
 
-  statLocal(input: Parameters<typeof localFilesystemPath>[1]) {
-    return this.stat(localFilesystemPath(this.paths, input))
+  async statLocal(input: Parameters<typeof localFilesystemPath>[1]) {
+    return this.stat(await localFilesystemPath(this.paths, input))
   }
 
   async openWorkspaceRoot(body: OpenWorkspaceRootBody) {
