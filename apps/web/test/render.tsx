@@ -1,3 +1,4 @@
+import { ProductUi } from '@/app/product-ui'
 import { AppProviders, createTestQueryClient, seedHtmlTheme } from './providers'
 import type { TestCommandRuntimeOptions } from './factories/command-runtime'
 import { paletteContentQueryOptions } from '@/features/command-palette/utils/content-query'
@@ -16,7 +17,7 @@ import { StrictMode, type ReactElement, type ReactNode } from 'react'
 import { FocusProvider } from '@/lib/focus/providers/provider'
 import type { FocusService } from '@/lib/focus/state/service'
 import { CommandBusProvider } from '@/keymap/providers/bus-provider'
-import { ActiveEnvironmentApplication } from '@/components/active-environment-application'
+import { ActiveEnvironmentApplication } from '@/app/active-environment-application'
 import { ApplicationRuntimeProvider } from '@/providers/application-runtime-provider'
 import type { ApplicationRuntime } from '@/state/application-runtime'
 import { NavigationProvider } from '@/providers/navigation-provider'
@@ -133,7 +134,9 @@ export function renderApplication(
           <EnvironmentConnectionsContext value={application.connections}>
             <FocusProvider>
               <CommandBusProvider binding={application.commandBinding}>
-                <ActiveEnvironmentApplication>{ui}</ActiveEnvironmentApplication>
+                <ActiveEnvironmentApplication>
+                  <ProductUi>{ui}</ProductUi>
+                </ActiveEnvironmentApplication>
               </CommandBusProvider>
             </FocusProvider>
           </EnvironmentConnectionsContext>

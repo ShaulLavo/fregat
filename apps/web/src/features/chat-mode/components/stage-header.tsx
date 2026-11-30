@@ -14,7 +14,7 @@ import {
   sessionStatusTextClass,
 } from '@/features/chat-mode/utils/attention-state'
 import { BranchActions } from '@/features/git/components/branch-actions'
-import { SessionRename } from '@/components/session-rename'
+import { SessionRename } from '@/features/chat-mode/components/session-rename'
 import { SessionActionsButton } from '@/components/session-actions-button'
 import { useChatModeSession } from '@/features/chat-mode/providers/session-context'
 import { useSessionRenaming } from '@/hooks/use-session-renaming'

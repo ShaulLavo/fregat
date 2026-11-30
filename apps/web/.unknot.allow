@@ -3,37 +3,12 @@
 # rules: field-leak forward-ref import-cycle import-cycle-edge long-file module-cycle module-cycle-edge prop-drilling shallow-module tangle wide-directory wide-injection
 long-file src/features/editor/state/workspace-document-service.ts
 long-file src/features/editor/state/workspace-edit-service.ts
-module-cycle src/components <-> src/components/pdf-viewer <-> src/features/address/state <-> src/features/address/utils <-> src/features/chat-mode/components <-> src/features/chat-mode/hooks <-> src/features/chat-mode/providers <-> src/features/chat-mode/state <-> src/features/chat/components <-> src/features/chat/hooks <-> src/features/chat/providers <-> src/features/command-palette/utils <-> src/features/editor/components <-> src/features/editor/hooks <-> src/features/editor/providers <-> src/features/editor/state <-> src/features/editor/utils <-> src/features/environments/components <-> src/features/environments/hooks <-> src/features/file-picker/components <-> src/features/file-picker/hooks <-> src/features/git/components <-> src/features/git/hooks <-> src/features/git/providers <-> src/features/logs/components <-> src/features/logs/hooks <-> src/features/logs/state <-> src/features/onboarding/components <-> src/features/onboarding/hooks <-> src/features/search/components <-> src/features/search/hooks <-> src/features/search/state <-> src/features/search/utils <-> src/features/server-update/hooks <-> src/features/settings/components <-> src/features/settings/hooks <-> src/features/settings/providers <-> src/features/settings/state <-> src/features/settings/utils <-> src/features/terminal/components <-> src/features/terminal/hooks <-> src/features/workbench/components <-> src/features/workbench/hooks <-> src/features/workbench/providers <-> src/features/workbench/state <-> src/features/workbench/utils <-> src/features/workspace/components <-> src/features/workspace/hooks <-> src/features/workspace/state <-> src/hooks <-> src/keymap <-> src/keymap/hooks <-> src/keymap/menus/components <-> src/keymap/menus/hooks <-> src/keymap/providers <-> src/keymap/state <-> src/lib/file-open-intent/hooks <-> src/lib/intent-prefetch/hooks <-> src/lib/markdown-mode/hooks <-> src/providers <-> src/state
+module-cycle src/components <-> src/components/pdf-viewer <-> src/features/address/state <-> src/features/address/utils <-> src/features/chat-mode/components <-> src/features/chat-mode/hooks <-> src/features/chat-mode/providers <-> src/features/chat-mode/state <-> src/features/chat/components <-> src/features/chat/hooks <-> src/features/chat/providers <-> src/features/command-palette/utils <-> src/features/editor/components <-> src/features/editor/hooks <-> src/features/editor/providers <-> src/features/editor/state <-> src/features/editor/utils <-> src/features/environments/components <-> src/features/environments/hooks <-> src/features/git/components <-> src/features/git/hooks <-> src/features/git/providers <-> src/features/logs/components <-> src/features/logs/hooks <-> src/features/logs/state <-> src/features/search/components <-> src/features/search/hooks <-> src/features/search/state <-> src/features/search/utils <-> src/features/settings/components <-> src/features/settings/hooks <-> src/features/settings/providers <-> src/features/settings/state <-> src/features/settings/utils <-> src/features/terminal/components <-> src/features/terminal/hooks <-> src/features/workbench/components <-> src/features/workbench/hooks <-> src/features/workbench/providers <-> src/features/workbench/state <-> src/features/workbench/utils <-> src/features/workspace/components <-> src/features/workspace/hooks <-> src/features/workspace/state <-> src/hooks <-> src/keymap <-> src/keymap/hooks <-> src/keymap/menus/components <-> src/keymap/menus/hooks <-> src/keymap/providers <-> src/keymap/state <-> src/lib/file-open-intent/hooks <-> src/lib/intent-prefetch/hooks <-> src/lib/markdown-mode/hooks <-> src/providers <-> src/state
 module-cycle src/features/chat/state <-> src/features/chat/transport <-> src/features/chat/utils
-module-cycle src/features/file-picker/state <-> src/features/file-picker/utils
-module-cycle-edge src/components -> src/features/chat-mode/components
-module-cycle-edge src/components -> src/features/chat-mode/hooks
-module-cycle-edge src/components -> src/features/chat-mode/state
-module-cycle-edge src/components -> src/features/chat/hooks
-module-cycle-edge src/components -> src/features/command-palette/utils
-module-cycle-edge src/components -> src/features/editor/components
-module-cycle-edge src/components -> src/features/editor/hooks
-module-cycle-edge src/components -> src/features/editor/providers
-module-cycle-edge src/components -> src/features/editor/state
-module-cycle-edge src/components -> src/features/environments/components
-module-cycle-edge src/components -> src/features/file-picker/components
-module-cycle-edge src/components -> src/features/file-picker/hooks
-module-cycle-edge src/components -> src/features/onboarding/components
-module-cycle-edge src/components -> src/features/server-update/hooks
-module-cycle-edge src/components -> src/features/settings/hooks
-module-cycle-edge src/components -> src/features/settings/providers
-module-cycle-edge src/components -> src/features/workbench/components
-module-cycle-edge src/components -> src/features/workbench/hooks
-module-cycle-edge src/components -> src/features/workbench/state
-module-cycle-edge src/components -> src/features/workbench/utils
-module-cycle-edge src/components -> src/features/workspace/components
-module-cycle-edge src/components -> src/features/workspace/hooks
 module-cycle-edge src/components -> src/hooks
 module-cycle-edge src/components -> src/keymap/hooks
 module-cycle-edge src/components -> src/keymap/menus/components
-module-cycle-edge src/components -> src/keymap/providers
 module-cycle-edge src/components -> src/lib/intent-prefetch/hooks
-module-cycle-edge src/components -> src/providers
 module-cycle-edge src/components/pdf-viewer -> src/hooks
 module-cycle-edge src/features/address/state -> src/features/address/utils
 module-cycle-edge src/features/address/state -> src/features/chat-mode/state
@@ -144,12 +119,6 @@ module-cycle-edge src/features/environments/components -> src/components
 module-cycle-edge src/features/environments/components -> src/features/environments/hooks
 module-cycle-edge src/features/environments/components -> src/hooks
 module-cycle-edge src/features/environments/hooks -> src/providers
-module-cycle-edge src/features/file-picker/components -> src/components
-module-cycle-edge src/features/file-picker/components -> src/features/file-picker/hooks
-module-cycle-edge src/features/file-picker/components -> src/hooks
-module-cycle-edge src/features/file-picker/hooks -> src/hooks
-module-cycle-edge src/features/file-picker/state -> src/features/file-picker/utils
-module-cycle-edge src/features/file-picker/utils -> src/features/file-picker/state
 module-cycle-edge src/features/git/components -> src/components
 module-cycle-edge src/features/git/components -> src/features/editor/components
 module-cycle-edge src/features/git/components -> src/features/editor/hooks
@@ -172,10 +141,6 @@ module-cycle-edge src/features/logs/components -> src/features/logs/state
 module-cycle-edge src/features/logs/components -> src/hooks
 module-cycle-edge src/features/logs/hooks -> src/features/logs/state
 module-cycle-edge src/features/logs/state -> src/hooks
-module-cycle-edge src/features/onboarding/components -> src/components
-module-cycle-edge src/features/onboarding/components -> src/features/onboarding/hooks
-module-cycle-edge src/features/onboarding/components -> src/hooks
-module-cycle-edge src/features/onboarding/hooks -> src/hooks
 module-cycle-edge src/features/search/components -> src/components
 module-cycle-edge src/features/search/components -> src/features/editor/state
 module-cycle-edge src/features/search/components -> src/features/editor/utils
@@ -195,7 +160,6 @@ module-cycle-edge src/features/search/hooks -> src/hooks
 module-cycle-edge src/features/search/state -> src/features/search/utils
 module-cycle-edge src/features/search/utils -> src/features/editor/utils
 module-cycle-edge src/features/search/utils -> src/features/search/state
-module-cycle-edge src/features/server-update/hooks -> src/hooks
 module-cycle-edge src/features/settings/components -> src/components
 module-cycle-edge src/features/settings/components -> src/features/editor/components
 module-cycle-edge src/features/settings/components -> src/features/editor/state
@@ -272,7 +236,6 @@ module-cycle-edge src/features/workspace/components -> src/features/chat-mode/co
 module-cycle-edge src/features/workspace/components -> src/features/editor/hooks
 module-cycle-edge src/features/workspace/components -> src/features/editor/state
 module-cycle-edge src/features/workspace/components -> src/features/git/hooks
-module-cycle-edge src/features/workspace/components -> src/features/git/providers
 module-cycle-edge src/features/workspace/components -> src/features/search/components
 module-cycle-edge src/features/workspace/components -> src/features/search/hooks
 module-cycle-edge src/features/workspace/components -> src/features/search/state
@@ -296,11 +259,6 @@ module-cycle-edge src/features/workspace/state -> src/features/editor/components
 module-cycle-edge src/features/workspace/state -> src/features/editor/state
 module-cycle-edge src/features/workspace/state -> src/features/search/state
 module-cycle-edge src/features/workspace/state -> src/features/workbench/utils
-module-cycle-edge src/hooks -> src/features/chat-mode/hooks
-module-cycle-edge src/hooks -> src/features/chat-mode/state
-module-cycle-edge src/hooks -> src/features/chat/hooks
-module-cycle-edge src/hooks -> src/features/settings/hooks
-module-cycle-edge src/hooks -> src/features/settings/providers
 module-cycle-edge src/hooks -> src/providers
 module-cycle-edge src/hooks -> src/state
 module-cycle-edge src/keymap -> src/features/chat-mode/state

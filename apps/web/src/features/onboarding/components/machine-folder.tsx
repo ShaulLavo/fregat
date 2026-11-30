@@ -1,7 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { useState } from 'react'
 
-import { DeferredFilePickerDialog } from '@/components/deferred-file-picker-dialog'
+import { FilePicker } from '@/components/file-picker'
 import { useConnectedMachines } from '@/hooks/use-connected-machines'
 import { useEnvironmentConnections } from '@/hooks/use-environment-connections'
 import { queryClientFor } from '@/lib/environments/state/query-clients'
@@ -50,7 +50,7 @@ export function MachineFolder({
   }
   return (
     <QueryClientProvider key={machine.environmentId} client={queryClientFor(machine.origin)}>
-      <DeferredFilePickerDialog
+      <FilePicker
         open
         value={null}
         onOpenChange={(open) => {

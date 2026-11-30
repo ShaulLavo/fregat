@@ -7,7 +7,7 @@ import { PushLoading } from '@/features/settings/components/push-loading'
 import { PushThisDevice } from '@/features/settings/components/push-this-device'
 import { usePushDevices } from '@/features/settings/hooks/use-push-devices'
 import { usePushThisDevice } from '@/features/settings/hooks/use-push-this-device'
-import type { SettingsProjection } from '@/features/settings/hooks/use-settings-projection'
+import type { SettingsProjection } from '@workspace/client-core/settings/projection'
 import { deviceUsesPushKey } from '@/features/settings/utils/push-browser'
 import { pushErrors } from '@/features/settings/utils/push-errors'
 

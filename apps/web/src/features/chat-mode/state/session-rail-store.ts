@@ -1,6 +1,6 @@
 import { useChatProjectionStore } from '@/features/chat/state/chat-projection-store'
 import type { ScopedStorage } from '@/lib/environments/state/scoped-storage'
-import type { EnvironmentId, ScopedSessionRef } from '@workspace/contracts'
+import type { EnvironmentId } from '@workspace/contracts'
 import { create } from 'zustand'
 
 import {
@@ -8,14 +8,6 @@ import {
   writePersistedRailCollapse,
 } from '@/features/chat-mode/utils/rail-collapse-storage'
 import type { SessionRailScope, SessionRailView } from '@workspace/client-core/chat/rail/model'
-
-/** Rename happens in several places, and only the one that was asked may swap for a field. */
-export type SessionRenameSurface = 'header' | 'rail' | 'sidebar'
-
-type SessionRenameTarget = {
-  readonly surface: SessionRenameSurface
-  readonly ref: ScopedSessionRef
-}
 
 const NO_PROJECT_IDS: readonly string[] = []
 
@@ -31,16 +23,13 @@ const NO_PROJECT_IDS: readonly string[] = []
 type SessionRailStore = {
   readonly collapsedProjectIds: readonly string[]
   readonly query: string
-  readonly renaming: SessionRenameTarget | null
   readonly scope: SessionRailScope
   readonly machineFilter: EnvironmentId | null
   readonly view: SessionRailView
-  readonly endRename: () => void
   readonly setQuery: (query: string) => void
   readonly setScope: (scope: SessionRailScope) => void
   readonly setMachineFilter: (machineFilter: EnvironmentId | null) => void
   readonly setView: (view: SessionRailView) => void
-  readonly startRename: (target: SessionRenameTarget) => void
   readonly toggleProjectCollapsed: (projectKeys: readonly string[]) => void
 }
 
@@ -73,16 +62,13 @@ export const useSessionRailStore = create<SessionRailStore>()((set) => ({
   // reload undoes the tidying they did on purpose. Scope, view and search text
   // stay in memory — those describe a moment, not a preference.
   collapsedProjectIds: NO_PROJECT_IDS,
-  endRename: () => set({ renaming: null }),
   query: '',
-  renaming: null,
   scope: null,
   machineFilter: null,
   setQuery: (query) => set({ query }),
   setScope: (scope) => set({ scope }),
   setMachineFilter: (machineFilter) => set({ machineFilter }),
   setView: (view) => set({ view }),
-  startRename: (renaming) => set({ renaming }),
   toggleProjectCollapsed: (projectKeys) =>
     set((state) => {
       const collapsedProjectIds = toggledProjectIds(state.collapsedProjectIds, projectKeys)

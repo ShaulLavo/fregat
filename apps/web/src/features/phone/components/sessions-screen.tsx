@@ -1,13 +1,21 @@
+import { useContext } from 'react'
 import { RenderErrorBoundary } from '@workspace/ui/patterns/render-error-boundary'
 
 import { SessionRail } from '@/features/chat-mode/components/session-rail'
 import { Header } from '@/features/phone/components/header'
 import { SettingsButton } from '@/features/phone/components/settings-button'
 import { preloadSession } from '@/features/phone/utils/preload-session'
-import { warmDeferredOverlays } from '@/components/utils/overlay-modules'
+import { PhoneShellSlotsContext } from '@/features/phone/providers/shell-slots-context'
 
 /** The phone's first screen: every session, the ones waiting on you first. */
 export function SessionsScreen() {
+  const warmOverlays = useContext(PhoneShellSlotsContext)?.warmOverlays
+
+  function warmAfterList() {
+    preloadSession()
+    warmOverlays?.()
+  }
+
   return (
     <section aria-label='Sessions' className='flex h-full min-h-0 flex-col'>
       <Header actions={<SettingsButton caller='phone-sessions' />} title='Sessions' />
@@ -18,10 +26,4 @@ export function SessionsScreen() {
       </div>
     </section>
   )
-}
-
-// After the list paints: the likely next screen first, then the closed dialogs its menus open.
-function warmAfterList() {
-  preloadSession()
-  warmDeferredOverlays()
 }

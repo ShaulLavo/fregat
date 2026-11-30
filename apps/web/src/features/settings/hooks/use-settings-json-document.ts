@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 
 import { useEditorDocumentState } from '@/features/editor/state/document-state'
-import { useSettingsDocument } from '@/features/settings/hooks/use-settings-document'
+import { useSettingsDocument } from '@/lib/settings-owner/hooks/use-settings-document'
 import { useSettingsScope } from '@/features/settings/state/scope-store'
 import { useSettingsView } from '@/features/settings/state/view-store'
 import type { TabContent, TabId } from '@/lib/documents/utils/types'

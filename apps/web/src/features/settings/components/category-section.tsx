@@ -6,7 +6,7 @@ import { PairingSection } from '@/features/settings/components/pairing-section'
 import { PushSection } from '@/features/settings/components/push-section'
 import { SettingRow } from '@/features/settings/components/setting-row'
 import { UsageSection } from '@/features/settings/components/usage-section'
-import type { SettingsProjection } from '@/features/settings/hooks/use-settings-projection'
+import type { SettingsProjection } from '@workspace/client-core/settings/projection'
 import { isUnderParent } from '@/features/settings/utils/form-categories'
 import { MCP_CATEGORY } from '@/features/settings/utils/mcp'
 

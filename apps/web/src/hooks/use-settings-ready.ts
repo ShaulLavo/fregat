@@ -1,4 +1,4 @@
-import { useSettingsProjection } from '@/features/settings/hooks/use-settings-projection'
+import { useSettingsProjection } from '@/lib/settings-owner/hooks/use-settings-projection'
 
 export function useSettingsReady() {
   return useSettingsProjection() !== undefined

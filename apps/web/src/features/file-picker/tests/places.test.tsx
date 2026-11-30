@@ -5,15 +5,15 @@ import { rm } from 'node:fs/promises'
 import { createObservedInProcessClient } from '../../../../test/client'
 import { createRequestGate } from '../../../../test/factories/request-gate'
 import { installTestClient } from '../../../../test/factories/client-binding'
-import { directoryQueryOptions } from '@/features/file-picker/utils/directory-query'
-import { DeferredFilePickerDialog } from '@/components/deferred-file-picker-dialog'
+import { directoryQueryOptions } from '@/features/file-picker/state/directory-query'
+import { FilePicker } from '@/components/file-picker'
 import { expect, test } from '../../../../test/fixtures'
 import { renderWithLoadedDialogs } from '../../../../test/render'
 
 test('the sidebar lists only the home folders that exist', async ({ client }) => {
   await client.fs['create-folder'].post({ path: 'Documents' })
   await renderWithLoadedDialogs(
-    <DeferredFilePickerDialog open value={null} onOpenChange={() => {}} onPick={() => {}} />,
+    <FilePicker open value={null} onOpenChange={() => {}} onPick={() => {}} />,
   )
 
   expect((await screen.findAllByRole('button', { name: 'Documents' })).length).toBeGreaterThan(0)
@@ -27,7 +27,7 @@ test('pinning the open folder adds it to Pinned, and a removed place comes back'
 }) => {
   await client.fs['create-folder'].post({ path: 'Documents' })
   await renderWithLoadedDialogs(
-    <DeferredFilePickerDialog open value={null} onOpenChange={() => {}} onPick={() => {}} />,
+    <FilePicker open value={null} onOpenChange={() => {}} onPick={() => {}} />,
   )
 
   fireEvent.click(await screen.findByRole('button', { name: 'Pin this folder' }))
@@ -60,7 +60,7 @@ test.for(['cancel', 'removed'] as const)(
     })
     const restore = installTestClient(createObservedInProcessClient(server, gate.beforeRequest))
     const rendered = await renderWithLoadedDialogs(
-      <DeferredFilePickerDialog open value={null} onOpenChange={() => {}} onPick={() => {}} />,
+      <FilePicker open value={null} onOpenChange={() => {}} onPick={() => {}} />,
     )
     try {
       const picker = await screen.findByRole('dialog', { name: 'Choose folder' })

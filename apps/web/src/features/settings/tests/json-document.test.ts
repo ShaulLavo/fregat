@@ -1,5 +1,6 @@
 import { getClient } from '@/lib/client'
-import { fetchSettings, saveSettingsText } from '@/features/settings/utils/api'
+import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
+import { saveSettingsText } from '@/features/settings/utils/api'
 import { expect, test } from '../../../../test/fixtures'
 
 test('the snapshot carries each layer bytes, so a JSON view needs no second fetch', async ({

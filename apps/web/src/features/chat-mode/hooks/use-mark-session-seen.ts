@@ -2,7 +2,7 @@ import { useEnvironmentId } from '@/lib/environments/hooks/use-environment-id'
 import type { SessionId } from '@workspace/contracts'
 import { useEffect } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { useSessionReadStore } from '@/features/chat-mode/state/session-read-store'
+import { useSessionReadStore } from '@/lib/session-history/state/read-store'
 import { chatModeMutationKeys } from '@/features/chat-mode/utils/mutation-keys'
 
 export function useMarkSessionSeen(sessionId: SessionId | null, visitedAt: string | null) {

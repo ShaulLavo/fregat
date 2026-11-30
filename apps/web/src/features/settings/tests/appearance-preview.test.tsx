@@ -10,7 +10,7 @@ import { renderWithProviders } from '../../../../test/render'
 import { useTheme } from '@/features/settings/hooks/use-theme'
 import { useSettingsIntentStore } from '@/features/settings/state/intent-store'
 import { resetSettingsIntentStore } from '@workspace/client-core/settings/intent-store'
-import { resetSettingsSnapshotAdmission } from '@/features/settings/state/snapshot-admission'
+import { resetSettingsSnapshotAdmission } from '@/lib/settings-owner/state/snapshot-admission'
 import { settingsKeys } from '@workspace/client-core/settings/query-keys'
 
 test('theme preview is transient and writes no settings intent', () => {

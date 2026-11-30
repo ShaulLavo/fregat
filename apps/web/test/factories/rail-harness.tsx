@@ -1,10 +1,11 @@
 import { createTestNavigation } from './navigation'
+import { useSessionRenameStore } from '@/lib/session-history/state/rename-store'
 import { detectPlatform } from '@shaulavo/hotkeys'
 import type { KeybindingPreset } from '@workspace/client-core/commands/metadata'
 import { defaultPlatformKeyBindings } from '@/keymap/default-bindings'
 import { Toaster } from '@workspace/ui/components/sonner'
 import { toast } from 'sonner'
-import { DeferredSessionDialogs } from '@/components/deferred-session-dialogs'
+import { DeferredSessionDialogs } from '@/features/chat-mode/components/deferred-session-dialogs'
 import { ChatPanelHeader } from '@/features/chat/components/chat-panel-header'
 import { useWorktreeManagerStore } from '@/features/chat-mode/state/worktree-manager-store'
 import { createEnvironmentEntry } from '@workspace/client-core/environments/utils/connection'
@@ -142,10 +143,10 @@ export async function createRailHarness(
   resetRailOrderIntents()
   resetSessionUndo()
   useSessionMultiSelectStore.getState().clear()
+  useSessionRenameStore.getState().endRename()
   useSessionRailStore.setState({
     collapsedProjectIds: [],
     query: '',
-    renaming: null,
     scope: null,
     machineFilter: null,
     view: 'active',

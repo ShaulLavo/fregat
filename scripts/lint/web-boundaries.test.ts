@@ -94,6 +94,37 @@ const probes: readonly Probe[] = [
       rules: [],
     },
     {
+      file: 'apps/web/src/components/feature.tsx',
+      source: "import { type Value, value } from '../features/beta/value'; export { value }",
+      rules: ['app-imports'],
+    },
+    {
+      file: 'apps/web/src/hooks/feature.ts',
+      source: "export type Value = import('@/features/beta/value').Value",
+      rules: ['app-imports'],
+      column: 21,
+    },
+    {
+      file: 'apps/web/src/features/alpha/compose.ts',
+      source: "import('../../app/shell')",
+      rules: ['app-imports'],
+    },
+    {
+      file: 'apps/web/src/keymap/compose.ts',
+      source: "export * from '@/app/shell'",
+      rules: ['app-imports'],
+    },
+    {
+      file: 'apps/web/src/app/shell.tsx',
+      source: "export { value } from '@/features/beta/value'",
+      rules: [],
+    },
+    {
+      file: 'apps/web/src/main.tsx',
+      source: "export * from '@/app/shell'",
+      rules: [],
+    },
+    {
       file: 'apps/web/src/lib/alias.ts',
       source: "import { value } from '@/features/example/value'; export { value }",
       rules: ['lib-imports'],

@@ -11,9 +11,10 @@ import {
   submitSettingsIntent,
 } from '@workspace/client-core/settings/intent-store'
 import { readLiveSettingsProjection } from '@/features/settings/state/live-projection'
-import { admitSettingsMutationResult } from '@/features/settings/state/snapshot-admission'
+import { admitSettingsMutationResult } from '@/lib/settings-owner/state/snapshot-admission'
 import { SettingsSyncService } from '@/features/settings/state/sync-service'
-import { fetchSettings, saveSettings } from '@/features/settings/utils/api'
+import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
+import { saveSettings } from '@/features/settings/utils/api'
 import { settingsKeys } from '@workspace/client-core/settings/query-keys'
 import { activeServerOrigin, getClient, setActiveServerOrigin, setClient } from '@/lib/client'
 import { registerEnvironmentQueryClient } from '@/lib/environments/state/query-clients'

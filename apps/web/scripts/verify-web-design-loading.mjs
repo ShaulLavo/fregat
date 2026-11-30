@@ -214,7 +214,8 @@ export async function verifyDesignLoading(options) {
             .locator('xpath=ancestor::*[contains(@class,"h-(--bar-height)")][1]'),
         ),
       ],
-      owner: 'components/file-picker-dialog.tsx:459,587,619; features/file-picker/list.tsx:195,295',
+      owner:
+        'features/file-picker/components/dialog.tsx:459,587,619; features/file-picker/list.tsx:195,295',
     },
     {
       name: 'model-picker',

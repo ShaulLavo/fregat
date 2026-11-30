@@ -1,11 +1,13 @@
 import { useHeldUntilReady } from '@/hooks/use-held-until-ready'
-import { useSessionReady } from '@/hooks/use-session-ready'
 import { useSessionRailItem } from '@/hooks/use-session-rail-item'
 import { EMPTY_ACTIVITIES } from '@/lib/empty-activities'
 import { useApplicationRuntime } from '@/hooks/use-application-runtime'
 import { confirmedEnvironmentOrigin } from '@/lib/environments/state/domain'
 import { useNavigation } from '@/hooks/use-navigation'
-import { useActiveChatProjection } from '@/features/chat/hooks/use-active-projection'
+import {
+  useActiveChatProjection,
+  useSessionReady,
+} from '@/features/chat/hooks/use-active-projection'
 import type { SessionId } from '@workspace/contracts'
 import { RenderErrorBoundary } from '@workspace/ui/patterns/render-error-boundary'
 

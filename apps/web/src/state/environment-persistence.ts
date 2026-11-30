@@ -4,7 +4,7 @@ import { hydrateChatInputDraftStoreFromStorage } from '@/features/chat/state/cha
 import { hydrateChatChangedFilesExpansionStoreFromStorage } from '@/features/chat/state/chat-changed-files-expansion-store'
 import { hydrateSessionDiffScopeStoreFromStorage } from '@/features/chat/state/session-diff-scope-store'
 import { initializePromptStashStore } from '@/features/chat/state/prompt-stash-store'
-import { hydrateSessionReadStore } from '@/features/chat-mode/state/session-read-store'
+import { hydrateSessionReadStore } from '@/lib/session-history/state/read-store'
 import { hydrateSessionRailCollapse } from '@/features/chat-mode/state/session-rail-store'
 import { initializeSessionSelectionStorage } from '@/features/chat-mode/state/session-selection-store'
 

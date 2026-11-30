@@ -9,7 +9,7 @@ import * as v from 'valibot'
 
 import { expect, test } from '../../../../test/fixtures'
 import { providerQueryKeys } from '@/lib/query-keys'
-import { useSettingsProjection } from '@/features/settings/hooks/use-settings-projection'
+import { useSettingsProjection } from '@/lib/settings-owner/hooks/use-settings-projection'
 import {
   superviseSettingsStream,
   useSettingsStream,
@@ -21,8 +21,9 @@ import {
 import {
   refreshConfirmedSettings,
   resetSettingsSnapshotAdmission,
-} from '@/features/settings/state/snapshot-admission'
-import { fetchSettings, saveSettings } from '@/features/settings/utils/api'
+} from '@/lib/settings-owner/state/snapshot-admission'
+import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
+import { saveSettings } from '@/features/settings/utils/api'
 import { settingsKeys } from '@workspace/client-core/settings/query-keys'
 import {
   SETTINGS_STREAM_MAX_FAILURES,

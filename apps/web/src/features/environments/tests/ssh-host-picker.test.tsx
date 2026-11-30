@@ -10,7 +10,7 @@ import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import { MachineForm } from '@/components/machine-form'
-import { fetchSettings } from '@/features/settings/utils/api'
+import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
 import { primaryQueryClient } from '@/lib/environments/state/query-clients'
 import { createFederationHarness } from '../../../../test/factories/federation'
 import { writeSshConfig } from '../../../../test/factories/ssh-config'

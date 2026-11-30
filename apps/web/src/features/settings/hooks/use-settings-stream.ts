@@ -10,7 +10,7 @@ import { useSettingsOwner } from '@/lib/settings-owner/hooks/use-settings-owner'
 import { clientForQueryClient, originForQueryClient } from '@/lib/environments/state/query-clients'
 import { environmentLogContext } from '@/lib/environments/state/log-context'
 import { log } from '@/lib/client-logging'
-import { settingsSnapshotAdmission } from '@/features/settings/state/snapshot-admission'
+import { settingsSnapshotAdmission } from '@/lib/settings-owner/state/snapshot-admission'
 import {
   dismissSettingsStreamStopped,
   notifySettingsStreamStopped,

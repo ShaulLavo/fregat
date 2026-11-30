@@ -4,7 +4,8 @@ import { DEFAULT_SETTING_VALUES } from '@workspace/contracts'
 
 import { recordClientLog } from '../../../../test/factories/client-log'
 import { expect, test } from '../../../../test/fixtures'
-import { fetchSettings, saveSettings, saveSettingsText } from '@/features/settings/utils/api'
+import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
+import { saveSettings, saveSettingsText } from '@/features/settings/utils/api'
 
 test('reads registry defaults from an untouched server', async ({ client }) => {
   expect(client).toBeDefined()

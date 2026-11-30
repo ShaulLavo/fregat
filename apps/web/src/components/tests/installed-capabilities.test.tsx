@@ -6,7 +6,7 @@ import {
   displayMode,
   runtimeCapabilities,
 } from '@/lib/platform/capabilities'
-import { systemColorMode } from '@/features/settings/state/system-color-mode'
+import { systemColorMode } from '@/lib/settings-owner/state/system-color-mode'
 import { launchAddress } from '@/components/utils/launch-address'
 
 const originalMatchMedia = window.matchMedia

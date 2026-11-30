@@ -2,9 +2,9 @@ import { filesystemPath } from '@/lib/documents/utils/identity'
 import { QueryClient } from '@tanstack/react-query'
 
 import { expect, test } from '../../../../../test/fixtures'
-import type { DirectoryLoadData } from '@/features/file-picker/utils/data-helpers'
+import type { DirectoryLoadData } from '@/features/file-picker/state/directory-query'
 import type { DirectoryFsEntry } from '@/features/file-picker/utils/model'
-import { writeStreamedDirectoryEntries } from '@/features/file-picker/utils/directory-query'
+import { writeStreamedDirectoryEntries } from '@/features/file-picker/state/directory-query'
 import type { FsEntry } from '@/lib/file-system-types'
 import { filePickerKeys } from '@/lib/query-keys'
 

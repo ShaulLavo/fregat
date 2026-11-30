@@ -1,6 +1,6 @@
 import { environmentIdSchema, scopedSessionKey } from '@workspace/contracts'
 import * as v from 'valibot'
-import { useSessionReadStore } from '@/features/chat-mode/state/session-read-store'
+import { useSessionReadStore } from '@/lib/session-history/state/read-store'
 import { TEST_ENVIRONMENT_ID, TEST_SESSION_ID } from '../../../../../test/factories/chat'
 import { expect, test } from '../../../../../test/fixtures'
 

@@ -7,7 +7,7 @@ import { expect, test } from '../../../../test/fixtures'
 import { createTestQueryClient } from '../../../../test/providers'
 import { recordClientLog } from '../../../../test/factories/client-log'
 import { superviseSettingsStream } from '@/features/settings/hooks/use-settings-stream'
-import { resetSettingsSnapshotAdmission } from '@/features/settings/state/snapshot-admission'
+import { resetSettingsSnapshotAdmission } from '@/lib/settings-owner/state/snapshot-admission'
 import {
   SETTINGS_STREAM_MAX_FAILURES,
   type SettingsStreamStop,

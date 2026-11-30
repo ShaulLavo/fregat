@@ -4,7 +4,7 @@ import { filePickerQueryKeys } from '@/features/file-picker/utils/query-keys'
 
 export const filePickerDialogQueryOptions = queryOptions({
   queryKey: filePickerQueryKeys.dialogModule,
-  queryFn: () => import('@/components/file-picker-dialog'),
+  queryFn: () => import('@/features/file-picker/components/dialog'),
   staleTime: 'static',
   structuralSharing: false,
   gcTime: Infinity,

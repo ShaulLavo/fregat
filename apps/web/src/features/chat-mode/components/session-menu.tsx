@@ -1,6 +1,6 @@
-import { useSessionMenu } from '@/features/chat-mode/hooks/use-session-menu'
+import { useSessionMenuBuilder } from '@/features/chat-mode/hooks/use-session-menu'
 import type { SessionRailItem } from '@workspace/client-core/chat/rail/model'
-import { MenuSurface } from '@/keymap/menus/components/surface'
+import { SessionMenuOutlet } from '@/components/session-slots'
 import type { MenuAnchor } from '@/keymap/menus/utils/virtual-anchor'
 
 export function SessionMenu({
@@ -14,17 +14,16 @@ export function SessionMenu({
   readonly returnFocusTo: () => HTMLElement | null
   readonly session: SessionRailItem
 }) {
-  const menu = useSessionMenu(session)
+  const buildMenu = useSessionMenuBuilder(session)
 
   return (
-    <MenuSurface
+    <SessionMenuOutlet
       anchor={anchor}
-      className='w-56'
-      menu={menu}
+      buildMenu={buildMenu}
       onOpenChange={onOpenChange}
-      open
       returnFocusTo={returnFocusTo}
-      surface='chat.session'
+      session={session}
+      surface='rail'
     />
   )
 }

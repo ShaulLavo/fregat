@@ -2,7 +2,7 @@ import '@workspace/ui/globals.css'
 import { cleanup, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, test } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
-import { FilePickerDialog } from '@/components/file-picker-dialog'
+import { FilePicker } from '@/components/file-picker'
 import type { FsEntry } from '@/lib/file-system-types'
 import { renderWithProviders } from '../../../../test/render'
 
@@ -10,7 +10,7 @@ afterEach(cleanup)
 
 function choose(limit: number, picks: Array<readonly string[]>) {
   return (
-    <FilePickerDialog
+    <FilePicker
       files={{
         limit,
         startPath: 'picker/attach',

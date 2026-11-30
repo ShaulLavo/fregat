@@ -8,7 +8,7 @@ import {
   settledSessionTimestamp,
 } from '@workspace/client-core/chat/rail/session-order'
 
-import { useSessionReadStore } from '@/features/chat-mode/state/session-read-store'
+import { useSessionReadStore } from '@/lib/session-history/state/read-store'
 import { useSettingValue } from '@/hooks/use-setting-value'
 
 /**

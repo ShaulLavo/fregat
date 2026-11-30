@@ -7,7 +7,7 @@ import {
   useChatProjectionStore,
   selectChatProjectionSlice,
 } from '@/features/chat/state/chat-projection-store'
-import { useSessionReadStore } from '@/features/chat-mode/state/session-read-store'
+import { useSessionReadStore } from '@/lib/session-history/state/read-store'
 
 export function useSessionWake(ref: ScopedSessionRef) {
   const nowMs = useCoarseNow()

@@ -1,4 +1,4 @@
-import { ChatDraftRail } from '@/components/chat-draft-rail'
+import { RecoverableDrafts } from '@/components/session-slots'
 import { SessionMenu } from '@/features/chat-mode/components/session-menu'
 import { ProjectMenu } from '@/features/chat-mode/components/project-menu'
 import { useListContextMenu } from '@/keymap/menus/hooks/use-list-context-menu'
@@ -54,7 +54,7 @@ import {
   useSessionMultiSelectStore,
 } from '@/features/chat-mode/state/session-multi-select-store'
 import { useSessionRailStore } from '@/features/chat-mode/state/session-rail-store'
-import { useSessionReadStore } from '@/features/chat-mode/state/session-read-store'
+import { useSessionReadStore } from '@/lib/session-history/state/read-store'
 import { useSessionSearchStore } from '@/features/chat-mode/state/session-search-store'
 import { sessionRailModel } from '@workspace/client-core/chat/rail/model'
 import { Button } from '@workspace/ui/components/button'
@@ -394,7 +394,7 @@ export function SessionRail({
         </InputGroup>
       </div>
       <MachineConnectionRows />
-      <ChatDraftRail
+      <RecoverableDrafts
         projects={model.projects}
         scope={scope}
         machineFilter={machineFilter}

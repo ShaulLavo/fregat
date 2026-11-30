@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import type { FsEntry } from '@/lib/file-system-types'
-import { directoryQueryOptions } from '@/features/file-picker/utils/directory-query'
+import { directoryQueryOptions } from '@/features/file-picker/state/directory-query'
 
 /** The folder to show: the previous one stays up until the next one's listing has loaded. */
 export function usePreviewReady(entry: FsEntry | null, showHidden: boolean) {

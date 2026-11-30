@@ -1,7 +1,7 @@
 import { QueryClient, QueryObserver } from '@tanstack/react-query'
 import { createError } from 'evlog'
 
-import type { DirectoryLoadData } from '@/features/file-picker/utils/data-helpers'
+import type { DirectoryLoadData } from '@/features/file-picker/state/directory-query'
 import {
   directoryLoadState,
   entriesLoadState,

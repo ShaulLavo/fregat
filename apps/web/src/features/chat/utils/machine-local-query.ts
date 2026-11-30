@@ -16,7 +16,8 @@ export function machineLocalOptions(queryClient: QueryClient) {
     retry: false,
     staleTime: LOCALITY_STALE_MS,
     queryFn: async () => {
-      const { nativePickerCapabilitiesOptions } = await import('@/components/utils/native-picker')
+      const { nativePickerCapabilitiesOptions } =
+        await import('@/lib/platform/native-picker-capabilities')
       const capabilities = await queryClient.query(
         nativePickerCapabilitiesOptions(clientForQueryClient(queryClient)),
       )

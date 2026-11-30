@@ -2,7 +2,7 @@ import { Spinner } from '@workspace/ui/components/spinner'
 
 import { ProjectTitleModelRow } from '@/features/settings/components/project-title-model-row'
 import { ProjectSettingRow } from '@/features/settings/components/project-setting-row'
-import { useSettingsProjection } from '@/features/settings/hooks/use-settings-projection'
+import { useSettingsProjection } from '@/lib/settings-owner/hooks/use-settings-projection'
 import { PROJECT_SETTING_ROWS } from '@/features/settings/utils/project-settings'
 
 /** The project's overrides as the owning machine's settings resolve them. */

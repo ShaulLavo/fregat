@@ -13,7 +13,7 @@ import {
 } from '@/features/file-picker/utils/rows'
 import { ChoiceMark } from '@/features/file-picker/components/choice-mark'
 import { EntryIcon } from '@/features/file-picker/components/entry-icon'
-import { DIRECTORY_QUERY_STALE_MS } from '@/features/file-picker/utils/directory-query'
+import { DIRECTORY_QUERY_STALE_MS } from '@/features/file-picker/state/directory-query'
 import { INTENT_PREFETCH_HIT_SLOP_PX } from '@/lib/intent-prefetch-options'
 import { FILE_PICKER_INTENT_PREFIX } from '@/features/file-picker/utils/intent'
 

@@ -6,7 +6,8 @@ import { SettingsPage } from '@/features/settings/components/page'
 import { selectSettingsScope, settingsScope } from '@/features/settings/state/scope-store'
 import { selectSettingsView, settingsView } from '@/features/settings/state/view-store'
 import { selectSettingsSearch } from '@/features/settings/state/search-store'
-import { fetchSettings, saveSettings } from '@/features/settings/utils/api'
+import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
+import { saveSettings } from '@/features/settings/utils/api'
 import {
   documentKey,
   filesystemPath,
