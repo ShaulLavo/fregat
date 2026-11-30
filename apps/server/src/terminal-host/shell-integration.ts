@@ -1,23 +1,53 @@
-import { openSync, closeSync, writeFileSync, renameSync, rmSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { writeFileSync, renameSync, rmSync } from 'node:fs'
 import path from 'node:path'
 
-const BASH_STARTUP = String.raw`
+const POSIX_REPORTER = String.raw`
+__fregat_report_directory() (
+  command_status=$?
+  LC_ALL=C
+  remaining=$PWD
+  escaped=''
+  while [ -n "$remaining" ]; do
+    rest=\${remaining#?}
+    byte=\${remaining%"$rest"}
+    remaining=$rest
+    case "$byte" in
+      [a-zA-Z0-9._~/-]) escaped=$escaped$byte ;;
+      *) escaped=$escaped$(command printf '%%%02X' "'$byte") ;;
+    esac
+  done
+  command printf '\033]7;file://%s\007' "$escaped" > /dev/tty
+  exit "$command_status"
+)
+`.replaceAll('\\${', '${')
+
+const POSIX_DIRECTORY_CHANGE = String.raw`
+cd() {
+  command cd "$@" || return
+  __fregat_report_directory
+}
+`
+
+const BASH_STARTUP =
+  POSIX_REPORTER +
+  String.raw`
 if [[ -r ~/.bashrc ]]; then
   . ~/.bashrc
 fi
+if [[ -n $(builtin trap -p DEBUG) ]] || shopt -q extdebug; then
+  return
+fi
 
-__fregat_report_directory() {
-  local status=$? LC_ALL=C directory=$PWD escaped='' byte index
-  for ((index=0; index<\${#directory}; index++)); do
-    byte=\${directory:index:1}
-    case $byte in
-      [a-zA-Z0-9._~/-]) escaped+=$byte ;;
-      *) builtin printf -v byte '%%%02X' "'$byte"; escaped+=$byte ;;
-    esac
-  done
-  builtin printf '\e]7;file://%s%s\a' "\${HOSTNAME}" "$escaped"
-  return "$status"
+__fregat_reported_directory=$PWD
+__fregat_observe_directory() {
+  if [[ "$PWD" != "$__fregat_reported_directory" ]]; then
+    __fregat_reported_directory=$PWD
+    __fregat_report_directory
+  fi
+  return 0
 }
+builtin trap '__fregat_observe_directory' DEBUG
 
 if [[ $(builtin declare -p PROMPT_COMMAND 2>/dev/null) == 'declare -a '* ]]; then
   PROMPT_COMMAND=(__fregat_report_directory "\${PROMPT_COMMAND[@]}")
@@ -26,25 +56,95 @@ else
 fi
 `.replaceAll('\\${', '${')
 
-export function shellCommandWithDirectoryReports(
-  program: string,
-  args: readonly string[],
-  directory: string,
-): readonly [string, ...string[]] {
-  if (path.basename(program) !== 'bash' || args.length > 0) return [program, ...args]
-  const startup = path.join(directory, 'bashrc')
-  installBashStartup(startup)
-  return [program, '--rcfile', startup]
+const SH_STARTUP =
+  POSIX_REPORTER +
+  POSIX_DIRECTORY_CHANGE +
+  String.raw`
+if [ "\${_FREGAT_ORIGINAL_ENV+x}" ]; then
+  export ENV=$_FREGAT_ORIGINAL_ENV
+  unset _FREGAT_ORIGINAL_ENV
+  if [ -r "$ENV" ]; then . "$ENV"; fi
+else
+  unset ENV
+fi
+__fregat_report_directory
+`.replaceAll('\\${', '${')
+
+const ZSH_STARTUP =
+  POSIX_REPORTER +
+  String.raw`
+if [ "\${_FREGAT_ORIGINAL_ZDOTDIR+x}" ]; then
+  export ZDOTDIR=$_FREGAT_ORIGINAL_ZDOTDIR
+  unset _FREGAT_ORIGINAL_ZDOTDIR
+else
+  unset ZDOTDIR
+fi
+if [ -r "\${ZDOTDIR-$HOME}/.zshenv" ]; then . "\${ZDOTDIR-$HOME}/.zshenv"; fi
+if [[ -o interactive ]]; then
+  __fregat_zsh_report_directory() {
+    __fregat_report_directory
+    return 0
+  }
+  chpwd_functions+=(__fregat_zsh_report_directory)
+  precmd_functions+=(__fregat_zsh_report_directory)
+fi
+`.replaceAll('\\${', '${')
+
+const FISH_STARTUP = String.raw`
+function __fregat_report_directory --on-variable PWD --on-event fish_prompt
+  set -l escaped (string escape --style=url -- "$PWD" | string replace -ai '%2F' '/')
+  printf '\033]7;file://%s\007' "$escaped" > /dev/tty
+end
+__fregat_report_directory
+`
+
+type ShellLaunch = {
+  readonly command: readonly [string, ...string[]]
+  readonly env: Readonly<Record<string, string>>
 }
 
-function installBashStartup(startup: string) {
-  const pending = `${startup}.${process.pid}`
-  const descriptor = openSync(pending, 'wx', 0o600)
+export function shellLaunchWithDirectoryReports(
+  launch: ShellLaunch,
+  directory: string,
+): ShellLaunch {
+  const [program, ...args] = launch.command
+  if (args.length > 0) return launch
+  switch (path.basename(program)) {
+    case 'bash': {
+      const startup = path.join(directory, 'bashrc')
+      installStartup(startup, BASH_STARTUP)
+      return { ...launch, command: [program, '--rcfile', startup] }
+    }
+    case 'sh':
+    case 'dash': {
+      const startup = path.join(directory, 'shrc')
+      installStartup(startup, SH_STARTUP)
+      return { ...launch, env: startupEnvironment(launch.env, 'ENV', startup) }
+    }
+    case 'zsh':
+      installStartup(path.join(directory, '.zshenv'), ZSH_STARTUP)
+      return { ...launch, env: startupEnvironment(launch.env, 'ZDOTDIR', directory) }
+    case 'fish':
+      return { ...launch, command: [program, '--init-command', FISH_STARTUP] }
+    default:
+      return launch
+  }
+}
+
+function startupEnvironment(env: ShellLaunch['env'], name: 'ENV' | 'ZDOTDIR', value: string) {
+  const original = `_FREGAT_ORIGINAL_${name}`
+  const configured = { ...env, [name]: value }
+  delete configured[original]
+  if (env[name] !== undefined) configured[original] = env[name]
+  return configured
+}
+
+function installStartup(startup: string, contents: string) {
+  const pending = `${startup}.${randomUUID()}`
   try {
-    writeFileSync(descriptor, BASH_STARTUP)
+    writeFileSync(pending, contents, { flag: 'wx', mode: 0o600 })
     renameSync(pending, startup)
   } finally {
-    closeSync(descriptor)
     rmSync(pending, { force: true })
   }
 }

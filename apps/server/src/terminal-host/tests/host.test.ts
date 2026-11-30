@@ -11,6 +11,7 @@ import {
 import net from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { afterEach, expect, it, onTestFinished } from 'vitest'
 
 import { createTestTerminalHost } from './fixture'
@@ -101,6 +102,46 @@ it('sends both redraw dimensions to a foreground program across a server detach'
   })
   await expect.poll(() => replay).toBe('\x1b[48;31;93;0;0t\x1b[48;31;92;0;0t')
 })
+
+for (const shell of ['bash', 'sh', 'dash', 'zsh', 'fish']) {
+  const program = Bun.which(shell)
+  it.skipIf(program === null)(
+    `${shell} reports a directory change before compound output`,
+    async () => {
+      if (!program) return
+      const host = await testHost()
+      const nestedName = 'résumé #'
+      const nestedPath = path.join(host.stateRoot, nestedName)
+      mkdirSync(nestedPath)
+      if (shell === 'bash') {
+        writeFileSync(
+          path.join(host.stateRoot, '.bashrc'),
+          `alias cd='navigate'
+navigate() { builtin cd "$@"; }
+`,
+        )
+      }
+      let output = ''
+      const pty = await host.client.spawn({
+        key: 'report-directory',
+        command: [program],
+        cwd: host.stateRoot,
+        env: { HOME: host.stateRoot, PATH: process.env.PATH, TERM: 'dumb' },
+        onData: (bytes) => {
+          output += Buffer.from(bytes).toString()
+        },
+        reportDirectory: true,
+      })
+      const report = (directory: string) => `\x1b]7;${pathToFileURL(directory).href}\x07`
+      await expect.poll(() => output).toContain(report(host.stateRoot))
+      pty.write(`cd '${nestedName}' && printf '%s%s\\n' 'src/target' '.ts:2'\n`)
+      await expect.poll(() => output).toContain('src/target.ts:2')
+      const link = output.indexOf('src/target.ts:2')
+      const directoryReport = output.lastIndexOf('\x1b]7;', link)
+      expect(output.slice(directoryReport, link)).toContain(report(nestedPath))
+    },
+  )
+}
 
 it('reports one gap when the ring dropped output while no client was attached', async () => {
   const host = await testHost()
