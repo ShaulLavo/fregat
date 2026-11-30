@@ -7,13 +7,13 @@ import {
   providerModelOptions,
   type ProviderModelOption,
 } from '@workspace/client-core/chat/providers/models'
-import { ChatModelPickerProvider } from '@/features/chat/components/model-picker-provider'
-import { useModelPicker } from '../../hooks/use-model-picker'
+import { ChatModelPickerProvider } from '@/features/chat/components/providers/model-picker-provider'
+import { useModelPicker } from '../../hooks/providers/use-model-picker'
 import {
   resetChatInputDraftStore,
   useChatInputDraftStore,
 } from '../../state/chat-input-draft-store'
-import { providerListQueryOptions } from '@/lib/provider-query'
+import { providerListQueryOptions } from '@/lib/chat-session/provider-query'
 import {
   providerModel,
   providerSnapshot,

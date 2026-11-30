@@ -1,7 +1,7 @@
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { EditorStateProvider } from '@/features/editor/providers/state-provider'
-import { checkpointIntentOptions } from '@/lib/checkpoint-intent'
+import { checkpointIntentOptions } from '@/lib/comparisons/checkpoint-intent'
 import {
   registerEnvironmentQueryClient,
   originForQueryClient,

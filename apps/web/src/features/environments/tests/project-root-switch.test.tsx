@@ -11,10 +11,15 @@ import { useEditorWorkspaceState } from '@/lib/workbench-layout/workspace-store'
 import { useValidateRootFolder } from '@/features/workspace/hooks/use-validate-root-folder'
 import { useActiveProjectStore } from '@/features/workspace/state/active-project'
 import { readWorkspaceCache, writeRootFolderCache } from '@/features/workspace/state/cache'
-import { activeServerOrigin, getClient, setActiveServerOrigin, setClient } from '@/lib/client'
+import {
+  activeServerOrigin,
+  getClient,
+  setActiveServerOrigin,
+  setClient,
+} from '@/lib/environments/client'
 import { originForQueryClient, queryClientFor } from '@/lib/environments/state/query-clients'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
-import { createFolderPath } from '@/lib/file-server'
+import { useEnvironmentsStore } from '@/lib/environments/store'
+import { createFolderPath } from '@/lib/files/file-server'
 import { createApplicationRuntime } from '@/state/application-runtime'
 
 import { createInProcessClient } from '../../../../test/client'

@@ -1,5 +1,5 @@
 import type { EnvironmentId, OrchestrationWorktreeShell, ProjectId } from '@workspace/contracts'
-import type { ChatSelection } from '@/lib/chat-selection'
+import type { ChatSelection } from '@/lib/chat-session/chat-selection'
 
 export function activeWorktree({
   environmentId,

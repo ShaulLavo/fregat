@@ -1,9 +1,9 @@
 import type { OrchestrationWorktreeShell, WorktreeId } from '@workspace/contracts'
-import type { WorktreeIdsByRootPath } from '@/lib/workspace-location'
-import type { WorkspaceRootFolder } from '@/lib/file-system-types'
+import type { WorktreeIdsByRootPath } from '@/lib/files/workspace-location'
+import type { WorkspaceRootFolder } from '@/lib/files/file-system-types'
 import type { ChatModePanels } from '@/lib/workbench-layout/chat-panels'
 import type { WorkbenchLayout } from '@/lib/workbench-layout/layout'
-import type { WorkspaceUiMode } from '@/lib/ui-mode'
+import type { WorkspaceUiMode } from '@/lib/application/ui-mode'
 import {
   activeEditorContentForWorkbenchPanels,
   editorOpenContentsForWorkbenchPanels,
@@ -12,7 +12,7 @@ import {
 } from '@/lib/workbench-layout/panels'
 import type { CachedWorkspaceSlice } from '@/lib/workbench-layout/workspace'
 import { emptyWorkspaceSlice } from '@/lib/workbench-layout/workspace'
-import { createStoreContext } from '@/lib/store-context'
+import { createStoreContext } from '@/lib/utils/store-context'
 import { sameTabContent, tabContentKey } from '@/lib/documents/utils/tabs'
 import type {
   EditorViewScrollPosition,

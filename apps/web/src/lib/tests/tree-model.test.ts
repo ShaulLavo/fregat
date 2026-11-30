@@ -1,7 +1,7 @@
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { describe } from 'vitest'
 import { expect, test as it } from '../../../test/fixtures'
-import type { TreeEntry, TreeResult } from '@/lib/file-system-types'
+import type { TreeEntry, TreeResult } from '@/lib/files/file-system-types'
 import {
   moveTreeModelPaths,
   patchTreeEntryMetadata,
@@ -9,7 +9,7 @@ import {
   shouldLoadDirectory,
   treeModel,
   treeModelWithDirectoryLoads,
-} from '@/lib/tree-model'
+} from '@/lib/files/tree-model'
 
 describe('treeModelWithDirectoryLoads', () => {
   it('treats symlink directory targets as loadable directory paths', () => {

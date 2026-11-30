@@ -26,7 +26,7 @@ import {
   type PaneHost,
   type PaneHostKind,
   type PaneHostView,
-} from '@/providers/pane-host-context'
+} from '@/lib/workbench-layout/pane-host-context'
 
 /**
  * Names the container its children render in. A layout mounts one around its

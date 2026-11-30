@@ -2,7 +2,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { editorDocumentToken, type Address } from '@workspace/client-core/address/grammar'
 import { contentForDocumentToken } from '@/features/address/utils/document-token'
 import { matchesHistoricalTarget } from '@/lib/documents/utils/comparisons'
-import { commitDetailsQueryOptions } from '@/lib/git-commit-details-query'
+import { commitDetailsQueryOptions } from '@/lib/comparisons/git-commit-details-query'
 
 export async function admitHistoricalAddress(
   queries: QueryClient,

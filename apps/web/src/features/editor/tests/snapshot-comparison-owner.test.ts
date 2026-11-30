@@ -2,9 +2,9 @@ import { expect, test } from '../../../../test/fixtures'
 import { createSnapshotComparisonFixture } from '../../../../test/factories/snapshot-comparison'
 import { createTestQueryClient } from '../../../../test/providers'
 import { testScopedStorage } from '../../../../test/factories/scoped-storage'
-import { createEditorDocumentStore } from '@/features/editor/state/document-state'
-import { createSnapshotComparisonOwner } from '@/features/editor/state/snapshot-comparison-owner'
-import { snapshotComparisonQueryOptions } from '@/lib/snapshot-comparison-query'
+import { createEditorDocumentStore } from '@/features/editor/state/document/document-state'
+import { createSnapshotComparisonOwner } from '@/features/editor/state/document/snapshot-comparison-owner'
+import { snapshotComparisonQueryOptions } from '@/lib/comparisons/snapshot-comparison-query'
 import { tabId } from '@/lib/documents/utils/identity'
 
 test('adopts cached sources synchronously before tab publication and shares them across two views', async ({

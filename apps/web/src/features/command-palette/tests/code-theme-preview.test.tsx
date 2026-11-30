@@ -1,4 +1,4 @@
-import { getClient } from '@/lib/client'
+import { getClient } from '@/lib/environments/client'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { assert } from 'vitest'
@@ -11,7 +11,7 @@ import { TestEditorStateProvider } from '../../../../test/factories/editor-state
 import { CommandPalette } from '@/features/command-palette/components/dialog'
 import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
 import { settingsKeys } from '@workspace/client-core/settings/query-keys'
-import { loadCodeThemePreview } from '@/lib/code-theme/state/preview'
+import { loadCodeThemePreview } from '@/lib/appearance/code-theme/state/preview'
 import { colorThemeIdFromItemValue } from '@/features/command-palette/utils/query'
 
 test('code theme sample follows highlighted rows and labels a retained sample after an empty search', async ({

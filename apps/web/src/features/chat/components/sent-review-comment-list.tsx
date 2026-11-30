@@ -2,8 +2,8 @@ import { ArrowSquareOutIcon } from '@phosphor-icons/react'
 import { Button } from '@workspace/ui/components/button'
 import type { SessionId } from '@workspace/contracts'
 
-import { useOpenReviewSource } from '@/features/chat/hooks/use-open-review-source'
-import { reviewCommentLabel } from '@/lib/review-draft/utils/label'
+import { useOpenReviewSource } from '@/features/chat/hooks/timeline/use-open-review-source'
+import { reviewCommentLabel } from '@/lib/chat-session/review-draft/utils/label'
 import type { SentReviewComment } from '@workspace/client-core/chat/review-comments'
 
 /** Chips for a message's review comments; each opens the source it quoted. */

@@ -5,8 +5,8 @@ import { EDITOR_SPELLCHECK_FEATURE } from '@singapore-editor/spellcheck'
 import { useQuery } from '@tanstack/react-query'
 
 import { useEditorWorkspaceState } from '@/lib/workbench-layout/workspace-store'
-import { spellingMenuSection } from '@/features/editor/utils/spelling-menu'
-import { spellingSuggestionsQueryOptions } from '@/features/editor/utils/spelling-query'
+import { spellingMenuSection } from '@/features/editor/utils/language/spelling-menu'
+import { spellingSuggestionsQueryOptions } from '@/features/editor/utils/language/spelling-query'
 import { editorTextMenu } from '@/features/editor/utils/text-menu'
 
 /**

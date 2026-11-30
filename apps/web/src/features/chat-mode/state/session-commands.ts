@@ -1,4 +1,4 @@
-import { readSettingsMirror } from '@/lib/settings-boot-mirror'
+import { readSettingsMirror } from '@/lib/application/settings-boot-mirror'
 import {
   scopedSessionKey,
   type ProjectId,
@@ -25,7 +25,7 @@ import { sessionRailModel, type SessionRailItem } from '@workspace/client-core/c
 import { useActiveProjectStore } from '@/features/workspace/state/active-project'
 import { activeEnvironmentId } from '@/lib/environments/state/domain'
 import type { ChatNavigation } from '@/lib/navigation/chat'
-import { isPhoneShell } from '@/lib/shell/state/store'
+import { isPhoneShell } from '@/lib/platform/shell/state/store'
 export type SessionTraversalDirection = 'next' | 'previous'
 export type SessionOpenOptions = {
   readonly baseWorktree?: ScopedWorktreeRef

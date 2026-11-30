@@ -1,15 +1,15 @@
-import { environmentLogContext } from '@/lib/environments/state/log-context'
-import { serverEndpoint } from '@/lib/client'
-import { simulateLatency } from '@/lib/simulated-latency'
+import { environmentLogContext } from '@/lib/environments/log-context'
+import { serverEndpoint } from '@/lib/environments/client'
+import { simulateLatency } from '@/lib/environments/simulated-latency'
 import {
   OrchestrationRpcClient,
   type OrchestrationRpcClientOptions,
 } from '@workspace/client-core/transport/orchestration-rpc-client'
 
-import { observeClientOperation } from '@/lib/client-logging'
-import { readSettingsMirror } from '@/lib/settings-boot-mirror'
-import { clientInstanceId, instanceQueryParam } from '@/lib/instance-id'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { observeClientOperation } from '@/lib/client-logging/client-logging'
+import { readSettingsMirror } from '@/lib/application/settings-boot-mirror'
+import { clientInstanceId, instanceQueryParam } from '@/lib/environments/instance-id'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import { createRpcEventScope } from '@/lib/chat-session/transport/rpc-event-scope'
 import { windowPresence } from '@/lib/chat-session/transport/window-presence'
 

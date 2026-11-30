@@ -1,7 +1,7 @@
 import { describe } from 'vitest'
 import { expect, test as it } from '../../../../../test/fixtures'
 
-import { commandProgramName } from '@/features/chat/utils/command-label'
+import { commandProgramName } from '@/features/chat/utils/composer/command-label'
 
 describe('commandProgramName', () => {
   it.each([

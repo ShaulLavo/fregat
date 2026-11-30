@@ -70,7 +70,7 @@ destination before the fallible transfer in [rename.ts](../apps/server/src/fs/re
 [copy.ts](../apps/server/src/fs/copy.ts).
 [workspace-edit.ts](../apps/server/src/fs/workspace-edit.ts) excludes competing Fregat mutations,
 but it does not restore destination bytes after an I/O failure. The
-[web wrappers](../apps/web/src/lib/file-server.ts) omit overwrite, and the
+[web wrappers](../apps/web/src/lib/files/file-server.ts) omit overwrite, and the
 [TUI tree actions](../apps/tui/src/tree/state/tree.ts) send false. This source finding does not
 establish an ordinary tree-action incident.
 

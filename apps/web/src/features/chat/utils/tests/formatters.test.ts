@@ -3,7 +3,7 @@ import {
   formatChatDateLabel,
   formatChatTimestamp,
   formatWakeTime,
-} from '@/features/chat/utils/formatters'
+} from '@/features/chat/utils/markdown/formatters'
 import { expect, test } from '../../../../../test/fixtures'
 
 const NOW_ISO = '2026-06-12T10:00:00.000Z'

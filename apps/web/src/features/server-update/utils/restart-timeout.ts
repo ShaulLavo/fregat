@@ -1,4 +1,4 @@
-import { readSettingsMirror } from '@/lib/settings-boot-mirror'
+import { readSettingsMirror } from '@/lib/application/settings-boot-mirror'
 
 export function updateRestartTimeoutMs(
   activationSeconds = readSettingsMirror()['server.activationTimeoutSeconds'],

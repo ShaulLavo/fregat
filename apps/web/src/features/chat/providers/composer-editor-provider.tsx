@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
 
-import type { ChatInputEditorHandle } from '@/features/chat/utils/input-editor-actions'
+import type { ChatInputEditorHandle } from '@/features/chat/utils/composer/input-editor-actions'
 import {
   ChatInputEditorContext,
   type ChatInputEditorContextValue,

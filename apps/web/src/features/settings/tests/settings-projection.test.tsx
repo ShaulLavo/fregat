@@ -1,4 +1,4 @@
-import { getClient } from '@/lib/client'
+import { getClient } from '@/lib/environments/client'
 import {
   REDACTED_SETTINGS_VALUE,
   providerDriverKindSchema,
@@ -11,7 +11,7 @@ import { vi } from 'vitest'
 import { expect, test } from '../../../../test/fixtures'
 import { settingsSnapshot } from '../../../../test/factories/settings'
 import { createTestQueryClient } from '../../../../test/providers'
-import { providerQueryKeys } from '@/lib/query-keys'
+import { providerQueryKeys } from '@/lib/requests/query-keys'
 import { useSettingsIntentStore } from '@/features/settings/state/intent-store'
 import {
   acknowledgeSettingsIntent,

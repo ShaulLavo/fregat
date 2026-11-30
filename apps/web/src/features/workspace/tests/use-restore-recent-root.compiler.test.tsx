@@ -1,4 +1,4 @@
-import { getClient } from '@/lib/client'
+import { getClient } from '@/lib/environments/client'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { waitFor } from '@testing-library/react'
 import { useEffect } from 'react'
@@ -8,16 +8,16 @@ import { TestEditorStateProvider as EditorStateProvider } from '../../../../test
 import { useEditorRuntime } from '@/features/editor/hooks/use-runtime'
 import type { EditorRuntime } from '@/features/editor/state/runtime'
 import { useRestoreRecentWorkspaceRoot } from '@/features/workspace/hooks/use-restore-recent-root'
-import { ensureFolderPath, recordRecentEntry } from '@/lib/file-server'
+import { ensureFolderPath, recordRecentEntry } from '@/lib/files/file-server'
 import { readWorkspaceCache } from '@/features/workspace/state/cache'
-import { WORKSPACE_CACHE_STORAGE_KEYS } from '@/lib/workspace-cache-keys'
+import { WORKSPACE_CACHE_STORAGE_KEYS } from '@/lib/files/workspace-cache-keys'
 import { expect, test } from '../../../../test/fixtures'
 import { renderWithProviders } from '../../../../test/render'
 import { createAddressTestRuntime } from '../../../../test/factories/address-runtime'
 import { createTestNavigation } from '../../../../test/factories/navigation'
 import { registerTestWorkspaceAddress } from '../../../../test/factories/workspace-address'
 import { workspaceToken } from '@workspace/client-core/address/workspace'
-import { recentFolderKeys } from '@/lib/recent-folders-query'
+import { recentFolderKeys } from '@/lib/files/recent-folders-query'
 
 test('restores the most recent backend folder when browser workspace state is empty', async ({
   client,

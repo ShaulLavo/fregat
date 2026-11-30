@@ -1,9 +1,9 @@
-import { looksLikeHostname } from '@/lib/hostname'
-import { pathLeaf } from '@/lib/path-formatters'
+import { looksLikeHostname } from '@/lib/platform/hostname'
+import { pathLeaf } from '@/lib/documents/utils/path-formatters'
 import {
   resolveInlineCodeFileReference,
   type MarkdownFileReference,
-} from '@/features/chat/utils/markdown-file-links'
+} from '@/features/chat/utils/markdown/markdown-file-links'
 import type { LinkLineSnapshot } from 'ghostty-webgpu'
 
 /**

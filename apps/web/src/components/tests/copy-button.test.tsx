@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import { afterEach, beforeEach, vi } from 'vitest'
 
 import { CopyButton } from '@/components/copy-button'
-import { log } from '@/lib/client-logging'
+import { log } from '@/lib/client-logging/client-logging'
 import { stubClipboard, type ClipboardStub } from '../../../test/factories/clipboard'
 import { expect, test } from '../../../test/fixtures'
 import { renderWithProviders } from '../../../test/render'

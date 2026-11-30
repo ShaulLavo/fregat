@@ -7,7 +7,7 @@ import {
   transcriptFilename,
   transcriptJson,
   transcriptMarkdown,
-} from '@/features/chat/utils/transcript-export'
+} from '@/features/chat/utils/timeline/transcript-export'
 import {
   chatMessage,
   orchestrationSession,

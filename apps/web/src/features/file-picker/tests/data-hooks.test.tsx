@@ -7,8 +7,8 @@ import { expect, test } from '../../../../test/fixtures'
 import type { EntriesLoadState } from '@/features/file-picker/utils/model'
 import { useDirectoryLoad } from '@/features/file-picker/hooks/use-directory-load'
 import { useRecentEntries } from '@/features/file-picker/hooks/use-recent-entries'
-import type { ServerInfo } from '@/lib/file-system-types'
-import { filePickerKeys } from '@/lib/query-keys'
+import type { ServerInfo } from '@/lib/files/file-system-types'
+import { filePickerKeys } from '@/lib/requests/query-keys'
 
 const SERVER_INFO: ServerInfo = {
   defaultPath: '',

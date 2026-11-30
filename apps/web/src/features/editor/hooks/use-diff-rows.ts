@@ -7,7 +7,7 @@ import {
 } from '@singapore-editor/diff'
 import type { HighlightingThemeSource } from '@singapore-editor/highlighting'
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { highlightingService } from '@/lib/highlighting/state/service'
+import { highlightingService } from '@/lib/content/highlighting/state/service'
 
 export type DiffRowsState = {
   readonly rows: readonly DiffRenderRow[]

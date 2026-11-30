@@ -1,9 +1,9 @@
 import { QueryClient } from '@tanstack/react-query'
 import { expect, test } from '../../../../test/fixtures'
 import { loadCsvEngineMutationOptions } from '@/features/workbench/utils/csv-engine'
-import { loadCsvPresentationMutationOptions } from '@/features/workbench/components/csv-presentation-loader'
+import { loadCsvPresentationMutationOptions } from '@/features/workbench/components/csv/csv-presentation-loader'
 import { csvEngineQueryKeys, csvPresentationQueryKeys } from '@/features/workbench/utils/query-keys'
-import { runMutation } from '@/lib/mutations/run'
+import { runMutation } from '@/lib/requests/mutations/run'
 import { useCsvPresentation } from '@/features/workbench/state/csv-presentation'
 import { tabId } from '@/lib/documents/utils/identity'
 

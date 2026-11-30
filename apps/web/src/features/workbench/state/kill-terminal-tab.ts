@@ -3,7 +3,7 @@ import {
   disposeTerminalSession,
   terminalSessionKey,
 } from '@/features/terminal/state/session-registry'
-import type { Client } from '@/lib/client'
+import type { Client } from '@/lib/environments/client'
 import {
   closeTerminalTabInWorkbenchPanels,
   type WorkbenchPanels,

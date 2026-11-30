@@ -13,8 +13,8 @@ import { controlSessionGoal } from '@/features/chat/transport/session-goal'
 import { dispatchChatCommand } from '@/lib/chat-session/utils/command-dispatch'
 import { chatMutationKeys } from '@/features/chat/utils/mutation-keys'
 import { sessionGoalKeys } from '@/features/chat/utils/query-keys'
-import { errorMessage } from '@/lib/error-message'
-import { toastError } from '@/lib/toast-error'
+import { errorMessage } from '@/lib/errors/error-message'
+import { toastError } from '@/lib/error-feedback/toast-error'
 
 type GoalControl = {
   readonly action: ProviderGoalAction

@@ -2,7 +2,7 @@ import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { QueryClient } from '@tanstack/react-query'
 
-import { activeServerOrigin, setActiveServerOrigin } from '@/lib/client'
+import { activeServerOrigin, setActiveServerOrigin } from '@/lib/environments/client'
 import { registerEnvironmentQueryClient } from '@/lib/environments/state/query-clients'
 import { previewQueryOptions } from '@/lib/file-preview/utils/preview-query'
 import { createInProcessClient, createObservedInProcessClient } from '../../../../test/client'

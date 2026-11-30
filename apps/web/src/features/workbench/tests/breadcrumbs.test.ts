@@ -12,8 +12,8 @@ import {
   symbolPickerRows,
 } from '@/features/workbench/utils/breadcrumb-picker-rows'
 import { symbolRowKey } from '@/features/workbench/utils/breadcrumbs'
-import type { DocumentSymbol } from '@/lib/document-symbols'
-import type { TreeEntry } from '@/lib/file-system-types'
+import type { DocumentSymbol } from '@/lib/editor-documents/document-symbols'
+import type { TreeEntry } from '@/lib/files/file-system-types'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 
 function symbol(

@@ -3,7 +3,7 @@ import { useStore } from 'zustand'
 import type { StoreApi } from 'zustand/vanilla'
 import type { DocumentKey } from '@/lib/documents/utils/types'
 import type { LiveEditorDocument } from '@/lib/editor-documents/types'
-import { requireContext } from '@/lib/require-context'
+import { requireContext } from '@/lib/errors/require-context'
 
 export type SearchDocument = Pick<
   LiveEditorDocument,

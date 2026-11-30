@@ -5,7 +5,7 @@ import { test, expect } from '../../../../test/fixtures'
 import { surfaceModuleQueryOptions } from '@/app/chat-mode-module'
 import { chatModeViewQueryKeys } from '@/features/chat-mode/utils/query-keys'
 import { chatModeMutationKeys } from '@/features/chat-mode/utils/mutation-keys'
-import { createResourceQueryClient } from '@/lib/resources/state/query-client'
+import { createResourceQueryClient } from '@/lib/requests/resources/state/query-client'
 
 test('the chat-mode module settles once before success and survives a pending revisit', async () => {
   const client = createResourceQueryClient()

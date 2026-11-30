@@ -1,6 +1,6 @@
 import type { GitFileDiff, OrchestrationCheckpointFile } from '@workspace/contracts'
 
-import { matchingCheckpointDiff } from '@/lib/checkpoint-diff-query'
+import { matchingCheckpointDiff } from '@/lib/comparisons/checkpoint-diff-query'
 import { turnHunkRows, type TurnHunkRow } from '@/features/chat-mode/utils/checkpoint-hunks'
 
 export type TurnTreeRow =

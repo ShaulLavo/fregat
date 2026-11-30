@@ -30,9 +30,9 @@ Fregat also searches unloaded/virtualized conversation text, as required by this
 
 [SessionSearchQuery](../apps/server/src/orchestration/session-lifecycle/session-search-query.ts) searches persisted
 message text and returns the newest matching snippet per session. It cannot return all occurrences
-within one conversation. [Timeline reveal](../apps/web/src/features/chat/hooks/use-timeline-reveal.ts)
+within one conversation. [Timeline reveal](../apps/web/src/features/chat/hooks/timeline/use-timeline-reveal.ts)
 releases following, expands folded rows, and reveals stable IDs.
-[Earlier-page hook](../apps/web/src/features/chat/hooks/use-session-earlier-page.ts) loads transcript
+[Earlier-page hook](../apps/web/src/features/chat/hooks/timeline/use-session-earlier-page.ts) loads transcript
 history. [Buffer search state](../apps/web/src/features/search/state/buffer-state.tsx) owns editor
 search options; share only domain-free helpers through shared modules. Editor's
 `/work/projects/Editor/packages/find/` serves document find, while conversation indexing belongs

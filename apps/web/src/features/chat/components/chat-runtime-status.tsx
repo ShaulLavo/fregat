@@ -5,12 +5,15 @@ import { Button } from '@workspace/ui/components/button'
 import { WarningCircleIcon, XIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 
-import { chatRuntimeAlerts, type ChatRuntimeAlert } from '@/features/chat/utils/runtime-state'
-import { errorMessage } from '@/lib/error-message'
-import { useProviderSignInDialog } from '../hooks/use-provider-sign-in-dialog'
-import { providerListQueryOptions } from '@/lib/provider-query'
+import {
+  chatRuntimeAlerts,
+  type ChatRuntimeAlert,
+} from '@/features/chat/utils/timeline/runtime-state'
+import { errorMessage } from '@/lib/errors/error-message'
+import { useProviderSignInDialog } from '../hooks/providers/use-provider-sign-in-dialog'
+import { providerListQueryOptions } from '@/lib/chat-session/provider-query'
 import type { ChatSession } from '@workspace/client-core/chat/types'
-import { FixWithAgentButton } from '@/components/fix-with-agent-button'
+import { FixWithAgentButton } from '@/components/feedback/fix-with-agent-button'
 
 // Keep the most urgent error visible; additional provider notices remain expandable.
 export function ChatRuntimeStatus({

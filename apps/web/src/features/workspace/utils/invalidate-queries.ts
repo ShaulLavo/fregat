@@ -1,6 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query'
 
-import { fileSystemKeys, gitKeys } from '@/lib/query-keys'
+import { fileSystemKeys, gitKeys } from '@/lib/requests/query-keys'
 
 /**
  * Every tree mutation — drop, create, rename, duplicate, delete — changes both

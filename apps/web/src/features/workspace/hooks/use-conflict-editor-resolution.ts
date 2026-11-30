@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useWorkspaceFileOperationOwner } from '@/lib/workspace-edits/providers/host-context'
 import { useEditorConflictStoreApi } from '@/features/editor/state/conflict-state'
-import { useEditorDocumentStoreApi } from '@/features/editor/state/document-state'
+import { useEditorDocumentStoreApi } from '@/features/editor/state/document/document-state'
 import { useEffect, useMemo } from 'react'
 
 import { ConflictEditorResolutionCoordinator } from '@/features/workspace/state/conflict-editor-resolution'

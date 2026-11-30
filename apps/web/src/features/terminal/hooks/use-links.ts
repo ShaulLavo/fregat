@@ -2,20 +2,20 @@ import { filesystemPath } from '@/lib/documents/utils/identity'
 import type { Terminal, ProvidedLink } from 'ghostty-webgpu'
 import { useEffect, useEffectEvent, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import type { Client } from '@/lib/client'
+import type { Client } from '@/lib/environments/client'
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
-import { clientLogContext } from '@/lib/environments/state/log-context'
+import { clientLogContext } from '@/lib/environments/log-context'
 
-import { useOpenFileReference } from '@/features/chat/hooks/use-open-file-reference'
+import { useOpenFileReference } from '@/features/chat/hooks/timeline/use-open-file-reference'
 import {
   readTerminalSnapshotPathLinks,
   type TerminalSnapshotPathLink,
 } from '@/features/terminal/utils/links'
-import { toClientError } from '@/lib/client-error-taxonomy'
-import { reportError } from '@/lib/client-error-feedback'
-import { log } from '@/lib/client-logging'
-import { statPath } from '@/lib/file-server'
-import { isFileEntry } from '@/lib/file-system-types'
+import { toClientError } from '@/lib/errors/client-error-taxonomy'
+import { reportError } from '@/lib/error-feedback/client-error-feedback'
+import { log } from '@/lib/client-logging/client-logging'
+import { statPath } from '@/lib/files/file-server'
+import { isFileEntry } from '@/lib/files/file-system-types'
 
 /** A click that has to wait on the filesystem still has to feel like a click. */
 const STAT_TIMEOUT_MS = 2000

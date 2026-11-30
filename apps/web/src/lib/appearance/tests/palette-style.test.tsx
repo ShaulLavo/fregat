@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { applyPaletteStylesheet, bootPaletteStylesheet } from '../utils/palette-style'
-import { PALETTE_STYLE_ID } from '@/lib/boot-keys'
+import { PALETTE_STYLE_ID } from '@/lib/application/boot-keys'
 import { installHtmlBootstrap } from '../../../../test/factories/html-bootstrap'
 
 describe('applyPaletteStylesheet', () => {

@@ -1,4 +1,4 @@
-import { getClient } from '@/lib/client'
+import { getClient } from '@/lib/environments/client'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
@@ -10,7 +10,7 @@ import { TestEditorStateProvider } from '../../../../test/factories/editor-state
 import { wallpaperPng } from '../../../../test/factories/wallpaper'
 import { CommandPalette } from '@/features/command-palette/components/dialog'
 import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
-import { useWallpaperPreviewStore } from '@/lib/wallpapers/state/preview-store'
+import { useWallpaperPreviewStore } from '@/lib/appearance/wallpapers/state/preview-store'
 import { settingsKeys } from '@workspace/client-core/settings/query-keys'
 
 test('the highlighted wallpaper previews, Escape drops it unsaved, and a pick is written', async ({

@@ -8,8 +8,8 @@ import {
   primaryServerOrigin,
   setActiveServerOrigin,
   setClient,
-} from '@/lib/client'
-import { clientInstanceId } from '@/lib/instance-id'
+} from '@/lib/environments/client'
+import { clientInstanceId } from '@/lib/environments/instance-id'
 import { createTestEnvironmentConnections } from '../../../../test/factories/environment-connections'
 import { createSshEnvironmentFixture } from '../../../../test/factories/ssh-environment'
 import { saveSettings } from '@/features/settings/utils/api'

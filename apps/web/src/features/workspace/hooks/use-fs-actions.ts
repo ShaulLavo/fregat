@@ -10,7 +10,7 @@ import {
   useMutationAdmission,
   useWorkspaceFileMutations,
 } from '@/lib/workspace-edits/providers/file-mutations'
-import { useEditorDocumentStoreApi } from '@/features/editor/state/document-state'
+import { useEditorDocumentStoreApi } from '@/features/editor/state/document/document-state'
 import type { FileOperationLeg, WorkspaceMutationReporter } from '@/lib/workspace-edits/utils/types'
 import { useEditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import {
@@ -32,21 +32,21 @@ import {
 } from '@/features/workspace/utils/file-operation-labels'
 import { workspaceMutationKeys } from '@/features/workspace/utils/mutation-keys'
 import { expandTreeDirectory } from '@/features/workspace/utils/tree-pane-state'
-import { clientErrorMessage, toClientError } from '@/lib/client-error-taxonomy'
+import { clientErrorMessage, toClientError } from '@/lib/errors/client-error-taxonomy'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
 import { useUnavailableEnvironment } from '@/lib/environments/hooks/use-unavailable-environment'
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
-import type { Client } from '@/lib/client'
-import { deletePath, fetchTree, statPath } from '@/lib/file-server'
-import { isDirectoryEntry } from '@/lib/file-system-types'
+import type { Client } from '@/lib/environments/client'
+import { deletePath, fetchTree, statPath } from '@/lib/files/file-server'
+import { isDirectoryEntry } from '@/lib/files/file-system-types'
 import {
   canonicalTreePath,
   parentFilesystemPath,
   pathLeaf,
   toTreePath,
-} from '@/lib/path-formatters'
-import { fileSystemKeys } from '@/lib/query-keys'
-import type { TreeModel, TreePathMove } from '@/lib/tree-model'
+} from '@/lib/documents/utils/path-formatters'
+import { fileSystemKeys } from '@/lib/requests/query-keys'
+import type { TreeModel, TreePathMove } from '@/lib/files/tree-model'
 
 export type DeleteTarget = {
   readonly isDirectory: boolean

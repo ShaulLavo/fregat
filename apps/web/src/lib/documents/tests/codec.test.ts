@@ -1,4 +1,4 @@
-import { createClientInvariantError } from '@/lib/structured-errors'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
 import { expect, test } from '../../../../test/fixtures'
 import {
   documentTargets,

@@ -26,11 +26,11 @@ import type { EditorCommands } from '@/features/editor/state/commands'
 import {
   useEditorDocumentStoreApi,
   type EditorDocumentStoreApi,
-} from '@/features/editor/state/document-state'
+} from '@/features/editor/state/document/document-state'
 import {
   awaitEditorSyntaxWorkerIdleFences,
   disposeEditorSyntaxHighlighting,
-} from '@/features/editor/state/syntax-highlighting'
+} from '@/features/editor/state/language/syntax-highlighting'
 import {
   useEditorWorkspaceState,
   useEditorWorkspaceStoreApi,
@@ -38,8 +38,8 @@ import {
   type EditorWorkspaceStoreApi,
 } from '@/lib/workbench-layout/workspace-store'
 import { settingsKeys } from '@workspace/client-core/settings/query-keys'
-import { fileSystemKeys } from '@/lib/query-keys'
-import { EditorSurfaceTabBody } from '@/features/workbench/components/editor-surface-tab-body'
+import { fileSystemKeys } from '@/lib/requests/query-keys'
+import { EditorSurfaceTabBody } from '@/features/workbench/components/editor/editor-surface-tab-body'
 import { TreePane } from '@/features/workspace/components/tree-pane'
 import {
   FileTreeActionsContext,
@@ -49,8 +49,8 @@ import {
 import { useCommand } from '@/keymap/hooks/use-command'
 import type { PlatformCommandBus } from '@/keymap/providers/bus-context'
 import { FocusService } from '@/lib/focus/state/service'
-import type { TreeEntry, TreeResult } from '@/lib/file-system-types'
-import { treeModel, type TreeModel } from '@/lib/tree-model'
+import type { TreeEntry, TreeResult } from '@/lib/files/file-system-types'
+import { treeModel, type TreeModel } from '@/lib/files/tree-model'
 import { AppProviders, seedHtmlTheme } from '../../../../test/providers'
 
 const ROOT_PATH = 'repo'

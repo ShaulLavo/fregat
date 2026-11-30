@@ -12,15 +12,15 @@ import {
   editorThemeColorMode,
   isBuiltinEditorThemeId,
   type BuiltinEditorThemeDefinition,
-} from '@/lib/code-theme/utils/catalog'
-import { shikiThemeContentHash } from '@/lib/code-theme/utils/content-hash'
-import { themeRegistrationQueryOptions } from '@/lib/code-theme/utils/registration-query'
-import { resourceQueryClient } from '@/lib/resources/state/query-client'
-import { codeThemeQueryKeys } from '@/lib/code-theme/utils/query-keys'
+} from '@/lib/appearance/code-theme/utils/catalog'
+import { shikiThemeContentHash } from '@/lib/appearance/code-theme/utils/content-hash'
+import { themeRegistrationQueryOptions } from '@/lib/appearance/code-theme/utils/registration-query'
+import { resourceQueryClient } from '@/lib/requests/resources/state/query-client'
+import { codeThemeQueryKeys } from '@/lib/appearance/code-theme/utils/query-keys'
 import { editorQueryKeys } from '@/features/editor/utils/query-keys'
-import { readSettingsMirror } from '@/lib/settings-boot-mirror'
-import { log } from '@/lib/client-logging'
-import { clientErrors, createClientInvariantError } from '@/lib/structured-errors'
+import { readSettingsMirror } from '@/lib/application/settings-boot-mirror'
+import { log } from '@/lib/client-logging/client-logging'
+import { clientErrors, createClientInvariantError } from '@/lib/errors/structured-errors'
 
 export type EditorColorMode = 'dark' | 'light'
 

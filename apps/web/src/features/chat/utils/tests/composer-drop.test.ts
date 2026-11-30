@@ -2,7 +2,7 @@ import {
   composerDropCarriesFiles,
   composerDropMentionPath,
   type ComposerDropTransfer,
-} from '@/features/chat/utils/composer-drop'
+} from '@/features/chat/utils/composer/composer-drop'
 import { expect, test } from '../../../../../test/fixtures'
 
 const ROOT_PATH = '/repo/platform'

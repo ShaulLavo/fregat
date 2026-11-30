@@ -3,7 +3,10 @@ import { page, commands } from 'vitest/browser'
 import { ForesightManager } from 'js.foresight'
 import { activeEditorTab } from '@/lib/documents/utils/groups'
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import { ensureFileSnapshotQuery, fileSnapshotQueryOptions } from '@/lib/file-snapshot-query-cache'
+import {
+  ensureFileSnapshotQuery,
+  fileSnapshotQueryOptions,
+} from '@/lib/files/file-snapshot-query-cache'
 import { mountRetentionAcceptanceApp } from '../../../../test/factories/retention-acceptance-app'
 import { installDelayedFileReadClient } from '../../../../test/factories/delayed-file-read-client'
 import {

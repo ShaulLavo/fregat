@@ -1,11 +1,11 @@
 [
   {
-    "file": "apps/web/src/features/workbench/components/editor-tab-button.tsx",
+    "file": "apps/web/src/features/workbench/components/editor/editor-tab-button.tsx",
     "class": "<button>",
     "reason": "Spreads dnd-kit drag attributes and listeners onto the element and needs role='tab'. The Button primitive offers neither."
   },
   {
-    "file": "apps/web/src/features/chat/components/timeline-minimap.tsx",
+    "file": "apps/web/src/features/chat/components/timeline/timeline-minimap.tsx",
     "class": "<button>",
     "reason": "An absolutely positioned minimap mark. Button's ghost hover would paint a block over the transcript and its active translate fights the mark's own -translate-y-1/2."
   },
@@ -15,12 +15,12 @@
     "reason": "The inner input and textarea have to stay square inside the group, which draws the one corner the whole control shows. Their own radius would print a second rounded edge a few pixels inside it."
   },
   {
-    "file": "apps/web/src/features/chat/components/assistant-markdown-file-link.tsx",
+    "file": "apps/web/src/features/chat/components/markdown/assistant-markdown-file-link.tsx",
     "class": "text-[0.9em]",
     "reason": "An inline chip set in a run of markdown prose that renders at several sizes. It must track the text around it, which a fixed step cannot do; 0.9em also offsets the larger x-height of the mono face."
   },
   {
-    "file": "apps/web/src/features/chat/components/terminal-context-chip.tsx",
+    "file": "apps/web/src/features/chat/components/composer/terminal-context-chip.tsx",
     "class": "text-[0.9em]",
     "reason": "An inline chip set in a run of prose. It must track the text around it, which a fixed step cannot do; 0.9em also offsets the larger x-height of the mono face."
   },
@@ -35,22 +35,22 @@
     "reason": "type='color' is the native picker inside an InputGroup addon; the Input primitive is a text control and would restyle the swatch."
   },
   {
-    "file": "apps/web/src/features/chat/components/activity-group-row.tsx",
+    "file": "apps/web/src/features/chat/components/activity/activity-group-row.tsx",
     "class": "truncate",
     "reason": "D3: the group summary (\"3 commands, 2 edits\") is a sentence the app composes, not a value."
   },
   {
-    "file": "apps/web/src/features/chat/components/agents-row.tsx",
+    "file": "apps/web/src/features/chat/components/activity/agents-row.tsx",
     "class": "truncate",
     "reason": "D3: an app-composed count (\"2 of 3 agents working\")."
   },
   {
-    "file": "apps/web/src/features/chat/components/assistant-changed-files-section.tsx",
+    "file": "apps/web/src/features/chat/components/timeline/assistant-changed-files-section.tsx",
     "class": "truncate",
     "reason": "D3: \"N changed files\" is app-authored. The file-name row further down carries title={file.path} on its Button."
   },
   {
-    "file": "apps/web/src/features/chat/components/assistant-markdown-mermaid.tsx",
+    "file": "apps/web/src/features/chat/components/markdown/assistant-markdown-mermaid.tsx",
     "class": "truncate",
     "reason": "D3: the literal word \"mermaid\"."
   },
@@ -60,42 +60,42 @@
     "reason": "D3: the slow-request line is an app-authored sentence; the error line passes its message to StatusLine's title."
   },
   {
-    "file": "apps/web/src/features/chat/components/live-activity-row.tsx",
+    "file": "apps/web/src/features/chat/components/activity/live-activity-row.tsx",
     "class": "truncate",
     "reason": "Already recovered: the label fragment is built above the JSX and both containers it renders into carry title={activity.label}."
   },
   {
-    "file": "apps/web/src/features/chat/components/message-completion-divider.tsx",
+    "file": "apps/web/src/features/chat/components/timeline/message-completion-divider.tsx",
     "class": "truncate",
     "reason": "D3: \"Worked for \u2026\" is app-authored."
   },
   {
-    "file": "apps/web/src/features/chat/components/composer-controls-menu.tsx",
+    "file": "apps/web/src/features/chat/components/composer/composer-controls-menu.tsx",
     "class": "truncate",
     "reason": "D3: the runtime-mode label is app-authored (\"Full access\", \"Approval required\"), and the trigger's Tooltip names the complete mode, so a native title would duplicate it (D4)."
   },
   {
-    "file": "apps/web/src/features/chat/components/model-options-summary.tsx",
+    "file": "apps/web/src/features/chat/components/providers/model-options-summary.tsx",
     "class": "truncate",
     "reason": "Already recovered: the compact model-options control earns a Tooltip that includes the complete option summary. A native title would duplicate that tooltip (D4)."
   },
   {
-    "file": "apps/web/src/features/chat/components/model-picker-sign-in-item.tsx",
+    "file": "apps/web/src/features/chat/components/providers/model-picker-sign-in-item.tsx",
     "class": "truncate",
     "reason": "D3: two app-authored sentences (\"Sign in to X\", \"Opens a browser tab through the X CLI.\")."
   },
   {
-    "file": "apps/web/src/features/chat/components/model-picker-trigger.tsx",
+    "file": "apps/web/src/features/chat/components/providers/model-picker-trigger.tsx",
     "class": "truncate",
     "reason": "Already recovered: the control already earns a Tooltip for provider status, and that tooltip names the model label too (D4, the one allowed direction). No title beside a Tooltip."
   },
   {
-    "file": "apps/web/src/features/chat-mode/components/session-bulk-bar.tsx",
+    "file": "apps/web/src/features/chat-mode/components/rail/session-bulk-bar.tsx",
     "class": "truncate",
     "reason": "D3: \"N selected\"."
   },
   {
-    "file": "apps/web/src/features/chat-mode/components/session-rail.tsx",
+    "file": "apps/web/src/features/chat-mode/components/rail/session-rail.tsx",
     "class": "truncate",
     "reason": "D3: \"New session\"."
   },
@@ -120,7 +120,7 @@
     "reason": "D3: a section label (\"Staged Changes\")."
   },
   {
-    "file": "apps/web/src/components/file-label.tsx",
+    "file": "apps/web/src/components/files/file-label.tsx",
     "class": "truncate",
     "reason": "A part, not a row: every caller's row carries the full path, as a native title on Search rows and as data-tooltip on the virtualized Git rows."
   },
@@ -145,17 +145,17 @@
     "reason": "D3: a field label."
   },
   {
-    "file": "apps/web/src/features/workbench/components/editor-tab-button.tsx",
+    "file": "apps/web/src/features/workbench/components/editor/editor-tab-button.tsx",
     "class": "truncate",
     "reason": "Already recovered: editorTabTitle renders inside the tab <button>, which carries the enriched title (the plan's reference implementation)."
   },
   {
-    "file": "apps/web/src/features/chat/components/chat-input-attach-button.tsx",
+    "file": "apps/web/src/features/chat/components/composer/chat-input-attach-button.tsx",
     "class": "<input>",
     "reason": "A visually hidden type='file' input that only the Button beside it ever focuses or clicks. There is no primitive for a file picker, and the Input primitive would give a sr-only element a radius, a height and a focus ring."
   },
   {
-    "file": "apps/web/src/lib/wallpapers/components/section.tsx",
+    "file": "apps/web/src/lib/appearance/wallpapers/components/section.tsx",
     "class": "no-scrollbar",
     "reason": "Wallpaper strips keep one card height; the selected card scrolls into view and horizontal gestures reach the other cards."
   },
@@ -165,12 +165,12 @@
     "reason": "A horizontal tab strip at bar height: a bar under the tabs would eat the strip, and overflowing tabs are reached by scrolling the active one into view."
   },
   {
-    "file": "apps/web/src/features/workbench/components/breadcrumbs-bar.tsx",
+    "file": "apps/web/src/features/workbench/components/breadcrumbs/breadcrumbs-bar.tsx",
     "class": "no-scrollbar",
     "reason": "A one-row horizontal breadcrumb strip; a bar would cover the crumbs, and the strip scrolls its current crumb into view."
   },
   {
-    "file": "apps/web/src/features/chat/components/model-picker-rail.tsx",
+    "file": "apps/web/src/features/chat/components/providers/model-picker-rail.tsx",
     "class": "no-scrollbar",
     "reason": "The provider rail is one icon wide; a bar's lane would take a third of it."
   },
@@ -180,17 +180,17 @@
     "reason": "The way back to a live edge is a pill floating over the list, so it overrides the Button primitive's control radius."
   },
   {
-    "file": "apps/web/src/features/chat/components/timeline-row.tsx",
+    "file": "apps/web/src/features/chat/components/timeline/timeline-row.tsx",
     "class": "opacity-50",
     "reason": "Turns a checkpoint restore is about to remove recede as whole rows while it runs, the treatment a disabled control gets; nothing can act on them until the timeline settles."
   },
   {
-    "file": "apps/web/src/features/chat/components/context-segments-meter.tsx",
+    "file": "apps/web/src/features/chat/components/composer/context-segments-meter.tsx",
     "class": "rounded-full",
     "reason": "A chart legend swatch in a categorical chart fill (chartFill), keyed to a bar segment. It marks a series, not a status, so StatusDot's status tones cannot draw it."
   },
   {
-    "file": "apps/web/src/features/settings/components/usage-model-row.tsx",
+    "file": "apps/web/src/features/settings/components/providers/usage-model-row.tsx",
     "class": "rounded-full",
     "reason": "A chart legend swatch in a categorical chart fill (chartFill), keyed to a bar segment. It marks a series, not a status, so StatusDot's status tones cannot draw it."
   },
@@ -200,7 +200,7 @@
     "reason": "The phone studio tabs scroll within one bar; a scrollbar would cover the labels. Arrow keys and horizontal gestures reach every tab."
   },
   {
-    "file": "apps/web/src/features/chat/components/chat-input-dictation-status.tsx",
+    "file": "apps/web/src/features/chat/components/composer/chat-input-dictation-status.tsx",
     "class": "no-scrollbar",
     "reason": "The live transcript is a single-line strip that follows its caret automatically; the hidden scrollbar keeps its text row at one line."
   }

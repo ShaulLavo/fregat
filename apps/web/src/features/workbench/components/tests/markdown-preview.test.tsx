@@ -4,14 +4,14 @@ import { join } from 'node:path'
 import { createEditorBufferSession } from '@singapore-editor/core/document'
 import { Markdown } from '@workspace/markdown/components/markdown'
 
-import { MarkdownPreviewCodeBlock } from '@/features/workbench/components/markdown-preview-code-block'
-import { MarkdownPreviewImage } from '@/features/workbench/components/markdown-preview-image'
-import { MarkdownPreviewLink } from '@/features/workbench/components/markdown-preview-link'
+import { MarkdownPreviewCodeBlock } from '@/features/workbench/components/markdown/markdown-preview-code-block'
+import { MarkdownPreviewImage } from '@/features/workbench/components/markdown/markdown-preview-image'
+import { MarkdownPreviewLink } from '@/features/workbench/components/markdown/markdown-preview-link'
 import {
   MarkdownPreviewPicture,
   MarkdownPreviewSource,
   sourceSetCandidates,
-} from '@/features/workbench/components/markdown-preview-source'
+} from '@/features/workbench/components/markdown/markdown-preview-source'
 import { MarkdownPreviewContext } from '@/features/workbench/providers/markdown-preview-context'
 import {
   sourceAnchors,
@@ -21,10 +21,10 @@ import { expect, test } from '../../../../../test/fixtures'
 import { createTestApplicationRuntime } from '../../../../../test/factories/application-runtime'
 import { TestEditorStateProvider } from '../../../../../test/factories/editor-state-provider'
 import { renderWithProviders } from '../../../../../test/render'
-import { MarkdownPreviewPane } from '@/features/workbench/components/markdown-preview-pane'
+import { MarkdownPreviewPane } from '@/features/workbench/components/markdown/markdown-preview-pane'
 import { createMarkdownScrollSync } from '@/features/workbench/state/markdown-scroll-sync'
 import { fileDocumentKey, filesystemPath, tabId } from '@/lib/documents/utils/identity'
-import { fetchFile } from '@/lib/file-server'
+import { fetchFile } from '@/lib/files/file-server'
 
 test('resolves reference images without changing a link sharing their definition', () => {
   const { container } = render(

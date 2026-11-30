@@ -10,7 +10,7 @@ import {
   readPersistedChatChangedFilesExpansion,
   writePersistedChatChangedFilesExpansion,
   type PersistedChatChangedFilesExpansion,
-} from '@/features/chat/utils/changed-files-expansion-storage'
+} from '@/features/chat/utils/timeline/changed-files-expansion-storage'
 import type { ChatTurnDiffSummary } from '@workspace/client-core/chat/types'
 
 type ChatChangedFilesExpansion = PersistedChatChangedFilesExpansion

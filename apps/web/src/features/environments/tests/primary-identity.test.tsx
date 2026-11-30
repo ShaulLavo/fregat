@@ -1,6 +1,6 @@
 import { readWorkspaceCache } from '@/features/workspace/state/cache'
-import { activeServerOrigin, setActiveServerOrigin, setClient } from '@/lib/client'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { activeServerOrigin, setActiveServerOrigin, setClient } from '@/lib/environments/client'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import { environmentScopedStorage } from '@/lib/environments/state/scoped-storage'
 import { readEnvironmentDescriptor } from '@/lib/environments/state/descriptor'
 import { createApplicationRuntime } from '@/state/application-runtime'

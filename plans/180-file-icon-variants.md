@@ -325,7 +325,7 @@ Measured with the app's own resolver (`iconForEntry` imported from `lib/file-ico
      The tree keeps its own `:host` colours until 178 icons. Verify: `look` on quick open, git changes
      and an editor tab strip in light and dark; the generator's `--check` in CI.
 2. **Coverage (S).** Drop the stem rules; add the pack's maps and the aliases listed under Coverage to
-   `rules.ts`, with `LICENSE`-style names as file names. Owner: `apps/web/src/lib/file-icons.ts`
+   `rules.ts`, with `LICENSE`-style names as file names. Owner: `apps/web/src/lib/files/file-icons.ts`
    tests gain one case per alias family. Verify: rerun `/work/tmp/research2/180/alias-cover.ts`
    (expect ≤2.1% generic over `references/`).
 3. **Two hues (S), after Q1.** `rules.ts` gives `lang-python`, `astro` and `webpack` a back hue; the

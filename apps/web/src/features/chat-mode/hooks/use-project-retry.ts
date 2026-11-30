@@ -6,9 +6,9 @@ import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection
 import { fetchOrchestrationShellSnapshotHttp } from '@/lib/chat-session/transport/orchestration-http-snapshots'
 import { chatModeMutationKeys } from '@/features/chat-mode/utils/mutation-keys'
 import { useEnvironmentConnections } from '@/hooks/use-environment-connections'
-import { environmentClientFor, primaryServerOrigin } from '@/lib/client'
-import { log } from '@/lib/client-logging'
-import { errorMessage } from '@/lib/error-message'
+import { environmentClientFor, primaryServerOrigin } from '@/lib/environments/client'
+import { log } from '@/lib/client-logging/client-logging'
+import { errorMessage } from '@/lib/errors/error-message'
 import type { EnvironmentConnections } from '@/state/environment-connections'
 
 type ProjectRetry = { readonly transport: ChatSessionRuntime; readonly rootPath: string }

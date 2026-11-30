@@ -10,7 +10,10 @@ import {
 import { featureImport, readFeatureAllowance } from './web-feature-imports.mjs'
 
 const DOCUMENTS = 'lib/documents/utils/'
-const PATH_HELPERS = ['lib/path-formatters.ts', 'packages/client-core/src/files/path.ts']
+const PATH_HELPERS = [
+  'lib/documents/utils/path-formatters.ts',
+  'packages/client-core/src/files/path.ts',
+]
 const RESERVED_PREFIXES = [
   'git-ref:',
   'git-diff:',
@@ -46,7 +49,7 @@ function pureDependencyAllowed(node, source, location) {
   const resolved = resolvedImport(source, location)
   const relative = webRelative(resolved, location.root)
   if (relative.startsWith(DOCUMENTS)) return true
-  if (relative === 'lib/path-formatters') return true
+  if (relative === 'lib/documents/utils/path-formatters') return true
   return (
     resolved.replace(/\.ts$/, '') ===
     path.resolve(location.root, 'packages/client-core/src/files/path')

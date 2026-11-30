@@ -20,8 +20,8 @@ import {
 } from '@singapore-editor/diff'
 
 import { DiffPane } from '@/features/editor/components/diff-pane'
-import { EDITOR_PALETTE_SOURCE } from '@/features/editor/state/syntax-highlighting'
-import { highlightingService } from '@/lib/highlighting/state/service'
+import { EDITOR_PALETTE_SOURCE } from '@/features/editor/state/language/syntax-highlighting'
+import { highlightingService } from '@/lib/content/highlighting/state/service'
 import { expect, test } from '../../../../../test/fixtures'
 import { stubHighlightApi } from '../../../../../test/env/highlight-api'
 import { renderWithProviders } from '../../../../../test/render'

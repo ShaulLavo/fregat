@@ -7,7 +7,7 @@ import { chatAttachmentDataUrlLength } from '@workspace/client-core/chat/attachm
 import {
   classifyChatImageFile,
   MAX_COMPRESSIBLE_SOURCE_BYTES,
-} from '@/features/chat/utils/input-attachment-limits'
+} from '@/features/chat/utils/composer/input-attachment-limits'
 
 // `size` is derived from the blob parts, so building a 50MB file just to test a
 // threshold would allocate 50MB. Overriding the property is the cheap way to

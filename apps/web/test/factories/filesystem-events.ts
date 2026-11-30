@@ -1,4 +1,4 @@
-import type { Client } from '@/lib/client'
+import type { Client } from '@/lib/environments/client'
 import type { WatchServerMessage } from '@workspace/contracts'
 import { streamWorkspaceEvents } from '@/features/workspace/state/event-stream'
 

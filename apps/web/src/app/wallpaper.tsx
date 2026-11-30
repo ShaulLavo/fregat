@@ -1,9 +1,9 @@
 import { useSettingValue } from '@/hooks/use-setting-value'
-import { visibleWallpaper } from '@/lib/wallpapers/utils/selection'
+import { visibleWallpaper } from '@/lib/appearance/wallpapers/utils/selection'
 import { LibraryWallpaper } from '@/components/library-wallpaper'
 import { WebWallpaper } from '@/app/web-wallpaper'
 import { documentBackdrop } from '@/lib/platform/backdrop'
-import { useWallpaperPreviewStore } from '@/lib/wallpapers/state/preview-store'
+import { useWallpaperPreviewStore } from '@/lib/appearance/wallpapers/state/preview-store'
 
 export function Wallpaper({ className }: { readonly className?: string }) {
   const selection = useSettingValue('workbench.wallpaper')

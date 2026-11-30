@@ -1,0 +1,125 @@
+import type { EditorTextBuffer } from '@singapore-editor/core/document'
+import { useQueryClient } from '@tanstack/react-query'
+import { Markdown, type MarkdownComponents } from '@workspace/markdown/components/markdown'
+import { CodeHighlighterContext } from '@workspace/markdown/providers/code-highlighter-context'
+import { useCallback, useDeferredValue, useEffect, useRef, useSyncExternalStore } from 'react'
+
+import { useEditorCommands } from '@/features/editor/hooks/use-editor-commands'
+import { MarkdownPreviewBlock } from '@/features/workbench/components/markdown/markdown-preview-block'
+import { MarkdownPreviewCodeBlock } from '@/features/workbench/components/markdown/markdown-preview-code-block'
+import { MarkdownPreviewImage } from '@/features/workbench/components/markdown/markdown-preview-image'
+import { MarkdownPreviewLink } from '@/features/workbench/components/markdown/markdown-preview-link'
+import {
+  MarkdownPreviewPicture,
+  MarkdownPreviewSource,
+} from '@/features/workbench/components/markdown/markdown-preview-source'
+import { MarkdownPreviewContext } from '@/features/workbench/providers/markdown-preview-context'
+import type { MarkdownScrollSync } from '@/features/workbench/state/markdown-scroll-sync'
+import {
+  lineForRenderedTop,
+  renderedTopForLine,
+  sourceAnchors,
+} from '@/features/workbench/utils/markdown-scroll-positions'
+import { serverEndpoint } from '@/lib/environments/client'
+import { useCodeHighlighter } from '@/lib/content/code-highlight/hooks/use-code-highlighter'
+import { filesystemPath } from '@/lib/documents/utils/identity'
+import { useEditorColorTheme } from '@/lib/appearance/editor-theme/hooks/use-editor-color-theme'
+import { originForQueryClient } from '@/lib/environments/state/query-clients'
+
+const PREVIEW_COMPONENTS: MarkdownComponents = {
+  a: MarkdownPreviewLink,
+  img: MarkdownPreviewImage,
+  picture: MarkdownPreviewPicture,
+  source: MarkdownPreviewSource,
+  blockquote: MarkdownPreviewBlock,
+  h1: MarkdownPreviewBlock,
+  h2: MarkdownPreviewBlock,
+  h3: MarkdownPreviewBlock,
+  h4: MarkdownPreviewBlock,
+  h5: MarkdownPreviewBlock,
+  h6: MarkdownPreviewBlock,
+  hr: MarkdownPreviewBlock,
+  li: MarkdownPreviewBlock,
+  ol: MarkdownPreviewBlock,
+  p: MarkdownPreviewBlock,
+  table: MarkdownPreviewBlock,
+  ul: MarkdownPreviewBlock,
+}
+
+/**
+ * The rendered side of the markdown split view: the file as the chat renderer draws it, fences
+ * in the editor's theme, scrolled in step with the source beside it.
+ */
+export function MarkdownPreviewPane({
+  buffer,
+  documentPath,
+  rootPath,
+  sync,
+}: {
+  readonly buffer: EditorTextBuffer
+  readonly documentPath: string
+  readonly rootPath: string
+  readonly sync: MarkdownScrollSync
+}) {
+  // Manual memo: useSyncExternalStore resubscribes whenever `subscribe` changes identity.
+  const subscribe = useCallback((listener: () => void) => buffer.subscribe(listener), [buffer])
+  const snapshot = useSyncExternalStore(subscribe, () => buffer.getTextSnapshot())
+  const deferredSnapshot = useDeferredValue(snapshot)
+  const text = deferredSnapshot.readRange(0, deferredSnapshot.length)
+  const highlighter = useCodeHighlighter()
+  const { colorMode } = useEditorColorTheme()
+  const origin = serverEndpoint(originForQueryClient(useQueryClient()))
+  const commands = useEditorCommands()
+  const scrollRef = useRef<HTMLDivElement | null>(null)
+  const quietUntil = useRef(0)
+  const preview = {
+    origin,
+    documentPath,
+    rootPath,
+    openFile: (path: string) => void commands.openFileSurface(filesystemPath(path)),
+    colorMode,
+  }
+
+  useEffect(
+    () =>
+      sync.subscribe((line) => {
+        const container = scrollRef.current
+        if (!container) return
+        quietUntil.current = performance.now() + 150
+        container.scrollTop = renderedTopForLine(sourceAnchors(container), line + 1)
+      }),
+    [sync],
+  )
+
+  function followSource() {
+    const container = scrollRef.current
+    if (!container || performance.now() < quietUntil.current) return
+    const anchors = sourceAnchors(container)
+    if (anchors.length === 0) return
+    sync.revealLine(lineForRenderedTop(anchors, container.scrollTop) - 1)
+  }
+
+  return (
+    <section
+      aria-label='Markdown preview'
+      className='flex h-full min-h-0 min-w-0 flex-col overflow-hidden'
+      data-markdown-preview=''
+    >
+      <div
+        className='app-scrollbar-thin min-h-0 flex-1 overflow-auto px-6 py-4 text-sm leading-6'
+        ref={scrollRef}
+        onScroll={followSource}
+      >
+        <MarkdownPreviewContext value={preview}>
+          <CodeHighlighterContext value={highlighter}>
+            <Markdown
+              codeBlock={MarkdownPreviewCodeBlock}
+              components={PREVIEW_COMPONENTS}
+              text={text}
+            />
+          </CodeHighlighterContext>
+        </MarkdownPreviewContext>
+      </div>
+    </section>
+  )
+}

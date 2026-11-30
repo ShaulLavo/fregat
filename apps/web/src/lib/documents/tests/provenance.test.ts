@@ -1,4 +1,4 @@
-import { snapshotComparisonQueryOptions } from '@/lib/snapshot-comparison-query'
+import { snapshotComparisonQueryOptions } from '@/lib/comparisons/snapshot-comparison-query'
 import { expect, test } from '../../../../test/fixtures'
 import { historyRepository } from '../../../../test/factories/git-history'
 import { createTestQueryClient } from '../../../../test/providers'
@@ -17,9 +17,9 @@ import {
 } from '@/features/address/utils/document-token'
 import { admitHistoricalAddress } from '@/features/address/utils/historical-admission'
 import { emptyAddress } from '@workspace/client-core/address/grammar'
-import { commitDetailsQueryOptions } from '@/lib/git-commit-details-query'
-import { fetchDiff } from '@/lib/git-diff-query'
-import { snapshotComparisonInput } from '@/lib/snapshot-comparison-input'
+import { commitDetailsQueryOptions } from '@/lib/comparisons/git-commit-details-query'
+import { fetchDiff } from '@/lib/comparisons/git-diff-query'
+import { snapshotComparisonInput } from '@/lib/comparisons/snapshot-comparison-input'
 import { TEST_ENVIRONMENT_ID } from '../../../../test/factories/chat'
 
 test('real equal blob pairs retain distinct commit subjects and refuse spoofed relationships from shared metadata', async ({

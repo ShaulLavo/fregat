@@ -2,7 +2,7 @@ import { createEditorTextBuffer } from '@singapore-editor/core/document'
 import { expect, test } from '../../../../../test/fixtures'
 
 import type { DiagnosticPeekModel } from '@/features/editor/state/diagnostic-peek-source'
-import { peekFixRequest } from '@/features/editor/utils/diagnostic-peek-fix'
+import { peekFixRequest } from '@/features/editor/utils/language/diagnostic-peek-fix'
 
 test('converts the tracked offsets to the line and column they sit at now', () => {
   const text = createEditorTextBuffer('const a = 1\nconst b: string = 2\n').getTextSnapshot()

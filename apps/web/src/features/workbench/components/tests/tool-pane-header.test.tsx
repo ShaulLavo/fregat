@@ -2,8 +2,8 @@ import { emptyWorkspaceState } from '@/features/workspace/state/cache'
 import { fireEvent, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
-import { ToolPaneHeader } from '@/components/tool-pane-header'
-import { PaneHostContext, type PaneHost } from '@/providers/pane-host-context'
+import { ToolPaneHeader } from '@/components/panes/tool-pane-header'
+import { PaneHostContext, type PaneHost } from '@/lib/workbench-layout/pane-host-context'
 import { chatModeToolTabLabel } from '@/features/chat-mode/utils/panels'
 import {
   createEditorWorkspaceStore,

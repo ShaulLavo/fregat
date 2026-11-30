@@ -9,7 +9,7 @@ import type { EditorTabModel } from '@/lib/workbench-layout/tab-types'
 import { TestEditorStateProvider as EditorStateProvider } from '../../../../../test/factories/editor-state-provider'
 import { EditorTabActionsContext } from '@/features/editor/state/tab-actions-context'
 import type { RequestCloseTab, RequestCloseTabs } from '@/features/editor/hooks/use-dirty-tab-close'
-import { EditorTabBar } from '@/features/workbench/components/editor-tab-bar'
+import { EditorTabBar } from '@/features/workbench/components/editor/editor-tab-bar'
 import { expect, test } from '../../../../../test/fixtures'
 import { renderWithProviders } from '../../../../../test/render'
 

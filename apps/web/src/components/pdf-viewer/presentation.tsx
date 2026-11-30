@@ -2,8 +2,8 @@ import { useQuery } from '@tanstack/react-query'
 import { ToolPane } from '@workspace/ui/patterns/tool-pane'
 import { PdfFailure } from '@/components/pdf-viewer/failure'
 import type { PdfPresentationProps } from '@/components/pdf-viewer/presentation-content'
-import { pdfPresentationOptions } from '@/lib/pdf-viewer/presentation-query'
-import { resourceQueryClient } from '@/lib/resources/state/query-client'
+import { pdfPresentationOptions } from '@/lib/content/pdf-viewer/presentation-query'
+import { resourceQueryClient } from '@/lib/requests/resources/state/query-client'
 
 export function PdfPresentation(props: PdfPresentationProps) {
   const presentation = useQuery(pdfPresentationOptions, resourceQueryClient)

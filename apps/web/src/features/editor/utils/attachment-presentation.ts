@@ -1,9 +1,12 @@
 import { createTextDiff, splitTextLines } from '@singapore-editor/diff'
-import type { DiffAttachment } from '@/lib/diff-attachment'
-import type { SavedComparisonRead } from '@/lib/saved-comparison'
-import type { SnapshotComparisonRead, FilesystemComparisonInput } from '@/lib/snapshot-comparison'
-import { materializeFileSnapshotText } from '@/lib/file-snapshot'
-import { languageIdForFilePath } from '@/lib/file-language'
+import type { DiffAttachment } from '@/lib/comparisons/diff-attachment'
+import type { SavedComparisonRead } from '@/lib/comparisons/saved-comparison'
+import type {
+  SnapshotComparisonRead,
+  FilesystemComparisonInput,
+} from '@/lib/comparisons/snapshot-comparison'
+import { materializeFileSnapshotText } from '@/lib/files/file-snapshot'
+import { languageIdForFilePath } from '@/lib/files/file-language'
 
 type ReadyComparison = Extract<SnapshotComparisonRead, { kind: 'ready' }>
 type ReadyFilesystem = ReadyComparison & { readonly input: FilesystemComparisonInput }

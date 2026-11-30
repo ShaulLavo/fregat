@@ -1,7 +1,7 @@
 import { DEFAULT_SETTING_VALUES } from '@workspace/contracts'
-import { resetBootAppearance, writeBootMirror } from '@/lib/settings-boot-mirror'
+import { resetBootAppearance, writeBootMirror } from '@/lib/application/settings-boot-mirror'
 import * as themeRegistration from '@workspace/client-core/themes/registration'
-import { loadCodeThemePreview } from '@/lib/code-theme/state/preview'
+import { loadCodeThemePreview } from '@/lib/appearance/code-theme/state/preview'
 import { afterEach, beforeEach, vi } from 'vitest'
 
 import { expect, test } from '../../../../../test/fixtures'
@@ -365,7 +365,7 @@ test('a failed requested theme reports the actual fallback id and can retry', as
     expect(loaded.definition?.id).toBe('dark-plus')
     expect(loaded.registration?.name).toBe('dark-plus')
     expect(loaded.resolvedThemeId).toBe('dark-plus')
-    const { resourceQueryClient } = await import('@/lib/resources/state/query-client')
+    const { resourceQueryClient } = await import('@/lib/requests/resources/state/query-client')
     const failed = resourceQueryClient.getQueryState(['editor', 'theme', 'monokai'])
     expect(failed?.status).toBe('error')
     expect(failed?.data).toBeUndefined()

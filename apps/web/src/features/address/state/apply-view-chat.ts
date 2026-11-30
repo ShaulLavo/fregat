@@ -10,7 +10,7 @@ import {
 } from '@/lib/chat-session/state/chat-projection-store'
 import { useSessionDiffScopeStore } from '@/lib/chat-session/state/session-diff-scope-store'
 import { useSidebarSelectionStore } from '@/features/chat/state/sidebar-selection-store'
-import type { ChatSelection } from '@/lib/chat-selection'
+import type { ChatSelection } from '@/lib/chat-session/chat-selection'
 import { DEFAULT_SESSION_DIFF_SCOPE } from '@/lib/chat-session/utils/session-diff-scope-storage'
 
 type PreparedChat = {

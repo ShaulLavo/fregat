@@ -1,9 +1,9 @@
 import { test, expect } from 'vitest'
 import { makePdf } from '../../../../test/factories/pdf'
-import { openPdf, renderPdfPage, highlightPdfPage } from '@/lib/pdf-viewer/engine'
-import { itemHighlights, searchPdf } from '@/lib/pdf-viewer/search'
-import { resourceQueryClient } from '@/lib/resources/state/query-client'
-import * as engine from '@/lib/pdf-viewer/engine'
+import { openPdf, renderPdfPage, highlightPdfPage } from '@/lib/content/pdf-viewer/engine'
+import { itemHighlights, searchPdf } from '@/lib/content/pdf-viewer/search'
+import { resourceQueryClient } from '@/lib/requests/resources/state/query-client'
+import * as engine from '@/lib/content/pdf-viewer/engine'
 import { usePdfDocument } from '@/hooks/use-pdf-document'
 import { renderHookWithProviders } from '../../../../test/render'
 

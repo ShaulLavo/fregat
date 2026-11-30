@@ -4,7 +4,7 @@ import {
   setActiveServerOrigin,
   setClient,
   type Client,
-} from '@/lib/client'
+} from '@/lib/environments/client'
 import {
   clientForQueryClient,
   queryClientFor,

@@ -3,7 +3,7 @@ import { QueryObserver } from '@tanstack/react-query'
 import { DEFAULT_SETTING_VALUES } from '@workspace/contracts'
 import { expect, test } from '../../../../test/fixtures'
 import { createTestQueryClient } from '../../../../test/providers'
-import { writeBootMirror } from '@/lib/settings-boot-mirror'
+import { writeBootMirror } from '@/lib/application/settings-boot-mirror'
 import { claimDiffIntent, startDiffIntent } from '@/lib/intent-prefetch/state/query-intent'
 import { bindDiffSyntaxPreparer } from '@/lib/intent-prefetch/state/diff-syntax-preparer'
 

@@ -19,11 +19,11 @@ import {
 import { Spinner } from '@workspace/ui/components/spinner'
 import { useId, useState } from 'react'
 
-import { InlineError } from '@/components/inline-error'
+import { InlineError } from '@/components/feedback/inline-error'
 import { DialogField } from '@/features/git/components/dialog-field'
 import { usePublishRepositoryMutation } from '@/features/git/hooks/use-publish-repository-mutation'
 import { FORGE_OPTIONS, forgeOption } from '@/features/git/utils/publish-form'
-import { clientErrorMessage } from '@/lib/client-error-taxonomy'
+import { clientErrorMessage } from '@/lib/errors/client-error-taxonomy'
 
 /** Creates the repository on a forge and pushes this checkout to it. */
 export function PublishRepositoryDialog({

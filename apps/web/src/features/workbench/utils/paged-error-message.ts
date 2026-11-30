@@ -1,7 +1,7 @@
 import { PagedSourceError, PagedSourceInvalidatedError } from '@singapore-editor/paged'
 import { isObject } from '@workspace/utils/objects'
 import { rpcErrorPayload } from '@workspace/client-core/transport/rpc-error'
-import { clientErrorMessage } from '@/lib/client-error-taxonomy'
+import { clientErrorMessage } from '@/lib/errors/client-error-taxonomy'
 
 export function pagedErrorMessage(error: unknown) {
   const payload = rpcErrorPayload(error)

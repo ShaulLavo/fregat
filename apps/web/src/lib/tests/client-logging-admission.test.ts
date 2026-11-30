@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, vi } from 'vitest'
 import { createError, initLogger } from 'evlog'
 import { expect, test } from '../../../test/fixtures'
-import { log, observeClientOperation } from '@/lib/client-logging'
-import { createWideEventScope } from '@/lib/wide-event-scope'
+import { log, observeClientOperation } from '@/lib/client-logging/client-logging'
+import { createWideEventScope } from '@/lib/client-logging/wide-event-scope'
 
 const events: Record<string, unknown>[] = []
 beforeEach(() => {

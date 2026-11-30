@@ -1,7 +1,7 @@
 import { Editor } from '@singapore-editor/core/editor'
 import { waitFor } from '@testing-library/react'
 
-import { createChatInputUltrathinkPlugin } from '@/features/chat/utils/composer-plugins'
+import { createChatInputUltrathinkPlugin } from '@/features/chat/utils/composer/composer-plugins'
 import { stubEditorViewport } from '../../../../../test/env/editor-viewport'
 import { expect, test } from '../../../../../test/fixtures'
 

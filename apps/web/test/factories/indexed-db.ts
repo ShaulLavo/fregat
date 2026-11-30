@@ -1,6 +1,6 @@
 import { vi } from 'vitest'
-import { resourceQueryClient } from '@/lib/resources/state/query-client'
-import { resourceQueryKeys } from '@/lib/resources/utils/query-keys'
+import { resourceQueryClient } from '@/lib/requests/resources/state/query-client'
+import { resourceQueryKeys } from '@/lib/requests/resources/utils/query-keys'
 
 export function isolatedDatabase(name: string) {
   const isolatedName = `fregat-test-${crypto.randomUUID()}`

@@ -16,16 +16,16 @@ Creating an editor runtime creates its own document store; that store constructs
 Evidence:
 
 - `apps/web/src/features/editor/state/runtime.ts:70-90`
-- `apps/web/src/features/editor/state/document-state.tsx:213-225`
-- `apps/web/src/features/editor/state/workspace-document-service.ts:325-348`
-- `apps/web/src/features/editor/state/history-buffer.ts:5-8`
+- `apps/web/src/features/editor/state/document/document-state.tsx:213-225`
+- `apps/web/src/features/editor/state/document/workspace-document-service.ts:325-348`
+- `apps/web/src/features/editor/state/history/history-buffer.ts:5-8`
 
 Within that service, multiple editor tabs/views of a document share the same buffer. `ensureLiveDocument` looks up the existing document by file document key; attaching a new view creates an `EditorViewSession` over `document.buffer`. Selection and scroll belong to the view.
 
 Evidence:
 
-- `apps/web/src/features/editor/state/workspace-document-service.ts:888-915`
-- `apps/web/src/features/editor/state/workspace-document-service.ts:1024-1055`
+- `apps/web/src/features/editor/state/document/workspace-document-service.ts:888-915`
+- `apps/web/src/features/editor/state/document/workspace-document-service.ts:1024-1055`
 
 **Do not equate editor tabs with browser tabs.** The observed sharing is between views inside one document service. Independently created browser/desktop runtimes construct their own services. In the traced path, shared saved state travels through disk writes and filesystem events, not a live character-operation protocol. An exhaustive absence of all cross-window synchronization was not proven.
 
@@ -44,8 +44,8 @@ This is a particularly important migration boundary. A host-owned document must 
 
 Evidence:
 
-- `apps/web/src/features/editor/state/file-sync-service.ts:211-255`
-- `apps/web/src/features/editor/utils/file-sync-ports.ts:18-26`
+- `apps/web/src/features/editor/state/document/file-sync-service.ts:211-255`
+- `apps/web/src/features/editor/utils/document/file-sync-ports.ts:18-26`
 
 The server reads actual files through file handles. Writes check the existing version/time and write atomically with `fsync-all`.
 

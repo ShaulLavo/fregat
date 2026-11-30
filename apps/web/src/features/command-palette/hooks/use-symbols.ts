@@ -2,13 +2,16 @@ import { clientForQueryClient } from '@/lib/environments/state/query-clients'
 import {
   useEditorDocumentState,
   useEditorDocumentStoreApi,
-} from '@/features/editor/state/document-state'
+} from '@/features/editor/state/document/document-state'
 import { useLanguageServerMatches } from '@/features/editor/hooks/use-language-server-matches'
-import { documentSymbolServerId, fetchDocumentSymbols } from '@/lib/document-symbols'
+import {
+  documentSymbolServerId,
+  fetchDocumentSymbols,
+} from '@/lib/editor-documents/document-symbols'
 import { tabFileResource } from '@/lib/documents/utils/capabilities'
 import { fileDocumentKey } from '@/lib/documents/utils/identity'
 import type { FilesystemPath, TabContent } from '@/lib/documents/utils/types'
-import { documentSymbolKeys } from '@/lib/query-keys'
+import { documentSymbolKeys } from '@/lib/requests/query-keys'
 import { useQuery } from '@tanstack/react-query'
 import { useWorkspaceEditHost } from '@/lib/workspace-edits/providers/host-context'
 

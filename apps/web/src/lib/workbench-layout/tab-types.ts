@@ -1,6 +1,6 @@
-import type { StatusPresentation } from '@/lib/git-status-symbols'
+import type { StatusPresentation } from '@/lib/comparisons/git-status-symbols'
 import type { FilesystemPath, TabContent, TabId } from '@/lib/documents/utils/types'
-import type { ResolvedFileIcon } from '@/lib/file-icons'
+import type { ResolvedFileIcon } from '@/lib/files/file-icons'
 
 export type EditorTabConflictMap = Readonly<Record<string, { remotePath: FilesystemPath }>>
 

@@ -10,9 +10,9 @@ import {
 } from '../../../../test/factories/conflict-resolution'
 import { createInProcessClient } from '../../../../test/client'
 import { makeTestServer } from '../../../../test/server'
-import { getClient, setClient } from '@/lib/client'
-import { log } from '@/lib/client-logging'
-import { fileSystemKeys } from '@/lib/query-keys'
+import { getClient, setClient } from '@/lib/environments/client'
+import { log } from '@/lib/client-logging/client-logging'
+import { fileSystemKeys } from '@/lib/requests/query-keys'
 import { fileDocumentKey } from '@/lib/documents/utils/identity'
 
 // The wide event records completion after persistence and local reconciliation.

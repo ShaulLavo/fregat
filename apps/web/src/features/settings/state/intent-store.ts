@@ -1,6 +1,6 @@
 import { useStore } from 'zustand'
 import { settingsIntentStore } from '@workspace/client-core/settings/intent-store'
-import { watchIntentHolds } from '@/lib/optimistic/hold-diagnostics'
+import { watchIntentHolds } from '@/lib/requests/optimistic/hold-diagnostics'
 
 watchIntentHolds(settingsIntentStore, {
   area: 'settings',

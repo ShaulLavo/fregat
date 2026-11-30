@@ -1,8 +1,8 @@
 import { useStatus } from '@/features/git/hooks/use-status'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { useEditorCommands } from '@/features/editor/hooks/use-editor-commands'
-import { copyTextToClipboard } from '@/lib/clipboard'
-import { toTreePath } from '@/lib/path-formatters'
+import { copyTextToClipboard } from '@/lib/platform/clipboard'
+import { toTreePath } from '@/lib/documents/utils/path-formatters'
 
 import { useGitStoreApi } from '@/features/git/state/store'
 import { discardRequest } from '@/features/git/utils/discard-prompt'

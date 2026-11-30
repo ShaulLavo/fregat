@@ -3,7 +3,7 @@ import { AppProviders, createTestQueryClient, seedHtmlTheme } from './providers'
 import type { TestCommandRuntimeOptions } from './factories/command-runtime'
 import { paletteContentQueryOptions } from '@/features/command-palette/utils/content-query'
 import { filePickerDialogQueryOptions } from '@/features/file-picker/utils/dialog-query'
-import { resourceQueryClient } from '@/lib/resources/state/query-client'
+import { resourceQueryClient } from '@/lib/requests/resources/state/query-client'
 import type { QueryClient, QueryKey } from '@tanstack/react-query'
 import {
   render,
@@ -24,7 +24,7 @@ import { NavigationProvider } from '@/providers/navigation-provider'
 import type { Navigation } from '@/state/navigation'
 import { createTestNavigation } from './factories/navigation'
 import type { EnvironmentConnections } from '@/state/environment-connections'
-import { EnvironmentConnectionsContext } from '@/providers/environment-connections-context'
+import { EnvironmentConnectionsContext } from '@/lib/environments/state/connections-context'
 
 export type RenderWithProvidersOptions = Omit<RenderOptions, 'wrapper'> & {
   application?: ApplicationRuntime

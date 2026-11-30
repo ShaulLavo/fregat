@@ -2,7 +2,7 @@ import { createEditorTextBuffer, createEditorViewSession } from '@singapore-edit
 import { fireEvent, screen } from '@testing-library/react'
 import { expect, test } from '../../../../test/fixtures'
 import { renderWithProviders } from '../../../../test/render'
-import { CsvCellInput } from '@/features/workbench/components/csv-cell'
+import { CsvCellInput } from '@/features/workbench/components/csv/csv-cell'
 import { csvCellEdit, parseCsv, type CsvCell } from '@/features/workbench/utils/csv'
 
 test('cells activate, cancel without publication and commit through the live buffer before returning to text', async ({

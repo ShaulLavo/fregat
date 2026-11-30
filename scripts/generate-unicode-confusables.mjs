@@ -15,7 +15,7 @@ for (let index = 0; index < entries.length; index += 2) {
   pairs.push([entries[index], entries[index + 1]])
 }
 const destination = new URL(
-  '../apps/web/src/features/editor/utils/unicode-confusables.json',
+  '../apps/web/src/features/editor/utils/language/unicode-confusables.json',
   import.meta.url,
 )
 writeFileSync(destination, `${JSON.stringify(Object.fromEntries(pairs), null, 2)}\n`)

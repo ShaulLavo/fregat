@@ -2,7 +2,7 @@ import {
   nextPastedTextFileName,
   pastedTextFolds,
   PASTED_TEXT_ATTACHMENT_THRESHOLD_BYTES,
-} from '@/features/chat/utils/pasted-text'
+} from '@/features/chat/utils/composer/pasted-text'
 import { expect, test } from '../../../../../test/fixtures'
 
 test('text folds at the byte threshold unless pasted inline', () => {

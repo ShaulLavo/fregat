@@ -3,7 +3,7 @@ import { queryOptions } from '@tanstack/react-query'
 import type { ThemeId } from '@workspace/contracts'
 import { useSettingsOwner } from '@/lib/settings-owner/hooks/use-settings-owner'
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
-import { createRpcError } from '@/lib/structured-errors'
+import { createRpcError } from '@/lib/errors/structured-errors'
 
 export function useBundleExport() {
   const owner = useSettingsOwner()

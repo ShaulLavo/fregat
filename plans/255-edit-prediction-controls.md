@@ -38,7 +38,7 @@ Sources: [editor/edit_prediction.rs, toggle/show/accept](https://github.com/zed-
 
 There is no prediction owner in the checked `apps/web/src`, `apps/server/src` or contracts.
 Plan 254 supplies inline request/preview contracts. Fregat document mutations live in
-`apps/web/src/features/editor/state/workspace-edit-service.ts`.
+`apps/web/src/features/editor/state/edit/workspace-edit-service.ts`.
 Editor `packages/lsp-plugin/src/keyCommands.ts` owns completion commands; its
 `packages/editor/src/plugins.ts` has inline replacements and injected rows, and
 `packages/editor/src/createPlugin.ts` has view-scoped command/edit contributions. These are

@@ -1,5 +1,5 @@
 import { useUnicodeHighlights } from '@/features/editor/hooks/use-unicode-highlights'
-import type { DiffAttachment } from '@/lib/diff-attachment'
+import type { DiffAttachment } from '@/lib/comparisons/diff-attachment'
 import { createTabPresentation } from '@/features/editor/state/tab-presentation'
 import type { TabId } from '@/lib/documents/utils/types'
 import type { EditorTheme } from '@singapore-editor/core/rendering'
@@ -18,10 +18,10 @@ import { useDiffLanguage } from '@/features/editor/hooks/use-diff-language'
 import { useDiffRows } from '@/features/editor/hooks/use-diff-rows'
 import { useEditorTypography } from '@/features/editor/hooks/use-editor-typography'
 import { useEditorGutterInset } from '@/hooks/use-editor-gutter-inset'
-import type { DiffLanguageServerContext } from '@/features/editor/utils/diff-language-context'
+import type { DiffLanguageServerContext } from '@/features/editor/utils/language/diff-language-context'
 import { useCommand } from '@/keymap/hooks/use-command'
-import { fileExtension } from '@/lib/path-formatters'
-import { log } from '@/lib/client-logging'
+import { fileExtension } from '@/lib/documents/utils/path-formatters'
+import { log } from '@/lib/client-logging/client-logging'
 import { notePressPaint } from '@/lib/intent-prefetch/state/press-paint'
 import { useEditorFocusTarget } from '@/lib/focus/hooks/use-editor-target'
 import {
@@ -34,7 +34,7 @@ import type {
   DiffScrollPosition,
   DiffPanePublicationSink,
 } from '@/features/editor/state/tab-presentation'
-import { diffSyntaxState } from '@/features/editor/utils/diff-syntax-state'
+import { diffSyntaxState } from '@/features/editor/utils/language/diff-syntax-state'
 
 /**
  * One side of a diff: a real read-only `Editor` holding a synthetic buffer of the projected rows,

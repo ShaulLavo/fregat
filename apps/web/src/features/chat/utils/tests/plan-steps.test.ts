@@ -1,7 +1,7 @@
 import { describe } from 'vitest'
 
 import { expect, test as it } from '../../../../../test/fixtures'
-import { mergePlanSteps, planStepKeys } from '@/features/chat/utils/plan-steps'
+import { mergePlanSteps, planStepKeys } from '@/features/chat/utils/requests/plan-steps'
 
 describe('plan steps', () => {
   it('matches steps by text and occurrence when the agent reorders and inserts', () => {

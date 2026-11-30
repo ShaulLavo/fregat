@@ -18,13 +18,13 @@ import {
   tabId,
 } from '@/lib/documents/utils/identity'
 import { documentTab } from '@/lib/documents/utils/tabs'
-import { fetchFile } from '@/lib/file-server'
-import { setFileSnapshotQueryData } from '@/lib/file-snapshot-query-cache'
-import { fileSystemKeys } from '@/lib/query-keys'
-import type { FileSnapshot } from '@/lib/file-snapshot'
-import { EditorSurfaceTabBody } from '@/features/workbench/components/editor-surface-tab-body'
+import { fetchFile } from '@/lib/files/file-server'
+import { setFileSnapshotQueryData } from '@/lib/files/file-snapshot-query-cache'
+import { fileSystemKeys } from '@/lib/requests/query-keys'
+import type { FileSnapshot } from '@/lib/files/file-snapshot'
+import { EditorSurfaceTabBody } from '@/features/workbench/components/editor/editor-surface-tab-body'
 import { applyWorkspaceEvents } from '@/features/workspace/hooks/use-events'
-import { createWideEventScope } from '@/lib/wide-event-scope'
+import { createWideEventScope } from '@/lib/client-logging/wide-event-scope'
 import {
   notifyChangedFilesystemConflict,
   notifyRenamedFilesystemConflict,

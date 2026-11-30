@@ -1,4 +1,4 @@
-import { approvalReceiptTitle } from '@/features/chat/utils/approval-presentation'
+import { approvalReceiptTitle } from '@/features/chat/utils/requests/approval-presentation'
 import { expect, test } from '../../../../../test/fixtures'
 
 test('a receipt names what was decided', () => {

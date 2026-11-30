@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest'
 import {
   createDiffPositionMap,
   type DiffPositionMap,
-} from '@/features/editor/utils/diff-position-map'
+} from '@/features/editor/utils/language/diff-position-map'
 
 // Built from the real projection, not a hand-written row list: the whole risk here is that the
 // buffer and the file disagree about where a line is, and a fixture that invents rows cannot

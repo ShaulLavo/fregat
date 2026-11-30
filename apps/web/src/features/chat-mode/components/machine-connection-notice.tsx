@@ -5,7 +5,7 @@ import { useStore } from 'zustand'
 import type { ConnectionError } from '@workspace/contracts'
 import type { EnvironmentPhase } from '@workspace/client-core/environments/utils/connection'
 import { Button } from '@workspace/ui/components/button'
-import { MachineErrorDetails } from '@/components/machine-error-details'
+import { MachineErrorDetails } from '@/components/feedback/machine-error-details'
 import { ServerUpdateButton } from '@/components/server-update-button'
 import { Phase } from '@/lib/environments/components/phase'
 import { useEnvironmentConnections } from '@/hooks/use-environment-connections'
@@ -14,7 +14,7 @@ import {
   connectionNoticeSummary,
   connectionPending,
 } from '@/lib/environments/utils/connection-notice'
-import { toConnectionError } from '@/lib/client-error-taxonomy'
+import { toConnectionError } from '@/lib/errors/client-error-taxonomy'
 
 export function MachineConnectionNotice({
   id,

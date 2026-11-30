@@ -1,4 +1,4 @@
-import { TickerNumber } from '@/components/ticker-number'
+import { TickerNumber } from '@/components/feedback/ticker-number'
 import { useListbox } from '@workspace/ui/patterns/use-listbox'
 import { ReferenceGroupRow } from '@/features/editor/components/reference-group-row'
 import { ReferenceRow } from '@/features/editor/components/reference-row'
@@ -7,8 +7,8 @@ import {
   referenceDocumentsRevisionKey,
   referenceDocumentsByPath,
   referenceListRows,
-} from '@/features/editor/utils/language-server-references'
-import { toggledSet } from '@/lib/toggled-set'
+} from '@/features/editor/utils/language/language-server-references'
+import { toggledSet } from '@/lib/utils/toggled-set'
 import { useActiveRowFileIntent } from '@/lib/file-open-intent/hooks/use-active-row-file-intent'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@workspace/ui/components/tooltip'
 import { fileDocumentKey, filesystemPath } from '@/lib/documents/utils/identity'
@@ -20,7 +20,7 @@ import { useMemo, useState } from 'react'
 import {
   useEditorDocumentState,
   useEditorDocumentStoreApi,
-} from '@/features/editor/state/document-state'
+} from '@/features/editor/state/document/document-state'
 import { Button } from '@workspace/ui/components/button'
 import { EmptyState } from '@workspace/ui/components/empty-state'
 import { ToolPane } from '@workspace/ui/patterns/tool-pane'

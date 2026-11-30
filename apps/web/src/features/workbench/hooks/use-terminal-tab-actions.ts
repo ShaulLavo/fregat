@@ -1,4 +1,4 @@
-import { readTerminalNamespace } from '@/lib/terminal-namespace'
+import { readTerminalNamespace } from '@/lib/platform/terminal-namespace'
 import { useEditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import { clientForQueryClient, originForQueryClient } from '@/lib/environments/state/query-clients'
 import { useQueryClient } from '@tanstack/react-query'

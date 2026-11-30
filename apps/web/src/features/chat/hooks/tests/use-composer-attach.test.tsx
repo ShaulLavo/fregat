@@ -2,12 +2,12 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { vi } from 'vitest'
 
-import { useAttachToComposer } from '@/lib/composer-attach/hooks/use-attach-to-composer'
+import { useAttachToComposer } from '@/lib/chat-session/composer-attach/hooks/use-attach-to-composer'
 import {
   resetComposerInboxStore,
   useComposerInboxStore,
 } from '@/features/chat/state/composer-inbox-store'
-import { log } from '@/lib/client-logging'
+import { log } from '@/lib/client-logging/client-logging'
 import { useFocusTarget } from '@/lib/focus/hooks/use-target'
 import { expect, test } from '../../../../../test/fixtures'
 import { renderWithProviders } from '../../../../../test/render'

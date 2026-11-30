@@ -3,7 +3,7 @@ import { AppearancePreviewContext } from '@/lib/settings-owner/providers/appeara
 import type { SettingId, SettingsValues } from '@workspace/contracts'
 
 import { useSettingsProjection } from '@/lib/settings-owner/hooks/use-settings-projection'
-import { readSettingBootValue } from '@/lib/settings-boot-mirror'
+import { readSettingBootValue } from '@/lib/application/settings-boot-mirror'
 import { APPEARANCE_BOOT_KEYS } from '@workspace/contracts/html-bootstrap'
 
 /** One setting from the appearance preview, scoped projection, or validated boot mirror. */

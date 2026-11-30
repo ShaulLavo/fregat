@@ -1,19 +1,19 @@
-import { fetchBlobDiff, blobDiffQueryOptions } from '@/lib/blob-diff-query'
+import { fetchBlobDiff, blobDiffQueryOptions } from '@/lib/comparisons/blob-diff-query'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { checkpointRefForSessionTurn } from 'server/testing'
 import { createEditorBufferSession } from '@singapore-editor/core/document'
-import { createSnapshotComparisonOwner } from '@/features/editor/state/snapshot-comparison-owner'
+import { createSnapshotComparisonOwner } from '@/features/editor/state/document/snapshot-comparison-owner'
 import {
   checkpointTurnDocument,
   checkpointFileDocument,
   fetchCheckpointDiff,
-} from '@/lib/checkpoint-diff-query'
+} from '@/lib/comparisons/checkpoint-diff-query'
 import { checkpointRequest } from '@/lib/documents/utils/comparisons'
-import { checkpointComparisonInput } from '@/lib/snapshot-comparison-input'
-import { snapshotComparisonQueryOptions } from '@/lib/snapshot-comparison-query'
+import { checkpointComparisonInput } from '@/lib/comparisons/snapshot-comparison-input'
+import { snapshotComparisonQueryOptions } from '@/lib/comparisons/snapshot-comparison-query'
 import { filesystemPath, tabId } from '@/lib/documents/utils/identity'
-import { fetchFile } from '@/lib/file-server'
+import { fetchFile } from '@/lib/files/file-server'
 import { checkpointTurn } from '../../../../test/factories/checkpoint-turn'
 import { runGit } from '../../../../test/factories/git'
 import { expect, test } from '../../../../test/fixtures'

@@ -22,9 +22,9 @@ belong to the focused onboarding view and Zed user/client state. Source:
 
 ## Existing Fregat and Editor work
 
-`apps/web/src/features/settings/components/provider-section.tsx`, `apps/web/src/features/settings/components/provider-row.tsx`, and
-`apps/web/src/features/settings/components/provider-values.tsx` own provider settings; `apps/web/src/features/settings/utils/provider-values.ts` supplies provider values.
-`apps/web/src/features/settings/components/unmapped-shortcuts.tsx` and `apps/web/src/features/settings/components/keybinding-section.tsx` already render unmapped preset
+`apps/web/src/features/settings/components/providers/provider-section.tsx`, `apps/web/src/features/settings/components/providers/provider-row.tsx`, and
+`apps/web/src/features/settings/components/providers/provider-values.tsx` own provider settings; `apps/web/src/features/settings/utils/accounts/provider-values.ts` supplies provider values.
+`apps/web/src/features/settings/components/keybindings/unmapped-shortcuts.tsx` and `apps/web/src/features/settings/components/keybindings/keybinding-section.tsx` already render unmapped preset
 rows. `apps/web/src/keymap/table.ts` owns executable commands. Fregat's provider authentication
 has no Zed user/client onboarding object.
 

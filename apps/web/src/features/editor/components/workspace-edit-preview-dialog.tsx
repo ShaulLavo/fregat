@@ -19,27 +19,27 @@ import {
 } from '@workspace/ui/components/dialog'
 import { EmptyState } from '@workspace/ui/components/empty-state'
 import { Spinner } from '@workspace/ui/components/spinner'
-import { operationDiffAttachment } from '@/lib/diff-attachment'
+import { operationDiffAttachment } from '@/lib/comparisons/diff-attachment'
 import { useLayoutEffect, useRef, useState } from 'react'
 import type {
   DiffPanePublication,
   DiffPanePublicationEvent,
 } from '@/features/editor/state/tab-presentation'
-import type { EditorDiffViewMode } from '@/features/editor/utils/diff-view-mode'
+import type { EditorDiffViewMode } from '@/features/editor/utils/language/diff-view-mode'
 import { editorQueryKeys } from '@/features/editor/utils/query-keys'
 import { editorMutationKeys } from '@/features/editor/utils/mutation-keys'
 import { mutationOptions, queryOptions, useQuery } from '@tanstack/react-query'
-import { ModuleLoadError } from '@/components/module-load-error'
-import { resourceQueryClient } from '@/lib/resources/state/query-client'
-import { runMutation } from '@/lib/mutations/run'
+import { ModuleLoadError } from '@/components/feedback/module-load-error'
+import { resourceQueryClient } from '@/lib/requests/resources/state/query-client'
+import { runMutation } from '@/lib/requests/mutations/run'
 
 import { useWorkspaceEditState } from '@/features/editor/hooks/use-workspace-edit-state'
-import { useWorkspaceEditService } from '@/features/editor/state/workspace-edit-context'
+import { useWorkspaceEditService } from '@/features/editor/state/edit/workspace-edit-context'
 import type {
   WorkspaceEditPreview,
   WorkspaceEditPreviewRow,
-} from '@/features/editor/state/workspace-edit-types'
-import { selectWorkspaceEditPreview } from '@/features/editor/utils/workspace-edit-dialog-state'
+} from '@/features/editor/state/edit/workspace-edit-types'
+import { selectWorkspaceEditPreview } from '@/features/editor/utils/document/workspace-edit-dialog-state'
 import { useFocusService } from '@/lib/focus/hooks/use-service'
 import type { FocusTargetToken } from '@/lib/focus/state/service'
 

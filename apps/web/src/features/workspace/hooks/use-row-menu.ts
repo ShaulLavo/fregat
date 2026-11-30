@@ -7,10 +7,10 @@ import type { TreeFsActions } from '@/features/workspace/hooks/use-fs-actions'
 import { containerTreePath, entryName } from '@/features/workspace/utils/entry-paths'
 import { rowGitActions, treeRowMenu } from '@/features/workspace/utils/row-menu'
 import type { Menu } from '@/keymap/menus/utils/model'
-import { copyTextToClipboard } from '@/lib/clipboard'
+import { copyTextToClipboard } from '@/lib/platform/clipboard'
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import { canonicalTreePath } from '@/lib/path-formatters'
-import { entryForTreePath, type TreeModel } from '@/lib/tree-model'
+import { canonicalTreePath } from '@/lib/documents/utils/path-formatters'
+import { entryForTreePath, type TreeModel } from '@/lib/files/tree-model'
 
 export type TreeContextMenuItem = {
   readonly kind: 'directory' | 'file'

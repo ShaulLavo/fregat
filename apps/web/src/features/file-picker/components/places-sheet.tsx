@@ -9,7 +9,7 @@ import {
 } from '@workspace/ui/components/popover'
 import { useState } from 'react'
 
-import type { FsEntry } from '@/lib/file-system-types'
+import type { FsEntry } from '@/lib/files/file-system-types'
 import { IconTooltip } from '@/components/icon-tooltip'
 import { LocationSection } from '@/features/file-picker/components/location-section'
 import { RecentSidebarSection } from '@/features/file-picker/components/recent-sidebar-section'

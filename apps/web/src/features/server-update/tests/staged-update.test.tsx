@@ -20,11 +20,11 @@ import { saveSettings } from '@/features/settings/utils/api'
 import { makeTestServer } from '../../../../test/server'
 import { ServerUpdateStatus } from '@/features/server-update/components/status'
 import { updateIntentStore } from '@/features/server-update/state/intent'
-import { primaryServerOrigin } from '@/lib/client'
+import { primaryServerOrigin } from '@/lib/environments/client'
 import { primaryQueryClient } from '@/lib/environments/state/query-clients'
 import { serverUpdateQueryKeys } from '@/features/server-update/utils/query-keys'
 import { serverUpdateMutationKeys } from '@/features/server-update/utils/mutation-keys'
-import { resetServerConnectionStore, useEnvironmentsStore } from '@/lib/environments/state/store'
+import { resetServerConnectionStore, useEnvironmentsStore } from '@/lib/environments/store'
 
 beforeEach(() => {
   updateIntentStore.getState().setIntent({ kind: 'idle' })

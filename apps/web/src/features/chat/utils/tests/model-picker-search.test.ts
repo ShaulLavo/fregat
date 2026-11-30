@@ -8,7 +8,7 @@ import * as v from 'valibot'
 
 import { expect, test } from '../../../../../test/fixtures'
 
-import { rankModelPickerOptions } from '@/features/chat/utils/model-picker-search'
+import { rankModelPickerOptions } from '@/features/chat/utils/providers/model-picker-search'
 import { providerModelOptions } from '@workspace/client-core/chat/providers/models'
 import { providerSnapshot } from '../../../../../test/factories/chat'
 

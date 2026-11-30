@@ -8,7 +8,7 @@ import type {
   FocusTargetToken,
   ResolvedFocusTarget,
 } from '@/lib/focus/state/service'
-import type { WorkspaceUiMode } from '@/lib/ui-mode'
+import type { WorkspaceUiMode } from '@/lib/application/ui-mode'
 import { editorCommandIdFromPlatform } from '@/keymap/editor-keymap'
 import type { CommandInvocation, EditorCommandDefinition } from '@/keymap/state/command-bus'
 import type { PlatformCommandId } from '@/keymap/types'

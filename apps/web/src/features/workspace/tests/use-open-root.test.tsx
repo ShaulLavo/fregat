@@ -1,16 +1,16 @@
-import { getClient } from '@/lib/client'
+import { getClient } from '@/lib/environments/client'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { symlink } from 'node:fs/promises'
 import path from 'node:path'
 import { onTestFinished } from 'vitest'
-import type { Client } from '@/lib/client'
+import type { Client } from '@/lib/environments/client'
 import {
   useOpenWorkspaceRoot,
   type OpenWorkspaceRootResult,
 } from '@/features/workspace/hooks/use-open-root'
-import { createFileContent, ensureFolderPath, fetchRecentEntries } from '@/lib/file-server'
+import { createFileContent, ensureFolderPath, fetchRecentEntries } from '@/lib/files/file-server'
 import { expect, test } from '../../../../test/fixtures'
 import { renderApplication } from '../../../../test/render'
 import { createAddressTestRuntime } from '../../../../test/factories/address-runtime'

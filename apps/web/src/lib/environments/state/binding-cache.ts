@@ -13,7 +13,7 @@ import {
   readWorkspaceCacheEntry,
   removeWorkspaceCacheEntry,
   writeWorkspaceCacheEntry,
-} from '@/lib/workspace-cache-storage'
+} from '@/lib/environments/state/workspace-cache-storage'
 
 export const ENVIRONMENT_BINDING_STORAGE_KEY = 'platform.environments.binding.v1'
 const MAX_CACHE_BYTES = 16_384

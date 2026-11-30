@@ -1,7 +1,7 @@
 import { FloppyDiskIcon, TrashIcon } from '@phosphor-icons/react'
 import { Button } from '@workspace/ui/components/button'
 import { Dialog } from '@workspace/ui/components/dialog'
-import { ActionDialogContent } from '@/components/action-dialog-content'
+import { ActionDialogContent } from '@/components/feedback/action-dialog-content'
 
 import { filesystemResource } from '@/lib/documents/utils/capabilities'
 import type { TabContent } from '@/lib/documents/utils/types'

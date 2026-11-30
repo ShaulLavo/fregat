@@ -14,7 +14,7 @@ Terminal link validation captures its navigation intent and client before awaiti
 
 ## Computed text changes
 
-[WorkspaceEditService](../apps/web/src/features/editor/state/workspace-edit-service.ts) owns `applyTextChange`. Its managed callback receives `readText(path)` and returns edits against the issued source. The callback enters the preparing slot before its first read. Supersession and cancellation close the reader and settle the operation even if the planner does not finish.
+[WorkspaceEditService](../apps/web/src/features/editor/state/edit/workspace-edit-service.ts) owns `applyTextChange`. Its managed callback receives `readText(path)` and returns edits against the issued source. The callback enters the preparing slot before its first read. Supersession and cancellation close the reader and settle the operation even if the planner does not finish.
 
 The [shared interface](../apps/web/src/lib/workspace-edits/utils/types.ts), context, and hook expose the existing retained service to search. They do not construct another service or import editor implementation types.
 

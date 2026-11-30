@@ -8,8 +8,8 @@ import {
 } from '@workspace/client-core/settings/stream'
 import { useSettingsOwner } from '@/lib/settings-owner/hooks/use-settings-owner'
 import { clientForQueryClient, originForQueryClient } from '@/lib/environments/state/query-clients'
-import { environmentLogContext } from '@/lib/environments/state/log-context'
-import { log } from '@/lib/client-logging'
+import { environmentLogContext } from '@/lib/environments/log-context'
+import { log } from '@/lib/client-logging/client-logging'
 import { settingsSnapshotAdmission } from '@/lib/settings-owner/state/snapshot-admission'
 import {
   dismissSettingsStreamStopped,

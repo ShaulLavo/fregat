@@ -1,5 +1,5 @@
 import { createEditorLoggingPlugin, type EditorLogEvent } from '@singapore-editor/core/logging'
-import { log } from '@/lib/client-logging'
+import { log } from '@/lib/client-logging/client-logging'
 
 export const searchResultEditorLoggingPlugin = createEditorLoggingPlugin(
   logSearchResultEditorEvent,

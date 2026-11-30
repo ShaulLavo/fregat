@@ -5,13 +5,13 @@ import {
   filesystemPath,
   fileDocumentKey,
 } from '@/lib/documents/utils/identity'
-import { createClientInvariantError } from '@/lib/structured-errors'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
 import { describe } from 'vitest'
 import { expect, test as it } from '../../../../test/fixtures'
 import { createEditorTextBuffer } from '@singapore-editor/core/document'
 import type { WorkspaceSearchEvent } from '@workspace/contracts'
 
-import type { LiveEditorDocument } from '@/features/editor/state/document-state'
+import type { LiveEditorDocument } from '@/features/editor/state/document/document-state'
 import { dirtySearchRevisionKey } from '@/features/search/state/dirty-documents'
 import { workspaceSearchQuery } from '@/features/search/utils/buffer-query'
 import {

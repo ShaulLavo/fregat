@@ -18,14 +18,14 @@ import { readWorkspaceCache } from '@/features/workspace/state/cache'
 import { environmentScopedStorage } from '@/lib/environments/state/scoped-storage'
 import { forgetCachedEnvironment } from '@/lib/environments/state/binding-cache'
 import type { EnvironmentId } from '@workspace/contracts'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import {
   primaryServerOrigin,
   activeServerOrigin,
   getClient,
   setClient,
   setActiveServerOrigin,
-} from '@/lib/client'
+} from '@/lib/environments/client'
 import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
 import { activeTransports } from '@/lib/chat-session/state/active-transports'
 import { createProjectRegistrationCommand } from '@workspace/client-core/chat/registration'

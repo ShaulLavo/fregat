@@ -1,7 +1,7 @@
 import { serializeComposerMention } from '@workspace/contracts'
 import { expect, test } from '../../../../../test/fixtures'
 
-import { withActiveFileMention } from '@/features/chat/utils/active-file-mention'
+import { withActiveFileMention } from '@/features/chat/utils/composer/active-file-mention'
 
 test('appends the active file as a mention once, and not at all without a chip', () => {
   const mention = serializeComposerMention('src/a.ts')

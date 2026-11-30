@@ -1,8 +1,8 @@
-import { getClient } from '@/lib/client'
+import { getClient } from '@/lib/environments/client'
 import { DEFAULT_PROVIDER_INSTANCE_ID } from '@workspace/contracts'
 import { providerSnapshot } from '../../../../../test/factories/chat'
-import { ChatModelPickerProvider } from '@/features/chat/components/model-picker-provider'
-import { providerListQueryOptions } from '@/lib/provider-query'
+import { ChatModelPickerProvider } from '@/features/chat/components/providers/model-picker-provider'
+import { providerListQueryOptions } from '@/lib/chat-session/provider-query'
 import { TEST_ENVIRONMENT_ID as FIXTURE_ENVIRONMENT_ID } from '../../../../../test/factories/chat'
 import {
   sessionIdSchema,
@@ -14,7 +14,7 @@ import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import * as v from 'valibot'
 
-import { ComposerControlsMenu } from '@/features/chat/components/composer-controls-menu'
+import { ComposerControlsMenu } from '@/features/chat/components/composer/composer-controls-menu'
 import { ChatComposerModesProvider } from '@/features/chat/providers/composer-modes-provider'
 import {
   resetChatInputDraftStore,

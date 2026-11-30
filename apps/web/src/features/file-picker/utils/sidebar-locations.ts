@@ -1,6 +1,6 @@
 import { CloudIcon, HardDrivesIcon, HouseIcon, type Icon } from '@phosphor-icons/react'
 
-import { basename, displayPath, formatSize } from '@/lib/path-formatters'
+import { basename, displayPath, formatSize } from '@/lib/documents/utils/path-formatters'
 import type { fetchPlaces } from '@/features/file-picker/utils/data-helpers'
 
 type PlacesData = Awaited<ReturnType<typeof fetchPlaces>>

@@ -8,7 +8,7 @@ import {
   DialogTitle,
 } from '@workspace/ui/components/dialog'
 
-import { InlineError } from '@/components/inline-error'
+import { InlineError } from '@/components/feedback/inline-error'
 import { PathChoice } from '@/features/onboarding/components/path-choice'
 import { machineName } from '@/features/onboarding/utils/machine-name'
 

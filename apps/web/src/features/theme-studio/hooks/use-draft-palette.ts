@@ -6,7 +6,7 @@ import {
 } from '@workspace/contracts'
 
 import { usePalette } from '@/lib/appearance/hooks/use-palette'
-import { useStudioStore, type StudioDraft } from '@/lib/theme-studio/state/studio-store'
+import { useStudioStore, type StudioDraft } from '@/lib/appearance/theme-studio/state/studio-store'
 import { editVariant } from '@/features/theme-studio/utils/draft'
 import { forkPalette, withModeColors } from '@/features/theme-studio/utils/palette-fork'
 

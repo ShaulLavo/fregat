@@ -10,7 +10,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Button } from '@workspace/ui/components/button'
 import { Phase } from '@/lib/environments/components/phase'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import { originForQueryClient } from '@/lib/environments/state/query-clients'
 import { useCommand } from '@/keymap/hooks/use-command'
 
@@ -20,7 +20,7 @@ import { useProjectMenuEntries } from '@/features/workbench/hooks/use-project-me
 import { LoadingState } from '@workspace/ui/components/loading-state'
 import { useOpenWorkspaceRoot } from '@/features/workspace/hooks/use-open-root'
 import { NATIVE_WINDOW_NO_DRAG_CLASS } from '@/lib/platform/window-drag'
-import { recentFoldersQueryOptions } from '@/lib/recent-folders-query'
+import { recentFoldersQueryOptions } from '@/lib/files/recent-folders-query'
 import {
   DropdownMenu,
   DropdownMenuContent,

@@ -8,7 +8,7 @@ import { ChatCircleIcon, SidebarSimpleIcon, SquaresFourIcon } from '@phosphor-ic
 import { useEditorWorkspaceState } from '@/lib/workbench-layout/workspace-store'
 import { useCommandBus } from '@/keymap/hooks/use-command-bus'
 import { NATIVE_WINDOW_NO_DRAG_CLASS } from '@/lib/platform/window-drag'
-import { workspaceUiModeLabel } from '@/lib/ui-mode'
+import { workspaceUiModeLabel } from '@/lib/application/ui-mode'
 import { Button } from '@workspace/ui/components/button'
 import { cn } from '@workspace/ui/lib/utils'
 

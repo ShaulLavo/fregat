@@ -1,6 +1,6 @@
 import { Tooltip, TooltipContent, TooltipTrigger } from '@workspace/ui/components/tooltip'
-import type { FsEntry } from '@/lib/file-system-types'
-import { errorMessage } from '@/lib/error-message'
+import type { FsEntry } from '@/lib/files/file-system-types'
+import { errorMessage } from '@/lib/errors/error-message'
 import { FolderPlusIcon } from '@phosphor-icons/react'
 import { Button } from '@workspace/ui/components/button'
 import { Input } from '@workspace/ui/components/input'

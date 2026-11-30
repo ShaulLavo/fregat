@@ -1,14 +1,14 @@
 import { useActiveChatProjection } from '@/lib/chat-session/hooks/use-active-projection'
 import { useQuery } from '@tanstack/react-query'
 
-import { useTheme } from '@/features/settings/hooks/use-theme'
+import { useTheme } from '@/features/settings/hooks/appearance/use-theme'
 import { selectChatProjects, selectCurrentWorktree } from '@workspace/client-core/chat/selectors'
 import { useEditorWorkspaceState } from '@/lib/workbench-layout/workspace-store'
 import { useProjectMenuEntries } from '@/features/workbench/hooks/use-project-menu-entries'
 import { titlebarMenu } from '@/features/workbench/utils/titlebar-menu'
 import { useOpenWorkspaceRoot } from '@/features/workspace/hooks/use-open-root'
-import { copyTextToClipboard } from '@/lib/clipboard'
-import { recentFoldersQueryOptions } from '@/lib/recent-folders-query'
+import { copyTextToClipboard } from '@/lib/platform/clipboard'
+import { recentFoldersQueryOptions } from '@/lib/files/recent-folders-query'
 
 const EMPTY_FOLDERS: readonly { name: string; path: string }[] = []
 

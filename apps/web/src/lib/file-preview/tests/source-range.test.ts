@@ -1,10 +1,10 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createEditorBufferSession, type TextEdit } from '@singapore-editor/core/document'
-import { fetchFile } from '@/lib/file-server'
-import { materializeFileSnapshotText } from '@/lib/file-snapshot'
+import { fetchFile } from '@/lib/files/file-server'
+import { materializeFileSnapshotText } from '@/lib/files/file-snapshot'
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import { runMutation } from '@/lib/mutations/run'
+import { runMutation } from '@/lib/requests/mutations/run'
 import {
   captureSourceRange,
   previewViewMutationOptions,

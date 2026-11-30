@@ -1,8 +1,8 @@
 import type { QueryClient } from '@tanstack/react-query'
 import * as v from 'valibot'
 import type { ScopedStorage } from '@/lib/environments/state/scoped-storage'
-import { readReloadCache } from '@/lib/reload-cache'
-import { writeWorkspaceCacheEntry } from '@/lib/workspace-cache-storage'
+import { readReloadCache } from '@/lib/environments/state/reload-cache'
+import { writeWorkspaceCacheEntry } from '@/lib/environments/state/workspace-cache-storage'
 
 const KEY = 'logs.view.v1'
 const LOGS_VIEW_MAX_BYTES = 4_096

@@ -1,7 +1,7 @@
 import { screen } from '@testing-library/react'
 
-import { AssistantMarkdown } from '@/features/chat/components/assistant-markdown'
-import { resourceQueryClient } from '@/lib/resources/state/query-client'
+import { AssistantMarkdown } from '@/features/chat/components/markdown/assistant-markdown'
+import { resourceQueryClient } from '@/lib/requests/resources/state/query-client'
 import { chatMarkdownQueryOptions } from '@/features/chat/state/markdown-session'
 import { expect, test } from './fixtures'
 import { TestEditorStateProvider } from './factories/editor-state-provider'

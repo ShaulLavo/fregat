@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach } from 'vitest'
 import type { ReactNode } from 'react'
 
-import { AssistantChangedFilesSection } from '@/features/chat/components/assistant-changed-files-section'
+import { AssistantChangedFilesSection } from '@/features/chat/components/timeline/assistant-changed-files-section'
 import {
   ChatTimelineActionsContext,
   type ChatTimelineActions,

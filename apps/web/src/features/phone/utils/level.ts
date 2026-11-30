@@ -1,6 +1,6 @@
 import type { PhoneScreen } from '@workspace/client-core/address/grammar'
 
-import type { ChatSelection } from '@/lib/chat-selection'
+import type { ChatSelection } from '@/lib/chat-session/chat-selection'
 
 /** The phone's stack, root first: sessions, then a session, then what it pushes. */
 export type PhoneLevel = 'sessions' | 'session' | PhoneScreen

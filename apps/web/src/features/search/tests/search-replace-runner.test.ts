@@ -15,21 +15,21 @@ import type {
 } from '@workspace/contracts'
 import type { WorkspaceSearchMatch, WorkspaceSearchQuery } from '@workspace/contracts'
 
-import { createEditorDocumentStore } from '@/features/editor/state/document-state'
+import { createEditorDocumentStore } from '@/features/editor/state/document/document-state'
 import {
   FileSyncService,
   type WorkspaceMutationTransition,
   type WorkspaceMutationTransport,
-} from '@/features/editor/state/file-sync-service'
-import { WorkspaceEditService } from '@/features/editor/state/workspace-edit-service'
-import type { WorkspaceEditServicePhase } from '@/features/editor/state/workspace-edit-types'
-import { createFileSyncPorts } from '@/features/editor/utils/file-sync-ports'
+} from '@/features/editor/state/document/file-sync-service'
+import { WorkspaceEditService } from '@/features/editor/state/edit/workspace-edit-service'
+import type { WorkspaceEditServicePhase } from '@/features/editor/state/edit/workspace-edit-types'
+import { createFileSyncPorts } from '@/features/editor/utils/document/file-sync-ports'
 import {
   replaceWorkspaceSearchMatches,
   workspaceSearchReplaceSummary,
 } from '@/features/search/utils/replace-runner'
-import type { FileResult, TreeEntry } from '@/lib/file-system-types'
-import { fetchFile } from '@/lib/file-server'
+import type { FileResult, TreeEntry } from '@/lib/files/file-system-types'
+import { fetchFile } from '@/lib/files/file-server'
 import { expect, test } from '../../../../test/fixtures'
 // Transform the real server during collection, outside the test's execution deadline.
 import '../../../../test/server'

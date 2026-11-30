@@ -6,13 +6,16 @@ import { useEditorRuntime } from '@/features/editor/hooks/use-runtime'
 import {
   snapshotComparisonQueryOptions,
   snapshotComparisonIsAdmitted,
-} from '@/lib/snapshot-comparison-query'
+} from '@/lib/comparisons/snapshot-comparison-query'
 import { documentKey } from '@/lib/documents/utils/identity'
-import { snapshotComparisonInput, checkpointComparisonInput } from '@/lib/snapshot-comparison-input'
+import {
+  snapshotComparisonInput,
+  checkpointComparisonInput,
+} from '@/lib/comparisons/snapshot-comparison-input'
 import type { SnapshotComparisonScope } from '@/lib/documents/utils/snapshot-comparison'
-import type { SnapshotComparisonLease } from '@/lib/snapshot-comparison'
+import type { SnapshotComparisonLease } from '@/lib/comparisons/snapshot-comparison'
 import type { FilesystemPath, GitComparison, TabId } from '@/lib/documents/utils/types'
-import { errorMessage } from '@/lib/error-message'
+import { errorMessage } from '@/lib/errors/error-message'
 import { mutationKeys } from '@/features/git/utils/mutation-keys'
 
 type SnapshotAdoption = {

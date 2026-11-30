@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { compareFileNames, compareFilePaths } from '@/lib/file-path-order'
+import { compareFileNames, compareFilePaths } from '@/lib/files/file-path-order'
 
 describe('search sort', () => {
   it('sorts file names with numeric chunks', () => {

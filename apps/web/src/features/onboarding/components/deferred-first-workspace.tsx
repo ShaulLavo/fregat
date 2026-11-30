@@ -3,9 +3,9 @@ import { useQuery } from '@tanstack/react-query'
 import { Spinner } from '@workspace/ui/components/spinner'
 import { RenderErrorBoundary } from '@workspace/ui/patterns/render-error-boundary'
 
-import { ModuleLoadError } from '@/components/module-load-error'
+import { ModuleLoadError } from '@/components/feedback/module-load-error'
 import { firstWorkspaceModuleQueryOptions } from '@/features/onboarding/utils/module-query'
-import { resourceQueryClient } from '@/lib/resources/state/query-client'
+import { resourceQueryClient } from '@/lib/requests/resources/state/query-client'
 
 /** The empty chat and its project choice, loaded on demand. */
 export function DeferredFirstWorkspace({

@@ -2,7 +2,7 @@ import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { settingsKeys } from '@workspace/client-core/settings/query-keys'
 
-import { useActiveFileChip } from '@/features/chat/hooks/use-active-file-chip'
+import { useActiveFileChip } from '@/features/chat/hooks/composer/use-active-file-chip'
 import { openEditorContentInWorkbenchPanels } from '@/lib/workbench-layout/panels'
 import { documentTab } from '@/lib/documents/utils/tabs'
 import { fileDocument, fileResource, filesystemPath } from '@/lib/documents/utils/identity'

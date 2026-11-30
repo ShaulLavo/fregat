@@ -1,4 +1,4 @@
-import { languageServerMatches } from '@/features/editor/utils/language-server-match-query'
+import { languageServerMatches } from '@/features/editor/utils/language/language-server-match-query'
 import {
   LSP_SERVER_EXITED as EDITOR_SERVER_EXITED,
   LspServerExitedError,
@@ -12,15 +12,15 @@ import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expectTypeOf, vi } from 'vitest'
 import { activeDocumentForSnapshot } from '@singapore-editor/lsp-plugin/document-sync'
 
-import { createEditorLanguageServerStatusSource } from '@/features/editor/state/language-server-status-source'
-import { log } from '@/lib/client-logging'
+import { createEditorLanguageServerStatusSource } from '@/features/editor/state/language/language-server-status-source'
+import { log } from '@/lib/client-logging/client-logging'
 import {
   fileDocument,
   fileResource,
   filesystemPath,
   settingsJsonDocument,
 } from '@/lib/documents/utils/identity'
-import { languageServerDocument } from '@/lib/language-server-document'
+import { languageServerDocument } from '@/lib/editor-documents/language-server-document'
 import { languageServerSnapshot } from '../../../../test/factories/language-server-snapshot'
 import { expect, test } from '../../../../test/fixtures'
 
@@ -37,7 +37,7 @@ vi.mock('@singapore-editor/lsp-plugin/websocket', () => ({
 }))
 
 const { createMatchedLanguageServerPlugin } =
-  await import('@/features/editor/state/language-server-plugin')
+  await import('@/features/editor/state/language/language-server-plugin')
 
 const onApplyWorkspaceEdit = vi.fn(async () => ({ status: 'applied' as const }))
 const documentSyncController = new LanguageServerDocumentSyncController()

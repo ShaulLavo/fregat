@@ -254,7 +254,7 @@ const probes: readonly Probe[] = [
       column: 24,
     },
     {
-      file: 'apps/web/src/lib/path-formatters.ts',
+      file: 'apps/web/src/lib/documents/utils/path-formatters.ts',
       source: "export { value } from '@/features/example/value'",
       rules: ['lib-imports', 'document-dependencies'],
     },
@@ -276,7 +276,7 @@ const probes: readonly Probe[] = [
     },
     {
       file: 'apps/web/src/lib/documents/utils/shared.ts',
-      source: "export { value } from '@/lib/path-formatters'",
+      source: "export { value } from '@/lib/documents/utils/path-formatters'",
       rules: [],
     },
     {

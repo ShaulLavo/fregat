@@ -14,7 +14,7 @@ vi.mock('@/lib/client-error-reporting', () => ({
 
 test('dedupes repeated reports for the same React error object', async () => {
   reports.length = 0
-  const { reportReactError } = await import('@/lib/react-error-reporting')
+  const { reportReactError } = await import('@/lib/client-logging/react-error-reporting')
   const error = new Error('same render error')
 
   reportReactError({

@@ -4,10 +4,13 @@ import { matchingSettingIds } from '@workspace/client-core/settings/search'
 import { settingParentId, type SettingId } from '@workspace/contracts'
 
 import { isSettingAvailable, settingEnvironment } from '@/features/settings/utils/availability'
-import { MCP_CATEGORY, matchesMcpSearch } from '@/features/settings/utils/mcp'
-import { matchesPushSearch } from '@/features/settings/utils/push-device'
-import { matchingShortcutRows, type ShortcutRow } from '@/features/settings/utils/shortcut-rows'
-import { matchesUsageSearch } from '@/features/settings/utils/usage'
+import { MCP_CATEGORY, matchesMcpSearch } from '@/features/settings/utils/accounts/mcp'
+import { matchesPushSearch } from '@/features/settings/utils/accounts/push-device'
+import {
+  matchingShortcutRows,
+  type ShortcutRow,
+} from '@/features/settings/utils/keybindings/shortcut-rows'
+import { matchesUsageSearch } from '@/features/settings/utils/accounts/usage'
 
 export type FormCategories = readonly (readonly [string, SettingId[]])[]
 

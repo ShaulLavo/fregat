@@ -11,8 +11,8 @@ import { createSemanticTokenStyles } from '@singapore-editor/core/syntax'
 import { SEMANTIC_TOKEN_TYPES } from '@singapore-editor/lsp'
 import { decodeSemanticTokens } from '@singapore-editor/lsp-plugin'
 
-import { clientCapabilitiesForServer } from '@/lib/language-server-capabilities'
-import { semanticTokenProfileFor } from '@/lib/semantic-token-servers'
+import { clientCapabilitiesForServer } from '@/lib/editor-documents/language-server-capabilities'
+import { semanticTokenProfileFor } from '@/lib/editor-documents/semantic-token-servers'
 
 // Probe installed optional servers and the application's bundled TypeScript runtime.
 // Exact recorded legends make additions, removals, and reordered indices fail.

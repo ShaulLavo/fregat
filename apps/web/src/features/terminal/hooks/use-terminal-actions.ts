@@ -3,7 +3,7 @@ import { fetchTerminalCheckout } from '@/features/terminal/state/register-checko
 import { terminalMutationKeys } from '@/features/terminal/utils/mutation-keys'
 import { notifyMutationError } from '@/features/terminal/utils/notify-mutation-error'
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
-import { unwrapEdenResponse } from '@/lib/eden-events'
+import { unwrapEdenResponse } from '@/lib/environments/eden-events'
 
 export function useTerminalActions({
   rootPath,

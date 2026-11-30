@@ -4,8 +4,8 @@ import type {
 } from '@singapore-editor/lsp-plugin/websocket'
 
 import { fileUriForPath } from '@workspace/contracts'
-import { diagnosticMessageText, diagnosticTarget } from '@/lib/diagnostic'
-import type { DiagnosticFixRequest } from '@/lib/diagnostic-ai/utils/prompt'
+import { diagnosticMessageText, diagnosticTarget } from '@/lib/editor-documents/diagnostic'
+import type { DiagnosticFixRequest } from '@/lib/chat-session/diagnostic-ai/utils/prompt'
 import type { MarkerResource } from '@/lib/markers/store'
 
 type Diagnostic = LanguageServerDiagnosticSummary['diagnostics'][number]

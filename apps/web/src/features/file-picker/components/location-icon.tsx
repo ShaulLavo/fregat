@@ -1,7 +1,7 @@
 import { cn } from '@workspace/ui/lib/utils'
 
-import { FileTypeIcon } from '@/components/file-type-icon'
-import { iconForEntry } from '@/lib/file-icons'
+import { FileTypeIcon } from '@/components/files/file-type-icon'
+import { iconForEntry } from '@/lib/files/file-icons'
 import type { SidebarLocation } from '@/features/file-picker/utils/sidebar-locations'
 
 /** Root and Home keep their chrome glyphs; folders wear the file tree's folder. */

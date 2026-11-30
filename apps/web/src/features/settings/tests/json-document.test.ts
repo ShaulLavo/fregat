@@ -1,4 +1,4 @@
-import { getClient } from '@/lib/client'
+import { getClient } from '@/lib/environments/client'
 import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
 import { saveSettingsText } from '@/features/settings/utils/api'
 import { expect, test } from '../../../../test/fixtures'

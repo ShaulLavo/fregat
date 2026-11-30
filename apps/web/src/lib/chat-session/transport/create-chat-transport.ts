@@ -1,6 +1,6 @@
 import { confirmedEnvironmentId } from '@/lib/environments/state/domain'
 import { canonicalServerOrigin } from '@workspace/client-core/transport/client'
-import { environmentClientFor } from '@/lib/client'
+import { environmentClientFor } from '@/lib/environments/client'
 import type { ChatTransport } from '@/lib/chat-session/transport/chat-transport'
 import { fetchOrchestrationSessionDetailSnapshotHttp } from '@/lib/chat-session/transport/orchestration-http-snapshots'
 import {

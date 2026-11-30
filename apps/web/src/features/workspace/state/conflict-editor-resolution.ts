@@ -1,7 +1,10 @@
-import { captureFilesystemLocal, type FilesystemLocalCapture } from '@/lib/snapshot-comparison'
+import {
+  captureFilesystemLocal,
+  type FilesystemLocalCapture,
+} from '@/lib/comparisons/snapshot-comparison'
 import { retainFilesystemConflict } from '@/features/workspace/state/event-conflict-adapter'
-import { supportsTextFile } from '@/lib/file-snapshot'
-import { parentFilesystemPath } from '@/lib/path-formatters'
+import { supportsTextFile } from '@/lib/files/file-snapshot'
+import { parentFilesystemPath } from '@/lib/documents/utils/path-formatters'
 import type { TextSnapshot } from '@singapore-editor/core/document'
 import { parseMergeConflicts } from '@singapore-editor/core/editor'
 import { decodedAsText } from '@workspace/contracts'
@@ -18,21 +21,21 @@ import type {
 import type {
   EditorDocumentStoreApi,
   LiveEditorDocument,
-} from '@/features/editor/state/document-state'
+} from '@/features/editor/state/document/document-state'
 import type {
   WorkspaceDocumentTargetStamp,
   WorkspaceDocumentPathReservationRequest,
 } from '@/lib/editor-documents/types'
 import type { WorkspaceEditRoot } from '@/lib/workspace-edits/utils/types'
-import { textSnapshotEqualsText } from '@/lib/text-snapshot-equality'
-import { observeClientOperation } from '@/lib/client-logging'
-import type { Client } from '@/lib/client'
-import { clientLogContext } from '@/lib/environments/state/log-context'
-import { setFileSnapshotQueryData } from '@/lib/file-snapshot-query-cache'
-import { createFileContent, ensureFolderPath, writeFileContent } from '@/lib/file-server'
-import type { FileResult } from '@/lib/file-system-types'
-import { fileSystemKeys } from '@/lib/query-keys'
-import { runMutation } from '@/lib/mutations/run'
+import { textSnapshotEqualsText } from '@/lib/editor-documents/text-snapshot-equality'
+import { observeClientOperation } from '@/lib/client-logging/client-logging'
+import type { Client } from '@/lib/environments/client'
+import { clientLogContext } from '@/lib/environments/log-context'
+import { setFileSnapshotQueryData } from '@/lib/files/file-snapshot-query-cache'
+import { createFileContent, ensureFolderPath, writeFileContent } from '@/lib/files/file-server'
+import type { FileResult } from '@/lib/files/file-system-types'
+import { fileSystemKeys } from '@/lib/requests/query-keys'
+import { runMutation } from '@/lib/requests/mutations/run'
 import { conflictResolutionMutationOptions } from '@/features/workspace/utils/conflict-resolution-mutation'
 
 type ConflictTarget = Extract<DocumentRef, { kind: 'conflict' }>

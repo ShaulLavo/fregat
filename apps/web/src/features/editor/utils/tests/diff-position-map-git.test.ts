@@ -6,7 +6,7 @@ import { createDiffPlugin, joinRenderLines, type DiffGutterSide } from '@singapo
 import { editorDiffFiles, renderableDiffFile } from '@workspace/client-core/git/diff-files'
 import { describe } from 'vitest'
 
-import { createDiffPositionMap } from '@/features/editor/utils/diff-position-map'
+import { createDiffPositionMap } from '@/features/editor/utils/language/diff-position-map'
 import { historyRepository } from '../../../../../test/factories/git-history'
 import { expect, test } from '../../../../../test/fixtures'
 

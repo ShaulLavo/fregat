@@ -2,7 +2,7 @@ import { comparisonDisplayPath } from '@/lib/documents/utils/labels'
 import { isBinaryGitDiff, type GitFileDiff } from '@workspace/contracts'
 import type { DiffFile } from '@singapore-editor/diff'
 
-import { toTreePath } from '@/lib/path-formatters'
+import { toTreePath } from '@/lib/documents/utils/path-formatters'
 
 import type { GitComparison } from '@/lib/documents/utils/types'
 

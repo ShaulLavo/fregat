@@ -2,7 +2,10 @@ import { vi } from 'vitest'
 import { inProcessServerSocketConstructor } from '@workspace/client-core/test/in-process-server-socket'
 import { createEnvironmentClient } from '@workspace/client-core/transport/client'
 
-import { connectLanguageServerSocket, connectTerminalSocket } from '@/lib/server-sockets'
+import {
+  connectLanguageServerSocket,
+  connectTerminalSocket,
+} from '@/lib/environments/server-sockets'
 import { TEST_WORKTREE_ID } from '../../../../test/factories/chat'
 import { expect, test } from '../../../../test/fixtures'
 import { TEST_ORIGIN } from '../../../../test/server'

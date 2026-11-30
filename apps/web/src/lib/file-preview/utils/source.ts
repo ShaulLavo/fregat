@@ -1,4 +1,4 @@
-import { createClientInvariantError } from '@/lib/structured-errors'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
 import { mutationOptions, type QueryClient } from '@tanstack/react-query'
 import type { StoreApi } from 'zustand/vanilla'
 import type {
@@ -12,14 +12,14 @@ import type {
 } from '@singapore-editor/core/document'
 import type { DocumentKey, FilesystemPath } from '@/lib/documents/utils/types'
 import type { SnapshotComparisonScope } from '@/lib/documents/utils/snapshot-comparison'
-import type { fetchFileHead } from '@/lib/file-server'
+import type { fetchFileHead } from '@/lib/files/file-server'
 import { fileDocumentKey } from '@/lib/documents/utils/identity'
 import { originForQueryClient } from '@/lib/environments/state/query-clients'
 import { previewQueryOptions } from '@/lib/file-preview/utils/preview-query'
 import { filePreviewMutationKeys } from '@/lib/file-preview/utils/mutation-keys'
 import type { ChatAttachment, EnvironmentId } from '@workspace/contracts'
 import type { DecodedText } from '@workspace/contracts/text-encoding'
-import { serverEndpoint } from '@/lib/client'
+import { serverEndpoint } from '@/lib/environments/client'
 
 type DiskPreviewCapture = {
   readonly kind: 'disk-head'

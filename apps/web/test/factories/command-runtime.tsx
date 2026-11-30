@@ -4,13 +4,13 @@ import { allEditorTabs } from '@/lib/documents/utils/groups'
 import { createTestGroupCommands } from './editor-group-commands'
 import { workspaceRoot } from '@/lib/documents/utils/identity'
 import type { FilesystemPath, TabId } from '@/lib/documents/utils/types'
-import { FileSyncService } from '@/features/editor/state/file-sync-service'
-import { EditorSaveService } from '@/features/editor/state/save-service'
+import { FileSyncService } from '@/features/editor/state/document/file-sync-service'
+import { EditorSaveService } from '@/features/editor/state/document/save-service'
 import { SettingsSyncService } from '@/features/settings/state/sync-service'
 import type { QueryClient } from '@tanstack/react-query'
 import { use, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ApplicationRuntimeContext } from '@/providers/application-runtime-context'
-import { NavigationContext } from '@/providers/navigation-context'
+import { ApplicationRuntimeContext } from '@/lib/application/runtime-context'
+import { NavigationContext } from '@/lib/navigation/context'
 import type { ApplicationRuntime } from '@/state/application-runtime'
 import type { Navigation } from '@/state/navigation'
 
@@ -21,14 +21,14 @@ import { createEditorApplyActions } from '@/features/editor/state/apply-actions'
 import {
   createEditorDocumentStore,
   type EditorDocumentStoreApi,
-} from '@/features/editor/state/document-state'
+} from '@/features/editor/state/document/document-state'
 import { createEditorUiStore } from '@/features/editor/state/ui-state'
 import type { WorkspaceMutationReporter } from '@/lib/workspace-edits/utils/types'
 import {
   createEditorWorkspaceStore,
   type EditorWorkspaceStoreApi,
 } from '@/lib/workbench-layout/workspace-store'
-import { DEFAULT_DIFF_VIEW_MODE } from '@/features/editor/utils/diff-view-mode'
+import { DEFAULT_DIFF_VIEW_MODE } from '@/features/editor/utils/language/diff-view-mode'
 import { createSearchBufferStore } from '@/features/search/state/buffer-state'
 import type { SettingsSubmission } from '@workspace/client-core/settings/intent-store'
 import { createDefaultWorkbenchLayout } from '@/lib/workbench-layout/layout'

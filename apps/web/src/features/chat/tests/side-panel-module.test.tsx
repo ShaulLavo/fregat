@@ -5,7 +5,7 @@ import { test, expect } from '../../../../test/fixtures'
 import { sidePanelModuleQueryOptions } from '@/features/chat/components/side-panel-module'
 import { chatPanelQueryKeys } from '@/features/chat/utils/query-keys'
 import { chatMutationKeys } from '@/features/chat/utils/mutation-keys'
-import { createResourceQueryClient } from '@/lib/resources/state/query-client'
+import { createResourceQueryClient } from '@/lib/requests/resources/state/query-client'
 
 test('the chat module settles once before success and survives a pending revisit', async () => {
   const client = createResourceQueryClient()

@@ -19,9 +19,9 @@ Inspect CSV, TSV, SSV, PSV, JSONL and NDJSON as a table in the current pane or b
 ## Existing Fregat and Editor support
 
 Text preview queries/components exist in [apps/web/src/lib/file-preview/utils/preview-query.ts](../apps/web/src/lib/file-preview/utils/preview-query.ts) and [apps/web/src/lib/file-preview/components/text-preview.tsx](../apps/web/src/lib/file-preview/components/text-preview.tsx). Document text ownership is in [apps/web/src/lib/documents/utils/types.ts](../apps/web/src/lib/documents/utils/types.ts). [packages/ui/src/patterns/virtual-list.tsx](../packages/ui/src/patterns/virtual-list.tsx) supplies shared row virtualization. Since this plan's original inspection, [156](156-documents-in-the-editor.md) delivered CSV
-ownership in [csv-table.tsx](../apps/web/src/features/workbench/components/csv-table.tsx),
+ownership in [csv-table.tsx](../apps/web/src/features/workbench/components/csv/csv-table.tsx),
 [csv-engine.ts](../apps/web/src/features/workbench/utils/csv-engine.ts) and
-[csv-file-body.tsx](../apps/web/src/features/workbench/components/csv-file-body.tsx).
+[csv-file-body.tsx](../apps/web/src/features/workbench/components/csv/csv-file-body.tsx).
 Reuse their document identity, parsing and presentation; [327](327-virtualization-and-two-axis-tables.md)
 owns required two-axis table geometry.
 

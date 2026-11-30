@@ -36,12 +36,15 @@ import {
   rpcCommandRejection,
   unsupportedChatTransport,
 } from '../../../../../test/factories/chat-transport'
-import { followUpDue } from '../../utils/follow-up-policy'
+import { followUpDue } from '../../utils/timeline/follow-up-policy'
 import {
   extractReviewComments,
   prependReviewComments,
 } from '@workspace/client-core/chat/review-comments'
-import { resetReviewDraftStore, useReviewDraftStore } from '@/lib/review-draft/state/store'
+import {
+  resetReviewDraftStore,
+  useReviewDraftStore,
+} from '@/lib/chat-session/review-draft/state/store'
 
 const owner = { environmentId: TEST_ENVIRONMENT_ID, sessionId: fixtureSessionId(1) }
 const target = { environmentId: owner.environmentId, draftKey: owner.sessionId, rootPath: '/repo' }

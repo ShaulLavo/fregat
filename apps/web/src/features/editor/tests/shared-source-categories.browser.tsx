@@ -13,15 +13,15 @@ import {
 } from '@singapore-editor/core/editor'
 import { commands } from 'vitest/browser'
 import * as v from 'valibot'
-import { ChatFilePreview } from '@/features/chat/components/chat-file-preview'
-import { attachmentTextOptions } from '@/features/chat/utils/attachment-file'
-import { getClient, serverEndpoint } from '@/lib/client'
+import { ChatFilePreview } from '@/features/chat/components/attachments/chat-file-preview'
+import { attachmentTextOptions } from '@/features/chat/utils/composer/attachment-file'
+import { getClient, serverEndpoint } from '@/lib/environments/client'
 import {
   attachmentPreviewMutationOptions,
   type AttachmentTextCapture,
   type PreviewSourceLease,
 } from '@/lib/file-preview/utils/source'
-import { runMutation } from '@/lib/mutations/run'
+import { runMutation } from '@/lib/requests/mutations/run'
 import { renderWithProviders } from '../../../../test/render'
 import { retentionCountHost } from '../../../../test/factories/retention-count-policy'
 import {

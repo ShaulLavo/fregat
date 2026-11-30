@@ -7,10 +7,10 @@ import {
   toClientError,
   toConnectionError,
   clientErrorDescription,
-} from '@/lib/client-error-taxonomy'
-import { reportError } from '@/lib/client-error-feedback'
+} from '@/lib/errors/client-error-taxonomy'
+import { reportError } from '@/lib/error-feedback/client-error-feedback'
 import { createEnvironmentProtocolMismatchError } from '@workspace/client-core/environments/utils/structured-errors'
-import { log, observeClientOperation } from '@/lib/client-logging'
+import { log, observeClientOperation } from '@/lib/client-logging/client-logging'
 import { sanitizeRecord } from '@workspace/observability/sanitize'
 import { createRpcError } from '@workspace/client-core/transport/rpc-error'
 

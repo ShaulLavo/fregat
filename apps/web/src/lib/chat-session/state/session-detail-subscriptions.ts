@@ -6,7 +6,7 @@ import {
   type EnvironmentId,
 } from '@workspace/contracts'
 
-import { errorMessage } from '@/lib/error-message'
+import { errorMessage } from '@/lib/errors/error-message'
 import type { ChatTransport } from '@/lib/chat-session/transport/chat-transport'
 import { createOrchestrationRpcClosedError } from '@workspace/client-core/transport/structured-errors'
 import { isOrchestrationConnectionFailure } from '@workspace/client-core/transport/orchestration-rpc-client'

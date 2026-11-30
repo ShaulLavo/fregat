@@ -4,7 +4,7 @@ import { useEditorTabActions } from '@/features/editor/hooks/use-editor-tab-acti
 import { useEditorCommands } from '@/features/editor/hooks/use-editor-commands'
 import { useEditorGroupActions } from '@/features/editor/hooks/use-editor-group-actions'
 import { editorTabMenu } from '@/features/workbench/utils/editor-tab-menu'
-import { copyTextToClipboard } from '@/lib/clipboard'
+import { copyTextToClipboard } from '@/lib/platform/clipboard'
 import { useEditorWorkspaceState } from '@/lib/workbench-layout/workspace-store'
 import { allEditorGroups, groupForTab } from '@/lib/documents/utils/groups'
 import { useGroupSplitAvailability } from '@/features/workbench/hooks/use-group-split-availability'

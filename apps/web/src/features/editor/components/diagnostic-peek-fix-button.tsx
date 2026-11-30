@@ -3,9 +3,9 @@ import { Button } from '@workspace/ui/components/button'
 import { Spinner } from '@workspace/ui/components/spinner'
 
 import type { DiagnosticPeekModel } from '@/features/editor/state/diagnostic-peek-source'
-import { useEditorDocumentStoreApi } from '@/features/editor/state/document-state'
-import { peekFixRequest } from '@/features/editor/utils/diagnostic-peek-fix'
-import { useDiagnosticFix } from '@/lib/diagnostic-ai/hooks/use-diagnostic-fix'
+import { useEditorDocumentStoreApi } from '@/features/editor/state/document/document-state'
+import { peekFixRequest } from '@/features/editor/utils/language/diagnostic-peek-fix'
+import { useDiagnosticFix } from '@/lib/chat-session/diagnostic-ai/hooks/use-diagnostic-fix'
 import { tabId as typedTabId } from '@/lib/documents/utils/identity'
 
 /** Fix with AI for the diagnostic in the keyboard popup, read against the tab's text now. */

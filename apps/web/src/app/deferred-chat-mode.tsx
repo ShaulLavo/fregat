@@ -2,10 +2,10 @@ import { useQuery } from '@tanstack/react-query'
 import type { ComponentProps } from 'react'
 import { Spinner } from '@workspace/ui/components/spinner'
 import { RenderErrorBoundary } from '@workspace/ui/patterns/render-error-boundary'
-import { ModuleLoadError } from '@/components/module-load-error'
+import { ModuleLoadError } from '@/components/feedback/module-load-error'
 import type { ChatModeSurfaceView } from '@/app/chat-mode-surface'
 import { surfaceModuleQueryOptions } from '@/app/chat-mode-module'
-import { resourceQueryClient } from '@/lib/resources/state/query-client'
+import { resourceQueryClient } from '@/lib/requests/resources/state/query-client'
 
 export function DeferredSurfaceView(props: ComponentProps<typeof ChatModeSurfaceView>) {
   const query = useQuery(surfaceModuleQueryOptions(), resourceQueryClient)

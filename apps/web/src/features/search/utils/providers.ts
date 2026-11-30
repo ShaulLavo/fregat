@@ -2,9 +2,9 @@ import {
   errorSummary as searchErrorSummary,
   WORKSPACE_SEARCH_LIMIT_MAX,
 } from '@workspace/contracts'
-import { matchesWorkspaceRoot as isPathInWorkspace } from '@/lib/path-formatters'
+import { matchesWorkspaceRoot as isPathInWorkspace } from '@/lib/documents/utils/path-formatters'
 import { elapsedMs } from '@workspace/utils/timing'
-import type { Client } from '@/lib/client'
+import type { Client } from '@/lib/environments/client'
 import {
   createWorkspaceSearchMatcher,
   type WorkspaceSearchMatcher,
@@ -18,9 +18,9 @@ import {
   workspaceSearchPreview,
 } from '@workspace/contracts'
 
-import { log } from '@/lib/client-logging'
+import { log } from '@/lib/client-logging/client-logging'
 import { streamWorkspaceSearch } from '@workspace/client-core/files/search-client'
-import { compareFilePaths } from '@/lib/file-path-order'
+import { compareFilePaths } from '@/lib/files/file-path-order'
 
 export type SearchProvider = {
   search(query: WorkspaceSearchQuery, signal?: AbortSignal): AsyncIterable<WorkspaceSearchEvent>

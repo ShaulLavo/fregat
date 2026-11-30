@@ -1,6 +1,6 @@
 import { expect, test } from '../../../../test/fixtures'
-import { createEditorDocumentStore } from '@/features/editor/state/document-state'
-import { referencePreview } from '@/features/editor/utils/language-server-references'
+import { createEditorDocumentStore } from '@/features/editor/state/document/document-state'
+import { referencePreview } from '@/features/editor/utils/language/language-server-references'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 
 test('reference previews read CRLF lines and distinguish missing from blank lines', () => {

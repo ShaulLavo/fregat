@@ -1,8 +1,8 @@
 import * as v from 'valibot'
 import type { QueryClient } from '@tanstack/react-query'
 import type { ScopedStorage } from '@/lib/environments/state/scoped-storage'
-import { readReloadCache } from '@/lib/reload-cache'
-import { writeWorkspaceCacheEntry } from '@/lib/workspace-cache-storage'
+import { readReloadCache } from '@/lib/environments/state/reload-cache'
+import { writeWorkspaceCacheEntry } from '@/lib/environments/state/workspace-cache-storage'
 
 const KEY = 'terminal.display.v1'
 export const TERMINAL_RELOAD_MAX_BYTES = 270_336

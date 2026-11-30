@@ -4,7 +4,7 @@ import {
   normalizeTerminalContextSelection,
   type TerminalContextSelection,
 } from '@workspace/client-core/chat/terminal-context'
-import type { ComposerDestination } from '@/lib/composer-attach/providers/context'
+import type { ComposerDestination } from '@/lib/chat-session/composer-attach/providers/context'
 import type { ChatInputTerminalContext } from './chat-input-draft-store'
 
 /**

@@ -1,7 +1,7 @@
 import { afterEach } from 'vitest'
 import { expect, test } from '../../../../test/fixtures'
 
-import { SHELL_CHUNKS_ID } from '@/lib/boot-keys'
+import { SHELL_CHUNKS_ID } from '@/lib/application/boot-keys'
 import { preloadSession } from '@/features/phone/utils/preload-session'
 
 afterEach(() => document.head.replaceChildren())

@@ -17,7 +17,7 @@ import {
   setActiveServerOrigin,
   setClient,
   type Client,
-} from '@/lib/client'
+} from '@/lib/environments/client'
 import { createInProcessClient, createObservedInProcessClient } from '../../../../../test/client'
 import { createRequestGate } from '../../../../../test/factories/request-gate'
 import { installTestClient } from '../../../../../test/factories/client-binding'

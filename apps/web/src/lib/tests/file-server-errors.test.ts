@@ -1,8 +1,8 @@
 import { vi } from 'vitest'
 
-import { log } from '@/lib/client-logging'
+import { log } from '@/lib/client-logging/client-logging'
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import { fetchFile, statPath } from '@/lib/file-server'
+import { fetchFile, statPath } from '@/lib/files/file-server'
 import { expect, test } from '../../../test/fixtures'
 
 test.for(['read', 'stat'] as const)(

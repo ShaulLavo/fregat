@@ -11,7 +11,7 @@ import { useMutationState } from '@tanstack/react-query'
 import type { FilesystemConflict } from '@/features/editor/state/conflict-state'
 import type { ConflictResolutionSource } from '@/features/workspace/utils/conflict-resolution-mutation'
 import { workspaceMutationKeys } from '@/features/workspace/utils/mutation-keys'
-import { basename, displayPath } from '@/lib/path-formatters'
+import { basename, displayPath } from '@/lib/documents/utils/path-formatters'
 
 export const presentFilesystemConflict: PresentFilesystemConflict = (notification) =>
   toast(() => <FilesystemConflictToast {...notification} />, {

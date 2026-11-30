@@ -2,8 +2,8 @@ import { GitDiffIcon, TerminalWindowIcon } from '@phosphor-icons/react'
 
 import { SessionActionsButton } from '@/components/session-actions-button'
 import { useNavigation } from '@/hooks/use-navigation'
-import { SessionAttentionIndicator } from '@/features/chat-mode/components/session-attention-indicator'
-import type { StageHeaderProps } from '@/features/chat-mode/components/stage-header'
+import { SessionAttentionIndicator } from '@/features/chat-mode/components/rail/session-attention-indicator'
+import type { StageHeaderProps } from '@/features/chat-mode/components/stage/stage-header'
 import {
   sessionStatusLabel,
   sessionStatusTextClass,

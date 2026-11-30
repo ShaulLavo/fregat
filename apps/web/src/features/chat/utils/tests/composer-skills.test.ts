@@ -1,4 +1,4 @@
-import { getClient } from '@/lib/client'
+import { getClient } from '@/lib/environments/client'
 import { providerInstanceIdSchema } from '@workspace/contracts'
 import * as v from 'valibot'
 
@@ -12,7 +12,7 @@ import {
   composerSkillReplacement,
   fetchProviderCommandCatalog,
   providerCommandCatalogQueryOptions,
-} from '@/features/chat/utils/composer-skills'
+} from '@/features/chat/utils/composer/composer-skills'
 import { providerCommandCatalogKeys } from '@/features/chat/utils/query-keys'
 
 /**

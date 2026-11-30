@@ -17,13 +17,13 @@ import { join } from 'node:path'
 import { DEFAULT_SETTING_VALUES, type SettingId, type SettingsValues } from '@workspace/contracts'
 
 import { expect, test } from '../../../../test/fixtures'
-import { EditorDocumentStateContext } from '@/features/editor/state/document-state'
+import { EditorDocumentStateContext } from '@/features/editor/state/document/document-state'
 import { EditorRuntimeContext } from '@/features/editor/state/runtime-context'
 import { createTestEditorRuntime } from '../../../../test/factories/editor-runtime'
 import { useAutoSave } from '@/features/editor/hooks/use-auto-save'
 import { settingsKeys } from '@workspace/client-core/settings/query-keys'
-import type { FileResult } from '@/lib/file-system-types'
-import { fetchFile } from '@/lib/file-server'
+import type { FileResult } from '@/lib/files/file-system-types'
+import { fetchFile } from '@/lib/files/file-server'
 
 function harness(overrides: Partial<SettingsValues>) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })

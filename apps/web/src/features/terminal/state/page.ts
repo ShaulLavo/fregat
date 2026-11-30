@@ -1,4 +1,4 @@
-import { resourceQueryClient } from '@/lib/resources/state/query-client'
+import { resourceQueryClient } from '@/lib/requests/resources/state/query-client'
 import { startPageSubscription } from '@/lib/state/page-subscription'
 import { terminalQueryKeys } from '@/features/terminal/utils/query-keys'
 

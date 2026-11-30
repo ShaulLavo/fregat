@@ -1,7 +1,7 @@
 import type { GitPullRequestReviewVerdict } from '@workspace/contracts'
 import { useSubmitPullRequestReview } from '@/features/git/hooks/use-submit-pull-request-review'
 import { ReviewComposer } from '@/features/git/components/review-composer'
-import { usePullRequestActivity } from '@/features/git/hooks/use-pull-request-activity'
+import { usePullRequestActivity } from '@/features/git/hooks/pull-request/use-pull-request-activity'
 import { DiscussionActivity } from '@/features/git/components/discussion-activity'
 import { DiscussionComments } from '@/features/git/components/discussion-comments'
 import { useId, useState } from 'react'
@@ -17,11 +17,11 @@ import {
 import { Tabs, TabsList, TabsTab, TabsPanel } from '@workspace/ui/components/tabs'
 import { Textarea } from '@workspace/ui/components/textarea'
 import { Spinner } from '@workspace/ui/components/spinner'
-import { InlineError } from '@/components/inline-error'
+import { InlineError } from '@/components/feedback/inline-error'
 import { DialogField } from '@/features/git/components/dialog-field'
-import { usePullRequestComments } from '@/features/git/hooks/use-pull-request-comments'
+import { usePullRequestComments } from '@/features/git/hooks/pull-request/use-pull-request-comments'
 import { usePostPullRequestComment } from '@/features/git/hooks/use-post-pull-request-comment'
-import { clientErrorMessage } from '@/lib/client-error-taxonomy'
+import { clientErrorMessage } from '@/lib/errors/client-error-taxonomy'
 
 export function DiscussionDialog({
   rootPath,

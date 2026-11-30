@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test } from 'vitest'
 import {
   planCommentQuote,
   planSelectionLines,
-} from '../../../../../apps/web/src/features/chat/utils/plan-comment'
+} from '../../../../../apps/web/src/features/chat/utils/requests/plan-comment'
 import { blockToHast, createHastProcessor } from '../hast'
 import { createMarkdownSession } from '../session'
 

@@ -5,7 +5,7 @@ import { PaneBar } from '@workspace/ui/components/pane-bar'
 import { StatusDot } from '@workspace/ui/components/status-dot'
 import { usePresentation } from '@workspace/ui/patterns/sheet'
 
-import type { StudioTab } from '@/lib/theme-studio/state/studio-store'
+import type { StudioTab } from '@/lib/appearance/theme-studio/state/studio-store'
 import { IconTooltip } from '@/components/icon-tooltip'
 import { ModeSwitch } from '@/features/theme-studio/components/mode-switch'
 import { DockTabs } from '@/features/theme-studio/components/dock-tabs'

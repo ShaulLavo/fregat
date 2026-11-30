@@ -9,7 +9,7 @@ import {
   type FontRole,
 } from '@workspace/contracts'
 
-import { fontStack } from '@/lib/fonts/utils/stack'
+import { fontStack } from '@/lib/appearance/fonts/utils/stack'
 import type { FontSettingId } from '@/features/settings/providers/font-preview-context'
 
 export type FontOption = {

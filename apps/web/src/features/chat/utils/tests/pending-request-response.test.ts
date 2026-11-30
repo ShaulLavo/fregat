@@ -7,7 +7,7 @@ import type {
 import {
   pendingRequestResponse,
   type PendingRequestMutation,
-} from '@/features/chat/utils/pending-request-response'
+} from '@/features/chat/utils/requests/pending-request-response'
 import { expect, test } from '../../../../../test/fixtures'
 
 const requestId = 'req-1' as ApprovalRequestId

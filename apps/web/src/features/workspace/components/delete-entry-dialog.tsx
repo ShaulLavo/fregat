@@ -1,7 +1,7 @@
 import { TrashIcon } from '@phosphor-icons/react'
 import { Button } from '@workspace/ui/components/button'
 import { Dialog } from '@workspace/ui/components/dialog'
-import { ActionDialogContent } from '@/components/action-dialog-content'
+import { ActionDialogContent } from '@/components/feedback/action-dialog-content'
 
 import type { DeleteTarget } from '@/features/workspace/hooks/use-fs-actions'
 import { Spinner } from '@workspace/ui/components/spinner'

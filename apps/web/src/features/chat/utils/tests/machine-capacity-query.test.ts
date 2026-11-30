@@ -9,7 +9,7 @@ import {
   registerEnvironmentQueryClient,
   queryClientFor,
 } from '@/lib/environments/state/query-clients'
-import { machineCapacityQueryOptions } from '../machine-capacity-query'
+import { machineCapacityQueryOptions } from '../composer/machine-capacity-query'
 
 test('capacity reads route to their own fixture server and separate equal project IDs', async () => {
   const first = await makeTestServer({

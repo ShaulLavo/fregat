@@ -1,8 +1,8 @@
-import { createAgentErrorActions } from '@/lib/fix-with-agent'
-import { AgentErrorActionsContext } from '@/lib/agent-error-actions-context'
+import { createAgentErrorActions } from '@/lib/error-feedback/fix-with-agent'
+import { AgentErrorActionsContext } from '@/lib/error-feedback/agent-error-actions-context'
 import { useEffect, useMemo, type ReactNode } from 'react'
 import { RouterProvider } from '@tanstack/react-router'
-import { NavigationContext } from '@/providers/navigation-context'
+import { NavigationContext } from '@/lib/navigation/context'
 import type { Navigation } from '@/state/navigation'
 
 export function NavigationProvider({

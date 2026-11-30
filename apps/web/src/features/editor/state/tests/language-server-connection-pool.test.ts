@@ -13,13 +13,13 @@ import { afterEach, onTestFinished, vi } from 'vitest'
 import {
   languageServerConnectionProvider,
   resetLanguageServerConnectionPool,
-} from '@/features/editor/state/language-server-connection-pool'
+} from '@/features/editor/state/language/language-server-connection-pool'
 import {
   environmentActivitySignal,
   resumeEnvironmentActivity,
   suspendEnvironmentActivity,
 } from '@/lib/environments/state/activity'
-import { languageServerWebSocketConstructor } from '@/lib/server-sockets'
+import { languageServerWebSocketConstructor } from '@/lib/environments/server-sockets'
 import { recordClientLog } from '../../../../../test/factories/client-log'
 import { expect, test } from '../../../../../test/fixtures'
 

@@ -7,7 +7,10 @@ import {
   resumeEnvironmentActivity,
   suspendEnvironmentActivity,
 } from '@/lib/environments/state/activity'
-import { connectTerminalSocket, languageServerWebSocketConstructor } from '@/lib/server-sockets'
+import {
+  connectTerminalSocket,
+  languageServerWebSocketConstructor,
+} from '@/lib/environments/server-sockets'
 import { RecordingServerSocket } from '../../../../test/factories/server-socket'
 import { expect, test } from '../../../../test/fixtures'
 

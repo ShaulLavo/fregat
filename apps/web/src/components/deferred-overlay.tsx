@@ -4,8 +4,8 @@ import { Spinner } from '@workspace/ui/components/spinner'
 import { RenderErrorBoundary } from '@workspace/ui/patterns/render-error-boundary'
 import type { ReactNode } from 'react'
 
-import { ModuleLoadError } from '@/components/module-load-error'
-import { resourceQueryClient } from '@/lib/resources/state/query-client'
+import { ModuleLoadError } from '@/components/feedback/module-load-error'
+import { resourceQueryClient } from '@/lib/requests/resources/state/query-client'
 
 /**
  * A dialog or drawer whose code downloads when it first opens, or earlier when idle. Once loaded

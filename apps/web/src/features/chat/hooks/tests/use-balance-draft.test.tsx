@@ -1,5 +1,5 @@
 import { MutationObserver, onlineManager } from '@tanstack/react-query'
-import { useMoveDraft } from '../use-move-draft'
+import { useMoveDraft } from '../composer/use-move-draft'
 import { chatMutationKeys } from '../../utils/mutation-keys'
 import {
   createFederationHarness,
@@ -18,8 +18,8 @@ import { fixtureEnvironmentId } from '../../../../../test/factories/chat'
 import { hostResources, machineDraftFixture } from '../../../../../test/factories/host-resources'
 import { createTestQueryClient } from '../../../../../test/providers'
 import { renderHookWithProviders } from '../../../../../test/render'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
-import { primaryServerOrigin } from '@/lib/client'
+import { useEnvironmentsStore } from '@/lib/environments/store'
+import { primaryServerOrigin } from '@/lib/environments/client'
 import { useSettingValue } from '@/hooks/use-setting-value'
 import {
   queryClientFor,
@@ -27,10 +27,10 @@ import {
 } from '@/lib/environments/state/query-clients'
 import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
 import { saveSettings } from '@/features/settings/utils/api'
-import { createClientInvariantError } from '@/lib/structured-errors'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
 import { useChatInputDraftStore } from '../../state/chat-input-draft-store'
-import { useBalanceDraft } from '../use-balance-draft'
-import { machineCapacityQueryOptions } from '../../utils/machine-capacity-query'
+import { useBalanceDraft } from '../composer/use-balance-draft'
+import { machineCapacityQueryOptions } from '../../utils/composer/machine-capacity-query'
 import { machineCapacityKeys } from '../../utils/query-keys'
 import { makeTestServer } from '../../../../../test/server'
 import { createInProcessClient } from '../../../../../test/client'

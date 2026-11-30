@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 
 import { useHeldUntilReady } from '@/hooks/use-held-until-ready'
-import { resourceQueryClient } from '@/lib/resources/state/query-client'
-import { useShellStore } from '@/lib/shell/state/store'
+import { resourceQueryClient } from '@/lib/requests/resources/state/query-client'
+import { useShellStore } from '@/lib/platform/shell/state/store'
 import { shellQueryOptions } from '@/app/shell-query'
 
 /** The shell on screen: the viewport's choice once its chunk has loaded, the previous one until then. */

@@ -3,13 +3,13 @@ import { QueryClient } from '@tanstack/react-query'
 import { createEditorBufferSession } from '@singapore-editor/core/document'
 import { describe } from 'vitest'
 
-import { createEditorDocumentStore } from '@/features/editor/state/document-state'
-import { FileSyncService } from '@/features/editor/state/file-sync-service'
-import { EditorSaveService } from '@/features/editor/state/save-service'
+import { createEditorDocumentStore } from '@/features/editor/state/document/document-state'
+import { FileSyncService } from '@/features/editor/state/document/file-sync-service'
+import { EditorSaveService } from '@/features/editor/state/document/save-service'
 import type { SettingsSyncService } from '@/features/settings/state/sync-service'
 import { editorMutationKeys } from '@/features/editor/utils/mutation-keys'
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import type { FileResult, TreeEntry } from '@/lib/file-system-types'
+import type { FileResult, TreeEntry } from '@/lib/files/file-system-types'
 import { expect, test as it } from '../../../../test/fixtures'
 
 describe('EditorSaveService', () => {

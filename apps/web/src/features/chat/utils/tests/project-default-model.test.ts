@@ -6,7 +6,7 @@ import {
   type ProjectId,
 } from '@workspace/contracts'
 import * as v from 'valibot'
-import type { Client } from '@/lib/client'
+import type { Client } from '@/lib/environments/client'
 import {
   createProjectDefaultModelCommand,
   createProjectMetaCommand,

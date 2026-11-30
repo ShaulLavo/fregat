@@ -4,9 +4,9 @@ import { createHash } from 'node:crypto'
 import { access, readFile, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { WorkspaceSearchProviderSource, WorkspaceSearchQuery } from '@workspace/contracts'
-import { fetchQuickOpenFiles } from '@/lib/file-server'
+import { fetchQuickOpenFiles } from '@/lib/files/file-server'
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import { createClientInvariantError } from '@/lib/structured-errors'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
 import {
   collectWorkspaceSearch,
   type WorkspaceSearchResult,

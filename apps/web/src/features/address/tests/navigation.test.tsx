@@ -4,7 +4,7 @@ import {
   testNullableTabContent,
   testDocumentKey,
 } from '../../../../test/factories/document-targets'
-import { fileResultFromResponse } from '@/lib/file-system-types'
+import { fileResultFromResponse } from '@/lib/files/file-system-types'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { readFilePreview } from '@workspace/client-core/files/read'
 import { readAddressCache, selectInitialAddress } from '@/features/address/state/storage'

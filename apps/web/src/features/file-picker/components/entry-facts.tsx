@@ -1,4 +1,4 @@
-import type { FsEntry } from '@/lib/file-system-types'
+import type { FsEntry } from '@/lib/files/file-system-types'
 
 import { formatModified, kindLabel } from '@/features/file-picker/utils/model'
 

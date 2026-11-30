@@ -9,7 +9,7 @@ import { describe, vi } from 'vitest'
 import { expect, test } from '../../../../../test/fixtures'
 
 import { createEditorOpenBenchmarkControl } from '@/features/editor/state/editor-open-benchmark-control'
-import { createEditorDocumentStore } from '@/features/editor/state/document-state'
+import { createEditorDocumentStore } from '@/features/editor/state/document/document-state'
 import { createEditorUiStore } from '@/features/editor/state/ui-state'
 import { createEditorWorkspaceStore } from '@/lib/workbench-layout/workspace-store'
 import { createSearchBufferStore } from '@/features/search/state/buffer-state'
@@ -21,9 +21,9 @@ import type {
   FileOpenIntentBenchmarkSample,
   FileOpenIntentServiceOwner,
 } from '@/lib/file-open-intent/state/service'
-import { MountedEditorRegistry } from '@/features/editor/state/mounted-editor-registry'
+import { MountedEditorRegistry } from '@/features/editor/state/document/mounted-editor-registry'
 import type { EditorActivation } from '@/features/editor/state/apply-actions'
-import { fileSnapshotQueryOptions } from '@/lib/file-snapshot-query-cache'
+import { fileSnapshotQueryOptions } from '@/lib/files/file-snapshot-query-cache'
 import { adjacentTabIntents } from '@/features/editor/utils/adjacent-tab-intents'
 
 describe('editor-open benchmark control', () => {

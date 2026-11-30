@@ -1,7 +1,7 @@
 import { DiagnosticFixProvider } from '@/providers/diagnostic-fix-provider'
 import { useSyncExternalStore, type ReactNode } from 'react'
 
-import { WorkspaceEditorProvider } from '@/components/workspace-editor-provider'
+import { WorkspaceEditorProvider } from '@/app/editor/workspace-provider'
 import { useApplicationRuntime } from '@/hooks/use-application-runtime'
 
 export function TestEditorStateProvider({ children }: { readonly children: ReactNode }) {

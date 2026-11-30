@@ -1,7 +1,7 @@
-import type { DocumentSymbol } from '@/lib/document-symbols'
-import type { TreeEntry } from '@/lib/file-system-types'
-import { isDirectoryEntry } from '@/lib/file-system-types'
-import { toTreePath } from '@/lib/path-formatters'
+import type { DocumentSymbol } from '@/lib/editor-documents/document-symbols'
+import type { TreeEntry } from '@/lib/files/file-system-types'
+import { isDirectoryEntry } from '@/lib/files/file-system-types'
+import { toTreePath } from '@/lib/documents/utils/path-formatters'
 
 export type BreadcrumbPathItem = {
   readonly kind: 'file' | 'folder'

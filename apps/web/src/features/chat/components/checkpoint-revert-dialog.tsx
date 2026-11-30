@@ -9,7 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@workspace/ui/components/dialog'
-import { InlineError } from '@/components/inline-error'
+import { InlineError } from '@/components/feedback/inline-error'
 
 export function CheckpointRevertDialog({
   turnCount,

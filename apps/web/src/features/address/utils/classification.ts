@@ -1,5 +1,5 @@
-import { WORKSPACE_CACHE_STORAGE_KEYS } from '@/lib/workspace-cache-keys'
-import { BOOT_MIRROR_KEY } from '@/lib/boot-keys'
+import { WORKSPACE_CACHE_STORAGE_KEYS } from '@/lib/files/workspace-cache-keys'
+import { BOOT_MIRROR_KEY } from '@/lib/application/boot-keys'
 
 /**
  * Which state is a place, which is a preference, and which must never be replayed.

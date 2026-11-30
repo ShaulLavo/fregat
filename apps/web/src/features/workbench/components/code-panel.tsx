@@ -5,9 +5,9 @@ import { minimumGroupSize } from '@/lib/documents/utils/group-layout'
 import { EMPTY_GIT_FILES } from '@/lib/workbench-layout/tab-model'
 import type { EditorTabConflictMap } from '@/lib/workbench-layout/tab-types'
 import type { WorkbenchPanels } from '@/lib/workbench-layout/panels'
-import { EditorGroup } from '@/features/workbench/components/editor-group'
-import { EditorGroupsLayout } from '@/features/workbench/components/editor-groups-layout'
-import { EditorGroupsDragProvider } from '@/features/workbench/components/editor-groups-drag-provider'
+import { EditorGroup } from '@/features/workbench/components/editor/editor-group'
+import { EditorGroupsLayout } from '@/features/workbench/components/editor/editor-groups-layout'
+import { EditorGroupsDragProvider } from '@/features/workbench/components/editor/editor-groups-drag-provider'
 
 export function CodePanel({
   conflicts,

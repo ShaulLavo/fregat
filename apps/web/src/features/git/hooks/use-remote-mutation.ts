@@ -1,6 +1,6 @@
 import { useMutation, type MutationKey, type MutationScope } from '@tanstack/react-query'
 
-import type { Client } from '@/lib/client'
+import type { Client } from '@/lib/environments/client'
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
 import { admitGitWrite } from '@/features/git/utils/admit-mutation'
 import { invalidateWorkspace } from '@/features/git/utils/invalidate-workspace'

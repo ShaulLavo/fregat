@@ -55,7 +55,7 @@ EXT-14–18 come from the [2026-09-24 upstream delta](delta-2026-09-24.md).
   Concrete consumers include `apps/web/src/components/PullRequestThreadDialog.tsx` and
   `apps/server/src/git/linkCreatedPullRequest.ts`.
 - Local `apps/server/src/git/routes.ts:141`, `apps/server/src/git/pull-request.ts:60`, and
-  `apps/web/src/features/git/components/branch-actions.tsx:32` expose branch PR state/create/open,
+  `apps/web/src/features/git/components/history/branch-actions.tsx:32` expose branch PR state/create/open,
   not the upstream review workspace. Local diff comments already exist; do not replace them
   with a second unrelated comment system.
 - Implement PR/session association, review sources and operations, refresh streams, and composed
@@ -352,7 +352,7 @@ logsAfterDays|browserArtifactsAfterDays|worktreeOnDelete` across server/contract
   savings, per-model breakdown and estimated API-equivalent cost per environment, built by
   scanning session history; users add or edit model prices, which answers the old "pricing
   tables go stale" objection. Post-pin `b954af60` adds model-ordering coverage.
-- Local: `apps/web/src/features/chat/components/context-usage-ring.tsx` shows context occupancy
+- Local: `apps/web/src/features/chat/components/composer/context-usage-ring.tsx` shows context occupancy
   only; RUNTIME-08 and INTERACTION-07 cover quota windows, not historical usage.
 - **Implementation is owned by Plan 141 (usage and rate limits).** This row keeps the upstream
   acceptance cases so parity is still judged here; do not build a second usage pipeline.

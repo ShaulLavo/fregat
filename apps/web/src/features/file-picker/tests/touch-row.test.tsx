@@ -4,7 +4,7 @@ import { expect, test } from '../../../../test/fixtures'
 import { renderWithProviders } from '../../../../test/render'
 import { TouchRow } from '@/features/file-picker/components/touch-row'
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import type { FsEntry } from '@/lib/file-system-types'
+import type { FsEntry } from '@/lib/files/file-system-types'
 
 test('one tap on a folder row opens it', () => {
   const opened: string[] = []

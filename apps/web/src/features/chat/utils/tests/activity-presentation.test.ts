@@ -8,7 +8,7 @@ import {
 } from '@workspace/contracts'
 import * as v from 'valibot'
 
-import { chatActivityPresentation } from '@/features/chat/utils/activity-presentation'
+import { chatActivityPresentation } from '@/features/chat/utils/timeline/activity-presentation'
 
 describe('chat activity presentation', () => {
   it('reads nested Codex commands and does not mistake command text for an error', () => {

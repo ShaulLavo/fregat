@@ -1,6 +1,6 @@
 import type { ProviderInstanceId, ProviderUpdateAdvisory } from '@workspace/contracts'
 
-import { updateLine } from '@/features/settings/utils/provider-update-line'
+import { updateLine } from '@/features/settings/utils/accounts/provider-update-line'
 import { expect, test } from '../../../../test/fixtures'
 
 function advisory(overrides: Partial<ProviderUpdateAdvisory>): ProviderUpdateAdvisory {

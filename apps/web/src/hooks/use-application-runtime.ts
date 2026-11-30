@@ -1,6 +1,6 @@
 import { use } from 'react'
-import { ApplicationRuntimeContext } from '@/providers/application-runtime-context'
-import { requireContext } from '@/lib/require-context'
+import { ApplicationRuntimeContext } from '@/lib/application/runtime-context'
+import { requireContext } from '@/lib/errors/require-context'
 
 export function useApplicationRuntime() {
   const application = use(ApplicationRuntimeContext)

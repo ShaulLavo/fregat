@@ -5,7 +5,7 @@ import { selectSessionOwnership } from '@workspace/client-core/chat/selectors'
 
 import { useActiveChatProjection } from '@/lib/chat-session/hooks/use-active-projection'
 import { useChatModeSession } from '@/features/chat-mode/providers/session-context'
-import { invalidateCheckout } from '@/lib/invalidate-checkout'
+import { invalidateCheckout } from '@/lib/comparisons/invalidate-checkout'
 
 /**
  * An agent's `git checkout -b` or `git commit` writes only under `.git`, which the file watcher

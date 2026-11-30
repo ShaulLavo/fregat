@@ -1,13 +1,13 @@
 import { createAddressTestRuntime } from './address-runtime'
-import { captureFilesystemLocal } from '@/lib/snapshot-comparison'
+import { captureFilesystemLocal } from '@/lib/comparisons/snapshot-comparison'
 import { retainFilesystemConflict } from '@/features/workspace/state/event-conflict-adapter'
 import { streamWorkspaceEvents } from '@/features/workspace/state/event-stream'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { createEditorBufferSession } from '@singapore-editor/core'
-import { FileSyncService } from '@/features/editor/state/file-sync-service'
+import { FileSyncService } from '@/features/editor/state/document/file-sync-service'
 import { applyWorkspaceEvents, type FilesystemEvent } from '@/features/workspace/hooks/use-events'
-import { createWideEventScope } from '@/lib/wide-event-scope'
+import { createWideEventScope } from '@/lib/client-logging/wide-event-scope'
 import { ConflictEditorResolutionCoordinator } from '@/features/workspace/state/conflict-editor-resolution'
 import {
   conflictId,
@@ -15,7 +15,7 @@ import {
   fileDocumentKey,
   filesystemPath,
 } from '@/lib/documents/utils/identity'
-import { fetchFile } from '@/lib/file-server'
+import { fetchFile } from '@/lib/files/file-server'
 import type { TestServer } from '../server'
 import { createGatedMutationClient } from './gated-mutation-client'
 

@@ -1,8 +1,8 @@
-import { ModuleLoadError } from '@/components/module-load-error'
+import { ModuleLoadError } from '@/components/feedback/module-load-error'
 import { LoadingState } from '@workspace/ui/components/loading-state'
 import type { UseQueryResult } from '@tanstack/react-query'
 import type { ComponentType } from 'react'
-import type { ShellProps } from '@/lib/shell/utils/props'
+import type { ShellProps } from '@/lib/platform/shell/utils/props'
 
 /** The displayed shell, or its first load. */
 export function ShellBody({

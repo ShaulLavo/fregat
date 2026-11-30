@@ -8,7 +8,7 @@ import {
   htmlBootstrapSchema,
 } from '@workspace/contracts/html-bootstrap'
 import { paletteStylesheet } from '@workspace/contracts/themes/palette-rendering'
-import { primaryServerOrigin } from '@/lib/client'
+import { primaryServerOrigin } from '@/lib/environments/client'
 import { TEST_ENVIRONMENT_ID } from './chat'
 
 /** A document response's appearance, independent of the later settings query. */

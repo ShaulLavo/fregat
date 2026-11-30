@@ -17,10 +17,10 @@ import {
   useDirtyTabCloseRequest,
 } from '@/features/editor/hooks/use-dirty-tab-close'
 import { TestEditorStateProvider as EditorStateProvider } from '../../../../../test/factories/editor-state-provider'
-import { WorkspaceEditServiceContext } from '@/features/editor/state/workspace-edit-context'
-import type { WorkspaceEditService } from '@/features/editor/state/workspace-edit-service'
+import { WorkspaceEditServiceContext } from '@/features/editor/state/edit/workspace-edit-context'
+import type { WorkspaceEditService } from '@/features/editor/state/edit/workspace-edit-service'
 import { useEditorCommands } from '@/features/editor/hooks/use-editor-commands'
-import { useEditorDocumentStoreApi } from '@/features/editor/state/document-state'
+import { useEditorDocumentStoreApi } from '@/features/editor/state/document/document-state'
 import {
   useEditorWorkspaceState,
   useEditorWorkspaceStoreApi,
@@ -30,7 +30,7 @@ import {
   editorTabRecordsForWorkbenchPanels,
 } from '@/lib/workbench-layout/panels'
 import { useFocusTarget } from '@/lib/focus/hooks/use-target'
-import type { FileResult } from '@/lib/file-system-types'
+import type { FileResult } from '@/lib/files/file-system-types'
 import { expect, test } from '../../../../../test/fixtures'
 import { AppProviders, createTestQueryClient } from '../../../../../test/providers'
 

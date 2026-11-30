@@ -3,9 +3,9 @@ import { queryOptions } from '@tanstack/react-query'
 
 import { wallpaperMediaKind, type WallpaperMediaKind } from '@/features/workbench/utils/wallpaper'
 import { originForQueryClient } from '@/lib/environments/state/query-clients'
-import { clientInstanceId, instanceHeaderName } from '@/lib/instance-id'
-import { primaryServerOrigin, serverEndpoint } from '@/lib/client'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { clientInstanceId, instanceHeaderName } from '@/lib/environments/instance-id'
+import { primaryServerOrigin, serverEndpoint } from '@/lib/environments/client'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 
 function desktopWallpaperUrl(origin: string) {
   return `${origin.replace(/\/+$/u, '')}/wallpaper`

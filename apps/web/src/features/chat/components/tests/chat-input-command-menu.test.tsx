@@ -1,11 +1,11 @@
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
-import { ChatInputCommandMenu } from '@/features/chat/components/chat-input-command-menu'
+import { ChatInputCommandMenu } from '@/features/chat/components/composer/chat-input-command-menu'
 import {
   chatInputMentionCommandItems,
   type ChatInputCommandItem,
-} from '@/features/chat/utils/input-logic'
+} from '@/features/chat/utils/composer/input-logic'
 import { expect, test } from '../../../../../test/fixtures'
 import { renderWithProviders } from '../../../../../test/render'
 

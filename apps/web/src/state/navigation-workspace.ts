@@ -9,7 +9,7 @@ import { sessionTokenFor } from '@/features/address/utils/session-token'
 import { searchParamsFor } from '@/features/address/utils/search-params'
 import { diffScopeParam } from '@/features/address/utils/diff-scope'
 import { useSessionSelectionStore } from '@/features/chat-mode/state/session-selection-store'
-import type { ChatSelection } from '@/lib/chat-selection'
+import type { ChatSelection } from '@/lib/chat-session/chat-selection'
 import {
   useChatProjectionStore,
   selectChatProjectionSlice,
@@ -26,7 +26,7 @@ import { confirmedEnvironmentId, confirmedEnvironmentOrigin } from '@/lib/enviro
 import { environmentScopedStorage } from '@/lib/environments/state/scoped-storage'
 import { clientForQueryClient, queryClientFor } from '@/lib/environments/state/query-clients'
 import type { ApplicationRuntime } from '@/state/application-runtime'
-import { fileSystemKeys } from '@/lib/query-keys'
+import { fileSystemKeys } from '@/lib/requests/query-keys'
 import { registerWorkspaceAddress } from '@workspace/client-core/files/workspace-address'
 
 export function scopedMainSelection(

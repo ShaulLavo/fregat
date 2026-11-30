@@ -4,7 +4,7 @@ import { act, screen, within } from '@testing-library/react'
 
 import { usePaneHost } from '@/hooks/use-pane-host'
 import { PaneHostProvider } from '@/providers/pane-host-provider'
-import type { PaneHostKind } from '@/providers/pane-host-context'
+import type { PaneHostKind } from '@/lib/workbench-layout/pane-host-context'
 import { waitForNavigation } from '../../../test/address'
 import { createAddressTestRuntime } from '../../../test/factories/address-runtime'
 import { expect, test } from '../../../test/fixtures'

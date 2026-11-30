@@ -1,7 +1,7 @@
 import { createContext, use, type ComponentType } from 'react'
 import type { EditorRenderDocument } from '@/lib/editor-documents/render-document'
 import type { FilesystemPath, TabId } from '@/lib/documents/utils/types'
-import { requireContext } from '@/lib/require-context'
+import { requireContext } from '@/lib/errors/require-context'
 
 export type SettingsTabSurfaceProps = {
   readonly active: boolean

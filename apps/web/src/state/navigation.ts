@@ -1,14 +1,14 @@
 import { openMachineProject } from '@/state/project-picker'
 import type { OpenMachineProject } from '@/lib/navigation/project'
 import type { SessionRemoval } from '@/lib/navigation/chat'
-import { diffQueryOptions } from '@/lib/git-diff-query'
+import { diffQueryOptions } from '@/lib/comparisons/git-diff-query'
 import { claimDiffIntent } from '@/lib/intent-prefetch/state/query-intent'
 import { workspacePathLeaf } from '@workspace/client-core/files/path'
 import { createComposerDraftNavigation } from '@/state/composer-draft-navigation'
 import { supersededNavigation } from '@/state/navigation-result'
 import { captureEditorScrollPositions } from '@/features/editor/state/scroll-persistence'
 import { createChatNavigation } from '@/state/navigation-chat'
-import { retainedTextBudgetFromSettings } from '@/features/editor/utils/retained-text-budget'
+import { retainedTextBudgetFromSettings } from '@/features/editor/utils/document/retained-text-budget'
 import { captureMainSession } from '@/state/navigation-capture'
 import {
   historyTargetAfterSessionRemoval,
@@ -21,7 +21,7 @@ import {
   workspaceAddressFor,
 } from '@/state/navigation-workspace'
 import { fetchGitFile } from '@/features/git/utils/api'
-import { blobDiffQueryKey } from '@/lib/blob-diff-query'
+import { blobDiffQueryKey } from '@/lib/comparisons/blob-diff-query'
 import { snapshotDocument } from '@/lib/documents/utils/comparisons'
 import {
   createTabId,
@@ -38,7 +38,7 @@ import type {
   TabId,
 } from '@/lib/documents/utils/types'
 import type { ChangeRow } from '@/features/git/utils/types'
-import { gitKeys } from '@/lib/query-keys'
+import { gitKeys } from '@/lib/requests/query-keys'
 import { emptySearchBuffer, searchHistoryQuerySnapshot } from '@/features/search/state/buffer-state'
 import { readWorkspaceCache } from '@/features/workspace/state/cache'
 import {
@@ -60,7 +60,7 @@ import {
 } from '@workspace/client-core/address/grammar'
 import { workspaceToken } from '@workspace/client-core/address/workspace'
 import type { PhoneScreen } from '@workspace/client-core/address/grammar'
-import { isPhoneShell } from '@/lib/shell/state/store'
+import { isPhoneShell } from '@/lib/platform/shell/state/store'
 import { withPhoneTab } from '@/state/navigation-phone-tab'
 import type { LanguageServerDefinitionTarget } from '@singapore-editor/lsp-plugin/websocket'
 import { createNavigationCoordinator } from '@/state/navigation-coordinator'
@@ -100,7 +100,7 @@ import {
   editorHistoryForSelection,
   previousOpenTabContent,
   recentlyClosedTabsForReopen,
-} from '@/features/editor/utils/tab-history'
+} from '@/features/editor/utils/document/tab-history'
 import type { EditorRuntime } from '@/features/editor/state/runtime'
 import type { SearchBufferOptionPatch } from '@/features/search/state/buffer-state'
 import { searchParamsFor } from '@/features/address/utils/search-params'
@@ -111,7 +111,7 @@ import { settingsCategorySlug } from '@/features/address/utils/settings-category
 import { shareableAddress } from '@/features/address/state/storage'
 import { buildAddressLocation } from '@/features/address/utils/route-options'
 import { budgetAddress } from '@/features/address/utils/snapshot'
-import { createClientInvariantError } from '@/lib/structured-errors'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
 import type { ApplicationRuntime } from '@/state/application-runtime'
 import { diffScopeParam } from '@/features/address/utils/diff-scope'
 import type { SessionDiffScope } from '@/lib/chat-session/utils/session-diff-scope-storage'
@@ -138,8 +138,8 @@ import {
   placementMutationOptions,
   resizeMutationOptions,
 } from '@/features/editor/state/group-mutations'
-import { runMutation } from '@/lib/mutations/run'
-import { createWideEventScope } from '@/lib/wide-event-scope'
+import { runMutation } from '@/lib/requests/mutations/run'
+import { createWideEventScope } from '@/lib/client-logging/wide-event-scope'
 import {
   beginPressPaint,
   endPressPaint,

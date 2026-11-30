@@ -1,9 +1,9 @@
 import { Spinner } from '@workspace/ui/components/spinner'
-import { useCodeThemePreview } from '@/lib/code-theme/hooks/use-preview'
+import { useCodeThemePreview } from '@/lib/appearance/code-theme/hooks/use-preview'
 import { colorThemeItemValue, scopedPaletteFilter } from '@/features/command-palette/utils/query'
-import { useEditorColorTheme } from '@/lib/editor-theme/hooks/use-editor-color-theme'
-import { CodeThemePreview } from '@/lib/code-theme/components/preview'
-import { editorThemeColorMode, editorThemeOptions } from '@/lib/code-theme/utils/catalog'
+import { useEditorColorTheme } from '@/lib/appearance/editor-theme/hooks/use-editor-color-theme'
+import { CodeThemePreview } from '@/lib/appearance/code-theme/components/preview'
+import { editorThemeColorMode, editorThemeOptions } from '@/lib/appearance/code-theme/utils/catalog'
 
 export function CodeThemePreviewPanel({ query }: { readonly query: string }) {
   const { selectedThemeId, committedThemeId, colorMode } = useEditorColorTheme()

@@ -18,27 +18,27 @@ import { PaneBar } from '@workspace/ui/components/pane-bar'
 import { Spinner } from '@workspace/ui/components/spinner'
 import { useEffect, useState, useSyncExternalStore, type KeyboardEvent } from 'react'
 
-import { historyDiffAttachment, type DiffAttachment } from '@/lib/diff-attachment'
+import { historyDiffAttachment, type DiffAttachment } from '@/lib/comparisons/diff-attachment'
 import { DiffEditor } from '@/features/editor/components/diff-editor'
 import { HistoryClearDialog } from '@/features/editor/components/history-clear-dialog'
 import { HistoryGraphStrip } from '@/features/editor/components/history-graph-strip'
 import { useHistoryViewer } from '@/features/editor/hooks/use-history-viewer'
 import { useTabPresentation } from '@/features/editor/hooks/use-tab-presentation'
-import { useOptionalWorkspaceEditService } from '@/features/editor/state/workspace-edit-context'
-import type { HistoryBarrierGroup } from '@/features/editor/state/workspace-edit-types'
-import { basename } from '@/lib/path-formatters'
+import { useOptionalWorkspaceEditService } from '@/features/editor/state/edit/workspace-edit-context'
+import type { HistoryBarrierGroup } from '@/features/editor/state/edit/workspace-edit-types'
+import { basename } from '@/lib/documents/utils/path-formatters'
 import {
   historyClearMutationOptions,
   historyRestoreMutationOptions,
-} from '@/features/editor/state/history-mutations'
-import type { HistoryComparisonResult } from '@/features/editor/utils/history-compare'
+} from '@/features/editor/state/history/history-mutations'
+import type { HistoryComparisonResult } from '@/features/editor/utils/document/history-compare'
 import {
   historyStateExcerpt,
   historyStateLabel,
   historyStateSource,
   historyStateSummary,
   relativeTimeLabel,
-} from '@/features/editor/utils/history-state-label'
+} from '@/features/editor/utils/document/history-state-label'
 import { editorMutationKeys } from '@/features/editor/utils/mutation-keys'
 import { useSettingValue } from '@/hooks/use-setting-value'
 import { useFocusTarget } from '@/lib/focus/hooks/use-target'

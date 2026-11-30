@@ -7,7 +7,7 @@ import {
 import { useEffect, useEffectEvent, useState, type KeyboardEvent } from 'react'
 import { useForesight } from '@/hooks/use-foresight'
 import { claimDiffIntent, startDiffIntent } from '@/lib/intent-prefetch/state/query-intent'
-import { INTENT_PREFETCH_HIT_SLOP_PX } from '@/lib/intent-prefetch-options'
+import { INTENT_PREFETCH_HIT_SLOP_PX } from '@/lib/requests/intent-prefetch-options'
 import { useSettingValue } from '@/hooks/use-setting-value'
 
 // Foresight fires once per approach and has no leave; a predicted read stays leased this long

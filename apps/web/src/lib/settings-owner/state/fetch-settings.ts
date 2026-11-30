@@ -2,10 +2,10 @@ import { readSettings } from '@workspace/client-core/settings/read'
 import type { SettingsReadOptions } from '@workspace/client-core/settings/snapshot-admission'
 import type { SettingsSnapshot } from '@workspace/contracts'
 
-import type { Client } from '@/lib/client'
-import { clientLogContext } from '@/lib/environments/state/log-context'
-import { observeClientOperation } from '@/lib/client-logging'
-import { createRpcError } from '@/lib/structured-errors'
+import type { Client } from '@/lib/environments/client'
+import { clientLogContext } from '@/lib/environments/log-context'
+import { observeClientOperation } from '@/lib/client-logging/client-logging'
+import { createRpcError } from '@/lib/errors/structured-errors'
 import { notifyPrunedSettings } from '@/lib/settings-owner/utils/notify-pruned-settings'
 
 export async function fetchSettings(

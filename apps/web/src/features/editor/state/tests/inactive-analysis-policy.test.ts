@@ -16,8 +16,8 @@ import * as v from 'valibot'
 import { descriptorFor, DEFAULT_SETTING_VALUES } from '@workspace/contracts'
 import { expect, test } from '../../../../../test/fixtures'
 import { memoryLocalStorage } from '../../../../../test/factories/local-storage'
-import { writeBootMirror } from '@/lib/settings-boot-mirror'
-import { inactiveAnalysisEntryLimitFromSettings } from '../../utils/inactive-analysis-budget'
+import { writeBootMirror } from '@/lib/application/settings-boot-mirror'
+import { inactiveAnalysisEntryLimitFromSettings } from '../../utils/document/inactive-analysis-budget'
 import { reconcileInactiveAnalysis } from '../inactive-analysis-policy'
 
 const structuralOpen = vi.fn(createRetentionSyntaxRuntime)

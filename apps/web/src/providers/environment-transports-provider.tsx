@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from 'react'
-import { EnvironmentConnectionsContext } from '@/providers/environment-connections-context'
+import { EnvironmentConnectionsContext } from '@/lib/environments/state/connections-context'
 import type { EnvironmentConnections } from '@/state/environment-connections'
 import { AuthDialog } from '@/features/environments/components/auth-dialog'
 

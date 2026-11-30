@@ -7,14 +7,14 @@ import {
   readPersistedChatChangedFilesExpansion,
   writePersistedChatChangedFilesExpansion,
   nextChatChangedFilesExpansionStamp,
-} from '@/features/chat/utils/changed-files-expansion-storage'
+} from '@/features/chat/utils/timeline/changed-files-expansion-storage'
 import {
   SESSION_DIFF_SCOPE_STORAGE_KEY,
   readPersistedSessionDiffScopes,
   writePersistedSessionDiffScopes,
   nextSessionDiffScopeStamp,
 } from '@/lib/chat-session/utils/session-diff-scope-storage'
-import { readPersistedChatInputDrafts } from '@/features/chat/utils/draft-storage'
+import { readPersistedChatInputDrafts } from '@/features/chat/utils/drafts/draft-storage'
 import {
   readPersistedSessionReads,
   writePersistedSessionReads,

@@ -2,8 +2,8 @@ import { detectPlatform } from '@shaulavo/hotkeys'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
-import { ChatInputEditor } from '@/features/chat/components/chat-input-editor'
-import { PromptStashBadge } from '@/features/chat/components/prompt-stash-badge'
+import { ChatInputEditor } from '@/features/chat/components/composer/chat-input-editor'
+import { PromptStashBadge } from '@/features/chat/components/composer/prompt-stash-badge'
 import { ChatInputEditorProvider } from '@/features/chat/providers/composer-editor-provider'
 import {
   resetChatInputDraftStore,
@@ -19,7 +19,7 @@ import {
   readChatInputText,
   setChatInputText,
   type ChatInputEditorHandle,
-} from '@/features/chat/utils/input-editor-actions'
+} from '@/features/chat/utils/composer/input-editor-actions'
 import { TEST_ENVIRONMENT_ID as FIXTURE_ENVIRONMENT_ID } from '../../../../../test/factories/chat'
 import { testScopedStorage } from '../../../../../test/factories/scoped-storage'
 import { expect, test } from '../../../../../test/fixtures'

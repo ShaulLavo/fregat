@@ -1,7 +1,7 @@
 import type { ProviderInstanceConfig, ProviderSnapshot } from '@workspace/contracts'
 
 import { withProviderEnabled } from '@/features/settings/utils/patch'
-import { providerSettingRows } from '@/features/settings/utils/provider-rows'
+import { providerSettingRows } from '@/features/settings/utils/accounts/provider-rows'
 import { expect, test } from '../../../../../test/fixtures'
 
 test('lists the providers that are running, not the ones that were saved', () => {

@@ -636,7 +636,7 @@ capability seam, never the installed-browser runtime requirement.
   `window-drag.ts`) and new `capabilities.ts`; shared browser capabilities stay here only while
   their consumers satisfy the repository's multi-consumer rule.
 - Existing `apps/web/src/components/app-titlebar.tsx`, `use-pick-entry.tsx`, their `tests/`,
-  `components/utils/picked-path.ts` and `apps/web/src/lib/file-server.ts` for query/mutation
+  `components/utils/picked-path.ts` and `apps/web/src/lib/files/file-server.ts` for query/mutation
   consumption and backend path hydration. Add feature-owned query/mutation keys with the
   owning consumer; no endpoint or helper implementation in these files.
 - Existing `apps/web/src/features/settings/state/system-color-mode.ts`, settings desktop

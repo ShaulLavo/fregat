@@ -5,10 +5,10 @@ import { createWorkspaceTextChanges } from '../../../../../test/factories/worksp
 import { WorkspaceEditHostContext } from '@/lib/workspace-edits/providers/host-context'
 import { LanguageServerDocumentSyncController } from '@singapore-editor/lsp-plugin/document-sync-controller'
 import { createEditorBufferSession } from '@singapore-editor/core/document'
-import { createEditorDocumentStore } from '@/features/editor/state/document-state'
+import { createEditorDocumentStore } from '@/features/editor/state/document/document-state'
 import { fileDocumentKey, filesystemPath } from '@/lib/documents/utils/identity'
 import { useLanguageServerPlugin } from '@/features/editor/hooks/use-lsp-plugin'
-import { createMatchedLanguageServerPlugin } from '@/features/editor/state/language-server-plugin'
+import { createMatchedLanguageServerPlugin } from '@/features/editor/state/language/language-server-plugin'
 
 const dependencies = vi.hoisted(() => ({
   runtime: {} as {

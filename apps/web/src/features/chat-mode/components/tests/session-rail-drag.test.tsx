@@ -12,7 +12,7 @@ import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection
 import { railOrderIntents } from '@/features/chat-mode/state/rail-order-intents'
 import { railOrderErrors } from '@/features/chat-mode/utils/rail-order-errors'
 import { railMarkerId } from '@workspace/client-core/chat/rail/drop'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import * as v from 'valibot'
 import { screen, waitFor } from '@testing-library/react'
 import { mkdir } from 'node:fs/promises'
@@ -42,7 +42,7 @@ import {
   installVerticalRailRects,
   dragRailWithKeyboard,
 } from '../../../../../test/factories/rail-drag'
-import { runMutation } from '@/lib/mutations/run'
+import { runMutation } from '@/lib/requests/mutations/run'
 import { primaryQueryClient } from '@/lib/environments/state/query-clients'
 import { CHAT_SESSION_SCOPE, chatModeMutationKeys } from '@/features/chat-mode/utils/mutation-keys'
 import { expect, test } from '../../../../../test/fixtures'

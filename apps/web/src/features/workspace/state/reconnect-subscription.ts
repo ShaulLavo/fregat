@@ -1,5 +1,5 @@
 import { selectServerConnection } from '@workspace/client-core/environments/state/store'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 
 export function subscribeWorkspaceReconnect(origin: string, resume: () => void) {
   let previous = selectServerConnection(useEnvironmentsStore.getState(), origin)

@@ -1,7 +1,7 @@
 import { paletteQueryKeys } from '@/features/command-palette/utils/query-keys'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { useActiveChatProjection } from '@/lib/chat-session/hooks/use-active-projection'
-import type { Client } from '@/lib/client'
+import type { Client } from '@/lib/environments/client'
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
 import { useQuery } from '@tanstack/react-query'
 
@@ -13,7 +13,7 @@ import {
   t3ProjectScripts,
   type ProjectScriptSuggestion,
 } from '@/features/chat-mode/utils/project-scripts'
-import { fetchFile, fetchTree } from '@/lib/file-server'
+import { fetchFile, fetchTree } from '@/lib/files/file-server'
 
 const NO_SCRIPTS: readonly ProjectScriptSuggestion[] = []
 

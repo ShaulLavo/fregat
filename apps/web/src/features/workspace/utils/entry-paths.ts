@@ -1,6 +1,6 @@
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
-import { canonicalTreePath } from '@/lib/path-formatters'
+import { canonicalTreePath } from '@/lib/documents/utils/path-formatters'
 
 /**
  * Structural so the tree model's `entriesByTreePath` map can be passed straight

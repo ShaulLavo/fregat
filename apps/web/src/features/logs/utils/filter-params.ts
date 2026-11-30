@@ -1,5 +1,5 @@
 import type { LogsFilterState } from '@workspace/client-core/logs/filters'
-import { readSettingsMirror } from '@/lib/settings-boot-mirror'
+import { readSettingsMirror } from '@/lib/application/settings-boot-mirror'
 
 /**
  * A function, not a constant: the settings mirror is read per call, so a change

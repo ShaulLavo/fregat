@@ -13,7 +13,7 @@ import { useId } from 'react'
 
 import { useMachineForm } from '@/app/use-machine-form'
 import type { MachineFormProps } from '@/components/machine-form'
-import { InlineError } from '@/components/inline-error'
+import { InlineError } from '@/components/feedback/inline-error'
 
 export function MachineForm(props: MachineFormProps) {
   const id = useId()

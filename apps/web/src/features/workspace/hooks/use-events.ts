@@ -4,18 +4,18 @@ import {
   type FilesystemLocalCapture,
   type SnapshotComparisonRequest,
   type SnapshotComparisonLease,
-} from '@/lib/snapshot-comparison'
+} from '@/lib/comparisons/snapshot-comparison'
 import { confirmedEnvironmentId } from '@/lib/environments/state/domain'
 import type { SnapshotComparisonScope } from '@/lib/documents/utils/snapshot-comparison'
-import { isPdfFile } from '@/lib/pdf-viewer/format'
-import { supportsTextFile } from '@/lib/file-snapshot'
-import { materializeFileSnapshot, type FileSnapshot } from '@/lib/file-snapshot'
-import { parentPath } from '@/lib/path-formatters'
+import { isPdfFile } from '@/lib/content/pdf-format'
+import { supportsTextFile } from '@/lib/files/file-snapshot'
+import { materializeFileSnapshot, type FileSnapshot } from '@/lib/files/file-snapshot'
+import { parentPath } from '@/lib/documents/utils/path-formatters'
 import { startWorkspaceEventStreams } from '@/features/workspace/state/event-streams'
 import { subscribeWorkspaceReconnect } from '@/features/workspace/state/reconnect-subscription'
 import { startPageSubscription } from '@/lib/state/page-subscription'
-import { entryFromResponse } from '@/lib/file-system-types'
-import type { PickedFsEntry } from '@/lib/file-system-types'
+import { entryFromResponse } from '@/lib/files/file-system-types'
+import type { PickedFsEntry } from '@/lib/files/file-system-types'
 import { fileDocumentKey, filesystemPath } from '@/lib/documents/utils/identity'
 import { filePathsForTabs } from '@/lib/documents/utils/capabilities'
 import type {
@@ -32,29 +32,29 @@ import {
 import {
   useEditorDocumentStoreApi,
   type LiveEditorDocument,
-} from '@/features/editor/state/document-state'
+} from '@/features/editor/state/document/document-state'
 import { useEditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
-import { toClientError } from '@/lib/client-error-taxonomy'
-import { reportError } from '@/lib/client-error-feedback'
+import { toClientError } from '@/lib/errors/client-error-taxonomy'
+import { reportError } from '@/lib/error-feedback/client-error-feedback'
 import {
   fileSnapshotQueryOptions,
   moveFileSnapshotQueryData,
   setFileSnapshotQueryData,
-} from '@/lib/file-snapshot-query-cache'
-import { fetchFile, fetchTree } from '@/lib/file-server'
-import type { FileResult } from '@/lib/file-system-types'
-import type { Client } from '@/lib/client'
+} from '@/lib/files/file-snapshot-query-cache'
+import { fetchFile, fetchTree } from '@/lib/files/file-server'
+import type { FileResult } from '@/lib/files/file-system-types'
+import type { Client } from '@/lib/environments/client'
 import { clientForQueryClient, originForQueryClient } from '@/lib/environments/state/query-clients'
 import { setWatchCoverage, watchCoverageKey } from '@/lib/state/watch-coverage'
 import {
   createDirectoryChurn,
   type DirectoryChurn,
 } from '@/features/workspace/utils/directory-churn'
-import { fileSystemKeys, gitKeys } from '@/lib/query-keys'
-import { invalidateCheckout } from '@/lib/invalidate-checkout'
+import { fileSystemKeys, gitKeys } from '@/lib/requests/query-keys'
+import { invalidateCheckout } from '@/lib/comparisons/invalidate-checkout'
 import { Throttler } from '@tanstack/react-pacer/throttler'
-import { toTreePath } from '@/lib/path-formatters'
-import { createWideEventScope } from '@/lib/wide-event-scope'
+import { toTreePath } from '@/lib/documents/utils/path-formatters'
+import { createWideEventScope } from '@/lib/client-logging/wide-event-scope'
 import { editorMutationKeys } from '@/features/editor/utils/mutation-keys'
 import type { WideEventScope } from '@workspace/observability/scope'
 import {
@@ -76,7 +76,11 @@ import {
   notifyRenamedFilesystemConflict,
   type WorkspaceConflictContext,
 } from '@/features/workspace/state/event-conflict-adapter'
-import { patchTreeEntryMetadata, replaceDirectoryLoad, type TreeModel } from '@/lib/tree-model'
+import {
+  patchTreeEntryMetadata,
+  replaceDirectoryLoad,
+  type TreeModel,
+} from '@/lib/files/tree-model'
 import {
   focusManager,
   onlineManager,

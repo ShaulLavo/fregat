@@ -9,11 +9,11 @@ import {
 } from '../../../../test/factories/usage'
 import { renderWithProviders } from '../../../../test/render'
 import { expect, test } from '../../../../test/fixtures'
-import { UsageSection } from '@/features/settings/components/usage-section'
+import { UsageSection } from '@/features/settings/components/providers/usage-section'
 import { queryClientFor } from '@/lib/environments/state/query-clients'
-import { usageHistoryQueryOptions } from '@/features/settings/utils/usage-history-query'
+import { usageHistoryQueryOptions } from '@/features/settings/utils/accounts/usage-history-query'
 import { settingsQueryKeys } from '@/features/settings/utils/query-keys'
-import { usageCacheSavings, usageCacheSavingsTotal } from '@/features/settings/utils/usage'
+import { usageCacheSavings, usageCacheSavingsTotal } from '@/features/settings/utils/accounts/usage'
 
 test('usage page reads its selected owner and refreshes real recorded history without changing the other machine', async ({
   server,

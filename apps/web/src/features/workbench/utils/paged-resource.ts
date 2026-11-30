@@ -1,5 +1,5 @@
 import { detectTextEncoding } from '@workspace/contracts/text-encoding'
-import { createBinaryFileError } from '@/lib/structured-errors'
+import { createBinaryFileError } from '@/lib/errors/structured-errors'
 import {
   PagedDocument,
   PagedSourceInvalidatedError,
@@ -16,8 +16,8 @@ import {
 } from '@tanstack/react-query'
 import { openFileReadSession } from '@workspace/client-core/files/read-session'
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
-import { runMutation } from '@/lib/mutations/run'
-import { log } from '@/lib/client-logging'
+import { runMutation } from '@/lib/requests/mutations/run'
+import { log } from '@/lib/client-logging/client-logging'
 import { pagedFileQueryKeys } from '@/features/workbench/utils/query-keys'
 import { workbenchMutationKeys } from '@/features/workbench/utils/mutation-keys'
 

@@ -5,7 +5,7 @@ import { useListbox } from '@workspace/ui/patterns/use-listbox'
 import { VirtualList, type VirtualListHandle } from '@workspace/ui/patterns/virtual-list'
 import { useRef, type KeyboardEvent, type RefObject } from 'react'
 
-import type { FsEntry } from '@/lib/file-system-types'
+import type { FsEntry } from '@/lib/files/file-system-types'
 import { useElementWidth } from '@/hooks/use-element-width'
 import { FileTile } from '@/features/file-picker/components/file-tile'
 import { useFilePickerSessionActions } from '@/features/file-picker/hooks/use-file-picker-session-actions'

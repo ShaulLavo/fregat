@@ -31,7 +31,7 @@ and [field focus](https://github.com/zed-industries/zed/blob/933d8d93819c749a607
 
 ## Existing Fregat behavior
 
-`apps/web/src/features/chat/utils/composer-skills.ts` queries provider skill/slash-command
+`apps/web/src/features/chat/utils/composer/composer-skills.ts` queries provider skill/slash-command
 catalogs; opening discovery can spawn a provider CLI. `apps/server/src/provider/routes.ts`
 and `packages/contracts` own the catalog contract. The settings registry in
 `packages/contracts/src/settings/keys.ts` and the existing model/runtime-mode controls supply

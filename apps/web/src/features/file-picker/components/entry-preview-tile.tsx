@@ -1,4 +1,4 @@
-import type { FsEntry } from '@/lib/file-system-types'
+import type { FsEntry } from '@/lib/files/file-system-types'
 import { EntryIcon } from '@/features/file-picker/components/entry-icon'
 
 /** An entry's glyph at tile size, for the icons grid. */

@@ -7,7 +7,7 @@ import {
   entriesLoadState,
   leadingListState,
 } from '@/features/file-picker/utils/load-state'
-import type { FsEntry } from '@/lib/file-system-types'
+import type { FsEntry } from '@/lib/files/file-system-types'
 import type { EntriesLoadState } from '@/features/file-picker/utils/model'
 import { expect, test } from '../../../../test/fixtures'
 

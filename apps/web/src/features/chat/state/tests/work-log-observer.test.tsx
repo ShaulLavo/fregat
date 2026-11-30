@@ -1,7 +1,7 @@
 import { Fragment } from 'react'
 import { render } from '@testing-library/react'
 import { vi } from 'vitest'
-import { useWorkLogScroll } from '@/features/chat/hooks/use-work-log-scroll'
+import { useWorkLogScroll } from '@/features/chat/hooks/timeline/use-work-log-scroll'
 import { expect, test } from '../../../../../test/fixtures'
 
 function WorkLog({ text, kind }: { text: string; kind: 'rows' | 'text' }) {

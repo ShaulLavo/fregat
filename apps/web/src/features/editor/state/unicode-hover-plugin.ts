@@ -4,7 +4,7 @@ import {
   type HoverAnchor,
   type HoverPart,
 } from '@singapore-editor/plugin-ui/hover-participant'
-import { unicodeCharacterMessage } from '@/features/editor/utils/unicode-character-message'
+import { unicodeCharacterMessage } from '@/features/editor/utils/language/unicode-character-message'
 
 /** After the language server's prose and its diagnostics, as VS Code orders it. */
 const UNICODE_HOVER_ORDINAL = 5

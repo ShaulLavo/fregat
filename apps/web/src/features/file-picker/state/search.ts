@@ -1,10 +1,10 @@
-import { searchMatchEntry } from '@/lib/search-match-entry'
+import { searchMatchEntry } from '@/lib/files/search-match-entry'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import type { WorkspaceSearchEvent, WorkspaceSearchQuery } from '@workspace/contracts'
-import type { FindMatch, FsEntry, SearchScope } from '@/lib/file-system-types'
+import type { FindMatch, FsEntry, SearchScope } from '@/lib/files/file-system-types'
 
 import { ROOT_PATH, compareSearchEntries } from '@/features/file-picker/utils/model'
-import { readSettingsMirror } from '@/lib/settings-boot-mirror'
+import { readSettingsMirror } from '@/lib/application/settings-boot-mirror'
 
 const SEARCH_SCOPE_TIMEOUT_MS = 6000
 export const PICKER_HIDDEN_SEARCH_EXCLUDE_GLOBS = ['**/.*', '**/.*/**'] as const

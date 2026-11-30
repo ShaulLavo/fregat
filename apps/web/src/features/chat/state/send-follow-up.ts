@@ -3,9 +3,12 @@ import type { ChatSession } from '@workspace/client-core/chat/types'
 import { hashKey } from '@tanstack/react-query'
 import { scopedSessionKey } from '@workspace/contracts'
 import type { ChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
-import type { ChatInputSubmitPayload, ChatInputSubmitResult } from '../utils/composed-message'
-import { latestCompletedToolActivityId } from '../utils/follow-up-policy'
-import { correctionUnavailableReason } from '../utils/composer-state'
+import type {
+  ChatInputSubmitPayload,
+  ChatInputSubmitResult,
+} from '../utils/composer/composed-message'
+import { latestCompletedToolActivityId } from '../utils/timeline/follow-up-policy'
+import { correctionUnavailableReason } from '../utils/composer/composer-state'
 import {
   useChatInputDraftStore,
   type ChatInputDraft,

@@ -6,10 +6,15 @@ import * as v from 'valibot'
 import { environmentIdSchema } from '@workspace/contracts'
 import { createEnvironmentEntry } from '@workspace/client-core/environments/utils/connection'
 
-import { activeServerOrigin, getClient, setActiveServerOrigin, setClient } from '@/lib/client'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import {
+  activeServerOrigin,
+  getClient,
+  setActiveServerOrigin,
+  setClient,
+} from '@/lib/environments/client'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import { fetchFile, fetchTree } from '@/lib/file-server'
+import { fetchFile, fetchTree } from '@/lib/files/file-server'
 import { createInProcessClient, createObservedInProcessClient } from '../../../test/client'
 import { createRequestGate } from '../../../test/factories/request-gate'
 import { expect, test } from '../../../test/fixtures'

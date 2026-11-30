@@ -4,9 +4,9 @@ import { Button } from '@workspace/ui/components/button'
 import { useEffect, useState } from 'react'
 
 import { ToolbarButton } from '@/components/toolbar-button'
-import { log } from '@/lib/client-logging'
+import { log } from '@/lib/client-logging/client-logging'
 
-import { useAttachToComposer } from '@/lib/composer-attach/hooks/use-attach-to-composer'
+import { useAttachToComposer } from '@/lib/chat-session/composer-attach/hooks/use-attach-to-composer'
 import { useLatestFailure } from '@/features/git/hooks/use-latest-failure'
 import {
   commitProgressStoreFor,

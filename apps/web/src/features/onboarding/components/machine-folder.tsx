@@ -1,7 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { useState } from 'react'
 
-import { FilePicker } from '@/components/file-picker'
+import { FilePicker } from '@/components/files/file-picker'
 import { useConnectedMachines } from '@/hooks/use-connected-machines'
 import { useEnvironmentConnections } from '@/hooks/use-environment-connections'
 import { queryClientFor } from '@/lib/environments/state/query-clients'

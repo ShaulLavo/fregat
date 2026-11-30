@@ -1,4 +1,4 @@
-import { fileIconRule, iconForEntry } from '@/lib/file-icons'
+import { fileIconRule, iconForEntry } from '@/lib/files/file-icons'
 import { expect, test } from '../../../test/fixtures'
 
 function iconFor(name: string) {

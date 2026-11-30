@@ -11,7 +11,10 @@ import {
   openTabInGroups,
   selectEditorGroupTab,
 } from '@/lib/documents/utils/groups'
-import { createDefaultGitHistoryView, type GitHistoryView } from '@/lib/git-history-view'
+import {
+  createDefaultGitHistoryView,
+  type GitHistoryView,
+} from '@/lib/comparisons/git-history-view'
 import {
   createEditorTabRecord,
   rekeyTabFile,

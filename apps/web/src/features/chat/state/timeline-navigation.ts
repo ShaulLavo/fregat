@@ -4,7 +4,7 @@ import {
   TIMELINE_COMPOSER_INSET_PX,
   type TimelineScrollEvent,
   type TimelineViewportMetrics,
-} from '@/features/chat/utils/timeline-scroll-anchoring'
+} from '@/features/chat/utils/timeline/timeline-scroll-anchoring'
 
 const DISCLOSURE_SELECTOR = '[data-scroll-anchor-ignore]'
 const EDITABLE_SELECTOR = 'input, textarea, select, [contenteditable="true"], [role="textbox"]'

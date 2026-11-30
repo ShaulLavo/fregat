@@ -7,12 +7,12 @@ import { onTestFinished } from 'vitest'
 import { commands, page } from 'vitest/browser'
 import { treeSitterMarkdownAssets as assets } from '@workspace/markdown/utils/tree-sitter-runtime'
 
-import { MarkdownPreviewPane } from '@/features/workbench/components/markdown-preview-pane'
+import { MarkdownPreviewPane } from '@/features/workbench/components/markdown/markdown-preview-pane'
 import { createMarkdownScrollSync } from '@/features/workbench/state/markdown-scroll-sync'
 import { chatMarkdownQueryOptions } from '@/features/chat/state/markdown-session'
 import { chatMarkdownQueryKeys } from '@/features/chat/utils/query-keys'
 import { chatMutationKeys } from '@/features/chat/utils/mutation-keys'
-import { resourceQueryClient } from '@/lib/resources/state/query-client'
+import { resourceQueryClient } from '@/lib/requests/resources/state/query-client'
 import { expect, test } from '../../../../test/fixtures'
 import {
   createMarkdownBrowser,

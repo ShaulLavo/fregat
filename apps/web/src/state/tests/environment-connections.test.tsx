@@ -3,7 +3,7 @@ import { DEFAULT_SETTING_VALUES } from '@workspace/contracts'
 import { inProcessOrchestrationSocketFactory } from '@workspace/client-core/test/in-process-orchestration-socket'
 import { createChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
 import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
-import { writeBootMirror } from '@/lib/settings-boot-mirror'
+import { writeBootMirror } from '@/lib/application/settings-boot-mirror'
 import { currentRailEnvironments } from '@/features/chat-mode/state/rail-environments'
 import { createEnvironmentConnections } from '@/state/environment-connections'
 import { readConnectedMachines } from '@/state/connected-machines'
@@ -23,7 +23,7 @@ import { selectServerConnection } from '@workspace/client-core/environments/stat
 import { createSessionLifecycleCommand } from '@workspace/client-core/chat/commands'
 import { createObservedInProcessClient } from '../../../test/client'
 import { installTestClient } from '../../../test/factories/client-binding'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import { clientForQueryClient, queryClientFor } from '@/lib/environments/state/query-clients'
 import {
   activeServerOrigin,
@@ -31,7 +31,7 @@ import {
   setActiveServerOrigin,
   setClient,
   serverEndpoint,
-} from '@/lib/client'
+} from '@/lib/environments/client'
 
 beforeEach(() => localStorage.clear())
 

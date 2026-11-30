@@ -8,10 +8,10 @@ import type {
   EditorPreparedTagValue,
   EditorScrollPosition,
 } from '@singapore-editor/core/editor'
-import type { FileSnapshot } from '@/lib/file-snapshot'
-import { fileSnapshotPathFromQueryKey } from '@/lib/query-keys'
+import type { FileSnapshot } from '@/lib/files/file-snapshot'
+import { fileSnapshotPathFromQueryKey } from '@/lib/requests/query-keys'
 import type { WideEventScope } from '@workspace/observability/scope'
-import { createClientInvariantError } from '@/lib/structured-errors'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
 import { FileOpenIntentServiceState, inertInterest } from './operations'
 import { fileResultIdentity } from './preparation-identity'
 

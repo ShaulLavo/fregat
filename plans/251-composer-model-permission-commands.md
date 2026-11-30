@@ -38,7 +38,7 @@ Sources: [thread_view.rs, expansion](https://github.com/zed-industries/zed/blob/
 
 ## Existing Fregat behavior
 
-`apps/web/src/features/chat/components/model-options-menu.tsx` already uses typed option
+`apps/web/src/features/chat/components/providers/model-options-menu.tsx` already uses typed option
 descriptors and respects prompt-controlled effort. `hooks/use-model-picker.ts` and the
 `models.favorites` registry entry own model selection. `components/pending-approval-actions.tsx`
 calls `hooks/use-pending-requests.ts` with the provider's actual offered decision.

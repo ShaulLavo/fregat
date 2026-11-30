@@ -22,14 +22,14 @@ import {
 } from 'server/testing'
 
 import { fileDocumentKey, filesystemPath, tabId } from '@/lib/documents/utils/identity'
-import { createEditorDocumentStore } from '@/features/editor/state/document-state'
-import { FileSyncService } from '@/features/editor/state/file-sync-service'
-import { WorkspaceEditService } from '@/features/editor/state/workspace-edit-service'
-import type { WorkspaceEditServicePhase } from '@/features/editor/state/workspace-edit-types'
-import { getClient, setClient } from '@/lib/client'
-import { fetchFile, fetchTree, writeFileContent } from '@/lib/file-server'
-import { fileSystemKeys } from '@/lib/query-keys'
-import { treeModel } from '@/lib/tree-model'
+import { createEditorDocumentStore } from '@/features/editor/state/document/document-state'
+import { FileSyncService } from '@/features/editor/state/document/file-sync-service'
+import { WorkspaceEditService } from '@/features/editor/state/edit/workspace-edit-service'
+import type { WorkspaceEditServicePhase } from '@/features/editor/state/edit/workspace-edit-types'
+import { getClient, setClient } from '@/lib/environments/client'
+import { fetchFile, fetchTree, writeFileContent } from '@/lib/files/file-server'
+import { fileSystemKeys } from '@/lib/requests/query-keys'
+import { treeModel } from '@/lib/files/tree-model'
 
 import {
   createInProcessClient,

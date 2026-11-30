@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { workspaceToken } from '@workspace/client-core/address/workspace'
-import type { Client } from '@/lib/client'
+import type { Client } from '@/lib/environments/client'
 import type { TestServer } from '../server'
 import { registerTestWorkspaceAddress } from './workspace-address'
 import { runGit } from './git'

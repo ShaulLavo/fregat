@@ -6,7 +6,7 @@ import { useSettingsScope } from '@/features/settings/state/scope-store'
 import { useSettingsView } from '@/features/settings/state/view-store'
 import { useSettingsCategory } from '@/features/settings/state/category-store'
 import { useSettingsSearch } from '@/features/settings/state/search-store'
-import { addLifecycleFlush } from '@/lib/lifecycle-flush'
+import { addLifecycleFlush } from '@/lib/lifecycle/flush'
 
 export function useReloadView(owner: QueryClient, ready: boolean) {
   const ref = useRef<HTMLDivElement>(null)

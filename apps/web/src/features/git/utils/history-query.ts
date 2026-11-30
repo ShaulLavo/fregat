@@ -2,9 +2,9 @@ import { historyKeys } from '@/features/git/utils/query-keys'
 import { infiniteQueryOptions, type QueryFunctionContext } from '@tanstack/react-query'
 import type { GitHistoryCursor } from '@workspace/contracts'
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
-import { clientLogContext } from '@/lib/environments/state/log-context'
-import { observeClientOperation } from '@/lib/client-logging'
-import { unwrapEdenResponse } from '@/lib/eden-events'
+import { clientLogContext } from '@/lib/environments/log-context'
+import { observeClientOperation } from '@/lib/client-logging/client-logging'
+import { unwrapEdenResponse } from '@/lib/environments/eden-events'
 
 function sameHistorySource(key: readonly unknown[] | undefined, path: string, ref: string) {
   if (!key) return false

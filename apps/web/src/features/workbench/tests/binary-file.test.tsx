@@ -7,7 +7,7 @@ import { createAddressTestRuntime } from '../../../../test/factories/address-run
 import { TestEditorStateProvider } from '../../../../test/factories/editor-state-provider'
 import { fileDocument, fileResource, filesystemPath, tabId } from '@/lib/documents/utils/identity'
 import { documentTab } from '@/lib/documents/utils/tabs'
-import { EditorSurfaceTabBody } from '@/features/workbench/components/editor-surface-tab-body'
+import { EditorSurfaceTabBody } from '@/features/workbench/components/editor/editor-surface-tab-body'
 
 for (const size of [5, 200 * 1024 * 1024 + 1]) {
   test(`binary file of ${size} bytes paints facts without registering a buffer, view or dirty state`, async ({

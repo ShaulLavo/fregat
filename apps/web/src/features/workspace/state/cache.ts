@@ -1,7 +1,7 @@
 import { type CachedWorkspaceSlice, emptyWorkspaceSlice } from '@/lib/workbench-layout/workspace'
-import type { CachedSearchBufferState } from '@/lib/workspace-search-cache'
-import { readTerminalNamespace } from '@/lib/terminal-namespace'
-import { readReloadCache } from '@/lib/reload-cache'
+import type { CachedSearchBufferState } from '@/lib/files/workspace-search-cache'
+import { readTerminalNamespace } from '@/lib/platform/terminal-namespace'
+import { readReloadCache } from '@/lib/environments/state/reload-cache'
 import { entryTypeSchema, workspaceSearchMatchSchema } from '@workspace/contracts'
 import {
   workspaceLocation,
@@ -9,33 +9,40 @@ import {
   locationWorktreeId,
   type WorkspaceLocation,
   type WorktreeIdsByRootPath,
-} from '@/lib/workspace-location'
+} from '@/lib/files/workspace-location'
 import type { ScopedStorage } from '@/lib/environments/state/scoped-storage'
-import { createDefaultGitHistoryView, gitHistoryViewSchema } from '@/lib/git-history-view'
-import type { WorkspaceRootFolder } from '@/lib/file-system-types'
+import {
+  createDefaultGitHistoryView,
+  gitHistoryViewSchema,
+} from '@/lib/comparisons/git-history-view'
+import type { WorkspaceRootFolder } from '@/lib/files/file-system-types'
 import { createDefaultChatModePanels, isChatModeToolTab } from '@/features/chat-mode/utils/panels'
 import type { ChatModePanels, ChatModeToolTab } from '@/lib/workbench-layout/chat-panels'
-import type { ChatSelection } from '@/lib/chat-selection'
+import type { ChatSelection } from '@/lib/chat-session/chat-selection'
 import {
   createDefaultWorkbenchLayout,
   normalizeWorkbenchLayout,
   type WorkbenchLayout,
 } from '@/lib/workbench-layout/layout'
-import { DEFAULT_WORKSPACE_UI_MODE, isWorkspaceUiMode, type WorkspaceUiMode } from '@/lib/ui-mode'
+import {
+  DEFAULT_WORKSPACE_UI_MODE,
+  isWorkspaceUiMode,
+  type WorkspaceUiMode,
+} from '@/lib/application/ui-mode'
 import { normalizeWorkbenchPanels } from '@/lib/workbench-layout/panels'
-import { log } from '@/lib/client-logging'
-import { removeEditorVisibleSnapshotCacheForRoot } from '@/lib/editor-visible-snapshot-cache'
+import { log } from '@/lib/client-logging/client-logging'
+import { removeEditorVisibleSnapshotCacheForRoot } from '@/lib/editor-documents/editor-visible-snapshot-cache'
 import {
   readWorkspaceCacheEntry as readCacheEntry,
   removeWorkspaceCacheEntry as removeCacheEntry,
   writeWorkspaceCacheEntry as writeCacheEntry,
-} from '@/lib/workspace-cache-storage'
+} from '@/lib/environments/state/workspace-cache-storage'
 import {
   WORKSPACE_CACHE_STORAGE_KEYS,
   WORKSPACE_CACHE_STORAGE_NAMESPACE as CACHE_KEY_NAMESPACE,
   WORKSPACE_CACHE_STORAGE_PREFIX as CACHE_KEY_PREFIX,
   WORKSPACE_CACHE_VERSION as CACHE_VERSION,
-} from '@/lib/workspace-cache-keys'
+} from '@/lib/files/workspace-cache-keys'
 import {
   searchBufferStorageKey,
   workspaceSliceStorageKey,

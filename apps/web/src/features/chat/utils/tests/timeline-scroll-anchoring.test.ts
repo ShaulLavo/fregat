@@ -12,7 +12,7 @@ import {
   TIMELINE_COMPOSER_INSET_PX,
   type TimelineScrollState,
   type TimelineViewportMetrics,
-} from '@/features/chat/utils/timeline-scroll-anchoring'
+} from '@/features/chat/utils/timeline/timeline-scroll-anchoring'
 import { expect, test } from '../../../../../test/fixtures'
 import { workLogEntry } from '../../../../../test/factories/work-log'
 

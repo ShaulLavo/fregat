@@ -7,8 +7,8 @@ import { useHeldUntilReady } from '@/hooks/use-held-until-ready'
 import { usePdfDocument } from '@/hooks/use-pdf-document'
 import { usePdfWidth } from '@/hooks/use-pdf-width'
 import { PdfPage } from '@/components/pdf-viewer/page'
-import { searchPdf } from '@/lib/pdf-viewer/search'
-import type * as Engine from '@/lib/pdf-viewer/engine'
+import { searchPdf } from '@/lib/content/pdf-viewer/search'
+import type * as Engine from '@/lib/content/pdf-viewer/engine'
 import { PdfFailure } from '@/components/pdf-viewer/failure'
 
 export function PdfDocument({

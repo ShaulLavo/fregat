@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 
-import { useEditorDocumentState } from '@/features/editor/state/document-state'
+import { useEditorDocumentState } from '@/features/editor/state/document/document-state'
 import { useSettingsDocument } from '@/lib/settings-owner/hooks/use-settings-document'
 import { useSettingsScope } from '@/features/settings/state/scope-store'
 import { useSettingsView } from '@/features/settings/state/view-store'

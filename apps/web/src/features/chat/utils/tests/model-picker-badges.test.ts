@@ -7,7 +7,10 @@ import * as v from 'valibot'
 
 import { expect, test } from '../../../../../test/fixtures'
 
-import { isNewProviderModel, modelPickerRowBadges } from '@/features/chat/utils/model-picker-badges'
+import {
+  isNewProviderModel,
+  modelPickerRowBadges,
+} from '@/features/chat/utils/providers/model-picker-badges'
 import { providerModelOptions } from '@workspace/client-core/chat/providers/models'
 import { providerModel as model, providerSnapshot } from '../../../../../test/factories/chat'
 

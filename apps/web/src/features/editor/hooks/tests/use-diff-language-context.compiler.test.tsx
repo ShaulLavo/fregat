@@ -6,11 +6,11 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { createElement, type ReactNode } from 'react'
 
 import { useDiffLanguageContext } from '@/features/editor/hooks/use-diff-language-context'
-import { diffLanguageDocuments } from '@/features/editor/utils/diff-documents'
+import { diffLanguageDocuments } from '@/features/editor/utils/language/diff-documents'
 import {
   createEditorDocumentStore,
   EditorDocumentStateContext,
-} from '@/features/editor/state/document-state'
+} from '@/features/editor/state/document/document-state'
 import { testDiffLanguageHost } from '../../../../../test/factories/diff-language-host'
 import { expect, test } from '../../../../../test/fixtures'
 import { createTestQueryClient } from '../../../../../test/providers'

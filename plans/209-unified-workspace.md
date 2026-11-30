@@ -595,7 +595,7 @@ improve independently once their hosts have enough space.
 [S5]: https://github.com/ShaulLavo/fregat/blob/794a6414e0b9c753a9ce79d5eb26d4da0d0af75c/apps/web/src/features/chat-mode/components/layout.tsx
 [S6]: https://github.com/ShaulLavo/fregat/blob/794a6414e0b9c753a9ce79d5eb26d4da0d0af75c/apps/web/src/features/workbench/components/layout.tsx
 [S7]: https://github.com/ShaulLavo/fregat/blob/794a6414e0b9c753a9ce79d5eb26d4da0d0af75c/apps/web/src/lib/documents/utils/group-types.ts
-[S8]: https://github.com/ShaulLavo/fregat/blob/794a6414e0b9c753a9ce79d5eb26d4da0d0af75c/apps/web/src/features/chat-mode/components/chat-stage.tsx
+[S8]: https://github.com/ShaulLavo/fregat/blob/794a6414e0b9c753a9ce79d5eb26d4da0d0af75c/apps/web/src/features/chat-mode/components/stage/chat-stage.tsx
 [S9]: https://github.com/ShaulLavo/fregat/blob/794a6414e0b9c753a9ce79d5eb26d4da0d0af75c/apps/web/src/features/chat-mode/hooks/use-session-tool-root.ts
 [S10]: https://github.com/ShaulLavo/fregat/blob/794a6414e0b9c753a9ce79d5eb26d4da0d0af75c/apps/web/src/features/workspace/components/view.tsx
 [S11]: https://github.com/ShaulLavo/fregat/blob/794a6414e0b9c753a9ce79d5eb26d4da0d0af75c/apps/web/src/features/workbench/utils/panels.ts

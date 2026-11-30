@@ -1,7 +1,11 @@
 import { afterEach, expect, it } from 'vitest'
 import * as v from 'valibot'
-import { beginReloadBudget, finishReloadBudget, RELOAD_MAX_BYTES } from '@/lib/reload-budget'
-import { readWorkspaceCacheEntry } from '@/lib/workspace-cache-storage'
+import {
+  beginReloadBudget,
+  finishReloadBudget,
+  RELOAD_MAX_BYTES,
+} from '@/lib/environments/state/reload-budget'
+import { readWorkspaceCacheEntry } from '@/lib/environments/state/workspace-cache-storage'
 import type { StorageAccess } from '@/lib/environments/state/scoped-storage'
 
 const schema = v.object({ text: v.string() })

@@ -7,7 +7,7 @@ import { DiffEditor } from '@/features/editor/components/diff-editor'
 import { EditorTabPlaceholder } from '@/features/editor/components/tab-placeholder'
 import { useDiffLanguageContext } from '@/features/editor/hooks/use-diff-language-context'
 import { useSavedComparison } from '@/features/editor/hooks/use-saved-comparison'
-import type { DiffLanguageHost } from '@/features/editor/utils/diff-language-context'
+import type { DiffLanguageHost } from '@/features/editor/utils/language/diff-language-context'
 import { useSelectedFile } from '@/hooks/use-selected-file'
 import { useSettingValue } from '@/hooks/use-setting-value'
 

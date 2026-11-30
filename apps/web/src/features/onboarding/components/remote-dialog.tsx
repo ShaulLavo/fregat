@@ -9,10 +9,10 @@ import {
 } from '@workspace/ui/components/dialog'
 import { Spinner } from '@workspace/ui/components/spinner'
 
-import { InlineError } from '@/components/inline-error'
+import { InlineError } from '@/components/feedback/inline-error'
 import { MachineForm } from '@/components/machine-form'
 import { useEnvironmentConnections } from '@/hooks/use-environment-connections'
-import { clientErrorDescription, toClientError } from '@/lib/client-error-taxonomy'
+import { clientErrorDescription, toClientError } from '@/lib/errors/client-error-taxonomy'
 import { connectionNoticeSummary } from '@/lib/environments/utils/connection-notice'
 import { useConnectMachine } from '@/features/onboarding/hooks/use-connect-machine'
 

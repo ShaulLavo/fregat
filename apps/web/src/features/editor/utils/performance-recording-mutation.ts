@@ -1,7 +1,7 @@
 import { mutationOptions, type QueryClient } from '@tanstack/react-query'
 import { editorMutationKeys } from '@/features/editor/utils/mutation-keys'
 import { editorQueryKeys } from '@/features/editor/utils/query-keys'
-import type { createDiagnosticBuffer } from '@/features/editor/utils/diagnostic-buffer'
+import type { createDiagnosticBuffer } from '@/features/editor/utils/language/diagnostic-buffer'
 
 export type PerformanceRecordingLoader = () => Promise<
   typeof import('@/features/editor/state/performance-recording')

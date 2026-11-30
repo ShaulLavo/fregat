@@ -1,5 +1,5 @@
 import { use } from 'react'
-import { SettingsDisplayContext } from '@/features/settings/providers/display-context'
+import { SettingsDisplayContext } from '@/features/settings/state/display-context'
 import { useStore } from 'zustand'
 import { createStore } from 'zustand/vanilla'
 

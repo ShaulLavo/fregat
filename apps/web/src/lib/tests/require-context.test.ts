@@ -1,6 +1,6 @@
 import { expect, test } from '../../../test/fixtures'
-import { requireContext } from '@/lib/require-context'
-import { clientErrors } from '@/lib/structured-errors'
+import { requireContext } from '@/lib/errors/require-context'
+import { clientErrors } from '@/lib/errors/structured-errors'
 
 test.each([{ ready: true }, false, 0])('a provided context value (%s) passes', (value) => {
   expect(() => requireContext(value, 'unused')).not.toThrow()

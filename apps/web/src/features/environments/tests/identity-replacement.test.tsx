@@ -9,17 +9,17 @@ import { selectServerConnection } from '@workspace/client-core/environments/stat
 import { ConnectionGate } from '@/features/environments/components/connection-gate'
 import { PickerDialog } from '@/features/environments/components/picker-dialog'
 import { MachineConnectionRows } from '@/features/chat-mode/components/machine-connection-rows'
-import { MachineRow } from '@/features/settings/components/machine-row'
+import { MachineRow } from '@/features/settings/components/machines/machine-row'
 import { transportFor } from '@/lib/chat-session/state/active-transports'
-import { EnvironmentConnectionsContext } from '@/providers/environment-connections-context'
-import { primaryServerOrigin } from '@/lib/client'
+import { EnvironmentConnectionsContext } from '@/lib/environments/state/connections-context'
+import { primaryServerOrigin } from '@/lib/environments/client'
 import { recordEnvironmentCacheBinding } from '@/lib/environments/state/binding-cache'
 import { queryClientFor } from '@/lib/environments/state/query-clients'
 import {
   environmentScopedStorage,
   globalChromeStorage,
 } from '@/lib/environments/state/scoped-storage'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import { writeConnectedMachines } from '@/state/connected-machines'
 import { createBootstrap } from '@/state/bootstrap'
 import { createTestNavigation } from '../../../../test/factories/navigation'

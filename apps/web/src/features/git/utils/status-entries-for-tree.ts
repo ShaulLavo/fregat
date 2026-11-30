@@ -1,7 +1,7 @@
 import type { GitStatusCode } from '@shaulavo/workbench/core'
 import type { GitFileStatus, GitTreeStatus } from '@workspace/contracts'
 
-import { toTreePath } from '@/lib/path-formatters'
+import { toTreePath } from '@/lib/documents/utils/path-formatters'
 
 export type TreeGitStatusEntry = {
   readonly path: string

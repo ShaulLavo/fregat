@@ -11,9 +11,9 @@ import {
 } from '@workspace/ui/components/dropdown-menu'
 import { ChatCircleIcon, ClockCounterClockwiseIcon, PlusIcon } from '@phosphor-icons/react'
 
-import { chatSessionPreview, formatChatDateLabel } from '@/features/chat/utils/formatters'
-import { SessionControls } from '@/features/chat/components/session-controls'
-import { ToolPaneHeader } from '@/components/tool-pane-header'
+import { chatSessionPreview, formatChatDateLabel } from '@/features/chat/utils/markdown/formatters'
+import { SessionControls } from '@/features/chat/components/providers/session-controls'
+import { ToolPaneHeader } from '@/components/panes/tool-pane-header'
 import { SessionActionsButton } from '@/components/session-actions-button'
 import { SessionRenameField } from '@/components/session-slots'
 import { useSessionRenaming } from '@/hooks/use-session-renaming'

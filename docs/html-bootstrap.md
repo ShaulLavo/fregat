@@ -18,7 +18,7 @@ attributes use the parser's serialization. Missing or repeated elements refuse t
 Explicit mode gets one image link; system mode gets conditional links, deduplicated when both
 variants use the same image. Disabled variants get no image link.
 
-`readHtmlBootstrap()` in `apps/web/src/lib/html-bootstrap.ts` validates the payload once and
+`readHtmlBootstrap()` in `apps/web/src/lib/application/html-bootstrap.ts` validates the payload once and
 caches the result with its script element in `window.platformHtmlBootstrap`. This named handoff
 is needed because the classic pre-paint script and the application entry are separate bundles.
 Its appearance feeds `boot-appearance.ts`, `main.tsx`, startup setting reads, and

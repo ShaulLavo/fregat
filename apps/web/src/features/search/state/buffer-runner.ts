@@ -1,5 +1,5 @@
 import { sameWorkspaceSearchQuery } from '@/features/search/utils/buffer-query'
-import type { Client } from '@/lib/client'
+import type { Client } from '@/lib/environments/client'
 import type {
   WorkspaceSearchEvent,
   WorkspaceSearchMatch,
@@ -10,7 +10,7 @@ import {
   type SearchBufferStore,
   type SearchBufferSnapshot,
 } from '@/features/search/state/buffer-state'
-import { errorMessage } from '@/lib/error-message'
+import { errorMessage } from '@/lib/errors/error-message'
 import {
   CompositeSearchProvider,
   DiskSearchProvider,

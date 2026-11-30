@@ -4,11 +4,11 @@ import {
   composeWorkspaceEditClientCapabilities,
 } from '@singapore-editor/lsp'
 
-import { fetchDocumentSymbolTree } from '@/lib/document-symbols'
+import { fetchDocumentSymbolTree } from '@/lib/editor-documents/document-symbols'
 import {
   clientCapabilitiesForServer,
   LANGUAGE_SERVER_CLIENT_INFO,
-} from '@/lib/language-server-capabilities'
+} from '@/lib/editor-documents/language-server-capabilities'
 import { test, expect } from '../../../test/fixtures'
 import { createLanguageServerSocket } from '../../../test/factories/language-server-socket'
 import {

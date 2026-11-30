@@ -19,11 +19,11 @@ import { createConflictCompletionFixture } from '../../../../../test/factories/c
 import { observeDiffEditors } from '../../../../../test/factories/diff-attachment'
 import { Editor } from '@/features/editor/components/editor'
 import { notifyChangedFilesystemConflict } from '@/features/workspace/state/event-conflict-adapter'
-import { fetchFile } from '@/lib/file-server'
+import { fetchFile } from '@/lib/files/file-server'
 
 import type { EditorRenderDocument } from '@/lib/editor-documents/render-document'
 import { TestEditorStateProvider as EditorStateProvider } from '../../../../../test/factories/editor-state-provider'
-import { FileEditorBody } from '@/features/workbench/components/file-editor-body'
+import { FileEditorBody } from '@/features/workbench/components/editor/file-editor-body'
 import {
   EditorSurfaceActionsContext,
   type EditorSurfaceActions,

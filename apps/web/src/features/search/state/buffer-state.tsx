@@ -12,14 +12,14 @@ import type {
 import { subscribeWithSelector } from 'zustand/middleware'
 import { createStore, type Mutate, type StoreApi } from 'zustand/vanilla'
 
-import type { CachedSearchBufferState } from '@/lib/workspace-search-cache'
-import { basename, toTreePath } from '@/lib/path-formatters'
-import { clientErrors } from '@/lib/structured-errors'
-import { createStoreContext } from '@/lib/store-context'
+import type { CachedSearchBufferState } from '@/lib/files/workspace-search-cache'
+import { basename, toTreePath } from '@/lib/documents/utils/path-formatters'
+import { clientErrors } from '@/lib/errors/structured-errors'
+import { createStoreContext } from '@/lib/utils/store-context'
 import { documentKey, filesystemPath } from '@/lib/documents/utils/identity'
 import type { DocumentKey } from '@/lib/documents/utils/types'
-import { compareFilePaths } from '@/lib/file-path-order'
-import { readSettingsMirror } from '@/lib/settings-boot-mirror'
+import { compareFilePaths } from '@/lib/files/file-path-order'
+import { readSettingsMirror } from '@/lib/application/settings-boot-mirror'
 import {
   expandedSearchResultItems,
   searchResultIdIsName,

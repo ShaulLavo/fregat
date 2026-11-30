@@ -1,7 +1,7 @@
 import { ListRow } from '@workspace/ui/patterns/list-row'
 import type { useListbox } from '@workspace/ui/patterns/use-listbox'
 
-import type { FsEntry } from '@/lib/file-system-types'
+import type { FsEntry } from '@/lib/files/file-system-types'
 import { EntryPreviewTile } from '@/features/file-picker/components/entry-preview-tile'
 
 /** One folder in the icons grid. */

@@ -31,8 +31,8 @@ See which Zed collaboration shortcuts require cloud channels or remote collabora
 
 `apps/web/src/features/chat/` owns local provider sessions; `packages/client-core/src/commands/chat.ts`
 contains their commands. `apps/web/src/keymap/table.ts` contains workspace/editor commands.
-`apps/web/src/features/settings/components/unmapped-shortcuts.tsx` already renders unmapped
-rows through `apps/web/src/features/settings/components/keybinding-section.tsx`. The audited owners expose no Zed channel store,
+`apps/web/src/features/settings/components/keybindings/unmapped-shortcuts.tsx` already renders unmapped
+rows through `apps/web/src/features/settings/components/keybindings/keybinding-section.tsx`. The audited owners expose no Zed channel store,
 collaborator identity or follow protocol. Editor multi-selection is local view state.
 
 ## Design

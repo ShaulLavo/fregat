@@ -1,6 +1,6 @@
-import type { AgentErrorInput } from '@/lib/agent-error-report'
-import { canonicalTreePath } from '@/lib/path-formatters'
-import type { TreeModel } from '@/lib/tree-model'
+import type { AgentErrorInput } from '@/lib/client-logging/agent-error-report'
+import { canonicalTreePath } from '@/lib/documents/utils/path-formatters'
+import type { TreeModel } from '@/lib/files/tree-model'
 
 type TreeRowDecorationAction = {
   readonly label: string

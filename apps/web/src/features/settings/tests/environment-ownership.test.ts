@@ -2,7 +2,7 @@ import { documentKey, settingsJsonDocument } from '@/lib/documents/utils/identit
 import { QueryClient } from '@tanstack/react-query'
 import { afterEach } from 'vitest'
 
-import { createEditorDocumentStore } from '@/features/editor/state/document-state'
+import { createEditorDocumentStore } from '@/features/editor/state/document/document-state'
 import { useSettingsIntentStore } from '@/features/settings/state/intent-store'
 import {
   failSettingsIntent,
@@ -16,7 +16,12 @@ import { SettingsSyncService } from '@/features/settings/state/sync-service'
 import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
 import { saveSettings } from '@/features/settings/utils/api'
 import { settingsKeys } from '@workspace/client-core/settings/query-keys'
-import { activeServerOrigin, getClient, setActiveServerOrigin, setClient } from '@/lib/client'
+import {
+  activeServerOrigin,
+  getClient,
+  setActiveServerOrigin,
+  setClient,
+} from '@/lib/environments/client'
 import { registerEnvironmentQueryClient } from '@/lib/environments/state/query-clients'
 
 import { createInProcessClient } from '../../../../test/client'

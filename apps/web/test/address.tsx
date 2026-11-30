@@ -14,8 +14,8 @@ import type { Navigation } from '@/state/navigation'
 import { createTestNavigation } from './factories/navigation'
 import { parseAddressIntent } from '@/features/address/utils/intent'
 import { addressEnvironments } from '@/features/address/utils/environments'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
-import { getClient } from '@/lib/client'
+import { useEnvironmentsStore } from '@/lib/environments/store'
+import { getClient } from '@/lib/environments/client'
 import {
   clientForQueryClient,
   registerEnvironmentQueryClient,
@@ -39,7 +39,7 @@ import {
 import {
   useEditorDocumentStoreApi,
   type EditorDocumentStoreApi,
-} from '@/features/editor/state/document-state'
+} from '@/features/editor/state/document/document-state'
 import { createDefaultWorkbenchLayout } from '@/lib/workbench-layout/layout'
 import {
   createDefaultWorkbenchPanels,

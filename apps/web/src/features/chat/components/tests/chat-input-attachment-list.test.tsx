@@ -1,7 +1,7 @@
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
-import { ChatInputAttachmentList } from '@/features/chat/components/chat-input-attachment-list'
+import { ChatInputAttachmentList } from '@/features/chat/components/composer/chat-input-attachment-list'
 import type { ChatInputAttachment } from '@/features/chat/state/chat-input-draft-store'
 import { expect, test } from '../../../../../test/fixtures'
 import { renderWithProviders } from '../../../../../test/render'

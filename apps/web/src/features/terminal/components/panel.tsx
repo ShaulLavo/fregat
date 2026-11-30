@@ -17,7 +17,7 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from 'react'
 
-import { FixWithAgentButton } from '@/components/fix-with-agent-button'
+import { FixWithAgentButton } from '@/components/feedback/fix-with-agent-button'
 import { ConnectionNotice } from '@/features/terminal/components/connection-notice'
 import { TerminalMenu } from '@/features/terminal/components/menu'
 import { OutputTiming } from '@/features/terminal/components/output-timing'
@@ -46,17 +46,17 @@ import { useSettingValue } from '@/hooks/use-setting-value'
 import { useCommand } from '@/keymap/hooks/use-command'
 import { useContextMenu } from '@/keymap/menus/hooks/use-context-menu'
 import { usePalette } from '@/lib/appearance/hooks/use-palette'
-import { toClientError } from '@/lib/client-error-taxonomy'
-import { reportError } from '@/lib/client-error-feedback'
-import { log } from '@/lib/client-logging'
+import { toClientError } from '@/lib/errors/client-error-taxonomy'
+import { reportError } from '@/lib/error-feedback/client-error-feedback'
+import { log } from '@/lib/client-logging/client-logging'
 import { useServerRestarting } from '@/lib/environments/hooks/use-server-restarting'
 import { useUnavailableEnvironment } from '@/lib/environments/hooks/use-unavailable-environment'
 import { clientForQueryClient, originForQueryClient } from '@/lib/environments/state/query-clients'
 import { useFocusService } from '@/lib/focus/hooks/use-service'
 import { useFocusTarget } from '@/lib/focus/hooks/use-target'
 import { registeredFocusTarget } from '@/lib/focus/state/service'
-import { fontStack } from '@/lib/fonts/utils/stack'
-import { addLifecycleFlush } from '@/lib/lifecycle-flush'
+import { fontStack } from '@/lib/appearance/fonts/utils/stack'
+import { addLifecycleFlush } from '@/lib/lifecycle/flush'
 
 export function TerminalPanel({
   active = true,

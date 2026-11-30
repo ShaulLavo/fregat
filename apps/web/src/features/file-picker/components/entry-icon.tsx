@@ -1,6 +1,6 @@
-import { iconForEntry } from '@/lib/file-icons'
-import { FileTypeIcon } from '@/components/file-type-icon'
-import type { FsEntry } from '@/lib/file-system-types'
+import { iconForEntry } from '@/lib/files/file-icons'
+import { FileTypeIcon } from '@/components/files/file-type-icon'
+import type { FsEntry } from '@/lib/files/file-system-types'
 import { cn } from '@workspace/ui/lib/utils'
 
 /** The glyph the file tree, quick open and the breadcrumbs give this entry. */

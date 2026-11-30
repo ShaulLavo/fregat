@@ -8,8 +8,8 @@ import {
   fileTreeFileOpenIntent,
   treeDirectoryPrefetchKey,
 } from '@/features/workspace/utils/file-tree-prefetch'
-import type { TreeEntry } from '@/lib/file-system-types'
-import { fileSystemKeys } from '@/lib/query-keys'
+import type { TreeEntry } from '@/lib/files/file-system-types'
+import { fileSystemKeys } from '@/lib/requests/query-keys'
 
 describe('file tree prefetch helpers', () => {
   it('uses the same directory query key shape as expansion loads', () => {

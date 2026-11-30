@@ -10,9 +10,9 @@ import {
   fileResource,
   filesystemPath,
 } from '@/lib/documents/utils/identity'
-import { fetchFile } from '@/lib/file-server'
-import { setFileSnapshotQueryData } from '@/lib/file-snapshot-query-cache'
-import { fileSystemKeys } from '@/lib/query-keys'
+import { fetchFile } from '@/lib/files/file-server'
+import { setFileSnapshotQueryData } from '@/lib/files/file-snapshot-query-cache'
+import { fileSystemKeys } from '@/lib/requests/query-keys'
 import {
   markDeletedFilesystemDocument,
   notifyChangedFilesystemConflict,

@@ -1,7 +1,7 @@
 import { use } from 'react'
 
 import { ChatPendingRequestsContext } from '@/features/chat/providers/pending-requests-context'
-import { requireContext } from '@/lib/require-context'
+import { requireContext } from '@/lib/errors/require-context'
 
 export function usePendingRequests() {
   const pendingRequests = use(ChatPendingRequestsContext)

@@ -1,4 +1,4 @@
-import { useShellStore } from '@/lib/shell/state/store'
+import { useShellStore } from '@/lib/platform/shell/state/store'
 import { useEditorWorkspaceState } from '@/lib/workbench-layout/workspace-store'
 import { useSessionCheckoutRefresh } from '@/features/chat-mode/hooks/use-session-checkout-refresh'
 import { useSessionSelectionStore } from '@/features/chat-mode/state/session-selection-store'

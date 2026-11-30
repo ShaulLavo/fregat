@@ -4,8 +4,8 @@ import {
   type DiagnosticSummary,
   type EditorPerformanceDiagnostic,
   type InitialDiagnostics,
-} from '@/features/editor/utils/diagnostic-buffer'
-import { clientLoggingEnabled } from '@/lib/client-logging'
+} from '@/features/editor/utils/language/diagnostic-buffer'
+import { clientLoggingEnabled } from '@/lib/client-logging/client-logging'
 import { createTraceBuffer } from '@/features/editor/utils/trace-buffer'
 import { roundMs as round } from '@workspace/utils/timing'
 import {

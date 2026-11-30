@@ -1,6 +1,6 @@
 import { settingsKeys } from '@workspace/client-core/settings/query-keys'
 import { settingsSnapshot } from '../../../../../test/factories/settings'
-import { providerListQueryOptions } from '@/lib/provider-query'
+import { providerListQueryOptions } from '@/lib/chat-session/provider-query'
 import {
   resetChatInputDraftStore,
   useChatInputDraftStore,
@@ -28,7 +28,7 @@ import { useSessionDetailSyncStore } from '@/lib/chat-session/state/session-deta
 import { initializePromptStashStore } from '@/features/chat/state/prompt-stash-store'
 import { environmentScopedStorage } from '@/lib/environments/state/scoped-storage'
 import { createChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
-import { activeServerOrigin } from '@/lib/client'
+import { activeServerOrigin } from '@/lib/environments/client'
 import { expect, test } from '../../../../../test/fixtures'
 import {
   chatMessage,

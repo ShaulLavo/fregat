@@ -8,8 +8,8 @@ import {
   createDraftSessionSubmission,
   createWorkspaceProjectCommand,
 } from '@workspace/client-core/chat/commands'
-import { unwrapEdenResponse } from '@/lib/eden-events'
-import type { Client } from '@/lib/client'
+import { unwrapEdenResponse } from '@/lib/environments/eden-events'
+import type { Client } from '@/lib/environments/client'
 import * as v from 'valibot'
 
 export async function seedSearchSession(

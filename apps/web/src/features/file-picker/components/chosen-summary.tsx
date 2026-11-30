@@ -1,6 +1,6 @@
 import { FilesIcon } from '@phosphor-icons/react'
 
-import type { FsEntry } from '@/lib/file-system-types'
+import type { FsEntry } from '@/lib/files/file-system-types'
 import { chosenSummaryLabel } from '@/features/file-picker/utils/model'
 
 /** The footer's account of the files to attach, wherever they were chosen. */

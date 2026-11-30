@@ -1,6 +1,6 @@
-import type { TreeEntry } from '@/lib/file-system-types'
-import { isFileEntry } from '@/lib/file-system-types'
-import { entryForTreePath, type TreeModel } from '@/lib/tree-model'
+import type { TreeEntry } from '@/lib/files/file-system-types'
+import { isFileEntry } from '@/lib/files/file-system-types'
+import { entryForTreePath, type TreeModel } from '@/lib/files/tree-model'
 
 export function selectedFileEntryForTreeSelection(
   model: TreeModel,

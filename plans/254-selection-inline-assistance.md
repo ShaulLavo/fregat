@@ -33,8 +33,8 @@ and [feedback](https://github.com/zed-industries/zed/blob/933d8d93819c749a607e56
 
 ## Existing Fregat and Editor behavior
 
-`apps/web/src/features/editor/state/workspace-edit-service.ts` owns revision-checked edits,
-preview and undo. `apps/web/src/features/chat/utils/turn-diff-view.ts` supplies turn-review data;
+`apps/web/src/features/editor/state/edit/workspace-edit-service.ts` owns revision-checked edits,
+preview and undo. `apps/web/src/features/chat/utils/timeline/turn-diff-view.ts` supplies turn-review data;
 Plan 252 supplies agent edit dispositions. There is no inline assistant widget or request owner.
 `apps/web/src/features/terminal/utils/commands.ts` already owns terminal input operations.
 

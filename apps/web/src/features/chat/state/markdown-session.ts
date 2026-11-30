@@ -4,8 +4,8 @@ import type { MarkdownSessionFactory } from '@workspace/markdown/utils/session'
 import { chatMutationKeys } from '@/features/chat/utils/mutation-keys'
 import { chatMarkdownQueryKeys } from '@/features/chat/utils/query-keys'
 import { markdownRuntimeError } from '@/features/chat/utils/module-errors'
-import { runMutation } from '@/lib/mutations/run'
-import { resourceQueryClient } from '@/lib/resources/state/query-client'
+import { runMutation } from '@/lib/requests/mutations/run'
+import { resourceQueryClient } from '@/lib/requests/resources/state/query-client'
 
 type MarkdownRuntime = { readonly createSession: MarkdownSessionFactory }
 

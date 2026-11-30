@@ -1,7 +1,7 @@
 import { describe } from 'vitest'
 
 import { expect, test as it } from '../../../../../test/fixtures'
-import { effortTier, ultrathinkMatch } from '@/features/chat/utils/effort-tier'
+import { effortTier, ultrathinkMatch } from '@/features/chat/utils/providers/effort-tier'
 
 describe('effort tier', () => {
   it('only max and the ultra levels have a tier', () => {

@@ -1,6 +1,6 @@
 import { vi } from 'vitest'
 import { saveSettings } from '@/features/settings/utils/api'
-import { getClient } from '@/lib/client'
+import { getClient } from '@/lib/environments/client'
 import { settingsKeys } from '@workspace/client-core/settings/query-keys'
 import { setTimeout as delay } from 'node:timers/promises'
 import { expect, test } from '../../../../test/fixtures'

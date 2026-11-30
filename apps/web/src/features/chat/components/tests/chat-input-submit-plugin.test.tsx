@@ -1,7 +1,7 @@
 import { detectPlatform } from '@shaulavo/hotkeys'
 import { act, fireEvent, screen } from '@testing-library/react'
 
-import { ChatInputEditor } from '@/features/chat/components/chat-input-editor'
+import { ChatInputEditor } from '@/features/chat/components/composer/chat-input-editor'
 import { ChatInputEditorProvider } from '@/features/chat/providers/composer-editor-provider'
 import { expect, test } from '../../../../../test/fixtures'
 import { renderWithProviders } from '../../../../../test/render'

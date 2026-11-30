@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 
-import { useCodeHighlighter } from '@/lib/code-highlight/hooks/use-code-highlighter'
+import { useCodeHighlighter } from '@/lib/content/code-highlight/hooks/use-code-highlighter'
 
 /** Reports when the provider's real theme, engine and grammar can highlight code. */
 export function CodeHighlighterReady({

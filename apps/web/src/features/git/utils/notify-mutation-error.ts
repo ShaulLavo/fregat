@@ -1,4 +1,4 @@
-import { createMutationErrorNotifier } from '@/lib/mutations/notify-error'
+import { createMutationErrorNotifier } from '@/lib/error-feedback/notify-mutation-error'
 
 export const notifyMutationError = createMutationErrorNotifier({
   area: 'git',

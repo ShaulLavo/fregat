@@ -1,5 +1,5 @@
 import type { ProjectMenuEntry } from '@/features/workbench/utils/project-menu-model'
-import { basename } from '@/lib/path-formatters'
+import { basename } from '@/lib/documents/utils/path-formatters'
 
 export type ProjectMenuCheckout = {
   readonly branch: string | null

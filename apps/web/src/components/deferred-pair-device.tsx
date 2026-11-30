@@ -1,10 +1,10 @@
 import { queryOptions, useQuery } from '@tanstack/react-query'
 import { StatusFrame } from '@workspace/ui/patterns/status-frame'
 
-import { ModuleLoadError } from '@/components/module-load-error'
+import { ModuleLoadError } from '@/components/feedback/module-load-error'
 import { primaryQueryClient } from '@/lib/environments/state/query-clients'
-import { pairingStatusQueryOptions } from '@/lib/pairing/utils/api'
-import { resourceQueryClient } from '@/lib/resources/state/query-client'
+import { pairingStatusQueryOptions } from '@/lib/platform/pairing/utils/api'
+import { resourceQueryClient } from '@/lib/requests/resources/state/query-client'
 
 // Only an unpaired device ever sees the screen, so its code stays out of everyone's first load.
 const pairDeviceQueryOptions = queryOptions({

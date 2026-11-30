@@ -1,4 +1,4 @@
-import { getClient } from '@/lib/client'
+import { getClient } from '@/lib/environments/client'
 import { describe, expect, it } from 'vitest'
 import type {
   WorkspaceSearchEvent,

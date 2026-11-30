@@ -1,5 +1,5 @@
 import { usePanelSurface } from '@/hooks/use-panel-surface'
-import { RailTabs } from '@/components/rail-tabs'
+import { RailTabs } from '@/components/panes/rail-tabs'
 import { PaneHostProvider } from '@/providers/pane-host-provider'
 import type { ReactNode } from 'react'
 import {

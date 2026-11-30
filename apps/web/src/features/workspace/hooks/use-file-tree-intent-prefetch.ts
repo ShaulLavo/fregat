@@ -12,11 +12,11 @@ import {
 import { createIdleScheduler } from '@/features/workspace/utils/intent-prefetch-scheduler'
 import { useFileIntent } from '@/lib/file-open-intent/hooks/use-file-intent'
 import type { FileOpenIntentTrigger } from '@/lib/file-open-intent/state/service'
-import { FILE_SNAPSHOT_STALE_MS } from '@/lib/file-snapshot-query-cache'
-import { isDirectoryEntry } from '@/lib/file-system-types'
-import { INTENT_PREFETCH_HIT_SLOP_PX } from '@/lib/intent-prefetch-options'
-import { canonicalTreePath } from '@/lib/path-formatters'
-import { entryForTreePath, type TreeModel } from '@/lib/tree-model'
+import { FILE_SNAPSHOT_STALE_MS } from '@/lib/files/file-snapshot-query-cache'
+import { isDirectoryEntry } from '@/lib/files/file-system-types'
+import { INTENT_PREFETCH_HIT_SLOP_PX } from '@/lib/requests/intent-prefetch-options'
+import { canonicalTreePath } from '@/lib/documents/utils/path-formatters'
+import { entryForTreePath, type TreeModel } from '@/lib/files/tree-model'
 
 type FileTreeIntentPrefetchOptions = {
   model: TreeModel

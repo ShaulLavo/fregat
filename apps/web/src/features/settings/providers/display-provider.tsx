@@ -1,6 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
-import { SettingsDisplayContext } from '@/features/settings/providers/display-context'
+import { SettingsDisplayContext } from '@/features/settings/state/display-context'
 import { SettingsOwnerProvider } from '@/features/settings/providers/owner-provider'
 import type { SettingsScope } from '@/features/settings/state/scope-store'
 import type { SettingsView } from '@/features/settings/state/view-store'

@@ -1,7 +1,7 @@
 import {
   resolveInlineCodeFileReference,
   resolveMarkdownLinkFileReference,
-} from '@/features/chat/utils/markdown-file-links'
+} from '@/features/chat/utils/markdown/markdown-file-links'
 import { expect, test } from '../../../../../test/fixtures'
 
 const ROOT = '/repo'

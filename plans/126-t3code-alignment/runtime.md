@@ -158,7 +158,7 @@ instance per new kind is enough to surface it. Title generation already orders a
 5. Contracts: a disabled `DEFAULT_*_PROVIDER_SETTINGS` per kind with its runtime modes and traits
    (`supportsUserInput` is true for Cursor, Grok and OpenCode), added to `DEFAULT_PROVIDER_INSTANCES`.
 6. Replace driver-kind checks with capabilities: steering is allowed only for `driverKind === 'codex'`
-   (`apps/web/src/features/chat/components/chat-input.tsx:165`) and all four steer upstream; terminal resume is
+   (`apps/web/src/features/chat/components/composer/chat-input.tsx:165`) and all four steer upstream; terminal resume is
    Claude-only (`provider-adapter-registry.ts:322`). Prices stay null for the new kinds
    (`utils/model-prices.ts:74-77`), so their cost shows as unknown.
 7. Secrets: `XAI_API_KEY`, the Antigravity API key and the OpenCode server password go to the secret store and are

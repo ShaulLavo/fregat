@@ -1,5 +1,5 @@
 import { useSettingValue } from '@/hooks/use-setting-value'
-import { errorMessage } from '@/lib/error-message'
+import { errorMessage } from '@/lib/errors/error-message'
 import { useSessionSnoozeRequestStore } from '@/features/chat-mode/state/session-snooze-request-store'
 import {
   removeSuccessfulSelection,
@@ -45,7 +45,7 @@ import {
 import { CHAT_SESSION_SCOPE, chatModeMutationKeys } from '@/features/chat-mode/utils/mutation-keys'
 import { useNavigation } from '@/hooks/use-navigation'
 import { hasRunningTurn } from '@/features/chat-mode/utils/running-turn'
-import { toastError } from '@/lib/toast-error'
+import { toastError } from '@/lib/error-feedback/toast-error'
 
 type ArchiveOutcome = {
   /** Present once the server accepted the archive. */

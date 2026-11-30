@@ -3,17 +3,17 @@ import userEvent from '@testing-library/user-event'
 import { queryOptions } from '@tanstack/react-query'
 
 import { DeferredOverlay } from '@/components/deferred-overlay'
-import { DeferredSessionDialogs } from '@/features/chat-mode/components/deferred-session-dialogs'
+import { DeferredSessionDialogs } from '@/features/chat-mode/components/lifecycle/deferred-session-dialogs'
 import { sessionDialogsModuleQueryOptions } from '@/features/chat-mode/utils/session-dialogs-query'
 import { useSessionSnoozeRequestStore } from '@/features/chat-mode/state/session-snooze-request-store'
-import { resourceQueryClient } from '@/lib/resources/state/query-client'
+import { resourceQueryClient } from '@/lib/requests/resources/state/query-client'
 import { expect, test } from '../../../test/fixtures'
 import { holdDeferredDialog, renderWithProviders } from '../../../test/render'
 
 test('an overlay opened before its code arrives shows a loading dialog, then the overlay', async () => {
   const release = holdDeferredDialog(
     sessionDialogsModuleQueryOptions.queryKey,
-    () => import('@/features/chat-mode/components/session-dialogs'),
+    () => import('@/features/chat-mode/components/lifecycle/session-dialogs'),
   )
   renderWithProviders(<DeferredSessionDialogs />)
   expect(screen.queryByRole('dialog')).toBeNull()

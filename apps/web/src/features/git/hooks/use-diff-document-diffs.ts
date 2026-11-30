@@ -1,18 +1,18 @@
 import type { GitFileDiff } from '@workspace/contracts'
 import { matchesHistoricalTarget } from '@/lib/documents/utils/comparisons'
-import { commitDetailsQueryOptions } from '@/lib/git-commit-details-query'
-import { snapshotComparisonQueryOptions } from '@/lib/snapshot-comparison-query'
+import { commitDetailsQueryOptions } from '@/lib/comparisons/git-commit-details-query'
+import { snapshotComparisonQueryOptions } from '@/lib/comparisons/snapshot-comparison-query'
 import { useQueries, type UseQueryOptions } from '@tanstack/react-query'
 import { useMemo } from 'react'
 
-import { errorMessage } from '@/lib/error-message'
+import { errorMessage } from '@/lib/errors/error-message'
 
-import { blobDiffQueryOptions } from '@/lib/blob-diff-query'
+import { blobDiffQueryOptions } from '@/lib/comparisons/blob-diff-query'
 import {
   checkpointBlobRequest,
   displayedCheckpointEntry,
   withCheckpointSources,
-} from '@/lib/checkpoint-sources'
+} from '@/lib/comparisons/checkpoint-sources'
 import type { GitComparison } from '@/lib/documents/utils/types'
 
 type DiffList = readonly GitFileDiff[]

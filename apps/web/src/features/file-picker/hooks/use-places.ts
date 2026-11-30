@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
-import type { ServerInfo } from '@/lib/file-system-types'
-import { filePickerKeys } from '@/lib/query-keys'
+import type { ServerInfo } from '@/lib/files/file-system-types'
+import { filePickerKeys } from '@/lib/requests/query-keys'
 import { fetchPlaces } from '@/features/file-picker/utils/data-helpers'
 
 /** The browsed machine's places, project folders and drives; null until it answers. */

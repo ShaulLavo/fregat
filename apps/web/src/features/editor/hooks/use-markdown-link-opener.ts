@@ -1,7 +1,7 @@
 import { useCallback } from 'react'
 import { useEditorCommands } from '@/features/editor/hooks/use-editor-commands'
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import { markdownPreviewTarget } from '@/lib/markdown-mode/utils/paths'
+import { markdownPreviewTarget } from '@/lib/content/markdown-mode/utils/paths'
 
 export function useMarkdownLinkOpener(documentPath: string, rootPath: string) {
   const commands = useEditorCommands()

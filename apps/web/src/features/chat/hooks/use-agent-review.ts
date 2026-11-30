@@ -1,16 +1,16 @@
-import { materializeFileSnapshotText } from '@/lib/file-snapshot'
+import { materializeFileSnapshotText } from '@/lib/files/file-snapshot'
 import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import type { AgentReviewFinding, AgentReviewRequest, EnvironmentId } from '@workspace/contracts'
 import { toast } from 'sonner'
 
 import { requestAgentReview } from '@/features/chat/transport/agent-review'
 import { chatMutationKeys } from '@/features/chat/utils/mutation-keys'
-import { findingComment, reviewSummary } from '@/features/chat/utils/review-findings'
+import { findingComment, reviewSummary } from '@/features/chat/utils/requests/review-findings'
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import { errorMessage } from '@/lib/error-message'
-import { fileSnapshotQueryOptions } from '@/lib/file-snapshot-query-cache'
-import { addReviewComment } from '@/lib/review-draft/state/store'
-import { toastError } from '@/lib/toast-error'
+import { errorMessage } from '@/lib/errors/error-message'
+import { fileSnapshotQueryOptions } from '@/lib/files/file-snapshot-query-cache'
+import { addReviewComment } from '@/lib/chat-session/review-draft/state/store'
+import { toastError } from '@/lib/error-feedback/toast-error'
 
 /** Asks an agent to review; its findings join the review draft of this checkout's composer. */
 export function useAgentReview(environmentId: EnvironmentId, rootPath: string) {

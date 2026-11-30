@@ -8,7 +8,7 @@ import { useSearchBufferRuntime } from '@/features/search/hooks/use-buffer-runti
 import { useWorkspaceSearchReplace } from '@/features/search/hooks/use-replace'
 import type { SearchBufferStoreApi } from '@/features/search/state/buffer-state'
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import { fetchFile, statPath } from '@/lib/file-server'
+import { fetchFile, statPath } from '@/lib/files/file-server'
 import { createTestApplicationRuntime } from '../../../../test/factories/application-runtime'
 import { TestEditorStateProvider } from '../../../../test/factories/editor-state-provider'
 import { registerTestWorkspaceAddress } from '../../../../test/factories/workspace-address'

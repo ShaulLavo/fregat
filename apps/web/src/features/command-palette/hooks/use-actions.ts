@@ -1,7 +1,7 @@
 import { use } from 'react'
 
 import { CommandPaletteActionsContext } from '@/features/command-palette/providers/actions-context'
-import { requireContext } from '@/lib/require-context'
+import { requireContext } from '@/lib/errors/require-context'
 
 export function useActions() {
   const actions = use(CommandPaletteActionsContext)

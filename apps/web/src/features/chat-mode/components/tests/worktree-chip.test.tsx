@@ -1,7 +1,7 @@
 import { screen } from '@testing-library/react'
 import { commandIdSchema } from '@workspace/contracts'
 import * as v from 'valibot'
-import { WorktreeChip } from '@/features/chat-mode/components/worktree-chip'
+import { WorktreeChip } from '@/features/chat-mode/components/lifecycle/worktree-chip'
 import { chatWorktree } from '../../../../../test/factories/chat'
 import { expect, test } from '../../../../../test/fixtures'
 import { renderWithProviders } from '../../../../../test/render'

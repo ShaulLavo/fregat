@@ -9,7 +9,7 @@ import {
   EditorWorkspaceStateContext,
 } from '@/lib/workbench-layout/workspace-store'
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import { treeModel } from '@/lib/tree-model'
+import { treeModel } from '@/lib/files/tree-model'
 import { expect, test } from '../../../../../test/fixtures'
 import { renderWithProviders } from '../../../../../test/render'
 

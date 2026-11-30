@@ -49,22 +49,22 @@
   "overrides": [
     {
       "files": [
-        "apps/web/src/lib/file-server.ts",
-        "apps/web/src/lib/server-sockets.ts",
+        "apps/web/src/lib/files/file-server.ts",
+        "apps/web/src/lib/environments/server-sockets.ts",
         "apps/web/src/features/git/utils/api.ts",
         "apps/web/src/features/git/utils/blob-diff-query.ts",
         "apps/web/src/features/settings/utils/api.ts",
         "apps/web/src/features/logs/utils/api.ts",
         "apps/web/src/features/chat/utils/checkpoint-diff-query.ts",
-        "apps/web/src/features/chat/utils/composer-skills.ts",
-        "apps/web/src/features/chat/utils/provider-auth-query.ts",
+        "apps/web/src/features/chat/utils/composer/composer-skills.ts",
+        "apps/web/src/features/chat/utils/providers/provider-auth-query.ts",
         "apps/web/src/features/file-picker/utils/data-helpers.ts",
         "apps/web/src/features/file-picker/state/search.ts",
         "apps/web/src/features/search/utils/providers.ts",
         "apps/web/src/features/search/utils/buffer-runner.ts",
-        "apps/web/src/lib/document-symbols.ts",
+        "apps/web/src/lib/editor-documents/document-symbols.ts",
         "apps/web/src/features/editor/utils/language-server-plugin.ts",
-        "apps/web/src/features/editor/state/language-server-connection-pool.ts"
+        "apps/web/src/features/editor/state/language/language-server-connection-pool.ts"
       ],
       "rules": {
         "no-restricted-imports": [

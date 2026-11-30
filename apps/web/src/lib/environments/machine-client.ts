@@ -5,8 +5,8 @@ import {
   type MachineAuthPrompt,
 } from '@workspace/contracts'
 import { parseEdenSseStream, requireEdenData } from '@workspace/client-core/transport/eden'
-import { environmentClientFor, primaryServerOrigin } from '@/lib/client'
-import { clientInstanceId, instanceHeaderName } from '@/lib/instance-id'
+import { environmentClientFor, primaryServerOrigin } from '@/lib/environments/client'
+import { clientInstanceId, instanceHeaderName } from '@/lib/environments/instance-id'
 
 function requestOptions(signal?: AbortSignal) {
   return { headers: { [instanceHeaderName]: clientInstanceId() }, fetch: { signal } }

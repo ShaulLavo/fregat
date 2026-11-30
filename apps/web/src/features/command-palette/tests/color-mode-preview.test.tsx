@@ -1,4 +1,4 @@
-import { getClient } from '@/lib/client'
+import { getClient } from '@/lib/environments/client'
 import { testScopedStorage } from '../../../../test/factories/scoped-storage'
 import { createTestApplicationRuntime } from '../../../../test/factories/application-runtime'
 import { screen, waitFor } from '@testing-library/react'
@@ -17,7 +17,7 @@ import { resetSettingsIntentStore } from '@workspace/client-core/settings/intent
 import { resetSettingsSnapshotAdmission } from '@/lib/settings-owner/state/snapshot-admission'
 import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
 import { settingsKeys } from '@workspace/client-core/settings/query-keys'
-import { useTheme } from '@/features/settings/hooks/use-theme'
+import { useTheme } from '@/features/settings/hooks/appearance/use-theme'
 import { writeRootFolderCache } from '@/features/workspace/state/cache'
 
 test('real palette preview and cancel write nothing while selection dispatches one write', async ({

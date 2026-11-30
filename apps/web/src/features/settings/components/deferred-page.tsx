@@ -1,10 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
 
-import { ModuleLoadError } from '@/components/module-load-error'
+import { ModuleLoadError } from '@/components/feedback/module-load-error'
 import type { SettingsPage } from '@/features/settings/components/page'
 import { PageLoading } from '@/features/settings/components/page-loading'
 import { settingsPageQueryOptions } from '@/features/settings/utils/page-query'
-import { resourceQueryClient } from '@/lib/resources/state/query-client'
+import { resourceQueryClient } from '@/lib/requests/resources/state/query-client'
 
 type SettingsHostProps = NonNullable<Parameters<typeof SettingsPage>[0]>
 

@@ -1,7 +1,7 @@
 import { screen } from '@testing-library/react'
 import { commandIdSchema, type WorktreeLifecycle } from '@workspace/contracts'
 import * as v from 'valibot'
-import { WorktreeManagerRow } from '@/features/chat-mode/components/worktree-manager-row'
+import { WorktreeManagerRow } from '@/features/chat-mode/components/lifecycle/worktree-manager-row'
 import {
   cleanupEligibilityLabel,
   canReleaseWorktree,

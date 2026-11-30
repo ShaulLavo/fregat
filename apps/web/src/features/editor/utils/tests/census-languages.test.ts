@@ -2,7 +2,7 @@ import { expect, test } from '../../../../../test/fixtures'
 import {
   highlightingLanguagesForCensus,
   treeSitterLanguagesForCensus,
-} from '@/features/editor/utils/census-languages'
+} from '@/features/editor/utils/language/census-languages'
 
 test('maps extensions, JSX variants and named files through the document grammar resolver', () => {
   expect(

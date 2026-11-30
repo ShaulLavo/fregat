@@ -1,5 +1,5 @@
 import type { FilesystemPath } from '@/lib/documents/utils/types'
-import { basename, parentPath } from '@/lib/path-formatters'
+import { basename, parentPath } from '@/lib/documents/utils/path-formatters'
 
 export type LabelledMove = { readonly from: FilesystemPath; readonly to: FilesystemPath }
 

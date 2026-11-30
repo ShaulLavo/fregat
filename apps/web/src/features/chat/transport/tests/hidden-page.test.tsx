@@ -4,7 +4,7 @@ import { onTestFinished, vi } from 'vitest'
 
 import { useChatShellSubscription } from '@/features/chat/hooks/use-chat-shell-subscription'
 import { createOrchestrationRpcClient } from '@/lib/chat-session/transport/orchestration-rpc-client'
-import { writeBootMirror } from '@/lib/settings-boot-mirror'
+import { writeBootMirror } from '@/lib/application/settings-boot-mirror'
 import { FakeOrchestrationSocket } from '@workspace/client-core/test/orchestration-socket'
 import { unsupportedChatTransport } from '../../../../../test/factories/chat-transport'
 import { expect, test } from '../../../../../test/fixtures'

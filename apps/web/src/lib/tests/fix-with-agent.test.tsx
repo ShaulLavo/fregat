@@ -3,15 +3,15 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Toaster } from '@workspace/ui/components/sonner'
 import { toast } from 'sonner'
-import { FixWithAgentButton } from '@/components/fix-with-agent-button'
-import { bindErrorToastAction, toastError } from '@/lib/toast-error'
+import { FixWithAgentButton } from '@/components/feedback/fix-with-agent-button'
+import { bindErrorToastAction, toastError } from '@/lib/error-feedback/toast-error'
 
 import { useChatInputDraftStore } from '@/features/chat/state/chat-input-draft-store'
 import {
   selectChatProjectionSlice,
   useChatProjectionStore,
 } from '@/lib/chat-session/state/chat-projection-store'
-import { createAgentErrorActions } from '@/lib/fix-with-agent'
+import { createAgentErrorActions } from '@/lib/error-feedback/fix-with-agent'
 import { createTestNavigation } from '../../../test/factories/navigation'
 import { onTestFinished } from 'vitest'
 import {

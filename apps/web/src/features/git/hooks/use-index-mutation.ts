@@ -1,7 +1,7 @@
 import { useMutation, type MutationKey } from '@tanstack/react-query'
 import type { GitStatusResult } from '@workspace/contracts'
 
-import type { Client } from '@/lib/client'
+import type { Client } from '@/lib/environments/client'
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
 import { admitIndexWrite } from '@/features/git/utils/admit-mutation'
 import { notifyMutationError } from '@/features/git/utils/notify-mutation-error'

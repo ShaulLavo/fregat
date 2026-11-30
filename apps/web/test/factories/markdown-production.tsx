@@ -1,15 +1,15 @@
 import { MarkdownSessionContext } from '@workspace/markdown/providers/session-context'
 import type { MarkdownSessionFactory } from '@workspace/markdown/utils/session'
 import { loadMarkdownExtension } from '@workspace/markdown/state/extensions'
-import { highlightingService } from '@/lib/highlighting/state/service'
+import { highlightingService } from '@/lib/content/highlighting/state/service'
 import type { MarkdownBlock } from '@workspace/markdown/utils/blocks'
 import { useLayoutEffect } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 
-import { AssistantMarkdown } from '@/features/chat/components/assistant-markdown'
+import { AssistantMarkdown } from '@/features/chat/components/markdown/assistant-markdown'
 import { ChatWorkspaceRootContext } from '@/features/chat/providers/workspace-root-context'
-import { createClientInvariantError } from '@/lib/structured-errors'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
 import type {
   ProductionMarkdownFrame,
   ProductionMismatchSink,

@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 
-import { FilePickerContext, type FilePickerProps } from '@/components/file-picker'
+import { FilePickerContext, type FilePickerProps } from '@/components/files/file-picker'
 import { DeferredFilePickerDialog } from '@/features/file-picker/components/deferred-dialog'
 import type { PickerPreferenceWriter } from '@/features/file-picker/components/dialog'
 import { NativeFolderPicker } from '@/features/file-picker/components/native-folder'

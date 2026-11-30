@@ -1,4 +1,4 @@
-import { readTerminalNamespace } from '@/lib/terminal-namespace'
+import { readTerminalNamespace } from '@/lib/platform/terminal-namespace'
 import { clientForQueryClient, originForQueryClient } from '@/lib/environments/state/query-clients'
 import type { QueryClient } from '@tanstack/react-query'
 
@@ -24,11 +24,11 @@ import {
   redoLatestSessionAction,
 } from '@/features/chat-mode/state/session-undo'
 import { documentKey } from '@/lib/documents/utils/identity'
-import { runMutation } from '@/lib/mutations/run'
-import { copyTextToClipboard } from '@/lib/clipboard'
-import { useStudioStore } from '@/lib/theme-studio/state/studio-store'
-import { historyRestoreMutationOptions } from '@/features/editor/state/history-mutations'
-import { adjacentHistoryState } from '@/features/editor/utils/history-navigation'
+import { runMutation } from '@/lib/requests/mutations/run'
+import { copyTextToClipboard } from '@/lib/platform/clipboard'
+import { useStudioStore } from '@/lib/appearance/theme-studio/state/studio-store'
+import { historyRestoreMutationOptions } from '@/features/editor/state/history/history-mutations'
+import { adjacentHistoryState } from '@/features/editor/utils/document/history-navigation'
 import {
   documentSourcePath,
   filesystemResource,
@@ -36,8 +36,8 @@ import {
 } from '@/lib/documents/utils/capabilities'
 import { documentTab, sameTabContent } from '@/lib/documents/utils/tabs'
 import type { DocumentRef, EditorTabRecord, TabId } from '@/lib/documents/utils/types'
-import type { EditorDocumentStoreApi } from '@/features/editor/state/document-state'
-import { nextEditorDiffViewMode } from '@/features/editor/utils/diff-view-mode'
+import type { EditorDocumentStoreApi } from '@/features/editor/state/document/document-state'
+import { nextEditorDiffViewMode } from '@/features/editor/utils/language/diff-view-mode'
 import { commitMessageFilePath } from '@/keymap/utils/commit-message-file'
 import { focusInsideSidebar } from '@/keymap/utils/sidebar-focus'
 import {
@@ -45,12 +45,12 @@ import {
   setMarkdownViewOverride,
   markdownRenderedPaneOverride,
   setMarkdownRenderedPaneOverride,
-} from '@/lib/markdown-mode/state/overrides'
-import { isMarkdownPath, nextMarkdownView } from '@/lib/markdown-mode/utils/mode'
-import { readSettingsMirror } from '@/lib/settings-boot-mirror'
+} from '@/lib/content/markdown-mode/state/overrides'
+import { isMarkdownPath, nextMarkdownView } from '@/lib/content/markdown-mode/utils/mode'
+import { readSettingsMirror } from '@/lib/application/settings-boot-mirror'
 import { selectionPrompt, type SelectedLines } from '@/keymap/utils/selection-prompt'
 import { activeEnvironmentId } from '@/lib/environments/state/domain'
-import { toTreePath } from '@/lib/path-formatters'
+import { toTreePath } from '@/lib/documents/utils/path-formatters'
 import { resolveSelection } from '@singapore-editor/core/document'
 import { serializeComposerMention } from '@workspace/contracts'
 import {
@@ -67,8 +67,8 @@ import {
   type WorkbenchSidebarTab,
 } from '@/lib/workbench-layout/panels'
 import { killTerminalTab } from '@/features/workbench/state/kill-terminal-tab'
-import { fetchFile } from '@/lib/file-server'
-import { setFileSnapshotQueryData } from '@/lib/file-snapshot-query-cache'
+import { fetchFile } from '@/lib/files/file-server'
+import { setFileSnapshotQueryData } from '@/lib/files/file-snapshot-query-cache'
 import type {
   AsyncCommandSettlement,
   AsyncCommandStart,
@@ -86,7 +86,7 @@ import {
   type FocusTransitionOutcome,
 } from '@/lib/focus/state/service'
 import { matchesActiveSurface } from '@/lib/focus/utils/active-surface'
-import { toggledWorkspaceUiMode } from '@/lib/ui-mode'
+import { toggledWorkspaceUiMode } from '@/lib/application/ui-mode'
 import { allEditorGroups, activeEditorGroup } from '@/lib/documents/utils/groups'
 import type { EditorGroup, GroupEdge } from '@/lib/documents/utils/group-types'
 import { groupSplitVerdict } from '@/features/workbench/state/group-geometry'

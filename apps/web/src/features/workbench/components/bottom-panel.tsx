@@ -4,14 +4,14 @@ import { PaneBar } from '@workspace/ui/components/pane-bar'
 import { playClickFeedback } from '@workspace/ui/patterns/feedback-layer'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
 import { usePaneHost } from '@/hooks/use-pane-host'
-import { PaneHeaderMenu } from '@/components/pane-header-menu'
+import { PaneHeaderMenu } from '@/components/panes/pane-header-menu'
 import { TerminalIcon, WarningCircleIcon } from '@phosphor-icons/react'
 import type { ReactNode } from 'react'
 
-import { DiagnosticsPanel } from '@/features/workbench/components/diagnostics-panel'
-import { ProblemCount } from '@/features/workbench/components/problem-count'
-import { TerminalActions } from '@/features/workbench/components/terminal-actions'
-import { TerminalTabs } from '@/features/workbench/components/terminal-tabs'
+import { DiagnosticsPanel } from '@/features/workbench/components/diagnostics/diagnostics-panel'
+import { ProblemCount } from '@/features/workbench/components/diagnostics/problem-count'
+import { TerminalActions } from '@/features/workbench/components/terminal/terminal-actions'
+import { TerminalTabs } from '@/features/workbench/components/terminal/terminal-tabs'
 import {
   BAR_TAB_FILLER_CLASS,
   BAR_TAB_STRIP_CLASS,

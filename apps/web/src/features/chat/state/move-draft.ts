@@ -1,9 +1,9 @@
 import type { EnvironmentId, ProjectId, WorktreeId } from '@workspace/contracts'
 
-import { createClientInvariantError } from '@/lib/structured-errors'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
 import type { Navigation } from '@/state/navigation'
-import type { DraftIdentity } from '../utils/draft-storage'
-import { draftCanChangeMachine } from '../utils/draft-workspace'
+import type { DraftIdentity } from '../utils/drafts/draft-storage'
+import { draftCanChangeMachine } from '../utils/drafts/draft-workspace'
 import { useChatInputDraftStore, type ChatInputDraftTarget } from './chat-input-draft-store'
 
 export type DraftDestination = {

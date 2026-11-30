@@ -5,7 +5,7 @@ import { testScopedStorage } from '../../../../test/factories/scoped-storage'
 import {
   historyComparisonInput,
   compareHistoryStates,
-} from '@/features/editor/utils/history-compare'
+} from '@/features/editor/utils/document/history-compare'
 import { createTextDiff, parseGitPatch } from '@singapore-editor/diff'
 import { Editor } from '@singapore-editor/core/editor'
 import { waitFor } from '@testing-library/react'
@@ -24,16 +24,16 @@ import {
 import { createSnapshotComparisonFixture } from '../../../../test/factories/snapshot-comparison'
 import { stubEditorViewport } from '../../../../test/env/editor-viewport'
 import { stubHighlightApi } from '../../../../test/env/highlight-api'
-import { WorkspaceDocumentService } from '@/features/editor/state/workspace-document-service'
+import { WorkspaceDocumentService } from '@/features/editor/state/document/workspace-document-service'
 import { TabPresentations } from '@/features/editor/state/tab-presentation'
 import {
   diffAttachmentRevision,
   diffAttachmentSubject,
   snapshotDiffAttachment,
   historyDiffAttachment,
-} from '@/lib/diff-attachment'
-import { snapshotComparisonInput } from '@/lib/snapshot-comparison-input'
-import { fetchDiff } from '@/lib/git-diff-query'
+} from '@/lib/comparisons/diff-attachment'
+import { snapshotComparisonInput } from '@/lib/comparisons/snapshot-comparison-input'
+import { fetchDiff } from '@/lib/comparisons/git-diff-query'
 import { filesystemPath, tabId } from '@/lib/documents/utils/identity'
 
 test.beforeEach(() => {

@@ -1,7 +1,7 @@
-import type { FsEntry } from '@/lib/file-system-types'
+import type { FsEntry } from '@/lib/files/file-system-types'
 import type { UseQueryResult } from '@tanstack/react-query'
 
-import { errorMessage } from '@/lib/error-message'
+import { errorMessage } from '@/lib/errors/error-message'
 import { loadingLoadState, type EntriesLoadState } from '@/features/file-picker/utils/model'
 
 import type { DirectoryLoadData } from '@/features/file-picker/state/directory-query'

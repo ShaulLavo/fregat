@@ -6,8 +6,8 @@ import { dispatchCommandForEnvironment } from '@/lib/chat-session/state/active-t
 import { dispatchChatCommand } from '@/lib/chat-session/utils/command-dispatch'
 import { chatMutationKeys } from '@/features/chat/utils/mutation-keys'
 import { sessionScheduleKeys } from '@/features/chat/utils/query-keys'
-import { errorMessage } from '@/lib/error-message'
-import { toastError } from '@/lib/toast-error'
+import { errorMessage } from '@/lib/errors/error-message'
+import { toastError } from '@/lib/error-feedback/toast-error'
 
 const NO_SCHEDULES: ProviderSessionSchedules = { schedules: [], heldByBackgroundWork: false }
 

@@ -1,4 +1,4 @@
-import { fileResultFromResponse } from '@/lib/file-system-types'
+import { fileResultFromResponse } from '@/lib/files/file-system-types'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import {
   testDocumentKey,
@@ -32,9 +32,9 @@ import {
   setActiveServerOrigin,
   setClient,
   type Client,
-} from '@/lib/client'
+} from '@/lib/environments/client'
 import { queryClientFor } from '@/lib/environments/state/query-clients'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import { workspaceToken } from '@workspace/client-core/address/workspace'
 import { createInProcessClient, createObservedInProcessClient } from '../../../../test/client'
 import { expect, test } from '../../../../test/fixtures'

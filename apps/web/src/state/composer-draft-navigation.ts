@@ -6,9 +6,9 @@ import {
   selectChatProjectionSlice,
   useChatProjectionStore,
 } from '@/lib/chat-session/state/chat-projection-store'
-import type { ComposerDestination } from '@/lib/composer-attach/providers/context'
+import type { ComposerDestination } from '@/lib/chat-session/composer-attach/providers/context'
 import { confirmedEnvironmentId } from '@/lib/environments/state/domain'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import type { createChatNavigation } from '@/state/navigation-chat'
 import type { createNavigationCoordinator } from '@/state/navigation-coordinator'
 

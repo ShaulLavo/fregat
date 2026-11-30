@@ -10,10 +10,10 @@ import {
   registerTerminalSession,
   terminalSessionKey,
 } from '@/features/terminal/state/session-registry'
-import type { Client } from '@/lib/client'
+import type { Client } from '@/lib/environments/client'
 import { queryClientFor } from '@/lib/environments/state/query-clients'
-import { connectTerminalSocket } from '@/lib/server-sockets'
-import { toClientError } from '@/lib/client-error-taxonomy'
+import { connectTerminalSocket } from '@/lib/environments/server-sockets'
+import { toClientError } from '@/lib/errors/client-error-taxonomy'
 
 type AttachmentInput = {
   readonly origin: string

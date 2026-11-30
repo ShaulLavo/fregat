@@ -250,7 +250,7 @@ Folder shape follows house conventions: `components/` render-only `.tsx`, `hooks
 | `apps/server/src/client-contract.ts`                           | Surface the notes routes to Eden.                                                |
 | `apps/server/src/fs/service.ts`                                | Start/stop the notes index alongside the workspace index in `openWorkspaceRoot`. |
 | `apps/web/src/features/editor/state/plugins.ts`                | Install the wikilink plugin for `languageId === 'markdown'`.                     |
-| `apps/web/src/lib/query-keys.ts`                               | Notes query keys.                                                                |
+| `apps/web/src/lib/requests/query-keys.ts`                      | Notes query keys.                                                                |
 | `apps/web/src/lib/workbench-layout/panels.ts`                  | Add the backlinks tab to the closed union.                                       |
 | `apps/web/src/features/workbench/components/sidebar-panel.tsx` | Render branch for the backlinks tab.                                             |
 | `apps/web/src/lib/focus/state/service.ts`                      | A notes `FocusArea` and typed target identity.                                   |

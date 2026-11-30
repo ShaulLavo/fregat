@@ -11,8 +11,8 @@ import {
 } from '@/features/workspace/utils/tree-pane-state'
 import { selectedFileEntryForTreeSelection } from '@/features/workspace/utils/tree-selection'
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import type { TreeEntry, TreeResult } from '@/lib/file-system-types'
-import { cloneTreeModel, mergeDirectoryLoad, treeModel } from '@/lib/tree-model'
+import type { TreeEntry, TreeResult } from '@/lib/files/file-system-types'
+import { cloneTreeModel, mergeDirectoryLoad, treeModel } from '@/lib/files/tree-model'
 
 import { expect, test as it } from '../../../../test/fixtures'
 

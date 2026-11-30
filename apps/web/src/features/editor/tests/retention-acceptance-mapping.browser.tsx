@@ -2,8 +2,8 @@ import { expect, test } from 'vitest'
 import { commands } from 'vitest/browser'
 import { activeEditorTab, allEditorGroups } from '@/lib/documents/utils/groups'
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import { ensureFileSnapshotQuery } from '@/lib/file-snapshot-query-cache'
-import { awaitEditorSyntaxWorkerIdleFences } from '@/features/editor/state/syntax-highlighting'
+import { ensureFileSnapshotQuery } from '@/lib/files/file-snapshot-query-cache'
+import { awaitEditorSyntaxWorkerIdleFences } from '@/features/editor/state/language/syntax-highlighting'
 import { mountRetentionAcceptanceApp } from '../../../../test/factories/retention-acceptance-app'
 import {
   awaitRetentionAcceptanceReady,

@@ -4,8 +4,8 @@ import { QueryClient } from '@tanstack/react-query'
 import { createMissingFileOptions } from '@/features/workbench/utils/create-missing-file'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { registerEnvironmentQueryClient } from '@/lib/environments/state/query-clients'
-import { runMutation } from '@/lib/mutations/run'
-import { fileSystemKeys } from '@/lib/query-keys'
+import { runMutation } from '@/lib/requests/mutations/run'
+import { fileSystemKeys } from '@/lib/requests/query-keys'
 import { expect, test } from '../../../../test/fixtures'
 
 test('creates a missing file and parents, then invalidates the filesystem snapshot', async ({

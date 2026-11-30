@@ -24,7 +24,7 @@ import {
   createEditorActivation,
   createEditorApplyActions,
 } from '@/features/editor/state/apply-actions'
-import { createEditorDocumentStore } from '@/features/editor/state/document-state'
+import { createEditorDocumentStore } from '@/features/editor/state/document/document-state'
 import { createEditorUiStore } from '@/features/editor/state/ui-state'
 import {
   createEditorWorkspaceStore,
@@ -35,13 +35,13 @@ import {
   createDefaultWorkbenchPanels,
   openEditorContentInWorkbenchPanels,
 } from '@/lib/workbench-layout/panels'
-import type { WorkspaceRootFolder } from '@/lib/file-system-types'
+import type { WorkspaceRootFolder } from '@/lib/files/file-system-types'
 import type { CachedWorkspaceSlice } from '@/lib/workbench-layout/workspace'
 import type { CachedWorkspaceState } from '@/features/workspace/state/cache'
 import { createFileOpenIntentServiceOwner } from '@/lib/file-open-intent/state/service'
-import { fileSnapshotQueryOptions } from '@/lib/file-snapshot-query-cache'
-import { watchFileAvailability } from '@/features/editor/state/file-availability'
-import { createRpcError } from '@/lib/structured-errors'
+import { fileSnapshotQueryOptions } from '@/lib/files/file-snapshot-query-cache'
+import { watchFileAvailability } from '@/features/editor/state/document/file-availability'
+import { createRpcError } from '@/lib/errors/structured-errors'
 
 describe('editor workspace state', () => {
   test('keeps a missing restored file until explicit discard clears its tabs and reopen history', async () => {

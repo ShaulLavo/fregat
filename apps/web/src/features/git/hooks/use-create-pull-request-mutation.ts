@@ -2,7 +2,7 @@ import { clientForQueryClient } from '@/lib/environments/state/query-clients'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { playFeedback } from '@workspace/ui/patterns/feedback-layer'
 
-import { gitKeys } from '@/lib/query-keys'
+import { gitKeys } from '@/lib/requests/query-keys'
 import { createPullRequest } from '@/features/git/utils/api'
 import { mutationKeys } from '@/features/git/utils/mutation-keys'
 import { notifyMutationError } from '@/features/git/utils/notify-mutation-error'

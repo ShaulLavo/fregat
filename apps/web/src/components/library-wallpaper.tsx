@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import type { AssetId } from '@workspace/contracts'
 import { cn } from '@workspace/ui/lib/utils'
-import { libraryImageUrl } from '@/lib/wallpapers/state/queries'
-import { wallpaperImageDecoded } from '@/lib/html-bootstrap'
+import { libraryImageUrl } from '@/lib/appearance/wallpapers/state/queries'
+import { wallpaperImageDecoded } from '@/lib/application/html-bootstrap'
 
 export function LibraryWallpaper({
   asset,

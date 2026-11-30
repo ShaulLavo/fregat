@@ -1,14 +1,14 @@
 import type { SettingId } from '@workspace/contracts'
 
-import { ImportSection } from '@/features/settings/components/import-section'
-import { McpSection } from '@/features/settings/components/mcp-section'
-import { PairingSection } from '@/features/settings/components/pairing-section'
-import { PushSection } from '@/features/settings/components/push-section'
+import { ImportSection } from '@/features/settings/components/providers/import-section'
+import { McpSection } from '@/features/settings/components/mcp/mcp-section'
+import { PairingSection } from '@/features/settings/components/machines/pairing-section'
+import { PushSection } from '@/features/settings/components/machines/push-section'
 import { SettingRow } from '@/features/settings/components/setting-row'
-import { UsageSection } from '@/features/settings/components/usage-section'
+import { UsageSection } from '@/features/settings/components/providers/usage-section'
 import type { SettingsProjection } from '@workspace/client-core/settings/projection'
 import { isUnderParent } from '@/features/settings/utils/form-categories'
-import { MCP_CATEGORY } from '@/features/settings/utils/mcp'
+import { MCP_CATEGORY } from '@/features/settings/utils/accounts/mcp'
 
 /**
  * One category of the settings form. `limit` caps the rows mounted so far; the page raises it a

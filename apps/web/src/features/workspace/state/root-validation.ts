@@ -7,9 +7,9 @@ import { environmentActivitySignal } from '@/lib/environments/state/activity'
 import { confirmedEnvironmentId } from '@/lib/environments/state/domain'
 import { readWorkspaceAddress } from '@workspace/client-core/files/workspace-address'
 import { workspaceQueryKeys } from '@/features/workspace/utils/query-keys'
-import { toClientError, type ErrorCategory } from '@/lib/client-error-taxonomy'
-import { log, observeClientOperation } from '@/lib/client-logging'
-import { clientLogContext } from '@/lib/environments/state/log-context'
+import { toClientError, type ErrorCategory } from '@/lib/errors/client-error-taxonomy'
+import { log, observeClientOperation } from '@/lib/client-logging/client-logging'
+import { clientLogContext } from '@/lib/environments/log-context'
 
 // Transient failures must not invalidate a retained workspace.
 const invalidRootCategories: ReadonlySet<ErrorCategory> = new Set([

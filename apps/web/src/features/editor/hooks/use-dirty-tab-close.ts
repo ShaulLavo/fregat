@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useEditorRuntime } from '@/features/editor/hooks/use-runtime'
-import type { EditorSaveService } from '@/features/editor/state/save-service'
+import type { EditorSaveService } from '@/features/editor/state/document/save-service'
 
 import { useWorkspaceMutationAllowed } from '@/features/editor/hooks/use-workspace-mutation-allowed'
 import { documentKey } from '@/lib/documents/utils/identity'
 import { documentSourcePath } from '@/lib/documents/utils/capabilities'
 import { sameTabContent, tabContentKey, tabDocuments } from '@/lib/documents/utils/tabs'
 import type { EditorTabRecord, TabContent, TabId } from '@/lib/documents/utils/types'
-import { isDirtyLiveEditorDocument, isSavableEditorDocument } from '@/features/editor/utils/save'
+import {
+  isDirtyLiveEditorDocument,
+  isSavableEditorDocument,
+} from '@/features/editor/utils/document/save'
 import { useEditorCommands } from '@/features/editor/hooks/use-editor-commands'
-import { useEditorDocumentStoreApi } from '@/features/editor/state/document-state'
+import { useEditorDocumentStoreApi } from '@/features/editor/state/document/document-state'
 import { useEditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import {
   activeEditorTabForWorkbenchPanels,
@@ -17,7 +20,7 @@ import {
   editorTabRecordsForWorkbenchPanels,
   type WorkbenchPanels,
 } from '@/lib/workbench-layout/panels'
-import { clientErrorMessage } from '@/lib/client-error-taxonomy'
+import { clientErrorMessage } from '@/lib/errors/client-error-taxonomy'
 import { useFocusService } from '@/lib/focus/hooks/use-service'
 import {
   focusTargetById,

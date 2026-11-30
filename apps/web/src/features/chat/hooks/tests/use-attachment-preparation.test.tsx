@@ -1,6 +1,6 @@
 import { vi } from 'vitest'
 import { act, waitFor } from '@testing-library/react'
-import { useAttachmentPreparation } from '@/features/chat/hooks/use-attachment-preparation'
+import { useAttachmentPreparation } from '@/features/chat/hooks/composer/use-attachment-preparation'
 import {
   resetChatInputDraftStore,
   useChatInputDraftStore,

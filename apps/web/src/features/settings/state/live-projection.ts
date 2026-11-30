@@ -13,7 +13,7 @@ import {
   settingsIntentStore,
   type ActiveSettingsIntent,
 } from '@workspace/client-core/settings/intent-store'
-import { readSettingBootValue } from '@/lib/settings-boot-mirror'
+import { readSettingBootValue } from '@/lib/application/settings-boot-mirror'
 import {
   projectSettings,
   type SettingsProjection,

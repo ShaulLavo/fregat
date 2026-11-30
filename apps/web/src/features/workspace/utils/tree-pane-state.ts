@@ -6,14 +6,14 @@ import {
 } from '@shaulavo/workbench/tree/model'
 
 import { containerTreePath } from '@/features/workspace/utils/entry-paths'
-import { isDirectoryEntry, type TreeEntry } from '@/lib/file-system-types'
-import { canonicalTreePath } from '@/lib/path-formatters'
+import { isDirectoryEntry, type TreeEntry } from '@/lib/files/file-system-types'
+import { canonicalTreePath } from '@/lib/documents/utils/path-formatters'
 import {
   shouldLoadDirectory,
   treePathForSelectedPath,
   type DirectoryLoadOptions,
   type TreeModel,
-} from '@/lib/tree-model'
+} from '@/lib/files/tree-model'
 
 export function syncTreePaneState({
   loadExpandedDirectoriesForCurrentModel,

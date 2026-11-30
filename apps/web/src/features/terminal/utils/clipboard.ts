@@ -1,7 +1,7 @@
 import { toast } from 'sonner'
 
 import { formatChord } from '@/keymap/utils/format-keys'
-import { log } from '@/lib/client-logging'
+import { log } from '@/lib/client-logging/client-logging'
 
 // Not in lib.dom's PermissionName union, but every Chromium engine answers it.
 const CLIPBOARD_READ = 'clipboard-read' as PermissionName

@@ -15,8 +15,8 @@ import {
   REVIEW_TARGET_OPTIONS,
   reviewerOptions,
   type ReviewTargetKind,
-} from '@/features/chat/utils/reviewer-options'
-import { providerListQueryOptions } from '@/lib/provider-query'
+} from '@/features/chat/utils/requests/reviewer-options'
+import { providerListQueryOptions } from '@/lib/chat-session/provider-query'
 
 /** What to review and who reviews it; `onStart` gets both once they are complete. */
 export function ReviewForm({

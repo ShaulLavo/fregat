@@ -6,7 +6,7 @@ import {
   type FileTransitionMode,
 } from '@singapore-editor/file-animation'
 import { createHighlightingPlugin } from '@singapore-editor/highlighting'
-import { highlightingService } from '@/lib/highlighting/state/service'
+import { highlightingService } from '@/lib/content/highlighting/state/service'
 import { TRANSITION_STEPS } from '@/features/dev/utils/transition-samples'
 
 export type TransitionsMotion = {

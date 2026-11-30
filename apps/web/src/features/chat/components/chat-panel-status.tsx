@@ -1,9 +1,9 @@
-import { TickerNumber } from '@/components/ticker-number'
+import { TickerNumber } from '@/components/feedback/ticker-number'
 import { HourglassMediumIcon, WarningCircleIcon } from '@phosphor-icons/react'
 import type { ReactNode } from 'react'
 
 import { selectServerConnection } from '@workspace/client-core/environments/state/store'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 
 export function ChatPanelStatus({
   createError,

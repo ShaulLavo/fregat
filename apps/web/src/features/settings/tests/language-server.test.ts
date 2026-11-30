@@ -1,5 +1,5 @@
 import { documentKey, settingsJsonDocument } from '@/lib/documents/utils/identity'
-import { languageServerDocument } from '@/lib/language-server-document'
+import { languageServerDocument } from '@/lib/editor-documents/language-server-document'
 import path from 'node:path'
 import {
   getLanguageService,
@@ -9,7 +9,7 @@ import {
 
 import { SETTINGS_JSON_SCHEMA } from '@workspace/contracts'
 
-import type { LanguageServerDocumentTarget } from '@/lib/language-server-document'
+import type { LanguageServerDocumentTarget } from '@/lib/editor-documents/language-server-document'
 import { SETTINGS_LANGUAGE_SERVER_TARGET } from '@/features/settings/utils/language-server'
 import { expect, test } from '../../../../test/fixtures'
 

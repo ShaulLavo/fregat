@@ -1,4 +1,4 @@
-import type { Client } from '@/lib/client'
+import type { Client } from '@/lib/environments/client'
 import { encodedViewTarget } from '@/lib/documents/utils/codec'
 import { fileDocument, fileResource, settingsJsonDocument } from '@/lib/documents/utils/identity'
 import { documentTab } from '@/lib/documents/utils/tabs'
@@ -19,9 +19,9 @@ import {
   renamePath,
   statPath,
   writeFileContent,
-} from '@/lib/file-server'
-import type { EditorSaveService } from '@/features/editor/state/save-service'
-import type { WorkspaceDocumentService } from '@/features/editor/state/workspace-document-service'
+} from '@/lib/files/file-server'
+import type { EditorSaveService } from '@/features/editor/state/document/save-service'
+import type { WorkspaceDocumentService } from '@/features/editor/state/document/workspace-document-service'
 
 export function checkIdentityBoundaries(
   key: DocumentKey,

@@ -1,4 +1,7 @@
-import { checkpointAvailability, checkpointAvailabilityLabel } from '@/lib/checkpoint-availability'
+import {
+  checkpointAvailability,
+  checkpointAvailabilityLabel,
+} from '@/lib/comparisons/checkpoint-availability'
 import { turnDiffSummary } from '../../../test/factories/chat'
 import { expect, test } from '../../../test/fixtures'
 

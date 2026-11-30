@@ -2,10 +2,10 @@ import { useMemo } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useHeldUntilReady } from '@/hooks/use-held-until-ready'
 import { clientForQueryClient, originForQueryClient } from '@/lib/environments/state/query-clients'
-import { statPath } from '@/lib/file-server'
-import { fileSystemKeys } from '@/lib/query-keys'
+import { statPath } from '@/lib/files/file-server'
+import { fileSystemKeys } from '@/lib/requests/query-keys'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
-import type { PdfSource } from '@/lib/pdf-viewer/source'
+import type { PdfSource } from '@/lib/content/pdf-viewer/source'
 
 export function usePdfFileSource(path: FilesystemPath) {
   const queryClient = useQueryClient()

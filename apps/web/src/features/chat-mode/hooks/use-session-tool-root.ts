@@ -1,4 +1,4 @@
-import { createClientInvariantError } from '@/lib/structured-errors'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
 import { useActiveChatProjection } from '@/lib/chat-session/hooks/use-active-projection'
 import { selectSessionOwnership } from '@workspace/client-core/chat/selectors'
 import { useChatModeSession } from '@/features/chat-mode/providers/session-context'

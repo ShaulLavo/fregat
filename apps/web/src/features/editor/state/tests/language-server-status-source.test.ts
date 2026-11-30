@@ -1,6 +1,6 @@
 import { summarizeDiagnostics } from '@singapore-editor/lsp-plugin/diagnostics'
 
-import { createEditorLanguageServerStatusSource } from '@/features/editor/state/language-server-status-source'
+import { createEditorLanguageServerStatusSource } from '@/features/editor/state/language/language-server-status-source'
 import { expect, test } from '../../../../../test/fixtures'
 
 test('aggregates readiness and preserves diagnostics from healthy lanes', () => {

@@ -1,7 +1,7 @@
 import '@workspace/ui/globals.css'
 import mermaid from 'mermaid'
 import { afterEach, expect, test, vi } from 'vitest'
-import { resourceQueryClient } from '@/lib/resources/state/query-client'
+import { resourceQueryClient } from '@/lib/requests/resources/state/query-client'
 import { mermaidQueryOptions, setMermaidLoader } from '../state/mermaid'
 import { withIsolatedDiagramClasses } from '../state/diagram-parser'
 import { createDiagramFontSource } from '../state/diagram-font'

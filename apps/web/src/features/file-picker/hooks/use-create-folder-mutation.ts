@@ -6,7 +6,7 @@ import {
   type CreatePickerFolderRequest,
 } from '@/features/file-picker/utils/data-helpers'
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
-import { filePickerKeys, fileSystemKeys } from '@/lib/query-keys'
+import { filePickerKeys, fileSystemKeys } from '@/lib/requests/query-keys'
 
 export function useCreateFolderMutation() {
   const queryClient = useQueryClient()

@@ -19,14 +19,14 @@ import { createDefaultChatModePanels } from '@/features/chat-mode/utils/panels'
 import { afterEach, beforeEach, describe, vi } from 'vitest'
 import { expect, test as it } from '../../../../test/fixtures'
 import { createEditorWorkspaceStore } from '@/lib/workbench-layout/workspace-store'
-import { createEditorDocumentStore } from '@/features/editor/state/document-state'
+import { createEditorDocumentStore } from '@/features/editor/state/document/document-state'
 import { createSearchBufferStore } from '@/features/search/state/buffer-state'
 import {
   createDefaultWorkbenchPanels,
   openEditorContentInWorkbenchPanels,
 } from '@/lib/workbench-layout/panels'
-import type { FileResult, WorkspaceRootFolder } from '@/lib/file-system-types'
-import type { CachedSearchBufferState } from '@/lib/workspace-search-cache'
+import type { FileResult, WorkspaceRootFolder } from '@/lib/files/file-system-types'
+import type { CachedSearchBufferState } from '@/lib/files/workspace-search-cache'
 import type { CachedWorkspaceSlice } from '@/lib/workbench-layout/workspace'
 import type { CachedWorkspaceState } from '@/features/workspace/state/cache'
 import {

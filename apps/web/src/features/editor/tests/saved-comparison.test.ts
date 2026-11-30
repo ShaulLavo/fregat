@@ -1,10 +1,10 @@
 import { expect, test } from '../../../../test/fixtures'
 import { createSavedComparisonFixture } from '../../../../test/factories/saved-comparison'
 import { createEditorBufferSession } from '@singapore-editor/core/document'
-import { createEditorDocumentStore } from '@/features/editor/state/document-state'
+import { createEditorDocumentStore } from '@/features/editor/state/document/document-state'
 import { fileDocumentKey, filesystemPath, tabId } from '@/lib/documents/utils/identity'
-import { materializeFileSnapshotText } from '@/lib/file-snapshot'
-import type { SavedComparisonRead } from '@/lib/saved-comparison'
+import { materializeFileSnapshotText } from '@/lib/files/file-snapshot'
+import type { SavedComparisonRead } from '@/lib/comparisons/saved-comparison'
 import { vi } from 'vitest'
 
 test('keeps dirty live authority separate from the exact saved file revision', async ({

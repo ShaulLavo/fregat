@@ -1,5 +1,5 @@
 import type { PreviewSourceRead } from '@/lib/file-preview/utils/source'
-import type { fetchFileHead } from '@/lib/file-server'
+import type { fetchFileHead } from '@/lib/files/file-server'
 
 /** Moving through a list reads nothing until the selection rests this long. */
 export const PREVIEW_SETTLE_MS = 120

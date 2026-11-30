@@ -1,5 +1,5 @@
-import { restartGateSignature } from '@/features/chat/utils/restart-gate-signature'
-import { createReloadSafetyStore } from '@/lib/reload-safety'
+import { restartGateSignature } from '@/features/chat/utils/timeline/restart-gate-signature'
+import { createReloadSafetyStore } from '@/lib/application/reload-safety'
 import { documentSourcePath } from '@/lib/documents/utils/capabilities'
 import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
 import { updateIntentStore } from '@/features/server-update/state/intent'
@@ -12,7 +12,7 @@ import { prepareSettingsReload } from '@/features/settings/state/reload'
 import { environmentWindowStorage } from '@/lib/environments/state/window-storage'
 import { prepareTreeReload } from '@/features/workspace/state/tree-reload'
 import type { EnvironmentId, SettingsValues } from '@workspace/contracts'
-import { retainedTextBudgetFromSettings } from '@/features/editor/utils/retained-text-budget'
+import { retainedTextBudgetFromSettings } from '@/features/editor/utils/document/retained-text-budget'
 import { confirmedEnvironmentOrigin } from '@/lib/environments/state/domain'
 import { openWorkspaceRootForOwner } from '@/features/workspace/state/open-root'
 import { createEditorApplyActions } from '@/features/editor/state/apply-actions'
@@ -24,29 +24,29 @@ import {
 } from '@/lib/environments/state/scoped-storage'
 import { initializeEnvironmentPersistence } from '@/state/environment-persistence'
 import { restoreEnvironmentSessionSelection } from '@/features/chat-mode/state/session-selection-store'
-import { resetLanguageServerConnectionPool } from '@/features/editor/state/language-server-connection-pool'
+import { resetLanguageServerConnectionPool } from '@/features/editor/state/language/language-server-connection-pool'
 import { markerStore } from '@/lib/markers/store'
 import {
   createWorkspaceEditorRuntime,
   type WorkspaceEditorRuntime,
 } from '@/state/workspace-editor-runtime'
 import { createInactiveAnalysisRetention } from '@/features/editor/state/inactive-analysis-retention'
-import { inactiveAnalysisEntryLimitFromSettings } from '@/features/editor/utils/inactive-analysis-budget'
+import { inactiveAnalysisEntryLimitFromSettings } from '@/features/editor/utils/document/inactive-analysis-budget'
 import type { EditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import type { EditorDocumentAnalysis } from '@singapore-editor/core/editor'
 import type { QueryClient } from '@tanstack/react-query'
-import type { EditorPreparedEnvironment } from '@/features/editor/state/prepared-document'
+import type { EditorPreparedEnvironment } from '@/features/editor/state/document/prepared-document'
 import {
   readWorkspaceCache,
   writeSessionSelectionCache,
   type CachedWorkspaceState,
 } from '@/features/workspace/state/cache'
-import type { ChatSelection } from '@/lib/chat-selection'
+import type { ChatSelection } from '@/lib/chat-session/chat-selection'
 import { subscribeWorkspaceCachePersistence } from '@/features/workspace/state/cache-persistence'
 import { activateWorkspaceRoot } from '@/features/workspace/state/active-project'
-import { createCommandRuntimeBinding } from '@/app/commands/runtime-binding'
+import { createCommandRuntimeBinding } from '@/state/command-runtime-binding'
 import { canonicalServerOrigin } from '@workspace/client-core/transport/client'
-import { activeServerOrigin, primaryServerOrigin } from '@/lib/client'
+import { activeServerOrigin, primaryServerOrigin } from '@/lib/environments/client'
 import {
   resumeEnvironmentActivity,
   suspendEnvironmentActivity,
@@ -57,8 +57,8 @@ import {
   subscribeLiveSettings,
   watchSettingValue,
 } from '@/features/settings/state/live-projection'
-import { setSimulatedLatencyMs } from '@/lib/simulated-latency'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { setSimulatedLatencyMs } from '@/lib/environments/simulated-latency'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import { selectServerConnection } from '@workspace/client-core/environments/state/store'
 
 type RetainedEnvironment = {

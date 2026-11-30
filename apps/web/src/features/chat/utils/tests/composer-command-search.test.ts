@@ -5,7 +5,7 @@ import { expect, test } from '../../../../../test/fixtures'
 import {
   searchComposerCommands,
   searchComposerSkills,
-} from '@/features/chat/utils/composer-command-search'
+} from '@/features/chat/utils/composer/composer-command-search'
 
 const COMMANDS: ProviderSlashCommand[] = [
   { description: 'Preview the rendered output', name: 'preview' },

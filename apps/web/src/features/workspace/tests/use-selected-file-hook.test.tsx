@@ -1,7 +1,7 @@
 import { mkdir, rename, rmdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import { fileSystemKeys } from '@/lib/query-keys'
+import { fileSystemKeys } from '@/lib/requests/query-keys'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'

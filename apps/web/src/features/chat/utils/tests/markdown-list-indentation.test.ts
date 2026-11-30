@@ -4,7 +4,7 @@ import {
   initializeTreeSitterMarkdown,
 } from '@workspace/markdown/utils/tree-sitter-session'
 
-import { remarkNormalizeListItemIndentation } from '../markdown-list-indentation'
+import { remarkNormalizeListItemIndentation } from '../markdown/markdown-list-indentation'
 import { expect, test } from '../../../../../test/fixtures'
 
 const sources = [

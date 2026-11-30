@@ -4,7 +4,7 @@ import { eventIdSchema, messageIdSchema, turnIdSchema } from '@workspace/contrac
 import { test, expect } from '../../../../test/fixtures'
 import { chatMessage, sessionActivity } from '../../../../test/factories/chat'
 import { agentConversation } from '../../../../test/factories/chat-agents'
-import { chatTimelineItems } from '@/features/chat/utils/timeline-items'
+import { chatTimelineItems } from '@/features/chat/utils/timeline/timeline-items'
 import {
   chatAgentGroups,
   chatAgentGroupsEqual,

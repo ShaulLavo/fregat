@@ -1,4 +1,4 @@
-import { gitKeys } from '@/lib/query-keys'
+import { gitKeys } from '@/lib/requests/query-keys'
 export const historyKeys = {
   page: (path: string, ref: string, search: string) =>
     [...gitKeys.all, 'history', path, ref, search] as const,

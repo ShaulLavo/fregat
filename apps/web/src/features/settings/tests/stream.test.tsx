@@ -1,4 +1,4 @@
-import { getClient } from '@/lib/client'
+import { getClient } from '@/lib/environments/client'
 import type { QueryClient } from '@tanstack/react-query'
 import { createTestQueryClient } from '../../../../test/providers'
 import { renderHook, waitFor } from '@testing-library/react'
@@ -8,7 +8,7 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import * as v from 'valibot'
 
 import { expect, test } from '../../../../test/fixtures'
-import { providerQueryKeys } from '@/lib/query-keys'
+import { providerQueryKeys } from '@/lib/requests/query-keys'
 import { useSettingsProjection } from '@/lib/settings-owner/hooks/use-settings-projection'
 import {
   superviseSettingsStream,

@@ -40,21 +40,21 @@ test('actual prepared text preview publishes its retained comparison beside the 
   }
 })
 
-import { operationComparisonSubject } from '@/lib/snapshot-comparison'
+import { operationComparisonSubject } from '@/lib/comparisons/snapshot-comparison'
 import { createOperationComparisonFixture } from '../../../../test/factories/operation-comparison'
 import {
   operationDiffAttachment,
   snapshotDiffAttachment,
   diffAttachmentReferences,
   diffAttachmentSubject,
-} from '@/lib/diff-attachment'
+} from '@/lib/comparisons/diff-attachment'
 import { diffAttachmentLines } from '@/features/editor/utils/attachment-presentation'
 import {
   createEditorBufferSession,
   createDocumentTextSnapshot,
 } from '@singapore-editor/core/document'
 import { readFile } from 'node:fs/promises'
-import { WorkspaceDocumentService } from '@/features/editor/state/workspace-document-service'
+import { WorkspaceDocumentService } from '@/features/editor/state/document/workspace-document-service'
 import { environmentIdSchema } from '@workspace/contracts'
 import { parse } from 'valibot'
 

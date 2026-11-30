@@ -11,7 +11,7 @@ import {
 } from '@workspace/contracts'
 import * as v from 'valibot'
 
-import type { StudioDraft } from '@/lib/theme-studio/state/studio-store'
+import type { StudioDraft } from '@/lib/appearance/theme-studio/state/studio-store'
 
 /**
  * The id a draft previews under. A preview that reused the theme's own id would have that

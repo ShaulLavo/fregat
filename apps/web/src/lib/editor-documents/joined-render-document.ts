@@ -1,7 +1,7 @@
 import type { DocumentKey, DocumentRef } from '@/lib/documents/utils/types'
 import type { EditorRenderDocument } from '@/lib/editor-documents/render-document'
-import type { FileSnapshot } from '@/lib/file-snapshot'
-import type { LoadState } from '@/lib/load-state'
+import type { FileSnapshot } from '@/lib/files/file-snapshot'
+import type { LoadState } from '@/lib/requests/load-state'
 
 export function readyFile(fileState: LoadState<FileSnapshot>) {
   if (fileState.status !== 'ready') return null

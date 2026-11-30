@@ -7,9 +7,9 @@ import {
 import { createWorkspaceProjectCommand } from '@workspace/client-core/chat/commands'
 import { dispatchChatCommand } from '@/lib/chat-session/utils/command-dispatch'
 import { settleShellSnapshot } from '@/lib/chat-session/state/settle-shell-snapshot'
-import { toClientError } from '@/lib/client-error-taxonomy'
+import { toClientError } from '@/lib/errors/client-error-taxonomy'
 import type { ConfirmedMachine } from '@/lib/environments/utils/machines'
-import { createClientInvariantError } from '@/lib/structured-errors'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
 import type { NavigationResult } from '@/lib/navigation/result'
 
 /**

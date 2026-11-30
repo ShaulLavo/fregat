@@ -6,8 +6,8 @@ import {
   type DiffSyntaxSourceReader,
   type PreparedDiffSyntaxInput,
 } from '@singapore-editor/diff'
-import { highlightingService } from '@/lib/highlighting/state/service'
-import type { DiffAttachment } from '@/lib/diff-attachment'
+import { highlightingService } from '@/lib/content/highlighting/state/service'
+import type { DiffAttachment } from '@/lib/comparisons/diff-attachment'
 import { Editor } from '@singapore-editor/core/editor'
 import type {
   EditorViewSnapshot,

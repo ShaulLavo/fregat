@@ -2,7 +2,7 @@ import { ITEM_POSITIONS, type ItemPosition } from '@workspace/client-core/comman
 
 import { activeEditorGroup } from '@/lib/documents/utils/groups'
 import type { TabId } from '@/lib/documents/utils/types'
-import type { WorkspaceUiMode } from '@/lib/ui-mode'
+import type { WorkspaceUiMode } from '@/lib/application/ui-mode'
 import type { WorkbenchPanels } from '@/lib/workbench-layout/panels'
 
 /**

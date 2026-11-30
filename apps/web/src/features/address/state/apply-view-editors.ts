@@ -13,7 +13,7 @@ import {
 import { definitionTargetFor } from '@/features/address/utils/definition-target'
 import type { AddressApplyReason } from '@/features/address/state/apply-view'
 import type { EditorApplyActions } from '@/features/editor/state/apply-actions'
-import type { EditorDocumentStoreApi } from '@/features/editor/state/document-state'
+import type { EditorDocumentStoreApi } from '@/features/editor/state/document/document-state'
 import type { EditorUiStoreApi } from '@/features/editor/state/ui-state'
 import type { EditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import {

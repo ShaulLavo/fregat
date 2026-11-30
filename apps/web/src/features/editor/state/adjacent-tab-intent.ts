@@ -4,7 +4,7 @@ import type {
   FileOpenIntentInterest,
   FileOpenIntentService,
 } from '@/lib/file-open-intent/state/service'
-import { awaitEditorSyntaxWorkerIdleFences } from '@/features/editor/state/syntax-highlighting'
+import { awaitEditorSyntaxWorkerIdleFences } from '@/features/editor/state/language/syntax-highlighting'
 import type { EditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import { adjacentTabIntents } from '@/features/editor/utils/adjacent-tab-intents'
 

@@ -3,8 +3,8 @@ import { useForesight } from '@/hooks/use-foresight'
 import { ListRow } from '@workspace/ui/patterns/list-row'
 import type { useListbox } from '@workspace/ui/patterns/use-listbox'
 import { cn } from '@workspace/ui/lib/utils'
-import type { FsEntry } from '@/lib/file-system-types'
-import { isDirectoryEntry } from '@/lib/file-system-types'
+import type { FsEntry } from '@/lib/files/file-system-types'
+import { isDirectoryEntry } from '@/lib/files/file-system-types'
 import { displayPath } from '@/features/file-picker/utils/model'
 import {
   ENTRY_NAME_TEXT,
@@ -14,7 +14,7 @@ import {
 import { ChoiceMark } from '@/features/file-picker/components/choice-mark'
 import { EntryIcon } from '@/features/file-picker/components/entry-icon'
 import { DIRECTORY_QUERY_STALE_MS } from '@/features/file-picker/state/directory-query'
-import { INTENT_PREFETCH_HIT_SLOP_PX } from '@/lib/intent-prefetch-options'
+import { INTENT_PREFETCH_HIT_SLOP_PX } from '@/lib/requests/intent-prefetch-options'
 import { FILE_PICKER_INTENT_PREFIX } from '@/features/file-picker/utils/intent'
 
 export function FileRow({

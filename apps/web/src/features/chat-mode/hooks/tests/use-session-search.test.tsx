@@ -7,13 +7,13 @@ import { useSessionSearch } from '@/features/chat-mode/hooks/use-session-search'
 import { useSessionSearchStore } from '@/features/chat-mode/state/session-search-store'
 import { useSessionRailStore } from '@/features/chat-mode/state/session-rail-store'
 import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import {
   queryClientFor,
   registerEnvironmentQueryClient,
 } from '@/lib/environments/state/query-clients'
 import { createEnvironmentEntry } from '@workspace/client-core/environments/utils/connection'
-import { activeServerOrigin } from '@/lib/client'
+import { activeServerOrigin } from '@/lib/environments/client'
 import { fetchOrchestrationShellSnapshotHttp } from '@/lib/chat-session/transport/orchestration-http-snapshots'
 import { renderHookWithProviders } from '../../../../../test/render'
 import { createRailHarness } from '../../../../../test/factories/rail-harness'

@@ -1,7 +1,7 @@
 import { settingRowIds } from '@workspace/contracts/settings/presentation'
 import { settingControl } from '@workspace/contracts/settings/control'
 import { presentSetting } from '@workspace/contracts/settings/documentation'
-import { MachinePreferences } from '@/features/settings/components/machine-preferences'
+import { MachinePreferences } from '@/features/settings/components/machines/machine-preferences'
 import { NotificationModeWidget } from '@/features/settings/components/widgets/notification-mode-widget'
 import { ThemeWidget } from '@/features/settings/components/widgets/theme-widget'
 import {
@@ -15,10 +15,10 @@ import {
   type ColorMode,
 } from '@workspace/contracts'
 
-import { KeybindingSection } from '@/features/settings/components/keybinding-section'
-import { ModelSection } from '@/features/settings/components/model-section'
-import { MachinesSection } from '@/features/settings/components/machines-section'
-import { ProviderSection } from '@/features/settings/components/provider-section'
+import { KeybindingSection } from '@/features/settings/components/keybindings/keybinding-section'
+import { ModelSection } from '@/features/settings/components/providers/model-section'
+import { MachinesSection } from '@/features/settings/components/machines/machines-section'
+import { ProviderSection } from '@/features/settings/components/providers/provider-section'
 import { RowActions } from '@/features/settings/components/row-actions'
 import { SettingDetails } from '@/features/settings/components/setting-details'
 import { BooleanWidget } from '@/features/settings/components/widgets/boolean-widget'

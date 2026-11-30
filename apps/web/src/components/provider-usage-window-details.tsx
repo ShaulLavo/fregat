@@ -1,7 +1,7 @@
 import type { ProviderUsageWindow } from '@workspace/contracts'
 import { formatWait } from '@workspace/utils/timing'
 import { useSettingValue } from '@/hooks/use-setting-value'
-import { observedUsageLabel, usageWindowState } from '@/lib/provider-usage'
+import { observedUsageLabel, usageWindowState } from '@/lib/chat-session/provider-usage'
 
 export function ProviderUsageWindowDetails({
   window,

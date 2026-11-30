@@ -1,6 +1,6 @@
 import type { ChatTurnDiffSummary } from '@workspace/client-core/chat/types'
-import { TurnFiles } from '@/features/chat-mode/components/turn-files'
-import { useOpenCheckpointDiffDocument } from '@/features/chat/hooks/use-open-checkpoint-diff-document'
+import { TurnFiles } from '@/features/chat-mode/components/stage/turn-files'
+import { useOpenCheckpointDiffDocument } from '@/features/chat/hooks/timeline/use-open-checkpoint-diff-document'
 
 export function CheckpointOpen({
   summary,

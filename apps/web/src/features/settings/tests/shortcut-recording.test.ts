@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { recordingStep } from '@/features/settings/utils/shortcut-recording'
+import { recordingStep } from '@/features/settings/utils/keybindings/shortcut-recording'
 
 const key = (value: string, modifiers: { ctrl?: boolean; shift?: boolean } = {}) => ({
   key: value,

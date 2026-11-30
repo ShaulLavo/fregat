@@ -5,7 +5,7 @@ import { createSessionCompactCommand } from '@workspace/client-core/chat/command
 import { dispatchCommandForEnvironment } from '@/lib/chat-session/state/active-transports'
 import { dispatchChatCommand } from '@/lib/chat-session/utils/command-dispatch'
 import { chatMutationKeys } from '@/features/chat/utils/mutation-keys'
-import { toastError } from '@/lib/toast-error'
+import { toastError } from '@/lib/error-feedback/toast-error'
 
 /** Compacts a session as its own turn; the composer's draft is never read or sent. */
 export function useCompactSession(ref: ScopedSessionRef) {

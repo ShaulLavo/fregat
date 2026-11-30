@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, vi } from 'vitest'
 import { toast } from 'sonner'
 
-import { log } from '@/lib/client-logging'
-import { copyTextToClipboard, writeClipboardText } from '@/lib/clipboard'
+import { log } from '@/lib/client-logging/client-logging'
+import { copyTextToClipboard, writeClipboardText } from '@/lib/platform/clipboard'
 import { expect, test } from '../../../test/fixtures'
 import { stubClipboard, type ClipboardStub } from '../../../test/factories/clipboard'
 

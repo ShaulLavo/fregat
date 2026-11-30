@@ -1,8 +1,8 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import { WorkspaceDocumentService } from '@/features/editor/state/workspace-document-service'
-import { fetchFile } from '@/lib/file-server'
+import { WorkspaceDocumentService } from '@/features/editor/state/document/workspace-document-service'
+import { fetchFile } from '@/lib/files/file-server'
 import {
   documentKey,
   fileDocumentKey,
@@ -16,7 +16,7 @@ import type { EditorDocumentAnalysis } from '@singapore-editor/core/editor'
 import { createEditorBufferSession, type EditorTextBuffer } from '@singapore-editor/core/document'
 import { expect, test } from '../../../../test/fixtures'
 import { retentionProvider } from '../../../../test/factories/retention-provider'
-import { createPlatformFileOpenPreparer } from '@/features/editor/state/prepared-document'
+import { createPlatformFileOpenPreparer } from '@/features/editor/state/document/prepared-document'
 import { preparationEnvironment } from '../../../../test/factories/file-preparation'
 import { preparedLeaseFor } from '../../../../test/factories/prepared-document'
 import { vi } from 'vitest'

@@ -1,5 +1,5 @@
 import { expect, test } from '../../../../test/fixtures'
-import { diagramClassNames, isolateDiagramRecords } from '../utils/diagram-classes'
+import { diagramClassNames, isolateDiagramRecords } from '../utils/markdown/diagram-classes'
 
 test('namespaces parsed class identities while retaining the default class and list separators', () => {
   expect(diagramClassNames('hidden,flex default  truncate')).toBe(

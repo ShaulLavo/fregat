@@ -3,8 +3,8 @@ import {
   type FocusTransitionOutcome,
 } from '@workspace/client-core/commands/focus'
 import type { WorkspaceEditHistoryResult } from '@workspace/contracts'
-import { fileSystemKeys } from '@/lib/query-keys'
-import { isSavableEditorDocument } from '@/features/editor/utils/save'
+import { fileSystemKeys } from '@/lib/requests/query-keys'
+import { isSavableEditorDocument } from '@/features/editor/utils/document/save'
 import { sessionUndoAvailable, sessionRedoAvailable } from '@/features/chat-mode/state/session-undo'
 import { settingsSelection } from '@/features/settings/state/selection'
 import { documentKey } from '@/lib/documents/utils/identity'

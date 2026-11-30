@@ -4,10 +4,10 @@ import type {
   EditorTabDiffSource,
   EditorTabModel,
 } from '@/lib/workbench-layout/tab-types'
-import { gitStatusSymbol, type GitSymbolSource } from '@/lib/git-status-symbols'
+import { gitStatusSymbol, type GitSymbolSource } from '@/lib/comparisons/git-status-symbols'
 
-import { iconForEntry } from '@/lib/file-icons'
-import { toTreePath } from '@/lib/path-formatters'
+import { iconForEntry } from '@/lib/files/file-icons'
+import { toTreePath } from '@/lib/documents/utils/path-formatters'
 import { documentSourcePath, tabFileResource } from '@/lib/documents/utils/capabilities'
 import {
   comparisonShortHash,

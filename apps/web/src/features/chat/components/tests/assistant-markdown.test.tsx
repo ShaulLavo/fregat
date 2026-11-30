@@ -8,7 +8,7 @@ import userEvent from '@testing-library/user-event'
 import {
   chatMarkdownClipboardPayload,
   serializeRenderedMarkdownFragment,
-} from '@/features/chat/utils/markdown-clipboard'
+} from '@/features/chat/utils/markdown/markdown-clipboard'
 import { expect, test } from '../../../../../test/fixtures'
 import { createMarkdownWorkspace, renderMarkdown } from '../../../../../test/factories/markdown'
 

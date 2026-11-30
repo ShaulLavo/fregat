@@ -1,7 +1,7 @@
 import { toast } from 'sonner'
 import type { SettingsStreamStop } from '@workspace/client-core/settings/stream'
-import { clientErrorDescription } from '@/lib/client-error-taxonomy'
-import { toastError } from '@/lib/toast-error'
+import { clientErrorDescription } from '@/lib/errors/client-error-taxonomy'
+import { toastError } from '@/lib/error-feedback/toast-error'
 
 const SETTINGS_STREAM_STOPPED_TOAST = 'settings-stream-stopped'
 const SETTINGS_STREAM_STOPPED_TITLE = 'Settings changes stopped reaching this tab'

@@ -5,10 +5,10 @@ import {
   machineFileAttachmentSchema,
 } from '@workspace/contracts'
 
-import { environmentClientFor, serverEndpoint } from '@/lib/client'
+import { environmentClientFor, serverEndpoint } from '@/lib/environments/client'
 import { confirmedEnvironmentOrigin } from '@/lib/environments/state/domain'
-import { errorMessage } from '@/lib/error-message'
-import { createClientInvariantError, createRpcError } from '@/lib/structured-errors'
+import { errorMessage } from '@/lib/errors/error-message'
+import { createClientInvariantError, createRpcError } from '@/lib/errors/structured-errors'
 import { removeDraftAttachment } from './attachment-uploads'
 import type { ChatInputAttachment, ChatInputDraftTarget } from './chat-input-draft-store'
 

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-import { useAttachToComposer } from '@/lib/composer-attach/hooks/use-attach-to-composer'
+import { useAttachToComposer } from '@/lib/chat-session/composer-attach/hooks/use-attach-to-composer'
 import { isClipboardReadBlocked } from '@/features/terminal/utils/clipboard'
 import {
   pasteFromClipboard,
@@ -9,7 +9,7 @@ import {
   type TerminalMenuTarget,
 } from '@/features/terminal/utils/commands'
 import { terminalMenu } from '@/features/terminal/utils/menu'
-import { copyTextToClipboard } from '@/lib/clipboard'
+import { copyTextToClipboard } from '@/lib/platform/clipboard'
 
 export function useTerminalMenu(target: TerminalMenuTarget, rootPath: string) {
   // Asked per open rather than once per app: the user can grant or revoke

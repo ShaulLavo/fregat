@@ -34,10 +34,10 @@ Sources: [edit_prediction_ui.rs](https://github.com/zed-industries/zed/blob/933d
 ## Existing Fregat behavior
 
 `apps/web/src/features/dev/` supplies a component gallery; it has no prediction evaluator.
-`apps/web/src/features/editor/utils/diff-documents.ts` and the hosted diff pane supply document
+`apps/web/src/features/editor/utils/language/diff-documents.ts` and the hosted diff pane supply document
 comparison. Plan 255 establishes candidate IDs, revisions and previews. Its ordered records
 are the inspection input. `packages/contracts/src/settings/keys.ts` owns settings and
-`apps/web/src/lib/mutations/run.ts` owns imperative mutation execution. No Editor package
+`apps/web/src/lib/requests/mutations/run.ts` owns imperative mutation execution. No Editor package
 changes are required beyond Plan 255's read-only preview API.
 
 ## Design

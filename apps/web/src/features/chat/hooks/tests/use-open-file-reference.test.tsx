@@ -6,7 +6,7 @@ import { toast } from 'sonner'
 import { vi } from 'vitest'
 
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import { fileSnapshotQueryOptions } from '@/lib/file-snapshot-query-cache'
+import { fileSnapshotQueryOptions } from '@/lib/files/file-snapshot-query-cache'
 import { expect, test } from '../../../../../test/fixtures'
 import { recordMarkdownInputReceipt } from '../../../../../test/markdown-input-receipt'
 import { testTabContent } from '../../../../../test/factories/document-targets'
@@ -16,7 +16,7 @@ import {
   renderChatWorkspaceContent,
 } from '../../../../../test/factories/markdown'
 import { createObservedInProcessClient } from '../../../../../test/client'
-import { StackFrameLink } from '@/features/chat/components/stack-frame-link'
+import { StackFrameLink } from '@/features/chat/components/markdown/stack-frame-link'
 
 test('an absolute path outside the chat workspace opens relative to the server root', async ({
   annotate,

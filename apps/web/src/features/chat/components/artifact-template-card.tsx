@@ -10,8 +10,8 @@ import {
 } from '@phosphor-icons/react'
 import { Button } from '@workspace/ui/components/button'
 
-import { useAttachToComposer } from '@/lib/composer-attach/hooks/use-attach-to-composer'
-import { useOpenFileReference } from '@/features/chat/hooks/use-open-file-reference'
+import { useAttachToComposer } from '@/lib/chat-session/composer-attach/hooks/use-attach-to-composer'
+import { useOpenFileReference } from '@/features/chat/hooks/timeline/use-open-file-reference'
 import {
   artifactTemplateLabel,
   artifactTemplateUsePrompt,

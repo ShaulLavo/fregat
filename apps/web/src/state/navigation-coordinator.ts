@@ -30,9 +30,9 @@ import {
   hasAvailableRoute,
 } from '@/features/address/utils/route-options'
 import { budgetAddress } from '@/features/address/utils/snapshot'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
-import { errorMessage } from '@/lib/error-message'
-import { log } from '@/lib/client-logging'
+import { useEnvironmentsStore } from '@/lib/environments/store'
+import { errorMessage } from '@/lib/errors/error-message'
+import { log } from '@/lib/client-logging/client-logging'
 import type { ApplicationRuntime } from '@/state/application-runtime'
 import type { WorktreeId } from '@workspace/contracts'
 import type { EditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'

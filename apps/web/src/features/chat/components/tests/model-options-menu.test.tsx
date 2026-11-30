@@ -7,9 +7,9 @@ import {
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
-import { ModelOptionsMenu } from '@/features/chat/components/model-options-menu'
-import { providerListQueryOptions } from '@/lib/provider-query'
-import { ChatModelPickerProvider } from '@/features/chat/components/model-picker-provider'
+import { ModelOptionsMenu } from '@/features/chat/components/providers/model-options-menu'
+import { providerListQueryOptions } from '@/lib/chat-session/provider-query'
+import { ChatModelPickerProvider } from '@/features/chat/components/providers/model-picker-provider'
 import {
   resetChatInputDraftStore,
   useChatInputDraftStore,

@@ -1,5 +1,8 @@
-import { resourceQueryClient } from '@/lib/resources/state/query-client'
-import { beginReloadBudget, prepareWithinReloadBudget } from '@/lib/reload-budget'
+import { resourceQueryClient } from '@/lib/requests/resources/state/query-client'
+import {
+  beginReloadBudget,
+  prepareWithinReloadBudget,
+} from '@/lib/environments/state/reload-budget'
 import { loadEditorThemeForSelection } from '@/features/editor/state/color-theme-store'
 import { createBootstrap } from '@/state/bootstrap'
 import { settingsPageQueryOptions } from '@/features/settings/utils/page-query'
@@ -9,13 +12,13 @@ import { terminalPanelQueryOptions } from '@/features/terminal/utils/panel-query
 import { logsPanelQueryOptions } from '@/features/logs/utils/panel-query'
 import { primaryQueryClient } from '@/lib/environments/state/query-clients'
 import { systemColorMode } from '@/lib/settings-owner/state/system-color-mode'
-import { initialAppearanceValues, readHtmlBootstrap } from '@/lib/html-bootstrap'
+import { initialAppearanceValues, readHtmlBootstrap } from '@/lib/application/html-bootstrap'
 import { ApplicationBootstrap } from '@/app/application-bootstrap'
 import { StrictMode } from 'react'
 import { Button } from '@workspace/ui/components/button'
 import { EmptyState } from '@workspace/ui/components/empty-state'
-import { createBootError } from '@/lib/structured-errors'
-import { reportClientError } from '@/lib/client-error-reporting'
+import { createBootError } from '@/lib/errors/structured-errors'
+import { reportClientError } from '@/lib/client-logging/client-error-reporting'
 import { createRoot } from 'react-dom/client'
 import { createRenderer } from '@/state/renderer'
 
@@ -30,27 +33,27 @@ import { createApplicationRouter } from '@/state/router'
 import { createNavigation } from '@/state/navigation'
 import { canPlaceEditorTab } from '@/features/workbench/state/group-geometry'
 import { NavigationProvider } from '@/providers/navigation-provider'
-import { LoggingErrorBoundary } from '@/components/logging-error-boundary.tsx'
+import { LoggingErrorBoundary } from '@/components/feedback/logging-error-boundary.tsx'
 import type {} from '@/features/settings/providers/appearance-provider.tsx'
 import { applyAppearance } from '@/features/settings/utils/apply-appearance.ts'
 import {
   applyPaletteStylesheet,
   bootPaletteStylesheet,
 } from '@/lib/appearance/utils/palette-style.ts'
-import { initializeClientLogging, log } from '@/lib/client-logging.ts'
-import { fontQueryOptions } from '@/lib/fonts/state/queries'
-import { fontsInUse } from '@/lib/fonts/utils/stack'
+import { initializeClientLogging, log } from '@/lib/client-logging/client-logging.ts'
+import { fontQueryOptions } from '@/lib/appearance/fonts/state/queries'
+import { fontsInUse } from '@/lib/appearance/fonts/utils/stack'
 import { runtimeCapabilities } from '@/lib/platform/capabilities'
 import { launchAddress } from '@/components/utils/launch-address'
 import { applyBackdrop, resolveBackdrop } from '@/lib/platform/backdrop.ts'
 import { startEditorPerformanceRecording } from '@/features/editor/state/performance-recording-start'
-import { reportReactError } from '@/lib/react-error-reporting.ts'
-import { configureIntentPrediction } from '@/lib/intent-prefetch-options'
-import { takePairingCodeFromLocation } from '@/lib/pairing/state/link-claim'
-import { useShellStore, watchShellKind } from '@/lib/shell/state/store'
-import { COARSE_POINTER_QUERY } from '@/lib/shell/utils/kind'
+import { reportReactError } from '@/lib/client-logging/react-error-reporting.ts'
+import { configureIntentPrediction } from '@/lib/requests/intent-prefetch-options'
+import { takePairingCodeFromLocation } from '@/lib/platform/pairing/state/link-claim'
+import { useShellStore, watchShellKind } from '@/lib/platform/shell/state/store'
+import { COARSE_POINTER_QUERY } from '@/lib/platform/shell/utils/kind'
 import { shellQueryOptions } from '@/app/shell-query'
-import { warmDeferredOverlays } from '@/app/overlay-modules'
+import { warmDeferredOverlays } from '@/app/overlays/modules'
 
 configureIntentPrediction()
 initializeClientLogging()
@@ -154,7 +157,7 @@ async function start() {
   // Paired before the bootstrap asks the machine anything, so its first request carries the cookie.
   // Loaded only for a pairing link; if it fails to load, the pairing screen still takes the code.
   if (pairingCode) {
-    const reloading = await import('@/lib/pairing/state/claim-at-boot')
+    const reloading = await import('@/lib/platform/pairing/state/claim-at-boot')
       .then(({ claimAtBoot }) => claimAtBoot(pairingCode))
       .catch(() => false)
     if (reloading) return

@@ -30,7 +30,7 @@ Platform already receives.
   `CodexRateLimitSnapshot` (`codex-protocol/generated/schema.gen.ts:103`) carries `primary` and
   `secondary` windows, `credits` and `planType`.
 - The web hides the event: `account.rate-limits.updated` is in `QUIET_ACTIVITY_KINDS`
-  (`apps/web/src/features/chat/utils/activity-visibility.ts:9`). No quota UI exists.
+  (`apps/web/src/features/chat/utils/timeline/activity-visibility.ts:9`). No quota UI exists.
 - `context-usage-ring.tsx` (`apps/web/src/features/chat/components/`) shows context occupancy
   only, from `conversation.token-usage.updated` (`orchestration/provider-runtime-ingestion.ts:898`,
   `tokenUsageActivity` at `:1238`).

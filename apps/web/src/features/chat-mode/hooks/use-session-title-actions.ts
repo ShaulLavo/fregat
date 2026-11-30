@@ -10,7 +10,7 @@ import {
   selectChatProjectionSlice,
   useChatProjectionStore,
 } from '@/lib/chat-session/state/chat-projection-store'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import { sessionTitlePolicy } from '@/features/chat-mode/utils/session-title'
 import { chatModeMutationKeys } from '@/features/chat-mode/utils/mutation-keys'
 import { removeSuccessfulSelection } from '@/features/chat-mode/state/session-multi-select-store'

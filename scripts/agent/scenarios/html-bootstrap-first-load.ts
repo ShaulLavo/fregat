@@ -1,7 +1,7 @@
 import { holdSettingsResponses } from '../hold-settings'
 import { strictEqual } from 'node:assert/strict'
 import type { Request } from 'playwright'
-import { BOOT_MIRROR_KEY } from '../../../apps/web/src/lib/boot-keys'
+import { BOOT_MIRROR_KEY } from '../../../apps/web/src/lib/application/boot-keys'
 import { writeUserOperations } from '../preserve-settings'
 import { selectors, waitForApp, wallpaperMediaSelector } from '../selectors'
 import { serverApi } from '../server-api'

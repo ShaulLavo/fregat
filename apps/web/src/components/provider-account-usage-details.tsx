@@ -1,6 +1,6 @@
 import type { ProviderAccountUsage } from '@workspace/contracts'
 import { ProviderUsageWindowDetails } from '@/components/provider-usage-window-details'
-import { observedUsageLabel, usageRoutingLabel } from '@/lib/provider-usage'
+import { observedUsageLabel, usageRoutingLabel } from '@/lib/chat-session/provider-usage'
 
 export function ProviderAccountUsageDetails({
   account,

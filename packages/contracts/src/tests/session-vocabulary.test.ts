@@ -11,6 +11,7 @@ const ownedRoots = [
   'apps/web/src/features/chat',
   'apps/web/src/features/chat-mode',
   'apps/web/src/features/address',
+  'apps/web/src/lib/chat-session',
 ]
 const ownedFiles = ['apps/server/src/observability/chat-pipeline.ts']
 const noun = ['th', 'read'].join('')

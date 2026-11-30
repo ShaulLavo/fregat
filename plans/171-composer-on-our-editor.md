@@ -294,7 +294,7 @@ main revision; recheck them before implementation.
 ### Issue 701
 
 Source: [#701: Important research: Mac gets hot minutes after sending two chat messages](https://github.com/ShaulLavo/fregat/issues/701), [latest reviewed evidence](https://github.com/ShaulLavo/fregat/issues/701).
-Current owner: [apps/web/src/features/chat/components/chat-input.tsx](https://github.com/ShaulLavo/fregat/blob/a713deece883494bc3ec022f2b3ebb2bf192fcd9/apps/web/src/features/chat/components/chat-input.tsx).
+Current owner: [apps/web/src/features/chat/components/composer/chat-input.tsx](https://github.com/ShaulLavo/fregat/blob/a713deece883494bc3ec022f2b3ebb2bf192fcd9/apps/web/src/features/chat/components/composer/chat-input.tsx).
 
 The owner reported the Mac became hot minutes after two chat messages. No matching process, energy or temperature baseline exists, so highlighting is not an established cause. When the terminal wave releases the host, compare bounded idle, active and settled states with process attribution, CPU/energy, render and background-work receipts. Use fixture messages first and retain machine/version/load identity. No live model calls or Mac access are authorized by this backlog transfer.
 
@@ -303,7 +303,7 @@ The owner reported the Mac became hot minutes after two chat messages. No matchi
 ### Issue 857
 
 Source: [#857: Explore a persistent composer host across chat switches without losing per-session state isolation](https://github.com/ShaulLavo/fregat/issues/857), [latest reviewed evidence](https://github.com/ShaulLavo/fregat/issues/857).
-Current owner: [apps/web/src/features/chat/components/chat-input.tsx](https://github.com/ShaulLavo/fregat/blob/a713deece883494bc3ec022f2b3ebb2bf192fcd9/apps/web/src/features/chat/components/chat-input.tsx).
+Current owner: [apps/web/src/features/chat/components/composer/chat-input.tsx](https://github.com/ShaulLavo/fregat/blob/a713deece883494bc3ec022f2b3ebb2bf192fcd9/apps/web/src/features/chat/components/composer/chat-input.tsx).
 
 LexicalComposer is keyed by environment/root/draft to isolate sessions. That key is a valid ownership boundary, not by itself a bug. Measure editor/plugin construction separately from transcript rendering before prototyping a retained host with swappable owned documents. Preserve text, mentions, attachments, model/action choice, selection, history, IME, focus and late async ownership across switches. Keep the contract through the Singapore composer migration. Do not mount a hidden editor for every session without a bounded measured benefit.
 

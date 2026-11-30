@@ -6,8 +6,8 @@ import {
   WorkspaceEditHostContext,
   type WorkspaceEditHost,
 } from '@/lib/workspace-edits/providers/host-context'
-import { WorkspaceEditServiceContext } from '@/features/editor/state/workspace-edit-context'
-import type { WorkspaceEditService } from '@/features/editor/state/workspace-edit-service'
+import { WorkspaceEditServiceContext } from '@/features/editor/state/edit/workspace-edit-context'
+import type { WorkspaceEditService } from '@/features/editor/state/edit/workspace-edit-service'
 
 export function WorkspaceEditProvider({
   children,

@@ -1,7 +1,7 @@
 import { QueryClient } from '@tanstack/react-query'
 import { expect, test } from 'vitest'
 
-import { documentSymbolKeys } from '@/lib/query-keys'
+import { documentSymbolKeys } from '@/lib/requests/query-keys'
 
 test('the palette rows and the breadcrumb tree for one revision are cached apart', () => {
   const client = new QueryClient()

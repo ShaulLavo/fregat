@@ -1,6 +1,6 @@
 import { onTestFinished, vi } from 'vitest'
 
-import { log, type ClientLogLevel } from '@/lib/client-logging'
+import { log, type ClientLogLevel } from '@/lib/client-logging/client-logging'
 
 /**
  * Records the events one log level emits. A lazy event is resolved when it is

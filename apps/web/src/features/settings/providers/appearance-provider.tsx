@@ -1,6 +1,6 @@
 import { useSystemColorMode } from '@/lib/settings-owner/hooks/use-system-color-mode'
-import { useTransitionedColorMode } from '@/features/settings/hooks/use-transitioned-color-mode'
-import { useThemeApplicationLog } from '@/features/settings/hooks/use-theme-application-log'
+import { useTransitionedColorMode } from '@/features/settings/hooks/appearance/use-transitioned-color-mode'
+import { useThemeApplicationLog } from '@/features/settings/hooks/appearance/use-theme-application-log'
 import {
   DEFAULT_SETTING_VALUES,
   resolveThemeSettings,
@@ -26,8 +26,8 @@ import {
 import { paletteStylesheet, resolvePalette } from '@workspace/contracts/themes/palette-rendering'
 
 import { useQueries, useQuery } from '@tanstack/react-query'
-import { fontQueryOptions } from '@/lib/fonts/state/queries'
-import { fontsInUse } from '@/lib/fonts/utils/stack'
+import { fontQueryOptions } from '@/lib/appearance/fonts/state/queries'
+import { fontsInUse } from '@/lib/appearance/fonts/utils/stack'
 import {
   DraftPreviewContext,
   type DraftPreview,
@@ -36,20 +36,20 @@ import { BundleContext } from '@/lib/appearance/providers/bundle-context'
 import { PaletteContext } from '@/lib/appearance/providers/palette-context'
 import { applyPaletteStylesheet } from '@/lib/appearance/utils/palette-style'
 
-import { useBundleLibrary } from '@/features/settings/hooks/use-bundle-library'
-import { usePaletteCatalog } from '@/features/settings/hooks/use-palette-catalog'
+import { useBundleLibrary } from '@/features/settings/hooks/appearance/use-bundle-library'
+import { usePaletteCatalog } from '@/features/settings/hooks/appearance/use-palette-catalog'
 import { useSettingsActions } from '@/features/settings/hooks/use-settings-actions'
 import { useSettingsDocument } from '@/lib/settings-owner/hooks/use-settings-document'
 import { useSettingsProjection } from '@/lib/settings-owner/hooks/use-settings-projection'
-import { ThemeContext, type Theme } from '@/features/settings/providers/theme-context'
+import { ThemeContext, type Theme } from '@/features/settings/state/theme-context'
 import {
   FontPreviewContext,
   type FontSettingId,
 } from '@/features/settings/providers/font-preview-context'
 import type { SettingsSubmission } from '@workspace/client-core/settings/intent-store'
 import { applyAppearance, resolveColorTheme } from '@/features/settings/utils/apply-appearance'
-import { writeBootMirror } from '@/lib/settings-boot-mirror'
-import { bootstrapAppearance, initialAppearanceValues } from '@/lib/html-bootstrap'
+import { writeBootMirror } from '@/lib/application/settings-boot-mirror'
+import { bootstrapAppearance, initialAppearanceValues } from '@/lib/application/html-bootstrap'
 
 type FontPreview = { readonly key: FontSettingId; readonly ref: string }
 

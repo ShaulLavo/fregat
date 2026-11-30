@@ -4,13 +4,13 @@ import { Button } from '@workspace/ui/components/button'
 import { InputGroup, InputGroupInput } from '@workspace/ui/components/input-group'
 import { useState, type FormEvent } from 'react'
 
-import { InlineError } from '@/components/inline-error'
+import { InlineError } from '@/components/feedback/inline-error'
 import { PairingSteps } from '@/components/pairing-steps'
-import { clientErrorDescription, toClientError } from '@/lib/client-error-taxonomy'
+import { clientErrorDescription, toClientError } from '@/lib/errors/client-error-taxonomy'
 import { primaryQueryClient } from '@/lib/environments/state/query-clients'
-import { usePairingLinkStore } from '@/lib/pairing/state/link-outcome'
-import { claimPairingMutationOptions } from '@/lib/pairing/utils/api'
-import { deviceKind, deviceLabel } from '@/lib/pairing/utils/device-label'
+import { usePairingLinkStore } from '@/lib/platform/pairing/state/link-outcome'
+import { claimPairingMutationOptions } from '@/lib/platform/pairing/utils/api'
+import { deviceKind, deviceLabel } from '@/lib/platform/pairing/utils/device-label'
 import { normalizePairingCode } from '@/components/utils/pairing-code'
 
 /** Run on the machine, from its release folder: prints a code with no browser at hand. */

@@ -7,13 +7,13 @@ import {
   type FilesystemLocalCapture,
   type SnapshotComparisonRequest,
   type SnapshotComparisonLease,
-} from '@/lib/snapshot-comparison'
+} from '@/lib/comparisons/snapshot-comparison'
 import type { SnapshotComparisonScope } from '@/lib/documents/utils/snapshot-comparison'
-import { isPdfFile } from '@/lib/pdf-viewer/format'
-import { log } from '@/lib/client-logging'
-import { displayPath, parentFilesystemPath } from '@/lib/path-formatters'
-import { clientErrors } from '@/lib/structured-errors'
-import { supportsTextFile } from '@/lib/file-snapshot'
+import { isPdfFile } from '@/lib/content/pdf-format'
+import { log } from '@/lib/client-logging/client-logging'
+import { displayPath, parentFilesystemPath } from '@/lib/documents/utils/path-formatters'
+import { clientErrors } from '@/lib/errors/structured-errors'
+import { supportsTextFile } from '@/lib/files/file-snapshot'
 import {
   conflictId,
   documentKey,
@@ -36,17 +36,17 @@ import type {
 import type {
   LiveEditorDocument,
   UnsyncedLiveEditorDocumentInput,
-} from '@/features/editor/state/document-state'
+} from '@/features/editor/state/document/document-state'
 import { conflictResolutionMutationOptions } from '@/features/workspace/utils/conflict-resolution-mutation'
-import { runMutation } from '@/lib/mutations/run'
+import { runMutation } from '@/lib/requests/mutations/run'
 import {
   moveFileSnapshotQueryData,
   setFileSnapshotQueryData,
-} from '@/lib/file-snapshot-query-cache'
-import { createFileContent, ensureFolderPath, writeFileContent } from '@/lib/file-server'
-import type { FileResult } from '@/lib/file-system-types'
-import { fileSystemKeys } from '@/lib/query-keys'
-import type { Client } from '@/lib/client'
+} from '@/lib/files/file-snapshot-query-cache'
+import { createFileContent, ensureFolderPath, writeFileContent } from '@/lib/files/file-server'
+import type { FileResult } from '@/lib/files/file-system-types'
+import { fileSystemKeys } from '@/lib/requests/query-keys'
+import type { Client } from '@/lib/environments/client'
 import { createMergeConflictDocumentText } from '@singapore-editor/core/editor'
 import type { QueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'

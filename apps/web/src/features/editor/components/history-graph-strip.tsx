@@ -1,5 +1,5 @@
-import { historyStateLabel } from '@/features/editor/utils/history-state-label'
-import { historyLaneColor } from '@/lib/history-lane-colors'
+import { historyStateLabel } from '@/features/editor/utils/document/history-state-label'
+import { historyLaneColor } from '@/lib/comparisons/history-lane-colors'
 import {
   layoutHistoryGraph,
   type EditorHistoryGraph,

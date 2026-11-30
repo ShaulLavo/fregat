@@ -1,8 +1,8 @@
-import { matchesWorkspaceRoot as isPathInWorkspace } from '@/lib/path-formatters'
+import { matchesWorkspaceRoot as isPathInWorkspace } from '@/lib/documents/utils/path-formatters'
 import type { DocumentKey } from '@/lib/documents/utils/types'
 import type { SearchDocument } from '@/features/search/state/document-source'
 import type { OpenBufferSearchDocument } from '@/features/search/utils/providers'
-import { compareFilePaths } from '@/lib/file-path-order'
+import { compareFilePaths } from '@/lib/files/file-path-order'
 
 export function dirtySearchDocuments(
   documents: Readonly<Record<DocumentKey, SearchDocument>>,

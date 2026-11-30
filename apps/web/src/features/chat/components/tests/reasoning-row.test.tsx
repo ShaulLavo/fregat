@@ -1,7 +1,7 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
-import { ReasoningRow } from '@/features/chat/components/reasoning-row'
+import { ReasoningRow } from '@/features/chat/components/activity/reasoning-row'
 import { useChatWorkLogExpansionStore } from '@/features/chat/state/chat-work-log-expansion-store'
 import { TestEditorStateProvider } from '../../../../../test/factories/editor-state-provider'
 import { workLogEntry as entry } from '../../../../../test/factories/work-log'

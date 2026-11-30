@@ -1,10 +1,10 @@
 import { detectTextEncoding } from '@workspace/contracts/text-encoding'
 import { openFileReadSession } from '@workspace/client-core/files/read-session'
 import { mutationOptions, queryOptions } from '@tanstack/react-query'
-import { statPath } from '@/lib/file-server'
+import { statPath } from '@/lib/files/file-server'
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
-import { runMutation } from '@/lib/mutations/run'
+import { runMutation } from '@/lib/requests/mutations/run'
 import { workbenchMutationKeys } from '@/features/workbench/utils/mutation-keys'
 import { pagedFileQueryKeys } from '@/features/workbench/utils/query-keys'
 

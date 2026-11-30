@@ -1,6 +1,6 @@
-import { Desk } from '@/features/workspace/components/desk'
+import { Desk } from '@/app/desk'
 import { DeferredSurfaceView } from '@/app/deferred-chat-mode'
-import type { ShellProps } from '@/lib/shell/utils/props'
+import type { ShellProps } from '@/lib/platform/shell/utils/props'
 
 /** The desktop shell. With no folder open the window titlebar is its only chrome. */
 export function WorkbenchShell({ children, rootPath }: ShellProps) {

@@ -7,8 +7,8 @@ import { rpcClientFixture } from '../../../../../../packages/client-core/test/rp
 import { subscribeWorkspaceReconnect } from '@/features/workspace/state/reconnect-subscription'
 import { startWorkspaceEventStreams } from '@/features/workspace/state/event-streams'
 import { createCuttableEventsClient } from '../../../../test/client'
-import { activeServerOrigin, setActiveServerOrigin } from '@/lib/client'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { activeServerOrigin, setActiveServerOrigin } from '@/lib/environments/client'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import { expect, test } from '../../../../test/fixtures'
 
 const origin = 'http://workspace-reconnect.test'

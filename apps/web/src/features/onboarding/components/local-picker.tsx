@@ -1,4 +1,4 @@
-import { FilePicker } from '@/components/file-picker'
+import { FilePicker } from '@/components/files/file-picker'
 import type { ConfirmedMachine } from '@/lib/environments/utils/machines'
 
 /** Inside the primary server's query client, so the picker asks that server. */

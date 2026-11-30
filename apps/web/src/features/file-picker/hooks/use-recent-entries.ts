@@ -1,6 +1,6 @@
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
-import type { FsEntry, ServerInfo } from '@/lib/file-system-types'
-import { filePickerKeys } from '@/lib/query-keys'
+import type { FsEntry, ServerInfo } from '@/lib/files/file-system-types'
+import { filePickerKeys } from '@/lib/requests/query-keys'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 
 import { fetchRecentEntries } from '@/features/file-picker/utils/data-helpers'

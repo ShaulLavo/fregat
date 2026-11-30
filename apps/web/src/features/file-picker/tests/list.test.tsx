@@ -3,7 +3,7 @@ import { fireEvent, screen } from '@testing-library/react'
 import { expect, test } from '../../../../test/fixtures'
 import { FileList } from '@/features/file-picker/components/list'
 import { FilePickerSessionActionsContext } from '@/features/file-picker/providers/session-actions-context'
-import type { FsEntry } from '@/lib/file-system-types'
+import type { FsEntry } from '@/lib/files/file-system-types'
 import { renderWithProviders } from '../../../../test/render'
 
 const actions = {

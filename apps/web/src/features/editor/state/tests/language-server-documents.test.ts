@@ -4,11 +4,11 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   LanguageServerDocuments,
   type LanguageServerDocumentEntry,
-} from '@/features/editor/state/language-server-documents'
-import { createEditorLanguageServerStatusSource } from '@/features/editor/state/language-server-status-source'
+} from '@/features/editor/state/language/language-server-documents'
+import { createEditorLanguageServerStatusSource } from '@/features/editor/state/language/language-server-status-source'
 import { test } from '../../../../../test/fixtures'
 import { createLanguageServerSocket } from '../../../../../test/factories/language-server-socket'
-import { languageServerWebSocketConstructor } from '@/lib/server-sockets'
+import { languageServerWebSocketConstructor } from '@/lib/environments/server-sockets'
 
 function entry(buffer = createEditorTextBuffer('')): LanguageServerDocumentEntry {
   return {

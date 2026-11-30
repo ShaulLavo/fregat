@@ -3,8 +3,8 @@ import { renderHook } from '@testing-library/react'
 import { beforeEach } from 'vitest'
 import type { RefObject } from 'react'
 
-import { useComposerInbox } from '@/features/chat/hooks/use-composer-inbox'
-import type { ChatInputEditorHandle } from '@/features/chat/utils/input-editor-actions'
+import { useComposerInbox } from '@/features/chat/hooks/composer/use-composer-inbox'
+import type { ChatInputEditorHandle } from '@/features/chat/utils/composer/input-editor-actions'
 import {
   resetChatInputDraftStore,
   useChatInputDraftStore,

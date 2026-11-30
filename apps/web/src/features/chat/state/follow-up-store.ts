@@ -5,7 +5,7 @@ import type {
   createTurnSubmission,
 } from '@workspace/client-core/chat/commands'
 import type { ChatInputDraft, ChatInputDraftTarget } from './chat-input-draft-store'
-import type { ChatInputSubmitPayload } from '../utils/composed-message'
+import type { ChatInputSubmitPayload } from '../utils/composer/composed-message'
 import type { SentReviewComment } from '@workspace/client-core/chat/review-comments'
 
 export type MessageSubmission = ReturnType<

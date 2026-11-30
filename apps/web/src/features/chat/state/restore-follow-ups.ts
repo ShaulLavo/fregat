@@ -1,8 +1,8 @@
 import { MAX_CHAT_ATTACHMENTS, type ScopedSessionRef } from '@workspace/contracts'
 import { useChatInputDraftStore } from './chat-input-draft-store'
 import { useFollowUpStore, type QueuedFollowUp } from './follow-up-store'
-import { chatInputUploadAttachments } from '../utils/input-attachments'
-import { addReviewComment } from '@/lib/review-draft/state/store'
+import { chatInputUploadAttachments } from '../utils/composer/input-attachments'
+import { addReviewComment } from '@/lib/chat-session/review-draft/state/store'
 
 export function restoreFollowUps(ref: ScopedSessionRef, messages: readonly QueuedFollowUp[]) {
   const drafts = useChatInputDraftStore.getState()

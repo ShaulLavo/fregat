@@ -1,5 +1,5 @@
 import { ITEM_POSITIONS, sidebarPanelCommandId } from '@/keymap/types'
-import type { PaneHostKind } from '@/providers/pane-host-context'
+import type { PaneHostKind } from '@/lib/workbench-layout/pane-host-context'
 
 /** The numbered command that shows a rail tab. Only the workbench sidebar has them. */
 export function railTabCommand(kind: PaneHostKind | undefined, index: number) {

@@ -12,7 +12,7 @@ import {
   DialogTitle,
 } from '@workspace/ui/components/dialog'
 import { useAuth } from '@/features/environments/hooks/use-auth'
-import { InlineError } from '@/components/inline-error'
+import { InlineError } from '@/components/feedback/inline-error'
 
 export function AuthForm({ prompt }: { readonly prompt: MachineAuthPrompt }) {
   const id = useId()

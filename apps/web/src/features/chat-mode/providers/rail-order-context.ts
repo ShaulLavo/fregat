@@ -1,6 +1,6 @@
 import { createContext, use } from 'react'
 
-import { requireContext } from '@/lib/require-context'
+import { requireContext } from '@/lib/errors/require-context'
 
 /**
  * Dropping a row is an app-level command — it mints an order key and dispatches

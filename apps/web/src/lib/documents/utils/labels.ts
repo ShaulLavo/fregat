@@ -1,4 +1,4 @@
-import { basename, displayPath } from '@/lib/path-formatters'
+import { basename, displayPath } from '@/lib/documents/utils/path-formatters'
 import { documentSourcePath } from '@/lib/documents/utils/capabilities'
 import { encodedViewTarget, encodedSettingsTab } from '@/lib/documents/utils/codec'
 import type { DocumentRef, GitComparison, TabContent } from '@/lib/documents/utils/types'

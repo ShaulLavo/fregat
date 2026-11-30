@@ -8,7 +8,7 @@ import {
 import {
   createEditorDocumentStore,
   type EditorDocumentStoreApi,
-} from '@/features/editor/state/document-state'
+} from '@/features/editor/state/document/document-state'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
 
 export function historyDocument({

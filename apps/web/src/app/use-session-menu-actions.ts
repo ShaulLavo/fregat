@@ -22,8 +22,8 @@ import {
 } from '@/features/chat/state/transcript-export'
 import { useCompactSession } from '@/features/chat/hooks/use-compact-session'
 import { chatMutationKeys } from '@/features/chat/utils/mutation-keys'
-import { copyTextToClipboard } from '@/lib/clipboard'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { copyTextToClipboard } from '@/lib/platform/clipboard'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import {
   canStopAgentSession,
   type SessionActionsMenuContext,

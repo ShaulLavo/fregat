@@ -1,6 +1,6 @@
 import { createContext, use, type ReactNode } from 'react'
 
-import { requireContext } from '@/lib/require-context'
+import { requireContext } from '@/lib/errors/require-context'
 import type { FileOpenIntentService } from '@/lib/file-open-intent/state/service'
 
 export type FileOpenIntentContextValue = {

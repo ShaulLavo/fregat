@@ -3,7 +3,7 @@ import { scopedProjectKey, scopedSessionKey, type ScopedProjectRef } from '@work
 import { createIntentQueue } from '@workspace/client-core/optimistic/queue'
 import { projectIntents } from '@workspace/client-core/optimistic/projection'
 import type { RailOrderOverrides } from '@workspace/client-core/chat/rail/model'
-import { watchIntentHolds } from '@/lib/optimistic/hold-diagnostics'
+import { watchIntentHolds } from '@/lib/requests/optimistic/hold-diagnostics'
 
 /** One drop the server has not confirmed yet. */
 export type RailPlacement =

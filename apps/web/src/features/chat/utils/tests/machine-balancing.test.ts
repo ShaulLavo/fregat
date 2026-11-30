@@ -2,7 +2,7 @@ import { DEFAULT_SETTING_VALUES } from '@workspace/contracts'
 import { test, expect } from '../../../../../test/fixtures'
 import { hostResources } from '../../../../../test/factories/host-resources'
 import { fixtureEnvironmentId } from '../../../../../test/factories/chat'
-import { chooseDraftMachine, machinePreferenceWeight } from '../machine-balancing'
+import { chooseDraftMachine, machinePreferenceWeight } from '../composer/machine-balancing'
 
 test('balancing defaults to off with normal preferences', () => {
   expect(DEFAULT_SETTING_VALUES['environments.loadBalancing']).toBe(false)

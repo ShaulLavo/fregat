@@ -1,6 +1,6 @@
 import { expect, test } from '../../../../../test/fixtures'
 
-import type { FsEntry } from '@/lib/file-system-types'
+import type { FsEntry } from '@/lib/files/file-system-types'
 import {
   columnFolders,
   deepestPickable,

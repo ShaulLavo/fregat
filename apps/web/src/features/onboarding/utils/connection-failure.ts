@@ -1,4 +1,4 @@
-import { clientErrorDescription } from '@/lib/client-error-taxonomy'
+import { clientErrorDescription } from '@/lib/errors/client-error-taxonomy'
 import type { ConnectedMachine } from '@/state/environment-connections'
 
 const PENDING = new Set(['idle', 'launching', 'connecting', 'reconnecting'])

@@ -2,9 +2,9 @@ import type { MutationOptions, QueryClient } from '@tanstack/react-query'
 
 import type { FilesystemPath } from '@/lib/documents/utils/types'
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
-import { recordRecentEntry } from '@/lib/file-server'
-import { filePickerKeys } from '@/lib/query-keys'
-import { recentFolderKeys } from '@/lib/recent-folders-query'
+import { recordRecentEntry } from '@/lib/files/file-server'
+import { filePickerKeys } from '@/lib/requests/query-keys'
+import { recentFolderKeys } from '@/lib/files/recent-folders-query'
 import { workspaceMutationKeys } from '@/features/workspace/utils/mutation-keys'
 
 export function recordRecentMutationOptions(

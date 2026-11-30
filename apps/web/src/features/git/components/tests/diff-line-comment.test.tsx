@@ -1,4 +1,4 @@
-import { getClient } from '@/lib/client'
+import { getClient } from '@/lib/environments/client'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -12,7 +12,7 @@ import {
   useComposerInboxStore,
 } from '@/features/chat/state/composer-inbox-store'
 import { TestEditorStateProvider as EditorStateProvider } from '../../../../../test/factories/editor-state-provider'
-import { fetchDiff } from '@/lib/git-diff-query'
+import { fetchDiff } from '@/lib/comparisons/git-diff-query'
 import { DiffView } from '@/features/git/components/diff-view'
 import { snapshotComparison } from '../../../../../test/factories/git-diff'
 import { testDiffLanguageHost } from '../../../../../test/factories/diff-language-host'

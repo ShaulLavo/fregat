@@ -4,7 +4,7 @@ import path from 'node:path'
 
 import { FilePreviewPanel } from '@/features/command-palette/components/file-preview-panel'
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import { fetchTree } from '@/lib/file-server'
+import { fetchTree } from '@/lib/files/file-server'
 import { expect, test } from '../../../../test/fixtures'
 import { createTestQueryClient } from '../../../../test/providers'
 import { renderWithProviders } from '../../../../test/render'

@@ -1,6 +1,6 @@
 import type { ChatSession } from '@workspace/client-core/chat/types'
 
-import { carryOnPayload, tryAgainPayload } from '@/features/chat/utils/turn-retry'
+import { carryOnPayload, tryAgainPayload } from '@/features/chat/utils/timeline/turn-retry'
 import { expect, test } from '../../../../../test/fixtures'
 
 const attachment = {

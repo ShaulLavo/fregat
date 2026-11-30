@@ -1,8 +1,8 @@
 import { toast } from 'sonner'
 
-import { clientErrorMetadata } from '@/lib/client-error-context'
-import { reportClientError } from '@/lib/client-error-reporting'
-import { clientErrorDescription, toClientError } from '@/lib/client-error-taxonomy'
+import { clientErrorMetadata } from '@/lib/errors/client-error-context'
+import { reportClientError } from '@/lib/client-logging/client-error-reporting'
+import { clientErrorDescription, toClientError } from '@/lib/errors/client-error-taxonomy'
 
 export function notifySaveError({
   discard,

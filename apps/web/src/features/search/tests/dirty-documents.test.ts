@@ -1,6 +1,6 @@
 import { createEditorBufferSession } from '@singapore-editor/core/document'
 
-import { createEditorDocumentStore } from '@/features/editor/state/document-state'
+import { createEditorDocumentStore } from '@/features/editor/state/document/document-state'
 import {
   dirtySearchDocuments,
   dirtySearchRevisionKey,

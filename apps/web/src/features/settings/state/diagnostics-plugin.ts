@@ -11,7 +11,7 @@ import {
 } from '@singapore-editor/lsp-plugin/diagnostics-presenter'
 
 import { documentKey, settingsJsonDocument } from '@/lib/documents/utils/identity'
-import { textSnapshotEqualsText } from '@/lib/text-snapshot-equality'
+import { textSnapshotEqualsText } from '@/lib/editor-documents/text-snapshot-equality'
 import { settingsEditorDiagnostics } from '@/features/settings/utils/diagnostics'
 import type { SettingsDiagnosticsSource } from '@/features/settings/state/diagnostics-source'
 

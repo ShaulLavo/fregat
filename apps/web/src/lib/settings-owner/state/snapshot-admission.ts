@@ -1,6 +1,6 @@
 import { unstable_batchedUpdates } from 'react-dom'
 import { createSettingsSnapshotAdmission } from '@workspace/client-core/settings/snapshot-admission'
-import { providerQueryKeys } from '@/lib/query-keys'
+import { providerQueryKeys } from '@/lib/requests/query-keys'
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
 import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
 import { importSourcesQueryKey } from '@/lib/settings-owner/utils/query-keys'

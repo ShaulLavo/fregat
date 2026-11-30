@@ -4,7 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createObservedInProcessClient } from '../../../../test/client'
 import { createWorkspaceTextChanges } from '../../../../test/factories/workspace-text-changes'
-import { fetchFile } from '@/lib/file-server'
+import { fetchFile } from '@/lib/files/file-server'
 import { testDocumentKey } from '../../../../test/factories/document-targets'
 import type {
   ParsedWorkspaceEdit,
@@ -29,28 +29,28 @@ import type {
   WorkspaceEditTransitionRequest,
 } from '@workspace/contracts'
 
-import { createEditorDocumentStore } from '@/features/editor/state/document-state'
-import { EditorSaveService } from '@/features/editor/state/save-service'
+import { createEditorDocumentStore } from '@/features/editor/state/document/document-state'
+import { EditorSaveService } from '@/features/editor/state/document/save-service'
 import { SettingsSyncService } from '@/features/settings/state/sync-service'
 import { createTestQueryClient } from '../../../../test/providers'
 import {
   FileSyncService,
   type WorkspaceMutationTransition,
   type WorkspaceMutationTransport,
-} from '@/features/editor/state/file-sync-service'
-import { WorkspaceEditService } from '@/features/editor/state/workspace-edit-service'
+} from '@/features/editor/state/document/file-sync-service'
+import { WorkspaceEditService } from '@/features/editor/state/edit/workspace-edit-service'
 import type {
   WorkspaceEditOperationEventPort,
   WorkspaceEditPathInspection,
   WorkspaceEditServicePhase,
-} from '@/features/editor/state/workspace-edit-types'
+} from '@/features/editor/state/edit/workspace-edit-types'
 import type { WorkspaceEditRoot } from '@/lib/workspace-edits/utils/types'
-import { createClientInvariantError } from '@/lib/structured-errors'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
 import { filesystemResource } from '@/lib/documents/utils/capabilities'
-import { fileSystemKeys } from '@/lib/query-keys'
-import type { TreeModel } from '@/lib/tree-model'
+import { fileSystemKeys } from '@/lib/requests/query-keys'
+import type { TreeModel } from '@/lib/files/tree-model'
 import type { DocumentRef, FilesystemPath } from '@/lib/documents/utils/types'
-import type { FileResult, TreeEntry } from '@/lib/file-system-types'
+import type { FileResult, TreeEntry } from '@/lib/files/file-system-types'
 import { expect, test } from '../../../../test/fixtures'
 
 const ROOT = filesystemPath('/repo')

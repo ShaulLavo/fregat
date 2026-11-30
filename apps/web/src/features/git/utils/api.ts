@@ -6,7 +6,7 @@ import type {
   GitPullRequestReviewResult,
 } from '@workspace/contracts'
 import type { GitStatusResult } from '@workspace/contracts'
-import { clientLogContext } from '@/lib/environments/state/log-context'
+import { clientLogContext } from '@/lib/environments/log-context'
 import type {
   GitBranchRemoteState,
   GitCloneProgressEvent,
@@ -18,11 +18,11 @@ import type {
   GitPullRequestState,
 } from '@workspace/contracts'
 
-import type { Client } from '@/lib/client'
-import { observeClientOperation } from '@/lib/client-logging'
+import type { Client } from '@/lib/environments/client'
+import { observeClientOperation } from '@/lib/client-logging/client-logging'
 import { readGitCommitStream } from '@workspace/client-core/git/commit-stream'
 import { parseEdenSseStream } from '@workspace/client-core/transport/eden'
-import { unwrapEdenResponse } from '@/lib/eden-events'
+import { unwrapEdenResponse } from '@/lib/environments/eden-events'
 import { createClientError } from '@workspace/client-core/errors'
 
 /**

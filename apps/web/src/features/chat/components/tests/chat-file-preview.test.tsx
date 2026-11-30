@@ -1,12 +1,12 @@
 import { filePreviewMutationKeys } from '@/lib/file-preview/utils/mutation-keys'
 import { attachmentPreviewMutationOptions } from '@/lib/file-preview/utils/source'
-import { runMutation } from '@/lib/mutations/run'
+import { runMutation } from '@/lib/requests/mutations/run'
 import { createAddressTestRuntime } from '../../../../../test/factories/address-runtime'
 import { chatMutationKeys } from '../../utils/mutation-keys'
 import { attachmentUploadTicketSchema } from '@workspace/contracts'
 import { directInProcessFetcher } from '../../../../../test/client'
 import { originForQueryClient } from '@/lib/environments/state/query-clients'
-import { serverEndpoint } from '@/lib/client'
+import { serverEndpoint } from '@/lib/environments/client'
 import { http, HttpResponse } from 'msw'
 import { server as transport } from '../../../../../test/msw/server'
 import { TEST_ENVIRONMENT_ID } from '../../../../../test/factories/chat'
@@ -14,13 +14,16 @@ import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { chatAttachmentSchema } from '@workspace/contracts'
 import * as v from 'valibot'
-import { ChatFilePreview } from '../chat-file-preview'
+import { ChatFilePreview } from '../attachments/chat-file-preview'
 import {
   attachmentFileUrl,
   attachmentTextOptions,
   canPreviewAttachmentText,
-} from '../../utils/attachment-file'
-import { chatAttachmentImages, unrenderableChatAttachments } from '../../utils/attachment-image'
+} from '../../utils/composer/attachment-file'
+import {
+  chatAttachmentImages,
+  unrenderableChatAttachments,
+} from '../../utils/composer/attachment-image'
 import { expect, test } from '../../../../../test/fixtures'
 import { createTestQueryClient } from '../../../../../test/providers'
 import { renderWithProviders } from '../../../../../test/render'

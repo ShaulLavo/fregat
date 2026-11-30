@@ -4,10 +4,10 @@ import { useState } from 'react'
 import { afterEach, expect, test } from 'vitest'
 import { commands } from 'vitest/browser'
 
-import { FilePicker } from '@/components/file-picker'
+import { FilePicker } from '@/components/files/file-picker'
 import { filePickerDialogQueryOptions } from '@/features/file-picker/utils/dialog-query'
-import { activeServerOrigin } from '@/lib/client'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { activeServerOrigin } from '@/lib/environments/client'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import {
   holdDeferredDialog,
   loadDeferredDialogs,

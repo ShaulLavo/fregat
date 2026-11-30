@@ -7,7 +7,7 @@ import {
   editorTabMenu,
   type EditorTabMenuContext,
 } from '@/features/workbench/utils/editor-tab-menu'
-import { iconForEntry } from '@/lib/file-icons'
+import { iconForEntry } from '@/lib/files/file-icons'
 import { expect, test } from '../../../../../test/fixtures'
 
 test('the tab menu offers the close family, then the copy pair', () => {

@@ -1,5 +1,5 @@
 import { GhosttyRuntime } from 'ghostty-webgpu'
-import { resourceQueryClient } from '@/lib/resources/state/query-client'
+import { resourceQueryClient } from '@/lib/requests/resources/state/query-client'
 import { terminalQueryKeys } from '@/features/terminal/utils/query-keys'
 
 export function initializeGhostty() {

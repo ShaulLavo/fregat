@@ -8,18 +8,18 @@ import type { DocumentKey, SettingsDocumentRef } from '@/lib/documents/utils/typ
 import type { QueryClient } from '@tanstack/react-query'
 
 import type { LiveEditorDocument } from '@/lib/editor-documents/types'
-import { clientInstanceId } from '@/lib/instance-id'
-import { runMutation } from '@/lib/mutations/run'
+import { clientInstanceId } from '@/lib/environments/instance-id'
+import { runMutation } from '@/lib/requests/mutations/run'
 import {
   SETTINGS_RAW_SAVE_SCOPE,
   settingsMutationKeys,
 } from '@/features/settings/utils/mutation-keys'
-import { createClientInvariantError } from '@/lib/structured-errors'
-import type { Client } from '@/lib/client'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
+import type { Client } from '@/lib/environments/client'
 import { clientForQueryClient, originForQueryClient } from '@/lib/environments/state/query-clients'
 import { assertEnvironmentWritable } from '@/lib/environments/state/availability'
-import { clientLogContext } from '@/lib/environments/state/log-context'
-import { observeClientOperation } from '@/lib/client-logging'
+import { clientLogContext } from '@/lib/environments/log-context'
+import { observeClientOperation } from '@/lib/client-logging/client-logging'
 
 import { saveSettingsText } from '@/features/settings/utils/api'
 import { settingsKeys } from '@workspace/client-core/settings/query-keys'

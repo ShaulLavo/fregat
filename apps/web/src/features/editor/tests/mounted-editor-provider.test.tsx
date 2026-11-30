@@ -5,7 +5,7 @@ import { vi } from 'vitest'
 
 import { useMountedEditorRegistry } from '@/features/editor/hooks/use-mounted-editor-registry'
 import { MountedEditorProvider } from '@/features/editor/providers/mounted-editor-provider'
-import { MountedEditorRegistry } from '@/features/editor/state/mounted-editor-registry'
+import { MountedEditorRegistry } from '@/features/editor/state/document/mounted-editor-registry'
 
 import { expect, test } from '../../../../test/fixtures'
 

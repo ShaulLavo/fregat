@@ -6,20 +6,20 @@ import * as v from 'valibot'
 import { appUsageCollector } from 'server/testing'
 
 import { expect, test } from '../../../../test/fixtures'
-import { useProviderUsage } from '@/features/chat/hooks/use-provider-usage'
+import { useProviderUsage } from '@/features/chat/hooks/providers/use-provider-usage'
 import { accountUsageFixture } from '../../../../test/factories/account-usage'
 import { UsageObservationFixtureAdapter } from '../../../../test/factories/usage'
 import { renderHookWithProviders, renderWithProviders } from '../../../../test/render'
-import { TranscriptCoverage } from '@/features/settings/components/transcript-coverage'
-import { usageSourceLabel } from '@/features/settings/utils/usage-source-label'
+import { TranscriptCoverage } from '@/features/settings/components/providers/transcript-coverage'
+import { usageSourceLabel } from '@/features/settings/utils/accounts/usage-source-label'
 import { ProviderAccountUsageDetails } from '@/components/provider-account-usage-details'
-import { composerUsageReadout } from '@/features/chat/utils/usage-meter'
+import { composerUsageReadout } from '@/features/chat/utils/providers/usage-meter'
 import {
   accountsUsageFor,
   observedUsageLabel,
   usageAccountLabel,
   usageWindowState,
-} from '@/lib/provider-usage'
+} from '@/lib/chat-session/provider-usage'
 
 const instance = v.parse(providerInstanceIdSchema, 'usage-group-fixture')
 const now = Date.parse('2026-10-03T12:00:00.000Z')

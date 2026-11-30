@@ -6,7 +6,7 @@ import {
   shortcutFilterMatches,
   shortcutListWith,
   shortcutRows,
-} from '@/features/settings/utils/shortcut-rows'
+} from '@/features/settings/utils/keybindings/shortcut-rows'
 
 const defaults: readonly PlatformKeyBinding[] = [
   {

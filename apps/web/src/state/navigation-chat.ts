@@ -27,7 +27,7 @@ import {
 } from '@/lib/chat-session/state/chat-projection-store'
 import { confirmedEnvironmentId, confirmedEnvironmentOrigin } from '@/lib/environments/state/domain'
 import { clientForQueryClient, queryClientFor } from '@/lib/environments/state/query-clients'
-import { createClientInvariantError } from '@/lib/structured-errors'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
 import type { ApplicationRuntime } from '@/state/application-runtime'
 import type { createNavigationCoordinator } from '@/state/navigation-coordinator'
 import { registeredWorkspaceAddress, workspaceAddressFor } from '@/state/navigation-workspace'

@@ -17,7 +17,7 @@ import { createBenchmarkError } from './structured-errors.mjs'
 import { installedDependencyFingerprint } from './installed-packages.mjs'
 import { workspaceSliceStorageKey } from '../src/features/workspace/utils/cache-keys.ts'
 import { environmentStorageKey } from '../src/lib/environments/state/scoped-storage.ts'
-import { workspaceCacheStorageKey } from '../src/lib/workspace-cache-keys.ts'
+import { workspaceCacheStorageKey } from '../src/lib/files/workspace-cache-keys.ts'
 
 const defaultAppUrl = 'http://localhost:5173/'
 const defaultServerUrl = process.env.VITE_SERVER_URL ?? 'http://localhost:3001'

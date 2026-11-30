@@ -6,9 +6,9 @@ import { afterEach, expect, test } from 'vitest'
 
 import { settingsSnapshot } from '../../../../test/factories/settings'
 import { AppProviders, createTestQueryClient, seedHtmlTheme } from '../../../../test/providers'
-import { useTheme } from '@/features/settings/hooks/use-theme'
-import { getClient, activeServerOrigin, setClient, type Client } from '@/lib/client'
-import { clientInstanceId, instanceHeaderName } from '@/lib/instance-id'
+import { useTheme } from '@/features/settings/hooks/appearance/use-theme'
+import { getClient, activeServerOrigin, setClient, type Client } from '@/lib/environments/client'
+import { clientInstanceId, instanceHeaderName } from '@/lib/environments/instance-id'
 import {
   resetSettingsIntentStore,
   type SettingsSubmission,

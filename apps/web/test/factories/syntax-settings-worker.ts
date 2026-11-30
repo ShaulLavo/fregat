@@ -1,5 +1,5 @@
 import { onTestFinished } from 'vitest'
-import { createClientInvariantError } from '@/lib/structured-errors'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
 
 type SyntaxWorkerRequestType = 'edit' | 'highlightEdit'
 type NativeRequest = {

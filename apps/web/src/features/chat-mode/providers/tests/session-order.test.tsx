@@ -1,6 +1,6 @@
 import { useSessions } from '@/features/command-palette/hooks/use-sessions'
 import { readSettings } from '@workspace/client-core/settings/read'
-import { writeBootMirror } from '@/lib/settings-boot-mirror'
+import { writeBootMirror } from '@/lib/application/settings-boot-mirror'
 import { ChatTransportContext } from '@/lib/chat-session/providers/transport-context'
 import { useContext } from 'react'
 import { screen, waitFor } from '@testing-library/react'

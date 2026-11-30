@@ -2,12 +2,12 @@ import type { TabContent, TabId } from '@/lib/documents/utils/types'
 import { useIsFetching, useQuery, type QueryKey } from '@tanstack/react-query'
 
 import { diffDocumentQueryKey } from '@/features/git/utils/diff-document-query'
-import { queryHasNoData } from '@/lib/query-state'
-import { fileSystemKeys } from '@/lib/query-keys'
+import { queryHasNoData } from '@/lib/requests/query-state'
+import { fileSystemKeys } from '@/lib/requests/query-keys'
 import { fileDocumentKey, filesystemPath } from '@/lib/documents/utils/identity'
-import { fileSnapshotQueryOptions } from '@/lib/file-snapshot-query-cache'
-import { isPdfFile } from '@/lib/pdf-viewer/format'
-import { useEditorDocumentState } from '@/features/editor/state/document-state'
+import { fileSnapshotQueryOptions } from '@/lib/files/file-snapshot-query-cache'
+import { isPdfFile } from '@/lib/content/pdf-format'
+import { useEditorDocumentState } from '@/features/editor/state/document/document-state'
 
 const DISABLED_EDITOR_INPUT_QUERY = ['editor-input', 'disabled'] as const
 

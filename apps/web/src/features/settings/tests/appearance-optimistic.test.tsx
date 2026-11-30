@@ -4,13 +4,13 @@ import type { ReactNode } from 'react'
 import { expect, test } from '../../../../test/fixtures'
 import { settingsSnapshot } from '../../../../test/factories/settings'
 import { AppProviders, createTestQueryClient, seedHtmlTheme } from '../../../../test/providers'
-import { useTheme } from '@/features/settings/hooks/use-theme'
+import { useTheme } from '@/features/settings/hooks/appearance/use-theme'
 import {
   resetSettingsIntentStore,
   type SettingsSubmission,
 } from '@workspace/client-core/settings/intent-store'
 import { resetSettingsSnapshotAdmission } from '@/lib/settings-owner/state/snapshot-admission'
-import { readSettingsMirror } from '@/lib/settings-boot-mirror'
+import { readSettingsMirror } from '@/lib/application/settings-boot-mirror'
 import { dismissSaveError } from '@/features/settings/utils/notify-save-error'
 import { settingsKeys } from '@workspace/client-core/settings/query-keys'
 

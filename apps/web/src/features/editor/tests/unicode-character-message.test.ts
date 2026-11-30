@@ -1,5 +1,5 @@
 import { test, expect } from '../../../../test/fixtures'
-import { unicodeCharacterMessage } from '@/features/editor/utils/unicode-character-message'
+import { unicodeCharacterMessage } from '@/features/editor/utils/language/unicode-character-message'
 
 test('explains an en dash using the actual ASCII comparison', () => {
   expect(unicodeCharacterMessage(0x2013, 'ambiguous')).toContain('`U+002D` `-`')

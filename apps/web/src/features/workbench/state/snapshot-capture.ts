@@ -1,13 +1,13 @@
 import type { DocumentKey, FilesystemPath } from '@/lib/documents/utils/types'
 import type { EditorTextBuffer } from '@singapore-editor/core/document'
 
-import { clientLogEnabled, log } from '@/lib/client-logging'
+import { clientLogEnabled, log } from '@/lib/client-logging/client-logging'
 import type { ScopedStorage } from '@/lib/environments/state/scoped-storage'
 import {
   removeEditorVisibleSnapshotCacheForPath,
   writeEditorVisibleSnapshotCache,
   type SnapshotCaptureSource,
-} from '@/lib/editor-visible-snapshot-cache'
+} from '@/lib/editor-documents/editor-visible-snapshot-cache'
 
 export type SnapshotCaptureIdentity = {
   readonly active: boolean

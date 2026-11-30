@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 
 import { useNavigation } from '@/hooks/use-navigation'
 import type { ConfirmedMachine } from '@/lib/environments/utils/machines'
-import { recentFolderKeys } from '@/lib/recent-folders-query'
+import { recentFolderKeys } from '@/lib/files/recent-folders-query'
 import { onboardingMutationKeys } from '@/features/onboarding/utils/mutation-keys'
 import { projectUnavailableError } from '@/features/onboarding/utils/structured-errors'
 import type { OpenMachineProject } from '@/lib/navigation/project'

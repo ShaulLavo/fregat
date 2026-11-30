@@ -2,7 +2,7 @@ import { settingControl } from '@workspace/contracts/settings/control'
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { registerTestWorkspaceAddress } from '../../../../test/factories/workspace-address'
-import { ensureFolderPath } from '@/lib/file-server'
+import { ensureFolderPath } from '@/lib/files/file-server'
 import { selectSettingsSearch } from '@/features/settings/state/search-store'
 import { selectSettingsCategory } from '@/features/settings/state/category-store'
 import {
@@ -16,7 +16,7 @@ import type { SettingId } from '@workspace/contracts'
 import userEvent from '@testing-library/user-event'
 import { createEditorTextBuffer, createEditorViewSession } from '@singapore-editor/core/document'
 
-import { getClient } from '@/lib/client'
+import { getClient } from '@/lib/environments/client'
 
 import { renderWithProviders } from '../../../../test/render'
 import { expect, test } from '../../../../test/fixtures'

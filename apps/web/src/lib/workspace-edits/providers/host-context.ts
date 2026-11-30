@@ -1,4 +1,4 @@
-import { requireContext } from '@/lib/require-context'
+import { requireContext } from '@/lib/errors/require-context'
 import type { WorkspaceEditRoot } from '@/lib/workspace-edits/utils/types'
 import { LanguageServerDocumentSyncController } from '@singapore-editor/lsp-plugin/document-sync-controller'
 import type { ApplyWorkspaceEditResult, OnApplyWorkspaceEdit } from '@singapore-editor/lsp-plugin'

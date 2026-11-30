@@ -7,7 +7,7 @@ import { useStore } from 'zustand'
 
 import { useApplicationRuntime } from '@/hooks/use-application-runtime'
 import { useSettingValue } from '@/hooks/use-setting-value'
-import { serverEndpoint } from '@/lib/client'
+import { serverEndpoint } from '@/lib/environments/client'
 import { originForQueryClient } from '@/lib/environments/state/query-clients'
 import { FileOpenIntentContext } from '@/lib/file-open-intent/providers/context'
 import { FileThumbnail } from '@/lib/file-preview/components/file-thumbnail'

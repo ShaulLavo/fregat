@@ -1,5 +1,5 @@
 import type { FilesystemPath } from '@/lib/documents/utils/types'
-import type { PdfSource } from '@/lib/pdf-viewer/source'
+import type { PdfSource } from '@/lib/content/pdf-viewer/source'
 import { PdfFile } from '@/components/pdf-viewer/file'
 import { PdfViewer } from '@/components/pdf-viewer/viewer'
 

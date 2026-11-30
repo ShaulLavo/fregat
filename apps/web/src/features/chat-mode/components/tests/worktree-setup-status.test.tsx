@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react'
-import { WorktreeSetupStatus } from '@/features/chat-mode/components/worktree-setup-status'
+import { WorktreeSetupStatus } from '@/features/chat-mode/components/lifecycle/worktree-setup-status'
 import { chatWorktree } from '../../../../../test/factories/chat'
 import { expect, test } from '../../../../../test/fixtures'
 

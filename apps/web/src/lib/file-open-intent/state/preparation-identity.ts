@@ -3,7 +3,7 @@ import type { EditorPreparedTagValue, EditorScrollPosition } from '@singapore-ed
 
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
-import type { FileSnapshot } from '@/lib/file-snapshot'
+import type { FileSnapshot } from '@/lib/files/file-snapshot'
 import type {
   FileOpenIntentEnvironmentIdentity,
   FileOpenIntentPreparationStage,

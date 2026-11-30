@@ -28,7 +28,7 @@ import {
   type ThemeVariantPatch,
 } from '@workspace/contracts'
 import { mutationOptions, type QueryClient } from '@tanstack/react-query'
-import { runMutation } from '@/lib/mutations/run'
+import { runMutation } from '@/lib/requests/mutations/run'
 import { useSettingsOwner } from '@/lib/settings-owner/hooks/use-settings-owner'
 
 import {
@@ -69,11 +69,11 @@ import {
   admitSettingsMutationResult,
   refreshConfirmedSettings,
 } from '@/lib/settings-owner/state/snapshot-admission'
-import { annotateClientError, clientErrorMetadata } from '@/lib/client-error-context'
-import { log } from '@/lib/client-logging'
-import { clientInstanceId } from '@/lib/instance-id'
-import { createClientInvariantError } from '@/lib/structured-errors'
-import type { Client } from '@/lib/client'
+import { annotateClientError, clientErrorMetadata } from '@/lib/errors/client-error-context'
+import { log } from '@/lib/client-logging/client-logging'
+import { clientInstanceId } from '@/lib/environments/instance-id'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
+import type { Client } from '@/lib/environments/client'
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
 
 import { withMovedModel } from '@/features/settings/utils/patch'

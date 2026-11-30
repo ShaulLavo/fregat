@@ -1,9 +1,9 @@
 import type { WatchServerMessage } from '@workspace/contracts'
 import { isObject } from '@workspace/utils/objects'
-import type { Client } from '@/lib/client'
+import type { Client } from '@/lib/environments/client'
 import { streamWorkspaceEvents } from '@/features/workspace/state/event-stream'
-import { log } from '@/lib/client-logging'
-import { clientErrors } from '@/lib/structured-errors'
+import { log } from '@/lib/client-logging/client-logging'
+import { clientErrors } from '@/lib/errors/structured-errors'
 
 type FileStream = {
   readonly controller: AbortController

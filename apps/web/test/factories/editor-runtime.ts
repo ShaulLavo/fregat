@@ -4,9 +4,9 @@ import type { QueryClient } from '@tanstack/react-query'
 import { addressedWorkspaceCache } from '@/features/address/utils/cache'
 import { parseAddress } from '@workspace/client-core/address/grammar'
 import { createWorkspaceEditorRuntime } from '@/state/workspace-editor-runtime'
-import { readSettingsMirror } from '@/lib/settings-boot-mirror'
+import { readSettingsMirror } from '@/lib/application/settings-boot-mirror'
 import { readWorkspaceCache, type CachedWorkspaceState } from '@/features/workspace/state/cache'
-import { activeServerOrigin, getClient } from '@/lib/client'
+import { activeServerOrigin, getClient } from '@/lib/environments/client'
 import { registerEnvironmentQueryClient } from '@/lib/environments/state/query-clients'
 
 export function createTestEditorRuntime(

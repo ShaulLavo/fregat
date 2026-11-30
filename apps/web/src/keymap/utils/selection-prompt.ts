@@ -1,4 +1,4 @@
-import { markdownFence } from '@/lib/markdown-fence'
+import { markdownFence } from '@/lib/content/markdown-fence'
 
 export type SelectedLines = {
   /** One-based, inclusive. */

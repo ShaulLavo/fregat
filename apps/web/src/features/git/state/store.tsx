@@ -1,6 +1,6 @@
 import { createStore, type StoreApi } from 'zustand/vanilla'
 
-import { createStoreContext } from '@/lib/store-context'
+import { createStoreContext } from '@/lib/utils/store-context'
 import type { DiscardRequest } from '@/features/git/utils/types'
 
 type PendingMessageFile = {

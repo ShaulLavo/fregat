@@ -11,12 +11,12 @@ import {
 import { checkpointRefForSessionTurn, orchestrationForApp, runGit } from 'server/testing'
 import * as v from 'valibot'
 
-import { TurnFiles } from '@/features/chat-mode/components/turn-files'
+import { TurnFiles } from '@/features/chat-mode/components/stage/turn-files'
 import { expect, test } from '../../../../../test/fixtures'
 import { createRailHarness } from '../../../../../test/factories/rail-harness'
 import { createObservedInProcessClient } from '../../../../../test/client'
 import { registerEnvironmentQueryClient } from '@/lib/environments/state/query-clients'
-import { activeServerOrigin } from '@/lib/client'
+import { activeServerOrigin } from '@/lib/environments/client'
 import { createTestQueryClient } from '../../../../../test/providers'
 import { renderWithProviders } from '../../../../../test/render'
 

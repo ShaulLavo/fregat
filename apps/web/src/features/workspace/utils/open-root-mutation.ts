@@ -2,7 +2,7 @@ import type { MutationOptions } from '@tanstack/react-query'
 
 import type { FilesystemPath } from '@/lib/documents/utils/types'
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
-import { openWorkspaceRootPath } from '@/lib/file-server'
+import { openWorkspaceRootPath } from '@/lib/files/file-server'
 import { workspaceMutationKeys } from '@/features/workspace/utils/mutation-keys'
 
 export type OpenWorkspaceRootVariables = {

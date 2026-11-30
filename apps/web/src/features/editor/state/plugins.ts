@@ -23,9 +23,9 @@ import { createHighlightingPlugin } from '@singapore-editor/highlighting'
 import {
   EDITOR_PALETTE_SOURCE,
   EDITOR_THEME_SOURCE,
-} from '@/features/editor/state/syntax-highlighting'
-import { highlightingService } from '@/lib/highlighting/state/service'
-import { log } from '@/lib/client-logging'
+} from '@/features/editor/state/language/syntax-highlighting'
+import { highlightingService } from '@/lib/content/highlighting/state/service'
+import { log } from '@/lib/client-logging/client-logging'
 import { editorPerformanceFeatureDisabled } from '@/features/editor/state/performance-trace'
 import {
   createFileTransitionPlugin,

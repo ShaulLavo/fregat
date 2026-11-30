@@ -2,16 +2,16 @@ import { ChatComposerModesProvider } from '../../providers/composer-modes-provid
 import { unsupportedChatTransport } from '../../../../../test/factories/chat-transport'
 import { act, fireEvent, waitFor } from '@testing-library/react'
 import { beforeEach, vi } from 'vitest'
-import { ChatInput } from '../chat-input'
-import { ChatProviderSignInProvider } from '@/features/chat/components/provider-sign-in-provider'
+import { ChatInput } from '../composer/chat-input'
+import { ChatProviderSignInProvider } from '@/features/chat/components/providers/provider-sign-in-provider'
 import {
   resetChatInputDraftStore,
   useChatInputDraftStore,
 } from '../../state/chat-input-draft-store'
 import { initializePromptStashStore } from '../../state/prompt-stash-store'
 import { environmentScopedStorage } from '@/lib/environments/state/scoped-storage'
-import { providerListQueryOptions } from '@/lib/provider-query'
-import type { ChatInputSubmitResult } from '../../utils/composed-message'
+import { providerListQueryOptions } from '@/lib/chat-session/provider-query'
+import type { ChatInputSubmitResult } from '../../utils/composer/composed-message'
 import { stubEditorViewport } from '../../../../../test/env/editor-viewport'
 import { expect, test } from '../../../../../test/fixtures'
 import { createTestQueryClient } from '../../../../../test/providers'

@@ -26,7 +26,7 @@ import {
 import { afterEach, beforeEach, describe, vi } from 'vitest'
 import { expect, test as it } from '../../../../../test/fixtures'
 
-import type { WorkspaceRootFolder } from '@/lib/file-system-types'
+import type { WorkspaceRootFolder } from '@/lib/files/file-system-types'
 import {
   createDefaultWorkbenchPanels,
   openEditorContentInWorkbenchPanels,
@@ -46,20 +46,20 @@ import {
   writeWorkspaceSliceCache,
 } from '@/features/workspace/state/cache'
 import { emptyWorkspaceSlice, type CachedWorkspaceSlice } from '@/lib/workbench-layout/workspace'
-import type { CachedSearchBufferState } from '@/lib/workspace-search-cache'
-import { WORKSPACE_CACHE_STORAGE_KEYS } from '@/lib/workspace-cache-keys'
+import type { CachedSearchBufferState } from '@/lib/files/workspace-search-cache'
+import { WORKSPACE_CACHE_STORAGE_KEYS } from '@/lib/files/workspace-cache-keys'
 import {
   searchBufferStorageKey,
   workspaceSliceStorageKey,
 } from '@/features/workspace/utils/cache-keys'
 import { createDefaultChatModePanels } from '@/features/chat-mode/utils/panels'
 import { createDefaultWorkbenchLayout } from '@/lib/workbench-layout/layout'
-import { DEFAULT_WORKSPACE_UI_MODE } from '@/lib/ui-mode'
+import { DEFAULT_WORKSPACE_UI_MODE } from '@/lib/application/ui-mode'
 import {
   EDITOR_VISIBLE_SNAPSHOT_CACHE_STORAGE_KEY,
   writeEditorVisibleSnapshotCache,
   type CachedEditorVisibleSnapshot,
-} from '@/lib/editor-visible-snapshot-cache'
+} from '@/lib/editor-documents/editor-visible-snapshot-cache'
 
 const STORE = new Map<string, string>()
 

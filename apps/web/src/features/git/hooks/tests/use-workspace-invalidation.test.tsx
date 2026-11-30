@@ -3,7 +3,7 @@ import { renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 
-import { fileSystemKeys, gitKeys } from '@/lib/query-keys'
+import { fileSystemKeys, gitKeys } from '@/lib/requests/query-keys'
 import { useWorkspaceInvalidation } from '../use-workspace-invalidation'
 
 // Real QueryClient + real provider — the only stand-in is the spy used to count

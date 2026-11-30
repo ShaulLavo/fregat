@@ -6,7 +6,7 @@ import {
 } from '../../../../../test/factories/chat'
 import { advanceBackgroundDraft } from '../advance-background-draft'
 import { useChatInputDraftStore } from '../chat-input-draft-store'
-import type { DraftIdentity } from '../../utils/draft-storage'
+import type { DraftIdentity } from '../../utils/drafts/draft-storage'
 
 const target = {
   environmentId: TEST_ENVIRONMENT_ID,

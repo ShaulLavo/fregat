@@ -14,12 +14,12 @@ import {
   useChatInputDraftStore,
 } from '../chat-input-draft-store'
 import { transferStash } from '../stash-transfer'
-import { readPersistedChatInputDrafts } from '../../utils/draft-storage'
+import { readPersistedChatInputDrafts } from '../../utils/drafts/draft-storage'
 import {
   addReviewComment,
   resetReviewDraftStore,
   useReviewDraftStore,
-} from '@/lib/review-draft/state/store'
+} from '@/lib/chat-session/review-draft/state/store'
 
 const target = {
   environmentId: testScopedStorage.environmentId,

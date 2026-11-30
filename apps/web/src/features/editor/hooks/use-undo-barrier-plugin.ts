@@ -1,7 +1,10 @@
 import { useMemo } from 'react'
-import { useEditorDocumentStoreApi } from '@/features/editor/state/document-state'
-import { useOptionalWorkspaceEditService } from '@/features/editor/state/workspace-edit-context'
-import { createUndoBarrierPlugin, notifyUndoBarrier } from '@/features/editor/state/undo-barrier'
+import { useEditorDocumentStoreApi } from '@/features/editor/state/document/document-state'
+import { useOptionalWorkspaceEditService } from '@/features/editor/state/edit/workspace-edit-context'
+import {
+  createUndoBarrierPlugin,
+  notifyUndoBarrier,
+} from '@/features/editor/state/edit/undo-barrier'
 import type { DocumentKey } from '@/lib/documents/utils/types'
 
 export function useUndoBarrierPlugin(key: DocumentKey) {

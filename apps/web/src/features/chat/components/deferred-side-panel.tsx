@@ -2,10 +2,10 @@ import { useQuery } from '@tanstack/react-query'
 import type { ComponentProps } from 'react'
 import { Spinner } from '@workspace/ui/components/spinner'
 import { RenderErrorBoundary } from '@workspace/ui/patterns/render-error-boundary'
-import { ModuleLoadError } from '@/components/module-load-error'
+import { ModuleLoadError } from '@/components/feedback/module-load-error'
 import type { ChatSidePanel } from '@/features/chat/components/chat-side-panel'
 import { sidePanelModuleQueryOptions } from '@/features/chat/components/side-panel-module'
-import { resourceQueryClient } from '@/lib/resources/state/query-client'
+import { resourceQueryClient } from '@/lib/requests/resources/state/query-client'
 
 export function DeferredSidePanel(props: ComponentProps<typeof ChatSidePanel>) {
   const query = useQuery(sidePanelModuleQueryOptions(), resourceQueryClient)

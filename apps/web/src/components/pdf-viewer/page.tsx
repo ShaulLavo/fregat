@@ -1,8 +1,8 @@
-import type * as Engine from '@/lib/pdf-viewer/engine'
-import type { PdfMatch, PdfPageText } from '@/lib/pdf-viewer/search'
+import type * as Engine from '@/lib/content/pdf-viewer/engine'
+import type { PdfMatch, PdfPageText } from '@/lib/content/pdf-viewer/search'
 import { usePdfPage } from '@/hooks/use-pdf-page'
 import { EmptyState } from '@workspace/ui/components/empty-state'
-import { errorMessage } from '@/lib/error-message'
+import { errorMessage } from '@/lib/errors/error-message'
 
 export function PdfPage({
   engine,

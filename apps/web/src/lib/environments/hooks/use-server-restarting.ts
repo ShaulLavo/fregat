@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { originForQueryClient } from '@/lib/environments/state/query-clients'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 
 /** This environment's server accepted a Restart and has not come back yet: offline is expected. */
 export function useServerRestarting() {

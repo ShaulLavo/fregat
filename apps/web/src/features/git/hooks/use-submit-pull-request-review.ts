@@ -4,7 +4,7 @@ import { clientForQueryClient } from '@/lib/environments/state/query-clients'
 import { submitPullRequestReview } from '@/features/git/utils/api'
 import { mutationKeys } from '@/features/git/utils/mutation-keys'
 import { pullRequestDiscussionKeys } from '@/features/git/utils/query-keys'
-import { gitKeys } from '@/lib/query-keys'
+import { gitKeys } from '@/lib/requests/query-keys'
 
 export function useSubmitPullRequestReview(rootPath: string, number: number) {
   return useMutation({

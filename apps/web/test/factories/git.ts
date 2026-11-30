@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import type { GitRunOptions, GitRunResult } from 'server/testing'
-import { createClientInvariantError } from '@/lib/structured-errors'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
 
 /** Synchronous twin of `runGit` in `server/testing`; importing its types only keeps the server graph unloaded. */
 export function runGit(

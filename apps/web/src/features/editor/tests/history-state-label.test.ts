@@ -1,13 +1,13 @@
 import { createEditorBufferSession, createEditorTextBuffer } from '@singapore-editor/core/document'
 import { describe, expect, it } from 'vitest'
 
-import { adjacentHistoryState } from '@/features/editor/utils/history-navigation'
+import { adjacentHistoryState } from '@/features/editor/utils/document/history-navigation'
 import {
   historyStateExcerpt,
   historyStateLabel,
   historyStateSummary,
   relativeTimeLabel,
-} from '@/features/editor/utils/history-state-label'
+} from '@/features/editor/utils/document/history-state-label'
 
 function typedBuffer() {
   const buffer = createEditorTextBuffer('', { now: () => 60_000 })

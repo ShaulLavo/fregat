@@ -2,7 +2,7 @@ import type { FileTreeGitState, GitStatusCode } from '@shaulavo/workbench/core'
 import { ancestorsOf } from '@shaulavo/workbench/tree/model'
 
 import type { TreeGitStatusEntry } from '@/features/git/utils/status-entries-for-tree'
-import { canonicalTreePath } from '@/lib/path-formatters'
+import { canonicalTreePath } from '@/lib/documents/utils/path-formatters'
 
 export function fileTreeGitState(entries: readonly TreeGitStatusEntry[]): FileTreeGitState {
   const statusByPath = new Map<string, GitStatusCode>()

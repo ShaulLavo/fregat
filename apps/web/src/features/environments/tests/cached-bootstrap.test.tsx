@@ -14,16 +14,20 @@ import {
   useChatProjectionStore,
 } from '@/lib/chat-session/state/chat-projection-store'
 import { recordEnvironmentCacheBinding } from '@/lib/environments/state/binding-cache'
-import { primaryServerOrigin, activeServerOrigin, setActiveServerOrigin } from '@/lib/client'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import {
+  primaryServerOrigin,
+  activeServerOrigin,
+  setActiveServerOrigin,
+} from '@/lib/environments/client'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import { assertEnvironmentWritable } from '@/lib/environments/state/availability'
 import { environmentScopedStorage } from '@/lib/environments/state/scoped-storage'
 import { primaryQueryClient } from '@/lib/environments/state/query-clients'
 import { transportFor, closeChatTransports } from '@/lib/chat-session/state/active-transports'
-import { writeBootMirror } from '@/lib/settings-boot-mirror'
+import { writeBootMirror } from '@/lib/application/settings-boot-mirror'
 import { createBootRuntime } from '@/state/bootstrap-runtime'
 import { createBootstrap } from '@/state/bootstrap'
-import { WorkspaceEditService } from '@/features/editor/state/workspace-edit-service'
+import { WorkspaceEditService } from '@/features/editor/state/edit/workspace-edit-service'
 import { vi } from 'vitest'
 import { createTestNavigation } from '../../../../test/factories/navigation'
 import { currentRailEnvironments } from '@/features/chat-mode/state/rail-environments'

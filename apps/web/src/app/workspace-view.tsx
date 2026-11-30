@@ -1,10 +1,10 @@
 import { SearchRuntime } from '@/features/workspace/components/search-runtime'
 import { GitStoreProvider } from '@/features/git/providers/store-provider'
 import { useDisplayedShell } from '@/app/use-displayed-shell'
-import type { PickedFsEntry } from '@/lib/file-system-types'
+import type { PickedFsEntry } from '@/lib/files/file-system-types'
 import { KeepAliveProvider } from '@/lib/keep-alive/providers/keep-alive-provider'
-import { DeferredThemeStudioSlot } from '@/app/deferred-theme-studio-slot'
-import { DeferredSessionDialogs } from '@/features/chat-mode/components/deferred-session-dialogs'
+import { DeferredThemeStudioSlot } from '@/app/overlays/deferred-theme-studio'
+import { DeferredSessionDialogs } from '@/features/chat-mode/components/lifecycle/deferred-session-dialogs'
 import { ShellBody } from '@/features/workspace/components/shell-body'
 
 type WorkspaceViewProps = {

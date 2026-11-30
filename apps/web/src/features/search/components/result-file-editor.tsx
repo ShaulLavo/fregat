@@ -1,5 +1,5 @@
 import { useCommand } from '@/keymap/hooks/use-command'
-import { fileExtension } from '@/lib/path-formatters'
+import { fileExtension } from '@/lib/documents/utils/path-formatters'
 import type { EditorTheme } from '@singapore-editor/core/rendering'
 import type { EditorPlugin } from '@singapore-editor/core/extensions'
 import { useEditor } from '@singapore-editor/react'
@@ -13,7 +13,7 @@ import {
   type PointerEvent,
 } from 'react'
 
-import { highlightingService } from '@/lib/highlighting/state/service'
+import { highlightingService } from '@/lib/content/highlighting/state/service'
 import { searchResultSyntaxCache } from '@/features/search/state/result-syntax-cache'
 import { searchResultEditorLoggingPlugin } from '@/features/search/state/result-editor-logging'
 import { useSearchResultActions } from '@/features/search/hooks/use-result-actions'
@@ -50,7 +50,7 @@ import {
 import { useEditorFocusTarget } from '@/lib/focus/hooks/use-editor-target'
 import { useSettingValue } from '@/hooks/use-setting-value'
 import { useEditorGutterInset } from '@/hooks/use-editor-gutter-inset'
-import { fontStack } from '@/lib/fonts/utils/stack'
+import { fontStack } from '@/lib/appearance/fonts/utils/stack'
 
 type SearchResultFileEditorProps = {
   activeResultId: SearchResultId | null

@@ -1,4 +1,4 @@
-import { getClient } from '@/lib/client'
+import { getClient } from '@/lib/environments/client'
 import { providerInstanceIdSchema } from '@workspace/contracts'
 import * as v from 'valibot'
 
@@ -10,7 +10,7 @@ import {
   signOutProvider,
   startProviderLogin,
   fetchProviderLoginAttempt,
-} from '@/features/chat/utils/provider-auth-query'
+} from '@/features/chat/utils/providers/provider-auth-query'
 
 /**
  * Every route below is driven through the real client against the real server.

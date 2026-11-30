@@ -1,9 +1,9 @@
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
-import { ActivityRow } from '@/features/chat/components/activity-row'
-import { ActivityGroupRow } from '@/features/chat/components/activity-group-row'
-import { chatWorkLogEntries } from '@/features/chat/utils/work-log'
+import { ActivityRow } from '@/features/chat/components/activity/activity-row'
+import { ActivityGroupRow } from '@/features/chat/components/activity/activity-group-row'
+import { chatWorkLogEntries } from '@/features/chat/utils/timeline/work-log'
 import { useChatWorkLogExpansionStore } from '@/features/chat/state/chat-work-log-expansion-store'
 import { sessionActivity } from '../../../../../test/factories/chat'
 import { workLogEntry as entry } from '../../../../../test/factories/work-log'

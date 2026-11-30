@@ -11,13 +11,13 @@ import { Input } from '@workspace/ui/components/input'
 import { Spinner } from '@workspace/ui/components/spinner'
 import { useId, useState } from 'react'
 
-import { InlineError } from '@/components/inline-error'
+import { InlineError } from '@/components/feedback/inline-error'
 import { DialogField } from '@/features/git/components/dialog-field'
 import { useCloneRepositoryMutation } from '@/features/git/hooks/use-clone-repository-mutation'
 import type { CloneProgress } from '@/features/git/utils/api'
 import { cloneDestination } from '@/features/git/utils/clone-destination'
 import { cloneProgressLabel } from '@/features/git/utils/clone-progress-label'
-import { clientErrorMessage } from '@/lib/client-error-taxonomy'
+import { clientErrorMessage } from '@/lib/errors/client-error-taxonomy'
 
 /** Clones a repository into a new folder and opens it as a project. */
 export function CloneRepositoryDialog({

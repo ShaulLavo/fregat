@@ -1,4 +1,7 @@
-import { readWorkspaceCacheEntry, writeWorkspaceCacheEntry } from '@/lib/workspace-cache-storage'
+import {
+  readWorkspaceCacheEntry,
+  writeWorkspaceCacheEntry,
+} from '@/lib/environments/state/workspace-cache-storage'
 import type { ScopedStorage } from '@/lib/environments/state/scoped-storage'
 import * as v from 'valibot'
 

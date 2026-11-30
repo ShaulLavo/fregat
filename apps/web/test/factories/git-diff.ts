@@ -1,6 +1,6 @@
 import { snapshotDocument } from '@/lib/documents/utils/comparisons'
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import { createClientInvariantError } from '@/lib/structured-errors'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
 import {
   gitSnapshotTargetSchema,
   type GitFileDiff,

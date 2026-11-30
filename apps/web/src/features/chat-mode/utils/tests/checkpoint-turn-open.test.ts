@@ -5,8 +5,11 @@ import * as v from 'valibot'
 import { expect, test } from 'vitest'
 
 import { turnHunksQueryOptions } from '@/features/chat-mode/utils/checkpoint-hunks'
-import type { Client } from '@/lib/client'
-import { cachedCountedTurnDiff, checkpointDiffInputForSummary } from '@/lib/checkpoint-diff-query'
+import type { Client } from '@/lib/environments/client'
+import {
+  cachedCountedTurnDiff,
+  checkpointDiffInputForSummary,
+} from '@/lib/comparisons/checkpoint-diff-query'
 
 const sessionId = v.parse(sessionIdSchema, '974a8f3c-3bc1-44d1-bc82-da59e3dc6cde')
 

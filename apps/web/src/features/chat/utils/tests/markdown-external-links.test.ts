@@ -1,4 +1,4 @@
-import { externalLinkHost } from '@/features/chat/utils/markdown-external-links'
+import { externalLinkHost } from '@/features/chat/utils/markdown/markdown-external-links'
 import { expect, test } from '../../../../../test/fixtures'
 
 test('only web destinations count as external links', () => {

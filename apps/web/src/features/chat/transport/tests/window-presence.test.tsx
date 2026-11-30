@@ -3,7 +3,7 @@ import type { OrchestrationWsClientMessage } from '@workspace/contracts'
 import { onTestFinished, vi } from 'vitest'
 
 import { createOrchestrationRpcClient } from '@/lib/chat-session/transport/orchestration-rpc-client'
-import { activeServerOrigin } from '@/lib/client'
+import { activeServerOrigin } from '@/lib/environments/client'
 import { expect, test } from '../../../../../test/fixtures'
 
 test('tells the server whenever this window gains or loses the owner’s eyes', async ({

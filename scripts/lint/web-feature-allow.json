@@ -2,32 +2,8 @@
   {
     "from": "address",
     "to": "chat",
-    "module": "features/chat/state/chat-projection-store.ts",
-    "reason": "owner: URL restoration coordinates feature state; this module supplies selectChatProjectionSlice, useChatProjectionStore."
-  },
-  {
-    "from": "address",
-    "to": "chat",
-    "module": "features/chat/state/session-diff-scope-store.ts",
-    "reason": "owner: URL restoration coordinates feature state; this module supplies useSessionDiffScopeStore."
-  },
-  {
-    "from": "address",
-    "to": "chat",
     "module": "features/chat/state/sidebar-selection-store.ts",
     "reason": "owner: URL restoration coordinates feature state; this module supplies useSidebarSelectionStore, type SidebarSelection."
-  },
-  {
-    "from": "address",
-    "to": "chat",
-    "module": "features/chat/transport/orchestration-http-snapshots.ts",
-    "reason": "owner: URL restoration coordinates feature state; this module supplies fetchOrchestrationShellSnapshotHttp."
-  },
-  {
-    "from": "address",
-    "to": "chat",
-    "module": "features/chat/utils/session-diff-scope-storage.ts",
-    "reason": "owner: URL restoration coordinates feature state; this module supplies DEFAULT_SESSION_DIFF_SCOPE."
   },
   {
     "from": "address",
@@ -56,7 +32,7 @@
   {
     "from": "address",
     "to": "editor",
-    "module": "features/editor/state/document-state.tsx",
+    "module": "features/editor/state/document/document-state.tsx",
     "reason": "owner: URL restoration coordinates feature state; this module supplies EditorDocumentStoreApi."
   },
   {
@@ -68,13 +44,7 @@
   {
     "from": "address",
     "to": "editor",
-    "module": "features/editor/state/workspace-state.tsx",
-    "reason": "owner: URL restoration coordinates feature state; this module supplies EditorWorkspaceStoreApi."
-  },
-  {
-    "from": "address",
-    "to": "editor",
-    "module": "features/editor/utils/retained-text-budget.ts",
+    "module": "features/editor/utils/document/retained-text-budget.ts",
     "reason": "owner: URL restoration coordinates feature state; this module supplies retainedTextBudgetFromSettings."
   },
   {
@@ -103,12 +73,6 @@
   },
   {
     "from": "address",
-    "to": "workbench",
-    "module": "features/workbench/utils/panels.ts",
-    "reason": "owner: URL restoration coordinates feature state; this module supplies activeEditorTabForWorkbenchPanels, editorTabRecordsForWorkbenchPanels."
-  },
-  {
-    "from": "address",
     "to": "workspace",
     "module": "features/workspace/state/active-project.ts",
     "reason": "owner: URL restoration coordinates feature state; this module supplies activateWorkspaceRoot."
@@ -127,129 +91,9 @@
   },
   {
     "from": "chat",
-    "to": "chat-mode",
-    "module": "features/chat-mode/providers/session-context.ts",
-    "reason": "couple: Chat mode and chat share one session lifecycle through useChatModeSession; merge their ownership in a later pass."
-  },
-  {
-    "from": "chat",
     "to": "editor",
     "module": "features/editor/hooks/use-editor-commands.ts",
     "reason": "shared → lib: useEditorCommands is reused by chat outside editor; move this shared behavior with its consumers."
-  },
-  {
-    "from": "chat",
-    "to": "editor",
-    "module": "features/editor/state/workspace-state.tsx",
-    "reason": "couple: chat and editor coordinate the same document or session state through useEditorWorkspaceStoreApi; separate that ownership before draining this edge."
-  },
-  {
-    "from": "chat-mode",
-    "to": "chat",
-    "module": "features/chat/components/chat-draft-view.tsx",
-    "reason": "couple: Chat mode and chat share one session lifecycle through ChatDraftView; merge their ownership in a later pass."
-  },
-  {
-    "from": "chat-mode",
-    "to": "chat",
-    "module": "features/chat/components/chat-view.tsx",
-    "reason": "couple: Chat mode and chat share one session lifecycle through ChatView; merge their ownership in a later pass."
-  },
-  {
-    "from": "chat-mode",
-    "to": "chat",
-    "module": "features/chat/components/context-usage-ring.tsx",
-    "reason": "couple: Chat mode and chat share one session lifecycle through ContextUsageRing; merge their ownership in a later pass."
-  },
-  {
-    "from": "chat-mode",
-    "to": "chat",
-    "module": "features/chat/components/session-agent-chip.tsx",
-    "reason": "couple: the stage header names the agent the chat session runs as, like ContextUsageRing; merge their ownership in a later pass."
-  },
-  {
-    "from": "chat-mode",
-    "to": "chat",
-    "module": "features/chat/components/session-controls.tsx",
-    "reason": "couple: the stage header shows the chat session's live controls (review, background tasks, goal, schedules, tools), like ContextUsageRing; merge their ownership in a later pass."
-  },
-  {
-    "from": "chat-mode",
-    "to": "chat",
-    "module": "features/chat/hooks/use-active-projection.ts",
-    "reason": "couple: Chat mode and chat share one session lifecycle through useActiveChatProjection; merge their ownership in a later pass."
-  },
-  {
-    "from": "chat-mode",
-    "to": "chat",
-    "module": "features/chat/hooks/use-chat-transport.ts",
-    "reason": "couple: Chat mode and chat share one session lifecycle through useChatTransport; merge their ownership in a later pass."
-  },
-  {
-    "from": "chat-mode",
-    "to": "chat",
-    "module": "features/chat/hooks/use-session-diff-scope.ts",
-    "reason": "couple: Chat mode and chat share one session lifecycle through useSessionDiffScope; merge their ownership in a later pass."
-  },
-  {
-    "from": "chat-mode",
-    "to": "chat",
-    "module": "features/chat/hooks/use-workspace-chat-project.ts",
-    "reason": "couple: Chat mode and chat share one session lifecycle through useWorkspaceChatProject; merge their ownership in a later pass."
-  },
-  {
-    "from": "chat-mode",
-    "to": "chat",
-    "module": "features/chat/notify-command-error.ts",
-    "reason": "couple: Chat mode and chat share one session lifecycle through notifyChatCommandError; merge their ownership in a later pass."
-  },
-  {
-    "from": "chat-mode",
-    "to": "chat",
-    "module": "features/chat/providers/transport-provider.tsx",
-    "reason": "couple: Chat mode and chat share one session lifecycle through ChatTransportProvider; merge their ownership in a later pass."
-  },
-  {
-    "from": "chat-mode",
-    "to": "chat",
-    "module": "features/chat/state/active-projection.ts",
-    "reason": "couple: Chat mode and chat share one session lifecycle through activeChatProjection; merge their ownership in a later pass."
-  },
-  {
-    "from": "chat-mode",
-    "to": "chat",
-    "module": "features/chat/state/active-transports.ts",
-    "reason": "couple: Chat mode and chat share one session lifecycle through dispatchCommandForEnvironment; merge their ownership in a later pass."
-  },
-  {
-    "from": "chat-mode",
-    "to": "chat",
-    "module": "features/chat/state/chat-projection-store.ts",
-    "reason": "couple: Chat mode and chat share one session lifecycle through selectChatProjectionSlice, useChatProjectionStore; merge their ownership in a later pass."
-  },
-  {
-    "from": "chat-mode",
-    "to": "chat",
-    "module": "features/chat/transport/chat-transport.ts",
-    "reason": "couple: Chat mode and chat share one session lifecycle through ChatTransport; merge their ownership in a later pass."
-  },
-  {
-    "from": "chat-mode",
-    "to": "chat",
-    "module": "features/chat/transport/orchestration-http-snapshots.ts",
-    "reason": "couple: Chat mode and chat share one session lifecycle through fetchOrchestrationShellSnapshotHttp; merge their ownership in a later pass."
-  },
-  {
-    "from": "chat-mode",
-    "to": "chat",
-    "module": "features/chat/utils/command-dispatch.ts",
-    "reason": "couple: Chat mode and chat share one session lifecycle through dispatchChatCommand; merge their ownership in a later pass."
-  },
-  {
-    "from": "chat-mode",
-    "to": "chat",
-    "module": "features/chat/utils/formatters.ts",
-    "reason": "couple: Chat mode and chat share one session lifecycle through formatChatRelativeTime; merge their ownership in a later pass."
   },
   {
     "from": "chat-mode",
@@ -259,20 +103,8 @@
   },
   {
     "from": "chat-mode",
-    "to": "editor",
-    "module": "features/editor/state/conflict-state.tsx",
-    "reason": "couple: chat-mode and editor coordinate the same document or session state through useEditorConflictState; separate that ownership before draining this edge."
-  },
-  {
-    "from": "chat-mode",
-    "to": "editor",
-    "module": "features/editor/state/workspace-state.tsx",
-    "reason": "couple: chat-mode and editor coordinate the same document or session state through useEditorWorkspaceState, useEditorWorkspaceStoreApi; separate that ownership before draining this edge."
-  },
-  {
-    "from": "chat-mode",
     "to": "git",
-    "module": "features/git/components/branch-actions.tsx",
+    "module": "features/git/components/history/branch-actions.tsx",
     "reason": "owner: The chat mode tool area composes this pane through BranchActions."
   },
   {
@@ -286,12 +118,6 @@
     "to": "git",
     "module": "features/git/hooks/use-panel-root.ts",
     "reason": "owner: The composed Git header and body share the root held until status and visible history are ready."
-  },
-  {
-    "from": "chat-mode",
-    "to": "git",
-    "module": "features/git/hooks/use-status.ts",
-    "reason": "shared → lib: useStatus is reused by chat-mode outside git; move this shared behavior with its consumers."
   },
   {
     "from": "chat-mode",
@@ -320,7 +146,7 @@
   {
     "from": "chat-mode",
     "to": "workbench",
-    "module": "features/workbench/components/diagnostics-panel.tsx",
+    "module": "features/workbench/components/diagnostics/diagnostics-panel.tsx",
     "reason": "owner: The chat mode tool area composes this pane through DiagnosticsPanel."
   },
   {
@@ -334,12 +160,6 @@
     "to": "workbench",
     "module": "features/workbench/components/git-pane-header.tsx",
     "reason": "owner: The chat mode tool area composes this pane through GitPaneHeader."
-  },
-  {
-    "from": "chat-mode",
-    "to": "workbench",
-    "module": "features/workbench/utils/panels.ts",
-    "reason": "shared → lib: WorkbenchPanels is reused by chat-mode outside workbench; move this shared behavior with its consumers."
   },
   {
     "from": "chat-mode",
@@ -360,27 +180,9 @@
     "reason": "couple: chat-mode and workspace coordinate the same document or session state through readSessionSelectionCache, writeSessionSelectionCache; separate that ownership before draining this edge."
   },
   {
-    "from": "chat-mode",
-    "to": "workspace",
-    "module": "features/workspace/utils/tab-types.ts",
-    "reason": "shared → lib: EditorTabConflictMap is reused by chat-mode outside workspace; move this shared behavior with its consumers."
-  },
-  {
-    "from": "command-palette",
-    "to": "chat",
-    "module": "features/chat/hooks/use-active-projection.ts",
-    "reason": "owner: The palette assembles commands and search results across features; this module supplies useActiveChatProjection."
-  },
-  {
-    "from": "command-palette",
-    "to": "chat",
-    "module": "features/chat/utils/formatters.ts",
-    "reason": "owner: The palette assembles commands and search results across features; this module supplies formatChatRelativeTime."
-  },
-  {
     "from": "command-palette",
     "to": "chat-mode",
-    "module": "features/chat-mode/components/session-attention-indicator.tsx",
+    "module": "features/chat-mode/components/rail/session-attention-indicator.tsx",
     "reason": "owner: The palette assembles commands and search results across features; this module supplies SessionAttentionIndicator."
   },
   {
@@ -410,12 +212,6 @@
   {
     "from": "command-palette",
     "to": "chat-mode",
-    "module": "features/chat-mode/state/session-read-store.ts",
-    "reason": "owner: The palette assembles commands and search results across features; this module supplies useSessionReadStore."
-  },
-  {
-    "from": "command-palette",
-    "to": "chat-mode",
     "module": "features/chat-mode/utils/project-scripts.ts",
     "reason": "owner: The palette assembles commands and search results across features; this module supplies ProjectScriptSuggestion."
   },
@@ -440,14 +236,8 @@
   {
     "from": "command-palette",
     "to": "editor",
-    "module": "features/editor/state/document-state.tsx",
+    "module": "features/editor/state/document/document-state.tsx",
     "reason": "owner: The palette assembles commands and search results across features; this module supplies useEditorDocumentState, useEditorDocumentStoreApi."
-  },
-  {
-    "from": "command-palette",
-    "to": "editor",
-    "module": "features/editor/state/workspace-state.tsx",
-    "reason": "owner: The palette assembles commands and search results across features; this module supplies EditorWorkspaceStoreApi."
   },
   {
     "from": "command-palette",
@@ -458,13 +248,13 @@
   {
     "from": "command-palette",
     "to": "settings",
-    "module": "features/settings/hooks/use-theme.ts",
+    "module": "features/settings/hooks/appearance/use-theme.ts",
     "reason": "owner: The palette assembles commands and search results across features; this module supplies useTheme."
   },
   {
     "from": "command-palette",
     "to": "settings",
-    "module": "features/settings/providers/theme-context.ts",
+    "module": "features/settings/state/theme-context.ts",
     "reason": "owner: The palette assembles commands and search results across features; this module supplies Theme."
   },
   {
@@ -472,12 +262,6 @@
     "to": "terminal",
     "module": "features/terminal/state/command-inbox-store.ts",
     "reason": "owner: The palette assembles commands and search results across features; this module supplies useTerminalCommandInboxStore."
-  },
-  {
-    "from": "command-palette",
-    "to": "workbench",
-    "module": "features/workbench/utils/panels.ts",
-    "reason": "owner: The palette assembles commands and search results across features; this module supplies activeEditorTabForWorkbenchPanels."
   },
   {
     "from": "command-palette",
@@ -512,110 +296,26 @@
   {
     "from": "dev",
     "to": "settings",
-    "module": "features/settings/components/shortcut-recorder.tsx",
+    "module": "features/settings/components/keybindings/shortcut-recorder.tsx",
     "reason": "owner: the /dev gallery shows the settings shortcut rows and recorder over fixture overrides, so a phone check needs no settings state."
   },
   {
     "from": "dev",
     "to": "settings",
-    "module": "features/settings/components/shortcut-row.tsx",
+    "module": "features/settings/components/keybindings/shortcut-row.tsx",
     "reason": "owner: the /dev gallery shows the settings shortcut rows and recorder over fixture overrides, so a phone check needs no settings state."
   },
   {
     "from": "dev",
     "to": "settings",
-    "module": "features/settings/utils/shortcut-rows.ts",
+    "module": "features/settings/utils/keybindings/shortcut-rows.ts",
     "reason": "owner: the /dev gallery shows the settings shortcut rows and recorder over fixture overrides, so a phone check needs no settings state."
-  },
-  {
-    "from": "editor",
-    "to": "chat",
-    "module": "features/chat/state/chat-projection-store.ts",
-    "reason": "couple: editor and chat coordinate the same document or session state through useChatProjectionStore; separate that ownership before draining this edge."
-  },
-  {
-    "from": "editor",
-    "to": "chat-mode",
-    "module": "features/chat-mode/utils/panels.ts",
-    "reason": "shared → lib: ChatModePanels is reused by editor outside chat-mode; move this shared behavior with its consumers."
   },
   {
     "from": "editor",
     "to": "git",
     "module": "features/git/state/store.tsx",
     "reason": "couple: editor and git coordinate the same document or session state through createGitStore, type GitStoreApi; separate that ownership before draining this edge."
-  },
-  {
-    "from": "editor",
-    "to": "search",
-    "module": "features/search/state/buffer-state.tsx",
-    "reason": "couple: editor and search coordinate the same document or session state through SearchBufferStateContext; separate that ownership before draining this edge."
-  },
-  {
-    "from": "editor",
-    "to": "search",
-    "module": "features/search/utils/sort.ts",
-    "reason": "shared → lib: compareSearchPaths is reused by editor outside search; move this shared behavior with its consumers."
-  },
-  {
-    "from": "editor",
-    "to": "settings",
-    "module": "features/settings/hooks/use-settings-actions.ts",
-    "reason": "shared → lib: useSettingsActions exposes application settings outside the settings UI and belongs in the shared settings layer."
-  },
-  {
-    "from": "editor",
-    "to": "settings",
-    "module": "features/settings/hooks/use-theme.ts",
-    "reason": "shared → lib: useTheme exposes application settings outside the settings UI and belongs in the shared settings layer."
-  },
-  {
-    "from": "editor",
-    "to": "settings",
-    "module": "features/settings/state/sync-service.ts",
-    "reason": "shared → lib: SettingsSyncService exposes application settings outside the settings UI and belongs in the shared settings layer."
-  },
-  {
-    "from": "editor",
-    "to": "workbench",
-    "module": "features/workbench/utils/layout.ts",
-    "reason": "shared → lib: WorkbenchLayout is reused by editor outside workbench; move this shared behavior with its consumers."
-  },
-  {
-    "from": "editor",
-    "to": "workbench",
-    "module": "features/workbench/utils/panels.ts",
-    "reason": "shared → lib: activeEditorTabForWorkbenchPanels, editorContentCountsForWorkbenchPanels, editorTabRecordsForWorkbenchPanels, type WorkbenchPanels is reused by editor outside workbench; move this shared behavior with its consumers."
-  },
-  {
-    "from": "editor",
-    "to": "workspace",
-    "module": "features/workspace/hooks/use-selected-file.ts",
-    "reason": "shared → lib: useSelectedFile is reused by editor outside workspace; move this shared behavior with its consumers."
-  },
-  {
-    "from": "editor",
-    "to": "workspace",
-    "module": "features/workspace/state/cache.ts",
-    "reason": "couple: editor and workspace coordinate the same document or session state through CachedWorkspaceState; separate that ownership before draining this edge."
-  },
-  {
-    "from": "editor",
-    "to": "workspace",
-    "module": "features/workspace/utils/conflict-resolution-mutation.ts",
-    "reason": "shared → lib: ConflictResolutionSource is reused by editor outside workspace; move this shared behavior with its consumers."
-  },
-  {
-    "from": "editor",
-    "to": "workspace",
-    "module": "features/workspace/utils/location.ts",
-    "reason": "shared → lib: workspaceLocationId is reused by editor outside workspace; move this shared behavior with its consumers."
-  },
-  {
-    "from": "editor",
-    "to": "workspace",
-    "module": "features/workspace/utils/mutation-keys.ts",
-    "reason": "shared → lib: workspaceMutationKeys is reused by editor outside workspace; move this shared behavior with its consumers."
   },
   {
     "from": "git",
@@ -656,26 +356,8 @@
   {
     "from": "git",
     "to": "editor",
-    "module": "features/editor/state/workspace-state.tsx",
-    "reason": "couple: git and editor coordinate the same document or session state through useEditorWorkspaceState; separate that ownership before draining this edge."
-  },
-  {
-    "from": "git",
-    "to": "editor",
-    "module": "features/editor/utils/diff-language-context.ts",
+    "module": "features/editor/utils/language/diff-language-context.ts",
     "reason": "shared → lib: DiffLanguageHost is reused by git outside editor; move this shared behavior with its consumers."
-  },
-  {
-    "from": "phone",
-    "to": "chat",
-    "module": "features/chat/hooks/use-session-diff-scope.ts",
-    "reason": "owner: the phone shell composes its screens from the real chat, git and editor features, not copies of them."
-  },
-  {
-    "from": "phone",
-    "to": "chat-mode",
-    "module": "features/chat-mode/components/chat-stage.tsx",
-    "reason": "owner: the phone shell composes its screens from the real chat, git and editor features, not copies of them."
   },
   {
     "from": "phone",
@@ -686,13 +368,13 @@
   {
     "from": "phone",
     "to": "chat-mode",
-    "module": "features/chat-mode/components/session-attention-indicator.tsx",
+    "module": "features/chat-mode/components/rail/session-attention-indicator.tsx",
     "reason": "owner: the phone shell composes its screens from the real chat, git and editor features, not copies of them."
   },
   {
     "from": "phone",
     "to": "chat-mode",
-    "module": "features/chat-mode/components/session-rail.tsx",
+    "module": "features/chat-mode/components/rail/session-rail.tsx",
     "reason": "owner: the phone shell composes its screens from the real chat, git and editor features, not copies of them."
   },
   {
@@ -704,7 +386,7 @@
   {
     "from": "phone",
     "to": "chat-mode",
-    "module": "features/chat-mode/components/stage-header.tsx",
+    "module": "features/chat-mode/components/stage/stage-header.tsx",
     "reason": "owner: the phone shell composes its screens from the real chat, git and editor features, not copies of them."
   },
   {
@@ -717,12 +399,6 @@
     "from": "phone",
     "to": "chat-mode",
     "module": "features/chat-mode/hooks/use-session-tool-root.ts",
-    "reason": "owner: the phone shell composes its screens from the real chat, git and editor features, not copies of them."
-  },
-  {
-    "from": "phone",
-    "to": "chat-mode",
-    "module": "features/chat-mode/providers/session-provider.tsx",
     "reason": "owner: the phone shell composes its screens from the real chat, git and editor features, not copies of them."
   },
   {
@@ -751,14 +427,8 @@
   },
   {
     "from": "phone",
-    "to": "editor",
-    "module": "features/editor/state/workspace-state.tsx",
-    "reason": "owner: the phone shell composes its screens from the real chat, git and editor features, not copies of them."
-  },
-  {
-    "from": "phone",
     "to": "git",
-    "module": "features/git/components/branch-chip.tsx",
+    "module": "features/git/components/history/branch-chip.tsx",
     "reason": "owner: the phone shell composes its screens from the real chat, git and editor features, not copies of them."
   },
   {
@@ -782,56 +452,14 @@
   {
     "from": "phone",
     "to": "workbench",
-    "module": "features/workbench/components/editor-group.tsx",
+    "module": "features/workbench/components/editor/editor-group.tsx",
     "reason": "owner: the phone shell composes its screens from the real chat, git and editor features, not copies of them."
   },
   {
     "from": "phone",
     "to": "workbench",
-    "module": "features/workbench/components/editor-groups-drag-provider.tsx",
+    "module": "features/workbench/components/editor/editor-groups-drag-provider.tsx",
     "reason": "owner: the phone shell composes its screens from the real chat, git and editor features, not copies of them."
-  },
-  {
-    "from": "phone",
-    "to": "workbench",
-    "module": "features/workbench/providers/editor-groups-drag-provider.tsx",
-    "reason": "owner: the phone shell composes its screens from the real chat, git and editor features, not copies of them."
-  },
-  {
-    "from": "search",
-    "to": "editor",
-    "module": "features/editor/state/document-state.tsx",
-    "reason": "couple: search and editor coordinate the same document or session state through useEditorDocumentStoreApi; separate that ownership before draining this edge."
-  },
-  {
-    "from": "search",
-    "to": "editor",
-    "module": "features/editor/state/syntax-highlighting.ts",
-    "reason": "couple: search and editor coordinate the same document or session state through editorTreeSitterSyntaxProvider; separate that ownership before draining this edge."
-  },
-  {
-    "from": "search",
-    "to": "editor",
-    "module": "features/editor/state/workspace-state.tsx",
-    "reason": "couple: search and editor coordinate the same document or session state through useEditorWorkspaceStoreApi; separate that ownership before draining this edge."
-  },
-  {
-    "from": "search",
-    "to": "editor",
-    "module": "features/editor/utils/plugins.ts",
-    "reason": "shared → lib: createPlatformSearchResultEditorLoggingPlugin is reused by search outside editor; move this shared behavior with its consumers."
-  },
-  {
-    "from": "search",
-    "to": "editor",
-    "module": "features/editor/utils/text-snapshot.ts",
-    "reason": "shared → lib: textSnapshotLineRange is reused by search outside editor; move this shared behavior with its consumers."
-  },
-  {
-    "from": "search",
-    "to": "workspace",
-    "module": "features/workspace/state/cache.ts",
-    "reason": "couple: search and workspace coordinate the same document or session state through CachedSearchBufferState; separate that ownership before draining this edge."
   },
   {
     "from": "settings",
@@ -842,37 +470,19 @@
   {
     "from": "settings",
     "to": "editor",
-    "module": "features/editor/state/document-state.tsx",
+    "module": "features/editor/state/document/document-state.tsx",
     "reason": "couple: settings and editor coordinate the same document or session state through useEditorDocumentState, useEditorDocumentStoreApi; separate that ownership before draining this edge."
-  },
-  {
-    "from": "settings",
-    "to": "editor",
-    "module": "features/editor/state/workspace-state.tsx",
-    "reason": "couple: settings and editor coordinate the same document or session state through EditorWorkspaceStateContext, type EditorWorkspaceStore, type EditorWorkspaceStoreApi; separate that ownership before draining this edge."
-  },
-  {
-    "from": "settings",
-    "to": "editor",
-    "module": "features/editor/utils/language-server-plugin.ts",
-    "reason": "shared → lib: LanguageServerDocumentTarget is reused by settings outside editor; move this shared behavior with its consumers."
-  },
-  {
-    "from": "settings",
-    "to": "editor",
-    "module": "features/editor/utils/render-document.ts",
-    "reason": "shared → lib: EditorRenderDocument is reused by settings outside editor; move this shared behavior with its consumers."
   },
   {
     "from": "terminal",
     "to": "chat",
-    "module": "features/chat/hooks/use-open-file-reference.ts",
+    "module": "features/chat/hooks/timeline/use-open-file-reference.ts",
     "reason": "shared → lib: useOpenFileReference is reused by terminal outside chat; move this shared behavior with its consumers."
   },
   {
     "from": "terminal",
     "to": "chat",
-    "module": "features/chat/utils/markdown-file-links.ts",
+    "module": "features/chat/utils/markdown/markdown-file-links.ts",
     "reason": "shared → lib: resolveInlineCodeFileReference, type MarkdownFileReference is reused by terminal outside chat; move this shared behavior with its consumers."
   },
   {
@@ -884,13 +494,7 @@
   {
     "from": "workbench",
     "to": "chat",
-    "module": "features/chat/hooks/use-active-projection.ts",
-    "reason": "owner: The workbench composes feature panes and their commands; this module supplies useActiveChatProjection."
-  },
-  {
-    "from": "workbench",
-    "to": "chat",
-    "module": "features/chat/utils/project-qualifiers.ts",
+    "module": "features/chat/utils/composer/project-qualifiers.ts",
     "reason": "owner: The workbench composes feature panes and their commands; this module supplies projectQualifiers."
   },
   {
@@ -962,13 +566,13 @@
   {
     "from": "workbench",
     "to": "editor",
-    "module": "features/editor/state/document-state.tsx",
+    "module": "features/editor/state/document/document-state.tsx",
     "reason": "owner: The workbench composes feature panes and their commands; this module supplies useEditorDocumentState."
   },
   {
     "from": "workbench",
     "to": "editor",
-    "module": "features/editor/state/language-server-status-source.ts",
+    "module": "features/editor/state/language/language-server-status-source.ts",
     "reason": "owner: The workbench composes feature panes and their commands; this module supplies createEditorLanguageServerStatusSource."
   },
   {
@@ -985,20 +589,8 @@
   },
   {
     "from": "workbench",
-    "to": "editor",
-    "module": "features/editor/state/workspace-state.tsx",
-    "reason": "owner: The workbench composes feature panes and their commands; this module supplies useEditorWorkspaceStoreApi."
-  },
-  {
-    "from": "workbench",
-    "to": "editor",
-    "module": "features/editor/utils/render-document.ts",
-    "reason": "owner: The workbench composes feature panes and their commands; this module supplies EditorRenderDocument."
-  },
-  {
-    "from": "workbench",
     "to": "git",
-    "module": "features/git/components/branch-chip.tsx",
+    "module": "features/git/components/history/branch-chip.tsx",
     "reason": "owner: The workbench composes feature panes and their commands; this module supplies BranchChip."
   },
   {
@@ -1052,25 +644,13 @@
   {
     "from": "workbench",
     "to": "settings",
-    "module": "features/settings/components/deferred-page.tsx",
-    "reason": "owner: The workbench composes feature panes and their commands; this module supplies DeferredSettingsPage."
-  },
-  {
-    "from": "workbench",
-    "to": "settings",
-    "module": "features/settings/hooks/use-settings-json-document.ts",
-    "reason": "owner: The workbench composes feature panes and their commands; this module supplies useSettingsJsonDocument."
-  },
-  {
-    "from": "workbench",
-    "to": "settings",
-    "module": "features/settings/hooks/use-theme.ts",
+    "module": "features/settings/hooks/appearance/use-theme.ts",
     "reason": "owner: The workbench composes feature panes and their commands; this module supplies useTheme."
   },
   {
     "from": "workbench",
     "to": "settings",
-    "module": "features/settings/providers/theme-context.ts",
+    "module": "features/settings/state/theme-context.ts",
     "reason": "owner: The workbench composes feature panes and their commands; this module supplies Theme."
   },
   {
@@ -1100,12 +680,6 @@
   {
     "from": "workbench",
     "to": "workspace",
-    "module": "features/workspace/components/search-pane.tsx",
-    "reason": "owner: The workbench composes feature panes and their commands; this module supplies SearchPane."
-  },
-  {
-    "from": "workbench",
-    "to": "workspace",
     "module": "features/workspace/hooks/use-conflict-editor-resolution.ts",
     "reason": "owner: The workbench composes feature panes and their commands; this module supplies useConflictEditorResolution."
   },
@@ -1114,12 +688,6 @@
     "to": "workspace",
     "module": "features/workspace/hooks/use-open-root.ts",
     "reason": "owner: The workbench composes feature panes and their commands; this module supplies useOpenWorkspaceRoot."
-  },
-  {
-    "from": "workbench",
-    "to": "workspace",
-    "module": "features/workspace/hooks/use-selected-file.ts",
-    "reason": "owner: The workbench composes feature panes and their commands; this module supplies useSelectedFile."
   },
   {
     "from": "workbench",
@@ -1142,12 +710,6 @@
   {
     "from": "workbench",
     "to": "workspace",
-    "module": "features/workspace/utils/editor-render-document.ts",
-    "reason": "owner: The workbench composes feature panes and their commands; this module supplies joinedEditorRenderDocument, readyFile."
-  },
-  {
-    "from": "workbench",
-    "to": "workspace",
     "module": "features/workspace/utils/tab-close-targets.ts",
     "reason": "owner: The workbench composes feature panes and their commands; this module supplies EditorTabCloseTarget."
   },
@@ -1158,24 +720,6 @@
     "reason": "owner: The workbench composes feature panes and their commands; this module supplies isEditorTabDirty."
   },
   {
-    "from": "workbench",
-    "to": "workspace",
-    "module": "features/workspace/utils/tab-model.ts",
-    "reason": "owner: The workbench composes feature panes and their commands; this module supplies EMPTY_GIT_FILES."
-  },
-  {
-    "from": "workbench",
-    "to": "workspace",
-    "module": "features/workspace/utils/tab-types.ts",
-    "reason": "owner: The workbench composes feature panes and their commands; this module supplies EditorTabConflictMap."
-  },
-  {
-    "from": "workspace",
-    "to": "chat-mode",
-    "module": "features/chat-mode/components/deferred-surface.tsx",
-    "reason": "owner: Workspace selects the chat mode surface as one of its root layouts."
-  },
-  {
     "from": "workspace",
     "to": "chat-mode",
     "module": "features/chat-mode/utils/panels.ts",
@@ -1184,32 +728,8 @@
   {
     "from": "workspace",
     "to": "editor",
-    "module": "features/editor/components/filesystem-conflict-toast.tsx",
-    "reason": "shared → lib: FilesystemConflictToast is rendered by both workspace and editor; extract the shared presentation from its feature owner."
-  },
-  {
-    "from": "workspace",
-    "to": "editor",
     "module": "features/editor/hooks/use-editor-commands.ts",
     "reason": "shared → lib: useEditorCommands is reused by workspace outside editor; move this shared behavior with its consumers."
-  },
-  {
-    "from": "workspace",
-    "to": "editor",
-    "module": "features/editor/hooks/use-runtime.ts",
-    "reason": "shared → lib: useEditorRuntime is reused by workspace outside editor; move this shared behavior with its consumers."
-  },
-  {
-    "from": "workspace",
-    "to": "editor",
-    "module": "features/editor/hooks/use-workspace-mutation-allowed.ts",
-    "reason": "shared → lib: useWorkspaceMutationAllowed is reused by workspace outside editor; move this shared behavior with its consumers."
-  },
-  {
-    "from": "workspace",
-    "to": "editor",
-    "module": "features/editor/providers/workspace-edit-context.ts",
-    "reason": "couple: workspace and editor coordinate the same document or session state through useOptionalWorkspaceEditService; separate that ownership before draining this edge."
   },
   {
     "from": "workspace",
@@ -1226,7 +746,7 @@
   {
     "from": "workspace",
     "to": "editor",
-    "module": "features/editor/state/document-state.tsx",
+    "module": "features/editor/state/document/document-state.tsx",
     "reason": "couple: workspace and editor coordinate the same document or session state through type EditorDocumentStoreApi, useEditorDocumentStoreApi; separate that ownership before draining this edge."
   },
   {
@@ -1238,32 +758,8 @@
   {
     "from": "workspace",
     "to": "editor",
-    "module": "features/editor/state/workspace-document-service.ts",
-    "reason": "couple: workspace and editor coordinate the same document or session state through WorkspaceDocumentTargetStamp, WorkspaceDocumentPathReservationRequest; separate that ownership before draining this edge."
-  },
-  {
-    "from": "workspace",
-    "to": "editor",
-    "module": "features/editor/state/workspace-edit-service.ts",
-    "reason": "couple: workspace and editor coordinate the same document or session state through WorkspaceEditRoot; separate that ownership before draining this edge."
-  },
-  {
-    "from": "workspace",
-    "to": "editor",
-    "module": "features/editor/state/workspace-state.tsx",
-    "reason": "couple: workspace and editor coordinate the same document or session state through useEditorWorkspaceState; separate that ownership before draining this edge."
-  },
-  {
-    "from": "workspace",
-    "to": "editor",
     "module": "features/editor/utils/mutation-keys.ts",
     "reason": "shared → lib: editorMutationKeys is reused by workspace outside editor; move this shared behavior with its consumers."
-  },
-  {
-    "from": "workspace",
-    "to": "editor",
-    "module": "features/editor/utils/render-document.ts",
-    "reason": "shared → lib: EditorRenderDocument is reused by workspace outside editor; move this shared behavior with its consumers."
   },
   {
     "from": "workspace",
@@ -1292,20 +788,8 @@
   {
     "from": "workspace",
     "to": "git",
-    "module": "features/git/providers/store-provider.tsx",
-    "reason": "couple: workspace and git coordinate the same document or session state through GitStoreProvider; separate that ownership before draining this edge."
-  },
-  {
-    "from": "workspace",
-    "to": "git",
     "module": "features/git/utils/status-entries-for-tree.ts",
     "reason": "shared → lib: statusEntriesForTree is reused by workspace outside git; move this shared behavior with its consumers."
-  },
-  {
-    "from": "workspace",
-    "to": "phone",
-    "module": "features/phone/components/shell.tsx",
-    "reason": "owner: the workspace view loads one shell per device, and the phone shell is one of the two."
   },
   {
     "from": "workspace",
@@ -1420,23 +904,5 @@
     "to": "search",
     "module": "features/search/utils/result-view-model.ts",
     "reason": "owner: Workspace search composes the search controls, results and execution through SearchResultOpenTarget."
-  },
-  {
-    "from": "workspace",
-    "to": "workbench",
-    "module": "features/workbench/components/editor-surface-layout-view.tsx",
-    "reason": "shared → lib: EditorSurfaceLayoutView is rendered by both workspace and workbench; extract the shared presentation from its feature owner."
-  },
-  {
-    "from": "workspace",
-    "to": "workbench",
-    "module": "features/workbench/utils/layout.ts",
-    "reason": "shared → lib: createDefaultWorkbenchLayout, normalizeWorkbenchLayout, type WorkbenchLayout is reused by workspace outside workbench; move this shared behavior with its consumers."
-  },
-  {
-    "from": "workspace",
-    "to": "workbench",
-    "module": "features/workbench/utils/panels.ts",
-    "reason": "shared → lib: createDefaultWorkbenchPanels, normalizeWorkbenchPanels, type WorkbenchPanels is reused by workspace outside workbench; move this shared behavior with its consumers."
   }
 ]

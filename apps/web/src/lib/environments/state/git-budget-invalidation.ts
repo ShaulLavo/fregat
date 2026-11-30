@@ -1,7 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { DEFAULT_SETTING_VALUES, type SettingsSnapshot } from '@workspace/contracts'
 import { settingsKeys } from '@workspace/client-core/settings/query-keys'
-import { gitKeys } from '@/lib/query-keys'
+import { gitKeys } from '@/lib/requests/query-keys'
 
 export function installGitBudgetInvalidation(queryClient: QueryClient) {
   const read = () =>

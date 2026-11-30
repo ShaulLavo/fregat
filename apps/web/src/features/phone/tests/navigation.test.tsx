@@ -5,7 +5,7 @@ import path from 'node:path'
 
 import { fileDocumentKey, filesystemPath } from '@/lib/documents/utils/identity'
 import { settingsTab } from '@/lib/documents/utils/tabs'
-import { rememberDeskMode, takeDeskMode, useShellStore } from '@/lib/shell/state/store'
+import { rememberDeskMode, takeDeskMode, useShellStore } from '@/lib/platform/shell/state/store'
 import { phoneLevel } from '@/features/phone/utils/level'
 import { useSessionSelectionStore } from '@/features/chat-mode/state/session-selection-store'
 import { expect, test } from '../../../../test/fixtures'

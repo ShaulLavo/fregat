@@ -1,6 +1,6 @@
-import type { PickedFsEntry } from '@/lib/file-system-types'
+import type { PickedFsEntry } from '@/lib/files/file-system-types'
 import type { WorkbenchLayout } from '@/lib/workbench-layout/layout'
-import type { WorkspaceUiMode } from '@/lib/ui-mode'
+import type { WorkspaceUiMode } from '@/lib/application/ui-mode'
 
 export type TitlebarModel = {
   readonly gridTemplateColumns: string

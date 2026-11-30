@@ -1,22 +1,22 @@
 import type { QueryClient } from '@tanstack/react-query'
 
-import type { EditorDocumentStoreApi } from '@/features/editor/state/document-state'
+import type { EditorDocumentStoreApi } from '@/features/editor/state/document/document-state'
 import type { EditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
-import { log } from '@/lib/client-logging'
-import type { ComposerAttach } from '@/lib/composer-attach/providers/context'
-import type { RequestDiagnosticFix } from '@/lib/diagnostic-ai/providers/context'
+import { log } from '@/lib/client-logging/client-logging'
+import type { ComposerAttach } from '@/lib/chat-session/composer-attach/providers/context'
+import type { RequestDiagnosticFix } from '@/lib/chat-session/diagnostic-ai/providers/context'
 import {
   diagnosticFixPrompt,
   excerptLineSpan,
   type DiagnosticExcerpt,
   type DiagnosticFixRequest,
-} from '@/lib/diagnostic-ai/utils/prompt'
+} from '@/lib/chat-session/diagnostic-ai/utils/prompt'
 import { fileDocumentKey, filesystemPath } from '@/lib/documents/utils/identity'
 import { clientForQueryClient, originForQueryClient } from '@/lib/environments/state/query-clients'
 import { confirmedEnvironmentId } from '@/lib/environments/state/domain'
-import { fetchFile } from '@/lib/file-server'
-import { toTreePath } from '@/lib/path-formatters'
-import { clientErrors } from '@/lib/structured-errors'
+import { fetchFile } from '@/lib/files/file-server'
+import { toTreePath } from '@/lib/documents/utils/path-formatters'
+import { clientErrors } from '@/lib/errors/structured-errors'
 
 /**
  * Where chat and the editor meet for Fix with AI: read the lines the diagnostic points at,

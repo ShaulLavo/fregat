@@ -7,8 +7,8 @@ import {
 } from '@workspace/contracts'
 import * as v from 'valibot'
 
-import { environmentClientFor } from '@/lib/client'
-import { unwrapEdenResponse } from '@/lib/eden-events'
+import { environmentClientFor } from '@/lib/environments/client'
+import { unwrapEdenResponse } from '@/lib/environments/eden-events'
 import { confirmedEnvironmentOrigin } from '@/lib/environments/state/domain'
 
 /** The session's own machine: its MCP servers and sign-ins live there. */

@@ -1,6 +1,6 @@
 import { EyeSlashIcon } from '@phosphor-icons/react'
 
-import type { PaneHost, PaneHostView } from '@/providers/pane-host-context'
+import type { PaneHost, PaneHostView } from '@/lib/workbench-layout/pane-host-context'
 import { actionItem, section, type Menu, type MenuRadioGroupItem } from '@/keymap/menus/utils/model'
 
 /**

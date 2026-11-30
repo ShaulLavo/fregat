@@ -1,5 +1,5 @@
 import { expect, test } from '../../../test/fixtures'
-import { languageIdForFilePath } from '@/lib/file-language'
+import { languageIdForFilePath } from '@/lib/files/file-language'
 import {
   HIGHLIGHTING_DOCUMENT_LANGUAGES,
   highlightingGrammar,

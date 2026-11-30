@@ -10,8 +10,8 @@ import {
   useOpenWorkspaceRoot,
   type OpenWorkspaceRootResult,
 } from '@/features/workspace/hooks/use-open-root'
-import { log } from '@/lib/client-logging'
-import { recentFoldersQueryOptions } from '@/lib/recent-folders-query'
+import { log } from '@/lib/client-logging/client-logging'
+import { recentFoldersQueryOptions } from '@/lib/files/recent-folders-query'
 
 export function useRestoreRecentWorkspaceRoot() {
   const rootPath = useEditorWorkspaceState((state) => state.rootFolder?.path ?? null)

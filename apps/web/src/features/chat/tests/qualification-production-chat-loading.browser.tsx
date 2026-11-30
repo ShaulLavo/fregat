@@ -5,7 +5,7 @@ import { commands } from 'vitest/browser'
 import { chatMarkdownQueryOptions } from '@/features/chat/state/markdown-session'
 import { chatMarkdownQueryKeys } from '@/features/chat/utils/query-keys'
 import { chatMutationKeys } from '@/features/chat/utils/mutation-keys'
-import { resourceQueryClient } from '@/lib/resources/state/query-client'
+import { resourceQueryClient } from '@/lib/requests/resources/state/query-client'
 import { expect, test } from '../../../../test/fixtures'
 import { createMarkdownBrowser } from '../../../../test/factories/markdown-browser'
 

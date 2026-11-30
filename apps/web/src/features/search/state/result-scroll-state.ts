@@ -1,8 +1,8 @@
 import * as v from 'valibot'
 import type { ScopedStorage } from '@/lib/environments/state/scoped-storage'
-import { addLifecycleFlush } from '@/lib/lifecycle-flush'
-import { readReloadCache } from '@/lib/reload-cache'
-import { writeWorkspaceCacheEntry } from '@/lib/workspace-cache-storage'
+import { addLifecycleFlush } from '@/lib/lifecycle/flush'
+import { readReloadCache } from '@/lib/environments/state/reload-cache'
+import { writeWorkspaceCacheEntry } from '@/lib/environments/state/workspace-cache-storage'
 import type { SearchBufferStoreApi } from '@/features/search/state/buffer-state'
 
 import type { SearchResultVirtualListViewport } from '@/features/search/utils/result-virtual-list'

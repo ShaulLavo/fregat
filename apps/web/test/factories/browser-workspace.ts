@@ -1,6 +1,6 @@
 import { onTestFinished } from 'vitest'
 import { activeEnvironmentId } from '@/lib/environments/state/domain'
-import { createClientInvariantError } from '@/lib/structured-errors'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
 import { createTestApplicationRuntime } from './application-runtime'
 import { createTestNavigation } from './navigation'
 

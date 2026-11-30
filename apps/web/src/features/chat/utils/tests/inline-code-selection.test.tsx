@@ -9,9 +9,9 @@ import {
   initializeTreeSitterMarkdown,
 } from '@workspace/markdown/utils/tree-sitter-session'
 import { decodeCodeLines } from '@workspace/markdown/utils/inline-code-source'
-import { chatMarkdownClipboardPayload } from '../markdown-clipboard'
+import { chatMarkdownClipboardPayload } from '../markdown/markdown-clipboard'
 import { expect, test } from '../../../../../test/fixtures'
-import { planSelectionLines, planCommentQuote } from '../plan-comment'
+import { planSelectionLines, planCommentQuote } from '../requests/plan-comment'
 
 type HastNode = ReturnType<typeof blockToHast> | ReturnType<typeof blockToHast>['children'][number]
 

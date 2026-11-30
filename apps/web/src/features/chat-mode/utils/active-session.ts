@@ -1,7 +1,7 @@
 import { selectChatSessionsForProject } from '@workspace/client-core/chat/selectors'
 import { comparePinnedSessions } from '@workspace/client-core/chat/rail/session-order'
 import type { EnvironmentId, ProjectId, SessionId } from '@workspace/contracts'
-import type { ChatSelection } from '@/lib/chat-selection'
+import type { ChatSelection } from '@/lib/chat-session/chat-selection'
 
 export type ActiveSession =
   /** No session picked yet: show the newest one, or the composer when there are none. */

@@ -1,7 +1,7 @@
 import { Debouncer } from '@tanstack/react-pacer/debouncer'
 import { useEffect, useMemo } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import { queryClientFor } from '@/lib/environments/state/query-clients'
 import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
 import { useSessionRailStore } from '@/features/chat-mode/state/session-rail-store'

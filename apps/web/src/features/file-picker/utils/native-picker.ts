@@ -9,24 +9,28 @@ import {
 import { entryPickerMutationKeys } from '@/features/file-picker/utils/mutation-keys'
 import { entryPickerQueryKeys } from '@/features/file-picker/utils/query-keys'
 import { basenameFromOsPath, clientPathFromOsPath } from '@/features/file-picker/utils/picked-path'
-import type { Client } from '@/lib/client'
+import type { Client } from '@/lib/environments/client'
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
 import {
   nativePickerCapabilitiesKey,
   nativePickerCapabilitiesOptions,
 } from '@/lib/platform/native-picker-capabilities'
-import { statPath } from '@/lib/file-server'
-import { isDirectoryEntry, isPickedFsEntry, type PickedFsEntry } from '@/lib/file-system-types'
+import { statPath } from '@/lib/files/file-server'
+import {
+  isDirectoryEntry,
+  isPickedFsEntry,
+  type PickedFsEntry,
+} from '@/lib/files/file-system-types'
 import { getPlatformBridge } from '@/lib/platform/bridge'
-import { filePickerKeys, fileSystemKeys } from '@/lib/query-keys'
-import { log, observeClientOperation } from '@/lib/client-logging'
+import { filePickerKeys, fileSystemKeys } from '@/lib/requests/query-keys'
+import { log, observeClientOperation } from '@/lib/client-logging/client-logging'
 import {
   clientErrorDescription,
   toClientError,
   type ClientError,
-} from '@/lib/client-error-taxonomy'
-import { toastError } from '@/lib/toast-error'
-import { createClientInvariantError, createRpcError } from '@/lib/structured-errors'
+} from '@/lib/errors/client-error-taxonomy'
+import { toastError } from '@/lib/error-feedback/toast-error'
+import { createClientInvariantError, createRpcError } from '@/lib/errors/structured-errors'
 
 export function notifyPickerCapabilitiesResult(queryClient: QueryClient, error: unknown) {
   const queryKey = entryPickerQueryKeys.capabilityNotice

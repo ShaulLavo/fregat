@@ -1,5 +1,5 @@
-import type { Theme } from '@/features/settings/providers/theme-context'
-import type { FlatDocumentSymbol } from '@/lib/document-symbols'
+import type { Theme } from '@/features/settings/state/theme-context'
+import type { FlatDocumentSymbol } from '@/lib/editor-documents/document-symbols'
 import { GotoLineGroups } from '@/features/command-palette/components/goto-line-groups'
 import { AppColorsGroups } from '@/features/command-palette/components/app-colors-groups'
 import { ThemeBundleGroups } from '@/features/command-palette/components/theme-bundle-groups'

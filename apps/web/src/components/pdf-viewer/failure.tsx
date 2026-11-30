@@ -1,5 +1,5 @@
 import { EmptyState } from '@workspace/ui/components/empty-state'
-import { errorMessage } from '@/lib/error-message'
+import { errorMessage } from '@/lib/errors/error-message'
 
 export function PdfFailure({ error }: { error: unknown }) {
   const data = error && typeof error === 'object' && 'data' in error ? error.data : null

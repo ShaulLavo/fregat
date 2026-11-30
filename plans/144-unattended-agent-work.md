@@ -31,8 +31,8 @@ harness offers.
   (`BackgroundTaskRegistry`, `working` / `monitoring`), fed by the Claude adapter's
   `task_started` and `task_notification` cases (`provider/adapters/claude.ts:966`, `:995`).
 - `task.started` and `task.updated` are hidden from the timeline
-  (`apps/web/src/features/chat/utils/activity-visibility.ts:21`).
-- Running child agents render in `apps/web/src/features/chat/components/agents-panel.tsx`.
+  (`apps/web/src/features/chat/utils/timeline/activity-visibility.ts:21`).
+- Running child agents render in `apps/web/src/features/chat/components/activity/agents-panel.tsx`.
 - Hook events are ingested (`claude.ts:929`, `hook.started`) but have no UI.
 - Nothing in `apps/server/src` calls the SDK's `Query.stopTask(taskId)` (SDK `sdk.d.ts:2947`),
   so a background task cannot be stopped from Platform.

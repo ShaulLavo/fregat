@@ -1,4 +1,4 @@
-import { getClient } from '@/lib/client'
+import { getClient } from '@/lib/environments/client'
 import { createInProcessClient } from '../../../../test/client'
 import { DEFAULT_SETTING_VALUES } from '@workspace/contracts'
 

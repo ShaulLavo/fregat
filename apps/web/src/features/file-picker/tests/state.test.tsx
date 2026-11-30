@@ -8,7 +8,7 @@ import {
   COLUMN_MIN_WIDTH_PX,
   fittedColumnWidth,
 } from '@/features/file-picker/utils/column-widths'
-import type { FsEntry, ServerInfo } from '@/lib/file-system-types'
+import type { FsEntry, ServerInfo } from '@/lib/files/file-system-types'
 
 test('moves backward and forward through visited paths', () => {
   const { result } = renderHook(() => useFilePickerSession(null))

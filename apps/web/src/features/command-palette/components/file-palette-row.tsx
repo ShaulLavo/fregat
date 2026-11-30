@@ -1,7 +1,7 @@
-import { FileTypeIcon } from '@/components/file-type-icon'
+import { FileTypeIcon } from '@/components/files/file-type-icon'
 import { CommandItem } from '@workspace/ui/components/command'
 
-import { iconForEntry } from '@/lib/file-icons'
+import { iconForEntry } from '@/lib/files/file-icons'
 
 import type { FilePaletteItem } from '@/features/command-palette/utils/types'
 import { fileItemValue } from '@/features/command-palette/utils/query'

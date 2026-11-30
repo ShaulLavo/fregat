@@ -1,7 +1,7 @@
 import { ok, strictEqual } from 'node:assert/strict'
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { CODE_THEME_PREVIEW_SAMPLE } from '../../../apps/web/src/lib/code-theme/utils/preview'
+import { CODE_THEME_PREVIEW_SAMPLE } from '../../../apps/web/src/lib/appearance/code-theme/utils/preview'
 import { committedFixture, openFixtureWorkspace } from '../fixture-workspace'
 import {
   chords,

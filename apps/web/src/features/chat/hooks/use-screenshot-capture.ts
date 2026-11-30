@@ -2,8 +2,8 @@ import { useIsMutating, useMutation } from '@tanstack/react-query'
 
 import { chatMutationKeys } from '@/features/chat/utils/mutation-keys'
 import { captureScreenshot, screenCaptureSupported } from '@/features/chat/utils/screenshot-capture'
-import { clientErrorDescription, toClientError } from '@/lib/client-error-taxonomy'
-import { toastError } from '@/lib/toast-error'
+import { clientErrorDescription, toClientError } from '@/lib/errors/client-error-taxonomy'
+import { toastError } from '@/lib/error-feedback/toast-error'
 
 /** Captures one frame and stages it through the same path as a picked file. */
 export function useScreenshotCapture(scope: string, onCapture: (files: readonly File[]) => void) {

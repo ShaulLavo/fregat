@@ -1,8 +1,8 @@
 import type { UseQueryResult } from '@tanstack/react-query'
 import type { GitPullRequestActivity } from '@workspace/contracts'
 import { LoadingState } from '@workspace/ui/components/loading-state'
-import { InlineError } from '@/components/inline-error'
-import { clientErrorMessage } from '@/lib/client-error-taxonomy'
+import { InlineError } from '@/components/feedback/inline-error'
+import { clientErrorMessage } from '@/lib/errors/client-error-taxonomy'
 
 export function DiscussionActivity({
   query,

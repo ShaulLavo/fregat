@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { branchLanes } from '../branch-lanes'
+import { branchLanes } from '../timeline/branch-lanes'
 
 const branches = (...names: string[]) =>
   names.map((name) => ({ name, current: name === 'main', upstream: null, commit: 'a' }))

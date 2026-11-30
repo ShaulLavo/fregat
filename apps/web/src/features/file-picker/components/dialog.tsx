@@ -1,7 +1,7 @@
 import { useKeymapNode } from '@/keymap/hooks/use-keymap-node'
-import { errorMessage } from '@/lib/error-message'
-import type { FsEntry, PickedFsEntry } from '@/lib/file-system-types'
-import { isDirectoryEntry, isFileEntry } from '@/lib/file-system-types'
+import { errorMessage } from '@/lib/errors/error-message'
+import type { FsEntry, PickedFsEntry } from '@/lib/files/file-system-types'
+import { isDirectoryEntry, isFileEntry } from '@/lib/files/file-system-types'
 import {
   ArrowClockwiseIcon,
   ArrowLeftIcon,
@@ -38,7 +38,7 @@ import {
   type SettingsValues,
   type SettingsWriteTarget,
 } from '@workspace/contracts'
-import type { BrowsePickerProps } from '@/components/file-picker'
+import type { BrowsePickerProps } from '@/components/files/file-picker'
 import {
   useEffect,
   useMemo,
@@ -49,7 +49,7 @@ import {
   type ReactNode,
 } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import { originForQueryClient } from '@/lib/environments/state/query-clients'
 
 import { useDirectoryTransition } from '@/features/file-picker/hooks/use-directory-transition'

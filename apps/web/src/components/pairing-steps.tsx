@@ -1,4 +1,4 @@
-import type { DeviceKind } from '@/lib/pairing/utils/device-label'
+import type { DeviceKind } from '@/lib/platform/pairing/utils/device-label'
 
 const STEP = 'flex gap-2 text-xs text-muted-foreground'
 const NUMBER =

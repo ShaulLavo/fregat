@@ -1,7 +1,7 @@
 import { documentUriToFileName } from '@singapore-editor/lsp-plugin/paths'
 
 import { expect, test } from '../../../../../test/fixtures'
-import { fileReferenceDefinitionTarget } from '@/features/chat/hooks/use-open-file-reference'
+import { fileReferenceDefinitionTarget } from '@/features/chat/hooks/timeline/use-open-file-reference'
 
 test.each([
   'src/a.ts',

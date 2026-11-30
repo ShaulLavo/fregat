@@ -7,11 +7,11 @@ import {
   bindLanguageCensus,
   workspacePreloadLanguages,
   workspaceWarmLanguages,
-} from '@/features/editor/state/language-census'
+} from '@/features/editor/state/language/language-census'
 import { createEditorWorkspaceStore } from '@/lib/workbench-layout/workspace-store'
-import { languageCensusQueryOptions } from '@/features/editor/utils/language-census-query'
+import { languageCensusQueryOptions } from '@/features/editor/utils/language/language-census-query'
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import { openWorkspaceRootPath } from '@/lib/file-server'
+import { openWorkspaceRootPath } from '@/lib/files/file-server'
 import { expect, test } from '../../../../../test/fixtures'
 import { watchFilesystem } from '../../../../../test/factories/filesystem-events'
 import { createTestQueryClient } from '../../../../../test/providers'

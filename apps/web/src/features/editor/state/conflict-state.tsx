@@ -1,10 +1,13 @@
-import type { FilesystemComparisonInput, SnapshotComparisonLease } from '@/lib/snapshot-comparison'
+import type {
+  FilesystemComparisonInput,
+  SnapshotComparisonLease,
+} from '@/lib/comparisons/snapshot-comparison'
 import type { EditorTextBuffer } from '@singapore-editor/core/document'
-import type { FileResult } from '@/lib/file-system-types'
+import type { FileResult } from '@/lib/files/file-system-types'
 import type { DocumentKey, FilesystemPath } from '@/lib/documents/utils/types'
 import { createStore, type StoreApi } from 'zustand/vanilla'
 
-import { createStoreContext } from '@/lib/store-context'
+import { createStoreContext } from '@/lib/utils/store-context'
 
 export type RetainedFilesystemComparison = {
   readonly input: FilesystemComparisonInput

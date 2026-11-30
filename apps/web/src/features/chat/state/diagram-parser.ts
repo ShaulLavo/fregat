@@ -3,7 +3,7 @@ import {
   diagramClassNames,
   isolateDiagramRecords,
   isolateDiagramDecoration,
-} from '@/features/chat/utils/diagram-classes'
+} from '@/features/chat/utils/markdown/diagram-classes'
 
 type DiagramParser = Awaited<ReturnType<typeof mermaid.mermaidAPI.getDiagramFromText>>['parser']
 

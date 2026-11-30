@@ -4,8 +4,8 @@ import {
   releaseReadyForReload,
 } from '@/features/server-update/utils/release-ready'
 import { selectServerConnection } from '@workspace/client-core/environments/state/store'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
-import { primaryServerOrigin } from '@/lib/client'
+import { useEnvironmentsStore } from '@/lib/environments/store'
+import { primaryServerOrigin } from '@/lib/environments/client'
 import { serverUpdateQueryKeys } from '@/features/server-update/utils/query-keys'
 import { useMutation } from '@tanstack/react-query'
 import { use, useEffect, useEffectEvent, useState } from 'react'
@@ -27,7 +27,7 @@ import {
   ReloadSafetyContext,
   createReloadSafetyStore,
   type ReloadSafetyStore,
-} from '@/lib/reload-safety'
+} from '@/lib/application/reload-safety'
 
 const EMPTY_SAFETY = createReloadSafetyStore()
 const NO_BUSY = [] as const

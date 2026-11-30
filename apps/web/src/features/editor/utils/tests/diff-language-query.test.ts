@@ -1,8 +1,14 @@
 import { createSplitProjection, createTextDiff } from '@singapore-editor/diff'
 import { describe, expect, it } from 'vitest'
 
-import { diffQueryTargetAt, type DiffSideState } from '@/features/editor/utils/diff-language-query'
-import { createDiffPositionMap, type DiffFileSide } from '@/features/editor/utils/diff-position-map'
+import {
+  diffQueryTargetAt,
+  type DiffSideState,
+} from '@/features/editor/utils/language/diff-language-query'
+import {
+  createDiffPositionMap,
+  type DiffFileSide,
+} from '@/features/editor/utils/language/diff-position-map'
 
 // The gate deciding whether a point in a diff may become a language-server question. Every refusal
 // here is a wrong answer that does not get shown.

@@ -6,7 +6,7 @@ import { UpdatePopover } from '@/features/server-update/components/update-popove
 import { useLiveCheckToast } from '@/features/server-update/hooks/use-live-check-toast'
 import { useUpdateApp } from '@/features/server-update/hooks/use-update-app'
 import { updateFailureDescription } from '@/features/server-update/utils/failure-description'
-import type { ReloadSafetyStore } from '@/lib/reload-safety'
+import type { ReloadSafetyStore } from '@/lib/application/reload-safety'
 import { NATIVE_WINDOW_NO_DRAG_CLASS } from '@/lib/platform/window-drag'
 
 export function ServerUpdateStatus(

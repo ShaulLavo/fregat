@@ -1,6 +1,6 @@
 import { queryOptions } from '@tanstack/react-query'
 
-import { filePreviewKeys } from '@/lib/query-keys'
+import { filePreviewKeys } from '@/lib/requests/query-keys'
 
 /**
  * Whether the browser has decoded the image, so the thumbnail mounts complete. A failed decode is

@@ -8,10 +8,10 @@ import {
 import { queryOptions } from '@tanstack/react-query'
 import * as v from 'valibot'
 
-import type { Client } from '@/lib/client'
+import type { Client } from '@/lib/environments/client'
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
-import { observeClientOperation } from '@/lib/client-logging'
-import { unwrapEdenResponse } from '@/lib/eden-events'
+import { observeClientOperation } from '@/lib/client-logging/client-logging'
+import { unwrapEdenResponse } from '@/lib/environments/eden-events'
 
 /**
  * How long typing has to pause before the rail asks the server. Longer than the

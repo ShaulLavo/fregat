@@ -2,8 +2,8 @@ import { editorDocumentToken, type Address } from '@workspace/client-core/addres
 
 import { contentForDocumentToken } from '@/features/address/utils/document-token'
 import { isEditorTabDirty } from '@/features/workspace/utils/tab-dirty'
-import { isPhoneShell, setPhoneTab, useShellStore } from '@/lib/shell/state/store'
-import { tabsForPhoneOpen, type PhoneTab } from '@/lib/shell/utils/phone-tab'
+import { isPhoneShell, setPhoneTab, useShellStore } from '@/lib/platform/shell/state/store'
+import { tabsForPhoneOpen, type PhoneTab } from '@/lib/platform/shell/utils/phone-tab'
 import type { ApplicationRuntime } from '@/state/application-runtime'
 
 let stopWatchingEdits: (() => void) | null = null

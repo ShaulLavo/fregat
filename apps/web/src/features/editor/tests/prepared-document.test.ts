@@ -1,6 +1,6 @@
 import { expect, test } from '../../../../test/fixtures'
 
-import { editorPreparedDocumentTags } from '@/features/editor/state/prepared-document'
+import { editorPreparedDocumentTags } from '@/features/editor/state/document/prepared-document'
 
 test('resolved theme content participates in prepared Shiki identity', () => {
   const baseEnvironment = {

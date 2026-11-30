@@ -1,4 +1,4 @@
-import { readTerminalNamespace } from '@/lib/terminal-namespace'
+import { readTerminalNamespace } from '@/lib/platform/terminal-namespace'
 import { createDefaultWorkbenchPanels, type WorkbenchPanels } from '@/lib/workbench-layout/panels'
 import type {
   EditorViewScrollPosition,

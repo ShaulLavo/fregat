@@ -4,7 +4,7 @@ import {
   followUpDue,
   latestCompletedToolActivityId,
   type FollowUpPhase,
-} from '../../apps/web/src/features/chat/utils/follow-up-policy'
+} from '../../apps/web/src/features/chat/utils/timeline/follow-up-policy'
 import { pin, readPinned } from './pinned'
 
 const sourcePath = 'apps/web/src/queuedMessageStore.ts'

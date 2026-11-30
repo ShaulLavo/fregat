@@ -2,7 +2,7 @@ import { afterEach, describe, vi } from 'vitest'
 
 import { expect, test } from '../../../test/fixtures'
 
-import { createCoalescedLogQueue } from '@/lib/coalesced-log'
+import { createCoalescedLogQueue } from '@/lib/client-logging/coalesced-log'
 
 describe('createCoalescedLogQueue', () => {
   afterEach(() => {

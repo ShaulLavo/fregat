@@ -1,15 +1,15 @@
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import type { FsEntry } from '@/lib/file-system-types'
+import type { FsEntry } from '@/lib/files/file-system-types'
 import {
   createFolderPath,
   fetchRecentEntries as fetchSharedRecentEntries,
   fetchServerInfo as fetchSharedServerInfo,
-} from '@/lib/file-server'
+} from '@/lib/files/file-server'
 import { createClientError } from '@workspace/client-core/errors'
-import { createRpcError } from '@/lib/structured-errors'
-import type { Client } from '@/lib/client'
-import { clientLogContext } from '@/lib/environments/state/log-context'
-import { observeClientOperation } from '@/lib/client-logging'
+import { createRpcError } from '@/lib/errors/structured-errors'
+import type { Client } from '@/lib/environments/client'
+import { clientLogContext } from '@/lib/environments/log-context'
+import { observeClientOperation } from '@/lib/client-logging/client-logging'
 
 import { joinPaths } from '@/features/file-picker/utils/model'
 

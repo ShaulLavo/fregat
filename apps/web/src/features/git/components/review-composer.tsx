@@ -5,10 +5,10 @@ import type {
 } from '@workspace/contracts'
 import { Button } from '@workspace/ui/components/button'
 import { Textarea } from '@workspace/ui/components/textarea'
-import { InlineError } from '@/components/inline-error'
+import { InlineError } from '@/components/feedback/inline-error'
 import { DialogField } from '@/features/git/components/dialog-field'
 import type { useSubmitPullRequestReview } from '@/features/git/hooks/use-submit-pull-request-review'
-import { clientErrorMessage } from '@/lib/client-error-taxonomy'
+import { clientErrorMessage } from '@/lib/errors/client-error-taxonomy'
 
 const labels = {
   comment: 'Submit review',

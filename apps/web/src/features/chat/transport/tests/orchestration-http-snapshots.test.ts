@@ -6,7 +6,7 @@ import {
 } from '@workspace/contracts'
 import * as v from 'valibot'
 
-import { activeServerOrigin } from '@/lib/client'
+import { activeServerOrigin } from '@/lib/environments/client'
 import { createChatTransport } from '@/lib/chat-session/transport/create-chat-transport'
 import {
   fetchOrchestrationShellSnapshotHttp,
@@ -15,7 +15,7 @@ import {
 import { isBlockedStreamError } from '@/lib/chat-session/utils/stream-reconnect'
 import { expect, test } from '../../../../../test/fixtures'
 
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 
 type CommandClient = { orchestration: { commands: { post: Function } } }
 

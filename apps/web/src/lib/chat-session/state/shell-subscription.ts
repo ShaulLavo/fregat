@@ -1,5 +1,5 @@
 import type { ConnectionError } from '@workspace/contracts'
-import { toConnectionError } from '@/lib/client-error-taxonomy'
+import { toConnectionError } from '@/lib/errors/client-error-taxonomy'
 import type { ChatTransport } from '@/lib/chat-session/transport/chat-transport'
 import {
   selectChatProjectionSlice,

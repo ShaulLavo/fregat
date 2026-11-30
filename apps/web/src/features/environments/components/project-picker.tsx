@@ -9,7 +9,7 @@ import {
   DialogTitle,
 } from '@workspace/ui/components/dialog'
 
-import { FilePicker } from '@/components/file-picker'
+import { FilePicker } from '@/components/files/file-picker'
 import { Phase } from '@/lib/environments/components/phase'
 import { queryClientFor } from '@/lib/environments/state/query-clients'
 import type { ConfirmedMachine } from '@/lib/environments/utils/machines'
