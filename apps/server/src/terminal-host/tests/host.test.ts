@@ -143,9 +143,18 @@ navigate() { builtin cd "$@"; }
   )
 }
 
-it('keeps Bash prompt reports with a user DEBUG trap', async () => {
+it('reports a Bash alias directory change while preserving the user DEBUG action', async () => {
   const host = await testHost()
-  writeFileSync(path.join(host.stateRoot, '.bashrc'), "trap 'true' DEBUG\n")
+  const nested = path.join(host.stateRoot, 'nested')
+  mkdirSync(nested)
+  writeFileSync(
+    path.join(host.stateRoot, '.bashrc'),
+    `
+alias cd='navigate'
+navigate() { builtin cd "$@"; }
+trap 'if [[ $BASH_COMMAND == printf* ]]; then printf "USER_DEBUG\\n"; fi' DEBUG
+`,
+  )
   let output = ''
   const pty = await host.client.spawn({
     key: 'directory-user-debug',
@@ -158,21 +167,23 @@ it('keeps Bash prompt reports with a user DEBUG trap', async () => {
     reportDirectory: true,
   })
   await expect.poll(() => output).toContain(`\x1b]7;${pathToFileURL(host.stateRoot).href}\x07`)
-  pty.write('trap -p DEBUG\n')
-  await expect.poll(() => output).toContain("trap -- 'true' DEBUG")
+  pty.write("cd nested && printf '%s%s\\n' LINK_ OUTPUT\n")
+  await expect.poll(() => output).toContain('LINK_OUTPUT')
+  const beforeLink = output.slice(0, output.indexOf('LINK_OUTPUT'))
+  expect(beforeLink).toContain(`\x1b]7;${pathToFileURL(nested).href}\x07`)
+  expect(beforeLink).toContain('USER_DEBUG\r\n')
 })
 
-it('loads the configured sh startup and restores the parent directory after a subshell', async () => {
+it('restores the parent sh directory at the prompt after a subshell', async () => {
   const host = await testHost()
   const nested = path.join(host.stateRoot, 'nested')
   mkdirSync(nested)
-  writeFileSync(path.join(host.stateRoot, '.shrc'), "printf 'USER_RC_LOADED\\n'\n")
   let output = ''
   const pty = await host.client.spawn({
     key: 'directory-sh-subshell',
     command: ['sh'],
     cwd: host.stateRoot,
-    env: { ENV: '$HOME/.shrc', HOME: host.stateRoot, PATH: process.env.PATH, TERM: 'dumb' },
+    env: { HOME: host.stateRoot, PATH: process.env.PATH, TERM: 'dumb' },
     onData: (bytes) => {
       output += Buffer.from(bytes).toString()
     },
@@ -181,12 +192,37 @@ it('loads the configured sh startup and restores the parent directory after a su
   const rootReport = `\x1b]7;${pathToFileURL(host.stateRoot).href}\x07`
   const nestedReport = `\x1b]7;${pathToFileURL(nested).href}\x07`
   await expect.poll(() => output).toContain(rootReport)
-  expect(output).toContain('USER_RC_LOADED')
   pty.write("(cd nested && printf '%s%s\\n' CHILD_ PATH)\n")
   await expect.poll(() => output).toContain('CHILD_PATH')
   expect(output.slice(0, output.indexOf('CHILD_PATH'))).toContain(nestedReport)
   await expect.poll(() => output.slice(output.indexOf('CHILD_PATH'))).toContain(rootReport)
 })
+
+it.each(['$HOME/.shrc', '$XDG_CONFIG_HOME/.shrc', '${XDG_CONFIG_HOME:-$HOME}/.shrc'])(
+  'lets sh expand the configured startup file %s',
+  async (startup) => {
+    const host = await testHost()
+    writeFileSync(path.join(host.stateRoot, '.shrc'), "printf '%s%s\\n' USER_RC_ LOADED\n")
+    let output = ''
+    await host.client.spawn({
+      key: 'directory-user-env',
+      command: ['sh'],
+      cwd: host.stateRoot,
+      env: {
+        ENV: startup,
+        HOME: host.stateRoot,
+        XDG_CONFIG_HOME: host.stateRoot,
+        PATH: process.env.PATH,
+        TERM: 'dumb',
+      },
+      onData: (bytes) => {
+        output += Buffer.from(bytes).toString()
+      },
+      reportDirectory: true,
+    })
+    await expect.poll(() => output).toContain('USER_RC_LOADED')
+  },
+)
 
 it('reports one gap when the ring dropped output while no client was attached', async () => {
   const host = await testHost()

@@ -38,14 +38,27 @@ if [[ -r ~/.bashrc ]]; then
 fi
 __fregat_reported_directory=$PWD
 __fregat_observe_directory() {
+  local command_status=$?
   if [[ "$PWD" != "$__fregat_reported_directory" ]]; then
     __fregat_reported_directory=$PWD
     __fregat_report_directory
   fi
-  return 0
+  return "$command_status"
 }
-if [[ -z $(builtin trap -p DEBUG) ]] && ! shopt -q extdebug; then
-  builtin trap '__fregat_observe_directory' DEBUG
+__fregat_chain_debug() {
+  if [[ -n "$1" ]]; then
+    builtin trap '__fregat_observe_directory'$'\n'"$1" DEBUG
+  fi
+}
+if ! shopt -q extdebug; then
+  __fregat_debug=$(builtin trap -p DEBUG)
+  if [[ -z "$__fregat_debug" ]]; then
+    builtin trap '__fregat_observe_directory' DEBUG
+  elif [[ "$__fregat_debug" == 'trap -- '* ]]; then
+    # Bash quotes the existing action as a shell argument in trap -p output.
+    builtin eval "__fregat_chain_debug \${__fregat_debug#trap -- }"
+  fi
+  unset __fregat_debug
 fi
 
 if [[ $(builtin declare -p PROMPT_COMMAND 2>/dev/null) == 'declare -a '* ]]; then
@@ -59,19 +72,7 @@ const SH_STARTUP =
   POSIX_REPORTER +
   POSIX_DIRECTORY_CHANGE +
   String.raw`
-if [ "\${_FREGAT_ORIGINAL_ENV+x}" ]; then
-  export ENV=$_FREGAT_ORIGINAL_ENV
-  unset _FREGAT_ORIGINAL_ENV
-  case "$ENV" in
-    '$HOME/'*) __fregat_user_env=$HOME/\${ENV#'$HOME/'} ;;
-    '\${HOME}/'*) __fregat_user_env=$HOME/\${ENV#'\${HOME}/'} ;;
-    *) __fregat_user_env=$ENV ;;
-  esac
-  if [ -r "$__fregat_user_env" ]; then . "$__fregat_user_env"; fi
-  unset __fregat_user_env
-else
-  unset ENV
-fi
+unset ENV
 PS1='$(__fregat_report_directory)'"\${PS1-}"
 `.replaceAll('\\${', '${')
 
@@ -122,13 +123,14 @@ export function shellLaunchWithDirectoryReports(
     }
     case 'sh':
     case 'dash': {
+      if (launch.env.ENV) return launch
       const startup = path.join(directory, 'shrc')
       installStartup(startup, SH_STARTUP)
-      return { ...launch, env: startupEnvironment(launch.env, 'ENV', startup) }
+      return { ...launch, env: { ...launch.env, ENV: startup } }
     }
     case 'zsh':
       installStartup(path.join(directory, '.zshenv'), ZSH_STARTUP)
-      return { ...launch, env: startupEnvironment(launch.env, 'ZDOTDIR', directory) }
+      return { ...launch, env: zshStartupEnvironment(launch.env, directory) }
     case 'fish':
       return { ...launch, command: [program, '--init-command', FISH_STARTUP] }
     default:
@@ -136,11 +138,10 @@ export function shellLaunchWithDirectoryReports(
   }
 }
 
-function startupEnvironment(env: ShellLaunch['env'], name: 'ENV' | 'ZDOTDIR', value: string) {
-  const original = `_FREGAT_ORIGINAL_${name}`
-  const configured = { ...env, [name]: value }
-  delete configured[original]
-  if (env[name] !== undefined) configured[original] = env[name]
+function zshStartupEnvironment(env: ShellLaunch['env'], directory: string) {
+  const configured: Record<string, string> = { ...env, ZDOTDIR: directory }
+  delete configured._FREGAT_ORIGINAL_ZDOTDIR
+  if (env.ZDOTDIR !== undefined) configured._FREGAT_ORIGINAL_ZDOTDIR = env.ZDOTDIR
   return configured
 }
 
