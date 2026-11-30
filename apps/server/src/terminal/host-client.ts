@@ -686,6 +686,11 @@ export class HostPty implements Pty {
     this.connection.send({ type: 'resize', session: this.session, cols, rows })
   }
 
+  redraw(inBandResize: boolean) {
+    if (this.done) return
+    this.connection.send({ type: 'redraw', session: this.session, inBandResize })
+  }
+
   kill(signal: NodeJS.Signals = 'SIGHUP') {
     if (this.done) return
     this.killSignal = signal

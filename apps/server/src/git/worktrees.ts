@@ -36,6 +36,7 @@ import {
   finishCheckoutIdentity,
   provisioningLock,
   readManagedCheckout,
+  verifyManagedCheckoutEvidence,
   unlockCreatedCheckout,
 } from './utils/worktree-identity'
 import {
@@ -491,31 +492,7 @@ export class GitWorktreeService {
     body: GitWorktreeTarget,
     absolutePath: string,
   ) {
-    const { evidence } = body
-    if (
-      !evidence ||
-      evidence.worktreeId !== body.worktreeId ||
-      evidence.registrationGeneration !== body.registrationGeneration ||
-      evidence.canonicalPath !== absolutePath
-    )
-      throw gitWorktreeErrors.WORKTREE_IDENTITY_MISMATCH({
-        internal: { at: 'verify-target', reason: 'registration', worktreeId: body.worktreeId },
-      })
-    const observed = await readManagedCheckout(runner, absolutePath)
-    if (
-      !observed ||
-      observed.worktreeId !== evidence.worktreeId ||
-      observed.repository !== evidence.repository ||
-      observed.administration !== evidence.administration ||
-      observed.token !== evidence.token
-    )
-      throw gitWorktreeErrors.WORKTREE_IDENTITY_MISMATCH({
-        internal: {
-          at: 'verify-target',
-          reason: 'git-administration',
-          worktreeId: body.worktreeId,
-        },
-      })
+    await verifyManagedCheckoutEvidence(runner, { ...body, canonicalPath: absolutePath })
   }
 
   private targetPath(runner: GitRepositoryRunner, input: string) {

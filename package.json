@@ -52,7 +52,7 @@
       "@singapore-editor/textbuffer": "0.2.9",
       "@singapore-editor/tree-sitter": "0.2.19",
       "@singapore-editor/tree-sitter-languages": "0.2.20",
-      "ghostty-webgpu": "0.3.35"
+      "ghostty-webgpu": "0.3.36"
     }
   },
   "scripts": {

@@ -481,6 +481,7 @@ export const preparedProjectCreateCommandSchema = v.object({
   repositoryKind: repositoryKindSchema,
   repositoryIdentity: repositoryIdentitySchema,
   intentFingerprint: trimmedNonEmptyStringSchema,
+  reuseManagedCheckout: v.optional(v.literal(true)),
 })
 
 export const projectReviveCommandSchema = v.object({
