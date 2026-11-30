@@ -26,13 +26,16 @@ import { initializeEnvironmentPersistence } from '@/state/environment-persistenc
 import { restoreEnvironmentSessionSelection } from '@/features/chat-mode/state/session-selection-store'
 import { resetLanguageServerConnectionPool } from '@/features/editor/state/language-server-connection-pool'
 import { markerStore } from '@/lib/markers/store'
-import { createEditorRuntime, type EditorRuntime } from '@/features/editor/state/runtime'
+import {
+  createWorkspaceEditorRuntime,
+  type WorkspaceEditorRuntime,
+} from '@/state/workspace-editor-runtime'
 import { createInactiveAnalysisRetention } from '@/features/editor/state/inactive-analysis-retention'
 import { inactiveAnalysisEntryLimitFromSettings } from '@/features/editor/utils/inactive-analysis-budget'
-import type { EditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
+import type { EditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import type { EditorDocumentAnalysis } from '@singapore-editor/core/editor'
 import type { QueryClient } from '@tanstack/react-query'
-import type { EditorPreparedEnvironment } from '@/features/editor/utils/prepared-document'
+import type { EditorPreparedEnvironment } from '@/features/editor/state/prepared-document'
 import {
   readWorkspaceCache,
   writeSessionSelectionCache,
@@ -61,7 +64,7 @@ import { selectServerConnection } from '@workspace/client-core/environments/stat
 type RetainedEnvironment = {
   readonly origin: string
   readonly queryClient: QueryClient
-  readonly editor: EditorRuntime
+  readonly editor: WorkspaceEditorRuntime
   readonly stopSearchReload: () => void
   readonly stopCachePersistence: () => void
   readonly stopSpellcheckWords: () => void
@@ -136,7 +139,7 @@ export function createApplicationRuntime({
     const windowStorage = environmentWindowStorage(storage.environmentId)
     prepareTreeReload(queryClient, windowStorage)
     prepareReloadOwners(queryClient, windowStorage, seed.rootFolder?.path ?? null)
-    const editor = createEditorRuntime({
+    const editor = createWorkspaceEditorRuntime({
       queryClient,
       storage,
       workspaceCache: seed,
