@@ -12,8 +12,7 @@ import {
 } from '@workspace/contracts'
 import * as v from 'valibot'
 import { GitWorktreeService } from '../../git/worktrees'
-import { DEFAULT_CLAUDE_MODEL } from '../../provider/adapters/utils/claude-models'
-import type { ProviderService } from '../../provider/provider-service'
+import type { ProviderDiscoveryPort } from './provider-port'
 import type { ProviderDiscoveredSession, ProviderHistoryMessage } from '../../provider/types'
 import { operatorErrorSummary } from '../../observability/logging'
 import { readDiagnosticField } from '@workspace/observability/sanitize'
@@ -55,14 +54,7 @@ export type DiscoveryScanResult = Omit<DiscoveryScanDiagnostics, 'failures'> & {
 }
 
 type DiscoveryOptions = {
-  providerService: Pick<
-    ProviderService,
-    | 'discoveryInstances'
-    | 'discoverSessions'
-    | 'importSessionUsage'
-    | 'importSources'
-    | 'readSessionHistory'
-  >
+  providerService: ProviderDiscoveryPort
   registration: RegistrationBoundary
   dispatch: (command: OrchestrationCommand) => Promise<unknown>
   getReadModel: () => OrchestrationReadModel
@@ -296,15 +288,8 @@ export class SessionDiscoveryReconciler {
     })
     if (history.length === 0) return skipped(result, 'no-conversation-text')
     const modelSelection =
-      existing?.modelSelection ??
-      discoveryModel(
-        match.project,
-        providerInstanceId,
-        this.options.providerService
-          .importSources()
-          .find((source) => source.providerInstanceId === providerInstanceId)?.driverKind ??
-          'claude',
-      )
+      existing?.modelSelection ?? this.discoveryModel(match.project, providerInstanceId)
+    if (!modelSelection) return skipped(result, 'no-provider-default-model')
     if (!existing) {
       await this.options.dispatch({
         type: 'session.discover',
@@ -340,6 +325,17 @@ export class SessionDiscoveryReconciler {
     result.messages += history.length
     if (existing) result.refreshed += 1
     else result.imported += 1
+  }
+
+  private discoveryModel(
+    project: OrchestrationProject,
+    providerInstanceId: ProviderInstanceId,
+  ): ModelSelection | null {
+    if (project.defaultModelSelection?.providerInstanceId === providerInstanceId)
+      return project.defaultModelSelection
+
+    const model = this.options.providerService.defaultModelForInstance(providerInstanceId)
+    return model ? { providerInstanceId, model } : null
   }
 
   /** Spent tokens follow the history; a transcript without them still imports its messages. */
@@ -508,16 +504,6 @@ function discoveryResponseError(error: unknown) {
 
 function commandId(kind: string, ...parts: readonly (string | number)[]) {
   return v.parse(commandIdSchema, internalCommandKey(kind, ...parts))
-}
-
-function discoveryModel(
-  project: OrchestrationProject,
-  providerInstanceId: ProviderInstanceId,
-  driverKind: string,
-): ModelSelection {
-  if (project.defaultModelSelection?.providerInstanceId === providerInstanceId)
-    return project.defaultModelSelection
-  return { providerInstanceId, model: driverKind === 'codex' ? 'gpt-5.5' : DEFAULT_CLAUDE_MODEL }
 }
 
 function externalCheckout(

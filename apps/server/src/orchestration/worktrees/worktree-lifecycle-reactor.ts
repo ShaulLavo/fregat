@@ -17,7 +17,7 @@ import { outsideGitRepositoryLane } from '../../git/repository-lane'
 import { GitWorktreeService } from '../../git/worktrees'
 import type { GitService } from '../../git/service'
 import { gitWorktreeErrors } from '../../git/utils/worktree-errors'
-import type { ProviderService } from '../../provider/provider-service'
+import type { ProviderWorktreePort } from '../session-lifecycle/provider-port'
 import type { TerminalService } from '../../terminal/service'
 import { recordProcessInfo, recordProcessWarning } from '../../observability'
 import { internalCommandKey } from '../utils/repository-ids'
@@ -45,8 +45,8 @@ type WorktreeLifecycleReactorOptions = {
   git: GitWorktreeService
   resolvePullRequest: GitService['resolvePullRequest']
   gate: WorktreeExecutionGate
-  provider: () => ProviderService | null
-  terminal: TerminalService | undefined
+  provider: () => ProviderWorktreePort | null
+  terminal: Pick<TerminalService, 'hasWorktreeRuntime'> | undefined
   submodules: (projectId: string) => WorktreeSubmoduleMode
   dispatch: (command: OrchestrationCommand) => Promise<unknown>
   getReadModel: () => OrchestrationReadModel

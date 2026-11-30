@@ -12,7 +12,7 @@ import {
 } from '@workspace/contracts'
 import * as v from 'valibot'
 
-import { writeFileAtomic } from '../fs/atomic-write'
+import { writeFileAtomic } from '../fs/io/atomic-write'
 import { recordRequestContext } from '../observability'
 import type { SettingsStore } from '../settings/store'
 import { themeErrors } from './structured-errors'

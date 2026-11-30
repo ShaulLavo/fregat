@@ -9,7 +9,7 @@ import {
   type DecodedText,
   type TextEncodingLabel,
 } from '@workspace/contracts/text-encoding'
-import { fileVersion, textFileVersion } from './version'
+import { fileVersion, textFileVersion } from './io/version'
 
 export type ReadFileResult = {
   path: string
