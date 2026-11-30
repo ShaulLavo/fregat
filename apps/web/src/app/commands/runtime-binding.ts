@@ -1,4 +1,4 @@
-import type { WorkspaceCommandRuntime } from '@/keymap/define-command'
+import type { WorkspaceCommandRuntime } from './runtime-types'
 
 export function createCommandRuntimeBinding() {
   let current: WorkspaceCommandRuntime | null = null

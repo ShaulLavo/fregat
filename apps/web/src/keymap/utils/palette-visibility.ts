@@ -1,4 +1,4 @@
-import type { PlatformCommandBus } from '@/keymap/providers/command-context'
+import type { PlatformCommandBus } from '@/keymap/providers/bus-context'
 import { platformCommand } from '@/keymap/table'
 import type { PlatformCommandId } from '@/keymap/types'
 import type { FocusTargetSnapshot } from '@/lib/focus/state/service'

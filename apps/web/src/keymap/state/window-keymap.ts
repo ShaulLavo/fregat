@@ -7,7 +7,7 @@ import {
   type FocusNode,
   type PendingChordLabel,
 } from '@shaulavo/hotkeys'
-import type { PlatformCommandBus } from '@/keymap/providers/command-context'
+import type { PlatformCommandBus } from '@/keymap/providers/bus-context'
 import type { CommandInvocation } from '@/keymap/state/command-bus'
 import { createKeymapNodeRegistry } from '@/keymap/state/node-registry'
 import { nodeCommandIds } from '@/keymap/node-commands'

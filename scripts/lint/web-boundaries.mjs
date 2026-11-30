@@ -108,6 +108,24 @@ export default {
       'Features cannot import another feature without an exact allowance.',
       featureImportsRule,
     ),
+    'keymap-imports': rule(
+      'Production keymap modules cannot import features or application composition.',
+      (context) => {
+        const location = sourceLocation(context.filename ?? context.getFilename())
+        if (!location?.relative.startsWith('keymap/') || isTest(location.filename)) return {}
+        return importVisitors((node) => {
+          const source = importValue(node)
+          if (!source) return
+          const relative = webRelative(resolvedImport(source, location), location.root)
+          if (
+            /^(?:App$|app-|app\/|features\/|components\/app(?:lication)?-|state\/(?:application-runtime|navigation))/.test(
+              relative,
+            )
+          )
+            context.report({ node, messageId: 'boundary' })
+        })
+      },
+    ),
     'lib-imports': rule('Production shared modules cannot import feature modules.', (context) => {
       const location = sourceLocation(context.filename ?? context.getFilename())
       if (!location?.relative.startsWith('lib/') || isTest(location.filename)) return {}
@@ -139,7 +157,7 @@ export default {
         if (!location || isTest(location.filename)) return {}
         const from = location.relative
         const shared = from.startsWith('components/') || from.startsWith('hooks/')
-        const composition = from.startsWith('app/') || from === 'main.tsx'
+        const composition = /^(?:app|state)\//.test(from) || from === 'main.tsx'
         return importVisitors((node) => {
           const source = importValue(node)
           if (!source) return

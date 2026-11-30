@@ -15,7 +15,6 @@ import type { ApplicationRuntime } from '@/state/application-runtime'
 import type { Navigation } from '@/state/navigation'
 
 import { createDefaultChatModePanels } from '@/features/chat-mode/utils/panels'
-import type { PaletteScope } from '@/features/command-palette/utils/types'
 import { paletteScopeForPrefix } from '@/features/command-palette/utils/query'
 import type { EditorCommands } from '@/features/editor/state/commands'
 import { createEditorApplyActions } from '@/features/editor/state/apply-actions'
@@ -37,24 +36,22 @@ import { emptyWorkspaceSlice, type CachedWorkspaceState } from '@/features/works
 import { defaultPlatformKeyBindings } from '@/keymap/default-bindings'
 import { displayPlatformKeyBindings } from '@/keymap/active-bindings'
 import { KeyBindingsContext } from '@/keymap/providers/bindings-context'
-import type { WorkspaceCommandRuntime, WorkspaceCommandSnapshot } from '@/keymap/define-command'
+import type {
+  WorkspaceCommandRuntime,
+  WorkspaceCommandSnapshot,
+} from '@/app/commands/runtime-types'
 import {
   CommandContext,
   type CommandContextValue,
-  type PlatformCommandBus,
+  type PaletteScope,
 } from '@/keymap/providers/command-context'
-import { createCommandBus } from '@/keymap/state/command-bus'
+import { CommandBusContext, type PlatformCommandBus } from '@/keymap/providers/bus-context'
+import { createAppCommandBus } from '@/app/commands/bus'
 import { createComposerAttach } from '@/features/chat/state/composer-attach'
 import type { PlatformKeyBinding } from '@/keymap/types'
 import { useAppKeymap } from '@/keymap/use-app-keymap'
 import type { WindowKeymap } from '@/keymap/state/window-keymap'
-import {
-  captureCommandSnapshot,
-  dispatchEditor,
-  lookupPlatformCommand,
-  openWorkspaceSettings,
-  resolveCommandTarget,
-} from '@/keymap/state/runtime'
+import { captureCommandSnapshot, openWorkspaceSettings } from '@/app/commands/runtime'
 import { useFocusService } from '@/lib/focus/hooks/use-service'
 import {
   focusTargetById,
@@ -139,17 +136,7 @@ export function createTestCommandRuntime({
     ...captureCommandSnapshot(runtime),
     ...snapshotPatch(options.snapshot),
   })
-  const bus = createCommandBus({
-    captureSnapshot,
-    dispatchEditor,
-    lookup: lookupPlatformCommand,
-    now: Date.now,
-    resolveTarget: ({ entry, invocation, snapshot }) =>
-      resolveCommandTarget(runtime, entry.target, invocation, snapshot),
-    captureRuntime: () => runtime,
-    targetIsAvailable: (target) =>
-      target.kind === 'workspace' || runtime.focus.isRegistered(target.token),
-  })
+  const bus = createAppCommandBus(() => runtime, captureSnapshot)
   late.bus = bus
 
   return {
@@ -304,7 +291,6 @@ export function TestCommandProvider({
     bus: commandRuntime.bus,
     keymap: keymap.keymap,
     closePalette,
-    openWorkspaceRoot: commandRuntime.runtime.shell.openWorkspaceRoot,
     paletteOpen,
     paletteOrigin,
     paletteScope,
@@ -316,9 +302,11 @@ export function TestCommandProvider({
   }
 
   return (
-    <CommandContext value={value}>
-      <KeyBindingsContext value={displayBindings}>{children}</KeyBindingsContext>
-    </CommandContext>
+    <CommandBusContext value={commandRuntime.bus}>
+      <CommandContext value={value}>
+        <KeyBindingsContext value={displayBindings}>{children}</KeyBindingsContext>
+      </CommandContext>
+    </CommandBusContext>
   )
 }
 
@@ -375,7 +363,6 @@ function createRuntime(
     showCloneRepository: () => {},
     showStartPullRequestSession: () => {},
     openPicker: () => workspace.getState().openPicker(),
-    openWorkspaceRoot: (rootPath) => openTestWorkspaceRoot(rootPath, workspace),
     showCommandPalette: () => focus.request(focusTargetById({ kind: 'command-palette' })),
     showSettings: () => showTestSettings(editor, focus, workspace),
     ...overrides?.shell,
@@ -554,13 +541,6 @@ function noopSettingsSubmission(): SettingsSubmission {
 
 function defaultSettingsSnapshot() {
   return { diffViewMode: DEFAULT_DIFF_VIEW_MODE, wallpaperEnabled: true } as const
-}
-
-async function openTestWorkspaceRoot(rootPath: FilesystemPath, workspace: EditorWorkspaceStoreApi) {
-  if (workspace.getState().rootFolder?.path === rootPath) return 'already-open' as const
-
-  workspace.getState().switchWorkspace(pickedDirectory(rootPath))
-  return 'opened' as const
 }
 
 function showTestSettings(

@@ -47,7 +47,7 @@ layer helpers, and their exports are removed in that cutover.
 
 The wishlist's claim that titles and categories exist nowhere is stale across the project.
 Platform has [Editor command declarations](../apps/web/src/keymap/editor-commands.ts),
-[defineEditorCommand](../apps/web/src/keymap/define-command.ts), and
+[shared metadata builders](../packages/client-core/src/commands/metadata.ts), and
 [derived command specs](../apps/web/src/keymap/command-registry.ts).
 The remaining duplication is between reusable Editor facts and Platform's presentation metadata.
 

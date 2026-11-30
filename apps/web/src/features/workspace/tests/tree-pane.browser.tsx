@@ -47,7 +47,7 @@ import {
   type TreeToolbarActions,
 } from '@/features/workspace/providers/actions-context'
 import { useCommand } from '@/keymap/hooks/use-command'
-import type { PlatformCommandBus } from '@/keymap/providers/command-context'
+import type { PlatformCommandBus } from '@/keymap/providers/bus-context'
 import { FocusService } from '@/lib/focus/state/service'
 import type { TreeEntry, TreeResult } from '@/lib/file-system-types'
 import { treeModel, type TreeModel } from '@/lib/tree-model'

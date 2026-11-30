@@ -16,7 +16,7 @@ import { StrictMode, type ReactElement, type ReactNode } from 'react'
 
 import { FocusProvider } from '@/lib/focus/providers/provider'
 import type { FocusService } from '@/lib/focus/state/service'
-import { CommandBusProvider } from '@/keymap/providers/bus-provider'
+import { CommandBusProvider } from '@/app/commands/bus-provider'
 import { ActiveEnvironmentApplication } from '@/app/active-environment-application'
 import { ApplicationRuntimeProvider } from '@/providers/application-runtime-provider'
 import type { ApplicationRuntime } from '@/state/application-runtime'

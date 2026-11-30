@@ -1,16 +1,13 @@
 import { nodeCommands } from '@/keymap/node-commands'
 import { environmentCommands } from '@/keymap/environment-commands'
+import type { CommandMetadata } from '@workspace/client-core/commands/metadata'
 import type { Icon } from '@phosphor-icons/react'
 
 import { editorCommands } from './editor-commands'
 import type { PlatformCommandId } from './types'
 import { workspaceCommands } from './workspace-commands'
 
-export type CommandEntry =
-  | (typeof workspaceCommands)[number]
-  | (typeof editorCommands)[number]
-  | (typeof environmentCommands)[number]
-  | (typeof nodeCommands)[number]
+export type CommandEntry = CommandMetadata<PlatformCommandId> & { readonly icon?: Icon }
 const workspaceEntries: readonly CommandEntry[] = workspaceCommands
 
 export const platformCommands = workspaceEntries.concat(

@@ -1,4 +1,5 @@
 import { editorCommandMutates } from '@singapore-editor/core/editor'
+import { createAppCommandBus } from '@/app/commands/bus'
 import { editorCommandIdFromPlatform } from '@/keymap/editor-keymap'
 import { describe } from 'vitest'
 import { expect, test as it } from '../../../test/fixtures'
@@ -211,6 +212,19 @@ describe('command table', () => {
     // `platformCommand` looks up through a Map, so a duplicated id would
     // silently win and the loser's `run` would be unreachable.
     expect(new Set(ids).size).toBe(ids.length)
+  })
+
+  it('registers every catalog command with the app bus', () => {
+    const captured = createAppCommandBus(() => null).capture({
+      source: { kind: 'programmatic', caller: 'command-table-test' },
+    })
+
+    for (const { id } of platformCommands) {
+      expect(captured.inspect(id), id).toMatchObject({
+        status: 'disabled',
+        reason: 'The environment is switching.',
+      })
+    }
   })
 
   it('has complete execution metadata on all rows', () => {

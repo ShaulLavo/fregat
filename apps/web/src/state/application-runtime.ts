@@ -41,7 +41,7 @@ import {
 import type { ChatSelection } from '@/lib/chat-selection'
 import { subscribeWorkspaceCachePersistence } from '@/features/workspace/state/cache-persistence'
 import { activateWorkspaceRoot } from '@/features/workspace/state/active-project'
-import { createCommandRuntimeBinding } from '@/keymap/state/runtime-binding'
+import { createCommandRuntimeBinding } from '@/app/commands/runtime-binding'
 import { canonicalServerOrigin } from '@workspace/client-core/transport/client'
 import { activeServerOrigin, primaryServerOrigin } from '@/lib/client'
 import {
