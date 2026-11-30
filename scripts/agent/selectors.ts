@@ -1296,6 +1296,13 @@ export const selectors = {
       .locator('[data-terminal-context-source]'),
   terminalSelectAll: (page: Page) =>
     page.getByRole('menuitem', { name: 'Select All', exact: true }),
+  terminalCopy: (page: Page) => page.getByRole('menuitem', { name: 'Copy', exact: true }),
+  terminalReset: (page: Page) =>
+    page.getByRole('menuitem', { name: 'Reset terminal', exact: true }),
+  terminalRedraw: (page: Page) =>
+    page.getByRole('menuitem', { name: 'Redraw terminal', exact: true }),
+  terminalFileLink: (page: Page, text: string) =>
+    selectors.terminalSurface(page).first().getByRole('link', { name: text, exact: true }),
   terminalAskAgent: (page: Page) =>
     page.getByRole('menuitem', { name: 'Ask the Agent', exact: true }),
   terminalRendererRow: (page: Page) => page.getByRole('menuitem', { name: /^Renderer: / }),

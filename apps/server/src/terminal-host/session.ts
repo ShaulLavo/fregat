@@ -1,6 +1,10 @@
 import { spawnPty, type Pty, type PtyExit } from '@workspace/pty'
+import { TERMINAL_MAX_COLS } from '@workspace/contracts'
 
+import { recordProcessWarning } from '../observability/runtime'
 import { RING_BYTES, type HostSessionInfo } from './protocol'
+
+const REDRAW_RESTORE_DELAY_MS = 50
 
 export type SessionSubscriber = {
   output(session: HostSession, offset: number, bytes: Uint8Array): void
@@ -31,11 +35,17 @@ export class HostSession {
   private readonly chunks: Chunk[] = []
   private ringBytes = 0
   private end = 0
+  private cols: number
+  private rows: number
+  private pendingRedraw: { timer: ReturnType<typeof setTimeout>; inBandResize: boolean } | null =
+    null
   exit: PtyExit | null = null
 
   constructor(options: HostSessionOptions) {
     this.id = options.id
     this.key = options.key
+    this.cols = options.cols
+    this.rows = options.rows
     this.pty = spawnPty({
       command: options.command,
       cwd: options.cwd,
@@ -105,6 +115,45 @@ export class HostSession {
     this.subscribers.delete(subscriber)
   }
 
+  resize(cols: number, rows: number) {
+    this.cancelRedraw()
+    this.pty.resize(cols, rows)
+    this.cols = cols
+    this.rows = rows
+  }
+
+  redraw(inBandResize: boolean) {
+    if (this.pendingRedraw) return
+    const delta = this.cols >= TERMINAL_MAX_COLS ? -1 : 1
+    // Output confirms the foreground program has seen the first size change.
+    const timer = setTimeout(() => this.finishRedraw(), REDRAW_RESTORE_DELAY_MS)
+    timer.unref?.()
+    this.pendingRedraw = { timer, inBandResize }
+    this.resizeForRedraw(this.cols + delta, inBandResize)
+  }
+
+  private finishRedraw() {
+    const pending = this.pendingRedraw
+    if (!pending) return
+    this.cancelRedraw()
+    this.resizeForRedraw(this.cols, pending.inBandResize)
+  }
+
+  private cancelRedraw() {
+    if (!this.pendingRedraw) return
+    clearTimeout(this.pendingRedraw.timer)
+    this.pendingRedraw = null
+  }
+
+  private resizeForRedraw(cols: number, inBandResize: boolean) {
+    try {
+      this.pty.resize(cols, this.rows)
+      if (inBandResize) this.pty.write(`\x1b[48;${this.rows};${cols};0;0t`)
+    } catch (error) {
+      recordProcessWarning('terminal.session.repaint_failed', { area: 'terminal', error })
+    }
+  }
+
   private append(data: Uint8Array) {
     // Copied: the ring outlives the callback, and the runtime may reuse its buffer.
     const bytes = data.slice()
@@ -112,6 +161,7 @@ export class HostSession {
     this.end += bytes.byteLength
     this.remember({ offset, bytes })
     for (const subscriber of this.subscribers) subscriber.output(this, offset, bytes)
+    this.finishRedraw()
   }
 
   private remember(chunk: Chunk) {
@@ -135,6 +185,7 @@ export class HostSession {
   }
 
   private finish(exit: PtyExit, onExit: (session: HostSession) => void) {
+    this.cancelRedraw()
     this.exit = exit
     for (const subscriber of this.subscribers) subscriber.exited(this, exit)
     onExit(this)

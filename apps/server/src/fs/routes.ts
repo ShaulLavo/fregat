@@ -7,6 +7,7 @@ import {
   deleteBodySchema,
   eventsQuerySchema,
   languageCensusQuerySchema,
+  localPathQuerySchema,
   lookupWorkspaceAddressesBodySchema,
   openWorkspaceRootBodySchema,
   pathQuerySchema,
@@ -52,6 +53,7 @@ export function fsRoutes(fs: FileSystemService) {
       .get('/stat', ({ query }) => fs.stat(query.path), {
         query: pathQuerySchema,
       })
+      .get('/stat-local', ({ query }) => fs.statLocal(query), { query: localPathQuerySchema })
       .get('/tree', ({ query }) => fs.tree(query.path, query.depth, query.entryType), {
         query: treeQuerySchema,
       })

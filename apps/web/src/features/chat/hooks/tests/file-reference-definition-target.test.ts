@@ -11,7 +11,7 @@ test.each([
   '/repo/100%.ts',
   '///repo/a.ts',
 ])('round-trips a transcript reference path: %s', (path) => {
-  const target = fileReferenceDefinitionTarget({ path, label: path, line: 3, column: 2 })
+  const target = fileReferenceDefinitionTarget({ path, line: 3, column: 2 })
 
   expect(new URL(target.uri).host).toBe('')
   expect(documentUriToFileName(target.uri)).toBe(`/${path.replace(/^\/+/, '')}`)

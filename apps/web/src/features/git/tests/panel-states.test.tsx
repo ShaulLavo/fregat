@@ -100,7 +100,7 @@ test('root switches retain the branch header and changes until the target status
     expect(screen.queryByRole('status', { name: 'Loading Git' })).toBeNull()
     rendered.rerender(view('missing'))
     expect(screen.getByText('second', { exact: true })).toBeVisible()
-    await screen.findByText('Git is unavailable')
+    await screen.findByText('No Git repository')
     expect(screen.queryByRole('status', { name: 'Loading Git' })).toBeNull()
   } finally {
     released.resolve()
