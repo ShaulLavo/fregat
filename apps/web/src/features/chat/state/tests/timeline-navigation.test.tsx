@@ -1,7 +1,7 @@
 import { fireEvent } from '@testing-library/react'
 
 import { attachTimelineNavigationListeners } from '@/features/chat/state/timeline-navigation'
-import type { TimelineScrollEvent } from '@/features/chat/utils/timeline-scroll-anchoring'
+import type { TimelineScrollEvent } from '@/features/chat/utils/timeline/timeline-scroll-anchoring'
 import { expect, test } from '../../../../../test/fixtures'
 
 test('an upward wheel inside scrolled tool output keeps the transcript following', () => {

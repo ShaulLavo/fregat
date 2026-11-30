@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { requestedFileTransitionMode } from '@/features/editor/utils/file-transition-mode'
+import { requestedFileTransitionMode } from '@/features/editor/utils/document/file-transition-mode'
 
 describe('requestedFileTransitionMode', () => {
   it('is off unless the URL asks for it', () => {

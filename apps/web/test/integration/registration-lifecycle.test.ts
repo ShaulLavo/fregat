@@ -4,7 +4,7 @@ import { createProjectRegistrationCommand } from '@workspace/client-core/chat/re
 import { orchestrationDispatchResultSchema } from '@workspace/contracts'
 import { OrchestrationEventStore, orchestrationForApp, runGit } from 'server/testing'
 import * as v from 'valibot'
-import { unwrapEdenResponse } from '@/lib/eden-events'
+import { unwrapEdenResponse } from '@/lib/environments/eden-events'
 import { test, expect } from '../fixtures'
 
 for (const kind of ['directory', 'unborn-git'] as const) {

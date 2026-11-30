@@ -1,4 +1,4 @@
-import { PanelTabIcon } from '@/components/panel-tab-icon'
+import { PanelTabIcon } from '@/components/panes/panel-tab-icon'
 import { ShortcutHintBadge } from '@/components/shortcut-hint-badge'
 import { SIDEBAR_PANEL_TARGETS } from '@/features/workbench/utils/sidebar-panel-commands'
 import { useAnyShortcutHint } from '@/keymap/hooks/use-any-shortcut-hint'

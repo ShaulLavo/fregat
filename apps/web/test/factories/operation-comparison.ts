@@ -1,9 +1,9 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { Client } from '@/lib/client'
-import { createClientInvariantError } from '@/lib/structured-errors'
+import type { Client } from '@/lib/environments/client'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import { fetchFile } from '@/lib/file-server'
+import { fetchFile } from '@/lib/files/file-server'
 import { createEditorBufferSession } from '@singapore-editor/core/document'
 import { createWorkspaceTextChanges, textChangePreview } from './workspace-text-changes'
 

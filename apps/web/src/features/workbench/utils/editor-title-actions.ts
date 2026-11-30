@@ -3,7 +3,7 @@ import { ColumnsIcon, RowsIcon, type Icon } from '@phosphor-icons/react'
 import type { SettingsSnapshot } from '@workspace/contracts'
 import type { TabContent } from '@/lib/documents/utils/types'
 import { commitMessageFilePath } from '@/keymap/utils/commit-message-file'
-import { isMarkdownPath } from '@/lib/markdown-mode/utils/mode'
+import { isMarkdownPath } from '@/lib/content/markdown-mode/utils/mode'
 import { commandIcons, platformCommand } from '@/keymap/table'
 import type { PlatformCommandId } from '@/keymap/types'
 

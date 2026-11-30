@@ -79,7 +79,7 @@ Recheck them against the index when the work starts; a 0.17.1 may exist by then.
 
 ### ZLS
 
-Fregat installs ZLS 0.16.0 for Zig files: `apps/server/src/lsp/installer-manifest.ts:113–153` (version and six platform downloads), `apps/server/src/lsp/installers.ts:398–406`, semantic-token evidence in `apps/web/src/features/editor/tests/semantic-token-conformance.test.ts:75`, `apps/web/src/lib/semantic-token-servers.ts:198`, `apps/web/test/factories/semantic-token-legends.ts:87,92`, and the setting docs (`packages/contracts/src/settings/documentation.ts:989`, `schema.json:1149`, `docs/settings-reference.md:244`). The installer accepts any installed ZLS when any Zig is present and never checks that their minor versions match. Add that check, then move to the first ZLS release that supports 0.17, re-measuring the token legend.
+Fregat installs ZLS 0.16.0 for Zig files: `apps/server/src/lsp/installer-manifest.ts:113–153` (version and six platform downloads), `apps/server/src/lsp/installers.ts:398–406`, semantic-token evidence in `apps/web/src/features/editor/tests/semantic-token-conformance.test.ts:75`, `apps/web/src/lib/editor-documents/semantic-token-servers.ts:198`, `apps/web/test/factories/semantic-token-legends.ts:87,92`, and the setting docs (`packages/contracts/src/settings/documentation.ts:989`, `schema.json:1149`, `docs/settings-reference.md:244`). The installer accepts any installed ZLS when any Zig is present and never checks that their minor versions match. Add that check, then move to the first ZLS release that supports 0.17, re-measuring the token legend.
 
 ## Adopt during the migration
 

@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { EmptyState } from '@workspace/ui/components/empty-state'
 import { LoadingState } from '@workspace/ui/components/loading-state'
 
-import type { FsEntry } from '@/lib/file-system-types'
+import type { FsEntry } from '@/lib/files/file-system-types'
 import { EntryIcon } from '@/features/file-picker/components/entry-icon'
 import { directoryQueryOptions } from '@/features/file-picker/state/directory-query'
 import { folderEntries } from '@/features/file-picker/utils/model'

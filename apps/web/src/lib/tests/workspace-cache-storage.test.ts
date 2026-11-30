@@ -10,11 +10,11 @@ import {
   removeWorkspaceCacheEntry,
   workspaceCacheSerializedBytes,
   writeWorkspaceCacheEntry,
-} from '@/lib/workspace-cache-storage'
+} from '@/lib/environments/state/workspace-cache-storage'
 import {
   WORKSPACE_CACHE_STORAGE_PREFIX,
   workspaceCacheStorageKey,
-} from '@/lib/workspace-cache-keys'
+} from '@/lib/files/workspace-cache-keys'
 
 const STORE = new Map<string, string>()
 const TEST_KEY = workspaceCacheStorageKey('test')

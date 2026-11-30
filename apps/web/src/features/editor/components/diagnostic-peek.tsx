@@ -12,7 +12,7 @@ import {
 } from '@shaulavo/workbench/editor/lsp'
 import { useFocusTarget } from '@/lib/focus/hooks/use-target'
 import { DiagnosticPeekFixButton } from '@/features/editor/components/diagnostic-peek-fix-button'
-import { DiagnosticFixContext } from '@/lib/diagnostic-ai/providers/context'
+import { DiagnosticFixContext } from '@/lib/chat-session/diagnostic-ai/providers/context'
 
 type DiagnosticPeekProps = {
   readonly model: DiagnosticPeekModel

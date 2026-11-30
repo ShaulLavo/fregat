@@ -5,11 +5,16 @@ import { onTestFinished } from 'vitest'
 import { useQueryClient } from '@tanstack/react-query'
 import { Button } from '@workspace/ui/components/button'
 
-import { useCommitAction } from '@/features/git/hooks/use-commit-action'
+import { useCommitAction } from '@/features/git/hooks/history/use-commit-action'
 import { GitStoreProvider } from '@/features/git/providers/store-provider'
-import { activeServerOrigin, getClient, setActiveServerOrigin, setClient } from '@/lib/client'
+import {
+  activeServerOrigin,
+  getClient,
+  setActiveServerOrigin,
+  setClient,
+} from '@/lib/environments/client'
 import { originForQueryClient, queryClientFor } from '@/lib/environments/state/query-clients'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import { readEnvironmentDescriptor } from '@/lib/environments/state/descriptor'
 import { createInProcessClient } from '../client'
 import { renderApplication } from '../render'

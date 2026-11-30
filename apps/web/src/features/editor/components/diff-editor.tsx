@@ -1,4 +1,4 @@
-import type { DiffAttachment } from '@/lib/diff-attachment'
+import type { DiffAttachment } from '@/lib/comparisons/diff-attachment'
 import type {
   DiffPanePublicationSink,
   TabPresentation,
@@ -12,16 +12,19 @@ import {
   ResizablePanelGroup,
 } from '@workspace/ui/components/resizable'
 import { use, useLayoutEffect, useRef } from 'react'
-import { EditorDocumentStateContext } from '@/features/editor/state/document-state'
+import { EditorDocumentStateContext } from '@/features/editor/state/document/document-state'
 import { useTabPresentation } from '@/features/editor/hooks/use-tab-presentation'
 import { LoadingState } from '@workspace/ui/components/loading-state'
 
 import { DiffPane } from '@/features/editor/components/diff-pane'
 import { useDiffPanes } from '@/features/editor/hooks/use-diff-panes'
-import { useEditorColorTheme } from '@/lib/editor-theme/hooks/use-editor-color-theme'
-import { editorDiffSyntax, editorSyntaxColors } from '@/features/editor/state/syntax-highlighting'
-import type { DiffLanguageServerContext } from '@/features/editor/utils/diff-language-context'
-import type { EditorDiffViewMode } from '@/features/editor/utils/diff-view-mode'
+import { useEditorColorTheme } from '@/lib/appearance/editor-theme/hooks/use-editor-color-theme'
+import {
+  editorDiffSyntax,
+  editorSyntaxColors,
+} from '@/features/editor/state/language/syntax-highlighting'
+import type { DiffLanguageServerContext } from '@/features/editor/utils/language/diff-language-context'
+import type { EditorDiffViewMode } from '@/features/editor/utils/language/diff-view-mode'
 
 /**
  * A diff, drawn as one or two real `Editor`s with the diff plugin supplying the rows.

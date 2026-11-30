@@ -5,7 +5,7 @@ import type { KeybindingPreset } from '@workspace/client-core/commands/metadata'
 import { defaultPlatformKeyBindings } from '@/keymap/default-bindings'
 import { Toaster } from '@workspace/ui/components/sonner'
 import { toast } from 'sonner'
-import { DeferredSessionDialogs } from '@/features/chat-mode/components/deferred-session-dialogs'
+import { DeferredSessionDialogs } from '@/features/chat-mode/components/lifecycle/deferred-session-dialogs'
 import { ChatPanelHeader } from '@/features/chat/components/chat-panel-header'
 import { useWorktreeManagerStore } from '@/features/chat-mode/state/worktree-manager-store'
 import { createEnvironmentEntry } from '@workspace/client-core/environments/utils/connection'
@@ -28,10 +28,10 @@ import {
   ChatModeSessionContext,
   type ChatModeSession,
 } from '@/features/chat-mode/providers/session-context'
-import { ChatRailOrderProvider } from '@/features/chat-mode/components/rail-order-provider'
+import { ChatRailOrderProvider } from '@/features/chat-mode/components/rail/rail-order-provider'
 import { ChatModeRail } from '@/app/chat-mode-rail'
-import { ProjectDeleteDialog } from '@/features/chat-mode/components/project-delete-dialog'
-import { ProjectRenameDialog } from '@/features/chat-mode/components/project-rename-dialog'
+import { ProjectDeleteDialog } from '@/features/chat-mode/components/lifecycle/project-delete-dialog'
+import { ProjectRenameDialog } from '@/features/chat-mode/components/lifecycle/project-rename-dialog'
 import { ChatStageHeader } from '@/app/chat-stage-header'
 import { sessionRailModel } from '@workspace/client-core/chat/rail/model'
 import { currentRailEnvironments } from '@/features/chat-mode/state/rail-environments'
@@ -47,15 +47,15 @@ import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection
 import { createChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
 import { fetchOrchestrationShellSnapshotHttp } from '@/lib/chat-session/transport/orchestration-http-snapshots'
 import { createProjectRegistrationCommand } from '@workspace/client-core/chat/registration'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import {
   activeServerOrigin,
   setActiveServerOrigin,
   setClient,
   getClient,
   type Client,
-} from '@/lib/client'
-import { unwrapEdenResponse } from '@/lib/eden-events'
+} from '@/lib/environments/client'
+import { unwrapEdenResponse } from '@/lib/environments/eden-events'
 import { createApplicationRuntime } from '@/state/application-runtime'
 import { readWorkspaceCache } from '@/features/workspace/state/cache'
 import { inProcessOrchestrationSocketFactory } from '@workspace/client-core/test/in-process-orchestration-socket'

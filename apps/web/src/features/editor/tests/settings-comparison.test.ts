@@ -1,4 +1,4 @@
-import { settingsDiffAttachment } from '@/lib/diff-attachment'
+import { settingsDiffAttachment } from '@/lib/comparisons/diff-attachment'
 import { createEditorBufferSession } from '@singapore-editor/core/document'
 import { documentKey, settingsJsonDocument, filesystemPath } from '@/lib/documents/utils/identity'
 import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'

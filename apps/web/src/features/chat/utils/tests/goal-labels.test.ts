@@ -1,6 +1,6 @@
 import type { ProviderSessionGoal } from '@workspace/contracts'
 
-import { goalStatusLabel, goalTokensLabel } from '@/features/chat/utils/goal-labels'
+import { goalStatusLabel, goalTokensLabel } from '@/features/chat/utils/timeline/goal-labels'
 import { expect, test } from '../../../../../test/fixtures'
 
 const goal: ProviderSessionGoal = {

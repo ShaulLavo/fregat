@@ -22,9 +22,12 @@ import {
   diffAttachmentSubject,
   sameDiffAttachmentSubject,
   type DiffAttachment,
-} from '@/lib/diff-attachment'
+} from '@/lib/comparisons/diff-attachment'
 import { diffAttachmentLines } from '@/features/editor/utils/attachment-presentation'
-import { captureDiffAnchors, resolveDiffAnchors } from '@/features/editor/utils/diff-source-anchors'
+import {
+  captureDiffAnchors,
+  resolveDiffAnchors,
+} from '@/features/editor/utils/language/diff-source-anchors'
 
 type SyntaxConfiguration = {
   readonly backend: DiffSyntaxBackend

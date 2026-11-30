@@ -1,4 +1,4 @@
-import { formatUsd } from '@/lib/usd'
+import { formatUsd } from '@/lib/chat-session/usd'
 import { expect, test } from '../../../test/fixtures'
 
 test('a sub-cent amount keeps its digits instead of rounding to zero', () => {

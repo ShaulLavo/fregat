@@ -3,7 +3,7 @@ import { useState, type ReactNode } from 'react'
 import { CommandBusContext } from '@/keymap/providers/bus-context'
 import { CommandBindingContext } from './binding-context'
 import { createAppCommandBus } from './bus'
-import type { CommandRuntimeBinding } from './runtime-binding'
+import type { CommandRuntimeBinding } from '../../state/command-runtime-binding'
 
 export function CommandBusProvider({
   binding,

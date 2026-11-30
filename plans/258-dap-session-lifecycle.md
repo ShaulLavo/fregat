@@ -39,7 +39,7 @@ and [selectors](https://github.com/zed-industries/zed/blob/933d8d93819c749a607e5
 No DAP transport/session owner exists in the checked `apps/server/src`, `apps/web/src` or
 `packages/contracts/src`. `apps/server/src/terminal/service.ts`, `terminal-host/session.ts`
 and `packages/pty/src/process.ts` provide process lifecycle; Plan 257 provides build-task runs.
-`apps/web/src/features/editor/utils/language-server-plugin.ts` connects LSP documents and source
+`apps/web/src/features/editor/state/language/language-server-plugin.ts` connects LSP documents and source
 locations, but LSP and structured Logs do not supply DAP.
 
 Editor view and document contributions are in `/work/projects/Editor/packages/editor/src/`

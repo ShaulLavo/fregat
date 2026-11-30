@@ -1,5 +1,5 @@
 import { useSettingValue } from '@/hooks/use-setting-value'
-import { fontStack } from '@/lib/fonts/utils/stack'
+import { fontStack } from '@/lib/appearance/fonts/utils/stack'
 
 /** Typography settings as editor options, applied live: the editor measures what it paints. */
 export function useEditorTypography() {

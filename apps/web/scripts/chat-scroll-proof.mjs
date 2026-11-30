@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
-import { dirname, resolve } from 'node:path'
+import { basename, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -13,9 +13,21 @@ const artifactDirectory = process.env.CHAT_PROOF_ARTIFACTS ?? '/work/tmp/platfor
 const phase = process.argv[2] ?? 'after'
 const baselineSourceDirectory = process.env.CHAT_PROOF_BASELINE_SOURCE
 const baselineModules = [
-  'src/features/chat/components/messages-timeline.tsx',
-  'src/features/chat/utils/timeline-scroll-anchoring.ts',
+  'src/features/chat/components/timeline/messages-timeline.tsx',
+  'src/features/chat/utils/timeline/timeline-scroll-anchoring.ts',
 ]
+const baselineMovedImports = {
+  'features/chat/utils/timeline-items': 'features/chat/utils/timeline/timeline-items',
+  'features/chat/utils/timeline-scroll-anchoring':
+    'features/chat/utils/timeline/timeline-scroll-anchoring',
+  'features/chat/components/timeline-row': 'features/chat/components/timeline/timeline-row',
+  'features/chat/hooks/use-restoring-checkpoint':
+    'features/chat/hooks/timeline/use-restoring-checkpoint',
+  'features/chat/utils/checkpoint-restore': 'features/chat/utils/timeline/checkpoint-restore',
+  'features/chat/components/timeline-viewport':
+    'features/chat/components/timeline/timeline-viewport',
+  'features/chat/utils/tool-label': 'features/chat/utils/timeline/tool-label',
+}
 await mkdir(artifactDirectory, { recursive: true })
 const browser = await chromium.launch({ channel: 'chromium', headless: true })
 const context = await browser.newContext({
@@ -105,7 +117,7 @@ function readPosition(page) {
   return page.evaluate(() => {
     const transcript = document.querySelector('[role="log"]')
     const body = document.querySelector('[data-user-message-collapsible="true"]')
-    const jump = document.querySelector('[aria-label="Scroll to latest message"]')
+    const jump = document.querySelector('[data-slot="tail-jump-button"]')
     return {
       scrollTop: transcript.scrollTop,
       scrollHeight: transcript.scrollHeight,
@@ -195,7 +207,7 @@ async function captureHistoryScrolling(page) {
   await page.mouse.wheel(0, -100000)
   await page.waitForTimeout(400)
   assert.equal(await live.count(), 0, 'The restoration check must unmount the live row.')
-  await page.getByRole('button', { name: 'Scroll to latest message' }).click()
+  await page.getByRole('button', { name: /^(Follow output|\d+ new messages?)$/ }).click()
   await page.waitForTimeout(300)
   const restored = await readInnerScroll(group)
   assert.equal(restored.top, beforeUnmount.top, 'Virtual unmounting must preserve group scroll.')
@@ -241,16 +253,14 @@ async function captureDisclosureAndTextGrowth(page, group) {
   assert.ok(streamed.maximum > before.maximum, 'The streamed text must grow its parent group.')
   assert.equal(
     streamed.top,
-    streamed.maximum,
-    'A group at its end must follow streamed child text.',
+    before.top,
+    'Growing an expanded tool row must preserve the parent group position.',
   )
+  await group.evaluate((element) => (element.scrollTop = element.scrollHeight))
+  await page.waitForTimeout(200)
   await showLongWork(page, { count: 31, outputLines: 4 })
   const appended = await readInnerScroll(group)
-  assert.equal(
-    appended.top,
-    appended.maximum,
-    'Streamed text must not disarm following later actions.',
-  )
+  assert.equal(appended.top, appended.maximum, 'A group at its end must follow appended actions.')
   await group.getByRole('button').nth(29).click()
   return { opened, before, streamed, appended }
 }
@@ -268,7 +278,7 @@ function readInnerScroll(locator) {
 }
 
 async function captureViewportResize(page) {
-  await page.getByRole('button', { name: 'Scroll to latest message' }).click()
+  await page.getByRole('button', { name: /^(Follow output|\d+ new messages?)$/ }).click()
   await page.setViewportSize({ width: 1100, height: 720 })
   await page.waitForTimeout(300)
   const position = await readPosition(page)
@@ -294,7 +304,8 @@ async function captureWorkStates(page) {
   await page.evaluate(() => window.chatScrollProof.showWork('next-tool'))
   await page.waitForTimeout(250)
   const live = page.locator('[data-live-activity]')
-  await live.getByRole('button').first().click()
+  const liveToggle = live.getByRole('button', { name: 'Running bun' })
+  if ((await liveToggle.getAttribute('aria-expanded')) !== 'true') await liveToggle.click()
   await openSearchOutput(live)
   await page.screenshot({ path: resolve(artifactDirectory, 'after-work-expanded.png') })
   await page.setViewportSize({ width: 320, height: 740 })
@@ -312,6 +323,10 @@ async function captureWorkStates(page) {
 async function assertWorkState(page, kind) {
   const transcript = page.getByRole('log', { name: 'Messages' })
   const live = transcript.locator('[data-live-activity]')
+  assert.equal(
+    await transcript.getByText('This row could not be shown', { exact: true }).count(),
+    0,
+  )
   const active = kind === 'running' || kind === 'next-tool'
   assert.equal(await live.count(), active ? 1 : 0, `${kind} must have the correct live row count.`)
   assert.equal(
@@ -325,7 +340,11 @@ async function assertWorkState(page, kind) {
     return
   }
   if (kind === 'stopped') {
-    assert.equal(await transcript.getByText('You stopped after 12s', { exact: true }).count(), 1)
+    assert.equal(await transcript.getByText('Stopped after 12s', { exact: true }).count(), 1)
+    for (const name of ['Continue', 'Resend message']) {
+      const button = transcript.getByRole('button', { name, exact: true })
+      assert.ok((await button.isVisible()) && (await button.isEnabled()), name)
+    }
     return
   }
   assert.equal(
@@ -348,6 +367,7 @@ async function assertCompletedFold(page) {
   await toggle.click()
   assert.equal(await toggle.getAttribute('aria-expanded'), 'true')
   assert.equal(await toggle.innerText(), 'Worked for 12s · Hide steps')
+  await fold.getByRole('button', { name: /^Ran 2 commands/ }).click()
   await openSearchOutput(fold)
   await page.screenshot({ path: resolve(artifactDirectory, 'after-work-completed-expanded.png') })
   return {
@@ -359,15 +379,13 @@ async function assertCompletedFold(page) {
 }
 
 async function openSearchOutput(container) {
-  const commandToggle = container.locator('button:has(> span[title="Ran rg"])')
-  assert.equal(await commandToggle.locator('[title="Ran rg"]').innerText(), 'Ran rg')
+  const searchCommand =
+    '/usr/bin/bash -lc "rg -n gutter-background packages/ui/src/styles/globals.css"'
+  const commandToggle = container.getByRole('button', { name: searchCommand })
   if ((await commandToggle.getAttribute('aria-expanded')) !== 'true') await commandToggle.click()
   const command = container.locator('pre[aria-label="Command"]')
   const output = container.locator('pre[aria-label="Output"]')
-  assert.equal(
-    await command.innerText(),
-    '/usr/bin/bash -lc "rg -n gutter-background packages/ui/src/styles/globals.css"',
-  )
+  assert.equal(await command.innerText(), searchCommand)
   const text = await output.innerText()
   assert.equal(text.split('\n').length, 35, 'Expanded history must expose every output line.')
   assert.equal(
@@ -441,6 +459,7 @@ async function assertNarrowOutputReachable(page, live) {
 async function buildProof(outDir) {
   const appRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
   const entryId = resolve(appRoot, 'scripts/chat-scroll-proof-entry.mjs')
+  const loadedBaselineModules = new Set()
   await build({
     configFile: false,
     root: appRoot,
@@ -452,17 +471,18 @@ async function buildProof(outDir) {
       {
         name: 'chat-scroll-proof',
         async load(id) {
-          // NOT-PORTABLE: Missing external baseline inputs can make a baseline run use current code.
           if (!baselineSourceDirectory) return
-          if (id.endsWith('/src/features/chat/components/messages-timeline.tsx')) {
-            return readFile(resolve(baselineSourceDirectory, 'messages-timeline.tsx'), 'utf8')
-          }
-          if (id.endsWith('/src/features/chat/utils/timeline-scroll-anchoring.ts')) {
-            return readFile(
-              resolve(baselineSourceDirectory, 'timeline-scroll-anchoring.ts'),
-              'utf8',
-            )
-          }
+          const module = baselineModules.find((relative) => id.endsWith(`/${relative}`))
+          if (!module) return
+          const text = await readFile(resolve(baselineSourceDirectory, basename(module)), 'utf8')
+          loadedBaselineModules.add(module)
+          return Object.entries(baselineMovedImports).reduce(
+            (source, [before, after]) =>
+              source
+                .replaceAll(`'@/${before}'`, `'@/${after}'`)
+                .replaceAll(`"@/${before}"`, `"@/${after}"`),
+            text,
+          )
         },
       },
     ],
@@ -478,6 +498,12 @@ async function buildProof(outDir) {
       rollupOptions: { input: entryId, output: { entryFileNames: 'proof.js' } },
     },
   })
+  if (baselineSourceDirectory)
+    assert.equal(
+      loadedBaselineModules.size,
+      baselineModules.length,
+      'The chat proof build did not load every baseline module',
+    )
   const assets = await import('node:fs/promises').then(({ readdir }) =>
     readdir(resolve(outDir, 'assets')),
   )

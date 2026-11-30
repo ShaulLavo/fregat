@@ -8,30 +8,29 @@ import { documentSourcePath } from '@/lib/documents/utils/capabilities'
 import { documentTab, sameTabContent } from '@/lib/documents/utils/tabs'
 import { testDocumentKey, testTabContent } from '../../../../../test/factories/document-targets'
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
-import { isValidElement, type ComponentProps, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { createEditorBufferSession } from '@singapore-editor/core/document'
 
 import { UnsavedChangesDialog } from '@/features/editor/components/unsaved-changes-dialog'
 import {
   type CloseRequestResult,
-  type UnsavedDialogTarget,
   useDirtyTabCloseRequest,
 } from '@/features/editor/hooks/use-dirty-tab-close'
 import { TestEditorStateProvider as EditorStateProvider } from '../../../../../test/factories/editor-state-provider'
-import { WorkspaceEditServiceContext } from '@/features/editor/providers/workspace-edit-context'
-import type { WorkspaceEditService } from '@/features/editor/state/workspace-edit-service'
+import { WorkspaceEditServiceContext } from '@/features/editor/state/edit/workspace-edit-context'
+import type { WorkspaceEditService } from '@/features/editor/state/edit/workspace-edit-service'
 import { useEditorCommands } from '@/features/editor/hooks/use-editor-commands'
-import { useEditorDocumentStoreApi } from '@/features/editor/state/document-state'
+import { useEditorDocumentStoreApi } from '@/features/editor/state/document/document-state'
 import {
   useEditorWorkspaceState,
   useEditorWorkspaceStoreApi,
-} from '@/features/editor/state/workspace-state'
+} from '@/lib/workbench-layout/workspace-store'
 import {
   activeEditorTabForWorkbenchPanels,
   editorTabRecordsForWorkbenchPanels,
-} from '@/features/workbench/utils/panels'
+} from '@/lib/workbench-layout/panels'
 import { useFocusTarget } from '@/lib/focus/hooks/use-target'
-import type { FileResult } from '@/lib/file-system-types'
+import type { FileResult } from '@/lib/files/file-system-types'
 import { expect, test } from '../../../../../test/fixtures'
 import { AppProviders, createTestQueryClient } from '../../../../../test/providers'
 
@@ -81,10 +80,10 @@ test('a dirty close defers with one stable opaque dialog target and rejects anot
   const target = firstRequest.dialogTarget
   expect(firstRequest.tabIds).toEqual([tabId])
   expect(Reflect.ownKeys(target)).toEqual([])
-  expect(dialogTarget(hook.result.current.dirtyTabCloseDialog)).toBe(target)
+  expect(hook.result.current.closeDialog.target).toBe(target)
 
   expect(secondRequest).toEqual({ status: 'rejected', reason: 'busy' })
-  expect(dialogTarget(hook.result.current.dirtyTabCloseDialog)).toBe(target)
+  expect(hook.result.current.closeDialog.target).toBe(target)
 })
 
 test('a dirty close disables Save while the workspace mutation gate is closed', () => {
@@ -101,7 +100,7 @@ test('a dirty close disables Save while the workspace mutation gate is closed', 
     hook.result.current.requestCloseTab(tabId)
   })
 
-  expect(dialogCanSave(hook.result.current.dirtyTabCloseDialog)).toBe(false)
+  expect(hook.result.current.closeDialog.canSave).toBe(false)
 })
 
 test('a dirty settings tab offers Save for its writable JSON buffer', async () => {
@@ -114,7 +113,7 @@ test('a dirty settings tab offers Save for its writable JSON buffer', async () =
     hook.result.current.requestCloseTab(tabId)
   })
 
-  expect(dialogCanSave(hook.result.current.dirtyTabCloseDialog)).toBe(true)
+  expect(hook.result.current.closeDialog.canSave).toBe(true)
 })
 
 test.for(['Cancel', 'Discard'] as const)(
@@ -142,14 +141,11 @@ test.for(['Cancel', 'Discard'] as const)(
     act(() => {
       expect(hook.result.current.requestCloseTab(tab.id).status).toBe('deferred')
     })
-    expect(dialogCanSave(hook.result.current.dirtyTabCloseDialog)).toBe(false)
-    const dialog = hook.result.current.dirtyTabCloseDialog
-    if (!isValidElement<ComponentProps<typeof UnsavedChangesDialog>>(dialog)) {
-      return expect.unreachable('dirty close dialog did not render')
-    }
+    expect(hook.result.current.closeDialog.canSave).toBe(false)
+    const dialog = hook.result.current.closeDialog
     await act(async () => {
-      if (action === 'Cancel') dialog.props.onCancel()
-      if (action === 'Discard') dialog.props.onDiscard()
+      if (action === 'Cancel') dialog.onCancel()
+      if (action === 'Discard') dialog.onDiscard()
     })
 
     const remaining = hook.result.current.documentStore.getState().getLiveEditorDocument(key)
@@ -295,7 +291,7 @@ function DirtyFocusHarness() {
           Active {activePath}
         </button>
       ) : null}
-      {close.dirtyTabCloseDialog}
+      <UnsavedChangesDialog {...close.closeDialog} />
     </div>
   )
 }
@@ -338,20 +334,6 @@ async function openDirtySettings(harness: DirtyTabCloseHarness) {
 
 function openTabs(harness: DirtyTabCloseHarness) {
   return editorTabRecordsForWorkbenchPanels(harness.workspaceStore.getState().workbenchPanels)
-}
-
-function dialogTarget(dialog: ReactNode): UnsavedDialogTarget | null {
-  if (!isValidElement<{ target?: UnsavedDialogTarget | null }>(dialog)) return null
-  if (dialog.type !== UnsavedChangesDialog) return null
-
-  return dialog.props.target ?? null
-}
-
-function dialogCanSave(dialog: ReactNode): boolean | null {
-  if (!isValidElement<{ canSave?: boolean }>(dialog)) return null
-  if (dialog.type !== UnsavedChangesDialog) return null
-
-  return dialog.props.canSave ?? null
 }
 
 function fileResult(path: string): FileResult {

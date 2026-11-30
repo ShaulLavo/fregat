@@ -1,6 +1,6 @@
 import { createContext } from 'react'
 
-import type { FsEntry } from '@/lib/file-system-types'
+import type { FsEntry } from '@/lib/files/file-system-types'
 
 export type FilePickerSessionActions = {
   readonly jumpTo: (path: string) => void

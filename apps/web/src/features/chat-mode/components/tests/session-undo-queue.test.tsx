@@ -8,7 +8,7 @@ import {
 import { sessionUndoStore } from '@/features/chat-mode/state/session-undo-history'
 import { CHAT_SESSION_SCOPE } from '@/features/chat-mode/utils/mutation-keys'
 import { primaryQueryClient } from '@/lib/environments/state/query-clients'
-import { runMutation } from '@/lib/mutations/run'
+import { runMutation } from '@/lib/requests/mutations/run'
 import { createRailHarness, renderRailHarness } from '../../../../../test/factories/rail-harness'
 import { renderHookWithProviders } from '../../../../../test/render'
 import { expect, test } from '../../../../../test/fixtures'

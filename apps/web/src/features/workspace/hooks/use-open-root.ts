@@ -3,7 +3,7 @@ import { useNavigation } from '@/hooks/use-navigation'
 import { useQueryClient } from '@tanstack/react-query'
 import { confirmedEnvironmentId } from '@/lib/environments/state/domain'
 import { originForQueryClient } from '@/lib/environments/state/query-clients'
-import { useEditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
+import { useEditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import type { OpenWorkspaceRootResult } from '@/features/workspace/state/open-root'
 export type { OpenWorkspaceRootResult } from '@/features/workspace/state/open-root'
 

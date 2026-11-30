@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useStore } from 'zustand'
 import type { EditorRuntime } from '@/features/editor/state/runtime'
-import { languageCensusQueryOptions } from '@/features/editor/utils/language-census-query'
+import { languageCensusQueryOptions } from '@/features/editor/utils/language/language-census-query'
 
 export function useLanguageCensus({
   queryClient,

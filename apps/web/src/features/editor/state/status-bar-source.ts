@@ -1,6 +1,6 @@
 import type { ReactEditorController } from '@singapore-editor/react'
 
-import type { EditorLanguageServerStatusSource } from '@/features/editor/state/language-server-status-source'
+import type { EditorLanguageServerStatusSource } from '@/features/editor/state/language/language-server-status-source'
 
 export type EditorStatusBarSource = {
   controller: ReactEditorController

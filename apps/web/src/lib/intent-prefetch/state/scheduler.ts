@@ -1,6 +1,6 @@
 import type { MutationFilters, QueryClient, QueryFilters } from '@tanstack/react-query'
 
-import { readSettingsMirror } from '@/lib/settings-boot-mirror'
+import { readSettingsMirror } from '@/lib/application/settings-boot-mirror'
 
 /** A family of presses that prefetch on intent. `folders` is directory listings in trees and pickers. */
 export type PrefetchSurface = 'files' | 'folders' | 'diffs'

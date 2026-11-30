@@ -10,7 +10,7 @@ import {
   replaceWorkspaceSearchMatches,
   workspaceSearchReplaceSummary,
 } from '@/features/search/utils/replace-runner'
-import { errorMessage } from '@/lib/error-message'
+import { errorMessage } from '@/lib/errors/error-message'
 import type { WorkspaceSearchMatch, WorkspaceSearchQuery } from '@workspace/contracts'
 
 export function useWorkspaceSearchReplace(rootPath: string, enabled = true) {

@@ -3,7 +3,7 @@ import type { EditorScrollPosition } from '@singapore-editor/core/editor'
 import { useLayoutEffect, useMemo, useRef, type RefObject } from 'react'
 
 import type { DocumentKey } from '@/lib/documents/utils/types'
-import type { EditorRenderDocument } from '@/features/editor/utils/render-document'
+import type { EditorRenderDocument } from '@/lib/editor-documents/render-document'
 import { capOverscrollTop } from '@shaulavo/workbench/editor'
 import { editorPerformanceFeatureDisabled } from '@/features/editor/state/performance-trace'
 

@@ -1,17 +1,15 @@
 import { testScopedStorage } from './scoped-storage'
 import { onTestFinished } from 'vitest'
 import { QueryClient } from '@tanstack/react-query'
-import { createEditorDocumentStore } from '@/features/editor/state/document-state'
-import { FileSyncService } from '@/features/editor/state/file-sync-service'
-import {
-  WorkspaceEditService,
-  type WorkspaceEditRoot,
-} from '@/features/editor/state/workspace-edit-service'
-import { createFileSyncPorts } from '@/features/editor/utils/file-sync-ports'
-import type { Client } from '@/lib/client'
-import { clientLogContext } from '@/lib/environments/state/log-context'
+import { createEditorDocumentStore } from '@/features/editor/state/document/document-state'
+import { FileSyncService } from '@/features/editor/state/document/file-sync-service'
+import { WorkspaceEditService } from '@/features/editor/state/edit/workspace-edit-service'
+import type { WorkspaceEditRoot } from '@/lib/workspace-edits/utils/types'
+import { createFileSyncPorts } from '@/features/editor/utils/document/file-sync-ports'
+import type { Client } from '@/lib/environments/client'
+import { clientLogContext } from '@/lib/environments/log-context'
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import { fetchFile } from '@/lib/file-server'
+import { fetchFile } from '@/lib/files/file-server'
 import {
   createEditorBufferSession,
   createDocumentLogicalRevisionScope,

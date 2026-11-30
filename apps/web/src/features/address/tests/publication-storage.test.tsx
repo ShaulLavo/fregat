@@ -1,4 +1,4 @@
-import { createResourceQueryClient } from '@/lib/resources/state/query-client'
+import { createResourceQueryClient } from '@/lib/requests/resources/state/query-client'
 import { afterEach, vi } from 'vitest'
 import { createMemoryHistory } from '@tanstack/react-router'
 

@@ -11,7 +11,7 @@ import {
   type FocusService,
   type FocusTargetToken,
 } from '@/lib/focus/state/service'
-import { log } from '@/lib/client-logging'
+import { log } from '@/lib/client-logging/client-logging'
 import {
   ContextMenu,
   ContextMenuContent,

@@ -8,9 +8,9 @@ import { sessionRailModel } from '@workspace/client-core/chat/rail/model'
 import { currentRailEnvironments } from '@/features/chat-mode/state/rail-environments'
 import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
 import { transportFor } from '@/lib/chat-session/state/active-transports'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import { queryClientFor, clientForQueryClient } from '@/lib/environments/state/query-clients'
-import { fetchFile } from '@/lib/file-server'
+import { fetchFile } from '@/lib/files/file-server'
 import {
   createFederationHarness,
   registerFederatedProject,

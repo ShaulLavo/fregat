@@ -28,18 +28,18 @@ The planning snapshot is Platform `eb926925427022c99e44fb2a2b8fbe582550bdbc` and
 `701e7c843f46c6a649203a488cece1bf19f1df90`. Capture current HEADs and dirty diffs before implementation,
 including the sibling Editor repository if its public contracts must change.
 
-| Current source                                                      | Reuse and required change                                                                                                                            |
-| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/server/src/lsp/proxy-session.ts`, `LspSessionPool`            | Keep backend lifecycle and process reuse. Extract typed requests, cancellation, capability selection, and document provenance from socket ownership. |
-| `apps/server/src/lsp/registry.ts`                                   | Reuse language/server matching, settings, dependency discovery, and spawning. Registry entries are not capability certification.                     |
-| `apps/server/src/lsp/typescript/session.ts`                         | Extend the existing TS service through LSP handlers; never start a separate TypeScript semantic engine for agents.                                   |
-| `apps/server/src/lsp/typescript/handlers/document-symbol.ts`        | Correct selection ranges and preserve multiple declaration spans. Current first-span/full-range output is insufficient for reliable editing.         |
-| `apps/server/src/lsp/typescript/handlers/code-action.ts`            | Add real refactor discovery/resolution; diagnostic quick fixes are not a general refactor provider.                                                  |
-| `apps/web/src/features/editor/state/workspace-document-service.ts`  | Preserve browser document authority, revisions, snapshots, and mutation leases.                                                                      |
-| `apps/web/src/features/editor/state/workspace-edit-service.ts`      | Preserve preview, dirty-buffer handling, history, and recovery. Extract shared coordination, not a second implementation.                            |
-| `apps/server/src/fs/workspace-edit.ts`, `workspace-edit-journal.ts` | Sole filesystem transaction and recovery path, including operation IDs, generations, and leases.                                                     |
-| `apps/server/src/fs/search.ts`, `path.ts`, `watch.ts`               | Reuse inventory/search, path containment, ignore policy, and change events.                                                                          |
-| `packages/contracts/src/workspace-edit.ts`                          | Extend existing persistence contracts instead of inventing parallel write semantics.                                                                 |
+| Current source                                                              | Reuse and required change                                                                                                                            |
+| --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/server/src/lsp/proxy-session.ts`, `LspSessionPool`                    | Keep backend lifecycle and process reuse. Extract typed requests, cancellation, capability selection, and document provenance from socket ownership. |
+| `apps/server/src/lsp/registry.ts`                                           | Reuse language/server matching, settings, dependency discovery, and spawning. Registry entries are not capability certification.                     |
+| `apps/server/src/lsp/typescript/session.ts`                                 | Extend the existing TS service through LSP handlers; never start a separate TypeScript semantic engine for agents.                                   |
+| `apps/server/src/lsp/typescript/handlers/document-symbol.ts`                | Correct selection ranges and preserve multiple declaration spans. Current first-span/full-range output is insufficient for reliable editing.         |
+| `apps/server/src/lsp/typescript/handlers/code-action.ts`                    | Add real refactor discovery/resolution; diagnostic quick fixes are not a general refactor provider.                                                  |
+| `apps/web/src/features/editor/state/document/workspace-document-service.ts` | Preserve browser document authority, revisions, snapshots, and mutation leases.                                                                      |
+| `apps/web/src/features/editor/state/edit/workspace-edit-service.ts`         | Preserve preview, dirty-buffer handling, history, and recovery. Extract shared coordination, not a second implementation.                            |
+| `apps/server/src/fs/workspace-edit.ts`, `workspace-edit-journal.ts`         | Sole filesystem transaction and recovery path, including operation IDs, generations, and leases.                                                     |
+| `apps/server/src/fs/search.ts`, `path.ts`, `watch.ts`                       | Reuse inventory/search, path containment, ignore policy, and change events.                                                                          |
+| `packages/contracts/src/workspace-edit.ts`                                  | Extend existing persistence contracts instead of inventing parallel write semantics.                                                                 |
 
 Three current behaviors must change before semantic mutation is enabled:
 

@@ -2,7 +2,7 @@ import { describe } from 'vitest'
 
 import { expect, test as it } from '../../../test/fixtures'
 
-import { ansiSpans } from '@/lib/ansi-spans'
+import { ansiSpans } from '@/lib/content/ansi-spans'
 
 const PLAIN = { bold: false, dim: false, italic: false, underline: false }
 

@@ -1,7 +1,7 @@
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { vi } from 'vitest'
 
-import { MountedEditorRegistry } from '@/features/editor/state/mounted-editor-registry'
+import { MountedEditorRegistry } from '@/features/editor/state/document/mounted-editor-registry'
 import { expect, test } from '../../../../../test/fixtures'
 
 test('does not publish a false mounted-editor transition during a StrictMode replay', async () => {

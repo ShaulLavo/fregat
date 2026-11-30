@@ -2,7 +2,7 @@ import '@workspace/ui/globals.css'
 import { flushSync } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, expect, test } from 'vitest'
-import { useLiveEntrances } from '../hooks/use-live-entrances'
+import { useLiveEntrances } from '../hooks/timeline/use-live-entrances'
 
 let root: Root | null = null
 afterEach(() => {

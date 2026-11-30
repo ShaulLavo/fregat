@@ -1,6 +1,6 @@
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
-import type { ServerInfo } from '@/lib/file-system-types'
-import { filePickerKeys } from '@/lib/query-keys'
+import type { ServerInfo } from '@/lib/files/file-system-types'
+import { filePickerKeys } from '@/lib/requests/query-keys'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useEffectEvent } from 'react'
 

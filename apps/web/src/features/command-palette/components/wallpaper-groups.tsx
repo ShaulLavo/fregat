@@ -9,15 +9,15 @@ import { wallpaperItemValue } from '@/features/command-palette/utils/wallpapers'
 import { useSettingValue } from '@/hooks/use-setting-value'
 import { useSettingsActions } from '@/features/settings/hooks/use-settings-actions'
 import { useSettingsOwner } from '@/lib/settings-owner/hooks/use-settings-owner'
-import { selectWallpaper, visibleWallpaper } from '@/lib/wallpapers/utils/selection'
+import { selectWallpaper, visibleWallpaper } from '@/lib/appearance/wallpapers/utils/selection'
 import { useCommand } from '@/keymap/hooks/use-command'
-import { libraryImageUrl } from '@/lib/wallpapers/state/queries'
-import { wallpaperLibraryOptions } from '@/lib/wallpapers/state/queries'
+import { libraryImageUrl } from '@/lib/appearance/wallpapers/state/queries'
+import { wallpaperLibraryOptions } from '@/lib/appearance/wallpapers/state/queries'
 import {
   wallpaperDisplayName,
   wallpaperSections,
   wallpaperTitle,
-} from '@/lib/wallpapers/utils/groups'
+} from '@/lib/appearance/wallpapers/utils/groups'
 
 function isActive(current: WallpaperSource, source: WallpaperSource) {
   if (current.kind !== source.kind) return false

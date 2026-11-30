@@ -7,7 +7,7 @@ import {
 import { afterEach, vi } from 'vitest'
 
 import { reportRequestError } from '@/features/editor/utils/request-errors'
-import { log } from '@/lib/client-logging'
+import { log } from '@/lib/client-logging/client-logging'
 import { expect, test } from '../../../../../test/fixtures'
 
 afterEach(() => vi.restoreAllMocks())

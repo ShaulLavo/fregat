@@ -27,8 +27,8 @@ Zed prepares the cursor symbol, lazily fetches incoming or outgoing calls, sorts
 
 ## Existing implementation
 
-[apps/web/src/lib/document-symbols.ts](../apps/web/src/lib/document-symbols.ts) supplies document-local symbol queries.
-[apps/web/src/features/editor/utils/language-server-plugin.ts](../apps/web/src/features/editor/utils/language-server-plugin.ts) connects editors to language
+[apps/web/src/lib/editor-documents/document-symbols.ts](../apps/web/src/lib/editor-documents/document-symbols.ts) supplies document-local symbol queries.
+[apps/web/src/features/editor/state/language/language-server-plugin.ts](../apps/web/src/features/editor/state/language/language-server-plugin.ts) connects editors to language
 servers; [packages/lsp/src/client.ts](/work/projects/Editor/packages/lsp/src/client.ts) offers cancellable generic requests, and
 [packages/lsp/src/workspace.ts](/work/projects/Editor/packages/lsp/src/workspace.ts) synchronizes documents. There is no dedicated workspace-symbol
 or call-hierarchy owner in these paths. Reuse Plan 227's language navigation and result-opening contracts.

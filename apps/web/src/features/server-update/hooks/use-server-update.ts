@@ -1,7 +1,7 @@
 import type { ServerUpdate } from '@workspace/contracts'
 
-import { primaryServerOrigin } from '@/lib/client'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { primaryServerOrigin } from '@/lib/environments/client'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 
 /** The primary server's staged-update state, as its orchestration socket last pushed it. */
 export function useServerUpdate(): ServerUpdate | null {

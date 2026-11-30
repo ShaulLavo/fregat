@@ -1,4 +1,4 @@
-import { basename, parentPath } from '@/lib/path-formatters'
+import { basename, parentPath } from '@/lib/documents/utils/path-formatters'
 import type { BusySession } from '@workspace/contracts'
 import { Button } from '@workspace/ui/components/button'
 import {

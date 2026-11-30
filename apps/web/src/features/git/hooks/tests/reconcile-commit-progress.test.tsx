@@ -8,7 +8,7 @@ import {
   selectCommitProgress,
 } from '@/features/git/state/commit-progress-store'
 import { mutationKeys } from '@/features/git/utils/mutation-keys'
-import { gitKeys } from '@/lib/query-keys'
+import { gitKeys } from '@/lib/requests/query-keys'
 import { expect, test } from '../../../../../test/fixtures'
 import { createTestQueryClient } from '../../../../../test/providers'
 import { renderHookWithProviders } from '../../../../../test/render'

@@ -1,6 +1,6 @@
 import { expect, test } from '../../../test/fixtures'
-import { agentErrorReport } from '@/lib/agent-error-report'
-import { toClientError } from '@/lib/client-error-taxonomy'
+import { agentErrorReport } from '@/lib/client-logging/agent-error-report'
+import { toClientError } from '@/lib/errors/client-error-taxonomy'
 
 const AT = new Date('2026-09-21T10:00:00.000Z')
 

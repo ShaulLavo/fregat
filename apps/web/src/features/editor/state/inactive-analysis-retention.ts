@@ -3,8 +3,8 @@ import type { EditorDocumentAnalysis } from '@singapore-editor/core/editor'
 
 import { reconcileInactiveAnalysis } from '@/features/editor/state/inactive-analysis-policy'
 import { editorMutationKeys } from '@/features/editor/utils/mutation-keys'
-import { log } from '@/lib/client-logging'
-import { runMutation } from '@/lib/mutations/run'
+import { log } from '@/lib/client-logging/client-logging'
+import { runMutation } from '@/lib/requests/mutations/run'
 
 export function createInactiveAnalysisRetention({
   enumerate,

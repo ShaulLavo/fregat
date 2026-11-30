@@ -1,4 +1,4 @@
-import { notifyUndoBarrier } from '@/features/editor/state/undo-barrier'
+import { notifyUndoBarrier } from '@/features/editor/state/edit/undo-barrier'
 import { editorCommands } from '@/keymap/editor-commands'
 import { environmentCommands } from '@/keymap/environment-commands'
 import { nodeCommands } from '@/keymap/node-commands'

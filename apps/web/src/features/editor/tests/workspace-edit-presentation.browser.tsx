@@ -1,13 +1,13 @@
 import { screen } from '@testing-library/react'
 import { renderWithProviders } from '../../../../test/render'
-import { EditorDocumentStateContext } from '@/features/editor/state/document-state'
-import { WorkspaceEditServiceContext } from '@/features/editor/providers/workspace-edit-context'
-import { resourceQueryClient } from '@/lib/resources/state/query-client'
+import { EditorDocumentStateContext } from '@/features/editor/state/document/document-state'
+import { WorkspaceEditServiceContext } from '@/features/editor/state/edit/workspace-edit-context'
+import { resourceQueryClient } from '@/lib/requests/resources/state/query-client'
 import { editorQueryKeys } from '@/features/editor/utils/query-keys'
 import '@workspace/ui/globals.css'
 import { expect, test } from 'vitest'
-import { getClient } from '@/lib/client'
-import { operationDiffAttachment } from '@/lib/diff-attachment'
+import { getClient } from '@/lib/environments/client'
+import { operationDiffAttachment } from '@/lib/comparisons/diff-attachment'
 import {
   WorkspaceEditPreviewDialog,
   workspaceEditPreviewIsPresented,
@@ -17,7 +17,7 @@ import type {
   DiffPanePublicationEvent,
   DiffPanePublication,
 } from '@/features/editor/state/tab-presentation'
-import type { WorkspaceEditPreview } from '@/features/editor/state/workspace-edit-service'
+import type { WorkspaceEditPreview } from '@/features/editor/state/edit/workspace-edit-types'
 import { mountDiffProjectionControl } from '../../../../test/factories/diff-attachment'
 import { createWorkspaceTextComparison } from '../../../../test/factories/workspace-text-changes'
 

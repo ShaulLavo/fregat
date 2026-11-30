@@ -9,7 +9,7 @@ import {
   watchSettingValue,
 } from '@/features/settings/state/live-projection'
 import { settingsKeys } from '@workspace/client-core/settings/query-keys'
-import { fetchFile } from '@/lib/file-server'
+import { fetchFile } from '@/lib/files/file-server'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { preparationDocuments } from '../../../../../test/factories/file-preparation'
 import { retentionProvider } from '../../../../../test/factories/retention-provider'

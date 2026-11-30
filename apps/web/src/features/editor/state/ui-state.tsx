@@ -7,7 +7,7 @@ import type { LanguageServerReferencesResult } from '@singapore-editor/lsp-plugi
 import type { ReactEditorController } from '@singapore-editor/react'
 import { createStore, type StoreApi } from 'zustand/vanilla'
 
-import { createStoreContext } from '@/lib/store-context'
+import { createStoreContext } from '@/lib/utils/store-context'
 import type { TabId } from '@/lib/documents/utils/types'
 import { TabPresentations } from '@/features/editor/state/tab-presentation'
 

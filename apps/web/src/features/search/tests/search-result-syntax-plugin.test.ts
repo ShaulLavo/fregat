@@ -1,3 +1,4 @@
+import { searchResultSyntaxCache } from '@/features/search/state/result-syntax-cache'
 import {
   createEditorStructuralOperation,
   type EditorStructuralOperationContext,
@@ -22,7 +23,7 @@ import { afterEach, describe, vi } from 'vitest'
 
 import { expect, test as it } from '../../../../test/fixtures'
 
-import { createSearchResultSyntaxProvider } from '@/features/search/utils/result-syntax-plugin'
+import { createSearchResultSyntaxProvider } from '@/features/search/state/result-syntax-plugin'
 import { SearchResultSyntaxCache } from '@/features/search/state/result-syntax-cache'
 
 type RecordingSyntaxState = {
@@ -36,7 +37,7 @@ afterEach(disposeSyntaxDocuments)
 describe('search result syntax provider', () => {
   it('parses search result excerpts independently and offsets their tokens', async () => {
     const recording = recordingSyntaxState()
-    const provider = createSearchResultSyntaxProvider(recordingSyntaxProvider(recording))
+    const provider = providerFor(recordingSyntaxProvider(recording))
     const text = 'const created = app.handle(\nconst created = await app.handle('
     const snapshot = createPieceTableSnapshot(text)
     const session = searchResultSession(provider, snapshot, text)
@@ -61,7 +62,7 @@ describe('search result syntax provider', () => {
 
   it('reads bounded line ranges without materializing the excerpt document', async () => {
     const recording = recordingSyntaxState()
-    const provider = createSearchResultSyntaxProvider(recordingSyntaxProvider(recording))
+    const provider = providerFor(recordingSyntaxProvider(recording))
     const text = 'const first = 1\n\nconst last = 2\n'
     const snapshot = createPieceTableSnapshot(text)
     const session = searchResultSession(provider, snapshot, text)
@@ -84,16 +85,14 @@ describe('search result syntax provider', () => {
   })
 
   it('does not handle normal editor documents', () => {
-    const provider = createSearchResultSyntaxProvider(
-      recordingSyntaxProvider(recordingSyntaxState()),
-    )
+    const provider = providerFor(recordingSyntaxProvider(recordingSyntaxState()))
     expect(createSyntaxDocument(provider, 'const value = 1', 'workspace-file:test.ts')).toBeNull()
   })
 
   it('keeps provider token ranges unchanged after line-local offsets are applied', async () => {
     const text = 'const createSystem = vi.hoisted(() => vi.fn())'
     const tokens = [syntaxToken(0, 5), syntaxToken(6, 18)]
-    const provider = createSearchResultSyntaxProvider(tokenSyntaxProvider(tokens))
+    const provider = providerFor(tokenSyntaxProvider(tokens))
     const snapshot = createPieceTableSnapshot(text)
     const session = searchResultSession(provider, snapshot, text)
 
@@ -105,7 +104,7 @@ describe('search result syntax provider', () => {
   it('reuses exact excerpts across overlapping windows and remounted providers', async () => {
     const recording = recordingSyntaxState()
     const source = recordingSyntaxProvider(recording)
-    const provider = createSearchResultSyntaxProvider(source)
+    const provider = providerFor(source)
     const firstText = 'const first = 1\nconst second = 2'
     const firstSnapshot = createPieceTableSnapshot(firstText)
     const session = searchResultSession(provider, firstSnapshot, firstText)
@@ -115,7 +114,7 @@ describe('search result syntax provider', () => {
     await session.refresh(createDocumentTextSnapshot(createPieceTableSnapshot(nextText), nextText))
     session.dispose()
 
-    const remounted = createSearchResultSyntaxProvider(source)
+    const remounted = providerFor(source)
     const lastText = 'const third = 3\nconst first = 1'
     const lastSnapshot = createPieceTableSnapshot(lastText)
     const lastSession = searchResultSession(remounted, lastSnapshot, lastText)
@@ -135,7 +134,7 @@ describe('search result syntax provider', () => {
 
   it('stops obsolete excerpts and disposes the pending parser when unmounted', async () => {
     const recording = controlledSyntaxState()
-    const provider = createSearchResultSyntaxProvider(controlledSyntaxProvider(recording))
+    const provider = providerFor(controlledSyntaxProvider(recording))
     const text = 'const first = 1\nconst obsolete = 2'
     const snapshot = createPieceTableSnapshot(text)
     const session = searchResultSession(provider, snapshot, text)
@@ -153,7 +152,7 @@ describe('search result syntax provider', () => {
 
   it('stops an older window before starting its next excerpt', async () => {
     const recording = controlledSyntaxState()
-    const provider = createSearchResultSyntaxProvider(controlledSyntaxProvider(recording))
+    const provider = providerFor(controlledSyntaxProvider(recording))
     const previousText = 'const old = 1\nconst obsolete = 2'
     const previousSnapshot = createPieceTableSnapshot(previousText)
     const session = searchResultSession(provider, previousSnapshot, previousText)
@@ -187,8 +186,8 @@ describe('search result syntax provider', () => {
     const source = controlledSyntaxProvider(recording)
     const text = 'const shared = 1'
     const snapshot = createPieceTableSnapshot(text)
-    const first = searchResultSession(createSearchResultSyntaxProvider(source), snapshot, text)
-    const second = searchResultSession(createSearchResultSyntaxProvider(source), snapshot, text)
+    const first = searchResultSession(providerFor(source), snapshot, text)
+    const second = searchResultSession(providerFor(source), snapshot, text)
     const firstRefresh = first.refresh(createDocumentTextSnapshot(snapshot, text))
     const secondRefresh = second.refresh(createDocumentTextSnapshot(snapshot, text))
 
@@ -425,4 +424,8 @@ function syntaxToken(start: number, end: number): EditorToken {
     start,
     style: { color: 'var(--editor-syntax-keyword)' },
   }
+}
+
+function providerFor(source: EditorSyntaxProvider) {
+  return createSearchResultSyntaxProvider(searchResultSyntaxCache(source))
 }

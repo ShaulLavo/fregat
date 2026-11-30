@@ -1,8 +1,11 @@
 import { eventIdSchema, messageIdSchema } from '@workspace/contracts'
 import * as v from 'valibot'
-import { deriveChatLiveActivity } from '@/features/chat/utils/live-activity'
-import { chatTimelineItemEstimate, chatTimelineItems } from '@/features/chat/utils/timeline-items'
-import { chatWorkLogEntries } from '@/features/chat/utils/work-log'
+import { deriveChatLiveActivity } from '@/features/chat/utils/timeline/live-activity'
+import {
+  chatTimelineItemEstimate,
+  chatTimelineItems,
+} from '@/features/chat/utils/timeline/timeline-items'
+import { chatWorkLogEntries } from '@/features/chat/utils/timeline/work-log'
 import { chatMessage, session, sessionActivity } from '../../../../../test/factories/chat'
 import { expect, test } from '../../../../../test/fixtures'
 

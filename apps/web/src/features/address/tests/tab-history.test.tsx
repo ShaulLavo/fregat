@@ -1,12 +1,12 @@
 import { activeEditorGroup } from '@/lib/documents/utils/groups'
-import { editorTabRecordsForWorkbenchPanels } from '@/features/workbench/utils/panels'
+import { editorTabRecordsForWorkbenchPanels } from '@/lib/workbench-layout/panels'
 import {
   testTabContents,
   testNullableTabContent,
   testDocumentKey,
   testContentMatches,
 } from '../../../../test/factories/document-targets'
-import { fileResultFromResponse } from '@/lib/file-system-types'
+import { fileResultFromResponse } from '@/lib/files/file-system-types'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'

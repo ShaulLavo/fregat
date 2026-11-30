@@ -3,7 +3,7 @@ import { activeEditorGroup } from '@/lib/documents/utils/groups'
 import type { EditorGroups } from '@/lib/documents/utils/group-types'
 import type { TabContent } from '@/lib/documents/utils/types'
 import type { FileOpenIntent } from '@/lib/file-open-intent/state/service'
-import { previousOpenTabContent } from '@/features/editor/utils/tab-history'
+import { previousOpenTabContent } from '@/features/editor/utils/document/tab-history'
 
 type AdjacentTabState = {
   readonly editorHistory: readonly TabContent[]

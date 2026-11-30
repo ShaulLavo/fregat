@@ -46,7 +46,7 @@ import { useRecentCommandIds } from '@/features/command-palette/hooks/use-recent
 import { paletteIdFromItemValue } from '@/features/command-palette/utils/app-colors'
 import { themeBundleFromItemValue } from '@/features/command-palette/utils/theme-bundles'
 import { wallpaperSourceFromItemValue } from '@/features/command-palette/utils/wallpapers'
-import { useWallpaperPreviewStore } from '@/lib/wallpapers/state/preview-store'
+import { useWallpaperPreviewStore } from '@/lib/appearance/wallpapers/state/preview-store'
 import { useSettingValue } from '@/hooks/use-setting-value'
 import { useBundles } from '@/lib/appearance/hooks/use-bundles'
 import { usePalette } from '@/lib/appearance/hooks/use-palette'
@@ -67,13 +67,13 @@ import {
   clearEditorThemePreview,
   previewEditorTheme,
 } from '@/features/editor/state/color-theme-store'
-import { useEditorColorTheme } from '@/lib/editor-theme/hooks/use-editor-color-theme'
+import { useEditorColorTheme } from '@/lib/appearance/editor-theme/hooks/use-editor-color-theme'
 import { useEditorCommands } from '@/features/editor/hooks/use-editor-commands'
 import {
   useEditorWorkspaceState,
   useEditorWorkspaceStoreApi,
-} from '@/features/editor/state/workspace-state'
-import { useTheme } from '@/features/settings/hooks/use-theme'
+} from '@/lib/workbench-layout/workspace-store'
+import { useTheme } from '@/features/settings/hooks/appearance/use-theme'
 import { useTerminalCommandInboxStore } from '@/features/terminal/state/command-inbox-store'
 import { useWorkspaceTreeState } from '@/features/workspace/hooks/use-tree'
 import { useCommand } from '@/keymap/hooks/use-command'

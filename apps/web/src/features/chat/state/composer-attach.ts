@@ -1,5 +1,8 @@
-import { log } from '@/lib/client-logging'
-import type { ComposerAttach, ComposerDestination } from '@/lib/composer-attach/providers/context'
+import { log } from '@/lib/client-logging/client-logging'
+import type {
+  ComposerAttach,
+  ComposerDestination,
+} from '@/lib/chat-session/composer-attach/providers/context'
 import type { PlatformCommandBus } from '@/keymap/providers/bus-context'
 
 import type { TerminalContextSelection } from '@workspace/client-core/chat/terminal-context'

@@ -1,4 +1,5 @@
 import { AppShell } from '@/app/app-shell'
+import { UnsavedChangesDialog } from '@/features/editor/components/unsaved-changes-dialog'
 import { useDirtyTabCloseRequest } from '@/features/editor/hooks/use-dirty-tab-close'
 import { EditorTabActionsProvider } from '@/features/editor/providers/tab-actions-provider'
 import { useRestoreRecentWorkspaceRoot } from '@/features/workspace/hooks/use-restore-recent-root'
@@ -11,7 +12,7 @@ import { PresentationContext } from '@workspace/ui/patterns/sheet'
 import { WorkspaceEditPreviewDialog } from '@/features/editor/components/workspace-edit-preview-dialog'
 
 export function AppRuntimeContent() {
-  const { dirtyTabCloseDialog, requestCloseTab, requestCloseTabs } = useDirtyTabCloseRequest()
+  const { closeDialog, requestCloseTab, requestCloseTabs } = useDirtyTabCloseRequest()
 
   useAutoSave()
   const restoringWorkspace = useRestoreRecentWorkspaceRoot()
@@ -30,7 +31,7 @@ export function AppRuntimeContent() {
           <ComposerAttachProvider>
             <DiagnosticFixProvider>
               <AppShell
-                dirtyTabCloseDialog={dirtyTabCloseDialog}
+                dirtyTabCloseDialog={<UnsavedChangesDialog {...closeDialog} />}
                 restoringWorkspace={restoringWorkspace}
               />
             </DiagnosticFixProvider>

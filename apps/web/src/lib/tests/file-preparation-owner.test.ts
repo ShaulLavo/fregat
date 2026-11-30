@@ -4,9 +4,12 @@ import { join } from 'node:path'
 import { QueryClient } from '@tanstack/react-query'
 import { filesystemPath, tabId } from '@/lib/documents/utils/identity'
 import { registerEnvironmentQueryClient } from '@/lib/environments/state/query-clients'
-import { ensureFileSnapshotQuery, fileSnapshotQueryOptions } from '@/lib/file-snapshot-query-cache'
-import { fileSnapshotPathFromQueryKey } from '@/lib/query-keys'
-import { createPlatformFileOpenPreparer } from '@/features/editor/utils/prepared-document'
+import {
+  ensureFileSnapshotQuery,
+  fileSnapshotQueryOptions,
+} from '@/lib/files/file-snapshot-query-cache'
+import { fileSnapshotPathFromQueryKey } from '@/lib/requests/query-keys'
+import { createPlatformFileOpenPreparer } from '@/features/editor/state/document/prepared-document'
 import { expect, test } from '../../../test/fixtures'
 import { createGatedMutationClient } from '../../../test/factories/gated-mutation-client'
 import {
@@ -16,7 +19,7 @@ import {
   preparationFile,
   preparationRuntime,
 } from '../../../test/factories/file-preparation'
-import { MountedEditorRegistry } from '@/features/editor/state/mounted-editor-registry'
+import { MountedEditorRegistry } from '@/features/editor/state/document/mounted-editor-registry'
 import { vi } from 'vitest'
 
 test.for(['late-release', 'admission-release'] as const)(

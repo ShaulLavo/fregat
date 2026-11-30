@@ -2,7 +2,7 @@ import { createEditorBufferSession } from '@singapore-editor/core/document'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { vi } from 'vitest'
 
-import { createEditorDocumentStore } from '@/features/editor/state/document-state'
+import { createEditorDocumentStore } from '@/features/editor/state/document/document-state'
 import { useSymbolRevision } from '@/features/workbench/hooks/use-symbol-revision'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { expect, test } from '../../../../test/fixtures'

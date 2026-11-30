@@ -6,17 +6,17 @@ import { http, HttpResponse } from 'msw'
 import { toast } from 'sonner'
 import { Toaster } from '@workspace/ui/components/sonner'
 
-import { PushSection } from '@/features/settings/components/push-section'
+import { PushSection } from '@/features/settings/components/machines/push-section'
 import { useSettingsProjection } from '@/lib/settings-owner/hooks/use-settings-projection'
 import { SettingsPage } from '@/features/settings/components/page'
 import {
   pushThisDeviceQueryOptions,
   subscribeThisDevice,
-} from '@/features/settings/utils/push-browser'
-import { pushDevicesQueryOptions } from '@/features/settings/utils/push-api'
-import { pushErrors } from '@/features/settings/utils/push-errors'
+} from '@/features/settings/utils/accounts/push-browser'
+import { pushDevicesQueryOptions } from '@/features/settings/utils/accounts/push-api'
+import { pushErrors } from '@/features/settings/utils/accounts/push-errors'
 import { settingsQueryKeys } from '@/features/settings/utils/query-keys'
-import type { Client } from '@/lib/client'
+import type { Client } from '@/lib/environments/client'
 import { expect, test } from '../../../../test/fixtures'
 import { installPushPlatform } from '../../../../test/factories/push-platform'
 import { server as msw } from '../../../../test/msw/server'

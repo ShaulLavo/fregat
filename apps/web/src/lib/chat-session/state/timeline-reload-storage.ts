@@ -1,8 +1,8 @@
 import * as v from 'valibot'
 import { sessionIdSchema, type EnvironmentId } from '@workspace/contracts'
 import { environmentWindowStorage } from '@/lib/environments/state/window-storage'
-import { readReloadCache } from '@/lib/reload-cache'
-import { writeWorkspaceCacheEntry } from '@/lib/workspace-cache-storage'
+import { readReloadCache } from '@/lib/environments/state/reload-cache'
+import { writeWorkspaceCacheEntry } from '@/lib/environments/state/workspace-cache-storage'
 
 const KEY = 'chat.timeline-view.v1'
 const MAX_BYTES = 65_536

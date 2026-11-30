@@ -4,7 +4,7 @@ import { EmptyState } from '@workspace/ui/components/empty-state'
 
 import { HistoryPane } from '@/features/editor/components/history-pane'
 import { EditorTabPlaceholder } from '@/features/editor/components/tab-placeholder'
-import { useEditorDocumentState } from '@/features/editor/state/document-state'
+import { useEditorDocumentState } from '@/features/editor/state/document/document-state'
 
 /** The undo graph of one open file: browse states, compare two, restore one. */
 export function HistoryView({

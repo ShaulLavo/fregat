@@ -3,7 +3,7 @@ import { settingsKeys } from '@workspace/client-core/settings/query-keys'
 import { expect, test } from '../../../../test/fixtures'
 import { createTestQueryClient } from '../../../../test/providers'
 import { settingsSnapshot } from '../../../../test/factories/settings'
-import { gitKeys } from '@/lib/query-keys'
+import { gitKeys } from '@/lib/requests/query-keys'
 import { installGitBudgetInvalidation } from '@/lib/environments/state/git-budget-invalidation'
 
 test('budget changes discard inactive diff text and refetch an observed blob pair', async () => {

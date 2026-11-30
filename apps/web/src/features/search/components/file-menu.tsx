@@ -3,7 +3,7 @@ import { searchFileMenu } from '@/features/search/utils/file-menu'
 import type { SearchResultOpenTarget } from '@/features/search/utils/result-view-model'
 import { MenuSurface } from '@/keymap/menus/components/surface'
 import type { MenuAnchor } from '@/keymap/menus/utils/virtual-anchor'
-import { copyTextToClipboard } from '@/lib/clipboard'
+import { copyTextToClipboard } from '@/lib/platform/clipboard'
 
 /** Mounted only while open, so an idle result list carries no menu. */
 export function SearchFileMenu({

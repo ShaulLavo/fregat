@@ -1,5 +1,5 @@
 import { expect, test } from '../../../../../test/fixtures'
-import { normalizeImageSource } from '../image-source'
+import { normalizeImageSource } from '../composer/image-source'
 
 test('recognizes screenshot bytes with absent or misleading drag metadata', async () => {
   const bytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0])

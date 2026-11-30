@@ -6,8 +6,8 @@ import {
   DOMAIN_SESSION,
 } from '../../../../../test/factories/session-domain'
 import { unsupportedChatTransport } from '../../../../../test/factories/chat-transport'
-import { useCheckpointRewind } from '@/features/chat/hooks/use-checkpoint-rewind'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { useCheckpointRewind } from '@/features/chat/hooks/timeline/use-checkpoint-rewind'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import { useChatInputDraftStore } from '@/features/chat/state/chat-input-draft-store'
 
 test('rewinds through the hook using confirmed machine identity and restores the captured draft', async () => {

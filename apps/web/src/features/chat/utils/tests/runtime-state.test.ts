@@ -3,7 +3,7 @@ import { expect, test as it } from '../../../../../test/fixtures'
 import { DEFAULT_PROVIDER_INSTANCE_ID } from '@workspace/contracts'
 
 import type { ChatSession } from '@workspace/client-core/chat/types'
-import { chatRuntimeAlerts } from '@/features/chat/utils/runtime-state'
+import { chatRuntimeAlerts } from '@/features/chat/utils/timeline/runtime-state'
 import { providerSnapshot as provider, session } from '../../../../../test/factories/chat'
 
 describe('chat runtime state', () => {

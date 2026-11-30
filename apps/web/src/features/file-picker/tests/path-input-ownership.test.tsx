@@ -5,8 +5,13 @@ import { useRef } from 'react'
 
 import { useFilePickerPathInput } from '@/features/file-picker/hooks/use-path-input'
 import { useFilePickerSession } from '@/features/file-picker/state/picker'
-import { activeServerOrigin, getClient, setActiveServerOrigin, setClient } from '@/lib/client'
-import { fetchServerInfo } from '@/lib/file-server'
+import {
+  activeServerOrigin,
+  getClient,
+  setActiveServerOrigin,
+  setClient,
+} from '@/lib/environments/client'
+import { fetchServerInfo } from '@/lib/files/file-server'
 import { createInProcessClient, createObservedInProcessClient } from '../../../../test/client'
 import { installTestClient } from '../../../../test/factories/client-binding'
 import { createRequestGate } from '../../../../test/factories/request-gate'

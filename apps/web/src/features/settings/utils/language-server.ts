@@ -1,7 +1,7 @@
 import { SETTINGS_JSON_SCHEMA } from '@workspace/contracts'
 
-import type { LanguageServerDocumentTarget } from '@/features/editor/utils/language-server-plugin'
-import { languageServerDocument } from '@/lib/language-server-document'
+import type { LanguageServerDocumentTarget } from '@/lib/editor-documents/language-server-document'
+import { languageServerDocument } from '@/lib/editor-documents/language-server-document'
 import { settingsTab, tabDocuments } from '@/lib/documents/utils/tabs'
 
 const SETTINGS_SCHEMA_ASSOCIATION = {

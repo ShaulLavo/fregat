@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { ErrorActionContext, type ShownError } from '@workspace/ui/patterns/error-action-context'
 
-import { FixWithAgentButton } from '@/components/fix-with-agent-button'
+import { FixWithAgentButton } from '@/components/feedback/fix-with-agent-button'
 
 /** Gives every `@workspace/ui` error state the app's "Fix with AI". */
 export function ErrorActionProvider({ children }: { readonly children: ReactNode }) {

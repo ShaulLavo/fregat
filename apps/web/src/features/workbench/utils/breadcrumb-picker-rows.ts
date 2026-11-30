@@ -3,8 +3,8 @@ import {
   sortPickerSymbols,
   symbolRowKey,
 } from '@/features/workbench/utils/breadcrumbs'
-import type { DocumentSymbol } from '@/lib/document-symbols'
-import { isDirectoryEntry, type TreeEntry } from '@/lib/file-system-types'
+import type { DocumentSymbol } from '@/lib/editor-documents/document-symbols'
+import { isDirectoryEntry, type TreeEntry } from '@/lib/files/file-system-types'
 
 export type FolderListing = { entries: readonly TreeEntry[]; pending: boolean; failed: boolean }
 export type FolderPickerRow = {

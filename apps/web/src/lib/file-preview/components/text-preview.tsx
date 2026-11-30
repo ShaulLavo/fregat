@@ -2,10 +2,10 @@ import { LoadingState } from '@workspace/ui/components/loading-state'
 import { HighlightedCode } from '@workspace/markdown/components/highlighted-code'
 import { CodeHighlighterContext } from '@workspace/markdown/providers/code-highlighter-context'
 
-import { clientErrorDescription, toClientError } from '@/lib/client-error-taxonomy'
-import { useCodeHighlighter } from '@/lib/code-highlight/hooks/use-code-highlighter'
+import { clientErrorDescription, toClientError } from '@/lib/errors/client-error-taxonomy'
+import { useCodeHighlighter } from '@/lib/content/code-highlight/hooks/use-code-highlighter'
 import type { ReactNode } from 'react'
-import { formatSize } from '@/lib/path-formatters'
+import { formatSize } from '@/lib/documents/utils/path-formatters'
 import { lineNumbers, previewExtension } from '@/lib/file-preview/utils/preview'
 import type { PreviewViewRead } from '@/lib/file-preview/utils/source'
 

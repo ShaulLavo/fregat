@@ -4,7 +4,7 @@ import { useRef } from 'react'
 
 import { useBundles } from '@/lib/appearance/hooks/use-bundles'
 import { usePalette } from '@/lib/appearance/hooks/use-palette'
-import type { StudioDraft } from '@/lib/theme-studio/state/studio-store'
+import type { StudioDraft } from '@/lib/appearance/theme-studio/state/studio-store'
 import { ThemeCard } from '@/features/theme-studio/components/theme-card'
 import { ThemesToolbar } from '@/features/theme-studio/components/themes-toolbar'
 import { savedDraft } from '@/features/theme-studio/utils/draft'

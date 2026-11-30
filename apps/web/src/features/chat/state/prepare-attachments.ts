@@ -1,7 +1,7 @@
 import type { ChatInputAttachment, ChatInputDraftTarget } from './chat-input-draft-store'
-import { prepareChatInputFile } from '../utils/input-attachments'
+import { prepareChatInputFile } from '../utils/composer/input-attachments'
 import { uploadDraftAttachment, removeDraftAttachment } from './attachment-uploads'
-import { errorMessage } from '@/lib/error-message'
+import { errorMessage } from '@/lib/errors/error-message'
 
 export async function stageChatInputFiles(input: {
   addAttachments: (target: ChatInputDraftTarget, images: readonly ChatInputAttachment[]) => number

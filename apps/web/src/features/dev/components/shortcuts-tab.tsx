@@ -3,9 +3,9 @@ import { useState } from 'react'
 import { Button } from '@workspace/ui/components/button'
 
 import { Section } from '@/features/dev/components/section'
-import { ShortcutRecorder } from '@/features/settings/components/shortcut-recorder'
-import { ShortcutRow } from '@/features/settings/components/shortcut-row'
-import { shortcutRows } from '@/features/settings/utils/shortcut-rows'
+import { ShortcutRecorder } from '@/features/settings/components/keybindings/shortcut-recorder'
+import { ShortcutRow } from '@/features/settings/components/keybindings/shortcut-row'
+import { shortcutRows } from '@/features/settings/utils/keybindings/shortcut-rows'
 import { defaultPlatformKeyBindings } from '@/keymap/default-bindings'
 
 // Two custom chords, one clash and one removal, the states the page has to draw.

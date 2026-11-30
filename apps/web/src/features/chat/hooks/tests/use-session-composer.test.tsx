@@ -30,7 +30,7 @@ import {
   snapshotWithAcceptedMessage,
   unsupportedChatTransport,
 } from '../../../../../test/factories/chat-transport'
-import { useSessionComposer } from '../use-session-composer'
+import { useSessionComposer } from '../composer/use-session-composer'
 import { useFollowUpStore, queuedFollowUps } from '../../state/follow-up-store'
 import {
   resetChatInputDraftStore,
@@ -39,9 +39,9 @@ import {
 } from '../../state/chat-input-draft-store'
 import { resetChatMessageIntents } from '../../state/chat-message-intents'
 import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
-import { providerListQueryOptions } from '@/lib/provider-query'
-import { chatInputUploadAttachments } from '../../utils/input-attachments'
-import type { ChatInputSubmitPayload } from '../../utils/composed-message'
+import { providerListQueryOptions } from '@/lib/chat-session/provider-query'
+import { chatInputUploadAttachments } from '../../utils/composer/input-attachments'
+import type { ChatInputSubmitPayload } from '../../utils/composer/composed-message'
 
 beforeEach(() => {
   useFollowUpStore.setState({ queues: {} })

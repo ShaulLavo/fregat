@@ -1,4 +1,4 @@
-import { editorTabRecordsForWorkbenchPanels } from '@/features/workbench/utils/panels'
+import { editorTabRecordsForWorkbenchPanels } from '@/lib/workbench-layout/panels'
 import {
   testContentMatches,
   testTabContents,
@@ -26,7 +26,7 @@ import { registerTestWorkspaceAddress } from '../../../../test/factories/workspa
 import { TEST_PROJECT_ID } from '../../../../test/factories/chat'
 import { createObservedInProcessClient } from '../../../../test/client'
 import { registerEnvironmentQueryClient } from '@/lib/environments/state/query-clients'
-import { gitKeys } from '@/lib/query-keys'
+import { gitKeys } from '@/lib/requests/query-keys'
 test('a delayed Git diff cannot replace a newer file destination', async ({ client, server }) => {
   const workspace = await navigationWorkspace(client, server)
   await initializeNavigationGitWorkspace(server)

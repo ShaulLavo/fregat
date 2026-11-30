@@ -2,7 +2,7 @@ import { screen } from '@testing-library/react'
 import { turnIdSchema, type OrchestrationLatestTurn } from '@workspace/contracts'
 import * as v from 'valibot'
 
-import { WorkingRow } from '@/features/chat/components/working-row'
+import { WorkingRow } from '@/features/chat/components/activity/working-row'
 import { expect, test } from '../../../../../test/fixtures'
 import { renderWithProviders } from '../../../../../test/render'
 

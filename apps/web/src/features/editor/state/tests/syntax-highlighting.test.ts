@@ -6,7 +6,7 @@ import {
   editorHighlighterProvider,
   editorSyntaxColors,
   editorSyntaxProvider,
-} from '@/features/editor/state/syntax-highlighting'
+} from '@/features/editor/state/language/syntax-highlighting'
 import { expect, test } from '../../../../../test/fixtures'
 
 afterAll(async () => {

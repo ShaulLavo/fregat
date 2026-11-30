@@ -4,7 +4,7 @@ import { createEnvironmentClient } from '@workspace/client-core/transport/client
 import { installTestClient } from '../../../../test/factories/client-binding'
 import { directInProcessFetcher } from '../../../../test/client'
 import { createEnvironmentConnections } from '@/state/environment-connections'
-import { EnvironmentConnectionsContext } from '@/providers/environment-connections-context'
+import { EnvironmentConnectionsContext } from '@/lib/environments/state/connections-context'
 import { orchestrationServerConfig } from '@workspace/client-core/test/orchestration-server-config'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { QueryClientProvider } from '@tanstack/react-query'
@@ -14,8 +14,8 @@ import { createEnvironmentEntry } from '@workspace/client-core/environments/util
 import { ConnectionGate } from '@/features/environments/components/connection-gate'
 import { environmentQueryKeys } from '@/features/environments/utils/query-keys'
 import { primaryQueryClient } from '@/lib/environments/state/query-clients'
-import { primaryServerOrigin } from '@/lib/client'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { primaryServerOrigin } from '@/lib/environments/client'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import { expect, test } from '../../../../test/fixtures'
 
 test('fresh protocol refusal takes precedence over a known cached workbench', async ({

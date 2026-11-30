@@ -1,6 +1,6 @@
 import type { SettingsValues } from '@workspace/contracts'
 
-import { fontStack } from '@/lib/fonts/utils/stack'
+import { fontStack } from '@/lib/appearance/fonts/utils/stack'
 import { getPlatformBridge } from '@/lib/platform/bridge'
 
 /** The keys that change how the app looks the instant they resolve. */

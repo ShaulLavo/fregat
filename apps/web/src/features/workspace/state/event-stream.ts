@@ -2,8 +2,8 @@ import { errorNumberField, type WatchServerMessage } from '@workspace/contracts'
 import { parseEdenSseStream } from '@workspace/client-core/transport/eden'
 import { transportErrors } from '@workspace/client-core/transport/structured-errors'
 import { rpcErrorPayload } from '@workspace/client-core/transport/rpc-error'
-import type { Client } from '@/lib/client'
-import { clientErrors } from '@/lib/structured-errors'
+import type { Client } from '@/lib/environments/client'
+import { clientErrors } from '@/lib/errors/structured-errors'
 import { watchServerMessage } from '@/features/workspace/utils/watch-message'
 
 export async function streamWorkspaceEvents(

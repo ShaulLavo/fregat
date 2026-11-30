@@ -1,5 +1,5 @@
 import type { GitComparison } from '@/lib/documents/utils/types'
-import { isDirtyLiveEditorDocument } from '@/features/editor/utils/save'
+import { isDirtyLiveEditorDocument } from '@/features/editor/utils/document/save'
 import { captureEditorScrollPositions } from '@/features/editor/state/scroll-persistence'
 import {
   documentKey,
@@ -25,24 +25,24 @@ import type {
 } from '@/lib/documents/utils/types'
 import type { GroupId } from '@/lib/documents/utils/group-types'
 import { groupForTab, selectEditorGroupTab } from '@/lib/documents/utils/groups'
-import type { EditorDocumentStoreApi } from '@/features/editor/state/document-state'
+import type { EditorDocumentStoreApi } from '@/features/editor/state/document/document-state'
 import {
   editorHistoryForClosedContent,
   editorHistoryForSelection,
   previousOpenTabContent,
   recentlyClosedTabsForClose,
   recentlyClosedTabsForReopen,
-} from '@/features/editor/utils/tab-history'
+} from '@/features/editor/utils/document/tab-history'
 import type { EditorUiStoreApi } from '@/features/editor/state/ui-state'
 import {
   retentionForProjects,
   type RetainedWorkspaceSlice,
-} from '@/features/editor/utils/document-retention'
+} from '@/features/editor/utils/document/document-retention'
 import {
   editorWorkspaceSelectionForWorkbenchPanels,
   type EditorWorkspaceStore,
   type EditorWorkspaceStoreApi,
-} from '@/features/editor/state/workspace-state'
+} from '@/lib/workbench-layout/workspace-store'
 import {
   closeEditorTabInWorkbenchPanels,
   editorOpenContentsForWorkbenchPanels,
@@ -51,16 +51,15 @@ import {
   editorTabRecordsForWorkbenchPanels,
   activeEditorTabForWorkbenchPanels,
   type WorkbenchPanels,
-} from '@/features/workbench/utils/panels'
-import type { SearchBufferStoreApi } from '@/features/search/state/buffer-state'
-import { log } from '@/lib/client-logging'
-import { createWideEventScope } from '@/lib/wide-event-scope'
+} from '@/lib/workbench-layout/panels'
+import { log } from '@/lib/client-logging/client-logging'
+import { createWideEventScope } from '@/lib/client-logging/wide-event-scope'
 import {
   beginPressPaint,
   notePressPrefetch,
   type PressPrefetch,
 } from '@/lib/intent-prefetch/state/press-paint'
-import type { WorkspaceRootFolder } from '@/lib/file-system-types'
+import type { WorkspaceRootFolder } from '@/lib/files/file-system-types'
 import type { LanguageServerDefinitionTarget } from '@singapore-editor/lsp-plugin/websocket'
 import type {
   FileOpenIntentActivation,
@@ -69,7 +68,7 @@ import type {
 import {
   updateWorkspaceDocument,
   type WorkspaceDocumentChange,
-} from '@/features/editor/utils/workspace-document'
+} from '@/features/editor/utils/document/workspace-document'
 
 export type EditorApplyActions = {
   clearRootFolder: () => void
@@ -97,6 +96,10 @@ export type EditorActivation = {
   setRoot(rootPath: FilesystemPath | null): void
 }
 
+export type SearchWorkspace = {
+  readonly getState: () => { readonly switchWorkspace: (root: string | null) => void }
+}
+
 export function createEditorApplyActions({
   activation,
   documentStore,
@@ -109,7 +112,7 @@ export function createEditorApplyActions({
   documentStore: EditorDocumentStoreApi
   /** Injected so this module stays off `features/settings` and a test can pin it. */
   retainedTextBudget: () => number
-  searchStore: SearchBufferStoreApi
+  searchStore: SearchWorkspace
   uiStore: EditorUiStoreApi
   workspaceStore: EditorWorkspaceStoreApi
 }): EditorApplyActions {
@@ -281,7 +284,7 @@ function switchRootFolder(
     activation: EditorActivation
     documentStore: EditorDocumentStoreApi
     retainedTextBudget: () => number
-    searchStore: SearchBufferStoreApi
+    searchStore: SearchWorkspace
     uiStore: EditorUiStoreApi
     workspaceStore: EditorWorkspaceStoreApi
   },

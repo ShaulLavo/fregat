@@ -1,6 +1,6 @@
 import { useDebouncedValue } from '@tanstack/react-pacer/debouncer'
-import { useEditorWorkspaceState } from '@/features/editor/state/workspace-state'
-import { useHistory } from '@/features/git/hooks/use-history'
+import { useEditorWorkspaceState } from '@/lib/workbench-layout/workspace-store'
+import { useHistory } from '@/features/git/hooks/history/use-history'
 import { useStatus } from '@/features/git/hooks/use-status'
 import { useHeldUntilReady } from '@/hooks/use-held-until-ready'
 

@@ -10,8 +10,8 @@ import {
 import { createInProcessClient, createObservedInProcessClient } from '../../../../test/client'
 import { makeTestServer } from '../../../../test/server'
 import { fileDocumentKey, filesystemPath } from '@/lib/documents/utils/identity'
-import { fetchFile } from '@/lib/file-server'
-import { getClient, setClient } from '@/lib/client'
+import { fetchFile } from '@/lib/files/file-server'
+import { getClient, setClient } from '@/lib/environments/client'
 import type {
   TextChangePreparation,
   TextChangeSource,

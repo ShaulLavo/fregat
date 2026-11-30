@@ -1,4 +1,4 @@
-import { TickerText } from '@/components/ticker-text'
+import { TickerText } from '@/components/feedback/ticker-text'
 import { useNavigation } from '@/hooks/use-navigation'
 import { ArrowClockwiseIcon } from '@phosphor-icons/react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -6,7 +6,7 @@ import { Button } from '@workspace/ui/components/button'
 import { useState } from 'react'
 
 import { logsKeys } from '@/features/logs/utils/query-keys'
-import { FocusablePanel } from '@/components/focusable-panel'
+import { FocusablePanel } from '@/components/panes/focusable-panel'
 import { logsFilterIdentity } from '@/features/logs/utils/filter-params'
 import { logDashboardFilters } from '@workspace/client-core/logs/filters'
 import { logFilterQuery, logToolbarOptionFilters } from '@workspace/client-core/logs/filters'
@@ -23,7 +23,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@workspace/ui/component
 import { LogsTimeline } from '@/features/logs/components/timeline'
 import { LogsToolbar } from '@/features/logs/components/toolbar'
 import { useLogsFilters } from '@/features/logs/state/filter-store'
-import { ToolPaneHeader } from '@/components/tool-pane-header'
+import { ToolPaneHeader } from '@/components/panes/tool-pane-header'
 
 type LogsPanelProps = {
   active: boolean

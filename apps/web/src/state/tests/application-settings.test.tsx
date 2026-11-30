@@ -6,7 +6,7 @@ import { settingsKeys } from '@workspace/client-core/settings/query-keys'
 
 import { readWorkspaceCache } from '@/features/workspace/state/cache'
 import { primaryQueryClient } from '@/lib/environments/state/query-clients'
-import { simulateLatency } from '@/lib/simulated-latency'
+import { simulateLatency } from '@/lib/environments/simulated-latency'
 import { createApplicationRuntime } from '@/state/application-runtime'
 import { expect, test } from '../../../test/fixtures'
 import { settingsSnapshot } from '../../../test/factories/settings'

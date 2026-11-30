@@ -1,11 +1,14 @@
 import { environmentIdSchema } from '@workspace/contracts'
 import * as v from 'valibot'
 import { applyWorkspaceEvents } from '@/features/workspace/hooks/use-events'
-import { createWideEventScope } from '@/lib/wide-event-scope'
-import { fetchFile } from '@/lib/file-server'
+import { createWideEventScope } from '@/lib/client-logging/wide-event-scope'
+import { fetchFile } from '@/lib/files/file-server'
 import { rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { captureFilesystemLocal, filesystemComparisonInput } from '@/lib/snapshot-comparison'
+import {
+  captureFilesystemLocal,
+  filesystemComparisonInput,
+} from '@/lib/comparisons/snapshot-comparison'
 import { filesystemDiffAttachment } from '@/features/editor/utils/attachment-presentation'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { createEditorBufferSession } from '@singapore-editor/core/document'

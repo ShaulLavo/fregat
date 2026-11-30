@@ -1,6 +1,6 @@
-import { looksLikeHostname } from '@/lib/hostname'
-import { pathLeaf } from '@/lib/path-formatters'
-import { parseInlineCodeFilePosition } from '@/features/chat/utils/markdown-file-links'
+import { looksLikeHostname } from '@/lib/platform/hostname'
+import { pathLeaf } from '@/lib/documents/utils/path-formatters'
+import { parseInlineCodeFilePosition } from '@/features/chat/utils/markdown/markdown-file-links'
 import type { LogicalLinkRange, TerminalLogicalLine } from 'ghostty-webgpu'
 
 export type TerminalLinkTarget = {

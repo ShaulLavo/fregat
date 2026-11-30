@@ -4,7 +4,7 @@ import { onTestFinished } from 'vitest'
 import { createApplicationRuntime } from '@/state/application-runtime'
 import { emptyWorkspaceState } from '@/features/workspace/state/cache'
 import { createEditorApplyActions } from '@/features/editor/state/apply-actions'
-import type { Client } from '@/lib/client'
+import type { Client } from '@/lib/environments/client'
 import { scopeAddressEnvironment } from './address-environment'
 import {
   queryClientFor,

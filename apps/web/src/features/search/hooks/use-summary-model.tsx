@@ -4,7 +4,7 @@ import { WarningCircleIcon } from '@phosphor-icons/react'
 import type { WorkspaceSearchWarningEvent } from '@workspace/contracts'
 import { Shimmer } from '@workspace/ui/components/shimmer'
 
-import { TickerNumber } from '@/components/ticker-number'
+import { TickerNumber } from '@/components/feedback/ticker-number'
 import { useSearchBufferValue } from '@/features/search/hooks/use-buffer-value'
 import {
   searchGroupsForSnapshot,

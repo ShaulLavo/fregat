@@ -1,4 +1,4 @@
-import type { Theme } from '@/features/settings/providers/theme-context'
+import type { Theme } from '@/features/settings/state/theme-context'
 import { CommandIcon } from '@phosphor-icons/react'
 import { CommandGroup } from '@workspace/ui/components/command'
 

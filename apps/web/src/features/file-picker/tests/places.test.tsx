@@ -6,7 +6,7 @@ import { createObservedInProcessClient } from '../../../../test/client'
 import { createRequestGate } from '../../../../test/factories/request-gate'
 import { installTestClient } from '../../../../test/factories/client-binding'
 import { directoryQueryOptions } from '@/features/file-picker/state/directory-query'
-import { FilePicker } from '@/components/file-picker'
+import { FilePicker } from '@/components/files/file-picker'
 import { expect, test } from '../../../../test/fixtures'
 import { renderWithLoadedDialogs } from '../../../../test/render'
 

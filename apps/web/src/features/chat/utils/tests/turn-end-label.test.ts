@@ -1,4 +1,4 @@
-import { stoppedTurnLabel, turnStoppedShort } from '@/features/chat/utils/turn-end-label'
+import { stoppedTurnLabel, turnStoppedShort } from '@/features/chat/utils/timeline/turn-end-label'
 import { expect, test } from '../../../../../test/fixtures'
 
 test('each end reason has its own status line', () => {

@@ -1,12 +1,12 @@
-import { diffQueryOptions } from '@/lib/git-diff-query'
+import { diffQueryOptions } from '@/lib/comparisons/git-diff-query'
 import { use } from 'react'
 import { useGitState } from '@/features/git/state/store'
-import { ChangesContext } from '@/features/git/providers/changes-context'
+import { ChangesContext } from '@/features/git/state/changes-context'
 import { changeRowId } from '@/features/git/utils/change-row-id'
 import { useOpenDiffDocument } from '@/features/git/hooks/use-open-diff-document'
-import { gitStatusSymbol } from '@/lib/git-status-symbols'
+import { gitStatusSymbol } from '@/lib/comparisons/git-status-symbols'
 import type { ChangeRow } from '@/features/git/utils/types'
-import { GitFileRow } from '@/components/git-file-row'
+import { GitFileRow } from '@/components/files/git-file-row'
 import { FileActions } from '@/features/git/components/file-actions'
 
 export function ChangeFileRow({

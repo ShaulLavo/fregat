@@ -1,9 +1,9 @@
-import { writeWorkspaceCacheEntry } from '@/lib/workspace-cache-storage'
+import { writeWorkspaceCacheEntry } from '@/lib/environments/state/workspace-cache-storage'
 import { testScopedStorage } from '../../../test/factories/scoped-storage'
 import { afterEach, vi } from 'vitest'
 
 import { expect, test } from '../../../test/fixtures'
-import { addLifecycleFlush } from '@/lib/lifecycle-flush'
+import { addLifecycleFlush } from '@/lib/lifecycle/flush'
 
 afterEach(() => {
   vi.restoreAllMocks()

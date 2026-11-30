@@ -1,8 +1,8 @@
 import { usePalette } from '@/lib/appearance/hooks/use-palette'
-import { errorMessage } from '@/lib/error-message'
-import { useStudioStore } from '@/lib/theme-studio/state/studio-store'
+import { errorMessage } from '@/lib/errors/error-message'
+import { useStudioStore } from '@/lib/appearance/theme-studio/state/studio-store'
 import { usePaletteActions } from '@/features/theme-studio/hooks/use-palette-actions'
-import { toastError } from '@/lib/toast-error'
+import { toastError } from '@/lib/error-feedback/toast-error'
 
 /** Saves the palettes the draft forked; a theme may only name palettes the library holds. */
 export function useSavePaletteEdits() {

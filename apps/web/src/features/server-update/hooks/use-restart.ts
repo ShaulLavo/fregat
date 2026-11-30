@@ -2,7 +2,7 @@ import { serverUpdateQueryKeys } from '@/features/server-update/utils/query-keys
 import { useMutation } from '@tanstack/react-query'
 import type { ServerRestartResult, ServerRestartInput } from '@workspace/contracts'
 
-import { unwrapEdenResponse } from '@/lib/eden-events'
+import { unwrapEdenResponse } from '@/lib/environments/eden-events'
 import { clientForQueryClient, primaryQueryClient } from '@/lib/environments/state/query-clients'
 import {
   SERVER_RESTART_SCOPE,

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { fetchServerInfo, statPath } from '@/lib/file-server'
+import { fetchServerInfo, statPath } from '@/lib/files/file-server'
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
 import { pagedFileQueryKeys } from '@/features/workbench/utils/query-keys'

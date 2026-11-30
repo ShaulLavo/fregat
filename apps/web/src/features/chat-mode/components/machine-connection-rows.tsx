@@ -1,7 +1,7 @@
 import { MachineConnectionNotice } from '@/features/chat-mode/components/machine-connection-notice'
 import { useEnvironmentConnections } from '@/hooks/use-environment-connections'
-import { primaryServerOrigin } from '@/lib/client'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { primaryServerOrigin } from '@/lib/environments/client'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import { hasConnectionNotice } from '@/lib/environments/utils/availability'
 
 export function MachineConnectionRows() {

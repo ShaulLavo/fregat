@@ -25,8 +25,8 @@ import {
   setWorkbenchBottomTab,
   setWorkbenchSidebarTab,
   type WorkbenchPanels,
-} from '@/features/workbench/utils/panels'
-import { terminalTabLabel } from '@/features/workbench/utils/terminal-tabs'
+} from '@/lib/workbench-layout/panels'
+import { terminalTabLabel } from '@/lib/workbench-layout/terminal-tabs'
 
 describe('workbench panel-state model', () => {
   it('creates default panels', () => {

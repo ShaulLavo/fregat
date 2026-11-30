@@ -6,7 +6,7 @@ import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, vi } from 'vitest'
 
-import { ChatInputSubmitButton } from '@/features/chat/components/chat-input-submit-button'
+import { ChatInputSubmitButton } from '@/features/chat/components/composer/chat-input-submit-button'
 import { expect, test } from '../../../../../test/fixtures'
 import { createTestQueryClient } from '../../../../../test/providers'
 import { renderWithProviders } from '../../../../../test/render'

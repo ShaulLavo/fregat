@@ -1,26 +1,27 @@
+import { UnsavedChangesDialog } from '@/features/editor/components/unsaved-changes-dialog'
 import '@workspace/ui/globals.css'
 import { useLayoutEffect, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { expect, onTestFinished } from 'vitest'
 import { useEditorCommands } from '@/features/editor/hooks/use-editor-commands'
-import { useEditorColorTheme } from '@/lib/editor-theme/hooks/use-editor-color-theme'
-import { useEditorDocumentStoreApi } from '@/features/editor/state/document-state'
+import { useEditorColorTheme } from '@/lib/appearance/editor-theme/hooks/use-editor-color-theme'
+import { useEditorDocumentStoreApi } from '@/features/editor/state/document/document-state'
 import { useEditorUiStoreApi } from '@/features/editor/state/ui-state'
 import {
   useEditorWorkspaceState,
   useEditorWorkspaceStoreApi,
-} from '@/features/editor/state/workspace-state'
+} from '@/lib/workbench-layout/workspace-store'
 import {
   resetEditorColorThemeStore,
   syncEditorThemeSelection,
 } from '@/features/editor/state/color-theme-store'
-import { disposeEditorSyntaxHighlighting } from '@/features/editor/state/syntax-highlighting'
-import { EditorGroup } from '@/features/workbench/components/editor-group'
+import { disposeEditorSyntaxHighlighting } from '@/features/editor/state/language/syntax-highlighting'
+import { EditorGroup } from '@/features/workbench/components/editor/editor-group'
 import { allEditorGroups } from '@/lib/documents/utils/groups'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { useFileOpenIntent } from '@/lib/file-open-intent/providers/context'
-import { createClientInvariantError } from '@/lib/structured-errors'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
 import { createBrowserWorkspace } from './browser-workspace'
 import { TestEditorStateProvider } from './editor-state-provider'
 import { AppProviders, seedHtmlTheme } from '../providers'
@@ -28,7 +29,7 @@ import { RetentionAcceptanceIntent } from './retention-acceptance-intent'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
 import { EditorTabActionsProvider } from '@/features/editor/providers/tab-actions-provider'
 import { useDirtyTabCloseRequest } from '@/features/editor/hooks/use-dirty-tab-close'
-import { EditorGroupsDragProvider } from '@/features/workbench/providers/editor-groups-drag-provider'
+import { EditorGroupsDragProvider } from '@/features/workbench/components/editor/editor-groups-drag-provider'
 
 type AcceptancePrediction = { readonly path: FilesystemPath; readonly slot: string }
 
@@ -120,7 +121,7 @@ function RetentionAcceptanceApp({
   const theme = useEditorColorTheme()
   const interests = useFileOpenIntent()
   const groups = useEditorWorkspaceState((state) => state.workbenchPanels.editorGroups)
-  const { dirtyTabCloseDialog, requestCloseTab, requestCloseTabs } = useDirtyTabCloseRequest()
+  const { closeDialog, requestCloseTab, requestCloseTabs } = useDirtyTabCloseRequest()
   useLayoutEffect(() => {
     capture({ commands, documents, workspace, ui, theme, interests })
     return () => capture(null)
@@ -151,7 +152,7 @@ function RetentionAcceptanceApp({
             ))}
           </div>
         </div>
-        {dirtyTabCloseDialog}
+        <UnsavedChangesDialog {...closeDialog} />
       </EditorGroupsDragProvider>
     </EditorTabActionsProvider>
   )

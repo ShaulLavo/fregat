@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { originForQueryClient } from '@/lib/environments/state/query-clients'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import { unavailableEnvironment } from '@/lib/environments/utils/availability'
 
 export function useUnavailableEnvironment() {

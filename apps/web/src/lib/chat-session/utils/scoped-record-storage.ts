@@ -1,5 +1,8 @@
 import type { ScopedStorage } from '@/lib/environments/state/scoped-storage'
-import { readWorkspaceCacheEntry, writeWorkspaceCacheEntry } from '@/lib/workspace-cache-storage'
+import {
+  readWorkspaceCacheEntry,
+  writeWorkspaceCacheEntry,
+} from '@/lib/environments/state/workspace-cache-storage'
 import type * as v from 'valibot'
 
 export function createScopedRecordStorage<T extends { readonly updatedAt: number }>({

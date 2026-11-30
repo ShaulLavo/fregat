@@ -1,6 +1,6 @@
 # Workspace rails
 
-`WorkspaceRail` in `apps/web/src/components/workspace-rail.tsx` owns the rail and its
+`WorkspaceRail` in `apps/web/src/components/panes/workspace-rail.tsx` owns the rail and its
 application actions. Settings is unconditional. Add future actions shared by every
 workspace mode there. Modes supply their tab content; they cannot configure or replace
 the application actions.

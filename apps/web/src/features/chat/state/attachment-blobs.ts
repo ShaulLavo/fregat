@@ -1,5 +1,5 @@
-import { createClientInvariantError } from '@/lib/structured-errors'
-import { createDatabaseResource } from '@/lib/resources/state/database'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
+import { createDatabaseResource } from '@/lib/requests/resources/state/database'
 import * as v from 'valibot'
 
 const storedBlobSchema = v.object({ bytes: v.instance(ArrayBuffer), mimeType: v.string() })

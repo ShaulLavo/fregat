@@ -1,7 +1,7 @@
 import { use } from 'react'
 
-import { EditorRuntimeContext } from '@/features/editor/providers/runtime-context'
-import { requireContext } from '@/lib/require-context'
+import { EditorRuntimeContext } from '@/features/editor/state/runtime-context'
+import { requireContext } from '@/lib/errors/require-context'
 
 export function useEditorRuntime() {
   const runtime = use(EditorRuntimeContext)

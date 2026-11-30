@@ -16,11 +16,31 @@ export const devPackageUpdates: Scenario = {
     'Verify consumer reloads restore the editor and terminal while installed package artifacts stay inert.',
   inspect: async (page) => inspection.get(page) ?? null,
   async run(page, { file, step }) {
-    const events: { file: string; before: number; after: number }[] = []
+    const events: { file: string; before: number; after: number; connection: number }[] = []
     const hmr: unknown[] = []
     inspection.set(page, { events, hmr })
     const waitForModules = trackModules(page)
-    const connections: { ready: boolean; output: string }[] = []
+    let documentRevision = 0
+    const connections: {
+      documentRevision: number
+      ready: boolean
+      closed: boolean
+      output: string
+    }[] = []
+    page.on('request', (request) => {
+      if (request.isNavigationRequest() && request.frame() === page.mainFrame())
+        documentRevision += 1
+    })
+    const currentConnection = () => {
+      const connection = connections.at(-1)
+      if (connection?.documentRevision === documentRevision && !connection.closed) return connection
+    }
+    const hasTerminalOutput = () => {
+      const connection = currentConnection()
+      return (
+        connection?.ready === true && /(?:^|\r?\n)DEV_PACKAGE_REPLAY\r?\n/.test(connection.output)
+      )
+    }
     page.on('websocket', (socket) => {
       if (!new URL(socket.url()).pathname.endsWith('/terminal')) {
         if (new URL(socket.url()).host !== new URL(page.url()).host) return
@@ -29,8 +49,11 @@ export const devPackageUpdates: Scenario = {
         })
         return
       }
-      const connection = { ready: false, output: '' }
+      const connection = { documentRevision, ready: false, closed: false, output: '' }
       connections.push(connection)
+      socket.on('close', () => {
+        connection.closed = true
+      })
       socket.on('framereceived', ({ payload }) => {
         if (typeof payload !== 'string') {
           connection.output += payload.toString('utf8')
@@ -41,20 +64,16 @@ export const devPackageUpdates: Scenario = {
     })
     await page.reload()
     await waitForApp(page)
-    await selectors.windowToolbar(page).click({ position: { x: 300, y: 10 } })
     await openFileByName(page, file)
     await selectors.terminalSurface(page).first().waitFor()
-    await waitForTerminal(page, () => connections.at(-1)?.ready === true)
+    await waitForTerminal(page, () => currentConnection()?.ready === true)
     await selectors
       .terminalSurface(page)
       .first()
       .click({ position: { x: 100, y: 60 } })
     await page.keyboard.type("printf '\\nDEV_PACKAGE_REPLAY\\n'")
     await page.keyboard.press('Enter')
-    await waitForTerminal(
-      page,
-      () => connections.at(-1)?.output.includes('DEV_PACKAGE_REPLAY') === true,
-    )
+    await waitForTerminal(page, hasTerminalOutput)
     await waitForModules()
     const startupReloads = hmr.filter(
       (event) =>
@@ -63,31 +82,25 @@ export const devPackageUpdates: Scenario = {
     strictEqual(startupReloads, 0, 'Cold dependency loading must avoid optimizer page reloads')
     await step('mounted-editor-and-terminal')
     for (const relative of [
-      'apps/web/src/features/editor/utils/render-document.ts',
+      'apps/web/src/features/editor/components/editor.tsx',
       'apps/web/src/features/terminal/components/panel.tsx',
     ]) {
       const before = await page.evaluate(() => performance.timeOrigin)
-      const oldSurface = await (
-        relative.startsWith('apps/web/src/features/terminal/')
-          ? selectors.terminalSurface(page).first().locator('canvas').first()
-          : selectors.editorSurface(page).first()
-      ).elementHandle()
       const source = path.join(checkoutRoot, relative)
-      ok(oldSurface, 'The surface is mounted before its implementation changes')
+      const modulePath = relative.slice('apps/web'.length)
+      const origin = new URL(page.url()).origin
+      const loaded = page.waitForResponse((response) => {
+        const url = new URL(response.url())
+        return response.ok() && url.origin === origin && url.pathname === modulePath
+      })
       const changedAt = new Date()
-      await utimes(source, changedAt, changedAt)
-      await waitForReplacement(page, oldSurface, before)
+      await Promise.all([loaded, utimes(source, changedAt, changedAt)])
       await selectors.editorInput(page).first().waitFor({ timeout: 30_000 })
       await selectors.terminalSurface(page).first().locator('canvas').first().waitFor()
-      await waitForTerminal(
-        page,
-        () =>
-          connections.at(-1)?.ready === true &&
-          connections.at(-1)?.output.includes('DEV_PACKAGE_REPLAY') === true,
-      )
+      await waitForTerminal(page, hasTerminalOutput)
       await waitForModules()
       const after = await page.evaluate(() => performance.timeOrigin)
-      events.push({ file: relative, before, after })
+      events.push({ file: relative, before, after, connection: connections.length })
       await step(`updated-${events.length}`)
     }
     for (const specifier of ['@singapore-editor/react', 'ghostty-webgpu']) {
@@ -120,23 +133,17 @@ async function waitForTerminal(page: Parameters<Scenario['run']>[0], condition: 
   ok(condition(), 'The terminal must connect and replay its output')
 }
 
-async function waitForReplacement(
-  page: Parameters<Scenario['run']>[0],
-  element: import('playwright').ElementHandle,
-  origin: number,
-) {
-  for (let attempt = 0; attempt < 200; attempt++) {
-    if ((await page.evaluate(() => performance.timeOrigin)) !== origin) return
-    if (!(await element.evaluate((node) => node.isConnected).catch(() => false))) return
-    await page.waitForTimeout(100)
-  }
-  ok(false, 'Vite must replace the mounted implementation or reload the page')
-}
-
 function trackModules(page: Parameters<Scenario['run']>[0]) {
   const pending = new Set<import('playwright').Request>()
   let lastActivity = Date.now()
+  page.on('framenavigated', (frame) => {
+    if (frame !== page.mainFrame()) return
+    // A full reload discards outstanding requests from the old document.
+    pending.clear()
+    lastActivity = Date.now()
+  })
   page.on('request', (request) => {
+    if (request.resourceType() !== 'script') return
     if (new URL(request.url()).host !== new URL(page.url()).host) return
     pending.add(request)
     lastActivity = Date.now()

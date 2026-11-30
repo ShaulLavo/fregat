@@ -1,26 +1,31 @@
+import { emptyWorkspaceState } from '@/features/workspace/state/cache'
 import {
   materializeFileSnapshot,
   materializeFileSnapshotText,
   type FileSnapshot,
-} from '@/lib/file-snapshot'
-import { fileSnapshotQueryOptions } from '@/lib/file-snapshot-query-cache'
+} from '@/lib/files/file-snapshot'
+import { fileSnapshotQueryOptions } from '@/lib/files/file-snapshot-query-cache'
 import { mkdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { decodedAsText } from '@workspace/contracts'
 import { filesystemPath, tabId } from '@/lib/documents/utils/identity'
 import { testDocumentKey } from '../../../../test/factories/document-targets'
-import { createFileSyncPorts } from '@/features/editor/utils/file-sync-ports'
-import { createEditorDocumentStore } from '@/features/editor/state/document-state'
-import { watchFileAvailability } from '@/features/editor/state/file-availability'
-import { createEditorWorkspaceStore } from '@/features/editor/state/workspace-state'
+import { createFileSyncPorts } from '@/features/editor/utils/document/file-sync-ports'
+import { createEditorDocumentStore } from '@/features/editor/state/document/document-state'
+import { watchFileAvailability } from '@/features/editor/state/document/file-availability'
+import { createEditorWorkspaceStore } from '@/lib/workbench-layout/workspace-store'
 import {
   FileSyncService,
   type FileSyncWriteFileContent,
   type WorkspaceMutationTransport,
-} from '@/features/editor/state/file-sync-service'
-import type { FileResult, TreeEntry, WorkspaceEditPrepareRequest } from '@/lib/file-system-types'
-import { fileSystemKeys, gitKeys } from '@/lib/query-keys'
-import { treeModel } from '@/lib/tree-model'
+} from '@/features/editor/state/document/file-sync-service'
+import type {
+  FileResult,
+  TreeEntry,
+  WorkspaceEditPrepareRequest,
+} from '@/lib/files/file-system-types'
+import { fileSystemKeys, gitKeys } from '@/lib/requests/query-keys'
+import { treeModel } from '@/lib/files/tree-model'
 import { createEditorBufferSession } from '@singapore-editor/core/document'
 import { QueryClient, QueryObserver } from '@tanstack/react-query'
 import { describe, vi } from 'vitest'
@@ -51,7 +56,7 @@ describe('FileSyncService', () => {
       if (dirty) createEditorBufferSession(document.buffer).applyText('!')
       const stop = watchFileAvailability({
         documentStore: store,
-        workspaceStore: createEditorWorkspaceStore(),
+        workspaceStore: createEditorWorkspaceStore(emptyWorkspaceState()),
         queryClient,
       })
       try {
@@ -103,7 +108,7 @@ describe('FileSyncService', () => {
     createEditorBufferSession(document.buffer).applyText('!')
     const stop = watchFileAvailability({
       documentStore: store,
-      workspaceStore: createEditorWorkspaceStore(),
+      workspaceStore: createEditorWorkspaceStore(emptyWorkspaceState()),
       queryClient,
     })
     try {

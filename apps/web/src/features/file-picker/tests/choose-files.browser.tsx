@@ -2,8 +2,8 @@ import '@workspace/ui/globals.css'
 import { cleanup, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, test } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
-import { FilePicker } from '@/components/file-picker'
-import type { FsEntry } from '@/lib/file-system-types'
+import { FilePicker } from '@/components/files/file-picker'
+import type { FsEntry } from '@/lib/files/file-system-types'
 import { renderWithProviders } from '../../../../test/render'
 
 afterEach(cleanup)

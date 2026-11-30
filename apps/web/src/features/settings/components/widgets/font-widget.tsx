@@ -15,8 +15,8 @@ import { listRowClassName } from '@workspace/ui/patterns/list-row-classes'
 
 import { FontOptionRow } from '@/features/settings/components/widgets/font-option-row'
 import { FontSample } from '@/features/settings/components/widgets/font-sample'
-import { useFontCatalog } from '@/features/settings/hooks/use-font-catalog'
-import { useRecentFonts } from '@/features/settings/hooks/use-recent-fonts'
+import { useFontCatalog } from '@/features/settings/hooks/appearance/use-font-catalog'
+import { useRecentFonts } from '@/features/settings/hooks/appearance/use-recent-fonts'
 import {
   FontPreviewContext,
   type FontSettingId,

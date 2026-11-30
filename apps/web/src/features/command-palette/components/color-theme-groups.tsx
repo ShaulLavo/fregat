@@ -3,9 +3,9 @@ import { CommandGroup, CommandItem, CommandShortcut } from '@workspace/ui/compon
 import { useEffect } from 'react'
 
 import { useActions } from '@/features/command-palette/hooks/use-actions'
-import { useEditorColorTheme } from '@/lib/editor-theme/hooks/use-editor-color-theme'
+import { useEditorColorTheme } from '@/lib/appearance/editor-theme/hooks/use-editor-color-theme'
 import { preloadVscodeThemeRegistrations } from '@/features/editor/state/color-theme-store'
-import { editorThemeOptions } from '@/lib/code-theme/utils/catalog'
+import { editorThemeOptions } from '@/lib/appearance/code-theme/utils/catalog'
 import { colorThemeItemValue } from '@/features/command-palette/utils/query'
 import { RowLabel } from '@/features/command-palette/components/row-label'
 

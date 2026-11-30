@@ -5,8 +5,8 @@ import {
   type SettingsValues,
   type SettingsWriteTarget,
 } from '@workspace/contracts'
-import type { EditorDocumentStoreApi } from '@/features/editor/state/document-state'
-import { createClientInvariantError } from '@/lib/structured-errors'
+import type { EditorDocumentStoreApi } from '@/features/editor/state/document/document-state'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
 
 type SettingsSnapshotInput = {
   readonly epoch?: string

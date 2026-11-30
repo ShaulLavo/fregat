@@ -1,3 +1,4 @@
+import type { LspMatch as LanguageServerMatch } from '@workspace/contracts'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { createTextDiff } from '@singapore-editor/diff'
 import type { LspTransportHandler } from '@singapore-editor/lsp/types'
@@ -17,19 +18,16 @@ import { QueryClient } from '@tanstack/react-query'
 import { afterEach, vi } from 'vitest'
 
 import { diffLanguageServerMatches } from '@/features/editor/hooks/use-diff-language'
-import { createEditorDocumentStore } from '@/features/editor/state/document-state'
-import { FileSyncService } from '@/features/editor/state/file-sync-service'
+import { createEditorDocumentStore } from '@/features/editor/state/document/document-state'
+import { FileSyncService } from '@/features/editor/state/document/file-sync-service'
 import {
   diffLanguageServerConnectionProvider,
   languageServerConnectionProvider,
   resetLanguageServerConnectionPool,
-} from '@/features/editor/state/language-server-connection-pool'
-import { WorkspaceEditService } from '@/features/editor/state/workspace-edit-service'
-import { diffLanguageDocuments } from '@/features/editor/utils/diff-documents'
-import {
-  languageServerLaneOptions,
-  type LanguageServerMatch,
-} from '@/features/editor/utils/language-server-plugin'
+} from '@/features/editor/state/language/language-server-connection-pool'
+import { WorkspaceEditService } from '@/features/editor/state/edit/workspace-edit-service'
+import { diffLanguageDocuments } from '@/features/editor/utils/language/diff-documents'
+import { languageServerLaneOptions } from '@/features/editor/state/language/language-server-plugin'
 import { expect, test } from '../../../../../test/fixtures'
 
 afterEach(resetLanguageServerConnectionPool)

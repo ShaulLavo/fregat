@@ -1,7 +1,7 @@
 import { useEditorSelector, type ReactEditorController } from '@singapore-editor/react'
 
 import { symbolChainAtCursor, symbolChainsEqual } from '@/features/workbench/utils/breadcrumbs'
-import type { DocumentSymbol } from '@/lib/document-symbols'
+import type { DocumentSymbol } from '@/lib/editor-documents/document-symbols'
 
 export function useEditorSymbolChain(
   controller: ReactEditorController,

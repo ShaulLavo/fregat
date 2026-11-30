@@ -1,6 +1,6 @@
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { useNavigation } from '@/hooks/use-navigation'
-import { useEditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
+import { useEditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 
 export function useOpenFileAtRef() {
   const navigation = useNavigation()

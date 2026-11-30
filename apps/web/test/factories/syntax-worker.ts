@@ -4,7 +4,7 @@ import {
   type DocumentWorkerRead,
 } from '@singapore-editor/core/internal/document-worker'
 import { packEditorTokens, type EditorToken } from '@singapore-editor/core/syntax'
-import { disposeHighlightingService } from '@/lib/highlighting/state/service'
+import { disposeHighlightingService } from '@/lib/content/highlighting/state/service'
 import type { SyntaxWorkerRequest } from './syntax-worker-protocol'
 
 type Request = SyntaxWorkerRequest

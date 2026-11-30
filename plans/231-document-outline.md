@@ -33,7 +33,7 @@ Zed aligns the selected row to bottom/center/top; ScrollUp/Down advances selecti
 
 ## Existing implementation
 
-[apps/web/src/lib/document-symbols.ts](../apps/web/src/lib/document-symbols.ts) normalizes nested `DocumentSymbol` and flat
+[apps/web/src/lib/editor-documents/document-symbols.ts](../apps/web/src/lib/editor-documents/document-symbols.ts) normalizes nested `DocumentSymbol` and flat
 `SymbolInformation` replies. [apps/web/src/features/workbench/hooks/use-document-symbol-tree.ts](../apps/web/src/features/workbench/hooks/use-document-symbol-tree.ts)
 queries symbols using server identity and settled document revision; its current placeholder data
 needs subject identity when reused in the outline. Breadcrumbs consume this tree today.

@@ -4,7 +4,7 @@ import { expect, test } from '../../../../test/fixtures'
 import { testWorkspaceToken } from '../../../../test/factories/workspace-address'
 import { createApplicationRouter } from '@/state/router'
 import { settingsPageQueryOptions } from '@/features/settings/utils/page-query'
-import { createResourceQueryClient } from '@/lib/resources/state/query-client'
+import { createResourceQueryClient } from '@/lib/requests/resources/state/query-client'
 import { hasAvailableRoute } from '@/features/address/utils/route-options'
 
 const workspace = testWorkspaceToken('/preparation-proof')

@@ -10,7 +10,7 @@ A machine row shows whether automatic connection is enabled as a lasting choice.
 
 ## Current evidence
 
-At Fregat `46e47cb7105da5b74dae4b76fc08033f2d6e5dfb`, [MachineRow](../apps/web/src/features/settings/components/machine-row.tsx) derives `connected` from live or pending phases. Its ghost **Remove** button calls `disconnectMachine` and then the settings removal directly. There is no confirmation. An update offer does not currently remove the button.
+At Fregat `46e47cb7105da5b74dae4b76fc08033f2d6e5dfb`, [MachineRow](../apps/web/src/features/settings/components/machines/machine-row.tsx) derives `connected` from live or pending phases. Its ghost **Remove** button calls `disconnectMachine` and then the settings removal directly. There is no confirmation. An update offer does not currently remove the button.
 
 [environment-connections.ts](../apps/web/src/state/environment-connections.ts) owns a `desired` set. `connectMachine` adds the name and `disconnectMachine` removes it, writes it through [connected-machines.ts](../apps/web/src/state/connected-machines.ts), cancels recovery, and stops the SSH connection when applicable. This intent survives reload. Observed phases can be offline, blocked, reconnecting, or identity-drift while connection remains desired.
 

@@ -2,14 +2,14 @@ import { expect, test, vi, type TestContext } from 'vitest'
 import { commands, userEvent, page } from 'vitest/browser'
 import { activeEditorTab } from '@/lib/documents/utils/groups'
 import { tabFileResource } from '@/lib/documents/utils/capabilities'
-import { createClientInvariantError } from '@/lib/structured-errors'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
 import { filesystemPath, fileDocumentKey } from '@/lib/documents/utils/identity'
-import { ensureFileSnapshotQuery } from '@/lib/file-snapshot-query-cache'
-import { readSettingsMirror } from '@/lib/settings-boot-mirror'
+import { ensureFileSnapshotQuery } from '@/lib/files/file-snapshot-query-cache'
+import { readSettingsMirror } from '@/lib/application/settings-boot-mirror'
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
-import { statPath, createFileContent, deletePath } from '@/lib/file-server'
-import { runMutation } from '@/lib/mutations/run'
-import { fileSystemKeys } from '@/lib/query-keys'
+import { statPath, createFileContent, deletePath } from '@/lib/files/file-server'
+import { runMutation } from '@/lib/requests/mutations/run'
+import { fileSystemKeys } from '@/lib/requests/query-keys'
 import {
   fileOperationDocuments,
   runFileOperation,
@@ -17,7 +17,7 @@ import {
 } from '@/features/workspace/state/file-operations'
 import { previewEditorTheme } from '@/features/editor/state/color-theme-store'
 import { installEditorPerformanceTraceFromUrl } from '@/features/editor/state/performance-recording'
-import { awaitEditorSyntaxWorkerIdleFences } from '@/features/editor/state/syntax-highlighting'
+import { awaitEditorSyntaxWorkerIdleFences } from '@/features/editor/state/language/syntax-highlighting'
 import { mountRetentionAcceptanceApp } from '../../../../test/factories/retention-acceptance-app'
 import { RetentionIdentityEntry } from '../../../../test/factories/retention-acceptance-identity-entry'
 import { holdRetentionIdentityWorkerReply } from '../../../../test/factories/retention-acceptance-identity-worker'
@@ -46,7 +46,7 @@ import {
   TreeSitterWorkerOwner,
 } from '@singapore-editor/tree-sitter'
 import { TYPESCRIPT_TREE_SITTER_LANGUAGE } from '@singapore-editor/tree-sitter-languages/typescript'
-import { highlightingService } from '@/lib/highlighting/state/service'
+import { highlightingService } from '@/lib/content/highlighting/state/service'
 
 const sourcePath = filesystemPath('repo/src/editor-tab-a.ts')
 const cases = [

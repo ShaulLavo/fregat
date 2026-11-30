@@ -1,15 +1,15 @@
 import type { EnvironmentId } from '@workspace/contracts'
 import type { ScopedStorage } from '@/lib/environments/state/scoped-storage'
-import { createClientInvariantError } from '@/lib/structured-errors'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
 import { create } from 'zustand'
-import { readPersistedChatInputDrafts, type PromptStashEntry } from '../utils/draft-storage'
+import { readPersistedChatInputDrafts, type PromptStashEntry } from '../utils/drafts/draft-storage'
 import {
   commitComposerTransfer,
   type ChatInputDraft,
   type ChatInputDraftTarget,
 } from './chat-input-draft-store'
 
-export type { PromptStashEntry } from '../utils/draft-storage'
+export type { PromptStashEntry } from '../utils/drafts/draft-storage'
 export const MAX_PROMPT_STASH_ENTRIES = 20
 export type ComposedMessage = Pick<ChatInputDraft, 'prompt' | 'attachments' | 'terminalContexts'>
 type Transfer = { target: ChatInputDraftTarget; expected: ChatInputDraft; content: ComposedMessage }

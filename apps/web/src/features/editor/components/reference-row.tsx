@@ -6,8 +6,8 @@ import type { FileOpenIntentTrigger } from '@/lib/file-open-intent/state/service
 import { ListRow } from '@workspace/ui/patterns/list-row'
 import type { useListbox } from '@workspace/ui/patterns/use-listbox'
 import type { LanguageServerDefinitionTarget } from '@singapore-editor/lsp-plugin/websocket'
-import type { LiveEditorDocument } from '@/features/editor/state/document-state'
-import { referencePreview } from '@/features/editor/utils/language-server-references'
+import type { LiveEditorDocument } from '@/features/editor/state/document/document-state'
+import { referencePreview } from '@/features/editor/utils/language/language-server-references'
 
 export function ReferenceRow({
   document,

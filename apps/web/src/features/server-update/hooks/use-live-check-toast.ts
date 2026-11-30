@@ -2,7 +2,7 @@ import type { LiveCheckVerdict } from '@workspace/contracts'
 import { useEffect, useEffectEvent, useRef } from 'react'
 
 import { liveCheckToastId } from '@/features/server-update/utils/live-check-toast'
-import { toastError } from '@/lib/toast-error'
+import { toastError } from '@/lib/error-feedback/toast-error'
 
 /** Shows the failed check once during this page's lifetime. */
 export function useLiveCheckToast(verdict: LiveCheckVerdict | null | undefined) {

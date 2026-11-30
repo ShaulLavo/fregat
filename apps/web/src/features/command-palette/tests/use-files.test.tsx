@@ -5,8 +5,8 @@ import { renderHookWithProviders } from '../../../../test/render'
 import { expect, test } from '../../../../test/fixtures'
 import type { FilePaletteItem } from '@/features/command-palette/utils/types'
 import { useFiles } from '@/features/command-palette/hooks/use-files'
-import type { LoadState } from '@/lib/load-state'
-import type { TreeModel } from '@/lib/tree-model'
+import type { LoadState } from '@/lib/requests/load-state'
+import type { TreeModel } from '@/lib/files/tree-model'
 
 test('keeps the previous quick-open rows up until the new query answers', async ({ client }) => {
   await client.fs['create-folder'].post({ path: 'repo', recursive: true })

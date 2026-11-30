@@ -3,7 +3,7 @@ import { cn } from '@workspace/ui/lib/utils'
 
 import { WallpaperLibrary } from '@/lib/appearance/components/wallpaper-library'
 import { usePalette } from '@/lib/appearance/hooks/use-palette'
-import { selectWallpaper } from '@/lib/wallpapers/utils/selection'
+import { selectWallpaper } from '@/lib/appearance/wallpapers/utils/selection'
 
 /** Matches sorts against the app colors on screen. */
 export function WallpaperWidget({

@@ -6,13 +6,13 @@ import {
   setActiveServerOrigin,
   setClient,
   type Client,
-} from '@/lib/client'
+} from '@/lib/environments/client'
 import {
   clientForQueryClient,
   queryClientFor,
   registerEnvironmentQueryClient,
 } from '@/lib/environments/state/query-clients'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 
 export function scopeAddressEnvironment(
   origin: string,

@@ -1,8 +1,8 @@
 import { useEffect, useEffectEvent } from 'react'
 
 import { useNavigation } from '@/hooks/use-navigation'
-import { useEditorWorkspaceState } from '@/features/editor/state/workspace-state'
-import { takeDeskMode } from '@/lib/shell/state/store'
+import { useEditorWorkspaceState } from '@/lib/workbench-layout/workspace-store'
+import { takeDeskMode } from '@/lib/platform/shell/state/store'
 
 /** A window widened out of the phone shell gets back the mode it had when it narrowed. */
 export function useRestoreDeskMode() {

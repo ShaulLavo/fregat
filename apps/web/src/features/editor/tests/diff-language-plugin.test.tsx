@@ -7,7 +7,7 @@ import type {
 import {
   createDiffLanguagePlugin,
   type DiffLanguageOptions,
-} from '@/features/editor/utils/diff-language-plugin'
+} from '@/features/editor/utils/language/diff-language-plugin'
 import { expect, test } from '../../../../test/fixtures'
 
 type HitTest = { readonly x: number; readonly y: number }

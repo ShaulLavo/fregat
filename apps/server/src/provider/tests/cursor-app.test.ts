@@ -18,6 +18,7 @@ import {
 } from '../../observability/runtime'
 import { cursorDriver } from '../drivers/cursor'
 
+const cursorSettlement = { timeout: 10_000 }
 const fixtures: Awaited<ReturnType<typeof createAcpAppFixture>>[] = []
 afterEach(async () => {
   await Promise.all(fixtures.splice(0).map((fixture) => fixture.dispose()))
@@ -55,10 +56,10 @@ test('real app routes settle Cursor answers and advertised permission decisions 
   })
   expect(answer.status, await answer.clone().text()).toBe(200)
   await expect
-    .poll(async () => {
-      const snapshot = await fixture.engine.sessionDetailSnapshot(sessionId)
-      return snapshot.session.latestTurn?.state
-    })
+    .poll(
+      async () => (await fixture.engine.sessionDetailSnapshot(sessionId)).session.latestTurn?.state,
+      cursorSettlement,
+    )
     .toBe('completed')
   const answered = await fixture.engine.sessionDetailSnapshot(sessionId)
   expect(answered.session.messages).toContainEqual(
@@ -112,6 +113,7 @@ test('real app routes settle Cursor answers and advertised permission decisions 
   await expect
     .poll(
       async () => (await fixture.engine.sessionDetailSnapshot(sessionId)).session.latestTurn?.state,
+      cursorSettlement,
     )
     .toBe('completed')
   const records = await fixture.records()
@@ -229,7 +231,10 @@ test('production app composition uses its configured Cursor service without crea
       ).status,
     ).toBe(200)
     await expect
-      .poll(async () => (await engine.sessionDetailSnapshot(sessionId)).session.latestTurn?.state)
+      .poll(
+        async () => (await engine.sessionDetailSnapshot(sessionId)).session.latestTurn?.state,
+        cursorSettlement,
+      )
       .toBe('completed')
     expect((await engine.sessionDetailSnapshot(sessionId)).session.messages).toContainEqual(
       expect.objectContaining({

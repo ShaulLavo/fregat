@@ -40,7 +40,7 @@ Editor source below was verified in `/work/projects/Editor/packages/` before Pla
 Implement it in Fregat `packages/singapore/packages/` after that cutover; the external checkout is
 read-only for this wave.
 
-Fregat identifies languages with [file-language.ts](../apps/web/src/lib/file-language.ts)
+Fregat identifies languages with [file-language.ts](../apps/web/src/lib/files/file-language.ts)
 and [language.ts](../packages/client-core/src/files/language.ts). Editor accepts
 language IDs through its document/plugin contracts. Server
 [read.ts](../apps/server/src/fs/read.ts) uses

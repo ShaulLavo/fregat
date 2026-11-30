@@ -1,7 +1,7 @@
-import { readTerminalNamespace } from '@/lib/terminal-namespace'
+import { readTerminalNamespace } from '@/lib/platform/terminal-namespace'
 import type { Address } from '@workspace/client-core/address/grammar'
 import type { AddressApplyReason } from '@/features/address/state/apply-view'
-import { setPhoneScreen } from '@/lib/shell/state/store'
+import { setPhoneScreen } from '@/lib/platform/shell/state/store'
 import { searchStateFor } from '@/features/address/utils/search-params'
 import { logsFiltersFor } from '@/features/address/utils/logs-params'
 import { useSessionRailStore } from '@/features/chat-mode/state/session-rail-store'
@@ -10,7 +10,7 @@ import {
   isChatModeToolTab,
   showChatModeToolTab,
 } from '@/features/chat-mode/utils/panels'
-import type { EditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
+import type { EditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import { resetLogsFilters, setLogsFilters } from '@/features/logs/state/filter-store'
 import { defaultLogsFilterState } from '@/features/logs/utils/filter-params'
 import type { SearchBufferStoreApi } from '@/features/search/state/buffer-state'
@@ -20,7 +20,7 @@ import {
   setWorkbenchBottomTab,
   setWorkbenchSidebarTab,
   showWorkbenchSidebarTab,
-} from '@/features/workbench/utils/panels'
+} from '@/lib/workbench-layout/panels'
 
 export function applyAddressFields({
   settingsCategory,

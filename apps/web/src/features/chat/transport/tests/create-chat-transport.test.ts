@@ -1,5 +1,5 @@
 import { healthDescriptorSchema } from '@workspace/contracts'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import {
   DEFAULT_PROVIDER_INSTANCE_ID,
   DEFAULT_INTERACTION_MODE,
@@ -13,7 +13,12 @@ import * as v from 'valibot'
 import { deferredSnapshotClient } from '../../../../../test/factories/deferred-snapshot-client'
 import { installTestEnvironment } from '../../../../../test/factories/client-binding'
 import { createChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
-import { activeServerOrigin, getClient, setActiveServerOrigin, setClient } from '@/lib/client'
+import {
+  activeServerOrigin,
+  getClient,
+  setActiveServerOrigin,
+  setClient,
+} from '@/lib/environments/client'
 import { expect, test } from '../../../../../test/fixtures'
 import { makeTestServer } from '../../../../../test/server'
 import { createInProcessClient } from '../../../../../test/client'

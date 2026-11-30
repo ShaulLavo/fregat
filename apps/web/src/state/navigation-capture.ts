@@ -1,4 +1,4 @@
-import { readTerminalNamespace } from '@/lib/terminal-namespace'
+import { readTerminalNamespace } from '@/lib/platform/terminal-namespace'
 import type { EditorTabRecord } from '@/lib/documents/utils/types'
 import { selectWorktreeAtPath } from '@workspace/client-core/chat/selectors'
 import { activeProjectSession } from '@/features/chat-mode/utils/active-session'
@@ -8,7 +8,7 @@ import {
   selectChatProjectionSlice,
 } from '@/lib/chat-session/state/chat-projection-store'
 import { scopedSessionKey, type EnvironmentId, type ProjectId } from '@workspace/contracts'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import {
   emptyAddressSnapshot,
   completeAddressFromSnapshot,
@@ -29,15 +29,15 @@ import {
   createDefaultWorkbenchPanels,
   activeEditorTabForWorkbenchPanels,
   editorOpenContentsForWorkbenchPanels,
-} from '@/features/workbench/utils/panels'
+} from '@/lib/workbench-layout/panels'
 import { readSettingsCategory } from '@/features/settings/state/category-store'
 import { settingsCategorySlug } from '@/features/address/utils/settings-category'
 import type { EditorUiStoreApi } from '@/features/editor/state/ui-state'
-import type { EditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
+import type { EditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import type { ApplicationRuntime } from '@/state/application-runtime'
 import { documentTokenForContent } from '@/features/address/utils/document-token'
 import type { Address } from '@workspace/client-core/address/grammar'
-import { addressedPhoneScreen } from '@/lib/shell/state/store'
+import { addressedPhoneScreen } from '@/lib/platform/shell/state/store'
 
 function snapshotFromStore(
   storeApi: EditorWorkspaceStoreApi,

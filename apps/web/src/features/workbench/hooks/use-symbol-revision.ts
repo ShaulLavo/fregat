@@ -1,7 +1,7 @@
 import { Debouncer } from '@tanstack/react-pacer/debouncer'
 import { useEffect, useState } from 'react'
 
-import type { EditorDocumentStoreApi } from '@/features/editor/state/document-state'
+import type { EditorDocumentStoreApi } from '@/features/editor/state/document/document-state'
 import type { DocumentKey } from '@/lib/documents/utils/types'
 
 const SYMBOL_REFRESH_DEBOUNCE_MS = 600

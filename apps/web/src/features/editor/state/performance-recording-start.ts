@@ -5,14 +5,14 @@ import {
   installDisabledFeatureStyles,
   editorPerformanceTraceEnabled,
 } from '@/features/editor/state/performance-trace'
-import { createDiagnosticBuffer } from '@/features/editor/utils/diagnostic-buffer'
+import { createDiagnosticBuffer } from '@/features/editor/utils/language/diagnostic-buffer'
 import {
   performanceRecordingMutationOptions,
   type PerformanceRecordingLoader,
 } from '@/features/editor/utils/performance-recording-mutation'
 import { performanceRecordingLoadError } from '@/features/editor/utils/structured-errors'
-import { reportClientError } from '@/lib/client-error-reporting'
-import { runMutation } from '@/lib/mutations/run'
+import { reportClientError } from '@/lib/client-logging/client-error-reporting'
+import { runMutation } from '@/lib/requests/mutations/run'
 
 export function startEditorPerformanceRecording(
   queryClient: QueryClient,

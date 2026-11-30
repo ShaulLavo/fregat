@@ -1,14 +1,14 @@
 import { QueryClient } from '@tanstack/react-query'
 import { vi } from 'vitest'
 import { createEditorPreparedDocument } from '@singapore-editor/core/editor'
-import { WorkspaceDocumentService } from '@/features/editor/state/workspace-document-service'
+import { WorkspaceDocumentService } from '@/features/editor/state/document/workspace-document-service'
 import {
   createPlatformFileOpenPreparer,
   type EditorPreparedEnvironment,
-} from '@/features/editor/utils/prepared-document'
+} from '@/features/editor/state/document/prepared-document'
 import { fileDocumentKey } from '@/lib/documents/utils/identity'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
-import type { FileResult } from '@/lib/file-system-types'
+import type { FileResult } from '@/lib/files/file-system-types'
 import {
   createFileOpenIntentServiceOwner,
   type FileOpenIntentPreparer,

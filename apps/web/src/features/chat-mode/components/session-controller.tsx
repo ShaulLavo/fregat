@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react'
-import { ComposerRootsContext } from '@/lib/composer-attach/providers/roots-context'
-import { ProjectDeleteDialog } from '@/features/chat-mode/components/project-delete-dialog'
-import { ProjectRenameDialog } from '@/features/chat-mode/components/project-rename-dialog'
-import { ChatRailOrderProvider } from '@/features/chat-mode/components/rail-order-provider'
+import { ComposerRootsContext } from '@/lib/chat-session/composer-attach/providers/roots-context'
+import { ProjectDeleteDialog } from '@/features/chat-mode/components/lifecycle/project-delete-dialog'
+import { ProjectRenameDialog } from '@/features/chat-mode/components/lifecycle/project-rename-dialog'
+import { ChatRailOrderProvider } from '@/features/chat-mode/components/rail/rail-order-provider'
 import { useSessionController } from '@/features/chat-mode/hooks/use-session-controller'
 import { ChatModeSessionContext } from '@/features/chat-mode/providers/session-context'
 

@@ -1,12 +1,15 @@
-import { paletteLibraryQueryKey, bundleQueryKey } from '@/lib/theme-library/utils/query-keys'
+import {
+  paletteLibraryQueryKey,
+  bundleQueryKey,
+} from '@/lib/appearance/theme-library/utils/query-keys'
 import { bundleMutationKeys } from '@/features/theme-studio/utils/mutation-keys'
-import { wallpaperLibraryKey } from '@/lib/wallpapers/state/queries'
+import { wallpaperLibraryKey } from '@/lib/appearance/wallpapers/state/queries'
 import { useMutation } from '@tanstack/react-query'
 import type { ThemeDocument, ThemeId } from '@workspace/contracts'
 import { settingsKeys } from '@workspace/client-core/settings/query-keys'
 import { useSettingsOwner } from '@/lib/settings-owner/hooks/use-settings-owner'
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
-import { createRpcError } from '@/lib/structured-errors'
+import { createRpcError } from '@/lib/errors/structured-errors'
 
 export function useBundleActions() {
   const owner = useSettingsOwner()

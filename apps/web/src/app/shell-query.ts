@@ -1,8 +1,8 @@
 import { queryOptions } from '@tanstack/react-query'
 import type { ComponentType } from 'react'
 
-import type { ShellProps } from '@/lib/shell/utils/props'
-import type { ShellKind } from '@/lib/shell/utils/kind'
+import type { ShellProps } from '@/lib/platform/shell/utils/props'
+import type { ShellKind } from '@/lib/platform/shell/utils/kind'
 import { workspaceQueryKeys } from '@/features/workspace/utils/query-keys'
 
 type ShellView = ComponentType<ShellProps>

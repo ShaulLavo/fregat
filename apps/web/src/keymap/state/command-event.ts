@@ -1,4 +1,4 @@
-import { clientLogEnabled } from '@/lib/client-logging'
+import { clientLogEnabled } from '@/lib/client-logging/client-logging'
 import type { CommandEventFactory, CommandEventScope } from './command-bus'
 
 export function createCommandEvent(

@@ -2,7 +2,10 @@ import { createError, initLogger } from 'evlog'
 import { afterEach, beforeEach, describe, onTestFinished, vi } from 'vitest'
 
 import { expect, test } from '../../../test/fixtures'
-import { createWideEventScope, FAILURE_CHECKPOINT_GRACE_MS } from '@/lib/wide-event-scope'
+import {
+  createWideEventScope,
+  FAILURE_CHECKPOINT_GRACE_MS,
+} from '@/lib/client-logging/wide-event-scope'
 
 const emittedEvents: Record<string, unknown>[] = []
 

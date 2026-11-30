@@ -5,7 +5,7 @@ import {
   groupBranch,
   groupTab,
 } from '../../../../test/factories/editor-groups'
-import { editorTabRecordsForWorkbenchPanels } from '@/features/workbench/utils/panels'
+import { editorTabRecordsForWorkbenchPanels } from '@/lib/workbench-layout/panels'
 import { filesystemPath, tabId } from '@/lib/documents/utils/identity'
 import {
   testTabContents,
@@ -14,23 +14,21 @@ import {
   testScrollPositions,
 } from '../../../../test/factories/document-targets'
 import { testScopedStorage } from '../../../../test/factories/scoped-storage'
-import { createDefaultWorkbenchLayout } from '@/features/workbench/utils/layout'
+import { createDefaultWorkbenchLayout } from '@/lib/workbench-layout/layout'
 import { createDefaultChatModePanels } from '@/features/chat-mode/utils/panels'
 import { afterEach, beforeEach, describe, vi } from 'vitest'
 import { expect, test as it } from '../../../../test/fixtures'
-import { createEditorWorkspaceStore } from '@/features/editor/state/workspace-state'
-import { createEditorDocumentStore } from '@/features/editor/state/document-state'
+import { createEditorWorkspaceStore } from '@/lib/workbench-layout/workspace-store'
+import { createEditorDocumentStore } from '@/features/editor/state/document/document-state'
 import { createSearchBufferStore } from '@/features/search/state/buffer-state'
 import {
   createDefaultWorkbenchPanels,
   openEditorContentInWorkbenchPanels,
-} from '@/features/workbench/utils/panels'
-import type { FileResult, WorkspaceRootFolder } from '@/lib/file-system-types'
-import type {
-  CachedSearchBufferState,
-  CachedWorkspaceSlice,
-  CachedWorkspaceState,
-} from '@/features/workspace/state/cache'
+} from '@/lib/workbench-layout/panels'
+import type { FileResult, WorkspaceRootFolder } from '@/lib/files/file-system-types'
+import type { CachedSearchBufferState } from '@/lib/files/workspace-search-cache'
+import type { CachedWorkspaceSlice } from '@/lib/workbench-layout/workspace'
+import type { CachedWorkspaceState } from '@/features/workspace/state/cache'
 import {
   subscribeWorkspaceCachePersistence,
   type WorkspaceCacheWriters,

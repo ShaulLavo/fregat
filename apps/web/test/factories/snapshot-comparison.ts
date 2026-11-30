@@ -1,16 +1,16 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { Client } from '@/lib/client'
-import { fetchDiff } from '@/lib/git-diff-query'
-import { fetchBlobDiff } from '@/lib/blob-diff-query'
+import type { Client } from '@/lib/environments/client'
+import { fetchDiff } from '@/lib/comparisons/git-diff-query'
+import { fetchBlobDiff } from '@/lib/comparisons/blob-diff-query'
 import {
   snapshotDocument,
   historicalDocument,
   comparisonRequest,
 } from '@/lib/documents/utils/comparisons'
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import { snapshotComparisonInput } from '@/lib/snapshot-comparison-input'
-import { createClientInvariantError } from '@/lib/structured-errors'
+import { snapshotComparisonInput } from '@/lib/comparisons/snapshot-comparison-input'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
 import { runGit } from './git'
 import { testScopedStorage } from './scoped-storage'
 

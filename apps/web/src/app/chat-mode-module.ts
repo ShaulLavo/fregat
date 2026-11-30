@@ -2,8 +2,8 @@ import { mutationOptions, queryOptions, type QueryClient } from '@tanstack/react
 import { chatModeMutationKeys } from '@/features/chat-mode/utils/mutation-keys'
 import { chatModeViewQueryKeys } from '@/features/chat-mode/utils/query-keys'
 import { surfaceModuleError } from '@/features/chat-mode/utils/module-errors'
-import { runMutation } from '@/lib/mutations/run'
-import { resourceQueryClient } from '@/lib/resources/state/query-client'
+import { runMutation } from '@/lib/requests/mutations/run'
+import { resourceQueryClient } from '@/lib/requests/resources/state/query-client'
 
 type Module = typeof import('@/app/chat-mode-surface')
 

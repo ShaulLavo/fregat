@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react'
 
-import { CheckpointState } from '@/features/chat-mode/components/checkpoint-state'
-import { checkpointAvailability } from '@/lib/checkpoint-availability'
+import { CheckpointState } from '@/features/chat-mode/components/stage/checkpoint-state'
+import { checkpointAvailability } from '@/lib/comparisons/checkpoint-availability'
 import { turnDiffSummary } from '../../../../../test/factories/chat'
 import { expect, test } from '../../../../../test/fixtures'
 

@@ -1,7 +1,7 @@
 import { use } from 'react'
 
 import { BundleContext } from '@/lib/appearance/providers/bundle-context'
-import { requireContext } from '@/lib/require-context'
+import { requireContext } from '@/lib/errors/require-context'
 
 export function useBundles() {
   const context = use(BundleContext)

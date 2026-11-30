@@ -1,14 +1,14 @@
-import { parentPath } from '@/lib/path-formatters'
-import type { FsEntry, PickedFsEntry } from '@/lib/file-system-types'
+import { parentPath } from '@/lib/documents/utils/path-formatters'
+import type { FsEntry, PickedFsEntry } from '@/lib/files/file-system-types'
 import {
   effectiveEntryType,
   isDirectoryEntry,
   isFileEntry,
   isPickedFsEntry,
-} from '@/lib/file-system-types'
-import type { LoadState } from '@/lib/load-state'
+} from '@/lib/files/file-system-types'
+import type { LoadState } from '@/lib/requests/load-state'
 
-export { basename, displayPath } from '@/lib/path-formatters'
+export { basename, displayPath } from '@/lib/documents/utils/path-formatters'
 import { compareFuzzyRankedTargets } from '@workspace/contracts'
 
 export type EntriesLoadState = LoadState<readonly FsEntry[]>

@@ -4,8 +4,8 @@ import { use } from 'react'
 
 import { useGitState } from '@/features/git/state/store'
 
-import { TickerNumber } from '@/components/ticker-number'
-import { ChangesContext } from '@/features/git/providers/changes-context'
+import { TickerNumber } from '@/components/feedback/ticker-number'
+import { ChangesContext } from '@/features/git/state/changes-context'
 import { GroupActions } from '@/features/git/components/group-actions'
 import type { ChangesGroup } from '@/features/git/utils/change-entries'
 

@@ -10,7 +10,7 @@ import {
 } from '../../../../test/address'
 import { navigationWorkspace } from '../../../../test/factories/navigation-workspace'
 import { TEST_ENVIRONMENT_ID } from '../../../../test/factories/chat'
-import { fileResultFromResponse } from '@/lib/file-system-types'
+import { fileResultFromResponse } from '@/lib/files/file-system-types'
 import { fileDocumentKey, filesystemPath, tabId } from '@/lib/documents/utils/identity'
 import {
   activeEditorGroup,

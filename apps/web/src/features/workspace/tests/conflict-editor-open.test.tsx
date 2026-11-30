@@ -1,14 +1,15 @@
+import { presentFilesystemConflict } from '@/features/workspace/components/filesystem-conflict-toast'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createConflictCompletionFixture } from '../../../../test/factories/conflict-completion'
 import { observeDiffEditors } from '../../../../test/factories/diff-attachment'
 import { DiffEditor } from '@/features/editor/components/diff-editor'
 import { filesystemDiffAttachment } from '@/features/editor/utils/attachment-presentation'
-import { EditorDocumentStateContext } from '@/features/editor/state/document-state'
+import { EditorDocumentStateContext } from '@/features/editor/state/document/document-state'
 import { confirmedEnvironmentId } from '@/lib/environments/state/domain'
 import { originForQueryClient } from '@/lib/environments/state/query-clients'
 import { activeEditorTab as selectedGroupTab, allEditorTabs } from '@/lib/documents/utils/groups'
-import { getClient } from '@/lib/client'
+import { getClient } from '@/lib/environments/client'
 import { conflictId, documentKey, filesystemPath } from '@/lib/documents/utils/identity'
 import { documentSourcePath } from '@/lib/documents/utils/capabilities'
 import { tabLabel } from '@/lib/documents/utils/labels'
@@ -19,10 +20,10 @@ import { Toaster } from '@workspace/ui/components/sonner'
 
 import { useEditorCommands } from '@/features/editor/hooks/use-editor-commands'
 import { useEditorRuntime } from '@/features/editor/hooks/use-runtime'
-import { languageIdForFilePath } from '@/lib/file-language'
+import { languageIdForFilePath } from '@/lib/files/file-language'
 import { notifyChangedFilesystemConflict } from '@/features/workspace/state/event-conflict-adapter'
-import { createFileContent, ensureFolderPath, fetchFile } from '@/lib/file-server'
-import { setFileSnapshotQueryData } from '@/lib/file-snapshot-query-cache'
+import { createFileContent, ensureFolderPath, fetchFile } from '@/lib/files/file-server'
+import { setFileSnapshotQueryData } from '@/lib/files/file-snapshot-query-cache'
 
 import { expect, test } from '../../../../test/fixtures'
 import { TestEditorStateProvider } from '../../../../test/factories/editor-state-provider'
@@ -82,6 +83,7 @@ test('Compare on the conflict toast opens the conflict editor in its own tab', a
         fetchFile: (target, signal) => fetchFile(target, signal, getClient()),
         forceReplaceLiveEditorDocument: documentState.forceReplaceLiveEditorDocument,
         getLiveEditorDocument: documentState.getLiveEditorDocument,
+        presentConflict: presentFilesystemConflict,
         queryClient,
         renameLiveEditorDocument: commands.renameLiveEditorDocument,
         setFileOrphaned: documentState.setFileOrphaned,

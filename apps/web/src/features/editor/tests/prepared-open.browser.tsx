@@ -15,14 +15,14 @@ import { createBrowserWorkspace } from '../../../../test/factories/browser-works
 import { holdWallClock } from '../../../../test/factories/wall-clock'
 
 import { TestEditorStateProvider as EditorStateProvider } from '../../../../test/factories/editor-state-provider'
-import { useEditorColorTheme } from '@/lib/editor-theme/hooks/use-editor-color-theme'
+import { useEditorColorTheme } from '@/lib/appearance/editor-theme/hooks/use-editor-color-theme'
 import { useEditorUiStoreApi, type EditorUiStoreApi } from '@/features/editor/state/ui-state'
 import { useEditorCommands } from '@/features/editor/hooks/use-editor-commands'
 import type { EditorCommands } from '@/features/editor/state/commands'
 import {
   useEditorDocumentStoreApi,
   type EditorDocumentStoreApi,
-} from '@/features/editor/state/document-state'
+} from '@/features/editor/state/document/document-state'
 import {
   resetEditorColorThemeStore,
   syncEditorThemeSelection,
@@ -33,26 +33,26 @@ import {
   awaitEditorSyntaxWorkerIdleFences,
   disposeEditorSyntaxHighlighting,
   editorHighlighterProvider,
-} from '@/features/editor/state/syntax-highlighting'
-import { editorPreparedDocumentTags } from '@/features/editor/utils/prepared-document'
+} from '@/features/editor/state/language/syntax-highlighting'
+import { editorPreparedDocumentTags } from '@/features/editor/state/document/prepared-document'
 import {
   useEditorWorkspaceState,
   useEditorWorkspaceStoreApi,
   type EditorWorkspaceStoreApi,
-} from '@/features/editor/state/workspace-state'
-import { EditorSurfaceTabBody } from '@/features/workbench/components/editor-surface-tab-body'
+} from '@/lib/workbench-layout/workspace-store'
+import { EditorSurfaceTabBody } from '@/features/workbench/components/editor/editor-surface-tab-body'
 import { useEditorTabIntentPrefetch } from '@/features/workspace/hooks/use-tab-intent-prefetch'
 import { createIntentPrefetchRegistry } from '@/features/workspace/utils/intent-prefetch-registry'
 import {
   ensureFileSnapshotQuery,
   fileSnapshotQueryOptions,
   FILE_SNAPSHOT_STALE_MS,
-} from '@/lib/file-snapshot-query-cache'
-import type { FileResult } from '@/lib/file-system-types'
+} from '@/lib/files/file-snapshot-query-cache'
+import type { FileResult } from '@/lib/files/file-system-types'
 import { activeEnvironmentId } from '@/lib/environments/state/domain'
 import { environmentScopedStorage } from '@/lib/environments/state/scoped-storage'
-import { removeEditorVisibleSnapshotCacheForPath } from '@/lib/editor-visible-snapshot-cache'
-import { readSettingsMirror } from '@/lib/settings-boot-mirror'
+import { removeEditorVisibleSnapshotCacheForPath } from '@/lib/editor-documents/editor-visible-snapshot-cache'
+import { readSettingsMirror } from '@/lib/application/settings-boot-mirror'
 import {
   captureTokenPaint,
   sourceTokenPaintWindow,

@@ -5,7 +5,7 @@ test('host benchmark seeds import in a command-line process and encode file and 
   const directory = fileURLToPath(new URL('../../apps/web/', import.meta.url))
   const source = `
     import { workspaceCacheEntries } from './scripts/bench-workspace.mjs';
-    import { WORKSPACE_CACHE_STORAGE_KEYS } from './src/lib/workspace-cache-keys.ts';
+    import { WORKSPACE_CACHE_STORAGE_KEYS } from './src/lib/files/workspace-cache-keys.ts';
     import { workspaceSliceStorageKey } from './src/features/workspace/utils/cache-keys.ts';
     import { decodeTabContent } from './src/lib/documents/utils/storage-codec.ts';
     import { workspaceRoot } from './src/lib/documents/utils/identity.ts';

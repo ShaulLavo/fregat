@@ -5,11 +5,11 @@ import { test, expect } from '../../../../test/fixtures'
 import { createAddressTestRuntime } from '../../../../test/factories/address-runtime'
 import { makePdf } from '../../../../test/factories/pdf'
 import { QueryObserver } from '@tanstack/react-query'
-import { statPath } from '@/lib/file-server'
+import { statPath } from '@/lib/files/file-server'
 import { applyWorkspaceReady } from '@/features/workspace/hooks/use-events'
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import { fileSystemKeys } from '@/lib/query-keys'
-import { createWideEventScope } from '@/lib/wide-event-scope'
+import { fileSystemKeys } from '@/lib/requests/query-keys'
+import { createWideEventScope } from '@/lib/client-logging/wide-event-scope'
 
 test('watch-ready refreshes its PDF subset after missed changes with no live text document', async ({
   server,

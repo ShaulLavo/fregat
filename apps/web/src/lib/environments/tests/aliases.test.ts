@@ -1,8 +1,12 @@
 import { fixtureEnvironmentId } from '../../../../test/factories/chat'
-import { activeServerOrigin, environmentClientFor, setActiveServerOrigin } from '@/lib/client'
+import {
+  activeServerOrigin,
+  environmentClientFor,
+  setActiveServerOrigin,
+} from '@/lib/environments/client'
 import { environmentActivitySignal } from '@/lib/environments/state/activity'
 import { queryClientFor } from '@/lib/environments/state/query-clients'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import { orchestrationServerConfig } from '@workspace/client-core/test/orchestration-server-config'
 import { expect, test } from '../../../../test/fixtures'
 

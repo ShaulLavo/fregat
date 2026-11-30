@@ -6,8 +6,8 @@ import type {
   SessionId,
 } from '@workspace/contracts'
 
-import { log } from '@/lib/client-logging'
-import { createWideEventScope } from '@/lib/wide-event-scope'
+import { log } from '@/lib/client-logging/client-logging'
+import { createWideEventScope } from '@/lib/client-logging/wide-event-scope'
 import type { WideEventScope } from '@workspace/observability/scope'
 
 type ChatLogContext = Record<string, unknown>

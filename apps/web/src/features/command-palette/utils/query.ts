@@ -11,14 +11,14 @@ export {
   RECENTLY_USED_COMMANDS_HEADING,
   OTHER_COMMANDS_HEADING,
 } from '@workspace/client-core/commands/palette'
-import { searchMatchEntry } from '@/lib/search-match-entry'
+import { searchMatchEntry } from '@/lib/files/search-match-entry'
 import { comparisonDisplayPath, tabPalettePresentation } from '@/lib/documents/utils/labels'
 import { sameTabContent, tabContentKey } from '@/lib/documents/utils/tabs'
 import type { TabContent } from '@/lib/documents/utils/types'
 import { commandShortcut } from '@/keymap/utils/format-keys'
-import type { EditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
-import { activeEditorTabForWorkbenchPanels } from '@/features/workbench/utils/panels'
-import { isFileEntry } from '@/lib/file-system-types'
+import type { EditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
+import { activeEditorTabForWorkbenchPanels } from '@/lib/workbench-layout/panels'
+import { isFileEntry } from '@/lib/files/file-system-types'
 import type { CommandInvocation, CommandOutcome } from '@/keymap/state/command-bus'
 import type {
   FocusDestination,
@@ -26,9 +26,9 @@ import type {
   FocusTransitionOutcome,
 } from '@/lib/focus/state/service'
 import { matchesActiveSurface } from '@/lib/focus/utils/active-surface'
-import type { LoadState } from '@/lib/load-state'
-import { toTreePath } from '@/lib/path-formatters'
-import type { TreeModel } from '@/lib/tree-model'
+import type { LoadState } from '@/lib/requests/load-state'
+import { toTreePath } from '@/lib/documents/utils/path-formatters'
+import type { TreeModel } from '@/lib/files/tree-model'
 import type { CommandSpec } from '@/keymap/command-registry'
 import type { PlatformCommandId, PlatformKeyBinding } from '@/keymap/types'
 

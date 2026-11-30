@@ -3,7 +3,7 @@ import type { GitStatusResult } from '@workspace/contracts'
 import { createClientError } from '@workspace/client-core/errors'
 import { assertEnvironmentWritable } from '@/lib/environments/state/availability'
 import { clientForQueryClient, originForQueryClient } from '@/lib/environments/state/query-clients'
-import { gitKeys } from '@/lib/query-keys'
+import { gitKeys } from '@/lib/requests/query-keys'
 import { fetchStatus } from '@/features/git/utils/api'
 
 /** Every git write: a read-only environment refuses it before anything runs. */

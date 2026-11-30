@@ -2,19 +2,19 @@ import {
   compareHistoryStates,
   historyComparisonInput,
   type HistoryComparisonResult,
-} from '@/features/editor/utils/history-compare'
+} from '@/features/editor/utils/document/history-compare'
 import type { SnapshotComparisonScope } from '@/lib/documents/utils/snapshot-comparison'
 import type {
   HistoryComparisonInput,
   SnapshotComparisonLease,
   SnapshotComparisonRead,
-} from '@/lib/snapshot-comparison'
-import { createClientInvariantError } from '@/lib/structured-errors'
+} from '@/lib/comparisons/snapshot-comparison'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
 import { useEnvironmentId } from '@/lib/environments/hooks/use-environment-id'
 import {
   useEditorDocumentStoreApi,
   type EditorDocumentStoreApi,
-} from '@/features/editor/state/document-state'
+} from '@/features/editor/state/document/document-state'
 import type { FilesystemPath, TabId } from '@/lib/documents/utils/types'
 import { useTabPresentation } from '@/features/editor/hooks/use-tab-presentation'
 import type { HistoryPresentation } from '@/features/editor/state/tab-presentation'

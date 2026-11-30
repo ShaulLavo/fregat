@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react'
 
 import { cn } from '@workspace/ui/lib/utils'
 
-import { copyTextMutationOptions } from '@/lib/clipboard'
+import { copyTextMutationOptions } from '@/lib/platform/clipboard'
 
 const COPIED_FOR_MS = 1200
 

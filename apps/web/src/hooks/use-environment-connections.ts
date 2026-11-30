@@ -1,7 +1,7 @@
 import { use } from 'react'
 import { useStore } from 'zustand'
-import { EnvironmentConnectionsContext } from '@/providers/environment-connections-context'
-import { requireContext } from '@/lib/require-context'
+import { EnvironmentConnectionsContext } from '@/lib/environments/state/connections-context'
+import { requireContext } from '@/lib/errors/require-context'
 
 export function useEnvironmentConnections() {
   const connections = use(EnvironmentConnectionsContext)

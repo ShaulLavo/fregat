@@ -1,3 +1,5 @@
+import { useEditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
+import { useNavigation } from '@/hooks/use-navigation'
 import { MagnifyingGlassIcon } from '@phosphor-icons/react'
 import { PaneBar } from '@workspace/ui/components/pane-bar'
 
@@ -18,6 +20,8 @@ export function SearchControls({
   compact?: boolean
   rootPath: string
 }) {
+  const navigation = useNavigation()
+  const owner = useEditorWorkspaceStoreApi()
   const {
     query,
     replaceText,
@@ -32,7 +36,12 @@ export function SearchControls({
     setReplaceText,
     setReplaceVisible,
     setSearchOptions,
-  } = useSearchBufferInputs(rootPath)
+  } = useSearchBufferInputs(rootPath, {
+    setQuery: (query) => void navigation.setSearchQuery(query, owner, rootPath),
+    setSearchOptions: (options) => void navigation.setSearchOptions(options, owner, rootPath),
+    selectQueryHistory: (direction) =>
+      void navigation.selectSearchQueryHistory(direction, owner, rootPath),
+  })
   const replace = useWorkspaceSearchReplace(rootPath, replaceVisible)
   const [queryText, changeQuery] = useOwnedText(query, setQuery)
 

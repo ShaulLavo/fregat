@@ -5,7 +5,7 @@ import type {
 } from '@workspace/contracts'
 import { useEffect, useRef, useState } from 'react'
 
-import { errorMessage } from '@/lib/error-message'
+import { errorMessage } from '@/lib/errors/error-message'
 import { projectRegistrationResult } from '@workspace/client-core/chat/registration'
 import type { ChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
 import { createWorkspaceProjectCommand } from '@workspace/client-core/chat/commands'

@@ -1,6 +1,6 @@
 import { Tabs, TabsList, TabsTab } from '@workspace/ui/components/tabs'
 
-import type { StudioTab } from '@/lib/theme-studio/state/studio-store'
+import type { StudioTab } from '@/lib/appearance/theme-studio/state/studio-store'
 import { STUDIO_TABS } from '@/features/theme-studio/utils/tabs'
 
 export function DockTabs({

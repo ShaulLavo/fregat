@@ -22,7 +22,7 @@ Priority rule for every item:
 - Web SSE client: `apps/web/src/lib/workspace-search-client.ts`
 - Web providers: `apps/web/src/features/search/utils/providers.ts`
 - Search buffer state: `apps/web/src/features/search/state/buffer-state.tsx`
-- Search runtime/batching: `apps/web/src/features/search/utils/buffer-runner.ts`
+- Search runtime/batching: `apps/web/src/features/search/state/buffer-runner.ts`
 - Dirty overlay: `apps/web/src/features/search/hooks/use-run-dirty-buffer-overlay.ts`
 - Virtualized results view: `apps/web/src/features/search/components/results-view.tsx`
 - Result row display/highlighting: `apps/web/src/features/search/components/match-row.tsx`

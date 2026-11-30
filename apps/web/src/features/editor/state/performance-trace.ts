@@ -1,5 +1,5 @@
-import { clientLoggingEnabled } from '@/lib/client-logging'
-import { createClientInvariantError } from '@/lib/structured-errors'
+import { clientLoggingEnabled } from '@/lib/client-logging/client-logging'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
 
 export type EditorOpenSampleTarget = {
   readonly path: string

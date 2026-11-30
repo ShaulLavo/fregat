@@ -1,8 +1,8 @@
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
-import { ComposerActivePlan } from '@/features/chat/components/composer-active-plan'
-import type { ChatWorkLogPlan } from '@/features/chat/utils/work-log'
+import { ComposerActivePlan } from '@/features/chat/components/composer/composer-active-plan'
+import type { ChatWorkLogPlan } from '@/features/chat/utils/timeline/work-log'
 import { expect, test } from '../../../../../test/fixtures'
 import { renderWithProviders } from '../../../../../test/render'
 

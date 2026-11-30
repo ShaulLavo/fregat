@@ -2,15 +2,15 @@ import { fixtureEnvironmentId } from '../../../../test/factories/chat'
 import { unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { runGit } from '../../../../test/factories/git'
-import { fetchDiff } from '@/lib/git-diff-query'
+import { fetchDiff } from '@/lib/comparisons/git-diff-query'
 import { snapshotDocument, capturedReviewDocument } from '@/lib/documents/utils/comparisons'
 import { createEditorBufferSession } from '@singapore-editor/core/document'
 import { expect, test } from '../../../../test/fixtures'
 import { createSnapshotComparisonFixture } from '../../../../test/factories/snapshot-comparison'
-import { WorkspaceDocumentService } from '@/features/editor/state/workspace-document-service'
-import { snapshotComparisonInput } from '@/lib/snapshot-comparison-input'
+import { WorkspaceDocumentService } from '@/features/editor/state/document/workspace-document-service'
+import { snapshotComparisonInput } from '@/lib/comparisons/snapshot-comparison-input'
 import { filesystemPath, tabId } from '@/lib/documents/utils/identity'
-import { fetchFile } from '@/lib/file-server'
+import { fetchFile } from '@/lib/files/file-server'
 
 for (const kind of ['worktree', 'staged', 'historical'] as const) {
   test(`${kind} retains exact blob inputs through dirty live edits and Undo`, async ({
@@ -27,7 +27,10 @@ for (const kind of ['worktree', 'staged', 'historical'] as const) {
     const file = await fetchFile(fixture.path, new AbortController().signal, client)
     const live = service.ensureLiveDocument(file)
     const stamp = service.prepareTargetStamp(live.key)
-    const lease = service.acquireSnapshotComparison({ input, signal: new AbortController().signal })
+    const lease = service.comparisons.acquireSnapshotComparison({
+      input,
+      signal: new AbortController().signal,
+    })
     const read = lease.read()
     expect(read.kind).toBe('ready')
     if (read.kind !== 'ready' || read.input.kind !== 'snapshot') return
@@ -66,8 +69,11 @@ test('joins two interests by scoped subject and clears only the final source int
   const { input, scope } = await createSnapshotComparisonFixture(server.root, client)
   const service = new WorkspaceDocumentService(() => undefined, scope.environmentId)
   const canceled = new AbortController()
-  const first = service.acquireSnapshotComparison({ input, signal: canceled.signal })
-  const second = service.acquireSnapshotComparison({ input, signal: new AbortController().signal })
+  const first = service.comparisons.acquireSnapshotComparison({ input, signal: canceled.signal })
+  const second = service.comparisons.acquireSnapshotComparison({
+    input,
+    signal: new AbortController().signal,
+  })
   expect(first.read()).toBe(second.read())
   expect(service.state().liveDocumentsByKey).toEqual({})
   canceled.abort()
@@ -79,7 +85,9 @@ test('joins two interests by scoped subject and clears only the final source int
   expect(service.state().snapshotComparisons.size).toBe(0)
   service.dispose()
   expect(
-    service.acquireSnapshotComparison({ input, signal: new AbortController().signal }).read(),
+    service.comparisons
+      .acquireSnapshotComparison({ input, signal: new AbortController().signal })
+      .read(),
   ).toEqual({ kind: 'released', reason: 'owner-disposed' })
 })
 
@@ -89,11 +97,11 @@ test('refresh rejects obsolete, replayed, foreign and changed-subject requests',
 }) => {
   const fixture = await createSnapshotComparisonFixture(server.root, client)
   const service = new WorkspaceDocumentService(() => undefined, fixture.scope.environmentId)
-  const first = service.acquireSnapshotComparison({
+  const first = service.comparisons.acquireSnapshotComparison({
     input: fixture.input,
     signal: new AbortController().signal,
   })
-  const second = service.acquireSnapshotComparison({
+  const second = service.comparisons.acquireSnapshotComparison({
     input: fixture.input,
     signal: new AbortController().signal,
   })
@@ -118,7 +126,7 @@ test('tab copies retain independent interests and retention closes them', async 
 }) => {
   const { input, scope } = await createSnapshotComparisonFixture(server.root, client)
   const service = new WorkspaceDocumentService(() => undefined, scope.environmentId)
-  const first = service.prepareSnapshotComparisonTab(tabId('first'), {
+  const first = service.comparisons.prepareSnapshotComparisonTab(tabId('first'), {
     input,
     signal: new AbortController().signal,
   })
@@ -180,11 +188,11 @@ test('reentrant publication keeps captured reads intact and finishes at the newe
     const interest = service.state().snapshotComparisonTabs.get(tabId('source'))
     if (interest) interest.refresh(thirdInput, interest.requestRefresh())
   }, f.scope.environmentId)
-  const first = service.prepareSnapshotComparisonTab(tabId('source'), {
+  const first = service.comparisons.prepareSnapshotComparisonTab(tabId('source'), {
     input: f.input,
     signal: new AbortController().signal,
   })
-  const second = service.acquireSnapshotComparison({
+  const second = service.comparisons.acquireSnapshotComparison({
     input: f.input,
     signal: new AbortController().signal,
   })
@@ -252,13 +260,13 @@ test('a newly admitted complete capture updates an earlier partial interest and 
     diffs: [{ ...f.worktree, oldText: undefined, newText: undefined }],
   })
   const service = new WorkspaceDocumentService(() => undefined, f.scope.environmentId)
-  const first = service.acquireSnapshotComparison({
+  const first = service.comparisons.acquireSnapshotComparison({
     input: partial,
     signal: new AbortController().signal,
   })
   const oldRead = first.read()
   const oldRequest = first.requestRefresh()
-  const second = service.acquireSnapshotComparison({
+  const second = service.comparisons.acquireSnapshotComparison({
     input: f.input,
     signal: new AbortController().signal,
   })
@@ -283,24 +291,28 @@ test('scope separates workspace interests and foreign or canceled adoption canno
   const aborted = new AbortController()
   aborted.abort()
   expect(
-    service.acquireSnapshotComparison({ input: f.input, signal: aborted.signal }).read().kind,
+    service.comparisons.acquireSnapshotComparison({ input: f.input, signal: aborted.signal }).read()
+      .kind,
   ).toBe('released')
   expect(service.state().snapshotComparisons.size).toBe(0)
-  const first = service.acquireSnapshotComparison({
+  const first = service.comparisons.acquireSnapshotComparison({
     input: f.input,
     signal: new AbortController().signal,
   })
   const otherRoot = filesystemPath('other-workspace')
   const mismatched = { ...f.input, scope: { ...f.scope, rootPath: otherRoot } }
   expect(() =>
-    service.acquireSnapshotComparison({ input: mismatched, signal: new AbortController().signal }),
+    service.comparisons.acquireSnapshotComparison({
+      input: mismatched,
+      signal: new AbortController().signal,
+    }),
   ).toThrow('does not match')
   const scoped = snapshotComparisonInput({
     scope: { ...f.scope, rootPath: otherRoot },
     comparison: { ...f.comparison, target: { ...f.comparison.target, rootPath: otherRoot } },
     diffs: [f.worktree],
   })
-  const second = service.acquireSnapshotComparison({
+  const second = service.comparisons.acquireSnapshotComparison({
     input: scoped,
     signal: new AbortController().signal,
   })
@@ -309,7 +321,10 @@ test('scope separates workspace interests and foreign or canceled adoption canno
   for (let index = 0; index < 100; index++) expect(first.read()).toBe(read)
   const foreign = { ...f.input, scope: { ...f.scope, environmentId: fixtureEnvironmentId(2) } }
   expect(() =>
-    service.acquireSnapshotComparison({ input: foreign, signal: new AbortController().signal }),
+    service.comparisons.acquireSnapshotComparison({
+      input: foreign,
+      signal: new AbortController().signal,
+    }),
   ).toThrow('different environment')
   const request = first.requestRefresh()
   expect(first.refresh(foreign, request)).toBe(false)

@@ -1,8 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useEffectEvent, useState } from 'react'
 import { DeferredFilePickerDialog } from '@/features/file-picker/components/deferred-dialog'
-import type { PickedFsEntry } from '@/lib/file-system-types'
-import type { FolderPickerProps } from '@/components/file-picker'
+import type { PickedFsEntry } from '@/lib/files/file-system-types'
+import type { FolderPickerProps } from '@/components/files/file-picker'
 import type { PickerPreferenceWriter } from '@/features/file-picker/components/dialog'
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
 import {
@@ -10,9 +10,9 @@ import {
   nativeSelectionOptions,
 } from '@/features/file-picker/utils/native-picker'
 import { nativePickerCapabilitiesOptions } from '@/lib/platform/native-picker-capabilities'
-import { runMutation } from '@/lib/mutations/run'
-import { clientErrorDescription, toClientError } from '@/lib/client-error-taxonomy'
-import { toastError } from '@/lib/toast-error'
+import { runMutation } from '@/lib/requests/mutations/run'
+import { clientErrorDescription, toClientError } from '@/lib/errors/client-error-taxonomy'
+import { toastError } from '@/lib/error-feedback/toast-error'
 
 export function EntryPicker({
   open,

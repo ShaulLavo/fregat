@@ -1,7 +1,7 @@
-import { pdfMutationKeys } from '@/lib/pdf-viewer/mutation-keys'
+import { pdfMutationKeys } from '@/lib/content/pdf-viewer/mutation-keys'
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useEffectEvent, useRef } from 'react'
-import type { openPdf } from '@/lib/pdf-viewer/engine'
+import type { openPdf } from '@/lib/content/pdf-viewer/engine'
 
 type Engine = { openPdf: typeof openPdf }
 export function usePdfDocument(engine: Engine, bytes: Uint8Array) {

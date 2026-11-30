@@ -2,8 +2,8 @@ import { queryOptions } from '@tanstack/react-query'
 import { serverCapabilitiesSchema } from '@workspace/contracts'
 import { safeParse } from 'valibot'
 
-import type { Client } from '@/lib/client'
-import { createClientInvariantError, createRpcError } from '@/lib/structured-errors'
+import type { Client } from '@/lib/environments/client'
+import { createClientInvariantError, createRpcError } from '@/lib/errors/structured-errors'
 
 export const nativePickerCapabilitiesKey = ['entry-picker', 'server-capabilities'] as const
 

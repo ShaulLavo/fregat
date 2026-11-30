@@ -1,15 +1,15 @@
-import { scrollPositionsEqual } from '@/lib/scroll-positions'
+import { scrollPositionsEqual } from '@/lib/ui/scroll-positions'
 import { captureEditorScrollPositions } from '@/features/editor/state/scroll-persistence'
 import type { ScopedStorage } from '@/lib/environments/state/scoped-storage'
 import { Debouncer } from '@tanstack/react-pacer/debouncer'
 import { sameTabContent } from '@/lib/documents/utils/tabs'
 import type { ReopenScrollPosition } from '@/lib/documents/utils/types'
 
-import type { EditorDocumentStoreApi } from '@/features/editor/state/document-state'
+import type { EditorDocumentStoreApi } from '@/features/editor/state/document/document-state'
 import type {
   EditorWorkspaceStore,
   EditorWorkspaceStoreApi,
-} from '@/features/editor/state/workspace-state'
+} from '@/lib/workbench-layout/workspace-store'
 import {
   cachedSearchBufferState,
   type SearchBufferSnapshot,
@@ -18,8 +18,6 @@ import {
 } from '@/features/search/state/buffer-state'
 import {
   readWorkspaceCheckoutIds,
-  type CachedSearchBufferState,
-  type CachedWorkspaceSlice,
   writeChatModePanelsCache,
   writeRootFolderCache,
   writeSearchBufferCache,
@@ -28,7 +26,9 @@ import {
   writeWorkspaceIndexCache,
   writeWorkspaceSliceCache,
 } from '@/features/workspace/state/cache'
-import { addLifecycleFlush } from '@/lib/lifecycle-flush'
+import type { CachedSearchBufferState } from '@/lib/files/workspace-search-cache'
+import type { CachedWorkspaceSlice } from '@/lib/workbench-layout/workspace'
+import { addLifecycleFlush } from '@/lib/lifecycle/flush'
 
 const WORKSPACE_CACHE_WRITE_DEBOUNCE_MS = 350
 

@@ -7,8 +7,8 @@ import {
 } from '@/features/chat-mode/utils/checkpoint-hunks'
 import { chatModeMutationKeys } from '@/features/chat-mode/utils/mutation-keys'
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
-import { createMutationErrorNotifier } from '@/lib/mutations/notify-error'
-import { fileSystemKeys, gitKeys } from '@/lib/query-keys'
+import { createMutationErrorNotifier } from '@/lib/error-feedback/notify-mutation-error'
+import { fileSystemKeys, gitKeys } from '@/lib/requests/query-keys'
 
 const notifyRevertError = createMutationErrorNotifier({
   area: 'chat',

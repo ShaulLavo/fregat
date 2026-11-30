@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { useStore } from 'zustand'
 
-import { useCommitPending } from '@/features/git/hooks/use-commit-pending'
+import { useCommitPending } from '@/features/git/hooks/history/use-commit-pending'
 import { useStatus } from '@/features/git/hooks/use-status'
 import { commitProgressStoreFor } from '@/features/git/state/commit-progress-store'
 import { mutationKeys } from '@/features/git/utils/mutation-keys'

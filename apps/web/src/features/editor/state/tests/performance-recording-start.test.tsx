@@ -1,8 +1,11 @@
 import { afterEach, vi } from 'vitest'
 import { expect, test } from '../../../../../test/fixtures'
 import { startEditorPerformanceRecording } from '@/features/editor/state/performance-recording-start'
-import { createDiagnosticBuffer, MAX_TRACE_EVENTS } from '@/features/editor/utils/diagnostic-buffer'
-import { createResourceQueryClient } from '@/lib/resources/state/query-client'
+import {
+  createDiagnosticBuffer,
+  MAX_TRACE_EVENTS,
+} from '@/features/editor/utils/language/diagnostic-buffer'
+import { createResourceQueryClient } from '@/lib/requests/resources/state/query-client'
 import { editorQueryKeys } from '@/features/editor/utils/query-keys'
 
 const host = globalThis as typeof globalThis & {

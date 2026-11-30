@@ -27,7 +27,7 @@ plan takes the same line comments before it is approved.
 - Checkpoints are git refs per turn: `refs/platform/checkpoints/<session>/turn/<n>`
   (`apps/server/src/orchestration/checkpoint-refs.ts`). Turn diffs are read through
   `orchestration/checkpoint-diff-query.ts` and `apps/web/src/features/chat/utils/checkpoint-diff-query.ts`.
-- Turn files are a read-only list: `apps/web/src/features/chat-mode/components/turn-files.tsx`
+- Turn files are a read-only list: `apps/web/src/features/chat-mode/components/stage/turn-files.tsx`
   renders `GitFileRow`s; `features/chat/hooks/use-open-checkpoint-diff-document.ts` opens the
   diff.
 - Undo is whole-turn only: `features/chat/components/checkpoint-revert-dialog.tsx` →

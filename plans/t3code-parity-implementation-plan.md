@@ -340,10 +340,10 @@ Left-sidebar UI source map:
 
 V1 chat UI implementation map:
 
-- `apps/web/src/features/chat/components/messages-timeline.tsx`: TanStack
+- `apps/web/src/features/chat/components/timeline/messages-timeline.tsx`: TanStack
   Virtual transcript with stable row identity, measured dynamic heights,
   pinned-to-end behavior, and explicit scroll-to-latest.
-- `apps/web/src/features/chat/components/message-bubble.tsx`: Platform-owned
+- `apps/web/src/features/chat/components/timeline/message-bubble.tsx`: Platform-owned
   message rendering backed by projection message types and Streamdown markdown
   for assistant text.
 - `apps/web/src/features/chat/components/chat-input*.tsx`: Lexical input with
@@ -796,15 +796,15 @@ Platform target paths:
 - `apps/web/src/features/chat/components/chat-sidebar-entry.tsx`
 - `apps/web/src/features/chat/components/chat-side-panel.tsx`
 - `apps/web/src/features/chat/components/chat-panel-header.tsx`
-- `apps/web/src/features/chat/components/chat-welcome-view.tsx`
+- `apps/web/src/features/chat/components/draft/chat-welcome-view.tsx`
 - `apps/web/src/features/chat/components/chat-view.tsx`
-- `apps/web/src/features/chat/components/chat-input.tsx`
-- `apps/web/src/features/chat/components/chat-input-editor.tsx`
-- `apps/web/src/features/chat/components/chat-input-draft-plugin.tsx`
-- `apps/web/src/features/chat/components/chat-input-submit-plugin.tsx`
-- `apps/web/src/features/chat/components/chat-input-actions.tsx`
-- `apps/web/src/features/chat/components/chat-input-submit-button.tsx`
-- `apps/web/src/features/chat/components/messages-timeline.tsx`
+- `apps/web/src/features/chat/components/composer/chat-input.tsx`
+- `apps/web/src/features/chat/components/composer/chat-input-editor.tsx`
+- `apps/web/src/features/chat/components/composer/chat-input-draft-plugin.tsx`
+- `apps/web/src/features/chat/components/composer/chat-input-submit-plugin.tsx`
+- `apps/web/src/features/chat/components/composer/chat-input-actions.tsx`
+- `apps/web/src/features/chat/components/composer/chat-input-submit-button.tsx`
+- `apps/web/src/features/chat/components/timeline/messages-timeline.tsx`
 - `apps/web/src/features/chat/lib/chat-draft-storage.ts`
 - `apps/web/src/features/chat/lib/chat-input-editor-actions.ts`
 - `apps/web/src/components/workspace/workspace-view.tsx`
@@ -902,8 +902,8 @@ Purpose:
 
 Platform target paths:
 
-- `apps/web/src/features/chat/components/chat-input.tsx`
-- `apps/web/src/features/chat/components/chat-input-command-menu.tsx`
+- `apps/web/src/features/chat/components/composer/chat-input.tsx`
+- `apps/web/src/features/chat/components/composer/chat-input-command-menu.tsx`
 - `apps/web/src/features/chat/components/provider-model-picker.tsx`
 - `apps/web/src/features/chat/state/chat-input-draft-store.ts`
 - `apps/web/src/features/chat/lib/chat-draft-storage.ts`
@@ -1522,8 +1522,8 @@ Purpose:
 
 Platform target paths:
 
-- `apps/web/src/features/chat/components/message-bubble.tsx`
-- `apps/web/src/features/chat/components/messages-timeline.tsx`
+- `apps/web/src/features/chat/components/timeline/message-bubble.tsx`
+- `apps/web/src/features/chat/components/timeline/messages-timeline.tsx`
 - `apps/web/src/features/chat/components/chat-view.tsx`
 - `apps/web/src/features/chat/components/chat-input*.tsx`
 - `apps/web/src/features/chat/lib/chat-timeline-items.ts`
@@ -1680,7 +1680,7 @@ Platform target paths:
 - `apps/server/src/orchestration/proposed-plan-*`
 - `apps/web/src/features/chat/components/input-pending-approval-panel.tsx`
 - `apps/web/src/features/chat/components/input-pending-user-input-panel.tsx`
-- `apps/web/src/features/chat/components/proposed-plan-card.tsx`
+- `apps/web/src/features/chat/components/requests/proposed-plan-card.tsx`
 - `apps/web/src/features/chat/lib/session-logic.ts`
 
 Backend work:
@@ -1846,7 +1846,7 @@ Platform target paths:
 - `apps/server/src/workspace/*`
 - `apps/server/src/project/*`
 - `apps/web/src/features/chat/lib/markdown/*`
-- `apps/web/src/features/chat/components/messages-timeline.tsx`
+- `apps/web/src/features/chat/components/timeline/messages-timeline.tsx`
 - `apps/web/src/features/chat/components/chat-markdown.tsx`
 
 Backend work:

@@ -1,8 +1,11 @@
-import { StageHeader, type StageHeaderProps } from '@/features/chat-mode/components/stage-header'
+import {
+  StageHeader,
+  type StageHeaderProps,
+} from '@/features/chat-mode/components/stage/stage-header'
 import { useChatModeSession } from '@/features/chat-mode/providers/session-context'
-import { ContextUsageRing } from '@/features/chat/components/context-usage-ring'
-import { SessionAgentChip } from '@/features/chat/components/session-agent-chip'
-import { SessionControls } from '@/features/chat/components/session-controls'
+import { ContextUsageRing } from '@/features/chat/components/composer/context-usage-ring'
+import { SessionAgentChip } from '@/features/chat/components/providers/session-agent-chip'
+import { SessionControls } from '@/features/chat/components/providers/session-controls'
 import { useSettingValue } from '@/hooks/use-setting-value'
 
 export function ChatStageHeader(props: StageHeaderProps) {

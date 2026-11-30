@@ -43,9 +43,9 @@ read-only for this wave.
 and [packages/lsp-plugin/src/renameWidget.ts](/work/projects/Editor/packages/lsp-plugin/src/renameWidget.ts) already own code actions and rename.
 [packages/lsp-plugin/src/definitionNavigation.ts](/work/projects/Editor/packages/lsp-plugin/src/definitionNavigation.ts) maps definitions, references,
 implementations, and type definitions; declaration is missing from that map.
-Fregat has [workspace-edit-service.ts](../apps/web/src/features/editor/state/workspace-edit-service.ts)
+Fregat has [workspace-edit-service.ts](../apps/web/src/features/editor/state/edit/workspace-edit-service.ts)
 for preview/commit and recovery, and
-[language-server-plugin.ts](../apps/web/src/features/editor/utils/language-server-plugin.ts)
+[language-server-plugin.ts](../apps/web/src/features/editor/state/language/language-server-plugin.ts)
 for host integration. Extend this pipeline for the new operations and split destinations.
 
 ## Design

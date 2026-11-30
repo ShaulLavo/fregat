@@ -13,18 +13,16 @@ import { createTestApplicationRuntime } from '../../../../test/factories/applica
 import { installTestEnvironment } from '../../../../test/factories/client-binding'
 import { registerTestWorkspaceAddress } from '../../../../test/factories/workspace-address'
 import { makeTestServer } from '../../../../test/server'
-import { clientLogContext } from '@/lib/environments/state/log-context'
-import { fetchFile } from '@/lib/file-server'
+import { clientLogContext } from '@/lib/environments/log-context'
+import { fetchFile } from '@/lib/files/file-server'
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import { fileSystemKeys } from '@/lib/query-keys'
-import { runSearch } from '@/features/search/utils/buffer-runner'
+import { fileSystemKeys } from '@/lib/requests/query-keys'
+import { runSearch } from '@/features/search/state/buffer-runner'
 import { DiskSearchProvider } from '@/features/search/utils/providers'
 import type { WorkspaceSearchQuery } from '@workspace/contracts'
-import {
-  WorkspaceEditService,
-  type WorkspaceEditRoot,
-  type WorkspaceEditServicePhase,
-} from '@/features/editor/state/workspace-edit-service'
+import { WorkspaceEditService } from '@/features/editor/state/edit/workspace-edit-service'
+import type { WorkspaceEditServicePhase } from '@/features/editor/state/edit/workspace-edit-types'
+import type { WorkspaceEditRoot } from '@/lib/workspace-edits/utils/types'
 
 test('notifies once after disk text and history settle, before Undo and Redo resolve', async ({
   client,
@@ -322,7 +320,7 @@ test('the captured runtime refreshes its Search owner after a held finalize and 
         new DiskSearchProvider(failingRead),
         query,
         runId,
-        first.searchBufferStore,
+        first.searchBufferStore.getState(),
         new AbortController().signal,
       ),
     )

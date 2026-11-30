@@ -33,7 +33,7 @@ test.each([
 })
 
 test('permits an explicit synchronous view observer', () => {
-  const filename = 'apps/web/src/features/workbench/components/csv-table.tsx'
+  const filename = 'apps/web/src/features/workbench/components/csv/csv-table.tsx'
   const source =
     'const { subscribe: observe } = context.buffer; observe.call(context.buffer, listener)'
   expect(documentContributionFindings(source, filename)).toEqual([])

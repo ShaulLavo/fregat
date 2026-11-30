@@ -1,7 +1,7 @@
 import { act, fireEvent, waitFor } from '@testing-library/react'
 import { beforeEach, vi } from 'vitest'
 
-import { ChatInputEditor } from '@/features/chat/components/chat-input-editor'
+import { ChatInputEditor } from '@/features/chat/components/composer/chat-input-editor'
 import { ChatInputEditorProvider } from '@/features/chat/providers/composer-editor-provider'
 import {
   resetChatInputDraftStore,
@@ -18,7 +18,7 @@ import {
   replaceChatInputEditorRange,
   surroundChatInputSelection,
   type ChatInputEditorHandle,
-} from '@/features/chat/utils/input-editor-actions'
+} from '@/features/chat/utils/composer/input-editor-actions'
 import { expect, test } from '../../../../../test/fixtures'
 import { renderWithProviders } from '../../../../../test/render'
 

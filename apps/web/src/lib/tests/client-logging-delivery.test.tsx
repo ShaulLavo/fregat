@@ -1,8 +1,8 @@
 import * as v from 'valibot'
 import { onTestFinished, vi } from 'vitest'
 import { expect, test } from '../../../test/fixtures'
-import { initializeClientLogging, log } from '@/lib/client-logging'
-import { createWideEventScope } from '@/lib/wide-event-scope'
+import { initializeClientLogging, log } from '@/lib/client-logging/client-logging'
+import { createWideEventScope } from '@/lib/client-logging/wide-event-scope'
 
 /** A hidden page whose HTTP drain acknowledges failures; `hide` returns the sent events. */
 function hiddenPageRequests() {

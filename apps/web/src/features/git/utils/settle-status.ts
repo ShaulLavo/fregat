@@ -1,7 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query'
 import type { GitStatusResult } from '@workspace/contracts'
 
-import { fileSystemKeys, gitKeys } from '@/lib/query-keys'
+import { fileSystemKeys, gitKeys } from '@/lib/requests/query-keys'
 
 /**
  * Seeds the status a git write already returned. `rootPath` is the caller's key,

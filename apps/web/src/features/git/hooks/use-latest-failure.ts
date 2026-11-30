@@ -1,6 +1,6 @@
 import { useMutationState } from '@tanstack/react-query'
 
-import { clientErrorMessage } from '@/lib/client-error-taxonomy'
+import { clientErrorMessage } from '@/lib/errors/client-error-taxonomy'
 import { latestUnretriedFailure } from '@/features/git/utils/latest-failure'
 import { gitMutationScope } from '@/features/git/utils/mutation-keys'
 import type { GitFailure } from '@/features/git/utils/failure-prompt'

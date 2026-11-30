@@ -1,4 +1,4 @@
-import { markdownToPlainText } from '@/features/chat/utils/message-text'
+import { markdownToPlainText } from '@/features/chat/utils/timeline/message-text'
 import { expect, test } from '../../../../../test/fixtures'
 
 test('drops heading markers but keeps the heading text', () => {

@@ -1,5 +1,5 @@
 import { registerTestWorkspaceAddress } from '../../../../test/factories/workspace-address'
-import { statPath } from '@/lib/file-server'
+import { statPath } from '@/lib/files/file-server'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { makeTestServer } from '../../../../test/server'
 import { act } from '@testing-library/react'
@@ -8,7 +8,12 @@ import { join } from 'node:path'
 import { Button } from '@workspace/ui/components/button'
 
 import { useWorkspaceSearchReplace } from '@/features/search/hooks/use-replace'
-import { activeServerOrigin, getClient, setActiveServerOrigin, setClient } from '@/lib/client'
+import {
+  activeServerOrigin,
+  getClient,
+  setActiveServerOrigin,
+  setClient,
+} from '@/lib/environments/client'
 import { createObservedInProcessClient } from '../../../../test/client'
 import { createTestApplicationRuntime } from '../../../../test/factories/application-runtime'
 import { installTestClient } from '../../../../test/factories/client-binding'

@@ -4,8 +4,13 @@ import {
   DEFAULT_RUNTIME_MODE,
   DEFAULT_INTERACTION_MODE,
 } from '@workspace/contracts'
-import { activeServerOrigin, getClient, setActiveServerOrigin, setClient } from '@/lib/client'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import {
+  activeServerOrigin,
+  getClient,
+  setActiveServerOrigin,
+  setClient,
+} from '@/lib/environments/client'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import { dispatchCommandForEnvironment } from '@/lib/chat-session/state/active-transports'
 import {
   fetchTerminalCheckout,

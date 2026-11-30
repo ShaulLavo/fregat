@@ -3,7 +3,7 @@ import { vi } from 'vitest'
 
 import { createOrchestrationRpcClient } from '@/lib/chat-session/transport/orchestration-rpc-client'
 import { createRpcEventScope } from '@/lib/chat-session/transport/rpc-event-scope'
-import { replaceEnvironmentEndpoint } from '@/lib/client'
+import { replaceEnvironmentEndpoint } from '@/lib/environments/client'
 import { FakeOrchestrationSocket } from '@workspace/client-core/test/orchestration-socket'
 import { expect, test } from '../../../../../test/fixtures'
 

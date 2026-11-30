@@ -5,9 +5,9 @@ import {
 } from '@workspace/contracts'
 import * as v from 'valibot'
 import type { WorktreeConfirmation } from '@workspace/client-core/chat/worktrees/commands'
-import { environmentClientFor } from '@/lib/client'
+import { environmentClientFor } from '@/lib/environments/client'
 import { confirmedEnvironmentOrigin } from '@/lib/environments/state/domain'
-import { unwrapEdenResponse } from '@/lib/eden-events'
+import { unwrapEdenResponse } from '@/lib/environments/eden-events'
 
 export async function worktreeConfirmationPreview(
   ref: ScopedWorktreeRef,

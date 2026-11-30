@@ -3,9 +3,9 @@ import type { DiffReloadView, DiffReloadIdentity } from '@/features/git/utils/re
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { GitFileDiff } from '@workspace/contracts'
-import type { DiffAttachment } from '@/lib/diff-attachment'
+import type { DiffAttachment } from '@/lib/comparisons/diff-attachment'
 import { captureDiffView, takeSavedDiffView } from '@/features/git/state/reload'
-import { addLifecycleFlush } from '@/lib/lifecycle-flush'
+import { addLifecycleFlush } from '@/lib/lifecycle/flush'
 
 type Presentation = {
   restoreDiffView(attachment: DiffAttachment, view: DiffReloadView): void

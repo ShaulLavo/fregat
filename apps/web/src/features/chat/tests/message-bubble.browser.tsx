@@ -15,10 +15,10 @@ import {
   type ChatTimelineActions,
 } from '@/features/chat/providers/timeline-actions-context'
 import type { ChatTurnDiffSummary } from '@workspace/client-core/chat/types'
-import { MessageBubble } from '@/features/chat/components/message-bubble'
+import { MessageBubble } from '@/features/chat/components/timeline/message-bubble'
 import { ChatTransportContext } from '@/lib/chat-session/providers/transport-context'
 import { createChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
-import { activeServerOrigin } from '@/lib/client'
+import { activeServerOrigin } from '@/lib/environments/client'
 
 // Token colours from Dark Plus, the default dark editor theme, which the app
 // loads as a real VS Code theme through shiki. What these assertions are for is

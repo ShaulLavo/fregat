@@ -3,8 +3,8 @@ import { describe } from 'vitest'
 
 import { expect, test } from '../../../../test/fixtures'
 
-import { fileLoadState } from '@/features/workspace/hooks/use-selected-file'
-import type { FileResult } from '@/lib/file-system-types'
+import { fileLoadState } from '@/hooks/use-selected-file'
+import type { FileResult } from '@/lib/files/file-system-types'
 
 describe('fileLoadState', () => {
   test('reports a pending file read as loading', () => {

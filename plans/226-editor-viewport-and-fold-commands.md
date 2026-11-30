@@ -47,7 +47,7 @@ read-only for this wave.
 nesting operations. [packages/editor/src/editor/commandCatalog.ts](/work/projects/Editor/packages/editor/src/editor/commandCatalog.ts) declares
 fold levels 1–7, fold/unfold all, recursive folds, and manual ranges.
 [packages/editor/src/editor/scroll.ts](/work/projects/Editor/packages/editor/src/editor/scroll.ts) owns the viewport. Fregat's
-[history-navigation.ts](../apps/web/src/features/editor/utils/history-navigation.ts)
+[history-navigation.ts](../apps/web/src/features/editor/utils/document/history-navigation.ts)
 owns host navigation. Extend these owners with the missing commands.
 
 ## Design

@@ -30,9 +30,9 @@ Sources: [agent_diff.rs, selection and batch review](https://github.com/zed-indu
 
 ## Existing Fregat and Editor behavior
 
-`apps/web/src/features/chat/utils/turn-diff-view.ts` projects checkpoint diffs.
+`apps/web/src/features/chat/utils/timeline/turn-diff-view.ts` projects checkpoint diffs.
 `apps/web/src/features/chat-mode/hooks/use-checkpoint-hunk-revert.ts` already exposes a hunk
-revert mutation. `apps/web/src/features/editor/state/workspace-edit-service.ts` owns versioned
+revert mutation. `apps/web/src/features/editor/state/edit/workspace-edit-service.ts` owns versioned
 preconditions, transaction receipts, rollback and undo; its tests cover one active-buffer edit
 as one Editor undo transaction. These provide review and transactions, but agent keep/reject
 ownership and rejection history still need a contract.

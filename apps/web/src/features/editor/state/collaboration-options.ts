@@ -9,7 +9,7 @@ import type {
   WebSocketSignalingOptions,
 } from '@singapore-editor/collaboration/transports'
 import * as v from 'valibot'
-import { readSettingsMirror } from '@/lib/settings-boot-mirror'
+import { readSettingsMirror } from '@/lib/application/settings-boot-mirror'
 import { collaborationConfigurationError } from '@/features/editor/utils/structured-errors'
 
 export interface CollaborationSecretReader {

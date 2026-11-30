@@ -33,7 +33,7 @@ and [breakpoint toggle](https://github.com/zed-industries/zed/blob/933d8d93819c7
 ## Existing Fregat and Editor behavior
 
 Fregat has source navigation and document ownership in
-`apps/web/src/features/editor/state/workspace-document-service.ts` and
+`apps/web/src/features/editor/state/document/workspace-document-service.ts` and
 `utils/language-server-plugin.ts`. Plan 258 supplies DAP sessions and stopped-state projection.
 There is no existing source-breakpoint owner in Fregat.
 

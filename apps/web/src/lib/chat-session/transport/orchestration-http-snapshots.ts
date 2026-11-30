@@ -1,4 +1,4 @@
-import { clientLogContext } from '@/lib/environments/state/log-context'
+import { clientLogContext } from '@/lib/environments/log-context'
 import type {
   OrchestrationShellSnapshot,
   OrchestrationSessionDetailSnapshot,
@@ -6,9 +6,9 @@ import type {
   SessionId,
 } from '@workspace/contracts'
 
-import type { Client } from '@/lib/client'
-import { observeClientOperation } from '@/lib/client-logging'
-import { unwrapEdenResponse } from '@/lib/eden-events'
+import type { Client } from '@/lib/environments/client'
+import { observeClientOperation } from '@/lib/client-logging/client-logging'
+import { unwrapEdenResponse } from '@/lib/environments/eden-events'
 
 /**
  * `fetch` has no deadline of its own, and the socket requests these replaced

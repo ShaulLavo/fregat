@@ -10,7 +10,7 @@ import {
   pendingIntents,
   type IntentQueueState,
 } from '@workspace/client-core/optimistic/queue'
-import { watchIntentHolds } from '@/lib/optimistic/hold-diagnostics'
+import { watchIntentHolds } from '@/lib/requests/optimistic/hold-diagnostics'
 
 /** A user message shown before the server's projection carries it. */
 export type ChatMessagePlacement = {

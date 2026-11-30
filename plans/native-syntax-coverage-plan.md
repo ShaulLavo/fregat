@@ -42,9 +42,9 @@ Current ownership:
 | Document sessions and static injection loading      | Editor: `packages/tree-sitter/src/session.ts`                                     |
 | Parse, query, injection layers, and token transport | Editor: `packages/tree-sitter/src/treeSitter/treeSitter.worker.ts`                |
 | Capture styles and overlap resolution               | Editor: `packages/editor/src/syntax/captures.ts`                                  |
-| Theme-to-engine selection                           | Platform: `apps/web/src/features/editor/state/syntax-highlighting.ts`             |
+| Theme-to-engine selection                           | Platform: `apps/web/src/features/editor/state/language/syntax-highlighting.ts`    |
 | File recognition and Shiki mapping                  | Platform: `apps/web/src/features/editor/utils/file-path.ts`, `shiki-languages.ts` |
-| Structural provider alongside Shiki                 | Platform: `apps/web/src/features/editor/utils/plugins.ts`, `prepared-document.ts` |
+| Structural provider alongside Shiki                 | Platform: `apps/web/src/features/editor/state/plugins.ts`, `prepared-document.ts` |
 | Browser benchmark                                   | Platform: `scripts/agent/scenarios/editor-syntax-benchmark.ts`                    |
 
 Editor source lives in `packages/singapore/` in this repository. Make shared parser and query changes there, then verify their integration in Platform.

@@ -3,13 +3,13 @@ import { startPageSubscription } from '@/lib/state/page-subscription'
 import type { MachineEvent } from '@workspace/contracts'
 import type { WideEventScope } from '@workspace/observability/scope'
 import { subscribeMachineEvents } from '@/lib/environments/machine-client'
-import { log } from '@/lib/client-logging'
+import { log } from '@/lib/client-logging/client-logging'
 import {
   isBlockedStreamError,
   STREAM_RECONNECT_DELAYS_MS,
 } from '@/lib/chat-session/utils/stream-reconnect'
 import { createEnvironmentRecovery } from '@/state/environment-recovery'
-import { createWideEventScope } from '@/lib/wide-event-scope'
+import { createWideEventScope } from '@/lib/client-logging/wide-event-scope'
 
 // A restart drops the stream for seconds, so that series warns once and logs its count on reconnect.
 // A series that outlasts the reconnect ladder, or a failure no retry fixes, is an error.

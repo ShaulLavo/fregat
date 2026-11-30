@@ -1,4 +1,7 @@
-import { chatMessageMenu, type ChatMessageMenuContext } from '@/features/chat/utils/message-menu'
+import {
+  chatMessageMenu,
+  type ChatMessageMenuContext,
+} from '@/features/chat/utils/timeline/message-menu'
 import { expect, test } from '../../../../../test/fixtures'
 
 test('a user message offers Copy without the markdown twin', () => {

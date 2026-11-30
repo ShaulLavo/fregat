@@ -6,8 +6,8 @@ import { createMarkdownSession } from '@workspace/markdown/utils/session'
 import type { ReactNode } from 'react'
 
 import { TestEditorStateProvider as EditorStateProvider } from '../../../../../test/factories/editor-state-provider'
-import { ChatAttachmentThumbnails } from '@/features/chat/components/chat-attachment-thumbnails'
-import { MessageBubble } from '@/features/chat/components/message-bubble'
+import { ChatAttachmentThumbnails } from '@/features/chat/components/attachments/chat-attachment-thumbnails'
+import { MessageBubble } from '@/features/chat/components/timeline/message-bubble'
 import {
   ChatTimelineActionsContext,
   type ChatTimelineActions,
@@ -15,7 +15,7 @@ import {
 import { createTestApplicationRuntime } from '../../../../../test/factories/application-runtime'
 import { chatMessage } from '../../../../../test/factories/chat'
 import { expect, test } from '../../../../../test/fixtures'
-import { activeServerOrigin, setActiveServerOrigin } from '@/lib/client'
+import { activeServerOrigin, setActiveServerOrigin } from '@/lib/environments/client'
 import { createTestQueryClient } from '../../../../../test/providers'
 import { renderWithProviders } from '../../../../../test/render'
 

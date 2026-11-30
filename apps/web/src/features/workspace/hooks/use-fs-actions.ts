@@ -6,14 +6,13 @@ import { isConnectivityError } from '@workspace/client-core/transport/connectivi
 import { DEFAULT_ACKNOWLEDGEMENT_TIMEOUT_MS } from '@workspace/client-core/optimistic/run'
 
 import { useEditorCommands } from '@/features/editor/hooks/use-editor-commands'
-import { useWorkspaceMutationAllowed } from '@/features/editor/hooks/use-workspace-mutation-allowed'
-import { useOptionalWorkspaceEditService } from '@/features/editor/providers/workspace-edit-context'
-import { useEditorDocumentStoreApi } from '@/features/editor/state/document-state'
-import type {
-  FileOperationLeg,
-  WorkspaceMutationReporter,
-} from '@/features/editor/state/workspace-edit-service'
-import { useEditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
+import {
+  useMutationAdmission,
+  useWorkspaceFileMutations,
+} from '@/lib/workspace-edits/providers/file-mutations'
+import { useEditorDocumentStoreApi } from '@/features/editor/state/document/document-state'
+import type { FileOperationLeg, WorkspaceMutationReporter } from '@/lib/workspace-edits/utils/types'
+import { useEditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import {
   fileOperationDocuments,
   runFileOperation,
@@ -33,21 +32,21 @@ import {
 } from '@/features/workspace/utils/file-operation-labels'
 import { workspaceMutationKeys } from '@/features/workspace/utils/mutation-keys'
 import { expandTreeDirectory } from '@/features/workspace/utils/tree-pane-state'
-import { clientErrorMessage, toClientError } from '@/lib/client-error-taxonomy'
+import { clientErrorMessage, toClientError } from '@/lib/errors/client-error-taxonomy'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
 import { useUnavailableEnvironment } from '@/lib/environments/hooks/use-unavailable-environment'
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
-import type { Client } from '@/lib/client'
-import { deletePath, fetchTree, statPath } from '@/lib/file-server'
-import { isDirectoryEntry } from '@/lib/file-system-types'
+import type { Client } from '@/lib/environments/client'
+import { deletePath, fetchTree, statPath } from '@/lib/files/file-server'
+import { isDirectoryEntry } from '@/lib/files/file-system-types'
 import {
   canonicalTreePath,
   parentFilesystemPath,
   pathLeaf,
   toTreePath,
-} from '@/lib/path-formatters'
-import { fileSystemKeys } from '@/lib/query-keys'
-import type { TreeModel, TreePathMove } from '@/lib/tree-model'
+} from '@/lib/documents/utils/path-formatters'
+import { fileSystemKeys } from '@/lib/requests/query-keys'
+import type { TreeModel, TreePathMove } from '@/lib/files/tree-model'
 
 export type DeleteTarget = {
   readonly isDirectory: boolean
@@ -93,8 +92,8 @@ export function useFsActions({
 }) {
   const queryClient = useQueryClient()
   const unavailable = useUnavailableEnvironment()
-  const workspaceMutationAllowed = useWorkspaceMutationAllowed()
-  const workspaceEdits = useOptionalWorkspaceEditService()
+  const workspaceEdits = useWorkspaceFileMutations()
+  const workspaceMutationAllowed = useMutationAdmission(workspaceEdits)
   const treeKey = fileSystemKeys.tree(rootPath)
   const treeHash = hashKey(treeKey)
   // Query observers retain their last result when removeQueries removes their query.

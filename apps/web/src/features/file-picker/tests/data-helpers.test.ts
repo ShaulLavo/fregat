@@ -1,4 +1,4 @@
-import { getClient } from '@/lib/client'
+import { getClient } from '@/lib/environments/client'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import {
   createPickerFolder,
@@ -6,7 +6,7 @@ import {
   pickerFolderPath,
   visiblePickerEntries,
 } from '@/features/file-picker/utils/data-helpers'
-import type { FsEntry } from '@/lib/file-system-types'
+import type { FsEntry } from '@/lib/files/file-system-types'
 
 import { expect, test } from '../../../../test/fixtures'
 

@@ -1,6 +1,6 @@
 import type { EnvironmentId } from '@workspace/contracts'
 import type { ScopedStorage } from '@/lib/environments/state/scoped-storage'
-import type { WorkspaceCacheWriteResult } from '@/lib/workspace-cache-storage'
+import type { WorkspaceCacheWriteResult } from '@/lib/environments/state/workspace-cache-storage'
 
 export function createEnvironmentRecordPersistence<T>({
   read,

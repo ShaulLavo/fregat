@@ -1,4 +1,4 @@
-import { createResourceQueryClient } from '@/lib/resources/state/query-client'
+import { createResourceQueryClient } from '@/lib/requests/resources/state/query-client'
 import { createMemoryHistory } from '@tanstack/react-router'
 import { environmentIdSchema, sessionIdSchema } from '@workspace/contracts'
 import { encodePath, encodeSegment } from '@workspace/client-core/address/path-token'

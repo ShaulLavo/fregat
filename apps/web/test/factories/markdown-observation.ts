@@ -1,4 +1,4 @@
-import { createClientInvariantError } from '@/lib/structured-errors'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
 import type { Observation } from '../../../../packages/markdown/test/qualification'
 
 /** Excludes declared copy chrome, while preserving all message whitespace and content. */

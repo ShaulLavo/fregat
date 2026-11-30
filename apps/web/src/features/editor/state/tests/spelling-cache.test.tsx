@@ -1,6 +1,6 @@
 import { QueryClient } from '@tanstack/react-query'
 
-import { spellingSuggestionsQueryOptions } from '@/features/editor/utils/spelling-query'
+import { spellingSuggestionsQueryOptions } from '@/features/editor/utils/language/spelling-query'
 import { createTestEditorRuntime } from '../../../../../test/factories/editor-runtime'
 import { expect, test } from '../../../../../test/fixtures'
 

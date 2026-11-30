@@ -1,6 +1,6 @@
 import type { EnvironmentId } from '@workspace/contracts'
-import type { ChatInputAttachment } from '../utils/attachment-draft'
-import { createClientInvariantError } from '@/lib/structured-errors'
+import type { ChatInputAttachment } from '../utils/composer/attachment-draft'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
 import {
   chatInputAttachmentsPreparing,
   useChatInputDraftStore,
@@ -12,14 +12,14 @@ import {
   type PromptStashEntry,
 } from './prompt-stash-store'
 import { cloneStashAttachments, releaseStashAttachments } from './stash-attachments'
-import { composedMessageEmpty, stashMessage } from '../utils/stash-message'
+import { composedMessageEmpty, stashMessage } from '../utils/drafts/stash-message'
 import { useFollowUpStore } from './follow-up-store'
 import {
   addReviewComment,
   inDestination,
   removeReviewComments,
   useReviewDraftStore,
-} from '@/lib/review-draft/state/store'
+} from '@/lib/chat-session/review-draft/state/store'
 
 export async function transferStash(
   target: ChatInputDraftTarget,

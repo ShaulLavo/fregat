@@ -3,7 +3,7 @@ import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import type { ChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
-import { StageEmptyState } from '@/features/chat-mode/components/stage-empty-state'
+import { StageEmptyState } from '@/features/chat-mode/components/stage/stage-empty-state'
 import {
   ChatModeSessionContext,
   type ChatModeSession,

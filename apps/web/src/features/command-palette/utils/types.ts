@@ -1,6 +1,6 @@
 import type { TabContent } from '@/lib/documents/utils/types'
-import type { Theme } from '@/features/settings/providers/theme-context'
-import type { TreeEntry } from '@/lib/file-system-types'
+import type { Theme } from '@/features/settings/state/theme-context'
+import type { TreeEntry } from '@/lib/files/file-system-types'
 import type { PlatformCommandId } from '@/keymap/types'
 
 type CommandPaletteSelection = {

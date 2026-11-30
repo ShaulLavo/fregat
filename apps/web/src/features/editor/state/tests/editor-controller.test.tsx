@@ -1,7 +1,7 @@
 import { useEditor } from '@singapore-editor/react'
 
 import { createEditorUiStore } from '@/features/editor/state/ui-state'
-import { createEditorLanguageServerStatusSource } from '@/features/editor/state/language-server-status-source'
+import { createEditorLanguageServerStatusSource } from '@/features/editor/state/language/language-server-status-source'
 import { tabId } from '@/lib/documents/utils/identity'
 import { expect, test } from '../../../../../test/fixtures'
 import { renderHookWithProviders } from '../../../../../test/render'

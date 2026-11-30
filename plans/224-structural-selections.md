@@ -41,7 +41,7 @@ read-only for this wave.
 and their identities. [packages/editor/src/editor/selectionRanges.ts](/work/projects/Editor/packages/editor/src/editor/selectionRanges.ts) builds
 expand/shrink ladders from range providers and preserves reversed selections.
 [packages/editor/src/editor/commandCatalog.ts](/work/projects/Editor/packages/editor/src/editor/commandCatalog.ts) exposes next-occurrence selection.
-Fregat has [document-symbols.ts](../apps/web/src/lib/document-symbols.ts) and hosted
+Fregat has [document-symbols.ts](../apps/web/src/lib/editor-documents/document-symbols.ts) and hosted
 commands; these foundations do not supply previous occurrences or sibling AST navigation.
 
 ## Design

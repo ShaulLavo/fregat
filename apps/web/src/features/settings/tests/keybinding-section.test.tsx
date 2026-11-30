@@ -1,4 +1,4 @@
-import { getClient } from '@/lib/client'
+import { getClient } from '@/lib/environments/client'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach } from 'vitest'
@@ -6,7 +6,7 @@ import { afterEach, beforeEach } from 'vitest'
 import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
 import { saveSettings } from '@/features/settings/utils/api'
 
-import { KeybindingSection } from '../components/keybinding-section'
+import { KeybindingSection } from '../components/keybindings/keybinding-section'
 import { expect, test } from '../../../../test/fixtures'
 import { renderWithProviders } from '../../../../test/render'
 

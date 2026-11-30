@@ -1,7 +1,7 @@
-import { invalidateCheckout } from '@/lib/invalidate-checkout'
+import { invalidateCheckout } from '@/lib/comparisons/invalidate-checkout'
 import type { useQueryClient } from '@tanstack/react-query'
 
-import { fileSystemKeys, gitKeys } from '@/lib/query-keys'
+import { fileSystemKeys, gitKeys } from '@/lib/requests/query-keys'
 
 export function invalidateWorkspace(
   queryClient: ReturnType<typeof useQueryClient>,

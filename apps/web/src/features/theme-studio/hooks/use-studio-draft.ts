@@ -1,6 +1,6 @@
 import { useBundles } from '@/lib/appearance/hooks/use-bundles'
 import { useSettingValue } from '@/hooks/use-setting-value'
-import { useStudioStore } from '@/lib/theme-studio/state/studio-store'
+import { useStudioStore } from '@/lib/appearance/theme-studio/state/studio-store'
 import { DEFAULT_THEME_ID, draftsEqual, savedDraft } from '@/features/theme-studio/utils/draft'
 
 /** The draft on screen, the saved theme it started from, and whether they differ. */

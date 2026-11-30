@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { addLifecycleFlush } from '@/lib/lifecycle-flush'
+import { addLifecycleFlush } from '@/lib/lifecycle/flush'
 import { captureLogsView, savedLogsView } from '@/features/logs/state/view-reload'
 
 export function useLogsViewReload(

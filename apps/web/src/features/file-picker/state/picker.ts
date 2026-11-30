@@ -3,7 +3,7 @@ import {
   type FsEntry,
   type PickedFsEntry,
   type ServerInfo,
-} from '@/lib/file-system-types'
+} from '@/lib/files/file-system-types'
 import { useDebouncedValue } from '@tanstack/react-pacer/debouncer'
 import { useState } from 'react'
 

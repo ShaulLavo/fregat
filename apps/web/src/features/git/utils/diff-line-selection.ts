@@ -1,5 +1,5 @@
 import type { DiffFile, DiffRenderRow } from '@singapore-editor/diff'
-import { markdownFence } from '@/lib/markdown-fence'
+import { markdownFence } from '@/lib/content/markdown-fence'
 
 type DiffLineRange = { readonly start: number; readonly end: number }
 

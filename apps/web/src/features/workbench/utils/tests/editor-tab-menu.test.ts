@@ -1,13 +1,13 @@
 import { filesystemPath, tabId } from '@/lib/documents/utils/identity'
 import { testTabContent } from '../../../../../test/factories/document-targets'
 import type { EditorTabCloseTarget } from '@/features/workspace/utils/tab-close-targets'
-import type { EditorTabModel } from '@/features/workspace/utils/tab-types'
+import type { EditorTabModel } from '@/lib/workbench-layout/tab-types'
 import type { MenuActionItem } from '@/keymap/menus/utils/model'
 import {
   editorTabMenu,
   type EditorTabMenuContext,
 } from '@/features/workbench/utils/editor-tab-menu'
-import { iconForEntry } from '@/lib/file-icons'
+import { iconForEntry } from '@/lib/files/file-icons'
 import { expect, test } from '../../../../../test/fixtures'
 
 test('the tab menu offers the close family, then the copy pair', () => {

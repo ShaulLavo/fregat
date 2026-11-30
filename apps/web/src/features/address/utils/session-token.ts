@@ -1,4 +1,4 @@
-import type { ChatSelection } from '@/lib/chat-selection'
+import type { ChatSelection } from '@/lib/chat-session/chat-selection'
 import type { EnvironmentId, ProjectId, SessionId } from '@workspace/contracts'
 import {
   chatReferenceForToken,

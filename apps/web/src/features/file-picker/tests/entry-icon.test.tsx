@@ -1,6 +1,6 @@
 import { render } from '@testing-library/react'
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import type { FsEntry } from '@/lib/file-system-types'
+import type { FsEntry } from '@/lib/files/file-system-types'
 import { EntryIcon } from '@/features/file-picker/components/entry-icon'
 import { expect, test } from '../../../../test/fixtures'
 

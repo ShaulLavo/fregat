@@ -15,7 +15,7 @@ import {
 } from '@/keymap/types'
 import { createRailHarness } from '../../../test/factories/rail-harness'
 import { createWorktreeLifecycleHarness } from '../../../test/factories/worktree-lifecycle'
-import { newWorktreeTarget } from '@/features/chat/utils/worktree-target'
+import { newWorktreeTarget } from '@/features/chat/utils/drafts/worktree-target'
 import { createDraftSessionSubmission } from '@workspace/client-core/chat/commands'
 import { createProjectRegistrationCommand } from '@workspace/client-core/chat/registration'
 import { expect, test } from '../../../test/fixtures'

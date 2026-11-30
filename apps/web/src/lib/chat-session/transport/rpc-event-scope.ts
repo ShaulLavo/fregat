@@ -1,6 +1,6 @@
 import type { RpcEvent } from '@workspace/client-core/transport/rpc-host'
 
-import { createWideEventScope } from '@/lib/wide-event-scope'
+import { createWideEventScope } from '@/lib/client-logging/wide-event-scope'
 
 export function createRpcEventScope(event: RpcEvent) {
   const scope = createWideEventScope({ ...event, browserAtStart: browserState() })

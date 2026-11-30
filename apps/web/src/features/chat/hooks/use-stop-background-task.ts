@@ -4,8 +4,8 @@ import type { ScopedSessionRef } from '@workspace/contracts'
 import { stopBackgroundTask } from '@/features/chat/transport/background-tasks'
 import { chatMutationKeys } from '@/features/chat/utils/mutation-keys'
 import { backgroundTaskKeys } from '@/features/chat/utils/query-keys'
-import { errorMessage } from '@/lib/error-message'
-import { toastError } from '@/lib/toast-error'
+import { errorMessage } from '@/lib/errors/error-message'
+import { toastError } from '@/lib/error-feedback/toast-error'
 
 export function useStopBackgroundTask(ref: ScopedSessionRef) {
   const queryClient = useQueryClient()

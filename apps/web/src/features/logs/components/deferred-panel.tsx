@@ -1,10 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
 import type { ComponentProps } from 'react'
 
-import { ModuleLoadError } from '@/components/module-load-error'
+import { ModuleLoadError } from '@/components/feedback/module-load-error'
 import type { LogsPanel } from '@/features/logs/components/panel'
 import { logsPanelQueryOptions } from '@/features/logs/utils/panel-query'
-import { resourceQueryClient } from '@/lib/resources/state/query-client'
+import { resourceQueryClient } from '@/lib/requests/resources/state/query-client'
 import { Spinner } from '@workspace/ui/components/spinner'
 
 export function DeferredLogsPanel(props: ComponentProps<typeof LogsPanel>) {

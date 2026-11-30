@@ -1,6 +1,6 @@
 import { isEditorTabDirty } from '@/features/workspace/utils/tab-dirty'
 import type { EditorTabCloseTarget } from '@/features/workspace/utils/tab-close-targets'
-import type { EditorTabModel } from '@/features/workspace/utils/tab-types'
+import type { EditorTabModel } from '@/lib/workbench-layout/tab-types'
 import type { DocumentKey } from '@/lib/documents/utils/types'
 
 export function editorTabCloseTargets(

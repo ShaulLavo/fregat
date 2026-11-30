@@ -1,6 +1,6 @@
 import { preparedLeaseFor } from '../../../../test/factories/prepared-document'
 import { registerTestWorkspaceAddress } from '../../../../test/factories/workspace-address'
-import { materializeFileSnapshotText, type FileSnapshot } from '@/lib/file-snapshot'
+import { materializeFileSnapshotText, type FileSnapshot } from '@/lib/files/file-snapshot'
 import { filesystemPath, settingsJsonDocument, tabId } from '@/lib/documents/utils/identity'
 import { documentTab } from '@/lib/documents/utils/tabs'
 import type { StandaloneDocumentRef } from '@/lib/documents/utils/types'
@@ -12,19 +12,19 @@ import { QueryClient } from '@tanstack/react-query'
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import { createEditorRuntime } from '@/features/editor/state/runtime'
+import { createWorkspaceEditorRuntime } from '@/state/workspace-editor-runtime'
 import { createEditorApplyActions } from '@/features/editor/state/apply-actions'
 import { createSnapshotComparisonFixture } from '../../../../test/factories/snapshot-comparison'
-import { snapshotComparisonQueryOptions } from '@/lib/snapshot-comparison-query'
+import { snapshotComparisonQueryOptions } from '@/lib/comparisons/snapshot-comparison-query'
 import { snapshotDocument } from '@/lib/documents/utils/comparisons'
 import { allEditorTabs } from '@/lib/documents/utils/groups'
-import { fetchDiff } from '@/lib/git-diff-query'
+import { fetchDiff } from '@/lib/comparisons/git-diff-query'
 import { readWorkspaceCache } from '@/features/workspace/state/cache'
-import { openEditorContentInWorkbenchPanels } from '@/features/workbench/utils/panels'
-import { getClient, setClient } from '@/lib/client'
+import { openEditorContentInWorkbenchPanels } from '@/lib/workbench-layout/panels'
+import { getClient, setClient } from '@/lib/environments/client'
 import { registerEnvironmentQueryClient } from '@/lib/environments/state/query-clients'
-import { fetchFile } from '@/lib/file-server'
-import { fileSystemKeys } from '@/lib/query-keys'
+import { fetchFile } from '@/lib/files/file-server'
+import { fileSystemKeys } from '@/lib/requests/query-keys'
 import { createInProcessClient } from '../../../../test/client'
 import { createDeferredFileWriteClient } from '../../../../test/factories/deferred-file-write-client'
 import { expect, test } from '../../../../test/fixtures'
@@ -65,7 +65,7 @@ test.for([
     await writeFile(join(server.root, preparationPath), 'const answer = 42\n')
     const queryClient = new QueryClient()
     registerEnvironmentQueryClient(queryClient, 'http://localhost:7077', client)
-    const runtime = createEditorRuntime({
+    const runtime = createWorkspaceEditorRuntime({
       storage: testScopedStorage,
       preparation,
       queryClient,
@@ -120,13 +120,13 @@ test('retains dirty buffers, editor views, and undo history through A/B/A at the
   registerEnvironmentQueryClient(queriesA, 'http://localhost:7077', client)
   registerEnvironmentQueryClient(queriesB, 'http://localhost:7078', client)
   const workspaceCache = readWorkspaceCache(testScopedStorage)
-  const a = createEditorRuntime({
+  const a = createWorkspaceEditorRuntime({
     storage: testScopedStorage,
     preparation,
     queryClient: queriesA,
     workspaceCache,
   })
-  const b = createEditorRuntime({
+  const b = createWorkspaceEditorRuntime({
     storage: testScopedStorage,
     preparation,
     queryClient: queriesB,
@@ -183,7 +183,7 @@ test('document removal disposes its analysis and preserves externally held text 
   const file = await fetchFile(path, new AbortController().signal, client)
   const queryClient = new QueryClient()
   registerEnvironmentQueryClient(queryClient, 'http://localhost:7077', client)
-  const runtime = createEditorRuntime({
+  const runtime = createWorkspaceEditorRuntime({
     storage: testScopedStorage,
     preparation,
     queryClient,
@@ -217,7 +217,7 @@ test('final disposal releases shared prepared interests before analysis and pres
   const file = await fetchFile(path, new AbortController().signal, client)
   const queryClient = new QueryClient()
   registerEnvironmentQueryClient(queryClient, 'http://localhost:7077', client)
-  const runtime = createEditorRuntime({
+  const runtime = createWorkspaceEditorRuntime({
     storage: testScopedStorage,
     preparation,
     queryClient,
@@ -296,7 +296,7 @@ test('blocks saving the same file during recovery and restores saving without re
   const file = await fetchFile(filesystemPath(path), new AbortController().signal, client)
   const queryClient = new QueryClient()
   registerEnvironmentQueryClient(queryClient, 'http://localhost:7077', client)
-  const runtime = createEditorRuntime({
+  const runtime = createWorkspaceEditorRuntime({
     storage: testScopedStorage,
     preparation,
     queryClient,
@@ -350,13 +350,13 @@ test('finishes every A save and cache update on A after its first write is delay
   registerEnvironmentQueryClient(queriesA, 'http://localhost:7077', deferredA.client)
   registerEnvironmentQueryClient(queriesB, 'http://localhost:7078', deferredB.client)
   const workspaceCache = readWorkspaceCache(testScopedStorage)
-  const a = createEditorRuntime({
+  const a = createWorkspaceEditorRuntime({
     storage: testScopedStorage,
     preparation,
     queryClient: queriesA,
     workspaceCache,
   })
-  const b = createEditorRuntime({
+  const b = createWorkspaceEditorRuntime({
     storage: testScopedStorage,
     preparation,
     queryClient: queriesB,
@@ -440,7 +440,7 @@ test('a trimmed snapshot stays released through unrelated query and workspace pu
   const f = await createSnapshotComparisonFixture(server.root, client)
   const queries = new QueryClient()
   registerEnvironmentQueryClient(queries, 'http://localhost:7077', client)
-  const runtime = createEditorRuntime({
+  const runtime = createWorkspaceEditorRuntime({
     storage: testScopedStorage,
     preparation,
     queryClient: queries,
@@ -504,7 +504,7 @@ test('normal four-project navigation retains three snapshot interests and explic
   const f = await createSnapshotComparisonFixture(server.root, client)
   const queries = new QueryClient()
   registerEnvironmentQueryClient(queries, 'http://localhost:7077', client)
-  const runtime = createEditorRuntime({
+  const runtime = createWorkspaceEditorRuntime({
     storage: testScopedStorage,
     preparation,
     queryClient: queries,

@@ -2,8 +2,8 @@ import { Button } from '@workspace/ui/components/button'
 
 import { useSettingValue } from '@/hooks/use-setting-value'
 import { useBundles } from '@/lib/appearance/hooks/use-bundles'
-import { libraryImageUrl } from '@/lib/wallpapers/state/queries'
-import { visibleWallpaper } from '@/lib/wallpapers/utils/selection'
+import { libraryImageUrl } from '@/lib/appearance/wallpapers/state/queries'
+import { visibleWallpaper } from '@/lib/appearance/wallpapers/utils/selection'
 import { useCommandBus } from '@/keymap/hooks/use-command-bus'
 
 /**

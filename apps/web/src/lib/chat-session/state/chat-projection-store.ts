@@ -12,7 +12,7 @@ import type {
   OrchestrationSessionStreamItem,
 } from '@workspace/contracts'
 import { Throttler } from '@tanstack/react-pacer/throttler'
-import { clientLogEnabled } from '@/lib/client-logging'
+import { clientLogEnabled } from '@/lib/client-logging/client-logging'
 import { create } from 'zustand'
 
 import {

@@ -1,7 +1,7 @@
-import type { Client } from '@/lib/client'
+import type { Client } from '@/lib/environments/client'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
-import { fetchFile, writeFileContent } from '@/lib/file-server'
-import { connectLanguageServerSocket } from '@/lib/server-sockets'
+import { fetchFile, writeFileContent } from '@/lib/files/file-server'
+import { connectLanguageServerSocket } from '@/lib/environments/server-sockets'
 
 export function checkTransportOwnership(path: FilesystemPath, signal: AbortSignal, client: Client) {
   // @ts-expect-error Reads require their captured owner.

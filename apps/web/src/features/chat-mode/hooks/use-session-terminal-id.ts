@@ -1,5 +1,5 @@
 import { useChatModeSession } from '@/features/chat-mode/providers/session-context'
-import { readTerminalNamespace } from '@/lib/terminal-namespace'
+import { readTerminalNamespace } from '@/lib/platform/terminal-namespace'
 
 /** The shell every session shares while none is on the stage. */
 const COMPOSER_TERMINAL_ID = 'chat-terminal'

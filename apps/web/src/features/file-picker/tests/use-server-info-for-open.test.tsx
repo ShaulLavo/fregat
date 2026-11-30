@@ -5,7 +5,7 @@ import type { ReactNode } from 'react'
 
 import { expect, test } from '../../../../test/fixtures'
 import { useServerInfoForOpen } from '@/features/file-picker/hooks/use-server-info-for-open'
-import { filePickerKeys } from '@/lib/query-keys'
+import { filePickerKeys } from '@/lib/requests/query-keys'
 
 test('refreshes the existing server-info query', async ({ client: _client }) => {
   const queryClient = createTestQueryClient()

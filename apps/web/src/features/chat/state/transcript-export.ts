@@ -2,19 +2,19 @@ import { queryOptions } from '@tanstack/react-query'
 import type { ScopedSessionRef } from '@workspace/contracts'
 
 import { fetchOrchestrationSessionTranscriptHttp } from '@/lib/chat-session/transport/orchestration-http-snapshots'
-import { downloadTextFile } from '@/features/chat/utils/download-text-file'
+import { downloadTextFile } from '@/features/chat/utils/composer/download-text-file'
 import { sessionTranscriptKeys } from '@/features/chat/utils/query-keys'
 import {
   transcriptFilename,
   transcriptJson,
   transcriptMarkdown,
   type TranscriptFormat,
-} from '@/features/chat/utils/transcript-export'
-import { copyTextToClipboard } from '@/lib/clipboard'
+} from '@/features/chat/utils/timeline/transcript-export'
+import { copyTextToClipboard } from '@/lib/platform/clipboard'
 import { confirmedEnvironmentOrigin } from '@/lib/environments/state/domain'
 import { clientForQueryClient, queryClientFor } from '@/lib/environments/state/query-clients'
-import { errorMessage } from '@/lib/error-message'
-import { toastError } from '@/lib/toast-error'
+import { errorMessage } from '@/lib/errors/error-message'
+import { toastError } from '@/lib/error-feedback/toast-error'
 
 const MIME_TYPES: Record<TranscriptFormat, string> = {
   json: 'application/json',

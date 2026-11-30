@@ -7,8 +7,8 @@ import { ListRow } from '@workspace/ui/patterns/list-row'
 import { useListbox } from '@workspace/ui/patterns/use-listbox'
 import type { RecoverableDraftsProps } from '@/components/session-slots'
 import { useNavigation } from '@/hooks/use-navigation'
-import { errorMessage } from '@/lib/error-message'
-import { createClientInvariantError } from '@/lib/structured-errors'
+import { errorMessage } from '@/lib/errors/error-message'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
 import { useSessionSelectionStore } from '@/features/chat-mode/state/session-selection-store'
 import {
   useChatInputDraftStore,
@@ -17,10 +17,10 @@ import {
 import {
   recoverableDraftRows,
   type RecoverableDraftRow,
-} from '@/features/chat/utils/recoverable-drafts'
+} from '@/features/chat/utils/drafts/recoverable-drafts'
 import { releaseUnusedDraftAttachments } from '@/features/chat/state/stash-transfer'
 import { chatMutationKeys } from '@/features/chat/utils/mutation-keys'
-import { toastError } from '@/lib/toast-error'
+import { toastError } from '@/lib/error-feedback/toast-error'
 
 export function ChatDraftRail({
   projects,

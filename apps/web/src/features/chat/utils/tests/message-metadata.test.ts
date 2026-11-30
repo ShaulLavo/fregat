@@ -3,11 +3,11 @@ import * as v from 'valibot'
 
 import { expect, test } from '../../../../../test/fixtures'
 import { chatMessage, sessionShell } from '../../../../../test/factories/chat'
-import { chatActiveResponseTurnIds } from '@/features/chat/utils/active-response'
+import { chatActiveResponseTurnIds } from '@/features/chat/utils/timeline/active-response'
 import {
   chatMessageTimelineMetadata,
   resolveAssistantMessageChromeState,
-} from '@/features/chat/utils/message-metadata'
+} from '@/features/chat/utils/timeline/message-metadata'
 
 test('withholds earlier provider turn metadata while the same response continues', () => {
   const latestTurn = v.parse(orchestrationLatestTurnSchema, sessionShell().latestTurn)

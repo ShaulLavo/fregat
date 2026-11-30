@@ -1,5 +1,5 @@
 import { onTestFinished } from 'vitest'
-import { createClientInvariantError } from '@/lib/structured-errors'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
 import { holdRetentionAcceptanceWorkerReply } from './retention-acceptance-worker-reply'
 
 type Request = ReturnType<ReturnType<typeof holdRetentionAcceptanceWorkerReply>['requests']>[number]

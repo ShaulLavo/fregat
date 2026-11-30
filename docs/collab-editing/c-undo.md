@@ -202,7 +202,7 @@ Fregat stores history in IndexedDB and restores it when the newly opened documen
 Evidence:
 
 - `packages/singapore/docs/editing/e018-persisted-undo.md:6–20`.
-- `apps/web/src/features/editor/state/history-persistence.ts:88–95,126–136`.
+- `apps/web/src/features/editor/state/history/history-persistence.ts:88–95,126–136`.
 
 **Collaboration consequence, inferred:** equal text is insufficient. Two collaborative documents can contain the same string with completely different character/operation IDs. Restoring ID-space history requires the matching document identity and retained identity universe.
 

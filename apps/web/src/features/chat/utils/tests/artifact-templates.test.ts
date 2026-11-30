@@ -5,7 +5,7 @@ import {
   splitArtifactTemplateMarkdown,
   type ArtifactTemplate,
 } from '@/features/chat/utils/artifact-templates'
-import { appendOnce } from '@/features/chat/utils/append-once'
+import { appendOnce } from '@/features/chat/utils/timeline/append-once'
 import { expect, test } from '../../../../../test/fixtures'
 
 const TEMPLATE: ArtifactTemplate = {

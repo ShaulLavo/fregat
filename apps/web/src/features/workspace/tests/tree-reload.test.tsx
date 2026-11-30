@@ -2,8 +2,8 @@ import { QueryClient } from '@tanstack/react-query'
 import { expect, test } from '../../../../test/fixtures'
 import { testScopedStorage } from '../../../../test/factories/scoped-storage'
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import { treeModelWithDirectoryLoads } from '@/lib/tree-model'
-import { fileSystemKeys } from '@/lib/query-keys'
+import { treeModelWithDirectoryLoads } from '@/lib/files/tree-model'
+import { fileSystemKeys } from '@/lib/requests/query-keys'
 import {
   captureTree,
   confirmTreeRoot,

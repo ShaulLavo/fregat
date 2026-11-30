@@ -287,7 +287,7 @@ Unsupported syntax may return documented plain text. Operational failures must r
 - [x] Add the package using existing linked-package symlink/override/CI provisioning conventions. Verify built exports from a clean CI clone.
   - Root workspaces, `knip.json`, `.changeset/config.json`; `bun run build:workspaces` builds it and the web bundle gate imports its dist.
 - [x] Create one shared application resource owner. Platform supplies themes, language census, and product enablement.
-  - `apps/web/src/lib/highlighting/state/service.ts`.
+  - `apps/web/src/lib/content/highlighting/state/service.ts`.
 - [x] Replace provider/worker ownership and the custom engine-switch plugin in `features/editor/state/syntax-highlighting.ts` and `utils/plugins.ts`. Preserve settings, diffs, prepared opens, and supported inspection/idle hooks.
 - [x] Replace `lib/code-theme/state/preview.ts` with a resource query calling the service, keyed by exact theme revision. Retain visibility-triggered work and held-result behavior.
   - Keyed by theme id: registrations are immutable for a build (`staleTime: 'static'`), and the service's `themeRevision` separates content inside the worker.

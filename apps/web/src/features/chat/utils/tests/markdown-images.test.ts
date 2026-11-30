@@ -4,7 +4,7 @@ import path from 'node:path'
 import { directInProcessFetcher } from '../../../../../test/client'
 import { wallpaperPng } from '../../../../../test/factories/wallpaper'
 import { expect, test } from '../../../../../test/fixtures'
-import { markdownImageSource } from '../markdown-images'
+import { markdownImageSource } from '../markdown/markdown-images'
 
 test('managed chat image URLs serve exact worktree bytes while the base image stays distinct', async ({
   server,

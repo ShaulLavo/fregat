@@ -4,7 +4,7 @@ import type { useListbox } from '@workspace/ui/patterns/use-listbox'
 import { cn } from '@workspace/ui/lib/utils'
 import type { MouseEvent } from 'react'
 
-import type { FsEntry } from '@/lib/file-system-types'
+import type { FsEntry } from '@/lib/files/file-system-types'
 import { ChoiceMark } from '@/features/file-picker/components/choice-mark'
 import { EntryIcon } from '@/features/file-picker/components/entry-icon'
 import { displayPath } from '@/features/file-picker/utils/model'

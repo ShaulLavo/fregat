@@ -1,5 +1,5 @@
 import { writeSettings, writeSettingsText } from '@workspace/client-core/settings/write'
-import { clientLogContext } from '@/lib/environments/state/log-context'
+import { clientLogContext } from '@/lib/environments/log-context'
 import {
   errorNumberField,
   errorStringField,
@@ -9,9 +9,9 @@ import {
   type SettingsRawWriteResult,
 } from '@workspace/contracts'
 
-import type { Client } from '@/lib/client'
-import { observeClientOperation } from '@/lib/client-logging'
-import { createRpcError } from '@/lib/structured-errors'
+import type { Client } from '@/lib/environments/client'
+import { observeClientOperation } from '@/lib/client-logging/client-logging'
+import { createRpcError } from '@/lib/errors/structured-errors'
 
 export async function saveSettings(
   request: SettingsMutationRequest,

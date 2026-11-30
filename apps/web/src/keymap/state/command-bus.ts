@@ -1,10 +1,10 @@
 import {
   toClientError as defaultToClientError,
   type ClientError,
-} from '@/lib/client-error-taxonomy'
-import { reportError as defaultReportError } from '@/lib/client-error-feedback'
+} from '@/lib/errors/client-error-taxonomy'
+import { reportError as defaultReportError } from '@/lib/error-feedback/client-error-feedback'
 import { createCommandEvent } from '@/keymap/state/command-event'
-import { createWideEventScope } from '@/lib/wide-event-scope'
+import { createWideEventScope } from '@/lib/client-logging/wide-event-scope'
 import type {
   CommandExecution,
   CommandTargetKind,

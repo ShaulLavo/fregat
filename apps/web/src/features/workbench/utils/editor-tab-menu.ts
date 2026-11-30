@@ -6,7 +6,7 @@ import {
   type EditorTabCloseTarget,
   type EditorTabCloseTargetKind,
 } from '@/features/workspace/utils/tab-close-targets'
-import type { EditorTabModel } from '@/features/workspace/utils/tab-types'
+import type { EditorTabModel } from '@/lib/workbench-layout/tab-types'
 import type { FilesystemPath, TabId } from '@/lib/documents/utils/types'
 import type { GroupEdge } from '@/lib/documents/utils/group-types'
 import { actionItem, section, type Menu } from '@/keymap/menus/utils/model'

@@ -1,9 +1,9 @@
 import { fileDocument, fileResource, filesystemPath } from '@/lib/documents/utils/identity'
 import { documentTab, settingsTab } from '@/lib/documents/utils/tabs'
 import { snapshotDocument } from '@/lib/documents/utils/comparisons'
-import { gitKeys } from '@/lib/query-keys'
+import { gitKeys } from '@/lib/requests/query-keys'
 import { editorInputQueryKey } from '@/features/workbench/hooks/use-editor-input-pending'
-import { fileSystemKeys } from '@/lib/query-keys'
+import { fileSystemKeys } from '@/lib/requests/query-keys'
 import { gitFileDiff } from '../../../../test/factories/git-diff'
 import { expect, test } from '../../../../test/fixtures'
 

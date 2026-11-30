@@ -2,7 +2,7 @@ import path from 'node:path'
 import type { HtmlTagDescriptor, Plugin, ResolvedConfig, Rolldown } from 'vite'
 import { createScriptError } from '../../../scripts/structured-errors.ts'
 
-/** Each lazy shell's root module, by the kind the boot script picks (src/lib/shell/utils/kind.ts). */
+/** Each lazy shell's root module, by the kind the boot script picks (src/lib/platform/shell/utils/kind.ts). */
 export const SHELL_ENTRIES = {
   phone: 'src/app/phone-shell.tsx',
   workbench: 'src/app/workbench-shell.tsx',
@@ -15,10 +15,10 @@ export const PHONE_BOOT_SCREENS = [
 
 /** Overlays loaded on demand (`src/components/deferred-overlay.tsx`), grouped apart from the workbench. */
 export const PHONE_OVERLAYS = [
-  'src/features/chat-mode/components/session-dialogs.tsx',
-  'src/app/theme-studio-slot.tsx',
+  'src/features/chat-mode/components/lifecycle/session-dialogs.tsx',
+  'src/app/overlays/theme-studio.tsx',
   'src/features/environments/components/picker-dialog.tsx',
-  'src/features/chat/components/provider-sign-in-dialog.tsx',
+  'src/features/chat/components/providers/provider-sign-in-dialog.tsx',
 ] as const
 
 /**

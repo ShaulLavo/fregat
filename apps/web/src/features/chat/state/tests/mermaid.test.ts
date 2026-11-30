@@ -2,7 +2,7 @@ import { afterEach, vi } from 'vitest'
 import { QueryObserver } from '@tanstack/query-core'
 import { expect, test } from '../../../../../test/fixtures'
 import { loadedMermaid, mermaidQueryOptions, setMermaidLoader } from '@/features/chat/state/mermaid'
-import { resourceQueryClient } from '@/lib/resources/state/query-client'
+import { resourceQueryClient } from '@/lib/requests/resources/state/query-client'
 
 afterEach(() => setMermaidLoader(null))
 

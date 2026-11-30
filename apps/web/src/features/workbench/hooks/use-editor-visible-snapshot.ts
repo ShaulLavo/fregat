@@ -8,9 +8,9 @@ import type { ScopedStorage } from '@/lib/environments/state/scoped-storage'
 import {
   readEditorVisibleSnapshotCache,
   removeEditorVisibleSnapshotCacheForPath,
-} from '@/lib/editor-visible-snapshot-cache'
-import { addLifecycleFlush } from '@/lib/lifecycle-flush'
-import { log } from '@/lib/client-logging'
+} from '@/lib/editor-documents/editor-visible-snapshot-cache'
+import { addLifecycleFlush } from '@/lib/lifecycle/flush'
+import { log } from '@/lib/client-logging/client-logging'
 import { latestSnapshotAdmission } from '@/features/workbench/utils/snapshot-admission'
 import { snapshotWithheldReason } from '@/features/workbench/utils/snapshot-withheld-reason'
 

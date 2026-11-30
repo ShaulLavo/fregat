@@ -5,14 +5,14 @@ import path from 'node:path'
 
 import { fileDocumentKey, filesystemPath } from '@/lib/documents/utils/identity'
 import { settingsTab } from '@/lib/documents/utils/tabs'
-import { rememberDeskMode, takeDeskMode, useShellStore } from '@/lib/shell/state/store'
+import { rememberDeskMode, takeDeskMode, useShellStore } from '@/lib/platform/shell/state/store'
 import { phoneLevel } from '@/features/phone/utils/level'
 import { useSessionSelectionStore } from '@/features/chat-mode/state/session-selection-store'
 import { expect, test } from '../../../../test/fixtures'
 import { createChatNavigationFixture } from '../../../../test/factories/chat-navigation'
 import { DOMAIN_SESSION } from '../../../../test/factories/session-domain'
 import { editorTabContents, pressBack } from '../../../../test/address'
-import type { EditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
+import type { EditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 
 afterEach(() =>
   useShellStore.setState({ kind: 'workbench', phoneScreen: null, deskMode: null, phoneTab: null }),

@@ -1,6 +1,6 @@
 import { filesystemPath, tabId } from '@/lib/documents/utils/identity'
 import { testDocumentKey } from '../../../../test/factories/document-targets'
-import { retentionForProjects } from '@/features/editor/utils/document-retention'
+import { retentionForProjects } from '@/features/editor/utils/document/document-retention'
 import { expect, test } from '../../../../test/fixtures'
 
 function slice(rootPath: string, lastActiveAt: number, documentKeys: readonly string[]) {

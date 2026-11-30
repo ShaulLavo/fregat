@@ -4,18 +4,18 @@ import {
   chatAttachmentSchema,
   healthDescriptorSchema,
 } from '@workspace/contracts'
-import { attachmentTextOptions } from '@/features/chat/utils/attachment-file'
-import { serverEndpoint } from '@/lib/client'
+import { attachmentTextOptions } from '@/features/chat/utils/composer/attachment-file'
+import { serverEndpoint } from '@/lib/environments/client'
 import { directInProcessFetcher } from '../../../../test/client'
 import { documentTab } from '@/lib/documents/utils/tabs'
-import { fileSnapshotQueryOptions } from '@/lib/file-snapshot-query-cache'
+import { fileSnapshotQueryOptions } from '@/lib/files/file-snapshot-query-cache'
 import { QueryClient } from '@tanstack/react-query'
 import {
   previewViewMutationOptions,
   boundedPreviewPrefix,
   attachmentPreviewMutationOptions,
 } from '@/lib/file-preview/utils/source'
-import { runMutation } from '@/lib/mutations/run'
+import { runMutation } from '@/lib/requests/mutations/run'
 import {
   originForQueryClient,
   registerEnvironmentQueryClient,
@@ -26,7 +26,7 @@ import { createRequestGate } from '../../../../test/factories/request-gate'
 import { writeFile, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createEditorBufferSession, type TextReadSnapshot } from '@singapore-editor/core/document'
-import { fetchFile, statPath } from '@/lib/file-server'
+import { fetchFile, statPath } from '@/lib/files/file-server'
 import {
   filesystemPath,
   fileDocumentKey,

@@ -2,7 +2,7 @@ import { queryOptions } from '@tanstack/react-query'
 import type { ComponentType } from 'react'
 
 import type { SessionDiffScopeState } from '@/lib/chat-session/hooks/use-session-diff-scope'
-import type { SessionRailSession } from '@/features/chat-mode/components/session-rail'
+import type { SessionRailSession } from '@/features/chat-mode/components/rail/session-rail'
 import type { PhoneLevel } from '@/features/phone/utils/level'
 import { phoneQueryKeys } from '@/features/phone/utils/query-keys'
 

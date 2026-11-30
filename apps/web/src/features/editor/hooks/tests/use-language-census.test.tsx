@@ -1,3 +1,4 @@
+import { emptyWorkspaceState } from '@/features/workspace/state/cache'
 import { act, waitFor } from '@testing-library/react'
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -6,11 +7,11 @@ import {
   bindLanguageCensus,
   workspacePreloadLanguages,
   workspaceWarmLanguages,
-} from '@/features/editor/state/language-census'
-import { createEditorWorkspaceStore } from '@/features/editor/state/workspace-state'
-import { languageCensusQueryOptions } from '@/features/editor/utils/language-census-query'
+} from '@/features/editor/state/language/language-census'
+import { createEditorWorkspaceStore } from '@/lib/workbench-layout/workspace-store'
+import { languageCensusQueryOptions } from '@/features/editor/utils/language/language-census-query'
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import { openWorkspaceRootPath } from '@/lib/file-server'
+import { openWorkspaceRootPath } from '@/lib/files/file-server'
 import { expect, test } from '../../../../../test/fixtures'
 import { watchFilesystem } from '../../../../../test/factories/filesystem-events'
 import { createTestQueryClient } from '../../../../../test/providers'
@@ -21,7 +22,7 @@ test('the hook loads the census the preload getter reads for the bound root and 
   server,
 }) => {
   const queryClient = createTestQueryClient()
-  const workspaceStore = createEditorWorkspaceStore()
+  const workspaceStore = createEditorWorkspaceStore(emptyWorkspaceState())
   const first = languageCensusQueryOptions('one').queryKey
   const second = languageCensusQueryOptions('two').queryKey
   await mkdir(path.join(server.root, 'one'))

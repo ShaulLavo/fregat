@@ -4,25 +4,25 @@ import { createClientError } from '@workspace/client-core/errors'
 import { isSameOrInside } from '@workspace/utils/slash-paths'
 import { toast } from 'sonner'
 
-import { toClientError } from '@/lib/client-error-taxonomy'
-import { reportError } from '@/lib/client-error-feedback'
-import { log } from '@/lib/client-logging'
+import { toClientError } from '@/lib/errors/client-error-taxonomy'
+import { reportError } from '@/lib/error-feedback/client-error-feedback'
+import { log } from '@/lib/client-logging/client-logging'
 import { filePathsForTabs, filesystemResource } from '@/lib/documents/utils/capabilities'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
-import { moveFileSnapshotQueryData } from '@/lib/file-snapshot-query-cache'
-import { fetchWorkspaceEditHistory } from '@/lib/file-server'
-import { runMutation } from '@/lib/mutations/run'
-import { fileSystemKeys } from '@/lib/query-keys'
-import type { EditorDocumentStoreApi } from '@/features/editor/state/document-state'
+import { moveFileSnapshotQueryData } from '@/lib/files/file-snapshot-query-cache'
+import { fetchWorkspaceEditHistory } from '@/lib/files/file-server'
+import { runMutation } from '@/lib/requests/mutations/run'
+import { fileSystemKeys } from '@/lib/requests/query-keys'
+import type { EditorDocumentStoreApi } from '@/features/editor/state/document/document-state'
+import type { WorkspaceFileMutations } from '@/lib/workspace-edits/providers/file-mutations'
 import type {
   DocumentMove,
   FileOperationDocuments,
   FileOperationLeg,
-  WorkspaceEditService,
-} from '@/features/editor/state/workspace-edit-service'
-import type { EditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
+} from '@/lib/workspace-edits/utils/types'
+import type { EditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import { runTreeIntent } from '@/features/workspace/state/tree-intents'
 import { editorPathRenames } from '@/features/workspace/utils/editor-path-renames'
 import { invalidateTreeQueries } from '@/features/workspace/utils/invalidate-queries'
@@ -35,7 +35,7 @@ export type FileOperationRuntime = {
   readonly queryClient: QueryClient
   readonly rootPath: FilesystemPath
   readonly workspaceEdits: Pick<
-    WorkspaceEditService,
+    WorkspaceFileMutations,
     'applyFileOperation' | 'discoverRecovery' | 'reverseFileOperation'
   >
 }

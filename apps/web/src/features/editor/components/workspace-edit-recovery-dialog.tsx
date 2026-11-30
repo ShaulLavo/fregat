@@ -18,8 +18,8 @@ import { Spinner } from '@workspace/ui/components/spinner'
 import { useState } from 'react'
 
 import { useWorkspaceEditState } from '@/features/editor/hooks/use-workspace-edit-state'
-import { useWorkspaceEditService } from '@/features/editor/providers/workspace-edit-context'
-import { selectWorkspaceEditRecovery } from '@/features/editor/utils/workspace-edit-dialog-state'
+import { useWorkspaceEditService } from '@/features/editor/state/edit/workspace-edit-context'
+import { selectWorkspaceEditRecovery } from '@/features/editor/utils/document/workspace-edit-dialog-state'
 
 export function WorkspaceEditRecoveryDialog() {
   const service = useWorkspaceEditService()

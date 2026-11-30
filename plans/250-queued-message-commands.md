@@ -29,7 +29,7 @@ Sources: [thread_view.rs, queue handlers](https://github.com/zed-industries/zed/
 
 ## Existing Fregat behavior
 
-`apps/web/src/features/chat/hooks/use-session-composer.ts` already serializes composer
+`apps/web/src/features/chat/hooks/composer/use-session-composer.ts` already serializes composer
 mutations and exposes send-now and restore. `state/follow-up-store.ts` owns queues by scoped
 session; `state/send-follow-up.ts` retries the same submission receipt after a lost response.
 `components/queued-message-row.tsx` disables restore for uncertain delivery. The automatic

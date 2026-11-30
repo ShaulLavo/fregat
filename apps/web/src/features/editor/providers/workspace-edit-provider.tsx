@@ -1,3 +1,4 @@
+import { WorkspaceFileMutationsContext } from '@/lib/workspace-edits/providers/file-mutations'
 import { WorkspaceTextChangesContext } from '@/lib/workspace-edits/providers/context'
 import type { ReactNode } from 'react'
 
@@ -5,8 +6,8 @@ import {
   WorkspaceEditHostContext,
   type WorkspaceEditHost,
 } from '@/lib/workspace-edits/providers/host-context'
-import { WorkspaceEditServiceContext } from '@/features/editor/providers/workspace-edit-context'
-import type { WorkspaceEditService } from '@/features/editor/state/workspace-edit-service'
+import { WorkspaceEditServiceContext } from '@/features/editor/state/edit/workspace-edit-context'
+import type { WorkspaceEditService } from '@/features/editor/state/edit/workspace-edit-service'
 
 export function WorkspaceEditProvider({
   children,
@@ -20,7 +21,9 @@ export function WorkspaceEditProvider({
   return (
     <WorkspaceEditServiceContext value={service}>
       <WorkspaceTextChangesContext value={service}>
-        <WorkspaceEditHostContext value={host}>{children}</WorkspaceEditHostContext>
+        <WorkspaceEditHostContext value={host}>
+          <WorkspaceFileMutationsContext value={service}>{children}</WorkspaceFileMutationsContext>
+        </WorkspaceEditHostContext>
       </WorkspaceTextChangesContext>
     </WorkspaceEditServiceContext>
   )

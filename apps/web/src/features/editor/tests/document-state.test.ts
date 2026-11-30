@@ -8,9 +8,9 @@ import { describe } from 'vitest'
 
 import { expect, test as it } from '../../../../test/fixtures'
 
-import { createEditorDocumentStore } from '@/features/editor/state/document-state'
-import { supportsTextFile } from '@/features/editor/state/workspace-document-service'
-import type { FileResult } from '@/lib/file-system-types'
+import { createEditorDocumentStore } from '@/features/editor/state/document/document-state'
+import { supportsTextFile } from '@/lib/files/file-snapshot'
+import type { FileResult } from '@/lib/files/file-system-types'
 import {
   acquireDocumentMutationLease,
   commitPreparedDocumentTransaction,

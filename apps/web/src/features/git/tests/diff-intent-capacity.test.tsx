@@ -1,5 +1,5 @@
 import { waitFor } from '@testing-library/react'
-import { diffQueryOptions } from '@/lib/git-diff-query'
+import { diffQueryOptions } from '@/lib/comparisons/git-diff-query'
 import { startDiffIntent } from '@/lib/intent-prefetch/state/query-intent'
 import {
   registerEnvironmentQueryClient,

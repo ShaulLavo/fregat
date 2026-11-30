@@ -13,13 +13,13 @@ import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'reac
 import { useActiveChatSessionId } from '../hooks/use-active-chat-session-id'
 import { useChatShellSubscription } from '../hooks/use-chat-shell-subscription'
 import { useWorkspaceChatProject } from '@/lib/chat-session/hooks/use-workspace-chat-project'
-import { compareChatSidebarSessions } from '@/features/chat/utils/formatters'
-import { clientErrorDescription } from '@/lib/client-error-taxonomy'
+import { compareChatSidebarSessions } from '@/features/chat/utils/markdown/formatters'
+import { clientErrorDescription } from '@/lib/errors/client-error-taxonomy'
 import { useChatTransport } from '@/lib/chat-session/hooks/use-chat-transport'
 import { selectChatSidebarSessionsForProject } from '@workspace/client-core/chat/selectors'
 import { ChatPanelHeader } from './chat-panel-header'
 import { ChatPanelStatus } from './chat-panel-status'
-import { ChatDraftView } from './chat-draft-view'
+import { ChatDraftView } from './draft/chat-draft-view'
 import { ChatView } from './chat-view'
 
 export const ChatSidePanelContent = memo(({ rootPath }: { rootPath: string }) => {

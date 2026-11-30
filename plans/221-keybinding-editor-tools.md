@@ -33,10 +33,10 @@ Create, edit, record, search and inspect bindings, contexts and conflicts in Set
 ## Existing Fregat and Editor work
 
 Settings already has
-[shortcuts-toolbar.tsx](../apps/web/src/features/settings/components/shortcuts-toolbar.tsx),
-[shortcut-recorder.tsx](../apps/web/src/features/settings/components/shortcut-recorder.tsx),
-[shortcut-recording.ts](../apps/web/src/features/settings/utils/shortcut-recording.ts),
-and [shortcut-report.ts](../apps/web/src/features/settings/utils/shortcut-report.ts).
+[shortcuts-toolbar.tsx](../apps/web/src/features/settings/components/keybindings/shortcuts-toolbar.tsx),
+[shortcut-recorder.tsx](../apps/web/src/features/settings/components/keybindings/shortcut-recorder.tsx),
+[shortcut-recording.ts](../apps/web/src/features/settings/utils/keybindings/shortcut-recording.ts),
+and [shortcut-report.ts](../apps/web/src/features/settings/utils/keybindings/shortcut-report.ts).
 Recording currently follows VS Code-style two-stroke rules and uses raw key handlers.
 Plan 206 owns the new override shape and the dispatcher-derived shadow report.
 Complete its remaining UI commands here and count already delivered work as complete.

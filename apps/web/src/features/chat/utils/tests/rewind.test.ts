@@ -1,5 +1,5 @@
 import { createCheckpointRevertCommand } from '@workspace/client-core/chat/commands'
-import { awaitRewind, prepareRewindAttachments } from '@/features/chat/utils/rewind'
+import { awaitRewind, prepareRewindAttachments } from '@/features/chat/utils/timeline/rewind'
 import { test, expect } from '../../../../../test/fixtures'
 import {
   makeSessionDomainFixture,

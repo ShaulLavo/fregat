@@ -6,9 +6,9 @@ import {
   type ClientOrchestrationCommand,
 } from '@workspace/contracts'
 import * as v from 'valibot'
-import { environmentClientFor } from '@/lib/client'
+import { environmentClientFor } from '@/lib/environments/client'
 import { confirmedEnvironmentId, confirmedEnvironmentOrigin } from '@/lib/environments/state/domain'
-import { unwrapEdenResponse } from '@/lib/eden-events'
+import { unwrapEdenResponse } from '@/lib/environments/eden-events'
 import type { EnvironmentId } from '@workspace/contracts'
 import type { ChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
 

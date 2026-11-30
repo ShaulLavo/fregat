@@ -31,7 +31,7 @@ These are coalesced edit/parse observations, not individual-keystroke timings.
 - [Document analysis](https://github.com/ShaulLavo/singapore/blob/d44f7ffa2112417fcc919e1ee4ac5e801f054432/packages/editor/src/editor/documentAnalysis.ts):
   `AnalysisEntry.query` still chains requests onto `this.tail`; `StructuralEntry.range` dedupes
   identical revision/range keys, while distinct keys enter that chain.
-- [Fregat's document service](../apps/web/src/features/editor/state/workspace-document-service.ts)
+- [Fregat's document service](../apps/web/src/features/editor/state/document/workspace-document-service.ts)
   owns one analysis per document and projects it into independent views. Plan 282's
   [shared-owner diagnostic](../docs/document-contributions/paired-input-latency.md#strict-shared-analysis-accounting-and-quiet-reliability-gate)
   raised post-input settle from about 3.7 s to 4.85–5.23 s, with about 30 fence/follow-up cycles

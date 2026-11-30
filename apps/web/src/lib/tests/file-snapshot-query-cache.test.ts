@@ -7,10 +7,10 @@ import {
   FILE_SNAPSHOT_QUERY_GC_TIME_MS,
   ensureFileSnapshotQuery,
   setFileSnapshotQueryData,
-} from '@/lib/file-snapshot-query-cache'
-import { pruneFileSnapshotQueryCache } from '@/lib/file-snapshot-cache-policy'
-import type { FileResult } from '@/lib/file-system-types'
-import { fileSystemKeys } from '@/lib/query-keys'
+} from '@/lib/files/file-snapshot-query-cache'
+import { pruneFileSnapshotQueryCache } from '@/lib/environments/state/file-snapshot-cache-policy'
+import type { FileResult } from '@/lib/files/file-system-types'
+import { fileSystemKeys } from '@/lib/requests/query-keys'
 
 describe('file snapshot query cache policy', () => {
   it('applies a shorter gc time to file snapshot queries', () => {

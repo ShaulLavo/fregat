@@ -1,4 +1,4 @@
-import type { DiffLanguageHost } from '@/features/editor/utils/diff-language-context'
+import type { DiffLanguageHost } from '@/features/editor/utils/language/diff-language-context'
 
 export const testDiffLanguageHost: DiffLanguageHost = {
   applyWorkspaceEdit: async () => ({

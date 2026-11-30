@@ -1,9 +1,9 @@
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
-import { errorMessage } from '@/lib/error-message'
-import type { ServerInfo } from '@/lib/file-system-types'
-import { isDirectoryEntry } from '@/lib/file-system-types'
-import { statPath } from '@/lib/file-server'
+import { errorMessage } from '@/lib/errors/error-message'
+import type { ServerInfo } from '@/lib/files/file-system-types'
+import { isDirectoryEntry } from '@/lib/files/file-system-types'
+import { statPath } from '@/lib/files/file-server'
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 

@@ -3,7 +3,7 @@ import { useDiffDocumentDiffs } from '@/features/git/hooks/use-diff-document-dif
 import { useHeldUntilReady } from '@/hooks/use-held-until-ready'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import type { EditorTabRecord } from '@/lib/documents/utils/types'
-import { fileSnapshotQueryOptions } from '@/lib/file-snapshot-query-cache'
+import { fileSnapshotQueryOptions } from '@/lib/files/file-snapshot-query-cache'
 
 /** The tab label and body share the held subject, including checkpoint blob hydration. */
 export function useShownComparisonTab(next: EditorTabRecord | null) {

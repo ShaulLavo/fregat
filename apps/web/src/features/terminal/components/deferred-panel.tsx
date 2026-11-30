@@ -1,12 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 import type { ComponentProps } from 'react'
 
-import { ModuleLoadError } from '@/components/module-load-error'
+import { ModuleLoadError } from '@/components/feedback/module-load-error'
 import type { TerminalPanel } from '@/features/terminal/components/panel'
 import { Spinner } from '@workspace/ui/components/spinner'
 import { cn } from '@workspace/ui/lib/utils'
 import { terminalPanelQueryOptions } from '@/features/terminal/utils/panel-query'
-import { resourceQueryClient } from '@/lib/resources/state/query-client'
+import { resourceQueryClient } from '@/lib/requests/resources/state/query-client'
 
 export function DeferredTerminalPanel(props: ComponentProps<typeof TerminalPanel>) {
   const query = useQuery(terminalPanelQueryOptions, resourceQueryClient)

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { type Client, getClient, setClient } from '@/lib/client'
+import { type Client, getClient, setClient } from '@/lib/environments/client'
 import * as api from '@workspace/client-core/logs/api'
 
 // Eden can hand back live `Date` objects for timestamp fields; the api layer must

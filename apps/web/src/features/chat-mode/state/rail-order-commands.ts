@@ -13,7 +13,7 @@ import {
 import { railOrderErrors } from '@/features/chat-mode/utils/rail-order-errors'
 import { currentSessionLifecyclePolicy } from '@/features/chat-mode/state/session-lifecycle'
 import { useSessionSearchStore } from '@/features/chat-mode/state/session-search-store'
-import { readSettingsMirror } from '@/lib/settings-boot-mirror'
+import { readSettingsMirror } from '@/lib/application/settings-boot-mirror'
 import type { ClientOrchestrationCommand } from '@workspace/contracts'
 import { dispatchCommandForEnvironment } from '@/lib/chat-session/state/active-transports'
 import { createProjectReorderCommand } from '@workspace/client-core/chat/commands'
@@ -33,10 +33,10 @@ import {
 } from '@/lib/chat-session/state/chat-projection-store'
 import { railReorderIntent } from '@workspace/client-core/chat/rail/reorder'
 import { sessionRailModel } from '@workspace/client-core/chat/rail/model'
-import { log } from '@/lib/client-logging'
+import { log } from '@/lib/client-logging/client-logging'
 import { confirmedEnvironmentOrigin } from '@/lib/environments/state/domain'
 import { primaryQueryClient, queryClientFor } from '@/lib/environments/state/query-clients'
-import { runMutation } from '@/lib/mutations/run'
+import { runMutation } from '@/lib/requests/mutations/run'
 import { CHAT_SESSION_SCOPE, chatModeMutationKeys } from '@/features/chat-mode/utils/mutation-keys'
 import {
   sessionLifecycleUndoEntry,

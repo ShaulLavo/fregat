@@ -1,10 +1,10 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { Client } from '@/lib/client'
+import type { Client } from '@/lib/environments/client'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import { fetchFile } from '@/lib/file-server'
-import { WorkspaceDocumentService } from '@/features/editor/state/workspace-document-service'
+import { fetchFile } from '@/lib/files/file-server'
+import { WorkspaceDocumentService } from '@/features/editor/state/document/workspace-document-service'
 import { testScopedStorage } from './scoped-storage'
 
 export async function createSavedComparisonFixture(root: string, client: Client) {
@@ -22,7 +22,7 @@ export async function createSavedComparisonFixture(root: string, client: Client)
     scope,
     path,
     acquire: (signal = new AbortController().signal) =>
-      service.acquireSavedComparison({ scope, saved, signal }),
+      service.comparisons.acquireSavedComparison({ scope, saved, signal }),
     async readSavedFile(path: FilesystemPath, content: string) {
       await writeFile(join(root, path), content)
       return fetchFile(path, new AbortController().signal, client)

@@ -5,8 +5,8 @@ import { expect, test } from '../../../../../test/fixtures'
 import type { DirectoryLoadData } from '@/features/file-picker/state/directory-query'
 import type { DirectoryFsEntry } from '@/features/file-picker/utils/model'
 import { writeStreamedDirectoryEntries } from '@/features/file-picker/state/directory-query'
-import type { FsEntry } from '@/lib/file-system-types'
-import { filePickerKeys } from '@/lib/query-keys'
+import type { FsEntry } from '@/lib/files/file-system-types'
+import { filePickerKeys } from '@/lib/requests/query-keys'
 
 test('keeps streamed search prefixes stale and preserves the folder preview', () => {
   const queryClient = new QueryClient()

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 
 import { useNavigation } from '@/hooks/use-navigation'
-import type { ChatSelection } from '@/lib/chat-selection'
+import type { ChatSelection } from '@/lib/chat-session/chat-selection'
 import { parentLevel, type PhoneLevel } from '@/features/phone/utils/level'
 
 /**

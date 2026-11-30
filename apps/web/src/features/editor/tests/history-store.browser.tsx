@@ -5,7 +5,7 @@ import {
   pruneStoredHistories,
   readStoredHistory,
   writeStoredHistory,
-} from '../state/history-store'
+} from '../state/history/history-store'
 
 let database: ReturnType<typeof isolatedDatabase>
 beforeEach(() => {

@@ -4,8 +4,8 @@ import type {
   FileOpenIntentInterest,
   FileOpenIntentService,
 } from '@/lib/file-open-intent/state/service'
-import { awaitEditorSyntaxWorkerIdleFences } from '@/features/editor/state/syntax-highlighting'
-import type { EditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
+import { awaitEditorSyntaxWorkerIdleFences } from '@/features/editor/state/language/syntax-highlighting'
+import type { EditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import { adjacentTabIntents } from '@/features/editor/utils/adjacent-tab-intents'
 
 // Lets the selected tab mount and post the parse that its shared worker fence awaits.

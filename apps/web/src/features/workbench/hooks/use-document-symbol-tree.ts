@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 
-import { useEditorDocumentStoreApi } from '@/features/editor/state/document-state'
+import { useEditorDocumentStoreApi } from '@/features/editor/state/document/document-state'
 import { useSymbolRevision } from '@/features/workbench/hooks/use-symbol-revision'
 import { useLanguageServerMatches } from '@/features/editor/hooks/use-language-server-matches'
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
@@ -8,10 +8,10 @@ import {
   documentSymbolServerId,
   fetchDocumentSymbolTree,
   type DocumentSymbol,
-} from '@/lib/document-symbols'
+} from '@/lib/editor-documents/document-symbols'
 import { fileDocumentKey } from '@/lib/documents/utils/identity'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
-import { documentSymbolKeys } from '@/lib/query-keys'
+import { documentSymbolKeys } from '@/lib/requests/query-keys'
 import { useWorkspaceEditHost } from '@/lib/workspace-edits/providers/host-context'
 
 const EMPTY_SYMBOLS: readonly DocumentSymbol[] = []

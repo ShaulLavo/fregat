@@ -1,4 +1,4 @@
-import { ansiSpans } from '@/lib/ansi-spans'
+import { ansiSpans } from '@/lib/content/ansi-spans'
 
 export type GitFailure = {
   /** The mutation key's operation segment, such as `push` or `stage-many`. */

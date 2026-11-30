@@ -1,5 +1,5 @@
 import { screen } from '@testing-library/react'
-import { WorktreeCleanupDialog } from '@/features/chat-mode/components/worktree-cleanup-dialog'
+import { WorktreeCleanupDialog } from '@/features/chat-mode/components/lifecycle/worktree-cleanup-dialog'
 import { TEST_WORKTREE_ID } from '../../../../../test/factories/chat'
 import { expect, test } from '../../../../../test/fixtures'
 import { renderWithProviders } from '../../../../../test/render'

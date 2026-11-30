@@ -1,13 +1,13 @@
 import { Spinner } from '@workspace/ui/components/spinner'
 import { ToolPane } from '@workspace/ui/patterns/tool-pane'
-import { useCodeThemePreview } from '@/lib/code-theme/hooks/use-preview'
+import { useCodeThemePreview } from '@/lib/appearance/code-theme/hooks/use-preview'
 import type { ColorMode } from '@workspace/contracts'
 import { cn } from '@workspace/ui/lib/utils'
 import { ListRow } from '@workspace/ui/patterns/list-row'
 import { VirtualList } from '@workspace/ui/patterns/virtual-list'
 
-import { CodeThemePreview } from '@/lib/code-theme/components/preview'
-import { editorThemeColorMode, editorThemeOptions } from '@/lib/code-theme/utils/catalog'
+import { CodeThemePreview } from '@/lib/appearance/code-theme/components/preview'
+import { editorThemeColorMode, editorThemeOptions } from '@/lib/appearance/code-theme/utils/catalog'
 import { useChoiceList } from '@/lib/appearance/hooks/use-choice-list'
 import { useShown } from '@/lib/appearance/hooks/use-shown'
 

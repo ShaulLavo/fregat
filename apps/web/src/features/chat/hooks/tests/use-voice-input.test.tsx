@@ -2,8 +2,8 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { useRef } from 'react'
 import { afterEach, beforeEach } from 'vitest'
 
-import { ChatInputEditor } from '@/features/chat/components/chat-input-editor'
-import { useVoiceInput } from '@/features/chat/hooks/use-voice-input'
+import { ChatInputEditor } from '@/features/chat/components/composer/chat-input-editor'
+import { useVoiceInput } from '@/features/chat/hooks/composer/use-voice-input'
 import { ChatInputEditorProvider } from '@/features/chat/providers/composer-editor-provider'
 import {
   resetChatInputDraftStore,
@@ -13,7 +13,7 @@ import {
   insertChatInputText,
   readChatInputText,
   type ChatInputEditorHandle,
-} from '@/features/chat/utils/input-editor-actions'
+} from '@/features/chat/utils/composer/input-editor-actions'
 import { stubEditorViewport } from '../../../../../test/env/editor-viewport'
 import { TEST_ENVIRONMENT_ID } from '../../../../../test/factories/chat'
 import { createSpeechRecognitionFixture } from '../../../../../test/factories/speech-recognition'

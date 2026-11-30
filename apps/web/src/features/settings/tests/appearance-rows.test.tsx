@@ -10,7 +10,7 @@ import {
   type SettingsSnapshot,
 } from '@workspace/contracts'
 
-import { activeServerOrigin, getClient } from '@/lib/client'
+import { activeServerOrigin, getClient } from '@/lib/environments/client'
 import { createTestQueryClient } from '../../../../test/providers'
 import { renderWithProviders } from '../../../../test/render'
 import { expect, test } from '../../../../test/fixtures'

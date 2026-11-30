@@ -1,7 +1,10 @@
 import path from 'node:path'
 
 const WEB_SOURCE = '/apps/web/src/'
-const PATH_HELPERS = ['lib/path-formatters.ts', 'packages/client-core/src/files/path.ts']
+const PATH_HELPERS = [
+  'lib/documents/utils/path-formatters.ts',
+  'packages/client-core/src/files/path.ts',
+]
 
 export function sourceLocation(filename) {
   const normalized = filename.replaceAll('\\', '/')

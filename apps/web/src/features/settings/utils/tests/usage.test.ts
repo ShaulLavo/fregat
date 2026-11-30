@@ -1,7 +1,11 @@
 import type { ProviderUsageHistory } from '@workspace/contracts'
 
 import { expect, test } from '../../../../../test/fixtures'
-import { usageCostArithmetic, usageDays, visibleUsageDay } from '@/features/settings/utils/usage'
+import {
+  usageCostArithmetic,
+  usageDays,
+  visibleUsageDay,
+} from '@/features/settings/utils/accounts/usage'
 
 function history(overrides: Partial<ProviderUsageHistory>): ProviderUsageHistory {
   return {

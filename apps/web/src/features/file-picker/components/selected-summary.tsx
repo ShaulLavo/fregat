@@ -1,4 +1,4 @@
-import type { PickedFsEntry } from '@/lib/file-system-types'
+import type { PickedFsEntry } from '@/lib/files/file-system-types'
 import { ProhibitIcon } from '@phosphor-icons/react'
 
 import { EntryIcon } from '@/features/file-picker/components/entry-icon'

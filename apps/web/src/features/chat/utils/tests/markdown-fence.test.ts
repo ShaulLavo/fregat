@@ -1,4 +1,4 @@
-import { fenceIconFileName, fenceTitle } from '@/features/chat/utils/markdown-fence'
+import { fenceIconFileName, fenceTitle } from '@/features/chat/utils/markdown/markdown-fence'
 import { expect, test } from '../../../../../test/fixtures'
 
 test('a fence title is read from an attribute or from a bare filename', () => {

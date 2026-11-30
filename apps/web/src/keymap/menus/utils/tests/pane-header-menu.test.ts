@@ -1,4 +1,4 @@
-import type { PaneHost, PaneHostView } from '@/providers/pane-host-context'
+import type { PaneHost, PaneHostView } from '@/lib/workbench-layout/pane-host-context'
 import type { MenuRadioGroupItem } from '@/keymap/menus/utils/model'
 import { paneHeaderMenu } from '@/keymap/menus/utils/pane-header-menu'
 import { expect, test } from '../../../../../test/fixtures'

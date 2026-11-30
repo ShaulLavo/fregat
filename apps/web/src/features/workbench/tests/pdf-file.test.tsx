@@ -6,8 +6,8 @@ import { renderHookWithProviders } from '../../../../test/render'
 import { createAddressTestRuntime } from '../../../../test/factories/address-runtime'
 import { makePdf } from '../../../../test/factories/pdf'
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import { fileSystemKeys } from '@/lib/query-keys'
-import { useSelectedFile } from '@/features/workspace/hooks/use-selected-file'
+import { fileSystemKeys } from '@/lib/requests/query-keys'
+import { useSelectedFile } from '@/hooks/use-selected-file'
 import { usePdfFileSource } from '@/hooks/use-pdf-file-source'
 
 for (const oversized of [false, true]) {

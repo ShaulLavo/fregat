@@ -2,7 +2,7 @@ import { QueryClient } from '@tanstack/react-query'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
-import { MachinesSection } from '@/features/settings/components/machines-section'
+import { MachinesSection } from '@/features/settings/components/machines/machines-section'
 import { useSettingValue } from '@/hooks/use-setting-value'
 import { useSettingsActions } from '@/features/settings/hooks/use-settings-actions'
 import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'

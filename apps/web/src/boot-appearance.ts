@@ -1,14 +1,14 @@
 import { NERD_SYMBOLS_FONT, cssFamily, fontFamilyName, parseFontRef } from '@workspace/contracts'
 
-import { SHELL_CHUNKS_ID, developmentServerUrl } from '@/lib/boot-keys'
+import { SHELL_CHUNKS_ID, developmentServerUrl } from '@/lib/application/boot-keys'
 import { applyBackdrop, resolveBackdrop } from '@/lib/platform/backdrop'
 import {
   bootstrapMode,
   initialAppearanceValues,
   readHtmlBootstrap,
   prepareWallpaperImage,
-} from '@/lib/html-bootstrap'
-import { COARSE_POINTER_QUERY, initialShellKind } from '@/lib/shell/utils/kind'
+} from '@/lib/application/html-bootstrap'
+import { COARSE_POINTER_QUERY, initialShellKind } from '@/lib/platform/shell/utils/kind'
 import { selectInitialAddress } from '@/features/address/state/storage'
 import { phoneStartAddress, phoneBaseScreen } from '@/features/address/utils/phone-start'
 

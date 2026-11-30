@@ -6,15 +6,15 @@ import * as v from 'valibot'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { entryPickerQueryKeys } from '@/features/file-picker/utils/query-keys'
 import { filePickerDialogQueryOptions } from '@/features/file-picker/utils/dialog-query'
-import { resourceQueryClient } from '@/lib/resources/state/query-client'
+import { resourceQueryClient } from '@/lib/requests/resources/state/query-client'
 import { createObservedInProcessClient } from '../../../../test/client'
 import { installTestClient } from '../../../../test/factories/client-binding'
 import { recordClientLog } from '../../../../test/factories/client-log'
 import { serverCapabilities } from '../../../../test/factories/server-capabilities'
-import { createClientInvariantError } from '@/lib/structured-errors'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
 import { expect, test } from '../../../../test/fixtures'
 import { holdDeferredDialog, renderWithProviders } from '../../../../test/render'
-import { FilePicker } from '@/components/file-picker'
+import { FilePicker } from '@/components/files/file-picker'
 
 beforeAll(() => {
   // New notices must remain observable when Sonner evicts dismissed history.

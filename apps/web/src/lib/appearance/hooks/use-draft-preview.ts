@@ -1,4 +1,4 @@
-import { clientErrors } from '@/lib/structured-errors'
+import { clientErrors } from '@/lib/errors/structured-errors'
 import { use } from 'react'
 import { DraftPreviewContext } from '@/lib/appearance/providers/draft-preview-context'
 

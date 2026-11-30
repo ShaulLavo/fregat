@@ -14,7 +14,7 @@ import type { BrowserDispatcher, FocusNode } from '@shaulavo/hotkeys'
 import { acquireOnTerminalPage } from '@/features/terminal/state/page'
 import { attachFregatTerminal } from '@/features/terminal/state/attachment'
 import { initializeGhostty } from '@/features/terminal/state/runtime'
-import type { Client } from '@/lib/client'
+import type { Client } from '@/lib/environments/client'
 import { environmentActivitySignal } from '@/lib/environments/state/activity'
 
 const EMPTY_SESSIONS: Subscribable<readonly TerminalSessionInfo[]> = {

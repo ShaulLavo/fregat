@@ -3,7 +3,7 @@ import * as v from 'valibot'
 import { describe } from 'vitest'
 
 import { expect, test as it } from '../../../../../test/fixtures'
-import { modelSwitchLabel } from '@/features/chat/utils/model-switch'
+import { modelSwitchLabel } from '@/features/chat/utils/providers/model-switch'
 
 const provider = {
   models: [

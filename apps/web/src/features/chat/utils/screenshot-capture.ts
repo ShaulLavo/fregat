@@ -1,5 +1,5 @@
 import { displayCaptureSupported } from '@/lib/platform/capabilities'
-import { clientErrors } from '@/lib/structured-errors'
+import { clientErrors } from '@/lib/errors/structured-errors'
 
 const FRAME_TIMEOUT_MS = 10_000
 

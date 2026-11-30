@@ -26,7 +26,7 @@ read-only proof before promising general editing, saving, or language features f
   [piece-table snapshots](https://github.com/ShaulLavo/singapore/blob/d44f7ffa2112417fcc919e1ee4ac5e801f054432/packages/textbuffer/src/snapshot.ts) assume known document text.
 - [Platform reads](../apps/server/src/fs/read.ts) enforce a byte limit, read the file,
   decode UTF-8, and compute a content version from the resulting text.
-- [Host text-snapshot helpers](../apps/web/src/features/editor/utils/text-snapshot.ts)
+- [Host text-snapshot helpers](../apps/web/src/lib/editor-documents/text-snapshot.ts)
   demonstrate the existing chunk-reading API; chunks here are resident text, not file ranges.
 - [Tree-sitter sources](https://github.com/ShaulLavo/singapore/blob/d44f7ffa2112417fcc919e1ee4ac5e801f054432/packages/tree-sitter/src/treeSitter/source.ts) avoid some flat copies,
   but still describe resident document content. E007 first measures and removes avoidable copies.

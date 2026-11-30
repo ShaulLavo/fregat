@@ -17,7 +17,7 @@ import { useActiveRowFileIntent } from '@/lib/file-open-intent/hooks/use-active-
 import { SearchFileMenu } from '@/features/search/components/file-menu'
 import { SearchFileMenuContext } from '@/features/search/providers/file-menu-context'
 
-import { useEditorColorTheme } from '@/lib/editor-theme/hooks/use-editor-color-theme'
+import { useEditorColorTheme } from '@/lib/appearance/editor-theme/hooks/use-editor-color-theme'
 import type { WorkspaceSearchFileGroup } from '@/features/search/state/buffer-state'
 import { useSearchResultActions } from '@/features/search/hooks/use-result-actions'
 import { useSearchResultScrollPosition } from '@/features/search/hooks/use-result-scroll-position'

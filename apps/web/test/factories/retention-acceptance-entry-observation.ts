@@ -6,11 +6,11 @@ import {
 } from '../../../../scripts/agent/scenarios/editor-tab-hover-highlights-probe'
 import { allEditorGroups } from '@/lib/documents/utils/groups'
 import { tabFileResource } from '@/lib/documents/utils/capabilities'
-import { readSettingsMirror } from '@/lib/settings-boot-mirror'
-import { editorPreparedDocumentTags } from '@/features/editor/utils/prepared-document'
+import { readSettingsMirror } from '@/lib/application/settings-boot-mirror'
+import { editorPreparedDocumentTags } from '@/features/editor/state/document/prepared-document'
 import { retentionAcceptanceOwnerMismatch } from './retention-acceptance-projection'
-import { languageIdForFilePath } from '@/lib/file-language'
-import { editorHighlighterProvider } from '@/features/editor/state/syntax-highlighting'
+import { languageIdForFilePath } from '@/lib/files/file-language'
+import { editorHighlighterProvider } from '@/features/editor/state/language/syntax-highlighting'
 
 export function captureRetentionAcceptanceEntry() {
   const owner = window.__retentionAcceptanceEntry

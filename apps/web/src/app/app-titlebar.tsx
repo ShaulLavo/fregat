@@ -1,7 +1,7 @@
 import { UiModeToggle } from '@/app/ui-mode-toggle'
 import { WorkspaceProjectMenu } from '@/app/workspace-project-menu'
 import { ServerUpdateStatus } from '@/features/server-update/components/status'
-import { useEditorWorkspaceState } from '@/features/editor/state/workspace-state'
+import { useEditorWorkspaceState } from '@/lib/workbench-layout/workspace-store'
 import { TitlebarMenu } from '@/features/workbench/components/titlebar-menu'
 import { titlebarModel } from '@/features/workbench/utils/titlebar-model'
 import { useNativeMacOverlay } from '@/components/use-native-mac-overlay'

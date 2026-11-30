@@ -11,10 +11,14 @@ import {
 import { Spinner } from '@workspace/ui/components/spinner'
 import { cn } from '@workspace/ui/lib/utils'
 
-import { InlineError } from '@/components/inline-error'
-import type { Client } from '@/lib/client'
-import { clientErrorDescription, toClientError } from '@/lib/client-error-taxonomy'
-import { finishMcpSignIn, mcpSignInAttemptQueryOptions, mcpSignInKeys } from '@/lib/mcp-sign-in'
+import { InlineError } from '@/components/feedback/inline-error'
+import type { Client } from '@/lib/environments/client'
+import { clientErrorDescription, toClientError } from '@/lib/errors/client-error-taxonomy'
+import {
+  finishMcpSignIn,
+  mcpSignInAttemptQueryOptions,
+  mcpSignInKeys,
+} from '@/lib/chat-session/mcp-sign-in'
 
 /**
  * The sign-in page link, then a field for the address the page ended on. The redirect goes to

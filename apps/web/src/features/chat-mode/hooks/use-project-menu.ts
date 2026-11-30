@@ -6,7 +6,7 @@ import { useProjectRenameRequestStore } from '@/features/chat-mode/state/project
 import { useSessionRailStore } from '@/features/chat-mode/state/session-rail-store'
 import { projectMenu } from '@/features/chat-mode/utils/project-menu'
 import type { SessionRailGroup } from '@workspace/client-core/chat/rail/model'
-import { copyTextToClipboard } from '@/lib/clipboard'
+import { copyTextToClipboard } from '@/lib/platform/clipboard'
 import { useOpenProjectSettings } from '@/features/chat-mode/hooks/use-open-project-settings'
 
 /**

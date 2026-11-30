@@ -1,9 +1,10 @@
+import { presentFilesystemConflict } from '@/features/workspace/components/filesystem-conflict-toast'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import { fetchFile } from '@/lib/file-server'
-import { setFileSnapshotQueryData } from '@/lib/file-snapshot-query-cache'
+import { fetchFile } from '@/lib/files/file-server'
+import { setFileSnapshotQueryData } from '@/lib/files/file-snapshot-query-cache'
 import type { WorkspaceConflictContext } from '@/features/workspace/state/event-conflict-adapter'
 import { createObservedInProcessClient } from '../client'
 import type { TestServer } from '../server'
@@ -36,6 +37,7 @@ export async function createConflictCompletionFixture(server: TestServer) {
     client: transport,
     conflictStore,
     queryClient,
+    presentConflict: presentFilesystemConflict,
     discardLiveEditorDocument: runtime.commands.discardLiveEditorDocument,
     ensureUnsyncedEditorDocument: documents.ensureUnsyncedEditorDocument,
     fetchFile: (target, signal) => fetchFile(target, signal, transport),

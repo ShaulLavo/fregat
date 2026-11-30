@@ -1,7 +1,7 @@
 import { performanceRecordingMutationOptions } from '@/features/editor/utils/performance-recording-mutation'
 import { editorQueryKeys } from '@/features/editor/utils/query-keys'
-import { createResourceQueryClient } from '@/lib/resources/state/query-client'
-import { runMutation } from '@/lib/mutations/run'
+import { createResourceQueryClient } from '@/lib/requests/resources/state/query-client'
+import { runMutation } from '@/lib/requests/mutations/run'
 import {
   editorPerformanceRecordingRequested,
   registerEditorOpenBenchmarkControl,

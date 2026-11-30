@@ -1,13 +1,13 @@
 import { useDocumentFeatureTier } from '@/features/editor/hooks/use-document-feature-tier'
 import { fileDocumentKey } from '@/lib/documents/utils/identity'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
-import { workspaceDocumentPath } from '@/features/editor/utils/diff-language-context'
+import { workspaceDocumentPath } from '@/features/editor/utils/language/diff-language-context'
 
-import { useEditorDocumentState } from '@/features/editor/state/document-state'
+import { useEditorDocumentState } from '@/features/editor/state/document/document-state'
 import type {
   DiffLanguageHost,
   DiffLanguageServerContext,
-} from '@/features/editor/utils/diff-language-context'
+} from '@/features/editor/utils/language/diff-language-context'
 
 /** Platform-owned live text and host capabilities for a reusable diff editor. */
 export function useDiffLanguageContext(

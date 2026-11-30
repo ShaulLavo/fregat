@@ -4,9 +4,9 @@ import { useSettingValue } from '@/hooks/use-setting-value'
 import { useSettingsActions } from '@/features/settings/hooks/use-settings-actions'
 import type { MachineFormProps } from '@/components/machine-form'
 import { useEnvironmentConnections } from '@/hooks/use-environment-connections'
-import { errorMessage } from '@/lib/error-message'
-import { clientErrorDescription } from '@/lib/client-error-taxonomy'
-import { createWideEventScope } from '@/lib/wide-event-scope'
+import { errorMessage } from '@/lib/errors/error-message'
+import { clientErrorDescription } from '@/lib/errors/client-error-taxonomy'
+import { createWideEventScope } from '@/lib/client-logging/wide-event-scope'
 import {
   machineDraft,
   parseMachineDraft,

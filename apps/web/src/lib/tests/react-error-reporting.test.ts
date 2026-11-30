@@ -6,7 +6,7 @@ const { reports } = vi.hoisted(() => ({
   reports: [] as Record<string, unknown>[],
 }))
 
-vi.mock('@/lib/client-error-reporting', () => ({
+vi.mock('@/lib/client-logging/client-error-reporting', () => ({
   reportClientError: (report: Record<string, unknown>) => {
     reports.push(report)
   },
@@ -14,7 +14,7 @@ vi.mock('@/lib/client-error-reporting', () => ({
 
 test('dedupes repeated reports for the same React error object', async () => {
   reports.length = 0
-  const { reportReactError } = await import('@/lib/react-error-reporting')
+  const { reportReactError } = await import('@/lib/client-logging/react-error-reporting')
   const error = new Error('same render error')
 
   reportReactError({

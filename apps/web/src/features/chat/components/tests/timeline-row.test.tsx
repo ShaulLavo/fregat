@@ -9,8 +9,11 @@ import {
 } from '@workspace/contracts'
 import * as v from 'valibot'
 
-import { TimelineRow } from '@/features/chat/components/timeline-row'
-import { chatTimelineItems, type ChatTimelineItem } from '@/features/chat/utils/timeline-items'
+import { TimelineRow } from '@/features/chat/components/timeline/timeline-row'
+import {
+  chatTimelineItems,
+  type ChatTimelineItem,
+} from '@/features/chat/utils/timeline/timeline-items'
 import { useChatWorkLogExpansionStore } from '@/features/chat/state/chat-work-log-expansion-store'
 import { expect, test } from '../../../../../test/fixtures'
 import { chatMessage, sessionActivity } from '../../../../../test/factories/chat'

@@ -3,9 +3,9 @@ import { expect, test } from 'vitest'
 import { QueryClient } from '@tanstack/react-query'
 import { createTestEditorRuntime } from '../../../../test/factories/editor-runtime'
 import { filesystemPath, tabId } from '@/lib/documents/utils/identity'
-import { fetchFile } from '@/lib/file-server'
-import { getClient } from '@/lib/client'
-import { createClientInvariantError } from '@/lib/structured-errors'
+import { fetchFile } from '@/lib/files/file-server'
+import { getClient } from '@/lib/environments/client'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
 import { createEditorLoggingPlugin, type EditorLogEvent } from '@singapore-editor/core/logging'
 import { Editor, createEditorDocumentAnalysis } from '@singapore-editor/core/editor'
 import { createEditorBufferSession, createEditorTextBuffer } from '@singapore-editor/core/document'
@@ -16,8 +16,8 @@ import {
 } from '@singapore-editor/tree-sitter'
 import { TREE_SITTER_LANGUAGE_CONTRIBUTIONS } from '@singapore-editor/tree-sitter-languages/catalog'
 import { resolveEditorShikiThemeRegistration } from '@/features/editor/state/color-theme-store'
-import { createPlatformEditorLoggingPlugin } from '@/features/editor/utils/plugins'
-import { clientLoggingEnabled, initializeClientLogging } from '@/lib/client-logging'
+import { createPlatformEditorLoggingPlugin } from '@/features/editor/state/plugins'
+import { clientLoggingEnabled, initializeClientLogging } from '@/lib/client-logging/client-logging'
 
 test('parses chat-model.ts through the editor Tree-sitter worker', async () => {
   const workerOwner = createTreeSitterWorkerOwner()

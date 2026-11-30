@@ -1,4 +1,4 @@
-import { projectEntryItems } from '@/features/chat/utils/project-entry-query'
+import { projectEntryItems } from '@/features/chat/utils/composer/project-entry-query'
 import { expect, test } from '../../../../../test/fixtures'
 
 test('a mention entry is labelled by its last segment, directories included', () => {

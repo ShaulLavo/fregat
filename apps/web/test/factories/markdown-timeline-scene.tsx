@@ -1,15 +1,15 @@
 import type { ChatSession } from '@workspace/client-core/chat/types'
 import { useEffect, useLayoutEffect, useState } from 'react'
 
-import { ChatInput } from '@/features/chat/components/chat-input'
-import { MessagesTimeline } from '@/features/chat/components/messages-timeline'
+import { ChatInput } from '@/features/chat/components/composer/chat-input'
+import { MessagesTimeline } from '@/features/chat/components/timeline/messages-timeline'
 import { ChatComposerModesProvider } from '@/features/chat/providers/composer-modes-provider'
-import { ChatProviderSignInProvider } from '@/features/chat/components/provider-sign-in-provider'
-import { ChatTimelineActionsProvider } from '@/features/chat/components/timeline-actions-provider'
+import { ChatProviderSignInProvider } from '@/features/chat/components/providers/provider-sign-in-provider'
+import { ChatTimelineActionsProvider } from '@/features/chat/components/timeline/timeline-actions-provider'
 import { ChatTransportContext } from '@/lib/chat-session/providers/transport-context'
 import { createChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
-import { activeServerOrigin } from '@/lib/client'
-import { createClientInvariantError } from '@/lib/structured-errors'
+import { activeServerOrigin } from '@/lib/environments/client'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
 import { TEST_ENVIRONMENT_ID } from './chat'
 
 export function ProductionMarkdownTimeline({

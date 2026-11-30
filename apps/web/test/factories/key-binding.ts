@@ -1,5 +1,5 @@
 import { presetBinding } from '@/keymap/default-bindings'
-import { createClientInvariantError } from '@/lib/structured-errors'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
 
 import type { PlatformKeyBinding } from '@/keymap/types'
 import { isBindableChord, type PlatformName } from '@workspace/client-core/commands/chord'

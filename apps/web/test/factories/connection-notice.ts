@@ -4,8 +4,12 @@ import { createEnvironmentEntry } from '@workspace/client-core/environments/util
 import { inProcessOrchestrationSocketFactory } from '@workspace/client-core/test/in-process-orchestration-socket'
 import { createChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
 import { createTestEnvironmentConnections } from './environment-connections'
-import { activeServerOrigin, primaryServerOrigin, setActiveServerOrigin } from '@/lib/client'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import {
+  activeServerOrigin,
+  primaryServerOrigin,
+  setActiveServerOrigin,
+} from '@/lib/environments/client'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import type { ConnectedMachine } from '@/state/environment-connections'
 import { makeTestServer } from '../server'
 import { createInProcessClient, createObservedInProcessClient } from '../client'

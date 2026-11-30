@@ -2,12 +2,12 @@ import { waitFor } from '@testing-library/react'
 import { writeFile, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { DiffEditor } from '@/features/editor/components/diff-editor'
-import { WorkspaceDocumentService } from '@/features/editor/state/workspace-document-service'
-import { snapshotDiffAttachment } from '@/lib/diff-attachment'
-import { diffLanguageDocuments } from '@/features/editor/utils/diff-documents'
-import { snapshotComparisonInput } from '@/lib/snapshot-comparison-input'
+import { WorkspaceDocumentService } from '@/features/editor/state/document/workspace-document-service'
+import { snapshotDiffAttachment } from '@/lib/comparisons/diff-attachment'
+import { diffLanguageDocuments } from '@/features/editor/utils/language/diff-documents'
+import { snapshotComparisonInput } from '@/lib/comparisons/snapshot-comparison-input'
 import { capturedReviewDocument } from '@/lib/documents/utils/comparisons'
-import { fetchDiff } from '@/lib/git-diff-query'
+import { fetchDiff } from '@/lib/comparisons/git-diff-query'
 import { expect, test } from '../../../../test/fixtures'
 import { renderWithProviders } from '../../../../test/render'
 import { createSnapshotComparisonFixture } from '../../../../test/factories/snapshot-comparison'
@@ -23,11 +23,11 @@ test('an attached partial source has zero LSP document admission beside a comple
   stubHighlightApi()
   const f = await createSnapshotComparisonFixture(server.root, client)
   const service = new WorkspaceDocumentService(() => undefined, f.scope.environmentId)
-  const full = service.acquireSnapshotComparison({
+  const full = service.comparisons.acquireSnapshotComparison({
     input: f.input,
     signal: new AbortController().signal,
   })
-  const partial = service.acquireSnapshotComparison({
+  const partial = service.comparisons.acquireSnapshotComparison({
     input: snapshotComparisonInput({
       scope: f.scope,
       comparison: f.stagedInput.comparison,
@@ -147,7 +147,10 @@ test('actual binary, unavailable, missing and complete-empty captures keep disti
   const owner = new WorkspaceDocumentService(() => undefined, f.scope.environmentId)
   try {
     for (const input of [emptyInput, binaryInput, missingInput]) {
-      const lease = owner.acquireSnapshotComparison({ input, signal: new AbortController().signal })
+      const lease = owner.comparisons.acquireSnapshotComparison({
+        input,
+        signal: new AbortController().signal,
+      })
       const read = lease.read()
       if (read.kind !== 'ready' || read.input.kind !== 'snapshot')
         throw new RangeError('Actual capture required')

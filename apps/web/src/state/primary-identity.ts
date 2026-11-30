@@ -1,4 +1,4 @@
-import { log } from '@/lib/client-logging'
+import { log } from '@/lib/client-logging/client-logging'
 import { forgetCachedEnvironment } from '@/lib/environments/state/binding-cache'
 
 const RELOADED_FOR = 'platform.environments.identity-reload'

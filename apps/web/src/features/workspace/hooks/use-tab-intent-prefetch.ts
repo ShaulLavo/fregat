@@ -9,9 +9,9 @@ import {
   editorTabPrefetchTarget,
   type EditorTabPrefetchCandidate,
 } from '@/features/workspace/utils/tab-prefetch'
-import { FILE_SNAPSHOT_STALE_MS } from '@/lib/file-snapshot-query-cache'
-import { INTENT_PREFETCH_HIT_SLOP_PX } from '@/lib/intent-prefetch-options'
-import { useEditorWorkspaceState } from '@/features/editor/state/workspace-state'
+import { FILE_SNAPSHOT_STALE_MS } from '@/lib/files/file-snapshot-query-cache'
+import { INTENT_PREFETCH_HIT_SLOP_PX } from '@/lib/requests/intent-prefetch-options'
+import { useEditorWorkspaceState } from '@/lib/workbench-layout/workspace-store'
 
 export function useEditorTabIntentPrefetch(tab: EditorTabPrefetchCandidate) {
   const prepareFile = useFileIntent('tab')

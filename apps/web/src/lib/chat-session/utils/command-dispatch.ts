@@ -2,7 +2,7 @@ import { elapsedMs } from '@workspace/utils/timing'
 import { chatCommandSummary } from '@workspace/contracts'
 import type { ClientOrchestrationCommand, OrchestrationDispatchResult } from '@workspace/contracts'
 
-import { errorMessage } from '@/lib/error-message'
+import { errorMessage } from '@/lib/errors/error-message'
 import type { ChatTransport } from '@/lib/chat-session/transport/chat-transport'
 
 import {

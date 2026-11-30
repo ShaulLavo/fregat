@@ -1,6 +1,6 @@
 import { expect, test } from '../../../../test/fixtures'
 import { isRestartDisconnect } from '@/features/server-update/utils/restart-outcome'
-import { createRpcError } from '@/lib/structured-errors'
+import { createRpcError } from '@/lib/errors/structured-errors'
 
 test('a dropped request counts as a disconnect through Eden and a gateway, a refusal does not', () => {
   expect(

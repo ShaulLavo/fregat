@@ -2,7 +2,7 @@ import type { TreeFsActions } from '@/features/workspace/hooks/use-fs-actions'
 import { useRowMenu, type TreeContextMenuItem } from '@/features/workspace/hooks/use-row-menu'
 import { MenuSurface } from '@/keymap/menus/components/surface'
 import type { MenuAnchor } from '@/keymap/menus/utils/virtual-anchor'
-import type { TreeModel } from '@/lib/tree-model'
+import type { TreeModel } from '@/lib/files/tree-model'
 
 export type TreeRowMenuHandle = {
   readonly anchor: MenuAnchor

@@ -2,9 +2,9 @@ import { treaty } from '@elysia/eden'
 import type { QueryClient } from '@tanstack/react-query'
 import type { App } from 'server/client-contract'
 
-import { activeServerOrigin, getClient, setClient } from '@/lib/client'
+import { activeServerOrigin, getClient, setClient } from '@/lib/environments/client'
 import { registerEnvironmentQueryClient } from '@/lib/environments/state/query-clients'
-import { clientInstanceId, instanceHeaderName } from '@/lib/instance-id'
+import { clientInstanceId, instanceHeaderName } from '@/lib/environments/instance-id'
 
 export type DelayedFileReadClient = {
   readonly observedMetadataStatus: () => number | null

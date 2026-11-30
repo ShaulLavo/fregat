@@ -1,7 +1,7 @@
 import { snapshotTarget } from '../../../../test/factories/git-diff'
 import type { GitFileStatus } from '@workspace/contracts'
-import { editorTabModel } from '@/features/workspace/utils/tab-model'
-import type { EditorTabConflictMap } from '@/features/workspace/utils/tab-types'
+import { editorTabModel } from '@/lib/workbench-layout/tab-model'
+import type { EditorTabConflictMap } from '@/lib/workbench-layout/tab-types'
 
 import type { SessionId } from '@workspace/contracts'
 import { createEditorTabRecord, documentTab } from '@/lib/documents/utils/tabs'

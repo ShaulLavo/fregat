@@ -1,5 +1,5 @@
 import { usePanelSurface } from '@/hooks/use-panel-surface'
-import { RailTabs } from '@/components/rail-tabs'
+import { RailTabs } from '@/components/panes/rail-tabs'
 import { PaneHostProvider } from '@/providers/pane-host-provider'
 import type { ReactNode } from 'react'
 import {
@@ -18,8 +18,8 @@ import {
   TOOL_PANE_MAX_SIZE,
   TOOL_PANE_MIN_SIZE,
   chatModeToolTabLabel,
-  type ChatModePanels,
 } from '@/features/chat-mode/utils/panels'
+import type { ChatModePanels } from '@/lib/workbench-layout/chat-panels'
 
 export function ChatModeLayout({
   panels,

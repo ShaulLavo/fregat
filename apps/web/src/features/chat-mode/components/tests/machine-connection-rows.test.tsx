@@ -14,7 +14,7 @@ import {
 import { createFederationHarness } from '../../../../../test/factories/federation'
 import { createSshEnvironmentFixture } from '../../../../../test/factories/ssh-environment'
 import { MachineConnectionRows } from '@/features/chat-mode/components/machine-connection-rows'
-import { MachineRow } from '@/features/settings/components/machine-row'
+import { MachineRow } from '@/features/settings/components/machines/machine-row'
 
 test('background failures stay in machine management, with diagnostics behind Details', async () => {
   const fixture = await createConnectionNoticeFixture()

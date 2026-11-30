@@ -1,4 +1,4 @@
-import { SHELL_CHUNKS_ID } from '@/lib/boot-keys'
+import { SHELL_CHUNKS_ID } from '@/lib/application/boot-keys'
 
 /** The emitted closure lets browsers prepare modules without executing the conversation. */
 export function preloadSession() {

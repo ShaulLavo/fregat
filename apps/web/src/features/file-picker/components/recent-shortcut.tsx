@@ -1,5 +1,5 @@
-import type { FsEntry } from '@/lib/file-system-types'
-import { isDirectoryEntry } from '@/lib/file-system-types'
+import type { FsEntry } from '@/lib/files/file-system-types'
+import { isDirectoryEntry } from '@/lib/files/file-system-types'
 import { Button } from '@workspace/ui/components/button'
 import { cn } from '@workspace/ui/lib/utils'
 

@@ -4,7 +4,7 @@ import { Spinner } from '@workspace/ui/components/spinner'
 import { useHeldUntilReady } from '@/hooks/use-held-until-ready'
 import { cn } from '@workspace/ui/lib/utils'
 
-import { useFontSample } from '@/features/settings/hooks/use-font-sample'
+import { useFontSample } from '@/features/settings/hooks/appearance/use-font-sample'
 
 /**
  * `text` drawn in the font `fontRef` names. A loaded sample stays whole until the next

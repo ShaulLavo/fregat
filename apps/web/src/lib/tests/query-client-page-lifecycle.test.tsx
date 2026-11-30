@@ -4,8 +4,8 @@ import { afterEach, beforeEach, vi } from 'vitest'
 import { initLogger } from 'evlog'
 import { expect, test } from '../../../test/fixtures'
 import { queryClientFor } from '@/lib/environments/state/query-clients'
-import { observeClientOperation } from '@/lib/client-logging'
-import { unwrapEdenResponse } from '@/lib/eden-events'
+import { observeClientOperation } from '@/lib/client-logging/client-logging'
+import { unwrapEdenResponse } from '@/lib/environments/eden-events'
 
 const events: Record<string, unknown>[] = []
 beforeEach(() => {

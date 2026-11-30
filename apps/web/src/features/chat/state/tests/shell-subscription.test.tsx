@@ -3,8 +3,8 @@ import { inProcessOrchestrationSocketFactory } from '@workspace/client-core/test
 import * as v from 'valibot'
 
 import { expect, test } from '../../../../../test/fixtures'
-import { activeServerOrigin } from '@/lib/client'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { activeServerOrigin } from '@/lib/environments/client'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import { createChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
 import { createWorkspaceProjectCommand } from '@workspace/client-core/chat/commands'
 import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'

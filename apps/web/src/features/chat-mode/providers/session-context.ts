@@ -3,7 +3,7 @@ import { createContext, use } from 'react'
 
 import type { ChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
 import type { ActiveSession } from '@/features/chat-mode/utils/active-session'
-import { requireContext } from '@/lib/require-context'
+import { requireContext } from '@/lib/errors/require-context'
 
 export type ChatModeSession = {
   readonly activeSession: ActiveSession

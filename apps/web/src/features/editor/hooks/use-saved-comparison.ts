@@ -4,18 +4,18 @@ import { useStore } from 'zustand'
 import { useHeldUntilReady } from '@/hooks/use-held-until-ready'
 import { useEnvironmentId } from '@/lib/environments/hooks/use-environment-id'
 import type { FilesystemPath, TabId } from '@/lib/documents/utils/types'
-import type { FileSnapshot } from '@/lib/file-snapshot'
-import { fileSnapshotQueryOptions } from '@/lib/file-snapshot-query-cache'
+import type { FileSnapshot } from '@/lib/files/file-snapshot'
+import { fileSnapshotQueryOptions } from '@/lib/files/file-snapshot-query-cache'
 import {
   useEditorDocumentStoreApi,
   type EditorDocumentStoreApi,
-} from '@/features/editor/state/document-state'
+} from '@/features/editor/state/document/document-state'
 import { editorMutationKeys } from '@/features/editor/utils/mutation-keys'
 import type {
   SavedComparisonLease,
   SavedComparisonScope,
   SavedComparisonRefresh,
-} from '@/lib/saved-comparison'
+} from '@/lib/comparisons/saved-comparison'
 
 type ComparisonBinding = {
   readonly documents: EditorDocumentStoreApi

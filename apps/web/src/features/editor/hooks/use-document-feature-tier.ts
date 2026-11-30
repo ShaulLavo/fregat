@@ -1,7 +1,7 @@
 import type { EditorTextBuffer } from '@singapore-editor/core/document'
 import { useCallback, useSyncExternalStore } from 'react'
 import { useSettingValue } from '@/hooks/use-setting-value'
-import { documentFeatureTier } from '@/features/editor/utils/large-file-policy'
+import { documentFeatureTier } from '@/features/editor/utils/document/large-file-policy'
 
 export function useDocumentFeatureTier(buffer: EditorTextBuffer | null) {
   const analysisLimit = useSettingValue('editor.largeFile.analysisLimitMiCodeUnits')

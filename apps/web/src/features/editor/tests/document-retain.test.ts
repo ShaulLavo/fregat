@@ -6,9 +6,9 @@ import {
   tabId,
 } from '@/lib/documents/utils/identity'
 import { testDocumentKey } from '../../../../test/factories/document-targets'
-import { WorkspaceDocumentService } from '@/features/editor/state/workspace-document-service'
-import { isSavableEditorDocument } from '@/features/editor/utils/save'
-import { retentionForProjects } from '@/features/editor/utils/document-retention'
+import { WorkspaceDocumentService } from '@/features/editor/state/document/workspace-document-service'
+import { isSavableEditorDocument } from '@/features/editor/utils/document/save'
+import { retentionForProjects } from '@/features/editor/utils/document/document-retention'
 import { createEditorBufferSession } from '@singapore-editor/core/document'
 import { expect, test } from '../../../../test/fixtures'
 import { vi } from 'vitest'

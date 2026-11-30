@@ -1,15 +1,15 @@
 import { expect } from 'vitest'
-import { editorHighlighterProvider } from '@/features/editor/state/syntax-highlighting'
-import { editorPreparedDocumentTags } from '@/features/editor/utils/prepared-document'
+import { editorHighlighterProvider } from '@/features/editor/state/language/syntax-highlighting'
+import { editorPreparedDocumentTags } from '@/features/editor/state/document/prepared-document'
 import { allEditorGroups } from '@/lib/documents/utils/groups'
 import { fileDocumentKey } from '@/lib/documents/utils/identity'
 import type { FilesystemPath, TabId } from '@/lib/documents/utils/types'
-import { readSettingsMirror } from '@/lib/settings-boot-mirror'
+import { readSettingsMirror } from '@/lib/application/settings-boot-mirror'
 import { settingsKeys } from '@workspace/client-core/settings/query-keys'
 import { projectSettings } from '@workspace/client-core/settings/projection'
 import { settingsIntentStore } from '@workspace/client-core/settings/intent-store'
 import type { SettingsSnapshot } from '@workspace/contracts'
-import { createClientInvariantError } from '@/lib/structured-errors'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
 import {
   captureTokenPaint,
   resolveTokenPaintRuns,
@@ -20,7 +20,7 @@ import {
 import type { RetentionAcceptanceApp } from './retention-acceptance-app'
 import { settingsSnapshot } from './settings'
 import type { EditorViewSnapshot } from '@singapore-editor/core/editor'
-import { languageIdForFilePath } from '@/lib/file-language'
+import { languageIdForFilePath } from '@/lib/files/file-language'
 import {
   retentionAcceptanceOwnerMismatch,
   type RetentionAcceptanceBinding,

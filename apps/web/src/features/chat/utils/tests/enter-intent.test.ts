@@ -1,4 +1,4 @@
-import { composerEnterIntent, type SendShortcut } from '@/features/chat/utils/enter-intent'
+import { composerEnterIntent, type SendShortcut } from '@/features/chat/utils/composer/enter-intent'
 import { expect, test } from '../../../../../test/fixtures'
 
 function intents(sendShortcut: SendShortcut, prompt = 'one line') {

@@ -2,10 +2,10 @@ import { onlineManager } from '@tanstack/query-core'
 import { useQuery } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { expect, test } from '../../../../test/fixtures'
-import { shortcutMetadataQueryOptions } from '@/features/settings/utils/shortcut-metadata-query'
+import { shortcutMetadataQueryOptions } from '@/features/settings/utils/keybindings/shortcut-metadata-query'
 import { settingsQueryKeys } from '@/features/settings/utils/query-keys'
 import { settingsMutationKeys } from '@/features/settings/utils/mutation-keys'
-import { createResourceQueryClient } from '@/lib/resources/state/query-client'
+import { createResourceQueryClient } from '@/lib/requests/resources/state/query-client'
 
 test('metadata acquisition settles the browser resource before the import mutation succeeds', async () => {
   const client = createResourceQueryClient()

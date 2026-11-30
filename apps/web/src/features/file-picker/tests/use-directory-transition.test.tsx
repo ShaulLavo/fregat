@@ -6,7 +6,7 @@ import { useState, type ReactNode } from 'react'
 import { expect, test } from '../../../../test/fixtures'
 import type { DirectoryLoadData } from '@/features/file-picker/state/directory-query'
 import { useDirectoryTransition } from '@/features/file-picker/hooks/use-directory-transition'
-import { filePickerKeys } from '@/lib/query-keys'
+import { filePickerKeys } from '@/lib/requests/query-keys'
 
 test('prefetch and load reuse the exact base-directory cache entry', async ({ client }) => {
   await client.fs['create-folder'].post({ path: 'target', recursive: true })

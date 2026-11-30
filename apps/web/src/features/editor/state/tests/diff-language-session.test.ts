@@ -3,7 +3,7 @@ import type { LanguageServerLaneOptions } from '@singapore-editor/lsp-plugin/web
 import type { LspConnectionCallbacks, LspConnectionProvider } from '@singapore-editor/lsp-plugin'
 import { vi } from 'vitest'
 
-import { createDiffLanguageSession } from '@/features/editor/state/diff-language-session'
+import { createDiffLanguageSession } from '@/features/editor/state/language/diff-language-session'
 import { expect, test } from '../../../../../test/fixtures'
 
 test('awaits the existing lane lease before opening documents or sending requests', async () => {

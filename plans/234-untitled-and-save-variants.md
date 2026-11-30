@@ -28,9 +28,9 @@ Zed SaveAs gives a singleton buffer a new file path. Its typed SaveIntent carrie
 ## Existing implementation
 
 [apps/web/src/lib/documents/utils/types.ts](../apps/web/src/lib/documents/utils/types.ts) has file/settings and unsynced variants,
-with file/settings/none save capabilities. [apps/web/src/features/editor/state/save-service.ts](../apps/web/src/features/editor/state/save-service.ts)
+with file/settings/none save capabilities. [apps/web/src/features/editor/state/document/save-service.ts](../apps/web/src/features/editor/state/document/save-service.ts)
 already serializes save mutations and coordinates file writes with workspace edits.
-[apps/web/src/features/editor/utils/save.ts](../apps/web/src/features/editor/utils/save.ts) classifies dirty savable documents;
+[apps/web/src/features/editor/utils/document/save.ts](../apps/web/src/features/editor/utils/document/save.ts) classifies dirty savable documents;
 [apps/web/src/features/workspace/hooks/use-unsaved-work-guard.ts](../apps/web/src/features/workspace/hooks/use-unsaved-work-guard.ts) guards navigation.
 [packages/editor/src/documentSession.ts](/work/projects/Editor/packages/editor/src/documentSession.ts) owns text, history and shared view sessions.
 Tree NewFile currently creates a named filesystem entry.

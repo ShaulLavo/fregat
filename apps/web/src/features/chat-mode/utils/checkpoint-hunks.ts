@@ -7,11 +7,14 @@ import type {
   SessionId,
 } from '@workspace/contracts'
 
-import type { Client } from '@/lib/client'
-import { observeClientOperation } from '@/lib/client-logging'
-import { unwrapEdenResponse } from '@/lib/eden-events'
-import { clientLogContext } from '@/lib/environments/state/log-context'
-import { checkpointDiffQueryKey, fetchCheckpointDiff } from '@/lib/checkpoint-diff-query'
+import type { Client } from '@/lib/environments/client'
+import { observeClientOperation } from '@/lib/client-logging/client-logging'
+import { unwrapEdenResponse } from '@/lib/environments/eden-events'
+import { clientLogContext } from '@/lib/environments/log-context'
+import {
+  checkpointDiffQueryKey,
+  fetchCheckpointDiff,
+} from '@/lib/comparisons/checkpoint-diff-query'
 
 export const checkpointHunkKeys = {
   all: ['chat', 'checkpoint-hunks'] as const,

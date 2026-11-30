@@ -8,8 +8,8 @@ import {
   checkpointSessionDocument,
   checkpointTurnDocument,
   fetchCheckpointDiff,
-} from '@/lib/checkpoint-diff-query'
-import { checkpointIntentOptions } from '@/lib/checkpoint-intent'
+} from '@/lib/comparisons/checkpoint-diff-query'
+import { checkpointIntentOptions } from '@/lib/comparisons/checkpoint-intent'
 import { checkpointRequest } from '@/lib/documents/utils/comparisons'
 import { documentTab } from '@/lib/documents/utils/tabs'
 import { tabId, workspaceRoot } from '@/lib/documents/utils/identity'
@@ -18,13 +18,13 @@ import {
   originForQueryClient,
   registerEnvironmentQueryClient,
 } from '@/lib/environments/state/query-clients'
+import { emptyWorkspaceSlice } from '@/lib/workbench-layout/workspace'
 import {
-  emptyWorkspaceSlice,
   readWorkspaceCache,
   writeRootFolderCache,
   writeWorkspaceSliceCache,
 } from '@/features/workspace/state/cache'
-import { snapshotComparisonQueryOptions } from '@/lib/snapshot-comparison-query'
+import { snapshotComparisonQueryOptions } from '@/lib/comparisons/snapshot-comparison-query'
 import { createObservedInProcessClient, createCuttableEventsClient } from '../../../../test/client'
 import { createTestApplicationRuntime } from '../../../../test/factories/application-runtime'
 import { CheckpointOpen } from '../../../../test/factories/checkpoint-open'

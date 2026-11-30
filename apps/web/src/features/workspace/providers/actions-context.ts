@@ -1,7 +1,7 @@
 import { createContext } from 'react'
 
-import type { TreeEntry } from '@/lib/file-system-types'
-import type { DirectoryLoadOptions } from '@/lib/tree-model'
+import type { TreeEntry } from '@/lib/files/file-system-types'
+import type { DirectoryLoadOptions } from '@/lib/files/tree-model'
 
 export type TreeToolbarActions = {
   readonly createFile: () => void

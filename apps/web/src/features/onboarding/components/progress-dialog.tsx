@@ -8,7 +8,7 @@ import {
 } from '@workspace/ui/components/dialog'
 import { Spinner } from '@workspace/ui/components/spinner'
 
-import { InlineError } from '@/components/inline-error'
+import { InlineError } from '@/components/feedback/inline-error'
 
 /** A step that waits on a machine: what it waits for, why it stopped, and the way back. */
 export function ProgressDialog({

@@ -4,9 +4,9 @@ import type { RequestCloseTab, RequestCloseTabs } from '@/features/editor/hooks/
 import {
   EditorTabActionsContext,
   type EditorTabActions,
-} from '@/features/editor/providers/tab-actions-context'
+} from '@/features/editor/state/tab-actions-context'
 import { useEditorGroupActions } from '@/features/editor/hooks/use-editor-group-actions'
-import { useEditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
+import { useEditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import { groupForTab } from '@/lib/documents/utils/groups'
 
 export function EditorTabActionsProvider({

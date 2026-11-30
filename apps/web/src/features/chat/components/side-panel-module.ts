@@ -2,8 +2,8 @@ import { mutationOptions, queryOptions, type QueryClient } from '@tanstack/react
 import { chatMutationKeys } from '@/features/chat/utils/mutation-keys'
 import { chatPanelQueryKeys } from '@/features/chat/utils/query-keys'
 import { sidePanelModuleError } from '@/features/chat/utils/module-errors'
-import { runMutation } from '@/lib/mutations/run'
-import { resourceQueryClient } from '@/lib/resources/state/query-client'
+import { runMutation } from '@/lib/requests/mutations/run'
+import { resourceQueryClient } from '@/lib/requests/resources/state/query-client'
 
 type Module = typeof import('@/features/chat/components/chat-side-panel')
 

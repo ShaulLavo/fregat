@@ -1,3 +1,7 @@
+import {
+  sameWorkspaceSearchQuery,
+  sameWorkspaceSearchScope,
+} from '@/features/search/utils/buffer-query'
 import type {
   WorkspaceSearchEvent,
   WorkspaceSearchMatch,
@@ -8,14 +12,14 @@ import type {
 import { subscribeWithSelector } from 'zustand/middleware'
 import { createStore, type Mutate, type StoreApi } from 'zustand/vanilla'
 
-import type { CachedSearchBufferState } from '@/features/workspace/state/cache'
-import { basename, toTreePath } from '@/lib/path-formatters'
-import { clientErrors } from '@/lib/structured-errors'
-import { createStoreContext } from '@/lib/store-context'
+import type { CachedSearchBufferState } from '@/lib/files/workspace-search-cache'
+import { basename, toTreePath } from '@/lib/documents/utils/path-formatters'
+import { clientErrors } from '@/lib/errors/structured-errors'
+import { createStoreContext } from '@/lib/utils/store-context'
 import { documentKey, filesystemPath } from '@/lib/documents/utils/identity'
 import type { DocumentKey } from '@/lib/documents/utils/types'
-import { compareSearchPaths } from '@/features/search/utils/sort'
-import { readSettingsMirror } from '@/lib/settings-boot-mirror'
+import { compareFilePaths } from '@/lib/files/file-path-order'
+import { readSettingsMirror } from '@/lib/application/settings-boot-mirror'
 import {
   expandedSearchResultItems,
   searchResultIdIsName,
@@ -1078,43 +1082,10 @@ function searchOptionsChanged(
   return current.wholeWord !== next.wholeWord
 }
 
-export function sameWorkspaceSearchQuery(
-  left: WorkspaceSearchQuery | null,
-  right: WorkspaceSearchQuery | null,
-) {
-  if (!left || !right) return left === right
-  return left.query === right.query && sameWorkspaceSearchScope(left, right)
-}
-
-function sameWorkspaceSearchScope(left: WorkspaceSearchQuery, right: WorkspaceSearchQuery) {
-  if (left.caseSensitive !== right.caseSensitive) return false
-  if (left.entryType !== right.entryType) return false
-  if (left.fileLimit !== right.fileLimit) return false
-  if (left.includeContent !== right.includeContent) return false
-  if (left.includeNames !== right.includeNames) return false
-  if (left.limit !== right.limit) return false
-  if (left.matchMode !== right.matchMode) return false
-  if (left.maxDepth !== right.maxDepth) return false
-  if (left.path !== right.path) return false
-  if (left.useWorkspaceIndex !== right.useWorkspaceIndex) return false
-  if (left.wholeWord !== right.wholeWord) return false
-  if (!sameStringList(left.includeGlobs, right.includeGlobs)) return false
-
-  return sameStringList(left.excludeGlobs, right.excludeGlobs)
-}
-
 function relatedSearchText(left: string, right: string) {
   if (!left || !right) return false
 
   return left === right || left.startsWith(right) || right.startsWith(left)
-}
-
-function sameStringList(left: readonly string[] | undefined, right: readonly string[] | undefined) {
-  const leftList = left ?? []
-  const rightList = right ?? []
-  if (leftList.length !== rightList.length) return false
-
-  return leftList.every((value, index) => value === rightList[index])
 }
 
 function toggleSearchGroup(snapshot: SearchBufferSnapshot | null, path: string) {
@@ -1632,7 +1603,7 @@ function searchGroupsWithCollapsedPaths(
 }
 
 function sortedSearchGroups(groups: WorkspaceSearchFileGroup[]) {
-  return groups.sort((a, b) => compareSearchPaths(a.pathLabel, b.pathLabel))
+  return groups.sort((a, b) => compareFilePaths(a.pathLabel, b.pathLabel))
 }
 
 function contentMatchCount(match: WorkspaceSearchMatch) {

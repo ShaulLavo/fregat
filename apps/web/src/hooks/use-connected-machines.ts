@@ -1,4 +1,4 @@
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import { connectedMachines } from '@/lib/environments/utils/machines'
 import { useEnvironmentConnections } from '@/hooks/use-environment-connections'
 

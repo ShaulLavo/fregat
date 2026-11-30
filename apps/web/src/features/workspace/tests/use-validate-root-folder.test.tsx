@@ -1,5 +1,5 @@
 import { activeEditorTab as selectedGroupTab, allEditorTabs } from '@/lib/documents/utils/groups'
-import { getClient } from '@/lib/client'
+import { getClient } from '@/lib/environments/client'
 import { testDocumentKey, testTabContent } from '../../../../test/factories/document-targets'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { waitFor } from '@testing-library/react'
@@ -17,17 +17,17 @@ import { createCuttableEventsClient, createObservedInProcessClient } from '../..
 import { waitForNavigation } from '../../../../test/address'
 import { confirmedEnvironmentId } from '@/lib/environments/state/domain'
 import { readAddressCache } from '@/features/address/state/storage'
-import type { Client } from '@/lib/client'
+import type { Client } from '@/lib/environments/client'
 import { afterEach, beforeEach, onTestFinished, vi } from 'vitest'
 import { initLogger } from 'evlog'
 
 import { expect, test } from '../../../../test/fixtures'
 import { useValidateRootFolder } from '@/features/workspace/hooks/use-validate-root-folder'
-import { createFileContent, ensureFolderPath, fetchFile } from '@/lib/file-server'
-import type { PickedFsEntry } from '@/lib/file-system-types'
+import { createFileContent, ensureFolderPath, fetchFile } from '@/lib/files/file-server'
+import type { PickedFsEntry } from '@/lib/files/file-system-types'
 import type { WorkspaceAddress } from '@workspace/contracts'
 import { readWorkspaceAddress } from '@workspace/client-core/files/workspace-address'
-import { toClientError } from '@/lib/client-error-taxonomy'
+import { toClientError } from '@/lib/errors/client-error-taxonomy'
 
 const events: Record<string, unknown>[] = []
 beforeEach(() => {

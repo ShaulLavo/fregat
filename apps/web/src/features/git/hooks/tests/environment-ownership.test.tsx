@@ -9,7 +9,12 @@ import {
   commitProgressStoreFor,
   selectCommitProgress,
 } from '@/features/git/state/commit-progress-store'
-import { activeServerOrigin, getClient, setActiveServerOrigin, setClient } from '@/lib/client'
+import {
+  activeServerOrigin,
+  getClient,
+  setActiveServerOrigin,
+  setClient,
+} from '@/lib/environments/client'
 
 import { createInProcessClient } from '../../../../../test/client'
 import { expect, test } from '../../../../../test/fixtures'

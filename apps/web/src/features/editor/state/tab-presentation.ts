@@ -9,13 +9,13 @@ import {
 import type { TabId } from '@/lib/documents/utils/types'
 import type { Editor, EditorScrollPosition } from '@singapore-editor/core/editor'
 import type { EditorTextBuffer } from '@singapore-editor/core/document'
-import type { DiffPaneAnchors } from '@/features/editor/utils/diff-source-anchors'
+import type { DiffPaneAnchors } from '@/features/editor/utils/language/diff-source-anchors'
 import {
   diffAttachmentReferences,
   diffAttachmentRevision,
   diffAttachmentSubject,
   type DiffAttachment,
-} from '@/lib/diff-attachment'
+} from '@/lib/comparisons/diff-attachment'
 
 export type DiffScrollPosition = Required<EditorScrollPosition>
 

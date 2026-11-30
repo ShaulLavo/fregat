@@ -1,6 +1,6 @@
 import { vi } from 'vitest'
 import { expect, test } from '../../../test/fixtures'
-import { initializeClientLogging } from '@/lib/client-logging'
+import { initializeClientLogging } from '@/lib/client-logging/client-logging'
 
 test('master-off initialization installs no visibility listener or drain timer', () => {
   vi.stubEnv('OBSERVABILITY_ENABLED', 'false')

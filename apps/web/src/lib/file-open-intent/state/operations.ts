@@ -1,4 +1,4 @@
-import { isPdfFile } from '@/lib/pdf-viewer/format'
+import { isPdfFile } from '@/lib/content/pdf-format'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import type { DocumentKey, FilesystemPath } from '@/lib/documents/utils/types'
 import type { QueryClient } from '@tanstack/react-query'
@@ -9,22 +9,22 @@ import type {
   EditorPreparedTagValue,
   EditorScrollPosition,
 } from '@singapore-editor/core/editor'
-import type { FileSnapshot } from '@/lib/file-snapshot'
+import type { FileSnapshot } from '@/lib/files/file-snapshot'
 import {
   ensureFileSnapshotQuery,
   FILE_SNAPSHOT_STALE_MS,
   fileSnapshotQueryOptions,
-} from '@/lib/file-snapshot-query-cache'
-import { fileSnapshotReads } from '@/lib/query-keys'
+} from '@/lib/files/file-snapshot-query-cache'
+import { fileSnapshotReads } from '@/lib/requests/query-keys'
 import {
   hasPrefetchRoom,
   prefetchSurfaceEnabled,
   SPECULATIVE_PREFETCH_LIMIT,
 } from '@/lib/intent-prefetch/state/scheduler'
-import { createWideEventScope } from '@/lib/wide-event-scope'
+import { createWideEventScope } from '@/lib/client-logging/wide-event-scope'
 import type { WideEventScope } from '@workspace/observability/scope'
-import { createClientInvariantError } from '@/lib/structured-errors'
-import { toClientError } from '@/lib/client-error-taxonomy'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
+import { toClientError } from '@/lib/errors/client-error-taxonomy'
 import type {
   FileOpenIntentLiveDocument,
   FileOpenIntentPreparationSourceInput,

@@ -1,11 +1,11 @@
 import { directoryQueryOptions } from '@/features/file-picker/state/directory-query'
 import { hasPrefetchRoom } from '@/lib/intent-prefetch/state/scheduler'
-import { filePickerKeys } from '@/lib/query-keys'
-import { errorMessage } from '@/lib/error-message'
+import { filePickerKeys } from '@/lib/requests/query-keys'
+import { errorMessage } from '@/lib/errors/error-message'
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useLayoutEffect, useRef } from 'react'
 
-import { toastError } from '@/lib/toast-error'
+import { toastError } from '@/lib/error-feedback/toast-error'
 
 export function useDirectoryTransition({
   currentPath,

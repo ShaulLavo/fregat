@@ -1,5 +1,5 @@
 import type { WideEventScope } from '@workspace/observability/scope'
-import { WorkspaceEditOperationEvent } from '@/features/editor/state/workspace-edit-operation-event'
+import { WorkspaceEditOperationEvent } from '@/features/editor/state/edit/workspace-edit-operation-event'
 import { expect, test } from '../../../../test/fixtures'
 
 test('emits one content-free operation event with counts phase durations and recovery paths', () => {

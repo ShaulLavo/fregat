@@ -4,7 +4,7 @@ import { afterEach, vi } from 'vitest'
 import { WebWallpaper } from '@/app/web-wallpaper'
 import { wallpaperStillUrl } from '@/features/workbench/state/wallpaper-query'
 import { WALLPAPER_URL } from '@/features/workbench/utils/wallpaper'
-import { primaryServerOrigin } from '@/lib/client'
+import { primaryServerOrigin } from '@/lib/environments/client'
 import { registerEnvironmentQueryClient } from '@/lib/environments/state/query-clients'
 
 import { expect, test } from '../../../test/fixtures'

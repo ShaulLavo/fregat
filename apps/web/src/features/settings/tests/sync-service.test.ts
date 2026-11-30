@@ -1,6 +1,6 @@
-import { getClient } from '@/lib/client'
+import { getClient } from '@/lib/environments/client'
 import { documentKey, settingsJsonDocument } from '@/lib/documents/utils/identity'
-import { createEditorDocumentStore } from '@/features/editor/state/document-state'
+import { createEditorDocumentStore } from '@/features/editor/state/document/document-state'
 import { SettingsSyncService } from '@/features/settings/state/sync-service'
 import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
 import { saveSettingsText } from '@/features/settings/utils/api'

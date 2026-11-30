@@ -1,5 +1,5 @@
 import { isSameOrInside } from '@workspace/utils/slash-paths'
-import { parentPath } from '@/lib/path-formatters'
+import { parentPath } from '@/lib/documents/utils/path-formatters'
 import type { TreeEntry } from '@workspace/contracts'
 
 export type WorkspaceFilesystemEvent =

@@ -4,9 +4,9 @@ import { healthDescriptorSchema, ORCHESTRATION_WS_PROTOCOL_VERSION } from '@work
 import { afterEach, beforeEach } from 'vitest'
 import * as v from 'valibot'
 
-import { activeServerOrigin, getClient, setActiveServerOrigin } from '@/lib/client'
+import { activeServerOrigin, getClient, setActiveServerOrigin } from '@/lib/environments/client'
 import { selectServerConnection } from '@workspace/client-core/environments/state/store'
-import { resetServerConnectionStore, useEnvironmentsStore } from '@/lib/environments/state/store'
+import { resetServerConnectionStore, useEnvironmentsStore } from '@/lib/environments/store'
 import { selectServerProtocolSkew } from '@workspace/client-core/environments/utils/connection'
 import { orchestrationServerConfig } from '@workspace/client-core/test/orchestration-server-config'
 import { expect, test } from '../../../../test/fixtures'

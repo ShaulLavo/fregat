@@ -5,7 +5,7 @@ import { afterEach, beforeEach } from 'vitest'
 import * as v from 'valibot'
 import { retryUnlessClientError } from '@/lib/environments/utils/query-retry'
 
-import { activeServerOrigin, setActiveServerOrigin } from '@/lib/client'
+import { activeServerOrigin, setActiveServerOrigin } from '@/lib/environments/client'
 import {
   clientForQueryClient,
   originForQueryClient,
@@ -13,8 +13,8 @@ import {
   registerEnvironmentQueryClient,
 } from '@/lib/environments/state/query-clients'
 import { installServerRestartInvalidation } from '@/lib/environments/state/server-restart-invalidation'
-import { resetServerConnectionStore, useEnvironmentsStore } from '@/lib/environments/state/store'
-import { fileSystemKeys } from '@/lib/query-keys'
+import { resetServerConnectionStore, useEnvironmentsStore } from '@/lib/environments/store'
+import { fileSystemKeys } from '@/lib/requests/query-keys'
 import { createInProcessClient } from '../../../../test/client'
 import { orchestrationServerConfig } from '@workspace/client-core/test/orchestration-server-config'
 import { expect, test } from '../../../../test/fixtures'

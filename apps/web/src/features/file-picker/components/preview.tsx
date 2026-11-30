@@ -2,7 +2,7 @@ import { useDebouncedValue } from '@tanstack/react-pacer/debouncer'
 import { Spinner } from '@workspace/ui/components/spinner'
 import { ToolPane } from '@workspace/ui/patterns/tool-pane'
 
-import type { FsEntry } from '@/lib/file-system-types'
+import type { FsEntry } from '@/lib/files/file-system-types'
 import { EntryFacts } from '@/features/file-picker/components/entry-facts'
 import { FolderPreview } from '@/features/file-picker/components/folder-preview'
 import { NoPreview } from '@/features/file-picker/components/no-preview'

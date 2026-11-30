@@ -7,13 +7,13 @@ import type { AddressIntent } from '@/features/address/utils/intent'
 import { readWorkspaceCache } from '@/features/workspace/state/cache'
 import { getSelectedEditorThemeId } from '@/features/editor/state/color-theme-store'
 import { systemColorMode } from '@/lib/settings-owner/state/system-color-mode'
-import { readSettingsMirror } from '@/lib/settings-boot-mirror'
+import { readSettingsMirror } from '@/lib/application/settings-boot-mirror'
 import { environmentScopedStorage } from '@/lib/environments/state/scoped-storage'
 import { primaryQueryClient } from '@/lib/environments/state/query-clients'
-import { primaryServerOrigin } from '@/lib/client'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { primaryServerOrigin } from '@/lib/environments/client'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import { createApplicationRuntime } from '@/state/application-runtime'
-import { createClientInvariantError } from '@/lib/structured-errors'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
 
 export function createBootRuntime(
   descriptor: HealthDescriptor,

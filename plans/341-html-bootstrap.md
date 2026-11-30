@@ -62,13 +62,13 @@ Qualify the release stamper with repeated stamping, duplicate existing tags, esc
 
 Use these names as the implementation contract. Filenames below are intended destinations, not claims that the files already exist.
 
-| Owner                                         | Function or contract           | Responsibility                                                                                                                      |
-| --------------------------------------------- | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/contracts/src/html-bootstrap.ts`    | `HtmlBootstrap` and its schema | Versioned data shape, allowed fields, and stable element IDs. Free of React and browser state.                                      |
-| `apps/server/src/web/appearance-bootstrap.ts` | `createAppearanceBootstrap()`  | Resolve the admitted owner's settings and both theme variants into appearance and asset data. Use pure shared resolution functions. |
-| `apps/server/src/web/html-bootstrap.ts`       | `renderHtmlBootstrap()`        | Transform a document response with `HTMLRewriter`, filling palette CSS, JSON, and preload elements.                                 |
-| `apps/web/src/lib/html-bootstrap.ts`          | `readHtmlBootstrap()`          | Validate the embedded payload once and expose the same object to the early script and application modules.                          |
-| Existing `boot-appearance.ts`                 | Pre-paint application          | Choose system mode, apply appearance, and adopt preloads already declared in HTML.                                                  |
+| Owner                                            | Function or contract           | Responsibility                                                                                                                      |
+| ------------------------------------------------ | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/contracts/src/html-bootstrap.ts`       | `HtmlBootstrap` and its schema | Versioned data shape, allowed fields, and stable element IDs. Free of React and browser state.                                      |
+| `apps/server/src/web/appearance-bootstrap.ts`    | `createAppearanceBootstrap()`  | Resolve the admitted owner's settings and both theme variants into appearance and asset data. Use pure shared resolution functions. |
+| `apps/server/src/web/html-bootstrap.ts`          | `renderHtmlBootstrap()`        | Transform a document response with `HTMLRewriter`, filling palette CSS, JSON, and preload elements.                                 |
+| `apps/web/src/lib/application/html-bootstrap.ts` | `readHtmlBootstrap()`          | Validate the embedded payload once and expose the same object to the early script and application modules.                          |
+| Existing `boot-appearance.ts`                    | Pre-paint application          | Choose system mode, apply appearance, and adopt preloads already declared in HTML.                                                  |
 
 Use a named function rather than a long-lived service for the document transformation. Extend the typed payload when a new pre-React requirement has a real consumer. Do not accept arbitrary executable code or an untyped bag of HTML fragments.
 

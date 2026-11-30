@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 
 import { FilePickerProvider } from '@/app/file-picker-provider'
-import { warmDeferredOverlays } from '@/app/overlay-modules'
+import { warmDeferredOverlays } from '@/app/overlays/modules'
 import { SessionSlotsProvider } from '@/app/session-slots'
 import { MachineFormContext } from '@/components/machine-form'
 import { CommandPaletteContext } from '@/components/command-palette'

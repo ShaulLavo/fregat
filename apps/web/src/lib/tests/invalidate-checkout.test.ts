@@ -1,6 +1,6 @@
 import { MutationObserver, onlineManager, QueryClient, QueryObserver } from '@tanstack/react-query'
-import { invalidateCheckout } from '@/lib/invalidate-checkout'
-import { gitKeys } from '@/lib/query-keys'
+import { invalidateCheckout } from '@/lib/comparisons/invalidate-checkout'
+import { gitKeys } from '@/lib/requests/query-keys'
 import { expect, test } from '../../../test/fixtures'
 
 test.for([

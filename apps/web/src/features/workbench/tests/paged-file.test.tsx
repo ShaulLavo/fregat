@@ -7,7 +7,7 @@ import {
   PagedSourceInvalidatedError,
 } from '@singapore-editor/paged'
 import { beforeAll } from 'vitest'
-import { getClient, type Client } from '@/lib/client'
+import { getClient, type Client } from '@/lib/environments/client'
 import { test, expect } from '../../../../test/fixtures'
 import { installTestClient } from '../../../../test/factories/client-binding'
 import { createDeferredReadSessionClient } from '../../../../test/factories/deferred-read-session-client'

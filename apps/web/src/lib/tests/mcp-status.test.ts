@@ -2,7 +2,7 @@ import { describe } from 'vitest'
 import { expect, test } from '../../../test/fixtures'
 
 import { mcpServer } from '../../../test/factories/mcp-server'
-import { mcpServerFacts } from '@/lib/mcp-status'
+import { mcpServerFacts } from '@/lib/chat-session/mcp-status'
 
 describe('mcpServerFacts', () => {
   test('names the source, the HTTP origin over the transport, and the tool count', () => {

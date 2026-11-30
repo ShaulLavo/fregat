@@ -9,10 +9,10 @@ import {
 import { Button } from '@workspace/ui/components/button'
 import { useEffect, useRef, useState, type RefObject } from 'react'
 
-import { useAttachToComposer } from '@/lib/composer-attach/hooks/use-attach-to-composer'
+import { useAttachToComposer } from '@/lib/chat-session/composer-attach/hooks/use-attach-to-composer'
 import { useEnvironmentId } from '@/lib/environments/hooks/use-environment-id'
-import { addReviewComment } from '@/lib/review-draft/state/store'
-import { ReviewCommentInput } from '@/components/review-comment-input'
+import { addReviewComment } from '@/lib/chat-session/review-draft/state/store'
+import { ReviewCommentInput } from '@/components/files/review-comment-input'
 import {
   diffLineAddress,
   diffLineAddressLabel,

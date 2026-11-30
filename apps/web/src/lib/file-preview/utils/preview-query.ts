@@ -1,10 +1,10 @@
 import { createStringTextSnapshot } from '@singapore-editor/core/document'
 import { queryOptions } from '@tanstack/react-query'
 
-import { extractFsErrorCode } from '@/lib/client-error-taxonomy'
+import { extractFsErrorCode } from '@/lib/errors/client-error-taxonomy'
 import { clientForQueryClient, originForQueryClient } from '@/lib/environments/state/query-clients'
-import { fetchFileHead } from '@/lib/file-server'
-import { filePreviewKeys } from '@/lib/query-keys'
+import { fetchFileHead } from '@/lib/files/file-server'
+import { filePreviewKeys } from '@/lib/requests/query-keys'
 import type { PreviewContent } from '@/lib/file-preview/utils/preview'
 
 const PREVIEW_STALE_MS = 30_000

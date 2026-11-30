@@ -8,7 +8,7 @@ import type {
 } from '@workspace/contracts'
 import { create } from 'zustand'
 
-import type { ChatSelection } from '@/lib/chat-selection'
+import type { ChatSelection } from '@/lib/chat-session/chat-selection'
 import { neighbourSessionId } from '@/features/chat-mode/utils/session-neighbour'
 import {
   readSessionSelectionCache,

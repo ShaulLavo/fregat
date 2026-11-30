@@ -1,4 +1,4 @@
-import { TickerNumber } from '@/components/ticker-number'
+import { TickerNumber } from '@/components/feedback/ticker-number'
 import { cn } from '@workspace/ui/lib/utils'
 
 type LogsTimelineMetricProps = {

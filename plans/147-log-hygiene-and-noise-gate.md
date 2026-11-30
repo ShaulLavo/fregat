@@ -48,7 +48,7 @@ Producers, with the cause of each:
 "hidden"`) lost its orchestration socket every ~59s from about 11:00 to 19:00 with close code
    1006, although heartbeats were answered (`pingCount` 31, `pongCount` 31). Each cycle wrote the
    LSP error, the connection summary and the subscription error. The LSP pool logs every `error`
-   event at warn (`apps/web/src/features/editor/state/language-server-connection-pool.ts:68-70`);
+   event at warn (`apps/web/src/features/editor/state/language/language-server-connection-pool.ts:68-70`);
    998 of them are "LSP transport closed" with no close code. The orchestration client calls
    `scope.error` for a transport failure it then recovers from
    (`packages/client-core/src/transport/orchestration-rpc-client.ts:404`, error built at `:831-838`).
@@ -76,7 +76,7 @@ Producers, with the cause of each:
    error. Server WS events do not log the client `instanceId`, and subscription ids are numbered
    per client, so two clients' events can share an id.
 7. **Client failures logged twice.** A failed client scope writes a `checkpoint:"failure"` line
-   (`apps/web/src/lib/wide-event-scope.ts:24`) and then its final line. 1,013 of 1,021 scoped client
+   (`apps/web/src/lib/client-logging/wide-event-scope.ts:24`) and then its final line. 1,013 of 1,021 scoped client
    failures on 09-24 appear twice, so every client count above would double without the filter.
 
 There is no runtime log gate. `bun run gates` covers source only (`package.json:67`).

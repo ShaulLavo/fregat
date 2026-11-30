@@ -3,7 +3,7 @@ import { cn } from '@workspace/ui/lib/utils'
 import { usePanelSurface } from '@/hooks/use-panel-surface'
 import { RenderErrorBoundary } from '@workspace/ui/patterns/render-error-boundary'
 
-import { SearchPane } from '@/features/workspace/components/search-pane'
+import { SearchSurface } from '@/features/workbench/components/search-surface'
 import { DeferredSidePanel } from '@/features/chat/components/deferred-side-panel'
 import { DeferredLogsPanel } from '@/features/logs/components/deferred-panel'
 import { FileNavigatorPanel } from '@/features/workbench/components/file-navigator-panel'
@@ -12,7 +12,7 @@ import {
   workbenchSidebarTabLabel,
   type WorkbenchPanels,
   type WorkbenchSidebarTab,
-} from '@/features/workbench/utils/panels'
+} from '@/lib/workbench-layout/panels'
 
 export function SidebarPanel({
   panels,
@@ -53,7 +53,7 @@ function renderSidebarPanel({
   if (tab === 'chat') return <DeferredSidePanel rootPath={rootPath} />
   if (tab === 'git') return <GitChangesPanel rootPath={rootPath} />
   if (tab === 'logs') return <DeferredLogsPanel active />
-  if (tab === 'search') return <SearchPane rootPath={rootPath} />
+  if (tab === 'search') return <SearchSurface rootPath={rootPath} />
 
   return <FileNavigatorPanel rootPath={rootPath} />
 }

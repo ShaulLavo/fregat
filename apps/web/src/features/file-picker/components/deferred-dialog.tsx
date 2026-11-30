@@ -11,9 +11,9 @@ import { Spinner } from '@workspace/ui/components/spinner'
 import { RenderErrorBoundary } from '@workspace/ui/patterns/render-error-boundary'
 
 import type { FilePickerDialog } from '@/features/file-picker/components/dialog'
-import { ModuleLoadError } from '@/components/module-load-error'
+import { ModuleLoadError } from '@/components/feedback/module-load-error'
 import { filePickerDialogQueryOptions } from '@/features/file-picker/utils/dialog-query'
-import { resourceQueryClient } from '@/lib/resources/state/query-client'
+import { resourceQueryClient } from '@/lib/requests/resources/state/query-client'
 
 export function DeferredFilePickerDialog(props: ComponentProps<typeof FilePickerDialog>) {
   const query = useQuery(

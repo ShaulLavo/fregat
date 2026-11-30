@@ -859,7 +859,7 @@ main revision; recheck them before implementation.
 ### Issue 896
 
 Source: [#896: WebKit crashes capturing a recovered attachment lightbox on Linux](https://github.com/ShaulLavo/fregat/issues/896), [latest reviewed evidence](https://github.com/ShaulLavo/fregat/issues/896).
-Current owner: [apps/web/src/features/chat/components/chat-image-lightbox.tsx](https://github.com/ShaulLavo/fregat/blob/a713deece883494bc3ec022f2b3ebb2bf192fcd9/apps/web/src/features/chat/components/chat-image-lightbox.tsx).
+Current owner: [apps/web/src/features/chat/components/attachments/chat-image-lightbox.tsx](https://github.com/ShaulLavo/fregat/blob/a713deece883494bc3ec022f2b3ebb2bf192fcd9/apps/web/src/features/chat/components/attachments/chat-image-lightbox.tsx).
 
 Linux Playwright WebKit build 2359 reproducibly SIGSEGVed while screenshotting the recovered attachment lightbox after reload. Picking/uploading worked. The retained WPEWebProcess compositor core had no matching OOM. The scenario now checks the recovered thumbnail without opening the lightbox, which leaves that path unverified. Native iPhone impact is unknown. Preserve the exact Linux recovery/screenshot case and qualify another WebKit environment in a separately authorized lane. This plan does not turn a browser crash into an app defect or authorize Mac crash debugging.
 
@@ -868,7 +868,7 @@ Linux Playwright WebKit build 2359 reproducibly SIGSEGVed while screenshotting t
 ### Issue 919
 
 Source: [#919: Unconfirmed: browser dictation misses and misrecognizes words on later attempts](https://github.com/ShaulLavo/fregat/issues/919), [latest reviewed evidence](https://github.com/ShaulLavo/fregat/issues/919#issuecomment-6042551382).
-Current owner: [apps/web/src/features/chat/utils/browser-voice-input.ts](https://github.com/ShaulLavo/fregat/blob/a713deece883494bc3ec022f2b3ebb2bf192fcd9/apps/web/src/features/chat/utils/browser-voice-input.ts).
+Current owner: [apps/web/src/features/chat/utils/composer/browser-voice-input.ts](https://github.com/ShaulLavo/fregat/blob/a713deece883494bc3ec022f2b3ebb2bf192fcd9/apps/web/src/features/chat/utils/composer/browser-voice-input.ts).
 
 On iPhone Safari later dictation attempts omitted or misrecognized words. The owner confirmed missing words never appear in live preview, ruling out the final commit filter as their loss point. Browser versus spoken language was not established. SpeechRecognition/webkitSpeechRecognition uses locale, continuous and interim results; PR #920 repaired readiness status only. Capture real-device event timing, selected locale and result counts across first/later attempts, with a known-good control. Never log speech text or audio. Synthetic events do not establish recognition accuracy.
 

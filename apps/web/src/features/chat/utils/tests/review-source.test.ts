@@ -1,8 +1,12 @@
 import { describe } from 'vitest'
 import { expect, test } from '../../../../../test/fixtures'
 
-import { blockQuoteLines, diffQuoteLines, linesMatch } from '@/features/chat/utils/review-source'
-import { markdownQuote } from '@/features/chat/utils/plan-comment'
+import {
+  blockQuoteLines,
+  diffQuoteLines,
+  linesMatch,
+} from '@/features/chat/utils/requests/review-source'
+import { markdownQuote } from '@/features/chat/utils/requests/plan-comment'
 
 describe('review sources', () => {
   test('each side of a quoted diff is its own changed lines and the context', () => {

@@ -8,33 +8,36 @@ import {
 import {
   activeEditorTabForWorkbenchPanels,
   editorTabRecordsForWorkbenchPanels,
-} from '@/features/workbench/utils/panels'
+} from '@/lib/workbench-layout/panels'
 import type { ScopedStorage } from '@/lib/environments/state/scoped-storage'
-import { retainedTextBudgetFromSettings } from '@/features/editor/utils/retained-text-budget'
+import { retainedTextBudgetFromSettings } from '@/features/editor/utils/document/retained-text-budget'
 import type { Query, QueryClient } from '@tanstack/react-query'
 
 import {
   createEditorApplyActions,
+  type SearchWorkspace,
   type EditorActivation,
   type EditorApplyActions,
 } from '@/features/editor/state/apply-actions'
-import type { EditorDocumentStoreApi } from '@/features/editor/state/document-state'
+import type { EditorDocumentStoreApi } from '@/features/editor/state/document/document-state'
 import type { EditorOpenBenchmarkControl } from '@/features/editor/state/performance-trace'
 import type { EditorUiStoreApi } from '@/features/editor/state/ui-state'
-import type { EditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
+import type { EditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import {
   awaitEditorSyntaxRuntimeSessionIdle,
   awaitEditorSyntaxWorkerIdleFences,
-} from '@/features/editor/state/syntax-highlighting'
-import type { SearchBufferStoreApi } from '@/features/search/state/buffer-state'
-import { removeEditorVisibleSnapshotCacheForPath } from '@/lib/editor-visible-snapshot-cache'
-import { ensureFileSnapshotQuery, fileSnapshotQueryOptions } from '@/lib/file-snapshot-query-cache'
+} from '@/features/editor/state/language/syntax-highlighting'
+import { removeEditorVisibleSnapshotCacheForPath } from '@/lib/editor-documents/editor-visible-snapshot-cache'
+import {
+  ensureFileSnapshotQuery,
+  fileSnapshotQueryOptions,
+} from '@/lib/files/file-snapshot-query-cache'
 import type {
   FileOpenIntentBenchmarkSample,
   FileOpenIntentServiceOwner,
 } from '@/lib/file-open-intent/state/service'
-import type { MountedEditorRegistry } from '@/features/editor/state/mounted-editor-registry'
-import { createClientInvariantError } from '@/lib/structured-errors'
+import type { MountedEditorRegistry } from '@/features/editor/state/document/mounted-editor-registry'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
 import {
   fileDocumentKey,
   filesystemPath,
@@ -45,8 +48,8 @@ import {
 import { filesystemResource } from '@/lib/documents/utils/capabilities'
 import { documentTab, sameTabContent, settingsTab } from '@/lib/documents/utils/tabs'
 import type { FilesystemPath, TabId } from '@/lib/documents/utils/types'
-import { closeEditorTabInWorkbenchPanels } from '@/features/workbench/utils/panels'
-import { editorHistoryForClosedContent } from '@/features/editor/utils/tab-history'
+import { closeEditorTabInWorkbenchPanels } from '@/lib/workbench-layout/panels'
+import { editorHistoryForClosedContent } from '@/features/editor/utils/document/tab-history'
 
 type EditorOpenSampleTarget = { readonly path: FilesystemPath; readonly rootPath: FilesystemPath }
 type EditorOpenSampleResetRequest = EditorOpenSampleTarget & { readonly sampleId: string }
@@ -77,7 +80,7 @@ export function createEditorOpenBenchmarkControl({
   readonly fileOpenIntentOwner: FileOpenIntentServiceOwner
   readonly mountedEditors: MountedEditorRegistry
   readonly queryClient: QueryClient
-  readonly searchStore: SearchBufferStoreApi
+  readonly searchStore: SearchWorkspace
   readonly uiStore: EditorUiStoreApi
   readonly workspaceStore: EditorWorkspaceStoreApi
 }): EditorOpenBenchmarkControl {

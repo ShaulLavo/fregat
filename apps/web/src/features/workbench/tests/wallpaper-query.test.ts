@@ -1,7 +1,7 @@
 import { QueryClient } from '@tanstack/react-query'
 import { expect, test } from '../../../../test/fixtures'
 import { registerEnvironmentQueryClient } from '@/lib/environments/state/query-clients'
-import { primaryServerOrigin, serverEndpoint } from '@/lib/client'
+import { primaryServerOrigin, serverEndpoint } from '@/lib/environments/client'
 import {
   wallpaperInfoQueryOptions,
   wallpaperMediaQueryOptions,

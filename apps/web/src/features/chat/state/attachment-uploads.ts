@@ -8,8 +8,8 @@ import {
   type ChatAttachment,
 } from '@workspace/contracts'
 import { confirmedEnvironmentOrigin } from '@/lib/environments/state/domain'
-import { environmentClientFor, serverEndpoint } from '@/lib/client'
-import { createClientInvariantError } from '@/lib/structured-errors'
+import { environmentClientFor, serverEndpoint } from '@/lib/environments/client'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
 import { readAttachmentBlob, storeAttachmentBlob, deleteAttachmentBlob } from './attachment-blobs'
 import { createChatPipelineScope } from '@/lib/chat-session/utils/pipeline-logging'
 

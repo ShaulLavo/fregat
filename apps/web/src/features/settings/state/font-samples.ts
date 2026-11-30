@@ -1,7 +1,7 @@
 import { queryOptions } from '@tanstack/react-query'
 
 import { settingsQueryKeys } from '@/features/settings/utils/query-keys'
-import { fontServerUrl } from '@/lib/fonts/utils/url'
+import { fontServerUrl } from '@/lib/appearance/fonts/utils/url'
 
 /**
  * A picker row drawn in the font it names, from a woff2 the server subsets to just the row's

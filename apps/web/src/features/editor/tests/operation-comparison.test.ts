@@ -40,21 +40,21 @@ test('actual prepared text preview publishes its retained comparison beside the 
   }
 })
 
-import { operationComparisonSubject } from '@/lib/snapshot-comparison'
+import { operationComparisonSubject } from '@/lib/comparisons/snapshot-comparison'
 import { createOperationComparisonFixture } from '../../../../test/factories/operation-comparison'
 import {
   operationDiffAttachment,
   snapshotDiffAttachment,
   diffAttachmentReferences,
   diffAttachmentSubject,
-} from '@/lib/diff-attachment'
+} from '@/lib/comparisons/diff-attachment'
 import { diffAttachmentLines } from '@/features/editor/utils/attachment-presentation'
 import {
   createEditorBufferSession,
   createDocumentTextSnapshot,
 } from '@singapore-editor/core/document'
 import { readFile } from 'node:fs/promises'
-import { WorkspaceDocumentService } from '@/features/editor/state/workspace-document-service'
+import { WorkspaceDocumentService } from '@/features/editor/state/document/workspace-document-service'
 import { environmentIdSchema } from '@workspace/contracts'
 import { parse } from 'valibot'
 
@@ -124,7 +124,7 @@ test('retains exact actual segment snapshots through independent views and last 
     parse(environmentIdSchema, '22222222-2222-4222-8222-222222222222'),
   )
   expect(() =>
-    foreign.acquireSnapshotComparison({ input, signal: new AbortController().signal }),
+    foreign.comparisons.acquireSnapshotComparison({ input, signal: new AbortController().signal }),
   ).toThrow()
   foreign.dispose()
   firstController.abort()

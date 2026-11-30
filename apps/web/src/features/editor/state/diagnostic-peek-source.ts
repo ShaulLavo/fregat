@@ -21,7 +21,7 @@ import {
   diagnosticMessageText,
   diagnosticSeverityLabel,
   diagnosticTargetForUri,
-} from '@/lib/diagnostic'
+} from '@/lib/editor-documents/diagnostic'
 
 type DiagnosticPeekGeometry =
   | {

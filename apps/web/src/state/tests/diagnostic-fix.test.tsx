@@ -10,7 +10,7 @@ import { createComposerDraftNavigation } from '@/state/composer-draft-navigation
 import { createDiagnosticFix } from '@/state/diagnostic-fix'
 import { renderWithProviders } from '../../../test/render'
 import { registerEnvironmentQueryClient } from '@/lib/environments/state/query-clients'
-import type { ComposerDestination } from '@/lib/composer-attach/providers/context'
+import type { ComposerDestination } from '@/lib/chat-session/composer-attach/providers/context'
 import { FocusService } from '@/lib/focus/state/service'
 import { useChatInputDraftStore } from '@/features/chat/state/chat-input-draft-store'
 import { createObservedInProcessClient } from '../../../test/client'

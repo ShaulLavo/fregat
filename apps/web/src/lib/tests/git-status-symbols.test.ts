@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { gitStatusSymbol } from '@/lib/git-status-symbols'
+import { gitStatusSymbol } from '@/lib/comparisons/git-status-symbols'
 
 describe('git status symbols', () => {
   it('prefixes live staged and worktree status letters', () => {

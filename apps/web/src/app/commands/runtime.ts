@@ -3,8 +3,8 @@ import {
   type FocusTransitionOutcome,
 } from '@workspace/client-core/commands/focus'
 import type { WorkspaceEditHistoryResult } from '@workspace/contracts'
-import { fileSystemKeys } from '@/lib/query-keys'
-import { isSavableEditorDocument } from '@/features/editor/utils/save'
+import { fileSystemKeys } from '@/lib/requests/query-keys'
+import { isSavableEditorDocument } from '@/features/editor/utils/document/save'
 import { sessionUndoAvailable, sessionRedoAvailable } from '@/features/chat-mode/state/session-undo'
 import { settingsSelection } from '@/features/settings/state/selection'
 import { documentKey } from '@/lib/documents/utils/identity'
@@ -12,7 +12,7 @@ import { activeTabDocument, sameTabContent } from '@/lib/documents/utils/tabs'
 import {
   activeEditorContentForWorkbenchPanels,
   activeEditorTabForWorkbenchPanels,
-} from '@/features/workbench/utils/panels'
+} from '@/lib/workbench-layout/panels'
 import { focusTargetById, type FocusService } from '@/lib/focus/state/service'
 import { matchesActiveSurface } from '@/lib/focus/utils/active-surface'
 import type { WorkspaceCommandRuntime, WorkspaceCommandSnapshot } from './runtime-types'

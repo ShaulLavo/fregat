@@ -1,6 +1,6 @@
 import { createContext, use } from 'react'
 
-import type { ChatInputEditorHandle } from '@/features/chat/utils/input-editor-actions'
+import type { ChatInputEditorHandle } from '@/features/chat/utils/composer/input-editor-actions'
 
 export type ChatInputEditorContextValue = {
   readonly editor: ChatInputEditorHandle | null

@@ -1,4 +1,4 @@
-import { log } from '@/lib/client-logging'
+import { log } from '@/lib/client-logging/client-logging'
 import { LspRequestCancelledError } from '@singapore-editor/lsp'
 
 export function reportRequestError(event: {

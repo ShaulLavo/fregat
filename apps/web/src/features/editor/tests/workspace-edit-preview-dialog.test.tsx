@@ -6,10 +6,10 @@ import {
 } from '../../../../test/factories/workspace-text-changes'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { resourceQueryClient } from '@/lib/resources/state/query-client'
+import { resourceQueryClient } from '@/lib/requests/resources/state/query-client'
 import { DiffEditor } from '@/features/editor/components/diff-editor'
-import { operationDiffAttachment } from '@/lib/diff-attachment'
-import { EditorDocumentStateContext } from '@/features/editor/state/document-state'
+import { operationDiffAttachment } from '@/lib/comparisons/diff-attachment'
+import { EditorDocumentStateContext } from '@/features/editor/state/document/document-state'
 import { createOperationComparisonFixture } from '../../../../test/factories/operation-comparison'
 import { observeDiffEditors } from '../../../../test/factories/diff-attachment'
 import { stubEditorViewport } from '../../../../test/env/editor-viewport'
@@ -21,13 +21,13 @@ import { vi } from 'vitest'
 
 import { WorkspaceEditPreviewDialog } from '@/features/editor/components/workspace-edit-preview-dialog'
 import { WorkspaceEditRecoveryDialog } from '@/features/editor/components/workspace-edit-recovery-dialog'
-import { WorkspaceEditServiceContext } from '@/features/editor/providers/workspace-edit-context'
+import { WorkspaceEditServiceContext } from '@/features/editor/state/edit/workspace-edit-context'
+import type { WorkspaceEditService } from '@/features/editor/state/edit/workspace-edit-service'
 import type {
   WorkspaceEditPreview,
   WorkspaceEditRecovery,
-  WorkspaceEditService,
   WorkspaceEditServiceSnapshot,
-} from '@/features/editor/state/workspace-edit-service'
+} from '@/features/editor/state/edit/workspace-edit-types'
 import { FocusService } from '@/lib/focus/state/service'
 import { expect, test } from '../../../../test/fixtures'
 import { renderWithProviders } from '../../../../test/render'

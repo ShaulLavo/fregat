@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
-import { toClientError } from '@/lib/client-error-taxonomy'
-import { fileSnapshotQueryOptions } from '@/lib/file-snapshot-query-cache'
+import { toClientError } from '@/lib/errors/client-error-taxonomy'
+import { fileSnapshotQueryOptions } from '@/lib/files/file-snapshot-query-cache'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
 import { oversizedFileFactsOptions } from '@/features/workbench/utils/oversized-file-facts'
 

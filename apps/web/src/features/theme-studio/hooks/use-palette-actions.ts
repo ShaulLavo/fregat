@@ -1,11 +1,11 @@
-import { paletteLibraryQueryKey } from '@/lib/theme-library/utils/query-keys'
+import { paletteLibraryQueryKey } from '@/lib/appearance/theme-library/utils/query-keys'
 import { paletteMutationKeys } from '@/features/theme-studio/utils/mutation-keys'
 import { useMutation } from '@tanstack/react-query'
 import { serializePalette, type Palette, type PaletteId } from '@workspace/contracts'
 
 import { useSettingsOwner } from '@/lib/settings-owner/hooks/use-settings-owner'
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
-import { createRpcError } from '@/lib/structured-errors'
+import { createRpcError } from '@/lib/errors/structured-errors'
 
 /** Library writes on the primary server. Selection stays a settings write. */
 export function usePaletteActions() {

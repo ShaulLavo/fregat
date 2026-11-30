@@ -9,7 +9,7 @@ import {
   parentPath,
   parentFilesystemPath,
   pathLeaf,
-} from '@/lib/path-formatters'
+} from '@/lib/documents/utils/path-formatters'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 
 test('extensions use the lowercased basename suffix', () => {

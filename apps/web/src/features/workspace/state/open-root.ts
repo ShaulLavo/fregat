@@ -3,16 +3,16 @@ import type { FilesystemPath } from '@/lib/documents/utils/types'
 import { confirmedEnvironmentId } from '@/lib/environments/state/domain'
 import type { QueryClient } from '@tanstack/react-query'
 import type { EditorApplyActions } from '@/features/editor/state/apply-actions'
-import type { EditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
-import type { WorkspaceEditService } from '@/features/editor/state/workspace-edit-service'
+import type { EditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
+import type { WorkspaceRootMutations } from '@/lib/workspace-edits/providers/file-mutations'
 import { environmentActivitySignal } from '@/lib/environments/state/activity'
 import { originForQueryClient } from '@/lib/environments/state/query-clients'
 import { workspacePathLeaf } from '@workspace/client-core/files/path'
-import { toClientError } from '@/lib/client-error-taxonomy'
-import { reportError } from '@/lib/client-error-feedback'
-import { log } from '@/lib/client-logging'
-import { fileSystemKeys } from '@/lib/query-keys'
-import { runMutation } from '@/lib/mutations/run'
+import { toClientError } from '@/lib/errors/client-error-taxonomy'
+import { reportError } from '@/lib/error-feedback/client-error-feedback'
+import { log } from '@/lib/client-logging/client-logging'
+import { fileSystemKeys } from '@/lib/requests/query-keys'
+import { runMutation } from '@/lib/requests/mutations/run'
 import { recordRecentMutationOptions } from '@/features/workspace/utils/record-recent-mutation'
 import { openWorkspaceRootMutationOptions } from '@/features/workspace/utils/open-root-mutation'
 import {
@@ -28,7 +28,7 @@ type WorkspaceRootOwner = {
   queryClient: QueryClient
   switchRootFolder: EditorApplyActions['switchRootFolder']
   workspaceStore: EditorWorkspaceStoreApi
-  workspaceEdits: WorkspaceEditService | null
+  workspaceEdits: WorkspaceRootMutations | null
 }
 
 export async function openWorkspaceRootForOwner(

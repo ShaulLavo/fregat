@@ -3,7 +3,7 @@ import {
   selectChatProjectionSlice,
   useChatProjectionStore,
 } from '@/lib/chat-session/state/chat-projection-store'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import { sessionLifecyclePolicy } from '@/features/chat-mode/utils/session-lifecycle'
 
 export function currentSessionLifecyclePolicy(ref: ScopedSessionRef) {

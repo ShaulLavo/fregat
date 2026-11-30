@@ -1,13 +1,13 @@
 import { chromium, firefox, webkit } from 'playwright'
 import { statSync } from 'node:fs'
 import { basename, relative, resolve, sep } from 'node:path'
-import { WORKSPACE_CACHE_STORAGE_KEYS } from '../src/lib/workspace-cache-keys.ts'
+import { WORKSPACE_CACHE_STORAGE_KEYS } from '../src/lib/files/workspace-cache-keys.ts'
 import { workspaceSliceStorageKey } from '../src/features/workspace/utils/cache-keys.ts'
-import { createDefaultWorkbenchLayout } from '../src/features/workbench/utils/layout.ts'
+import { createDefaultWorkbenchLayout } from '../src/lib/workbench-layout/layout.ts'
 import {
   createDefaultWorkbenchPanels,
   openEditorContentInWorkbenchPanels,
-} from '../src/features/workbench/utils/panels.ts'
+} from '../src/lib/workbench-layout/panels.ts'
 import {
   filesystemPath,
   fileDocument,

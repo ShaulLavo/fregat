@@ -10,8 +10,8 @@ import { afterEach, beforeEach, describe, vi } from 'vitest'
 import { test as it, expect } from '../../../../test/fixtures'
 import { fileDocumentKey, filesystemPath } from '@/lib/documents/utils/identity'
 
-import { SemanticTokenController } from '@/features/editor/state/semantic-token-controller'
-import { log } from '@/lib/client-logging'
+import { SemanticTokenController } from '@/features/editor/state/language/semantic-token-controller'
+import { log } from '@/lib/client-logging/client-logging'
 
 const DOCUMENT_ID = fileDocumentKey(filesystemPath('/repo/src/lib.rs'))
 const URI = 'file:///repo/src/lib.rs'

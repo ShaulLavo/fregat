@@ -10,7 +10,7 @@ import {
   removeEditorVisibleSnapshotCacheForRoot,
   writeEditorVisibleSnapshotCache,
   type CachedEditorVisibleSnapshot,
-} from '@/lib/editor-visible-snapshot-cache'
+} from '@/lib/editor-documents/editor-visible-snapshot-cache'
 
 const values = new Map<string, string>()
 

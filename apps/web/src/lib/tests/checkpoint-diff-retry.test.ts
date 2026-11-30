@@ -1,4 +1,4 @@
-import { checkpointDiffRetry } from '@/lib/checkpoint-diff-query'
+import { checkpointDiffRetry } from '@/lib/comparisons/checkpoint-diff-query'
 import { expect, test } from '../../../test/fixtures'
 
 test('a typed permanent range failure is not retried', () => {

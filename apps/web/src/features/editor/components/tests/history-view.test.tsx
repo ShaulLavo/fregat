@@ -8,7 +8,7 @@ import { HistoryView } from '@/features/editor/components/history-view'
 import {
   EditorDocumentStateContext,
   createEditorDocumentStore,
-} from '@/features/editor/state/document-state'
+} from '@/features/editor/state/document/document-state'
 import { createEditorUiStore, EditorUiStateContext } from '@/features/editor/state/ui-state'
 import { FocusService } from '@/lib/focus/state/service'
 import { stubEditorViewport } from '../../../../../test/env/editor-viewport'

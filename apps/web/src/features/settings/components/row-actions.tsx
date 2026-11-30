@@ -10,7 +10,7 @@ import {
   DropdownMenuTrigger,
 } from '@workspace/ui/components/dropdown-menu'
 
-import { copyTextToClipboard } from '@/lib/clipboard'
+import { copyTextToClipboard } from '@/lib/platform/clipboard'
 
 import { useSettingsActions } from '../hooks/use-settings-actions'
 import { useSettingsScope, writableSettingsScope } from '../state/scope-store'

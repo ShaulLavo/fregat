@@ -1,4 +1,4 @@
-import { serializeRenderedMarkdownFragment } from '@/features/chat/utils/markdown-clipboard'
+import { serializeRenderedMarkdownFragment } from '@/features/chat/utils/markdown/markdown-clipboard'
 import { expect, test } from '../../../../../test/fixtures'
 
 test('a rendered selection copies back as markdown, not flattened text', () => {

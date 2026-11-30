@@ -1,6 +1,6 @@
 import { confirmedEnvironmentOrigin } from '@/lib/environments/state/domain'
 import { queryClientFor } from '@/lib/environments/state/query-clients'
-import { fileSystemKeys } from '@/lib/query-keys'
+import { fileSystemKeys } from '@/lib/requests/query-keys'
 import { expect, test } from '../../../../test/fixtures'
 import { createChatNavigationFixture } from '../../../../test/factories/chat-navigation'
 import { AMBIGUOUS_SESSION, DOMAIN_SESSION } from '../../../../test/factories/session-domain'

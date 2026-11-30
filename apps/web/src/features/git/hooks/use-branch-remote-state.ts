@@ -1,7 +1,7 @@
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
 import { useQuery } from '@tanstack/react-query'
 
-import { gitKeys } from '@/lib/query-keys'
+import { gitKeys } from '@/lib/requests/query-keys'
 import { fetchBranchRemoteState } from '@/features/git/utils/api'
 
 /**

@@ -1,7 +1,7 @@
 import type { CommandId, EnvironmentId, ModelSelection, WorktreeId } from '@workspace/contracts'
-import { environmentClientFor } from '@/lib/client'
+import { environmentClientFor } from '@/lib/environments/client'
 import { confirmedEnvironmentOrigin } from '@/lib/environments/state/domain'
-import { unwrapEdenResponse } from '@/lib/eden-events'
+import { unwrapEdenResponse } from '@/lib/environments/eden-events'
 
 export type StartPullRequestSessionInput = {
   commandId: CommandId

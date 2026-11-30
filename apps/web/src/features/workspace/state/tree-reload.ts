@@ -1,11 +1,11 @@
-import { readReloadCache } from '@/lib/reload-cache'
+import { readReloadCache } from '@/lib/environments/state/reload-cache'
 import type { QueryClient } from '@tanstack/react-query'
 import { entryTypeSchema } from '@workspace/contracts'
 import * as v from 'valibot'
 import type { ScopedStorage } from '@/lib/environments/state/scoped-storage'
-import { writeWorkspaceCacheEntry } from '@/lib/workspace-cache-storage'
+import { writeWorkspaceCacheEntry } from '@/lib/environments/state/workspace-cache-storage'
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import type { DirectoryLoadError, TreeModel } from '@/lib/tree-model'
+import type { DirectoryLoadError, TreeModel } from '@/lib/files/tree-model'
 
 const KEY = 'workspace.tree-display.v1'
 export const TREE_RELOAD_MAX_BYTES = 262_144

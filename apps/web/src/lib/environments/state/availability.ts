@@ -1,4 +1,4 @@
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import {
   createMachineUnavailableError,
   unavailableEnvironment,

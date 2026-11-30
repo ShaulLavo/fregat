@@ -1,7 +1,7 @@
 import { environmentQueryKeys } from '@/features/environments/utils/query-keys'
 import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
-import { createWideEventScope } from '@/lib/wide-event-scope'
-import { readSettingsMirror } from '@/lib/settings-boot-mirror'
+import { createWideEventScope } from '@/lib/client-logging/wide-event-scope'
+import { readSettingsMirror } from '@/lib/application/settings-boot-mirror'
 import {
   forgetCachedEnvironment,
   readCachedEnvironmentBindings,
@@ -26,19 +26,23 @@ import { createChatSessionRuntime } from '@/lib/chat-session/state/session-runti
 import type { ChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
 import { registerChatTransport, transportFor } from '@/lib/chat-session/state/active-transports'
 import { subscribeChatShell } from '@/lib/chat-session/state/shell-subscription'
-import { primaryServerOrigin, replaceEnvironmentEndpoint, serverEndpoint } from '@/lib/client'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import {
+  primaryServerOrigin,
+  replaceEnvironmentEndpoint,
+  serverEndpoint,
+} from '@/lib/environments/client'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import { primaryQueryClient, queryClientFor } from '@/lib/environments/state/query-clients'
 import {
   environmentMutationKeys,
   serverUpdateScope,
   type MachineMutationAction,
 } from '@/lib/environments/utils/mutation-keys'
-import { runMutation } from '@/lib/mutations/run'
+import { runMutation } from '@/lib/requests/mutations/run'
 import { environmentScopedStorage } from '@/lib/environments/state/scoped-storage'
 import { readEnvironmentDescriptor } from '@/lib/environments/state/descriptor'
-import { createClientInvariantError } from '@/lib/structured-errors'
-import { toConnectionError } from '@/lib/client-error-taxonomy'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
+import { toConnectionError } from '@/lib/errors/client-error-taxonomy'
 import { createEnvironmentRecovery } from '@/state/environment-recovery'
 import { initializeEnvironmentPersistence } from '@/state/environment-persistence'
 import { readConnectedMachines, writeConnectedMachines } from '@/state/connected-machines'

@@ -1,6 +1,6 @@
 import { useChatInputDraftStore, type ChatInputDraftTarget } from './chat-input-draft-store'
-import type { DraftIdentity } from '../utils/draft-storage'
-import { nextWorktreeTarget } from '../utils/worktree-target'
+import type { DraftIdentity } from '../utils/drafts/draft-storage'
+import { nextWorktreeTarget } from '../utils/drafts/worktree-target'
 
 export function advanceBackgroundDraft(target: ChatInputDraftTarget, submitted: DraftIdentity) {
   const drafts = useChatInputDraftStore.getState()

@@ -1,7 +1,7 @@
 import { use } from 'react'
 
 import { FocusServiceContext } from '@/lib/focus/providers/context'
-import { requireContext } from '@/lib/require-context'
+import { requireContext } from '@/lib/errors/require-context'
 
 export function useFocusService() {
   const service = use(FocusServiceContext)

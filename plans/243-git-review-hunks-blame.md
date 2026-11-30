@@ -34,7 +34,7 @@ Open repository changes, start an agent review of a branch diff, expand or toggl
 [Document types](../apps/web/src/lib/documents/utils/types.ts) carry `GitComparison` identities.
 [Diff queries](../apps/web/src/features/git/utils/diff-query.ts) and
 [diff presentation](../apps/web/src/features/git/utils/diff-presentation.ts) serve existing review
-views. [Turn diff view](../apps/web/src/features/chat/utils/turn-diff-view.ts) serves checkpoint
+views. [Turn diff view](../apps/web/src/features/chat/utils/timeline/turn-diff-view.ts) serves checkpoint
 reviews. [GitService](../apps/server/src/git/service.ts) reads diffs and object content; no blame
 operation was found. Editor has `createDiffRegionStore` in
 `/work/projects/Editor/packages/diff/src/regions.ts` and document change subscriptions in

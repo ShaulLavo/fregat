@@ -1,9 +1,9 @@
 import { XIcon } from '@phosphor-icons/react'
 import { Button } from '@workspace/ui/components/button'
 
-import { removeReviewComments } from '@/lib/review-draft/state/store'
-import { reviewCommentLabel } from '@/lib/review-draft/utils/label'
-import type { ReviewComment } from '@/lib/review-draft/utils/types'
+import { removeReviewComments } from '@/lib/chat-session/review-draft/state/store'
+import { reviewCommentLabel } from '@/lib/chat-session/review-draft/utils/label'
+import type { ReviewComment } from '@/lib/chat-session/review-draft/utils/types'
 
 /** Review comments riding with the next message, each removable, all sent together. */
 export function ReviewDraftBar({

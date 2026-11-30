@@ -4,7 +4,7 @@ import { expect, test } from '../../../../test/fixtures'
 import { createTestQueryClient } from '../../../../test/providers'
 import { admitDiscard } from '@/features/git/utils/admit-mutation'
 import { fetchStatus } from '@/features/git/utils/api'
-import { gitKeys } from '@/lib/query-keys'
+import { gitKeys } from '@/lib/requests/query-keys'
 import { runGit } from '../../../../test/factories/git'
 
 test('Discard admission rejects a changed affected set and settles the new observation', async ({

@@ -1,4 +1,4 @@
-import { environmentLogContext } from '@/lib/environments/state/log-context'
+import { environmentLogContext } from '@/lib/environments/log-context'
 import { originForQueryClient } from '@/lib/environments/state/query-clients'
 import { modelRefKey, type SettingId, type SettingsOperation } from '@workspace/contracts'
 

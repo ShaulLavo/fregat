@@ -1,5 +1,5 @@
 import { useNavigation } from '@/hooks/use-navigation'
-import { useEditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
+import { useEditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import { historicalDocument, type HistoricalDiffOpen } from '@/lib/documents/utils/comparisons'
 import { documentTab } from '@/lib/documents/utils/tabs'
 

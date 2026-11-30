@@ -2,7 +2,7 @@ import { useContext, type MouseEvent } from 'react'
 import { useStore } from 'zustand'
 
 import { SessionListContext } from '@/features/chat-mode/providers/list-context'
-import { requireContext } from '@/lib/require-context'
+import { requireContext } from '@/lib/errors/require-context'
 
 export function useSessionListRow(id: string) {
   const list = useContext(SessionListContext)

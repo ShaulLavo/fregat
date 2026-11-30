@@ -8,14 +8,14 @@ import type { VirtualListVirtualizer } from '@workspace/ui/patterns/virtual-list
 import {
   chatTimelineItemEstimate,
   type ChatTimelineItem,
-} from '@/features/chat/utils/timeline-items'
+} from '@/features/chat/utils/timeline/timeline-items'
 import {
   initialTimelineScrollState,
   resolveTimelineAnchorItemId,
   type TimelineScrollState,
   TIMELINE_TOP_INSET_PX,
   TIMELINE_COMPOSER_INSET_PX,
-} from '@/features/chat/utils/timeline-scroll-anchoring'
+} from '@/features/chat/utils/timeline/timeline-scroll-anchoring'
 
 export function captureTimelineReload(
   environmentId: EnvironmentId,

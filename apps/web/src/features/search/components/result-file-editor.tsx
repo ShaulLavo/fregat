@@ -1,5 +1,5 @@
 import { useCommand } from '@/keymap/hooks/use-command'
-import { fileExtension } from '@/lib/path-formatters'
+import { fileExtension } from '@/lib/documents/utils/path-formatters'
 import type { EditorTheme } from '@singapore-editor/core/rendering'
 import type { EditorPlugin } from '@singapore-editor/core/extensions'
 import { useEditor } from '@singapore-editor/react'
@@ -13,12 +13,13 @@ import {
   type PointerEvent,
 } from 'react'
 
-import { editorSyntaxProvider } from '@/features/editor/state/syntax-highlighting'
-import { createPlatformSearchResultEditorLoggingPlugin } from '@/features/editor/utils/plugins'
+import { highlightingService } from '@/lib/content/highlighting/state/service'
+import { searchResultSyntaxCache } from '@/features/search/state/result-syntax-cache'
+import { searchResultEditorLoggingPlugin } from '@/features/search/state/result-editor-logging'
 import { useSearchResultActions } from '@/features/search/hooks/use-result-actions'
 import { SearchResultFileLineActions } from '@/features/search/components/result-file-line-actions'
 import { SearchResultSourceLineGutter } from '@/features/search/components/result-source-line-gutter'
-import { createSearchResultSyntaxHighlightingPlugin } from '@/features/search/utils/result-syntax-plugin'
+import { createSearchResultSyntaxHighlightingPlugin } from '@/features/search/state/result-syntax-plugin'
 import {
   EXCERPT_EDITOR_FONT_SIZE,
   EXCERPT_EDITOR_LINE_HEIGHT,
@@ -49,7 +50,7 @@ import {
 import { useEditorFocusTarget } from '@/lib/focus/hooks/use-editor-target'
 import { useSettingValue } from '@/hooks/use-setting-value'
 import { useEditorGutterInset } from '@/hooks/use-editor-gutter-inset'
-import { fontStack } from '@/lib/fonts/utils/stack'
+import { fontStack } from '@/lib/appearance/fonts/utils/stack'
 
 type SearchResultFileEditorProps = {
   activeResultId: SearchResultId | null
@@ -94,7 +95,11 @@ export const SearchResultFileEditor = memo(
     const rangeDecorations = parked
       ? []
       : searchResultFileRangeDecorations(visibleDocument, activeResultId)
-    const syntaxPlugins = [createSearchResultSyntaxHighlightingPlugin(editorSyntaxProvider())]
+    const syntaxPlugins = [
+      createSearchResultSyntaxHighlightingPlugin(
+        searchResultSyntaxCache(highlightingService().syntaxProvider()),
+      ),
+    ]
     const plugins = createFileResultEditorPlugins(syntaxPlugins)
     const editorStyle = searchResultFileEditorStyle(visibleDocument)
     const controller = useEditor({
@@ -263,5 +268,5 @@ export const SearchResultFileEditor = memo(
 )
 
 function createFileResultEditorPlugins(syntaxPlugins: readonly EditorPlugin[]) {
-  return syntaxPlugins.concat([createPlatformSearchResultEditorLoggingPlugin()])
+  return syntaxPlugins.concat([searchResultEditorLoggingPlugin])
 }

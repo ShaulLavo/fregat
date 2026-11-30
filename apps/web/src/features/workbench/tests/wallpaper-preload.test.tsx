@@ -1,5 +1,5 @@
 import { afterEach, vi } from 'vitest'
-import { initialAppearanceValues } from '@/lib/html-bootstrap'
+import { initialAppearanceValues } from '@/lib/application/html-bootstrap'
 import { expect, test } from '../../../../test/fixtures'
 import {
   installHtmlBootstrap,

@@ -3,7 +3,7 @@ import { afterEach } from 'vitest'
 import { BUNDLED_THEMES, bundledPalette, paletteColorsFor } from '@workspace/contracts'
 import { useDraftPalette } from '@/features/theme-studio/hooks/use-draft-palette'
 import { editVariant, savedDraft } from '@/features/theme-studio/utils/draft'
-import { useStudioStore } from '@/lib/theme-studio/state/studio-store'
+import { useStudioStore } from '@/lib/appearance/theme-studio/state/studio-store'
 import { expect, test } from '../../../../test/fixtures'
 import { renderHookWithProviders } from '../../../../test/render'
 

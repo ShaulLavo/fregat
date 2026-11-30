@@ -1,5 +1,5 @@
-import { activeServerOrigin, getClient, setActiveServerOrigin } from '@/lib/client'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { activeServerOrigin, getClient, setActiveServerOrigin } from '@/lib/environments/client'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import { createEnvironmentEntry } from '@workspace/client-core/environments/utils/connection'
 import { environmentIdSchema } from '@workspace/contracts'
 import { mkdir, writeFile } from 'node:fs/promises'

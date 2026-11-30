@@ -3,7 +3,7 @@ import { stablePathHash } from '@workspace/client-core/address/path-hash'
 import { workspaceToken } from '@workspace/client-core/address/workspace'
 import { normalizeWorkspaceRoot, workspacePathLeaf } from '@workspace/client-core/files/path'
 import * as v from 'valibot'
-import type { Client } from '@/lib/client'
+import type { Client } from '@/lib/environments/client'
 
 export function testWorkspaceAddress(
   path: string,

@@ -1,5 +1,5 @@
-import type { FsEntry, PickedFsEntry } from '@/lib/file-system-types'
-import { isDirectoryEntry } from '@/lib/file-system-types'
+import type { FsEntry, PickedFsEntry } from '@/lib/files/file-system-types'
+import { isDirectoryEntry } from '@/lib/files/file-system-types'
 import { pickerParentPath, toPickedEntry } from '@/features/file-picker/utils/model'
 
 // Below the browsing pane's minimum (BROWSE_MIN_PX), so dragging panes never flips columns to a

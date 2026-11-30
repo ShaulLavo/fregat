@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState, type ReactNode } from 'react'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 
-import { LanguageServerMatchConfigurationContext } from '@/features/editor/providers/language-server-match-context'
+import { LanguageServerMatchConfigurationContext } from '@/features/editor/state/language/language-server-match-context'
 import { useSettingValue } from '@/hooks/use-setting-value'
 import type { LanguageServerMatchConfigurationSnapshot } from '@/features/editor/utils/query-keys'
 

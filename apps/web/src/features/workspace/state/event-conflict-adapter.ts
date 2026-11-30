@@ -1,3 +1,4 @@
+import type { PresentFilesystemConflict } from '@/features/workspace/state/conflict-notification-context'
 import {
   captureFilesystemLocal,
   filesystemIncomingText,
@@ -6,14 +7,13 @@ import {
   type FilesystemLocalCapture,
   type SnapshotComparisonRequest,
   type SnapshotComparisonLease,
-} from '@/lib/snapshot-comparison'
+} from '@/lib/comparisons/snapshot-comparison'
 import type { SnapshotComparisonScope } from '@/lib/documents/utils/snapshot-comparison'
-import { isPdfFile } from '@/lib/pdf-viewer/format'
-import { log } from '@/lib/client-logging'
-import { displayPath, parentFilesystemPath } from '@/lib/path-formatters'
-import { clientErrors } from '@/lib/structured-errors'
-import { supportsTextFile } from '@/features/editor/state/workspace-document-service'
-import { FilesystemConflictToast } from '@/features/editor/components/filesystem-conflict-toast'
+import { isPdfFile } from '@/lib/content/pdf-format'
+import { log } from '@/lib/client-logging/client-logging'
+import { displayPath, parentFilesystemPath } from '@/lib/documents/utils/path-formatters'
+import { clientErrors } from '@/lib/errors/structured-errors'
+import { supportsTextFile } from '@/lib/files/file-snapshot'
 import {
   conflictId,
   documentKey,
@@ -36,20 +36,19 @@ import type {
 import type {
   LiveEditorDocument,
   UnsyncedLiveEditorDocumentInput,
-} from '@/features/editor/state/document-state'
+} from '@/features/editor/state/document/document-state'
 import { conflictResolutionMutationOptions } from '@/features/workspace/utils/conflict-resolution-mutation'
-import { runMutation } from '@/lib/mutations/run'
+import { runMutation } from '@/lib/requests/mutations/run'
 import {
   moveFileSnapshotQueryData,
   setFileSnapshotQueryData,
-} from '@/lib/file-snapshot-query-cache'
-import { createFileContent, ensureFolderPath, writeFileContent } from '@/lib/file-server'
-import type { FileResult } from '@/lib/file-system-types'
-import { fileSystemKeys } from '@/lib/query-keys'
-import type { Client } from '@/lib/client'
+} from '@/lib/files/file-snapshot-query-cache'
+import { createFileContent, ensureFolderPath, writeFileContent } from '@/lib/files/file-server'
+import type { FileResult } from '@/lib/files/file-system-types'
+import { fileSystemKeys } from '@/lib/requests/query-keys'
+import type { Client } from '@/lib/environments/client'
 import { createMergeConflictDocumentText } from '@singapore-editor/core/editor'
 import type { QueryClient } from '@tanstack/react-query'
-import { createElement } from 'react'
 import { toast } from 'sonner'
 
 export type WorkspaceConflictContext = {
@@ -65,6 +64,7 @@ export type WorkspaceConflictContext = {
   forceReplaceLiveEditorDocument: (file: FileResult) => { wasDirty: boolean }
   getLiveEditorDocument: (key: DocumentKey) => LiveEditorDocument | null
   queryClient: QueryClient
+  presentConflict?: PresentFilesystemConflict
   renameLiveEditorDocument: (from: FilesystemPath, to: FilesystemPath) => { wasDirty: boolean }
   setFileOrphaned: (key: DocumentKey, orphaned: boolean) => boolean
   selectContent: (content: TabContent) => void
@@ -176,18 +176,14 @@ function notifyFilesystemConflict(
     return
   }
 
-  const toastId = toast(
-    () =>
-      createElement(FilesystemConflictToast, {
-        conflict: next,
-        onOpenDiff: () => openConflictDiff(next.id, context),
-        onOverrideLocal: () => void resolveConflict(next.id, 'local', context),
-        onOverrideRemote: () => void resolveConflict(next.id, 'remote', context),
-        queryClient: context.queryClient,
-      }),
-    { id: current?.toastId, duration: Infinity },
-  )
-  context.conflictStore.getState().updateConflict(next.id, { toastId })
+  const toastId = context.presentConflict?.({
+    conflict: next,
+    onOpenDiff: () => openConflictDiff(next.id, context),
+    onOverrideLocal: () => void resolveConflict(next.id, 'local', context),
+    onOverrideRemote: () => void resolveConflict(next.id, 'remote', context),
+    queryClient: context.queryClient,
+  })
+  if (toastId !== undefined) context.conflictStore.getState().updateConflict(next.id, { toastId })
   log.info({
     action: 'conflict.notify',
     area: 'fs',
@@ -195,7 +191,7 @@ function notifyFilesystemConflict(
     eventType: next.eventType,
     path: next.remotePath,
     refreshed: current !== undefined,
-    toastId: String(toastId),
+    toastId: toastId === undefined ? undefined : String(toastId),
   })
 }
 

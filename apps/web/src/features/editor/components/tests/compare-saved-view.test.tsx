@@ -1,5 +1,5 @@
-import { FileSyncService } from '@/features/editor/state/file-sync-service'
-import { createFileSyncPorts } from '@/features/editor/utils/file-sync-ports'
+import { FileSyncService } from '@/features/editor/state/document/file-sync-service'
+import { createFileSyncPorts } from '@/features/editor/utils/document/file-sync-ports'
 import { createEditorBufferSession } from '@singapore-editor/core/document'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { mkdir, writeFile } from 'node:fs/promises'
@@ -11,7 +11,7 @@ import { CompareSavedView } from '@/features/editor/components/compare-saved-vie
 import {
   EditorDocumentStateContext,
   createEditorDocumentStore,
-} from '@/features/editor/state/document-state'
+} from '@/features/editor/state/document/document-state'
 import { expect, test } from '../../../../../test/fixtures'
 import { testDiffLanguageHost } from '../../../../../test/factories/diff-language-host'
 import { stubHighlightApi } from '../../../../../test/env/highlight-api'

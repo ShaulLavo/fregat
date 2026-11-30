@@ -15,7 +15,7 @@ import { useDiscardPathsMutation } from '@/features/git/hooks/use-discard-paths-
 import { useDiscardStagedPathsMutation } from '@/features/git/hooks/use-discard-staged-paths-mutation'
 import { useGitState } from '@/features/git/state/store'
 import { discardPrompt } from '@/features/git/utils/discard-prompt'
-import { basename, toTreePath } from '@/lib/path-formatters'
+import { basename, toTreePath } from '@/lib/documents/utils/path-formatters'
 
 const NO_PATHS: readonly string[] = []
 

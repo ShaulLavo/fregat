@@ -12,7 +12,7 @@ import {
 import { settleShellSnapshot } from '@/lib/chat-session/state/settle-shell-snapshot'
 import { worktreeConfirmationPreview } from '@/features/chat-mode/transport/worktree-preview'
 import { chatModeMutationKeys, chatWorktreeScope } from '@/features/chat-mode/utils/mutation-keys'
-import { errorMessage } from '@/lib/error-message'
+import { errorMessage } from '@/lib/errors/error-message'
 
 export function useWorktreeActions(ref: ScopedWorktreeRef) {
   const [confirmation, setConfirmation] = useState<WorktreeConfirmation | null>(null)

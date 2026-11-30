@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 
-import { useProjectEntrySearch } from '@/features/chat/hooks/use-project-entry-search'
+import { useProjectEntrySearch } from '@/features/chat/hooks/composer/use-project-entry-search'
 import { expect, test } from '../../../../../test/fixtures'
 
 const rootPath = '/repo/platform'

@@ -1,7 +1,7 @@
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import type { WorkspaceSearchEvent, WorkspaceSearchQuery } from '@workspace/contracts'
 import { createWorkspaceSearchMatcher } from '@workspace/contracts'
-import type { FindMatch } from '@/lib/file-system-types'
+import type { FindMatch } from '@/lib/files/file-system-types'
 import { describe } from 'vitest'
 import { expect, test as it } from '../../../../test/fixtures'
 

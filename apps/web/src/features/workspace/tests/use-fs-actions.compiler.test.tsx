@@ -24,7 +24,7 @@ import {
   treeIntents,
 } from '@/features/workspace/state/tree-intents'
 import { workspaceMutationKeys } from '@/features/workspace/utils/mutation-keys'
-import { getClient } from '@/lib/client'
+import { getClient } from '@/lib/environments/client'
 import {
   originForQueryClient,
   registerEnvironmentQueryClient,
@@ -37,11 +37,11 @@ import {
   fetchFile,
   fetchTree,
   statPath,
-} from '@/lib/file-server'
-import { setFileSnapshotQueryData } from '@/lib/file-snapshot-query-cache'
-import type { TreeEntry } from '@/lib/file-system-types'
-import { fileSystemKeys } from '@/lib/query-keys'
-import { treeModel } from '@/lib/tree-model'
+} from '@/lib/files/file-server'
+import { setFileSnapshotQueryData } from '@/lib/files/file-snapshot-query-cache'
+import type { TreeEntry } from '@/lib/files/file-system-types'
+import { fileSystemKeys } from '@/lib/requests/query-keys'
+import { treeModel } from '@/lib/files/tree-model'
 
 import { testDocumentKey, testTabContent } from '../../../../test/factories/document-targets'
 import { TestEditorStateProvider } from '../../../../test/factories/editor-state-provider'

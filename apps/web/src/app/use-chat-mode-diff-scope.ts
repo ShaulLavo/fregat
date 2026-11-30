@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { useOpenCheckpointDiffDocument } from '@/features/chat/hooks/use-open-checkpoint-diff-document'
+import { useOpenCheckpointDiffDocument } from '@/features/chat/hooks/timeline/use-open-checkpoint-diff-document'
 import { useChatModeSession } from '@/features/chat-mode/providers/session-context'
 import { useNavigation } from '@/hooks/use-navigation'
 import { useSessionDiffScope } from '@/lib/chat-session/hooks/use-session-diff-scope'

@@ -1,19 +1,19 @@
 import * as React from 'react'
 import { createRoot } from 'react-dom/client'
-import * as providers from '../test/render.tsx'
+import { AppProviders, createTestQueryClient } from '../test/providers.tsx'
 import * as editor from '../test/factories/editor-state-provider.tsx'
 import * as transport from '@/lib/chat-session/providers/transport-context.ts'
-import * as timelineActions from '@/features/chat/components/timeline-actions-provider.tsx'
-import * as timeline from '@/features/chat/components/messages-timeline.tsx'
+import * as timelineActions from '@/features/chat/components/timeline/timeline-actions-provider.tsx'
+import * as timeline from '@/features/chat/components/timeline/messages-timeline.tsx'
 import * as factories from '../test/factories/chat.ts'
 import * as transportFactories from '../test/factories/chat-transport.ts'
-import { useEnvironmentsStore } from '@/lib/environments/state/store.ts'
-import { activeServerOrigin } from '@/lib/client.ts'
-import { ChatPendingRequestsProvider } from '@/features/chat/components/pending-requests-provider.tsx'
-import { ChatInput } from '@/features/chat/components/chat-input.tsx'
+import { useEnvironmentsStore } from '@/lib/environments/store.ts'
+import { activeServerOrigin } from '@/lib/environments/client.ts'
+import { ChatPendingRequestsProvider } from '@/features/chat/components/requests/pending-requests-provider.tsx'
+import { ChatInput } from '@/features/chat/components/composer/chat-input.tsx'
 import { ChatComposerModesProvider } from '@/features/chat/providers/composer-modes-provider.tsx'
-import { ChatProviderSignInProvider } from '@/features/chat/components/provider-sign-in-provider.tsx'
-import { ComposerActivityStatus } from '@/features/chat/components/composer-activity-status.tsx'
+import { ChatProviderSignInProvider } from '@/features/chat/components/providers/provider-sign-in-provider.tsx'
+import { ComposerActivityStatus } from '@/features/chat/components/composer/composer-activity-status.tsx'
 import { ORCHESTRATION_WS_PROTOCOL_VERSION } from '@workspace/contracts'
 import '@workspace/ui/globals.css'
 useEnvironmentsStore.getState().recordDescriptor(activeServerOrigin(), {
@@ -25,7 +25,8 @@ useEnvironmentsStore.getState().recordDescriptor(activeServerOrigin(), {
   platform: { os: 'linux', arch: 'x64' },
 })
 const root = createRoot(document.getElementById('proof-root'))
-const queryClient = providers.createTestQueryClient()
+const queryClient = createTestQueryClient()
+const chatTransport = transportFactories.unsupportedChatTransport()
 const longMessage = Array.from(
   { length: 32 },
   (_, index) =>
@@ -47,17 +48,20 @@ window.chatScrollProof = {
     const session = activeSession ?? factories.session({ latestTurn: null, messages: nextMessages })
     root.render(
       React.createElement(
-        providers.AppProviders,
+        AppProviders,
         { queryClient },
         React.createElement(
           editor.TestEditorStateProvider,
           null,
           React.createElement(
             transport.ChatTransportContext,
-            { value: transportFactories.unsupportedChatTransport() },
+            { value: chatTransport },
             React.createElement(
               timelineActions.ChatTimelineActionsProvider,
-              { revertToCheckpoint() {} },
+              {
+                retry: { blocked: false, carryOn() {}, tryAgain() {} },
+                revertToCheckpoint() {},
+              },
               React.createElement(
                 'main',
                 {
@@ -304,7 +308,7 @@ function workSession(kind) {
 }
 
 function renderComposer(session) {
-  const dispatchCommand = transportFactories.unsupportedChatTransport().dispatchCommand
+  const { dispatchCommand } = chatTransport
   const draftTarget = {
     environmentId: factories.TEST_ENVIRONMENT_ID,
     rootPath: '.',
@@ -318,7 +322,7 @@ function renderComposer(session) {
       { dispatchCommand, draftTarget, sessionId: session.id },
       React.createElement(
         ChatPendingRequestsProvider,
-        { dispatchCommand, sessionId: session.id },
+        { transport: chatTransport, sessionId: session.id },
         React.createElement(
           'div',
           { 'data-proof-composer': true, className: 'shrink-0' },

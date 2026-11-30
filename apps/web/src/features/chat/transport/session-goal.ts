@@ -4,8 +4,8 @@ import type {
   ScopedSessionRef,
 } from '@workspace/contracts'
 
-import { environmentClientFor } from '@/lib/client'
-import { unwrapEdenResponse } from '@/lib/eden-events'
+import { environmentClientFor } from '@/lib/environments/client'
+import { unwrapEdenResponse } from '@/lib/environments/eden-events'
 import { confirmedEnvironmentOrigin } from '@/lib/environments/state/domain'
 
 function sessionGoal(ref: ScopedSessionRef) {

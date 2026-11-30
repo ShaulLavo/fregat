@@ -3,10 +3,10 @@ import type { ClientOrchestrationCommand, OrchestrationMessage } from '@workspac
 import { runIntent } from '@workspace/client-core/optimistic/run'
 import { isOrchestrationCommandRejection } from '@workspace/client-core/transport/orchestration-rpc-client'
 
-import { log } from '@/lib/client-logging'
+import { log } from '@/lib/client-logging/client-logging'
 import { confirmedEnvironmentOrigin } from '@/lib/environments/state/domain'
 import { queryClientFor } from '@/lib/environments/state/query-clients'
-import { runMutation } from '@/lib/mutations/run'
+import { runMutation } from '@/lib/requests/mutations/run'
 import { dispatchChatCommand, replayAfterDispatch } from '@/lib/chat-session/utils/command-dispatch'
 import { scheduleSessionProjectionSyncAfterDispatch } from '@/lib/chat-session/state/command-sync'
 import type { ChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'

@@ -1,5 +1,5 @@
 import type { WorkspaceAddressId } from '@workspace/contracts'
-import type { ShellKind } from '@/lib/shell/utils/kind'
+import type { ShellKind } from '@/lib/platform/shell/utils/kind'
 
 export const disabledFileQueryKey = ['file-system', 'file-snapshots', 'disabled'] as const
 

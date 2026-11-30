@@ -1,7 +1,7 @@
 import { use } from 'react'
 
 import { SearchResultActionsContext } from '@/features/search/providers/result-actions-context'
-import { requireContext } from '@/lib/require-context'
+import { requireContext } from '@/lib/errors/require-context'
 
 export function useSearchResultActions() {
   const actions = use(SearchResultActionsContext)

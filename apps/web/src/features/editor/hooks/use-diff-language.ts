@@ -1,3 +1,4 @@
+import type { LspMatch as LanguageServerMatch } from '@workspace/contracts'
 import { useQueryClient } from '@tanstack/react-query'
 import { originForQueryClient } from '@/lib/environments/state/query-clients'
 import type { EditorTheme } from '@singapore-editor/core/rendering'
@@ -9,41 +10,38 @@ import {
   createDiffLanguageSession,
   type DiffLanguageDocument,
   type DiffLanguageSession,
-} from '@/features/editor/state/diff-language-session'
+} from '@/features/editor/state/language/diff-language-session'
 import { documentUriToFileName } from '@singapore-editor/lsp-plugin/paths'
 
 import { useLanguageServerMatches } from '@/features/editor/hooks/use-language-server-matches'
-import { diffLanguageServerConnectionProvider } from '@/features/editor/state/language-server-connection-pool'
-import {
-  languageServerLaneOptions,
-  type LanguageServerMatch,
-} from '@/features/editor/utils/language-server-plugin'
+import { diffLanguageServerConnectionProvider } from '@/features/editor/state/language/language-server-connection-pool'
+import { languageServerLaneOptions } from '@/features/editor/state/language/language-server-plugin'
 import {
   createDiffLanguagePlugin,
   type DiffAskTarget,
   type DiffDefinitionOutcome,
-} from '@/features/editor/utils/diff-language-plugin'
+} from '@/features/editor/utils/language/diff-language-plugin'
 import {
   firstDefinitionLocation,
   type DefinitionResponse,
-} from '@/features/editor/utils/diff-definition'
-import { diffLanguageDocuments } from '@/features/editor/utils/diff-documents'
+} from '@/features/editor/utils/language/diff-definition'
+import { diffLanguageDocuments } from '@/features/editor/utils/language/diff-documents'
 import {
   diffQueryTargetAt,
   type DiffQueryTarget,
   type DiffSideState,
-} from '@/features/editor/utils/diff-language-query'
+} from '@/features/editor/utils/language/diff-language-query'
 import {
   createDiffPositionMap,
   type DiffFileSide,
   type DiffPositionMap,
-} from '@/features/editor/utils/diff-position-map'
+} from '@/features/editor/utils/language/diff-position-map'
 import { hoverMarkup, type HoverResponse } from '@/features/editor/utils/hover-markup'
-import { log } from '@/lib/client-logging'
+import { log } from '@/lib/client-logging/client-logging'
 import type {
   DiffLanguageHost,
   DiffLanguageServerContext,
-} from '@/features/editor/utils/diff-language-context'
+} from '@/features/editor/utils/language/diff-language-context'
 
 const EMPTY_DIFF_LINES: readonly string[] = []
 

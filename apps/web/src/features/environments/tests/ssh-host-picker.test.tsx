@@ -1,6 +1,6 @@
 import { machineKeys } from '@/features/environments/utils/query-keys'
 import { SshHostList } from '@/features/environments/components/ssh-host-list'
-import { primaryServerOrigin } from '@/lib/client'
+import { primaryServerOrigin } from '@/lib/environments/client'
 import { createObservedInProcessClient } from '../../../../test/client'
 import { installTestClient } from '../../../../test/factories/client-binding'
 import { mkdir, rm } from 'node:fs/promises'

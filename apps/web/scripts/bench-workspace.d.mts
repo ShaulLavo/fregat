@@ -1,5 +1,5 @@
 import type { EnvironmentId } from '@workspace/contracts'
-import type { WorkspaceRootFolder } from '../src/lib/file-system-types'
+import type { WorkspaceRootFolder } from '../src/lib/files/file-system-types'
 
 export function workspaceCacheEntries(
   workspace: {

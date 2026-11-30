@@ -1,14 +1,14 @@
 import { QueryClient } from '@tanstack/react-query'
 
 import { canonicalServerOrigin } from '@workspace/client-core/transport/client'
-import { environmentClientFor, primaryServerOrigin, type Client } from '@/lib/client'
+import { environmentClientFor, primaryServerOrigin, type Client } from '@/lib/environments/client'
 import { installServerRestartInvalidation } from '@/lib/environments/state/server-restart-invalidation'
 import {
   createQueryClientOwnerConflictError,
   createQueryClientOwnerMissingError,
 } from '@workspace/client-core/environments/utils/structured-errors'
 import { installGitBudgetInvalidation } from '@/lib/environments/state/git-budget-invalidation'
-import { installFileSnapshotQueryCachePolicy } from '@/lib/file-snapshot-cache-policy'
+import { installFileSnapshotQueryCachePolicy } from '@/lib/environments/state/file-snapshot-cache-policy'
 import { retryUnlessClientError } from '@/lib/environments/utils/query-retry'
 import { startPageSubscription } from '@/lib/state/page-subscription'
 

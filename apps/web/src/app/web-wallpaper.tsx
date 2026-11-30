@@ -3,7 +3,7 @@ import { useRef, useState } from 'react'
 
 import { cn } from '@workspace/ui/lib/utils'
 import { originForQueryClient } from '@/lib/environments/state/query-clients'
-import { wallpaperImageDecoded, wallpaperImageFailed } from '@/lib/html-bootstrap'
+import { wallpaperImageDecoded, wallpaperImageFailed } from '@/lib/application/html-bootstrap'
 
 import { useMediaBlobUrl } from '@/features/workbench/hooks/use-media-blob-url'
 import { useWallpaperPlayback } from '@/features/workbench/hooks/use-wallpaper-playback'

@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 
 import { serverUpdateQueryKeys } from '@/features/server-update/utils/query-keys'
 import { useSettingValue } from '@/hooks/use-setting-value'
-import { unwrapEdenResponse } from '@/lib/eden-events'
+import { unwrapEdenResponse } from '@/lib/environments/eden-events'
 import { clientForQueryClient, primaryQueryClient } from '@/lib/environments/state/query-clients'
 
 export function useRelease() {

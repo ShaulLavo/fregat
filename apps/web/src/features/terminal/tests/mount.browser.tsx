@@ -14,9 +14,9 @@ import {
 import { terminalCheckoutQueryOptions } from '@/features/terminal/state/register-checkout'
 import { initializeGhostty } from '@/features/terminal/state/runtime'
 import { terminalQueryKeys } from '@/features/terminal/utils/query-keys'
-import { getClient, primaryServerOrigin } from '@/lib/client'
+import { getClient, primaryServerOrigin } from '@/lib/environments/client'
 import { primaryQueryClient } from '@/lib/environments/state/query-clients'
-import { resourceQueryClient } from '@/lib/resources/state/query-client'
+import { resourceQueryClient } from '@/lib/requests/resources/state/query-client'
 
 import { expect, test } from '../../../../test/fixtures'
 

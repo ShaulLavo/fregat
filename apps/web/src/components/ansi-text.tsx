@@ -1,6 +1,6 @@
 import { cn } from '@workspace/ui/lib/utils'
 
-import { ansiColorStyle, ansiSpans } from '@/lib/ansi-spans'
+import { ansiColorStyle, ansiSpans } from '@/lib/content/ansi-spans'
 import { usePalette } from '@/lib/appearance/hooks/use-palette'
 
 /** One line of process output, its SGR colours painted from the theme's ANSI table. */

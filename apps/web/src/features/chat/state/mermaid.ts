@@ -1,13 +1,13 @@
 import { queryOptions } from '@tanstack/react-query'
-import { log } from '@/lib/client-logging'
-import { resourceQueryClient } from '@/lib/resources/state/query-client'
-import { runMutation } from '@/lib/mutations/run'
+import { log } from '@/lib/client-logging/client-logging'
+import { resourceQueryClient } from '@/lib/requests/resources/state/query-client'
+import { runMutation } from '@/lib/requests/mutations/run'
 import { mermaidQueryKeys } from '@/features/chat/utils/query-keys'
 import { chatMutationKeys } from '@/features/chat/utils/mutation-keys'
 import type mermaid from 'mermaid'
 import { withIsolatedDiagramClasses } from '@/features/chat/state/diagram-parser'
 import { diagramFontLoaded, type DiagramFontOutcome } from '@/features/chat/state/diagram-font'
-import type { MermaidTheme } from '@/features/chat/utils/diagram-theme'
+import type { MermaidTheme } from '@/features/chat/utils/markdown/diagram-theme'
 
 type DiagramRequest = {
   /** How long to wait for the UI font's faces before measuring with what is there. */

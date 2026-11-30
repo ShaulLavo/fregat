@@ -7,9 +7,9 @@ import {
   createProductionMarkdownProbe,
   productionProbeLifecycle,
 } from './factories/markdown-production'
-import { createClientInvariantError } from '@/lib/structured-errors'
-import { activeServerOrigin, getClient } from '@/lib/client'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
+import { activeServerOrigin, getClient } from '@/lib/environments/client'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import { TEST_ENVIRONMENT_ID } from './factories/chat'
 
 const started = performance.now()

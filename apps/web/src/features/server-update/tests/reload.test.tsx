@@ -24,9 +24,9 @@ import { ServerUpdateStatus } from '@/features/server-update/components/status'
 import { updateIntentStore } from '@/features/server-update/state/intent'
 import { serverUpdateQueryKeys } from '@/features/server-update/utils/query-keys'
 import { serverUpdateMutationKeys } from '@/features/server-update/utils/mutation-keys'
-import { primaryServerOrigin } from '@/lib/client'
+import { primaryServerOrigin } from '@/lib/environments/client'
 import { primaryQueryClient } from '@/lib/environments/state/query-clients'
-import { resetServerConnectionStore, useEnvironmentsStore } from '@/lib/environments/state/store'
+import { resetServerConnectionStore, useEnvironmentsStore } from '@/lib/environments/store'
 
 async function releaseFixture({ liveCheck = true } = {}) {
   const production = await mkdtemp(path.join(tmpdir(), 'web-update-reload-'))

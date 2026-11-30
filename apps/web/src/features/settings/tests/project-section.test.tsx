@@ -9,10 +9,10 @@ import { deriveProjectGroupKey } from '@workspace/client-core/chat/rail/project-
 import { providerInstanceIdSchema, type ProjectId } from '@workspace/contracts'
 import * as v from 'valibot'
 
-import { getClient } from '@/lib/client'
+import { getClient } from '@/lib/environments/client'
 import { activeEnvironmentId } from '@/lib/environments/state/domain'
 import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
-import { ProjectSection } from '@/features/settings/components/project-section'
+import { ProjectSection } from '@/features/settings/components/machines/project-section'
 import { renderWithProviders } from '../../../../test/render'
 import { expect, test } from '../../../../test/fixtures'
 

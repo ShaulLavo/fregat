@@ -1,11 +1,11 @@
 import { useEffect, useEffectEvent } from 'react'
 
-import { useEditorWorkspaceState } from '@/features/editor/state/workspace-state'
+import { useEditorWorkspaceState } from '@/lib/workbench-layout/workspace-store'
 import { useGitState } from '@/features/git/state/store'
 import { allEditorTabs } from '@/lib/documents/utils/groups'
 import { documentKey, fileDocumentKey, filesystemPath } from '@/lib/documents/utils/identity'
 import { tabDocuments } from '@/lib/documents/utils/tabs'
-import { useCommitMutation } from './use-commit-mutation'
+import { useCommitMutation } from './history/use-commit-mutation'
 
 /**
  * Finishes a commit whose message is being written in COMMIT_EDITMSG: once that

@@ -7,9 +7,9 @@ import {
 } from '@tanstack/react-query'
 import { prepareIntentDiffSyntax } from '@/lib/intent-prefetch/state/diff-syntax-preparer'
 import { hasPrefetchRoom, prefetchSurfaceEnabled } from '@/lib/intent-prefetch/state/scheduler'
-import { createWideEventScope } from '@/lib/wide-event-scope'
+import { createWideEventScope } from '@/lib/client-logging/wide-event-scope'
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
-import { clientLogContext } from '@/lib/environments/state/log-context'
+import { clientLogContext } from '@/lib/environments/log-context'
 
 type Lease = { users: number; claimed: boolean; claim: () => void; end: () => void }
 // Leases track row intent and claims. Answers and in-flight work belong to the query cache.

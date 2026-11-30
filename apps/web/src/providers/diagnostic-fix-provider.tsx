@@ -1,10 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { use, type ReactNode } from 'react'
 
-import { useEditorDocumentStoreApi } from '@/features/editor/state/document-state'
-import { useEditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
-import { ComposerAttachContext } from '@/lib/composer-attach/providers/context'
-import { DiagnosticFixContext } from '@/lib/diagnostic-ai/providers/context'
+import { useEditorDocumentStoreApi } from '@/features/editor/state/document/document-state'
+import { useEditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
+import { ComposerAttachContext } from '@/lib/chat-session/composer-attach/providers/context'
+import { DiagnosticFixContext } from '@/lib/chat-session/diagnostic-ai/providers/context'
 import { createDiagnosticFix } from '@/state/diagnostic-fix'
 
 /**

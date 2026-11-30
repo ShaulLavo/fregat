@@ -2,7 +2,7 @@ import { screen, within } from '@testing-library/react'
 import { expect, test } from '../../../../test/fixtures'
 import { recordSessionCacheFixture } from '../../../../test/factories/session-cache'
 import { renderWithProviders } from '../../../../test/render'
-import { SessionUsageTotal } from '@/features/chat/components/session-usage-total'
+import { SessionUsageTotal } from '@/features/chat/components/providers/session-usage-total'
 
 test('session cache details read recorded counters through the real session route', async ({
   server,

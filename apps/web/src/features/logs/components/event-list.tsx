@@ -6,7 +6,7 @@ import {
   ContextMenuItem,
 } from '@workspace/ui/components/context-menu'
 import { EmptyState } from '@workspace/ui/components/empty-state'
-import { copyTextToClipboard } from '@/lib/clipboard'
+import { copyTextToClipboard } from '@/lib/platform/clipboard'
 import { logCopyValue } from '@/features/logs/utils/copy'
 import type { LogEventDetailsById, LogEventSummary } from '@workspace/contracts'
 import { useRef, useState } from 'react'
@@ -14,7 +14,7 @@ import { VirtualList, type VirtualListHandle } from '@workspace/ui/patterns/virt
 import { useListbox } from '@workspace/ui/patterns/use-listbox'
 
 import { LogsEventRow } from '@/features/logs/components/event-row'
-import { TickerNumber } from '@/components/ticker-number'
+import { TickerNumber } from '@/components/feedback/ticker-number'
 
 // Logs are newest-first, so their live edge is the top.
 const LOG_FOLLOW = {

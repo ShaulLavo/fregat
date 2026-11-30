@@ -5,8 +5,8 @@ import { createSessionForkCommand } from '@workspace/client-core/chat/commands'
 import { useChatTransport } from '@/lib/chat-session/hooks/use-chat-transport'
 import { dispatchChatCommand } from '@/lib/chat-session/utils/command-dispatch'
 import { chatMutationKeys } from '@/features/chat/utils/mutation-keys'
-import { errorMessage } from '@/lib/error-message'
-import { toastError } from '@/lib/toast-error'
+import { errorMessage } from '@/lib/errors/error-message'
+import { toastError } from '@/lib/error-feedback/toast-error'
 import { useNavigation } from '@/hooks/use-navigation'
 
 /** Branches a new session off a finished turn and opens it. */

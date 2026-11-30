@@ -3,7 +3,7 @@ import {
   type ChatProjectionState,
 } from '@/lib/chat-session/state/chat-projection-store'
 import type { EnvironmentsState } from '@workspace/client-core/environments/state/store'
-import { useEnvironmentsStore } from '@/lib/environments/state/store'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import type { SessionRailEnvironment } from '@workspace/client-core/chat/rail/model'
 import {
   selectChatProjects,

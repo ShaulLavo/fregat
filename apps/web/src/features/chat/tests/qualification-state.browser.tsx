@@ -15,7 +15,7 @@ import {
 } from '../../../../test/factories/markdown-browser'
 import { testTabContent } from '../../../../test/factories/document-targets'
 import { readyRemarkExtensions } from '../../../../../../packages/markdown/test/qualification'
-import { createClientInvariantError } from '@/lib/structured-errors'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
 
 test('native keyboard copy preserves a selected settled paragraph during unrelated appends', async () => {
   const proof = await createMarkdownBrowser()

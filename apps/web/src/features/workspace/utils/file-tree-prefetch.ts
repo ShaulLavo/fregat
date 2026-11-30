@@ -1,9 +1,9 @@
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import type { TreeEntry } from '@/lib/file-system-types'
-import { isFileEntry } from '@/lib/file-system-types'
+import type { TreeEntry } from '@/lib/files/file-system-types'
+import { isFileEntry } from '@/lib/files/file-system-types'
 import type { FileOpenIntent, FileOpenIntentTrigger } from '@/lib/file-open-intent/state/service'
-import { canonicalTreePath } from '@/lib/path-formatters'
-import { fileSystemKeys } from '@/lib/query-keys'
+import { canonicalTreePath } from '@/lib/documents/utils/path-formatters'
+import { fileSystemKeys } from '@/lib/requests/query-keys'
 
 export const FILE_TREE_PREFETCH_MAX_BYTES = 1_048_576
 export const FILE_TREE_PREFETCH_STALE_MS = 5_000

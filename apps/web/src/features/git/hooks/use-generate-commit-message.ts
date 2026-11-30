@@ -11,8 +11,8 @@ import {
 
 import { useGitStoreApi, type GitStoreApi } from '@/features/git/state/store'
 import { generateCommitMessage } from '@/features/git/utils/api'
-import { clientErrorMessage } from '@/lib/client-error-taxonomy'
-import { log } from '@/lib/client-logging'
+import { clientErrorMessage } from '@/lib/errors/client-error-taxonomy'
+import { log } from '@/lib/client-logging/client-logging'
 
 type GenerationRequest = {
   controller: AbortController

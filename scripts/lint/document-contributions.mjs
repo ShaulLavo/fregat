@@ -16,20 +16,20 @@ const viewObservers = new Map([
     'synchronous feature-size policy',
   ],
   [
-    'apps/web/src/features/editor/state/language-server-documents.ts',
+    'apps/web/src/features/editor/state/language/language-server-documents.ts',
     'size barrier retires retained protocol ownership',
   ],
   [
-    'apps/web/src/features/editor/state/workspace-document-service.ts',
+    'apps/web/src/features/editor/state/document/workspace-document-service.ts',
     'workspace dirty and revision publication',
   ],
   [
-    'apps/web/src/features/workbench/components/csv-history-action.tsx',
+    'apps/web/src/features/workbench/components/csv/csv-history-action.tsx',
     'synchronous history button state',
   ],
-  ['apps/web/src/features/workbench/components/csv-table.tsx', 'synchronous CSV view'],
+  ['apps/web/src/features/workbench/components/csv/csv-table.tsx', 'synchronous CSV view'],
   [
-    'apps/web/src/features/workbench/components/markdown-preview-pane.tsx',
+    'apps/web/src/features/workbench/components/markdown/markdown-preview-pane.tsx',
     'synchronous preview demand',
   ],
   [

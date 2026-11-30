@@ -3,8 +3,8 @@ import { useEditorRuntime } from '@/features/editor/hooks/use-runtime'
 import { useEffect } from 'react'
 
 import type { DocumentKey } from '@/lib/documents/utils/types'
-import { isDirtyLiveEditorDocument } from '@/features/editor/utils/save'
-import { useEditorDocumentStoreApi } from '@/features/editor/state/document-state'
+import { isDirtyLiveEditorDocument } from '@/features/editor/utils/document/save'
+import { useEditorDocumentStoreApi } from '@/features/editor/state/document/document-state'
 import { useSettingValue } from '@/hooks/use-setting-value'
 
 /**

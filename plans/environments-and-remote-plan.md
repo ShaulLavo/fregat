@@ -340,7 +340,7 @@ unscheduled. Mesh deployment checks and pairing follow only on demand.
 - `apps/server/src/db/environment-identity.ts` reads the persisted identity row. The authenticated
   `/health` route in `apps/server/src/app.ts` and WS handshake in `orchestration/ws-rpc.ts` report
   that identity. A process restart changes `serverInstanceId` while retaining `environmentId`.
-- `apps/web/src/lib/client.ts` owns runtime clients and canonical origin handling.
+- `apps/web/src/lib/environments/client.ts` owns runtime clients and canonical origin handling.
   `lib/environments/state/query-clients.ts` gives each QueryClient a fixed origin and client.
   Equivalent canonical origin spellings share both registries.
 - `apps/web/src/components/application-bootstrap.tsx` admits a fresh authenticated descriptor or

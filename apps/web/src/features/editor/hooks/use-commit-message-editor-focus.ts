@@ -7,7 +7,7 @@ import {
 import type { ReactEditorController } from '@singapore-editor/react'
 import { useEffect, useRef } from 'react'
 
-import type { EditorRenderDocument } from '@/features/editor/utils/render-document'
+import type { EditorRenderDocument } from '@/lib/editor-documents/render-document'
 
 type UseCommitMessageEditorFocusOptions = {
   controller: ReactEditorController

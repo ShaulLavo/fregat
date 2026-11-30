@@ -6,7 +6,7 @@ import type { SessionDiffScopeState } from '@/lib/chat-session/hooks/use-session
 import {
   useEditorWorkspaceState,
   useEditorWorkspaceStoreApi,
-} from '@/features/editor/state/workspace-state'
+} from '@/lib/workbench-layout/workspace-store'
 import { useStatus } from '@/features/git/hooks/use-status'
 import { changeRows } from '@/features/git/utils/change-rows'
 import { neighbours } from '@/features/phone/utils/neighbours'

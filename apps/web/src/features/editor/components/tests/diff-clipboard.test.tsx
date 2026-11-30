@@ -1,8 +1,8 @@
 import { projectionControl } from '../../../../../test/factories/diff-attachment'
 import { observeDiffEditors } from '../../../../../test/factories/diff-attachment'
 import { createSnapshotComparisonFixture } from '../../../../../test/factories/snapshot-comparison'
-import { WorkspaceDocumentService } from '@/features/editor/state/workspace-document-service'
-import { snapshotDiffAttachment } from '@/lib/diff-attachment'
+import { WorkspaceDocumentService } from '@/features/editor/state/document/workspace-document-service'
+import { snapshotDiffAttachment } from '@/lib/comparisons/diff-attachment'
 import { waitFor } from '@testing-library/react'
 import { StrictMode } from 'react'
 import type { Editor } from '@singapore-editor/core/editor'
@@ -53,7 +53,7 @@ test('a mixed deletion and addition selection copies the actual admitted Git tex
   stubHighlightApi()
   const f = await createSnapshotComparisonFixture(server.root, client)
   const owner = new WorkspaceDocumentService(() => undefined, f.scope.environmentId)
-  const lease = owner.acquireSnapshotComparison({
+  const lease = owner.comparisons.acquireSnapshotComparison({
     input: f.input,
     signal: new AbortController().signal,
   })

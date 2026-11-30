@@ -1,4 +1,4 @@
-import { getClient } from '@/lib/client'
+import { getClient } from '@/lib/environments/client'
 import { createRequire } from 'node:module'
 import { act, waitFor } from '@testing-library/react'
 import { createElement } from 'react'
@@ -33,10 +33,11 @@ test('a late older theme load cannot overwrite the newer applied theme id', asyn
   vi.doMock(draculaModuleId, dracula.load)
 
   const store = await import('@/features/editor/state/color-theme-store')
-  const { activeServerOrigin } = await import('@/lib/client')
+  const { activeServerOrigin } = await import('@/lib/environments/client')
   const { installTestEnvironment } = await import('../../../../../test/factories/client-binding')
   restoreClient = await installTestEnvironment(activeServerOrigin(), client)
-  const { useEditorColorTheme } = await import('@/lib/editor-theme/hooks/use-editor-color-theme')
+  const { useEditorColorTheme } =
+    await import('@/lib/appearance/editor-theme/hooks/use-editor-color-theme')
   const { renderWithProviders } = await import('../../../../../test/render')
   const { createTestQueryClient } = await import('../../../../../test/providers')
   const { settingsKeys } = await import('@workspace/client-core/settings/query-keys')

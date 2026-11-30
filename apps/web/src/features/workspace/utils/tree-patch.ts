@@ -1,10 +1,10 @@
-import { cloneTreeModel as cloneModel } from '@/lib/tree-model'
+import { cloneTreeModel as cloneModel } from '@/lib/files/tree-model'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
-import type { TreeEntry } from '@/lib/file-system-types'
-import { isDirectoryEntry } from '@/lib/file-system-types'
-import { canonicalTreePath } from '@/lib/path-formatters'
-import { moveTreeModelPaths, type TreeModel, type TreePathMove } from '@/lib/tree-model'
+import type { TreeEntry } from '@/lib/files/file-system-types'
+import { isDirectoryEntry } from '@/lib/files/file-system-types'
+import { canonicalTreePath } from '@/lib/documents/utils/path-formatters'
+import { moveTreeModelPaths, type TreeModel, type TreePathMove } from '@/lib/files/tree-model'
 
 import {
   containerContentsLoaded,

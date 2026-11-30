@@ -2,11 +2,11 @@ import { waitFor } from '@testing-library/react'
 import { afterEach } from 'vitest'
 
 import { sessionDialogsModuleQueryOptions } from '@/features/chat-mode/utils/session-dialogs-query'
-import { themeStudioSlotModuleQueryOptions } from '@/app/overlay-modules'
+import { themeStudioSlotModuleQueryOptions } from '@/app/overlays/modules'
 import { renderHookWithProviders } from '../../../../test/render'
 import { useWarmOverlays } from '@/features/phone/hooks/use-warm-overlays'
 import type { PhoneLevel } from '@/features/phone/utils/level'
-import { resourceQueryClient } from '@/lib/resources/state/query-client'
+import { resourceQueryClient } from '@/lib/requests/resources/state/query-client'
 import { expect, test } from '../../../../test/fixtures'
 
 const keys = [sessionDialogsModuleQueryOptions.queryKey, themeStudioSlotModuleQueryOptions.queryKey]

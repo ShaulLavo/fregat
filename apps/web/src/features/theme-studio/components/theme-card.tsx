@@ -4,7 +4,7 @@ import { StatusDot } from '@workspace/ui/components/status-dot'
 import { ListRow } from '@workspace/ui/patterns/list-row'
 import type { useListbox } from '@workspace/ui/patterns/use-listbox'
 
-import { libraryImageUrl } from '@/lib/wallpapers/state/queries'
+import { libraryImageUrl } from '@/lib/appearance/wallpapers/state/queries'
 import { cardWallpaper } from '@/features/theme-studio/utils/card'
 import { paletteSwatches } from '@/lib/appearance/utils/swatches'
 

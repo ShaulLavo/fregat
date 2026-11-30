@@ -1,8 +1,8 @@
-import { pdfMutationKeys } from '@/lib/pdf-viewer/mutation-keys'
+import { pdfMutationKeys } from '@/lib/content/pdf-viewer/mutation-keys'
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useEffectEvent, useState } from 'react'
-import type * as Engine from '@/lib/pdf-viewer/engine'
-import { itemHighlights, type PdfMatch, type PdfPageText } from '@/lib/pdf-viewer/search'
+import type * as Engine from '@/lib/content/pdf-viewer/engine'
+import { itemHighlights, type PdfMatch, type PdfPageText } from '@/lib/content/pdf-viewer/search'
 
 export function usePdfPage(
   engine: typeof Engine,

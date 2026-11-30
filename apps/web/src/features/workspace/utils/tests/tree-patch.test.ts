@@ -1,6 +1,6 @@
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import type { TreeEntry } from '@/lib/file-system-types'
-import { treeModel } from '@/lib/tree-model'
+import type { TreeEntry } from '@/lib/files/file-system-types'
+import { treeModel } from '@/lib/files/tree-model'
 import { expect, test } from 'vitest'
 
 import {

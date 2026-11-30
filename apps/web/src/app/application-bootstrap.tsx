@@ -1,5 +1,5 @@
-import { finishReloadBudget } from '@/lib/reload-budget'
-import { log } from '@/lib/client-logging'
+import { finishReloadBudget } from '@/lib/environments/state/reload-budget'
+import { log } from '@/lib/client-logging/client-logging'
 import { useEffect, type ReactNode } from 'react'
 import { useStore } from 'zustand'
 import type { createBootstrap } from '@/state/bootstrap'
@@ -14,7 +14,7 @@ import { CommandBusProvider } from '@/app/commands/bus-provider'
 import { ApplicationRuntimeProvider } from '@/providers/application-runtime-provider'
 import { EnvironmentTransportsProvider } from '@/providers/environment-transports-provider'
 import { primaryQueryClient } from '@/lib/environments/state/query-clients'
-import { readHtmlBootstrap } from '@/lib/html-bootstrap'
+import { readHtmlBootstrap } from '@/lib/application/html-bootstrap'
 
 export function ApplicationBootstrap({
   bootstrap,

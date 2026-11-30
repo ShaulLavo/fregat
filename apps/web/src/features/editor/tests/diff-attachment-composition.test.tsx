@@ -4,21 +4,21 @@ import { joinRenderLines } from '@singapore-editor/diff'
 import type { GitComparison } from '@/lib/documents/utils/types'
 import { EditorStateProvider } from '@/features/editor/providers/state-provider'
 import { DiffView } from '@/features/git/components/diff-view'
-import { WorkspaceDocumentService } from '@/features/editor/state/workspace-document-service'
+import { WorkspaceDocumentService } from '@/features/editor/state/document/workspace-document-service'
 import {
   diffAttachmentReferences,
   diffAttachmentRevision,
   diffAttachmentSubject,
   snapshotDiffAttachment,
-} from '@/lib/diff-attachment'
-import { snapshotComparisonInput } from '@/lib/snapshot-comparison-input'
+} from '@/lib/comparisons/diff-attachment'
+import { snapshotComparisonInput } from '@/lib/comparisons/snapshot-comparison-input'
 import { capturedReviewDocument, historicalDocument } from '@/lib/documents/utils/comparisons'
 import {
   checkpointFileDocument,
   checkpointSessionDocument,
   checkpointTurnDocument,
-} from '@/lib/checkpoint-diff-query'
-import { snapshotComparisonQueryOptions } from '@/lib/snapshot-comparison-query'
+} from '@/lib/comparisons/checkpoint-diff-query'
+import { snapshotComparisonQueryOptions } from '@/lib/comparisons/snapshot-comparison-query'
 import { documentTab } from '@/lib/documents/utils/tabs'
 import { filesystemPath, tabId, workspaceRoot } from '@/lib/documents/utils/identity'
 import { expect, test } from '../../../../test/fixtures'
@@ -79,7 +79,7 @@ test('installed Git origins retain real scope, captured pair and equal-text subj
   const inputs = [f.input, f.stagedInput, f.historicalInput, secondHistorical, capturedInput]
   const service = new WorkspaceDocumentService(() => undefined, f.scope.environmentId)
   const leases = inputs.map((input) =>
-    service.acquireSnapshotComparison({ input, signal: new AbortController().signal }),
+    service.comparisons.acquireSnapshotComparison({ input, signal: new AbortController().signal }),
   )
   try {
     const attachments = leases.map((lease, index) => {

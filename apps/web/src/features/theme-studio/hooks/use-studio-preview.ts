@@ -2,7 +2,7 @@ import type { ColorMode, Palette } from '@workspace/contracts'
 import { useEffect, useEffectEvent } from 'react'
 
 import { useDraftPreview } from '@/lib/appearance/hooks/use-draft-preview'
-import type { StudioDraft } from '@/lib/theme-studio/state/studio-store'
+import type { StudioDraft } from '@/lib/appearance/theme-studio/state/studio-store'
 import { previewBundle } from '@/features/theme-studio/utils/draft'
 
 /**

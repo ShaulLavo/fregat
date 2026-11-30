@@ -1,4 +1,4 @@
-import { editorTabRecordsForWorkbenchPanels } from '@/features/workbench/utils/panels'
+import { editorTabRecordsForWorkbenchPanels } from '@/lib/workbench-layout/panels'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import {
   testNullableTabContent,
@@ -16,8 +16,9 @@ import {
   activeEditorContentForWorkbenchPanels,
   createDefaultWorkbenchPanels,
   openEditorContentInWorkbenchPanels,
-} from '@/features/workbench/utils/panels'
-import { emptyWorkspaceSlice, emptyWorkspaceState } from '@/features/workspace/state/cache'
+} from '@/lib/workbench-layout/panels'
+import { emptyWorkspaceSlice } from '@/lib/workbench-layout/workspace'
+import { emptyWorkspaceState } from '@/features/workspace/state/cache'
 
 import { expect, test } from '../../../../test/fixtures'
 import {

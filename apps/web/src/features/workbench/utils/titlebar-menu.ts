@@ -14,7 +14,7 @@ import {
   SunIcon,
 } from '@phosphor-icons/react'
 
-import type { Theme } from '@/features/settings/providers/theme-context'
+import type { Theme } from '@/features/settings/state/theme-context'
 import {
   actionItem,
   commandItem,
@@ -26,7 +26,7 @@ import {
 } from '@/keymap/menus/utils/model'
 import type { ProjectMenuEntry } from '@/features/workbench/utils/project-menu-model'
 import type { PlatformCommandId } from '@/keymap/types'
-import type { WorkspaceUiMode } from '@/lib/ui-mode'
+import type { WorkspaceUiMode } from '@/lib/application/ui-mode'
 
 export type TitlebarMenuContext = {
   readonly colorMode: Theme

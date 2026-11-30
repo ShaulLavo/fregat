@@ -1,7 +1,7 @@
 import { useNavigation } from '@/hooks/use-navigation'
 import { PlusIcon } from '@phosphor-icons/react'
 
-import { StageNotice } from '@/features/chat-mode/components/stage-notice'
+import { StageNotice } from '@/features/chat-mode/components/stage/stage-notice'
 import { useChatModeSession } from '@/features/chat-mode/providers/session-context'
 import { startSessionDraft } from '@/features/chat-mode/state/session-commands'
 import { Button } from '@workspace/ui/components/button'
