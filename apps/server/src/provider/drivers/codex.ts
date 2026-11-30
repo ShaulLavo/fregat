@@ -1,3 +1,4 @@
+import { DEFAULT_CODEX_MODEL } from '../adapters/utils/codex-models'
 import path from 'node:path'
 import { homedir } from 'node:os'
 import { DEFAULT_CODEX_PROVIDER_SETTINGS } from '@workspace/contracts'
@@ -31,6 +32,7 @@ export const codexDriver: ProviderDriver<CodexDriverConfig> = {
     return { adapter, dispose: () => adapter.stopAll() }
   },
   defaultConfig: () => ({}),
+  defaultModel: DEFAULT_CODEX_MODEL,
   displayName: DEFAULT_CODEX_PROVIDER_SETTINGS.displayLabel,
   driverKind: DEFAULT_CODEX_PROVIDER_SETTINGS.driverKind,
   environment: (config) => codexEnvironment(config),

@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { expect } from 'vitest'
 import { test, workspaceRequest } from '../../../test/factories/workspace-address'
-import { commitAtomicWrite, stageAtomicWrite } from '../atomic-write'
+import { commitAtomicWrite, stageAtomicWrite } from '../io/atomic-write'
 import { isWriteTemporaryPath, temporaryWritePath } from '../write'
 
 test('tree reads hide issued staged saves and retain unrelated temporary files', async ({

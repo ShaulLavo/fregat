@@ -37,7 +37,7 @@ import { initializeObservability, resetObservabilityForTests } from '../../obser
 import { FsError } from '../errors'
 import { fsRoutes } from '../routes'
 import { FileSystemService } from '../service'
-import { textFileVersion } from '../version'
+import { textFileVersion } from '../io/version'
 import {
   MAX_WORKSPACE_EDIT_OPERATION_BYTES,
   WORKSPACE_EDIT_STABLE_TTL_MS,

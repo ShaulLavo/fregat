@@ -10,14 +10,38 @@ import {
   OrchestrationEngine,
   type OrchestrationEngineOptions,
 } from '../../src/orchestration/engine'
+import type { OrchestrationDatabase } from '../../src/orchestration/event-store'
+import { ProviderService } from '../../src/provider/provider-service'
+import { ProviderSessionDirectory } from '../../src/provider/provider-session-directory'
 import { MockProviderAdapter } from '../../src/provider/adapters/mock'
 import { ProviderAdapterRegistry } from '../../src/provider/provider-adapter-registry'
 
 export const FIXTURE_SESSION_ID = '974a8f3c-3bc1-44d1-bc82-da59e3dc6cde'
 export const FIXTURE_MODEL = { providerInstanceId: 'codex', model: 'mock-model' }
 
+type TestProviderRuntime = {
+  checkpointGit?: GitService
+} & ({ adapterRegistry: ProviderAdapterRegistry } | { providerService: ProviderService })
+
+export function testProviderRuntime(database: OrchestrationDatabase, runtime: TestProviderRuntime) {
+  return {
+    runtime: { checkpointGit: runtime.checkpointGit },
+    service:
+      'providerService' in runtime
+        ? runtime.providerService
+        : new ProviderService({
+            adapterRegistry: runtime.adapterRegistry,
+            sessionDirectory: new ProviderSessionDirectory(database),
+          }),
+  }
+}
+
 export async function createOrchestrationFixture(
-  options: { repositoryCacheTtlMs?: number; engineOptions?: OrchestrationEngineOptions } = {},
+  options: {
+    repositoryCacheTtlMs?: number
+    engineOptions?: OrchestrationEngineOptions
+    runtime?: TestProviderRuntime
+  } = {},
 ) {
   const root = await mkdtemp(path.join(tmpdir(), 'platform-domain-'))
   const checkout = path.join(root, 'checkout')
@@ -31,11 +55,14 @@ export async function createOrchestrationFixture(
   })
   const registration = { paths, git }
   let nextCommand = 0
-  let engine = new OrchestrationEngine(database, {
-    ...options.engineOptions,
-    registration,
-    attachmentsDir: path.join(root, 'attachments'),
-  })
+  const createEngine = (runtime?: TestProviderRuntime | false) =>
+    new OrchestrationEngine(database, {
+      ...options.engineOptions,
+      registration,
+      attachmentsDir: path.join(root, 'attachments'),
+      ...(runtime ? { provider: testProviderRuntime(database, runtime) } : {}),
+    })
+  let engine = createEngine(options.runtime)
   await engine.ready
   const command = (input: unknown) => engine.dispatch(v.parse(orchestrationCommandSchema, input))
   return {
@@ -73,14 +100,9 @@ export async function createOrchestrationFixture(
         turnId,
         message: { messageId: `message-${turnId}`, role: 'user', text: 'Hello', attachments: [] },
       }),
-    restart: async (providerRuntime?: OrchestrationEngineOptions['providerRuntime']) => {
+    restart: async (runtime: TestProviderRuntime | false | undefined = options.runtime) => {
       await engine.close()
-      engine = new OrchestrationEngine(database, {
-        ...options.engineOptions,
-        registration,
-        providerRuntime: providerRuntime ?? options.engineOptions?.providerRuntime,
-        attachmentsDir: path.join(root, 'attachments'),
-      })
+      engine = createEngine(runtime)
       return engine
     },
     close: async () => {

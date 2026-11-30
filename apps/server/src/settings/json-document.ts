@@ -13,8 +13,8 @@ import {
   type ParseError,
 } from 'jsonc-parser'
 import { isRecord } from '@workspace/utils/objects'
-import { atomicTemporaryPath, commitAtomicWrite, stageAtomicWrite } from '../fs/atomic-write'
-import { textFileVersion } from '../fs/version'
+import { atomicTemporaryPath, commitAtomicWrite, stageAtomicWrite } from '../fs/io/atomic-write'
+import { textFileVersion } from '../fs/io/version'
 
 /**
  * Matches how the repo formats its own JSON, so a file the UI writes and a file

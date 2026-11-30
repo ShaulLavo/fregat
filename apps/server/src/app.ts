@@ -577,13 +577,12 @@ export function createApp(options: AppOptions) {
       options.orchestration?.pullRequestLookup === undefined
         ? (input) => readBranchPullRequests(input)
         : (options.orchestration.pullRequestLookup ?? undefined),
-    providerService,
     terminalService: terminal,
     attachmentsDir: options.orchestration?.attachmentsDir,
     registration: { git, paths: fs.paths },
-    providerRuntime: options.orchestration?.providerRuntime
-      ? { checkpointGit: git, providerService }
-      : false,
+    provider: options.orchestration?.providerRuntime
+      ? { service: providerService, runtime: { checkpointGit: git } }
+      : { service: providerService },
   })
   const autoPull = startAutoPullMaintenance(git, orchestration, settings)
   settings.onChange(() => {

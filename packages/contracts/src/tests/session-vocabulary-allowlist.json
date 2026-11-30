@@ -23,6 +23,23 @@
   "apps/server/src/orchestration/titles/title-normalization.ts": {
     "thread": 1
   },
+  "apps/server/src/provider/adapters/codex-mcp.ts": {
+    "threadId": 6
+  },
+  "apps/server/src/provider/adapters/codex-notifications.ts": {
+    "thread/compacted": 2,
+    "thread/name/updated": 2,
+    "thread/realtime/closed": 3,
+    "thread/realtime/error": 2,
+    "thread/realtime/itemAdded": 3,
+    "thread/realtime/outputAudio/delta": 3,
+    "thread/realtime/started": 3,
+    "thread/status/changed": 2,
+    "threadStateFromValue": 2
+  },
+  "apps/server/src/provider/adapters/codex-probes.ts": {
+    "thread/list": 3
+  },
   "apps/server/src/provider/adapters/codex-protocol/generate.ts": {
     "thread/archived": 1,
     "thread/closed": 1,
@@ -351,45 +368,49 @@
     "thread": 1,
     "threadId": 1
   },
-  "apps/server/src/provider/adapters/codex.ts": {
+  "apps/server/src/provider/adapters/codex-requests.ts": {
+    "notificationThreadId": 6,
+    "providerThreadId": 13
+  },
+  "apps/server/src/provider/adapters/codex-session-params.ts": {
+    "thread/fork": 1,
+    "thread/resume": 1,
+    "thread/start": 3,
+    "threadId": 4,
+    "threadResumeParams": 4,
+    "threadStartParams": 2
+  },
+  "apps/server/src/provider/adapters/codex-session.ts": {
     "agentThreadId": 1,
     "CodexThreadGoal": 4,
     "CodexThreadGoalUpdatedNotificationSchema": 2,
     "CodexThreadTokenUsageUpdatedNotificationSchema": 3,
-    "notificationThreadId": 11,
-    "providerThreadId": 19,
+    "notificationThreadId": 6,
+    "providerThreadId": 6,
     "rootThreadId": 1,
-    "thread": 13,
-    "thread.cwd": 2,
-    "thread.id": 3,
-    "thread.path": 2,
+    "thread": 8,
+    "thread.id": 1,
     "thread/backgroundTerminals/list": 1,
     "thread/compact/start": 1,
-    "thread/compacted": 2,
-    "thread/fork": 1,
+    "thread/compacted": 1,
     "thread/goal/clear": 1,
     "thread/goal/cleared": 2,
     "thread/goal/get": 2,
-    "thread/goal/set": 3,
+    "thread/goal/set": 2,
     "thread/goal/updated": 1,
-    "thread/list": 3,
-    "thread/name/updated": 2,
-    "thread/read": 2,
-    "thread/realtime/closed": 3,
-    "thread/realtime/error": 2,
-    "thread/realtime/itemAdded": 3,
-    "thread/realtime/outputAudio/delta": 3,
-    "thread/realtime/started": 3,
-    "thread/resume": 1,
-    "thread/revert": 1,
-    "thread/start": 3,
     "thread/started": 3,
-    "thread/status/changed": 2,
     "thread/tokenUsage/updated": 2,
-    "threadId": 36,
-    "threadResumeParams": 4,
-    "threadStartParams": 2,
-    "threadStateFromValue": 2
+    "threadId": 24
+  },
+  "apps/server/src/provider/adapters/codex.ts": {
+    "thread": 5,
+    "thread.cwd": 2,
+    "thread.id": 2,
+    "thread.path": 2,
+    "thread/goal/set": 1,
+    "thread/read": 2,
+    "thread/revert": 1,
+    "threadId": 3
   },
   "apps/server/src/provider/adapters/mock.ts": {
     "thread": 1

@@ -1,3 +1,4 @@
+import { DEFAULT_CLAUDE_MODEL } from '../adapters/utils/claude-models'
 import path from 'node:path'
 import { homedir } from 'node:os'
 import { DEFAULT_CLAUDE_PROVIDER_SETTINGS } from '@workspace/contracts'
@@ -34,6 +35,7 @@ export const claudeDriver: ProviderDriver<ClaudeDriverConfig> = {
     return { adapter, dispose: () => adapter.stopAll() }
   },
   defaultConfig: () => ({}),
+  defaultModel: DEFAULT_CLAUDE_MODEL,
   displayName: DEFAULT_CLAUDE_PROVIDER_SETTINGS.displayLabel,
   driverKind: DEFAULT_CLAUDE_PROVIDER_SETTINGS.driverKind,
   environment: (config) => claudeEnvironment(config),
