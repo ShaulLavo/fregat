@@ -34,6 +34,15 @@ export function useOpenFileReference() {
     [prepare, rootPath, workspacePath],
   )
 
+  function openResolvedFileReference(reference: Omit<MarkdownFileReference, 'label'>) {
+    if (reference.line === null) {
+      openFileSurface(filesystemPath(reference.path))
+      return
+    }
+
+    openDefinition(fileReferenceDefinitionTarget(reference))
+  }
+
   function openFileReference(source: MarkdownFileReference) {
     const path = markdownServerFilePath(source.path, rootPath, workspacePath)
     log.info({
@@ -50,21 +59,20 @@ export function useOpenFileReference() {
       return
     }
 
-    const reference = { ...source, path }
-
-    if (reference.line === null) {
-      openFileSurface(filesystemPath(reference.path))
-      return
-    }
-
-    openDefinition(fileReferenceDefinitionTarget(reference))
+    openResolvedFileReference({ ...source, path })
   }
 
-  return { openFileReference, prepareFileReference, rootPath, workspacePath }
+  return {
+    openFileReference,
+    openResolvedFileReference,
+    prepareFileReference,
+    rootPath,
+    workspacePath,
+  }
 }
 
 /** Editor positions are zero-based; transcript references are one-based. */
-export function fileReferenceDefinitionTarget(reference: MarkdownFileReference) {
+export function fileReferenceDefinitionTarget(reference: Omit<MarkdownFileReference, 'label'>) {
   const line = Math.max(0, (reference.line ?? 1) - 1)
   const character = Math.max(0, (reference.column ?? 1) - 1)
 

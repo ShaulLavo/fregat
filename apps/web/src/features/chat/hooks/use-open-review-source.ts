@@ -66,9 +66,7 @@ export function useOpenReviewSource(hostSessionId: SessionId) {
       .catch(() => null)
     if (!file) return 'missing'
     if (!linesMatch(materializeFileSnapshotText(file), range, expected)) return 'changed'
-    openDefinition(
-      fileReferenceDefinitionTarget({ column: 1, label: path, line: range.start, path }),
-    )
+    openDefinition(fileReferenceDefinitionTarget({ column: 1, line: range.start, path }))
     return 'opened'
   }
 

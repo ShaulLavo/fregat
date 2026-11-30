@@ -8,6 +8,7 @@ import type {
 import type { WorkspacePaths } from '../../fs/path'
 import type { GitService } from '../../git/service'
 import { normalizeGitRemoteUrl } from '../../git/utils/remote-url'
+import { verifyManagedCheckoutEvidence } from '../../git/utils/worktree-identity'
 import { orchestrationErrors } from '../../observability'
 import type { OrchestrationReadModel } from '../read-model'
 import { currentWorktree } from '../read-model'
@@ -35,13 +36,22 @@ export async function prepareProjectRegistration(
   const existing = Array.from(model.worktrees.values()).find(
     (worktree) => worktree.canonicalPath === canonicalPath && !worktree.retiredAt,
   )
+  if (existing?.checkout.kind === 'managed') {
+    const runner = await boundary.git.repositoryRunner(boundary.paths.toRealRelative(canonicalPath))
+    await verifyManagedCheckoutEvidence(runner, {
+      canonicalPath,
+      worktreeId: existing.id,
+      registrationGeneration: existing.registrationGeneration,
+      evidence: existing.checkout.evidence,
+    })
+  }
   const registeredProject = existing ? model.projects.get(existing.projectId) : undefined
   const identity =
     registeredProject?.repositoryIdentity ??
     (await resolveRepositoryIdentity(boundary.git, canonicalPath, repository.repository !== null))
   const key = registeredProject?.repositoryKey ?? repositoryKey(identity)
-  const projectId = projectIdForRepository(key)
-  const worktreeId = worktreeIdForCheckout(key, canonicalPath)
+  const projectId = registeredProject?.id ?? projectIdForRepository(key)
+  const worktreeId = existing?.id ?? worktreeIdForCheckout(key, canonicalPath)
   const previous = model.worktrees.get(worktreeId)
   const current = currentWorktree(model, projectId)
   const isCurrent = !current || current.id === worktreeId
@@ -59,8 +69,8 @@ export async function prepareProjectRegistration(
     path: boundary.paths.toRealRelative(canonicalPath),
     branch: repository.repository?.branch ?? null,
     registrationGeneration: previous?.registrationGeneration ?? 0,
-    kind: isCurrent ? 'current' : 'linked',
-    ownership: isCurrent ? 'protected' : 'external',
+    kind: existing?.kind ?? (isCurrent ? 'current' : 'linked'),
+    ownership: existing?.ownership ?? (isCurrent ? 'protected' : 'external'),
     createdAt: previous?.createdAt ?? at,
     updatedAt: at,
     intentFingerprint,

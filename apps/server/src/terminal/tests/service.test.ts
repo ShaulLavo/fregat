@@ -342,12 +342,7 @@ describe('terminal service', () => {
     expect(first.closed).toBe(false)
     expect(terminalOutputText(first.messages)).toBe('history')
     expect(terminalOutputText(second.messages)).toBe('history')
-    await expect
-      .poll(() => pty.ptys[0]?.resizes)
-      .toEqual([
-        [81, 24],
-        [80, 24],
-      ])
+    expect(pty.ptys[0]?.resizes).toEqual([])
     pty.ptys[0]?.emit(new TextEncoder().encode(' live'))
     expect(terminalOutputText(first.messages)).toBe('history live')
     expect(terminalOutputText(second.messages)).toBe('history live')
@@ -796,7 +791,7 @@ describe('terminal service', () => {
     expect(first.messages.at(-1)).toEqual({ type: 'cleared' })
     expect(second.messages.at(-1)).toEqual({ type: 'cleared' })
     expect(pty.ptys[0]?.killed).toBe(false)
-    expect(pty.ptys[0]?.writes).toContain('\f')
+    expect(pty.ptys[0]?.writes).toEqual([])
     const third = fakeSocket(root, '', 'shared-clear')
     await routes.open(third)
     expect(terminalOutputBytes(third.messages)).toHaveLength(0)
@@ -1410,8 +1405,7 @@ describe('terminal service', () => {
       // Replayed from the persisted history, not from a fresh spawn.
       if (timing !== 'after clearing history')
         await waitForTerminalOutput(socketB.messages, `PID:${pid}`)
-      // Shells without line editing leave Clear's form feed in the pending input.
-      routesB.message(socketB, Buffer.from('\u0015printf "PID2:%s\\n" "$$"\n'))
+      routesB.message(socketB, Buffer.from('printf "PID2:%s\\n" "$$"\n'))
       await waitForTerminalOutput(socketB.messages, `PID2:${pid}`)
       if (timing === 'after clearing history')
         expect(terminalOutputText(socketB.messages)).not.toContain(`PID:${pid}`)

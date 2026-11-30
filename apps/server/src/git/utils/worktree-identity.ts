@@ -3,6 +3,7 @@ import path from 'node:path'
 import {
   nodeErrorCode,
   worktreeIdSchema,
+  type ManagedCheckoutEvidence,
   type ManagedCheckoutIdentity,
   type WorktreeId,
 } from '@workspace/contracts'
@@ -84,6 +85,39 @@ export async function ownsProvisioningLock(administration: string, token: string
 
 export async function readManagedCheckout(runner: GitRepositoryRunner, checkout: string) {
   return verifiedMarker(await verifyWorktreeAdministration(runner, checkout), checkout)
+}
+
+export async function verifyManagedCheckoutEvidence(
+  runner: GitRepositoryRunner,
+  target: {
+    readonly canonicalPath: string
+    readonly worktreeId: WorktreeId
+    readonly registrationGeneration: number
+    readonly evidence: ManagedCheckoutEvidence | null | undefined
+  },
+) {
+  const { canonicalPath, worktreeId, registrationGeneration, evidence } = target
+  if (
+    !evidence ||
+    evidence.worktreeId !== worktreeId ||
+    evidence.registrationGeneration !== registrationGeneration ||
+    evidence.canonicalPath !== canonicalPath
+  )
+    throw gitWorktreeErrors.WORKTREE_IDENTITY_MISMATCH({
+      internal: { at: 'verify-target', reason: 'registration', worktreeId },
+    })
+
+  const observed = await readManagedCheckout(runner, canonicalPath)
+  if (
+    !observed ||
+    observed.worktreeId !== evidence.worktreeId ||
+    observed.repository !== evidence.repository ||
+    observed.administration !== evidence.administration ||
+    observed.token !== evidence.token
+  )
+    throw gitWorktreeErrors.WORKTREE_IDENTITY_MISMATCH({
+      internal: { at: 'verify-target', reason: 'git-administration', worktreeId },
+    })
 }
 
 async function verifiedMarker(location: Administration, checkout: string) {

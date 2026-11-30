@@ -11,7 +11,7 @@ import {
   type WorkspaceAddressId,
 } from '@workspace/contracts'
 import { platformHomePath } from '../home'
-import { createWorkspacePaths } from './path'
+import { createWorkspacePaths, localFilesystemPath } from './path'
 import { FileChangeHub } from './watch/service'
 import { entryFromStat } from './entry'
 import { DEFAULT_MAX_TEXT_FILE_BYTES, MAX_TEXT_FILE_BYTES_UPPER_BOUND } from './limits'
@@ -300,6 +300,10 @@ export class FileSystemService {
       () => statPath(this.paths, path),
       (result) => ({ entryType: result.type, size: result.size }),
     )
+  }
+
+  statLocal(input: Parameters<typeof localFilesystemPath>[1]) {
+    return this.stat(localFilesystemPath(this.paths, input))
   }
 
   async openWorkspaceRoot(body: OpenWorkspaceRootBody) {

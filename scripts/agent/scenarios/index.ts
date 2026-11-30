@@ -54,6 +54,7 @@ import { sessionNotifications } from './session-notifications'
 import { workbenchAlignment } from './workbench-alignment'
 import { workbenchMeasurements } from './workbench-measurements'
 import { terminalHistory, terminalIdleShells } from './terminal-history'
+import { terminalLinksAndMenu } from './terminal-links-and-menu'
 import { chatStream } from './chat-stream'
 import { chatHistoryPages } from './chat-history-pages'
 import {
@@ -528,6 +529,7 @@ export const scenarios: readonly Scenario[] = [
   workbenchMeasurements,
   workbenchAlignment,
   terminalHistory,
+  terminalLinksAndMenu,
   terminalIdleShells,
   responseDelivery,
   archiveLifecycle,

@@ -1,4 +1,5 @@
 import { stat } from 'node:fs/promises'
+import path from 'node:path'
 import { afterEach, expect, test } from 'vitest'
 import { closeTestApps } from '../../../test/server'
 import {
@@ -14,6 +15,27 @@ const fixtures: Awaited<ReturnType<typeof worktreeLifecycleFixture>>[] = []
 afterEach(async () => {
   await Promise.all(fixtures.splice(0).map((fixture) => fixture.dispose()))
   await closeTestApps()
+})
+
+test('reuses the managed id when registering its checkout folder again', async () => {
+  const fixture = await worktreeLifecycleFixture()
+  fixtures.push(fixture)
+  const worktree = await fixture.create()
+  const receipt = await fixture.command({
+    type: 'project.create',
+    workspaceRoot: worktree.canonicalPath,
+    title: 'Managed checkout',
+    defaultModelSelection: null,
+  })
+
+  expect(receipt.result).toEqual({
+    disposition: 'existing-worktree',
+    projectId: fixture.registration.projectId,
+    worktreeId: lifecycleWorktreeId,
+  })
+  expect((await fixture.engine.readModelSnapshot()).worktrees.get(lifecycleWorktreeId)).toEqual(
+    worktree,
+  )
 })
 
 test('the final ProviderService check blocks a real adapter runtime appearing after cleanup acceptance', async () => {
@@ -48,4 +70,11 @@ test('the final ProviderService check blocks a real adapter runtime appearing af
   expect(
     (await fixture.engine.readModelSnapshot()).worktrees.get(lifecycleWorktreeId)?.lifecycle.state,
   ).toBe('removed')
+  const query = new URLSearchParams({ path: path.relative(fixture.root, worktree.canonicalPath) })
+  const response = await fixture.app.handle(
+    new Request(`http://localhost/git/status?${query}`, {
+      headers: { origin: 'http://localhost:5173' },
+    }),
+  )
+  expect(response.status).toBe(200)
 })

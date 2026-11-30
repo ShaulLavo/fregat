@@ -17,12 +17,6 @@ import {
   type TerminalRendererBackend,
 } from '@/features/terminal/utils/renderer-backend'
 
-/**
- * Everything the menu needs to know about the terminal, read once when the
- * menu opens. The selection in particular cannot be read later: ghostty clears
- * it from a document-level `click` handler the moment a portalled menu item is
- * pressed, so an item that read it inside its own `run` would always see "".
- */
 export type TerminalMenuContext = {
   /** Stages the selected lines on the chat composer and brings it on screen. */
   readonly askAgent: () => void
@@ -37,6 +31,7 @@ export type TerminalMenuContext = {
   /** The browser refuses programmatic clipboard reads for this origin. */
   readonly pasteBlocked: boolean
   readonly rendererBackend: TerminalRendererBackend
+  readonly redraw: () => void
   readonly reset: () => void
   readonly restart: () => void
   readonly scrollToBottom: () => void
@@ -93,11 +88,16 @@ export function terminalMenu(context: TerminalMenuContext): Menu {
         run: context.clear,
       }),
       actionItem({
-        // Reset rebuilds this viewer without clearing shared history.
+        icon: ArrowClockwiseIcon,
+        id: 'redraw',
+        label: 'Redraw terminal',
+        run: context.redraw,
+      }),
+      actionItem({
         destructive: true,
         icon: ArrowClockwiseIcon,
         id: 'reset',
-        label: 'Redraw terminal',
+        label: 'Reset terminal',
         run: context.reset,
       }),
       actionItem({

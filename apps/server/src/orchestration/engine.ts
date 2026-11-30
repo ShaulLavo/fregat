@@ -42,6 +42,7 @@ import {
   commandIdSchema,
   eventIdSchema,
   errorStringField,
+  nodeErrorCode,
   type ClientOrchestrationCommand,
   type OrchestrationCommandReceipt,
   type BusySession,
@@ -1446,9 +1447,14 @@ export class OrchestrationEngine {
   private async liveWorktreeAt(checkoutPath: string) {
     await this.ready
     if (!this.registration) return null
-    return this.liveWorktreeAtCanonical(
-      await realpath(this.registration.paths.resolve(checkoutPath).absolutePath),
-    )
+    const { absolutePath } = this.registration.paths.resolve(checkoutPath)
+    try {
+      return this.liveWorktreeAtCanonical(await realpath(absolutePath))
+    } catch (error) {
+      const code = nodeErrorCode(error)
+      if (code === 'ENOENT' || code === 'ENOTDIR') return null
+      throw error
+    }
   }
 
   private liveWorktreeAtCanonical(canonicalPath: string) {
