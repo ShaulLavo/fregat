@@ -1,7 +1,9 @@
 import path from 'node:path'
 import { realpathSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
-import { FsError } from './errors'
+import { hostname } from 'node:os'
+import { fileURLToPath } from 'node:url'
+import { FsError, mapNodeError } from './errors'
 
 export const defaultIgnoredNames = [
   'node_modules',
@@ -45,6 +47,41 @@ export async function resolveExistingPath(paths: WorkspacePaths, input: string) 
   paths.assertRealInside(absolutePath)
 
   return { absolutePath, relativePath: target.relativePath }
+}
+
+export async function localFilesystemPath(
+  paths: WorkspacePaths,
+  input: { readonly path: string; readonly directoryUri?: string },
+) {
+  const directory = localDirectoryPath(input.directoryUri)
+  if (!input.path || input.path.includes('\0')) throw new FsError('INVALID_PATH')
+  if (path.isAbsolute(input.path)) return realFilesystemPath(paths, input.path)
+  if (directory === undefined) throw new FsError('INVALID_PATH')
+  return realFilesystemPath(paths, `${directory}${path.sep}${input.path}`)
+}
+
+async function realFilesystemPath(paths: WorkspacePaths, input: string) {
+  try {
+    return paths.toRealRelative(await realpath(input))
+  } catch (error) {
+    if (error instanceof FsError) throw error
+    throw mapNodeError(error)
+  }
+}
+
+function localDirectoryPath(uri: string | undefined) {
+  if (uri === undefined) return undefined
+
+  const url = URL.parse(uri)
+  if (url?.protocol !== 'file:' || url.search || url.hash) throw new FsError('INVALID_PATH')
+  if (url.hostname && url.hostname !== hostname().toLowerCase()) throw new FsError('INVALID_PATH')
+
+  url.hostname = ''
+  try {
+    return fileURLToPath(url)
+  } catch (error) {
+    throw new FsError('INVALID_PATH', undefined, error)
+  }
 }
 
 export function createWorkspacePaths(

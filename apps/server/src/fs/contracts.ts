@@ -45,6 +45,11 @@ export const pathQuerySchema = v.object({
   path: v.optional(pathSchema, ''),
 })
 
+export const localPathQuerySchema = v.object({
+  path: pathSchema,
+  directoryUri: v.optional(pathSchema),
+})
+
 export const languageCensusQuerySchema = v.object({
   root: v.optional(pathSchema, ''),
 })

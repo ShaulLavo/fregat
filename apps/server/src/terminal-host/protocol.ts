@@ -149,6 +149,7 @@ export const clientControlSchema = v.variant('type', [
     cols: dimensionSchema,
     rows: dimensionSchema,
   }),
+  v.object({ type: v.literal('redraw'), session: sessionSchema, inBandResize: v.boolean() }),
   v.object({ type: v.literal('signal'), session: sessionSchema, signal: hostSignalSchema }),
   v.object({
     type: v.literal('kill'),
