@@ -1,7 +1,7 @@
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ClientOrchestrationCommand, SessionId } from '@workspace/contracts'
-import type { ChatTransport } from '@/features/chat/transport/chat-transport'
+import type { ChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
 import { renderChatDraft } from '../../../../test/factories/chat-view'
 import { useChatInputDraftStore } from '@/features/chat/state/chat-input-draft-store'
 import { stubEditorViewport } from '../../../../test/env/editor-viewport'
@@ -32,7 +32,7 @@ test('typing while a send is in flight survives it, and a later unchanged send s
   // Holds the bootstrap command open so a store write can land while `handleSend`
   // is still awaiting it, the same window a real worktree-creation round trip has.
   let gate: ReturnType<typeof Promise.withResolvers<void>> | null = null
-  const transport: ChatTransport = {
+  const transport: ChatSessionRuntime = {
     ...harness.context.transport,
     dispatchCommand: async (command: ClientOrchestrationCommand) => {
       if (gate && command.type === 'session.turn.start') {

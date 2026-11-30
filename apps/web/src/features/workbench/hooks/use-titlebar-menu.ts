@@ -1,4 +1,4 @@
-import { useActiveChatProjection } from '@/features/chat/hooks/use-active-projection'
+import { useActiveChatProjection } from '@/lib/chat-session/hooks/use-active-projection'
 import { useQuery } from '@tanstack/react-query'
 
 import { useTheme } from '@/features/settings/hooks/use-theme'

@@ -13,10 +13,10 @@ import type { ChatSelection } from '@/lib/chat-selection'
 import {
   useChatProjectionStore,
   selectChatProjectionSlice,
-} from '@/features/chat/state/chat-projection-store'
-import { useSessionDiffScopeStore } from '@/features/chat/state/session-diff-scope-store'
-import { readPersistedSessionDiffScopes } from '@/features/chat/utils/session-diff-scope-storage'
-import { fetchOrchestrationShellSnapshotHttp } from '@/features/chat/transport/orchestration-http-snapshots'
+} from '@/lib/chat-session/state/chat-projection-store'
+import { useSessionDiffScopeStore } from '@/lib/chat-session/state/session-diff-scope-store'
+import { readPersistedSessionDiffScopes } from '@/lib/chat-session/utils/session-diff-scope-storage'
+import { fetchOrchestrationShellSnapshotHttp } from '@/lib/chat-session/transport/orchestration-http-snapshots'
 import {
   activeEditorTabForWorkbenchPanels,
   editorOpenContentsForWorkbenchPanels,

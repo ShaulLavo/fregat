@@ -12,7 +12,7 @@ import { CSS } from '@dnd-kit/utilities'
 import { WorktreeChip } from '@/features/chat-mode/components/worktree-chip'
 import { SessionPullRequestBadge } from '@/features/chat-mode/components/session-pull-request-badge'
 
-import { formatChatRelativeTime } from '@/features/chat/utils/formatters'
+import { formatChatRelativeTime } from '@/lib/chat-session/utils/relative-time'
 import { useCoarseNow } from '@/hooks/use-coarse-now'
 import { SessionRename } from '@/features/chat-mode/components/session-rename'
 import { SessionRowSnippet } from '@/features/chat-mode/components/session-row-snippet'

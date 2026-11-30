@@ -4,34 +4,34 @@ import { EMPTY_ACTIVITIES } from '@/lib/empty-activities'
 import { useApplicationRuntime } from '@/hooks/use-application-runtime'
 import { confirmedEnvironmentOrigin } from '@/lib/environments/state/domain'
 import { useNavigation } from '@/hooks/use-navigation'
-import {
-  useActiveChatProjection,
-  useSessionReady,
-} from '@/features/chat/hooks/use-active-projection'
+import { useChatProjection } from '@/lib/chat-session/hooks/use-chat-projection'
+import { useSessionReady } from '@/lib/chat-session/hooks/use-session-ready'
 import type { SessionId } from '@workspace/contracts'
 import { RenderErrorBoundary } from '@workspace/ui/patterns/render-error-boundary'
 
 import { contextUsageForActivities } from '@workspace/client-core/chat/context-usage'
 import { selectChatSessionById } from '@workspace/client-core/chat/selectors'
-import { StageBody } from '@/features/chat-mode/components/stage-body'
-import { StageHeader, type StageHeaderProps } from '@/features/chat-mode/components/stage-header'
+import { StageBody, type StageBodyViews } from '@/features/chat-mode/components/stage-body'
+import type { StageHeaderProps } from '@/features/chat-mode/components/stage-header'
 import type { ComponentType } from 'react'
 import { useMarkSessionSeen } from '@/features/chat-mode/hooks/use-mark-session-seen'
-import { useChatModeSession } from '@/features/chat-mode/providers/session-context'
+import type { ChatModeSession } from '@/features/chat-mode/providers/session-context'
 import { useSessionSelectionStore } from '@/features/chat-mode/state/session-selection-store'
 import { isDraftFor } from '@/features/chat-mode/utils/active-session'
 import { sessionVisitAt } from '@workspace/client-core/chat/rail/unread'
 
 export function ChatStage({
-  Header = StageHeader,
-}: {
-  /** The phone shell swaps in its own header; the body is the same. */
-  readonly Header?: ComponentType<StageHeaderProps>
+  Header,
+  Conversation,
+  Draft,
+  selected,
+}: StageBodyViews & {
+  readonly Header: ComponentType<StageHeaderProps>
+  readonly selected: ChatModeSession
 }) {
   const navigation = useNavigation()
   const application = useApplicationRuntime()
   const draftGeneration = useSessionSelectionStore((state) => state.draftGeneration)
-  const selected = useChatModeSession()
   const sessionReady = useSessionReady(selected.transport, selected.activeSession.sessionId)
   const held = useHeldUntilReady(selected, sessionReady)
   const shown =
@@ -43,12 +43,14 @@ export function ChatStage({
   const switching = activeSession.sessionId !== selected.activeSession.sessionId
   // Read by id rather than from the provider's list: the archive browser can put a
   // filed-away session on the stage, and that list deliberately excludes them.
-  const summary = useActiveChatProjection(
+  const summary = useChatProjection(
+    transport.environmentId,
     (state) => selectChatSessionById(state, activeSession.sessionId) ?? null,
   )
   // Activities carry the provider's context-window snapshots, and only the detail
   // projection has them — the sidebar summary stops at the turn state.
-  const activities = useActiveChatProjection(
+  const activities = useChatProjection(
+    transport.environmentId,
     (state) =>
       selectChatSessionById(state, activeSession.sessionId)?.activities ?? EMPTY_ACTIVITIES,
   )
@@ -93,6 +95,8 @@ export function ChatStage({
           resetKeys={[activeSession.status, activeSession.sessionId]}
         >
           <StageBody
+            Draft={Draft}
+            Conversation={Conversation}
             switching={switching}
             activeSession={activeSession}
             transport={transport}

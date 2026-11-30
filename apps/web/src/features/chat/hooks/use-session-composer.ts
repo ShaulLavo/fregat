@@ -7,7 +7,7 @@ import type { ChatSession } from '@workspace/client-core/chat/types'
 import { useSettingValue } from '@/hooks/use-setting-value'
 import { useSettingsReady } from '@/hooks/use-settings-ready'
 import { errorMessage } from '@/lib/error-message'
-import type { ChatTransport } from '../transport/chat-transport'
+import type { ChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
 import type { ChatInputSubmitPayload, ChatInputSubmitResult } from '../utils/composed-message'
 import { useChatInputDraftStore, type ChatInputDraftTarget } from '../state/chat-input-draft-store'
 import { queuedFollowUps, useFollowUpStore } from '../state/follow-up-store'
@@ -21,8 +21,8 @@ import {
 import { chatMutationKeys } from '../utils/mutation-keys'
 import { correctionUnavailableReason } from '../utils/composer-state'
 import { sessionStopFailure } from '../utils/session-stop'
-import { dispatchChatCommand, replayAfterDispatch } from '../utils/command-dispatch'
-import { syncSessionProjectionAfterDispatch } from '../utils/command-sync'
+import { dispatchChatCommand, replayAfterDispatch } from '@/lib/chat-session/utils/command-dispatch'
+import { syncSessionProjectionAfterDispatch } from '@/lib/chat-session/state/command-sync'
 import { useProvider } from './use-provider'
 
 export function useSessionComposer({
@@ -31,7 +31,7 @@ export function useSessionComposer({
   target,
   blocked,
 }: {
-  transport: ChatTransport
+  transport: ChatSessionRuntime
   session: ChatSession | undefined
   target: ChatInputDraftTarget
   blocked: boolean

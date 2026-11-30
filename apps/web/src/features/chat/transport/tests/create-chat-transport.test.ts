@@ -12,7 +12,7 @@ import { isOrchestrationCommandRejection } from '@workspace/client-core/transpor
 import * as v from 'valibot'
 import { deferredSnapshotClient } from '../../../../../test/factories/deferred-snapshot-client'
 import { installTestEnvironment } from '../../../../../test/factories/client-binding'
-import { createChatTransport } from '@/features/chat/transport/create-chat-transport'
+import { createChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
 import { activeServerOrigin, getClient, setActiveServerOrigin, setClient } from '@/lib/client'
 import { expect, test } from '../../../../../test/fixtures'
 import { makeTestServer } from '../../../../../test/server'
@@ -27,7 +27,7 @@ test('the RPC reports durable rejection only for the rejected command intent', a
 }) => {
   const origin = 'http://localhost:39003'
   const restore = await installTestEnvironment(origin, client)
-  const transport = createChatTransport(origin, {
+  const transport = createChatSessionRuntime(origin, {
     createSocket: inProcessOrchestrationSocketFactory({
       app: server.app,
       clientOrigin: server.origin,
@@ -83,13 +83,13 @@ test('two transports dispatch and read snapshots from their owning servers after
       originB,
       v.parse(healthDescriptorSchema, (await createInProcessClient(serverB).health.get()).data),
     )
-  const transportA = createChatTransport(originA, {
+  const transportA = createChatSessionRuntime(originA, {
     createSocket: inProcessOrchestrationSocketFactory({
       app: serverA.app,
       clientOrigin: serverA.origin,
     }),
   })
-  const transportB = createChatTransport(originB, {
+  const transportB = createChatSessionRuntime(originB, {
     createSocket: inProcessOrchestrationSocketFactory({
       app: serverB.app,
       clientOrigin: serverB.origin,
@@ -125,7 +125,7 @@ test('two transports dispatch and read snapshots from their owning servers after
     const deferred = deferredSnapshotClient(serverA)
     setActiveServerOrigin(originA)
     setClient(deferred.client)
-    const closingTransport = createChatTransport(originA)
+    const closingTransport = createChatSessionRuntime(originA)
     const snapshot = closingTransport.sessionDetailSnapshot(SESSION_ID)
     await deferred.started
     closingTransport.close()
@@ -133,7 +133,7 @@ test('two transports dispatch and read snapshots from their owning servers after
     await expect(snapshot).rejects.toMatchObject({ code: 'ORCHESTRATION_RPC_CLOSED' })
     const refusedSnapshot = deferredSnapshotClient(serverA)
     setClient(refusedSnapshot.client)
-    const refusedTransport = createChatTransport(originA)
+    const refusedTransport = createChatSessionRuntime(originA)
     const pendingSnapshot = refusedTransport.sessionDetailSnapshot(SESSION_ID)
     await refusedSnapshot.started
     const descriptorB = v.parse(

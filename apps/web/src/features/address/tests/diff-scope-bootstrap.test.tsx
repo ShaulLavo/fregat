@@ -17,9 +17,9 @@ import { createObservedInProcessClient } from '../../../../test/client'
 import { AMBIGUOUS_SESSION } from '../../../../test/factories/session-domain'
 import { registerEnvironmentQueryClient } from '@/lib/environments/state/query-clients'
 import { resetSessionSelectionStore } from '@/features/chat-mode/state/session-selection-store'
-import { useChatProjectionStore } from '@/features/chat/state/chat-projection-store'
-import { useSessionDiffScopeStore } from '@/features/chat/state/session-diff-scope-store'
-import { fetchOrchestrationSessionDetailSnapshotHttp } from '@/features/chat/transport/orchestration-http-snapshots'
+import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
+import { useSessionDiffScopeStore } from '@/lib/chat-session/state/session-diff-scope-store'
+import { fetchOrchestrationSessionDetailSnapshotHttp } from '@/lib/chat-session/transport/orchestration-http-snapshots'
 
 test('automatic diff scope reconciliation resumes after pending bootstrap settles', async ({
   client,

@@ -8,7 +8,7 @@ import { useSessionSelectionStore } from '@/features/chat-mode/state/session-sel
 import { startSessionNotifications } from '@/features/chat-mode/state/session-notifications'
 import { useApplicationRuntime } from '@/hooks/use-application-runtime'
 import { chatModeMutationKeys } from '@/features/chat-mode/utils/mutation-keys'
-import { notifyChatCommandError } from '@/features/chat/notify-command-error'
+import { notifyChatCommandError } from '@/lib/chat-session/utils/notify-command-error'
 
 export function SessionNotificationCoordinator() {
   const controller = useRef<ReturnType<typeof startSessionNotifications> | null>(null)

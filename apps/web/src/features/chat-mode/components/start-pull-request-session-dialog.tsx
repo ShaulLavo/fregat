@@ -21,7 +21,7 @@ import { Input } from '@workspace/ui/components/input'
 import { Spinner } from '@workspace/ui/components/spinner'
 import { useId, useRef, useState } from 'react'
 
-import { useActiveChatProjection } from '@/features/chat/hooks/use-active-projection'
+import { useActiveChatProjection } from '@/lib/chat-session/hooks/use-active-projection'
 import { providerListQueryOptions } from '@/lib/provider-query'
 import { useStartPullRequestSessionMutation } from '@/features/chat-mode/hooks/use-start-pull-request-session-mutation'
 import type { StartPullRequestSessionInput } from '@/features/chat-mode/transport/pull-request-session'

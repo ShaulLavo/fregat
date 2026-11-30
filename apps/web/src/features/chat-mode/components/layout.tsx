@@ -1,7 +1,7 @@
 import { usePanelSurface } from '@/hooks/use-panel-surface'
 import { RailTabs } from '@/components/rail-tabs'
 import { PaneHostProvider } from '@/providers/pane-host-provider'
-import type { GitFileStatus } from '@workspace/contracts'
+import type { ReactNode } from 'react'
 import {
   PersistedResizablePanelGroup,
   ResizableHandle,
@@ -10,10 +10,6 @@ import {
 import { cn } from '@workspace/ui/lib/utils'
 import { RenderErrorBoundary } from '@workspace/ui/patterns/render-error-boundary'
 
-import type { EditorTabConflictMap } from '@/features/workspace/utils/tab-types'
-import { ChatStage } from '@/features/chat-mode/components/chat-stage'
-import { SessionRail } from '@/features/chat-mode/components/session-rail'
-import { ToolPane } from '@/features/chat-mode/components/tool-pane'
 import {
   SESSION_RAIL_DEFAULT_SIZE,
   SESSION_RAIL_MAX_SIZE,
@@ -25,22 +21,16 @@ import {
   type ChatModePanels,
 } from '@/features/chat-mode/utils/panels'
 
-import type { WorkbenchPanels } from '@/features/workbench/utils/panels'
-
 export function ChatModeLayout({
-  conflicts,
-
-  gitFiles,
   panels,
-  rootPath,
-  workbenchPanels,
+  rail,
+  stage,
+  tools,
 }: {
-  readonly conflicts: EditorTabConflictMap
-
-  readonly gitFiles: readonly GitFileStatus[]
   readonly panels: ChatModePanels
-  readonly rootPath: string
-  readonly workbenchPanels: WorkbenchPanels
+  readonly rail: ReactNode
+  readonly stage: ReactNode
+  readonly tools: ReactNode
 }) {
   const surface = usePanelSurface()
 
@@ -66,9 +56,7 @@ export function ChatModeLayout({
                 maxSize={SESSION_RAIL_MAX_SIZE}
                 minSize={SESSION_RAIL_MIN_SIZE}
               >
-                <RenderErrorBoundary label='Sessions'>
-                  <SessionRail />
-                </RenderErrorBoundary>
+                <RenderErrorBoundary label='Sessions'>{rail}</RenderErrorBoundary>
               </ResizablePanel>
               <ResizableHandle id='sessions-handle' withHandle />
             </>
@@ -78,7 +66,7 @@ export function ChatModeLayout({
             id='stage'
             minSize={360}
           >
-            <ChatStage />
+            {stage}
           </ResizablePanel>
           {panels.toolPaneOpen ? (
             <>
@@ -94,15 +82,7 @@ export function ChatModeLayout({
                   label={chatModeToolTabLabel(panels.activeToolTab)}
                   resetKeys={[panels.activeToolTab]}
                 >
-                  <PaneHostProvider kind='chat-tools'>
-                    <ToolPane
-                      conflicts={conflicts}
-                      gitFiles={gitFiles}
-                      rootPath={rootPath}
-                      tab={panels.activeToolTab}
-                      workbenchPanels={workbenchPanels}
-                    />
-                  </PaneHostProvider>
+                  <PaneHostProvider kind='chat-tools'>{tools}</PaneHostProvider>
                 </RenderErrorBoundary>
               </ResizablePanel>
             </>

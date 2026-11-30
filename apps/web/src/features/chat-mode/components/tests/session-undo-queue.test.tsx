@@ -5,7 +5,7 @@ import {
   undoLatestSessionAction,
   redoLatestSessionAction,
 } from '@/features/chat-mode/state/session-undo'
-import { useSessionUndoStore } from '@/features/chat-mode/state/session-undo-history'
+import { sessionUndoStore } from '@/features/chat-mode/state/session-undo-history'
 import { CHAT_SESSION_SCOPE } from '@/features/chat-mode/utils/mutation-keys'
 import { primaryQueryClient } from '@/lib/environments/state/query-clients'
 import { runMutation } from '@/lib/mutations/run'
@@ -27,7 +27,7 @@ test('a new action dismisses the discarded Redo notice', async ({ client, server
   })
   await screen.findByText('Undid 1 settled')
   await menu('Mark as settled', 'Second')
-  expect(useSessionUndoStore.getState().redo).toHaveLength(0)
+  expect(sessionUndoStore.getState().redo).toHaveLength(0)
   await waitFor(() => expect(screen.queryByText('Undid 1 settled')).toBeNull(), { timeout: 800 })
 })
 
@@ -46,19 +46,19 @@ test('selecting an older same-row notice preserves newer undo', async ({ client,
     }),
   )
   await act(() => hook.result.current.applyLifecycle(ref, { type: 'settle' }))
-  expect(useSessionUndoStore.getState().undo).toHaveLength(2)
+  expect(sessionUndoStore.getState().undo).toHaveLength(2)
   const older = (await screen.findByText('1 snoozed')).closest('[data-sonner-toast]')!
   expect(within(older as HTMLElement).getByRole('button', { name: 'Undo' })).toBeDisabled()
   expect((await h.refresh()).sessions.find((s) => s.id === ref.sessionId)?.settledOverride).toBe(
     'settled',
   )
-  expect(useSessionUndoStore.getState().undo).toHaveLength(2)
+  expect(sessionUndoStore.getState().undo).toHaveLength(2)
   await act(async () => {
     expect(await undoLatestSessionAction(h.navigation)).toBe(true)
   })
   expect(within(older as HTMLElement).getByRole('button', { name: 'Undo' })).toBeEnabled()
   await userEvent.click(within(older as HTMLElement).getByRole('button', { name: 'Undo' }))
-  await waitFor(() => expect(useSessionUndoStore.getState().undo).toHaveLength(0))
+  await waitFor(() => expect(sessionUndoStore.getState().undo).toHaveLength(0))
   expect((await h.refresh()).sessions.find((s) => s.id === ref.sessionId)?.snoozedUntil).toBeNull()
   await act(async () => {
     expect(await redoLatestSessionAction(h.navigation)).toBe(true)
@@ -133,7 +133,7 @@ test('claimed Undo survives its notice dismissal while queued', async ({ client,
   await ready
   const pending = undoLatestSessionAction(h.navigation)
   await waitFor(() => expect(screen.queryByText('1 settled')).toBeNull())
-  expect(useSessionUndoStore.getState().undo).toHaveLength(1)
+  expect(sessionUndoStore.getState().undo).toHaveLength(1)
   release()
   await act(async () => {
     await blocker

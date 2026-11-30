@@ -6,18 +6,16 @@ import { LoadingState } from '@workspace/ui/components/loading-state'
 import type { SessionId, WorktreeId } from '@workspace/contracts'
 import { selectChatSessionById, selectCurrentWorktree } from '@workspace/client-core/chat/selectors'
 import { useSessionRailItem } from '@/hooks/use-session-rail-item'
-import {
-  useActiveChatProjection,
-  useSessionReady,
-} from '@/features/chat/hooks/use-active-projection'
+import { useActiveChatProjection } from '@/lib/chat-session/hooks/use-active-projection'
+import { useSessionReady } from '@/lib/chat-session/hooks/use-session-ready'
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
 import { useActiveChatSessionId } from '../hooks/use-active-chat-session-id'
 import { useChatShellSubscription } from '../hooks/use-chat-shell-subscription'
-import { useWorkspaceChatProject } from '../hooks/use-workspace-chat-project'
+import { useWorkspaceChatProject } from '@/lib/chat-session/hooks/use-workspace-chat-project'
 import { compareChatSidebarSessions } from '@/features/chat/utils/formatters'
 import { clientErrorDescription } from '@/lib/client-error-taxonomy'
-import { useChatTransport } from '@/features/chat/hooks/use-chat-transport'
+import { useChatTransport } from '@/lib/chat-session/hooks/use-chat-transport'
 import { selectChatSidebarSessionsForProject } from '@workspace/client-core/chat/selectors'
 import { ChatPanelHeader } from './chat-panel-header'
 import { ChatPanelStatus } from './chat-panel-status'

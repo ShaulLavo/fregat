@@ -8,9 +8,9 @@ import type {
   ScopedSessionRef,
 } from '@workspace/contracts'
 
-import { dispatchCommandForEnvironment } from '@/features/chat/state/active-transports'
+import { dispatchCommandForEnvironment } from '@/lib/chat-session/state/active-transports'
 import { controlSessionGoal } from '@/features/chat/transport/session-goal'
-import { dispatchChatCommand } from '@/features/chat/utils/command-dispatch'
+import { dispatchChatCommand } from '@/lib/chat-session/utils/command-dispatch'
 import { chatMutationKeys } from '@/features/chat/utils/mutation-keys'
 import { sessionGoalKeys } from '@/features/chat/utils/query-keys'
 import { errorMessage } from '@/lib/error-message'

@@ -12,14 +12,14 @@ import { createEnvironmentEntry } from '@workspace/client-core/environments/util
 import {
   createInitialChatProjectionState,
   useChatProjectionStore,
-} from '@/features/chat/state/chat-projection-store'
+} from '@/lib/chat-session/state/chat-projection-store'
 import { recordEnvironmentCacheBinding } from '@/lib/environments/state/binding-cache'
 import { primaryServerOrigin, activeServerOrigin, setActiveServerOrigin } from '@/lib/client'
 import { useEnvironmentsStore } from '@/lib/environments/state/store'
 import { assertEnvironmentWritable } from '@/lib/environments/state/availability'
 import { environmentScopedStorage } from '@/lib/environments/state/scoped-storage'
 import { primaryQueryClient } from '@/lib/environments/state/query-clients'
-import { transportFor, closeChatTransports } from '@/features/chat/state/active-transports'
+import { transportFor, closeChatTransports } from '@/lib/chat-session/state/active-transports'
 import { writeBootMirror } from '@/lib/settings-boot-mirror'
 import { createBootRuntime } from '@/state/bootstrap-runtime'
 import { createBootstrap } from '@/state/bootstrap'

@@ -7,8 +7,8 @@ import {
 import { describe } from 'vitest'
 import * as v from 'valibot'
 
-import { isBlockedStreamError } from '@/features/chat/utils/stream-reconnect'
-import { createOrchestrationRpcClient } from '@/features/chat/transport/orchestration-rpc-client'
+import { isBlockedStreamError } from '@/lib/chat-session/utils/stream-reconnect'
+import { createOrchestrationRpcClient } from '@/lib/chat-session/transport/orchestration-rpc-client'
 import { selectServerConnection } from '@workspace/client-core/environments/state/store'
 import { resetServerConnectionStore, useEnvironmentsStore } from '@/lib/environments/state/store'
 import { FakeOrchestrationSocket } from '@workspace/client-core/test/orchestration-socket'

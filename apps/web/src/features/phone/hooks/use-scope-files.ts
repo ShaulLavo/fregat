@@ -2,7 +2,7 @@ import type { GitFileStatus } from '@workspace/contracts'
 
 import { useNavigation } from '@/hooks/use-navigation'
 import { useSessionToolRoot } from '@/features/chat-mode/hooks/use-session-tool-root'
-import type { useSessionDiffScope } from '@/features/chat/hooks/use-session-diff-scope'
+import type { SessionDiffScopeState } from '@/lib/chat-session/hooks/use-session-diff-scope'
 import {
   useEditorWorkspaceState,
   useEditorWorkspaceStoreApi,
@@ -25,9 +25,7 @@ type ScopeFiles = {
  * and the steps to the files either side. A step replaces the history entry, so Back leaves the
  * file screen instead of walking the files. Null for anything else.
  */
-export function useScopeFiles(
-  diffScope: ReturnType<typeof useSessionDiffScope>,
-): ScopeFiles | null {
+export function useScopeFiles(diffScope: SessionDiffScopeState): ScopeFiles | null {
   const selected = useEditorWorkspaceState((state) => state.selectedTabContent)
   const owner = useEditorWorkspaceStoreApi()
   const navigation = useNavigation()

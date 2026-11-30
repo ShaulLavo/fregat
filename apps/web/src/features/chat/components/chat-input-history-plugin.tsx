@@ -8,7 +8,7 @@ import { useChatInputDraftStore } from '@/features/chat/state/chat-input-draft-s
 import {
   selectChatProjectionSlice,
   useChatProjectionStore,
-} from '@/features/chat/state/chat-projection-store'
+} from '@/lib/chat-session/state/chat-projection-store'
 import {
   readChatInputTextSnapshot,
   setChatInputText,

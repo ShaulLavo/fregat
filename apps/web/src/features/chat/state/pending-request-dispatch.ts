@@ -6,9 +6,9 @@ import type {
   SessionUserInputDismissCommand,
   SessionId,
 } from '@workspace/contracts'
-import type { ChatTransport } from '../transport/chat-transport'
-import { dispatchChatCommand, replayAfterDispatch } from '../utils/command-dispatch'
-import { syncSessionProjectionAfterDispatch } from '../utils/command-sync'
+import type { ChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
+import { dispatchChatCommand, replayAfterDispatch } from '@/lib/chat-session/utils/command-dispatch'
+import { syncSessionProjectionAfterDispatch } from '@/lib/chat-session/state/command-sync'
 import { chatMutationKeys } from '../utils/mutation-keys'
 
 export type PendingRequestDispatch = {
@@ -20,7 +20,7 @@ export type PendingRequestDispatch = {
   readonly requestId: ApprovalRequestId
 }
 
-export function pendingRequestMutationOptions(transport: ChatTransport, sessionId: SessionId) {
+export function pendingRequestMutationOptions(transport: ChatSessionRuntime, sessionId: SessionId) {
   return mutationOptions({
     mutationKey: chatMutationKeys.pendingRequestResponse(transport.environmentId, sessionId),
     scope: { id: `pending-request-response:${transport.environmentId}:${sessionId}` },
@@ -28,7 +28,7 @@ export function pendingRequestMutationOptions(transport: ChatTransport, sessionI
   })
 }
 
-async function dispatchResponse(input: PendingRequestDispatch, transport: ChatTransport) {
+async function dispatchResponse(input: PendingRequestDispatch, transport: ChatSessionRuntime) {
   const outcome = await dispatchChatCommand({
     action: 'chat.pending_request.respond.summary',
     command: input.command,

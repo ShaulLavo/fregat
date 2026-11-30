@@ -22,12 +22,12 @@ import {
 } from '@workspace/contracts'
 import * as v from 'valibot'
 import { FakeOrchestrationSocket } from '@workspace/client-core/test/orchestration-socket'
-import { registerChatTransport } from '@/features/chat/state/active-transports'
-import { useChatProjectionStore } from '@/features/chat/state/chat-projection-store'
-import { useSessionDetailSyncStore } from '@/features/chat/state/session-detail-sync-store'
+import { registerChatTransport } from '@/lib/chat-session/state/active-transports'
+import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
+import { useSessionDetailSyncStore } from '@/lib/chat-session/state/session-detail-sync-store'
 import { initializePromptStashStore } from '@/features/chat/state/prompt-stash-store'
 import { environmentScopedStorage } from '@/lib/environments/state/scoped-storage'
-import { createChatTransport } from '@/features/chat/transport/create-chat-transport'
+import { createChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
 import { activeServerOrigin } from '@/lib/client'
 import { expect, test } from '../../../../../test/fixtures'
 import {
@@ -75,7 +75,7 @@ test('selecting a cached session keeps its transcript readable and resumes detai
   const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(600)
   const socket = new FakeOrchestrationSocket()
   const createSocket = vi.fn(() => socket)
-  const closed = createChatTransport(activeServerOrigin(), { createSocket })
+  const closed = createChatSessionRuntime(activeServerOrigin(), { createSocket })
   closed.close()
   let disconnect = registerChatTransport(closed)
   const view = renderCachedChatSelection(cached.id)
@@ -89,7 +89,7 @@ test('selecting a cached session keeps its transcript readable and resumes detai
     )
     expect(view.getByRole('textbox', { name: 'Message' })).not.toHaveAttribute('readonly')
     expect(createSocket).not.toHaveBeenCalled()
-    const live = createChatTransport(activeServerOrigin(), { createSocket })
+    const live = createChatSessionRuntime(activeServerOrigin(), { createSocket })
     act(() => {
       disconnect = registerChatTransport(live)
     })
@@ -480,7 +480,7 @@ test('switching sessions removes the previous plan banner and keeps one composer
     })
   }
   const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(600)
-  const closed = createChatTransport(activeServerOrigin(), {
+  const closed = createChatSessionRuntime(activeServerOrigin(), {
     createSocket: () => new FakeOrchestrationSocket(),
   })
   closed.close()

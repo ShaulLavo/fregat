@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { checkpointIntentOptions } from '@/lib/checkpoint-intent'
 import { useDiffIntent } from '@/lib/intent-prefetch/hooks/use-diff-intent'
-import { useChatTransport } from '@/features/chat/hooks/use-chat-transport'
+import { useChatTransport } from '@/lib/chat-session/hooks/use-chat-transport'
 import { Button } from '@workspace/ui/components/button'
 import { TreeChevron } from '@workspace/ui/patterns/tree-chevron'
 import { cn } from '@workspace/ui/lib/utils'

@@ -20,7 +20,7 @@ export const deferredChat: Scenario = {
     await waitForApp(page)
     await selectors.sidebarTab(page, 'Files').waitFor()
     equal(
-      requests.some((path) => path.includes('/src/features/chat-mode/components/surface-view.tsx')),
+      requests.some((path) => path.includes('/src/app/chat-mode-surface.tsx')),
       false,
     )
     equal(

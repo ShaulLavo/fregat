@@ -1,4 +1,4 @@
-import { pruneScopedRecord } from '@/features/chat/utils/scoped-record'
+import { pruneScopedRecord } from '@/lib/chat-session/utils/scoped-record'
 import type { EnvironmentId } from '@workspace/contracts'
 import { createEnvironmentRecordPersistence } from '@/lib/environments/state/record-persistence'
 import type { ScopedStorage } from '@/lib/environments/state/scoped-storage'

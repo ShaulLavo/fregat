@@ -3,7 +3,7 @@ import { DEFAULT_SETTING_VALUES } from '@workspace/contracts'
 import { onTestFinished, vi } from 'vitest'
 
 import { useChatShellSubscription } from '@/features/chat/hooks/use-chat-shell-subscription'
-import { createOrchestrationRpcClient } from '@/features/chat/transport/orchestration-rpc-client'
+import { createOrchestrationRpcClient } from '@/lib/chat-session/transport/orchestration-rpc-client'
 import { writeBootMirror } from '@/lib/settings-boot-mirror'
 import { FakeOrchestrationSocket } from '@workspace/client-core/test/orchestration-socket'
 import { unsupportedChatTransport } from '../../../../../test/factories/chat-transport'

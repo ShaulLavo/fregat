@@ -11,7 +11,7 @@ import { useSidebarSelectionStore } from '@/features/chat/state/sidebar-selectio
 import {
   selectChatProjectionSlice,
   useChatProjectionStore,
-} from '@/features/chat/state/chat-projection-store'
+} from '@/lib/chat-session/state/chat-projection-store'
 import { expect, test } from '../../../../test/fixtures'
 import { createChatNavigationFixture } from '../../../../test/factories/chat-navigation'
 import {

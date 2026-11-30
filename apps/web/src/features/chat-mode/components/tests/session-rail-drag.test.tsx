@@ -1,6 +1,6 @@
 import { useSessionRailStore } from '@/features/chat-mode/state/session-rail-store'
 import { offerSessionUndo } from '@/features/chat-mode/state/session-undo'
-import { useSessionUndoStore } from '@/features/chat-mode/state/session-undo-history'
+import { sessionUndoStore } from '@/features/chat-mode/state/session-undo-history'
 import { sessionLifecycleUndoEntry } from '@workspace/client-core/chat/rail/lifecycle-undo'
 import { createObservedInProcessClient } from '../../../../../test/client'
 import { sessionDropPatch } from '@/features/chat-mode/utils/rail-drop'
@@ -8,7 +8,7 @@ import {
   dropEntryAcknowledged,
   dropEntryConflicts,
 } from '@/features/chat-mode/utils/rail-drop-state'
-import { useChatProjectionStore } from '@/features/chat/state/chat-projection-store'
+import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
 import { railOrderIntents } from '@/features/chat-mode/state/rail-order-intents'
 import { railOrderErrors } from '@/features/chat-mode/utils/rail-order-errors'
 import { railMarkerId } from '@workspace/client-core/chat/rail/drop'
@@ -296,7 +296,7 @@ test('a reorder forgets stale undo for every keyless neighbour it materializes',
     overId: scopedSessionKey({ environmentId: h.environmentId, sessionId: h.sessionIds[1]! }),
   })
   expect(outcome?.ok).toBe(true)
-  expect(useSessionUndoStore.getState().undo).toHaveLength(0)
+  expect(sessionUndoStore.getState().undo).toHaveLength(0)
 })
 
 test('an interleaved unpin drop forgets its older undo when it cannot offer a replacement', async ({
@@ -333,7 +333,7 @@ test('an interleaved unpin drop forgets its older undo when it cannot offer a re
   expect(outcome?.ok).toBe(true)
   if (!outcome?.ok) throw new Error('Expected an accepted rail drop')
   expect(outcome.result).toBeNull()
-  expect(useSessionUndoStore.getState().undo).toHaveLength(0)
+  expect(sessionUndoStore.getState().undo).toHaveLength(0)
 })
 
 test('a session drop waits behind a running Undo step', async ({ client, server }) => {

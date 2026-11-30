@@ -4,7 +4,7 @@ import { Spinner } from '@workspace/ui/components/spinner'
 import { RenderErrorBoundary } from '@workspace/ui/patterns/render-error-boundary'
 import { ModuleLoadError } from '@/components/module-load-error'
 import type { ChatSidePanel } from '@/features/chat/components/chat-side-panel'
-import { sidePanelModuleQueryOptions } from '@/features/chat/utils/side-panel-module'
+import { sidePanelModuleQueryOptions } from '@/features/chat/components/side-panel-module'
 import { resourceQueryClient } from '@/lib/resources/state/query-client'
 
 export function DeferredSidePanel(props: ComponentProps<typeof ChatSidePanel>) {

@@ -12,7 +12,7 @@ import {
 } from '@/features/chat-mode/state/session-undo'
 import {
   sessionUndoHistory,
-  useSessionUndoStore,
+  sessionUndoStore,
 } from '@/features/chat-mode/state/session-undo-history'
 import { renderWithProviders } from '../../../../../test/render'
 import { expect, test } from '../../../../../test/fixtures'
@@ -74,7 +74,7 @@ test('each action gets its own notice, and its Undo ends when that notice closes
   act(() => vi.advanceTimersByTime(0))
   const archived = screen.getByText('1 archived').closest('[data-sonner-toast]')!
   expect(screen.getByText('1 settled')).toBeTruthy()
-  const kinds = () => useSessionUndoStore.getState().undo.map((batch) => batch.kind)
+  const kinds = () => sessionUndoStore.getState().undo.map((batch) => batch.kind)
   expect(kinds()).toEqual(['settle', 'archive'])
   fireEvent.click(within(archived as HTMLElement).getByRole('button', { name: 'Close toast' }))
   expect(kinds()).toEqual(['settle'])
@@ -97,7 +97,7 @@ test('forgetting every row of an action drops that action from the history', () 
     shortcut: null,
   })
   forgetSessionUndo([entry('b').ref])
-  expect(useSessionUndoStore.getState().undo.map((batch) => batch.kind)).toEqual(['settle'])
+  expect(sessionUndoStore.getState().undo.map((batch) => batch.kind)).toEqual(['settle'])
 })
 
 test('forgetting one row of a bulk action lowers the count its notice shows', () => {
@@ -148,7 +148,7 @@ test('evicting an old batch closes its notice', () => {
   act(() => vi.advanceTimersByTime(50))
   act(() => vi.advanceTimersByTime(250))
   expect(screen.queryByText('1 archived')).toBeNull()
-  expect(useSessionUndoStore.getState().undo).toHaveLength(50)
+  expect(sessionUndoStore.getState().undo).toHaveLength(50)
 })
 
 test('a failed restore closes notices for earlier receipts it invalidates', async () => {

@@ -15,7 +15,7 @@ import { sessionTitlePolicy } from '@/features/chat-mode/utils/session-title'
 import {
   selectChatProjectionSlice,
   useChatProjectionStore,
-} from '@/features/chat/state/chat-projection-store'
+} from '@/lib/chat-session/state/chat-projection-store'
 import {
   copySessionTranscript,
   downloadSessionTranscript,

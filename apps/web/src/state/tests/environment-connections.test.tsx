@@ -1,8 +1,8 @@
 import { beforeEach, onTestFinished } from 'vitest'
 import { DEFAULT_SETTING_VALUES } from '@workspace/contracts'
 import { inProcessOrchestrationSocketFactory } from '@workspace/client-core/test/in-process-orchestration-socket'
-import { createChatTransport } from '@/features/chat/transport/create-chat-transport'
-import { useChatProjectionStore } from '@/features/chat/state/chat-projection-store'
+import { createChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
+import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
 import { writeBootMirror } from '@/lib/settings-boot-mirror'
 import { currentRailEnvironments } from '@/features/chat-mode/state/rail-environments'
 import { createEnvironmentConnections } from '@/state/environment-connections'
@@ -17,7 +17,7 @@ import {
   closeChatTransports,
   dispatchCommandForEnvironment,
   transportFor,
-} from '@/features/chat/state/active-transports'
+} from '@/lib/chat-session/state/active-transports'
 import { readCachedEnvironmentBindings } from '@/lib/environments/state/binding-cache'
 import { selectServerConnection } from '@workspace/client-core/environments/state/store'
 import { createSessionLifecycleCommand } from '@workspace/client-core/chat/commands'
@@ -135,7 +135,7 @@ test('authoritative removal drops a remembered machine, and only an explicit re-
     createTransport: (origin) => {
       created.push(origin)
       const owner = origin === h.originA ? h.serverA : h.serverB
-      return createChatTransport(origin, {
+      return createChatSessionRuntime(origin, {
         createSocket: inProcessOrchestrationSocketFactory({
           app: owner.app,
           clientOrigin: owner.origin,
@@ -241,7 +241,7 @@ test('cached primary reload stays connecting until fresh health replaces its clo
   writeBootMirror(DEFAULT_SETTING_VALUES)
   const restored = createEnvironmentConnections({
     createTransport: (origin) =>
-      createChatTransport(origin, {
+      createChatSessionRuntime(origin, {
         createSocket: inProcessOrchestrationSocketFactory({
           app: h.serverA.app,
           clientOrigin: h.serverA.origin,

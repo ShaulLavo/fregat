@@ -1,6 +1,6 @@
 import { useSettingValue } from '@/hooks/use-setting-value'
 import { EMPTY_ACTIVITIES } from '@/lib/empty-activities'
-import { useActiveChatProjection } from '@/features/chat/hooks/use-active-projection'
+import { useActiveChatProjection } from '@/lib/chat-session/hooks/use-active-projection'
 import { useModelPicker } from '@/features/chat/hooks/use-model-picker'
 import { useProviderUsage } from '@/features/chat/hooks/use-provider-usage'
 import type { InteractionMode, RuntimeMode, SessionId } from '@workspace/contracts'

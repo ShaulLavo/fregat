@@ -2,7 +2,7 @@ import { isChatSessionBusy } from '@workspace/client-core/chat/session-busy'
 import type { ChatSession } from '@workspace/client-core/chat/types'
 import { hashKey } from '@tanstack/react-query'
 import { scopedSessionKey } from '@workspace/contracts'
-import type { ChatTransport } from '../transport/chat-transport'
+import type { ChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
 import type { ChatInputSubmitPayload, ChatInputSubmitResult } from '../utils/composed-message'
 import { latestCompletedToolActivityId } from '../utils/follow-up-policy'
 import { correctionUnavailableReason } from '../utils/composer-state'
@@ -28,7 +28,7 @@ export type FollowUpInput =
   | { kind: 'queued'; id: string }
 
 type SendFollowUpInput = {
-  transport: ChatTransport
+  transport: ChatSessionRuntime
   session: ChatSession
   target: ChatInputDraftTarget
   followUpBehavior: 'queue' | 'steer'

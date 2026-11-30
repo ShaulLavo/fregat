@@ -51,7 +51,7 @@ test('a shell preloads its chunks and stylesheets, minus what the entry already 
     shell: chunk(
       'assets/shell.js',
       ['assets/react.js', 'assets/stack.js'],
-      '/web/src/features/phone/components/shell.tsx',
+      '/web/src/app/phone-shell.tsx',
     ),
     stack: chunk('assets/stack.js', [], null),
     sessions: chunk(
@@ -62,14 +62,14 @@ test('a shell preloads its chunks and stylesheets, minus what the entry already 
     session: chunk(
       'assets/session-screen.js',
       ['assets/phone-shared.js'],
-      '/web/src/features/phone/components/session-screen.tsx',
+      '/web/src/app/phone-session-screen.tsx',
     ),
     shared: chunk('assets/phone-shared.js', [], null),
     lazy: chunk('assets/file-screen.js', [], '/web/src/features/phone/components/file-screen.tsx'),
     workbenchShell: chunk(
       'assets/workbench-shell.js',
       ['assets/workbench.js'],
-      '/web/src/features/workspace/components/workbench-shell.tsx',
+      '/web/src/app/workbench-shell.tsx',
     ),
     workbench: chunk('assets/workbench.js', ['assets/react.js'], null, ['assets/workbench.css']),
   } as unknown as Rolldown.OutputBundle
@@ -162,7 +162,7 @@ test('each shell’s first load gets a group, and the phone never shares the wor
 
 test('a facade imported only statically cannot masquerade as a lazy shell', () => {
   const entry = chunk('assets/initial.js', ['assets/shell.js'], '/web/src/main.tsx')
-  const shell = chunk('assets/shell.js', [], '/web/src/features/phone/components/shell.tsx')
+  const shell = chunk('assets/shell.js', [], '/web/src/app/phone-shell.tsx')
   expect(() => shellManifest('/web', '/', { entry, shell }, entry)).toThrow(
     'must remain dynamically imported',
   )

@@ -78,7 +78,7 @@ import { clientForQueryClient } from '@/lib/environments/state/query-clients'
 import {
   useChatProjectionStore,
   selectChatProjectionSlice,
-} from '@/features/chat/state/chat-projection-store'
+} from '@/lib/chat-session/state/chat-projection-store'
 import type { EditorWorkspaceStoreApi } from '@/features/editor/state/workspace-state'
 import {
   createEditorApplyActions,
@@ -117,7 +117,7 @@ import { budgetAddress } from '@/features/address/utils/snapshot'
 import { createClientInvariantError } from '@/lib/structured-errors'
 import type { ApplicationRuntime } from '@/state/application-runtime'
 import { diffScopeParam } from '@/features/address/utils/diff-scope'
-import type { SessionDiffScope } from '@/features/chat/utils/session-diff-scope-storage'
+import type { SessionDiffScope } from '@/lib/chat-session/utils/session-diff-scope-storage'
 
 import {
   createGroupId,

@@ -1,6 +1,7 @@
 import { ModuleLoadError } from '@/components/module-load-error'
 import { LoadingState } from '@workspace/ui/components/loading-state'
-import type { useDisplayedShell } from '@/features/workspace/hooks/use-displayed-shell'
+import type { UseQueryResult } from '@tanstack/react-query'
+import type { ComponentType } from 'react'
 import type { ShellProps } from '@/lib/shell/utils/props'
 
 /** The displayed shell, or its first load. */
@@ -9,7 +10,7 @@ export function ShellBody({
   query,
   rootPath,
 }: ShellProps & {
-  readonly query: ReturnType<typeof useDisplayedShell>['query']
+  readonly query: UseQueryResult<ComponentType<ShellProps>>
 }) {
   if (query.isPending)
     return (

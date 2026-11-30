@@ -1,5 +1,5 @@
 import { onTestFinished } from 'vitest'
-import { useChatProjectionStore } from '@/features/chat/state/chat-projection-store'
+import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
 import { expect } from '../fixtures'
 import { renderApplication } from '../render'
 import { waitForNavigation } from '../address'

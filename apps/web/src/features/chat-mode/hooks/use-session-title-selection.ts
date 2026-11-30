@@ -4,7 +4,7 @@ import { useEnvironmentsStore } from '@/lib/environments/state/store'
 import {
   selectChatProjectionSlice,
   useChatProjectionStore,
-} from '@/features/chat/state/chat-projection-store'
+} from '@/lib/chat-session/state/chat-projection-store'
 import { sessionTitlePolicy } from '@/features/chat-mode/utils/session-title'
 
 export function useSessionTitleSelection(refs: readonly ScopedSessionRef[]) {

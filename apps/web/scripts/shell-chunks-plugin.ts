@@ -4,13 +4,13 @@ import { createScriptError } from '../../../scripts/structured-errors.ts'
 
 /** Each lazy shell's root module, by the kind the boot script picks (src/lib/shell/utils/kind.ts). */
 export const SHELL_ENTRIES = {
-  phone: 'src/features/phone/components/shell.tsx',
-  workbench: 'src/features/workspace/components/workbench-shell.tsx',
+  phone: 'src/app/phone-shell.tsx',
+  workbench: 'src/app/workbench-shell.tsx',
 } as const
 
 export const PHONE_BOOT_SCREENS = [
   'src/features/phone/components/sessions-screen.tsx',
-  'src/features/phone/components/session-screen.tsx',
+  'src/app/phone-session-screen.tsx',
 ] as const
 
 /** Overlays loaded on demand (`src/components/deferred-overlay.tsx`), grouped apart from the workbench. */

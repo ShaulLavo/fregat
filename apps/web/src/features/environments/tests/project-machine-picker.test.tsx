@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { onTestFinished, vi } from 'vitest'
 
 import { ProjectPicker } from '@/features/environments/components/project-picker'
-import { useChatProjectionStore } from '@/features/chat/state/chat-projection-store'
+import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
 import { queryClientFor } from '@/lib/environments/state/query-clients'
 import { useEnvironmentsStore } from '@/lib/environments/state/store'
 import { connectedMachines } from '@/lib/environments/utils/machines'

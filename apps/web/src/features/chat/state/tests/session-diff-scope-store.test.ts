@@ -20,11 +20,11 @@ import { applyChatProjectionEvent } from '@workspace/client-core/chat/writers'
 import {
   hydrateSessionDiffScopeStoreFromStorage,
   useSessionDiffScopeStore,
-} from '@/features/chat/state/session-diff-scope-store'
+} from '@/lib/chat-session/state/session-diff-scope-store'
 import {
   SESSION_DIFF_SCOPE_LIMIT,
   SESSION_DIFF_SCOPE_STORAGE_KEY,
-} from '@/features/chat/utils/session-diff-scope-storage'
+} from '@/lib/chat-session/utils/session-diff-scope-storage'
 import { expect, test } from '../../../../../test/fixtures'
 
 // The node project has no DOM, and the point of persistence is what crosses

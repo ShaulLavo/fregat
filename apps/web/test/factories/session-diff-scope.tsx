@@ -1,4 +1,4 @@
-import { useSessionDiffScope } from '@/features/chat/hooks/use-session-diff-scope'
+import { useChatModeDiffScope } from '@/app/use-chat-mode-diff-scope'
 import { ChatModeSessionContext } from '@/features/chat-mode/providers/session-context'
 import { EditorStateProvider } from '@/features/editor/providers/state-provider'
 import type { Navigation } from '@/state/navigation'
@@ -37,6 +37,6 @@ export function renderSessionDiffScope(
 }
 
 function ScopeProbe() {
-  const { scope } = useSessionDiffScope()
+  const { scope } = useChatModeDiffScope()
   return <output aria-label='Resolved diff scope'>{JSON.stringify(scope)}</output>
 }

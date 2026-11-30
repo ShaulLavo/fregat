@@ -1,4 +1,4 @@
-import { ChatTransportContext } from '@/features/chat/providers/transport-context'
+import { ChatTransportContext } from '@/lib/chat-session/providers/transport-context'
 import { unsupportedChatTransport } from '../../../../../test/factories/chat-transport'
 import { testScopedStorage } from '../../../../../test/factories/scoped-storage'
 import { screen } from '@testing-library/react'

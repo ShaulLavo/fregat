@@ -1,5 +1,5 @@
 import { environmentQueryKeys } from '@/features/environments/utils/query-keys'
-import { useChatProjectionStore } from '@/features/chat/state/chat-projection-store'
+import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
 import { createWideEventScope } from '@/lib/wide-event-scope'
 import { readSettingsMirror } from '@/lib/settings-boot-mirror'
 import {
@@ -22,10 +22,10 @@ import { createEnvironmentIdentityDriftError } from '@workspace/client-core/envi
 import { canonicalServerOrigin } from '@workspace/client-core/transport/client'
 import { selectServerConnection } from '@workspace/client-core/environments/state/store'
 import { createStore } from 'zustand/vanilla'
-import { createChatTransport } from '@/features/chat/transport/create-chat-transport'
-import type { ChatTransport } from '@/features/chat/transport/chat-transport'
-import { registerChatTransport, transportFor } from '@/features/chat/state/active-transports'
-import { subscribeChatShell } from '@/features/chat/state/shell-subscription'
+import { createChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
+import type { ChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
+import { registerChatTransport, transportFor } from '@/lib/chat-session/state/active-transports'
+import { subscribeChatShell } from '@/lib/chat-session/state/shell-subscription'
 import { primaryServerOrigin, replaceEnvironmentEndpoint, serverEndpoint } from '@/lib/client'
 import { useEnvironmentsStore } from '@/lib/environments/state/store'
 import { primaryQueryClient, queryClientFor } from '@/lib/environments/state/query-clients'
@@ -75,14 +75,14 @@ type ResolvedMachine = {
 
 type LiveConnection = {
   readonly origin: string
-  readonly transport: ChatTransport
+  readonly transport: ChatSessionRuntime
   readonly stop: () => void
 }
 
 export function createEnvironmentConnections({
-  createTransport = createChatTransport,
+  createTransport = createChatSessionRuntime,
 }: {
-  readonly createTransport?: (origin: string) => ChatTransport
+  readonly createTransport?: (origin: string) => ChatSessionRuntime
 } = {}) {
   const store = createStore<{ machines: readonly ConnectedMachine[] }>(() => ({ machines: [] }))
   const notices = createConnectionNotices()

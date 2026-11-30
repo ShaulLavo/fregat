@@ -49,7 +49,7 @@ import { configureIntentPrediction } from '@/lib/intent-prefetch-options'
 import { takePairingCodeFromLocation } from '@/lib/pairing/state/link-claim'
 import { useShellStore, watchShellKind } from '@/lib/shell/state/store'
 import { COARSE_POINTER_QUERY } from '@/lib/shell/utils/kind'
-import { shellQueryOptions } from '@/features/workspace/utils/shell-query'
+import { shellQueryOptions } from '@/app/shell-query'
 import { warmDeferredOverlays } from '@/app/overlay-modules'
 
 configureIntentPrediction()

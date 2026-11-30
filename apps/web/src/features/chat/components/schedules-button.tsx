@@ -13,7 +13,7 @@ import { useSessionSchedules } from '@/features/chat/hooks/use-session-schedules
 import {
   selectChatProjectionSlice,
   useChatProjectionStore,
-} from '@/features/chat/state/chat-projection-store'
+} from '@/lib/chat-session/state/chat-projection-store'
 import { formatWakeTime } from '@/features/chat/utils/formatters'
 import { chatMutationKeys } from '@/features/chat/utils/mutation-keys'
 

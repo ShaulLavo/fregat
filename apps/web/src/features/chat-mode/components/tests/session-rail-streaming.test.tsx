@@ -9,7 +9,7 @@ import {
 } from '@workspace/contracts'
 import * as v from 'valibot'
 import { orchestrationForApp } from 'server/testing'
-import { useChatProjectionStore } from '@/features/chat/state/chat-projection-store'
+import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
 import { useSessionSearchStore } from '@/features/chat-mode/state/session-search-store'
 import { useChatShellSubscription } from '@/features/chat/hooks/use-chat-shell-subscription'
 import { useSessions } from '@/features/command-palette/hooks/use-sessions'

@@ -6,7 +6,7 @@ import {
 } from '@workspace/contracts'
 import { activeServerOrigin, getClient, setActiveServerOrigin, setClient } from '@/lib/client'
 import { useEnvironmentsStore } from '@/lib/environments/state/store'
-import { dispatchCommandForEnvironment } from '@/features/chat/state/active-transports'
+import { dispatchCommandForEnvironment } from '@/lib/chat-session/state/active-transports'
 import {
   fetchTerminalCheckout,
   terminalCheckoutQueryOptions,
@@ -23,7 +23,10 @@ import {
   TEST_ENVIRONMENT_ID,
   TEST_SESSION_ID,
 } from '../../../../../test/factories/chat'
-import { useChatProjectionStore, selectChatProjectionSlice } from '../chat-projection-store'
+import {
+  useChatProjectionStore,
+  selectChatProjectionSlice,
+} from '@/lib/chat-session/state/chat-projection-store'
 import { selectChatSessionById } from '@workspace/client-core/chat/selectors'
 import {
   chatMessageIntents,

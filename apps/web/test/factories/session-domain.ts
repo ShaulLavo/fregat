@@ -24,7 +24,7 @@ import {
   type ProviderSessionDiscoveryInput,
 } from 'server/testing'
 import * as v from 'valibot'
-import { fetchOrchestrationShellSnapshotHttp } from '@/features/chat/transport/orchestration-http-snapshots'
+import { fetchOrchestrationShellSnapshotHttp } from '@/lib/chat-session/transport/orchestration-http-snapshots'
 import { createInProcessClient } from '../client'
 import { makeTestServer } from '../server'
 

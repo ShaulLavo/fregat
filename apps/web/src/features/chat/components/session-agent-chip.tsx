@@ -4,7 +4,7 @@ import type { ScopedSessionRef } from '@workspace/contracts'
 import {
   selectChatProjectionSlice,
   useChatProjectionStore,
-} from '@/features/chat/state/chat-projection-store'
+} from '@/lib/chat-session/state/chat-projection-store'
 
 /** Names the agent definition a session runs as; nothing for the default agent. */
 export function SessionAgentChip({ sessionRef }: { readonly sessionRef: ScopedSessionRef }) {

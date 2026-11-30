@@ -1,5 +1,6 @@
-import { useChatTransport } from '@/features/chat/hooks/use-chat-transport'
-import { readTimelineReload, timelineInitialView } from '@/features/chat/state/timeline-reload'
+import { useChatTransport } from '@/lib/chat-session/hooks/use-chat-transport'
+import { timelineInitialView } from '@/features/chat/state/timeline-reload'
+import { readTimelineReload } from '@/lib/chat-session/state/timeline-reload-storage'
 import { useReducer, useState } from 'react'
 import type { DisclosureSettle } from '@/features/chat/state/timeline-scroll'
 import { VirtualList } from '@workspace/ui/patterns/virtual-list'

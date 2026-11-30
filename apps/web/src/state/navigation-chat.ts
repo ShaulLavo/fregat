@@ -24,14 +24,14 @@ import type {
 import {
   useChatProjectionStore,
   selectChatProjectionSlice,
-} from '@/features/chat/state/chat-projection-store'
+} from '@/lib/chat-session/state/chat-projection-store'
 import { confirmedEnvironmentId, confirmedEnvironmentOrigin } from '@/lib/environments/state/domain'
 import { clientForQueryClient, queryClientFor } from '@/lib/environments/state/query-clients'
 import { createClientInvariantError } from '@/lib/structured-errors'
 import type { ApplicationRuntime } from '@/state/application-runtime'
 import type { createNavigationCoordinator } from '@/state/navigation-coordinator'
 import { registeredWorkspaceAddress, workspaceAddressFor } from '@/state/navigation-workspace'
-import { fetchOrchestrationShellSnapshotHttp } from '@/features/chat/transport/orchestration-http-snapshots'
+import { fetchOrchestrationShellSnapshotHttp } from '@/lib/chat-session/transport/orchestration-http-snapshots'
 
 export function createChatNavigation(coordinator: ReturnType<typeof createNavigationCoordinator>) {
   function openChat({

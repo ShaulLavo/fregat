@@ -2,13 +2,13 @@ import { useIsMutating } from '@tanstack/react-query'
 import type { OrchestrationMessage } from '@workspace/contracts'
 
 import { useChatTimelineActions } from '@/features/chat/hooks/use-chat-timeline-actions'
-import { useChatTransport } from '@/features/chat/hooks/use-chat-transport'
+import { useChatTransport } from '@/lib/chat-session/hooks/use-chat-transport'
 import { useForkSession } from '@/features/chat/hooks/use-fork-session'
 import { chatMutationKeys } from '@/features/chat/utils/mutation-keys'
 import {
   selectChatProjectionSlice,
   useChatProjectionStore,
-} from '@/features/chat/state/chat-projection-store'
+} from '@/lib/chat-session/state/chat-projection-store'
 import {
   copySessionTranscript,
   downloadSessionTranscript,

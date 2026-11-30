@@ -7,14 +7,14 @@ import {
   healthDescriptorSchema,
 } from '@workspace/contracts'
 import * as v from 'valibot'
-import { useChatProjectionStore } from '@/features/chat/state/chat-projection-store'
+import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
 import {
   selectChatProjects,
   selectChatSessions,
   selectChatWorktrees,
 } from '@workspace/client-core/chat/selectors'
 import { sessionRailModel } from '@workspace/client-core/chat/rail/model'
-import { fetchOrchestrationShellSnapshotHttp } from '@/features/chat/transport/orchestration-http-snapshots'
+import { fetchOrchestrationShellSnapshotHttp } from '@/lib/chat-session/transport/orchestration-http-snapshots'
 import { expect, test } from '../../../../test/fixtures'
 import { createInProcessClient } from '../../../../test/client'
 import { makeTestServer } from '../../../../test/server'

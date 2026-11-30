@@ -10,7 +10,7 @@ import {
   sessionPaletteKeywords,
   sessionRowTitle,
 } from '@/features/command-palette/utils/query'
-import { formatChatRelativeTime } from '@/features/chat/utils/formatters'
+import { formatChatRelativeTime } from '@/lib/chat-session/utils/relative-time'
 import { useCoarseNow } from '@/hooks/use-coarse-now'
 import type { SessionRailItem } from '@workspace/client-core/chat/rail/model'
 

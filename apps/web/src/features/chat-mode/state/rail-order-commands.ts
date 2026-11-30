@@ -15,10 +15,10 @@ import { currentSessionLifecyclePolicy } from '@/features/chat-mode/state/sessio
 import { useSessionSearchStore } from '@/features/chat-mode/state/session-search-store'
 import { readSettingsMirror } from '@/lib/settings-boot-mirror'
 import type { ClientOrchestrationCommand } from '@workspace/contracts'
-import { dispatchCommandForEnvironment } from '@/features/chat/state/active-transports'
+import { dispatchCommandForEnvironment } from '@/lib/chat-session/state/active-transports'
 import { createProjectReorderCommand } from '@workspace/client-core/chat/commands'
 import { runIntent, type AcknowledgementSource } from '@workspace/client-core/optimistic/run'
-import { dispatchChatCommand } from '@/features/chat/utils/command-dispatch'
+import { dispatchChatCommand } from '@/lib/chat-session/utils/command-dispatch'
 import {
   railOrderIntents,
   railOrderOverrides,
@@ -30,7 +30,7 @@ import { currentRailEnvironments } from '@/features/chat-mode/state/rail-environ
 import {
   useChatProjectionStore,
   selectChatProjectionSlice,
-} from '@/features/chat/state/chat-projection-store'
+} from '@/lib/chat-session/state/chat-projection-store'
 import { railReorderIntent } from '@workspace/client-core/chat/rail/reorder'
 import { sessionRailModel } from '@workspace/client-core/chat/rail/model'
 import { log } from '@/lib/client-logging'

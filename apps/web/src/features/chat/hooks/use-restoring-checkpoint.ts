@@ -1,6 +1,6 @@
 import { useMutationState } from '@tanstack/react-query'
 
-import { useChatTransport } from '@/features/chat/hooks/use-chat-transport'
+import { useChatTransport } from '@/lib/chat-session/hooks/use-chat-transport'
 import type { CheckpointRewindVariables } from '@/features/chat/hooks/use-checkpoint-rewind'
 import { chatMutationKeys } from '@/features/chat/utils/mutation-keys'
 

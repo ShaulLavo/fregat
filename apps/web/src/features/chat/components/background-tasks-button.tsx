@@ -12,7 +12,7 @@ import { useStopBackgroundTask } from '@/features/chat/hooks/use-stop-background
 import {
   selectChatProjectionSlice,
   useChatProjectionStore,
-} from '@/features/chat/state/chat-projection-store'
+} from '@/lib/chat-session/state/chat-projection-store'
 import { chatMutationKeys } from '@/features/chat/utils/mutation-keys'
 
 /** Shown while the session runs work in the background: what it is, and a stop for each. */

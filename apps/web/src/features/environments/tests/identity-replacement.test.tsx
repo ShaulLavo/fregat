@@ -10,7 +10,7 @@ import { ConnectionGate } from '@/features/environments/components/connection-ga
 import { PickerDialog } from '@/features/environments/components/picker-dialog'
 import { MachineConnectionRows } from '@/features/chat-mode/components/machine-connection-rows'
 import { MachineRow } from '@/features/settings/components/machine-row'
-import { transportFor } from '@/features/chat/state/active-transports'
+import { transportFor } from '@/lib/chat-session/state/active-transports'
 import { EnvironmentConnectionsContext } from '@/providers/environment-connections-context'
 import { primaryServerOrigin } from '@/lib/client'
 import { recordEnvironmentCacheBinding } from '@/lib/environments/state/binding-cache'

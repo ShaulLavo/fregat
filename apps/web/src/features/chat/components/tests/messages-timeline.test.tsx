@@ -1,4 +1,4 @@
-import { clearTimelineReload } from '@/features/chat/state/timeline-reload'
+import { clearTimelineReload } from '@/lib/chat-session/state/timeline-reload-storage'
 import { TEST_ENVIRONMENT_ID as FIXTURE_ENVIRONMENT_ID } from '../../../../../test/factories/chat'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import {
@@ -9,12 +9,12 @@ import {
 import * as v from 'valibot'
 import { afterEach, beforeEach } from 'vitest'
 
-import { ChatTransportContext } from '@/features/chat/providers/transport-context'
+import { ChatTransportContext } from '@/lib/chat-session/providers/transport-context'
 import { unsupportedChatTransport } from '../../../../../test/factories/chat-transport'
 import { MessagesTimeline } from '@/features/chat/components/messages-timeline'
-import { ChatTimelineActionsProvider } from '@/features/chat/providers/timeline-actions-provider'
+import { ChatTimelineActionsProvider } from '@/features/chat/components/timeline-actions-provider'
 import type { ChatSession } from '@workspace/client-core/chat/types'
-import { useChatProjectionStore } from '@/features/chat/state/chat-projection-store'
+import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
 import { TestEditorStateProvider as EditorStateProvider } from '../../../../../test/factories/editor-state-provider'
 import { TIMELINE_ANCHOR_OFFSET_PX } from '@/features/chat/utils/timeline-scroll-anchoring'
 import { expect, test } from '../../../../../test/fixtures'

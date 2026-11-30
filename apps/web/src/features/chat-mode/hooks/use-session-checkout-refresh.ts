@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { selectSessionOwnership } from '@workspace/client-core/chat/selectors'
 
-import { useActiveChatProjection } from '@/features/chat/hooks/use-active-projection'
+import { useActiveChatProjection } from '@/lib/chat-session/hooks/use-active-projection'
 import { useChatModeSession } from '@/features/chat-mode/providers/session-context'
 import { invalidateCheckout } from '@/lib/invalidate-checkout'
 

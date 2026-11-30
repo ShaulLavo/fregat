@@ -19,7 +19,7 @@ import {
   searchStateFor,
   type SearchBufferFacts,
 } from '@/features/address/utils/search-params'
-import type { SessionDiffScope } from '@/features/chat/utils/session-diff-scope-storage'
+import type { SessionDiffScope } from '@/lib/chat-session/utils/session-diff-scope-storage'
 import { isChatModeToolTab, type ChatModeToolTab } from '@/features/chat-mode/utils/panels'
 import type { LogsFilterState } from '@workspace/client-core/logs/filters'
 

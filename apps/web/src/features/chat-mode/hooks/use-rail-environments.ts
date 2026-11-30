@@ -1,4 +1,4 @@
-import { useChatProjectionStore } from '@/features/chat/state/chat-projection-store'
+import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
 import { createRailEnvironmentsSelector } from '@/features/chat-mode/state/rail-environments'
 import { useEnvironmentsStore } from '@/lib/environments/state/store'
 import { useMemo } from 'react'

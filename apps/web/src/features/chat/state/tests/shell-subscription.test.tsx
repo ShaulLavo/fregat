@@ -5,13 +5,13 @@ import * as v from 'valibot'
 import { expect, test } from '../../../../../test/fixtures'
 import { activeServerOrigin } from '@/lib/client'
 import { useEnvironmentsStore } from '@/lib/environments/state/store'
-import { createChatTransport } from '@/features/chat/transport/create-chat-transport'
+import { createChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
 import { createWorkspaceProjectCommand } from '@workspace/client-core/chat/commands'
-import { useChatProjectionStore } from '@/features/chat/state/chat-projection-store'
+import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
 import {
   subscribeChatShell,
   type ChatShellSubscriptionState,
-} from '@/features/chat/state/shell-subscription'
+} from '@/lib/chat-session/state/shell-subscription'
 
 test('marks a caught-up real shell stream live without changing its projection', async ({
   server,
@@ -21,7 +21,7 @@ test('marks a caught-up real shell stream live without changing its projection',
   useEnvironmentsStore
     .getState()
     .recordDescriptor(origin, v.parse(healthDescriptorSchema, (await client.health.get()).data))
-  const transport = createChatTransport(origin, {
+  const transport = createChatSessionRuntime(origin, {
     createSocket: inProcessOrchestrationSocketFactory({
       app: server.app,
       clientOrigin: server.origin,
@@ -64,7 +64,7 @@ for (const mode of ['snapshot', 'replay'] as const)
     })
     const held: (() => void)[] = []
     let hold = false
-    const transport = createChatTransport(origin, {
+    const transport = createChatSessionRuntime(origin, {
       createSocket: (url) => {
         const socket = createSocket(url)
         const deliver = socket.deliver.bind(socket)

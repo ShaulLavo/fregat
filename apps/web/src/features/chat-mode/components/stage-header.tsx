@@ -1,13 +1,10 @@
 import { Spinner } from '@workspace/ui/components/spinner'
-import { useSettingValue } from '@/hooks/use-setting-value'
+import type { ReactNode } from 'react'
 import { SessionTitleStatus } from '@/features/chat-mode/components/session-title-status'
 import { WorktreeChip } from '@/features/chat-mode/components/worktree-chip'
 import { SessionAttentionIndicator } from '@/features/chat-mode/components/session-attention-indicator'
 import { CaretRightIcon } from '@phosphor-icons/react'
 
-import { SessionControls } from '@/features/chat/components/session-controls'
-import { SessionAgentChip } from '@/features/chat/components/session-agent-chip'
-import { ContextUsageRing } from '@/features/chat/components/context-usage-ring'
 import type { ContextUsage } from '@workspace/client-core/chat/context-usage'
 import {
   sessionStatusLabel,
@@ -32,12 +29,11 @@ export type StageHeaderProps = {
 }
 
 export function StageHeader({
-  contextUsage,
+  details,
   switching = false,
   projectTitle,
   session,
-}: StageHeaderProps) {
-  const contextMeterEnabled = useSettingValue('chat.contextWindowMeterEnabled')
+}: StageHeaderProps & { readonly details?: ReactNode }) {
   const { rootPath } = useChatModeSession()
   const editing = useSessionRenaming(session, 'header')
 
@@ -67,13 +63,7 @@ export function StageHeader({
             </span>
           ) : null}
           {session ? <SessionTitleStatus sessionRef={session.ref} /> : null}
-          {contextMeterEnabled && contextUsage ? (
-            <ContextUsageRing sessionRef={session?.ref ?? null} usage={contextUsage} />
-          ) : null}
-          {session ? <SessionAgentChip sessionRef={session.ref} /> : null}
-          {session ? (
-            <SessionControls rootPath={session.worktreePath ?? rootPath} sessionRef={session.ref} />
-          ) : null}
+          {details}
           {session ? <SessionActionsButton session={session} surface='header' /> : null}
         </>
       }

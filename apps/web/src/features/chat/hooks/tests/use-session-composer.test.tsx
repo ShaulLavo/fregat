@@ -38,7 +38,7 @@ import {
   type ChatInputAttachment,
 } from '../../state/chat-input-draft-store'
 import { resetChatMessageIntents } from '../../state/chat-message-intents'
-import { useChatProjectionStore } from '../../state/chat-projection-store'
+import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
 import { providerListQueryOptions } from '@/lib/provider-query'
 import { chatInputUploadAttachments } from '../../utils/input-attachments'
 import type { ChatInputSubmitPayload } from '../../utils/composed-message'

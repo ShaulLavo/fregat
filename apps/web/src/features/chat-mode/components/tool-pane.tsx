@@ -7,7 +7,7 @@ import { SearchPane } from '@/features/workspace/components/search-pane'
 import type { EditorTabConflictMap } from '@/features/workspace/utils/tab-types'
 import { useSessionToolRoot } from '@/features/chat-mode/hooks/use-session-tool-root'
 import { useSessionCheckoutRefresh } from '@/features/chat-mode/hooks/use-session-checkout-refresh'
-import { useSessionDiffScope } from '@/features/chat/hooks/use-session-diff-scope'
+import type { SessionDiffScopeState } from '@/lib/chat-session/hooks/use-session-diff-scope'
 
 import { DeferredLogsPanel } from '@/features/logs/components/deferred-panel'
 import { CodePanel } from '@/features/workbench/components/code-panel'
@@ -20,28 +20,22 @@ import { ToolPaneHeader } from '@/components/tool-pane-header'
 import type { WorkbenchPanels } from '@/features/workbench/utils/panels'
 import type { ChatModeToolTab } from '@/features/chat-mode/utils/panels'
 
-type SessionDiffScopeState = ReturnType<typeof useSessionDiffScope>
-
 export function ToolPane({
   conflicts,
-
+  diffScope,
   gitFiles,
   rootPath,
   tab,
   workbenchPanels,
 }: {
   readonly conflicts: EditorTabConflictMap
-
+  readonly diffScope: SessionDiffScopeState
   readonly gitFiles: readonly GitFileStatus[]
   /** The project root. Individual tools act on the session's checkout below. */
   readonly rootPath: string
   readonly tab: ChatModeToolTab
   readonly workbenchPanels: WorkbenchPanels
 }) {
-  // Read for every tab, not just the git one: the hook is what moves a pick off a
-  // turn a revert deleted, and it can only do that while it is mounted. Tying it
-  // to the git tab would leave a dangling turn in storage until the tab is opened.
-  const diffScope = useSessionDiffScope()
   // These are *this session's* tools, so every one of them follows the session's
   // checkout rather than the project root. Same value for a session with no
   // worktree; the difference only appears once one has its own.

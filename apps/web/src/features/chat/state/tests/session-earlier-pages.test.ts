@@ -15,8 +15,8 @@ import { afterEach, beforeEach } from 'vitest'
 import { QueryClient } from '@tanstack/query-core'
 import * as v from 'valibot'
 
-import { useChatProjectionStore } from '@/features/chat/state/chat-projection-store'
-import { createSessionEarlierPageLoader } from '@/features/chat/state/session-earlier-pages'
+import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
+import { createSessionEarlierPageLoader } from '@/lib/chat-session/state/session-earlier-pages'
 import { unsupportedChatTransport } from '../../../../../test/factories/chat-transport'
 import {
   chatMessage,

@@ -48,7 +48,7 @@ import { useAttachmentPreparation } from '@/features/chat/hooks/use-attachment-p
 import { useProvider } from '@/features/chat/hooks/use-provider'
 import { chatSubmissionValidation } from '@/features/chat/utils/submission-validation'
 import { Spinner } from '@workspace/ui/components/spinner'
-import { ChatModelPickerProvider } from '../providers/model-picker-provider'
+import { ChatModelPickerProvider } from '@/features/chat/components/model-picker-provider'
 import {
   readChatInputDraftPrompt,
   selectChatInputDraftAttachments,

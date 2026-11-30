@@ -20,8 +20,8 @@ import {
   sessionIdSchema,
 } from '@workspace/contracts'
 import * as v from 'valibot'
-import { useChatProjectionStore } from '@/features/chat/state/chat-projection-store'
-import { fetchOrchestrationShellSnapshotHttp } from '@/features/chat/transport/orchestration-http-snapshots'
+import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
+import { fetchOrchestrationShellSnapshotHttp } from '@/lib/chat-session/transport/orchestration-http-snapshots'
 import {
   useSessionSelectionStore,
   resetSessionSelectionStore,

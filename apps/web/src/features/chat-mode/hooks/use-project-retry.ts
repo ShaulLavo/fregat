@@ -1,9 +1,9 @@
 import { useMutation } from '@tanstack/react-query'
 import { createWorkspaceProjectCommand } from '@workspace/client-core/chat/commands'
-import type { ChatTransport } from '@/features/chat/transport/chat-transport'
-import { transportFor } from '@/features/chat/state/active-transports'
-import { useChatProjectionStore } from '@/features/chat/state/chat-projection-store'
-import { fetchOrchestrationShellSnapshotHttp } from '@/features/chat/transport/orchestration-http-snapshots'
+import type { ChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
+import { transportFor } from '@/lib/chat-session/state/active-transports'
+import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
+import { fetchOrchestrationShellSnapshotHttp } from '@/lib/chat-session/transport/orchestration-http-snapshots'
 import { chatModeMutationKeys } from '@/features/chat-mode/utils/mutation-keys'
 import { useEnvironmentConnections } from '@/hooks/use-environment-connections'
 import { environmentClientFor, primaryServerOrigin } from '@/lib/client'
@@ -11,7 +11,7 @@ import { log } from '@/lib/client-logging'
 import { errorMessage } from '@/lib/error-message'
 import type { EnvironmentConnections } from '@/state/environment-connections'
 
-type ProjectRetry = { readonly transport: ChatTransport; readonly rootPath: string }
+type ProjectRetry = { readonly transport: ChatSessionRuntime; readonly rootPath: string }
 
 export function useProjectRetry({ transport, rootPath }: ProjectRetry) {
   const connections = useEnvironmentConnections()

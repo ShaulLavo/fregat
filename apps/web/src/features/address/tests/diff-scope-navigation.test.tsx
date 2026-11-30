@@ -10,7 +10,7 @@ import {
   TERMINAL_SESSION,
 } from '../../../../test/factories/session-domain'
 import { useSessionSelectionStore } from '@/features/chat-mode/state/session-selection-store'
-import { useSessionDiffScopeStore } from '@/features/chat/state/session-diff-scope-store'
+import { useSessionDiffScopeStore } from '@/lib/chat-session/state/session-diff-scope-store'
 
 test('changing an automatic session diff scope pins its session and applies the scope', async () => {
   const { domain, environmentId, navigation, registration, refresh } =

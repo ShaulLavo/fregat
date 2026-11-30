@@ -1,18 +1,36 @@
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useSyncExternalStore, type ComponentType } from 'react'
 import { useNavigation } from '@/hooks/use-navigation'
 import { useSessionSelectionStore } from '@/features/chat-mode/state/session-selection-store'
 import type { SessionId } from '@workspace/contracts'
 import { LoadingState } from '@workspace/ui/components/loading-state'
 import { Spinner } from '@workspace/ui/components/spinner'
-import { ChatDraftView } from '@/features/chat/components/chat-draft-view'
-import { ChatView } from '@/features/chat/components/chat-view'
 import { SessionMissingState } from '@/features/chat-mode/components/session-missing-state'
 import { StageEmptyState } from '@/features/chat-mode/components/stage-empty-state'
 import type { ChatModeSession } from '@/features/chat-mode/providers/session-context'
 import { activeSessionShowsComposer } from '@/features/chat-mode/utils/active-session'
 import { useDraftMachines } from '@/features/chat-mode/hooks/use-draft-machines'
 
+type ConversationProps = Pick<ChatModeSession, 'transport' | 'rootPath'> & {
+  readonly activeSessionId: SessionId | null
+  readonly switching: boolean
+  readonly onSessionCreated: (sessionId: SessionId) => void
+}
+
+type DraftProps = Pick<ChatModeSession, 'project' | 'worktree' | 'transport' | 'rootPath'> & {
+  readonly disabled: boolean
+  readonly draftId: string
+  readonly machines: ReturnType<typeof useDraftMachines>
+  readonly onSessionCreated: (sessionId: SessionId) => void
+}
+
+export type StageBodyViews = {
+  readonly Draft: ComponentType<DraftProps>
+  readonly Conversation: ComponentType<ConversationProps>
+}
+
 export function StageBody({
+  Draft,
+  Conversation,
   activeSession,
   switching,
   transport,
@@ -21,11 +39,12 @@ export function StageBody({
   ready,
   rootPath,
   onSessionCreated,
-}: Pick<ChatModeSession, 'activeSession' | 'transport' | 'project' | 'worktree' | 'ready'> & {
-  readonly switching: boolean
-  readonly rootPath: string
-  readonly onSessionCreated: (sessionId: SessionId) => void
-}) {
+}: Pick<ChatModeSession, 'activeSession' | 'transport' | 'project' | 'worktree' | 'ready'> &
+  StageBodyViews & {
+    readonly switching: boolean
+    readonly rootPath: string
+    readonly onSessionCreated: (sessionId: SessionId) => void
+  }) {
   const selection = useSessionSelectionStore((state) => state.selection)
   const navigation = useNavigation()
   const navigating =
@@ -78,7 +97,7 @@ export function StageBody({
   if (activeSessionShowsComposer(activeSession)) {
     if (!draftId) return <LoadingState label='Opening draft'>{null}</LoadingState>
     return (
-      <ChatDraftView
+      <Draft
         // Never disabled here: reaching this line means the project is ready, and the
         // states that are not get their own screen above.
         disabled={false}
@@ -95,7 +114,7 @@ export function StageBody({
   }
 
   return (
-    <ChatView
+    <Conversation
       switching={switching}
       activeSessionId={activeSession.sessionId}
       transport={transport}

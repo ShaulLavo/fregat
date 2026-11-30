@@ -15,7 +15,7 @@ import { useActiveChatSessionId } from '@/features/chat/hooks/use-active-chat-se
 import {
   selectChatProjectionSlice,
   useChatProjectionStore,
-} from '@/features/chat/state/chat-projection-store'
+} from '@/lib/chat-session/state/chat-projection-store'
 import { chatModeMutationKeys } from '@/features/chat-mode/utils/mutation-keys'
 import { primaryQueryClient } from '@/lib/environments/state/query-clients'
 import { useSessionMultiSelectStore } from '@/features/chat-mode/state/session-multi-select-store'
@@ -23,7 +23,7 @@ import {
   undoLatestSessionAction,
   redoLatestSessionAction,
 } from '@/features/chat-mode/state/session-undo'
-import { useSessionUndoStore } from '@/features/chat-mode/state/session-undo-history'
+import { sessionUndoStore } from '@/features/chat-mode/state/session-undo-history'
 import { useSessionActions } from '@/features/chat-mode/hooks/use-session-actions'
 import { reorderRailSession } from '@/features/chat-mode/state/rail-order-commands'
 import { railMarkerId } from '@workspace/client-core/chat/rail/drop'
@@ -98,7 +98,7 @@ test('unpin Undo restores the pin key the row had', async ({ client, server }) =
   await waitFor(async () =>
     expect(await current()).toMatchObject({ pinOrderKey: 'm', pinnedAt: expect.any(String) }),
   )
-  expect(useSessionUndoStore.getState().undo.at(-1)).toBeUndefined()
+  expect(sessionUndoStore.getState().undo.at(-1)).toBeUndefined()
 })
 
 test('VSCode settle Undo by Mod+Z restores the pin key, active slot and snooze that settling cleared', async ({
@@ -186,7 +186,7 @@ test('VSCode Mod+Z leaves text fields, editors, terminals and the file tree thei
     const element = screen.getByTestId(`undo-${area}`)
     act(() => element.focus())
     pressUndo(element)
-    expect(useSessionUndoStore.getState().undo.at(-1), area).not.toBeUndefined()
+    expect(sessionUndoStore.getState().undo.at(-1), area).not.toBeUndefined()
     expect((await current()).settledOverride, area).toBe('settled')
   }
   expect(editorUndos).toBe(1)
@@ -315,7 +315,7 @@ test('VSCode bulk archive Undo restores only the rows that were archived', async
     await hook.result.current.archiveSessions(refs)
   })
   expect(
-    useSessionUndoStore
+    sessionUndoStore
       .getState()
       .undo.at(-1)
       ?.entries.map((entry) => entry.ref),
@@ -344,7 +344,7 @@ test('consecutive settles are separate, and a manual change discards only its ro
   await menu('Move to active', 'First')
   await waitFor(() =>
     expect(
-      useSessionUndoStore
+      sessionUndoStore
         .getState()
         .undo.at(-1)
         ?.entries.map((entry) => entry.ref.sessionId),
@@ -458,7 +458,7 @@ test('a bulk Undo restores every row it can and names the ones the server refuse
   expect(await session(first)).toMatchObject({ settledOverride: 'settled', pinnedAt: null })
   expect(dispatched).not.toContain(`session.pin:${first}`)
   expect(await screen.findByText('Session restore failed')).toBeTruthy()
-  expect(useSessionUndoStore.getState().undo.at(-1)).toBeUndefined()
+  expect(sessionUndoStore.getState().undo.at(-1)).toBeUndefined()
 })
 
 test('archiving the session open in the side chat reopens it there on Undo', async ({

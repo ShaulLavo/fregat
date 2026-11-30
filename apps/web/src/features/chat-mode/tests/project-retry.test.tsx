@@ -6,8 +6,8 @@ import {
   registerFederatedProject,
 } from '../../../../test/factories/federation'
 import { useProjectRetry } from '@/features/chat-mode/hooks/use-project-retry'
-import { transportFor } from '@/features/chat/state/active-transports'
-import { useChatProjectionStore } from '@/features/chat/state/chat-projection-store'
+import { transportFor } from '@/lib/chat-session/state/active-transports'
+import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
 
 test('live folder retry registers and settles the real projection without duplicate worktrees', async ({
   server,

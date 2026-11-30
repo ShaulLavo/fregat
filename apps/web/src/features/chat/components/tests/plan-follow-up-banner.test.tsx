@@ -17,7 +17,7 @@ import {
 import * as v from 'valibot'
 
 import { PlanFollowUpBanner } from '@/features/chat/components/plan-follow-up-banner'
-import { ChatPlanFollowUpProvider } from '@/features/chat/providers/plan-follow-up-provider'
+import { ChatPlanFollowUpProvider } from '@/features/chat/components/plan-follow-up-provider'
 import {
   resetChatInputDraftStore,
   useChatInputDraftStore,
@@ -28,8 +28,8 @@ import {
   createOptimisticMessagesForSessionSelector,
   resetChatMessageIntents,
 } from '@/features/chat/state/chat-message-intents'
-import { useChatProjectionStore } from '@/features/chat/state/chat-projection-store'
-import type { ChatTransport } from '@/features/chat/transport/chat-transport'
+import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
+import type { ChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
 import {
   rpcCommandRejection,
   snapshotWithAcceptedMessage,
@@ -264,7 +264,7 @@ function renderBanner({
 }: {
   busy?: boolean
   disabledReason?: string | null
-  dispatch?: ChatTransport['dispatchCommand']
+  dispatch?: ChatSessionRuntime['dispatchCommand']
   onSessionCreated?: (sessionId: SessionId) => void
   plan?: Partial<OrchestrationProposedPlan>
 } = {}) {

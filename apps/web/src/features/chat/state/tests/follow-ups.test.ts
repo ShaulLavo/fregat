@@ -29,7 +29,7 @@ import {
 } from '../chat-input-draft-store'
 import { restoreFollowUps } from '../restore-follow-ups'
 import { messageSubmission, submitMessage } from '../submit-message'
-import { useChatProjectionStore } from '../chat-projection-store'
+import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
 import { sendFollowUp } from '../send-follow-up'
 import {
   rpcCommandFailure,

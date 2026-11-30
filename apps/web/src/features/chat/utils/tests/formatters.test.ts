@@ -1,6 +1,6 @@
+import { formatChatRelativeTime } from '@/lib/chat-session/utils/relative-time'
 import {
   formatChatDateLabel,
-  formatChatRelativeTime,
   formatChatTimestamp,
   formatWakeTime,
 } from '@/features/chat/utils/formatters'
