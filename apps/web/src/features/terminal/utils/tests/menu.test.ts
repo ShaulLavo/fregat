@@ -49,7 +49,12 @@ test('a blocked Paste is unavailable, and says which key still works', () => {
 })
 
 test('the screen section separates clear, viewer reset and process restart', () => {
-  expect(labels(menuContext(), 'screen')).toEqual(['Clear', 'Redraw terminal', 'Restart shell'])
+  expect(labels(menuContext(), 'screen')).toEqual([
+    'Clear',
+    'Redraw terminal',
+    'Reset terminal',
+    'Restart shell',
+  ])
 })
 
 test('Reset is destructive and Clear is not', () => {
@@ -97,6 +102,7 @@ test('every item runs the callback it was built from', () => {
     'paste',
     'selectAll',
     'clear',
+    'redraw',
     'reset',
     'restart',
     'scrollToTop',
@@ -147,6 +153,7 @@ function menuContext({
     paste: () => {},
     pasteBlocked,
     rendererBackend: 'webgpu',
+    redraw: () => {},
     reset: () => {},
     scrollToBottom: () => {},
     scrollToTop: () => {},

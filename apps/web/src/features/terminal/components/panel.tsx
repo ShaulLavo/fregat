@@ -124,7 +124,7 @@ export function TerminalPanel({
   const end = terminalEnd?.identity === terminalMountIdentity ? terminalEnd : null
   const [retryCount, setRetryCount] = useState(0)
   const outputTiming = useTerminalOutputTiming(liveTerminal, showOutputTiming && socketConnected)
-  const registerTerminalLinks = useTerminalLinks(rootPath)
+  useTerminalLinks(liveTerminal, rootPath)
   useTerminalCommandInbox({
     active: active && socketConnected && !machineUnavailable,
     sendInputRef,
@@ -281,7 +281,6 @@ export function TerminalPanel({
   const handleTerminalReady = (terminal: Terminal) => {
     terminalRef.current = terminal
     setLiveTerminal(terminal)
-    registerTerminalLinks(terminal)
     log.info({
       action: 'terminal.mount',
       area: 'terminal',

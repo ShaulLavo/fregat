@@ -74,6 +74,34 @@ it('keeps a shell running across a client reconnect, with contiguous offsets and
   }
 })
 
+it('sends both redraw dimensions to a foreground program across a server detach', async () => {
+  const host = await testHost()
+  let output = ''
+  const pty = await host.client.spawn({
+    key: 'redraw',
+    command: ['/bin/sh', '-c', 'stty raw -echo; printf ready; exec cat'],
+    cols: 92,
+    rows: 31,
+    onData: (bytes) => {
+      output += Buffer.from(bytes).toString()
+    },
+  })
+  await expect.poll(() => output).toContain('ready')
+  const from = pty.offset
+  pty.redraw(true)
+  host.client.close()
+
+  let replay = ''
+  await host.connect().attach({
+    key: pty.key,
+    from,
+    onData: (bytes) => {
+      replay += Buffer.from(bytes).toString()
+    },
+  })
+  await expect.poll(() => replay).toBe('\x1b[48;31;93;0;0t\x1b[48;31;92;0;0t')
+})
+
 it('reports one gap when the ring dropped output while no client was attached', async () => {
   const host = await testHost()
   // Well past the ring while detached: 3 MiB of output.
