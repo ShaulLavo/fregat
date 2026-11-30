@@ -5,21 +5,21 @@ import { pdfError } from '@/lib/content/pdf-viewer/structured-errors'
 
 const assets = {
   ...import.meta.glob<string>(
-    '../../../node_modules/pdfjs-dist/{LICENSE,cmaps/LICENSE,standard_fonts/LICENSE_FOXIT,wasm/LICENSE*}',
+    '../../../../node_modules/pdfjs-dist/{LICENSE,cmaps/LICENSE,standard_fonts/LICENSE_FOXIT,wasm/LICENSE*}',
     { eager: true, query: '?url&no-inline', import: 'default' },
   ),
-  ...import.meta.glob<string>('../../../node_modules/pdfjs-dist/cmaps/*.bcmap', {
+  ...import.meta.glob<string>('../../../../node_modules/pdfjs-dist/cmaps/*.bcmap', {
     eager: true,
     query: '?url',
     import: 'default',
   }),
-  ...import.meta.glob<string>('../../../node_modules/pdfjs-dist/standard_fonts/*.pfb', {
+  ...import.meta.glob<string>('../../../../node_modules/pdfjs-dist/standard_fonts/*.pfb', {
     eager: true,
     query: '?url',
     import: 'default',
   }),
   ...import.meta.glob<string>(
-    '../../../node_modules/pdfjs-dist/wasm/{jbig2,openjpeg,qcms_bg}.wasm',
+    '../../../../node_modules/pdfjs-dist/wasm/{jbig2,openjpeg,qcms_bg}.wasm',
     { eager: true, query: '?url', import: 'default' },
   ),
 }
