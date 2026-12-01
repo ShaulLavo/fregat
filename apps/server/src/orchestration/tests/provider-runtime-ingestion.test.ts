@@ -1104,6 +1104,82 @@ describe('provider runtime ingestion', () => {
 
     expect(seen).toEqual([sessionId, sessionId, sessionId])
   })
+
+  it('ingests another session without waiting on blocked precommit preparation and evicts idle workers', async () => {
+    const otherSessionId = v.parse(sessionIdSchema, '11111111-1111-4111-8111-111111111111')
+    const enteredA = Promise.withResolvers<void>()
+    const releaseA = Promise.withResolvers<void>()
+    const dispatched: OrchestrationCommand[] = []
+    const projection = createProjectionFixture()
+    try {
+      const model = applyIncrementally(
+        projection,
+        sessionBootstrapEvents().concat([
+          sessionCreatedEvent(sessionId),
+          sessionCreatedEvent(otherSessionId),
+        ]),
+      )
+      const sessionA = model.sessions.get(sessionId)!
+      const sessionB = model.sessions.get(otherSessionId)!
+      const worktreeA = model.worktrees.get(sessionA.worktreeId)!
+      const worktreeBId = '20000000-0000-4000-8000-000000000099'
+      const projectBId = '10000000-0000-4000-8000-000000000099'
+      model.worktrees.set(worktreeBId, {
+        ...worktreeA,
+        id: worktreeBId as typeof worktreeA.id,
+        projectId: projectBId as typeof worktreeA.projectId,
+      })
+      model.sessions.set(otherSessionId, {
+        ...sessionB,
+        worktreeId: worktreeBId as typeof sessionB.worktreeId,
+      })
+
+      const ingestion = new ProviderRuntimeIngestion(
+        async (command) => {
+          dispatched.push(command)
+        },
+        {
+          getReadModel: () => model,
+          responseStreamingMode: async (projectId) => {
+            if (projectId !== projectBId) {
+              enteredA.resolve()
+              await releaseA.promise
+            }
+            return 'token' as const
+          },
+        },
+      )
+
+      const firstA = ingestion.ingest(assistantDelta('blocked-a-1', 'First A '))
+      const secondA = ingestion.ingest(assistantDelta('blocked-a-2', 'Second A'))
+      await enteredA.promise
+
+      await ingestion.ingest({
+        ...assistantDelta('fast-b-1', 'Fast B'),
+        messageId: v.parse(messageIdSchema, 'assistant:turn-b'),
+        sessionId: otherSessionId,
+      })
+      expect(dispatched).toMatchObject([
+        { sessionId: otherSessionId, delta: 'Fast B', type: 'session.message.assistant.delta' },
+      ])
+      expect(ingestion.workerCount()).toBe(1)
+
+      releaseA.resolve()
+      await Promise.all([firstA, secondA])
+      await ingestion.drain()
+
+      expect(dispatched).toMatchObject([
+        { sessionId: otherSessionId, delta: 'Fast B', type: 'session.message.assistant.delta' },
+        { sessionId, delta: 'First A ', type: 'session.message.assistant.delta' },
+        { sessionId, delta: 'Second A', type: 'session.message.assistant.delta' },
+      ])
+      expect(ingestion.workerCount()).toBe(0)
+      expect(ingestion.isIdle()).toBe(true)
+    } finally {
+      releaseA.resolve()
+      projection.close()
+    }
+  })
 })
 
 function planUpdated(

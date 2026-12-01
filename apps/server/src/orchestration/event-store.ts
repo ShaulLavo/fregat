@@ -95,7 +95,9 @@ export class OrchestrationEventStore {
         .get()
 
       streamVersions.push(inserted.streamVersion)
-      appended.push(v.parse(orchestrationEventSchema, { ...event, sequence: inserted.sequence }))
+      // Pending events are validated at creation (`event-factory.ts`) and decoded via
+      // `orchestrationEventSchema` on durable reads (`rowToEvent`); only `sequence` is added here.
+      appended.push({ ...event, sequence: inserted.sequence } as OrchestrationEvent)
     }
 
     recordChatPipelineInfo('chat.pipeline.event_store.append_complete', {
@@ -165,6 +167,34 @@ export class OrchestrationEventStore {
       revision: row
         ? v.parse(orchestrationEventMetadataSchema, JSON.parse(row.metadata)).historyRevision
         : null,
+      sourceUpdatedAt: row?.sourceUpdatedAt ?? null,
+    }
+  }
+
+  discoverySourceState(sessionId: string) {
+    const row = this.database
+      .select({
+        eventType: orchestrationEvents.eventType,
+        sequence: orchestrationEvents.sequence,
+        sourceUpdatedAt: sql<string>`json_extract(${orchestrationEvents.payloadJson}, '$.sourceUpdatedAt')`,
+      })
+      .from(orchestrationEvents)
+      .where(
+        and(
+          eq(orchestrationEvents.aggregateKind, 'session'),
+          eq(orchestrationEvents.aggregateId, sessionId),
+          inArray(orchestrationEvents.eventType, [
+            'session.history-imported',
+            'session.discovery-metadata-updated',
+          ]),
+        ),
+      )
+      .orderBy(desc(orchestrationEvents.sequence))
+      .limit(1)
+      .get()
+    return {
+      eventType: row?.eventType ?? null,
+      sequence: row?.sequence ?? 0,
       sourceUpdatedAt: row?.sourceUpdatedAt ?? null,
     }
   }

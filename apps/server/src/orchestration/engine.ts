@@ -61,16 +61,17 @@ import { requireActionableSourcePlan } from './command-invariants'
 
 import { CheckpointReactor } from './checkpoints/checkpoint-reactor'
 import { isDurableCommandRejection, OrchestrationCommandReceipts } from './command-receipts'
-import { lifecycleResult } from './lifecycle-restore'
 import { decideOrchestrationCommand } from './decider'
+import {
+  CommittedPublicationQueue,
+  executeCommandTransaction,
+  isStagedHistoryImportCurrent,
+  stageSessionHistoryImport,
+  type CommitTransactionGuard,
+} from './engine-commit'
 import { OrchestrationEventStore, type OrchestrationDatabase } from './event-store'
 import { OrchestrationProjectionPipeline } from './projection-pipeline'
-import {
-  createProjectionCommitDelta,
-  resolveCommitDelta,
-  type ProjectedCommitRecord,
-} from './projection/commit-delta'
-import { createShellRowReader } from './projection/shell-row-reader'
+import type { ProjectedCommitRecord } from './projection/commit-delta'
 import { bootstrapOrchestration } from './bootstrap'
 import { createEmptyReadModel, requireSession, requireWorktree } from './read-model'
 import { forkMessages } from './utils/fork-messages'
@@ -78,7 +79,6 @@ import {
   prepareProjectRegistration,
   type RegistrationBoundary,
 } from './session-lifecycle/registration'
-import { registrationResult } from './session-lifecycle/registration-decider'
 import { commandFingerprint } from './utils/command-intent'
 import { internalCommandKey, pullRequestCreationIds } from './utils/repository-ids'
 import { verifyReceiptIntent } from './command-receipts'
@@ -92,7 +92,6 @@ import { recoverSettledSessionRuntime } from './session-lifecycle/settled-releas
 import { IdleShellReactor } from './idle-shell-reactor'
 import { SessionDiscoveryReconciler } from './session-lifecycle/session-discovery'
 import { sessionImportErrors } from './session-lifecycle/import-errors'
-import { importedHistoryMessages, historyRevision } from './utils/import-history'
 import type { ProviderHistoryMessage } from '../provider/types'
 import { checkpointErrors } from './structured-errors'
 import { resolveSessionOwner } from './session-lifecycle/session-owner'
@@ -116,8 +115,10 @@ import {
   OrchestrationDomainEventBus,
   OrchestrationStreams,
   type OrchestrationDomainEventReactor,
+  type OrchestrationDomainPublishResult,
   type OrchestrationStreamOptions,
 } from './streams'
+import { KeyedSerialWorker } from '../utils/serial-worker'
 
 type OrchestrationTerminal = Pick<
   TerminalService,
@@ -161,6 +162,7 @@ export type RestartAnswer =
 
 export class OrchestrationEngine {
   readonly worktreeExecutionGate = new WorktreeExecutionGate()
+  readonly sessionWorkers: KeyedSerialWorker<SessionId>
   private worktreeReactor: WorktreeLifecycleReactor | null = null
   private worktreePreparation: WorktreeCommandPreparation | null = null
   private readonly terminalLeases: TerminalLeaseController
@@ -169,7 +171,6 @@ export class OrchestrationEngine {
   private reactorsStarted = false
   // Set once a restart is accepted and never cleared: the process exits after it.
   private startsHeld = false
-  private queue = Promise.resolve()
   private readonly workspaceOperations = new Set<string>()
   private readonly attachmentOwnership: AttachmentOwnership
   private readonly attachmentsDir: string
@@ -198,6 +199,7 @@ export class OrchestrationEngine {
   private readonly reactors = new ReactorScheduler()
   private readonly snapshotQuery: OrchestrationSnapshotQuery
   private readonly streams: OrchestrationStreams
+  private readonly publications: CommittedPublicationQueue
   private readModel: OrchestrationReadModel = createEmptyReadModel()
 
   constructor(database: OrchestrationDatabase, options: OrchestrationEngineOptions = {}) {
@@ -208,6 +210,10 @@ export class OrchestrationEngine {
     this.attachmentOwnership = createAttachmentOwnership(database)
     this.registration = options.registration
     this.providerService = options.provider?.service ?? null
+    this.sessionWorkers =
+      options.provider?.service && 'sessionWorkers' in options.provider.service
+        ? options.provider.service.sessionWorkers
+        : new KeyedSerialWorker<SessionId>()
     this.terminalService = options.terminalService ?? null
     this.terminalLeases = new TerminalLeaseController({
       gate: this.worktreeExecutionGate,
@@ -233,6 +239,7 @@ export class OrchestrationEngine {
       (sessionId) => this.providerService?.sleepingUntil(sessionId) ?? null,
     )
     this.streams = new OrchestrationStreams(this.snapshotQuery, { database })
+    this.publications = new CommittedPublicationQueue(this.streams, this.domainEvents)
     this.ready = bootstrapOrchestration({
       initialize: () => {
         initializePlatformDatabase(database)
@@ -301,6 +308,14 @@ export class OrchestrationEngine {
   private async prepareAndDispatch(command: ClientOrchestrationCommand, fingerprint: string) {
     const existing = this.receipts.find(command.commandId)
     if (existing) return this.dispatchFromReceipt(existing, command.type, fingerprint)
+    const sessionId = clientCommandSessionId(command)
+    if (!sessionId) return this.prepareAndCommit(command, fingerprint)
+    return this.sessionWorkers.enqueue(sessionId, () => this.prepareAndCommit(command, fingerprint))
+  }
+
+  private async prepareAndCommit(command: ClientOrchestrationCommand, fingerprint: string) {
+    const existing = this.receipts.find(command.commandId)
+    if (existing) return this.dispatchFromReceipt(existing, command.type, fingerprint)
     try {
       if (this.worktreePreparation) {
         return await this.worktreePreparation.withLane(command, () =>
@@ -325,7 +340,7 @@ export class OrchestrationEngine {
       this.attachmentOwnership,
     )
     try {
-      return await this.enqueue(ingested.command, ingested.attachmentIngest, fingerprint)
+      return await this.commitPrepared(ingested.command, ingested.attachmentIngest, fingerprint)
     } catch (error) {
       if (prepared.type === 'session.fork')
         await discardUnclaimedForkAttachments(
@@ -411,16 +426,14 @@ export class OrchestrationEngine {
 
   async runWorkspaceOperation<T>(sessionId: SessionId, operation: () => Promise<T>): Promise<T> {
     await this.ready
-    const path = await this.schedule(() => {
-      const { worktree } = resolveSessionOwner(this.readModel, sessionId)
-      this.requireWorkspaceAvailable(worktree.canonicalPath)
-      this.workspaceOperations.add(worktree.canonicalPath)
-      return worktree.canonicalPath
-    })
+    const { worktree } = resolveSessionOwner(this.readModel, sessionId)
+    this.requireWorkspaceAvailable(worktree.canonicalPath)
+    const workspacePath = worktree.canonicalPath
+    this.workspaceOperations.add(workspacePath)
     try {
       return await operation()
     } finally {
-      this.workspaceOperations.delete(path)
+      this.workspaceOperations.delete(workspacePath)
     }
   }
 
@@ -444,13 +457,7 @@ export class OrchestrationEngine {
     this.requireWorkspaceAvailable(worktree?.canonicalPath)
   }
 
-  private schedule<T>(operation: () => T | Promise<T>) {
-    const task = this.queue.then(operation)
-    this.queue = task.then(noop, noop)
-    return task
-  }
-
-  private enqueue(
+  private commitPrepared(
     command: OrchestrationCommand,
     attachmentIngest?: CommandAttachmentIngest,
     fingerprint = commandFingerprint(command),
@@ -459,30 +466,49 @@ export class OrchestrationEngine {
       'intentFingerprint' in command ? (command.intentFingerprint ?? fingerprint) : fingerprint
     const claim = commandUploadClaim(command)
     if (!claim?.attachments.length)
-      return this.schedule(() => this.dispatchNow(command, attachmentIngest, intent))
+      return Promise.resolve(this.dispatchNow(command, attachmentIngest, intent))
     return withAttachmentLanes(
       this.attachmentsDir,
       claim.attachments.map((attachment) => attachment.id),
       async () => {
-        for (const attachment of claim.attachments.filter((entry) =>
-          entry.id.startsWith('upload-'),
-        ))
-          await validateAttachmentUpload(
-            this.attachmentsDir,
-            attachment,
-            claim.sessionId,
-            this.attachmentOwnership,
-          )
-        return this.schedule(() => this.dispatchNow(command, attachmentIngest, intent))
+        await this.validateUploadClaim(claim)
+        return this.dispatchNow(command, attachmentIngest, intent)
       },
     )
   }
 
+  private async validateUploadClaim(claim: NonNullable<ReturnType<typeof commandUploadClaim>>) {
+    for (const attachment of claim.attachments) {
+      if (!attachment.id.startsWith('upload-')) continue
+      await validateAttachmentUpload(
+        this.attachmentsDir,
+        attachment,
+        claim.sessionId,
+        this.attachmentOwnership,
+      )
+    }
+  }
+
+  private enqueue(
+    command: OrchestrationCommand,
+    attachmentIngest?: CommandAttachmentIngest,
+    fingerprint = commandFingerprint(command),
+  ) {
+    const claim = commandUploadClaim(command)
+    if (claim?.attachments.length) {
+      return this.sessionWorkers.enqueue(claim.sessionId, () =>
+        this.commitPrepared(command, attachmentIngest, fingerprint),
+      )
+    }
+    return this.commitPrepared(command, attachmentIngest, fingerprint)
+  }
+
   private enqueueProviderCommand(command: OrchestrationCommand, source: ProviderRuntimeSource) {
-    return this.schedule(() => {
-      if (!this.isCurrentProviderSource(command, source)) return
-      return this.dispatchNow(command, undefined, commandFingerprint(command))
-    })
+    return Promise.resolve(
+      this.dispatchGuarded(command, undefined, commandFingerprint(command), () =>
+        this.isCurrentProviderSource(command, source),
+      ),
+    )
   }
 
   private isCurrentProviderSource(command: OrchestrationCommand, source: ProviderRuntimeSource) {
@@ -538,24 +564,24 @@ export class OrchestrationEngine {
     history: readonly ProviderHistoryMessage[],
     sourceUpdatedAt: string,
   ) {
-    const session = this.readModel.sessions.get(sessionId)
-    if (!session || this.eventStore.hasPlatformTurn(sessionId)) return false
-    const messages = importedHistoryMessages(sessionId, session.createdAt, history)
-    const revision = historyRevision(JSON.stringify({ messages, sourceUpdatedAt }))
-    const previous = this.eventStore.historyImportState(sessionId)
-    if (previous.revision === revision) return false
-    await this.enqueue({
-      type: 'session.history.import',
-      commandId: v.parse(
-        commandIdSchema,
-        internalCommandKey('session.history.import', sessionId, revision, previous.sequence),
-      ),
+    await this.ready
+    const staged = stageSessionHistoryImport(
+      this.readModel,
+      this.eventStore,
       sessionId,
-      revision,
-      messages,
+      history,
       sourceUpdatedAt,
+    )
+    if (!staged) return false
+    return this.sessionWorkers.enqueue(sessionId, () => {
+      const committed = this.dispatchGuarded(
+        staged.command,
+        undefined,
+        commandFingerprint(staged.command),
+        ({ eventStore }) => isStagedHistoryImportCurrent(this.readModel, staged, eventStore),
+      )
+      return committed !== undefined
     })
-    return true
   }
   async sessionDetailSnapshot(sessionId: string) {
     await this.ready
@@ -591,11 +617,18 @@ export class OrchestrationEngine {
   }
   async providerRuntimeIdle() {
     await this.ready
-    return this.reactors.idle()
+    await this.reactors.idle()
+    await this.sessionWorkers.drain()
+  }
+  async drainSessionWorkers(sessionId?: SessionId) {
+    await this.ready
+    await this.sessionWorkers.drain(sessionId)
   }
   async close() {
     this.worktreeCreationWait.close()
+    this.providerCommandReactor?.fenceRuntimeIngress()
     await this.ready
+    this.providerCommandReactor?.fenceRuntimeIngress()
     await this.titleReactor?.close()
     await this.discovery?.close()
     await this.pullRequestSync?.close()
@@ -604,9 +637,12 @@ export class OrchestrationEngine {
     this.unsubscribeGitMutations?.()
     await this.worktreeReactor?.closeSetups()
     await this.worktreeReactor?.drain()
+    await Promise.allSettled(this.preparationLanes.values())
+    this.sessionWorkers.close()
+    await this.sessionWorkers.drain()
     // A turn that ended just before shutdown still gets its checkpoint.
     await this.checkpointReactor?.drain()
-    await this.queue
+    this.providerCommandReactor?.close()
   }
 
   /** Best effort for a signal stop: no claim or rewind commits after this. */
@@ -615,20 +651,18 @@ export class OrchestrationEngine {
   }
 
   /**
-   * Accepts a restart when every busy session is in `interrupt`. Runs on the command queue, so
-   * each claim enqueued earlier has committed and none can commit after an accepted answer.
-   * `commit` runs before the hold, so a throw leaves starts open.
+   * Accepts a restart when every busy session is in `interrupt`. Runs synchronously against the
+   * live read model, so each claim committed earlier is visible and none can commit after an
+   * accepted answer. `commit` runs before the hold, so a throw leaves starts open.
    */
   async beginRestart(interrupt: ReadonlySet<SessionId>, commit = noop): Promise<RestartAnswer> {
     await this.ready
-    return this.schedule(() => {
-      const busy = this.busySessions()
-      if (busy.some((session) => !interrupt.has(session.sessionId)))
-        return { restarting: false, busy }
-      commit()
-      this.startsHeld = true
-      return { restarting: true, interrupted: busy }
-    })
+    const busy = this.busySessions()
+    if (busy.some((session) => !interrupt.has(session.sessionId)))
+      return { restarting: false, busy }
+    commit()
+    this.startsHeld = true
+    return { restarting: true, interrupted: busy }
   }
 
   busySessions() {
@@ -683,6 +717,19 @@ export class OrchestrationEngine {
     attachmentIngest: CommandAttachmentIngest | undefined,
     fingerprint: string,
   ): OrchestrationDispatchResult {
+    return this.dispatchGuarded(
+      command,
+      attachmentIngest,
+      fingerprint,
+    ) as OrchestrationDispatchResult
+  }
+
+  private dispatchGuarded(
+    command: OrchestrationCommand,
+    attachmentIngest: CommandAttachmentIngest | undefined,
+    fingerprint: string,
+    guard?: CommitTransactionGuard,
+  ): OrchestrationDispatchResult | undefined {
     const startedAt = performance.now()
     const summary = orchestrationCommandSummary(command, attachmentIngest)
     recordChatPipelineInfo('chat.pipeline.command.start', summary)
@@ -692,21 +739,31 @@ export class OrchestrationEngine {
     this.requireStartsOpen(command)
 
     this.requireWorkspaceCommandAvailable(command)
-    const committed = this.commitNewCommand(command, summary, fingerprint)
-    recordChatPipelineInfo('chat.pipeline.command.complete', {
-      ...summary,
-      ...orchestrationEventBatchSummary(committed.events),
-      durationMs: elapsedMs(startedAt),
-      reactorCount: committed.published.reactorCount,
-      reactorFailures: committed.published.failures,
-      sequence: committed.sequence,
-      ...receiptResult(committed.receipt.result),
-    })
+    const outcome = this.commitNewCommand(
+      command,
+      summary,
+      fingerprint,
+      guard,
+      (committed, published) => {
+        recordChatPipelineInfo('chat.pipeline.command.complete', {
+          ...summary,
+          ...orchestrationEventBatchSummary(committed.events),
+          durationMs: elapsedMs(startedAt),
+          reactorCount: published.reactorCount,
+          reactorFailures: published.failures,
+          sequence: committed.sequence,
+          ...receiptResult(committed.receipt.result),
+        })
+      },
+    )
+    if (outcome.kind === 'skipped') return undefined
+    if (outcome.kind === 'deduped')
+      return this.dispatchFromReceipt(outcome.receipt, command.type, fingerprint)
 
     return {
       deduped: false,
-      sequence: committed.sequence,
-      ...receiptResult(committed.receipt.result),
+      sequence: outcome.sequence,
+      ...receiptResult(outcome.receipt.result),
     }
   }
 
@@ -754,70 +811,92 @@ export class OrchestrationEngine {
     command: OrchestrationCommand,
     summary: OrchestrationCommandSummary,
     fingerprint: string,
+    guard?: CommitTransactionGuard,
+    onPublished?: (
+      outcome: {
+        events: OrchestrationEvent[]
+        receipt: OrchestrationCommandReceipt
+        sequence: number
+      },
+      published: OrchestrationDomainPublishResult,
+    ) => void,
   ) {
     try {
-      if (
-        command.type === 'session.history.import' &&
-        this.eventStore.hasPlatformTurn(command.sessionId)
-      ) {
-        throw sessionImportErrors.CONTINUED({ internal: { sessionId: command.sessionId } })
-      }
-      this.requireCommandRuntimeOwnership(command)
-      if (command.type === 'session.auto-settle') this.requireAutoSettleCurrent(command)
-      if (command.type === 'session.turn.steer')
-        this.providerService?.requireSteeringAvailable(command.sessionId)
-      this.requireSourceProposedPlan(command)
-      const restoreReceipt =
-        command.type === 'session.lifecycle.restore'
-          ? this.receipts.find(command.restoreCommandId)
-          : null
-      const pendingEvents = decideOrchestrationCommand(
+      const outcome = executeCommandTransaction({
         command,
-        this.commandReadModel(command),
-        restoreReceipt,
-        {
-          lookupApprovalState: (sessionId, requestId) =>
-            this.snapshotQuery.lookupApprovalRequestState(sessionId, requestId),
-        },
-      )
-      recordChatPipelineInfo('chat.pipeline.command.decided', {
-        ...summary,
-        eventCount: pendingEvents.length,
-        eventTypes: pendingEvents.map((event) => event.type),
+        database: this.database,
+        decide: ({ eventStore, receipts, snapshots }) =>
+          this.validateAndDecideInTransaction(command, summary, eventStore, receipts, snapshots),
+        fingerprint,
+        guard,
+        readModel: this.readModel,
+        snapshotQuery: this.snapshotQuery,
       })
-      const committed = this.commitCommand(command, pendingEvents, fingerprint)
-      this.readModel = this.snapshotQuery.refreshReadModel(this.readModel, committed.events)
+      if (outcome.kind !== 'committed') return outcome
+      this.readModel = this.snapshotQuery.refreshReadModel(this.readModel, outcome.events)
+      this.publishCommitted(outcome.events, outcome.record, (published) =>
+        onPublished?.(outcome, published),
+      )
 
-      return {
-        ...committed,
-        published: this.publishCommitted(committed.events, committed.record),
-      }
+      return outcome
     } catch (error) {
       this.recordDispatchFailure(command, summary, error, fingerprint)
       throw error
     }
   }
 
+  private validateAndDecideInTransaction(
+    command: OrchestrationCommand,
+    summary: OrchestrationCommandSummary,
+    eventStore: OrchestrationEventStore,
+    receipts: OrchestrationCommandReceipts,
+    snapshots: OrchestrationSnapshotQuery,
+  ) {
+    if (command.type === 'session.history.import' && eventStore.hasPlatformTurn(command.sessionId))
+      throw sessionImportErrors.CONTINUED({ internal: { sessionId: command.sessionId } })
+    this.requireCommandRuntimeOwnership(command)
+    if (command.type === 'session.auto-settle') this.requireAutoSettleCurrent(command, eventStore)
+    if (command.type === 'session.turn.steer')
+      this.providerService?.requireSteeringAvailable(command.sessionId)
+    this.requireSourceProposedPlan(command, snapshots)
+    const restoreReceipt =
+      command.type === 'session.lifecycle.restore' ? receipts.find(command.restoreCommandId) : null
+    const pendingEvents = decideOrchestrationCommand(
+      command,
+      this.commandReadModel(command, snapshots),
+      restoreReceipt,
+      {
+        lookupApprovalState: (sessionId, requestId) =>
+          snapshots.lookupApprovalRequestState(sessionId, requestId),
+      },
+    )
+    recordChatPipelineInfo('chat.pipeline.command.decided', {
+      ...summary,
+      eventCount: pendingEvents.length,
+      eventTypes: pendingEvents.map((event) => event.type),
+    })
+    return pendingEvents
+  }
+
   private commandReadModel(
     command: OrchestrationCommand | ClientOrchestrationCommand,
+    snapshots: OrchestrationSnapshotQuery = this.snapshotQuery,
   ): OrchestrationReadModel {
     if (command.type !== 'session.fork') return this.readModel
     const source = this.readModel.sessions.get(command.sourceSessionId)
     if (!source) return this.readModel
-    const messages = this.snapshotQuery.sessionTranscript(source.id).session.messages
+    const messages = snapshots.sessionTranscript(source.id).session.messages
     const sessions = new Map(this.readModel.sessions)
     sessions.set(source.id, { ...source, messages })
     return { ...this.readModel, sessions }
   }
 
-  // Checked on the dispatch queue, so nothing can land between this read and the decision.
+  // Checked inside the commit transaction, so nothing can land between this read and the decision.
   private requireAutoSettleCurrent(
     command: Extract<OrchestrationCommand, { type: 'session.auto-settle' }>,
+    eventStore: OrchestrationEventStore = this.eventStore,
   ) {
-    const changed = this.eventStore.hasSessionEventAfter(
-      command.sessionId,
-      command.snapshotSequence,
-    )
+    const changed = eventStore.hasSessionEventAfter(command.sessionId, command.snapshotSequence)
     const liveness = this.providerService?.backgroundLiveness(command.sessionId) ?? null
     const session = this.readModel.sessions.get(command.sessionId)
     const worktree = session && this.readModel.worktrees.get(session.worktreeId)
@@ -840,7 +919,10 @@ export class OrchestrationEngine {
     })
   }
 
-  private requireSourceProposedPlan(command: OrchestrationCommand | ClientOrchestrationCommand) {
+  private requireSourceProposedPlan(
+    command: OrchestrationCommand | ClientOrchestrationCommand,
+    snapshots: OrchestrationSnapshotQuery = this.snapshotQuery,
+  ) {
     if (command.type !== 'session.turn.start' || !command.sourceProposedPlan) return
     const target = command.bootstrap?.createSession?.worktreeTarget
     const targetWorktreeId = target?.kind === 'new' ? target.baseWorktreeId : target?.worktreeId
@@ -848,7 +930,7 @@ export class OrchestrationEngine {
       this.readModel,
       command.sourceProposedPlan,
       targetWorktreeId ?? this.readModel.sessions.get(command.sessionId)?.worktreeId,
-      this.snapshotQuery.latestProposedPlan(command.sourceProposedPlan.sessionId),
+      snapshots.latestProposedPlan(command.sourceProposedPlan.sessionId),
     )
   }
 
@@ -902,62 +984,12 @@ export class OrchestrationEngine {
     }
   }
 
-  private publishCommitted(events: OrchestrationEvent[], record?: ProjectedCommitRecord) {
-    if (record) {
-      this.streams.publishRecord(record)
-    } else {
-      this.streams.publish(events)
-    }
-
-    return this.domainEvents.publish(events)
-  }
-
-  private commitCommand(
-    command: OrchestrationCommand,
-    pendingEvents: Parameters<OrchestrationEventStore['append']>[0],
-    fingerprint: string,
+  private publishCommitted(
+    events: OrchestrationEvent[],
+    record?: ProjectedCommitRecord,
+    onPublished?: (result: OrchestrationDomainPublishResult) => void,
   ) {
-    return this.database.transaction((transaction) => {
-      const database = transaction as unknown as OrchestrationDatabase
-      const eventStore = new OrchestrationEventStore(database)
-      const projectionPipeline = new OrchestrationProjectionPipeline(database, eventStore)
-      const receipts = new OrchestrationCommandReceipts(database)
-      const ownership = createAttachmentOwnership(database)
-      const claim = commandUploadClaim(command)
-      for (const attachment of claim?.attachments ?? [])
-        ownership.claim(attachment, claim!.sessionId)
-      const events = eventStore.append(pendingEvents)
-      const commitDelta = createProjectionCommitDelta()
-      projectionPipeline.applyEvents(events, commitDelta)
-      const txSnapshots = new OrchestrationSnapshotQuery(
-        database,
-        this.snapshotQuery.backgroundLiveness,
-        this.snapshotQuery.sleepingUntil,
-      )
-      const record = resolveCommitDelta(
-        database,
-        createShellRowReader(txSnapshots, database),
-        (sessionId) => txSnapshots.readSessionHead(sessionId),
-        commitDelta,
-      )
-      const result =
-        command.type === 'project.create' || command.type === 'project.revive'
-          ? registrationResult(command, this.readModel)
-          : lifecycleResult(command, this.readModel)
-      const receipt = receipts.recordAccepted(
-        command,
-        eventStore.currentSequence(),
-        result,
-        fingerprint,
-      )
-
-      return {
-        events,
-        receipt,
-        record,
-        sequence: events.at(-1)?.sequence ?? eventStore.currentSequence(),
-      }
-    })
+    return this.publications.publish(events, record, onPublished)
   }
 
   // Provider side effects consume the same committed event bus as other reactors.
@@ -1380,11 +1412,10 @@ export class OrchestrationEngine {
       modelSelection: input.modelSelection,
       signal,
       hasReceipt: () => this.usePullRequestReceipt(receipt.operationId, receipt.fingerprint),
-      commit: (command) =>
-        this.schedule(() => {
-          signal?.throwIfAborted()
-          this.dispatchNow(command, undefined, receipt.fingerprint)
-        }),
+      commit: async (command) => {
+        signal?.throwIfAborted()
+        this.dispatchNow(command, undefined, receipt.fingerprint)
+      },
     })
   }
 
@@ -1524,6 +1555,7 @@ export class OrchestrationEngine {
         getReadModel: () => this.readModel,
         responseStreamingMode: options.responseStreamingMode,
         onLiveness: (sessionId) => providerService.markRuntimeSeen(sessionId),
+        sessionWorkers: this.sessionWorkers,
       },
     )
 
@@ -1566,6 +1598,11 @@ export class OrchestrationEngine {
 }
 
 function noop() {}
+
+function clientCommandSessionId(command: ClientOrchestrationCommand): SessionId | null {
+  if ('sessionId' in command) return command.sessionId
+  return null
+}
 
 function previouslyRejectedCommandError(
   receipt: NonNullable<ReturnType<OrchestrationCommandReceipts['find']>>,
