@@ -17,10 +17,7 @@ import {
   resolveIntentEnvironment,
   type AddressIntent,
 } from '@/features/address/utils/intent'
-import {
-  addressForHistoryTraversal,
-  type NavigationHistoryTarget,
-} from '@/features/address/utils/history'
+import type { NavigationHistoryTarget } from '@/features/address/utils/history'
 import {
   buildAddressLocation,
   navigateAddress,
@@ -386,19 +383,13 @@ export function createNavigationCoordinator(router: ApplicationRouter, initial: 
       op.intentEnvironments = entries
       return op.intent
     }
-    const incoming = parseAddressIntent(
+    const historyTarget =
+      op.reason === 'traverse' ? router.history.location.state.platformNavigationTarget : undefined
+    op.intent = parseAddressIntent(
       addressHrefFromBrowser(router.history.location.href),
       addressEnvironments(entries),
+      historyTarget,
     )
-    op.intent =
-      op.reason === 'traverse'
-        ? intentForAddress(
-            addressForHistoryTraversal(
-              incoming.address,
-              router.history.location.state.platformNavigationTarget,
-            ),
-          )
-        : incoming
     op.intentEnvironments = entries
     return op.intent
   }
@@ -541,9 +532,13 @@ export function createNavigationCoordinator(router: ApplicationRouter, initial: 
     if (destination.target) {
       publish(pendingStatus(op.generation, router.history.location.href, destination.target))
     }
-    const intent = intentForAddress(destination.address, { complete: true })
+    const entries = useEnvironmentsStore.getState().entries
+    const intent = resolveIntentEnvironment(
+      intentForAddress(destination.address, { complete: true }),
+      addressEnvironments(entries),
+    )
     op.intent = intent
-    op.intentEnvironments = useEnvironmentsStore.getState().entries
+    op.intentEnvironments = entries
     op.editorOwner = destination.editorOwner
     op.commitEditorState = destination.commitEditorState
     op.beforeApply = destination.beforeApply

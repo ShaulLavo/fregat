@@ -105,7 +105,7 @@ test('paused text edits replace one destination and Back preserves sidebar filte
     testNullableTabContent('repo/a.ts'),
   )
   expect(application.getSnapshot().editor.searchBufferStore.getState().active?.query).toBe('hello')
-  expect(readRouteLogsFilters(defaultLogsFilterState()).search).toBe('hello')
+  expect(readRouteLogsFilters(defaultLogsFilterState()).search).toBe('')
 })
 
 test('successive oversized queries apply even when their wire href is identical', async ({
@@ -218,7 +218,7 @@ test('transient conflict selection survives panel edits and a current addressed 
   expect(editorTabContents(harness.workspace)).toContainEqual(testTabContent(conflict))
 })
 
-test('Back and Forward preserve current tools, rail and panels without adding entries', async ({
+test('Back and Forward preserve transient panels while restoring durable rail from the URL', async ({
   client,
   server,
 }) => {
@@ -243,7 +243,7 @@ test('Back and Forward preserve current tools, rail and panels without adding en
     activeBottomTab: 'problems',
   })
   expect(harness.workspace.getState().chatModePanels.activeToolTab).toBe('logs')
-  expect(readRouteRailView()).toBe('archived')
+  expect(readRouteRailView()).toBe('active')
   await navigation.setSidePanel('git')
   navigation.forward()
   await waitForNavigation(navigation)
@@ -251,6 +251,7 @@ test('Back and Forward preserve current tools, rail and panels without adding en
     testNullableTabContent('repo/b.ts'),
   )
   expect(harness.workspace.getState().workbenchPanels.activeSidebarTab).toBe('git')
+  expect(readRouteRailView()).toBe('archived')
 })
 
 test('Back persists the reached address and immediate copying captures current edits', async ({
@@ -611,4 +612,59 @@ test('unknown destinations expose typed unavailable resolution and monotonic gen
     reason: expect.stringMatching(/\S/),
   })
   expect(unavailable.generation).toBeGreaterThan(settled.generation)
+})
+
+test('Back and Forward keep durable logs filters and rail view in sync with the URL without republishing', async ({
+  client,
+  server,
+}) => {
+  const workspace = await navigationWorkspace(client, server)
+  seedWorkspaceCache({ ...workspace, tabPaths: ['repo/a.ts'] })
+  const { harness, navigation } = await renderAddressHarness({
+    initialEntries: [`${workspace.base}/f/a.ts?log.find=first&rail=archived`],
+  })
+  await waitForNavigation(navigation)
+  expect(readRouteLogsFilters(defaultLogsFilterState()).search).toBe('first')
+  expect(readRouteRailView()).toBe('archived')
+
+  await navigation.openFile({ owner: harness.workspace, path: filesystemPath('repo/b.ts') })
+  await navigation.setRail('active')
+  await navigation.setLogsFilters({ ...defaultLogsFilterState(), search: 'second' })
+  await waitFor(() =>
+    expect(parseAddress(navigation.router.history.location.href).logs?.find).toBe('second'),
+  )
+  expect(readRouteLogsFilters(defaultLogsFilterState()).search).toBe('second')
+  expect(readRouteRailView()).toBe('active')
+
+  const writes = recordHistoryWrites(navigation)
+  try {
+    await pressBack(navigation)
+    expect(writes.pushes).toEqual([])
+    expect(writes.replaces).toEqual([])
+    expect(parseAddress(navigation.router.history.location.href)).toMatchObject({
+      document: 'f/a.ts',
+      logs: { find: 'first' },
+      rail: 'archived',
+    })
+    expect(readRouteLogsFilters(defaultLogsFilterState()).search).toBe('first')
+    expect(readRouteRailView()).toBe('archived')
+    expect(parseAddress(navigation.copyAddress().href)).toMatchObject({
+      logs: { find: 'first' },
+      rail: 'archived',
+    })
+
+    navigation.forward()
+    await waitForNavigation(navigation)
+    expect(writes.pushes).toEqual([])
+    expect(writes.replaces).toEqual([])
+    expect(parseAddress(navigation.router.history.location.href)).toMatchObject({
+      document: 'f/b.ts',
+      logs: { find: 'second' },
+      rail: null,
+    })
+    expect(readRouteLogsFilters(defaultLogsFilterState()).search).toBe('second')
+    expect(readRouteRailView()).toBe('active')
+  } finally {
+    writes.restore()
+  }
 })

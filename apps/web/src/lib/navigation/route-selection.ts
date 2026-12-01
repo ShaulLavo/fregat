@@ -1,13 +1,7 @@
 import type { PhoneScreen } from '@workspace/client-core/address/grammar'
 import type { SessionRailView } from '@workspace/client-core/chat/rail/model'
 import type { LogsFilterState } from '@workspace/client-core/logs/filters'
-import type {
-  EnvironmentId,
-  ProjectId,
-  ScopedSessionRef,
-  SessionId,
-  WorktreeId,
-} from '@workspace/contracts'
+import type { EnvironmentId, ProjectId, SessionId, WorktreeId } from '@workspace/contracts'
 import { useStore } from 'zustand'
 import { createStore } from 'zustand/vanilla'
 import type { ChatSelection } from '@/lib/chat-session/chat-selection'
@@ -206,22 +200,6 @@ export function clearRouteMainChat(): void {
       selection: { kind: 'auto' },
     },
   }))
-}
-
-export function releaseRouteMainSession(
-  ref: ScopedSessionRef,
-  sessionIds: readonly SessionId[],
-): void {
-  const selection = routeSelectionStore.getState().mainChat.selection
-  if (selection.kind !== 'session') return
-  if (selection.environmentId !== ref.environmentId || selection.sessionId !== ref.sessionId) return
-  const index = sessionIds.indexOf(ref.sessionId)
-  const neighbour = index === -1 ? null : (sessionIds[index + 1] ?? sessionIds[index - 1] ?? null)
-  if (!neighbour) {
-    clearRouteMainChat()
-    return
-  }
-  selectRouteMainSession(selection.environmentId, selection.projectId, neighbour, false)
 }
 
 export function registerMainChatPersistence(

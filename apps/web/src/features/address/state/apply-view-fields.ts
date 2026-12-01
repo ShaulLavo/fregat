@@ -44,6 +44,8 @@ export function applyAddressFields({
   if (mode) state.setUiMode(mode)
   setRoutePhoneScreen(address.screen)
   if (address.settings || reason !== 'boot') setRouteSettingsCategory(settingsCategory)
+  if (address.rail || reason !== 'boot') setRouteRailView(address.rail ?? 'active')
+  applyLogs(address, reason)
   if (reason === 'traverse') {
     if (address.mode === 'chat' && address.editor && address.tool === 'editor')
       state.setChatModePanels(showChatModeToolTab(state.chatModePanels, 'editor'))
@@ -53,9 +55,7 @@ export function applyAddressFields({
   }
   applyPanels(address, workspaceStore, reason)
   applyTool(address, workspaceStore, reason)
-  if (address.rail || reason !== 'boot') setRouteRailView(address.rail ?? 'active')
   if (rootPath !== null) applySearch(address, rootPath, searchStore, reason)
-  applyLogs(address, reason)
 }
 
 function applyPanels(address: Address, store: EditorWorkspaceStoreApi, reason: AddressApplyReason) {

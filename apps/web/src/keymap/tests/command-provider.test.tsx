@@ -19,7 +19,10 @@ import { selectSettingsView } from '@/features/settings/state/view-store'
 import { testScopedStorage } from '../../../test/factories/scoped-storage'
 import { useEffect } from 'react'
 import { act, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import type { SettingsMutationRequest, SettingsValues } from '@workspace/contracts'
+import { createTestEnvironmentConnections } from '../../../test/factories/environment-connections'
+import type { EnvironmentConnections } from '@/state/environment-connections'
 
 import { EditorTabActionsProvider } from '@/features/editor/providers/tab-actions-provider'
 import { TestEditorStateProvider as EditorStateProvider } from '../../../test/factories/editor-state-provider'
@@ -552,3 +555,54 @@ test.for([
     }
   },
 )
+
+test('a slow machine picker connection finishing after dismissal does not close a newer dialog', async () => {
+  const pendingConnect = Promise.withResolvers<'connected'>()
+  const baseConnections = createTestEnvironmentConnections({
+    remote: { kind: 'origin', url: 'http://localhost:37902' },
+  })
+  const connections: EnvironmentConnections = {
+    ...baseConnections,
+    connectMachine: () => pendingConnect.promise,
+  }
+  const queryClient = createTestQueryClient()
+  const view = renderWithProviders(
+    <EditorStateProvider>
+      <EditorTabActionsProvider requestCloseTab={rejectCloseTab} requestCloseTabs={rejectCloseTabs}>
+        <CommandProvider>
+          <BusCapture />
+        </CommandProvider>
+      </EditorTabActionsProvider>
+    </EditorStateProvider>,
+    { command: false, queryClient, connections },
+  )
+  try {
+    await waitFor(() => expect(capturedBus).not.toBeNull())
+    act(() => {
+      capturedBus!.dispatch('environment.connect', invocation())
+    })
+    const remoteButton = await screen.findByRole('button', { name: /remote/ })
+    await userEvent.click(remoteButton)
+
+    // Dismiss the machine picker while connectMachine is still pending, then open Clone repository.
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() =>
+      expect(screen.queryByRole('heading', { name: 'Connect machine' })).toBeNull(),
+    )
+    act(() => {
+      capturedBus!.dispatch('workspace.cloneRepository', invocation())
+    })
+    expect(await screen.findByRole('heading', { name: 'Clone repository' })).toBeVisible()
+
+    // Completing the stale machine picker connection must leave Clone repository open.
+    await act(async () => {
+      pendingConnect.resolve('connected')
+      await pendingConnect.promise
+    })
+    expect(screen.getByRole('heading', { name: 'Clone repository' })).toBeVisible()
+  } finally {
+    pendingConnect.resolve('connected')
+    view.unmount()
+    queryClient.clear()
+  }
+})

@@ -14,13 +14,17 @@ import {
 import { workspaceToken } from '@workspace/client-core/address/workspace'
 import { syncChatProjectionShellSnapshot } from '@workspace/client-core/chat/writers'
 import type { ChatProjectionSlice } from '@workspace/client-core/chat/types'
-import type {
-  EnvironmentId,
-  OrchestrationShellSnapshot,
-  OrchestrationWorktreeShell,
-  ProjectId,
-  SessionId,
+import {
+  scopedSessionKey,
+  type EnvironmentId,
+  type OrchestrationShellSnapshot,
+  type OrchestrationWorktreeShell,
+  type ProjectId,
+  type SessionId,
 } from '@workspace/contracts'
+import { diffScopeParam } from '@/features/address/utils/diff-scope'
+import { useSessionDiffScopeStore } from '@/lib/chat-session/state/session-diff-scope-store'
+import { DEFAULT_SESSION_DIFF_SCOPE } from '@/lib/chat-session/utils/session-diff-scope-storage'
 import {
   useChatProjectionStore,
   selectChatProjectionSlice,
@@ -118,6 +122,13 @@ export function createChatNavigation(coordinator: ReturnType<typeof createNaviga
         const next = sameRoot
           ? address
           : await workspaceAddressFor(application, environmentId, workspace, address)
+        const diff = sessionId
+          ? diffScopeParam(
+              useSessionDiffScopeStore.getState().scopeBySessionKey[
+                scopedSessionKey({ environmentId, sessionId })
+              ]?.scope ?? DEFAULT_SESSION_DIFF_SCOPE,
+            )
+          : null
         return {
           address: {
             ...next,
@@ -126,6 +137,7 @@ export function createChatNavigation(coordinator: ReturnType<typeof createNaviga
             mode: 'chat',
             editor: editorDocumentToken(next),
             document: token,
+            diff,
             // A phone screen belongs to the session it was pushed over.
             screen: token === address.document ? next.screen : null,
             rail: newDraft ? null : next.rail,

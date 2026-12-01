@@ -21,7 +21,7 @@ import {
   DOMAIN_MODEL,
   DOMAIN_SESSION,
 } from '../../../../test/factories/session-domain'
-import { pressBack, waitForNavigation } from '../../../../test/address'
+import { pressBack, recordHistoryWrites, waitForNavigation } from '../../../../test/address'
 
 test.for(['workspace', 'chat'] as const)(
   'opening the first project through %s replaces the no-project history entry',
@@ -382,4 +382,114 @@ test('recovering a draft refuses a missing exact worktree without changing the a
   })
   expect(result).toMatchObject({ status: 'unavailable' })
   expect(navigation.currentAddress()).toEqual(before)
+})
+
+test('opening a primary-machine chat publishes one local history entry without rewriting', async () => {
+  const { domain, environmentId, navigation, registration, refresh } =
+    await createChatNavigationFixture()
+  await domain.createSession(registration.worktreeId, DOMAIN_SESSION)
+  await domain.createSession(registration.worktreeId, AMBIGUOUS_SESSION)
+  await refresh()
+  expect(await navigation.openWorkspace({ environmentId, path: 'main' })).toEqual({
+    status: 'applied',
+  })
+
+  const writes = recordHistoryWrites(navigation)
+  try {
+    expect(
+      await navigation.openChat({
+        environmentId,
+        projectId: registration.projectId,
+        sessionId: DOMAIN_SESSION,
+        surface: 'main',
+      }),
+    ).toEqual({ status: 'applied' })
+    expect(writes.pushes).toHaveLength(1)
+    expect(writes.replaces).toEqual([])
+    expect(writes.pushes[0]).not.toContain('/@')
+    expect(writes.pushes[0]).toContain(`/chat/t/${DOMAIN_SESSION}`)
+    expect(navigation.router.history.location.href).toBe(writes.pushes[0])
+
+    writes.pushes.length = 0
+    writes.replaces.length = 0
+    expect(
+      await navigation.openChat({
+        environmentId,
+        projectId: registration.projectId,
+        sessionId: AMBIGUOUS_SESSION,
+        surface: 'main',
+      }),
+    ).toEqual({ status: 'applied' })
+    expect(writes.pushes).toHaveLength(1)
+    expect(writes.replaces).toEqual([])
+    expect(writes.pushes[0]).not.toContain('/@')
+    expect(writes.pushes[0]).toContain(`/chat/t/${AMBIGUOUS_SESSION}`)
+  } finally {
+    writes.restore()
+  }
+})
+
+test('reconcileSessions lands on the successor session, falls back to a draft on the last session, and ignores unrelated removals', async () => {
+  const { domain, environmentId, navigation, registration, refresh } =
+    await createChatNavigationFixture()
+  await domain.createSession(registration.worktreeId, DOMAIN_SESSION)
+  await domain.createSession(registration.worktreeId, AMBIGUOUS_SESSION)
+  await refresh()
+  expect(
+    await navigation.openChat({
+      environmentId,
+      projectId: registration.projectId,
+      sessionId: DOMAIN_SESSION,
+      surface: 'main',
+    }),
+  ).toEqual({ status: 'applied' })
+
+  // Removing a session not on stage leaves the current pick alone.
+  expect(
+    await navigation.reconcileSessions({
+      environmentId,
+      projectId: registration.projectId,
+      removedSessionIds: [AMBIGUOUS_SESSION],
+      successorSessionId: DOMAIN_SESSION,
+    }),
+  ).toEqual({ status: 'superseded' })
+  expect(readRouteMainChat().selection).toMatchObject({
+    kind: 'session',
+    environmentId,
+    projectId: registration.projectId,
+    sessionId: DOMAIN_SESSION,
+  })
+
+  // Removing the active session moves to the provided successor session.
+  expect(
+    await navigation.reconcileSessions({
+      environmentId,
+      projectId: registration.projectId,
+      removedSessionIds: [DOMAIN_SESSION],
+      successorSessionId: AMBIGUOUS_SESSION,
+    }),
+  ).toEqual({ status: 'applied' })
+  expect(readRouteMainChat().selection).toMatchObject({
+    kind: 'session',
+    environmentId,
+    projectId: registration.projectId,
+    sessionId: AMBIGUOUS_SESSION,
+  })
+  expect(navigation.router.history.location.pathname).toContain(`/chat/t/${AMBIGUOUS_SESSION}`)
+
+  // Removing the last session with no successor opens a new draft in the same project.
+  expect(
+    await navigation.reconcileSessions({
+      environmentId,
+      projectId: registration.projectId,
+      removedSessionIds: [AMBIGUOUS_SESSION],
+      successorSessionId: null,
+    }),
+  ).toEqual({ status: 'applied' })
+  expect(readRouteMainChat().selection).toMatchObject({
+    kind: 'draft',
+    environmentId,
+    projectId: registration.projectId,
+  })
+  expect(navigation.router.history.location.pathname).toContain('/chat/t/draft-')
 })
