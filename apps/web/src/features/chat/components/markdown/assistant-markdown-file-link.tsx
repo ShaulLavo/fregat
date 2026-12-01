@@ -27,11 +27,13 @@ export function AssistantMarkdownFileLink({
   const link = use(MarkdownFileLinkContext)
   requireContext(link, 'AssistantMarkdownFileLink must be used within MarkdownFileLinkContext')
   const { openFileReference, prepareFileReference } = link
+  const { column, label: referenceLabel, line, path } = reference
 
-  // useFileIntentLifetime keys cleanup on this reference and captured preparation root.
+  // useFileIntentLifetime keys cleanup on these coordinates and captured preparation root.
   const prepare = useCallback(
-    (trigger: FileOpenIntentTrigger) => prepareFileReference(reference, trigger),
-    [prepareFileReference, reference],
+    (trigger: FileOpenIntentTrigger) =>
+      prepareFileReference({ column, label: referenceLabel, line, path }, trigger),
+    [column, line, path, prepareFileReference, referenceLabel],
   )
   const lifetime = useFileIntentLifetime(prepare)
 

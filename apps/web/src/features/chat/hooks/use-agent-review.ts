@@ -8,7 +8,7 @@ import { chatMutationKeys } from '@/features/chat/utils/mutation-keys'
 import { findingComment, reviewSummary } from '@/features/chat/utils/requests/review-findings'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { errorMessage } from '@/lib/errors/error-message'
-import { fileSnapshotQueryOptions } from '@/lib/files/file-snapshot-query-cache'
+import { ensureFileSnapshotQuery } from '@/lib/files/file-snapshot-query-cache'
 import { addReviewComment } from '@/lib/chat-session/review-draft/state/store'
 import { toastError } from '@/lib/error-feedback/toast-error'
 
@@ -42,9 +42,7 @@ export function useAgentReview(environmentId: EnvironmentId, rootPath: string) {
 /** The cited lines as the file reads now, which is what the comment later checks against. */
 async function citedLines(queryClient: QueryClient, finding: AgentReviewFinding) {
   const path = filesystemPath(finding.path)
-  const file = await queryClient
-    .query({ ...fileSnapshotQueryOptions(path), staleTime: 0 })
-    .catch(() => null)
+  const file = await ensureFileSnapshotQuery(queryClient, path, { staleTime: 0 }).catch(() => null)
   if (!file) return null
   const lines = materializeFileSnapshotText(file)
     .split(/\r?\n/)

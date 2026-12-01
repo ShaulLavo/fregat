@@ -1,14 +1,9 @@
 import {
-  documentAnalysisAllowed as workbenchDocumentAnalysisAllowed,
   documentFeatureTier as workbenchDocumentFeatureTier,
   MI_CODE_UNITS,
 } from '@shaulavo/workbench/editor'
 
 export { MI_CODE_UNITS }
-
-export function documentAnalysisAllowed(length: number, limitMiCodeUnits: number): boolean {
-  return workbenchDocumentAnalysisAllowed(length, limitMiCodeUnits * MI_CODE_UNITS)
-}
 
 export function documentFeatureTier(
   length: number,

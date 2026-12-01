@@ -269,7 +269,7 @@ stays safe to read, share and export.
 | Setting            | Default | Scope       | What it does                                                                                                                                                                                                  |
 | ------------------ | ------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `prefetch.enabled` | `true`  | application | Start loading what a click will open while the pointer moves toward it or the keyboard selects it, so it shows at once. Folder listings follow this switch; files and diffs each have their own switch below. |
-| `prefetch.files`   | `true`  | application | Read a file and colour its syntax while the pointer heads for its tree row, tab or definition link. Applies while `prefetch.enabled` is on.                                                                   |
+| `prefetch.files`   | `true`  | application | Read a file snapshot ahead of a click while the pointer heads for its tree row, tab, definition link or chat file link. Applies while `prefetch.enabled` is on.                                               |
 | `prefetch.diffs`   | `true`  | application | Load changes, commit files and checkpoint diffs when their rows are hovered or active. Applies while `prefetch.enabled` is on.                                                                                |
 
 ## Providers

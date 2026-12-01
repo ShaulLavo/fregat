@@ -30,7 +30,6 @@ import type { EditorRenderDocument } from '@/lib/editor-documents/render-documen
 import { DiffView } from '@/features/git/components/diff-view'
 import { useEditorSurfaceActions } from '@/features/workbench/hooks/use-editor-surface-actions'
 import { useEditorVisibleSnapshot } from '@/features/workbench/hooks/use-editor-visible-snapshot'
-import { useFileOpenIntent } from '@/lib/file-open-intent/providers/context'
 import { notePressPaint } from '@/lib/intent-prefetch/state/press-paint'
 import type { FileSnapshot } from '@/lib/files/file-snapshot'
 import type { LoadState } from '@/lib/requests/load-state'
@@ -73,7 +72,6 @@ export function FileEditorBody({
   const [pagedKey, setPagedKey] = useState<string | null>(null)
   const { storage } = useEditorRuntime()
   const actions = useEditorSurfaceActions()
-  const { service: fileOpenIntent } = useFileOpenIntent()
   const comparison = target.kind === 'git-diff' ? target.source : null
   const comparePath = target.kind === 'compare-saved' ? target.file.path : null
   const historyPath = target.kind === 'history' ? target.file.path : null
@@ -132,7 +130,6 @@ export function FileEditorBody({
 
   function recordInitialPaint(event: EditorInitialPaintEvent) {
     if (!resource) return
-    fileOpenIntent.recordInitialPaint(resource.path, event)
     if (event.phase === 'text') notePressPaint('files', resource.path, 'text')
     else notePressPaint('files', resource.path, 'colour', { highlight: event.status })
   }

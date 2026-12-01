@@ -27,10 +27,7 @@ import {
   useEditorDocumentStoreApi,
   type EditorDocumentStoreApi,
 } from '@/features/editor/state/document/document-state'
-import {
-  awaitEditorSyntaxWorkerIdleFences,
-  disposeEditorSyntaxHighlighting,
-} from '@/features/editor/state/language/syntax-highlighting'
+import { disposeEditorSyntaxHighlighting } from '@/features/editor/state/language/syntax-highlighting'
 import {
   useEditorWorkspaceState,
   useEditorWorkspaceStoreApi,
@@ -123,17 +120,27 @@ test(
         name: 'file-tree:src/editor-tab-a.ts',
       })
 
-    performance.clearMarks('editor.file_open.file_read')
     performance.clearMarks('editor.worker.request')
+    performance.clearResourceTimings()
     holdWallClock()
     await triggerForesightElement(row)
     await expect
-      .poll(() => performance.getEntriesByName('editor.file_open.file_read').length)
+      .poll(
+        () =>
+          performance
+            .getEntriesByType('resource')
+            .filter(
+              (entry) =>
+                new URL(entry.name).pathname === '/fs/read' &&
+                new URL(entry.name).searchParams.get('path') === PREPARED_FILE_PATH,
+            ).length,
+      )
       .toBe(1)
-    await expect
-      .poll(preparationRequestTypes, { timeout: 20_000 })
-      .toEqual(expect.arrayContaining(['highlightOpen', 'parse', 'queryRange']))
-    await awaitEditorSyntaxWorkerIdleFences()
+    expect(
+      requiredTreeDocumentStore()
+        .getState()
+        .hasLiveEditorDocument(fileDocumentKey(filesystemPath(PREPARED_FILE_PATH))),
+    ).toBe(false)
 
     const activationPublication = observePreparedSelectionPublication(PREPARED_FILE_PATH)
     const workspaceBeforeActivation = requiredTreeWorkspaceStore().getState()
@@ -149,7 +156,7 @@ test(
     expect(firstFrame.rowCount).toBeGreaterThan(0)
     expect(activationPublication.read()).toMatchObject({
       documentId: fileDocumentKey(filesystemPath(PREPARED_FILE_PATH)),
-      prepared: true,
+      installed: true,
       selectedPath: PREPARED_FILE_PATH,
     })
     activationPublication.stop()
@@ -643,13 +650,6 @@ async function activateTreeRowAndCaptureFirstFrame(row: HTMLElement) {
   return firstFrame
 }
 
-function preparationRequestTypes(): string[] {
-  return performance
-    .getEntriesByName('editor.worker.request', 'mark')
-    .map((entry) => (entry as PerformanceMark).detail?.type)
-    .filter((type): type is string => typeof type === 'string')
-}
-
 function observePreparedSelectionPublication(path: string) {
   const documentStore = requiredTreeDocumentStore()
   const workspaceStore = requiredTreeWorkspaceStore()
@@ -666,7 +666,7 @@ function observePreparedSelectionPublication(path: string) {
       const view = documentStore.getState().viewsByTabId[tab.id]
       publication = {
         documentId: view?.documentKey ?? null,
-        prepared: view?.prepared !== null && view?.prepared !== undefined,
+        installed: view !== undefined,
         selectedPath,
         tabId: tab.id,
       }
@@ -810,7 +810,7 @@ type TreeActivationFirstFrame = {
 
 type PreparedSelectionPublication = {
   readonly documentId: string | null
-  readonly prepared: boolean
+  readonly installed: boolean
   readonly selectedPath: string
   readonly tabId: string
 }

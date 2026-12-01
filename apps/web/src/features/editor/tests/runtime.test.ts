@@ -1,4 +1,3 @@
-import { preparedLeaseFor } from '../../../../test/factories/prepared-document'
 import { registerTestWorkspaceAddress } from '../../../../test/factories/workspace-address'
 import { materializeFileSnapshotText, type FileSnapshot } from '@/lib/files/file-snapshot'
 import { filesystemPath, settingsJsonDocument, tabId } from '@/lib/documents/utils/identity'
@@ -7,7 +6,6 @@ import type { StandaloneDocumentRef } from '@/lib/documents/utils/types'
 import { testDocumentKey } from '../../../../test/factories/document-targets'
 import { testScopedStorage } from '../../../../test/factories/scoped-storage'
 import { createEditorBufferSession } from '@singapore-editor/core/document'
-import { createEditorPreparedDocument } from '@singapore-editor/core/editor'
 import { QueryClient } from '@tanstack/react-query'
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -208,7 +206,7 @@ test('document removal disposes its analysis and preserves externally held text 
   }
 })
 
-test('final disposal releases shared prepared interests before analysis and preserves held buffers', async ({
+test('final disposal clears views and analyses while preserving externally held buffers', async ({
   server,
   client,
 }) => {
@@ -226,29 +224,8 @@ test('final disposal releases shared prepared interests before analysis and pres
 
   try {
     const document = runtime.documentStore.getState().ensureLiveEditorDocument(file)
-    const prepared = createEditorPreparedDocument({
-      analysis: document.analysis,
-      buffer: document.buffer,
-      documentId: document.key,
-      configuredTabSize: 4,
-      documentConfigurationTag: [],
-      languageId: 'typescript',
-      tabSizePolicy: 'fixed',
-    })
-    let holders = 2
-    const lease = () => ({
-      ...preparedLeaseFor(document, path, prepared),
-      release: () => {
-        holders -= 1
-        if (holders === 0) prepared.dispose()
-      },
-    })
-    runtime.documentStore
-      .getState()
-      .ensureEditorViewForDocument(tabId('first'), document.key, lease())
-    runtime.documentStore
-      .getState()
-      .ensureEditorViewForDocument(tabId('second'), document.key, lease())
+    runtime.documentStore.getState().ensureEditorViewForDocument(tabId('first'), document.key)
+    runtime.documentStore.getState().ensureEditorViewForDocument(tabId('second'), document.key)
     createEditorBufferSession(document.buffer).applyText(' edited')
     const settings = runtime.documentStore
       .getState()
@@ -256,23 +233,17 @@ test('final disposal releases shared prepared interests before analysis and pres
         content: '{}',
         revision: 'settings-v1',
       })
-    const releasePrepared = vi.spyOn(prepared, 'dispose')
     const releaseAnalysis = vi.spyOn(document.analysis, 'dispose')
     const releaseSettings = vi.spyOn(settings.analysis, 'dispose')
     runtime.resume()
     runtime.suspend()
-    expect(releasePrepared).not.toHaveBeenCalled()
     expect(releaseAnalysis).not.toHaveBeenCalled()
 
     runtime.dispose()
     runtime.dispose()
 
-    expect(releasePrepared).toHaveBeenCalledOnce()
     expect(releaseAnalysis).toHaveBeenCalledOnce()
     expect(releaseSettings).toHaveBeenCalledOnce()
-    expect(releasePrepared.mock.invocationCallOrder[0]).toBeLessThan(
-      releaseAnalysis.mock.invocationCallOrder[0]!,
-    )
     expect(runtime.documentStore.getState().liveDocumentsByKey).toEqual({})
     expect(runtime.documentStore.getState().viewsByTabId).toEqual({})
     expect(runtime.documentStore.getState().dirtyDocumentKeys.size).toBe(0)

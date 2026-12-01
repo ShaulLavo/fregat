@@ -11,7 +11,11 @@ import type {
   LiveEditorDocument,
   EditorDocumentStoreApi,
 } from '@/features/editor/state/document/document-state'
-import { setFileSnapshotQueryData } from '@/lib/files/file-snapshot-query-cache'
+import {
+  evictFileSnapshotPath,
+  invalidateFileSnapshotPath,
+  setFileSnapshotQueryData,
+} from '@/lib/files/file-snapshot-query-cache'
 import {
   projectWorkspaceEditTree,
   type WorkspaceEditTreeRename,
@@ -225,10 +229,7 @@ export class FileSyncService {
 
   invalidateWorkspacePaths(rootPath: FilesystemPath, paths: readonly FilesystemPath[]): void {
     for (const path of new Set(paths)) {
-      void this.queryClient.invalidateQueries({
-        exact: true,
-        queryKey: fileSystemKeys.fileSnapshot(path),
-      })
+      invalidateFileSnapshotPath(this.queryClient, path)
     }
     void this.queryClient.invalidateQueries({ queryKey: fileSystemKeys.tree(rootPath) })
     void this.queryClient.invalidateQueries({ queryKey: gitKeys.all })
@@ -252,7 +253,7 @@ export class FileSyncService {
       const file = await this.ports.readFileContent(path, signal)
       setFileSnapshotQueryData(this.queryClient, file)
     } catch {
-      this.queryClient.removeQueries({ exact: true, queryKey: fileSystemKeys.fileSnapshot(path) })
+      evictFileSnapshotPath(this.queryClient, path)
     }
   }
 

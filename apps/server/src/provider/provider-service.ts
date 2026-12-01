@@ -50,7 +50,7 @@ import {
 } from './provider-session-directory'
 import { ProviderSessionReaper } from './provider-session-reaper'
 import { runtimeEventId } from './adapters/utils/runtime-ids'
-import { SerialWorker } from '../utils/serial-worker'
+import { KeyedSerialWorker } from '../utils/serial-worker'
 import {
   providerBindingSummary,
   providerRuntimeEventSummary,
@@ -84,6 +84,7 @@ export type ProviderServiceOptions = {
   /** Overridden in tests that need the deadline to be reachable within one. */
   idleSessionDeadlineMs?: number
   sessionDirectory?: ProviderSessionDirectory
+  sessionWorkers?: KeyedSerialWorker<SessionId>
 }
 
 export type ProviderEnsureRuntimeInput = {
@@ -154,10 +155,8 @@ export class ProviderService {
   private readonly goals = new SessionGoalRegistry()
   private reaperTimer: ReturnType<typeof setInterval> | null = null
   private readonly reaper: ProviderSessionReaper
+  readonly sessionWorkers: KeyedSerialWorker<SessionId>
   private readonly runtimeEventListeners = new Set<ProviderRuntimeEventListener>()
-  private readonly runtimeEvents = new SerialWorker<ProviderRuntimeEventTask>((task) =>
-    this.handleRuntimeEvent(task),
-  )
   private readonly sessionDirectory: ProviderSessionDirectory
   /** Ended text-generation sessions whose late events are dropped, by what they were for. */
   private readonly suppressedTextGenerationSessions = new Map<SessionId, ProviderUsagePurpose>()
@@ -174,6 +173,7 @@ export class ProviderService {
     }
   >()
   private started = false
+  private runtimeIngressClosed = false
   private shuttingDown = false
   private unsubscribeRegistry: (() => void) | null = null
 
@@ -182,6 +182,7 @@ export class ProviderService {
       options.adapterRegistry ??
       createDefaultProviderAdapterRegistry([], { services: { cwd: process.cwd() } })
     this.sessionDirectory = options.sessionDirectory ?? new ProviderSessionDirectory()
+    this.sessionWorkers = options.sessionWorkers ?? new KeyedSerialWorker<SessionId>()
     this.mcp = options.mcp ?? null
     this.reaper = new ProviderSessionReaper({
       deadlineMs: options.idleSessionDeadlineMs,
@@ -268,14 +269,16 @@ export class ProviderService {
       sessionId: input.sessionId,
       type: 'runtime.warning',
     }
-    void this.runtimeEvents
-      .enqueue({ adapter, event, providerInstanceId: input.providerInstanceId })
-      .catch((error) =>
-        recordChatPipelineWarning('chat.pipeline.provider_service.runtime_stream.failed', {
-          error,
-          providerInstanceId: input.providerInstanceId,
-        }),
-      )
+    void this.enqueueRuntimeEvent({
+      adapter,
+      event,
+      providerInstanceId: input.providerInstanceId,
+    }).catch((error) =>
+      recordChatPipelineWarning('chat.pipeline.provider_service.runtime_stream.failed', {
+        error,
+        providerInstanceId: input.providerInstanceId,
+      }),
+    )
   }
 
   sessionGoal(sessionId: SessionId): ProviderSessionGoalState {
@@ -288,7 +291,7 @@ export class ProviderService {
   async controlGoal(input: { action: ProviderGoalAction; sessionId: SessionId }) {
     const adapter = this.requireSessionControl(input.sessionId, 'controlGoal')
     await adapter.controlGoal?.(input)
-    await this.drainRuntimeEvents()
+    await this.drainRuntimeEvents(input.sessionId)
     return this.sessionGoal(input.sessionId)
   }
 
@@ -310,6 +313,17 @@ export class ProviderService {
     this.sessionDirectory.markSeen(sessionId)
   }
 
+  /** Stops admitting new adapter runtime events; already-queued events still drain to listeners. */
+  closeRuntimeIngress() {
+    if (this.runtimeIngressClosed) return
+    this.runtimeIngressClosed = true
+    this.unsubscribeRegistry?.()
+    this.unsubscribeRegistry = null
+    for (const subscription of this.adapterSubscriptions.values()) {
+      subscription.unsubscribe()
+    }
+  }
+
   /**
    * Releases the whole provider runtime: stops consuming adapter streams and
    * disposes every live instance, which is what kills the CLI children. Without
@@ -318,15 +332,22 @@ export class ProviderService {
   async shutdown() {
     this.shuttingDown = true
     this.started = false
-    this.stopBackgroundLoops()
+    this.closeRuntimeIngress()
+    if (this.reaperTimer) {
+      clearInterval(this.reaperTimer)
+      this.reaperTimer = null
+    }
     await this.reaper.waitForIdle()
     this.runtimeEventListeners.clear()
+    this.adapterSubscriptions.clear()
     const pendingLaunches = await Promise.allSettled(
       [...this.pendingLaunches.values()].map((launch) =>
         boundedProviderOperation(launch.adapter, launch.completion),
       ),
     )
     await this.adapterRegistry.dispose()
+    this.sessionWorkers.close()
+    await this.sessionWorkers.drain()
     recordChatPipelineInfo('chat.pipeline.provider_service.shutdown.complete', {
       pendingLaunchCount: pendingLaunches.length,
       timedOutLaunchCount: pendingLaunches.filter((result) => result.status === 'rejected').length,
@@ -588,7 +609,7 @@ export class ProviderService {
         runtimeEpoch: ids.runtimeEpoch,
         turnId: ids.turnId,
       })
-      await this.drainRuntimeEvents()
+      await this.drainRuntimeEvents(ids.sessionId)
       throwIfTextGenerationAborted(input.signal)
       const result = textGenerationResult(task)
       recordChatPipelineInfo('chat.pipeline.provider_service.text_generation.complete', {
@@ -625,7 +646,7 @@ export class ProviderService {
           )
         })
       }
-      await this.drainRuntimeEvents()
+      await this.drainRuntimeEvents(ids.sessionId)
       this.suppressCompletedTextGeneration(ids.sessionId, input.purpose)
       this.textGenerationTasks.delete(ids.sessionId)
       adapterLease.release()
@@ -910,12 +931,12 @@ export class ProviderService {
   }
 
   /** Every adapter event that has been published has been handed to the listeners. */
-  drainRuntimeEvents() {
-    return this.runtimeEvents.drain()
+  drainRuntimeEvents(sessionId?: SessionId) {
+    return this.sessionWorkers.drain(sessionId)
   }
 
-  runtimeEventsIdle() {
-    return this.runtimeEvents.isIdle()
+  runtimeEventsIdle(sessionId?: SessionId) {
+    return this.sessionWorkers.isIdle(sessionId)
   }
 
   requireSdkOwnership(sessionId: SessionId) {
@@ -997,7 +1018,7 @@ export class ProviderService {
         internal: { routed: Boolean(routed), sessionId: input.sessionId },
       })
     await stop.call(adapter, input)
-    await this.drainRuntimeEvents()
+    await this.drainRuntimeEvents(input.sessionId)
     const tasks = this.taskRosters.get(input.sessionId) ?? []
     this.taskRosters.set(
       input.sessionId,
@@ -1178,7 +1199,7 @@ export class ProviderService {
     // Queued, not awaited: a stop can run inside the engine queue this exit's projection needs.
     const { providerInstanceId, sessionId } = binding
     const event = instanceMissingExit(binding)
-    void this.runtimeEvents.enqueue({ adapter: null, event, providerInstanceId }).catch((error) => {
+    void this.enqueueRuntimeEvent({ adapter: null, event, providerInstanceId }).catch((error) => {
       recordChatPipelineWarning('chat.pipeline.provider_service.runtime_stream.failed', {
         error,
         providerInstanceId,
@@ -1372,6 +1393,7 @@ export class ProviderService {
    * the live set — so an id alone cannot tell a live stream from one pointed at a disposed adapter.
    */
   private startAdapterEventStream(providerInstanceId: ProviderInstanceId) {
+    if (this.runtimeIngressClosed) return
     const adapter = this.adapterRegistry.adapter(providerInstanceId)
     if (!adapter) return
 
@@ -1382,10 +1404,11 @@ export class ProviderService {
     this.adapterSubscriptions.set(providerInstanceId, {
       adapter,
       unsubscribe: adapter.subscribeEvents((event) => {
+        if (this.runtimeIngressClosed) return
         // Revoke synchronously, including startup failures and exits queued behind a turn.
         if (event.type === 'runtime.exited')
           this.mcp?.grants.revoke(event.sessionId, event.runtimeEpoch)
-        void this.runtimeEvents.enqueue({ adapter, event, providerInstanceId }).catch((error) => {
+        void this.enqueueRuntimeEvent({ adapter, event, providerInstanceId }).catch((error) => {
           recordChatPipelineWarning('chat.pipeline.provider_service.runtime_stream.failed', {
             adapterKey: adapter.adapterKey,
             error,
@@ -1394,6 +1417,11 @@ export class ProviderService {
         })
       }),
     })
+  }
+
+  private enqueueRuntimeEvent(task: ProviderRuntimeEventTask) {
+    if (this.runtimeIngressClosed || this.sessionWorkers.isClosed()) return Promise.resolve()
+    return this.sessionWorkers.enqueue(task.event.sessionId, () => this.handleRuntimeEvent(task))
   }
 
   /**

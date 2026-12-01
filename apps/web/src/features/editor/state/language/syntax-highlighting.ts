@@ -87,7 +87,3 @@ export function disposeEditorSyntaxHighlighting(): Promise<void> {
 export function awaitEditorSyntaxWorkerIdleFences(): Promise<void> {
   return highlightingService().awaitIdle()
 }
-
-export function awaitEditorSyntaxRuntimeSessionIdle(runtimeSessionId: string): Promise<void> {
-  return highlightingService().awaitRuntimeSessionIdle(runtimeSessionId)
-}

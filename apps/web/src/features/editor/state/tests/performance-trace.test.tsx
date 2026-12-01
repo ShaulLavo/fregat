@@ -2,29 +2,13 @@ import { performanceRecordingMutationOptions } from '@/features/editor/utils/per
 import { editorQueryKeys } from '@/features/editor/utils/query-keys'
 import { createResourceQueryClient } from '@/lib/requests/resources/state/query-client'
 import { runMutation } from '@/lib/requests/mutations/run'
-import {
-  editorPerformanceRecordingRequested,
-  registerEditorOpenBenchmarkControl,
-  type EditorOpenSampleResetResult,
-} from '@/features/editor/state/performance-trace'
+import { editorPerformanceRecordingRequested } from '@/features/editor/state/performance-trace'
 import { afterEach, vi } from 'vitest'
 
 import { installEditorPerformanceTraceFromUrl } from '@/features/editor/state/performance-recording'
 import { expect, test } from '../../../../../test/fixtures'
 
 type TraceHandle = {
-  beginEditorOpenSample(request: { readonly path: string; readonly rootPath: string }): {
-    readonly sampleId: string
-  }
-  primeEditorOpenQuery(request: {
-    readonly path: string
-    readonly rootPath: string
-  }): Promise<{ readonly ready: true }>
-  resetEditorOpenSample(request: {
-    readonly path: string
-    readonly rootPath: string
-    readonly sampleId: string
-  }): Promise<EditorOpenSampleResetResult>
   report(): {
     readonly topDiagnostics: readonly {
       readonly name: string
@@ -114,42 +98,6 @@ test('keeps complete diagnostic counts after raw eviction and honors reset and s
   expect(handle?.report().topDiagnostics.map((summary) => [summary.name, summary.count])).toEqual([
     ['next-scenario', 1],
   ])
-})
-
-test('trace-only bridge forwards opaque sample controls and unregisters ownership', async () => {
-  const begin = vi.fn()
-  const prime = vi.fn(async () => ({ ready: true as const }))
-  const resetResult: EditorOpenSampleResetResult = {
-    evictions: 0,
-    nonTargetIntents: 0,
-    preparedJoins: 1,
-    promotedBytes: 20,
-    highlighterRuntimeSessionIds: ['shiki:1'],
-    quiescent: true,
-    structuralRuntimeSessionIds: ['tree:1'],
-    targetIntents: 1,
-    joinedHighlighterRuntimeSessionIds: ['shiki:1'],
-    joinedStructuralRuntimeSessionIds: ['tree:1'],
-    wastedIntents: 0,
-  }
-  const reset = vi.fn(async () => resetResult)
-  const unregister = registerEditorOpenBenchmarkControl({ begin, prime, reset })
-  installTraceFromUrl()
-  const handle = traceHandle()
-  const target = { path: '/repo/a.ts', rootPath: '/repo' }
-
-  const sample = handle?.beginEditorOpenSample(target)
-  expect(sample?.sampleId).toEqual(expect.any(String))
-  expect(begin).toHaveBeenCalledWith({ ...target, sampleId: sample?.sampleId })
-  await expect(handle?.primeEditorOpenQuery(target)).resolves.toEqual({ ready: true })
-  await expect(
-    handle?.resetEditorOpenSample({ ...target, sampleId: sample?.sampleId ?? '' }),
-  ).resolves.toEqual(resetResult)
-
-  unregister()
-  expect(() => handle?.beginEditorOpenSample(target)).toThrow(
-    'Editor-open benchmark control is unavailable',
-  )
 })
 
 /** The trace rides on client logging, which is off under test by default. */

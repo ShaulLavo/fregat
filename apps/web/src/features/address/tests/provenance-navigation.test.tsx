@@ -22,6 +22,8 @@ import { useOpenReviewSource } from '@/features/chat/hooks/timeline/use-open-rev
 import type { SentReviewComment } from '@workspace/client-core/chat/review-comments'
 import { TEST_SESSION_ID } from '../../../../test/factories/chat'
 import { activeServerOrigin } from '@/lib/environments/client'
+import { registerEnvironmentQueryClient } from '@/lib/environments/state/query-clients'
+import { createObservedInProcessClient } from '../../../../test/client'
 import { renderWithProviders } from '../../../../test/render'
 import { TestEditorStateProvider } from '../../../../test/factories/editor-state-provider'
 
@@ -174,6 +176,77 @@ test('the deleted review quote opener retains its fixed pair after the worktree 
         expect(file.old.kind === 'blob' && file.old.text).toBe('quoted line\n')
     }
   } finally {
+    rendered.unmount()
+    transport.close()
+  }
+})
+
+test('releasing a hover read while opening a live review quote still opens the source', async ({
+  server,
+  client,
+}) => {
+  const repo = await historyRepository(server.root)
+  await repo.write('a.ts', 'quoted line\n')
+  repo.commit('Initial')
+  const rootPath = filesystemPath('history-repo')
+  const filePath = filesystemPath('history-repo/a.ts')
+  const workspaceAddress = await registerTestWorkspaceAddress(client, rootPath)
+  seedWorkspaceCache({ rootPath, workspaceAddress })
+  const { application, navigation } = await renderAddressHarness({
+    initialEntries: [`/~${workspaceToken(workspaceAddress)}/workbench`],
+  })
+  await waitForNavigation(navigation)
+
+  const readStarted = Promise.withResolvers<void>()
+  const readGate = Promise.withResolvers<void>()
+  let reads = 0
+  const observedClient = createObservedInProcessClient(server, async (request) => {
+    if (new URL(request.url).pathname !== '/fs/read') return
+    reads += 1
+    readStarted.resolve()
+    await readGate.promise
+  })
+  const snapshot = application.getSnapshot()
+  registerEnvironmentQueryClient(snapshot.queryClient, activeServerOrigin(), observedClient)
+
+  const transport = createChatSessionRuntime(activeServerOrigin())
+  const comment: SentReviewComment = {
+    author: 'user',
+    body: 'Review the live line',
+    quote: '```diff\n@@ -0,0 +1 @@\n+quoted line\n```',
+    anchor: {
+      kind: 'diff',
+      path: filePath,
+      oldRange: null,
+      newRange: { start: 1, end: 1 },
+    },
+  }
+  const rendered = renderWithProviders(
+    <TestEditorStateProvider>
+      <ChatTransportContext value={transport}>
+        <ReviewSource comment={comment} />
+      </ChatTransportContext>
+    </TestEditorStateProvider>,
+    { application, navigation, queryClient: snapshot.queryClient },
+  )
+  try {
+    const hoverInterest = snapshot.editor.fileOpenIntentOwner.service.prepare({
+      knownSize: 12,
+      path: filePath,
+      rootPath,
+      source: 'chat-link',
+      trigger: 'hover',
+    })
+    await readStarted.promise
+
+    await act(async () => rendered.getByRole('button', { name: 'Open quoted source' }).click())
+    hoverInterest.release()
+    readGate.resolve()
+
+    await rendered.findByRole('button', { name: 'opened' })
+    expect(reads).toBe(1)
+  } finally {
+    readGate.resolve()
     rendered.unmount()
     transport.close()
   }

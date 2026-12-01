@@ -1,6 +1,8 @@
 import { isPdfFile } from '@/lib/content/pdf-format'
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
 import { clientErrorMessage } from '@/lib/errors/client-error-taxonomy'
+import { isStaleFileSnapshotReadError } from '@/lib/errors/structured-errors'
+import { retryUnlessClientError } from '@/lib/environments/utils/query-retry'
 import { statPath } from '@/lib/files/file-server'
 import type { FileSnapshot } from '@/lib/files/file-snapshot'
 import type { StatResult } from '@/lib/files/file-system-types'
@@ -19,6 +21,12 @@ export function useSelectedFile(filePath: FilesystemPath | null) {
     ...fileSnapshotQueryOptions(filePath ?? filesystemPath('')),
     enabled: Boolean(filePath) && !isPdfFile(filePath ?? ''),
     placeholderData: (previousFile) => previousFile,
+    retry: (failureCount, error) =>
+      isStaleFileSnapshotReadError(error)
+        ? failureCount < 2
+        : retryUnlessClientError(failureCount, error),
+    retryDelay: (attemptIndex, error) =>
+      isStaleFileSnapshotReadError(error) ? 0 : Math.min(1000 * 2 ** attemptIndex, 30_000),
   })
   const { data, error, isError, isPending } = query
   const metadataQuery = useQuery<StatResult>({

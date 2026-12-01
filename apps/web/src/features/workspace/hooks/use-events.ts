@@ -37,8 +37,12 @@ import { useEditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-sto
 import { toClientError } from '@/lib/errors/client-error-taxonomy'
 import { reportError } from '@/lib/error-feedback/client-error-feedback'
 import {
-  fileSnapshotQueryOptions,
+  cancelFileSnapshotPath,
+  ensureFileSnapshotQuery,
+  evictFileSnapshotPath,
+  invalidateFileSnapshotPath,
   moveFileSnapshotQueryData,
+  refetchFileSnapshotPath,
   setFileSnapshotQueryData,
 } from '@/lib/files/file-snapshot-query-cache'
 import { fetchFile, fetchTree } from '@/lib/files/file-server'
@@ -50,7 +54,12 @@ import {
   createDirectoryChurn,
   type DirectoryChurn,
 } from '@/features/workspace/utils/directory-churn'
-import { fileSystemKeys, gitKeys } from '@/lib/requests/query-keys'
+import {
+  fileSystemKeys,
+  gitKeys,
+  isFileMetadataQueryKey,
+  isFileSnapshotQueryKey,
+} from '@/lib/requests/query-keys'
 import { invalidateCheckout } from '@/lib/comparisons/invalidate-checkout'
 import { Throttler } from '@tanstack/react-pacer/throttler'
 import { toTreePath } from '@/lib/documents/utils/path-formatters'
@@ -371,6 +380,13 @@ export async function applyWorkspaceEvents({
   await settleBatchInFlightWrites(events, settleInFlightWrite)
   if (context.signal.aborted) return
   const conflictSources = captureWorkspaceConflictSources(context, openFilePaths)
+  reconcileFileSnapshotsForWorkspaceEvents(
+    context.queryClient,
+    events,
+    openFilePaths,
+    context.getLiveEditorDocument,
+    isOwnWorkspaceEditEvent,
+  )
   for (const path of openFilePaths) {
     if (!isPdfFile(path)) continue
     const affected = events.some(
@@ -415,6 +431,201 @@ function settleBatchInFlightWrites(
 
 function invalidateGitState(queryClient: ReturnType<typeof useQueryClient>) {
   void queryClient.invalidateQueries({ queryKey: gitKeys.all })
+}
+
+function reconcileFileSnapshotsForWorkspaceEvents(
+  queryClient: ReturnType<typeof useQueryClient>,
+  events: readonly FilesystemEvent[],
+  openFilePaths: readonly string[],
+  getLiveEditorDocument: (key: DocumentKey) => LiveEditorDocument | null,
+  isOwnWorkspaceEditEvent: (event: WorkspaceWriteEventCandidate) => boolean,
+) {
+  const openSet = new Set(openFilePaths)
+  const snapshotPaths = cachedFileSnapshotPaths(queryClient)
+  const metadataPaths = cachedFileMetadataPaths(queryClient)
+  if (snapshotPaths.length === 0 && metadataPaths.length === 0) return
+
+  for (const event of events) {
+    if (isOwnWorkspaceEditEvent(event)) continue
+    reconcileCachesForEvent(
+      queryClient,
+      event,
+      openSet,
+      getLiveEditorDocument,
+      snapshotPaths,
+      metadataPaths,
+    )
+  }
+}
+
+function reconcileCachesForEvent(
+  queryClient: ReturnType<typeof useQueryClient>,
+  event: FilesystemEvent,
+  openSet: ReadonlySet<string>,
+  getLiveEditorDocument: (key: DocumentKey) => LiveEditorDocument | null,
+  snapshotPaths: readonly FilesystemPath[],
+  metadataPaths: readonly FilesystemPath[],
+) {
+  if (event.type === 'deleted') {
+    reconcileAffectedSnapshotPaths(
+      queryClient,
+      event.path,
+      openSet,
+      getLiveEditorDocument,
+      snapshotPaths,
+      'evict',
+    )
+    reconcileAffectedMetadataPaths(queryClient, event.path, openSet, metadataPaths, 'evict')
+    return
+  }
+  if (event.type === 'renamed') {
+    reconcileAffectedSnapshotPaths(
+      queryClient,
+      event.oldPath,
+      openSet,
+      getLiveEditorDocument,
+      snapshotPaths,
+      'evict',
+    )
+    reconcileAffectedSnapshotPaths(
+      queryClient,
+      event.path,
+      openSet,
+      getLiveEditorDocument,
+      snapshotPaths,
+      'invalidate',
+    )
+    reconcileAffectedMetadataPaths(queryClient, event.oldPath, openSet, metadataPaths, 'evict')
+    reconcileAffectedMetadataPaths(queryClient, event.path, openSet, metadataPaths, 'invalidate')
+    return
+  }
+  reconcileAffectedSnapshotPaths(
+    queryClient,
+    event.path,
+    openSet,
+    getLiveEditorDocument,
+    snapshotPaths,
+    'invalidate',
+  )
+  reconcileAffectedMetadataPaths(queryClient, event.path, openSet, metadataPaths, 'invalidate')
+}
+
+function reconcileAffectedSnapshotPaths(
+  queryClient: ReturnType<typeof useQueryClient>,
+  targetPath: string,
+  openSet: ReadonlySet<string>,
+  getLiveEditorDocument: (key: DocumentKey) => LiveEditorDocument | null,
+  cachedPaths: readonly FilesystemPath[],
+  unopenedAction: 'evict' | 'invalidate',
+) {
+  for (const path of cachedPaths) {
+    if (!pathMatchesTarget(path, targetPath)) continue
+    if (openSet.has(path)) {
+      reconcileOpenSnapshotPath(queryClient, path, getLiveEditorDocument, unopenedAction)
+      continue
+    }
+    if (unopenedAction === 'evict') {
+      evictFileSnapshotPath(queryClient, path)
+      continue
+    }
+    invalidateFileSnapshotPath(queryClient, path)
+  }
+}
+
+function reconcileOpenSnapshotPath(
+  queryClient: ReturnType<typeof useQueryClient>,
+  path: FilesystemPath,
+  getLiveEditorDocument: (key: DocumentKey) => LiveEditorDocument | null,
+  unopenedAction: 'evict' | 'invalidate',
+) {
+  if (unopenedAction === 'evict' || getLiveEditorDocument(fileDocumentKey(path))) {
+    cancelFileSnapshotPath(queryClient, path)
+    return
+  }
+  // Tabs still on their first open have no live document yet, so planOpenFileOperations
+  // skips them; refetch active observers immediately rather than stranding them idle.
+  refetchFileSnapshotPath(queryClient, path)
+}
+
+function reconcileAffectedMetadataPaths(
+  queryClient: ReturnType<typeof useQueryClient>,
+  targetPath: string,
+  openSet: ReadonlySet<string>,
+  metadataPaths: readonly FilesystemPath[],
+  action: 'evict' | 'invalidate',
+) {
+  for (const path of metadataPaths) {
+    if (!pathMatchesTarget(path, targetPath)) continue
+    const queryKey = fileSystemKeys.fileMetadata(path)
+    if (action === 'evict') {
+      queryClient.removeQueries({ exact: true, queryKey, type: 'inactive' })
+      if (openSet.has(path) && isPdfFile(path)) continue
+      void queryClient.cancelQueries({ exact: true, queryKey })
+      void queryClient.invalidateQueries(
+        { exact: true, queryKey, refetchType: 'active' },
+        { cancelRefetch: true },
+      )
+      continue
+    }
+    if (openSet.has(path) && isPdfFile(path)) continue
+    void queryClient.invalidateQueries({ exact: true, queryKey, refetchType: 'none' })
+  }
+}
+
+function reconcileUnopenedFileSnapshotsForReady(
+  queryClient: ReturnType<typeof useQueryClient>,
+  rootPath: string,
+  openFilePaths: readonly string[],
+  getLiveEditorDocument: (key: DocumentKey) => LiveEditorDocument | null,
+) {
+  const openSet = new Set(openFilePaths)
+  for (const path of cachedFileSnapshotPaths(queryClient)) {
+    if (!pathMatchesTarget(path, rootPath)) continue
+    if (openSet.has(path)) {
+      if (!getLiveEditorDocument(fileDocumentKey(path))) {
+        refetchFileSnapshotPath(queryClient, path)
+      }
+      continue
+    }
+    invalidateFileSnapshotPath(queryClient, path)
+  }
+  for (const path of cachedFileMetadataPaths(queryClient)) {
+    if (!pathMatchesTarget(path, rootPath)) continue
+    if (openSet.has(path) && isPdfFile(path)) continue
+    void queryClient.invalidateQueries({
+      exact: true,
+      queryKey: fileSystemKeys.fileMetadata(path),
+      refetchType: 'none',
+    })
+  }
+}
+
+function cachedFileSnapshotPaths(queryClient: ReturnType<typeof useQueryClient>): FilesystemPath[] {
+  const paths: FilesystemPath[] = []
+  for (const query of queryClient
+    .getQueryCache()
+    .findAll({ queryKey: fileSystemKeys.fileSnapshots() })) {
+    if (!isFileSnapshotQueryKey(query.queryKey)) continue
+    paths.push(filesystemPath(query.queryKey[2]))
+  }
+  return paths
+}
+
+function cachedFileMetadataPaths(queryClient: ReturnType<typeof useQueryClient>): FilesystemPath[] {
+  const paths: FilesystemPath[] = []
+  for (const query of queryClient
+    .getQueryCache()
+    .findAll({ queryKey: fileSystemKeys.fileMetadataAll() })) {
+    if (!isFileMetadataQueryKey(query.queryKey)) continue
+    paths.push(filesystemPath(query.queryKey[2]))
+  }
+  return paths
+}
+
+function pathMatchesTarget(path: string, target: string): boolean {
+  if (path === target) return true
+  if (target === '/') return path.startsWith('/')
+  return path.startsWith(`${target}/`)
 }
 
 function logWorkspaceEventBatch(scope: WideEventScope, events: readonly FilesystemEvent[]) {
@@ -484,6 +695,12 @@ export async function applyWorkspaceReady({
   ...context
 }: WorkspaceEventContext) {
   const conflictSources = captureWorkspaceConflictSources(context, openFilePaths)
+  reconcileUnopenedFileSnapshotsForReady(
+    context.queryClient,
+    context.rootPath,
+    openFilePaths,
+    context.getLiveEditorDocument,
+  )
   await Promise.all(
     openFilePaths
       .filter((path) => isPdfFile(path))
@@ -801,25 +1018,21 @@ async function applyRefreshOpenFileOperation({
   if (signal.aborted) return
 
   const cached = queryClient.getQueryData<FileSnapshot>(fileSystemKeys.fileSnapshot(path))
-  const snapshot = await queryClient
-    .query({
-      ...fileSnapshotQueryOptions(filesystemPath(path), {
-        fetcher: (path, signal) => {
-          const client = conflictContext.client
-          if (refresh.reason === 'deleted') return fetchFile(path, signal, client)
-          return fetchFileWithRetry(path, signal, client)
-        },
-      }),
-      // fetchFileWithRetry retries internally; query-level retry would stack.
-      retry: false,
-      ...(mayTrustCachedSnapshot(refresh, cached?.version) ? {} : { staleTime: 0 }),
-    })
-    .catch((error: unknown) => {
-      if (signal.aborted) return null
-      if (toClientError(error).category !== 'not_found') throw error
-      markDeletedFilesystemDocument(filesystemPath(path), conflictContext)
-      return null
-    })
+  const snapshot = await ensureFileSnapshotQuery(queryClient, filesystemPath(path), {
+    fetcher: (targetPath, readSignal) => {
+      const client = conflictContext.client
+      if (refresh.reason === 'deleted') return fetchFile(targetPath, readSignal, client)
+      return fetchFileWithRetry(targetPath, readSignal, client)
+    },
+    // fetchFileWithRetry retries internally; query-level retry would stack.
+    retry: false,
+    ...(mayTrustCachedSnapshot(refresh, cached?.version) ? {} : { staleTime: 0 }),
+  }).catch((error: unknown) => {
+    if (signal.aborted) return null
+    if (toClientError(error).category !== 'not_found') throw error
+    markDeletedFilesystemDocument(filesystemPath(path), conflictContext)
+    return null
+  })
   if (signal.aborted || !snapshot) return
   const file = materializeFileSnapshot(snapshot)
   conflictContext.setFileOrphaned(fileDocumentKey(filesystemPath(path)), false)

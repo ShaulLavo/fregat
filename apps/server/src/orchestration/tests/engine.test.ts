@@ -3,6 +3,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { Database } from 'bun:sqlite'
+import { readFsLogs } from 'evlog/fs'
+import type { WideEvent } from 'evlog'
 import { afterEach, describe, expect, it } from 'vitest'
 import { drizzle } from 'drizzle-orm/bun-sqlite'
 import * as v from 'valibot'
@@ -38,6 +40,12 @@ import { attachmentFilePath } from '../../attachments/store'
 
 import { testSettingsOptions } from '../../settings/testing'
 import { runGit } from '../../testing/git'
+import {
+  flushObservability,
+  initializeObservability,
+  resetObservabilityForTests,
+} from '../../observability/runtime'
+import { createInternalError } from '../../observability/structured-errors'
 
 const now = '2026-05-24T00:00:00.000Z'
 const later = '2026-05-24T00:01:00.000Z'
@@ -1154,6 +1162,656 @@ describe('orchestration engine', () => {
     )
     fixture.close()
   })
+
+  it('commits another session while precommit preparation is blocked and drains on close', async () => {
+    const fixture = createFixture()
+    const enteredFork = Promise.withResolvers<void>()
+    const releaseFork = Promise.withResolvers<void>()
+    const adapter = new MockProviderAdapter()
+    const basePrepareFork = adapter.prepareFork.bind(adapter)
+    adapter.prepareFork = async (input) => {
+      enteredFork.resolve()
+      await releaseFork.promise
+      return basePrepareFork(input)
+    }
+    const engine = createRuntimeEngine(fixture, adapter)
+    const sourceSessionId = '00000000-0000-4000-8000-000000000001'
+    const otherSessionId = '00000000-0000-4000-8000-000000000002'
+    const forkSessionId = '00000000-0000-4000-8000-000000000003'
+    try {
+      await dispatchFirstSession(engine)
+      await engine.providerRuntimeIdle()
+      await engine.dispatch(sessionCreateCommand(otherSessionId, 'cmd-other-session'))
+
+      const forkPending = engine.dispatchClientCommand({
+        type: 'session.fork',
+        commandId: 'cmd-blocked-fork',
+        sessionId: forkSessionId,
+        sourceSessionId,
+        throughTurnId: 'turn-1',
+      })
+      await enteredFork.promise
+      expect(engine.sessionWorkers.hasWorker(v.parse(sessionIdSchema, forkSessionId))).toBe(true)
+
+      // Unrelated session commits immediately while forkSessionId is blocked in prepareFork.
+      const peerResult = await engine.dispatchClientCommand({
+        type: 'session.meta.update',
+        commandId: 'cmd-peer-unblocked',
+        sessionId: otherSessionId,
+        title: 'Committed while fork blocked',
+      })
+      expect(peerResult.deduped).toBe(false)
+      expect((await engine.readModelSnapshot()).sessions.get(otherSessionId)?.title).toBe(
+        'Committed while fork blocked',
+      )
+      expect(engine.sessionWorkers.hasWorker(v.parse(sessionIdSchema, otherSessionId))).toBe(false)
+
+      // Idempotent retry on concurrent identical commandId returns the same sequence.
+      const [retryOne, retryTwo] = await Promise.all([
+        engine.dispatchClientCommand({
+          type: 'session.meta.update',
+          commandId: 'cmd-peer-idempotent',
+          sessionId: otherSessionId,
+          title: 'Idempotent title',
+        }),
+        engine.dispatchClientCommand({
+          type: 'session.meta.update',
+          commandId: 'cmd-peer-idempotent',
+          sessionId: otherSessionId,
+          title: 'Idempotent title',
+        }),
+      ])
+      expect(retryOne.sequence).toBe(retryTwo.sequence)
+      expect([retryOne.deduped, retryTwo.deduped].sort()).toEqual([false, true])
+
+      // Closing the engine drains active per-session workers and leaves none retained.
+      const closing = engine.close()
+      releaseFork.resolve()
+      await forkPending
+      await closing
+      expect(engine.sessionWorkers.workerCount()).toBe(0)
+
+      // Replay parity: fresh projection rebuild equals the live read model.
+      const rebuilt = new OrchestrationSnapshotQuery(fixture.database).fullReadModel()
+      expect(rebuilt.sessions.get(otherSessionId)?.title).toBe('Idempotent title')
+      expect(rebuilt.sessions.get(forkSessionId)?.forkedFrom?.sessionId).toBe(sourceSessionId)
+      expect(rebuilt).toEqual(await engine.readModelSnapshot())
+    } finally {
+      releaseFork.resolve()
+      fixture.close()
+    }
+  })
+
+  it('aborts session.fork atomically if source session is deleted during preparation', async () => {
+    const fixture = createFixture()
+    const attachmentsDir = await fixtureRoot()
+    const enteredFork = Promise.withResolvers<void>()
+    const releaseFork = Promise.withResolvers<void>()
+    const adapter = new MockProviderAdapter()
+    const basePrepareFork = adapter.prepareFork.bind(adapter)
+    adapter.prepareFork = async (input) => {
+      enteredFork.resolve()
+      await releaseFork.promise
+      return basePrepareFork(input)
+    }
+    const engine = new OrchestrationEngine(fixture.database, {
+      attachmentsDir,
+      provider: testProviderRuntime(fixture.database, {
+        adapterRegistry: new ProviderAdapterRegistry({
+          services: { cwd: process.cwd() },
+          adapters: [adapter],
+        }),
+      }),
+    })
+    const sourceSessionId = '00000000-0000-4000-8000-000000000001'
+    const forkSessionId = '00000000-0000-4000-8000-000000000004'
+    try {
+      await dispatchFirstSession(engine)
+      await engine.providerRuntimeIdle()
+
+      const forkPending = engine.dispatchClientCommand({
+        type: 'session.fork',
+        commandId: 'cmd-fork-raced-delete',
+        sessionId: forkSessionId,
+        sourceSessionId,
+        throughTurnId: 'turn-1',
+      })
+      await enteredFork.promise
+
+      await engine.dispatchClientCommand({
+        type: 'session.delete',
+        commandId: 'cmd-delete-source-during-fork',
+        sessionId: sourceSessionId,
+      })
+
+      releaseFork.resolve()
+      await expect(forkPending).rejects.toThrow()
+      expect((await engine.readModelSnapshot()).sessions.has(forkSessionId)).toBe(false)
+      expect(engine.sessionWorkers.workerCount()).toBe(0)
+    } finally {
+      releaseFork.resolve()
+      await engine.close()
+      fixture.close()
+    }
+  })
+
+  it('rechecks lifecycle and import revisions inside the commit transaction for staged imports', async () => {
+    const fixture = createFixture()
+    const engine = new OrchestrationEngine(fixture.database)
+    const discoveredId = v.parse(sessionIdSchema, '00000000-0000-4000-8000-000000000010')
+    try {
+      await engine.dispatch(projectCreateCommand())
+      await engine.dispatch(
+        command({
+          type: 'session.discover',
+          commandId: 'cmd-discover-staged',
+          sessionId: discoveredId,
+          worktreeId: '20000000-0000-4000-8000-000000000001',
+          title: 'Discovered',
+          modelSelection,
+          runtimeMode: 'full-access',
+          interactionMode: 'default',
+          sourceUpdatedAt: now,
+        }),
+      )
+
+      // Hold the session worker with a lifecycle change before the staged import commits.
+      const entered = Promise.withResolvers<void>()
+      const release = Promise.withResolvers<void>()
+      const blocker = engine.sessionWorkers.enqueue(discoveredId, async () => {
+        entered.resolve()
+        await release.promise
+        await engine.dispatch(
+          command({
+            type: 'session.archive',
+            commandId: 'cmd-archive-while-import-staged',
+            sessionId: discoveredId,
+          }),
+        )
+      })
+      await entered.promise
+
+      // Import stages outside the commit section with pre-archive lifecycleRevision,
+      // then queues on the session worker and must abort when lifecycleRevision moved.
+      const importWhileLifecycleMoved = engine.importSessionHistory(
+        discoveredId,
+        [{ sourceId: 'm1', role: 'user', text: 'Stale staged text', createdAt: now }],
+        later,
+      )
+      release.resolve()
+      await blocker
+      expect(await importWhileLifecycleMoved).toBe(false)
+      expect((await engine.sessionTranscript(discoveredId)).session.messages).toEqual([])
+
+      // Unarchive and verify a competing import revision change also cancels a stale staged import.
+      await engine.dispatch(
+        command({
+          type: 'session.unarchive',
+          commandId: 'cmd-unarchive-staged',
+          sessionId: discoveredId,
+        }),
+      )
+      const enteredImp = Promise.withResolvers<void>()
+      const releaseImp = Promise.withResolvers<void>()
+      const importBlocker = engine.sessionWorkers.enqueue(discoveredId, async () => {
+        enteredImp.resolve()
+        await releaseImp.promise
+        await engine.dispatch(
+          command({
+            type: 'session.history.import',
+            commandId: 'cmd-newer-import',
+            sessionId: discoveredId,
+            revision: 'rev-newer',
+            sourceUpdatedAt: assistantStarted,
+            messages: [
+              {
+                id: 'import:newer:0',
+                role: 'user',
+                text: 'Newer import wins',
+                createdAt: assistantStarted,
+                attachments: [],
+                turnId: null,
+              },
+            ],
+          }),
+        )
+      })
+      await enteredImp.promise
+      const staleImport = engine.importSessionHistory(
+        discoveredId,
+        [{ sourceId: 'old-1', role: 'user', text: 'Older staged import', createdAt: later }],
+        later,
+      )
+      releaseImp.resolve()
+      await importBlocker
+      expect(await staleImport).toBe(false)
+      expect(
+        (await engine.sessionTranscript(discoveredId)).session.messages.map((m) => m.text),
+      ).toEqual(['Newer import wins'])
+      expect(engine.sessionWorkers.workerCount()).toBe(0)
+    } finally {
+      await engine.close()
+      fixture.close()
+    }
+  })
+
+  it('rejects a staged history import when discovery metadata advances the source revision', async () => {
+    const fixture = createFixture()
+    const engine = new OrchestrationEngine(fixture.database)
+    const discoveredId = v.parse(sessionIdSchema, '00000000-0000-4000-8000-000000000011')
+    const nov28 = '2026-11-28T00:00:00.000Z'
+    const nov29 = '2026-11-29T00:00:00.000Z'
+    const nov30 = '2026-11-30T00:00:00.000Z'
+    try {
+      await engine.dispatch(projectCreateCommand())
+      await engine.dispatch(
+        command({
+          type: 'session.discover',
+          commandId: 'cmd-discover-source-rev',
+          sessionId: discoveredId,
+          worktreeId: '20000000-0000-4000-8000-000000000001',
+          title: 'Discovered Nov 28',
+          modelSelection,
+          runtimeMode: 'full-access',
+          interactionMode: 'default',
+          sourceUpdatedAt: nov28,
+        }),
+      )
+
+      const entered = Promise.withResolvers<void>()
+      const release = Promise.withResolvers<void>()
+      const blocker = engine.sessionWorkers.enqueue(discoveredId, async () => {
+        entered.resolve()
+        await release.promise
+        await engine.dispatch(
+          command({
+            type: 'session.discovery-metadata.update',
+            commandId: 'cmd-discovery-metadata-nov30',
+            sessionId: discoveredId,
+            worktreeId: '20000000-0000-4000-8000-000000000001',
+            modelSelection,
+            title: 'Renamed Nov 30',
+            sourceUpdatedAt: nov30,
+          }),
+        )
+      })
+      await entered.promise
+
+      const staleStaged = engine.importSessionHistory(
+        discoveredId,
+        [{ sourceId: 'm-nov29', role: 'user', text: 'Stale Nov 29 transcript', createdAt: nov29 }],
+        nov29,
+      )
+      release.resolve()
+      await blocker
+
+      expect(await staleStaged).toBe(false)
+      expect((await engine.sessionTranscript(discoveredId)).session.messages).toEqual([])
+
+      // A late Nov 29 import after the Nov 30 discovery metadata event is also rejected.
+      expect(
+        await engine.importSessionHistory(
+          discoveredId,
+          [{ sourceId: 'm-nov29-late', role: 'user', text: 'Late Nov 29', createdAt: nov29 }],
+          nov29,
+        ),
+      ).toBe(false)
+
+      // Importing the matching Nov 30 transcript succeeds.
+      expect(
+        await engine.importSessionHistory(
+          discoveredId,
+          [
+            {
+              sourceId: 'm-nov30',
+              role: 'user',
+              text: 'Current Nov 30 transcript',
+              createdAt: nov30,
+            },
+          ],
+          nov30,
+        ),
+      ).toBe(true)
+      expect(
+        (await engine.sessionTranscript(discoveredId)).session.messages.map((m) => m.text),
+      ).toEqual(['Current Nov 30 transcript'])
+      expect(engine.sessionWorkers.workerCount()).toBe(0)
+    } finally {
+      await engine.close()
+      fixture.close()
+    }
+  })
+
+  it('allows a newer same-title transcript refresh after an older discovery rename without import', async () => {
+    const fixture = createFixture()
+    const engine = new OrchestrationEngine(fixture.database)
+    const discoveredId = v.parse(sessionIdSchema, '00000000-0000-4000-8000-000000000012')
+    const nov28 = '2026-11-28T00:00:00.000Z'
+    const nov29 = '2026-11-29T00:00:00.000Z'
+    const nov30 = '2026-11-30T00:00:00.000Z'
+    try {
+      await engine.dispatch(projectCreateCommand())
+      await engine.dispatch(
+        command({
+          type: 'session.discover',
+          commandId: 'cmd-discover-nov28',
+          sessionId: discoveredId,
+          worktreeId: '20000000-0000-4000-8000-000000000001',
+          title: 'Initial title',
+          modelSelection,
+          runtimeMode: 'full-access',
+          interactionMode: 'default',
+          sourceUpdatedAt: nov28,
+        }),
+      )
+      expect(
+        await engine.importSessionHistory(
+          discoveredId,
+          [{ sourceId: 'm-nov28', role: 'user', text: 'Nov 28 transcript', createdAt: nov28 }],
+          nov28,
+        ),
+      ).toBe(true)
+
+      // Nov 29 rename commits metadata, while its transcript import never runs.
+      await engine.dispatch(
+        command({
+          type: 'session.discovery-metadata.update',
+          commandId: 'cmd-rename-nov29',
+          sessionId: discoveredId,
+          worktreeId: '20000000-0000-4000-8000-000000000001',
+          modelSelection,
+          title: 'Renamed Nov 29',
+          sourceUpdatedAt: nov29,
+        }),
+      )
+
+      // Nov 30 arrives with the same title (metadata update emits no event) and a newer transcript.
+      await engine.dispatch(
+        command({
+          type: 'session.discovery-metadata.update',
+          commandId: 'cmd-same-title-nov30',
+          sessionId: discoveredId,
+          worktreeId: '20000000-0000-4000-8000-000000000001',
+          modelSelection,
+          title: 'Renamed Nov 29',
+          sourceUpdatedAt: nov30,
+        }),
+      )
+      expect(
+        await engine.importSessionHistory(
+          discoveredId,
+          [{ sourceId: 'm-nov30', role: 'user', text: 'Nov 30 transcript', createdAt: nov30 }],
+          nov30,
+        ),
+      ).toBe(true)
+      expect(
+        (await engine.sessionTranscript(discoveredId)).session.messages.map((m) => m.text),
+      ).toEqual(['Nov 30 transcript'])
+      expect(engine.sessionWorkers.workerCount()).toBe(0)
+    } finally {
+      await engine.close()
+      fixture.close()
+    }
+  })
+
+  it('publishes inline reactor-triggered auto-settlement in SQLite commit order', async () => {
+    const fixture = createFixture()
+    const engine = new OrchestrationEngine(fixture.database, {
+      autoSettleRules: () => ({ afterDays: 0, onMerge: true }),
+    })
+    const worktreeId = '20000000-0000-4000-8000-000000000001'
+    const sessionId = '00000000-0000-4000-8000-000000000001'
+    try {
+      await engine.ready
+      await engine.dispatch(projectCreateCommand({ branch: 'main' }))
+      await engine.dispatch(sessionCreateCommand())
+      await engine.dispatch(
+        command({
+          type: 'session.turn.start',
+          commandId: 'cmd-turn-before-merge',
+          sessionId,
+          turnId: 'turn-before-merge',
+          message: {
+            messageId: 'msg-before-merge',
+            role: 'user',
+            text: 'Finish PR',
+            attachments: [],
+          },
+          createdAt: now,
+        }),
+      )
+      await engine.dispatch(
+        command({
+          type: 'session.runtime.set',
+          commandId: 'cmd-runtime-complete-before-merge',
+          sessionId,
+          createdAt: later,
+          runtime: {
+            sessionId,
+            providerInstanceId: 'codex',
+            providerName: 'Codex',
+            providerDriverKind: 'codex',
+            providerBindingHandle: null,
+            providerResumeCursor: null,
+            providerConversationMarker: null,
+            runtimeEpoch: 'epoch-merge-order',
+            status: 'ready',
+            runtimeMode: 'full-access',
+            activeTurnId: null,
+            lastError: null,
+            updatedAt: later,
+          },
+        }),
+      )
+
+      const observedBySubscriber: Array<{ sequence: number; type: string }> = []
+      engine.subscribeDomainEvents({
+        name: 'late-order-observer',
+        handleEvents: (events) => {
+          for (const event of events) {
+            observedBySubscriber.push({ sequence: event.sequence, type: event.type })
+          }
+        },
+      })
+
+      const mergedAt = new Date(Date.now() + 60_000).toISOString()
+      await engine.dispatch(
+        command({
+          type: 'worktree.pull-request.sync',
+          commandId: 'cmd-pr-merged-inline-settle',
+          worktreeId,
+          branch: 'main',
+          pullRequest: {
+            status: 'found',
+            number: 42,
+            title: 'Merged PR',
+            url: 'https://github.com/acme/repo/pull/42',
+            state: 'merged',
+            draft: false,
+            closedAt: mergedAt,
+          },
+        }),
+      )
+      await engine.settleSessions()
+
+      const replayed = (await engine.replay({ afterSequence: 0 })).events.slice(-2)
+      expect(replayed.map((event) => event.type)).toEqual([
+        'worktree.pull-request-synced',
+        'session.settled',
+      ])
+      expect(observedBySubscriber).toEqual(
+        replayed.map((event) => ({ sequence: event.sequence, type: event.type })),
+      )
+    } finally {
+      await engine.close()
+      fixture.close()
+    }
+  })
+
+  it('attributes real reactorCount and reactorFailures to nested commits drained from the publication queue', async () => {
+    const logDir = await fixtureRoot()
+    initializeObservability({
+      OBSERVABILITY_CONSOLE: 'false',
+      OBSERVABILITY_DIR: logDir,
+      OBSERVABILITY_ENABLED: 'true',
+      OBSERVABILITY_INFO_SAMPLE_RATE: '100',
+      NODE_ENV: 'production',
+    })
+    const fixture = createFixture()
+    const engine = new OrchestrationEngine(fixture.database, {
+      autoSettleRules: () => ({ afterDays: 0, onMerge: true }),
+    })
+    const worktreeId = '20000000-0000-4000-8000-000000000001'
+    const sessionId = '00000000-0000-4000-8000-000000000001'
+    try {
+      await engine.ready
+      await engine.dispatch(projectCreateCommand({ branch: 'main' }))
+      await engine.dispatch(sessionCreateCommand())
+      await engine.dispatch(
+        command({
+          type: 'session.turn.start',
+          commandId: 'cmd-turn-before-nested-failure',
+          sessionId,
+          turnId: 'turn-before-nested-failure',
+          message: {
+            messageId: 'msg-before-nested-failure',
+            role: 'user',
+            text: 'Finish PR',
+            attachments: [],
+          },
+          createdAt: now,
+        }),
+      )
+      await engine.dispatch(
+        command({
+          type: 'session.runtime.set',
+          commandId: 'cmd-runtime-before-nested-failure',
+          sessionId,
+          createdAt: later,
+          runtime: {
+            sessionId,
+            providerInstanceId: 'codex',
+            providerName: 'Codex',
+            providerDriverKind: 'codex',
+            providerBindingHandle: null,
+            providerResumeCursor: null,
+            providerConversationMarker: null,
+            runtimeEpoch: 'epoch-nested-failure',
+            status: 'ready',
+            runtimeMode: 'full-access',
+            activeTurnId: null,
+            lastError: null,
+            updatedAt: later,
+          },
+        }),
+      )
+
+      engine.subscribeDomainEvents({
+        name: 'nested-failure-observer',
+        handleEvents: (events) => {
+          const settled = events.find((event) => event.type === 'session.settled')
+          if (settled) {
+            throw createInternalError(
+              `Nested settle reactor failed at sequence ${settled.sequence}.`,
+            )
+          }
+        },
+      })
+
+      const mergedAt = new Date(Date.now() + 60_000).toISOString()
+      await engine.dispatch(
+        command({
+          type: 'worktree.pull-request.sync',
+          commandId: 'cmd-pr-merged-nested-failure',
+          worktreeId,
+          branch: 'main',
+          pullRequest: {
+            status: 'found',
+            number: 43,
+            title: 'Merged PR with failing nested reactor',
+            url: 'https://github.com/acme/repo/pull/43',
+            state: 'merged',
+            draft: false,
+            closedAt: mergedAt,
+          },
+        }),
+      )
+      await engine.settleSessions()
+      await flushObservability()
+
+      const settledEvent = (await engine.replay({ afterSequence: 0 })).events.find(
+        (event) => event.type === 'session.settled',
+      )
+      const logged: WideEvent[] = []
+      for await (const event of readFsLogs({ dir: logDir })) logged.push(event)
+      const completeEvents = logged.filter(
+        (event) => event.action === 'chat.pipeline.command.complete',
+      )
+      const outerComplete = completeEvents.find(
+        (event) => event.commandType === 'worktree.pull-request.sync',
+      )
+      const nestedComplete = completeEvents.find(
+        (event) => event.commandType === 'session.auto-settle',
+      )
+
+      expect(outerComplete).toMatchObject({
+        commandId: 'cmd-pr-merged-nested-failure',
+        reactorFailures: [],
+      })
+      expect(Number(outerComplete?.reactorCount)).toBeGreaterThanOrEqual(2)
+      expect(nestedComplete).toMatchObject({
+        commandType: 'session.auto-settle',
+        reactorFailures: [
+          expect.objectContaining({
+            reactor: 'nested-failure-observer',
+            message: `Nested settle reactor failed at sequence ${settledEvent?.sequence}.`,
+          }),
+        ],
+      })
+      expect(Number(nestedComplete?.reactorCount)).toBeGreaterThanOrEqual(2)
+    } finally {
+      await engine.close()
+      fixture.close()
+      await resetObservabilityForTests()
+    }
+  })
+
+  it('cascades project.delete atomically across multiple sessions and worktrees', async () => {
+    const fixture = createFixture()
+    const engine = new OrchestrationEngine(fixture.database)
+    const sessionOne = '00000000-0000-4000-8000-000000000021'
+    const sessionTwo = '00000000-0000-4000-8000-000000000022'
+    try {
+      await engine.dispatch(projectCreateCommand())
+      await engine.dispatch(sessionCreateCommand(sessionOne, 'cmd-s1'))
+      await engine.dispatch(sessionCreateCommand(sessionTwo, 'cmd-s2'))
+
+      await expect(
+        engine.dispatchClientCommand({
+          type: 'project.delete',
+          commandId: 'cmd-delete-non-empty',
+          projectId: '10000000-0000-4000-8000-000000000001',
+          force: false,
+        }),
+      ).rejects.toThrow()
+
+      await engine.dispatchClientCommand({
+        type: 'project.delete',
+        commandId: 'cmd-delete-force',
+        projectId: '10000000-0000-4000-8000-000000000001',
+        force: true,
+      })
+
+      const model = await engine.readModelSnapshot()
+      expect(model.projects.get('10000000-0000-4000-8000-000000000001')?.deletedAt).not.toBeNull()
+      expect(model.sessions.get(sessionOne)?.deletedAt).not.toBeNull()
+      expect(model.sessions.get(sessionTwo)?.deletedAt).not.toBeNull()
+      expect(new OrchestrationSnapshotQuery(fixture.database).fullReadModel()).toEqual(model)
+    } finally {
+      await engine.close()
+      fixture.close()
+    }
+  })
 })
 
 async function appendApprovalRequest(engine: OrchestrationEngine) {
@@ -1237,7 +1895,7 @@ function projectCreateCommand(input: Partial<ProjectCreateFixture> = {}) {
     repositoryIdentity: { source: 'path', canonical: input.workspaceRoot ?? '/workspace' },
     canonicalPath: input.workspaceRoot ?? '/workspace',
     path: '',
-    branch: null,
+    branch: input.branch ?? null,
     registrationGeneration: 0,
     kind: 'current',
     ownership: 'protected',
@@ -1254,6 +1912,7 @@ function projectCreateCommand(input: Partial<ProjectCreateFixture> = {}) {
 }
 
 type ProjectCreateFixture = {
+  branch: string | null
   commandId: string
   projectId: string
   workspaceRoot: string

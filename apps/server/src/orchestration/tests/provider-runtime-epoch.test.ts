@@ -1,9 +1,17 @@
+import { mkdir } from 'node:fs/promises'
+import path from 'node:path'
 import { startPendingProviderTurn } from '../../../test/factories/pending-provider'
 import { MockProviderAdapter } from '../../provider/adapters/mock'
 import { pendingProviderTurnFailure } from '../../../test/factories/provider-launch'
 import { expect, onTestFinished, test } from 'vitest'
 import * as v from 'valibot'
-import { providerInstanceIdSchema, sessionIdSchema } from '@workspace/contracts'
+import {
+  messageIdSchema,
+  providerInstanceIdSchema,
+  sessionIdSchema,
+  turnIdSchema,
+} from '@workspace/contracts'
+import type { ProviderRuntimeEvent } from '../../provider/types'
 import {
   createOrchestrationFixture,
   FIXTURE_SESSION_ID,
@@ -316,4 +324,300 @@ test('a turn cut off by server shutdown is recovered as interrupted, not recorde
     lastError: expect.stringContaining('The server restarted'),
   })
   expect(recovered.latestTurn?.state).toBe('interrupted')
+})
+
+class ControllableProviderAdapter extends MockProviderAdapter {
+  emit(event: ProviderRuntimeEvent) {
+    ;(this as unknown as { events: { publish: (e: ProviderRuntimeEvent) => void } }).events.publish(
+      event,
+    )
+  }
+}
+
+test('fairness and epoch rollover: blocked session preparation never stalls another session or command', async () => {
+  const sessionA = v.parse(sessionIdSchema, FIXTURE_SESSION_ID)
+  const sessionB = v.parse(sessionIdSchema, '22222222-2222-4222-8222-222222222222')
+  const sessionC = v.parse(sessionIdSchema, '33333333-3333-4333-8333-333333333333')
+  const enteredA = Promise.withResolvers<void>()
+  const releaseA = Promise.withResolvers<void>()
+  const adapter = new ControllableProviderAdapter()
+  let projectAId = ''
+  const fixture = await createOrchestrationFixture({
+    engineOptions: {
+      responseStreamingMode: async (projectId) => {
+        if (projectId === projectAId) {
+          enteredA.resolve()
+          await releaseA.promise
+        }
+        return 'token' as const
+      },
+    },
+    runtime: mockRuntime(adapter),
+  })
+  onTestFinished(async () => {
+    releaseA.resolve()
+    await fixture.close()
+  })
+
+  const regA = await fixture.register()
+  if (!regA.result) throw new TypeError('Missing registration A')
+  projectAId = regA.result.projectId
+  const checkoutB = path.join(fixture.root, 'checkout-b')
+  await mkdir(checkoutB, { recursive: true })
+  const regB = await fixture.register(checkoutB, 'register-project-b')
+  if (!regB.result) throw new TypeError('Missing registration B')
+
+  await fixture.createSession(regA.result.worktreeId, sessionA)
+  await fixture.createSession(regB.result.worktreeId, sessionB)
+  await fixture.createSession(regB.result.worktreeId, sessionC)
+
+  // Seed epochs for both sessions
+  await fixture.command({
+    type: 'session.runtime.set',
+    commandId: 'seed-epoch-a',
+    sessionId: sessionA,
+    createdAt: at,
+    runtime: {
+      sessionId: sessionA,
+      providerInstanceId: 'codex',
+      providerName: 'Codex',
+      providerDriverKind: 'codex',
+      providerBindingHandle: null,
+      providerResumeCursor: null,
+      providerConversationMarker: null,
+      runtimeEpoch: 'epoch-a-old',
+      status: 'running',
+      runtimeMode: 'full-access',
+      activeTurnId: 'turn-a',
+      lastError: null,
+      updatedAt: at,
+    },
+  })
+  await fixture.command({
+    type: 'session.runtime.set',
+    commandId: 'seed-epoch-b',
+    sessionId: sessionB,
+    createdAt: at,
+    runtime: {
+      sessionId: sessionB,
+      providerInstanceId: 'codex',
+      providerName: 'Codex',
+      providerDriverKind: 'codex',
+      providerBindingHandle: null,
+      providerResumeCursor: null,
+      providerConversationMarker: null,
+      runtimeEpoch: 'epoch-b-1',
+      status: 'running',
+      runtimeMode: 'full-access',
+      activeTurnId: 'turn-b',
+      lastError: null,
+      updatedAt: at,
+    },
+  })
+
+  // Emit overlapping events on Session A (blocked in precommit prep) and Session B (unblocked)
+  adapter.emit({
+    type: 'assistant.delta',
+    eventId: 'a-blocked-1',
+    sessionId: sessionA,
+    turnId: v.parse(turnIdSchema, 'turn-a'),
+    messageId: v.parse(messageIdSchema, 'assistant:turn-a'),
+    delta: 'from-a-old ',
+    createdAt: at,
+    runtimeEpoch: 'epoch-a-old',
+  })
+  adapter.emit({
+    type: 'assistant.delta',
+    eventId: 'a-queued-2',
+    sessionId: sessionA,
+    turnId: v.parse(turnIdSchema, 'turn-a'),
+    messageId: v.parse(messageIdSchema, 'assistant:turn-a'),
+    delta: 'second-a-old',
+    createdAt: at,
+    runtimeEpoch: 'epoch-a-old',
+  })
+  await enteredA.promise
+
+  const bCommitted = Promise.withResolvers<void>()
+  const unsubscribe = fixture.engine.subscribeDomainEvents({
+    name: 'observe-session-b-fairness',
+    handleEvents: (events) => {
+      if (
+        events.some(
+          (event) =>
+            event.type === 'session.message-sent' &&
+            event.payload.sessionId === sessionB &&
+            event.payload.text === 'chunk-3',
+        )
+      )
+        bCommitted.resolve()
+    },
+  })
+  onTestFinished(unsubscribe)
+
+  // Session B emits a stale-epoch event + 3 live-epoch events while Session A is still blocked
+  adapter.emit({
+    type: 'assistant.delta',
+    eventId: 'b-stale',
+    sessionId: sessionB,
+    turnId: v.parse(turnIdSchema, 'turn-b'),
+    messageId: v.parse(messageIdSchema, 'assistant:turn-b'),
+    delta: 'must-drop',
+    createdAt: at,
+    runtimeEpoch: 'epoch-b-stale',
+  })
+  for (const index of [1, 2, 3]) {
+    adapter.emit({
+      type: 'assistant.delta',
+      eventId: `b-live-${index}`,
+      sessionId: sessionB,
+      turnId: v.parse(turnIdSchema, 'turn-b'),
+      messageId: v.parse(messageIdSchema, 'assistant:turn-b'),
+      delta: `chunk-${index}`,
+      createdAt: at,
+      runtimeEpoch: 'epoch-b-1',
+    })
+  }
+
+  // Unrelated client command on Session C also commits without waiting for Session A
+  await fixture.engine.dispatchClientCommand({
+    type: 'session.meta.update',
+    commandId: 'cmd-c-while-a-blocked',
+    sessionId: sessionC,
+    title: 'Updated while A blocked',
+  })
+  await bCommitted.promise
+
+  expect((await sessionFrom(fixture, sessionC)).title).toBe('Updated while A blocked')
+  expect((await sessionFrom(fixture, sessionB)).messages[0]?.text).toBe('chunk-1chunk-2chunk-3')
+
+  // Roll Session A to a new epoch while its old-epoch event is still blocked in preparation
+  await fixture.command({
+    type: 'session.runtime.set',
+    commandId: 'roll-epoch-a-new',
+    sessionId: sessionA,
+    createdAt: at,
+    runtime: {
+      sessionId: sessionA,
+      providerInstanceId: 'codex',
+      providerName: 'Codex',
+      providerDriverKind: 'codex',
+      providerBindingHandle: null,
+      providerResumeCursor: null,
+      providerConversationMarker: null,
+      runtimeEpoch: 'epoch-a-new',
+      status: 'running',
+      runtimeMode: 'full-access',
+      activeTurnId: 'turn-a-2',
+      lastError: null,
+      updatedAt: at,
+    },
+  })
+
+  // Release Session A: stale old-epoch events must be rejected; new-epoch events must commit in FIFO order
+  releaseA.resolve()
+  adapter.emit({
+    type: 'assistant.delta',
+    eventId: 'a-new-1',
+    sessionId: sessionA,
+    turnId: v.parse(turnIdSchema, 'turn-a-2'),
+    messageId: v.parse(messageIdSchema, 'assistant:turn-a-2'),
+    delta: 'fresh-1 ',
+    createdAt: at,
+    runtimeEpoch: 'epoch-a-new',
+  })
+  adapter.emit({
+    type: 'assistant.delta',
+    eventId: 'a-new-2',
+    sessionId: sessionA,
+    turnId: v.parse(turnIdSchema, 'turn-a-2'),
+    messageId: v.parse(messageIdSchema, 'assistant:turn-a-2'),
+    delta: 'fresh-2',
+    createdAt: at,
+    runtimeEpoch: 'epoch-a-new',
+  })
+
+  await fixture.engine.providerRuntimeIdle()
+
+  const finalA = await sessionFrom(fixture, sessionA)
+  expect(finalA.messages.map((message) => message.text)).toEqual(['fresh-1 fresh-2'])
+  expect(fixture.engine.sessionWorkers.workerCount()).toBe(0)
+})
+
+test('graceful engine close drains accepted provider frames while fencing frames emitted after close starts', async () => {
+  const adapter = new ControllableProviderAdapter()
+  const fixture = await createOrchestrationFixture({
+    engineOptions: { responseStreamingMode: () => 'token' as const },
+    runtime: mockRuntime(adapter),
+  })
+  onTestFinished(() => fixture.close())
+  const registration = await fixture.register()
+  if (!registration.result) throw new TypeError('Missing worktree registration')
+  const sessionId = v.parse(sessionIdSchema, '00000000-0000-4000-8000-000000000041')
+  await fixture.createSession(registration.result.worktreeId, sessionId)
+
+  const at = '2026-09-25T13:00:00.000Z'
+  await fixture.command({
+    type: 'session.runtime.set',
+    commandId: 'runtime-close-drain',
+    sessionId,
+    createdAt: at,
+    runtime: {
+      sessionId,
+      providerInstanceId: 'codex',
+      providerName: 'Codex',
+      providerDriverKind: 'codex',
+      providerBindingHandle: null,
+      providerResumeCursor: null,
+      providerConversationMarker: null,
+      runtimeEpoch: 'epoch-close-1',
+      status: 'running',
+      runtimeMode: 'full-access',
+      activeTurnId: 'turn-close-1',
+      lastError: null,
+      updatedAt: at,
+    },
+  })
+
+  const entered = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  const held = fixture.engine.sessionWorkers.enqueue(sessionId, async () => {
+    entered.resolve()
+    await release.promise
+  })
+  await entered.promise
+
+  adapter.emit({
+    type: 'assistant.delta',
+    eventId: 'accepted-before-close',
+    sessionId,
+    turnId: v.parse(turnIdSchema, 'turn-close-1'),
+    messageId: v.parse(messageIdSchema, 'assistant:turn-close-1'),
+    delta: 'accepted-before-close',
+    createdAt: at,
+    runtimeEpoch: 'epoch-close-1',
+  })
+
+  const closing = fixture.engine.close()
+
+  adapter.emit({
+    type: 'assistant.delta',
+    eventId: 'emitted-after-close',
+    sessionId,
+    turnId: v.parse(turnIdSchema, 'turn-close-1'),
+    messageId: v.parse(messageIdSchema, 'assistant:turn-close-1'),
+    delta: 'emitted-after-close',
+    createdAt: at,
+    runtimeEpoch: 'epoch-close-1',
+  })
+
+  release.resolve()
+  await Promise.all([closing, held])
+
+  const persisted = await fixture.engine.sessionTranscript(sessionId)
+  expect(persisted.session.messages.map((message) => message.text)).toEqual([
+    'accepted-before-close',
+  ])
+  expect(fixture.engine.sessionWorkers.isClosed()).toBe(true)
+  expect(fixture.engine.sessionWorkers.workerCount()).toBe(0)
 })

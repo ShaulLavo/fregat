@@ -2,13 +2,10 @@ import { SpellcheckService } from '@singapore-editor/spellcheck'
 import { editorQueryKeys } from '@/features/editor/utils/query-keys'
 import { LanguageServerDocuments } from '@/features/editor/state/language/language-server-documents'
 import { openLanguageServerBuffers } from '@/features/editor/utils/language/open-language-server-buffers'
-import { activeEditorTabForWorkbenchPanels } from '@/lib/workbench-layout/panels'
 import { clientLogContext } from '@/lib/environments/log-context'
 import { clientForQueryClient, originForQueryClient } from '@/lib/environments/state/query-clients'
 import { fileDocumentKey, filesystemPath } from '@/lib/documents/utils/identity'
 import { tabFileResource } from '@/lib/documents/utils/capabilities'
-import { documentTab, sameTabContent } from '@/lib/documents/utils/tabs'
-import { fileDocument } from '@/lib/documents/utils/identity'
 import type { FilesystemPath, TabId } from '@/lib/documents/utils/types'
 import { allEditorTabs } from '@/lib/documents/utils/groups'
 import { createSnapshotComparisonOwner } from '@/features/editor/state/document/snapshot-comparison-owner'
@@ -36,7 +33,6 @@ import {
   createEditorDocumentStore,
   type EditorDocumentStoreApi,
 } from '@/features/editor/state/document/document-state'
-import { createEditorOpenBenchmarkControl } from '@/features/editor/state/editor-open-benchmark-control'
 import { FileSyncService } from '@/features/editor/state/document/file-sync-service'
 import {
   EditorSaveService,
@@ -46,17 +42,13 @@ import { MountedEditorRegistry } from '@/features/editor/state/document/mounted-
 import { createEditorUiStore } from '@/features/editor/state/ui-state'
 import type { EditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import { WorkspaceEditService } from '@/features/editor/state/edit/workspace-edit-service'
-import {
-  createPlatformFileOpenPreparer,
-  type EditorPreparedEnvironment,
-} from '@/features/editor/state/document/prepared-document'
+import type { EditorPreparedEnvironment } from '@/features/editor/state/document/prepared-document'
 import { HistoryPersistenceService } from '@/features/editor/state/history/history-persistence'
 import { createFileOpenIntentServiceOwner } from '@/lib/file-open-intent/state/service'
 import { bindLanguageCensus } from '@/features/editor/state/language/language-census'
 import { prepareDiffSyntaxForDiffs } from '@/features/editor/state/language/diff-syntax-preparation'
 import { watchAdjacentTabIntents } from '@/features/editor/state/adjacent-tab-intent'
 import { bindDiffSyntaxPreparer } from '@/lib/intent-prefetch/state/diff-syntax-preparer'
-import { registerEditorOpenBenchmarkControl } from '@/features/editor/state/performance-trace'
 import { watchFileAvailability } from '@/features/editor/state/document/file-availability'
 
 export type EditorRuntime = ReturnType<typeof createEditorRuntime>
@@ -101,25 +93,14 @@ export function createEditorRuntime<SearchStore extends SearchWorkspace>({
   const uiStore = createEditorUiStore()
   const mountedEditors = new MountedEditorRegistry()
   const fileOpenIntentOwner = createFileOpenIntentServiceOwner({
-    acquireFilePreparation: (input) => documentStore.getState().acquireFilePreparation(input),
-    getLiveDocument: (path) =>
-      documentStore.getState().getLiveEditorDocument(fileDocumentKey(path)),
-    getRetainedScrollPosition: (path) =>
-      retainedScrollPosition(path, documentStore, workspaceStore),
+    environmentId: storage.environmentId,
+    hasLiveDocument: (path) =>
+      documentStore.getState().hasLiveEditorDocument(fileDocumentKey(path)),
     isActive: (path) =>
       tabFileResource(workspaceStore.getState().selectedTabContent)?.path === path,
-    mountedEditors,
-    preparer: createPlatformFileOpenPreparer(preparation),
+    isMounted: (path) => mountedEditors.has(path),
     prefetchRelated: () => undefined,
     queryClient,
-    subscribeLiveDocuments: (listener) => {
-      const stopMembership = documentStore.getState().subscribeEditorAnalyses(listener)
-      const stopPublication = documentStore.subscribe(() => listener())
-      return () => {
-        stopMembership()
-        stopPublication()
-      }
-    },
   })
   const snapshotComparisonOwner = createSnapshotComparisonOwner(documentStore, queryClient)
   const syncSnapshotComparisons = () => {
@@ -148,7 +129,7 @@ export function createEditorRuntime<SearchStore extends SearchWorkspace>({
   }
   syncSnapshotComparisons()
   const editorActivation = createEditorActivation(
-    fileOpenIntentOwner.activation,
+    queryClient,
     documentStore,
     fileOpenIntentOwner,
     () => {
@@ -227,17 +208,6 @@ export function createEditorRuntime<SearchStore extends SearchWorkspace>({
     settingsPersistence(documentStore),
     workspaceEditService,
   )
-  const editorOpenBenchmarkControl = createEditorOpenBenchmarkControl({
-    storage,
-    activation: editorActivation,
-    documentStore,
-    fileOpenIntentOwner,
-    mountedEditors,
-    queryClient,
-    searchStore: searchBufferStore,
-    uiStore,
-    workspaceStore,
-  })
   const subscriptions = [
     workspaceStore.subscribe((state, previous) => {
       if (
@@ -332,7 +302,6 @@ export function createEditorRuntime<SearchStore extends SearchWorkspace>({
     mountedEditors,
     fileOpenIntentOwner,
     editorActivation,
-    editorOpenBenchmarkControl,
     documentSyncController,
     languageServerDocuments,
     spellcheck,
@@ -349,7 +318,6 @@ export function createEditorRuntime<SearchStore extends SearchWorkspace>({
         }),
         bindDiffSyntaxPreparer(prepareDiffSyntaxForDiffs),
         watchAdjacentTabIntents(workspaceStore, fileOpenIntentOwner.service),
-        registerEditorOpenBenchmarkControl(editorOpenBenchmarkControl),
         watchFileAvailability({
           documentStore,
           workspaceStore,
@@ -380,43 +348,6 @@ export function createEditorRuntime<SearchStore extends SearchWorkspace>({
       )
     },
   }
-}
-
-function retainedScrollPosition(
-  path: FilesystemPath,
-  documentStore: ReturnType<typeof createEditorDocumentStore>,
-  workspaceStore: EditorWorkspaceStoreApi,
-) {
-  const documents = documentStore.getState()
-  const workspace = workspaceStore.getState()
-  const selected = activeEditorTabForWorkbenchPanels(workspace.workbenchPanels)
-  if (
-    selected?.content.kind === 'document' &&
-    selected.content.document.kind === 'file' &&
-    selected.content.document.resource.path === path
-  ) {
-    const exact =
-      documents.scrollPositionByTabId[selected.id] ??
-      workspace.viewScrollPositions.find((entry) => entry.tabId === selected.id)?.position
-    if (exact) return exact
-  }
-  const document = Object.values(documents.liveDocumentsByKey).find(
-    (candidate) => candidate.target.kind === 'file' && candidate.target.resource.path === path,
-  )
-  if (document) {
-    const view = Object.values(documents.viewsByTabId).find(
-      (candidate) => candidate.documentKey === document.key && candidate.scrollPosition,
-    )
-    if (view?.scrollPosition) return view.scrollPosition
-  }
-
-  return (
-    workspaceStore
-      .getState()
-      .reopenScrollPositions.find((entry) =>
-        sameTabContent(entry.content, documentTab(fileDocument({ path }))),
-      )?.position ?? null
-  )
 }
 
 function workspaceRoot(store: EditorWorkspaceStoreApi, generation: number) {
