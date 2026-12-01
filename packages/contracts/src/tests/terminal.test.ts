@@ -293,6 +293,59 @@ describe('Ecma48SequenceTracker', () => {
     expect(decoder.decode(split!.suffix)).toBe('[31m')
     expect(decoder.decode(split!.postBoundary)).toBe('HELLO')
   })
+
+  it('recovers at an interrupting ESC identically across single-read, split-ESC, and 4 KiB read boundaries at the 64 KiB cap', () => {
+    const oscPrefix = `\x1b]0;${'a'.repeat(MAX_SEQUENCE_BUFFER_BYTES - 4)}`
+    const full = encoder.encode(`${oscPrefix}\x1b[?2048hHELLO`)
+    const splitStrategies: ReadonlyArray<readonly [string, readonly Uint8Array[]]> = [
+      ['single read', [full]],
+      [
+        'split before ESC',
+        [full.subarray(0, MAX_SEQUENCE_BUFFER_BYTES), full.subarray(MAX_SEQUENCE_BUFFER_BYTES)],
+      ],
+      [
+        'split after ESC',
+        [
+          full.subarray(0, MAX_SEQUENCE_BUFFER_BYTES + 1),
+          full.subarray(MAX_SEQUENCE_BUFFER_BYTES + 1),
+        ],
+      ],
+      [
+        '4 KiB chunks',
+        Array.from({ length: Math.ceil(full.byteLength / 4096) }, (_, idx) =>
+          full.subarray(idx * 4096, Math.min(full.byteLength, (idx + 1) * 4096)),
+        ),
+      ],
+    ]
+
+    for (const [label, chunks] of splitStrategies) {
+      const tracker = new Ecma48SequenceTracker()
+      const records: Array<{ start: number; end: number; text: string }> = []
+      let base = 0
+      for (const chunk of chunks) {
+        tracker.write(chunk, (rec) => {
+          const end = base + rec.endIndex
+          const start = end - rec.bytes.byteLength
+          records.push({ start, end, text: decoder.decode(rec.bytes) })
+        })
+        base += chunk.byteLength
+      }
+      expect(tracker.isGround, label).toBe(true)
+      expect(tracker.inBandResize, label).toBe(true)
+      expect(records, label).toEqual([
+        {
+          start: MAX_SEQUENCE_BUFFER_BYTES,
+          end: MAX_SEQUENCE_BUFFER_BYTES + 8,
+          text: '\x1b[?2048h',
+        },
+        {
+          start: MAX_SEQUENCE_BUFFER_BYTES + 8,
+          end: MAX_SEQUENCE_BUFFER_BYTES + 13,
+          text: 'HELLO',
+        },
+      ])
+    }
+  })
 })
 
 describe('createRawAttachOutputFilter', () => {
@@ -329,5 +382,20 @@ describe('createRawAttachOutputFilter', () => {
       decoder.decode(filter.filterReplyOwner(chunk1)) +
       decoder.decode(filter.filterReplyOwner(chunk2))
     expect(out).toBe(`\x1b[c\x1b[?2004h\x1b[18t${largeOsc}`)
+
+    // Interrupted esc/csi/private-csi prefixes must not leak ?2048h or leave unfinished CSIs behind.
+    for (const [chunks, expected] of [
+      [['\x1b[?2004', '\x1b[?2048hHELLO'], 'HELLO'],
+      [['\x1b[?2004\x1b[?2048hHELLO'], 'HELLO'],
+      [['\x1b[\x1b[?2048hHELLO'], 'HELLO'],
+      [['\x1b\x1b[?2048hHELLO'], 'HELLO'],
+      [['\x1b[?1000', '\x1b[?2004;2048hHELLO'], '\x1b[?2004hHELLO'],
+    ] as const) {
+      const f = createRawAttachOutputFilter()
+      const rendered = chunks
+        .map((c) => decoder.decode(f.filterReplyOwner(encoder.encode(c))))
+        .join('')
+      expect(rendered).toBe(expected)
+    }
   })
 })

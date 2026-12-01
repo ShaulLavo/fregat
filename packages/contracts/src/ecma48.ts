@@ -314,11 +314,11 @@ export class Ecma48SequenceTracker {
       const prev = this._state
       // A bare ESC inside escape/csi starts a fresh sequence while keeping retained ranges atomic.
       if (byte === ESC && (prev === 'escape' || prev === 'escape-intermediate' || prev === 'csi')) {
+        this.appendSequenceSlice(bytes.subarray(start, i + 1))
         if (this._overflowed) {
           this.restartSequence(bytes.subarray(i, i + 1), 'escape')
           return i + 1
         }
-        this.appendSequenceSlice(bytes.subarray(start, i + 1))
         this._state = 'escape'
         return i + 1
       }
@@ -356,16 +356,15 @@ export class Ecma48SequenceTracker {
     onRecord?: (record: GroundRecord) => void,
   ): number {
     const byte = bytes[index]!
+    // Append buffered prefix bytes BEFORE checking `_overflowed` so overflow recovery depends only
+    // on cumulative byte count, never on where PTY reads split.
+    this.appendSequenceSlice(bytes.subarray(start, index))
     if (this._overflowed) {
       if (byte === ESC) {
         this.restartSequence(bytes.subarray(index, index + 1), 'escape')
         return index + 1
       }
       this.restartSequence(ESC_BYTE, 'escape')
-    } else {
-      // Keep the interrupted string and interrupting ESC in one atomic record so host/history
-      // offsets remain exact and contiguous without synthetic byte-length inflation.
-      this.appendSequenceSlice(bytes.subarray(start, index))
     }
     if (byte === ESC) {
       this.appendSequenceSlice(bytes.subarray(index, index + 1))
@@ -686,6 +685,13 @@ export function createRawAttachOutputFilter(): RawAttachOutputFilter {
         out.push(b)
         return
       }
+      ownerMode = 'esc'
+      ownerPending = [b]
+      return
+    }
+    // A new ESC interrupts any buffered esc/csi/csi-private prefix without flushing an unfinished
+    // CSI to the native terminal, keeping `?2048` stripping intact across interrupted sequences.
+    if (b === ESC) {
       ownerMode = 'esc'
       ownerPending = [b]
       return
