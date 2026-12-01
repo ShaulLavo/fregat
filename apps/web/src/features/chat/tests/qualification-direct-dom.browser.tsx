@@ -651,8 +651,8 @@ test('streaming updates foster-parented blockquotes and preserves hosts with fos
   expect(requiredElement(imageProof.message(), '[data-md-slot="image"]')).toBe(imageSlotHost)
   expect(requiredElement(imageProof.message(), '[data-md-slot="code-block"]')).toBe(fenceHost)
   expect(imageSlotHost.innerHTML).toBe(freshImageSlotHost.innerHTML)
-  expect(requiredElement(fenceHost, '[data-markdown="code-block-body"]').textContent).toBe(
-    requiredElement(freshFenceHost, '[data-markdown="code-block-body"]').textContent,
+  expect(requiredElement(fenceHost, '[data-markdown="code-block-body"]').innerHTML).toBe(
+    requiredElement(freshFenceHost, '[data-markdown="code-block-body"]').innerHTML,
   )
 })
 
