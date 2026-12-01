@@ -1,7 +1,7 @@
 import type { OrchestrationLatestTurn, TurnId } from '@workspace/contracts'
 
-import { isWorkLogToolEntry, workLogEntryLabel } from '@/features/chat/utils/timeline/tool-label'
-import type { ChatWorkLogEntry } from '@/features/chat/utils/timeline/work-log'
+import { isWorkLogToolEntry, workLogEntryLabel } from '@workspace/client-core/chat/tool-label'
+import type { ChatWorkLogEntry } from '@workspace/client-core/chat/work-log'
 import { isWorkLogFailure } from '@/features/chat/utils/timeline/work-row'
 
 export type ChatLiveActivity = {

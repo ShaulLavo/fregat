@@ -308,32 +308,41 @@ export class OrchestrationSnapshotQuery {
   }
 
   sessionTranscript(sessionId: string): OrchestrationSessionTranscript {
-    const row = this.database
-      .select()
-      .from(projectionSessions)
-      .where(eq(projectionSessions.sessionId, sessionId))
-      .get()
-    if (!row) throw orchestrationErrors.SESSION_NOT_FOUND({ sessionId })
+    const { row, messages, activities, plans, runtime } = this.database.transaction(() => {
+      const row = this.database
+        .select()
+        .from(projectionSessions)
+        .where(eq(projectionSessions.sessionId, sessionId))
+        .get()
+      if (!row) throw orchestrationErrors.SESSION_NOT_FOUND({ sessionId })
 
-    const messages = this.database
-      .select()
-      .from(projectionSessionMessages)
-      .where(eq(projectionSessionMessages.sessionId, sessionId))
-      .orderBy(asc(projectionSessionMessages.createdAt), asc(projectionSessionMessages.messageId))
-      .all()
-    const activities = this.database
-      .select()
-      .from(projectionSessionActivities)
-      .where(eq(projectionSessionActivities.sessionId, sessionId))
-      .orderBy(
-        asc(projectionSessionActivities.createdAt),
-        asc(projectionSessionActivities.activityId),
-      )
-      .all()
+      const messages = this.database
+        .select()
+        .from(projectionSessionMessages)
+        .where(eq(projectionSessionMessages.sessionId, sessionId))
+        .orderBy(asc(projectionSessionMessages.createdAt), asc(projectionSessionMessages.messageId))
+        .all()
+      const activities = this.database
+        .select()
+        .from(projectionSessionActivities)
+        .where(eq(projectionSessionActivities.sessionId, sessionId))
+        .orderBy(
+          asc(projectionSessionActivities.createdAt),
+          asc(projectionSessionActivities.activityId),
+        )
+        .all()
 
+      return {
+        row,
+        messages,
+        activities,
+        plans: this.sessionProposedPlans(sessionId),
+        runtime: this.sessionRuntime(sessionId),
+      }
+    })
     return v.parse(orchestrationSessionTranscriptSchema, {
-      proposedPlans: this.sessionProposedPlans(sessionId).map(proposedPlanFromRow),
-      session: sessionFromRow(row, messages, activities, this.sessionRuntime(sessionId)),
+      proposedPlans: plans.map(proposedPlanFromRow),
+      session: sessionFromRow(row, messages, activities, runtime),
     })
   }
 

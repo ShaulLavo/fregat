@@ -6,6 +6,7 @@ import {
   commandIdSchema,
   eventIdSchema,
   proposedPlanIdSchema,
+  sessionIdSchema,
   ORCHESTRATION_SESSION_DETAIL_PAGE_SIZE,
   type OrchestrationSessionActivity,
 } from '@workspace/contracts'
@@ -200,10 +201,19 @@ test('routes approvals, questions, and interrupt through the real provider servi
   }
 })
 
-test('exports every message through separate pagination without moving the selected session', async ({
+test('exports every message in one request without moving the selected session', async ({
   server,
 }) => {
-  const { session, chat } = await openTestChat(server)
+  const transport = createControlledInProcessTransport(server)
+  const client = createEnvironmentClient({
+    origin: server.origin,
+    fetcher: transport.fetcher,
+    headers: () => ({ origin: server.clientOrigin }),
+  })
+  const { session, chat } = await openTestChat(server, {
+    client,
+    createSocket: transport.createSocket,
+  })
   try {
     await expect.poll(() => chat.getSnapshot().status).toBe('ready')
     const worktreeId = await session.ensureWorktree('')
@@ -212,17 +222,64 @@ test('exports every message through separate pagination without moving the selec
     await chat.dispatch(source.command)
     await chat.dispatch(selected.command)
     chat.selectSession(selected.command.sessionId)
+    await expect.poll(() => chat.getSnapshot().detailLoading).toBe(false)
     const messageCount = ORCHESTRATION_SESSION_DETAIL_PAGE_SIZE + 15
     await appendChatMessages(server, { sessionId: source.command.sessionId, count: messageCount })
-    const transcript = await chat.readTranscript(source.command.sessionId)
-    expect(transcript.messages).toHaveLength(messageCount + 1)
-    expect(transcript.messages[0]?.text).toBe('Export this')
-    expect(transcript.messages.at(-1)?.text).toBe(`Message ${messageCount - 1}`)
+    const before = transport.requests.length
+    const socket = transport.sockets[0]
+    assert(socket)
+    const calls = socket.sent.length
+    const markdown = await chat.readTranscriptMarkdown(source.command.sessionId)
+    expect(
+      transport.requests.slice(before).map((request) => new URL(request.url).pathname),
+    ).toEqual(['/orchestration/session-transcript'])
+    expect(socket.sent.slice(calls).map((frame) => JSON.parse(frame).method)).not.toContain(
+      'sessionDetailPage',
+    )
+    expect(markdown).toContain('## User\n\nExport this')
+    expect(markdown.match(/^## Assistant$/gm)).toHaveLength(messageCount)
+    expect(markdown).toContain('## Assistant\n\nMessage 0\n')
+    expect(markdown).toMatch(new RegExp(`Message ${messageCount - 1}\n$`))
     expect(chat.getSnapshot().selectedSessionId).toBe(selected.command.sessionId)
     expect(
       selectChatSessionById(chat.getSnapshot().projection, source.command.sessionId)?.messages,
     ).toHaveLength(1)
+    await expect(
+      chat.readTranscriptMarkdown(v.parse(sessionIdSchema, crypto.randomUUID())),
+    ).rejects.toMatchObject({ status: 404 })
   } finally {
+    session.dispose()
+  }
+})
+
+test('an export response withheld until disconnect never returns a transcript', async ({
+  server,
+}) => {
+  const transport = createControlledInProcessTransport(server)
+  const client = createEnvironmentClient({
+    origin: server.origin,
+    fetcher: transport.fetcher,
+    headers: () => ({ origin: server.clientOrigin }),
+  })
+  const { session, chat } = await openTestChat(server, {
+    client,
+    createSocket: transport.createSocket,
+  })
+  const gate = transport.pauseNextResponse('/orchestration/session-transcript')
+  try {
+    await expect.poll(() => chat.getSnapshot().status).toBe('ready')
+    const source = draftChatTurn(await session.ensureWorktree(''), 'Export before disconnect')
+    await chat.dispatch(source.command)
+    const result = expect(
+      chat.readTranscriptMarkdown(source.command.sessionId),
+    ).rejects.toBeDefined()
+    const request = await gate.reached
+    session.dispose()
+    expect(request.signal.aborted).toBe(true)
+    gate.release()
+    await result
+  } finally {
+    gate.release()
     session.dispose()
   }
 })

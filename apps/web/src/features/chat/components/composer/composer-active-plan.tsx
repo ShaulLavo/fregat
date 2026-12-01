@@ -9,8 +9,8 @@ import { cn } from '@workspace/ui/lib/utils'
 import { useState } from 'react'
 
 import { PlanStepMark } from '@/features/chat/components/transcript/plan-step-mark'
-import { planStepKeys, planTriggerLabel } from '@/features/chat/utils/requests/plan-steps'
-import type { ChatWorkLogPlan } from '@/features/chat/utils/timeline/work-log'
+import { planStepKeys, planTriggerLabel } from '@workspace/client-core/chat/plan-steps'
+import type { ChatWorkLogPlan } from '@workspace/client-core/chat/work-log'
 
 export function ComposerActivePlan({ plan }: { plan: ChatWorkLogPlan }) {
   const complete = plan.liveCount > 0 && plan.completedCount === plan.liveCount

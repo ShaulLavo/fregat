@@ -1,5 +1,5 @@
 import type { ChatTimelineItem } from '@/features/chat/utils/timeline/timeline-items'
-import { isWorkLogToolEntry } from '@/features/chat/utils/timeline/tool-label'
+import { isWorkLogToolEntry } from '@workspace/client-core/chat/tool-label'
 
 /**
  * Every scroll decision the chat transcript makes, as pure functions over

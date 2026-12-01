@@ -130,7 +130,18 @@
     "./history/undo-stack": "./src/history/undo-stack.ts",
     "./files/read-session": "./src/files/read-session.ts",
     "./commands/node": "./src/commands/node.ts",
-    "./commands/chat": "./src/commands/chat.ts"
+    "./commands/chat": "./src/commands/chat.ts",
+    "./chat/activity-presentation": "./src/chat/activity-presentation.ts",
+    "./chat/agent-activity": "./src/chat/agent-activity.ts",
+    "./chat/approval-receipt": "./src/chat/approval-receipt.ts",
+    "./chat/codex-file-citations": "./src/chat/codex-file-citations.ts",
+    "./chat/command-label": "./src/chat/command-label.ts",
+    "./chat/message-markdown": "./src/chat/message-markdown.ts",
+    "./chat/plan-steps": "./src/chat/plan-steps.ts",
+    "./chat/question-answer-history": "./src/chat/question-answer-history.ts",
+    "./chat/tool-label": "./src/chat/tool-label.ts",
+    "./chat/transcript": "./src/chat/transcript.ts",
+    "./chat/work-log": "./src/chat/work-log.ts"
   },
   "scripts": {
     "build": "tsc --noEmit",
@@ -150,6 +161,7 @@
     "@workspace/contracts": "workspace:*",
     "@workspace/utils": "workspace:*",
     "evlog": "catalog:",
+    "mdast-util-from-markdown": "^2.0.3",
     "server": "workspace:*",
     "valibot": "^1.5.0",
     "zustand": "^5.0.15"

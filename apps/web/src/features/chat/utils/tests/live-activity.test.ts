@@ -5,7 +5,7 @@ import {
   chatTimelineItemEstimate,
   chatTimelineItems,
 } from '@/features/chat/utils/timeline/timeline-items'
-import { chatWorkLogEntries } from '@/features/chat/utils/timeline/work-log'
+import { chatWorkLogEntries } from '@workspace/client-core/chat/work-log'
 import { chatMessage, session, sessionActivity } from '../../../../../test/factories/chat'
 import { expect, test } from '../../../../../test/fixtures'
 

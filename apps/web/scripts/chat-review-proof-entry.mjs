@@ -13,7 +13,7 @@ import { useEnvironmentsStore } from '@/lib/environments/store.ts'
 import { MachineConnectionRows } from '@/features/chat-mode/components/machine-connection-rows.tsx'
 import { ActivityRow } from '@/features/chat/components/activity/activity-row.tsx'
 import { AssistantMarkdown } from '@/features/chat/components/markdown/assistant-markdown.tsx'
-import { chatWorkLogEntries } from '@/features/chat/utils/timeline/work-log.ts'
+import { chatWorkLogEntries } from '@workspace/client-core/chat/work-log'
 import { chatMarkdownClipboardPayload } from '@/features/chat/utils/markdown/markdown-clipboard.ts'
 import '@workspace/ui/globals.css'
 

@@ -234,6 +234,7 @@
         "@workspace/contracts": "workspace:*",
         "@workspace/utils": "workspace:*",
         "evlog": "catalog:",
+        "mdast-util-from-markdown": "^2.0.3",
         "server": "workspace:*",
         "valibot": "^1.5.0",
         "zustand": "^5.0.15",

@@ -10,7 +10,7 @@ import {
   composerPendingLabel,
   type ComposerPendingAction,
 } from '@/features/chat/utils/composer/composer-state'
-import { chatActiveWorkLogPlan, chatWorkLogEntries } from '@/features/chat/utils/timeline/work-log'
+import { chatActiveWorkLogPlan, chatWorkLogEntries } from '@workspace/client-core/chat/work-log'
 
 export function ComposerActivityStatus({
   connection,

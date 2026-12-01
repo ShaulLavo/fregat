@@ -1,7 +1,7 @@
 import { MAX_TURN_MESSAGE_CHARS } from '@workspace/contracts'
 import { expect, test } from '../../../../../test/fixtures'
 import { markdownImageSource } from '@/features/chat/utils/markdown/markdown-images'
-import { codexFileCitationsMarkdown } from '@/features/chat/utils/markdown/codex-file-citations'
+import { codexFileCitationsMarkdown } from '@workspace/client-core/chat/codex-file-citations'
 import { chatSubmissionValidation } from '@/features/chat/utils/composer/submission-validation'
 import {
   promptHistoryEntries,

@@ -1,6 +1,6 @@
 import type { OrchestrationLatestTurn, OrchestrationMessage, TurnId } from '@workspace/contracts'
 
-import type { ChatWorkLogEntry } from '@/features/chat/utils/timeline/work-log'
+import type { ChatWorkLogEntry } from '@workspace/client-core/chat/work-log'
 
 type ResponseMessage = Pick<OrchestrationMessage, 'createdAt' | 'role' | 'turnId'>
 

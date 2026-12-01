@@ -1,18 +1,25 @@
+import { transcriptMarkdown } from '@workspace/client-core/chat/transcript'
 import { proposedPlanIdSchema, turnIdSchema } from '@workspace/contracts'
 import * as v from 'valibot'
 import { fromMarkdown } from 'mdast-util-from-markdown'
 import { appendTerminalContextsToPrompt } from '@workspace/client-core/chat/terminal-context'
+import { toast } from 'sonner'
 
+import { downloadSessionTranscript } from '@/features/chat/state/transcript-export'
+import { sessionTranscriptKeys } from '@/features/chat/utils/query-keys'
+import { queryClientFor } from '@/lib/environments/state/query-clients'
 import {
   transcriptFilename,
   transcriptJson,
-  transcriptMarkdown,
 } from '@/features/chat/utils/timeline/transcript-export'
 import {
   chatMessage,
   orchestrationSession,
+  TEST_ENVIRONMENT_ID,
   TEST_SESSION_ID,
 } from '../../../../../test/factories/chat'
+import { scopeAddressEnvironment } from '../../../../../test/factories/address-environment'
+import { createObservedInProcessClient } from '../../../../../test/client'
 import { ingestProviderActivities } from '../../../../../test/factories/provider-activities'
 import { expect, test } from '../../../../../test/fixtures'
 
@@ -61,6 +68,14 @@ async function fixtureTranscript(command = 'git status') {
         turnId,
         updatedAt: '2026-05-28T00:00:03.000Z',
       },
+      {
+        createdAt: '2026-05-28T00:00:05.000Z',
+        id: v.parse(proposedPlanIdSchema, 'plan-2'),
+        planMarkdown: 'Review changes',
+        sessionId: TEST_SESSION_ID,
+        turnId,
+        updatedAt: '2026-05-28T00:00:05.000Z',
+      },
     ],
     session: orchestrationSession({
       activities,
@@ -82,6 +97,12 @@ async function fixtureTranscript(command = 'git status') {
           turnId,
         }),
         chatMessage({
+          createdAt: '2026-05-28T00:00:06.000Z',
+          role: 'system',
+          text: 'Conversation resumed.',
+          turnId,
+        }),
+        chatMessage({
           createdAt: '2026-05-28T00:00:04.000Z',
           role: 'assistant',
           text: 'Yes, **clean**.',
@@ -100,6 +121,7 @@ test('markdown keeps messages and plans whole and each tool call as one line', a
   expect(markdown).not.toContain('nothing to commit')
   expect(markdown).toContain('## Plan\n\n# Ship it\n\n1. Commit')
   expect(markdown).toContain('## Assistant\n\nYes, **clean**.')
+  expect(markdown).toContain('## Plan\n\nReview changes\n\n## System\n\nConversation resumed.')
   expect(markdown.indexOf('## User')).toBeLessThan(markdown.indexOf('- Ran git'))
   expect(markdown.indexOf('- Ran git')).toBeLessThan(markdown.indexOf('## Plan'))
   expect(markdown.indexOf('## Plan')).toBeLessThan(markdown.indexOf('## Assistant'))
@@ -109,7 +131,8 @@ test('json carries the whole projection, tool output included', async () => {
   const transcript = await fixtureTranscript()
   const parsed = JSON.parse(transcriptJson(transcript))
 
-  expect(parsed.session.messages).toHaveLength(2)
+  expect(parsed.session.messages).toHaveLength(3)
+  expect(parsed.proposedPlans).toHaveLength(2)
   expect(parsed.session.activities).toHaveLength(transcript.session.activities.length)
   expect(JSON.stringify(parsed)).toContain('nothing to commit')
 })
@@ -156,4 +179,32 @@ test.each([
   ['???', 'json', 'session.json'],
 ] as const)('names %j as a %s file', (title, format, filename) => {
   expect(transcriptFilename(title, format)).toBe(filename)
+})
+
+test('cancelling a pending Web export aborts the request without showing an error', async ({
+  server,
+}) => {
+  const started = Promise.withResolvers<Request>()
+  const release = Promise.withResolvers<void>()
+  const client = createObservedInProcessClient(server, async (request) => {
+    if (new URL(request.url).pathname !== '/orchestration/session-transcript') return
+    started.resolve(request)
+    await release.promise
+  })
+  const restore = scopeAddressEnvironment(server.origin, TEST_ENVIRONMENT_ID, client)
+  const ref = { environmentId: TEST_ENVIRONMENT_ID, sessionId: TEST_SESSION_ID }
+  const history = toast.getHistory().length
+  try {
+    const download = downloadSessionTranscript(ref, 'markdown')
+    const request = await started.promise
+    await queryClientFor(server.origin).cancelQueries({
+      queryKey: sessionTranscriptKeys.transcript(ref.environmentId, ref.sessionId),
+    })
+    expect(request.signal.aborted).toBe(true)
+    await download
+    expect(toast.getHistory()).toHaveLength(history)
+  } finally {
+    release.resolve()
+    restore()
+  }
 })

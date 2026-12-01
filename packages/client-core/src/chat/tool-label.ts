@@ -1,10 +1,7 @@
-import type {
-  ChatActivityLifecycle,
-  ChatActivityTool,
-} from '@/features/chat/utils/timeline/activity-presentation'
-import type { ChatWorkLogEntry } from '@/features/chat/utils/timeline/work-log'
+import type { ChatActivityLifecycle, ChatActivityTool } from './activity-presentation'
+import type { ChatWorkLogEntry } from './work-log'
 
-import { commandProgramName } from '@/features/chat/utils/composer/command-label'
+import { commandProgramName } from './command-label'
 
 export function isWorkLogToolEntry(entry: ChatWorkLogEntry) {
   return entry.sourceKind.startsWith('tool.') || entry.tone === 'tool'

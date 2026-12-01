@@ -1,7 +1,7 @@
 import { describe } from 'vitest'
 import { expect, test } from '../../../../../test/fixtures'
 import { workLogEntry } from '../../../../../test/factories/work-log'
-import { isWorkLogToolEntry, workLogEntryLabel } from '@/features/chat/utils/timeline/tool-label'
+import { isWorkLogToolEntry, workLogEntryLabel } from '@workspace/client-core/chat/tool-label'
 
 describe('work log labels', () => {
   test.each([

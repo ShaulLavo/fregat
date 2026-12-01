@@ -2,7 +2,7 @@ import { CheckIcon, XIcon } from '@phosphor-icons/react'
 import { cn } from '@workspace/ui/lib/utils'
 
 import { ActivityIcon } from '@/features/chat/components/activity/activity-icon'
-import type { ChatWorkLogEntry } from '@/features/chat/utils/timeline/work-log'
+import type { ChatWorkLogEntry } from '@workspace/client-core/chat/work-log'
 import { isWorkLogFailure } from '@/features/chat/utils/timeline/work-row'
 
 /** Icon, label and outcome mark of one work-log row; the caller owns the row around it. */

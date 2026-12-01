@@ -2,10 +2,10 @@ import {
   questionAnswerHistory,
   questionAnswerHistoryEqual,
   type QuestionAnswerRow,
-} from '../requests/question-answer-history'
+} from './question-answer-history'
 import { sameItems as stringListsEqual } from '@workspace/utils/collections'
 import { isRecord } from '@workspace/utils/objects'
-import { compactActivityLabel } from '@/features/chat/utils/timeline/activity-label'
+import { compactActivityLabel } from './activity-label'
 import type { OrchestrationLatestTurn, OrchestrationSessionActivity } from '@workspace/contracts'
 
 import {
@@ -18,13 +18,10 @@ import {
   type ChatActivityOutcome,
   type ChatActivityPlanStep,
   type ChatActivityTool,
-} from '@/features/chat/utils/timeline/activity-presentation'
-import {
-  isVisibleChatActivity,
-  chatActivityHasFailure,
-} from '@workspace/client-core/chat/activity-visibility'
-import { chatAgentActivity } from '@/features/chat/utils/timeline/agent-activity'
-import { mergePlanSteps, type ChatPlanStep } from '@/features/chat/utils/requests/plan-steps'
+} from './activity-presentation'
+import { isVisibleChatActivity, chatActivityHasFailure } from './activity-visibility'
+import { chatAgentActivity } from './agent-activity'
+import { mergePlanSteps, type ChatPlanStep } from './plan-steps'
 
 type ChatWorkLogTone = 'error' | 'info' | 'thinking' | 'tool'
 

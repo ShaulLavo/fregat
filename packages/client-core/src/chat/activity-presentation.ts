@@ -1,9 +1,9 @@
-import { chatActivityHasFailure } from '@workspace/client-core/chat/activity-visibility'
+import { chatActivityHasFailure } from './activity-visibility'
 import { planStepStatus } from '@workspace/contracts'
-import { compactActivityLabel } from '@/features/chat/utils/timeline/activity-label'
+import { compactActivityLabel } from './activity-label'
 import type { OrchestrationSessionActivity } from '@workspace/contracts'
-import { commandIsSingleSearch } from '@/features/chat/utils/composer/command-label'
-import { approvalReceiptTitle } from '@/features/chat/utils/requests/approval-presentation'
+import { commandIsSingleSearch } from './command-label'
+import { approvalReceiptTitle } from './approval-receipt'
 
 export type ChatActivityIconKey =
   | 'approval'

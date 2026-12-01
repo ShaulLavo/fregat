@@ -9,27 +9,14 @@ import {
 
 import { QueryClient } from '@tanstack/query-core'
 import { createStore } from 'zustand/vanilla'
-import {
-  createSessionEarlierPages,
-  earlierPageQueryOptions,
-  type SessionEarlierPages,
-} from './earlier-pages'
+import { createSessionEarlierPages, type SessionEarlierPages } from './earlier-pages'
 import type { Client } from '../transport/client'
 import type { OrchestrationRpcClient } from '../transport/orchestration-rpc-client'
 import { chatCommandSummary } from '@workspace/contracts'
 import { createOrchestrationRpcClosedError } from '../transport/structured-errors'
 import { readChatSession, readChatShell } from './snapshots'
-import { createClientError } from '../errors'
-import {
-  createInitialChatProjectionSlice,
-  type ChatProjectionSlice,
-  type ChatSession,
-} from './types'
-import {
-  chatSessionEarlierPageInput,
-  selectChatSessionHasEarlier,
-  selectChatSessionById,
-} from './selectors'
+import { createInitialChatProjectionSlice, type ChatProjectionSlice } from './types'
+import { selectChatSessionHasEarlier } from './selectors'
 import {
   applyChatProjectionEvents,
   applyChatProjectionSessionStreamItem,
@@ -65,7 +52,7 @@ export class ChatOwner {
   private readonly options: ChatOwnerOptions
   private shell: AbortController | null = null
   private detail: AbortController | null = null
-  private readonly pageClient = new QueryClient()
+  private readonly queryClient = new QueryClient()
   private readonly earlier: SessionEarlierPages
   private unsubscribeEarlier: (() => void) | undefined
   private started = false
@@ -84,7 +71,7 @@ export class ChatOwner {
     this.options = options
     this.earlier = createSessionEarlierPages({
       environmentId: options.environmentId,
-      queryClient: this.pageClient,
+      queryClient: this.queryClient,
       projection: () => this.state.projection,
       read: (input) => options.rpc.sessionDetailPage(input),
       prepend: (page) =>
@@ -190,52 +177,25 @@ export class ChatOwner {
     return this.earlier.load(sessionId)
   }
 
-  async readTranscript(sessionId: SessionId): Promise<ChatSession> {
-    const signal = this.lifetime.signal
-    signal.throwIfAborted()
-    const [shell, detail] = await Promise.all([
-      readChatShell(this.options.client, signal),
-      readChatSession(this.options.client, sessionId, signal),
-    ])
-    let projection = syncChatProjectionSessionDetailSnapshot(
-      syncChatProjectionShellSnapshot(createInitialChatProjectionSlice(), shell),
-      detail,
-    )
-    const historyLifetime = globalThis.crypto.randomUUID()
-    while (selectChatSessionHasEarlier(projection, sessionId)) {
-      const input = chatSessionEarlierPageInput(projection, sessionId)
-      const page = await this.pageClient.query(
-        earlierPageQueryOptions(
-          {
-            environmentId: this.options.environmentId,
-            lifetime: historyLifetime,
-            generation: 0,
-            historySequence: projection.sessionHistorySequenceById[sessionId] ?? 0,
-            input,
-          },
-          (boundary) => this.options.rpc.sessionDetailPage(boundary),
-        ),
-      )
-      signal.throwIfAborted()
-      projection = prependChatProjectionSessionDetailPage(projection, page)
-      if (page.hasEarlier && !page.messages.length && !page.activities.length)
-        throw createClientError({
-          code: 'CHAT_HISTORY_STALLED',
-          status: 502,
-          message: 'Session history stopped before its first message.',
-          why: 'The server said there were earlier messages but sent none.',
-          fix: 'Try the export again.',
-        })
-    }
-    const session = selectChatSessionById(projection, sessionId)
-    if (session) return session
-    throw createClientError({
-      code: 'CHAT_SESSION_MISSING',
-      status: 404,
-      message: 'The session is no longer available.',
-      why: 'Its project or folder was removed while the chat was loading.',
-      fix: 'Refresh the session list.',
+  async readTranscriptMarkdown(sessionId: SessionId) {
+    const lifetime = this.lifetime.signal
+    lifetime.throwIfAborted()
+    const markdown = await this.queryClient.query({
+      queryKey: ['chat', 'session-transcript', this.options.environmentId, sessionId],
+      queryFn: async ({ signal }) => {
+        const { readSessionTranscript, transcriptMarkdown } = await import('./transcript')
+        const transcript = await readSessionTranscript(
+          this.options.client,
+          sessionId,
+          AbortSignal.any([lifetime, signal]),
+        )
+        return transcriptMarkdown(transcript)
+      },
+      gcTime: 0,
+      staleTime: 0,
     })
+    lifetime.throwIfAborted()
+    return markdown
   }
 
   dispose() {
@@ -245,7 +205,7 @@ export class ChatOwner {
     this.detail?.abort()
     this.unsubscribeEarlier?.()
     this.earlier.dispose()
-    this.pageClient.clear()
+    this.queryClient.clear()
   }
 
   private publish(patch: Partial<ChatOwnerSnapshot>) {

@@ -260,7 +260,7 @@ export function messageSentEvent(input: {
   attachments?: unknown[]
   createdAt?: string
   messageId: string
-  role?: 'assistant' | 'user'
+  role?: 'assistant' | 'system' | 'user'
   streaming: boolean
   text: string
   turnId?: string | null

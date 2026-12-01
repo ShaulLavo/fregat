@@ -1,4 +1,4 @@
-import type { ChatWorkLogEntry } from '@/features/chat/utils/timeline/work-log'
+import type { ChatWorkLogEntry } from '@workspace/client-core/chat/work-log'
 
 export function workRowSections(entry: ChatWorkLogEntry) {
   return [

@@ -1,6 +1,6 @@
 import { Spinner } from '@workspace/ui/components/spinner'
 
-import { planStepLabel, type ChatPlanStep } from '@/features/chat/utils/requests/plan-steps'
+import { planStepLabel, type ChatPlanStep } from '@workspace/client-core/chat/plan-steps'
 
 /** A drawn status: dashed ring pending, spinner running, check done, dash dropped. */
 export function PlanStepMark({ status }: { status: ChatPlanStep['status'] }) {

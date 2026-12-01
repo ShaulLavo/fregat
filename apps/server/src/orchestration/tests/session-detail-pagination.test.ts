@@ -1,14 +1,25 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { drizzle } from 'drizzle-orm/bun-sqlite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
   ORCHESTRATION_SESSION_DETAIL_PAGE_SIZE,
   type OrchestrationSessionDetailAnchor,
 } from '@workspace/contracts'
+import { createMetadataDatabase } from '../../db/client'
+import { initializePlatformDatabase } from '../../db/initialize'
+import * as schema from '../../db/schema'
 import { OrchestrationEngine } from '../engine'
-import type { OrchestrationSnapshotQuery } from '../snapshot-query'
+import { OrchestrationEventStore } from '../event-store'
+import { OrchestrationProjectionPipeline } from '../projection-pipeline'
+import { OrchestrationSnapshotQuery } from '../snapshot-query'
 import {
   activityAppendedEvent,
   createProjectionFixture,
   messageSentEvent,
+  pendingEvent,
+  proposedPlanUpsertedEvent,
   sessionBootstrapEvents,
   SESSION_ID,
 } from './factories/projection'
@@ -16,6 +27,13 @@ import {
 const MESSAGE_COUNT = 5_000
 const ACTIVITY_COUNT = 320
 const SEED_TIMEOUT_MS = 60_000
+const attachment = {
+  id: 'transcript-notes',
+  type: 'file',
+  mimeType: 'text/plain',
+  name: 'notes.txt',
+  sizeBytes: 16,
+}
 
 /**
  * Seeded once: every test here is a read, and re-projecting five thousand events
@@ -36,6 +54,8 @@ beforeAll(() => {
         messageSentEvent({
           createdAt: messageCreatedAt(index),
           messageId: messageId(index),
+          role: index === 0 ? 'system' : 'assistant',
+          attachments: index === 1 ? [attachment] : [],
           streaming: false,
           text: `message ${index}`,
         }),
@@ -49,10 +69,91 @@ beforeAll(() => {
       ),
     ),
   )
+  fixture.pipeline.applyEvents(
+    fixture.append([
+      proposedPlanUpsertedEvent({ planId: 'plan-1', planMarkdown: 'Prepare' }),
+      proposedPlanUpsertedEvent({ planId: 'plan-2', planMarkdown: 'Review' }),
+    ]),
+  )
 }, SEED_TIMEOUT_MS)
 
 afterAll(() => {
   fixture.close()
+})
+
+it('exports a single SQLite snapshot when an import commits between reads', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'fregat-transcript-'))
+  const databasePath = join(directory, 'metadata.sqlite')
+  const writer = createMetadataDatabase({ databasePath })
+  const reader = createMetadataDatabase({ databasePath })
+  try {
+    initializePlatformDatabase(writer.db)
+    const store = new OrchestrationEventStore(writer.db)
+    const pipeline = new OrchestrationProjectionPipeline(writer.db, store)
+    const oldPlan = { planId: 'old-plan', planMarkdown: 'Original plan' }
+    pipeline.applyEvents(
+      store.append(
+        sessionBootstrapEvents().concat([
+          messageSentEvent({ messageId: 'old-message', text: 'Original', streaming: false }),
+          activityAppendedEvent({ id: 'old-activity' }),
+          proposedPlanUpsertedEvent(oldPlan),
+        ]),
+      ),
+    )
+    const original = new OrchestrationSnapshotQuery(reader.db).sessionTranscript(SESSION_ID)
+    let replaced = false
+    const replace = () => {
+      const createdAt = '2026-05-27T00:00:00.000Z'
+      writer.db.transaction(() => {
+        pipeline.applyEvents(
+          store.append([
+            pendingEvent('session.history-imported', {
+              sessionId: SESSION_ID,
+              sourceUpdatedAt: createdAt,
+              messages: [
+                {
+                  id: 'replacement-message',
+                  role: 'assistant',
+                  text: 'Replacement',
+                  attachments: [],
+                  createdAt,
+                  turnId: null,
+                },
+              ],
+            }),
+            activityAppendedEvent({ id: 'new-activity', createdAt }),
+            proposedPlanUpsertedEvent({
+              planId: 'new-plan',
+              planMarkdown: 'New plan',
+              createdAt,
+            }),
+          ]),
+        )
+      })
+    }
+    const database = drizzle({
+      client: reader.db.$client,
+      schema,
+      logger: {
+        logQuery(query) {
+          if (replaced || !query.includes('from "projection_session_messages"')) return
+          replaced = true
+          replace()
+        },
+      },
+    })
+    const readerSnapshots = new OrchestrationSnapshotQuery(database)
+    expect(readerSnapshots.sessionTranscript(SESSION_ID)).toEqual(original)
+    expect(replaced).toBe(true)
+    const next = readerSnapshots.sessionTranscript(SESSION_ID)
+    expect(next.session.messages.map(({ text }) => text)).toEqual(['Replacement'])
+    expect(next.session.activities.map(({ id }) => id)).toEqual(['old-activity', 'new-activity'])
+    expect(next.proposedPlans.map(({ id }) => id)).toEqual(['old-plan', 'new-plan'])
+  } finally {
+    reader.close()
+    writer.close()
+    rmSync(directory, { recursive: true, force: true })
+  }
 })
 
 describe('session detail pagination', () => {
@@ -140,9 +241,12 @@ describe('session detail pagination', () => {
 
     expect(transcript.session.messages).toHaveLength(MESSAGE_COUNT)
     expect(transcript.session.messages[0]?.id).toBe(messageId(0))
+    expect(transcript.session.messages[0]?.role).toBe('system')
+    expect(transcript.session.messages[1]?.attachments).toEqual([attachment])
     expect(transcript.session.messages.at(-1)?.id).toBe(messageId(MESSAGE_COUNT - 1))
     expect(transcript.session.activities).toHaveLength(ACTIVITY_COUNT)
     expect(transcript.session.activities[0]?.id).toBe(activityId(0))
+    expect(transcript.proposedPlans.map((plan) => plan.planMarkdown)).toEqual(['Prepare', 'Review'])
     expect(() => snapshots.sessionTranscript('missing-session')).toThrow()
   })
 

@@ -2,7 +2,7 @@ import { Fragment } from 'react'
 import { ActivityRow } from '@/features/chat/components/activity/activity-row'
 import { ReasoningRow } from '@/features/chat/components/activity/reasoning-row'
 import { useWorkLogScroll } from '@/features/chat/hooks/timeline/use-work-log-scroll'
-import type { ChatWorkLogEntry } from '@/features/chat/utils/timeline/work-log'
+import type { ChatWorkLogEntry } from '@workspace/client-core/chat/work-log'
 
 export function ActivityHistory({
   activities,
