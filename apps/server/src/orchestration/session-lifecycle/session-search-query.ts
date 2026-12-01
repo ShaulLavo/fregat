@@ -29,13 +29,16 @@ type SearchMatchRow = {
 }
 
 export const INDEXED_SESSION_SEARCH_SQL = `
-WITH per_session AS (
+WITH ranked AS (
   SELECT
     c.session_id AS sessionId,
     c.search_doc_id AS searchDocId,
     c.created_at AS messageCreatedAt,
     c.message_id AS messageId,
-    MAX(c.created_at || char(0) || c.message_id) AS sortKey
+    ROW_NUMBER() OVER (
+      PARTITION BY c.session_id
+      ORDER BY c.created_at DESC, c.message_id DESC
+    ) AS sessionRank
   FROM (
     SELECT m.search_doc_id, m.message_id, m.session_id, m.created_at
     FROM ${MESSAGE_SEARCH_FTS_TABLE}
@@ -52,21 +55,21 @@ WITH per_session AS (
       AND m.role != 'system'
       AND m.text LIKE ?2 ESCAPE '\\'
   ) c
-  GROUP BY c.session_id
 ),
 winners AS (
   SELECT
-    p.searchDocId,
-    p.messageCreatedAt,
-    p.messageId,
-    p.sessionId,
+    r.searchDocId,
+    r.messageCreatedAt,
+    r.messageId,
+    r.sessionId,
     s.worktree_id AS worktreeId,
     w.project_id AS projectId
-  FROM per_session p
-  INNER JOIN projection_sessions s ON s.session_id = p.sessionId
+  FROM ranked r
+  INNER JOIN projection_sessions s ON s.session_id = r.sessionId
   INNER JOIN projection_worktrees w ON w.worktree_id = s.worktree_id
-  WHERE s.deleted_at IS NULL
-  ORDER BY p.messageCreatedAt DESC, p.messageId DESC, p.sessionId DESC
+  WHERE r.sessionRank = 1
+    AND s.deleted_at IS NULL
+  ORDER BY r.messageCreatedAt DESC, r.messageId DESC, r.sessionId DESC
   LIMIT ?3
 )
 SELECT
@@ -82,35 +85,39 @@ ORDER BY win.messageCreatedAt DESC, win.messageId DESC, win.sessionId DESC
 `
 
 /**
- * Groups matching rows sequentially (`+m.session_id` avoids random table lookups
- * through `session_created_idx`) and defers reading `m.text` until after `LIMIT`.
+ * Ranks lightweight candidate keys sequentially (`+m.session_id` avoids random
+ * table lookups through `session_created_idx`) and defers reading `m.text` until
+ * after `LIMIT`.
  */
 export const LITERAL_SESSION_SEARCH_SQL = `
-WITH per_session AS (
+WITH ranked AS (
   SELECT
     m.session_id AS sessionId,
     m.search_doc_id AS searchDocId,
     m.created_at AS messageCreatedAt,
     m.message_id AS messageId,
-    MAX(m.created_at || char(0) || m.message_id) AS sortKey
+    ROW_NUMBER() OVER (
+      PARTITION BY +m.session_id
+      ORDER BY m.created_at DESC, m.message_id DESC
+    ) AS sessionRank
   FROM projection_session_messages m
   WHERE m.role != 'system'
     AND m.text LIKE ?1 ESCAPE '\\'
-  GROUP BY +m.session_id
 ),
 winners AS (
   SELECT
-    p.searchDocId,
-    p.messageCreatedAt,
-    p.messageId,
-    p.sessionId,
+    r.searchDocId,
+    r.messageCreatedAt,
+    r.messageId,
+    r.sessionId,
     s.worktree_id AS worktreeId,
     w.project_id AS projectId
-  FROM per_session p
-  INNER JOIN projection_sessions s ON s.session_id = p.sessionId
+  FROM ranked r
+  INNER JOIN projection_sessions s ON s.session_id = r.sessionId
   INNER JOIN projection_worktrees w ON w.worktree_id = s.worktree_id
-  WHERE s.deleted_at IS NULL
-  ORDER BY p.messageCreatedAt DESC, p.messageId DESC, p.sessionId DESC
+  WHERE r.sessionRank = 1
+    AND s.deleted_at IS NULL
+  ORDER BY r.messageCreatedAt DESC, r.messageId DESC, r.sessionId DESC
   LIMIT ?2
 )
 SELECT

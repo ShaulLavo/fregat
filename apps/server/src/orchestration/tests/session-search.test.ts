@@ -742,6 +742,53 @@ describe('orchestration session search FTS5 trigram index', () => {
       20,
     )
   })
+
+  it('orders created_at DESC then message_id DESC directly even when created_at contains a NUL byte', () => {
+    const local = openProjectionFixture()
+    const baseAt = '2026-06-14T12:00:00.000Z'
+    const longerNulAt = `${baseAt}\0a`
+
+    local.pipeline.applyEvents(
+      local.append(
+        sessionBootstrapEvents().concat([
+          searchMessageEvent({
+            createdAt: baseAt,
+            messageId: 'z',
+            role: 'user',
+            sessionId: SESSION_ID,
+            text: 'NulOrderProbe zx older timestamp',
+          }),
+          searchMessageEvent({
+            createdAt: longerNulAt,
+            messageId: 'b',
+            role: 'assistant',
+            sessionId: SESSION_ID,
+            text: 'NulOrderProbe zx newer timestamp',
+          }),
+        ]),
+      ),
+    )
+
+    const localSearch = new OrchestrationSessionSearchQuery(local.database)
+    // Indexed (>= 3 code points) path
+    const indexed = localSearch.search({ query: 'NulOrderProbe', limit: 5 }).matches
+    expect(indexed).toHaveLength(1)
+    expect(indexed[0]).toMatchObject({
+      messageCreatedAt: longerNulAt,
+      snippet: 'NulOrderProbe zx newer timestamp',
+      source: 'assistant',
+    })
+    // Literal (< 3 code points) path
+    const literal = localSearch.search({ query: 'zx', limit: 5 }).matches
+    expect(literal).toHaveLength(1)
+    expect(literal[0]).toMatchObject({
+      messageCreatedAt: longerNulAt,
+      snippet: 'NulOrderProbe zx newer timestamp',
+      source: 'assistant',
+    })
+    expectParityWithLiteral(local.database, localSearch, 'NulOrderProbe', 5)
+    expectParityWithLiteral(local.database, localSearch, 'zx', 5)
+  })
 })
 
 function openProjectionFixture() {
