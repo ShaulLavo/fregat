@@ -1,7 +1,6 @@
 import { onTestFinished } from 'vitest'
 import { machineConnectionStateSchema, type MachineAuthPrompt } from '@workspace/contracts'
 import * as v from 'valibot'
-import { machinesForApp } from 'server/testing'
 import { fakeSsh, machine } from '../../../../../server/test/factories/ssh'
 import { MachinePrompts } from '../../../../../server/src/machines/prompts'
 import { createInProcessClient } from '../../../../test/client'
@@ -87,7 +86,7 @@ test('removing machine settings revokes the shared tunnel without a browser subs
   })
   expect(removed.error).toBeNull()
   await expect.poll(() => ssh.forwardChildren[0]?.signalCode).not.toBeNull()
-  await expect(machinesForApp(server.app).resolve('fixture')).rejects.toMatchObject({
+  await expect(server.services.machines.resolve('fixture')).rejects.toMatchObject({
     code: 'machines.SSH_SETTINGS',
   })
 })

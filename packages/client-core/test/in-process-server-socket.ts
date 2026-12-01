@@ -1,8 +1,8 @@
 import { isRecord } from '@workspace/utils/objects'
-import { testLoopbackRequest, type createApp } from 'server/testing'
+import { testLoopbackRequest, type App } from 'server/testing'
 import { createClientError } from '../src/errors'
 
-type InProcessServer = { readonly app: ReturnType<typeof createApp>; readonly clientOrigin: string }
+type InProcessServer = { readonly app: App; readonly clientOrigin: string }
 type SocketFrame = string | Uint8Array
 
 export function inProcessServerSocketConstructor(server: InProcessServer) {

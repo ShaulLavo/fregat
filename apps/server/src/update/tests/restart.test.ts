@@ -6,7 +6,6 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest'
 
-import { updateForApp } from '../../app'
 import { MockProviderAdapter } from '../../provider/adapters/mock'
 import { closeTestApps } from '../../../test/server'
 import {
@@ -43,7 +42,7 @@ describe('POST /server/restart', () => {
     expect(fixture.exits).toEqual([
       expect.objectContaining({ trigger: 'route', to: 'staged-release', interrupted: [] }),
     ])
-    expect(updateForApp(fixture.app).state().phase).toBe('restarting')
+    expect(fixture.services.update.state().phase).toBe('restarting')
     expect(
       JSON.parse(readFileSync(path.join(fixture.production, 'restart-approved.json'), 'utf8')),
     ).toEqual({
@@ -72,7 +71,7 @@ describe('POST /server/restart', () => {
     expect(answer.status).toBe(status)
     expect(answer.body).toMatchObject({ error: { code } })
     expect(fixture.exits).toEqual([])
-    expect(updateForApp(fixture.app).state().phase).toBe('serving')
+    expect(fixture.services.update.state().phase).toBe('serving')
     expect(existsSync(path.join(fixture.production, 'restart-approved.json'))).toBe(false)
   })
 
@@ -105,7 +104,7 @@ describe('POST /server/restart', () => {
       ],
     })
     expect(fixture.exits).toEqual([])
-    expect(updateForApp(fixture.app).state().phase).toBe('serving')
+    expect(fixture.services.update.state().phase).toBe('serving')
 
     expect(existsSync(path.join(fixture.production, 'restart-approved.json'))).toBe(false)
     expect((await fixture.restart([BUSY])).result).toEqual({ restarting: true })
@@ -140,7 +139,7 @@ describe('POST /server/restart', () => {
     expect(descriptor.busy).toEqual(
       refused.result && !refused.result.restarting ? refused.result.busy : null,
     )
-    expect(descriptor.pending).toEqual(updateForApp(fixture.app).state().pending)
+    expect(descriptor.pending).toEqual(fixture.services.update.state().pending)
 
     turns.finish()
     await fixture.engine.providerRuntimeIdle()
@@ -189,14 +188,14 @@ describe('POST /server/restart', () => {
 
   it('keeps idempotency bound to the accepted restart target when a later deploy restages', async () => {
     const fixture = await restartFixture(new MockProviderAdapter())
-    const accepted = updateForApp(fixture.app).state().pending!
+    const accepted = fixture.services.update.state().pending!
     expect((await fixture.restart([])).result).toEqual({ restarting: true })
     await stageRelease(fixture.production, 'newer-release')
 
     const newer = await fixture.restart([])
     expect(newer.status).toBe(409)
     expect(newer.body).toMatchObject({ error: { code: 'update.STAGED_RELEASE_CHANGED' } })
-    expect(updateForApp(fixture.app).state().pending?.release).toBe('newer-release')
+    expect(fixture.services.update.state().pending?.release).toBe('newer-release')
 
     const duplicate = await fixture.app.handle(
       new Request('http://local/server/restart', {
@@ -216,7 +215,7 @@ describe('POST /server/restart', () => {
 
   it('refuses the old exact target when a deploy restages before the request arrives', async () => {
     const fixture = await restartFixture(new MockProviderAdapter())
-    const target = updateForApp(fixture.app).state().pending
+    const target = fixture.services.update.state().pending
     await stageRelease(fixture.production, 'newer-release')
 
     const response = await fixture.app.handle(
@@ -233,14 +232,14 @@ describe('POST /server/restart', () => {
     })
     expect(fixture.exits).toEqual([])
     expect(existsSync(path.join(fixture.production, 'restart-approved.json'))).toBe(false)
-    expect(updateForApp(fixture.app).state().pending?.release).toBe('newer-release')
+    expect(fixture.services.update.state().pending?.release).toBe('newer-release')
     expect((await fixture.restart([])).result).toMatchObject({ restarting: true })
     expect(fixture.exits[0]?.to).toBe('newer-release')
   })
 
   it('refuses a target with the right release name and the wrong staged timestamp', async () => {
     const fixture = await restartFixture(new MockProviderAdapter())
-    const target = updateForApp(fixture.app).state().pending!
+    const target = fixture.services.update.state().pending!
     const response = await fixture.app.handle(
       new Request('http://local/server/restart', {
         method: 'POST',
@@ -257,7 +256,7 @@ describe('POST /server/restart', () => {
       error: { code: 'update.STAGED_RELEASE_CHANGED' },
     })
     expect(fixture.exits).toEqual([])
-    expect(updateForApp(fixture.app).state().phase).toBe('serving')
+    expect(fixture.services.update.state().phase).toBe('serving')
     expect(existsSync(path.join(fixture.production, 'restart-approved.json'))).toBe(false)
   })
 
@@ -301,7 +300,7 @@ describe('POST /server/restart', () => {
 
     expect((await fixture.restart([])).status).toBe(500)
     expect(fixture.exits).toEqual([])
-    expect(updateForApp(fixture.app).state().phase).toBe('serving')
+    expect(fixture.services.update.state().phase).toBe('serving')
 
     await fixture.send(IDLE, 'after-failed-restart')
     await fixture.engine.providerRuntimeIdle()

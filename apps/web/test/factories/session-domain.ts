@@ -15,10 +15,8 @@ import {
   type WorktreeId,
 } from '@workspace/contracts'
 import {
-  closeApp,
   MockProviderAdapter,
   OrchestrationEventStore,
-  orchestrationForApp,
   runGit,
   type ProviderDiscoveredSession,
   type ProviderSessionDiscoveryInput,
@@ -103,11 +101,11 @@ export async function makeSessionDomainFixture(
     main,
     server,
     get engine() {
-      return orchestrationForApp(server.app)
+      return server.services.orchestration
     },
     dispatch,
     internal: (input: unknown) =>
-      orchestrationForApp(server.app).dispatch(v.parse(orchestrationCommandSchema, input)),
+      server.services.orchestration.dispatch(v.parse(orchestrationCommandSchema, input)),
     register: (commandId = `register-${++nextCommand}`, workspaceRoot = 'main') =>
       dispatch({
         type: 'project.create',
@@ -151,14 +149,14 @@ export async function makeSessionDomainFixture(
       }),
     snapshot: () => readChatShell(client),
     session: async (sessionId: SessionId = DOMAIN_SESSION) => {
-      const session = (await orchestrationForApp(server.app).readModelSnapshot()).sessions.get(
+      const session = (await server.services.orchestration.readModelSnapshot()).sessions.get(
         sessionId,
       )
       if (!session) throw new TypeError(`Missing fixture session ${sessionId}`)
       return session
     },
     appendUnapplied: async (projectId: ProjectId, count: number) => {
-      await closeApp(server.app)
+      await server.dispose()
       const events = Array.from({ length: count }, (_, index) =>
         v.parse(orchestrationEventSchema, {
           sequence: 0,

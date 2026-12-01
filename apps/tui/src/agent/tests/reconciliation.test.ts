@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import * as v from 'valibot'
-import { orchestrationForApp } from 'server/testing'
 import {
   DEFAULT_PROVIDER_INSTANCE_ID,
   ORCHESTRATION_SESSION_DETAIL_PAGE_SIZE,
@@ -34,7 +33,7 @@ test('history replacement resets stale earlier pages cleanly over the multiplexe
   try {
     await expect.poll(() => chat.getSnapshot().status).toBe('ready')
     const worktreeId = await session.ensureWorktree('')
-    const engine = orchestrationForApp(server.app)
+    const engine = server.services.orchestration
     assert(engine)
     const sessionId = v.parse(sessionIdSchema, '08eaf19d-fcdb-4e43-a3f3-5a5985b7375d')
     await engine.dispatch(

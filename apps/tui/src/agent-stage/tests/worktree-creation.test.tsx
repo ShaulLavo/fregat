@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { unlink } from 'node:fs/promises'
 import { act } from 'react'
-import { orchestrationForApp, runGit } from 'server/testing'
+import { runGit } from 'server/testing'
 import { createDraftSessionSubmission } from '@workspace/client-core/chat/commands'
 import { worktreeActionCommand } from '@workspace/client-core/chat/worktrees/commands'
 import { selectChatSessionById } from '@workspace/client-core/chat/selectors'
@@ -47,7 +47,7 @@ test('a rejected worktree send preserves its draft and retries with a fresh iden
     await act(async () => {
       frame.mockInput.pressEnter()
     })
-    const engine = orchestrationForApp(server.app)
+    const engine = server.services.orchestration
     assert(engine)
     await act(async () => {
       await expect.poll(() => chat.getSnapshot().selectedSessionId).not.toBeNull()
@@ -86,7 +86,7 @@ test('accepted creation failure retries the same session and turn from its saved
     })
     const sessionId = chat.getSnapshot().selectedSessionId
     assert(sessionId)
-    const engine = orchestrationForApp(server.app)
+    const engine = server.services.orchestration
     assert(engine)
     await act(async () => {
       await engine.providerRuntimeIdle()

@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { TUI_CLIENT_ORIGIN } from '@workspace/contracts'
 import {
-  closeApp,
   createApp,
   createMetadataDatabase,
   initializePlatformDatabase,
@@ -100,23 +99,27 @@ function createServerWithDatabase(
       workspaceRoot: root,
     })
 
-  let app = buildApp()
+  let server = buildApp()
   return {
     get app() {
-      return app
+      return server.app
     },
+    get services() {
+      return server.services
+    },
+    dispose: () => server.dispose(),
     database,
     providerAdapter,
     root,
     origin: TEST_SERVER_ORIGIN,
     clientOrigin: TEST_CLIENT_ORIGIN,
     async restart() {
-      await closeApp(app)
-      app = buildApp()
+      await server.dispose()
+      server = buildApp()
     },
     async cleanup() {
       try {
-        await closeApp(app)
+        await server.dispose()
       } finally {
         await host?.close()
         await closeDatabaseAndWorkspace(database, root)

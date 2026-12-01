@@ -1,8 +1,7 @@
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { tmpdir } from 'node:os'
-import { createTestApp, createTestDatabase } from '../server'
-import { closeApp, orchestrationForApp } from '../../src/app'
+import { createTestDatabase, createTestServer } from '../server'
 import { ProviderAdapterRegistry } from '../../src/provider/provider-adapter-registry'
 import { opencodeDriver } from '../../src/provider/drivers/opencode'
 import { OPENCODE_DRIVER_KIND } from '../../src/provider/adapters/opencode'
@@ -29,7 +28,7 @@ export async function openCodeAppFixture() {
     },
   ])
   const database = createTestDatabase()
-  const app = createTestApp({
+  const server = createTestServer({
     workspaceRoot: checkout,
     settings: { userFilePath: path.join(root, 'settings.json') },
     orchestration: {
@@ -40,17 +39,17 @@ export async function openCodeAppFixture() {
       pullRequestLookup: null,
     },
   })
-  const engine = orchestrationForApp(app)
+  const engine = server.services.orchestration
   await engine.ready
   return {
-    app,
+    app: server.app,
     engine,
     http,
     checkout,
     instanceId,
     registry,
     close: async () => {
-      await closeApp(app)
+      await server.dispose()
       await registry.dispose()
       http.close()
       database.close()

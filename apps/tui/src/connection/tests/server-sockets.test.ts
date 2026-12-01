@@ -1,6 +1,5 @@
 import { inProcessServerSocketConstructor } from '@workspace/client-core/test/in-process-server-socket'
 import { parseTerminalServerMessage } from '@workspace/contracts'
-import { closeApp } from 'server/testing'
 import { createSocketProject } from '../../../test/factories/socket-project'
 import { expect, test } from '../../../test/socket-fixtures'
 
@@ -98,7 +97,7 @@ test('app shutdown detaches terminals, disposes LSP owners and closes their clie
   )
   const language = new Socket('ws://platform-tui.test/lsp?root=&path=main.ts&server=typescript')
   await Promise.all([terminal.opening, language.opening])
-  await closeApp(socketServer.app)
+  await socketServer.dispose()
   expect(pty.processes[0]?.killed).toBe(false)
   expect(lsp.clients[0]?.disposed).toBe(true)
   expect(terminal.readyState).toBe(3)

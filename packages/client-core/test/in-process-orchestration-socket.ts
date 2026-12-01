@@ -1,12 +1,12 @@
 import { orchestrationWsClientMessageSchema } from '@workspace/contracts'
 import { isRecord } from '@workspace/utils/objects'
-import { testLoopbackRequest, type createApp } from 'server/testing'
+import { testLoopbackRequest, type App } from 'server/testing'
 import * as v from 'valibot'
 import { createClientError } from '../src/errors'
 import { FakeOrchestrationSocket } from './orchestration-socket'
 
 type InProcessServer = {
-  readonly app: ReturnType<typeof createApp>
+  readonly app: App
   readonly clientOrigin: string
 }
 

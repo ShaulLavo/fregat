@@ -6,7 +6,6 @@ import {
   turnIdSchema,
 } from '@workspace/contracts'
 import { workspaceToken } from '@workspace/client-core/address/workspace'
-import { orchestrationForApp } from 'server/testing'
 import { screen, waitFor } from '@testing-library/react'
 import * as v from 'valibot'
 import { expect, test } from '../../../../test/fixtures'
@@ -30,7 +29,7 @@ test('automatic diff scope reconciliation resumes after pending bootstrap settle
   if (!sessionId) return expect.unreachable('automatic session is missing')
   const turnId = v.parse(turnIdSchema, 'retained-turn')
   const time = '2026-09-11T00:00:00.000Z'
-  await orchestrationForApp(server.app).dispatch(
+  await server.services.orchestration.dispatch(
     v.parse(orchestrationCommandSchema, {
       type: 'session.turn.diff.complete',
       commandId: 'checkpoint',

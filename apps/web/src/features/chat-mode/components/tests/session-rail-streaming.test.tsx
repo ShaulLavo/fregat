@@ -8,7 +8,6 @@ import {
   messageIdSchema,
 } from '@workspace/contracts'
 import * as v from 'valibot'
-import { orchestrationForApp } from 'server/testing'
 import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
 import { useSessionSearchStore } from '@/features/chat-mode/state/session-search-store'
 import { useChatShellSubscription } from '@/features/chat/hooks/use-chat-shell-subscription'
@@ -34,7 +33,7 @@ test.for([false, true])(
     await harness.refresh()
     const shell = renderHook(() => useChatShellSubscription(harness.context.transport))
     await waitFor(() => expect(shell.result.current.phase).toBe('live'))
-    const engine = orchestrationForApp(server.app)
+    const engine = server.services.orchestration
     const release = harness.context.transport!.retainSessionDetail(sessionId)
     const readSlice = () => useChatProjectionStore.getState().slices[harness.environmentId]!
     await waitFor(() => expect(readSlice().sessionDetailSequenceById[sessionId]).toBeDefined())

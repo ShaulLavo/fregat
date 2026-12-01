@@ -1,4 +1,3 @@
-import { orchestrationForApp } from 'server/testing'
 import { orchestrationCommandSchema } from '@workspace/contracts'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -249,7 +248,7 @@ test('archiving pending input hides the row and late activity cannot restore it'
 }) => {
   const harness = await createRailHarness(client, server)
   const sessionId = harness.sessionIds[0]!
-  const engine = orchestrationForApp(server.app)
+  const engine = server.services.orchestration
   const deliver = (kind: string) =>
     engine.dispatch(
       v.parse(orchestrationCommandSchema, {

@@ -2,7 +2,7 @@ import { unique } from '@workspace/utils/collections'
 import { errorMessage } from '@workspace/contracts'
 import { homedir } from 'node:os'
 import path from 'node:path'
-import { closeApp, createApp, systemForApp, updateForApp } from './app'
+import { createApp } from './app'
 import { DEFAULT_ALLOWED_ORIGINS } from './auth'
 import { getDefaultPlatformDatabase } from './db/client'
 import { platformHomePath } from './home'
@@ -71,7 +71,7 @@ const service = serviceFromArgv(process.argv)
 const address = publicAddress(hostname, port)
 let relay: Relay | null = null
 
-export const app = createApp({
+export const server = createApp({
   // Cookies ignore ports: two servers on one host would otherwise sign each other's devices out.
   devices: { cookieName: `platform_device_${port}` },
   auth: { allowedOrigins },
@@ -94,7 +94,7 @@ export const app = createApp({
   watch,
   update: {
     root: productionRoot,
-    // After the POST answer flushes; closeApp runs before the listener stops.
+    // After the POST answer flushes; dispose runs before the listener stops.
     restart: (record) => setImmediate(() => stop({ reason: 'restart', record })),
   },
   mcp: { endpoint: `http://${hostname === '::1' ? '[::1]' : hostname}:${port}/mcp` },
@@ -114,6 +114,7 @@ export const app = createApp({
   webOrigin: configuredOrigins?.[0] ?? loopbackOrigins(hostname, port)[0],
   workspaceRoot: configuredWorkspaceRoot,
 })
+export const app = server.app
 await listen()
 installShutdownHandlers()
 installUpdateHandler()
@@ -196,9 +197,9 @@ async function crash() {
 
 function shutdownServer() {
   if (serverShutdown) return serverShutdown
-  // Read before closeApp: the settings store closes with the app.
-  const graceMs = systemForApp(app).stopGraceMs()
-  serverShutdown = closeApp(app).then(async () => {
+  // Read before dispose: the settings store closes with the server.
+  const graceMs = server.services.system.stopGraceMs()
+  serverShutdown = server.dispose().then(async () => {
     await relay?.close(graceMs)
     await app.stop(true)
     stateHomeLock.release()
@@ -214,7 +215,7 @@ function installShutdownHandlers() {
 // Unconditional, so an answered /release proves SIGUSR2 no longer terminates this server.
 function installUpdateHandler() {
   process.on('SIGUSR2', () => {
-    runDetached(async () => updateForApp(app).reread('signal'), {
+    runDetached(async () => server.services.update.reread('signal'), {
       area: 'update',
       operation: 'reread',
     })
@@ -263,7 +264,7 @@ function stopEvent(reason: StopReason) {
       reason,
       trigger: 'signal',
       release: { from: serverRelease },
-      pendingRelease: updateForApp(app).state().pending?.release ?? null,
+      pendingRelease: server.services.update.state().pending?.release ?? null,
     }
   }
 

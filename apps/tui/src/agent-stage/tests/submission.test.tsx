@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { act } from 'react'
-import { orchestrationForApp, runGit } from 'server/testing'
+import { runGit } from 'server/testing'
 import { createEnvironmentClient } from '@workspace/client-core/transport/client'
 import {
   createSessionArchiveCommand,
@@ -252,7 +252,7 @@ test('retrying an unknown acknowledgement keeps the original command and sends o
       await expect
         .poll(() => reconnected.chat.getSnapshot().selectedSessionId)
         .toBe(pending.sessionId)
-      const engine = orchestrationForApp(server.app)
+      const engine = server.services.orchestration
       assert(engine)
       await engine.providerRuntimeIdle()
     })

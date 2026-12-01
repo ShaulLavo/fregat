@@ -28,11 +28,18 @@ import {
 import { homedir, hostname, tmpdir } from 'node:os'
 import path from 'node:path'
 import { Elysia } from 'elysia'
+import { createServicePort, DisposalStack } from './app-lifecycle'
 import { attachmentRoutes } from './attachments/routes'
-import { authGuard, createAuthConfig, isCorsOriginAllowed, type AuthOptions } from './auth'
+import {
+  authGuard,
+  createAuthConfig,
+  isCorsOriginAllowed,
+  type AuthConfig,
+  type AuthOptions,
+} from './auth'
 import { getDefaultPlatformDatabase } from './db/client'
 import { initializePlatformDatabase } from './db/initialize'
-import { readEnvironmentIdentity } from './db/environment-identity'
+import { readEnvironmentIdentity, type EnvironmentIdentity } from './db/environment-identity'
 import { fontRoutes } from './fonts/routes'
 import { FontCatalogService } from './fonts/catalog'
 import { errorPayload, FsError, isFsError } from './fs/errors'
@@ -175,7 +182,7 @@ export type AppOptions = FileSystemServiceOptions & {
   lsp?: {
     /**
      * Test seam: inject a pool so a test can put a fake backend in it and
-     * assert `closeApp` killed it. Production always builds its own.
+     * assert `dispose` killed it. Production always builds its own.
      */
     pool?: LspSessionPool
     /** Test seam: resolve real matches with an injected process startup function. */
@@ -221,75 +228,43 @@ export type AppOptions = FileSystemServiceOptions & {
     /** How this machine asks Tailscale who a device is; tests inject it. */
     readonly tailnet?: TailnetLookup
   }
+  /** Test seam: observe disposal order and inject failures before reactors start. */
+  lifecycle?: {
+    readonly beforeStart?: () => void
+    readonly onDispose?: (name: string) => void
+    readonly onRollback?: (done: Promise<void>) => void
+  }
+}
+
+export type ServerServices = {
+  readonly orchestration: OrchestrationEngine
+  readonly machines: MachineService
+  readonly system: SystemService
+  readonly update: ServerUpdate
+  readonly usageCollector: ProviderUsageStore
+  readonly usageHistory: ProviderTranscriptCollection
+  readonly terminal: TerminalService
+  readonly settings: SettingsStore
+  readonly fs: FileSystemService
+  readonly git: GitService
+  readonly providerService: ProviderService
+  readonly providerAdapterRegistry: ProviderAdapterRegistry
+  readonly lspPool: LspSessionPool
+  readonly devices: DevicePairing
+  readonly push: PushService
 }
 
 // The dev API port: a server built without an address answers for that origin.
 const DEFAULT_SYSTEM_ADDRESS = 'http://127.0.0.1:3001'
-
-const appOrchestration = new WeakMap<object, OrchestrationEngine>()
-const appMachines = new WeakMap<object, MachineService>()
-const appUsage = new WeakMap<object, ProviderUsageStore>()
-const appHistories = new WeakMap<object, ProviderTranscriptCollection>()
-
-export function appUsageHistory(app: object) {
-  const history = appHistories.get(app)
-  if (!history)
-    throw createStructuredError({
-      code: 'USAGE_HISTORY_MISSING',
-      status: 500,
-      message: 'App has no local usage history service.',
-      why: 'Application services have not been initialized.',
-      fix: 'Restart the server.',
-      internal: { historyPresent: false },
-    })
-  return history
-}
-
-export function appUsageCollector(app: object) {
-  const collector = appUsage.get(app)
-  if (!collector)
-    throw createStructuredError({
-      code: 'USAGE_COLLECTOR_MISSING',
-      status: 500,
-      message: 'App has no usage collector',
-      why: 'Application services have not been initialized.',
-      fix: 'Restart the server.',
-      internal: { collectorPresent: false },
-    })
-  return collector
-}
-
-export function machinesForApp(app: object) {
-  const machines = appMachines.get(app)
-  if (!machines) throw createInternalError('App has no machine service')
-  return machines
-}
-
-export function orchestrationForApp(app: object) {
-  const engine = appOrchestration.get(app)
-  if (!engine) throw createInternalError('App has no orchestration engine')
-  return engine
-}
-
-const appSystems = new WeakMap<object, SystemService>()
-
-export function systemForApp(app: object) {
-  const system = appSystems.get(app)
-  if (!system) throw createInternalError('App has no system service')
-  return system
-}
-
-const appUpdates = new WeakMap<object, ServerUpdate>()
-
-export function updateForApp(app: object) {
-  const update = appUpdates.get(app)
-  if (!update) throw createInternalError('App has no server update')
-  return update
-}
-
-const appCleanups = new WeakMap<object, () => Promise<void>>()
-
 const MIB = 1024 * 1024
+
+type GitRevisionPort = Pick<GitService, 'invalidateStatus'>
+type GitOrchestrationPort = Pick<OrchestrationEngine, 'checkoutProjectId'>
+type TerminalOrchestrationPort = Pick<
+  OrchestrationEngine,
+  'readModelSnapshot' | 'beginTerminalLease' | 'beginAgentTerminal' | 'adoptedLeaseForKey'
+>
+type ProviderLivenessPort = Pick<ProviderService, 'hasActiveRuntimeForInstance'>
 
 // Workspace-edit and create-file still send JSON, whose escaped characters take six bytes.
 // Raw saves enforce the file byte budget at the write boundary.
@@ -298,71 +273,314 @@ export function requestBodyLimit(maxTextFileBytes: number) {
 }
 
 export function createApp(options: AppOptions) {
+  const lifecycle = new DisposalStack({
+    onDispose: options.lifecycle?.onDispose,
+    onFinally: flushObservability,
+  })
+  try {
+    return assembleServer(options, lifecycle)
+  } catch (error) {
+    const rollback = lifecycle.dispose().catch((rollbackError: unknown) => {
+      recordProcessWarning('server.startup_rollback_failed', {
+        area: 'server',
+        error: rollbackError,
+      })
+    })
+    options.lifecycle?.onRollback?.(rollback)
+    throw error
+  }
+}
+
+export type ServerHandle = ReturnType<typeof createApp>
+export type App = ServerHandle['app']
+
+function assembleServer(options: AppOptions, lifecycle: DisposalStack) {
   const cwd = process.cwd()
-  const fs = new FileSystemService({
-    ...options,
-    onGitRevision: (root) => git.invalidateStatus(root),
-  })
-  const git = new GitService(fs.paths, {
-    autoPullPolicy: (root) =>
-      autoPullEnabled(settings, () => orchestration.checkoutProjectId(root)),
-    onAutoPullSettled: (path) => fs.changes.emit({ type: 'git', path }),
-    maxDiffFileBytes: () => settings.snapshot().values['git.maxDiffFileSizeMiB'] * MIB,
-    maxTextFileBytes: fs.info().maxTextFileBytes,
-    forgeBoundaries: options.orchestration?.forgeBoundaries,
-  })
+  const homeDirectory = options.homeDirectory ?? homedir()
+  const systemRoot = path.resolve(options.systemRoot ?? path.parse(homeDirectory).root)
+  const workspaceRoot = path.resolve(options.workspaceRoot ?? systemRoot)
+
+  // Phase 1: database, identity, settings, and stateless owners.
   const database = options.orchestration?.database ?? getDefaultPlatformDatabase()
   // The schema has to exist before anything below reads this handle: the
   // identity row, the settings store, and the engine all query it while
   // `createApp` is still running. A database already at the schema version is left as is.
   initializePlatformDatabase(database)
-  const terminal: TerminalService = new TerminalService({
-    database,
-    ...options.terminal,
-    paths: fs.paths,
-    resolveWorktree: async (worktreeId) => {
-      const worktree = requireWorktree(await orchestration.readModelSnapshot(), worktreeId)
-      if (worktree.lifecycle.state !== 'ready')
-        throw createInternalError('Terminal requires a ready worktree')
-      return worktree.canonicalPath
-    },
-    lifecycle: { begin: (worktreeId, key) => orchestration.beginTerminalLease(worktreeId, key) },
-    resolveAgentSession: (input) => orchestration.beginAgentTerminal(input),
-    resolveAdoptedLease: (key) => orchestration.adoptedLeaseForKey(key),
-  })
-  const fonts = options.fonts ?? new FontCatalogService()
+  const identity = readEnvironmentIdentity(database)
+  const serverConfig = orchestrationWsServerConfig(identity)
 
-  // Before the registry, because the registry is built *from* it. One SQLite
-  // file backs the whole platform, so settings ride on whichever handle this
-  // app was given — in tests that is the in-memory database, which is what
-  // keeps a test run from writing into the developer's real settings.
-  const settings = new SettingsStore({ ...options.settings, workspaceRoot: fs.paths.workspaceRoot })
+  const settings = new SettingsStore({ ...options.settings, workspaceRoot })
   settings.pruneUnknownUserSettingsSync()
-  fs.readSessionLimits = () => {
-    const values = settings.snapshot().values
-    return {
-      maxSessions: values['files.readSessionLimit'],
-      maxRangeBytes: values['files.readRangeSizeKiB'] * 1024,
-      idleMs: values['files.readSessionIdleMinutes'] * 60_000,
-    }
-  }
-  fs.watchDirectoryLimit = () => settings.snapshot().values['files.watchDirectoryLimit']
-  fs.searchIndexSettings = () => {
-    const values = settings.snapshot().values
-    return {
-      idleMinutes: values['files.searchIndexIdleMinutes'],
-      limit: values['files.searchIndexLimit'],
-    }
-  }
+  lifecycle.add({ name: 'settings', dispose: () => settings.close() })
   setLogRetentionDays(() => settings.snapshot().values['logs.retentionDays'])
-  let watchDirectoryLimit = settings.snapshot().values['files.watchDirectoryLimit']
-  settings.onChange(() => {
-    const next = settings.snapshot().values['files.watchDirectoryLimit']
-    if (next === watchDirectoryLimit) return
-    watchDirectoryLimit = next
-    fs.rebalanceWatchLimit()
+  // The one knob that cannot be passed as a parameter — see `setLspDownloadPolicy`.
+  setLspDownloadPolicy(() => settings.snapshot().values['lsp.downloadRuntimes'])
+
+  const fonts = options.fonts ?? new FontCatalogService()
+  const mcpGrants = new McpGrantRegistry()
+  const mcpSignIns = new McpSignInAttempts()
+  // A sign-in holds a provider CLI or app-server open until its page finishes.
+  lifecycle.add({ name: 'mcpSignIns', beforeAwait: () => mcpSignIns.cancelAll() })
+  const presence = new ClientPresence()
+  const orchestrationSockets = createOrchestrationSockets()
+  lifecycle.add({
+    name: 'orchestrationSockets',
+    beforeAwait: () => orchestrationSockets.closeAll(),
   })
-  const themesRoot = options.themes?.root ?? platformHomePath()
+  const sessionSearch = new OrchestrationSessionSearchQuery(database)
+  const providerUsageHistory = new ProviderUsageHistoryReader(database)
+  const providerPrices = new ProviderPriceCatalog(database, options.provider?.priceCatalogFetcher)
+  lifecycle.add({ name: 'providerPrices', dispose: () => providerPrices.close() })
+
+  const themes = createThemeLibraries(options, settings)
+  const system = createSystemService(options, identity, settings)
+  const devices = createDevicePairing(options, settings)
+  const auth = createAuthConfig(options.auth, devices)
+  const push = new PushService({ database, settings, fetcher: options.push?.fetcher })
+  const machines = new MachineService({
+    ...options.machines,
+    environmentId: identity.id,
+    webOrigin: options.webOrigin ?? auth.allowedOrigins[0] ?? 'http://localhost:3000',
+    readMachines: () => settings.snapshot().values['environments.machines'],
+  })
+  lifecycle.add({ name: 'machines', dispose: () => machines.close() })
+
+  // Phase 2: stateful owners with narrow ports for genuine cyclic messaging.
+  const gitRevisionPort = createServicePort<GitRevisionPort>('git-revision')
+  const gitOrchestrationPort = createServicePort<GitOrchestrationPort>('git-orchestration')
+  const terminalOrchestrationPort =
+    createServicePort<TerminalOrchestrationPort>('terminal-orchestration')
+  const providerLivenessPort = createServicePort<ProviderLivenessPort>('provider-liveness')
+
+  const fs = createFileSystemService(options, settings, gitRevisionPort)
+  lifecycle.add({ name: 'fs', dispose: () => fs.close() })
+
+  const lspSettings = createLspSettingsReader(settings)
+  const lspPool =
+    options.lsp?.pool ??
+    new LspSessionPool(
+      () => settings.snapshot().values['lsp.idleTimeoutMs'],
+      () => settings.snapshot().values['lsp.semanticTokens.delta'],
+      treeWatchSource(fs.changes, fs.paths),
+    )
+  // Kills the language servers before any await: the service manager signals them with the
+  // server, and an exit that lands before this is logged as a crash.
+  lifecycle.add({ name: 'lspPool', beforeAwait: () => lspPool.disposeAll() })
+
+  const agentDiagnostics = new AgentDiagnosticsReader({
+    enabled: () => settings.snapshot().values['agent.diagnosticsFeedback'],
+    pool: () => lspPool,
+    settings: lspSettings,
+  })
+  const git = new GitService(fs.paths, {
+    autoPullPolicy: (root) =>
+      autoPullEnabled(settings, () => gitOrchestrationPort.get().checkoutProjectId(root)),
+    onAutoPullSettled: (rootPath) => fs.changes.emit({ type: 'git', path: rootPath }),
+    maxDiffFileBytes: () => settings.snapshot().values['git.maxDiffFileSizeMiB'] * MIB,
+    maxTextFileBytes: fs.info().maxTextFileBytes,
+    forgeBoundaries: options.orchestration?.forgeBoundaries,
+  })
+
+  const providerAdapterRegistry = createProviderAdapterRegistry(
+    options,
+    settings,
+    cwd,
+    agentDiagnostics,
+    providerLivenessPort,
+  )
+  lifecycle.add({
+    name: 'providerAdapterRegistry',
+    dispose: () => providerAdapterRegistry.dispose(),
+  })
+
+  const providerService = new ProviderService({
+    adapterRegistry: providerAdapterRegistry,
+    ...(options.mcp ? { mcp: { endpoint: options.mcp.endpoint, grants: mcpGrants } } : {}),
+    sessionDirectory: new ProviderSessionDirectory(database),
+  })
+  lifecycle.add({ name: 'providerService', dispose: () => providerService.shutdown() })
+
+  const usageState = createUsageSettingsState(settings)
+  const usageCacheHome = path.join(
+    options.system?.stateHome ??
+      path.dirname(options.settings?.userFilePath ?? platformHomePath('settings.json')),
+    'usage',
+  )
+  const providerUsage = createProviderUsageStore(
+    providerAdapterRegistry,
+    settings,
+    usageState,
+    usageCacheHome,
+  )
+  lifecycle.add({ name: 'providerUsage', dispose: () => providerUsage.close() })
+
+  const providerResetCredits = new ProviderResetCredits(
+    database,
+    providerAdapterRegistry,
+    providerUsage,
+  )
+  lifecycle.add({ name: 'providerResetCredits', dispose: () => providerResetCredits.close() })
+
+  const providerUsageRecorder = new ProviderUsageRecorder(
+    database,
+    providerAdapterRegistry,
+    providerPrices,
+  )
+  const providerTranscriptHistory = createProviderTranscriptHistory(
+    options,
+    providerAdapterRegistry,
+    providerPrices,
+    providerUsageHistory,
+    usageState,
+    usageCacheHome,
+  )
+  lifecycle.add({
+    name: 'providerTranscriptHistory',
+    dispose: () => providerTranscriptHistory.close(),
+  })
+
+  const providerMaintenance = new ProviderMaintenance(
+    providerAdapterRegistry,
+    options.provider?.maintenanceProbe,
+  )
+  lifecycle.add({ name: 'providerMaintenance', dispose: () => providerMaintenance.close() })
+
+  const terminal = createTerminalService(options, database, fs, terminalOrchestrationPort)
+  lifecycle.add({ name: 'terminal', dispose: () => terminal.dispose() })
+
+  const orchestration = createOrchestrationEngine(
+    options,
+    database,
+    settings,
+    fs,
+    git,
+    terminal,
+    providerAdapterRegistry,
+    providerService,
+  )
+  lifecycle.add({
+    name: 'orchestration',
+    // A signal stop admits no provider start while the runtime shuts down.
+    beforeAwait: () => orchestration.holdProviderStarts(),
+    dispose: () => orchestration.close(),
+  })
+
+  const commitMessages = new CommitMessageGenerator(git, providerAdapterRegistry, providerService)
+  const checkpointDiff = new OrchestrationCheckpointDiffQuery(database, git)
+  const agentReviews = new AgentReviewService({ checkpointDiff, git, providers: providerService })
+  const checkpointHunks = new OrchestrationCheckpointHunks({
+    runWorkspaceOperation: (sessionId, operation) =>
+      orchestration.runWorkspaceOperation(sessionId, operation),
+    activeRuntimes: () => providerService.listActiveRuntimes(),
+    diffs: checkpointDiff,
+    git,
+    readModel: () => orchestration.readModelSnapshot(),
+  })
+  const update = new ServerUpdate({
+    root: options.update?.root ?? null,
+    restart: options.update?.restart ?? noop,
+    serverRelease: readReleaseInfoSync(options.web?.serverReleaseFile).release,
+    gate: orchestration,
+  })
+
+  // Phase 3: connect cyclic ports after all owners exist, before starting reactors and listeners.
+  gitRevisionPort.connect(git)
+  providerLivenessPort.connect(providerService)
+  gitOrchestrationPort.connect(orchestration)
+  terminalOrchestrationPort.connect(orchestration)
+
+  options.lifecycle?.beforeStart?.()
+
+  // Phase 4: start reactors, listeners, and background recovery.
+  startServerReactors({
+    devices,
+    fs,
+    git,
+    identity,
+    lifecycle,
+    machines,
+    options,
+    orchestration,
+    presence,
+    providerAdapterRegistry,
+    providerService,
+    providerTranscriptHistory,
+    providerUsage,
+    providerUsageRecorder,
+    push,
+    settings,
+    terminal,
+    usageState,
+    wallpapers: themes.wallpapers,
+  })
+
+  // Phase 5: compose the HTTP/WS application grouped by schema owner.
+  const dispose = () => lifecycle.dispose()
+  const app = buildHttpApp({
+    agentReviews,
+    auth,
+    bundles: themes.bundles,
+    checkpointDiff,
+    checkpointHunks,
+    commitMessages,
+    database,
+    devices,
+    dispose,
+    fonts,
+    fs,
+    git,
+    identity,
+    lspPool,
+    lspSettings,
+    machines,
+    mcpGrants,
+    mcpSignIns,
+    options,
+    orchestration,
+    orchestrationSockets,
+    palettes: themes.palettes,
+    presence,
+    providerAdapterRegistry,
+    providerMaintenance,
+    providerPrices,
+    providerResetCredits,
+    providerService,
+    providerTranscriptHistory,
+    providerUsage,
+    providerUsageHistory,
+    push,
+    serverConfig,
+    sessionSearch,
+    settings,
+    system,
+    terminal,
+    update,
+    wallpapers: themes.wallpapers,
+  })
+
+  const services: ServerServices = {
+    orchestration,
+    machines,
+    system,
+    update,
+    usageCollector: providerUsage,
+    usageHistory: providerTranscriptHistory,
+    terminal,
+    settings,
+    fs,
+    git,
+    providerService,
+    providerAdapterRegistry,
+    lspPool,
+    devices,
+    push,
+  }
+
+  return { app, services, dispose }
+}
+
+function createThemeLibraries(options: AppOptions, settings: SettingsStore) {
+  const themesRoot = options.themes?.root ?? options.system?.stateHome ?? platformHomePath()
   const wallpapers = new WallpaperLibrary({
     directory: path.join(themesRoot, 'wallpapers'),
     settings,
@@ -381,102 +599,176 @@ export function createApp(options: AppOptions) {
   wallpapers.assertUnused = (id) => bundles.assertPartUnused('wallpaper', id)
   palettes.archiveDirectories = () => bundles.directories()
   wallpapers.archiveDirectories = () => bundles.directories()
-  if (options.themes?.seedWallpapers) {
-    runDetached(
-      async () => {
-        const started = performance.now()
-        const result = await wallpapers.seed()
-        recordProcessInfo('wallpapers.seed', {
-          durationMs: Math.round(performance.now() - started),
-          ...result,
-        })
-        if (!options.themes?.importOmarchyWallpapers) return
-        const importStarted = performance.now()
-        const omarchy = await wallpapers.importInstalledOmarchy()
-        recordProcessInfo('wallpapers.omarchy-import', {
-          durationMs: Math.round(performance.now() - importStarted),
-          installed: omarchy !== null,
-          ...omarchy,
-        })
-      },
-      { area: 'wallpaper', operation: 'library.seed' },
-    )
+  return { wallpapers, palettes, bundles }
+}
+
+function createSystemService(
+  options: AppOptions,
+  identity: EnvironmentIdentity,
+  settings: SettingsStore,
+) {
+  const stopGraceMs = () => settings.snapshot().values['window.nativeHostStopGraceSeconds'] * 1000
+  return new SystemService({
+    address: options.system?.address ?? options.webOrigin ?? DEFAULT_SYSTEM_ADDRESS,
+    webBase: options.system?.webBase ?? '/',
+    service: options.system?.service ?? { kind: 'unmanaged', registrationId: null },
+    stateHome: options.system?.stateHome ?? platformHomePath(),
+    environmentId: identity.id,
+    machineId: options.system?.machineId ?? readMachineId,
+    peer: options.system?.peer ?? socketPeer,
+    picker: new NativePicker({
+      helper: () =>
+        options.system?.nativePickerHelper === undefined
+          ? defaultNativePickerHelper()
+          : options.system.nativePickerHelper,
+      desktop: options.system?.desktop ?? hasDesktopSession,
+      budget: () => ({
+        dialogMs: settings.snapshot().values['window.nativeDialogTimeoutSeconds'] * 1000,
+        stopGraceMs: stopGraceMs(),
+      }),
+    }),
+    stopGraceMs,
+  })
+}
+
+function createDevicePairing(options: AppOptions, settings: SettingsStore) {
+  return new DevicePairing({
+    store: new DeviceStore(
+      options.devices?.filePath ?? defaultDeviceFile(options.system?.stateHome),
+    ),
+    required: () => settings.snapshot().values['environments.devicePairing'],
+    cookieName: options.devices?.cookieName ?? 'platform_device',
+    trustedProxyHosts: () => settings.snapshot().values['environments.trustedProxyHosts'],
+    tailnet: new TailnetOwners({
+      lookup: options.devices?.tailnet ?? defaultTailnetLookup(),
+      enabled: () => settings.snapshot().values['environments.tailnetOwnerDevices'],
+    }),
+    appUrl: publicAppUrl(options.webOrigin, options.system?.webBase ?? '/'),
+  })
+}
+
+function createFileSystemService(
+  options: AppOptions,
+  settings: SettingsStore,
+  gitRevisionPort: ReturnType<typeof createServicePort<GitRevisionPort>>,
+) {
+  const fs = new FileSystemService({
+    ...options,
+    onGitRevision: (root) => gitRevisionPort.get().invalidateStatus(root),
+  })
+  fs.readSessionLimits = () => {
+    const values = settings.snapshot().values
+    return {
+      maxSessions: values['files.readSessionLimit'],
+      maxRangeBytes: values['files.readRangeSizeKiB'] * 1024,
+      idleMs: values['files.readSessionIdleMinutes'] * 60_000,
+    }
   }
-  // Read lazily: the language-server pool is built further down, and hooks only ask during turns.
-  const agentDiagnostics = new AgentDiagnosticsReader({
-    enabled: () => settings.snapshot().values['agent.diagnosticsFeedback'],
-    pool: () => lspPool,
-    settings: () => lspSettings(),
-  })
-  const providerAdapterRegistry: ProviderAdapterRegistry =
-    options.orchestration?.providerAdapterRegistry ??
-    createDefaultProviderAdapterRegistry(
-      mergeProviderInstanceConfigs(
-        DEFAULT_PROVIDER_INSTANCES,
-        // Secrets put back before the first spawn, not after the first settings
-        // write: `snapshot()` masks the provider environment, and handing the
-        // mask to the registry launches every provider with `••••••••` as its
-        // credential until something happens to touch settings.
-        settings.providerInstancesForSpawnSync(),
-      ),
-      {
-        // Disabling a provider must not kill a turn that is mid-stream. The
-        // registry defers disposal while the directory still lists a session on
-        // that instance, and removes it on the next reconcile once the turn ends.
-        //
-        // Filtered on status: rows outlive their turns — nothing deletes them —
-        // so an unfiltered scan reports every instance ever used as live, and
-        // the deferral would never resolve.
-        hasLiveSessions: (providerInstanceId) =>
-          providerService.hasActiveRuntimeForInstance(providerInstanceId),
-        services: {
-          cwd,
-          agentDiagnostics,
-          acpOperationTimeoutMs: () =>
-            settings.snapshot().values['providers.acpOperationTimeoutMs'],
-        },
+  fs.watchDirectoryLimit = () => settings.snapshot().values['files.watchDirectoryLimit']
+  fs.searchIndexSettings = () => {
+    const values = settings.snapshot().values
+    return {
+      idleMinutes: values['files.searchIndexIdleMinutes'],
+      limit: values['files.searchIndexLimit'],
+    }
+  }
+  return fs
+}
+
+// Read through the store on every call rather than captured once: a language
+// server that only picked up a settings change on restart would be a knob the
+// page claims is live and is not.
+function createLspSettingsReader(settings: SettingsStore) {
+  return () => {
+    // One snapshot per call: `snapshot()` re-resolves every layer, so reading
+    // multiple keys through separate calls would resolve the document repeatedly.
+    const { values } = settings.snapshot()
+    return {
+      servers: values['lsp.servers'],
+      languageServers: values['lsp.languageServers'],
+      tyForPython: values['lsp.experimental.tyForPython'],
+    }
+  }
+}
+
+function createProviderAdapterRegistry(
+  options: AppOptions,
+  settings: SettingsStore,
+  cwd: string,
+  agentDiagnostics: AgentDiagnosticsReader,
+  providerLivenessPort: ReturnType<typeof createServicePort<ProviderLivenessPort>>,
+): ProviderAdapterRegistry {
+  if (options.orchestration?.providerAdapterRegistry)
+    return options.orchestration.providerAdapterRegistry
+
+  return createDefaultProviderAdapterRegistry(
+    mergeProviderInstanceConfigs(
+      DEFAULT_PROVIDER_INSTANCES,
+      // Secrets put back before the first spawn, not after the first settings
+      // write: `snapshot()` masks the provider environment, and handing the
+      // mask to the registry launches every provider with `••••••••` as its
+      // credential until something happens to touch settings.
+      settings.providerInstancesForSpawnSync(),
+    ),
+    {
+      // Disabling a provider must not kill a turn that is mid-stream. The
+      // registry defers disposal while the directory still lists a session on
+      // that instance, and removes it on the next reconcile once the turn ends.
+      hasLiveSessions: (providerInstanceId) =>
+        providerLivenessPort.get().hasActiveRuntimeForInstance(providerInstanceId),
+      services: {
+        cwd,
+        agentDiagnostics,
+        acpOperationTimeoutMs: () => settings.snapshot().values['providers.acpOperationTimeoutMs'],
       },
-    )
-  // A saved provider list is inert unless something re-runs the registry when
-  // it changes. Without this the settings UI writes rows the server never reads
-  // until the next restart.
-  //
-  // Secrets are resolved here rather than in the snapshot: the values a provider
-  // spawns with never appear in anything a route can return.
-  const reconcileProviderSettings = providerSettingsReconciler(settings, providerAdapterRegistry)
-  const mcpGrants = new McpGrantRegistry()
-  const providerService = new ProviderService({
-    adapterRegistry: providerAdapterRegistry,
-    ...(options.mcp ? { mcp: { endpoint: options.mcp.endpoint, grants: mcpGrants } } : {}),
-    sessionDirectory: new ProviderSessionDirectory(database),
-  })
-  const mcpSignIns = new McpSignInAttempts()
-  const usageCacheHome = path.join(
-    options.system?.stateHome ??
-      path.dirname(options.settings?.userFilePath ?? platformHomePath('settings.json')),
-    'usage',
+    },
   )
-  // Collectors keep accepted configuration available through settings recovery and shutdown.
-  let usageSettings = settings.snapshot().values
+}
+
+type UsageSettingsState = ReturnType<typeof createUsageSettingsState>
+
+// Collectors keep accepted configuration available through settings recovery and shutdown.
+function createUsageSettingsState(settings: SettingsStore) {
+  let values = settings.snapshot().values
   let proxyManagementKeyPresent = settings.hasServerSecret(PROXY_USAGE_MANAGEMENT_KEY_REF)
-  const providerUsage = new ProviderUsageStore(providerAdapterRegistry, {
+  return {
+    get values() {
+      return values
+    },
+    get proxyManagementKeyPresent() {
+      return proxyManagementKeyPresent
+    },
+    refresh(nextValues: typeof values) {
+      values = nextValues
+      proxyManagementKeyPresent = settings.hasServerSecret(PROXY_USAGE_MANAGEMENT_KEY_REF)
+    },
+  }
+}
+
+function createProviderUsageStore(
+  providerAdapterRegistry: ProviderAdapterRegistry,
+  settings: SettingsStore,
+  usageState: UsageSettingsState,
+  usageCacheHome: string,
+) {
+  return new ProviderUsageStore(providerAdapterRegistry, {
     cacheFile: path.join(usageCacheHome, 'accounts.json'),
     policy: () => {
-      const values = usageSettings
+      const { values } = usageState
       return {
         minIntervalMs: values['providers.usageRefreshSeconds'] * 1000,
         failureCooldownMs: values['providers.usageFailureCooldownSeconds'] * 1000,
         staleAfterMs: values['providers.usageStaleAfterSeconds'] * 1000,
       }
     },
-    proxySourceKey: () => usageSettings['providers.proxyUsageUrl'],
-    proxyInstanceIds: () => usageSettings['providers.proxyUsageProviderInstanceIds'],
+    proxySourceKey: () => usageState.values['providers.proxyUsageUrl'],
+    proxyInstanceIds: () => usageState.values['providers.proxyUsageProviderInstanceIds'],
     proxyConfigured: () =>
-      Boolean(usageSettings['providers.proxyUsageUrl']) && proxyManagementKeyPresent,
-    proxyRequestIntervalHours: () => usageSettings['providers.proxyUsageRequestIntervalHours'],
-    proxyCurrentIntervalMs: () => usageSettings['providers.codexUsageRefreshSeconds'] * 1000,
+      Boolean(usageState.values['providers.proxyUsageUrl']) && usageState.proxyManagementKeyPresent,
+    proxyRequestIntervalHours: () => usageState.values['providers.proxyUsageRequestIntervalHours'],
+    proxyCurrentIntervalMs: () => usageState.values['providers.codexUsageRefreshSeconds'] * 1000,
     readProxy: async (identityContext, refresh) => {
-      const url = usageSettings['providers.proxyUsageUrl']
+      const url = usageState.values['providers.proxyUsageUrl']
       const secret = await settings.readSecret(PROXY_USAGE_MANAGEMENT_KEY_REF)
       if (!url || !secret)
         throw createStructuredError({
@@ -490,33 +782,19 @@ export function createApp(options: AppOptions) {
       return readProxyUsage({ url, secret, identityContext, refresh })
     },
   })
-  settings.onChange((event) => {
-    usageSettings = event.snapshot.values
-    proxyManagementKeyPresent = settings.hasServerSecret(PROXY_USAGE_MANAGEMENT_KEY_REF)
-    providerUsage.reconfigure()
-    runDetached(
-      async () => {
-        await reconcileProviderSettings()
-        providerTranscriptHistory.reconfigure()
-      },
-      { area: 'provider', operation: 'usage-reconfigure' },
-    )
-  })
-  const providerResetCredits = new ProviderResetCredits(
-    database,
-    providerAdapterRegistry,
-    providerUsage,
-  )
-  const providerPrices = new ProviderPriceCatalog(database, options.provider?.priceCatalogFetcher)
-  const providerUsageRecorder = new ProviderUsageRecorder(
-    database,
-    providerAdapterRegistry,
-    providerPrices,
-  )
-  const providerUsageHistory = new ProviderUsageHistoryReader(database)
-  const providerTranscriptHistory = new ProviderTranscriptCollection(
+}
+
+function createProviderTranscriptHistory(
+  options: AppOptions,
+  providerAdapterRegistry: ProviderAdapterRegistry,
+  providerPrices: ProviderPriceCatalog,
+  providerUsageHistory: ProviderUsageHistoryReader,
+  usageState: UsageSettingsState,
+  usageCacheHome: string,
+) {
+  return new ProviderTranscriptCollection(
     () => {
-      const values = usageSettings
+      const { values } = usageState
       return {
         cacheDirectory: usageCacheHome,
         hostId: (options.system?.machineId ?? readMachineId)(),
@@ -531,23 +809,49 @@ export function createApp(options: AppOptions) {
         },
       }
     },
-    () => usageSettings['providers.transcriptHistoryRefreshSeconds'] * 1000,
+    () => usageState.values['providers.transcriptHistoryRefreshSeconds'] * 1000,
     providerUsageHistory,
   )
-  const stopUsageRegistry = providerAdapterRegistry.subscribeChanges(() => {
-    providerUsage.reconfigure()
-    providerTranscriptHistory.reconfigure()
+}
+
+function createTerminalService(
+  options: AppOptions,
+  database: OrchestrationDatabase,
+  fs: FileSystemService,
+  orchestrationPort: ReturnType<typeof createServicePort<TerminalOrchestrationPort>>,
+) {
+  return new TerminalService({
+    database,
+    ...options.terminal,
+    paths: fs.paths,
+    resolveWorktree: async (worktreeId) => {
+      const worktree = requireWorktree(
+        await orchestrationPort.get().readModelSnapshot(),
+        worktreeId,
+      )
+      if (worktree.lifecycle.state !== 'ready')
+        throw createInternalError('Terminal requires a ready worktree')
+      return worktree.canonicalPath
+    },
+    lifecycle: {
+      begin: (worktreeId, key) => orchestrationPort.get().beginTerminalLease(worktreeId, key),
+    },
+    resolveAgentSession: (input) => orchestrationPort.get().beginAgentTerminal(input),
+    resolveAdoptedLease: (key) => orchestrationPort.get().adoptedLeaseForKey(key),
   })
-  const providerMaintenance = new ProviderMaintenance(
-    providerAdapterRegistry,
-    options.provider?.maintenanceProbe,
-  )
-  providerService.subscribeRuntimeEvents((event) => providerUsage.accept(event))
-  providerService.subscribeUsage((event, purpose) => providerUsageRecorder.accept(event, purpose))
-  providerService.subscribeImportedUsage((input, usage) =>
-    providerUsageRecorder.importTurns(input, usage),
-  )
-  const orchestration = new OrchestrationEngine(database, {
+}
+
+function createOrchestrationEngine(
+  options: AppOptions,
+  database: OrchestrationDatabase,
+  settings: SettingsStore,
+  fs: FileSystemService,
+  git: GitService,
+  terminal: TerminalService,
+  providerAdapterRegistry: ProviderAdapterRegistry,
+  providerService: ProviderService,
+) {
+  return new OrchestrationEngine(database, {
     responseStreamingMode: (projectId) => {
       const values = settings.snapshot().values
       return (
@@ -584,68 +888,116 @@ export function createApp(options: AppOptions) {
       ? { service: providerService, runtime: { checkpointGit: git } }
       : { service: providerService },
   })
-  const autoPull = startAutoPullMaintenance(git, orchestration, settings)
-  settings.onChange(() => {
-    runDetached(() => orchestration.settleSessions(), { area: 'chat', operation: 'auto_settle' })
-    runDetached(() => orchestration.cleanupWorktrees(), {
-      area: 'worktree',
-      operation: 'auto_cleanup',
-    })
-  })
-  const identity = readEnvironmentIdentity(database)
-  const serverConfig = orchestrationWsServerConfig(identity)
-  const stopGraceMs = () => settings.snapshot().values['window.nativeHostStopGraceSeconds'] * 1000
-  const system = new SystemService({
-    address: options.system?.address ?? options.webOrigin ?? DEFAULT_SYSTEM_ADDRESS,
-    webBase: options.system?.webBase ?? '/',
-    service: options.system?.service ?? { kind: 'unmanaged', registrationId: null },
-    stateHome: options.system?.stateHome ?? platformHomePath(),
-    environmentId: identity.id,
-    machineId: options.system?.machineId ?? readMachineId,
-    peer: options.system?.peer ?? socketPeer,
-    picker: new NativePicker({
-      helper: () =>
-        options.system?.nativePickerHelper === undefined
-          ? defaultNativePickerHelper()
-          : options.system.nativePickerHelper,
-      desktop: options.system?.desktop ?? hasDesktopSession,
-      budget: () => ({
-        dialogMs: settings.snapshot().values['window.nativeDialogTimeoutSeconds'] * 1000,
-        stopGraceMs: stopGraceMs(),
-      }),
-    }),
-    stopGraceMs,
-  })
-  const commitMessages = new CommitMessageGenerator(git, providerAdapterRegistry, providerService)
-  const checkpointDiff = new OrchestrationCheckpointDiffQuery(database, git)
-  const agentReviews = new AgentReviewService({ checkpointDiff, git, providers: providerService })
-  const checkpointHunks = new OrchestrationCheckpointHunks({
-    runWorkspaceOperation: (sessionId, operation) =>
-      orchestration.runWorkspaceOperation(sessionId, operation),
-    activeRuntimes: () => providerService.listActiveRuntimes(),
-    diffs: checkpointDiff,
+}
+
+type ServerReactorDeps = {
+  readonly devices: DevicePairing
+  readonly fs: FileSystemService
+  readonly git: GitService
+  readonly identity: EnvironmentIdentity
+  readonly lifecycle: DisposalStack
+  readonly machines: MachineService
+  readonly options: AppOptions
+  readonly orchestration: OrchestrationEngine
+  readonly presence: ClientPresence
+  readonly providerAdapterRegistry: ProviderAdapterRegistry
+  readonly providerService: ProviderService
+  readonly providerTranscriptHistory: ProviderTranscriptCollection
+  readonly providerUsage: ProviderUsageStore
+  readonly providerUsageRecorder: ProviderUsageRecorder
+  readonly push: PushService
+  readonly settings: SettingsStore
+  readonly terminal: TerminalService
+  readonly usageState: UsageSettingsState
+  readonly wallpapers: WallpaperLibrary
+}
+
+function startServerReactors(deps: ServerReactorDeps) {
+  const {
+    devices,
+    fs,
     git,
-    readModel: () => orchestration.readModelSnapshot(),
-  })
-  const sessionSearch = new OrchestrationSessionSearchQuery(database)
-  const devices = new DevicePairing({
-    store: new DeviceStore(options.devices?.filePath ?? defaultDeviceFile()),
-    required: () => settings.snapshot().values['environments.devicePairing'],
-    cookieName: options.devices?.cookieName ?? 'platform_device',
-    trustedProxyHosts: () => settings.snapshot().values['environments.trustedProxyHosts'],
-    tailnet: new TailnetOwners({
-      lookup: options.devices?.tailnet ?? defaultTailnetLookup(),
-      enabled: () => settings.snapshot().values['environments.tailnetOwnerDevices'],
+    identity,
+    lifecycle,
+    machines,
+    options,
+    orchestration,
+    presence,
+    providerAdapterRegistry,
+    providerService,
+    providerTranscriptHistory,
+    providerUsage,
+    providerUsageRecorder,
+    push,
+    settings,
+    terminal,
+    usageState,
+    wallpapers,
+  } = deps
+
+  // A saved provider list is inert unless something re-runs the registry when it changes.
+  const reconcileProviderSettings = providerSettingsReconciler(settings, providerAdapterRegistry)
+  let watchDirectoryLimit = settings.snapshot().values['files.watchDirectoryLimit']
+
+  const stopSettingsListeners = [
+    settings.onChange(() => {
+      const next = settings.snapshot().values['files.watchDirectoryLimit']
+      if (next === watchDirectoryLimit) return
+      watchDirectoryLimit = next
+      fs.rebalanceWatchLimit()
     }),
-    appUrl: publicAppUrl(options.webOrigin, options.system?.webBase ?? '/'),
+    settings.onChange((event) => {
+      usageState.refresh(event.snapshot.values)
+      providerUsage.reconfigure()
+      runDetached(
+        async () => {
+          await reconcileProviderSettings()
+          providerTranscriptHistory.reconfigure()
+        },
+        { area: 'provider', operation: 'usage-reconfigure' },
+      )
+    }),
+    settings.onChange(() => {
+      runDetached(() => orchestration.settleSessions(), { area: 'chat', operation: 'auto_settle' })
+      runDetached(() => orchestration.cleanupWorktrees(), {
+        area: 'worktree',
+        operation: 'auto_cleanup',
+      })
+    }),
+    settings.onChange(() => {
+      runDetached(() => devices.recheckTailnet(), { area: 'pairing', operation: 'recheck_tailnet' })
+    }),
+    settings.onChange(() => {
+      runDetached(() => machines.reconcile(), { area: 'machines', operation: 'reconcile' })
+    }),
+  ]
+  lifecycle.add({
+    name: 'settingsListeners',
+    beforeAwait: () => {
+      for (const stop of stopSettingsListeners) stop()
+    },
   })
-  const auth = createAuthConfig(options.auth, devices)
-  const stopDeviceSweep = devices.startSweeping()
-  settings.onChange(() => {
-    runDetached(() => devices.recheckTailnet(), { area: 'pairing', operation: 'recheck_tailnet' })
+
+  const stopProviderSubscriptions = [
+    providerAdapterRegistry.subscribeChanges(() => {
+      providerUsage.reconfigure()
+      providerTranscriptHistory.reconfigure()
+    }),
+    providerService.subscribeRuntimeEvents((event) => providerUsage.accept(event)),
+    providerService.subscribeUsage((event, purpose) =>
+      providerUsageRecorder.accept(event, purpose),
+    ),
+    providerService.subscribeImportedUsage((input, usage) =>
+      providerUsageRecorder.importTurns(input, usage),
+    ),
+  ]
+  lifecycle.add({
+    name: 'providerSubscriptions',
+    beforeAwait: () => {
+      for (const stop of stopProviderSubscriptions) stop()
+    },
   })
-  const push = new PushService({ database, settings, fetcher: options.push?.fetcher })
-  const presence = new ClientPresence()
+
   const sessionPush = new SessionNoticePush({
     environmentId: identity.id,
     engine: orchestration,
@@ -655,67 +1007,105 @@ export function createApp(options: AppOptions) {
     link: ({ notice, worktreeId }) =>
       sessionLink(orchestration, fs, notice.ref.sessionId, worktreeId),
   })
-  const machines = new MachineService({
-    ...options.machines,
-    environmentId: identity.id,
-    webOrigin: options.webOrigin ?? auth.allowedOrigins[0] ?? 'http://localhost:3000',
-    readMachines: () => settings.snapshot().values['environments.machines'],
-  })
-  settings.onChange(() => {
-    runDetached(() => machines.reconcile(), { area: 'machines', operation: 'reconcile' })
-  })
-  // Read through the store on every call rather than captured once: a language
-  // server that only picked up a settings change on restart would be a knob the
-  // page claims is live and is not.
-  const lspSettings = () => {
-    // One snapshot per call: `snapshot()` re-resolves every layer, so reading
-    // two keys through two calls would resolve the whole document twice per
-    // `/lsp/match` request.
-    const { values } = settings.snapshot()
+  lifecycle.add({ name: 'sessionPush', beforeAwait: () => sessionPush.close() })
 
-    return {
-      servers: values['lsp.servers'],
-      languageServers: values['lsp.languageServers'],
-      tyForPython: values['lsp.experimental.tyForPython'],
-    }
-  }
-  // The one knob that cannot be passed as a parameter — see the comment on
-  // `setLspDownloadPolicy`.
-  setLspDownloadPolicy(() => settings.snapshot().values['lsp.downloadRuntimes'])
-  const lspPool =
-    options.lsp?.pool ??
-    new LspSessionPool(
-      () => settings.snapshot().values['lsp.idleTimeoutMs'],
-      () => settings.snapshot().values['lsp.semanticTokens.delta'],
-      treeWatchSource(fs.changes, fs.paths),
-    )
-  const orchestrationSockets = createOrchestrationSockets()
-  const cleanup = appCleanup(
-    orchestrationSockets,
-    terminal,
-    fs,
-    settings,
-    lspPool,
-    providerService,
-    orchestration,
-    machines,
-    providerPrices,
-    providerMaintenance,
-    providerResetCredits,
-    providerUsage,
-    providerTranscriptHistory,
-    stopUsageRegistry,
-    sessionPush,
-    mcpSignIns,
-    stopDeviceSweep,
-    autoPull,
-  )
-  const update = new ServerUpdate({
-    root: options.update?.root ?? null,
-    restart: options.update?.restart ?? noop,
-    serverRelease: readReleaseInfoSync(options.web?.serverReleaseFile).release,
-    gate: orchestration,
+  const stopDeviceSweep = devices.startSweeping()
+  lifecycle.add({ name: 'deviceSweep', beforeAwait: stopDeviceSweep })
+
+  const autoPull = startAutoPullMaintenance(git, orchestration, settings)
+  lifecycle.add({
+    name: 'autoPull',
+    beforeAwait: () => autoPull.abort(),
+    dispose: () => autoPull.close(),
   })
+
+  if (options.themes?.seedWallpapers) {
+    startWallpaperSeeding(wallpapers, Boolean(options.themes.importOmarchyWallpapers))
+  }
+
+  // Recovery starts for in-process apps too; terminal opens wait until lease adoption finishes.
+  void terminal
+    .reattach()
+    .catch((error: unknown) =>
+      recordProcessWarning('terminal.host.recovery_failed', { area: 'terminal', error }),
+    )
+}
+
+function startWallpaperSeeding(wallpapers: WallpaperLibrary, importOmarchyWallpapers: boolean) {
+  runDetached(
+    async () => {
+      const started = performance.now()
+      const result = await wallpapers.seed()
+      recordProcessInfo('wallpapers.seed', {
+        durationMs: Math.round(performance.now() - started),
+        ...result,
+      })
+      if (!importOmarchyWallpapers) return
+      const importStarted = performance.now()
+      const omarchy = await wallpapers.importInstalledOmarchy()
+      recordProcessInfo('wallpapers.omarchy-import', {
+        durationMs: Math.round(performance.now() - importStarted),
+        installed: omarchy !== null,
+        ...omarchy,
+      })
+    },
+    { area: 'wallpaper', operation: 'library.seed' },
+  )
+}
+
+type HttpAppDeps = {
+  readonly agentReviews: AgentReviewService
+  readonly auth: AuthConfig
+  readonly bundles: BundleLibrary
+  readonly checkpointDiff: OrchestrationCheckpointDiffQuery
+  readonly checkpointHunks: OrchestrationCheckpointHunks
+  readonly commitMessages: CommitMessageGenerator
+  readonly database: OrchestrationDatabase
+  readonly devices: DevicePairing
+  readonly dispose: () => Promise<void>
+  readonly fonts: FontCatalogService
+  readonly fs: FileSystemService
+  readonly git: GitService
+  readonly identity: EnvironmentIdentity
+  readonly lspPool: LspSessionPool
+  readonly lspSettings: ReturnType<typeof createLspSettingsReader>
+  readonly machines: MachineService
+  readonly mcpGrants: McpGrantRegistry
+  readonly mcpSignIns: McpSignInAttempts
+  readonly options: AppOptions
+  readonly orchestration: OrchestrationEngine
+  readonly orchestrationSockets: OrchestrationSockets
+  readonly palettes: PaletteLibrary
+  readonly presence: ClientPresence
+  readonly providerAdapterRegistry: ProviderAdapterRegistry
+  readonly providerMaintenance: ProviderMaintenance
+  readonly providerPrices: ProviderPriceCatalog
+  readonly providerResetCredits: ProviderResetCredits
+  readonly providerService: ProviderService
+  readonly providerTranscriptHistory: ProviderTranscriptCollection
+  readonly providerUsage: ProviderUsageStore
+  readonly providerUsageHistory: ProviderUsageHistoryReader
+  readonly push: PushService
+  readonly serverConfig: ReturnType<typeof orchestrationWsServerConfig>
+  readonly sessionSearch: OrchestrationSessionSearchQuery
+  readonly settings: SettingsStore
+  readonly system: SystemService
+  readonly terminal: TerminalService
+  readonly update: ServerUpdate
+  readonly wallpapers: WallpaperLibrary
+}
+
+function buildHttpApp(deps: HttpAppDeps) {
+  const {
+    auth,
+    devices,
+    dispose,
+    fs,
+    options,
+    providerPrices,
+    providerTranscriptHistory,
+    providerUsage,
+  } = deps
 
   const app = new Elysia({
     name: 'platform',
@@ -731,85 +1121,107 @@ export function createApp(options: AppOptions) {
     ),
   )
 
-  const configured = app
-    .use(
-      cors({
-        allowedHeaders: ['authorization', 'content-type', 'x-client-instance', 'x-evlog-source'],
-        exposeHeaders: [
-          'cache-control',
-          'content-length',
-          'content-type',
-          'x-fs-mtime-ms',
-          'x-fs-path',
-          'x-fs-size',
-          'x-fs-version',
-          'x-fs-revision',
-        ],
-        methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-        origin: (request) => isCorsOriginAllowed(auth, request.headers.get('origin')),
-      }),
-    )
-    .onError(({ code, error, set }) => appErrorPayload(code, error, set))
-    // Public: the page, its files and the release descriptor load before any
-    // origin is known. Mounted before every parent hook: an Elysia plugin
-    // mounted after one parent `onBeforeHandle` inherits the parent's later
-    // hooks too, which would put the auth guard in front of index.html.
-    .use(
-      webRoutes(options.web ?? {}, update, terminal, {
-        auth,
-        settings,
-        palettes,
-        environmentId: identity.id,
-        webBase: options.system?.webBase ?? '/',
-      }),
-    )
-    .use(providerUsageFeedRoutes(providerUsage))
-    // Before the browser guard, which refuses the Origin-less requests agents send.
-    .use(
-      options.mcp
-        ? mcpRoutes({
-            allowedOrigins: auth.allowedOrigins,
-            endpoint: options.mcp.endpoint,
-            grants: mcpGrants,
-          })
-        : new Elysia({ name: 'mcp-routes' }),
-    )
-    .onBeforeHandle(({ request }) => {
-      recordClientInstance(request)
-    })
-    // Before the pairing guard: an unpaired device must reach these to pair.
-    .use(pairingRoutes(devices, auth))
-    // Auth runs after the WS upgrade so the browser receives the explicit 1008 refusal.
-    .use(
-      orchestrationWsRoutes(orchestration, auth, identity, orchestrationSockets, update, presence),
-    )
-    .onBeforeHandle(authGuard(auth))
-    .use(serverUpdateRoutes(update))
-    .use(
-      machineRoutes(
-        machines,
-        {
-          homeDirectory: options.homeDirectory ?? homedir(),
-          systemDirectory: path.join(options.systemRoot ?? '/', 'etc/ssh'),
-        },
-        options.machines?.tailnetStatusCommand,
-        options.machines?.resources,
-      ),
-    )
-    .use(createMachineProxyRoutes({ auth, resolve: (name) => machines.resolve(name) }))
-    .use(observabilityRoutes({ logs: options.logs }))
-    .use(systemRoutes(system))
+  return (
+    app
+      .use(
+        cors({
+          allowedHeaders: ['authorization', 'content-type', 'x-client-instance', 'x-evlog-source'],
+          exposeHeaders: [
+            'cache-control',
+            'content-length',
+            'content-type',
+            'x-fs-mtime-ms',
+            'x-fs-path',
+            'x-fs-size',
+            'x-fs-version',
+            'x-fs-revision',
+          ],
+          methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+          origin: (request) => isCorsOriginAllowed(auth, request.headers.get('origin')),
+        }),
+      )
+      .onError(({ code, error, set }) => appErrorPayload(code, error, set))
+      // Public: the page, its files and the release descriptor load before any
+      // origin is known. Mounted before every parent hook: an Elysia plugin
+      // mounted after one parent `onBeforeHandle` inherits the parent's later
+      // hooks too, which would put the auth guard in front of index.html.
+      .use(publicDomainRoutes(deps))
+      .onBeforeHandle(({ request }) => {
+        recordClientInstance(request)
+      })
+      // Before the pairing guard: an unpaired device must reach these to pair.
+      .use(pairingRoutes(devices, auth))
+      // Auth runs after the WS upgrade so the browser receives the explicit 1008 refusal.
+      .use(
+        orchestrationWsRoutes(
+          deps.orchestration,
+          auth,
+          deps.identity,
+          deps.orchestrationSockets,
+          deps.update,
+          deps.presence,
+        ),
+      )
+      .onBeforeHandle(authGuard(auth))
+      .use(systemDomainRoutes(deps))
+      .use(machineDomainRoutes(deps))
+      .use(lspDomainRoutes(deps))
+      .use(terminalDomainRoutes(deps))
+      .use(providerDomainRoutes(deps))
+      .use(orchestrationDomainRoutes(deps))
+      .use(appearanceAndSettingsDomainRoutes(deps))
+      .use(workspaceDomainRoutes(deps))
+      .onStart(() => {
+        providerUsage.start()
+        providerTranscriptHistory.start()
+        void providerPrices.refresh()
+      })
+      .onStop(dispose)
+  )
+}
+
+function publicDomainRoutes(deps: HttpAppDeps) {
+  return (
+    new Elysia({ name: 'public-domain-routes' })
+      .use(
+        webRoutes(deps.options.web ?? {}, deps.update, deps.terminal, {
+          auth: deps.auth,
+          settings: deps.settings,
+          palettes: deps.palettes,
+          environmentId: deps.identity.id,
+          webBase: deps.options.system?.webBase ?? '/',
+        }),
+      )
+      .use(providerUsageFeedRoutes(deps.providerUsage))
+      // Before the browser guard, which refuses the Origin-less requests agents send.
+      .use(
+        deps.options.mcp
+          ? mcpRoutes({
+              allowedOrigins: deps.auth.allowedOrigins,
+              endpoint: deps.options.mcp.endpoint,
+              grants: deps.mcpGrants,
+            })
+          : new Elysia({ name: 'mcp-routes' }),
+      )
+  )
+}
+
+function systemDomainRoutes(deps: HttpAppDeps) {
+  return new Elysia({ name: 'system-domain-routes' })
+    .use(serverUpdateRoutes(deps.update))
+    .use(observabilityRoutes({ logs: deps.options.logs }))
+    .use(systemRoutes(deps.system))
     .get(
       '/health',
       () =>
         ({
           ok: true,
-          environmentId: identity.id,
+          environmentId: deps.identity.id,
           label: hostname(),
-          protocolVersion: serverConfig.protocolVersion,
-          serverVersion: serverConfig.serverVersion,
-          release: options.web?.serverReleaseFile
-            ? path.basename(path.dirname(options.web.serverReleaseFile))
+          protocolVersion: deps.serverConfig.protocolVersion,
+          serverVersion: deps.serverConfig.serverVersion,
+          release: deps.options.web?.serverReleaseFile
+            ? path.basename(path.dirname(deps.options.web.serverReleaseFile))
             : null,
           capabilities: {
             sessionSettlement: true,
@@ -820,108 +1232,138 @@ export function createApp(options: AppOptions) {
             sessionTitleRegeneration: true,
           },
           platform: { os: process.platform, arch: process.arch },
-          ...fs.info(),
+          ...deps.fs.info(),
         }) satisfies HealthDescriptor,
     )
-    .get('/lsp/match', ({ query }) => lspRouteMatch(fs.paths, query, lspSettings()), {
+}
+
+function machineDomainRoutes(deps: HttpAppDeps) {
+  return new Elysia({ name: 'machine-domain-routes' })
+    .use(
+      machineRoutes(
+        deps.machines,
+        {
+          homeDirectory: deps.options.homeDirectory ?? homedir(),
+          systemDirectory: path.join(deps.options.systemRoot ?? '/', 'etc/ssh'),
+        },
+        deps.options.machines?.tailnetStatusCommand,
+        deps.options.machines?.resources,
+      ),
+    )
+    .use(
+      createMachineProxyRoutes({ auth: deps.auth, resolve: (name) => deps.machines.resolve(name) }),
+    )
+}
+
+function lspDomainRoutes(deps: HttpAppDeps) {
+  return new Elysia({ name: 'lsp-domain-routes' })
+    .get('/lsp/match', ({ query }) => lspRouteMatch(deps.fs.paths, query, deps.lspSettings()), {
       query: lspMatchQuerySchema,
     })
     .get(
       '/lsp/semantic-tokens',
-      ({ query }) => lspRouteSemanticTokens(fs.paths, query, lspSettings(), lspPool),
+      ({ query }) => lspRouteSemanticTokens(deps.fs.paths, query, deps.lspSettings(), deps.lspPool),
       { query: lspMatchQuerySchema },
     )
     .ws(
       '/lsp',
-      lspRoutes(fs, auth, {
-        pool: lspPool,
-        resolveServer: options.lsp?.resolveServer,
-        settings: lspSettings,
+      lspRoutes(deps.fs, deps.auth, {
+        pool: deps.lspPool,
+        resolveServer: deps.options.lsp?.resolveServer,
+        settings: deps.lspSettings,
       }),
     )
-    .get('/terminal/health', ({ set }) => {
-      set.headers['cache-control'] = 'no-store'
-      return terminal.probeHost()
-    })
-    .ws('/terminal', terminal.routes(auth))
-    .post('/terminal/restart', ({ body }) => terminal.restart(body), {
-      body: terminalRestartInputSchema,
-    })
-    .post('/terminal/clear', ({ body }) => terminal.clear(body), { body: terminalClearInputSchema })
-    .post('/terminal/kill', ({ body }) => terminal.kill(body), { body: terminalKillInputSchema })
-    .use(
-      providerRoutes(
-        providerAdapterRegistry,
-        providerUsage,
-        {
-          read: (query) => providerTranscriptHistory.read(query),
-          readSession: (sessionId) => providerUsageHistory.readSession(sessionId),
-        },
-        providerMaintenance,
-        providerResetCredits,
-      ),
-    )
-    .use(sessionControlRoutes(providerService, mcpSignIns))
-    .use(
-      mcpConfigRoutes(providerAdapterRegistry, mcpSignIns, {
-        paths: fs.paths,
-        homePath: fs.homePath,
-      }),
-    )
-    .use(agentReviewRoutes(agentReviews))
-    .use(orchestrationRoutes(orchestration, checkpointDiff, sessionSearch, checkpointHunks))
-    .use(
-      attachmentRoutes({
-        attachmentsDir: options.orchestration?.attachmentsDir,
-        files: fs,
-        ownership: createAttachmentOwnership(database),
-      }),
-    )
-    .use(fontRoutes(fonts))
-    .use(wallpaperRoutes())
-    .use(settingsRoutes(settings))
-    .use(pushRoutes(push))
-    .use(themeRoutes(palettes))
-    .use(bundleRoutes(bundles))
-    .use(wallpaperLibraryRoutes(wallpapers))
-    .use(
-      gitRoutes(git, commitMessages, {
-        resolveBaseCommit: (checkoutPath) => orchestration.worktreeBaseCommit(checkoutPath),
-        worktreeBaseBranches: () => orchestration.worktreeBaseBranches(),
-        refreshMetadata: (checkoutPath) => orchestration.refreshWorktreeMetadata(checkoutPath),
-        registerClone: (absolutePath) => orchestration.registerCheckout(absolutePath),
-        submoduleMode: async (checkoutPath) =>
-          worktreeSubmoduleMode(settings, await orchestration.worktreeProjectId(checkoutPath)),
-      }),
-    )
-    .use(fsRoutes(fs))
-    .use(nativePickerRoutes(system))
-    .onStart(() => {
-      providerUsage.start()
-      providerTranscriptHistory.start()
-      void providerPrices.refresh()
-    })
-    .onStop(cleanup)
-  // Recovery starts for in-process apps too; terminal opens wait until lease adoption finishes.
-  void terminal
-    .reattach()
-    .catch((error: unknown) =>
-      recordProcessWarning('terminal.host.recovery_failed', { area: 'terminal', error }),
-    )
-  appCleanups.set(configured, cleanup)
-  appOrchestration.set(configured, orchestration)
-  appUpdates.set(configured, update)
-  appMachines.set(configured, machines)
-  appSystems.set(configured, system)
-  appUsage.set(configured, providerUsage)
-  appHistories.set(configured, providerTranscriptHistory)
-  return configured
 }
 
-export type App = ReturnType<typeof createApp>
+function terminalDomainRoutes(deps: HttpAppDeps) {
+  return new Elysia({ name: 'terminal-domain-routes' })
+    .get('/terminal/health', ({ set }) => {
+      set.headers['cache-control'] = 'no-store'
+      return deps.terminal.probeHost()
+    })
+    .ws('/terminal', deps.terminal.routes(deps.auth))
+    .post('/terminal/restart', ({ body }) => deps.terminal.restart(body), {
+      body: terminalRestartInputSchema,
+    })
+    .post('/terminal/clear', ({ body }) => deps.terminal.clear(body), {
+      body: terminalClearInputSchema,
+    })
+    .post('/terminal/kill', ({ body }) => deps.terminal.kill(body), {
+      body: terminalKillInputSchema,
+    })
+}
 
-export async function closeApp(app: App) {
-  await appCleanups.get(app)?.()
+function providerDomainRoutes(deps: HttpAppDeps) {
+  return new Elysia({ name: 'provider-domain-routes' })
+    .use(
+      providerRoutes(
+        deps.providerAdapterRegistry,
+        deps.providerUsage,
+        {
+          read: (query) => deps.providerTranscriptHistory.read(query),
+          readSession: (sessionId) => deps.providerUsageHistory.readSession(sessionId),
+        },
+        deps.providerMaintenance,
+        deps.providerResetCredits,
+      ),
+    )
+    .use(sessionControlRoutes(deps.providerService, deps.mcpSignIns))
+    .use(
+      mcpConfigRoutes(deps.providerAdapterRegistry, deps.mcpSignIns, {
+        paths: deps.fs.paths,
+        homePath: deps.fs.homePath,
+      }),
+    )
+}
+
+function orchestrationDomainRoutes(deps: HttpAppDeps) {
+  return new Elysia({ name: 'orchestration-domain-routes' })
+    .use(agentReviewRoutes(deps.agentReviews))
+    .use(
+      orchestrationRoutes(
+        deps.orchestration,
+        deps.checkpointDiff,
+        deps.sessionSearch,
+        deps.checkpointHunks,
+      ),
+    )
+    .use(
+      attachmentRoutes({
+        attachmentsDir: deps.options.orchestration?.attachmentsDir,
+        files: deps.fs,
+        ownership: createAttachmentOwnership(deps.database),
+      }),
+    )
+}
+
+function appearanceAndSettingsDomainRoutes(deps: HttpAppDeps) {
+  return new Elysia({ name: 'appearance-and-settings-domain-routes' })
+    .use(fontRoutes(deps.fonts))
+    .use(wallpaperRoutes())
+    .use(settingsRoutes(deps.settings))
+    .use(pushRoutes(deps.push))
+    .use(themeRoutes(deps.palettes))
+    .use(bundleRoutes(deps.bundles))
+    .use(wallpaperLibraryRoutes(deps.wallpapers))
+}
+
+function workspaceDomainRoutes(deps: HttpAppDeps) {
+  return new Elysia({ name: 'workspace-domain-routes' })
+    .use(
+      gitRoutes(deps.git, deps.commitMessages, {
+        resolveBaseCommit: (checkoutPath) => deps.orchestration.worktreeBaseCommit(checkoutPath),
+        worktreeBaseBranches: () => deps.orchestration.worktreeBaseBranches(),
+        refreshMetadata: (checkoutPath) => deps.orchestration.refreshWorktreeMetadata(checkoutPath),
+        registerClone: (absolutePath) => deps.orchestration.registerCheckout(absolutePath),
+        submoduleMode: async (checkoutPath) =>
+          worktreeSubmoduleMode(
+            deps.settings,
+            await deps.orchestration.worktreeProjectId(checkoutPath),
+          ),
+      }),
+    )
+    .use(fsRoutes(deps.fs))
+    .use(nativePickerRoutes(deps.system))
 }
 
 function providerSettingsReconciler(
@@ -948,62 +1390,6 @@ function providerInstancesEqual(
   return JSON.stringify(left) === JSON.stringify(right)
 }
 
-function appCleanup(
-  orchestrationSockets: OrchestrationSockets,
-  terminal: TerminalService,
-  fs: FileSystemService,
-  settings: SettingsStore,
-  lspPool: LspSessionPool,
-  providerService: ProviderService,
-  orchestration: OrchestrationEngine,
-  machines: MachineService,
-  providerPrices: ProviderPriceCatalog,
-  providerMaintenance: ProviderMaintenance,
-  providerResetCredits: ProviderResetCredits,
-  providerUsage: ProviderUsageStore,
-  providerTranscriptHistory: ProviderTranscriptCollection,
-  stopUsageRegistry: () => void,
-  sessionPush: SessionNoticePush,
-  mcpSignIns: McpSignInAttempts,
-  stopDeviceSweep: () => void,
-  stopAutoPull: () => Promise<void>,
-) {
-  let closed = false
-
-  return async () => {
-    if (closed) return
-
-    closed = true
-    const autoPullStopped = stopAutoPull()
-    stopDeviceSweep()
-    stopUsageRegistry()
-    // A signal stop admits no provider start while the runtime shuts down.
-    orchestration.holdProviderStarts()
-    orchestrationSockets.closeAll()
-    sessionPush.close()
-    // A sign-in holds a provider CLI or app-server open until its page finishes.
-    mcpSignIns.cancelAll()
-    // Kills the language servers, before any await: the service manager signals them with the
-    // server, and an exit that lands before this is logged as a crash.
-    lspPool.disposeAll()
-    await machines.close()
-    await terminal.dispose()
-    // Releases the settings file watchers; without this a test run leaks a
-    // native handle per app it builds.
-    await providerUsage.close()
-    await providerTranscriptHistory.close()
-    await autoPullStopped
-    settings.close()
-    await orchestration.close()
-    await providerService.shutdown()
-    providerPrices.close()
-    providerMaintenance.close()
-    providerResetCredits.close()
-    await fs.close()
-    await flushObservability()
-  }
-}
-
 function startAutoPullMaintenance(
   git: GitService,
   orchestration: OrchestrationEngine,
@@ -1024,10 +1410,12 @@ function startAutoPullMaintenance(
       scheduler.schedule()
   })
   scheduler.start()
-  return () => {
-    stopSettings()
-    controller.abort()
-    return scheduler.close()
+  return {
+    abort: () => {
+      stopSettings()
+      controller.abort()
+    },
+    close: () => scheduler.close(),
   }
 }
 
@@ -1118,7 +1506,8 @@ function defaultTailnetLookup() {
 }
 
 /** A test that names no file must never write the real state home's paired devices. */
-function defaultDeviceFile() {
+function defaultDeviceFile(stateHome: string | undefined) {
+  if (stateHome) return path.join(stateHome, 'devices.json')
   if (!isTestProcess()) return platformHomePath('devices.json')
   return path.join(tmpdir(), `platform-test-devices-${process.pid}.json`)
 }

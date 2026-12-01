@@ -6,16 +6,8 @@
  * in explicitly through `server/testing`, and run under the Bun runtime
  * (`bun --bun vitest`) where those Bun APIs resolve.
  */
-export {
-  closeApp,
-  createApp,
-  orchestrationForApp,
-  machinesForApp,
-  updateForApp,
-  appUsageCollector,
-  appUsageHistory,
-} from './app'
-export type { App, AppOptions } from './app'
+export { createApp } from './app'
+export type { App, AppOptions, ServerHandle, ServerServices } from './app'
 export { createMetadataDatabase } from './db/client'
 export { initializePlatformDatabase } from './db/initialize'
 export { FontCatalogService } from './fonts/catalog'

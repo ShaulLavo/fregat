@@ -8,8 +8,7 @@ import {
   providerUsageHistorySchema,
 } from '@workspace/contracts'
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
-import { createTestApp, createTestDatabase, closeTestApps } from '../../../test/server'
-import { appUsageHistory } from '../../app'
+import { createTestServer, createTestDatabase, closeTestApps } from '../../../test/server'
 import { providerUsageTurns } from '../../db/schema'
 import { systemErrors } from '../../system/structured-errors'
 import { testSettingsOptions } from '../../settings/testing'
@@ -70,9 +69,9 @@ test('real app history GET stays passive, picks up lifecycle refresh, and recove
     auth: { allowedOrigins: ['http://localhost:5173'] },
     watch: false,
   }
-  let app = createTestApp(options)
+  let server = createTestServer(options)
   const read = async () => {
-    const response = await app.handle(
+    const response = await server.app.handle(
       new Request('http://localhost/providers/usage/history?days=7&utcOffsetMinutes=0', {
         headers: { Origin: 'http://localhost:5173' },
       }),
@@ -82,9 +81,9 @@ test('real app history GET stays passive, picks up lifecycle refresh, and recove
   }
   expect((await read()).totals.tokens).toBe(0)
   expect((await read()).coverage?.status).toBe('pending')
-  await appUsageHistory(app).initialize()
+  await server.services.usageHistory.initialize()
   expect((await read()).totals.tokens).toBe(0)
-  await appUsageHistory(app).refresh()
+  await server.services.usageHistory.refresh()
   const first = await read()
   expect(first.totals.tokens).toBe(120)
   expect(first.coverage?.sources[0]).toMatchObject({
@@ -98,7 +97,7 @@ test('real app history GET stays passive, picks up lifecycle refresh, and recove
   await appendFile(file, JSON.stringify(next) + '\n')
   expect((await read()).totals.tokens).toBe(120)
   expect((await read()).coverage?.scannedAt).toBe(first.coverage?.scannedAt)
-  await appUsageHistory(app).refresh()
+  await server.services.usageHistory.refresh()
   const persisted = await read()
   expect(persisted.totals.tokens).toBe(240)
   const cacheFile = path.join(stateHome, 'usage', 'transcript-history.sqlite')
@@ -116,11 +115,11 @@ test('real app history GET stays passive, picks up lifecycle refresh, and recove
       config: { credentialsPath: path.join(home, 'credentials.json') },
     },
   ])
-  app = createTestApp({
+  server = createTestServer({
     ...options,
     orchestration: { ...options.orchestration, providerAdapterRegistry: registry },
   })
-  await appUsageHistory(app).initialize()
+  await server.services.usageHistory.initialize()
   const restored = await read()
   expect(restored.totals.tokens).toBe(240)
   expect(restored.coverage?.scannedAt).toBe(persisted.coverage?.scannedAt)
@@ -308,7 +307,7 @@ test('history reads retain recorded supplements before native initialization and
   const failure = systemErrors.MACHINE_ID_UNAVAILABLE({
     internal: { platform: 'darwin', exitCode: 1 },
   })
-  const app = createTestApp({
+  const server = createTestServer({
     homeDirectory: root,
     workspaceRoot: root,
     systemRoot: root,
@@ -326,6 +325,7 @@ test('history reads retain recorded supplements before native initialization and
     auth: { allowedOrigins: ['http://localhost:5173'] },
     watch: false,
   })
+  const { app } = server
   database.db
     .insert(providerUsageTurns)
     .values([
@@ -352,7 +352,7 @@ test('history reads retain recorded supplements before native initialization and
   )
   expect(before.coverage).toMatchObject({ status: 'pending', scannedAt: null, sources: [] })
   expect(identityReads).toBe(0)
-  const collector = appUsageHistory(app)
+  const collector = server.services.usageHistory
   expect(collector.read({ days: 30, utcOffsetMinutes: 180 }).totals).toEqual(before.totals)
   expect(identityReads).toBe(0)
   await expect(collector.initialize()).rejects.toBe(failure)

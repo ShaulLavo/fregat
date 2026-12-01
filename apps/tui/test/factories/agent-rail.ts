@@ -17,7 +17,6 @@ import {
   type WorktreeId,
   type WorktreePullRequest,
 } from '@workspace/contracts'
-import { orchestrationForApp } from 'server/testing'
 import type { ChatOwner } from '@workspace/client-core/chat/owner'
 
 export async function createRailSession(
@@ -100,7 +99,7 @@ export async function createPullRequestRailSession(
     worktreeId,
     baseWorktreeId,
   })
-  const engine = orchestrationForApp(server.app)
+  const engine = server.services.orchestration
   await act(async () => {
     await expect
       .poll(

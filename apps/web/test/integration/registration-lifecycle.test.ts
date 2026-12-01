@@ -2,7 +2,7 @@ import { mkdir, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { createProjectRegistrationCommand } from '@workspace/client-core/chat/registration'
 import { orchestrationDispatchResultSchema } from '@workspace/contracts'
-import { OrchestrationEventStore, orchestrationForApp, runGit } from 'server/testing'
+import { OrchestrationEventStore, runGit } from 'server/testing'
 import * as v from 'valibot'
 import { unwrapEdenResponse } from '@/lib/environments/eden-events'
 import { test, expect } from '../fixtures'
@@ -31,7 +31,7 @@ for (const kind of ['directory', 'unborn-git'] as const) {
       { type: 'project.created', commandId: command.commandId, sequence: 1 },
       { type: 'worktree.registered', commandId: command.commandId, sequence: 2 },
     ])
-    const engine = orchestrationForApp(server.app)
+    const engine = server.services.orchestration
     await engine.providerRuntimeIdle()
     expect(store.readAfter({ afterSequence: first.sequence })).toEqual([])
     expect(
@@ -87,7 +87,7 @@ test('repeated registration retains its identity after cached checkout metadata 
   )
   const registration = first.result
   if (!registration) expect.fail('Registration must return its project and worktree')
-  const engine = orchestrationForApp(server.app)
+  const engine = server.services.orchestration
   await engine.providerRuntimeIdle()
   const original = (await engine.readModelSnapshot()).projects.get(registration.projectId)
 

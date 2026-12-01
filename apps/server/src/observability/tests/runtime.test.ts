@@ -14,8 +14,7 @@ import { createInternalError, createStructuredError } from '../structured-errors
 import { readFsLogs } from 'evlog/fs'
 import type { WideEvent } from 'evlog'
 
-import { closeTestApps, createTestApp } from '../../../test/server'
-import { closeApp, orchestrationForApp } from '../../app'
+import { closeTestApps, createTestApp, createTestServer } from '../../../test/server'
 import { MockProviderAdapter } from '../../provider/adapters/mock'
 import type { ProviderDiscoveredSession } from '../../provider/types'
 import { mockRuntime } from '../../../test/factories/orchestration'
@@ -89,7 +88,7 @@ describe('observability runtime', () => {
       }),
     })
     const adapter = new FailingDiscoveryAdapter(failure)
-    const app = createTestApp({
+    const server = createTestServer({
       auth: { allowedOrigins: [TRUSTED_ORIGIN] },
       settings: testSettingsOptions(root),
       watch: false,
@@ -99,13 +98,13 @@ describe('observability runtime', () => {
         providerAdapterRegistry: mockRuntime(adapter).adapterRegistry,
       },
     })
-    await orchestrationForApp(app).dispatchClientCommand({
+    await server.services.orchestration.dispatchClientCommand({
       type: 'project.create',
       commandId: 'register-import-diagnostics',
       title: 'Synthetic project',
       workspaceRoot: root,
     })
-    const response = await app.handle(
+    const response = await server.app.handle(
       new Request('http://local/orchestration/session-import', {
         method: 'POST',
         headers: trustedOriginHeaders({ 'content-type': 'application/json' }),
@@ -745,7 +744,14 @@ describe('observability runtime', () => {
     const stateHome = await fixtureRoot()
     const logDir = await fixtureRoot()
     initializeObservability(testObservabilityEnv(logDir))
-    const app = testApp(root, undefined, undefined, stateHome)
+    const server = createTestServer({
+      auth: { allowedOrigins: [TRUSTED_ORIGIN] },
+      settings: testSettingsOptions(root),
+      system: { stateHome },
+      watch: false,
+      workspaceRoot: root,
+    })
+    const { app } = server
     const headers = trustedOriginHeaders({ 'content-type': 'application/json' })
     const rawCredential = 'sk-never-log-raw-credential'
     const dedicatedCredential = 'sk-never-log-dedicated-credential'
@@ -833,7 +839,7 @@ describe('observability runtime', () => {
     const serialized = JSON.stringify(events)
     expect(serialized).not.toContain(rawCredential)
     expect(serialized).not.toContain(dedicatedCredential)
-    await expect(closeApp(app)).resolves.toBeUndefined()
+    await expect(server.dispose()).resolves.toBeUndefined()
   })
 
   it('persists client logs in the shared file drain with a client source marker', async () => {

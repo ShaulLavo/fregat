@@ -275,7 +275,7 @@ export class LspSessionPool implements LspSessionSource {
   /**
    * Kills every backend and closes every client socket.
    *
-   * Idempotent on purpose: Elysia's `.onStop` and an explicit `closeApp()` can
+   * Idempotent on purpose: Elysia's `.onStop` and an explicit `server.dispose()` can
    * both fire for the same app, and a second kill would log a second session
    * event for a process that is already gone.
    */

@@ -16,7 +16,7 @@ import { readFsLogs } from 'evlog/fs'
 import type { LspServerHandle, LspServerMatch } from '../registry'
 import { encodeLspStdioMessage, LspStdioMessageReader } from '../stdio-rpc'
 import { LspSessionPool } from '../proxy-session'
-import { closeApp, createApp } from '../../app'
+import { createApp } from '../../app'
 import { testLoopbackPeer } from '../../testing/request'
 import { createMetadataDatabase } from '../../db/client'
 import { testSettingsOptions } from '../../settings/testing'
@@ -1522,12 +1522,12 @@ describe('LspSessionPool ownership', () => {
     expect(fixture.pool.size).toBe(1)
   })
 
-  it('closeApp disposes the pooled LSP sessions', async () => {
+  it('server.dispose disposes the pooled LSP sessions', async () => {
     const fixture = await lspFixture()
-    const app = lspTestApp(await fixtureRoot('platform-lsp-app-'), fixture.pool)
+    const server = lspTestApp(await fixtureRoot('platform-lsp-app-'), fixture.pool)
     await fixture.pool.acquire(fixture.firstSocket, fixture.match, '')
 
-    await closeApp(app)
+    await server.dispose()
 
     expect(fixture.kill).toHaveBeenCalledTimes(1)
     expect(fixture.pool.size).toBe(0)
@@ -1541,12 +1541,12 @@ describe('lsp.session level', () => {
     const fixture = await lspFixture()
     const root = await fixtureRoot('platform-lsp-app-')
     const logDir = observedLogDir(root)
-    const app = lspTestApp(root, fixture.pool)
+    const server = lspTestApp(root, fixture.pool)
     await fixture.pool.acquire(fixture.firstSocket, fixture.match, '')
 
     // systemd signals every process in the unit at once; typescript-go answers
     // exit 1 ("context canceled") while cleanup is still awaiting other services.
-    const closing = closeApp(app)
+    const closing = server.dispose()
     fixture.process.process.emit('exit', 1, null)
     await closing
 

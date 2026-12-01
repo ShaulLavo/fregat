@@ -5,8 +5,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import * as v from 'valibot'
 import { worktreeIdSchema, sessionIdSchema } from '@workspace/contracts'
-import { createTestApp, createTestDatabase } from '../server'
-import { closeApp, orchestrationForApp } from '../../src/app'
+import { createTestDatabase, createTestServer } from '../server'
 import { MockProviderAdapter } from '../../src/provider/adapters/mock'
 import { ProviderAdapterRegistry } from '../../src/provider/provider-adapter-registry'
 import { OrchestrationEngine } from '../../src/orchestration/engine'
@@ -40,7 +39,7 @@ export async function worktreeLifecycleFixture(
   initializePlatformDatabase(database.db)
   let adapter = new MockProviderAdapter(options.adapter)
   const build = () =>
-    createTestApp({
+    createTestServer({
       workspaceRoot: root,
       settings: { userFilePath: path.join(root, '.git', 'settings.json') },
       orchestration: {
@@ -55,8 +54,8 @@ export async function worktreeLifecycleFixture(
         forgeBoundaries: options.forgeBoundaries,
       },
     })
-  let app = build()
-  let engine = orchestrationForApp(app)
+  let server = build()
+  let engine = server.services.orchestration
   const registered = await engine.dispatchClientCommand({
     type: 'project.create',
     commandId: 'lifecycle-project',
@@ -75,7 +74,10 @@ export async function worktreeLifecycleFixture(
       return engine
     },
     get app() {
-      return app
+      return server.app
+    },
+    get server() {
+      return server
     },
     get adapter() {
       return adapter
@@ -113,15 +115,15 @@ export async function worktreeLifecycleFixture(
     command: async (command: Record<string, unknown>) =>
       engine.dispatchClientCommand({ commandId: `lifecycle-command-${++sequence}`, ...command }),
     restart: async () => {
-      await closeApp(app)
+      await server.dispose()
       adapter = new MockProviderAdapter(options.adapter)
-      app = build()
-      engine = orchestrationForApp(app)
+      server = build()
+      engine = server.services.orchestration
       await engine.ready
       await engine.providerRuntimeIdle()
     },
     dispose: async () => {
-      await closeApp(app)
+      await server.dispose()
       await rm(root, { recursive: true, force: true })
     },
   }
@@ -144,7 +146,7 @@ export function interruptProvisioning(
 export async function stopLifecycleEffects(
   fixture: Awaited<ReturnType<typeof worktreeLifecycleFixture>>,
 ) {
-  await closeApp(fixture.app)
+  await fixture.server.dispose()
   const engine = new OrchestrationEngine(fixture.database.db, {
     attachmentsDir: path.join(fixture.root, '.git', 'attachments'),
   })

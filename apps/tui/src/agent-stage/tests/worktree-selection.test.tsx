@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import { act } from 'react'
-import { orchestrationForApp } from 'server/testing'
 import { test, expect } from '../../../test/fixtures'
 import { makeTestServer } from '../../../test/server'
 import { renderAgentStage } from '../../../test/factories/agent-stage'
@@ -38,7 +37,7 @@ test('native worktree choice preserves the prompt and creates only on send', asy
     await act(async () => {
       frame.mockInput.pressEnter()
     })
-    const engine = orchestrationForApp(server.app)
+    const engine = server.services.orchestration
     assert(engine)
     await act(async () => {
       await expect.poll(() => chat.getSnapshot().selectedSessionId).not.toBeNull()

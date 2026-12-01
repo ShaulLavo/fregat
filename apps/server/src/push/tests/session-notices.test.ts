@@ -2,7 +2,6 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { closeApp } from '../../app'
 import { closeTestApps, createTestDatabase } from '../../../test/server'
 import { createInProcessOrchestrationSocket } from '../../../test/orchestration-socket'
 import {
@@ -83,7 +82,7 @@ describe('session notices over push', () => {
     await first.register()
     await first.createSession()
     await first.runTurn('turn-1')
-    await closeApp(first.app)
+    await first.dispose()
 
     const restarted = await pushFixture({ pushNotifications: true, database, root: first.root })
     await restarted.settle()

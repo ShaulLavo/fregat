@@ -6,7 +6,7 @@ import {
   type SessionWorktreeTarget,
   type WorktreePullRequest,
 } from '@workspace/contracts'
-import { orchestrationForApp, runGit } from 'server/testing'
+import { runGit } from 'server/testing'
 import * as v from 'valibot'
 import { createDraftSessionSubmission } from '@workspace/client-core/chat/commands'
 import { createProjectRegistrationCommand } from '@workspace/client-core/chat/registration'
@@ -33,7 +33,7 @@ export async function createWorktreeLifecycleHarness(
   const { projectId, worktreeId } = registration.result
   const dispatch = async (input: unknown) => {
     const result = await rail.dispatch(v.parse(clientOrchestrationCommandSchema, input))
-    await orchestrationForApp(server.app).providerRuntimeIdle()
+    await server.services.orchestration.providerRuntimeIdle()
     await rail.refresh()
     return result
   }
@@ -62,7 +62,7 @@ export async function createWorktreeLifecycleHarness(
     async syncPullRequest(id: string, pullRequest: WorktreePullRequest) {
       const worktree = (await rail.refresh()).worktrees.find((item) => item.id === id)
       if (!worktree?.branch) throw new TypeError('Pull requests follow a worktree branch.')
-      await orchestrationForApp(server.app).dispatch({
+      await server.services.orchestration.dispatch({
         type: 'worktree.pull-request.sync',
         commandId: v.parse(commandIdSchema, `pull-request-${crypto.randomUUID()}`),
         worktreeId: worktree.id,
@@ -72,7 +72,7 @@ export async function createWorktreeLifecycleHarness(
       await rail.refresh()
     },
     async worktree(id = worktreeId) {
-      await orchestrationForApp(server.app).providerRuntimeIdle()
+      await server.services.orchestration.providerRuntimeIdle()
       const worktree = (await rail.refresh()).worktrees.find((worktree) => worktree.id === id)
       if (!worktree) throw new TypeError('Worktree projection missing.')
       return worktree

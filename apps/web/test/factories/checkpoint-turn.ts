@@ -1,6 +1,6 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { checkpointRefForSessionTurn, orchestrationForApp } from 'server/testing'
+import { checkpointRefForSessionTurn } from 'server/testing'
 import { commandIdSchema, orchestrationCommandSchema } from '@workspace/contracts'
 import * as v from 'valibot'
 import type { Client } from '@/lib/environments/client'
@@ -34,7 +34,7 @@ export async function checkpointTurn(
     checkpointRef,
     files: paths.map((path) => ({ additions: 1, deletions: 1, kind: 'modified', path })),
   })
-  await orchestrationForApp(server.app).dispatch(
+  await server.services.orchestration.dispatch(
     v.parse(orchestrationCommandSchema, {
       ...summary,
       type: 'session.turn.diff.complete',

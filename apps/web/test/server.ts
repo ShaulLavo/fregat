@@ -8,9 +8,7 @@ import {
   observeFixtureRemoval,
 } from './env/cleanup-observation'
 import {
-  closeApp,
   createApp,
-  appUsageCollector,
   createMetadataDatabase,
   FontCatalogService,
   initializePlatformDatabase,
@@ -20,8 +18,11 @@ import {
   resolveLspServer,
   testSettingsOptions,
   testLoopbackPeer,
+  type App,
   type AppOptions,
   type MetadataDatabaseHandle,
+  type ServerHandle,
+  type ServerServices,
 } from 'server/testing'
 
 // Origin the in-process client presents; the app's auth guard requires a
@@ -30,7 +31,11 @@ export const TEST_ORIGIN = 'http://localhost:5173'
 
 export type TestServer = {
   /** The real Elysia app — drive it with `app.handle(new Request(...))`. */
-  app: ReturnType<typeof createApp>
+  app: App
+  /** Explicit server services for the current running handle. */
+  services: ServerServices
+  /** Disposes the current server handle idempotently without removing the temp workspace. */
+  dispose: () => Promise<void>
   database: MetadataDatabaseHandle
   /** Provider boundary used by orchestration routes, exposed for behavioural assertions. */
   providerAdapter: MockProviderAdapter
@@ -159,16 +164,20 @@ export async function makeTestServer({
       web,
     })
 
-  let app = buildApp()
+  let server = buildApp()
   // app.handle has no listen lifecycle; start the real collector against injected adapters.
-  appUsageCollector(app).start()
-  await appUsageCollector(app).refresh()
+  server.services.usageCollector.start()
+  await server.services.usageCollector.refresh()
   return {
     get app() {
-      return app
+      return server.app
     },
+    get services() {
+      return server.services
+    },
+    dispose: () => server.dispose(),
     restart: async (options = {}) => {
-      await closeApp(app)
+      await server.dispose()
       providerRuntime = options.providerRuntime ?? providerRuntime
       settingsWatch = options.settingsWatch ?? settingsWatch
       providerAdapter = options.providerAdapter ?? providerAdapter
@@ -176,11 +185,11 @@ export async function makeTestServer({
       system = options.system ?? system
       systemRoot = options.systemRoot ?? systemRoot
       workspaceRoot = options.workspaceRoot ?? workspaceRoot
-      app = buildApp()
-      appUsageCollector(app).start()
-      await appUsageCollector(app).refresh()
+      server = buildApp()
+      server.services.usageCollector.start()
+      await server.services.usageCollector.refresh()
     },
-    cleanup: () => cleanupTestServer(app, root, stateHome, database),
+    cleanup: () => cleanupTestServer(server, root, stateHome, database),
     database,
     origin: TEST_ORIGIN,
     get providerAdapter() {
@@ -194,15 +203,15 @@ export async function makeTestServer({
 }
 
 async function cleanupTestServer(
-  app: ReturnType<typeof createApp>,
+  server: ServerHandle,
   root: string,
   stateHome: string,
   database: MetadataDatabaseHandle,
 ) {
-  const observation = cleanupObservation(app)
+  const observation = cleanupObservation(server.app)
   try {
     observation.point('app', 'before', 'available')
-    await closeApp(app)
+    await server.dispose()
     observation.point('app', 'after')
   } finally {
     observation.point('database', 'before', 'available')

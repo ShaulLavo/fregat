@@ -2,7 +2,7 @@ import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { orchestrationForApp, runGit } from 'server/testing'
+import { runGit } from 'server/testing'
 import type { SessionId } from '@workspace/contracts'
 import { renderChatDraft } from '../../../../test/factories/chat-view'
 import { useChatInputDraftStore } from '@/features/chat/state/chat-input-draft-store'
@@ -100,7 +100,7 @@ test('draft choices, shared chips and dirty worktree cleanup survive deletion an
   await waitFor(() => expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled())
   await userEvent.click(screen.getByRole('button', { name: 'Send message' }))
   await waitFor(() => expect(created).not.toBeNull())
-  await orchestrationForApp(server.app).providerRuntimeIdle()
+  await server.services.orchestration.providerRuntimeIdle()
   const managedId = (await harness.refresh()).sessions.find(
     (session) => session.id === created,
   )!.worktreeId

@@ -18,7 +18,10 @@ import { healthDescriptorSchema, ORCHESTRATION_WS_PROTOCOL_VERSION } from '@work
 import * as v from 'valibot'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { closeTestApps, createTestApp } from '../../test/server'
+import { closeTestApps, createTestApp, createTestServer } from '../../test/server'
+import { createFakePtyFactory } from '../../test/factories/terminal'
+import { createInProcessTerminalSocket } from '../../test/terminal-socket'
+import { createInternalError } from '../observability/structured-errors'
 import { testSettingsOptions } from '../settings/testing'
 import { textFileVersion } from '../fs/io/version'
 import { FsError } from '../fs/errors'
@@ -1604,6 +1607,231 @@ describe('git rpc', () => {
     const [diff] = (await stale.json()) as GitDiffTestPayload
     expect(diff.path).toBe('repo/a.ts')
     expect(diff.oldPath).toBeUndefined()
+  })
+})
+
+describe('server assembly and lifecycle', () => {
+  it('disposes started services once in reverse order on repeated and concurrent dispose calls', async () => {
+    const root = await fixtureRoot()
+    const disposed: string[] = []
+    const server = createTestServer({
+      auth: { allowedOrigins: [TRUSTED_ORIGIN] },
+      lifecycle: { onDispose: (name) => disposed.push(name) },
+      settings: testSettingsOptions(root),
+      watch: false,
+      workspaceRoot: root,
+    })
+
+    expect(server.services.orchestration).toBeDefined()
+    expect(server.services.machines).toBeDefined()
+    expect(server.services.system).toBeDefined()
+    expect(server.services.update).toBeDefined()
+    expect(server.services.usageCollector).toBeDefined()
+    expect(server.services.usageHistory).toBeDefined()
+    expect(server.services.terminal).toBeDefined()
+
+    const [first, second] = [server.dispose(), server.dispose()]
+    expect(second).toBe(first)
+    await Promise.all([first, second])
+    await server.dispose()
+
+    expect(disposed).toEqual([
+      'deviceSweep',
+      'sessionPush',
+      'providerSubscriptions',
+      'settingsListeners',
+      'lspPool',
+      'orchestrationSockets',
+      'mcpSignIns',
+      'autoPull',
+      'orchestration',
+      'terminal',
+      'providerMaintenance',
+      'providerTranscriptHistory',
+      'providerResetCredits',
+      'providerUsage',
+      'providerService',
+      'providerAdapterRegistry',
+      'fs',
+      'machines',
+      'providerPrices',
+      'settings',
+    ])
+  })
+
+  it('disposes already-started owners in reverse order when startup fails before reactors start', async () => {
+    const root = await fixtureRoot()
+    const disposed: string[] = []
+    let rollback: Promise<void> | null = null
+    const failure = createInternalError('Injected startup failure')
+
+    expect(() =>
+      createTestServer({
+        auth: { allowedOrigins: [TRUSTED_ORIGIN] },
+        lifecycle: {
+          beforeStart: () => {
+            throw failure
+          },
+          onDispose: (name) => disposed.push(name),
+          onRollback: (done) => {
+            rollback = done
+          },
+        },
+        settings: testSettingsOptions(root),
+        watch: false,
+        workspaceRoot: root,
+      }),
+    ).toThrow(failure)
+
+    // Synchronous pre-await disposers run immediately before createApp throws.
+    expect(disposed.slice(0, 3)).toEqual(['lspPool', 'orchestrationSockets', 'mcpSignIns'])
+    expect(rollback).not.toBeNull()
+    await rollback
+
+    expect(disposed).toEqual([
+      'lspPool',
+      'orchestrationSockets',
+      'mcpSignIns',
+      'orchestration',
+      'terminal',
+      'providerMaintenance',
+      'providerTranscriptHistory',
+      'providerResetCredits',
+      'providerUsage',
+      'providerService',
+      'providerAdapterRegistry',
+      'fs',
+      'machines',
+      'providerPrices',
+      'settings',
+    ])
+    expect(disposed).not.toContain('settingsListeners')
+    expect(disposed).not.toContain('autoPull')
+  })
+
+  it('rolls back settings and stateless owners when FileSystemService fails early during startup', async () => {
+    const root = await fixtureRoot()
+    const disposed: string[] = []
+    let rollback: Promise<void> | null = null
+
+    expect(() =>
+      createTestServer({
+        auth: { allowedOrigins: [TRUSTED_ORIGIN] },
+        lifecycle: {
+          onDispose: (name) => disposed.push(name),
+          onRollback: (done) => {
+            rollback = done
+          },
+        },
+        settings: testSettingsOptions(root),
+        watch: false,
+        workspaceRoot: path.join(root, 'missing-workspace'),
+      }),
+    ).toThrow()
+
+    expect(rollback).not.toBeNull()
+    await rollback
+    expect(disposed).toEqual([
+      'orchestrationSockets',
+      'mcpSignIns',
+      'machines',
+      'providerPrices',
+      'settings',
+    ])
+  })
+
+  it('runs two simultaneous server handles with independent state homes and lifecycles', async () => {
+    const [rootA, rootB, stateA, stateB] = await Promise.all([
+      fixtureRoot(),
+      fixtureRoot(),
+      fixtureRoot(),
+      fixtureRoot(),
+    ])
+    await writeFile(path.join(rootA, 'marker.txt'), 'from-a')
+    await writeFile(path.join(rootB, 'marker.txt'), 'from-b')
+
+    const serverA = createTestServer({
+      auth: { allowedOrigins: [TRUSTED_ORIGIN] },
+      settings: testSettingsOptions(stateA),
+      system: { stateHome: stateA },
+      watch: false,
+      workspaceRoot: rootA,
+    })
+    const serverB = createTestServer({
+      auth: { allowedOrigins: [TRUSTED_ORIGIN] },
+      settings: testSettingsOptions(stateB),
+      system: { stateHome: stateB },
+      watch: false,
+      workspaceRoot: rootB,
+    })
+
+    const [healthA, healthB] = await Promise.all([
+      serverA.app.handle(new Request('http://local/health', { headers: trustedOriginHeaders() })),
+      serverB.app.handle(new Request('http://local/health', { headers: trustedOriginHeaders() })),
+    ])
+    const descriptorA = v.parse(healthDescriptorSchema, await healthA.json())
+    const descriptorB = v.parse(healthDescriptorSchema, await healthB.json())
+    expect(descriptorA.environmentId).not.toBe(descriptorB.environmentId)
+    expect(serverA.services.system.identity().stateHome).toBe(stateA)
+    expect(serverB.services.system.identity().stateHome).toBe(stateB)
+
+    const writeSettingA = await serverA.app.handle(
+      new Request('http://local/settings/write', {
+        method: 'POST',
+        headers: trustedOriginHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify({
+          mutationId: 'isolate-server-a',
+          target: 'user',
+          operations: [{ kind: 'set', key: 'editor.fontSize', value: 19 }],
+        }),
+      }),
+    )
+    expect(writeSettingA.status).toBe(200)
+    expect(serverA.services.settings.snapshot().values['editor.fontSize']).toBe(19)
+    expect(serverB.services.settings.snapshot().values['editor.fontSize']).not.toBe(19)
+
+    await serverA.dispose()
+
+    const readB = await serverB.app.handle(
+      new Request('http://local/fs/read?path=marker.txt', { headers: trustedOriginHeaders() }),
+    )
+    expect(readB.status).toBe(200)
+    expect(await readTextResponse(readB)).toMatchObject({ content: 'from-b' })
+    await serverB.dispose()
+  })
+
+  it('detaches terminals on dispose without killing retained terminal processes', async () => {
+    const root = await fixtureRoot()
+    const pty = createFakePtyFactory()
+    const server = createTestServer({
+      auth: { allowedOrigins: [TRUSTED_ORIGIN] },
+      settings: testSettingsOptions(root),
+      terminal: { ptyFactory: pty.factory },
+      watch: false,
+      workspaceRoot: root,
+    })
+    const registered = await server.services.orchestration.dispatchClientCommand({
+      type: 'project.create',
+      commandId: 'retained-terminal-project',
+      title: 'Retained terminal',
+      workspaceRoot: root,
+    })
+    const worktreeId = registered.result?.worktreeId
+    if (!worktreeId) throw createInternalError('Missing worktreeId from project registration')
+
+    const socket = createInProcessTerminalSocket(
+      server.app,
+      { worktreeId, terminalId: 'main', cols: 80, rows: 24 },
+      TRUSTED_ORIGIN,
+    )
+    await socket.open()
+    expect(pty.ptys).toHaveLength(1)
+    expect(pty.ptys[0]?.killed).toBe(false)
+
+    await server.dispose()
+
+    expect(socket.closes).toHaveLength(1)
+    expect(pty.ptys[0]?.killed).toBe(false)
   })
 })
 
