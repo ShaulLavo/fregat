@@ -1,5 +1,5 @@
 import { operatorErrorSummary } from '../observability'
-import type { WatchServerMessage } from './contracts'
+import type { WatchServerMessage } from '@workspace/contracts'
 import type { WorkspacePaths } from './path'
 import type { FileChangeHub } from './watch/service'
 

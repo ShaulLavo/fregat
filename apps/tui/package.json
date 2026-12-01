@@ -6,7 +6,7 @@
   "scripts": {
     "start": "bun --preload ./scripts/compiler-preload.ts src/main.tsx",
     "build": "tsc --noEmit && bun scripts/build.ts",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json --noEmit",
     "test": "bun --bun vitest run",
     "lint": "oxlint . && node ../../scripts/lint/react-compiler-census.mjs --check --root src",
     "format": "oxfmt --write .",

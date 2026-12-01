@@ -6,6 +6,7 @@ import type {
   LspFeatureId,
   LspFeatureRanks,
   LspLanguageServerLists,
+  LspMatch,
   LspServerOverride,
   LspServerOverrides,
 } from '@workspace/contracts'
@@ -680,7 +681,7 @@ export async function resolveLspServer(input: {
   )
 }
 
-export function matchDescriptor(match: LspServerMatch) {
+export function matchDescriptor(match: LspServerMatch): LspMatch {
   return {
     root: match.root,
     serverId: match.server.id,

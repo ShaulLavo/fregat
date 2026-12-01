@@ -172,6 +172,9 @@ jobs:
       - name: Document contribution ownership
         run: bun run documents:check
 
+      - name: Transport contract boundary
+        run: bun run transport:check
+
       - name: Structured errors census
         run: bun run errors:census
 

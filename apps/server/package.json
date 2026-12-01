@@ -4,12 +4,6 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": {
-      "types": "./src/app.ts"
-    },
-    "./client-contract": {
-      "types": "./src/client-contract.ts"
-    },
     "./testing": {
       "types": "./src/testing.ts",
       "default": "./src/testing.ts"

@@ -5,7 +5,8 @@ import {
   type LspServerExitedParams,
 } from '@workspace/contracts'
 import { isRecord } from '@workspace/utils/objects'
-import * as v from 'valibot'
+import type { lspMatchQuerySchema } from '@workspace/contracts/transport'
+import type * as v from 'valibot'
 
 import {
   authenticateWebSocketData,
@@ -13,7 +14,6 @@ import {
   releaseWebSocket,
   type AuthConfig,
 } from '../auth'
-import { pathSchema } from '../fs/contracts'
 import type { WorkspacePaths } from '../fs/path'
 import {
   bestLspMatchForFeature,
@@ -29,12 +29,6 @@ import { operatorErrorSummary, recordProcessInfo, recordProcessWarning } from '.
 type LspRouteFileSystem = {
   readonly paths: WorkspacePaths
 }
-
-export const lspMatchQuerySchema = v.object({
-  path: pathSchema,
-  root: v.optional(pathSchema, ''),
-  server: v.optional(v.string()),
-})
 
 export async function lspRouteMatch(
   paths: WorkspacePaths,

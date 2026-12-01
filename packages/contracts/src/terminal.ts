@@ -39,6 +39,20 @@ export type TerminalClearInput = v.InferOutput<typeof terminalClearInputSchema>
 
 export type TerminalKillInput = v.InferOutput<typeof terminalKillInputSchema>
 
+export type TerminalHostHello = {
+  type: 'hello'
+  version: number
+  capabilities: string[]
+  pid: number
+  cgroup: string | null
+  startedAt: string
+  build: {
+    release: string | null
+    commit: string | null
+    dirtyFiles: number | null
+  }
+}
+
 export type TerminalClientMessage =
   | { type: 'input'; data: Uint8Array }
   | { type: 'resize'; cols: number; rows: number }

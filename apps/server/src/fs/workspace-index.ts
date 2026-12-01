@@ -10,7 +10,7 @@ import type { Stats } from 'node:fs'
 import { open, readdir } from 'node:fs/promises'
 import path from 'node:path'
 
-import type { EntryTypeFilter, WatchServerMessage } from './contracts'
+import type { EntryTypeFilter, WatchServerMessage } from '@workspace/contracts'
 import type { WatchCoverage } from '@workspace/contracts'
 import { defaultIgnoredNames, isIgnoredPath, toPosix, type WorkspacePaths } from './path'
 import {

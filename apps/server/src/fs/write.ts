@@ -7,7 +7,7 @@ import { writeFileAtomic } from './io/atomic-write'
 import { statOptional, type MutationTarget } from './mutation-target'
 import { assertFile } from './stat'
 import { isByteExactText, isValidUtf8 } from '@workspace/contracts/text-encoding'
-import type { WriteBody } from './contracts'
+import type { WriteBody } from '@workspace/contracts/transport'
 import { fileVersion, textFileVersion } from './io/version'
 
 const temporaryFilePrefix = `.platform-write-${randomUUID()}-`

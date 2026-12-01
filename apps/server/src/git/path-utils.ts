@@ -2,7 +2,7 @@ import path from 'node:path'
 import { workspaceSearchGlobPath } from '@workspace/contracts'
 import { FsError } from '../fs/errors'
 import { isOutsideRoot, toPosix } from '../fs/path'
-import type { GitPathsBody } from './contracts'
+import type { GitPathsBody } from '@workspace/contracts/transport'
 
 export function mutationPaths(body: GitPathsBody) {
   if (body.paths.length > 0) return body.paths

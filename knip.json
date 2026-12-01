@@ -30,6 +30,7 @@
         "test/openssh-scenario.ts",
         "test/service-openssh-scenario.ts",
         "src/fs/tests/contracts.test-d.ts",
+        "src/tests/transport-contract.test-d.ts",
         "src/themes/wallpapers/image-worker.ts"
       ],
       "ignoreDependencies": ["eslint", "vscode-langservers-extracted"]
@@ -62,9 +63,13 @@
     "packages/contracts": {
       "ignoreUnresolved": ["scripts/generate-settings-schema.ts"]
     },
+    "packages/client-core": {
+      "entry": ["src/transport/tests/client-contract.test-d.ts"]
+    },
     "scripts": {
       "entry": [
         "lint/structure.ts",
+        "lint/transport-boundary.ts",
         "ci/affected.mjs",
         "ci/packages.mjs",
         "check-editor-backlog.mjs",

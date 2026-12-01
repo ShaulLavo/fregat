@@ -12,7 +12,7 @@ import {
   type GitWorktreePrepareBody,
   type GitWorktreeRemoveBody,
   type GitWorktreeTarget,
-} from './contracts'
+} from '@workspace/contracts/transport'
 import type { GitRepositoryRunner, GitService } from './service'
 import type {
   GitBaseRefChoicesResult,

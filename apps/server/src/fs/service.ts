@@ -53,20 +53,18 @@ import {
 } from './workspace-address'
 import { WorkspaceIndexScopes } from './workspace-index-scopes'
 import { languageCensus } from './language-census'
+import type { EntryTypeFilter, TreeEntry, WatchServerMessage } from '@workspace/contracts'
 import type {
   BatchEditBody,
   CopyBody,
   CreateFileBody,
   CreateFolderBody,
   DeleteBody,
-  EntryTypeFilter,
   OpenWorkspaceRootBody,
   RecentsQuery,
   RenameBody,
-  TreeEntry,
-  WatchServerMessage,
   WriteBody,
-} from './contracts'
+} from '@workspace/contracts/transport'
 import { BatchEditService, type BatchEditDriver } from './batch-edit'
 
 export type FileSystemSearchOptions = Omit<FindOptions, 'maxContentBytes'>

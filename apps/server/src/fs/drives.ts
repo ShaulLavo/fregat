@@ -1,15 +1,9 @@
 import { lstat, readdir, readlink, statfs } from 'node:fs/promises'
 import path from 'node:path'
 
+import type { Drive } from '@workspace/contracts'
 import { readOptionalText } from './places'
 import type { WorkspacePaths } from './path'
-
-type Drive = {
-  label: string
-  path: string
-  freeBytes: number | null
-  totalBytes: number | null
-}
 
 export type DriveSources = {
   platform: NodeJS.Platform

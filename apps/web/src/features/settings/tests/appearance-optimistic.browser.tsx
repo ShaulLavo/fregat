@@ -1,5 +1,4 @@
-import { treaty } from '@elysia/eden'
-import type { App } from 'server/client-contract'
+import { createEnvironmentClient } from '@workspace/client-core/transport/client'
 import { createRoot, type Root } from 'react-dom/client'
 import { flushSync } from 'react-dom'
 import { afterEach, expect, test } from 'vitest'
@@ -105,7 +104,8 @@ function controlledFailureClient(response: Promise<Response>): Client {
     return fetch(request)
   }) as typeof fetch
 
-  return treaty<App>(activeServerOrigin(), {
+  return createEnvironmentClient({
+    origin: activeServerOrigin(),
     fetcher,
     headers: () => ({ [instanceHeaderName]: clientInstanceId() }),
   })

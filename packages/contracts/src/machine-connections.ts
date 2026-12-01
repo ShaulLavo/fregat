@@ -62,7 +62,24 @@ export const machineAuthResponseSchema = v.object({
   response: v.nullable(v.pipe(v.string(), v.maxLength(16_384))),
 })
 
+export const tailnetHostSchema = v.object({
+  target: v.string(),
+  label: v.string(),
+  online: v.boolean(),
+})
+
+export const tailnetDiscoverySchema = v.variant('status', [
+  v.object({ status: v.literal('available'), hosts: v.array(tailnetHostSchema) }),
+  v.object({
+    status: v.literal('unavailable'),
+    hosts: v.tuple([]),
+    reason: v.picklist(['not-installed', 'not-running', 'failed']),
+  }),
+])
+
 export type ConnectionError = v.InferOutput<typeof connectionErrorSchema>
 export type MachineConnectionState = v.InferOutput<typeof machineConnectionStateSchema>
 export type MachineAuthPrompt = v.InferOutput<typeof machineAuthPromptSchema>
 export type MachineEvent = v.InferOutput<typeof machineEventSchema>
+export type TailnetHost = v.InferOutput<typeof tailnetHostSchema>
+export type TailnetDiscovery = v.InferOutput<typeof tailnetDiscoverySchema>

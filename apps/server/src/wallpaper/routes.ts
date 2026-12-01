@@ -1,4 +1,4 @@
-import { Elysia } from 'elysia'
+import { Elysia, status } from 'elysia'
 
 import { observeRequestOperation } from '../observability'
 import {
@@ -27,45 +27,41 @@ const defaultWallpaperService: WallpaperService = {
 // Unavailable desktop media returns 404 so the client uses its bundled wallpaper.
 export function wallpaperRoutes(service: WallpaperService = defaultWallpaperService) {
   return new Elysia({ name: 'wallpaper-routes' })
-    .get('/wallpaper/info', async ({ set }) => {
+    .get('/wallpaper/info', async () => {
       const info = await observeRequestOperation(
         { area: 'wallpaper', operation: 'info' },
         () => readAvailableWallpaper(() => service.readDesktopWallpaperInfo()),
         summarizeWallpaperInfo,
       )
-      if (!info) {
-        set.status = 404
-        return { error: { message: 'wallpaper unavailable' } }
-      }
+      if (!info) return wallpaperUnavailable('wallpaper unavailable')
 
       return info
     })
-    .get('/wallpaper/still', async ({ set }) => {
+    .get('/wallpaper/still', async () => {
       const media = await observeRequestOperation(
         { area: 'wallpaper', operation: 'still' },
         () => readAvailableWallpaper(() => service.readDesktopWallpaperStillMedia()),
         summarizeWallpaperMedia,
       )
-      if (!media) {
-        set.status = 404
-        return { error: { message: 'wallpaper still unavailable' } }
-      }
+      if (!media) return wallpaperUnavailable('wallpaper still unavailable')
 
       return wallpaperMediaResponse(media)
     })
-    .get('/wallpaper', async ({ set }) => {
+    .get('/wallpaper', async () => {
       const media = await observeRequestOperation(
         { area: 'wallpaper', operation: 'read' },
         () => readAvailableWallpaper(() => service.readDesktopWallpaperMedia()),
         summarizeWallpaperMedia,
       )
-      if (!media) {
-        set.status = 404
-        return { error: { message: 'wallpaper unavailable' } }
-      }
+      if (!media) return wallpaperUnavailable('wallpaper unavailable')
 
       return wallpaperMediaResponse(media)
     })
+}
+
+function wallpaperUnavailable(message: string) {
+  const payload: { error: { message: string } } = { error: { message } }
+  return status(404, payload)
 }
 
 async function readAvailableWallpaper<T>(operation: () => Promise<T | null>): Promise<T | null> {

@@ -1,14 +1,12 @@
-import {
-  entryTypeSchema as entryTypeQueryValueSchema,
-  workspaceSearchMatchSchema as sharedSearchMatchSchema,
-} from '@workspace/contracts'
+import * as v from 'valibot'
+import { workspaceAddressIdSchema } from '../workspace-address'
+import type { WorkspaceResourcePrecondition } from '../workspace-edit'
 import {
   WORKSPACE_SEARCH_LIMIT_MAX,
-  workspaceAddressIdSchema,
-  workspaceSearchGlobPatterns,
-  type WorkspaceResourcePrecondition,
-} from '@workspace/contracts'
-import * as v from 'valibot'
+  entryTypeSchema as entryTypeQueryValueSchema,
+  workspaceSearchMatchSchema as sharedSearchMatchSchema,
+} from '../workspace-search'
+import { workspaceSearchGlobPatterns } from '../workspace-search-match'
 
 export const pathSchema = v.pipe(v.string(), v.maxLength(4096))
 const depthQueryValueSchema = integerQueryValueSchema('1', 10)
@@ -373,8 +371,6 @@ export type CopyBody = v.InferOutput<typeof copyBodySchema>
 export type DeleteBody = v.InferOutput<typeof deleteBodySchema>
 export type RecentsQuery = v.InferOutput<typeof recentsQuerySchema>
 export type BatchEditBody = v.InferOutput<typeof batchEditBodySchema>
-
-export type { EntryTypeFilter, TreeEntry, WatchServerMessage } from '@workspace/contracts'
 
 function integerQueryValueSchema(defaultValue: string, max: number) {
   return v.pipe(

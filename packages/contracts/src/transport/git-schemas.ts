@@ -1,11 +1,9 @@
 import * as v from 'valibot'
-import {
-  GIT_FORGE_KINDS,
-  managedCheckoutEvidenceSchema,
-  modelSelectionSchema,
-  worktreeIdSchema,
-} from '@workspace/contracts'
-import { booleanQueryValueSchema, pathSchema } from '../fs/contracts'
+import { worktreeIdSchema } from '../chat-ids'
+import { GIT_FORGE_KINDS } from '../git'
+import { modelSelectionSchema } from '../orchestration-runtime'
+import { managedCheckoutEvidenceSchema } from '../worktree-lifecycle'
+import { booleanQueryValueSchema, pathSchema } from './fs-schemas'
 
 export const gitPathQuerySchema = v.object({
   path: v.optional(pathSchema, ''),

@@ -5,7 +5,7 @@ import type {
   BatchEditRequest,
   WorkspaceResourcePrecondition,
 } from '@workspace/contracts'
-import type { BatchEditBody, batchEditOperationSchema } from '../contracts'
+import type { BatchEditBody, batchEditOperationSchema } from '@workspace/contracts/transport'
 
 type Operation = v.InferOutput<typeof batchEditOperationSchema>
 type Precondition = Extract<Operation, { kind: 'delete' }>['expected']
