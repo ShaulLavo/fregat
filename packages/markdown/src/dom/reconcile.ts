@@ -584,9 +584,11 @@ function findContainerElementIndex(
 }
 
 function isUsedOrDescendant(el: HTMLElement, used: ReadonlySet<HTMLElement>): boolean {
-  if (used.has(el)) return true
-  for (const ancestor of used) {
-    if (ancestor.contains(el)) return true
+  if (used.size === 0) return false
+  let current: HTMLElement | null = el
+  while (current !== null) {
+    if (used.has(current)) return true
+    current = current.parentElement
   }
   return false
 }

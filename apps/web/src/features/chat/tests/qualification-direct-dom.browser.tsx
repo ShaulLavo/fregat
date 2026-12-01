@@ -641,12 +641,18 @@ test('streaming updates foster-parented blockquotes and preserves hosts with fos
   await imageProof.update(grownImage, true)
   await paintedFrame()
 
+  const freshImage = await createMarkdownBrowser()
+  await freshImage.update(grownImage, true)
+  const freshImageSlotHost = requiredElement(freshImage.message(), '[data-md-slot="image"]')
+  const freshFenceHost = requiredElement(freshImage.message(), '[data-md-slot="code-block"]')
+
   expect(imageSlotHost.isConnected).toBe(true)
   expect(fenceHost.isConnected).toBe(true)
   expect(requiredElement(imageProof.message(), '[data-md-slot="image"]')).toBe(imageSlotHost)
   expect(requiredElement(imageProof.message(), '[data-md-slot="code-block"]')).toBe(fenceHost)
+  expect(imageSlotHost.innerHTML).toBe(freshImageSlotHost.innerHTML)
   expect(requiredElement(fenceHost, '[data-markdown="code-block-body"]').textContent).toBe(
-    'const a = 1\nconst b = 2',
+    requiredElement(freshFenceHost, '[data-markdown="code-block-body"]').textContent,
   )
 })
 
