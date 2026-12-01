@@ -43,6 +43,7 @@ export function modelSwitches(
   options: {
     readonly previousSelection?: ModelSelection | null
     readonly fallbackUnboundSelection?: ModelSelection | null
+    readonly turnSelectionByTurnId?: ReadonlyMap<string, ModelSelection | null>
   } = {},
 ): ModelSwitch[] {
   const switches: ModelSwitch[] = []
@@ -62,22 +63,26 @@ export function modelSwitches(
     previous = message.modelSelection
   }
 
-  return switches.concat(reroutes(messages, activities, options.fallbackUnboundSelection ?? null))
+  return switches.concat(
+    reroutes(messages, activities, options.fallbackUnboundSelection, options.turnSelectionByTurnId),
+  )
 }
 
 function reroutes(
   messages: readonly OrchestrationMessage[],
   activities: readonly OrchestrationSessionActivity[],
-  fallbackUnboundSelection: ModelSelection | null,
+  fallbackUnboundSelection: ModelSelection | null | undefined,
+  turnSelectionByTurnId: ReadonlyMap<string, ModelSelection | null> | undefined,
 ): ModelSwitch[] {
   return activities.flatMap((activity) => {
     if (activity.kind !== REROUTED_ACTIVITY_KIND) return []
     const toModel = payloadString(activity.payload, 'toModel')
-    const turnSelection =
-      activity.turnId === null
-        ? fallbackUnboundSelection
-        : messages.find((message) => message.role === 'user' && message.turnId === activity.turnId)
-            ?.modelSelection
+    const turnSelection = resolveRerouteSelection(
+      messages,
+      activity,
+      fallbackUnboundSelection,
+      turnSelectionByTurnId,
+    )
     if (!toModel || !turnSelection) return []
 
     return [
@@ -90,6 +95,28 @@ function reroutes(
       },
     ]
   })
+}
+
+function resolveRerouteSelection(
+  messages: readonly OrchestrationMessage[],
+  activity: OrchestrationSessionActivity,
+  fallbackUnboundSelection: ModelSelection | null | undefined,
+  turnSelectionByTurnId: ReadonlyMap<string, ModelSelection | null> | undefined,
+): ModelSelection | null {
+  if (activity.turnId === null) {
+    if (fallbackUnboundSelection !== undefined) return fallbackUnboundSelection
+    return (
+      messages.find((message) => message.role === 'user' && message.turnId === null)
+        ?.modelSelection ?? null
+    )
+  }
+  if (turnSelectionByTurnId?.has(activity.turnId)) {
+    return turnSelectionByTurnId.get(activity.turnId) ?? null
+  }
+  return (
+    messages.find((message) => message.role === 'user' && message.turnId === activity.turnId)
+      ?.modelSelection ?? null
+  )
 }
 
 /** "Switched to GPT-5.2 · High", in the words the model picker uses. */

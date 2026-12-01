@@ -479,91 +479,11 @@ describe('per-turn timeline buckets derivation parity and incremental stability'
 
   test('visits only the dirty turn bucket on streaming appends in 200-row and 1,000-row histories', () => {
     for (const turnCount of [50, 250]) {
-      const messages: OrchestrationMessage[] = []
-      const activities: OrchestrationSessionActivity[] = []
-      const turns: OrchestrationLatestTurn[] = []
-      let sec = 1
-
-      for (let index = 1; index <= turnCount; index += 1) {
-        const id = turnId(`t-${index}`)
-        const start = sec
-        messages.push(makeMessage(`u-${index}`, sec++, 'user', id))
-        activities.push(makeActivity(`act-${index}-1`, sec++, id))
-        activities.push(makeActivity(`act-${index}-2`, sec++, id))
-        const end = sec
-        messages.push(makeMessage(`a-${index}`, sec++, 'assistant', id))
-        turns.push(makeTurn(id, start, end, `a-${index}`))
-      }
-
-      const liveId = turnId(`t-${turnCount + 1}`)
-      const liveStart = sec
-      const liveUser = makeMessage('u-live', sec++, 'user', liveId)
-      const liveAssistant = makeMessage('a-live', sec++, 'assistant', liveId, {
-        streaming: true,
-        text: 'Init',
-      })
-      messages.push(liveUser, liveAssistant)
-      const latestTurn = makeTurn(liveId, liveStart, null, 'a-live', 'running')
-      turns.push(latestTurn)
-
-      const shell = sessionShell({ id: SESSION_ID, latestTurn })
-      let state = syncChatProjectionShellSnapshot(createInitialChatProjectionSlice(), {
-        projects: [chatProject()],
-        worktrees: [chatWorktree()],
-        sessions: [shell],
-        snapshotSequence: 1,
-        updatedAt: ts(sec),
-      })
-      state = syncChatProjectionSessionDetailSnapshot(
-        state,
-        sessionDetailSnapshot({
-          session: shell,
-          messages,
-          activities,
-          turns,
-          snapshotSequence: 2,
-          historyGeneration: 1,
-        }),
-      )
-      if ((state.messageIdsBySessionId[SESSION_ID]?.length ?? 0) < messages.length) {
-        const allRows: OrchestrationTimelineRow[] = ([] as OrchestrationTimelineRow[]).concat(
-          messages.map((message) => ({
-            kind: 'message',
-            rowId: message.id,
-            rowTime: message.createdAt,
-            changeSequence: 2,
-            message,
-          })),
-          activities.map((activity) => ({
-            kind: 'activity',
-            rowId: activity.id,
-            rowTime: activity.createdAt,
-            changeSequence: 2,
-            activity,
-          })),
-          turns.map((turn) => ({
-            kind: 'turn',
-            rowId: turn.turnId,
-            rowTime: turn.requestedAt,
-            changeSequence: 2,
-            turn,
-          })),
-        )
-        state = prependChatProjectionSessionDetailPage(state, {
-          sessionId: SESSION_ID,
-          snapshotSequence: 2,
-          historyGeneration: 1,
-          rows: allRows,
-          companions: [],
-          hasEarlier: false,
-          nextCursor: null,
-        })
-      }
-
-      const initial = projectBoth(state)
+      const built = buildLargeHistoryState(turnCount)
+      const initial = projectBoth(built.state)
       expect(initial.incremental.items).toEqual(initial.freshFromArrays)
 
-      state = applyChatProjectionSessionDelta(state, {
+      const updated = applyChatProjectionSessionDelta(built.state, {
         sessionId: SESSION_ID,
         sequence: 10,
         historyGeneration: 1,
@@ -572,26 +492,471 @@ describe('per-turn timeline buckets derivation parity and incremental stability'
         rewindOutcomes: [],
         messageAppends: [
           {
-            messageId: liveAssistant.id,
+            messageId: built.liveAssistant.id,
             delta: ' more text',
             streaming: true,
-            updatedAt: ts(sec + 5),
+            updatedAt: ts(built.nextSec + 5),
             changeSequence: 10,
           },
         ],
       })
 
-      const after = projectBoth(state)
+      const after = projectBoth(updated)
       expect(after.incremental.items).toEqual(after.freshFromArrays)
       expect(after.incremental.metrics.dirtySegments).toBe(1)
       expect(after.incremental.metrics.cleanSegments).toBe(turnCount)
       expect(after.incremental.metrics.rowsVisited).toBe(2)
 
-      // Every item belonging to clean turns retained strict object identity.
-      const cleanPrefixCount = initial.incremental.items.length - 4
-      for (let index = 0; index < cleanPrefixCount; index += 1) {
-        expect(after.incremental.items[index]).toBe(initial.incremental.items[index])
-      }
+      assertCleanPrefixIdentity(initial.incremental.items, after.incremental.items, 4)
     }
   })
+
+  test('matches origin/main golden outputs across eviction, rewind, unbound lifecycles, reroute, late-event duration, and historical overlap', () => {
+    // 1. Evicted older unbound activity at 500-activity cap does not render in Web timeline.
+    const evictionState = buildEvictedUnboundActivityState()
+    const evictionProjected = projectBoth(evictionState)
+    expect(evictionProjected.incremental.items).toEqual(evictionProjected.freshFromArrays)
+    const evictionActivityIds = evictionProjected.incremental.items.flatMap((item) =>
+      item.type === 'activity-group' ? item.activities.map((entry) => entry.id) : [],
+    )
+    expect(evictionActivityIds).not.toContain('act-evicted-unbound')
+
+    // 2. Rewind picks the first checkpointed assistant in assistant order across foreign and local checkpoints.
+    const rewindProjected = projectRewindMixedCheckpoints()
+    expect(rewindProjected.incremental.items).toEqual(rewindProjected.freshFromArrays)
+    const rewindUser = itemById(rewindProjected.incremental.items, 'message:u-rewind')
+    expect(rewindUser?.type === 'message' ? rewindUser.revertTurnCount : null).toBe(1)
+
+    // 3a. Cross-boundary unbound tool lifecycle merges into one completed row; unbound agent merges without duplicate IDs.
+    const unboundLifecycle = projectCrossBoundaryUnboundLifecycles()
+    expect(unboundLifecycle.incremental.items).toEqual(unboundLifecycle.freshFromArrays)
+    expect(unboundLifecycle.incremental.items.map((item) => item.id)).toEqual([
+      'activity-group:u-tool-start',
+      `agents:${SESSION_ID}:agent-unbound-thread`,
+      'message:u-mid-prompt',
+    ])
+    const mergedToolGroup = itemById(
+      unboundLifecycle.incremental.items,
+      'activity-group:u-tool-start',
+    )
+    expect(mergedToolGroup?.type === 'activity-group' ? mergedToolGroup.activities.length : 0).toBe(
+      1,
+    )
+    expect(
+      mergedToolGroup?.type === 'activity-group' ? mergedToolGroup.activities[0]?.lifecycle : null,
+    ).toBe('completed')
+
+    // 3b. Prepending an earlier tagged agent event moves unbound agent activity from turn-2 to turn-1.
+    const prependedAgent = projectPrependedEarlierAgentOwner()
+    expect(prependedAgent.incremental.items).toEqual(prependedAgent.freshFromArrays)
+    const agentGroupIds = prependedAgent.incremental.items
+      .filter((item) => item.type === 'agent-group')
+      .map((item) => item.id)
+    expect(agentGroupIds).toEqual([`agents:${SESSION_ID}:turn-1`, `agents:${SESSION_ID}:turn-2`])
+    const turn1Agents = itemById(prependedAgent.incremental.items, `agents:${SESSION_ID}:turn-1`)
+    expect(
+      turn1Agents?.type === 'agent-group' ? turn1Agents.group.agents[0]?.updatedAt : null,
+    ).toBe(ts(25))
+
+    // 4. Prepending an unconfigured unbound prompt suppresses unbound reroute attribution (origin/main parity).
+    const rerouteProjected = projectPrependedUnconfiguredPromptReroute()
+    expect(rerouteProjected.incremental.items).toEqual(rerouteProjected.freshFromArrays)
+    expect(rerouteProjected.incremental.items.some((item) => item.type === 'model-switch')).toBe(
+      false,
+    )
+
+    // 5. Late assistant for an already-seen turn does not consume a new unbound prompt's fold duration.
+    const lateDurationProjected = projectLateAssistantPreservesNextTurnDuration()
+    expect(lateDurationProjected.incremental.items).toEqual(lateDurationProjected.freshFromArrays)
+    const turn2Fold = itemById(lateDurationProjected.incremental.items, 'turn-fold:turn-2')
+    expect(turn2Fold?.type === 'turn-fold' ? turn2Fold.label : null).toBe('Worked for 6.0s')
+
+    // 7. Reused turn spanning 250 retained turns keeps streaming appends incremental (only 2 rows visited).
+    const overlap = runHistoricalOverlapStreamingCheck()
+    expect(overlap.after.incremental.items).toEqual(overlap.after.freshFromArrays)
+    expect(overlap.after.incremental.metrics.dirtySegments).toBe(1)
+    expect(overlap.after.incremental.metrics.rowsVisited).toBe(2)
+    expect(overlap.after.incremental.metrics.cleanSegments).toBeGreaterThanOrEqual(250)
+  })
 })
+
+function buildLargeHistoryState(turnCount: number) {
+  const messages: OrchestrationMessage[] = []
+  const activities: OrchestrationSessionActivity[] = []
+  const turns: OrchestrationLatestTurn[] = []
+  let sec = 1
+
+  for (let index = 1; index <= turnCount; index += 1) {
+    const id = turnId(`t-${index}`)
+    const start = sec
+    messages.push(makeMessage(`u-${index}`, sec++, 'user', id))
+    activities.push(makeActivity(`act-${index}-1`, sec++, id))
+    activities.push(makeActivity(`act-${index}-2`, sec++, id))
+    const end = sec
+    messages.push(makeMessage(`a-${index}`, sec++, 'assistant', id))
+    turns.push(makeTurn(id, start, end, `a-${index}`))
+  }
+
+  const liveId = turnId(`t-${turnCount + 1}`)
+  const liveStart = sec
+  const liveUser = makeMessage('u-live', sec++, 'user', liveId)
+  const liveAssistant = makeMessage('a-live', sec++, 'assistant', liveId, {
+    streaming: true,
+    text: 'Init',
+  })
+  messages.push(liveUser, liveAssistant)
+  const latestTurn = makeTurn(liveId, liveStart, null, 'a-live', 'running')
+  turns.push(latestTurn)
+
+  const state = loadFullSessionState({ messages, activities, turns, latestTurn, updatedAtSec: sec })
+  return { state, liveAssistant, nextSec: sec }
+}
+
+function loadFullSessionState({
+  messages,
+  activities,
+  turns,
+  checkpoints = [],
+  latestTurn,
+  updatedAtSec,
+}: {
+  readonly messages: readonly OrchestrationMessage[]
+  readonly activities: readonly OrchestrationSessionActivity[]
+  readonly turns: readonly OrchestrationLatestTurn[]
+  readonly checkpoints?: readonly OrchestrationCheckpointSummary[]
+  readonly latestTurn: OrchestrationLatestTurn | null
+  readonly updatedAtSec: number
+}) {
+  const shell = sessionShell({ id: SESSION_ID, latestTurn })
+  let state = syncChatProjectionShellSnapshot(createInitialChatProjectionSlice(), {
+    projects: [chatProject()],
+    worktrees: [chatWorktree()],
+    sessions: [shell],
+    snapshotSequence: 1,
+    updatedAt: ts(updatedAtSec),
+  })
+  state = syncChatProjectionSessionDetailSnapshot(
+    state,
+    sessionDetailSnapshot({
+      session: shell,
+      messages,
+      activities,
+      turns,
+      checkpoints: checkpoints.map((checkpoint) => ({ ...checkpoint, sessionId: SESSION_ID })),
+      snapshotSequence: 2,
+      historyGeneration: 1,
+    }),
+  )
+  const needsPrepend =
+    (state.messageIdsBySessionId[SESSION_ID]?.length ?? 0) < messages.length ||
+    (state.activityIdsBySessionId[SESSION_ID]?.length ?? 0) < activities.length
+  if (!needsPrepend) return state
+
+  const allRows: OrchestrationTimelineRow[] = ([] as OrchestrationTimelineRow[]).concat(
+    messages.map((message) => ({
+      kind: 'message',
+      rowId: message.id,
+      rowTime: message.createdAt,
+      changeSequence: 2,
+      message,
+    })),
+    activities.map((activity) => ({
+      kind: 'activity',
+      rowId: activity.id,
+      rowTime: activity.createdAt,
+      changeSequence: 2,
+      activity,
+    })),
+    turns.map((turn) => ({
+      kind: 'turn',
+      rowId: turn.turnId,
+      rowTime: turn.requestedAt,
+      changeSequence: 2,
+      turn,
+    })),
+    checkpoints.map((checkpoint) => ({
+      kind: 'checkpoint',
+      rowId: checkpoint.turnId,
+      rowTime: checkpoint.completedAt,
+      changeSequence: 2,
+      checkpoint,
+    })),
+  )
+  return prependChatProjectionSessionDetailPage(state, {
+    sessionId: SESSION_ID,
+    snapshotSequence: 2,
+    historyGeneration: 1,
+    rows: allRows,
+    companions: [],
+    hasEarlier: false,
+    nextCursor: null,
+  })
+}
+
+function assertCleanPrefixIdentity(
+  before: readonly ChatTimelineItem[],
+  after: readonly ChatTimelineItem[],
+  trailingDirtyCount: number,
+) {
+  const cleanPrefixCount = before.length - trailingDirtyCount
+  for (let index = 0; index < cleanPrefixCount; index += 1) {
+    expect(after[index]).toBe(before[index])
+  }
+}
+
+function buildEvictedUnboundActivityState() {
+  const t1 = turnId('turn-1')
+  const activities = Array.from({ length: 500 }, (_, index) =>
+    makeActivity(`act-${String(index + 1).padStart(4, '0')}`, 100 + index, t1),
+  )
+  const shell = sessionShell({ id: SESSION_ID, latestTurn: null })
+  let state = syncChatProjectionShellSnapshot(createInitialChatProjectionSlice(), {
+    projects: [chatProject()],
+    worktrees: [chatWorktree()],
+    sessions: [shell],
+    snapshotSequence: 1,
+    updatedAt: ts(600),
+  })
+  state = syncChatProjectionSessionDetailSnapshot(
+    state,
+    sessionDetailSnapshot({
+      session: shell,
+      activities,
+      snapshotSequence: 2,
+      historyGeneration: 1,
+    }),
+  )
+  const evicted = makeActivity('act-evicted-unbound', 1, null)
+  return applyChatProjectionSessionDelta(state, {
+    sessionId: SESSION_ID,
+    sequence: 3,
+    historyGeneration: 1,
+    upsertedRows: [
+      {
+        kind: 'activity',
+        rowId: evicted.id,
+        rowTime: evicted.createdAt,
+        changeSequence: 3,
+        activity: evicted,
+      },
+    ],
+    deletedRows: [],
+    rewindOutcomes: [],
+  })
+}
+
+function projectRewindMixedCheckpoints() {
+  const t1 = turnId('turn-1')
+  const t2 = turnId('turn-2')
+  const t3 = turnId('turn-3')
+  const user = makeMessage('u-rewind', 1, 'user', t1)
+  const unchecked = makeMessage('a-unchecked', 10, 'assistant', t2)
+  const foreignTarget = makeMessage('a-foreign', 11, 'assistant', t2)
+  const localTarget = makeMessage('a-local', 12, 'assistant', t2)
+  const foreignCp = makeCheckpoint(t3, foreignTarget.id, 2, 11)
+  const localCp = makeCheckpoint(t2, localTarget.id, 5, 12)
+  const state = loadFullSessionState({
+    messages: [user, unchecked, foreignTarget, localTarget],
+    activities: [],
+    turns: [],
+    checkpoints: [foreignCp, localCp],
+    latestTurn: null,
+    updatedAtSec: 15,
+  })
+  return projectBoth(state)
+}
+
+function projectCrossBoundaryUnboundLifecycles() {
+  const toolStart = makeActivity('u-tool-start', 10, null, {
+    kind: 'tool.started',
+    payload: { toolCallId: 'shared-call', itemType: 'command_execution', status: 'inProgress' },
+  })
+  const agentStart = makeActivity('u-agent-start', 11, null, {
+    kind: 'task.started',
+    payload: {
+      agent: { threadId: 'agent-unbound-thread', status: 'running', updatedAt: ts(11) },
+    },
+  })
+  const midPrompt = makeMessage('u-mid-prompt', 20, 'user', null)
+  const toolDone = makeActivity('u-tool-done', 30, null, {
+    kind: 'tool.completed',
+    payload: { toolCallId: 'shared-call', itemType: 'command_execution', status: 'completed' },
+  })
+  const agentDone = makeActivity('u-agent-done', 31, null, {
+    kind: 'task.completed',
+    payload: {
+      agent: { threadId: 'agent-unbound-thread', status: 'closed', updatedAt: ts(31) },
+    },
+  })
+  const state = loadFullSessionState({
+    messages: [midPrompt],
+    activities: [toolStart, agentStart, toolDone, agentDone],
+    turns: [],
+    latestTurn: null,
+    updatedAtSec: 35,
+  })
+  return projectBoth(state)
+}
+
+function projectPrependedEarlierAgentOwner() {
+  const t1 = turnId('turn-1')
+  const t2 = turnId('turn-2')
+  const newerTagged = makeActivity('agent-t2', 20, t2, {
+    kind: 'task.started',
+    payload: { agent: { threadId: 'sub-prep', status: 'running', updatedAt: ts(20) } },
+  })
+  const unboundEvent = makeActivity('agent-unbound', 25, null, {
+    kind: 'task.completed',
+    payload: { agent: { threadId: 'sub-prep', status: 'closed', updatedAt: ts(25) } },
+  })
+  const shell = sessionShell({ id: SESSION_ID, latestTurn: null })
+  let state = syncChatProjectionShellSnapshot(createInitialChatProjectionSlice(), {
+    projects: [chatProject()],
+    worktrees: [chatWorktree()],
+    sessions: [shell],
+    snapshotSequence: 1,
+    updatedAt: ts(30),
+  })
+  state = syncChatProjectionSessionDetailSnapshot(
+    state,
+    sessionDetailSnapshot({
+      session: shell,
+      activities: [newerTagged, unboundEvent],
+      snapshotSequence: 2,
+      historyGeneration: 1,
+    }),
+  )
+  const earlierTagged = makeActivity('agent-t1', 10, t1, {
+    kind: 'task.started',
+    payload: { agent: { threadId: 'sub-prep', status: 'running', updatedAt: ts(10) } },
+  })
+  state = prependChatProjectionSessionDetailPage(state, {
+    sessionId: SESSION_ID,
+    snapshotSequence: 2,
+    historyGeneration: 1,
+    rows: [
+      {
+        kind: 'activity',
+        rowId: earlierTagged.id,
+        rowTime: earlierTagged.createdAt,
+        changeSequence: 2,
+        activity: earlierTagged,
+      },
+    ],
+    companions: [],
+    hasEarlier: false,
+    nextCursor: null,
+  })
+  return projectBoth(state)
+}
+
+function projectPrependedUnconfiguredPromptReroute() {
+  const configuredUser = makeMessage('u-configured', 20, 'user', null, {
+    modelSelection: modelSel('gpt-5.2'),
+  })
+  const unboundReroute = makeActivity('act-reroute', 21, null, {
+    kind: 'model.rerouted',
+    payload: { toModel: 'gpt-5.3' },
+    tone: 'info',
+  })
+  const shell = sessionShell({ id: SESSION_ID, latestTurn: null })
+  let state = syncChatProjectionShellSnapshot(createInitialChatProjectionSlice(), {
+    projects: [chatProject()],
+    worktrees: [chatWorktree()],
+    sessions: [shell],
+    snapshotSequence: 1,
+    updatedAt: ts(25),
+  })
+  state = syncChatProjectionSessionDetailSnapshot(
+    state,
+    sessionDetailSnapshot({
+      session: shell,
+      messages: [configuredUser],
+      activities: [unboundReroute],
+      snapshotSequence: 2,
+      historyGeneration: 1,
+    }),
+  )
+  const earlierUnconfigured = makeMessage('u-unconfigured', 10, 'user', null)
+  state = prependChatProjectionSessionDetailPage(state, {
+    sessionId: SESSION_ID,
+    snapshotSequence: 2,
+    historyGeneration: 1,
+    rows: [
+      {
+        kind: 'message',
+        rowId: earlierUnconfigured.id,
+        rowTime: earlierUnconfigured.createdAt,
+        changeSequence: 2,
+        message: earlierUnconfigured,
+      },
+    ],
+    companions: [],
+    hasEarlier: false,
+    nextCursor: null,
+  })
+  return projectBoth(state)
+}
+
+function projectLateAssistantPreservesNextTurnDuration() {
+  const t1 = turnId('turn-1')
+  const t2 = turnId('turn-2')
+  const u1 = makeMessage('u-1', 1, 'user', t1)
+  const a1 = makeMessage('a-1', 2, 'assistant', t1)
+  const uUnbound = makeMessage('u-unbound', 10, 'user', null)
+  const a1Late = makeMessage('a-1-late', 13, 'assistant', t1)
+  const tool2 = makeActivity('tool-2', 14, t2)
+  const a2 = makeMessage('a-2', 16, 'assistant', t2)
+  const state = loadFullSessionState({
+    messages: [u1, a1, uUnbound, a1Late, a2],
+    activities: [tool2],
+    turns: [],
+    latestTurn: null,
+    updatedAtSec: 20,
+  })
+  return projectBoth(state)
+}
+
+function runHistoricalOverlapStreamingCheck() {
+  const built = buildLargeHistoryState(250)
+  const lateTurn1 = makeMessage('a-1-late-overlap', built.nextSec + 10, 'assistant', turnId('t-1'))
+  let state = applyChatProjectionSessionDelta(built.state, {
+    sessionId: SESSION_ID,
+    sequence: 9,
+    historyGeneration: 1,
+    upsertedRows: [
+      {
+        kind: 'message',
+        rowId: lateTurn1.id,
+        rowTime: lateTurn1.createdAt,
+        changeSequence: 9,
+        message: lateTurn1,
+      },
+    ],
+    deletedRows: [],
+    rewindOutcomes: [],
+  })
+
+  // Warm the projection with the spanning turn present.
+  projectBoth(state)
+
+  // Now stream a text append into the active turn (t-251): only t-251's 2 rows should be visited.
+  state = applyChatProjectionSessionDelta(state, {
+    sessionId: SESSION_ID,
+    sequence: 10,
+    historyGeneration: 1,
+    upsertedRows: [],
+    deletedRows: [],
+    rewindOutcomes: [],
+    messageAppends: [
+      {
+        messageId: built.liveAssistant.id,
+        delta: ' streamed',
+        streaming: true,
+        updatedAt: ts(built.nextSec + 2),
+        changeSequence: 10,
+      },
+    ],
+  })
+  return { after: projectBoth(state) }
+}

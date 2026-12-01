@@ -52,6 +52,12 @@ export type ChatUnboundTimelineSegment = {
 
 export type ChatTimelineSegment = ChatTurnTimelineBucket | ChatUnboundTimelineSegment
 
+export type AgentOwnerAnchor = {
+  readonly turnId: TurnId
+  readonly activityId: EventId
+  readonly createdAt: string
+}
+
 export type ChatSessionTimelineBuckets = {
   readonly sessionId: SessionId
   readonly historyGeneration: number
@@ -62,6 +68,7 @@ export type ChatSessionTimelineBuckets = {
   readonly segmentsDisjoint: boolean
   readonly rowBucketByKey: Readonly<Record<string, TimelineSegmentKey>>
   readonly agentOwnerTurnByThreadId: Readonly<Record<string, TurnId>>
+  readonly agentOwnerAnchorByThreadId: Readonly<Record<string, AgentOwnerAnchor>>
   readonly checkpointTurnByAssistantMessageId: Readonly<Record<MessageId, TurnId>>
   readonly foreignCheckpointByMessageId: Readonly<Record<MessageId, TurnId>>
 }
@@ -126,10 +133,12 @@ type MutableSessionState = {
   readonly unboundPlans: Map<ProposedPlanId, OrchestrationProposedPlan>
   readonly rowBucketByKey: Record<string, TimelineSegmentKey>
   readonly agentOwnerTurnByThreadId: Record<string, TurnId>
+  readonly agentOwnerAnchorByThreadId: Record<string, AgentOwnerAnchor>
+  readonly changedAgentOwners: Map<string, Set<TurnId | null>>
+  readonly rescanAgentThreads: Set<string>
   readonly checkpointTurnByAssistantMessageId: Record<MessageId, TurnId>
   readonly dirtyTurnIds: Set<TurnId>
   unboundDirty: boolean
-  agentOwnersChanged: boolean
   checkpointsChanged: boolean
 }
 
@@ -168,6 +177,7 @@ export function createEmptySessionTimelineBuckets(
     segmentsDisjoint: true,
     rowBucketByKey: {},
     agentOwnerTurnByThreadId: {},
+    agentOwnerAnchorByThreadId: {},
     checkpointTurnByAssistantMessageId: {},
     foreignCheckpointByMessageId: {},
   }
@@ -224,8 +234,11 @@ export function applyTimelineBucketMutations(
   for (const mutation of mutations) {
     applyMutationToDraft(draft, mutation)
   }
-  if (draft.agentOwnersChanged) {
-    reconcileUnboundAgentActivities(draft)
+  if (draft.rescanAgentThreads.size > 0) {
+    rescanAgentOwnerAnchors(draft)
+  }
+  if (draft.changedAgentOwners.size > 0) {
+    reconcileAgentActivities(draft)
   }
   return finalizeMutableState(draft, historyGeneration)
 }
@@ -341,10 +354,12 @@ function beginMutableState(previous: ChatSessionTimelineBuckets): MutableSession
     unboundPlans,
     rowBucketByKey: { ...previous.rowBucketByKey },
     agentOwnerTurnByThreadId: { ...previous.agentOwnerTurnByThreadId },
+    agentOwnerAnchorByThreadId: { ...previous.agentOwnerAnchorByThreadId },
+    changedAgentOwners: new Map(),
+    rescanAgentThreads: new Set(),
     checkpointTurnByAssistantMessageId: { ...previous.checkpointTurnByAssistantMessageId },
     dirtyTurnIds: new Set(),
     unboundDirty: false,
-    agentOwnersChanged: false,
     checkpointsChanged: false,
   }
 }
@@ -417,6 +432,7 @@ function upsertMessage(draft: MutableSessionState, message: OrchestrationMessage
   }
 
   if (targetTurnId !== null) {
+    if (draft.unboundMessages.delete(message.id)) draft.unboundDirty = true
     const bucket = markTurnDirty(draft, targetTurnId)
     upsertOrderedRow(bucket.messages, message)
     draft.rowBucketByKey[rowKey] = turnBucketKey(targetTurnId)
@@ -426,6 +442,7 @@ function upsertMessage(draft: MutableSessionState, message: OrchestrationMessage
     return
   }
 
+  delete draft.rowBucketByKey[rowKey]
   draft.unboundMessages.set(message.id, message)
   draft.unboundDirty = true
   if (draft.checkpointTurnByAssistantMessageId[message.id] !== undefined) {
@@ -433,18 +450,81 @@ function upsertMessage(draft: MutableSessionState, message: OrchestrationMessage
   }
 }
 
+function recordChangedAgentOwner(
+  draft: MutableSessionState,
+  threadId: string,
+  previousTurnId: TurnId | null,
+) {
+  let sources = draft.changedAgentOwners.get(threadId)
+  if (!sources) {
+    sources = new Set()
+    draft.changedAgentOwners.set(threadId, sources)
+  }
+  sources.add(previousTurnId)
+}
+
+function updateTaggedAgentOwner(
+  draft: MutableSessionState,
+  threadId: string,
+  activity: OrchestrationSessionActivity,
+) {
+  const turnId = activity.turnId
+  const existing = draft.agentOwnerAnchorByThreadId[threadId]
+  if (turnId === null) {
+    if (existing?.activityId === activity.id) {
+      draft.rescanAgentThreads.add(threadId)
+    }
+    return
+  }
+
+  const candidate: AgentOwnerAnchor = {
+    turnId,
+    activityId: activity.id,
+    createdAt: activity.createdAt,
+  }
+  if (!existing) {
+    recordChangedAgentOwner(draft, threadId, null)
+    draft.agentOwnerAnchorByThreadId[threadId] = candidate
+    draft.agentOwnerTurnByThreadId[threadId] = turnId
+    return
+  }
+  if (existing.activityId === activity.id) {
+    const movedLater =
+      compareCreatedThenId(
+        { createdAt: candidate.createdAt, id: candidate.activityId },
+        { createdAt: existing.createdAt, id: existing.activityId },
+      ) > 0
+    if (movedLater) {
+      draft.rescanAgentThreads.add(threadId)
+      return
+    }
+    if (existing.turnId !== turnId) {
+      recordChangedAgentOwner(draft, threadId, existing.turnId)
+    }
+    draft.agentOwnerAnchorByThreadId[threadId] = candidate
+    draft.agentOwnerTurnByThreadId[threadId] = turnId
+    return
+  }
+  const earlier =
+    compareCreatedThenId(
+      { createdAt: candidate.createdAt, id: candidate.activityId },
+      { createdAt: existing.createdAt, id: existing.activityId },
+    ) < 0
+  if (!earlier) return
+  if (existing.turnId !== turnId) {
+    recordChangedAgentOwner(draft, threadId, existing.turnId)
+  }
+  draft.agentOwnerAnchorByThreadId[threadId] = candidate
+  draft.agentOwnerTurnByThreadId[threadId] = turnId
+}
+
 function upsertActivity(draft: MutableSessionState, activity: OrchestrationSessionActivity) {
   const rowKey = timelineBucketRowKey('activity', activity.id)
   const oldBucketKey = draft.rowBucketByKey[rowKey]
   const agentPayload = chatAgentActivity(activity.payload)
 
-  if (
-    agentPayload &&
-    activity.turnId &&
-    !draft.agentOwnerTurnByThreadId[agentPayload.agent.threadId]
-  ) {
-    draft.agentOwnerTurnByThreadId[agentPayload.agent.threadId] = activity.turnId
-    draft.agentOwnersChanged = true
+  if (agentPayload) {
+    updateTaggedAgentOwner(draft, agentPayload.agent.threadId, activity)
   }
 
   const targetTurnId = effectiveActivityTurnId(activity, draft.agentOwnerTurnByThreadId)
@@ -453,12 +533,14 @@ function upsertActivity(draft: MutableSessionState, activity: OrchestrationSessi
   }
 
   if (targetTurnId !== null) {
+    if (draft.unboundActivities.delete(activity.id)) draft.unboundDirty = true
     const bucket = markTurnDirty(draft, targetTurnId)
     upsertOrderedRow(bucket.activities, activity)
     draft.rowBucketByKey[rowKey] = turnBucketKey(targetTurnId)
     return
   }
 
+  delete draft.rowBucketByKey[rowKey]
   draft.unboundActivities.set(activity.id, activity)
   draft.unboundDirty = true
 }
@@ -473,12 +555,14 @@ function upsertProposedPlan(draft: MutableSessionState, proposedPlan: Orchestrat
   }
 
   if (targetTurnId !== null) {
+    if (draft.unboundPlans.delete(proposedPlan.id)) draft.unboundDirty = true
     const bucket = markTurnDirty(draft, targetTurnId)
     upsertOrderedRow(bucket.proposedPlans, proposedPlan)
     draft.rowBucketByKey[rowKey] = turnBucketKey(targetTurnId)
     return
   }
 
+  delete draft.rowBucketByKey[rowKey]
   draft.unboundPlans.set(proposedPlan.id, proposedPlan)
   draft.unboundDirty = true
 }
@@ -535,20 +619,34 @@ function deleteRow(
   const rowKey = timelineBucketRowKey(rowKind, rowId)
   const oldBucketKey = draft.rowBucketByKey[rowKey]
   delete draft.rowBucketByKey[rowKey]
-  if (!oldBucketKey) return
 
   if (rowKind === 'message') {
-    removeMessageFromOldBucket(draft, oldBucketKey, rowId as MessageId)
-    if (draft.checkpointTurnByAssistantMessageId[rowId as MessageId] !== undefined) {
+    const messageId = rowId as MessageId
+    if (draft.unboundMessages.delete(messageId)) draft.unboundDirty = true
+    if (oldBucketKey) removeMessageFromOldBucket(draft, oldBucketKey, messageId)
+    if (draft.checkpointTurnByAssistantMessageId[messageId] !== undefined) {
       draft.checkpointsChanged = true
     }
     return
   }
   if (rowKind === 'activity') {
-    removeActivityFromOldBucket(draft, oldBucketKey, rowId as EventId)
+    const activityId = rowId as EventId
+    markAgentAnchorRescanIfDeleted(draft, activityId)
+    if (draft.unboundActivities.delete(activityId)) draft.unboundDirty = true
+    if (oldBucketKey) removeActivityFromOldBucket(draft, oldBucketKey, activityId)
     return
   }
-  removePlanFromOldBucket(draft, oldBucketKey, rowId as ProposedPlanId)
+  const planId = rowId as ProposedPlanId
+  if (draft.unboundPlans.delete(planId)) draft.unboundDirty = true
+  if (oldBucketKey) removePlanFromOldBucket(draft, oldBucketKey, planId)
+}
+
+function markAgentAnchorRescanIfDeleted(draft: MutableSessionState, activityId: EventId) {
+  for (const [threadId, anchor] of Object.entries(draft.agentOwnerAnchorByThreadId)) {
+    if (anchor.activityId === activityId) {
+      draft.rescanAgentThreads.add(threadId)
+    }
+  }
 }
 
 function removeMessageFromOldBucket(
@@ -596,15 +694,129 @@ function removePlanFromOldBucket(
   }
 }
 
-function reconcileUnboundAgentActivities(draft: MutableSessionState) {
+function rescanAgentOwnerAnchors(draft: MutableSessionState) {
+  const bestByThreadId = new Map<string, AgentOwnerAnchor>()
+  const visitedTurnIds = new Set<TurnId>()
+
+  for (const [turnId, bucket] of draft.turnBuckets) {
+    visitedTurnIds.add(turnId)
+    scanActivitiesForAgentOwners(bucket.activities, draft.rescanAgentThreads, bestByThreadId)
+  }
+  for (const [turnId, bucket] of Object.entries(draft.previous.turnBuckets) as [
+    TurnId,
+    ChatTurnTimelineBucket,
+  ][]) {
+    if (visitedTurnIds.has(turnId)) continue
+    scanActivitiesForAgentOwners(bucket.activities, draft.rescanAgentThreads, bestByThreadId)
+  }
+
+  for (const threadId of draft.rescanAgentThreads) {
+    const previousTurnId = draft.agentOwnerTurnByThreadId[threadId] ?? null
+    const best = bestByThreadId.get(threadId)
+    if (!best) {
+      if (previousTurnId !== null) recordChangedAgentOwner(draft, threadId, previousTurnId)
+      delete draft.agentOwnerAnchorByThreadId[threadId]
+      delete draft.agentOwnerTurnByThreadId[threadId]
+      continue
+    }
+    if (previousTurnId !== best.turnId) recordChangedAgentOwner(draft, threadId, previousTurnId)
+    draft.agentOwnerAnchorByThreadId[threadId] = best
+    draft.agentOwnerTurnByThreadId[threadId] = best.turnId
+  }
+}
+
+function scanActivitiesForAgentOwners(
+  activities: readonly OrchestrationSessionActivity[],
+  targetThreads: ReadonlySet<string>,
+  bestByThreadId: Map<string, AgentOwnerAnchor>,
+) {
+  for (const activity of activities) {
+    if (activity.turnId === null) continue
+    const payload = chatAgentActivity(activity.payload)
+    if (!payload || !targetThreads.has(payload.agent.threadId)) continue
+    const threadId = payload.agent.threadId
+    const existing = bestByThreadId.get(threadId)
+    const candidate: AgentOwnerAnchor = {
+      turnId: activity.turnId,
+      activityId: activity.id,
+      createdAt: activity.createdAt,
+    }
+    const earlier =
+      !existing ||
+      compareCreatedThenId(
+        { createdAt: candidate.createdAt, id: candidate.activityId },
+        { createdAt: existing.createdAt, id: existing.activityId },
+      ) < 0
+    if (earlier) bestByThreadId.set(threadId, candidate)
+  }
+}
+
+function reconcileAgentActivities(draft: MutableSessionState) {
+  for (const [threadId, oldOwners] of draft.changedAgentOwners) {
+    const newOwner = draft.agentOwnerTurnByThreadId[threadId] ?? null
+    reconcileAgentThreadSources(draft, threadId, oldOwners, newOwner)
+  }
+}
+
+function reconcileAgentThreadSources(
+  draft: MutableSessionState,
+  threadId: string,
+  oldOwners: ReadonlySet<TurnId | null>,
+  newOwner: TurnId | null,
+) {
+  for (const oldOwner of oldOwners) {
+    if (oldOwner === newOwner) continue
+    if (oldOwner === null) {
+      moveUnboundAgentActivitiesToTurn(draft, threadId, newOwner!)
+      continue
+    }
+    moveTurnOwnedAgentActivities(draft, threadId, oldOwner, newOwner)
+  }
+}
+
+function moveUnboundAgentActivitiesToTurn(
+  draft: MutableSessionState,
+  threadId: string,
+  targetTurnId: TurnId,
+) {
   for (const [id, activity] of draft.unboundActivities) {
-    const turnId = effectiveActivityTurnId(activity, draft.agentOwnerTurnByThreadId)
-    if (!turnId) continue
+    const payload = chatAgentActivity(activity.payload)
+    if (!payload || payload.agent.threadId !== threadId) continue
     draft.unboundActivities.delete(id)
     draft.unboundDirty = true
-    const bucket = markTurnDirty(draft, turnId)
+    const bucket = markTurnDirty(draft, targetTurnId)
     upsertOrderedRow(bucket.activities, activity)
-    draft.rowBucketByKey[timelineBucketRowKey('activity', id)] = turnBucketKey(turnId)
+    draft.rowBucketByKey[timelineBucketRowKey('activity', id)] = turnBucketKey(targetTurnId)
+  }
+}
+
+function moveTurnOwnedAgentActivities(
+  draft: MutableSessionState,
+  threadId: string,
+  oldOwnerTurnId: TurnId,
+  newOwnerTurnId: TurnId | null,
+) {
+  const source = draft.turnBuckets.get(oldOwnerTurnId) ?? draft.previous.turnBuckets[oldOwnerTurnId]
+  if (!source) return
+  const movable = source.activities.filter(
+    (activity) =>
+      activity.turnId === null && chatAgentActivity(activity.payload)?.agent.threadId === threadId,
+  )
+  if (movable.length === 0) return
+
+  const oldBucket = markTurnDirty(draft, oldOwnerTurnId)
+  for (const activity of movable) {
+    removeById(oldBucket.activities, activity.id)
+    const rowKey = timelineBucketRowKey('activity', activity.id)
+    if (newOwnerTurnId !== null) {
+      const nextBucket = markTurnDirty(draft, newOwnerTurnId)
+      upsertOrderedRow(nextBucket.activities, activity)
+      draft.rowBucketByKey[rowKey] = turnBucketKey(newOwnerTurnId)
+      continue
+    }
+    delete draft.rowBucketByKey[rowKey]
+    draft.unboundActivities.set(activity.id, activity)
+    draft.unboundDirty = true
   }
 }
 
@@ -670,6 +882,7 @@ function finalizeMutableState(
     segmentsDisjoint,
     rowBucketByKey: draft.rowBucketByKey,
     agentOwnerTurnByThreadId: draft.agentOwnerTurnByThreadId,
+    agentOwnerAnchorByThreadId: draft.agentOwnerAnchorByThreadId,
     checkpointTurnByAssistantMessageId: draft.checkpointTurnByAssistantMessageId,
     foreignCheckpointByMessageId,
   }

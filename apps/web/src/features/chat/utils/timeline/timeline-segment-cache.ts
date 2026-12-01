@@ -2,6 +2,7 @@ import type {
   MessageId,
   ModelSelection,
   OrchestrationLatestTurn,
+  OrchestrationMessage,
   OrchestrationProposedPlan,
   OrchestrationSessionActivity,
   TurnId,
@@ -9,6 +10,7 @@ import type {
 import type {
   ChatSessionTimelineBuckets,
   ChatTimelineSegment,
+  ChatTurnTimelineBucket,
 } from '@workspace/client-core/chat/timeline-buckets'
 import type { ChatTurnDiffSummary } from '@workspace/client-core/chat/types'
 import {
@@ -30,12 +32,21 @@ import {
 } from '@/features/chat/utils/timeline/message-metadata'
 import type { ChatTimelineItem } from '@/features/chat/utils/timeline/timeline-items'
 
+type LeadingAssistantCheckpoint = {
+  readonly id: MessageId
+  readonly localCheckpointTurnCount: number | null
+}
+
+type UserBoundaryTransition =
+  | { readonly kind: 'user'; readonly timestamp: string }
+  | { readonly kind: 'turn'; readonly turnId: TurnId }
+
 export type SegmentSummary = {
   readonly resetsDurationBoundary: boolean
   readonly durationExitBoundary: string | null
-  readonly trailingUserTimestamp: string | null
-  readonly clearsUserBoundary: boolean
+  readonly userBoundaryTransitions: readonly UserBoundaryTransition[]
   readonly lastUserModelSelection: ModelSelection | null
+  readonly hasUnboundServerUserMessage: boolean
   readonly firstUnboundUserModelSelection: ModelSelection | null
   readonly hasUnboundRerouteActivity: boolean
   readonly hasUserMessage: boolean
@@ -48,7 +59,7 @@ export type SegmentSummary = {
   readonly firstTaggedUserTimestamp: string | null
   readonly hasAssistantMessage: boolean
   readonly firstCheckpointedAssistantTurnCountBeforeUser: number | null
-  readonly assistantIdsBeforeUser: readonly MessageId[]
+  readonly assistantsBeforeUser: readonly LeadingAssistantCheckpoint[]
   readonly hasUnkeyedAssistantBeforeUser: boolean
   readonly hasTurnWork: boolean
   readonly hasStreamingAssistant: boolean
@@ -70,6 +81,9 @@ export type SegmentBoundaryContext = {
   readonly turnsOverride: OrchestrationLatestTurn | null
   readonly foreignTurnDiffs: ReadonlyMap<MessageId, ChatTurnDiffSummary> | null
   readonly optimisticMessages: readonly OptimisticChatMessage[]
+  readonly unboundWorkLogOverride: readonly ChatWorkLogEntry[] | null
+  readonly unboundAgentGroupsOverride: readonly ChatAgentGroup[] | null
+  readonly alreadySeenTurnIds: ReadonlySet<TurnId> | null
 }
 
 export type DerivedSegmentOutput = {
@@ -84,10 +98,27 @@ type CachedSegmentPresentation = {
   readonly output: DerivedSegmentOutput
 }
 
+type CachedSplitTurnPresentation = {
+  readonly sliceKeys: readonly string[]
+  readonly contexts: readonly SegmentBoundaryContext[]
+  readonly outputs: readonly DerivedSegmentOutput[]
+}
+
 type AssembledCacheEntry = {
   readonly latestTurn: OrchestrationLatestTurn | null
   readonly turns: Readonly<Record<string, OrchestrationLatestTurn>> | undefined
   readonly optimisticMessages: readonly OptimisticChatMessage[]
+  readonly items: readonly ChatTimelineItem[]
+}
+
+type FallbackTimelineCacheEntry = {
+  readonly messages: readonly OrchestrationMessage[]
+  readonly activities: readonly OrchestrationSessionActivity[]
+  readonly proposedPlans: readonly OrchestrationProposedPlan[]
+  readonly optimisticMessages: readonly OptimisticChatMessage[]
+  readonly turnDiffSummaries: readonly ChatTurnDiffSummary[]
+  readonly latestTurn: OrchestrationLatestTurn | null
+  readonly turns: Readonly<Record<string, OrchestrationLatestTurn>> | undefined
   readonly items: readonly ChatTimelineItem[]
 }
 
@@ -104,8 +135,12 @@ const agentGroupsByActivities = new WeakMap<
 >()
 const summaryBySegment = new WeakMap<ChatTimelineSegment, SegmentSummary>()
 const presentationBySegment = new WeakMap<ChatTimelineSegment, CachedSegmentPresentation>()
+const splitTurnPresentationByBucket = new WeakMap<
+  ChatTurnTimelineBucket,
+  CachedSplitTurnPresentation
+>()
 const assembledByBuckets = new WeakMap<ChatSessionTimelineBuckets, AssembledCacheEntry>()
-const assembledByAnchor = new WeakMap<object, readonly ChatTimelineItem[]>()
+let lastFallbackTimeline: FallbackTimelineCacheEntry | null = null
 
 const cachedMessageItem = new WeakMap<
   ChatTimelineMessage,
@@ -193,6 +228,30 @@ export function setCachedSegmentPresentation(
   presentationBySegment.set(segment, { context, output })
 }
 
+export function getCachedSplitTurnOutputs(
+  bucket: ChatTurnTimelineBucket,
+  sliceKeys: readonly string[],
+  contexts: readonly SegmentBoundaryContext[],
+): readonly DerivedSegmentOutput[] | null {
+  const cached = splitTurnPresentationByBucket.get(bucket)
+  if (!cached) return null
+  if (!sameItems(cached.sliceKeys, sliceKeys)) return null
+  if (cached.contexts.length !== contexts.length) return null
+  for (let index = 0; index < contexts.length; index += 1) {
+    if (!boundaryContextEquals(cached.contexts[index]!, contexts[index]!)) return null
+  }
+  return cached.outputs
+}
+
+export function setCachedSplitTurnOutputs(
+  bucket: ChatTurnTimelineBucket,
+  sliceKeys: readonly string[],
+  contexts: readonly SegmentBoundaryContext[],
+  outputs: readonly DerivedSegmentOutput[],
+) {
+  splitTurnPresentationByBucket.set(bucket, { sliceKeys, contexts, outputs })
+}
+
 export function getCachedAssembledTimeline(
   buckets: ChatSessionTimelineBuckets,
   latestTurn: OrchestrationLatestTurn | null,
@@ -221,15 +280,28 @@ export function setCachedAssembledTimeline(
   })
 }
 
-export function reuseAssembledArray(
-  anchor: object | null,
-  items: readonly ChatTimelineItem[],
-): readonly ChatTimelineItem[] {
-  if (!anchor) return items
-  const previous = assembledByAnchor.get(anchor)
-  if (previous && sameItems(previous, items)) return previous
-  assembledByAnchor.set(anchor, items)
-  return items
+export function getCachedFallbackTimeline(input: {
+  readonly messages: readonly OrchestrationMessage[]
+  readonly activities: readonly OrchestrationSessionActivity[]
+  readonly proposedPlans: readonly OrchestrationProposedPlan[]
+  readonly optimisticMessages: readonly OptimisticChatMessage[]
+  readonly turnDiffSummaries: readonly ChatTurnDiffSummary[]
+  readonly latestTurn: OrchestrationLatestTurn | null
+  readonly turns: Readonly<Record<string, OrchestrationLatestTurn>> | undefined
+}): readonly ChatTimelineItem[] | null {
+  const cached = lastFallbackTimeline
+  if (!cached) return null
+  if (cached.latestTurn !== input.latestTurn || cached.turns !== input.turns) return null
+  if (!sameItems(cached.messages, input.messages)) return null
+  if (!sameItems(cached.activities, input.activities)) return null
+  if (!sameItems(cached.proposedPlans, input.proposedPlans)) return null
+  if (!sameItems(cached.optimisticMessages, input.optimisticMessages)) return null
+  if (!sameItems(cached.turnDiffSummaries, input.turnDiffSummaries)) return null
+  return cached.items
+}
+
+export function setCachedFallbackTimeline(entry: FallbackTimelineCacheEntry) {
+  lastFallbackTimeline = entry
 }
 
 export function reuseMessageItem(
@@ -398,6 +470,7 @@ type MutableSegmentSummaryState = {
   resetsDurationBoundary: boolean
   durationExitBoundary: string | null
   lastUserModelSelection: ModelSelection | null
+  hasUnboundServerUserMessage: boolean
   firstUnboundUserModelSelection: ModelSelection | null
   hasUserMessage: boolean
   hasUntaggedUserMessage: boolean
@@ -405,7 +478,7 @@ type MutableSegmentSummaryState = {
   firstTaggedUserTimestamp: string | null
   hasAssistantMessage: boolean
   firstCheckpointedAssistantTurnCountBeforeUser: number | null
-  readonly assistantIdsBeforeUser: MessageId[]
+  readonly assistantsBeforeUser: LeadingAssistantCheckpoint[]
   hasUnkeyedAssistantBeforeUser: boolean
   hasStreamingAssistant: boolean
 }
@@ -423,11 +496,13 @@ function recordUserMessageSummary(
   if (turnId !== null && message.turnId === turnId && state.firstTaggedUserTimestamp === null) {
     state.firstTaggedUserTimestamp = message.createdAt
   }
-  if ('optimistic' in message || !message.modelSelection) return
-  state.lastUserModelSelection = message.modelSelection
-  if (message.turnId === null && state.firstUnboundUserModelSelection === null) {
-    state.firstUnboundUserModelSelection = message.modelSelection
+  if ('optimistic' in message) return
+  if (message.turnId === null && !state.hasUnboundServerUserMessage) {
+    state.hasUnboundServerUserMessage = true
+    state.firstUnboundUserModelSelection = message.modelSelection ?? null
   }
+  if (!message.modelSelection) return
+  state.lastUserModelSelection = message.modelSelection
 }
 
 function recordAssistantMessageSummary(
@@ -443,33 +518,39 @@ function recordAssistantMessageSummary(
     state.durationExitBoundary = assistantCompletionBoundary(message)
   }
   if (state.hasUserMessage) return
-  state.assistantIdsBeforeUser.push(message.id)
-  if (message.turnId === null) state.hasUnkeyedAssistantBeforeUser = true
-  if (state.firstCheckpointedAssistantTurnCountBeforeUser !== null) return
   const turnCount = checkpointTurnCountForMessage(message.id)
-  if (turnCount !== null) state.firstCheckpointedAssistantTurnCountBeforeUser = turnCount
+  state.assistantsBeforeUser.push({ id: message.id, localCheckpointTurnCount: turnCount })
+  if (message.turnId === null) state.hasUnkeyedAssistantBeforeUser = true
+  if (state.firstCheckpointedAssistantTurnCountBeforeUser === null && turnCount !== null) {
+    state.firstCheckpointedAssistantTurnCountBeforeUser = turnCount
+  }
 }
 
 export function summarizeTimelineRows({
   messages,
   activities,
+  workLogOverride = null,
+  agentGroupsOverride = null,
   planCount,
   turnId,
   checkpointTurnCountForMessage,
 }: {
   readonly messages: readonly ChatTimelineMessage[]
   readonly activities: readonly OrchestrationSessionActivity[]
+  readonly workLogOverride?: readonly ChatWorkLogEntry[] | null
+  readonly agentGroupsOverride?: readonly ChatAgentGroup[] | null
   readonly planCount: number
   readonly turnId: TurnId | null
   readonly checkpointTurnCountForMessage: (id: MessageId) => number | null
 }): SegmentSummary {
-  const workLog = cachedWorkLogEntries(activities)
-  const agents = cachedAgentGroups(activities)
+  const workLog = workLogOverride ?? cachedWorkLogEntries(activities)
+  const agents = agentGroupsOverride ?? cachedAgentGroups(activities)
 
   const state: MutableSegmentSummaryState = {
     resetsDurationBoundary: false,
     durationExitBoundary: null,
     lastUserModelSelection: null,
+    hasUnboundServerUserMessage: false,
     firstUnboundUserModelSelection: null,
     hasUserMessage: false,
     hasUntaggedUserMessage: false,
@@ -477,7 +558,7 @@ export function summarizeTimelineRows({
     firstTaggedUserTimestamp: null,
     hasAssistantMessage: false,
     firstCheckpointedAssistantTurnCountBeforeUser: null,
-    assistantIdsBeforeUser: [],
+    assistantsBeforeUser: [],
     hasUnkeyedAssistantBeforeUser: false,
     hasStreamingAssistant: false,
   }
@@ -494,15 +575,15 @@ export function summarizeTimelineRows({
   const hasUnboundRerouteActivity = activities.some(
     (activity) => activity.kind === 'model.rerouted' && activity.turnId === null,
   )
-  const boundary = computeUserBoundarySummary(messages, planCount, workLog)
+  const userBoundaryTransitions = computeUserBoundaryTransitions(messages, planCount, workLog)
   const hasTurnWork = workLog.length > 0 || agents.length > 0
 
   return {
     resetsDurationBoundary: state.resetsDurationBoundary,
     durationExitBoundary: state.durationExitBoundary,
-    trailingUserTimestamp: boundary.trailingUserTimestamp,
-    clearsUserBoundary: boundary.clearsUserBoundary,
+    userBoundaryTransitions,
     lastUserModelSelection: state.lastUserModelSelection,
+    hasUnboundServerUserMessage: state.hasUnboundServerUserMessage,
     firstUnboundUserModelSelection: state.firstUnboundUserModelSelection,
     hasUnboundRerouteActivity,
     hasUserMessage: state.hasUserMessage,
@@ -512,7 +593,7 @@ export function summarizeTimelineRows({
     hasAssistantMessage: state.hasAssistantMessage,
     firstCheckpointedAssistantTurnCountBeforeUser:
       state.firstCheckpointedAssistantTurnCountBeforeUser,
-    assistantIdsBeforeUser: state.assistantIdsBeforeUser,
+    assistantsBeforeUser: state.assistantsBeforeUser,
     hasUnkeyedAssistantBeforeUser: state.hasUnkeyedAssistantBeforeUser,
     hasTurnWork,
     hasStreamingAssistant: state.hasStreamingAssistant,
@@ -543,48 +624,67 @@ function localCheckpointAssistantMessageId(segment: ChatTimelineSegment): Messag
   return null
 }
 
-function computeUserBoundarySummary(
+function computeUserBoundaryTransitions(
   messages: readonly ChatTimelineMessage[],
   planCount: number,
   workLog: readonly ChatWorkLogEntry[],
-): { readonly trailingUserTimestamp: string | null; readonly clearsUserBoundary: boolean } {
-  type BoundaryEvent = {
-    readonly timestamp: string
-    readonly order: number
-    readonly isUser: boolean
-  }
+): UserBoundaryTransition[] {
+  type BoundaryEvent =
+    | { readonly kind: 'user'; readonly timestamp: string; readonly order: number }
+    | {
+        readonly kind: 'turn'
+        readonly turnId: TurnId
+        readonly timestamp: string
+        readonly order: number
+      }
+
   const events: BoundaryEvent[] = []
   for (let index = 0; index < messages.length; index += 1) {
     const message = messages[index]!
     if (message.role === 'user') {
-      events.push({ timestamp: message.createdAt, order: index, isUser: true })
+      events.push({ kind: 'user', timestamp: message.createdAt, order: index })
     } else if (message.role === 'assistant' && message.turnId !== null) {
-      events.push({ timestamp: message.createdAt, order: index, isUser: false })
+      events.push({
+        kind: 'turn',
+        turnId: message.turnId,
+        timestamp: message.createdAt,
+        order: index,
+      })
     }
   }
   const activityOffset = messages.length + planCount
   for (let index = 0; index < workLog.length; index += 1) {
     const entry = workLog[index]!
     if (entry.plan || entry.turnId === null) continue
-    events.push({ timestamp: entry.createdAt, order: activityOffset + index, isUser: false })
+    events.push({
+      kind: 'turn',
+      turnId: entry.turnId,
+      timestamp: entry.createdAt,
+      order: activityOffset + index,
+    })
   }
-  if (events.length === 0) return { trailingUserTimestamp: null, clearsUserBoundary: false }
+  if (events.length === 0) return []
 
   events.sort(
     (left, right) => left.timestamp.localeCompare(right.timestamp) || left.order - right.order,
   )
-  let pendingUser: string | null = null
-  let cleared = false
+  const transitions: UserBoundaryTransition[] = []
+  const seenTurnIds = new Set<TurnId>()
   for (const event of events) {
-    if (event.isUser) {
-      pendingUser = event.timestamp
-      cleared = false
+    if (event.kind === 'user') {
+      const previous = transitions.at(-1)
+      if (previous?.kind === 'user') {
+        transitions[transitions.length - 1] = { kind: 'user', timestamp: event.timestamp }
+      } else {
+        transitions.push({ kind: 'user', timestamp: event.timestamp })
+      }
       continue
     }
-    pendingUser = null
-    cleared = true
+    if (seenTurnIds.has(event.turnId)) continue
+    seenTurnIds.add(event.turnId)
+    transitions.push({ kind: 'turn', turnId: event.turnId })
   }
-  return { trailingUserTimestamp: pendingUser, clearsUserBoundary: cleared }
+  return transitions
 }
 
 function boundaryContextEquals(
@@ -614,7 +714,46 @@ function boundaryContextEquals(
   if (left.suppressTurnStatusAfterLastUser !== right.suppressTurnStatusAfterLastUser) return false
   if (left.turnsOverride !== right.turnsOverride) return false
   if (!sameMapValues(left.foreignTurnDiffs, right.foreignTurnDiffs)) return false
-  return sameItems(left.optimisticMessages, right.optimisticMessages)
+  if (!sameItems(left.optimisticMessages, right.optimisticMessages)) return false
+  if (!nullableActivityListsEqual(left.unboundWorkLogOverride, right.unboundWorkLogOverride)) {
+    return false
+  }
+  if (
+    !nullableAgentGroupsEqual(left.unboundAgentGroupsOverride, right.unboundAgentGroupsOverride)
+  ) {
+    return false
+  }
+  return sameSetValues(left.alreadySeenTurnIds, right.alreadySeenTurnIds)
+}
+
+function nullableActivityListsEqual(
+  left: readonly ChatWorkLogEntry[] | null,
+  right: readonly ChatWorkLogEntry[] | null,
+): boolean {
+  if (left === right) return true
+  if (!left || !right) return false
+  return activityListsEqual(left, right)
+}
+
+function nullableAgentGroupsEqual(
+  left: readonly ChatAgentGroup[] | null,
+  right: readonly ChatAgentGroup[] | null,
+): boolean {
+  if (left === right) return true
+  if (!left || !right || left.length !== right.length) return false
+  return left.every((group, index) => {
+    const other = right[index]
+    return other !== undefined && group.id === other.id && chatAgentGroupsEqual(group, other)
+  })
+}
+
+function sameSetValues<T>(left: ReadonlySet<T> | null, right: ReadonlySet<T> | null): boolean {
+  if (left === right) return true
+  if (!left || !right || left.size !== right.size) return false
+  for (const value of left) {
+    if (!right.has(value)) return false
+  }
+  return true
 }
 
 function nullableModelSelectionEquals(

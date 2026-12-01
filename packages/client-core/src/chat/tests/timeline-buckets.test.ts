@@ -462,4 +462,108 @@ describe('per-turn timeline input buckets', () => {
     expect(buckets.segmentKeys).toEqual(['turn:turn-1'])
     expect(buckets.turnBuckets[t2]).toBeUndefined()
   })
+
+  test('evicts an older unbound activity trimmed in the same delta batch as its upsert', () => {
+    const t1 = makeTurnId('turn-1')
+    const initialRows: OrchestrationTimelineRow[] = Array.from({ length: 500 }, (_, index) => {
+      const activity = makeActivity(`act-${String(index + 1).padStart(4, '0')}`, 100 + index, t1)
+      return {
+        kind: 'activity',
+        rowId: activity.id,
+        rowTime: activity.createdAt,
+        changeSequence: 1,
+        activity,
+      }
+    })
+
+    const initial = syncChatProjectionSessionDetailSnapshot(
+      createInitialChatProjectionSlice(),
+      makeDetailSnapshot(initialRows, { snapshotSequence: 1, historyGeneration: 1 }),
+    )
+    expect(initial.activityIdsBySessionId[SESSION_ID]).toHaveLength(500)
+
+    const evictedUnbound = makeActivity('act-old-unbound', 1, null)
+    const next = applyChatProjectionSessionDelta(initial, {
+      sessionId: SESSION_ID,
+      sequence: 2,
+      historyGeneration: 1,
+      upsertedRows: [
+        {
+          kind: 'activity',
+          rowId: evictedUnbound.id,
+          rowTime: evictedUnbound.createdAt,
+          changeSequence: 2,
+          activity: evictedUnbound,
+        },
+      ],
+      deletedRows: [],
+      rewindOutcomes: [],
+    })
+
+    expect(next.activityIdsBySessionId[SESSION_ID]).toHaveLength(500)
+    expect(next.activityBySessionId[SESSION_ID]?.[evictedUnbound.id]).toBeUndefined()
+
+    const buckets = next.timelineBucketsBySessionId[SESSION_ID]!
+    expect(Object.keys(buckets.unboundSegments)).toEqual([])
+    expect(buckets.rowBucketByKey[`activity:${evictedUnbound.id}`]).toBeUndefined()
+    expect(buckets.turnBuckets[t1]?.activities).toHaveLength(500)
+  })
+
+  test('reassigns unbound agent activities when an earlier tagged event prepends or anchor deletes', () => {
+    const t1 = makeTurnId('turn-1')
+    const t2 = makeTurnId('turn-2')
+    const newerTagged = makeActivity('agent-newer', 20, t2, {
+      kind: 'task.started',
+      payload: {
+        agent: { threadId: 'sub-1', status: 'running', updatedAt: ts(20) },
+      },
+    })
+    const unboundFollowup = makeActivity('agent-unbound', 25, null, {
+      kind: 'task.progress',
+      payload: {
+        agent: { threadId: 'sub-1', status: 'running', updatedAt: ts(25) },
+      },
+    })
+    const earlierTagged = makeActivity('agent-earlier', 10, t1, {
+      kind: 'task.started',
+      payload: {
+        agent: { threadId: 'sub-1', status: 'running', updatedAt: ts(10) },
+      },
+    })
+
+    let buckets = buildChatSessionTimelineBuckets({
+      sessionId: SESSION_ID,
+      historyGeneration: 1,
+      messages: [],
+      activities: [newerTagged, unboundFollowup],
+      proposedPlans: [],
+    })
+    expect(buckets.agentOwnerTurnByThreadId['sub-1']).toBe(t2)
+    expect(buckets.turnBuckets[t2]?.activities.map((a) => a.id)).toEqual([
+      'agent-newer',
+      'agent-unbound',
+    ])
+
+    // Prepending an earlier tagged event shifts ownership from turn-2 to turn-1.
+    buckets = applyTimelineBucketMutations(buckets, [
+      { kind: 'upsert-activity', activity: earlierTagged },
+    ])
+    expect(buckets.agentOwnerTurnByThreadId['sub-1']).toBe(t1)
+    expect(buckets.turnBuckets[t1]?.activities.map((a) => a.id)).toEqual([
+      'agent-earlier',
+      'agent-unbound',
+    ])
+    expect(buckets.turnBuckets[t2]?.activities.map((a) => a.id)).toEqual(['agent-newer'])
+
+    // Deleting the earlier anchor rescans and restores ownership to turn-2.
+    buckets = applyTimelineBucketMutations(buckets, [
+      { kind: 'delete', rowKind: 'activity', rowId: earlierTagged.id },
+    ])
+    expect(buckets.agentOwnerTurnByThreadId['sub-1']).toBe(t2)
+    expect(buckets.turnBuckets[t1]).toBeUndefined()
+    expect(buckets.turnBuckets[t2]?.activities.map((a) => a.id)).toEqual([
+      'agent-newer',
+      'agent-unbound',
+    ])
+  })
 })

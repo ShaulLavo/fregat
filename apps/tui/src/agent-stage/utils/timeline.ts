@@ -51,10 +51,24 @@ function timelineRowsFromBuckets(buckets: ChatSessionTimelineBuckets): readonly 
     for (const row of cachedSegmentTimelineRows(segment)) rows.push(row)
   }
   if (!buckets.segmentsDisjoint) {
-    rows.sort((left, right) => left.time.localeCompare(right.time))
+    rows.sort(compareTuiTimelineRows)
   }
   bucketsRowsCache.set(buckets, rows)
   return rows
+}
+
+function tuiRowKindRank(row: TimelineRow): number {
+  if (row.kind === 'message') return 0
+  if (row.kind === 'activity') return 1
+  return 2
+}
+
+function compareTuiTimelineRows(left: TimelineRow, right: TimelineRow): number {
+  const timeOrder = left.time.localeCompare(right.time)
+  if (timeOrder !== 0) return timeOrder
+  const kindOrder = tuiRowKindRank(left) - tuiRowKindRank(right)
+  if (kindOrder !== 0) return kindOrder
+  return left.id.localeCompare(right.id)
 }
 
 function cachedSegmentTimelineRows(segment: ChatTimelineSegment): readonly TimelineRow[] {

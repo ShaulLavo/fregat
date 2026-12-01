@@ -894,39 +894,37 @@ function upsertRowIntoBucket(
   if (existingSequence !== undefined && row.changeSequence < existingSequence) return
   bucket.rowChangeSequence[key] = row.changeSequence
 
-  switch (row.kind) {
-    case 'message': {
-      const existing = bucket.messagesById[row.message.id]
-      if (!existing || existing.createdAt !== row.message.createdAt) {
-        bucket.messagesOrderDirty = true
-      }
-      bucket.messagesById[row.message.id] = row.message
-      bucket.mutations.push({ kind: 'upsert-message', message: row.message })
-      return
+  if (row.kind === 'message') {
+    const existing = bucket.messagesById[row.message.id]
+    if (!existing || existing.createdAt !== row.message.createdAt) {
+      bucket.messagesOrderDirty = true
     }
-    case 'activity': {
-      const existing = bucket.activitiesById[row.activity.id]
-      if (!existing || existing.createdAt !== row.activity.createdAt) {
-        bucket.activitiesOrderDirty = true
-      }
-      bucket.activitiesById[row.activity.id] = row.activity
-      bucket.mutations.push({ kind: 'upsert-activity', activity: row.activity })
-      return
-    }
-    case 'proposed-plan':
-      bucket.proposedPlansById[row.proposedPlan.id] = row.proposedPlan
-      bucket.mutations.push({ kind: 'upsert-proposed-plan', proposedPlan: row.proposedPlan })
-      return
-    case 'checkpoint': {
-      const summary = toChatTurnDiffSummary(sessionId, row.checkpoint)
-      bucket.turnDiffsById[row.checkpoint.turnId] = summary
-      bucket.mutations.push({ kind: 'upsert-checkpoint', summary })
-      return
-    }
-    case 'turn':
-      bucket.turns[row.turn.turnId] = row.turn
-      bucket.mutations.push({ kind: 'upsert-turn', turn: row.turn })
+    bucket.messagesById[row.message.id] = row.message
+    bucket.mutations.push({ kind: 'upsert-message', message: row.message })
+    return
   }
+  if (row.kind === 'activity') {
+    const existing = bucket.activitiesById[row.activity.id]
+    if (!existing || existing.createdAt !== row.activity.createdAt) {
+      bucket.activitiesOrderDirty = true
+    }
+    bucket.activitiesById[row.activity.id] = row.activity
+    bucket.mutations.push({ kind: 'upsert-activity', activity: row.activity })
+    return
+  }
+  if (row.kind === 'proposed-plan') {
+    bucket.proposedPlansById[row.proposedPlan.id] = row.proposedPlan
+    bucket.mutations.push({ kind: 'upsert-proposed-plan', proposedPlan: row.proposedPlan })
+    return
+  }
+  if (row.kind === 'checkpoint') {
+    const summary = toChatTurnDiffSummary(sessionId, row.checkpoint)
+    bucket.turnDiffsById[row.checkpoint.turnId] = summary
+    bucket.mutations.push({ kind: 'upsert-checkpoint', summary })
+    return
+  }
+  bucket.turns[row.turn.turnId] = row.turn
+  bucket.mutations.push({ kind: 'upsert-turn', turn: row.turn })
 }
 
 function applyMessageAppendToBucket(

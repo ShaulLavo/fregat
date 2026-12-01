@@ -1,4 +1,5 @@
 import type {
+  MessageId,
   ModelSelection,
   OrchestrationLatestTurn,
   OrchestrationMessage,
@@ -9,35 +10,46 @@ import type {
 } from '@workspace/contracts'
 import {
   buildChatSessionTimelineBuckets,
-  segmentForKey,
   type ChatSessionTimelineBuckets,
 } from '@workspace/client-core/chat/timeline-buckets'
 import type { ChatTurnDiffSummary } from '@workspace/client-core/chat/types'
-import { isWorkLogToolEntry } from '@workspace/client-core/chat/tool-label'
 import type { ChatWorkLogEntry } from '@workspace/client-core/chat/work-log'
 
 import type { OptimisticChatMessage } from '@/features/chat/state/chat-message-intents'
 import type { ChatAgentGroup } from '@/features/chat/utils/agents'
-import { formatChatElapsed } from '@/features/chat/utils/markdown/formatters'
-import {
-  modelSwitches,
-  type ModelSwitch,
-  type ModelSwitchKind,
-} from '@/features/chat/utils/providers/model-switch'
+import { modelSwitches, type ModelSwitchKind } from '@/features/chat/utils/providers/model-switch'
 import { isPinnedWorkLogEntry } from '@/features/chat/utils/timeline/activity-visibility'
-import {
-  deriveChatLiveActivity,
-  type ChatLiveActivity,
-} from '@/features/chat/utils/timeline/live-activity'
+import type { ChatLiveActivity } from '@/features/chat/utils/timeline/live-activity'
 import {
   assistantCompletionBoundary,
   compareMessagesByCreatedAt,
   durationEndForMessage,
-  fallbackChatMessageTimelineMetadata,
   isAssistantMessageStreaming,
   type ChatMessageTimelineMetadata,
   type ChatTimelineMessage,
 } from '@/features/chat/utils/timeline/message-metadata'
+import {
+  activityTimelineItem,
+  appendTurnFoldEntry,
+  applyTailOverlays,
+  arrangeTimelineItems,
+  compareTimelineEntries,
+  entryTurnId,
+  foldableTurnEntries,
+  foldedEntryIds,
+  isUserMessageEntry,
+  messageTimelineItem,
+  modelSwitchTimelineItem,
+  newTurnFoldGroup,
+  proposedPlanTimelineItem,
+  resolveTurnRecord,
+  turnFoldGroups,
+  turnFoldLabel,
+  turnStatusItem,
+  type ChronologicalTimelineItem,
+  type TurnFold,
+  type TurnFoldGroup,
+} from '@/features/chat/utils/timeline/timeline-arrange'
 import {
   buildClusterBoundaryContext,
   buildForeignDiffsByCluster,
@@ -45,41 +57,36 @@ import {
   clusterRowCount,
   clusterSummary,
   collectClusterActivities,
+  collectClusterAgentGroups,
   collectClusterLocalTurnDiffs,
+  collectClusterOptimisticMessages,
   collectClusterPlans,
+  collectClusterRawSourceActivities,
   collectClusterServerMessages,
+  collectClusterWorkLogEntries,
   computeClusterPrefixes,
   computeClusterSuffixes,
   filterVisibleOptimistic,
   hasTurnIntersection,
+  lastAssistantMessageIdInTurnBucket,
+  resolveCrossSegmentUnboundActivities,
   resolveTailState,
-  type TailResolution,
   type TimelineCluster,
 } from '@/features/chat/utils/timeline/timeline-clusters'
 import {
-  cachedAgentGroups,
-  cachedWorkLogEntries,
   getCachedAssembledTimeline,
+  getCachedFallbackTimeline,
   getCachedSegmentPresentation,
-  getSegmentSummary,
+  getCachedSplitTurnOutputs,
   reuseActivityGroupItem,
-  reuseAgentGroupItem,
-  reuseAssembledArray,
-  reuseLiveActivityItem,
-  reuseMessageItem,
-  reuseModelSwitchItem,
-  reuseProposedPlanItem,
-  reuseTurnFoldItem,
-  reuseTurnRetryItem,
-  reuseTurnStatusItem,
-  reuseWorkingItem,
   setCachedAssembledTimeline,
+  setCachedFallbackTimeline,
   setCachedSegmentPresentation,
+  setCachedSplitTurnOutputs,
   type DerivedSegmentOutput,
   type SegmentBoundaryContext,
 } from '@/features/chat/utils/timeline/timeline-segment-cache'
-import { stoppedTurnLabel, turnStoppedShort } from '@/features/chat/utils/timeline/turn-end-label'
-import { isWorkLogFailure } from '@/features/chat/utils/timeline/work-row'
+import { turnStoppedShort } from '@/features/chat/utils/timeline/turn-end-label'
 
 export type ChatTimelineItem =
   | {
@@ -176,73 +183,6 @@ export type ChatTimelineMetrics = {
   readonly rowsVisited: number
 }
 
-type ChronologicalTimelineItem =
-  | {
-      anchor: object | null
-      group: ChatAgentGroup
-      id: string
-      sourceOrder: number
-      timestamp: string
-      type: 'agent-group'
-    }
-  | {
-      anchor: object | null
-      activity: ChatWorkLogEntry
-      id: string
-      sourceOrder: number
-      timestamp: string
-      type: 'activity'
-    }
-  | {
-      assistantStreaming: boolean
-      assistantTurnInProgress: boolean
-      completionSummary: string | null
-      durationEnd: string
-      durationStart: string
-      id: string
-      incomplete: boolean
-      message: OrchestrationMessage | OptimisticChatMessage
-      revertTurnCount: number | null
-      showAssistantCopyButton: boolean
-      showCompletionDivider: boolean
-      sourceOrder: number
-      timestamp: string
-      turnDiffSummary: ChatTurnDiffSummary | null
-      type: 'message'
-    }
-  | {
-      id: string
-      plan: OrchestrationProposedPlan
-      sourceOrder: number
-      timestamp: string
-      type: 'proposed-plan'
-    }
-  | {
-      anchor: object | null
-      id: string
-      kind: ModelSwitchKind
-      selection: ModelSelection
-      sourceOrder: number
-      timestamp: string
-      type: 'model-switch'
-    }
-
-type TurnFold = {
-  anchor: object | null
-  entries: readonly ChronologicalTimelineItem[]
-  label: string
-  turnId: TurnId
-}
-
-type TurnFoldGroup = {
-  entries: ChronologicalTimelineItem[]
-  hasStreamingMessage: boolean
-  startBoundary: string | null
-  terminalMessageId: string | null
-}
-
-const NO_FOLDS: ReadonlyMap<string, TurnFold> = new Map()
-
 export function chatTimelineItems(input: ChatTimelineInput): readonly ChatTimelineItem[] {
   return chatTimelineItemsWithMetrics(input).items
 }
@@ -261,6 +201,24 @@ export function chatTimelineItemsWithMetrics(input: ChatTimelineInput): {
     turnDiffSummaries = [],
     timelineBuckets,
   } = input
+
+  if (!timelineBuckets) {
+    const cachedFallback = getCachedFallbackTimeline({
+      messages,
+      activities,
+      proposedPlans,
+      optimisticMessages,
+      turnDiffSummaries,
+      latestTurn,
+      turns: input.turns,
+    })
+    if (cachedFallback) {
+      return {
+        items: cachedFallback,
+        metrics: { totalSegments: 0, dirtySegments: 0, cleanSegments: 0, rowsVisited: 0 },
+      }
+    }
+  }
 
   const buckets =
     timelineBuckets ??
@@ -289,19 +247,16 @@ export function chatTimelineItemsWithMetrics(input: ChatTimelineInput): {
     }
   }
 
-  const clusters = buildTimelineClusters(buckets, visibleOptimistic)
-  const summaries = clusters.map((cluster) => clusterSummary(cluster))
+  const { clusters, splitTurnIds } = buildTimelineClusters(buckets, visibleOptimistic)
+  const unboundOverrides = resolveCrossSegmentUnboundActivities(buckets, clusters)
+  const summaries = clusters.map((cluster) => clusterSummary(cluster, buckets))
   const { prefixes, firstUnboundUserModelSelection } = computeClusterPrefixes(summaries)
   const suffixes = computeClusterSuffixes(clusters, summaries, buckets)
   const tail = resolveTailState(buckets, clusters, summaries, latestTurn)
   const foreignByCluster = buildForeignDiffsByCluster(clusters, buckets)
 
-  const metricsState = { dirtySegments: 0, cleanSegments: 0, rowsVisited: 0 }
-  const outputs: DerivedSegmentOutput[] = []
-
-  for (let index = 0; index < clusters.length; index += 1) {
-    const cluster = clusters[index]!
-    const context = buildClusterBoundaryContext({
+  const contexts: SegmentBoundaryContext[] = clusters.map((cluster, index) =>
+    buildClusterBoundaryContext({
       cluster,
       clusterIndex: index,
       prefix: prefixes[index]!,
@@ -311,18 +266,20 @@ export function chatTimelineItemsWithMetrics(input: ChatTimelineInput): {
       latestTurn,
       turns,
       foreignTurnDiffs: foreignByCluster.get(index) ?? null,
-    })
-    outputs.push(
-      projectTimelineCluster(
-        cluster,
-        context,
-        buckets,
-        tail.activeResponseTurnIds,
-        turns,
-        metricsState,
-      ),
-    )
-  }
+      unboundActivityOverride: unboundOverrides?.get(index) ?? null,
+    }),
+  )
+
+  const metricsState = { dirtySegments: 0, cleanSegments: 0, rowsVisited: 0 }
+  const outputs = projectAllClusters({
+    clusters,
+    contexts,
+    splitTurnIds,
+    buckets,
+    activeResponseTurnIds: tail.activeResponseTurnIds,
+    turns,
+    metrics: metricsState,
+  })
 
   const assembled = spliceClusterOutputs(outputs)
   applyTailOverlays({
@@ -334,14 +291,23 @@ export function chatTimelineItemsWithMetrics(input: ChatTimelineInput): {
     tail,
   })
 
-  const anchor = timelineArrayAnchor(buckets, latestTurn, visibleOptimistic)
-  const finalItems = reuseAssembledArray(anchor, assembled)
   if (timelineBuckets) {
-    setCachedAssembledTimeline(buckets, latestTurn, input.turns, visibleOptimistic, finalItems)
+    setCachedAssembledTimeline(buckets, latestTurn, input.turns, visibleOptimistic, assembled)
+  } else {
+    setCachedFallbackTimeline({
+      messages,
+      activities,
+      proposedPlans,
+      optimisticMessages,
+      turnDiffSummaries,
+      latestTurn,
+      turns: input.turns,
+      items: assembled,
+    })
   }
 
   return {
-    items: finalItems,
+    items: assembled,
     metrics: {
       totalSegments: clusters.length,
       dirtySegments: metricsState.dirtySegments,
@@ -349,6 +315,344 @@ export function chatTimelineItemsWithMetrics(input: ChatTimelineInput): {
       rowsVisited: metricsState.rowsVisited,
     },
   }
+}
+
+function projectAllClusters({
+  clusters,
+  contexts,
+  splitTurnIds,
+  buckets,
+  activeResponseTurnIds,
+  turns,
+  metrics,
+}: {
+  readonly clusters: readonly TimelineCluster[]
+  readonly contexts: readonly SegmentBoundaryContext[]
+  readonly splitTurnIds: ReadonlySet<TurnId>
+  readonly buckets: ChatSessionTimelineBuckets
+  readonly activeResponseTurnIds: ReadonlySet<TurnId>
+  readonly turns: Readonly<Record<string, OrchestrationLatestTurn>>
+  readonly metrics: { dirtySegments: number; cleanSegments: number; rowsVisited: number }
+}): DerivedSegmentOutput[] {
+  const outputs: (DerivedSegmentOutput | undefined)[] = Array.from({ length: clusters.length })
+  const splitClusterIndices: number[] = []
+
+  for (let index = 0; index < clusters.length; index += 1) {
+    const cluster = clusters[index]!
+    if (splitTurnIds.size > 0 && hasTurnIntersection(cluster.turnIds, splitTurnIds)) {
+      splitClusterIndices.push(index)
+      continue
+    }
+    outputs[index] = projectTimelineCluster(
+      cluster,
+      contexts[index]!,
+      buckets,
+      activeResponseTurnIds,
+      turns,
+      metrics,
+    )
+  }
+
+  if (splitClusterIndices.length > 0) {
+    projectSplitTurnClusters({
+      clusters,
+      contexts,
+      splitTurnIds,
+      splitClusterIndices,
+      buckets,
+      activeResponseTurnIds,
+      turns,
+      metrics,
+      outputs,
+    })
+  }
+
+  return outputs as DerivedSegmentOutput[]
+}
+
+function projectSplitTurnClusters({
+  clusters,
+  contexts,
+  splitTurnIds,
+  splitClusterIndices,
+  buckets,
+  activeResponseTurnIds,
+  turns,
+  metrics,
+  outputs,
+}: {
+  readonly clusters: readonly TimelineCluster[]
+  readonly contexts: readonly SegmentBoundaryContext[]
+  readonly splitTurnIds: ReadonlySet<TurnId>
+  readonly splitClusterIndices: readonly number[]
+  readonly buckets: ChatSessionTimelineBuckets
+  readonly activeResponseTurnIds: ReadonlySet<TurnId>
+  readonly turns: Readonly<Record<string, OrchestrationLatestTurn>>
+  readonly metrics: { dirtySegments: number; cleanSegments: number; rowsVisited: number }
+  readonly outputs: (DerivedSegmentOutput | undefined)[]
+}) {
+  const remaining: number[] = []
+  const pureIndicesByTurn = groupPureSplitTurnClusters(clusters, splitClusterIndices)
+
+  for (const [turnId, indices] of pureIndicesByTurn) {
+    const turnBucket = buckets.turnBuckets[turnId]
+    if (!turnBucket) continue
+    const sliceKeys = indices.map((index) => clusters[index]!.singleSlice!.sliceKey)
+    const sliceContexts = indices.map((index) => contexts[index]!)
+    const cached = getCachedSplitTurnOutputs(turnBucket, sliceKeys, sliceContexts)
+    if (cached) {
+      metrics.cleanSegments += indices.length
+      for (let i = 0; i < indices.length; i += 1) outputs[indices[i]!] = cached[i]
+      continue
+    }
+    const derived = deriveSplitClusterBatch({
+      clusters,
+      contexts,
+      indices,
+      splitTurnIds,
+      buckets,
+      activeResponseTurnIds,
+      turns,
+      metrics,
+    })
+    setCachedSplitTurnOutputs(turnBucket, sliceKeys, sliceContexts, derived)
+    for (let i = 0; i < indices.length; i += 1) outputs[indices[i]!] = derived[i]
+  }
+
+  for (const index of splitClusterIndices) {
+    if (outputs[index] === undefined) remaining.push(index)
+  }
+  if (remaining.length === 0) return
+
+  const derived = deriveSplitClusterBatch({
+    clusters,
+    contexts,
+    indices: remaining,
+    splitTurnIds,
+    buckets,
+    activeResponseTurnIds,
+    turns,
+    metrics,
+  })
+  for (let i = 0; i < remaining.length; i += 1) outputs[remaining[i]!] = derived[i]
+}
+
+function groupPureSplitTurnClusters(
+  clusters: readonly TimelineCluster[],
+  splitClusterIndices: readonly number[],
+): Map<TurnId, number[]> {
+  const byTurn = new Map<TurnId, number[]>()
+  const impure = new Set<TurnId>()
+
+  for (const index of splitClusterIndices) {
+    const cluster = clusters[index]!
+    if (cluster.singleSlice) {
+      const turnId = cluster.singleSlice.source.turnId
+      const list = byTurn.get(turnId) ?? []
+      list.push(index)
+      byTurn.set(turnId, list)
+      continue
+    }
+    for (const turnId of cluster.turnIds) impure.add(turnId)
+  }
+  for (const turnId of impure) byTurn.delete(turnId)
+  return byTurn
+}
+
+function deriveSplitClusterBatch({
+  clusters,
+  contexts,
+  indices,
+  splitTurnIds,
+  buckets,
+  activeResponseTurnIds,
+  turns,
+  metrics,
+}: {
+  readonly clusters: readonly TimelineCluster[]
+  readonly contexts: readonly SegmentBoundaryContext[]
+  readonly indices: readonly number[]
+  readonly splitTurnIds: ReadonlySet<TurnId>
+  readonly buckets: ChatSessionTimelineBuckets
+  readonly activeResponseTurnIds: ReadonlySet<TurnId>
+  readonly turns: Readonly<Record<string, OrchestrationLatestTurn>>
+  readonly metrics: { dirtySegments: number; cleanSegments: number; rowsVisited: number }
+}): DerivedSegmentOutput[] {
+  const chronologicalByPos: ChronologicalTimelineItem[][] = []
+  const allEntries: { readonly pos: number; readonly entry: ChronologicalTimelineItem }[] = []
+
+  for (let pos = 0; pos < indices.length; pos += 1) {
+    const clusterIndex = indices[pos]!
+    const cluster = clusters[clusterIndex]!
+    const context = contexts[clusterIndex]!
+    metrics.dirtySegments += 1
+    metrics.rowsVisited += clusterRowCount(cluster)
+    const entries = buildSortedClusterChronological({
+      cluster,
+      context,
+      buckets,
+      activeResponseTurnIds,
+      turns,
+      splitTurnIds,
+    })
+    chronologicalByPos.push(entries)
+    for (const entry of entries) allEntries.push({ pos, entry })
+  }
+
+  const combinedFolds = deriveSplitBatchFolds({
+    allEntries,
+    indices,
+    contexts,
+    buckets,
+    activeResponseTurnIds,
+    turns,
+  })
+  const hiddenIds = foldedEntryIds(combinedFolds)
+  const foldedTurnIds = new Set(Array.from(combinedFolds.values(), (fold) => fold.turnId))
+  const arrangedByPos = chronologicalByPos.map((entries) =>
+    arrangeTimelineItems(entries, combinedFolds, hiddenIds, foldedTurnIds),
+  )
+
+  return finalizeSplitBatchStatuses({
+    arrangedByPos,
+    indices,
+    contexts,
+    buckets,
+    activeResponseTurnIds,
+    turns,
+    foldedTurnIds,
+  })
+}
+
+function deriveSplitBatchFolds({
+  allEntries,
+  indices,
+  contexts,
+  buckets,
+  activeResponseTurnIds,
+  turns,
+}: {
+  readonly allEntries: readonly {
+    readonly pos: number
+    readonly entry: ChronologicalTimelineItem
+  }[]
+  readonly indices: readonly number[]
+  readonly contexts: readonly SegmentBoundaryContext[]
+  readonly buckets: ChatSessionTimelineBuckets
+  readonly activeResponseTurnIds: ReadonlySet<TurnId>
+  readonly turns: Readonly<Record<string, OrchestrationLatestTurn>>
+}): Map<string, TurnFold> {
+  const groups = new Map<TurnId, TurnFoldGroup>()
+  let lastPos = -1
+  let pendingUserBoundary: string | null = null
+
+  for (const { pos, entry } of allEntries) {
+    if (pos !== lastPos) {
+      pendingUserBoundary = contexts[indices[pos]!]!.incomingUserBoundary
+      lastPos = pos
+    }
+    if (isUserMessageEntry(entry)) {
+      pendingUserBoundary = entry.timestamp
+      continue
+    }
+    const turnId = entryTurnId(entry)
+    if (!turnId) continue
+    const group = groups.get(turnId)
+    if (!group) {
+      const seenBefore = contexts[indices[pos]!]!.alreadySeenTurnIds?.has(turnId) ?? false
+      groups.set(turnId, newTurnFoldGroup(entry, seenBefore ? null : pendingUserBoundary))
+      if (!seenBefore) pendingUserBoundary = null
+      continue
+    }
+    appendTurnFoldEntry(group, entry)
+  }
+
+  return buildFoldsFromGroups({
+    groups,
+    latestTurn: resolveBatchLatestTurn(indices, contexts),
+    isUnsettledLatestTurn: indices.some((index) => contexts[index]!.isUnsettledLatestTurn),
+    buckets,
+    activeResponseTurnIds,
+    turns,
+  })
+}
+
+function resolveBatchLatestTurn(
+  indices: readonly number[],
+  contexts: readonly SegmentBoundaryContext[],
+): OrchestrationLatestTurn | null {
+  for (const index of indices) {
+    const turn = contexts[index]!.latestTurn
+    if (turn) return turn
+  }
+  return null
+}
+
+function finalizeSplitBatchStatuses({
+  arrangedByPos,
+  indices,
+  contexts,
+  buckets,
+  activeResponseTurnIds,
+  turns,
+  foldedTurnIds,
+}: {
+  readonly arrangedByPos: readonly ChatTimelineItem[][]
+  readonly indices: readonly number[]
+  readonly contexts: readonly SegmentBoundaryContext[]
+  readonly buckets: ChatSessionTimelineBuckets
+  readonly activeResponseTurnIds: ReadonlySet<TurnId>
+  readonly turns: Readonly<Record<string, OrchestrationLatestTurn>>
+  readonly foldedTurnIds: ReadonlySet<TurnId>
+}): DerivedSegmentOutput[] {
+  const reported = new Set<TurnId>(foldedTurnIds)
+  const lastSlotByTurn = new Map<TurnId, { readonly pos: number; readonly slot: number }>()
+  const lastUserSlotByPos: number[] = []
+
+  for (let pos = 0; pos < arrangedByPos.length; pos += 1) {
+    const items = arrangedByPos[pos]!
+    let lastUserIndex = -1
+    for (let index = 0; index < items.length; index += 1) {
+      const item = items[index]!
+      if (item.type !== 'message') continue
+      const { role, turnId } = item.message
+      if (item.showCompletionDivider && turnId) reported.add(turnId)
+      if (role !== 'user') continue
+      lastUserIndex = index
+      if (turnId) lastSlotByTurn.set(turnId, { pos, slot: index })
+    }
+    lastUserSlotByPos.push(lastUserIndex)
+  }
+
+  const statusesByPos = new Map<number, Map<number, ChatTimelineItem>>()
+  for (const [turnId, { pos, slot }] of lastSlotByTurn) {
+    if (reported.has(turnId) || activeResponseTurnIds.has(turnId)) continue
+    const context = contexts[indices[pos]!]!
+    if (context.suppressTurnStatusAfterLastUser && slot === lastUserSlotByPos[pos]) continue
+    const turn = resolveTurnRecord(turnId, context.latestTurn, buckets, turns)
+    if (!turn?.completedAt || turn.state === 'running') continue
+    const map = statusesByPos.get(pos) ?? new Map<number, ChatTimelineItem>()
+    map.set(slot, turnStatusItem(turn, turn.completedAt))
+    statusesByPos.set(pos, map)
+  }
+
+  return arrangedByPos.map((items, pos) =>
+    collectDerivedOutputFlags(insertStatusesAfterSlots(items, statusesByPos.get(pos))),
+  )
+}
+
+function insertStatusesAfterSlots(
+  items: readonly ChatTimelineItem[],
+  statusesAfter: ReadonlyMap<number, ChatTimelineItem> | undefined,
+): ChatTimelineItem[] {
+  if (!statusesAfter || statusesAfter.size === 0) return items.slice()
+  const result: ChatTimelineItem[] = []
+  for (let index = 0; index < items.length; index += 1) {
+    result.push(items[index]!)
+    const status = statusesAfter.get(index)
+    if (status) result.push(status)
+  }
+  return result
 }
 
 function projectTimelineCluster(
@@ -398,22 +702,30 @@ function resolveFallbackSessionId(
   )
 }
 
-function deriveClusterPresentation(
-  cluster: TimelineCluster,
-  context: SegmentBoundaryContext,
-  buckets: ChatSessionTimelineBuckets,
-  activeResponseTurnIds: ReadonlySet<TurnId>,
-  turns: Readonly<Record<string, OrchestrationLatestTurn>>,
-): DerivedSegmentOutput {
+function buildSortedClusterChronological({
+  cluster,
+  context,
+  buckets,
+  activeResponseTurnIds,
+  turns,
+  splitTurnIds,
+}: {
+  readonly cluster: TimelineCluster
+  readonly context: SegmentBoundaryContext
+  readonly buckets: ChatSessionTimelineBuckets
+  readonly activeResponseTurnIds: ReadonlySet<TurnId>
+  readonly turns: Readonly<Record<string, OrchestrationLatestTurn>>
+  readonly splitTurnIds?: ReadonlySet<TurnId>
+}): ChronologicalTimelineItem[] {
   const serverMessages = collectClusterServerMessages(cluster)
+  const optimisticMessages = collectClusterOptimisticMessages(cluster)
   const timelineMessages =
-    cluster.optimisticMessages.length > 0
-      ? serverMessages.concat(cluster.optimisticMessages)
-      : serverMessages
+    optimisticMessages.length > 0 ? serverMessages.concat(optimisticMessages) : serverMessages
   const activities = collectClusterActivities(cluster)
+  const rawSourceActivities = collectClusterRawSourceActivities(cluster)
   const proposedPlans = collectClusterPlans(cluster)
-  const workLogEntries = cachedWorkLogEntries(activities)
-  const agentGroups = cachedAgentGroups(activities)
+  const workLogEntries = collectClusterWorkLogEntries(cluster, context.unboundWorkLogOverride)
+  const agentGroups = collectClusterAgentGroups(cluster, context.unboundAgentGroupsOverride)
 
   const messageMetadata = deriveClusterMessageMetadata({
     messages: timelineMessages,
@@ -421,32 +733,73 @@ function deriveClusterPresentation(
     buckets,
     activeResponseTurnIds,
     turns,
+    splitTurnIds,
   })
   const turnDiffSummaryByAssistantMessageId = collectClusterLocalTurnDiffs(
     cluster,
     timelineMessages,
     context.foreignTurnDiffs,
+    buckets,
   )
   const revertTurnCountByUserMessageId = deriveClusterRevertTurnCounts(
     timelineMessages,
     turnDiffSummaryByAssistantMessageId,
     context.followingCheckpointTurnCount,
   )
+  const turnSelectionByTurnId =
+    splitTurnIds && splitTurnIds.size > 0
+      ? collectSplitTurnUserSelections(cluster, splitTurnIds, buckets)
+      : undefined
 
-  const items = buildClusterChronologicalItems({
+  return buildClusterChronologicalItems({
     serverMessages,
-    optimisticMessages: cluster.optimisticMessages,
+    optimisticMessages,
     proposedPlans,
     workLogEntries,
     agentGroups,
     activities,
+    rawSourceActivities,
     messageMetadata,
     turnDiffSummaryByAssistantMessageId,
     revertTurnCountByUserMessageId,
     context,
-  })
+    turnSelectionByTurnId,
+  }).sort(compareTimelineEntries)
+}
 
-  const chronological = items.sort(compareTimelineEntries)
+function collectSplitTurnUserSelections(
+  cluster: TimelineCluster,
+  splitTurnIds: ReadonlySet<TurnId>,
+  buckets: ChatSessionTimelineBuckets,
+): Map<string, ModelSelection | null> | undefined {
+  let map: Map<string, ModelSelection | null> | undefined
+  for (const turnId of cluster.turnIds) {
+    if (!splitTurnIds.has(turnId)) continue
+    const bucket = buckets.turnBuckets[turnId]
+    if (!bucket) continue
+    const selection =
+      bucket.messages.find((message) => message.role === 'user' && message.turnId === turnId)
+        ?.modelSelection ?? null
+    map ??= new Map()
+    map.set(turnId, selection)
+  }
+  return map
+}
+
+function deriveClusterPresentation(
+  cluster: TimelineCluster,
+  context: SegmentBoundaryContext,
+  buckets: ChatSessionTimelineBuckets,
+  activeResponseTurnIds: ReadonlySet<TurnId>,
+  turns: Readonly<Record<string, OrchestrationLatestTurn>>,
+): DerivedSegmentOutput {
+  const chronological = buildSortedClusterChronological({
+    cluster,
+    context,
+    buckets,
+    activeResponseTurnIds,
+    turns,
+  })
   const folds = deriveClusterTurnFolds({
     entries: chronological,
     context,
@@ -540,18 +893,22 @@ function deriveClusterMessageMetadata({
   buckets,
   activeResponseTurnIds,
   turns,
+  splitTurnIds,
 }: {
   readonly messages: readonly ChatTimelineMessage[]
   readonly context: SegmentBoundaryContext
   readonly buckets: ChatSessionTimelineBuckets
   readonly activeResponseTurnIds: ReadonlySet<TurnId>
   readonly turns: Readonly<Record<string, OrchestrationLatestTurn>>
+  readonly splitTurnIds?: ReadonlySet<TurnId>
 }): Map<string, ChatMessageTimelineMetadata> {
   const ordered = messages.toSorted(compareMessagesByCreatedAt)
   const durationStartById = computeClusterDurationStarts(ordered, context.incomingDurationBoundary)
   const terminalAssistantIds = deriveClusterTerminalAssistantIds(
     ordered,
     context.hasFollowingUnkeyedAssistant,
+    splitTurnIds,
+    buckets,
   )
   const result = new Map<string, ChatMessageTimelineMetadata>()
 
@@ -606,6 +963,8 @@ function computeClusterDurationStarts(
 function deriveClusterTerminalAssistantIds(
   ordered: readonly ChatTimelineMessage[],
   hasFollowingUnkeyedAssistant: boolean,
+  splitTurnIds: ReadonlySet<TurnId> | undefined,
+  buckets: ChatSessionTimelineBuckets,
 ): Set<string> {
   const lastByKey = new Map<string, string>()
   let unkeyedIndex = 0
@@ -619,7 +978,7 @@ function deriveClusterTerminalAssistantIds(
     }
     if (message.role !== 'assistant') continue
     if (message.turnId) {
-      lastByKey.set(`turn:${message.turnId}`, message.id)
+      recordTurnTerminalAssistant(lastByKey, message.turnId, message.id, splitTurnIds, buckets)
       continue
     }
     const key = `unkeyed:${unkeyedIndex}`
@@ -633,6 +992,22 @@ function deriveClusterTerminalAssistantIds(
   return new Set(lastByKey.values())
 }
 
+function recordTurnTerminalAssistant(
+  lastByKey: Map<string, string>,
+  turnId: TurnId,
+  messageId: MessageId,
+  splitTurnIds: ReadonlySet<TurnId> | undefined,
+  buckets: ChatSessionTimelineBuckets,
+) {
+  if (!splitTurnIds?.has(turnId)) {
+    lastByKey.set(`turn:${turnId}`, messageId)
+    return
+  }
+  const turnBucket = buckets.turnBuckets[turnId]
+  const globalLastId = turnBucket ? lastAssistantMessageIdInTurnBucket(turnBucket) : null
+  if (globalLastId === messageId) lastByKey.set(`turn:${turnId}`, messageId)
+}
+
 function buildClusterChronologicalItems({
   serverMessages,
   optimisticMessages,
@@ -640,10 +1015,12 @@ function buildClusterChronologicalItems({
   workLogEntries,
   agentGroups,
   activities,
+  rawSourceActivities,
   messageMetadata,
   turnDiffSummaryByAssistantMessageId,
   revertTurnCountByUserMessageId,
   context,
+  turnSelectionByTurnId,
 }: {
   readonly serverMessages: readonly OrchestrationMessage[]
   readonly optimisticMessages: readonly OptimisticChatMessage[]
@@ -651,10 +1028,12 @@ function buildClusterChronologicalItems({
   readonly workLogEntries: readonly ChatWorkLogEntry[]
   readonly agentGroups: readonly ChatAgentGroup[]
   readonly activities: readonly OrchestrationSessionActivity[]
+  readonly rawSourceActivities: readonly OrchestrationSessionActivity[]
   readonly messageMetadata: ReadonlyMap<string, ChatMessageTimelineMetadata>
   readonly turnDiffSummaryByAssistantMessageId: ReadonlyMap<string, ChatTurnDiffSummary>
   readonly revertTurnCountByUserMessageId: ReadonlyMap<string, number>
   readonly context: SegmentBoundaryContext
+  readonly turnSelectionByTurnId?: ReadonlyMap<string, ModelSelection | null>
 }): ChronologicalTimelineItem[] {
   const items: ChronologicalTimelineItem[] = []
   let sourceOrder = 0
@@ -688,7 +1067,7 @@ function buildClusterChronologicalItems({
     sourceOrder += 1
   }
   const activityById = new Map<string, OrchestrationSessionActivity>()
-  for (const activity of activities) activityById.set(activity.id, activity)
+  for (const activity of rawSourceActivities) activityById.set(activity.id, activity)
 
   for (const entry of workLogEntries) {
     if (entry.plan) continue
@@ -698,12 +1077,13 @@ function buildClusterChronologicalItems({
   for (const modelSwitch of modelSwitches(serverMessages, activities, {
     previousSelection: context.incomingModelSelection,
     fallbackUnboundSelection: context.firstUnboundUserModelSelection,
+    turnSelectionByTurnId,
   })) {
     items.push(modelSwitchTimelineItem(modelSwitch, modelSwitch.anchor))
   }
   for (const group of agentGroups) {
     const firstAgentActivity =
-      activities.find((activity) => activity.createdAt === group.createdAt) ?? null
+      rawSourceActivities.find((activity) => activity.createdAt === group.createdAt) ?? null
     items.push({
       anchor: firstAgentActivity,
       group,
@@ -731,9 +1111,34 @@ function deriveClusterTurnFolds({
   readonly activeResponseTurnIds: ReadonlySet<TurnId>
   readonly turns: Readonly<Record<string, OrchestrationLatestTurn>>
 }): Map<string, TurnFold> {
+  return buildFoldsFromGroups({
+    groups: turnFoldGroups(entries, context.incomingUserBoundary, context.alreadySeenTurnIds),
+    latestTurn: context.latestTurn,
+    isUnsettledLatestTurn: context.isUnsettledLatestTurn,
+    buckets,
+    activeResponseTurnIds,
+    turns,
+  })
+}
+
+function buildFoldsFromGroups({
+  groups,
+  latestTurn,
+  isUnsettledLatestTurn,
+  buckets,
+  activeResponseTurnIds,
+  turns,
+}: {
+  readonly groups: ReadonlyMap<TurnId, TurnFoldGroup>
+  readonly latestTurn: OrchestrationLatestTurn | null
+  readonly isUnsettledLatestTurn: boolean
+  readonly buckets: ChatSessionTimelineBuckets
+  readonly activeResponseTurnIds: ReadonlySet<TurnId>
+  readonly turns: Readonly<Record<string, OrchestrationLatestTurn>>
+}): Map<string, TurnFold> {
   const folds = new Map<string, TurnFold>()
-  for (const [turnId, group] of turnFoldGroups(entries, context.incomingUserBoundary)) {
-    if (context.isUnsettledLatestTurn && context.latestTurn?.turnId === turnId) continue
+  for (const [turnId, group] of groups) {
+    if (isUnsettledLatestTurn && latestTurn?.turnId === turnId) continue
     if (activeResponseTurnIds.has(turnId)) continue
     if (group.hasStreamingMessage) continue
 
@@ -741,7 +1146,7 @@ function deriveClusterTurnFolds({
     const anchorEntry = foldable[0]
     if (!anchorEntry) continue
 
-    const turnRecord = resolveTurnRecord(turnId, context.latestTurn, buckets, turns)
+    const turnRecord = resolveTurnRecord(turnId, latestTurn, buckets, turns)
     folds.set(anchorEntry.id, {
       anchor: foldAnchorObject(anchorEntry),
       entries: foldable,
@@ -796,269 +1201,37 @@ function applyClusterTurnStatuses({
     statusesAfter.set(slot, turnStatusItem(turn, turn.completedAt))
   }
 
-  if (statusesAfter.size === 0) return items
-  const result: ChatTimelineItem[] = []
-  for (let index = 0; index < items.length; index += 1) {
-    result.push(items[index]!)
-    const status = statusesAfter.get(index)
-    if (status) result.push(status)
-  }
-  return result
+  return insertStatusesAfterSlots(items, statusesAfter)
 }
 
 function spliceClusterOutputs(outputs: readonly DerivedSegmentOutput[]): ChatTimelineItem[] {
   const assembled: ChatTimelineItem[] = []
   for (const output of outputs) {
-    const segmentItems = output.items
-    if (segmentItems.length === 0) continue
-
-    const previous = assembled.at(-1)
-    const first = segmentItems[0]!
-    if (previous?.type === 'activity-group' && first.type === 'activity-group') {
-      const merged = previous.activities.concat(first.activities)
-      assembled[assembled.length - 1] = reuseActivityGroupItem(null, {
-        activities: merged,
-        id: previous.id,
-        timestamp: previous.timestamp,
-        type: 'activity-group',
-      })
-      for (let index = 1; index < segmentItems.length; index += 1) {
-        assembled.push(segmentItems[index]!)
-      }
-      continue
-    }
-
-    for (const item of segmentItems) assembled.push(item)
+    appendClusterItems(assembled, output.items)
   }
   return assembled
 }
 
-function applyTailOverlays({
-  items,
-  outputs,
-  clusters,
-  buckets,
-  latestTurn,
-  tail,
-}: {
-  readonly items: ChatTimelineItem[]
-  readonly outputs: readonly DerivedSegmentOutput[]
-  readonly clusters: readonly TimelineCluster[]
-  readonly buckets: ChatSessionTimelineBuckets
-  readonly latestTurn: OrchestrationLatestTurn | null
-  readonly tail: TailResolution
-}) {
-  if (latestTurn?.state === 'running' && latestTurn.completedAt === null) {
-    appendActiveResponse(items, clusters, buckets, latestTurn, tail)
-  }
-  insertUntaggedLatestTurnStatus(items, outputs, latestTurn, tail.activeResponseTurnIds)
-  appendTurnRetry(items, latestTurn)
-}
-
-function appendActiveResponse(
-  items: ChatTimelineItem[],
-  clusters: readonly TimelineCluster[],
-  buckets: ChatSessionTimelineBuckets,
-  latestTurn: OrchestrationLatestTurn,
-  tail: TailResolution,
+function appendClusterItems(
+  assembled: ChatTimelineItem[],
+  segmentItems: readonly ChatTimelineItem[],
 ) {
-  const userIndex = items.findLastIndex(
-    (item) => item.type === 'message' && item.message.role === 'user',
-  )
-  const userItem = items[userIndex]
-  const responseId = userItem?.type === 'message' ? userItem.message.id : latestTurn.turnId
-  const startedAt =
-    tail.originalLatestTurnUserTimestamp ??
-    (userItem?.type === 'message'
-      ? userItem.timestamp
-      : (latestTurn.startedAt ?? latestTurn.requestedAt))
-  const trailing = items.at(-1)
-  const trailingActivities = trailingLiveActivities(trailing, tail.activeResponseTurnIds)
-  const assistantStreaming = isLatestTurnAssistantStreaming(buckets, latestTurn)
-  const activeEntries = collectActiveResponseWorkLogEntries(clusters, tail.activeResponseTurnIds)
-  const activity = deriveChatLiveActivity({
-    entries: activeEntries,
-    trailingEntries: trailingActivities,
-    latestTurn,
-    assistantStreaming,
-    activeResponseTurnIds: tail.activeResponseTurnIds,
-  })
-  if (!activity) return
-
-  if (trailing?.type === 'activity-group' && trailingActivities.length > 0) {
-    items.pop()
-    appendActivityGroup(
-      items,
-      trailing.activities.slice(0, trailing.activities.length - trailingActivities.length),
-      null,
-    )
-  }
-  const liveAnchor = userItem?.type === 'message' ? userItem.message : latestTurn
-  items.splice(userIndex + 1, 0, workingTimelineItem(latestTurn, startedAt))
-  items.push(
-    reuseLiveActivityItem(liveAnchor, {
-      activity,
-      id: `live-activity:${responseId}`,
-      timestamp: latestTurn.startedAt ?? latestTurn.requestedAt,
-      type: 'live-activity',
-    }),
-  )
-}
-
-function isLatestTurnAssistantStreaming(
-  buckets: ChatSessionTimelineBuckets,
-  latestTurn: OrchestrationLatestTurn,
-): boolean {
-  const turnBucket = buckets.turnBuckets[latestTurn.turnId]
-  if (!turnBucket) return false
-  return getSegmentSummary(turnBucket).hasStreamingAssistant
-}
-
-function collectActiveResponseWorkLogEntries(
-  clusters: readonly TimelineCluster[],
-  activeResponseTurnIds: ReadonlySet<TurnId>,
-): ChatWorkLogEntry[] {
-  const entries: ChatWorkLogEntry[] = []
-  for (const cluster of clusters) {
-    if (!hasTurnIntersection(cluster.turnIds, activeResponseTurnIds)) continue
-    appendActiveWorkLogEntries(
-      cachedWorkLogEntries(collectClusterActivities(cluster)),
-      activeResponseTurnIds,
-      entries,
-    )
-  }
-  return entries
-}
-
-function appendActiveWorkLogEntries(
-  source: readonly ChatWorkLogEntry[],
-  activeResponseTurnIds: ReadonlySet<TurnId>,
-  target: ChatWorkLogEntry[],
-) {
-  for (const entry of source) {
-    if (entry.turnId !== null && activeResponseTurnIds.has(entry.turnId)) {
-      target.push(entry)
+  if (segmentItems.length === 0) return
+  const previous = assembled.at(-1)
+  const first = segmentItems[0]!
+  if (previous?.type === 'activity-group' && first.type === 'activity-group') {
+    assembled[assembled.length - 1] = reuseActivityGroupItem(null, {
+      activities: previous.activities.concat(first.activities),
+      id: previous.id,
+      timestamp: previous.timestamp,
+      type: 'activity-group',
+    })
+    for (let index = 1; index < segmentItems.length; index += 1) {
+      assembled.push(segmentItems[index]!)
     }
+    return
   }
-}
-
-function insertUntaggedLatestTurnStatus(
-  items: ChatTimelineItem[],
-  outputs: readonly DerivedSegmentOutput[],
-  latestTurn: OrchestrationLatestTurn | null,
-  activeResponseTurnIds: ReadonlySet<TurnId>,
-) {
-  if (!latestTurn?.completedAt || latestTurn.state === 'running') return
-  if (activeResponseTurnIds.has(latestTurn.turnId)) return
-
-  for (const output of outputs) {
-    if (output.hasFoldForTurn.has(latestTurn.turnId)) return
-    if (output.hasCompletionDividerForTurn.has(latestTurn.turnId)) return
-    if (output.hasTaggedUserForTurn.has(latestTurn.turnId)) return
-  }
-
-  let lastUntaggedPrompt = -1
-  let workingSlot: number | null = null
-  for (let index = 0; index < items.length; index += 1) {
-    const item = items[index]!
-    if (item.type === 'working') {
-      workingSlot = index - 1
-      continue
-    }
-    if (item.type === 'message' && item.message.role === 'user' && item.message.turnId === null) {
-      lastUntaggedPrompt = index
-    }
-  }
-  if (lastUntaggedPrompt === workingSlot) return
-  items.splice(lastUntaggedPrompt + 1, 0, turnStatusItem(latestTurn, latestTurn.completedAt))
-}
-
-function appendTurnRetry(items: ChatTimelineItem[], latestTurn: OrchestrationLatestTurn | null) {
-  if (!latestTurn?.completedAt || !turnStoppedShort(latestTurn)) return
-
-  items.push(
-    reuseTurnRetryItem(latestTurn, {
-      id: `turn-retry:${latestTurn.turnId}`,
-      timestamp: latestTurn.completedAt,
-      turnId: latestTurn.turnId,
-      type: 'turn-retry',
-    }),
-  )
-}
-
-function timelineArrayAnchor(
-  buckets: ChatSessionTimelineBuckets,
-  latestTurn: OrchestrationLatestTurn | null,
-  optimisticMessages: readonly OptimisticChatMessage[],
-): object | null {
-  const firstKey = buckets.segmentKeys[0]
-  if (firstKey) {
-    const seg = segmentForKey(buckets, firstKey)
-    const anchor = seg?.messages[0] ?? seg?.activities[0] ?? seg?.proposedPlans[0] ?? null
-    if (anchor) return anchor
-  }
-  return latestTurn ?? optimisticMessages[0] ?? null
-}
-
-function resolveTurnRecord(
-  turnId: TurnId | null,
-  latestTurn: OrchestrationLatestTurn | null,
-  buckets: ChatSessionTimelineBuckets,
-  turns: Readonly<Record<string, OrchestrationLatestTurn>>,
-): OrchestrationLatestTurn | null {
-  if (!turnId) return null
-  if (latestTurn?.turnId === turnId) return latestTurn
-  return turns[turnId] ?? buckets.turnBuckets[turnId]?.turn ?? null
-}
-
-function trailingLiveActivities(
-  item: ChatTimelineItem | undefined,
-  activeResponseTurnIds: ReadonlySet<TurnId>,
-) {
-  if (item?.type !== 'activity-group') return []
-
-  const boundaryIndex = item.activities.findLastIndex(
-    (entry) =>
-      entry.turnId === null ||
-      !activeResponseTurnIds.has(entry.turnId) ||
-      (isWorkLogFailure(entry) && !isWorkLogToolEntry(entry)),
-  )
-  return item.activities.slice(boundaryIndex + 1)
-}
-
-function turnStatusItem(turn: OrchestrationLatestTurn, completedAt: string): ChatTimelineItem {
-  const elapsed = formatChatElapsed(turn.startedAt ?? turn.requestedAt, completedAt)
-  const label =
-    stoppedTurnLabel(turn, elapsed) ?? (elapsed ? `Worked for ${elapsed}` : 'Response completed')
-
-  return reuseTurnStatusItem(turn, {
-    id: `turn-status:${turn.turnId}`,
-    timestamp: completedAt,
-    type: 'turn-status',
-    label,
-  })
-}
-
-function foldableTurnEntries(group: TurnFoldGroup) {
-  const terminalIndex = group.entries.findIndex((entry) => entry.id === group.terminalMessageId)
-  const foldable = group.entries.filter((entry, index) => {
-    if (
-      entry.type === 'activity' &&
-      isWorkLogFailure(entry.activity) &&
-      (!isWorkLogToolEntry(entry.activity) || index > terminalIndex)
-    ) {
-      return false
-    }
-    if (index === terminalIndex) return false
-    if (isCompactionEntry(entry)) return true
-    if (terminalIndex < 0 || index < terminalIndex) return true
-    return entry.type === 'activity' && group.entries.length === terminalIndex + 2
-  })
-  return foldable.some((entry) => !isCompactionEntry(entry)) ? foldable : []
-}
-
-function isCompactionEntry(entry: ChronologicalTimelineItem) {
-  return entry.type === 'activity' && entry.activity.sourceKind === 'context-compaction'
+  for (const item of segmentItems) assembled.push(item)
 }
 
 export function timelineRowSpacing(item: ChatTimelineItem) {
@@ -1101,313 +1274,6 @@ export function chatTimelineItemEstimate(item: ChatTimelineItem | undefined) {
   )
 
   return dividerHeight + messageHeight + changedFilesHeight
-}
-
-function messageTimelineItem(
-  message: OrchestrationMessage | OptimisticChatMessage,
-  sourceOrder: number,
-  metadata = fallbackChatMessageTimelineMetadata(message),
-  turnDiffSummary: ChatTurnDiffSummary | null = null,
-  revertTurnCount: number | null = null,
-): ChronologicalTimelineItem {
-  return {
-    assistantStreaming: metadata.assistantStreaming,
-    assistantTurnInProgress: metadata.assistantTurnInProgress,
-    completionSummary: metadata.completionSummary,
-    durationEnd: metadata.durationEnd,
-    durationStart: metadata.durationStart,
-    id: `message:${message.id}`,
-    incomplete: metadata.incomplete,
-    message,
-    revertTurnCount,
-    showAssistantCopyButton: metadata.showAssistantCopyButton,
-    showCompletionDivider: metadata.showCompletionDivider,
-    sourceOrder,
-    timestamp: message.createdAt,
-    turnDiffSummary,
-    type: 'message',
-  }
-}
-
-function activityTimelineItem(
-  activity: ChatWorkLogEntry,
-  sourceOrder: number,
-  anchor: object | null,
-): ChronologicalTimelineItem {
-  return {
-    anchor,
-    activity,
-    id: `activity:${activity.id}`,
-    sourceOrder,
-    timestamp: activity.createdAt,
-    type: 'activity',
-  }
-}
-
-function workingTimelineItem(
-  latestTurn: OrchestrationLatestTurn,
-  startedAt: string,
-): ChatTimelineItem {
-  return reuseWorkingItem({
-    id: `working:${latestTurn.turnId}`,
-    latestTurn,
-    startedAt,
-    timestamp: latestTurn.startedAt ?? latestTurn.requestedAt,
-    type: 'working',
-  })
-}
-
-function modelSwitchTimelineItem(
-  modelSwitch: ModelSwitch,
-  anchor: object | null,
-): ChronologicalTimelineItem {
-  return {
-    anchor,
-    id: `model-switch:${modelSwitch.anchorId}`,
-    kind: modelSwitch.kind,
-    selection: modelSwitch.selection,
-    sourceOrder: -1,
-    timestamp: modelSwitch.timestamp,
-    type: 'model-switch',
-  }
-}
-
-function proposedPlanTimelineItem(
-  plan: OrchestrationProposedPlan,
-  sourceOrder: number,
-): ChronologicalTimelineItem {
-  return {
-    id: `proposed-plan:${plan.id}`,
-    plan,
-    sourceOrder,
-    timestamp: plan.createdAt,
-    type: 'proposed-plan',
-  }
-}
-
-function compareTimelineEntries(left: ChronologicalTimelineItem, right: ChronologicalTimelineItem) {
-  return left.timestamp.localeCompare(right.timestamp) || left.sourceOrder - right.sourceOrder
-}
-
-function arrangeTimelineItems(
-  entries: readonly ChronologicalTimelineItem[],
-  folds: ReadonlyMap<string, TurnFold>,
-): ChatTimelineItem[] {
-  const hiddenEntryIds = foldedEntryIds(folds)
-  const foldedTurnIds = new Set(Array.from(folds.values(), (fold) => fold.turnId))
-  const arranged: ChatTimelineItem[] = []
-  let pendingActivities: ChatWorkLogEntry[] = []
-  let pendingActivityAnchor: object | null = null
-
-  const flushActivities = () => {
-    appendActivityGroup(arranged, pendingActivities, pendingActivityAnchor)
-    pendingActivities = []
-    pendingActivityAnchor = null
-  }
-
-  for (const entry of entries) {
-    const fold = folds.get(entry.id)
-    if (fold) {
-      flushActivities()
-      arranged.push(turnFoldTimelineItem(fold))
-    }
-    if (hiddenEntryIds.has(entry.id)) continue
-    if (entry.type === 'activity') {
-      if (pendingActivities.length === 0) pendingActivityAnchor = entry.anchor
-      pendingActivities.push(entry.activity)
-      continue
-    }
-
-    flushActivities()
-    arranged.push(timelineItemFromEntry(entry, foldedTurnIds))
-  }
-
-  flushActivities()
-  return arranged
-}
-
-function foldedEntryIds(folds: ReadonlyMap<string, TurnFold>) {
-  const ids = new Set<string>()
-  for (const fold of folds.values()) {
-    for (const entry of fold.entries) ids.add(entry.id)
-  }
-  return ids
-}
-
-function turnFoldTimelineItem(fold: TurnFold): ChatTimelineItem {
-  const anchor = fold.entries[0]
-  return reuseTurnFoldItem(fold.anchor, {
-    hiddenCount: fold.entries.length,
-    id: `turn-fold:${fold.turnId}`,
-    items: arrangeTimelineItems(fold.entries, NO_FOLDS),
-    label: fold.label,
-    timestamp: anchor?.timestamp ?? '',
-    turnId: fold.turnId,
-    type: 'turn-fold',
-  })
-}
-
-function timelineItemFromEntry(
-  item: Exclude<ChronologicalTimelineItem, { type: 'activity' }>,
-  foldedTurnIds: ReadonlySet<TurnId>,
-): ChatTimelineItem {
-  if (item.type === 'agent-group') {
-    return reuseAgentGroupItem(item.anchor, {
-      group: item.group,
-      id: item.id,
-      timestamp: item.timestamp,
-      type: item.type,
-    })
-  }
-  if (item.type === 'model-switch') {
-    return reuseModelSwitchItem(item.anchor, {
-      id: item.id,
-      kind: item.kind,
-      selection: item.selection,
-      timestamp: item.timestamp,
-      type: item.type,
-    })
-  }
-  if (item.type === 'message') {
-    const turnId = entryTurnId(item)
-    return reuseMessageItem({
-      assistantStreaming: item.assistantStreaming,
-      assistantTurnInProgress: item.assistantTurnInProgress,
-      completionSummary: item.completionSummary,
-      durationEnd: item.durationEnd,
-      durationStart: item.durationStart,
-      id: item.id,
-      incomplete: item.incomplete,
-      message: item.message,
-      revertTurnCount: item.revertTurnCount,
-      showAssistantCopyButton: item.showAssistantCopyButton,
-      showCompletionDivider:
-        item.showCompletionDivider && !(turnId !== null && foldedTurnIds.has(turnId)),
-      timestamp: item.timestamp,
-      turnDiffSummary: item.turnDiffSummary,
-      type: item.type,
-    })
-  }
-
-  return reuseProposedPlanItem({
-    id: item.id,
-    plan: item.plan,
-    timestamp: item.timestamp,
-    type: item.type,
-  })
-}
-
-function turnFoldGroups(
-  entries: readonly ChronologicalTimelineItem[],
-  incomingUserBoundary: string | null,
-) {
-  const groups = new Map<TurnId, TurnFoldGroup>()
-  let pendingUserBoundary = incomingUserBoundary
-
-  for (const entry of entries) {
-    if (isUserMessageEntry(entry)) {
-      pendingUserBoundary = entry.timestamp
-      continue
-    }
-
-    const turnId = entryTurnId(entry)
-    if (!turnId) continue
-
-    const group = groups.get(turnId)
-    if (!group) {
-      groups.set(turnId, newTurnFoldGroup(entry, pendingUserBoundary))
-      pendingUserBoundary = null
-      continue
-    }
-
-    appendTurnFoldEntry(group, entry)
-  }
-
-  return groups
-}
-
-function newTurnFoldGroup(
-  entry: ChronologicalTimelineItem,
-  startBoundary: string | null,
-): TurnFoldGroup {
-  const group: TurnFoldGroup = {
-    entries: [],
-    hasStreamingMessage: false,
-    startBoundary,
-    terminalMessageId: null,
-  }
-  appendTurnFoldEntry(group, entry)
-  return group
-}
-
-function appendTurnFoldEntry(group: TurnFoldGroup, entry: ChronologicalTimelineItem) {
-  group.entries.push(entry)
-  if (entry.type !== 'message') return
-  if (entry.showAssistantCopyButton) group.terminalMessageId = entry.id
-  if (entry.assistantStreaming || entry.assistantTurnInProgress) group.hasStreamingMessage = true
-}
-
-function isUserMessageEntry(entry: ChronologicalTimelineItem) {
-  return entry.type === 'message' && entry.message.role === 'user'
-}
-
-function entryTurnId(entry: ChronologicalTimelineItem): TurnId | null {
-  if (entry.type === 'activity') return entry.activity.turnId
-  if (entry.type !== 'message') return null
-  if (entry.message.role !== 'assistant') return null
-  return entry.message.turnId
-}
-
-function turnFoldLabel(
-  group: TurnFoldGroup,
-  latestTurn: OrchestrationLatestTurn | null,
-  turnId: TurnId,
-) {
-  const elapsed = turnFoldElapsed(group, latestTurn, turnId)
-  const stopped = latestTurn?.turnId === turnId ? stoppedTurnLabel(latestTurn, elapsed) : null
-  if (stopped) return stopped
-  return elapsed ? `Worked for ${elapsed}` : 'Worked'
-}
-
-function turnFoldElapsed(
-  group: TurnFoldGroup,
-  latestTurn: OrchestrationLatestTurn | null,
-  turnId: TurnId,
-) {
-  if (latestTurn?.turnId === turnId && latestTurn.startedAt && latestTurn.completedAt) {
-    return formatChatElapsed(latestTurn.startedAt, latestTurn.completedAt)
-  }
-  const first = group.entries[0]
-  if (!first) return null
-  return formatChatElapsed(group.startBoundary ?? first.timestamp, turnFoldEnd(group))
-}
-
-function turnFoldEnd(group: TurnFoldGroup) {
-  let end = ''
-  for (const entry of group.entries) {
-    const entryEnd = entry.type === 'message' ? entry.message.updatedAt : entry.timestamp
-    if (entryEnd.localeCompare(end) <= 0) continue
-    end = entryEnd
-  }
-  return end
-}
-
-function appendActivityGroup(
-  items: ChatTimelineItem[],
-  activities: readonly ChatWorkLogEntry[],
-  anchor: object | null,
-) {
-  const firstActivity = activities[0]
-  if (!firstActivity) return
-
-  items.push(
-    reuseActivityGroupItem(anchor, {
-      activities,
-      id: `activity-group:${firstActivity.id}`,
-      timestamp: firstActivity.createdAt,
-      type: 'activity-group',
-    }),
-  )
 }
 
 /**
