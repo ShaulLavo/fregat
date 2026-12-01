@@ -108,25 +108,42 @@ test('notifies once for equal and stale event deliveries rejected by snapshot ad
   const previous = toast.getHistory().length
   const notices = () => toast.getHistory().slice(previous)
   try {
-    const equal = await settingsOwnerFor(owner).admitEvent({ changedSettingIds: [], snapshot })
-    expect(equal.admitted).toBe(false)
-    expect(owner.getQueryData(settingsDocumentKey(owner))).toBe(clean)
-    expect(notices()).toHaveLength(1)
-    await settingsOwnerFor(owner).admitEvent({ changedSettingIds: [], snapshot })
+    const abort = new AbortController()
+    await settingsOwnerFor(owner).superviseStream(abort.signal, {
+      connect: async () =>
+        (async function* () {
+          yield { event: 'settings', data: { changedSettingIds: [], snapshot } }
+          yield { event: 'settings', data: { changedSettingIds: [], snapshot } }
+          abort.abort()
+        })(),
+    })
+    expect(owner.getQueryData(settingsDocumentKey(owner))).toEqual(clean)
     expect(notices()).toHaveLength(1)
 
-    owner.setQueryData(settingsDocumentKey(owner), {
-      ...clean,
-      serverVersion: { ...clean.serverVersion, sequence: clean.serverVersion.sequence + 2 },
+    const staleAbort = new AbortController()
+    await settingsOwnerFor(owner).superviseStream(staleAbort.signal, {
+      connect: async () =>
+        (async function* () {
+          owner.setQueryData(settingsDocumentKey(owner), {
+            ...clean,
+            serverVersion: { ...clean.serverVersion, sequence: clean.serverVersion.sequence + 2 },
+          })
+          yield {
+            event: 'settings',
+            data: {
+              changedSettingIds: [],
+              snapshot: {
+                ...snapshot,
+                serverVersion: {
+                  ...snapshot.serverVersion,
+                  sequence: snapshot.serverVersion.sequence + 1,
+                },
+              },
+            },
+          }
+          staleAbort.abort()
+        })(),
     })
-    const stale = await settingsOwnerFor(owner).admitEvent({
-      changedSettingIds: [],
-      snapshot: {
-        ...snapshot,
-        serverVersion: { ...snapshot.serverVersion, sequence: snapshot.serverVersion.sequence + 1 },
-      },
-    })
-    expect(stale.admitted).toBe(false)
     expect(notices()).toHaveLength(2)
     expect(notices()[1]).toMatchObject({ type: 'info', title: snapshot.diagnostics[0]!.detail })
   } finally {

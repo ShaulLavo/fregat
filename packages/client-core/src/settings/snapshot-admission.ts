@@ -7,7 +7,7 @@ import {
   type SettingsRawWriteResult,
   type SettingsSnapshot,
 } from '@workspace/contracts'
-import type { QueryClient } from '@tanstack/query-core'
+import { replaceEqualDeep, type QueryClient } from '@tanstack/query-core'
 
 import { settingsInvariantError as createClientInvariantError } from './structured-errors'
 import {
@@ -176,6 +176,31 @@ export function createSettingsSnapshotAdmission(host: SettingsAdmissionHost) {
     })
   }
 
+  /** Enforces monotonic epoch and sequence ordering at TanStack Query's cache-write boundary. */
+  function selectCommittedSnapshot(
+    previous: SettingsSnapshot | undefined,
+    incoming: SettingsSnapshot,
+  ): SettingsSnapshot {
+    const baseline = previous ?? state.lastConfirmed
+    if (state.disposed) return baseline ?? incoming
+    if (!baseline) {
+      state.activeEpoch = incoming.serverVersion.epoch
+      state.lastConfirmed = incoming
+      return incoming
+    }
+    if (state.retiredEpochs.has(incoming.serverVersion.epoch)) return baseline
+    if (baseline.serverVersion.epoch === incoming.serverVersion.epoch) {
+      if (incoming.serverVersion.sequence < baseline.serverVersion.sequence) return baseline
+      const next = replaceEqualDeep(baseline, incoming)
+      state.lastConfirmed = next
+      return next
+    }
+    const next = replaceEqualDeep(baseline, incoming)
+    state.activeEpoch = next.serverVersion.epoch
+    state.lastConfirmed = next
+    return next
+  }
+
   /** Refetches confirmed bytes after a stream break or raw compare-and-swap conflict. */
   async function refreshConfirmed(signal?: AbortSignal, options?: SettingsReadOptions) {
     const refreshed = await refreshConfirmedWithEvidence(signal, options)
@@ -190,19 +215,36 @@ export function createSettingsSnapshotAdmission(host: SettingsAdmissionHost) {
     const token = beginRead()
     const snapshot = await host.fetch(signal, options)
     signal?.throwIfAborted()
-    if (state.disposed)
+    if (state.disposed) {
       return { providerChangeGeneration: null, snapshot: currentConfirmed() ?? snapshot }
+    }
 
-    const previous = currentConfirmed()
-    const accepted = observeInitial(snapshot, token)
+    let previous = currentConfirmed()
+    let committed = previous ?? snapshot
     host.batch(() => {
-      queryClient.setQueryData(documentKey, accepted)
+      queryClient.setQueryData<SettingsSnapshot>(documentKey, (cached) => {
+        const live = cached ?? state.lastConfirmed
+        if (state.disposed) {
+          committed = live ?? snapshot
+          return cached
+        }
+        previous = live
+        if (token.generation < state.latestCompletedReadGeneration) {
+          committed = live ?? snapshot
+          return live
+        }
+        state.latestCompletedReadGeneration = token.generation
+        committed = selectAcceptedInitial(snapshot, live)
+        state.lastConfirmed = committed
+        return committed
+      })
     })
+    if (!state.disposed) scheduleDeferredAdmissions()
 
     return {
       providerChangeGeneration:
-        previous && providersChanged(previous, accepted) ? token.generation : null,
-      snapshot: accepted,
+        previous && providersChanged(previous, committed) ? token.generation : null,
+      snapshot: committed,
     }
   }
 
@@ -234,15 +276,14 @@ export function createSettingsSnapshotAdmission(host: SettingsAdmissionHost) {
       return retiredAdmission()
     }
 
-    let current = currentConfirmed()
+    const current = currentConfirmed()
     if (!current || current.serverVersion.epoch !== update.snapshot.serverVersion.epoch) {
       const ensured = await recoverMismatchedEpoch(update, deferred, recoveredProviderChange)
       if (ensured.kind === 'settled') return ensured.result
-      current = ensured.current
       recoveredProviderChange = ensured.recoveredProviderChange
     }
 
-    return applySameEpochUpdate(current, update, recoveredProviderChange)
+    return applySameEpochUpdate(update, recoveredProviderChange)
   }
 
   function hasActiveRecovery() {
@@ -275,7 +316,6 @@ export function createSettingsSnapshotAdmission(host: SettingsAdmissionHost) {
     | { readonly kind: 'settled'; readonly result: SettingsAdmissionResult }
     | {
         readonly kind: 'continue'
-        readonly current: SettingsSnapshot
         readonly recoveredProviderChange: boolean
       }
   > {
@@ -297,26 +337,47 @@ export function createSettingsSnapshotAdmission(host: SettingsAdmissionHost) {
         result: confirmedEvidenceAdmission(recovery.snapshot, update, providerChange),
       }
     }
-    return { kind: 'continue', current: recovery.snapshot, recoveredProviderChange: providerChange }
+    return { kind: 'continue', recoveredProviderChange: providerChange }
   }
 
   function applySameEpochUpdate(
-    current: SettingsSnapshot,
     update: SettingsUpdate,
     recoveredProviderChange: boolean,
   ): SettingsAdmissionResult {
     if (state.disposed) return inactiveAdmission()
-    state.activeEpoch = current.serverVersion.epoch
-    const admitted = shouldAdmit(current, update.snapshot)
+    if (state.retiredEpochs.has(update.snapshot.serverVersion.epoch)) {
+      invalidateProviderQueries(recoveredProviderChange)
+      return retiredAdmission()
+    }
+
+    let admitted = false
     let acknowledgedIntent: ActiveSettingsIntent | null = null
     let newlyAcknowledgedIntent: ActiveSettingsIntent | null = null
+    let committed: SettingsSnapshot | undefined = currentConfirmed()
 
     host.batch(() => {
-      if (admitted) {
-        state.lastConfirmed = update.snapshot
-        queryClient.setQueryData(documentKey, update.snapshot)
-      }
-      if (update.originMutationId) {
+      queryClient.setQueryData<SettingsSnapshot>(documentKey, (cached) => {
+        const live = cached ?? state.lastConfirmed
+        if (state.disposed) {
+          committed = live
+          return cached
+        }
+        if (shouldAdmit(live, update.snapshot)) {
+          admitted = true
+          committed = update.snapshot
+          state.activeEpoch = update.snapshot.serverVersion.epoch
+          state.lastConfirmed = update.snapshot
+          return update.snapshot
+        }
+        committed = live
+        if (live) state.activeEpoch = live.serverVersion.epoch
+        return cached
+      })
+      if (
+        !state.disposed &&
+        update.originMutationId &&
+        committed?.serverVersion.epoch === update.snapshot.serverVersion.epoch
+      ) {
         const acknowledgement = acknowledgeIntent(update.originMutationId)
         acknowledgedIntent = acknowledgement.intent
         newlyAcknowledgedIntent = acknowledgement.newlyAcknowledged
@@ -332,7 +393,7 @@ export function createSettingsSnapshotAdmission(host: SettingsAdmissionHost) {
       acknowledgedIntent,
       admitted,
       recoveryPending: false,
-      snapshot: currentConfirmed(),
+      snapshot: committed ?? currentConfirmed(),
     }
   }
 
@@ -516,6 +577,7 @@ export function createSettingsSnapshotAdmission(host: SettingsAdmissionHost) {
   return {
     beginRead,
     observeInitial,
+    selectCommittedSnapshot,
     admitMutationResult,
     admitEvent,
     admitRawResult,

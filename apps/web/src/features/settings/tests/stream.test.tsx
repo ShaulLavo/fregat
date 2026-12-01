@@ -10,10 +10,7 @@ import * as v from 'valibot'
 import { expect, test } from '../../../../test/fixtures'
 import { providerQueryKeys } from '@/lib/requests/query-keys'
 import { useSettingsProjection } from '@/lib/settings-owner/hooks/use-settings-projection'
-import {
-  superviseSettingsStream,
-  useSettingsStream,
-} from '@/features/settings/hooks/use-settings-stream'
+import { useSettingsStream } from '@/features/settings/hooks/use-settings-stream'
 import {
   resetSettingsIntentStore,
   submitSettingsIntent,
@@ -79,7 +76,7 @@ test('first connection refetch closes the gap after the initial document GET', a
     getClient(),
   )
   const abort = new AbortController()
-  const supervisor = superviseSettingsStream(queryClient, abort.signal)
+  const supervisor = settingsOwnerFor(queryClient).superviseStream(abort.signal)
 
   await controller.waitForSettingsStreamRequest(1)
   await waitFor(() => expect(controller.settingsReadCount).toBeGreaterThanOrEqual(2))
@@ -119,7 +116,7 @@ test('a failed confirming refetch aborts the attempt and retries recovery', asyn
   })
   const abort = new AbortController()
   let backoffCount = 0
-  const supervisor = superviseSettingsStream(queryClient, abort.signal, {
+  const supervisor = settingsOwnerFor(queryClient).superviseStream(abort.signal, {
     wait: async () => {
       backoffCount += 1
       return true
@@ -209,7 +206,7 @@ test('recovers a write made during reconnect backoff after opening the replaceme
   const abort = new AbortController()
   const backoffStarted = deferred<void>()
   const resumeBackoff = deferred<void>()
-  const supervisor = superviseSettingsStream(queryClient, abort.signal, {
+  const supervisor = settingsOwnerFor(queryClient).superviseStream(abort.signal, {
     wait: async (_delayMs, signal) => {
       backoffStarted.resolve()
       await resumeBackoff.promise
@@ -258,7 +255,7 @@ test('aborting reconnect backoff prevents another real SSE attempt', async ({
   const queryClient = createTestQueryClient()
   const abort = new AbortController()
   const backoffStarted = deferred<void>()
-  const supervisor = superviseSettingsStream(queryClient, abort.signal, {
+  const supervisor = settingsOwnerFor(queryClient).superviseStream(abort.signal, {
     wait: (_delayMs, signal) => {
       backoffStarted.resolve()
       if (signal.aborted) return Promise.resolve(false)
@@ -394,8 +391,7 @@ test('a snapshot from a newer server stops the stream at once and says to reload
   controller.answerSettingsReadsAsNewerServer()
   const stops: SettingsStreamStop[] = []
   let backoffCount = 0
-  await superviseSettingsStream(
-    queryClient,
+  await settingsOwnerFor(queryClient).superviseStream(
     new AbortController().signal,
     {
       wait: async () => {
@@ -444,7 +440,7 @@ test('a failing server logs one warn, then one info with the count when it recov
   controller.failSettingsReads({ code: 'settings.READ_FAILED', message: 'Down', status: 503 })
   const abort = new AbortController()
   let backoffCount = 0
-  const supervisor = superviseSettingsStream(queryClient, abort.signal, {
+  const supervisor = settingsOwnerFor(queryClient).superviseStream(abort.signal, {
     wait: async () => {
       backoffCount += 1
       if (backoffCount === 4) controller.failSettingsReads(null)
@@ -487,8 +483,7 @@ test('a server that never answers stops the stream after the retry budget', asyn
   )
   controller.failSettingsReads({ code: 'settings.READ_FAILED', message: 'Down', status: 503 })
   const stops: SettingsStreamStop[] = []
-  await superviseSettingsStream(
-    queryClient,
+  await settingsOwnerFor(queryClient).superviseStream(
     new AbortController().signal,
     { wait: async () => true },
     (stop) => stops.push(stop),
@@ -498,6 +493,42 @@ test('a server that never answers stops the stream after the retry budget', asyn
     expect.objectContaining({ failureCount: SETTINGS_STREAM_MAX_FAILURES, reason: 'unreachable' }),
   ])
   expect(warn.events('settings.stream').map((event) => event.outcome)).toEqual(['error', 'gave-up'])
+  disposeSettingsOwner(queryClient)
+  queryClient.clear()
+})
+
+test('refresh after stream give-up stays read-only and never leaks an unowned stream past cleanup', async ({
+  controlledClient,
+}) => {
+  const { controller } = controlledClient
+  const queryClient = createTestQueryClient()
+  const owner = settingsOwnerFor(queryClient)
+  controller.answerSettingsReadsAsNewerServer(true)
+
+  const view = renderHook(() => useSettingsStream(), { wrapper: wrapper(queryClient) })
+  await waitFor(() => expect(owner.getSnapshot().streamStop?.reason).toBe('unreadable'))
+  const streamRequestsAfterGiveUp = controller.settingsStreamRequestCount
+
+  // A read-only refresh (such as after a raw conflict) updates confirmed state without restarting streaming.
+  controller.answerSettingsReadsAsNewerServer(false)
+  await owner.refresh()
+  expect(controller.settingsStreamRequestCount).toBe(streamRequestsAfterGiveUp)
+  expect(owner.getSnapshot().streamStop?.reason).toBe('unreadable')
+
+  view.unmount()
+
+  // Unmounting leaves zero background stream running for later server writes.
+  await saveSettings(
+    {
+      mutationId: 'after-readonly-refresh-unmount',
+      operations: [{ key: 'editor.fontSize', kind: 'set', value: 31 }],
+      target: 'user',
+    },
+    getClient(),
+  )
+  await new Promise<void>((resolve) => globalThis.setTimeout(resolve, 40))
+  expect(controller.settingsStreamRequestCount).toBe(streamRequestsAfterGiveUp)
+  expect(owner.readSettingsMirror()['editor.fontSize']).not.toBe(31)
   disposeSettingsOwner(queryClient)
   queryClient.clear()
 })

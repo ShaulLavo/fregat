@@ -361,7 +361,7 @@ test('saving a theme part at the theme value removes its override for that half'
   }
 })
 
-test('refresh after stopped supervision restarts the stream and receives later writes', async ({
+test('refresh after stopped supervision stays read-only until start resumes the stream', async ({
   server,
   client,
 }) => {
@@ -372,6 +372,8 @@ test('refresh after stopped supervision restarts the stream and receives later w
     await expect.poll(() => owner.getSnapshot().streamStop?.reason).toBe('unreadable')
     transport.recover()
     await owner.refresh()
+    expect(owner.getSnapshot().streamStop?.reason).toBe('unreadable')
+    owner.start()
     expect(owner.getSnapshot().streamStop).toBeNull()
     await writeSettings({
       client,

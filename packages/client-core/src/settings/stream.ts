@@ -5,7 +5,11 @@ import * as v from 'valibot'
 import type { Client } from '../transport/client'
 import { parseSettingsStream } from './write'
 import type { SettingsSnapshotAdmission } from './snapshot-admission'
-import { SETTINGS_SNAPSHOT_UNREADABLE, settingsSnapshotUnreadableError } from './structured-errors'
+import {
+  SETTINGS_SNAPSHOT_UNREADABLE,
+  settingsInvariantError,
+  settingsSnapshotUnreadableError,
+} from './structured-errors'
 
 export type SettingsStreamDependencies = {
   readonly connect: (signal: AbortSignal) => Promise<unknown>
@@ -25,7 +29,7 @@ export type SettingsStreamStop = {
 }
 
 export type SettingsStreamHost = {
-  readonly client: Client
+  readonly client?: Client
   readonly admission: SettingsSnapshotAdmission
   readonly record: (
     event: Readonly<Record<string, unknown>> & { readonly level: SettingsStreamLogLevel },
@@ -44,7 +48,11 @@ export async function superviseSettingsStream(
   host: SettingsStreamHost,
   overrides: Partial<SettingsStreamDependencies> = {},
 ) {
-  const resolveClient = () => (host.getClient ? host.getClient() : host.client)
+  const resolveClient = () => {
+    if (host.getClient) return host.getClient()
+    if (host.client) return host.client
+    throw settingsInvariantError('Settings stream requires a client')
+  }
   const dependencies: SettingsStreamDependencies = {
     connect: (attemptSignal) => connectSettingsStream(attemptSignal, resolveClient()),
     wait: waitForReconnect,

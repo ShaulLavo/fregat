@@ -1,13 +1,7 @@
 import { useEffect } from 'react'
-import type { QueryClient } from '@tanstack/react-query'
-import type {
-  SettingsStreamDependencies,
-  SettingsStreamStop,
-} from '@workspace/client-core/settings/stream'
 
 import { startPageSubscription } from '@/lib/state/page-subscription'
 import { useSharedSettingsOwner } from '@/lib/settings-owner/hooks/use-settings-owner'
-import { settingsOwnerFor } from '@/lib/settings-owner/state/owner-registry'
 import {
   dismissSettingsStreamStopped,
   notifySettingsStreamStopped,
@@ -34,13 +28,4 @@ export function useSettingsStream() {
       }
     })
   }, [settingsOwner])
-}
-
-export function superviseSettingsStream(
-  queryClient: QueryClient,
-  signal: AbortSignal,
-  overrides: Partial<SettingsStreamDependencies> = {},
-  stopped?: (stop: SettingsStreamStop) => void,
-) {
-  return settingsOwnerFor(queryClient).superviseStream(signal, overrides, stopped)
 }

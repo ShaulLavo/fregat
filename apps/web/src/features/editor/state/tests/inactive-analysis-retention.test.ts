@@ -1,6 +1,5 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { QueryClient } from '@tanstack/react-query'
 
 import { createInactiveAnalysisRetention } from '@/features/editor/state/inactive-analysis-retention'
 import { editorMutationKeys } from '@/features/editor/utils/mutation-keys'
@@ -15,6 +14,7 @@ import { preparationDocuments } from '../../../../../test/factories/file-prepara
 import { retentionProvider } from '../../../../../test/factories/retention-provider'
 import { settingsSnapshot } from '../../../../../test/factories/settings'
 import { expect, test } from '../../../../../test/fixtures'
+import { createTestQueryClient } from '../../../../../test/providers'
 
 test('global retention settles membership, live settings and actual core lease release through mutations', async ({
   server,
@@ -25,7 +25,7 @@ test('global retention settles membership, live settings and actual core lease r
   await writeFile(join(server.root, path), 'const retained = true\n')
   const file = await fetchFile(path, new AbortController().signal, client)
   const owners = [preparationDocuments(), preparationDocuments()]
-  const queries = new QueryClient()
+  const queries = createTestQueryClient()
   queries.setQueryData(settingsDocumentKey(queries), settingsSnapshot())
   const enumerate = function* () {
     for (const owner of owners) yield* owner.enumerateEditorAnalyses()
@@ -90,7 +90,7 @@ test('membership replacement detaches the former analysis before its terminal di
   const path = filesystemPath('replacement.ts')
   await writeFile(join(server.root, path), 'const first = true\n')
   const owner = preparationDocuments()
-  const queries = new QueryClient()
+  const queries = createTestQueryClient()
   const retention = createInactiveAnalysisRetention({
     enumerate: () => owner.enumerateEditorAnalyses(),
     queryClient: queries,
@@ -135,7 +135,7 @@ test('disposal detaches membership and core notifications and abandons queued re
   const path = filesystemPath('disposed.ts')
   await writeFile(join(server.root, path), 'const disposed = true\n')
   const owner = preparationDocuments()
-  const queries = new QueryClient()
+  const queries = createTestQueryClient()
   const document = owner.ensureLiveDocument(
     await fetchFile(path, new AbortController().signal, client),
   )

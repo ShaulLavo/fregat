@@ -4,12 +4,12 @@ import { getClient } from '@/lib/environments/client'
 import {
   disposeSettingsOwner,
   settingsDocumentKey,
+  settingsOwnerFor,
 } from '@/lib/settings-owner/state/owner-registry'
 import { setTimeout as delay } from 'node:timers/promises'
 import { expect, test } from '../../../../test/fixtures'
 import { createTestQueryClient } from '../../../../test/providers'
 import { recordClientLog } from '../../../../test/factories/client-log'
-import { superviseSettingsStream } from '@/features/settings/hooks/use-settings-stream'
 import {
   SETTINGS_STREAM_MAX_FAILURES,
   type SettingsStreamStop,
@@ -23,7 +23,7 @@ test('real server heartbeats keep settings open beyond the entire give-up window
   const abort = new AbortController()
   const stops: SettingsStreamStop[] = []
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-  const supervisor = superviseSettingsStream(queryClient, abort.signal, {}, (stop) =>
+  const supervisor = settingsOwnerFor(queryClient).superviseStream(abort.signal, {}, (stop) =>
     stops.push(stop),
   )
   try {
@@ -72,26 +72,27 @@ for (const mode of ['delayed failure', 'empty stream', 'failed read'] as const) 
     let attempts = 0
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     let settled = false
-    const supervisor = superviseSettingsStream(
-      queryClient,
-      abort.signal,
-      {
-        connect: async () => {
-          attempts += 1
-          if (mode === 'empty stream') return (async function* () {})()
-          if (mode === 'failed read')
-            return (async function* () {
-              yield Promise.reject({ code: 'TEST_STREAM_FAILURE', status: 503 })
-            })()
-          await new Promise((resolve) => setTimeout(resolve, 2_000))
-          throw { code: 'TEST_STREAM_FAILURE', status: 503 }
+    const supervisor = settingsOwnerFor(queryClient)
+      .superviseStream(
+        abort.signal,
+        {
+          connect: async () => {
+            attempts += 1
+            if (mode === 'empty stream') return (async function* () {})()
+            if (mode === 'failed read')
+              return (async function* () {
+                yield Promise.reject({ code: 'TEST_STREAM_FAILURE', status: 503 })
+              })()
+            await new Promise((resolve) => setTimeout(resolve, 2_000))
+            throw { code: 'TEST_STREAM_FAILURE', status: 503 }
+          },
+          wait: async () => attempts <= SETTINGS_STREAM_MAX_FAILURES,
         },
-        wait: async () => attempts <= SETTINGS_STREAM_MAX_FAILURES,
-      },
-      (stop) => stops.push(stop),
-    ).finally(() => {
-      settled = true
-    })
+        (stop) => stops.push(stop),
+      )
+      .finally(() => {
+        settled = true
+      })
     try {
       while (!settled) {
         await delay(5)

@@ -59,7 +59,21 @@ test('pending settings, acknowledgements and supersession belong to one query cl
     )
 
     const resultB = await saveSettings(entry.patch.request, secondClient)
-    await settingsOwnerFor(second).admitMutationResult(resultB)
+    const streamAbortB = new AbortController()
+    await settingsOwnerFor(second).superviseStream(streamAbortB.signal, {
+      connect: async () =>
+        (async function* () {
+          yield {
+            event: 'settings',
+            data: {
+              changedSettingIds: resultB.changedSettingIds,
+              originMutationId: resultB.mutationId,
+              snapshot: resultB.snapshot,
+            },
+          }
+          streamAbortB.abort()
+        })(),
+    })
     expect(settingsIntentStatus(entry.intentId)).toBe('pending')
 
     failSettingsIntent(entry.intentId, 'request failed on A')
@@ -136,18 +150,27 @@ test('disposing a web settings owner advances generation and parked owners keep 
   })
   expect(documentQuery?.getObserversCount()).toBe(0)
 
-  const staleEvent = firstOwner.admitEvent({
-    changedSettingIds: ['editor.fontSize'],
-    snapshot: {
-      ...confirmed,
-      serverVersion: {
-        epoch: confirmed.serverVersion.epoch,
-        sequence: confirmed.serverVersion.sequence + 10,
-      },
-      values: { ...confirmed.values, 'editor.fontSize': 27 },
-    },
+  const firstAbort = new AbortController()
+  await firstOwner.superviseStream(firstAbort.signal, {
+    connect: async () =>
+      (async function* () {
+        yield {
+          event: 'settings',
+          data: {
+            changedSettingIds: ['editor.fontSize'],
+            snapshot: {
+              ...confirmed,
+              serverVersion: {
+                epoch: confirmed.serverVersion.epoch,
+                sequence: confirmed.serverVersion.sequence + 10,
+              },
+              values: { ...confirmed.values, 'editor.fontSize': 27 },
+            },
+          },
+        }
+        firstAbort.abort()
+      })(),
   })
-  await staleEvent
   expect(firstOwner.readSettingsMirror()['editor.fontSize']).toBe(27)
 
   disposeSettingsOwner(queryClient)
@@ -155,18 +178,27 @@ test('disposing a web settings owner advances generation and parked owners keep 
   expect(replacement).not.toBe(firstOwner)
   expect(replacement.generation).toBeGreaterThan(firstOwner.generation)
 
-  const ignored = await firstOwner.admitEvent({
-    changedSettingIds: ['editor.fontSize'],
-    snapshot: {
-      ...confirmed,
-      serverVersion: {
-        epoch: confirmed.serverVersion.epoch,
-        sequence: confirmed.serverVersion.sequence + 20,
-      },
-      values: { ...confirmed.values, 'editor.fontSize': 31 },
-    },
+  const afterDisposeAbort = new AbortController()
+  await firstOwner.superviseStream(afterDisposeAbort.signal, {
+    connect: async () =>
+      (async function* () {
+        yield {
+          event: 'settings',
+          data: {
+            changedSettingIds: ['editor.fontSize'],
+            snapshot: {
+              ...confirmed,
+              serverVersion: {
+                epoch: confirmed.serverVersion.epoch,
+                sequence: confirmed.serverVersion.sequence + 20,
+              },
+              values: { ...confirmed.values, 'editor.fontSize': 31 },
+            },
+          },
+        }
+        afterDisposeAbort.abort()
+      })(),
   })
-  expect(ignored.admitted).toBe(false)
   expect(replacement.readSettingsMirror()['editor.fontSize']).toBe(27)
   disposeSettingsOwner(queryClient)
   queryClient.clear()

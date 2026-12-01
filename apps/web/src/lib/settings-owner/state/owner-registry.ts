@@ -34,9 +34,23 @@ import { dismissSaveError, notifySaveError } from '@/lib/settings-owner/utils/no
 import { importSourcesQueryKey } from '@/lib/settings-owner/utils/query-keys'
 
 const owners = new WeakMap<QueryClient, SettingsOwner>()
+const ownerListeners = new WeakMap<QueryClient, Set<() => void>>()
 
 export function settingsDocumentKey(queryClient: QueryClient) {
   return settingsKeys.document(originForQueryClient(queryClient))
+}
+
+export function subscribeSettingsOwner(queryClient: QueryClient, listener: () => void): () => void {
+  let listeners = ownerListeners.get(queryClient)
+  if (!listeners) {
+    listeners = new Set()
+    ownerListeners.set(queryClient, listeners)
+  }
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+    if (listeners.size === 0) ownerListeners.delete(queryClient)
+  }
 }
 
 export function settingsOwnerFor(queryClient: QueryClient): SettingsOwner {
@@ -44,12 +58,13 @@ export function settingsOwnerFor(queryClient: QueryClient): SettingsOwner {
   if (existing && !existing.isDisposed) return existing
 
   const environmentId = originForQueryClient(queryClient)
-  const owner = createSettingsOwner({
+  const owner: SettingsOwner = createSettingsOwner({
     queryClient,
     environmentId,
     getClient: () => clientForQueryClient(queryClient),
     batch: unstable_batchedUpdates,
     assertWritable: () => assertEnvironmentWritable(originForQueryClient(queryClient)),
+    isCurrentOwner: () => owners.get(queryClient) === owner,
     fetch: (signal, options) => fetchSettings(signal, clientForQueryClient(queryClient), options),
     writeSemantic: (request, signal) =>
       saveSettings(request, clientForQueryClient(queryClient), signal),
@@ -77,9 +92,13 @@ export function settingsOwnerFor(queryClient: QueryClient): SettingsOwner {
 
 export function disposeSettingsOwner(queryClient: QueryClient) {
   const existing = owners.get(queryClient)
-  if (!existing) return
-  owners.delete(queryClient)
-  existing.dispose()
+  if (existing) {
+    owners.delete(queryClient)
+    existing.dispose()
+  }
+  const listeners = ownerListeners.get(queryClient)
+  if (!listeners) return
+  for (const listener of Array.from(listeners)) listener()
 }
 
 function annotateSettingsTransportError(
@@ -140,11 +159,15 @@ function handleSettingsMutationError(owner: SettingsOwner, info: SettingsWriteEr
 
 function logSettingsMutationFailure({
   acknowledged,
+  cancelled,
   entry,
   error,
   startedAt,
 }: SettingsWriteErrorInfo) {
   const metadata = clientErrorMetadata(error)
+  let outcome = settingsMutationFailureOutcome(error)
+  if (acknowledged) outcome = 'acknowledged-after-newer-confirmed'
+  else if (cancelled) outcome = 'cancelled'
   const event = {
     action: 'settings.write',
     area: 'settings',
@@ -154,12 +177,14 @@ function logSettingsMutationFailure({
     errorStatus: errorNumberField(error, 'status') ?? errorNumberField(error, 'statusCode'),
     ...settingsMutationLogContext(entry),
     ...metadata?.context,
-    outcome: acknowledged
-      ? 'acknowledged-after-newer-confirmed'
-      : settingsMutationFailureOutcome(error),
+    outcome,
   }
   if (acknowledged) {
     log.info(event)
+    return
+  }
+  if (cancelled) {
+    log.debug(event)
     return
   }
 

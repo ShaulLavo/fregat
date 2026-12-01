@@ -237,3 +237,24 @@ test('two environments sharing one QueryClient isolate documents, recovery, and 
     sharedClient.getQueryData<SettingsSnapshot>(envB.documentKey)?.values['editor.fontSize'],
   ).toBe(24)
 })
+
+test('a recovered update never moves the confirmed cache backward when a newer update lands first', async () => {
+  const gate = deferredSnapshot()
+  const fetch = vi.fn<SettingsAdmissionHost['fetch']>().mockImplementationOnce(() => gate.promise)
+  const { client, documentKey, admission } = fixture(fetch)
+
+  const olderUpdate = admission.admitEvent(event(snapshot('second', 2)))
+  const newerUpdate = admission.admitEvent(event(snapshot('second', 3)))
+
+  // Recovery returns seq 1, and seq 3 advances the live cache before olderUpdate (seq 2) finishes applying.
+  gate.resolve(snapshot('second', 1))
+  client.setQueryData(documentKey, snapshot('second', 3))
+
+  const [olderResult, newerResult] = await Promise.all([olderUpdate, newerUpdate])
+  expect(olderResult.admitted).toBe(false)
+  expect(newerResult.admitted).toBe(false)
+  expect(client.getQueryData<SettingsSnapshot>(documentKey)?.serverVersion).toEqual({
+    epoch: 'second',
+    sequence: 3,
+  })
+})

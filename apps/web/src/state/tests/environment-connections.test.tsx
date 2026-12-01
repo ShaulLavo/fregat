@@ -7,7 +7,13 @@ import { writeBootMirror } from '@/lib/application/settings-boot-mirror'
 import { currentRailEnvironments } from '@/features/chat-mode/state/rail-environments'
 import { createEnvironmentConnections } from '@/state/environment-connections'
 import { readConnectedMachines } from '@/state/connected-machines'
-import { waitFor } from '@testing-library/react'
+import { renderHook, waitFor } from '@testing-library/react'
+import { QueryClientProvider } from '@tanstack/react-query'
+import type { ReactNode } from 'react'
+import { SettingsOwnerProvider } from '@/features/settings/providers/owner-provider'
+import { useSharedSettingsOwner } from '@/lib/settings-owner/hooks/use-settings-owner'
+import { settingsDocumentKey, settingsOwnerFor } from '@/lib/settings-owner/state/owner-registry'
+import { registerEnvironmentQueryClient } from '@/lib/environments/state/query-clients'
 import { expect, test } from '../../../test/fixtures'
 import {
   createFederationHarness,
@@ -295,5 +301,91 @@ test('cached primary reload stays connecting until fresh health replaces its clo
     health.resolve()
     unsubscribe()
     restored.stop()
+  }
+})
+
+test('trustMachine disposes the old settings owner, rebinds consumers, blocks delayed prior reads, and fences queued writes', async ({
+  server,
+}) => {
+  const h = await createFederationHarness(server)
+  await h.clientB.settings.write.post({
+    mutationId: 'old-machine-seed',
+    target: 'user',
+    operations: [{ kind: 'set', key: 'editor.fontSize', value: 27 }],
+  })
+
+  const queryClientB = queryClientFor(h.originB)
+  const delayedRead = Promise.withResolvers<void>()
+  const readReached = Promise.withResolvers<void>()
+  const delayedWrite = Promise.withResolvers<void>()
+  const writeReached = Promise.withResolvers<void>()
+  let writeCount = 0
+  let readGateArmed = true
+
+  const observedB = createObservedInProcessClient(h.serverB, async (request) => {
+    const pathname = new URL(request.url).pathname
+    if (pathname === '/settings' && request.method === 'GET' && readGateArmed) {
+      readGateArmed = false
+      readReached.resolve()
+      await delayedRead.promise
+      return
+    }
+    if (pathname === '/settings/write') {
+      writeCount += 1
+      if (writeCount === 1) {
+        writeReached.resolve()
+        await delayedWrite.promise
+      }
+    }
+  })
+  registerEnvironmentQueryClient(queryClientB, h.originB, observedB)
+
+  const wrapper = ({ children }: { readonly children: ReactNode }) => (
+    <QueryClientProvider client={queryClientB}>
+      <SettingsOwnerProvider queryClient={queryClientB}>{children}</SettingsOwnerProvider>
+    </QueryClientProvider>
+  )
+
+  const consumer = renderHook(() => useSharedSettingsOwner(), { wrapper })
+  const oldOwner = consumer.result.current
+  expect(oldOwner).toBe(settingsOwnerFor(queryClientB))
+
+  const pendingRefresh = oldOwner.refresh()
+  const firstWrite = oldOwner.submit('user', [{ kind: 'set', key: 'editor.fontSize', value: 28 }])
+  const queuedWrite = oldOwner.submit('user', [{ kind: 'set', key: 'editor.tabSize', value: 4 }])
+  expect(firstWrite.kind).toBe('submitted')
+  expect(queuedWrite.kind).toBe('submitted')
+
+  try {
+    await Promise.all([readReached.promise, writeReached.promise])
+
+    await h.connections.trustMachine('remote')
+
+    expect(oldOwner.isDisposed).toBe(true)
+    await waitFor(() => {
+      expect(consumer.result.current).not.toBe(oldOwner)
+      expect(consumer.result.current.generation).toBeGreaterThan(oldOwner.generation)
+    })
+
+    // Release delayed prior-machine responses after trustMachine cleared the cache.
+    delayedRead.resolve()
+    delayedWrite.resolve()
+    await Promise.allSettled([
+      pendingRefresh,
+      firstWrite.kind === 'submitted' ? firstWrite.settled : Promise.resolve(),
+      queuedWrite.kind === 'submitted' ? queuedWrite.settled : Promise.resolve(),
+    ])
+
+    // Old machine snapshot must never repopulate the cleared cache, and queued write #2 must never reach transport.
+    expect(queryClientB.getQueryData(settingsDocumentKey(queryClientB))).toBeUndefined()
+    expect(writeCount).toBe(1)
+    expect(oldOwner.submit('user', [{ kind: 'set', key: 'editor.fontSize', value: 30 }])).toEqual({
+      kind: 'noop',
+    })
+    expect(writeCount).toBe(1)
+  } finally {
+    delayedRead.resolve()
+    delayedWrite.resolve()
+    consumer.unmount()
   }
 })

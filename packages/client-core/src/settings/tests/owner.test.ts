@@ -144,23 +144,53 @@ test('isolates two environments sharing one QueryClient across snapshots, intent
   expect(ownerB.readSettingsMirror()['editor.fontSize']).toBe(25)
 })
 
-test('fences disposed owner generations so late reads and events cannot overwrite a newer owner', async () => {
+test('fences disposed owner generations so late reads, events, and queued writes cannot affect a newer owner', async () => {
   const queryClient = makeQueryClient()
   const slowRead = Promise.withResolvers<SettingsSnapshot>()
   const fetchOld = vi.fn(async () => slowRead.promise)
+  const writeGate = Promise.withResolvers<void>()
+  const writeStarted = Promise.withResolvers<void>()
+  const writeOld = vi.fn(async (request: SettingsMutationRequest) => {
+    writeStarted.resolve()
+    await writeGate.promise
+    return {
+      appliedVersion: { epoch: 'epoch-1', sequence: 2 },
+      changed: true,
+      changedSettingIds: ['editor.fontSize'] as const,
+      duplicate: false,
+      mutationId: request.mutationId,
+      snapshot: makeSnapshot('epoch-1', 2, 22),
+    }
+  })
 
   const oldOwner = createSettingsOwner({
     queryClient,
     environmentId: 'env-shared',
     initialSnapshot: makeSnapshot('epoch-1', 1, 14),
     fetch: fetchOld,
+    writeSemantic: writeOld,
   })
   const oldRefresh = oldOwner.refresh()
-  const oldEvent = oldOwner.admitEvent({
-    changedSettingIds: ['editor.fontSize'],
-    snapshot: makeSnapshot('epoch-stale', 99, 99),
+  const streamAbort = new AbortController()
+  const oldStream = oldOwner.superviseStream(streamAbort.signal, {
+    connect: async () =>
+      (async function* () {
+        await slowRead.promise
+        yield {
+          event: 'settings',
+          data: {
+            changedSettingIds: ['editor.fontSize'],
+            snapshot: makeSnapshot('epoch-stale', 99, 99),
+          },
+        }
+      })(),
   })
+  const firstWrite = oldOwner.submit('user', [{ kind: 'set', key: 'editor.fontSize', value: 22 }])
+  const queuedWrite = oldOwner.submit('user', [{ kind: 'set', key: 'editor.tabSize', value: 4 }])
+  expect(firstWrite.kind).toBe('submitted')
+  expect(queuedWrite.kind).toBe('submitted')
 
+  await writeStarted.promise
   oldOwner.dispose()
 
   const newOwner = trackOwner(
@@ -172,9 +202,14 @@ test('fences disposed owner generations so late reads and events cannot overwrit
   )
   expect(newOwner.generation).toBeGreaterThan(oldOwner.generation)
 
+  writeGate.resolve()
   slowRead.resolve(makeSnapshot('epoch-1', 50, 50))
-  await Promise.allSettled([oldRefresh, oldEvent])
+  await Promise.allSettled([oldRefresh, oldStream])
+  if (firstWrite.kind === 'submitted') expect(await firstWrite.settled).toBe('discarded')
+  if (queuedWrite.kind === 'submitted') expect(await queuedWrite.settled).toBe('discarded')
 
+  // Queued second write from the disposed owner never reaches the transport.
+  expect(writeOld).toHaveBeenCalledTimes(1)
   expect(queryClient.getQueryData<SettingsSnapshot>(settingsKeys.document('env-shared'))).toEqual(
     makeSnapshot('epoch-2', 5, 18),
   )
@@ -183,7 +218,8 @@ test('fences disposed owner generations so late reads and events cannot overwrit
 
 test('retries semantic write when admission recovers a newer epoch and enforces monotonic sequence admission', async () => {
   const queryClient = makeQueryClient()
-  const fetch = vi.fn(async () => makeSnapshot('epoch-2', 2, 14))
+  let currentRead = makeSnapshot('epoch-2', 2, 14)
+  const fetch = vi.fn(async () => currentRead)
   let calls = 0
   const writeSemantic = vi.fn(async (request: SettingsMutationRequest) => {
     calls += 1
@@ -223,16 +259,54 @@ test('retries semantic write when admission recovers a newer epoch and enforces 
   expect(writeSemantic).toHaveBeenCalledTimes(2)
   expect(owner.readSettingsMirror()['editor.fontSize']).toBe(20)
 
-  // Stale lower sequence in the same epoch is rejected monotonically.
-  const stale = await owner.admitEvent({
-    changedSettingIds: ['editor.fontSize'],
-    snapshot: makeSnapshot('epoch-2', 1, 12),
+  // Stale lower sequence delivered via stream in the same epoch is rejected monotonically.
+  const abort = new AbortController()
+  currentRead = makeSnapshot('epoch-2', 3, 20)
+  await owner.superviseStream(abort.signal, {
+    connect: async () =>
+      (async function* () {
+        yield {
+          event: 'settings',
+          data: {
+            changedSettingIds: ['editor.fontSize'],
+            snapshot: makeSnapshot('epoch-2', 1, 12),
+          },
+        }
+        abort.abort()
+      })(),
   })
-  expect(stale.admitted).toBe(false)
   expect(owner.readSettingsMirror()['editor.fontSize']).toBe(20)
 })
 
-test('writeProviderSecret admits redacted snapshot, invalidates providers, and never stores secret values in mutation cache', async () => {
+test('a GET passing admission before cache commit never overwrites a newer snapshot in the cache', async () => {
+  const queryClient = makeQueryClient()
+  const fetch = vi.fn(async () => {
+    // Advance cache to seq 3 before TanStack Query commits the seq 2 GET result.
+    queueMicrotask(() => {
+      queryClient.setQueryData(
+        settingsKeys.document('env-get-race'),
+        makeSnapshot('epoch-a', 3, 24),
+      )
+    })
+    return makeSnapshot('epoch-a', 2, 16)
+  })
+  const owner = trackOwner(
+    createSettingsOwner({
+      queryClient,
+      environmentId: 'env-get-race',
+      fetch,
+    }),
+  )
+
+  await queryClient.query(owner.documentQueryOptions())
+  expect(
+    queryClient.getQueryData<SettingsSnapshot>(settingsKeys.document('env-get-race'))
+      ?.serverVersion,
+  ).toEqual({ epoch: 'epoch-a', sequence: 3 })
+  expect(owner.readSettingsMirror()['editor.fontSize']).toBe(24)
+})
+
+test('writeProviderSecret admits redacted snapshot, invalidates providers, and drops plaintext payload once transport starts', async () => {
   const queryClient = makeQueryClient()
   const invalidateProviders = vi.fn()
   const secretValue = 'sk-owner-never-cache-me-98765'
@@ -269,17 +343,23 @@ test('writeProviderSecret admits redacted snapshot, invalidates providers, and n
   expect(invalidateProviders).toHaveBeenCalledTimes(1)
   expect(owner.getSnapshot().snapshot.serverVersion).toEqual({ epoch: 'epoch-a', sequence: 2 })
 
+  const mutations = queryClient.getMutationCache().getAll()
   const serializedMutations = JSON.stringify(
-    queryClient
-      .getMutationCache()
-      .getAll()
-      .map((mutation) => ({
-        mutationKey: mutation.options.mutationKey,
-        variables: mutation.state.variables,
-        data: mutation.state.data,
-      })),
+    mutations.map((mutation) => ({
+      mutationKey: mutation.options.mutationKey,
+      variables: mutation.state.variables,
+      data: mutation.state.data,
+    })),
   )
   expect(serializedMutations).not.toContain(secretValue)
+
+  // Re-invoking the settled cached mutationFn cannot recover the consumed secret payload.
+  const cachedFn = mutations[0]?.options.mutationFn
+  expect(cachedFn).toBeDefined()
+  await expect(cachedFn?.(mutations[0]?.state.variables as never, {} as never)).rejects.toThrow(
+    'Provider secret payload was already consumed',
+  )
+  expect(writeSecret).toHaveBeenCalledTimes(1)
 })
 
 test('writeRaw serializes raw writes under the environment scope and admits confirmed state', async () => {

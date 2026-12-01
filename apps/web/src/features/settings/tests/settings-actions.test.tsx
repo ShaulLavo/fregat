@@ -316,10 +316,20 @@ test('an admitted SSE acknowledgement survives a later HTTP failure without Retr
   const result = bypassResponse.data
   if (!result) return
 
-  await settingsOwnerFor(queryClient).admitEvent({
-    changedSettingIds: result.changedSettingIds,
-    originMutationId: submission.mutationId,
-    snapshot: result.snapshot,
+  const streamAbort = new AbortController()
+  await settingsOwnerFor(queryClient).superviseStream(streamAbort.signal, {
+    connect: async () =>
+      (async function* () {
+        yield {
+          event: 'settings',
+          data: {
+            changedSettingIds: result.changedSettingIds,
+            originMutationId: submission.mutationId,
+            snapshot: result.snapshot,
+          },
+        }
+        streamAbort.abort()
+      })(),
   })
   expect(useSettingsIntentStore.getState().active).toEqual([
     expect.objectContaining({
