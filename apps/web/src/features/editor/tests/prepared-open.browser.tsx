@@ -3,7 +3,7 @@ import { filesystemPath, fileDocumentKey, tabId } from '@/lib/documents/utils/id
 import { testTabContent } from '../../../../test/factories/document-targets'
 import type { TabContent } from '@/lib/documents/utils/types'
 import '@workspace/ui/globals.css'
-import { createEditorBufferSession } from '@singapore-editor/core/document'
+import { createEditorBufferSession } from '@singapore-editor/core'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useLayoutEffect } from 'react'
 import { flushSync } from 'react-dom'

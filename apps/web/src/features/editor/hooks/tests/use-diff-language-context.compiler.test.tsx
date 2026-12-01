@@ -1,6 +1,6 @@
 import { fileDocumentKey, filesystemPath } from '@/lib/documents/utils/identity'
 import { act, renderHook } from '@testing-library/react'
-import { createEditorBufferSession } from '@singapore-editor/core/document'
+import { createEditorBufferSession } from '@singapore-editor/core'
 import { createTextDiff } from '@singapore-editor/diff'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { createElement, type ReactNode } from 'react'

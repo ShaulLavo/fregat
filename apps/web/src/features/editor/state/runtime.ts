@@ -18,7 +18,7 @@ import {
 } from '@/features/git/state/store'
 import { workspaceLocationId } from '@/lib/files/workspace-location'
 import type { ScopedStorage } from '@/lib/environments/state/scoped-storage'
-import { LanguageServerDocumentSyncController } from '@singapore-editor/lsp-plugin/document-sync-controller'
+import { LanguageServerDocumentSyncController } from '@singapore-editor/lsp/editor'
 import type { QueryClient } from '@tanstack/react-query'
 
 import type { WorkspaceEditHost } from '@/lib/workspace-edits/providers/host-context'

@@ -1,4 +1,4 @@
-import type { EditorTheme } from '@singapore-editor/core/rendering'
+import type { EditorTheme } from '@singapore-editor/core'
 
 export function interfaceTheme(theme: EditorTheme): EditorTheme {
   return {

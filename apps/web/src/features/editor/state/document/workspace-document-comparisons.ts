@@ -49,7 +49,7 @@ import {
   type EditorTextBuffer,
   type DocumentSyncPoint,
   type DocumentTextSnapshot,
-} from '@singapore-editor/core/document'
+} from '@singapore-editor/core'
 
 import type { LiveEditorDocument } from '@/lib/editor-documents/types'
 

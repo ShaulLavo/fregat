@@ -2,7 +2,7 @@ import type {
   EditorPlugin,
   EditorPressParticipant,
   EditorViewContribution,
-} from '@singapore-editor/core/extensions'
+} from '@singapore-editor/dom'
 
 import {
   createDiffLanguagePlugin,

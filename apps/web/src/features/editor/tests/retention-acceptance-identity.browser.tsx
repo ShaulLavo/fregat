@@ -38,8 +38,8 @@ import {
   assertRetentionAcceptancePaint,
 } from '../../../../test/factories/retention-acceptance-paint'
 import { tokenPaintMismatch } from '../../../../../../scripts/agent/scenarios/editor-tab-hover-highlights-probe'
-import { createEditorTextBuffer } from '@singapore-editor/core/document'
-import { createEditorDocumentAnalysis } from '@singapore-editor/core/editor'
+import { createEditorTextBuffer } from '@singapore-editor/core'
+import { createEditorDocumentAnalysis } from '@singapore-editor/core/internals'
 import {
   createTreeSitterSyntaxProvider,
   createTreeSitterWorkerOwner,

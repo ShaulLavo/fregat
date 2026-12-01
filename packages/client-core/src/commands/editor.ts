@@ -1,5 +1,5 @@
-import type { EditorCommandId } from '@singapore-editor/core/editor'
-import { EDITOR_COMMANDS, editorCommandDeclaration } from '@singapore-editor/core/keymap'
+import type { EditorCommandId } from '@singapore-editor/core'
+import { EDITOR_COMMANDS, editorCommandDeclaration } from '@singapore-editor/core'
 import { defineEditorMetadata } from './metadata'
 
 // The Editor declares each command's name, what it is for and whether it changes the document;

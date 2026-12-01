@@ -1,4 +1,4 @@
-import { createEditorBufferSession, createEditorTextBuffer } from '@singapore-editor/core/document'
+import { createEditorBufferSession, createEditorTextBuffer } from '@singapore-editor/core'
 import { describe, expect, it } from 'vitest'
 
 import { adjacentHistoryState } from '@/features/editor/utils/document/history-navigation'

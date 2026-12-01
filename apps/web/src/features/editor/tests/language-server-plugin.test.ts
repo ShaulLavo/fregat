@@ -4,13 +4,12 @@ import {
   LspServerExitedError,
   type LspServerExitedParams as EditorServerExitedParams,
 } from '@singapore-editor/lsp'
-import { summarizeDiagnostics } from '@singapore-editor/lsp-plugin/diagnostics'
-import { LanguageServerDocumentSyncController } from '@singapore-editor/lsp-plugin/document-sync-controller'
-import type { LanguageServerSetPluginOptions } from '@singapore-editor/lsp-plugin/websocket'
+import { summarizeDiagnostics } from '@singapore-editor/lsp'
+import { LanguageServerDocumentSyncController } from '@singapore-editor/lsp/editor'
+import type { LanguageServerSetPluginOptions } from '@singapore-editor/lsp/editor'
 import { LSP_SERVER_EXITED, type LspServerExitedParams } from '@workspace/contracts'
 import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expectTypeOf, vi } from 'vitest'
-import { activeDocumentForSnapshot } from '@singapore-editor/lsp-plugin/document-sync'
 
 import { createEditorLanguageServerStatusSource } from '@/features/editor/state/language/language-server-status-source'
 import { log } from '@/lib/client-logging/client-logging'
@@ -28,7 +27,7 @@ const { createdServerSets } = vi.hoisted(() => ({
   createdServerSets: [] as Extract<LanguageServerSetPluginOptions, { readonly lanes: unknown }>[],
 }))
 
-vi.mock('@singapore-editor/lsp-plugin/websocket', () => ({
+vi.mock('@singapore-editor/lsp/websocket', () => ({
   createLanguageServerSetPlugin: (options: LanguageServerSetPluginOptions) => {
     if (options.document) throw new TypeError('Expected connection options')
     createdServerSets.push(options)
@@ -113,14 +112,17 @@ describe('createMatchedLanguageServerPlugin', () => {
       }).activate({} as never)
       const snapshot = languageServerSnapshot(document.key, languageId)
       const options = createdServerSets[0]?.documentSync ?? {}
-      const active = activeDocumentForSnapshot(snapshot, options)
+      const resolvedUri = options.uriForDocument?.(snapshot)
+      const resolvedLanguage =
+        resolvedUri && snapshot.languageId
+          ? (options.languageIdForDocument?.(snapshot.languageId, resolvedUri) ??
+            snapshot.languageId)
+          : null
 
-      expect(active?.uri).toBe(uri)
-      expect(active?.languageId).toBe(expectedLanguage)
+      expect(resolvedUri).toBe(uri)
+      expect(resolvedLanguage).toBe(expectedLanguage)
       expect(snapshot.documentId).toBe(document.key)
-      expect(
-        activeDocumentForSnapshot(languageServerSnapshot('outgoing-document'), options),
-      ).toBeNull()
+      expect(options.uriForDocument?.(languageServerSnapshot('outgoing-document'))).toBeNull()
     },
   )
 

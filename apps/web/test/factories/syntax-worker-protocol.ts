@@ -1,11 +1,10 @@
-import type { TextEdit } from '@singapore-editor/core/document'
+import type { TextEdit, VscodeTheme } from '@singapore-editor/core'
 import type {
   DocumentWorkerPoint,
   DocumentWorkerReadReference,
   DocumentWorkerSourceCommand,
   DocumentWorkerSourceResult,
-} from '@singapore-editor/core/internal/document-worker'
-import type { VscodeThemeRegistration } from '@singapore-editor/core/rendering'
+} from '@singapore-editor/core/internals'
 import type { TreeSitterWorkerOwner } from '@singapore-editor/tree-sitter'
 
 // The owners expose these payload-bearing methods through symbol keys in their public declarations.
@@ -29,7 +28,7 @@ type HighlightOpenPayload = {
   readonly runtimeSessionId: string
   readonly languageId: string
   readonly themeRevision: string
-  readonly themeRegistration: VscodeThemeRegistration
+  readonly themeRegistration: VscodeTheme
   readonly maxLineLength: number
 }
 
@@ -41,7 +40,7 @@ type HighlightEditPayload = {
   readonly runtimeSessionId: string
   readonly languageId: string
   readonly themeRevision: string
-  readonly themeRegistration: VscodeThemeRegistration
+  readonly themeRegistration: VscodeTheme
   readonly edits: readonly TextEdit[]
 }
 
@@ -49,7 +48,7 @@ type HighlightThemePayload = {
   readonly type: 'highlightTheme' | 'highlightRecolor'
   readonly runtimeSessionId?: string
   readonly themeRevision: string
-  readonly themeRegistration: VscodeThemeRegistration
+  readonly themeRegistration: VscodeTheme
 }
 
 type SourcePayload = {

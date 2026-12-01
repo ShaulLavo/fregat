@@ -7,11 +7,8 @@ import {
   readPieceTableTextRange,
   type PieceTableSnapshot,
   type TextEdit,
-} from '@singapore-editor/core/document'
-import type {
-  WorkspaceEditOperation,
-  WorkspaceTextDocumentProvenance,
-} from '@singapore-editor/lsp-plugin/workspace-edit'
+} from '@singapore-editor/core'
+import type { WorkspaceEditOperation, WorkspaceTextDocumentProvenance } from '@singapore-editor/lsp'
 import type {
   PreparedTarget,
   PreparedTextReplay,

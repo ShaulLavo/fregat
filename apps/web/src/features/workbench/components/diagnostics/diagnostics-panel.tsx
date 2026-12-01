@@ -1,4 +1,4 @@
-import type { LanguageServerDefinitionTarget } from '@singapore-editor/lsp-plugin/websocket'
+import type { LanguageServerDefinitionTarget } from '@singapore-editor/lsp/editor'
 import { EmptyState } from '@workspace/ui/components/empty-state'
 import { Shimmer } from '@workspace/ui/components/shimmer'
 import { useListbox } from '@workspace/ui/patterns/use-listbox'

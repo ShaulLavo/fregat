@@ -4,30 +4,61 @@ import type {
   TabPresentation,
 } from '@/features/editor/state/tab-presentation'
 import type { TabId } from '@/lib/documents/utils/types'
-import type { DiffRegionStore } from '@singapore-editor/diff'
+import type { EditorTheme } from '@singapore-editor/core'
+import type { Editor } from '@singapore-editor/dom'
+import {
+  createDiffEditorOptions,
+  createDiffPlugin,
+  type DiffOptions,
+  type DiffPaneElements,
+  type DiffPaneState,
+  type DiffProjection,
+  type DiffSplitLayout,
+} from '@singapore-editor/diff/editor'
+import type { DiffRegionStore, DiffRenderRow, DiffSyntaxBackend } from '@singapore-editor/diff'
+import type { HighlightingThemeSource } from '@singapore-editor/highlighting'
+import { useEditor, type ReactEditorController } from '@singapore-editor/react'
 import {
   type GroupImperativeHandle,
   ResizableHandle,
   ResizablePanel,
   ResizablePanelGroup,
 } from '@workspace/ui/components/resizable'
-import { use, useLayoutEffect, useRef } from 'react'
+import { use, useCallback, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { EditorDocumentStateContext } from '@/features/editor/state/document/document-state'
 import { useTabPresentation } from '@/features/editor/hooks/use-tab-presentation'
 import { LoadingState } from '@workspace/ui/components/loading-state'
 
 import { DiffPane } from '@/features/editor/components/diff-pane'
+import { useDiffLanguage } from '@/features/editor/hooks/use-diff-language'
 import { useDiffPanes } from '@/features/editor/hooks/use-diff-panes'
+import { useEditorTypography } from '@/features/editor/hooks/use-editor-typography'
+import { useUnicodeHighlights } from '@/features/editor/hooks/use-unicode-highlights'
+import { useEditorGutterInset } from '@/hooks/use-editor-gutter-inset'
+import { useCommand } from '@/keymap/hooks/use-command'
 import { useEditorColorTheme } from '@/lib/appearance/editor-theme/hooks/use-editor-color-theme'
+import { highlightingService } from '@/lib/content/highlighting/state/service'
 import {
   editorDiffSyntax,
   editorSyntaxColors,
 } from '@/features/editor/state/language/syntax-highlighting'
+import {
+  bindDiffPlugin,
+  createDiffPresentationBinding,
+} from '@/features/editor/state/diff-presentation'
+import { diffSyntaxState } from '@/features/editor/utils/language/diff-syntax-state'
 import type { DiffLanguageServerContext } from '@/features/editor/utils/language/diff-language-context'
 import type { EditorDiffViewMode } from '@/features/editor/utils/language/diff-view-mode'
+import { fileExtension } from '@/lib/documents/utils/path-formatters'
+import { log } from '@/lib/client-logging/client-logging'
+import { notePressPaint } from '@/lib/intent-prefetch/state/press-paint'
+import { useEditorFocusTarget } from '@/lib/focus/hooks/use-editor-target'
+
+const EMPTY_ROWS: readonly DiffRenderRow[] = []
 
 /**
- * A diff, drawn as one or two real `Editor`s with the diff plugin supplying the rows.
+ * A diff, drawn as one or two real `Editor`s with `@singapore-editor/diff/editor`'s
+ * `createDiffPlugin` supplying the rows, gutter, syntax borrowing, and split layout.
  *
  * `editor-diff-view` on the root is not decoration: the package declares its `--editor-diff-*`
  * block there, and a context row carries no row class of its own, so it inherits from here.
@@ -69,21 +100,9 @@ export function DiffEditor({
   const colors = editorSyntaxColors(shikiTheme)
   // Stable backend identity preserves diff sessions when only their colors change.
   const syntax = editorDiffSyntax(colors)
-  // Split is two plugin instances, and a separator row is one region shown twice. Without a shared
-  // store a gutter click would expand one pane and leave the other where it was, misaligning every
-  // row below — the one property split mode exists to hold.
   const tabPresentation = useTabPresentation(tabId)
   const presentation = suppliedPresentation ?? tabPresentation
   const regionStore = regions ?? presentation.regions
-  const panes = useDiffPanes()
-  const layout = presentation.diffLayout
-  const groupRef = useRef<GroupImperativeHandle | null>(null)
-  const split = file !== null && mode === 'split'
-  useLayoutEffect(() => {
-    if (!split) return
-    // The held comparison supplies its presentation; restore its split in the same paint.
-    groupRef.current?.setLayout(layout ?? { 'diff-old': 50, 'diff-new': 50 })
-  }, [layout, presentation, split])
   useLayoutEffect(() => {
     if (file) presentation.setDiffFile(file)
   }, [file, presentation])
@@ -118,20 +137,323 @@ export function DiffEditor({
     )
   }
 
-  const splitPane = {
-    attachment,
-    languageServer,
-    regions: regionStore,
-    syntaxBackend: syntax.backend,
-    syntaxHighlight: syntax.theme !== null,
-    syntaxTheme: syntax.theme,
-    tabId,
-    theme: editorTheme,
-    onFocus: panes.handleFocus,
-    onRegisterEditor: panes.registerEditor,
-    onPublication,
-    onScroll: panes.handleScroll,
-  }
+  return (
+    <SplitDiffEditor
+      attachment={attachment}
+      languageServer={languageServer}
+      presentation={presentation}
+      regions={regionStore}
+      syntaxBackend={syntax.backend}
+      syntaxHighlight={syntax.theme !== null}
+      syntaxTheme={syntax.theme}
+      tabId={tabId}
+      theme={editorTheme}
+      onPublication={onPublication}
+    />
+  )
+}
+
+function SplitDiffEditor({
+  attachment,
+  languageServer,
+  presentation,
+  regions,
+  syntaxBackend,
+  syntaxHighlight,
+  syntaxTheme,
+  tabId,
+  theme,
+  onPublication,
+}: {
+  attachment: DiffAttachment
+  languageServer: DiffLanguageServerContext | null
+  presentation: TabPresentation
+  regions: DiffRegionStore
+  syntaxBackend: DiffSyntaxBackend
+  syntaxHighlight: boolean
+  syntaxTheme: HighlightingThemeSource | null
+  tabId?: TabId
+  theme: EditorTheme
+  onPublication?: DiffPanePublicationSink
+}) {
+  const file = attachment.file
+  const highlight = syntaxHighlight && file.isPartial !== true
+  const borrowPreparedSyntax = useMemo(
+    () =>
+      highlight && syntaxTheme ? highlightingService().borrowDiffSyntax(syntaxTheme) : undefined,
+    [highlight, syntaxTheme],
+  )
+  const panes = useDiffPanes()
+  const layout = presentation.diffLayout
+  const groupRef = useRef<GroupImperativeHandle | null>(null)
+  const paneStateRef = useRef<DiffPaneState | null>(null)
+  const [bridge] = useState(createSplitDiffBridge)
+
+  const [oldRows, setOldRows] = useState<readonly DiffRenderRow[]>(EMPTY_ROWS)
+  const [newRows, setNewRows] = useState<readonly DiffRenderRow[]>(EMPTY_ROWS)
+  const [oldSyntaxReady, setOldSyntaxReady] = useState(() => !highlight)
+  const [newSyntaxReady, setNewSyntaxReady] = useState(() => !highlight)
+
+  useLayoutEffect(() => {
+    // The held comparison supplies its presentation; restore its split in the same paint.
+    groupRef.current?.setLayout(layout ?? { 'diff-old': 50, 'diff-new': 50 })
+  }, [layout, presentation])
+
+  const [oldPersistence] = useState(() =>
+    createDiffPresentationBinding(presentation.diffPanes.old, 'old', onPublication),
+  )
+  const [newPersistence] = useState(() =>
+    createDiffPresentationBinding(presentation.diffPanes.new, 'new', onPublication),
+  )
+  useLayoutEffect(() => {
+    oldPersistence.setPresentation(presentation.diffPanes.old)
+    oldPersistence.setPublicationSink(onPublication)
+    newPersistence.setPresentation(presentation.diffPanes.new)
+    newPersistence.setPublicationSink(onPublication)
+  }, [newPersistence, oldPersistence, onPublication, presentation])
+
+  const unicodeHighlights = useUnicodeHighlights()
+  const oldUnicodeHighlights = useUnicodeHighlights()
+  const oldLanguagePlugin = useDiffLanguage(file, oldRows, theme, languageServer)
+  const newLanguagePlugin = useDiffLanguage(file, newRows, theme, languageServer)
+  const typography = useEditorTypography()
+  const gutterInset = useEditorGutterInset()
+  const { keymap } = useCommand()
+
+  const originalPlugins = useMemo(
+    () =>
+      [oldUnicodeHighlights.plugin, oldLanguagePlugin, oldPersistence.plugin].filter(
+        (entry) => entry !== null && entry !== undefined,
+      ),
+    [oldLanguagePlugin, oldPersistence.plugin, oldUnicodeHighlights.plugin],
+  )
+
+  const splitLayout = useMemo(
+    (): DiffSplitLayout => ({
+      renderPanes: bridge.renderPanes,
+      onPaneStateChange: bridge.onPaneState,
+      paneOptions: {
+        original: {
+          fontSize: typography.fontSize,
+          fontFamily: typography.fontFamily,
+          gutterLeadingInset: gutterInset,
+          plugins: originalPlugins,
+        },
+        modified: {
+          fontSize: typography.fontSize,
+          fontFamily: typography.fontFamily,
+        },
+      },
+    }),
+    [bridge, gutterInset, originalPlugins, typography.fontFamily, typography.fontSize],
+  )
+
+  const diffOptions = useMemo(
+    (): DiffOptions => ({
+      source: { kind: 'patch', file },
+      mode: 'split',
+      regions,
+      syntaxBackend,
+      syntaxHighlight: highlight,
+      borrowPreparedSyntax,
+      splitLayout,
+      onProjectionChange: bridge.onProjection,
+    }),
+    [borrowPreparedSyntax, bridge, file, highlight, regions, splitLayout, syntaxBackend],
+  )
+
+  const [plugin] = useState(() => createDiffPlugin(diffOptions))
+  useLayoutEffect(() => {
+    const releaseOld = bindDiffPlugin(presentation.diffPanes.old, plugin)
+    const releaseNew = bindDiffPlugin(presentation.diffPanes.new, plugin)
+    return () => {
+      releaseOld()
+      releaseNew()
+    }
+  }, [plugin, presentation])
+
+  const modifiedPlugins = [
+    plugin,
+    unicodeHighlights.plugin,
+    newLanguagePlugin,
+    newPersistence.plugin,
+  ].filter((entry) => entry !== null && entry !== undefined)
+
+  const controller = useEditor({
+    ...createDiffEditorOptions(),
+    scrollPastEnd: true,
+    keymapContext: { mode: 'diff', extension: fileExtension(file.path) },
+    suspiciousCharacters: unicodeHighlights.options,
+    ...typography,
+    gutterLeadingInset: 0,
+    hotkeys: keymap.hotkeys,
+    hotkeysParent: keymap.parentFor('editor'),
+    plugins: modifiedPlugins,
+    storeSync: 'none',
+    theme,
+  })
+  const { ref: editorRef } = controller
+
+  const oldController = useMemo(
+    () => ({
+      getEditor: () => paneStateRef.current?.original ?? null,
+      commands: {
+        dispatchCommand: (...args: Parameters<Editor['dispatchCommand']>) =>
+          paneStateRef.current?.original.dispatchCommand(...args) ?? false,
+        focus: () => paneStateRef.current?.original.focus(),
+      },
+    }),
+    [],
+  )
+
+  const { ref: oldFocusTargetRef } = useEditorFocusTarget({
+    controller: oldController as ReactEditorController,
+    writable: false,
+    id: { key: file.path, kind: 'editor', side: 'old', surface: 'diff', tabId },
+  })
+  const { ref: newFocusTargetRef } = useEditorFocusTarget({
+    controller,
+    writable: false,
+    id: { key: file.path, kind: 'editor', side: 'new', surface: 'diff', tabId },
+  })
+
+  useLayoutEffect(
+    () => () => {
+      oldPersistence.detach()
+      newPersistence.detach()
+    },
+    [newPersistence, oldPersistence],
+  )
+
+  useLayoutEffect(() => {
+    bridge.setSyntax(
+      diffSyntaxState(highlight, oldSyntaxReady),
+      diffSyntaxState(highlight, newSyntaxReady),
+    )
+  }, [bridge, highlight, newSyntaxReady, oldSyntaxReady])
+
+  const reconcileProjection = useEffectEvent((projection: DiffProjection) => {
+    const oldProj = projection.original
+    const newProj = projection.modified
+    if (oldProj) {
+      setOldRows((current) => (current === oldProj.rows ? current : oldProj.rows))
+      setOldSyntaxReady(oldProj.syntaxReady)
+      bridge.setOriginalSyntax(diffSyntaxState(highlight, oldProj.syntaxReady))
+    }
+    setNewRows((current) => (current === newProj.rows ? current : newProj.rows))
+    setNewSyntaxReady(newProj.syntaxReady)
+    bridge.setModifiedSyntax(diffSyntaxState(highlight, newProj.syntaxReady))
+
+    const config = { backend: syntaxBackend, theme: syntaxTheme, enabled: highlight }
+    const originalEditor = paneStateRef.current?.original ?? plugin.originalEditor
+    const modifiedEditor = controller.getEditor()
+    const installedOld =
+      originalEditor && oldProj
+        ? oldPersistence.reconcile(originalEditor, attachment, oldProj, config)
+        : false
+    const installedNew = modifiedEditor
+      ? newPersistence.reconcile(modifiedEditor, attachment, newProj, config)
+      : false
+    if (installedOld && originalEditor) {
+      panes.handleScroll('old', originalEditor.getScrollPosition(), 'restoration')
+    }
+    if (installedNew && modifiedEditor) {
+      panes.handleScroll('new', modifiedEditor.getScrollPosition(), 'restoration')
+    }
+    notePressPaint('diffs', file.path, 'text')
+    if (!highlight) notePressPaint('diffs', file.path, 'colour', { highlight: 'off' })
+    else if (newProj.syntaxReady && (oldProj?.syntaxReady ?? true)) {
+      notePressPaint('diffs', file.path, 'colour')
+    }
+    log.debug({
+      action: 'editor.diff.syntax',
+      area: 'editor',
+      path: file.path,
+      languageId: file.languageId,
+      side: 'new',
+      backend: syntaxBackend.kind,
+      enabled: highlight,
+      tokenCount: newProj.tokens.length,
+      oldLineCount: file.oldLines.length,
+      newLineCount: file.newLines.length,
+      partial: file.isPartial,
+    })
+  })
+
+  const scrollCleanupRef = useRef<(() => void) | null>(null)
+  const handlePaneStateChange = useEffectEvent((state: DiffPaneState | null) => {
+    scrollCleanupRef.current?.()
+    scrollCleanupRef.current = null
+    paneStateRef.current = state
+    if (!state) {
+      panes.registerEditor('old', null)
+      panes.registerEditor('new', null)
+      return
+    }
+    panes.registerEditor('old', state.original)
+    panes.registerEditor('new', state.modified)
+    const oldSub = state.original.onDidScroll((position) => {
+      if (oldPersistence.isPendingProjection() || newPersistence.isPendingProjection()) return
+      panes.handleScroll(
+        'old',
+        position,
+        oldPersistence.isRestoringProjection() ? 'restoration' : 'scroll',
+      )
+    })
+    const newSub = state.modified.onDidScroll((position) => {
+      if (oldPersistence.isPendingProjection() || newPersistence.isPendingProjection()) return
+      panes.handleScroll(
+        'new',
+        position,
+        newPersistence.isRestoringProjection() ? 'restoration' : 'scroll',
+      )
+    })
+    scrollCleanupRef.current = () => {
+      oldSub.dispose()
+      newSub.dispose()
+    }
+    const current = plugin.getProjection()
+    if (current) reconcileProjection(current)
+  })
+
+  useLayoutEffect(() => {
+    bridge.setHandlers(reconcileProjection, handlePaneStateChange)
+    const pending = bridge.takePendingPaneState(paneStateRef.current)
+    if (pending) handlePaneStateChange(pending)
+  })
+
+  useLayoutEffect(() => {
+    if (paneStateRef.current && !scrollCleanupRef.current) {
+      handlePaneStateChange(paneStateRef.current)
+    }
+    return () => {
+      scrollCleanupRef.current?.()
+      scrollCleanupRef.current = null
+      panes.registerEditor('old', null)
+      panes.registerEditor('new', null)
+    }
+  }, [panes])
+
+  useLayoutEffect(() => {
+    plugin.configure(diffOptions)
+    const current = plugin.getProjection()
+    if (current) reconcileProjection(current)
+  }, [attachment, diffOptions, plugin, presentation])
+
+  const attachOldSlot = useCallback(
+    (node: HTMLDivElement | null) => {
+      bridge.setOldSlot(node)
+    },
+    [bridge],
+  )
+
+  const attachNewHost = useCallback(
+    (node: HTMLDivElement | null) => {
+      bridge.setNewSlot(node)
+      editorRef(node)
+    },
+    [bridge, editorRef],
+  )
 
   return (
     <div className='editor-diff-view flex h-full min-h-0 w-full min-w-0 overflow-hidden'>
@@ -140,18 +462,95 @@ export function DiffEditor({
         defaultLayout={layout}
         groupRef={groupRef}
         id={`diff-panes-${tabId ?? 'standalone'}`}
-        onLayoutChanged={(layout, meta) => {
-          if (meta.isUserInteraction) presentation.setDiffLayout(layout)
+        onLayoutChanged={(nextLayout, meta) => {
+          if (meta.isUserInteraction) presentation.setDiffLayout(nextLayout)
         }}
       >
         <ResizablePanel className='min-h-0 min-w-0 overflow-hidden' id='diff-old'>
-          <DiffPane {...splitPane} presentation={presentation.diffPanes.old} side='old' />
+          <div
+            className='flex h-full min-h-0 w-full min-w-0 overflow-hidden'
+            ref={oldFocusTargetRef}
+            onFocusCapture={() => panes.handleFocus('old')}
+          >
+            <div
+              className='flex h-full min-h-0 w-full min-w-0 flex-1 overflow-hidden'
+              ref={attachOldSlot}
+            />
+          </div>
         </ResizablePanel>
         <ResizableHandle id='diff-panes-handle' withHandle />
         <ResizablePanel className='min-h-0 min-w-0 overflow-hidden' id='diff-new'>
-          <DiffPane {...splitPane} presentation={presentation.diffPanes.new} side='new' />
+          <div
+            className='flex h-full min-h-0 w-full min-w-0 overflow-hidden'
+            ref={newFocusTargetRef}
+            onFocusCapture={() => panes.handleFocus('new')}
+          >
+            <div
+              className='flex h-full min-h-0 w-full min-w-0 flex-1 overflow-hidden'
+              ref={attachNewHost}
+            />
+          </div>
         </ResizablePanel>
       </ResizablePanelGroup>
     </div>
   )
+}
+
+function createSplitDiffBridge() {
+  let oldSlot: HTMLDivElement | null = null
+  let newSlot: HTMLDivElement | null = null
+  let paneElements: DiffPaneElements | null = null
+  let pendingPaneState: DiffPaneState | null = null
+  let onProjectionHandler: (projection: DiffProjection) => void = () => {}
+  let onPaneStateHandler: (state: DiffPaneState | null) => void = (state) => {
+    pendingPaneState = state
+  }
+
+  return {
+    setOldSlot(node: HTMLDivElement | null) {
+      oldSlot = node
+    },
+    setNewSlot(node: HTMLDivElement | null) {
+      newSlot = node
+    },
+    renderPanes(elements: DiffPaneElements) {
+      paneElements = elements
+      elements.original.className =
+        'editor-diff-pane editor-diff-pane-old flex h-full min-h-0 w-full min-w-0 overflow-hidden'
+      elements.modified.className =
+        'editor-diff-pane editor-diff-pane-new flex h-full min-h-0 w-full min-w-0 overflow-hidden'
+      oldSlot?.append(elements.original)
+      newSlot?.append(elements.modified)
+    },
+    onProjection(projection: DiffProjection) {
+      onProjectionHandler(projection)
+    },
+    onPaneState(state: DiffPaneState | null) {
+      onPaneStateHandler(state)
+    },
+    setHandlers(
+      onProjection: (projection: DiffProjection) => void,
+      onPaneState: (state: DiffPaneState | null) => void,
+    ) {
+      onProjectionHandler = onProjection
+      onPaneStateHandler = onPaneState
+    },
+    takePendingPaneState(current: DiffPaneState | null): DiffPaneState | null {
+      if (!pendingPaneState || pendingPaneState === current) return null
+      const pending = pendingPaneState
+      pendingPaneState = null
+      return pending
+    },
+    setSyntax(originalSyntax: string, modifiedSyntax: string) {
+      if (!paneElements) return
+      paneElements.original.dataset.syntax = originalSyntax
+      paneElements.modified.dataset.syntax = modifiedSyntax
+    },
+    setOriginalSyntax(syntax: string) {
+      if (paneElements) paneElements.original.dataset.syntax = syntax
+    },
+    setModifiedSyntax(syntax: string) {
+      if (paneElements) paneElements.modified.dataset.syntax = syntax
+    },
+  }
 }

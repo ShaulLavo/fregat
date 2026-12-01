@@ -1,4 +1,4 @@
-import type { Editor } from '@singapore-editor/core/editor'
+import type { Editor } from '@singapore-editor/dom'
 import type { ScopedStorage } from '@/lib/environments/state/scoped-storage'
 import {
   readWorkspaceCacheEntry,

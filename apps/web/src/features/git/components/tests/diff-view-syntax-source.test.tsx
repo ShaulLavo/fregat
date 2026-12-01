@@ -1,10 +1,6 @@
 import { installSyntaxWorker } from '../../../../../test/factories/syntax-worker'
-import { Editor } from '@singapore-editor/core/editor'
-import {
-  toEditorTokenStore,
-  type EditorToken,
-  type EditorTokenInput,
-} from '@singapore-editor/core/syntax'
+import { Editor } from '@singapore-editor/dom'
+import { toEditorTokenStore, type EditorToken, type EditorTokenInput } from '@singapore-editor/core'
 import type { GitFileDiff } from '@workspace/contracts'
 import { screen, waitFor } from '@testing-library/react'
 import { execFileSync } from 'node:child_process'
@@ -221,22 +217,13 @@ function stubParsers(parsed: string[]) {
 
 /** Each pane's latest buffer text and the tokens applied over it. */
 function recordPaint(painted: Map<Editor, Painted>) {
-  const openDocument = Editor.prototype.openDocument
-  const syncText = Editor.prototype.syncText
+  const setText = Editor.prototype.setText
   const setTokens = Editor.prototype.setTokens
-  const openSpy = vi.spyOn(Editor.prototype, 'openDocument').mockImplementation(function (
+  const textSpy = vi.spyOn(Editor.prototype, 'setText').mockImplementation(function (
     this: Editor,
-    ...args: Parameters<Editor['openDocument']>
+    ...args: Parameters<Editor['setText']>
   ) {
-    const result = openDocument.apply(this, args)
-    painted.set(this, { text: this.materializeFullText(), tokens: tokenList(args[0].tokens ?? []) })
-    return result
-  })
-  const syncSpy = vi.spyOn(Editor.prototype, 'syncText').mockImplementation(function (
-    this: Editor,
-    ...args: Parameters<Editor['syncText']>
-  ) {
-    const result = syncText.apply(this, args)
+    const result = setText.apply(this, args)
     painted.set(this, {
       text: this.materializeFullText(),
       tokens: tokenList(args[1]?.tokens ?? []),
@@ -252,8 +239,7 @@ function recordPaint(painted: Map<Editor, Painted>) {
     return setTokens.apply(this, args)
   })
   onTestFinished(() => {
-    openSpy.mockRestore()
-    syncSpy.mockRestore()
+    textSpy.mockRestore()
     tokensSpy.mockRestore()
   })
 }

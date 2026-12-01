@@ -1,9 +1,9 @@
-import { createEditorStructuralOperation } from '@singapore-editor/core/editor'
+import { createEditorStructuralOperation } from '@singapore-editor/core/internals'
 import {
   createEmptySyntaxResult,
   type EditorSyntaxProvider,
   type EditorSyntaxRuntime,
-} from '@singapore-editor/core/syntax'
+} from '@singapore-editor/core'
 
 export function createRetentionSyntaxRuntime(): EditorSyntaxRuntime {
   let result = createEmptySyntaxResult()

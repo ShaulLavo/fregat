@@ -1,6 +1,6 @@
 import { expect } from 'vitest'
-import type { Editor } from '@singapore-editor/core/editor'
-import { decodePaintSnapshot } from '@singapore-editor/core/paint'
+import type { Editor } from '@singapore-editor/dom'
+import { decodePaintSnapshot } from '@singapore-editor/dom'
 import { editorPreparedDocumentTags } from '@/features/editor/state/document/prepared-document'
 import {
   editorSyntaxColors,

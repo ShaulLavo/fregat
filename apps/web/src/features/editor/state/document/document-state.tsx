@@ -1,6 +1,6 @@
 import { createStoreContext } from '@/lib/utils/store-context'
 import type { FileSnapshot } from '@/lib/files/file-snapshot'
-import type { EditorScrollPosition } from '@singapore-editor/core/editor'
+import type { EditorScrollPosition } from '@singapore-editor/dom'
 import { subscribeWithSelector } from 'zustand/middleware'
 import { createStore, type Mutate, type StoreApi } from 'zustand/vanilla'
 import type { DocumentRetention } from '@/features/editor/utils/document/document-retention'

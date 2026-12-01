@@ -1,4 +1,4 @@
-import type { TextReadSnapshot } from '@singapore-editor/core/document'
+import type { TextReadSnapshot } from '@singapore-editor/core'
 
 import type { DiagnosticPeekModel } from '@/features/editor/state/diagnostic-peek-source'
 import { diagnosticTargetForUri } from '@/lib/editor-documents/diagnostic'

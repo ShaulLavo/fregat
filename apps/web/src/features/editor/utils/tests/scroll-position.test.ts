@@ -1,4 +1,4 @@
-import type { EditorViewSnapshot } from '@singapore-editor/core/extensions'
+import type { EditorViewSnapshot } from '@singapore-editor/dom'
 import { describe, expect, it } from 'vitest'
 
 import { capOverscrollTop } from '@shaulavo/workbench/editor'

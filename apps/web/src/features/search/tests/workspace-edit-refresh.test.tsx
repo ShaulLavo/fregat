@@ -1,5 +1,5 @@
 import { act, waitFor } from '@testing-library/react'
-import { createEditorBufferSession } from '@singapore-editor/core/document'
+import { createEditorBufferSession } from '@singapore-editor/core'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Button } from '@workspace/ui/components/button'

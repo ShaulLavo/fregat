@@ -1,6 +1,6 @@
 import { MI_CODE_UNITS } from '@/features/editor/utils/document/large-file-policy'
-import type { EditorTextBuffer } from '@singapore-editor/core/document'
-import type { LanguageServerDocument } from '@singapore-editor/lsp-plugin'
+import type { EditorTextBuffer } from '@singapore-editor/core'
+import type { LanguageServerDocument } from '@singapore-editor/lsp/editor'
 import type { EditorLanguageServerStatusSource } from '@/features/editor/state/language/language-server-status-source'
 import type { SemanticTokenController } from '@/features/editor/state/language/semantic-token-controller'
 

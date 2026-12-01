@@ -1,4 +1,4 @@
-import type { EditorKeymapContext } from '@singapore-editor/core/editor'
+import type { EditorKeymapContext } from '@singapore-editor/dom'
 import type { CommandTargetKind } from '@workspace/client-core/commands/metadata'
 import { documentSourcePath } from '@/lib/documents/utils/capabilities'
 import type {

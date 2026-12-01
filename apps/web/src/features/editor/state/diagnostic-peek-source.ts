@@ -6,12 +6,12 @@ import type {
   EditorViewContributionContext,
   EditorViewContributionUpdateKind,
   EditorViewSnapshot,
-} from '@singapore-editor/core/extensions'
-import type { LanguageServerDefinitionTarget } from '@singapore-editor/lsp-plugin/websocket'
+} from '@singapore-editor/dom'
+import type { LanguageServerDefinitionTarget } from '@singapore-editor/lsp/editor'
 import type {
   LanguageServerDiagnosticMarkerClaim,
   LanguageServerDiagnosticMarkerEvent,
-} from '@singapore-editor/lsp-plugin'
+} from '@singapore-editor/lsp/editor'
 
 import {
   copyDiagnosticPeekClientRect,

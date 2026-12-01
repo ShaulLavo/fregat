@@ -1,17 +1,17 @@
 import {
   createEditorStructuralOperation,
   createEditorHighlighterOperation,
-} from '@singapore-editor/core/editor'
+} from '@singapore-editor/core/internals'
 import { createRetentionSyntaxRuntime } from '../../../../../test/factories/retention-provider'
 import { vi } from 'vitest'
-import { createEditorBufferSession, createEditorTextBuffer } from '@singapore-editor/core/document'
-import { createEditorDocumentAnalysis } from '@singapore-editor/core/editor'
+import { createEditorBufferSession, createEditorTextBuffer } from '@singapore-editor/core'
+import { createEditorDocumentAnalysis } from '@singapore-editor/core/internals'
 import type { EditorHighlighterProvider } from '@singapore-editor/core'
 import {
   EditorTokenStore,
   type EditorSyntaxProvider,
   type EditorSyntaxResult,
-} from '@singapore-editor/core/syntax'
+} from '@singapore-editor/core'
 import * as v from 'valibot'
 import { descriptorFor, DEFAULT_SETTING_VALUES } from '@workspace/contracts'
 import { expect, test } from '../../../../../test/fixtures'

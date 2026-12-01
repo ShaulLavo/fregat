@@ -1,8 +1,8 @@
+import type { EditorTheme } from '@singapore-editor/core'
 import {
   VSCODE_THEMES,
-  type EditorTheme,
   type VscodeThemeDefinition,
-} from '@singapore-editor/core/rendering'
+} from '@workspace/client-core/themes/registration'
 
 export type EditorColorModeType = 'dark' | 'light'
 

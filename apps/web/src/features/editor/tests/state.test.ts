@@ -14,7 +14,7 @@ import { filesystemPath, tabId as testTabId } from '@/lib/documents/utils/identi
 import { createDefaultWorkbenchLayout } from '@/lib/workbench-layout/layout'
 import { createDefaultChatModePanels } from '@/features/chat-mode/utils/panels'
 import { QueryClient } from '@tanstack/react-query'
-import { createEditorBufferSession } from '@singapore-editor/core/document'
+import { createEditorBufferSession } from '@singapore-editor/core'
 import { describe } from 'vitest'
 import { expect, test } from '../../../../test/fixtures'
 import {

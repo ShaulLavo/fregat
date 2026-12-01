@@ -4,7 +4,7 @@ import {
   type DiffGutterSide,
   type DiffRenderRow,
 } from '@singapore-editor/diff'
-import type { EditorViewSnapshot, EditorResolvedSelection } from '@singapore-editor/core/extensions'
+import type { EditorViewSnapshot, EditorResolvedSelection } from '@singapore-editor/dom'
 
 type Side = 'old' | 'new'
 type SourceLines = Readonly<Record<Side, readonly string[] | null>>
@@ -40,16 +40,19 @@ export function captureDiffAnchors(
   snapshot: EditorViewSnapshot,
   unwrapped = false,
 ): DiffPaneAnchors {
-  const starts = rowStarts(rows)
+  const starts = bufferRowStarts(rows)
   const capture = (offset: number) => anchorAt(rows, starts, lines, side, offset)
   const visible = snapshot.visibleRows.find(
     (row) =>
+      row.source === 'document' &&
       row.top + row.height > snapshot.viewport.scrollTop &&
       capture(row.startOffset).kind === 'source',
   )
   const first =
     visible ??
-    snapshot.visibleRows.find((row) => row.top + row.height > snapshot.viewport.scrollTop) ??
+    snapshot.visibleRows.find(
+      (row) => row.source === 'document' && row.top + row.height > snapshot.viewport.scrollTop,
+    ) ??
     projectedViewportRow(rows, starts, capture, snapshot, unwrapped)
   return {
     selections: snapshot.selections.map((selection) => ({
@@ -66,22 +69,32 @@ export function captureDiffAnchors(
 
 function projectedViewportRow(
   rows: readonly DiffRenderRow[],
-  starts: readonly number[],
+  starts: readonly (number | null)[],
   capture: (offset: number) => Anchor,
   snapshot: EditorViewSnapshot,
   unwrapped: boolean,
 ) {
   if (!unwrapped || snapshot.visibleRows.length > 0 || snapshot.metrics.rowHeight <= 0) return null
-  if (snapshot.totalHeight !== rows.length * snapshot.metrics.rowHeight) return null
-  if (snapshot.lineStartsView.length !== rows.length) return null
+  const displayStarts = displayRowStarts(rows)
+  const totalDisplayRows = totalDisplayRowCount(rows)
+  if (snapshot.totalHeight !== totalDisplayRows * snapshot.metrics.rowHeight) return null
   const start = Math.max(0, Math.floor(snapshot.viewport.scrollTop / snapshot.metrics.rowHeight))
   const source = rows.findIndex(
-    (_, index) => index >= start && capture(starts[index]!).kind === 'source',
+    (_, index) =>
+      starts[index] !== null &&
+      displayStarts[index]! >= start &&
+      capture(starts[index]!).kind === 'source',
   )
-  const index = source < 0 ? Math.min(start, rows.length - 1) : source
+  const fallback = rows.findIndex(
+    (_, index) => starts[index] !== null && displayStarts[index]! >= start,
+  )
+  let index = source
+  if (index < 0) index = fallback
+  if (index < 0) index = lastBufferRowIndex(starts)
+  if (index < 0) return null
   const startOffset = starts[index]
-  if (startOffset === undefined) return null
-  return { startOffset, top: index * snapshot.metrics.rowHeight }
+  if (startOffset === null || startOffset === undefined) return null
+  return { startOffset, top: displayStarts[index]! * snapshot.metrics.rowHeight }
 }
 
 export function resolveDiffAnchors(
@@ -92,7 +105,7 @@ export function resolveDiffAnchors(
   rowHeight: number,
   sameInput: boolean,
 ) {
-  const starts = rowStarts(rows)
+  const starts = bufferRowStarts(rows)
   const maps = {
     old:
       oldLines?.old && nextLines.old
@@ -133,28 +146,67 @@ function anchoredLines(anchors: DiffPaneAnchors, side: Side): ReadonlySet<number
   return lines
 }
 
-function rowStarts(rows: readonly DiffRenderRow[]): readonly number[] {
+function isBufferRow(row: DiffRenderRow): boolean {
+  return row.oldLineNumber !== undefined || row.newLineNumber !== undefined
+}
+
+function bufferRowStarts(rows: readonly DiffRenderRow[]): readonly (number | null)[] {
   let offset = 0
   return rows.map((row) => {
+    if (!isBufferRow(row)) return null
     const start = offset
     offset += row.text.length + 1
     return start
   })
 }
 
+function displayRowStarts(rows: readonly DiffRenderRow[]): readonly number[] {
+  let displayRow = 0
+  return rows.map((row) => {
+    const start = displayRow
+    displayRow += row.text.split('\n').length
+    return start
+  })
+}
+
+function totalDisplayRowCount(rows: readonly DiffRenderRow[]): number {
+  return rows.reduce((count, row) => count + row.text.split('\n').length, 0)
+}
+
+function lastBufferRowIndex(starts: readonly (number | null)[]): number {
+  for (let index = starts.length - 1; index >= 0; index -= 1) {
+    if (starts[index] !== null) return index
+  }
+  return -1
+}
+
+function nearestBufferStart(starts: readonly (number | null)[], index: number): number {
+  for (let cursor = index; cursor < starts.length; cursor += 1) {
+    const candidate = starts[cursor]
+    if (candidate !== null && candidate !== undefined) return candidate
+  }
+  for (let cursor = Math.min(index - 1, starts.length - 1); cursor >= 0; cursor -= 1) {
+    const candidate = starts[cursor]
+    if (candidate !== null && candidate !== undefined) return candidate
+  }
+  return 0
+}
+
 function anchorAt(
   rows: readonly DiffRenderRow[],
-  starts: readonly number[],
+  starts: readonly (number | null)[],
   lines: Readonly<Record<Side, readonly string[] | null>>,
   pane: DiffGutterSide,
   offset: number,
 ): Anchor {
   let index = starts.findIndex(
-    (start, row) => offset >= start && offset <= start + (rows[row]?.text.length ?? 0),
+    (start, row) =>
+      start !== null && offset >= start && offset <= start + (rows[row]?.text.length ?? 0),
   )
-  if (index < 0) index = Math.max(0, rows.length - 1)
+  if (index < 0) index = Math.max(0, lastBufferRowIndex(starts))
   const row = rows[index]
-  const character = Math.max(0, Math.min(offset - (starts[index] ?? 0), row?.text.length ?? 0))
+  const rowStart = starts[index] ?? 0
+  const character = Math.max(0, Math.min(offset - rowStart, row?.text.length ?? 0))
   const candidates: readonly Side[] = pane === 'stacked' ? ['new', 'old'] : [pane]
   for (const side of candidates) {
     const line = sourceLine(row, side)
@@ -178,7 +230,7 @@ function sourceLine(row: DiffRenderRow | undefined, side: Side): number | null {
 function resolveAnchor(
   anchor: Anchor,
   rows: readonly DiffRenderRow[],
-  starts: readonly number[],
+  starts: readonly (number | null)[],
   maps: Readonly<Record<Side, readonly number[] | null>>,
   viewport: boolean,
 ) {
@@ -246,13 +298,17 @@ function nearestSourceRow(rows: readonly DiffRenderRow[], side: Side, line: numb
 
 function projectedPosition(
   rows: readonly DiffRenderRow[],
-  starts: readonly number[],
+  starts: readonly (number | null)[],
   index: number,
   character: number,
 ) {
   const row = rows[index]
   const column = Math.max(0, Math.min(character, row?.text.length ?? 0))
-  const offset = (starts[index] ?? 0) + column
+  const rowStart = starts[index]
+  const offset =
+    rowStart !== null && rowStart !== undefined
+      ? rowStart + column
+      : nearestBufferStart(starts, index)
   const earlierBreaks = rows
     .slice(0, index)
     .reduce((count, entry) => count + entry.text.split('\n').length, 0)

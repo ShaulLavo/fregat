@@ -1,4 +1,9 @@
-import { Ecma48SequenceTracker, type GroundRecord, type PersistedParserState } from '@workspace/contracts'
+import {
+  Ecma48SequenceTracker,
+  parsePersistedParserState,
+  type GroundRecord,
+  type PersistedParserState,
+} from '@workspace/contracts'
 
 export type { GroundRecord, PersistedParserState }
 

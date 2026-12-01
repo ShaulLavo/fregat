@@ -1,4 +1,4 @@
-import type { EditorTheme, EditorSyntaxThemeColor } from '@singapore-editor/core/rendering'
+import type { EditorTheme, EditorSyntaxThemeColor } from '@singapore-editor/core'
 
 type GuideColor = {
   readonly color: EditorSyntaxThemeColor

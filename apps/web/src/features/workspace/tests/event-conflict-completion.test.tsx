@@ -1,7 +1,7 @@
 import { readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { createEditorBufferSession } from '@singapore-editor/core/document'
+import { createEditorBufferSession } from '@singapore-editor/core'
 import { Toaster } from '@workspace/ui/components/sonner'
 
 import {

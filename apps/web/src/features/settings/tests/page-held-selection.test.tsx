@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createEditorBufferSession, createEditorViewSession } from '@singapore-editor/core/document'
+import { createEditorBufferSession, createEditorViewSession } from '@singapore-editor/core'
 import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 import { SettingsPage } from '@/features/settings/components/page'
 import { selectSettingsScope, settingsScope } from '@/features/settings/state/scope-store'

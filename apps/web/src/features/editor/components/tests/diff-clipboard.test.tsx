@@ -5,7 +5,7 @@ import { WorkspaceDocumentService } from '@/features/editor/state/document/works
 import { snapshotDiffAttachment } from '@/lib/comparisons/diff-attachment'
 import { waitFor } from '@testing-library/react'
 import { StrictMode } from 'react'
-import type { Editor } from '@singapore-editor/core/editor'
+import type { Editor } from '@singapore-editor/dom'
 import {
   createDiffRegionStore,
   createStackedProjection,
@@ -124,15 +124,18 @@ async function mountStackedDiff() {
   }
 }
 
-/** Where a row of this type starts and ends in the buffer the host pushed in. */
+/** Where a row of this type starts and ends in the buffer the diff plugin holds. */
 function rowOffsets(rows: readonly DiffRenderRow[], type: DiffRenderRow['type']) {
-  const index = rows.findIndex((row) => row.type === type)
+  const bufferRows = rows.filter(
+    (row) => row.oldLineNumber !== undefined || row.newLineNumber !== undefined,
+  )
+  const index = bufferRows.findIndex((row) => row.type === type)
   // An `expect` rather than a throw: the house rule forbids bare `new Error`, and a missing fixture
   // row is a broken test rather than a structured failure worth a code and a fix.
   expect(index, `no ${type} row in the projection`).toBeGreaterThanOrEqual(0)
 
-  const start = rows.slice(0, index).reduce((offset, row) => offset + row.text.length + 1, 0)
-  return { end: start + rows[index]!.text.length, start }
+  const start = bufferRows.slice(0, index).reduce((offset, row) => offset + row.text.length + 1, 0)
+  return { end: start + bufferRows[index]!.text.length, start }
 }
 
 /** The editor installs its copy handler on the scroll element; this is the event it would see. */

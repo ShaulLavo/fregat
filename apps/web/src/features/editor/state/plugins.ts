@@ -1,23 +1,19 @@
-import type { EditorSyntaxLanguageId } from '@singapore-editor/core/syntax'
-import { createEditorLoggingPlugin, type EditorLogEvent } from '@singapore-editor/core/logging'
-import type { EditorPlugin } from '@singapore-editor/core/extensions'
+import type { EditorSyntaxLanguageId } from '@singapore-editor/core'
 import {
   createBracketMatchPlugin,
   createDocumentLinkPlugin,
+  createEditorLoggingPlugin,
   createMergeConflictPlugin,
   createOccurrenceHighlightPlugin,
   createPaintSnapshotPlugin,
+  type EditorLogEvent,
+  type EditorPlugin,
   type EditorScrollPosition,
-} from '@singapore-editor/core/editor'
+} from '@singapore-editor/dom'
 import { createEditorFindPlugin } from '@singapore-editor/find'
-import { createFoldGutterPlugin } from '@singapore-editor/gutters/fold-gutter'
-import { createLineGutterPlugin } from '@singapore-editor/gutters/line-gutter'
+import { createFoldGutterPlugin, createLineGutterPlugin } from '@singapore-editor/gutters'
 import { createMinimapPlugin } from '@singapore-editor/minimap'
-import { createTouchSelectionPlugin } from '@singapore-editor/plugin-ui/touch-selection-plugin'
-import {
-  createMarkdownAuthoringPlugin,
-  createMarkdownPreviewPlugin,
-} from '@singapore-editor/markdown'
+import { createMarkdownPlugin } from '@singapore-editor/markdown'
 import { createScopeLinesPlugin } from '@singapore-editor/scope-lines'
 import { createHighlightingPlugin } from '@singapore-editor/highlighting'
 import {
@@ -60,13 +56,16 @@ export function createCriticalEditorCorePlugins(
     indentationGuidesEnabled &&
     editorIndentationGuidesSupported(languageId) &&
     !editorPerformanceFeatureDisabled('scope-lines')
+  const markdownSyntaxActive =
+    options.analysisAllowed &&
+    options.syntaxHighlightingEnabled &&
+    !editorPerformanceFeatureDisabled('syntax')
   return (
     options.analysisAllowed && options.syntaxHighlightingEnabled
       ? createEditorSyntaxHighlightingPlugins(languageId)
       : []
   ).concat(
-    options.analysisAllowed && languageId === 'markdown' ? [createMarkdownAuthoringPlugin()] : [],
-    [createLineGutterPlugin(), createTouchSelectionPlugin(), createPaintSnapshotPlugin()],
+    [createLineGutterPlugin(), createPaintSnapshotPlugin()],
     options.analysisAllowed
       ? [
           createFoldGutterPlugin({
@@ -93,11 +92,16 @@ export function createCriticalEditorCorePlugins(
         ]
       : [],
     includeGuides ? [createScopeLinesPlugin()] : [],
-    // Critical rather than lazy: loading it after first paint would flash raw markdown first. It
-    // derives its replacements from Markdown records, so a file renders as source
-    // while syntax highlighting is off.
-    options.analysisAllowed && languageId === 'markdown' && options.markdownPreview !== false
-      ? [createMarkdownPreviewPlugin({ openLink: options.openMarkdownLink })]
+    // Critical rather than lazy: loading it after first paint would flash raw markdown first.
+    // Omit completely when syntax highlighting is off or analysis is disabled (zero workers/parsers).
+    markdownSyntaxActive && languageId === 'markdown'
+      ? [
+          createMarkdownPlugin({
+            mode: options.markdownPreview !== false ? 'reveal' : 'source',
+            authoring: true,
+            openLink: options.openMarkdownLink,
+          }),
+        ]
       : [],
     [createPlatformEditorLoggingPlugin()],
   )

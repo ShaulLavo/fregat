@@ -1,7 +1,7 @@
 import { requireContext } from '@/lib/errors/require-context'
 import type { WorkspaceEditRoot } from '@/lib/workspace-edits/utils/types'
-import { LanguageServerDocumentSyncController } from '@singapore-editor/lsp-plugin/document-sync-controller'
-import type { ApplyWorkspaceEditResult, OnApplyWorkspaceEdit } from '@singapore-editor/lsp-plugin'
+import { LanguageServerDocumentSyncController } from '@singapore-editor/lsp/editor'
+import type { ApplyWorkspaceEditResult, OnApplyWorkspaceEdit } from '@singapore-editor/lsp/editor'
 import { createContext, use } from 'react'
 
 const unsupportedWorkspaceEditResult: ApplyWorkspaceEditResult = {

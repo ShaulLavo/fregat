@@ -1,4 +1,4 @@
-import type { ApplyWorkspaceEditResult } from '@singapore-editor/lsp-plugin'
+import type { ApplyWorkspaceEditResult } from '@singapore-editor/lsp/editor'
 import { thrownErrorMessage } from '@/lib/errors/client-error-taxonomy'
 import { createClientError } from '@workspace/client-core/errors'
 

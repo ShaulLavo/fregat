@@ -1,9 +1,8 @@
 import { projectionControl } from '../../../../../test/factories/diff-attachment'
 import { createTextDiff } from '@singapore-editor/diff'
-import { Editor } from '@singapore-editor/core/editor'
-import { vi } from 'vitest'
 import { waitFor } from '@testing-library/react'
 import { DiffEditor } from '@/features/editor/components/diff-editor'
+import { subscribeDiffPresentationInstalls } from '@/features/editor/state/diff-presentation'
 import { tabId } from '@/lib/documents/utils/identity'
 import { expect, test } from '../../../../../test/fixtures'
 import { renderWithProviders } from '../../../../../test/render'
@@ -37,7 +36,10 @@ test('switching split comparisons reuses both editor instances', async () => {
 test('equal projected text opens a different comparison subject', async () => {
   stubHighlightApi()
   stubEditorViewport()
-  const open = vi.spyOn(Editor.prototype, 'openDocument')
+  const installedIds: string[] = []
+  const stop = subscribeDiffPresentationInstalls(({ documentId }) => {
+    installedIds.push(documentId)
+  })
   const file = createTextDiff({
     oldFile: { path: 'source.txt', text: 'before' },
     newFile: { path: 'source.txt', text: 'after' },
@@ -51,7 +53,7 @@ test('equal projected text opens a different comparison subject', async () => {
       />,
     )
     await waitFor(() => expect(container.textContent).toContain('after'))
-    const first = open.mock.calls.at(-1)?.[0].documentId
+    const first = installedIds.at(-1)
     expect(first).toMatch(/^projection:/)
     rerender(
       <DiffEditor
@@ -60,8 +62,8 @@ test('equal projected text opens a different comparison subject', async () => {
         tabId={tabId('second-subject')}
       />,
     )
-    await waitFor(() => expect(open.mock.calls.at(-1)?.[0].documentId).not.toBe(first))
+    await waitFor(() => expect(installedIds.at(-1)).not.toBe(first))
   } finally {
-    open.mockRestore()
+    stop()
   }
 })

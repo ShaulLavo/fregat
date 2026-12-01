@@ -1,5 +1,5 @@
 import { RawConflictBanner } from '@/features/settings/components/documents/raw-conflict-banner'
-import { createEditorBufferSession } from '@singapore-editor/core/document'
+import { createEditorBufferSession } from '@singapore-editor/core'
 import { SettingsJsonView } from '@/features/settings/components/documents/json-view'
 import { tabId } from '@/lib/documents/utils/identity'
 import { act } from '@testing-library/react'

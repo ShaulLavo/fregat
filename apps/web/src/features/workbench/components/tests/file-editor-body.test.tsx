@@ -9,7 +9,7 @@ import {
   createEditorBufferSession,
   createEditorTextBuffer,
   createEditorViewSession,
-} from '@singapore-editor/core/document'
+} from '@singapore-editor/core'
 import { vi } from 'vitest'
 import { act, fireEvent, waitFor } from '@testing-library/react'
 import { Toaster } from '@workspace/ui/components/sonner'

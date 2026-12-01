@@ -1,8 +1,5 @@
-import type {
-  LanguageServerDefinitionTarget,
-  LanguageServerDiagnosticSummary,
-} from '@singapore-editor/lsp-plugin/websocket'
-
+import type { LanguageServerDefinitionTarget } from '@singapore-editor/lsp/editor'
+import type { LanguageServerDiagnosticSummary } from '@singapore-editor/lsp'
 import { fileUriForPath } from '@workspace/contracts'
 import { diagnosticMessageText, diagnosticTarget } from '@/lib/editor-documents/diagnostic'
 import type { DiagnosticFixRequest } from '@/lib/chat-session/diagnostic-ai/utils/prompt'

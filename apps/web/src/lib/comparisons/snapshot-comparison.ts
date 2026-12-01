@@ -1,5 +1,5 @@
 import type { SettingsViewTarget } from '@workspace/contracts'
-import { createStringTextSnapshot } from '@singapore-editor/core/document'
+import { createStringTextSnapshot } from '@singapore-editor/core'
 import { createTextDiff } from '@singapore-editor/diff'
 import type { FileResult } from '@/lib/files/file-system-types'
 import { languageIdForFilePath } from '@/lib/files/file-language'
@@ -10,7 +10,7 @@ import type {
   HistoryComparisonSide,
   PieceTableSnapshot,
   TextSnapshot,
-} from '@singapore-editor/core/document'
+} from '@singapore-editor/core'
 import type { DiffFile } from '@singapore-editor/diff'
 import type {
   DocumentKey,

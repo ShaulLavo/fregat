@@ -12,7 +12,7 @@ import { readStoredHistory } from '@/features/editor/state/history/history-store
 import { getClient } from '@/lib/environments/client'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { fetchFile, writeFileContent } from '@/lib/files/file-server'
-import { createEditorBufferSession } from '@singapore-editor/core/document'
+import { createEditorBufferSession } from '@singapore-editor/core'
 import { readWorkspaceCache, writeWorkspaceSliceCache } from '@/features/workspace/state/cache'
 import { allEditorTabs } from '@/lib/documents/utils/groups'
 import { contentForDocumentToken } from '@/features/address/utils/document-token'

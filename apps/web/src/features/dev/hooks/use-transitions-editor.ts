@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Editor } from '@singapore-editor/core/editor'
+import { Editor } from '@singapore-editor/dom'
 import {
   createFileTransitionPlugin,
   createFileEditAnimationPlugin,

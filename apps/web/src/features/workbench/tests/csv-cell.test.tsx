@@ -1,4 +1,4 @@
-import { createEditorTextBuffer, createEditorViewSession } from '@singapore-editor/core/document'
+import { createEditorTextBuffer, createEditorViewSession } from '@singapore-editor/core'
 import { fireEvent, screen } from '@testing-library/react'
 import { expect, test } from '../../../../test/fixtures'
 import { renderWithProviders } from '../../../../test/render'

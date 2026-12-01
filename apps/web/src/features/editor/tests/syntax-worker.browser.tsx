@@ -6,9 +6,10 @@ import { filesystemPath, tabId } from '@/lib/documents/utils/identity'
 import { fetchFile } from '@/lib/files/file-server'
 import { getClient } from '@/lib/environments/client'
 import { createClientInvariantError } from '@/lib/errors/structured-errors'
-import { createEditorLoggingPlugin, type EditorLogEvent } from '@singapore-editor/core/logging'
-import { Editor, createEditorDocumentAnalysis } from '@singapore-editor/core/editor'
-import { createEditorBufferSession, createEditorTextBuffer } from '@singapore-editor/core/document'
+import { createEditorLoggingPlugin, type EditorLogEvent } from '@singapore-editor/dom'
+import { Editor } from '@singapore-editor/dom'
+import { createEditorDocumentAnalysis } from '@singapore-editor/core/internals'
+import { createEditorBufferSession, createEditorTextBuffer } from '@singapore-editor/core'
 import { createHighlightingPlugin, createHighlightingService } from '@singapore-editor/highlighting'
 import {
   createTreeSitterSyntaxProvider,

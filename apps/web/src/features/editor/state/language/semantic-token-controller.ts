@@ -2,16 +2,13 @@ import { isObject as isProviderObject } from '@workspace/utils/objects'
 import type {
   LanguageServerConnectionContext,
   LanguageServerSemanticTokensDocument,
-} from '@singapore-editor/lsp-plugin'
-import { decodeSemanticTokens } from '@singapore-editor/lsp-plugin'
-import type {
-  SemanticTokenDropReason,
-  SemanticTokenLayer,
-  SemanticTokenRangeRequest,
-} from '@singapore-editor/core/extensions'
-import type { LspDocument } from '@singapore-editor/lsp/types'
+} from '@singapore-editor/lsp/editor'
+import { decodeSemanticTokens } from '@singapore-editor/lsp'
+import type { SemanticTokenDropReason, SemanticTokenRangeRequest } from '@singapore-editor/core'
+import type { SemanticTokenLayer } from '@singapore-editor/dom'
+import type { LspDocument } from '@singapore-editor/lsp'
 import type { LspClient, lsp } from '@singapore-editor/lsp'
-import { offsetToLspPositionInSnapshot } from '@singapore-editor/lsp/positions'
+import { offsetToLspPositionInSnapshot } from '@singapore-editor/lsp'
 import { LspRequestCancelledError } from '@singapore-editor/lsp'
 
 import { log } from '@/lib/client-logging/client-logging'

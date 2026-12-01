@@ -5,7 +5,7 @@ import { QueryClient } from '@tanstack/react-query'
 import { createHash } from 'node:crypto'
 import { readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { createEditorBufferSession } from '@singapore-editor/core/document'
+import { createEditorBufferSession } from '@singapore-editor/core'
 import { collectWorkspaceSearch } from '@workspace/client-core/files/search-client'
 import type {
   BatchEditAppliedOperation,

@@ -3,21 +3,22 @@ import {
   EditorSecondaryViewScheduler,
   type EditorSecondaryScheduleWorkOptions,
   type EditorSecondaryScheduledWorkHandle,
-} from '@singapore-editor/core/secondary-views'
-import { createEditorBufferSession } from '@singapore-editor/core/document'
+} from '@singapore-editor/dom'
+import { createEditorBufferSession } from '@singapore-editor/core'
 import {
   Editor,
   createEditorPreparedDocument,
+  createEditorSyntaxController,
   createPaintSnapshotPlugin,
-  type EditorDocumentAnalysis,
   type EditorInitialPaintEvent,
   type EditorPreparedDocument,
   type EditorPreparedDocumentMatch,
   type EditorPreparedDocumentPayload,
   type EditorPreparedStageOutcome,
-} from '@singapore-editor/core/editor'
-import { EditorTokenStore } from '@singapore-editor/core/syntax'
-import type { EditorHighlighterProvider } from '@singapore-editor/core/extensions'
+} from '@singapore-editor/dom'
+import { type EditorDocumentAnalysis } from '@singapore-editor/core/internals'
+import { EditorTokenStore } from '@singapore-editor/core'
+import type { EditorHighlighterProvider } from '@singapore-editor/core'
 import {
   createTreeSitterHighlighterProvider,
   createTreeSitterSyntaxProvider,
@@ -761,8 +762,8 @@ export async function retentionCountHost(fixture: RetentionFixture, signal: Abor
         {
           activate(context) {
             return [
-              context.registerSyntaxProvider(structuralProvider),
-              context.registerHighlighter(highlighterProvider),
+              context.registerSyntaxProvider(structuralProvider, createEditorSyntaxController),
+              context.registerHighlighter(highlighterProvider, createEditorSyntaxController),
             ]
           },
         },

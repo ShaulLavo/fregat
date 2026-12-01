@@ -5,17 +5,14 @@ import type {
 } from '@/lib/workspace-edits/utils/types'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
 import type { BatchEditRequest } from '@/lib/files/file-system-types'
-import type {
-  WorkspaceEditAnnotation,
-  WorkspaceEditOperation,
-} from '@singapore-editor/lsp-plugin/workspace-edit'
-import type { ApplyWorkspaceEditRequest } from '@singapore-editor/lsp-plugin'
+import type { WorkspaceEditAnnotation, WorkspaceEditOperation } from '@singapore-editor/lsp'
+import type { ApplyWorkspaceEditRequest } from '@singapore-editor/lsp/editor'
 import type {
   DocumentTextSnapshot,
   EditorTextBuffer,
   PieceTableSnapshot,
   TextEdit,
-} from '@singapore-editor/core/document'
+} from '@singapore-editor/core'
 import type { EditorDocumentStoreApi } from '@/features/editor/state/document/document-state'
 import type {
   WorkspaceDocumentPathStamp,

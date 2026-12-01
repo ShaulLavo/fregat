@@ -1,4 +1,4 @@
-import { summarizeDiagnostics } from '@singapore-editor/lsp-plugin/diagnostics'
+import { summarizeDiagnostics } from '@singapore-editor/lsp'
 
 import { createEditorLanguageServerStatusSource } from '@/features/editor/state/language/language-server-status-source'
 import { expect, test } from '../../../../../test/fixtures'

@@ -2,10 +2,8 @@ import { open, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
 import { FileTreeModel } from '@shaulavo/workbench/tree/model'
-import {
-  createDocumentLogicalRevisionScope,
-  createEditorBufferSession,
-} from '@singapore-editor/core/document'
+import { createDocumentLogicalRevisionScope } from '@singapore-editor/core/internals'
+import { createEditorBufferSession } from '@singapore-editor/core'
 import { matchMutation } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { DEFAULT_ACKNOWLEDGEMENT_TIMEOUT_MS } from '@workspace/client-core/optimistic/run'

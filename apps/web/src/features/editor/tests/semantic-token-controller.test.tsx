@@ -1,11 +1,8 @@
-import type {
-  SemanticTokenLayer,
-  SemanticTokenPayload,
-  SemanticTokenPushResult,
-} from '@singapore-editor/core/extensions'
-import type { LanguageServerConnectionContext } from '@singapore-editor/lsp-plugin'
+import type { SemanticTokenLayer } from '@singapore-editor/dom'
+import type { SemanticTokenPayload, SemanticTokenPushResult } from '@singapore-editor/core'
+import type { LanguageServerConnectionContext } from '@singapore-editor/lsp/editor'
 import { arrayLspLineStarts, LspRequestCancelledError, LspWorkspace } from '@singapore-editor/lsp'
-import { createStringTextSnapshot } from '@singapore-editor/core/document'
+import { createStringTextSnapshot } from '@singapore-editor/core'
 import { afterEach, beforeEach, describe, vi } from 'vitest'
 import { test as it, expect } from '../../../../test/fixtures'
 import { fileDocumentKey, filesystemPath } from '@/lib/documents/utils/identity'

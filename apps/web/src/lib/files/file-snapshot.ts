@@ -1,5 +1,5 @@
 import { isPdfFile } from '@/lib/content/pdf-format'
-import { pieceTableDocumentText, type DocumentTextSnapshot } from '@singapore-editor/core/document'
+import { pieceTableDocumentText, type DocumentTextSnapshot } from '@singapore-editor/core'
 import type { FileResult } from '@/lib/files/file-system-types'
 
 // Saved snapshots share the buffer's immutable pieces. Full text belongs to the reader.

@@ -19,7 +19,7 @@ import {
 } from '../../../../scripts/agent/scenarios/editor-tab-hover-highlights-probe'
 import type { RetentionAcceptanceApp } from './retention-acceptance-app'
 import { settingsSnapshot } from './settings'
-import type { EditorViewSnapshot } from '@singapore-editor/core/editor'
+import type { EditorViewSnapshot } from '@singapore-editor/dom'
 import { languageIdForFilePath } from '@/lib/files/file-language'
 import {
   retentionAcceptanceOwnerMismatch,

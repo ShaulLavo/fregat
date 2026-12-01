@@ -1,5 +1,5 @@
-import { createEditorBufferSession, createEditorTextBuffer } from '@singapore-editor/core/document'
-import { createLanguageServerDocument } from '@singapore-editor/lsp-plugin'
+import { createEditorBufferSession, createEditorTextBuffer } from '@singapore-editor/core'
+import { createLanguageServerDocument } from '@singapore-editor/lsp/editor'
 import { describe, expect, it, vi } from 'vitest'
 import {
   LanguageServerDocuments,

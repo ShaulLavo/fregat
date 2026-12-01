@@ -1,6 +1,6 @@
 import { hasCommandModifier as isNavigationModifier } from '@workspace/utils/keyboard'
-import type { EditorTheme } from '@singapore-editor/core/rendering'
-import type { EditorPlugin, EditorViewContributionContext } from '@singapore-editor/core/extensions'
+import type { EditorTheme } from '@singapore-editor/core'
+import type { EditorPlugin, EditorViewContributionContext } from '@singapore-editor/dom'
 import {
   EDITOR_HOVER_PARTICIPANT,
   type HoverRequest,

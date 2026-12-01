@@ -1,14 +1,14 @@
-import type { HistoryNodeId } from '@singapore-editor/core/document'
+import type { HistoryNodeId } from '@singapore-editor/core'
 import {
   createDiffRegionStore,
   type DiffFile,
   type DiffGutterSide,
   type DiffRegionStore,
-  type DiffPlugin,
 } from '@singapore-editor/diff'
+import { type DiffPlugin } from '@singapore-editor/diff/editor'
 import type { TabId } from '@/lib/documents/utils/types'
-import type { Editor, EditorScrollPosition } from '@singapore-editor/core/editor'
-import type { EditorTextBuffer } from '@singapore-editor/core/document'
+import type { Editor, EditorScrollPosition } from '@singapore-editor/dom'
+import type { EditorTextBuffer } from '@singapore-editor/core'
 import type { DiffPaneAnchors } from '@/features/editor/utils/language/diff-source-anchors'
 import {
   diffAttachmentReferences,

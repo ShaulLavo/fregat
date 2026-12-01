@@ -64,7 +64,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import type { WorkspaceRootFolder } from '@/lib/files/file-system-types'
 import { supportsTextFile } from '@/lib/files/file-snapshot'
 import { freshCachedFileSnapshot } from '@/lib/files/file-snapshot-query-cache'
-import type { LanguageServerDefinitionTarget } from '@singapore-editor/lsp-plugin/websocket'
+import type { LanguageServerDefinitionTarget } from '@singapore-editor/lsp/editor'
 import type { FileOpenIntentServiceOwner } from '@/lib/file-open-intent/state/service'
 import {
   updateWorkspaceDocument,

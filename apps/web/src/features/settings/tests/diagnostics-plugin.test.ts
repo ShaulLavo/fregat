@@ -1,12 +1,12 @@
 import { documentKey, settingsJsonDocument } from '@/lib/documents/utils/identity'
-import type { VirtualizedTextHighlightStyle } from '@singapore-editor/core/rendering'
+import type { VirtualizedTextHighlightStyle } from '@singapore-editor/dom'
 import type {
   EditorPluginContext,
   EditorViewContribution,
   EditorViewContributionContext,
   EditorViewContributionProvider,
   EditorViewSnapshot,
-} from '@singapore-editor/core/extensions'
+} from '@singapore-editor/dom'
 import type { SettingsLayerFile } from '@workspace/contracts'
 
 import { createSettingsDiagnosticsPlugin } from '@/features/settings/state/diagnostics-plugin'

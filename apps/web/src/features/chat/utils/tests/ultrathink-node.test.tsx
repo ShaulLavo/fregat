@@ -1,4 +1,4 @@
-import { Editor } from '@singapore-editor/core/editor'
+import { Editor } from '@singapore-editor/dom'
 import { waitFor } from '@testing-library/react'
 
 import { createChatInputUltrathinkPlugin } from '@/features/chat/utils/composer/composer-plugins'

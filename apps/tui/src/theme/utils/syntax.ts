@@ -1,7 +1,4 @@
-import {
-  editorThemeFromVscodeTheme,
-  type VscodeThemeRegistration,
-} from '@singapore-editor/core/rendering'
+import { importVscodeTheme, type VscodeTheme } from '@singapore-editor/core'
 import {
   SyntaxStyle,
   type ThemeTokenStyle,
@@ -13,10 +10,10 @@ import { colorForTerminal } from '@/theme/utils/colors'
 import type { Theme } from '@/theme/utils/theme'
 
 export function createSyntaxStyle(
-  registration: VscodeThemeRegistration,
+  registration: VscodeTheme,
   theme: Pick<Theme, 'colorMode' | 'terminalColors'>,
 ) {
-  const extracted = editorThemeFromVscodeTheme(registration)
+  const extracted = importVscodeTheme(registration)
   const convert = (color: string) => colorForTerminal(color, theme.colorMode, theme.terminalColors)
   const styles: ThemeTokenStyle[] = Object.entries(extracted.syntax ?? {}).map(
     ([scope, color]) => ({

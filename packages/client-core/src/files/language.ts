@@ -1,4 +1,4 @@
-import type { EditorSyntaxLanguageId } from '@singapore-editor/core/syntax'
+import type { EditorSyntaxLanguageId } from '@singapore-editor/core'
 
 /** The shared extension table both apps resolve a grammar name from. */
 export const LANGUAGE_BY_EXTENSION: Record<string, EditorSyntaxLanguageId> = {

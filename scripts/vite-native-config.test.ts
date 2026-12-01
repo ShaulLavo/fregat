@@ -53,7 +53,7 @@ test.for(['apps/web/vite.config.ts', 'apps/web/vitest.browser.config.ts'])(
       path.dirname(file),
     )
     const dependencies = result?.config.optimizeDeps
-    const workerCore = '@singapore-editor/core/internal/document-worker'
+    const workerCore = '@singapore-editor/core/internals'
     const coreIsSource = dependencies?.exclude?.includes('@singapore-editor/core')
     if (coreIsSource) {
       expect(dependencies?.include).not.toContain(workerCore)

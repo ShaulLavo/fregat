@@ -1,4 +1,4 @@
-import type { EditorTheme, VscodeThemeRegistration } from '@singapore-editor/core/rendering'
+import type { EditorTheme, VscodeTheme } from '@singapore-editor/core'
 import type { HighlightTheme } from '@singapore-editor/highlighting'
 
 export type CodeHighlighterColorMode = 'dark' | 'light'
@@ -10,7 +10,7 @@ export function codeHighlightTheme({
   shikiName,
 }: {
   readonly colorMode: CodeHighlighterColorMode
-  readonly registration: VscodeThemeRegistration
+  readonly registration: VscodeTheme
   readonly shikiName: string
 }): HighlightTheme {
   return { format: 'vscode', definition: { ...registration, name: shikiName, type: colorMode } }

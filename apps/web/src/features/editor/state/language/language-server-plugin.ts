@@ -1,14 +1,14 @@
 import { languageIdForFilePath } from '@/lib/files/file-language'
-import type { EditorTextBuffer } from '@singapore-editor/core/document'
-import { createLanguageServerDocument } from '@singapore-editor/lsp-plugin'
+import type { EditorTextBuffer } from '@singapore-editor/core'
+import { createLanguageServerDocument } from '@singapore-editor/lsp/editor'
 import { createEditorLanguageServerStatusSource } from '@/features/editor/state/language/language-server-status-source'
 import type { LanguageServerDocuments } from '@/features/editor/state/language/language-server-documents'
-import type { LanguageServerDocumentSyncController } from '@singapore-editor/lsp-plugin/document-sync-controller'
+import type { LanguageServerDocumentSyncController } from '@singapore-editor/lsp/editor'
 import type {
   LanguageServerDefinitionTarget,
   LanguageServerLaneOptions,
   LanguageServerPlugin,
-} from '@singapore-editor/lsp-plugin/websocket'
+} from '@singapore-editor/lsp/editor'
 import type {
   LanguageServerDiagnosticActions,
   LanguageServerDiagnosticMarkerClaim,
@@ -18,8 +18,8 @@ import type {
   LanguageServerSemanticTokensFactory,
   LspConnectionProvider,
   OnApplyWorkspaceEdit,
-} from '@singapore-editor/lsp-plugin'
-import { createLanguageServerSetPlugin } from '@singapore-editor/lsp-plugin/websocket'
+} from '@singapore-editor/lsp/editor'
+import { createLanguageServerSetPlugin } from '@singapore-editor/lsp/editor'
 import {
   fileUriForPath,
   errorMessage,

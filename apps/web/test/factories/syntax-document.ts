@@ -2,9 +2,9 @@ import {
   createEditorTextBuffer,
   createEditorBufferSession,
   type DocumentTextSnapshot,
-} from '@singapore-editor/core/document'
-import { createEditorDocumentAnalysis } from '@singapore-editor/core/editor'
-import type { EditorSyntaxProvider } from '@singapore-editor/core/syntax'
+} from '@singapore-editor/core'
+import { createEditorDocumentAnalysis } from '@singapore-editor/core/internals'
+import type { EditorSyntaxProvider } from '@singapore-editor/core'
 
 const disposers = new Set<() => void>()
 export function disposeSyntaxDocuments() {

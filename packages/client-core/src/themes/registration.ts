@@ -1,13 +1,57 @@
-import type { SYNTAX_THEME_MODES } from '@workspace/contracts'
-import type {
-  VscodeThemeDefinition,
-  VscodeThemeRegistration,
-} from '@singapore-editor/core/rendering'
+import { SYNTAX_THEME_MODES } from '@workspace/contracts'
+import type { VscodeTheme } from '@singapore-editor/core'
 
 import { createClientError } from '../errors'
 
+export type VscodeThemeDefinition = {
+  readonly id: string
+  readonly label: string
+  readonly shikiName: string
+  readonly type: 'dark' | 'light'
+}
+
+const THEME_LABEL_OVERRIDES: Readonly<Partial<Record<keyof typeof SYNTAX_THEME_MODES, string>>> = {
+  'dark-plus': 'Dark+',
+  'light-plus': 'Light+',
+  'github-dark': 'GitHub Dark',
+  'github-dark-default': 'GitHub Dark Default',
+  'github-dark-dimmed': 'GitHub Dark Dimmed',
+  'github-dark-high-contrast': 'GitHub Dark High Contrast',
+  'github-light': 'GitHub Light',
+  'github-light-default': 'GitHub Light Default',
+  'github-light-high-contrast': 'GitHub Light High Contrast',
+  'one-dark-pro': 'One Dark Pro',
+  'one-light': 'One Light',
+  'rose-pine': 'Rosé Pine',
+  'rose-pine-dawn': 'Rosé Pine Dawn',
+  'rose-pine-moon': 'Rosé Pine Moon',
+  'synthwave-84': "SynthWave '84",
+  'aurora-x': 'Aurora X',
+}
+
+function formatThemeLabel(id: keyof typeof SYNTAX_THEME_MODES): string {
+  const override = THEME_LABEL_OVERRIDES[id]
+  if (override) return override
+  return id
+    .split('-')
+    .map((part) => `${part.slice(0, 1).toUpperCase()}${part.slice(1)}`)
+    .join(' ')
+}
+
+export const VSCODE_THEMES: readonly VscodeThemeDefinition[] = (
+  Object.entries(SYNTAX_THEME_MODES) as readonly [
+    keyof typeof SYNTAX_THEME_MODES,
+    'dark' | 'light',
+  ][]
+).map(([id, type]) => ({
+  id,
+  label: formatThemeLabel(id),
+  shikiName: id,
+  type,
+}))
+
 type VscodeThemeModule = {
-  readonly default: VscodeThemeRegistration
+  readonly default: VscodeTheme
 }
 
 type VscodeThemeLoader = () => Promise<VscodeThemeModule>
@@ -82,7 +126,7 @@ const VSCODE_THEME_LOADERS = {
 
 export function loadVscodeThemeRegistration(
   theme: VscodeThemeDefinition | string,
-): Promise<VscodeThemeRegistration> {
+): Promise<VscodeTheme> {
   const shikiName = typeof theme === 'string' ? theme : theme.shikiName
   const loaders: Readonly<Record<string, VscodeThemeLoader>> = VSCODE_THEME_LOADERS
   const loader = loaders[shikiName]

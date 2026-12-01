@@ -1,4 +1,4 @@
-import type { EditorTextBuffer } from '@singapore-editor/core/document'
+import type { EditorTextBuffer } from '@singapore-editor/core'
 import { useCallback, useSyncExternalStore } from 'react'
 import { useSettingValue } from '@/hooks/use-setting-value'
 import { documentFeatureTier } from '@/features/editor/utils/document/large-file-policy'

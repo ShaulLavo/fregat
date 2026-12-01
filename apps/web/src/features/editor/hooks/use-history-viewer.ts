@@ -23,7 +23,8 @@ import {
   type EditorTextBuffer,
   type HistoryViewer,
   type HistoryViewerState,
-} from '@singapore-editor/core/document'
+  type PortableAbortSignal,
+} from '@singapore-editor/core'
 import { useMemo, useSyncExternalStore } from 'react'
 
 type Viewer = HistoryViewer<HistoryComparisonResult>
@@ -43,6 +44,16 @@ type ViewerSource = {
 const EMPTY_SOURCE: ViewerSource = {
   subscribe: () => () => undefined,
   getSnapshot: () => null,
+}
+
+function abortSignalFromPortable(signal: PortableAbortSignal): AbortSignal {
+  const controller = new AbortController()
+  if (signal.aborted) {
+    controller.abort(signal.reason)
+    return controller.signal
+  }
+  signal.addEventListener('abort', () => controller.abort(signal.reason), { once: true })
+  return controller.signal
 }
 
 export function useHistoryViewer(
@@ -192,7 +203,9 @@ export function createHistoryViewerSource({
         viewer = createHistoryViewer<HistoryComparisonResult>(buffer, {
           compare: async (left, right, signal) => {
             const input = historyComparisonInput(buffer, path, scope, left, right)
-            const lease = acquire(input, signal)
+            const nativeSignal =
+              signal instanceof AbortSignal ? signal : abortSignalFromPortable(signal)
+            const lease = acquire(input, nativeSignal)
             requested = lease
             const result = await compare(input.old, input.new, input.path)
             if (signal.aborted || lease.read().kind === 'released')

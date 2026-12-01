@@ -1,4 +1,4 @@
-import type { Editor, EditorPlugin } from '@singapore-editor/core/editor'
+import type { Editor, EditorPlugin } from '@singapore-editor/dom'
 
 export function addLayoutReservation(
   editor: Editor,

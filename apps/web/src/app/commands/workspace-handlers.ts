@@ -51,7 +51,7 @@ import { readSettingsMirror } from '@/lib/application/settings-boot-mirror'
 import { selectionPrompt, type SelectedLines } from '@/keymap/utils/selection-prompt'
 import { activeEnvironmentId } from '@/lib/environments/state/domain'
 import { toTreePath } from '@/lib/documents/utils/path-formatters'
-import { resolveSelection } from '@singapore-editor/core/document'
+import { resolveSelection } from '@singapore-editor/core'
 import { serializeComposerMention } from '@workspace/contracts'
 import {
   activeEditorTabForWorkbenchPanels,

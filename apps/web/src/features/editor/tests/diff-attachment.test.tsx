@@ -7,7 +7,7 @@ import {
   compareHistoryStates,
 } from '@/features/editor/utils/document/history-compare'
 import { createTextDiff, parseGitPatch } from '@singapore-editor/diff'
-import { Editor } from '@singapore-editor/core/editor'
+import { Editor } from '@singapore-editor/dom'
 import { waitFor } from '@testing-library/react'
 import { vi } from 'vitest'
 import { DiffEditor } from '@/features/editor/components/diff-editor'
@@ -21,6 +21,7 @@ import {
   mountDiffProjectionControl,
   observeDiffEditors,
 } from '../../../../test/factories/diff-attachment'
+import { diffPresentationDocumentId } from '@/features/editor/state/diff-presentation'
 import { createSnapshotComparisonFixture } from '../../../../test/factories/snapshot-comparison'
 import { stubEditorViewport } from '../../../../test/env/editor-viewport'
 import { stubHighlightApi } from '../../../../test/env/highlight-api'
@@ -59,24 +60,18 @@ test('the completed source identity refuses intermediate rows and installs once'
     'second',
   )
   const presentation = createTabPresentation()
-  const sync = vi.spyOn(Editor.prototype, 'syncText')
-  let notified = 0
+  const setText = vi.spyOn(Editor.prototype, 'setText')
   const rendered = renderWithProviders(
     <DiffEditor attachment={first} mode='stacked' presentation={presentation} />,
   )
   try {
     await waitFor(() => expect(rendered.container.textContent).toContain('first'))
-    const events = presentation.diffPanes.stacked.plugin?.onDidChangeRows(() => {
-      notified += 1
-    })
-    sync.mockClear()
+    setText.mockClear()
     rendered.rerender(<DiffEditor attachment={next} mode='stacked' presentation={presentation} />)
     await waitFor(() => expect(rendered.container.textContent).toContain('second'))
-    expect(notified).toBe(2)
-    expect(sync).toHaveBeenCalledTimes(1)
-    events?.dispose()
+    expect(setText).toHaveBeenCalledTimes(1)
   } finally {
-    sync.mockRestore()
+    setText.mockRestore()
   }
 })
 
@@ -98,7 +93,7 @@ test('calibrates actual projection identity and refuses an unrelated displayed c
     const attachment = snapshotDiffAttachment(read, file)
     if (!attachment) throw new RangeError('Actual child required')
     const view = mountDiffProjectionControl(attachment)
-    await waitFor(() => expect(view.editor.getState().documentId).toContain('projection:diff:'))
+    await waitFor(() => expect(view.documentId()).toContain('projection:diff:'))
     expect(view.editor.materializeFullText()).toContain('DISK')
     expect(snapshotDiffAttachment(read, { ...file })).toBeNull()
     expect(view.snapshot().textSnapshot.readRange(0, view.snapshot().textSnapshot.length)).toBe(
@@ -128,7 +123,7 @@ test('actual moving Git revision updates the retained subject and installed proj
     const attachment = snapshotDiffAttachment(first, first.input.display[0]!)
     if (!attachment) throw new RangeError('Actual child required')
     const view = mountDiffProjectionControl(attachment)
-    const documentId = view.editor.getState().documentId
+    const documentId = view.documentId()
     await writeFile(
       join(server.root, fixture.path),
       'export const inserted = true\nexport const authority = "DISK"\n',
@@ -148,7 +143,7 @@ test('actual moving Git revision updates the retained subject and installed proj
     expect(diffAttachmentRevision(next)).not.toBe(diffAttachmentRevision(attachment))
     expect(diffAttachmentSubject(next)).toEqual(diffAttachmentSubject(attachment))
     view.publish(next)
-    expect(view.editor.getState().documentId).toBe(documentId)
+    expect(view.documentId()).toBe(documentId)
     expect(view.editor.materializeFullText()).toContain('inserted')
     expect(service.state().snapshotComparisons.size).toBe(1)
   } finally {
@@ -176,7 +171,7 @@ test('expansion retains both reversed selection endpoints and the later source r
   await waitFor(() => expect(view.snapshot().viewport.clientHeight).toBeGreaterThan(0))
   const start = view.offset(55)
   view.editor.setSelection(start + 7, start + 4, { reveal: false })
-  const beforeRow = view.plugin.getRows().findIndex((row) => row.newLineNumber === 55)
+  const beforeRow = view.rows().findIndex((row) => row.newLineNumber === 55)
   view.editor.setScrollPosition({
     top: beforeRow * view.snapshot().metrics.rowHeight - 24,
     left: 40,
@@ -184,7 +179,7 @@ test('expansion retains both reversed selection endpoints and the later source r
   const before = view.editor.getScrollPosition()
   expect(before.top).toBeGreaterThan(0)
   const displacement = beforeRow * view.snapshot().metrics.rowHeight - before.top
-  const separator = view.plugin.getRows().find((row) => row.expandKey)
+  const separator = view.rows().find((row) => row.expandKey)
   if (!separator?.expandKey) throw new RangeError('Actual collapsed region required')
   view.plugin.toggleRegion(separator.expandKey)
   const after = view.snapshot()
@@ -193,7 +188,7 @@ test('expansion retains both reversed selection endpoints and the later source r
     anchorOffset: nextStart + 7,
     headOffset: nextStart + 4,
   })
-  const afterRow = view.plugin.getRows().findIndex((row) => row.newLineNumber === 55)
+  const afterRow = view.rows().findIndex((row) => row.newLineNumber === 55)
   expect(afterRow * after.metrics.rowHeight - view.editor.getScrollPosition().top).toBe(
     displacement,
   )
@@ -330,15 +325,15 @@ test('collapsed viewport anchors use the owning separator while hidden selection
     ),
   )
   await waitFor(() => expect(view.snapshot().viewport.clientHeight).toBeGreaterThan(0))
-  const key = view.plugin.getRows().find((row) => row.expandKey)?.expandKey
+  const key = view.rows().find((row) => row.expandKey)?.expandKey
   if (!key) throw new RangeError('Collapsed region required')
   view.plugin.toggleRegion(key)
   const offset = view.offset(25)
   view.editor.setSelection(offset, offset + 4, { reveal: false })
-  const row = view.plugin.getRows().findIndex((entry) => entry.newLineNumber === 25)
+  const row = view.rows().findIndex((entry) => entry.newLineNumber === 25)
   view.editor.setScrollPosition({ top: row * view.snapshot().metrics.rowHeight })
   view.plugin.toggleRegion(key)
-  const separator = view.plugin.getRows().findIndex((entry) => entry.expandKey === key)
+  const separator = view.rows().findIndex((entry) => entry.expandKey === key)
   expect(view.editor.getScrollPosition().top).toBe(separator * view.snapshot().metrics.rowHeight)
   const selection = view.snapshot().selections[0]!
   const nearest = view.offset(5)
@@ -380,7 +375,7 @@ test('partial rows retain display claims without complete source coordinates', (
   view.editor.setSelection(view.offset(20), view.offset(20) + 3, { reveal: false })
   const claim = view.presentation.views.get('partial')
   expect(claim?.anchors.selections[0]?.anchor.kind).toBe('display')
-  expect(view.plugin.getTokens()).toEqual([])
+  expect(view.tokens()).toEqual([])
 })
 
 test('history revisit refuses different actual snapshots under equal node IDs and revisions', () => {
@@ -446,11 +441,13 @@ test('split expansion retains the active pane selection and both source viewport
   )
   const plugin = presentation.diffPanes.new.plugin
   if (!plugin) throw new RangeError('Actual split plugin required')
-  const index = plugin.getRows().findIndex((row) => row.newLineNumber === 55)
-  const offset = plugin
-    .getRows()
-    .slice(0, index)
-    .reduce((sum, row) => sum + row.text.length + 1, 0)
+  const newRows = () => plugin.getPaneProjection('modified')!.rows
+  const index = newRows().findIndex((row) => row.newLineNumber === 55)
+  const offset = plugin.getPaneProjection('modified')!.offsetAtSource({
+    side: 'modified',
+    line: 55,
+    column: 0,
+  })!
   const newSide = observed.read('new')
   newSide.editor.setScrollPosition({
     top: index * newSide.snapshot.metrics.rowHeight - 24,
@@ -459,7 +456,7 @@ test('split expansion retains the active pane selection and both source viewport
   newSide.editor.setSelection(offset, offset + 6, { reveal: false })
   const oldScroll = newSide.editor.getScrollPosition()
   expect(oldScroll.top).toBeGreaterThan(0)
-  const key = plugin.getRows().find((row) => row.expandKey)?.expandKey
+  const key = newRows().find((row) => row.expandKey)?.expandKey
   if (!key) throw new RangeError('Actual split collapsed range required')
   plugin.toggleRegion(key)
   const next = observed.read('new')
@@ -467,7 +464,7 @@ test('split expansion retains the active pane selection and both source viewport
   expect(next.editor.materializeFullText().slice(selected.startOffset, selected.endOffset)).toBe(
     'line55',
   )
-  const row = plugin.getRows().findIndex((entry) => entry.newLineNumber === 55)
+  const row = newRows().findIndex((entry) => entry.newLineNumber === 55)
   expect(row * next.snapshot.metrics.rowHeight - next.editor.getScrollPosition().top).toBe(
     index * next.snapshot.metrics.rowHeight - oldScroll.top,
   )
@@ -599,16 +596,18 @@ test('split in-place refresh keeps both panes on one paired row and scrolls on c
     expect(observed.read('new').snapshot.viewport.clientHeight).toBeGreaterThan(0),
   )
   const rowOf = (line: number) =>
-    presentation.diffPanes.new.plugin!.getRows().findIndex((row) => row.newLineNumber === line)
-  const offsetOf = (row: number) =>
     presentation.diffPanes.new
-      .plugin!.getRows()
-      .slice(0, row)
-      .reduce((sum, entry) => sum + entry.text.length + 1, 0)
+      .plugin!.getPaneProjection('modified')!
+      .rows.findIndex((row) => row.newLineNumber === line)
+  const offsetOf = (line: number) =>
+    presentation.diffPanes.new
+      .plugin!.getPaneProjection('modified')!
+      .offsetAtSource({ side: 'modified', line, column: 0 })!
   const height = observed.read('new').snapshot.metrics.rowHeight
   const reading = observed.read('new').editor
   reading.setScrollPosition({ top: rowOf(100) * height - 24, left: 0 })
-  reading.setSelection(offsetOf(rowOf(100)), offsetOf(rowOf(100)) + 7, { reveal: false })
+  reading.setSelection(offsetOf(100), offsetOf(100) + 7, { reveal: false })
+  expect(diffPresentationDocumentId(reading)).toContain('projection:diff:')
   const above = rowOf(100) * height - reading.getScrollPosition().top
   expect(observed.read('old').editor.getScrollPosition().top).toBe(reading.getScrollPosition().top)
 

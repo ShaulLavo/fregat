@@ -1,4 +1,4 @@
-import { createStringTextSnapshot } from '@singapore-editor/core/document'
+import { createStringTextSnapshot } from '@singapore-editor/core'
 import { queryOptions } from '@tanstack/react-query'
 
 import { extractFsErrorCode } from '@/lib/errors/client-error-taxonomy'

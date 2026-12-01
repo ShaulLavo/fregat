@@ -102,14 +102,17 @@ export default defineConfig(({ command, isPreview }) => {
     optimizeDeps: {
       // Theme subpaths are loaded after boot and must survive optimizer cache invalidation;
       // keeping highlighting unbundled lets its default theme import resolve its own @shikijs/themes.
-      exclude: ['@shikijs/themes', '@singapore-editor/highlighting', 'ghostty-webgpu'].concat(
-        packages.map((pkg) => pkg.name),
-      ),
+      exclude: [
+        '@shikijs/themes',
+        '@singapore-editor/highlighting',
+        '@singapore-editor/markdown',
+        'ghostty-webgpu',
+      ].concat(packages.map((pkg) => pkg.name)),
       // Linked workspace imports and editor workers can enter the graph after boot.
       // Prebundle their dependencies so opening a lazy screen keeps the optimizer graph.
       include: [
         'evlog/client',
-        '@shaulavo/hotkeys > @tanstack/store',
+        '@singapore-editor/core/internals',
         '@singapore-editor/markdown > micromark-util-decode-string',
         '@singapore-editor/markdown > micromark-util-normalize-identifier',
         '@singapore-editor/markdown > tree-sitter-md',
@@ -121,7 +124,7 @@ export default defineConfig(({ command, isPreview }) => {
         // Linked syntax providers can use installed core; its operation bindings must stay shared.
         packages.some((pkg) => pkg.name === '@singapore-editor/core')
           ? []
-          : ['@singapore-editor/core/internal/document-worker'],
+          : ['@singapore-editor/core/internals'],
       ),
     },
     plugins: [

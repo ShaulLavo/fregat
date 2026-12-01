@@ -1,4 +1,4 @@
-import type { TextReadSnapshot } from '@singapore-editor/core/document'
+import type { TextReadSnapshot } from '@singapore-editor/core'
 import { updateStableHashCode } from '@workspace/client-core/address/path-hash'
 
 export type TextSnapshotLineRange = {

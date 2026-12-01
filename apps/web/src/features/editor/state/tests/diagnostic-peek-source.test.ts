@@ -5,8 +5,8 @@ import type {
   EditorViewContributionContext,
   EditorViewContributionProvider,
   EditorViewSnapshot,
-} from '@singapore-editor/core/extensions'
-import type { LanguageServerDiagnosticMarkerEvent } from '@singapore-editor/lsp-plugin'
+} from '@singapore-editor/dom'
+import type { LanguageServerDiagnosticMarkerEvent } from '@singapore-editor/lsp/editor'
 import { describe } from 'vitest'
 
 import { createDiagnosticPeekSource } from '@/features/editor/state/diagnostic-peek-source'

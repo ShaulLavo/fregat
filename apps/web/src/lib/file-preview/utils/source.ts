@@ -9,7 +9,7 @@ import type {
   TextOffsetRange,
   TextSnapshot,
   TextReadSnapshot,
-} from '@singapore-editor/core/document'
+} from '@singapore-editor/core'
 import type { DocumentKey, FilesystemPath } from '@/lib/documents/utils/types'
 import type { SnapshotComparisonScope } from '@/lib/documents/utils/snapshot-comparison'
 import type { fetchFileHead } from '@/lib/files/file-server'

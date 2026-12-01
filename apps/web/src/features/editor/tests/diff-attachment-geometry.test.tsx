@@ -1,6 +1,6 @@
 import { waitFor } from '@testing-library/react'
 import { vi } from 'vitest'
-import { createEditorBufferSession } from '@singapore-editor/core/document'
+import { createEditorBufferSession } from '@singapore-editor/core'
 import { diffAttachmentSubject } from '@/lib/comparisons/diff-attachment'
 import { savedDiffAttachment } from '@/features/editor/utils/attachment-presentation'
 import { expect, test } from '../../../../test/fixtures'

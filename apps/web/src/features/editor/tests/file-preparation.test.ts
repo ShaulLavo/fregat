@@ -11,8 +11,8 @@ import {
   workspaceRoot,
 } from '@/lib/documents/utils/identity'
 import type { DocumentKey, TabId } from '@/lib/documents/utils/types'
-import type { EditorDocumentAnalysis } from '@singapore-editor/core/editor'
-import { createEditorBufferSession, type EditorTextBuffer } from '@singapore-editor/core/document'
+import type { EditorDocumentAnalysis } from '@singapore-editor/core/internals'
+import { createEditorBufferSession, type EditorTextBuffer } from '@singapore-editor/core'
 import { expect, test } from '../../../../test/fixtures'
 import { retentionProvider } from '../../../../test/factories/retention-provider'
 

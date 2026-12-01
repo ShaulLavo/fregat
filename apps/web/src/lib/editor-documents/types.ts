@@ -10,8 +10,9 @@ import type {
   EditorTextBuffer,
   EditorViewSession,
   PieceTableSnapshot,
-} from '@singapore-editor/core/document'
-import type { EditorDocumentAnalysis, EditorScrollPosition } from '@singapore-editor/core/editor'
+} from '@singapore-editor/core'
+import type { EditorDocumentAnalysis } from '@singapore-editor/core/internals'
+import type { EditorScrollPosition } from '@singapore-editor/dom'
 
 type LiveDocumentSyncState = 'idle' | 'saving' | 'conflict'
 

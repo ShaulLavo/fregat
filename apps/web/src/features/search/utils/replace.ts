@@ -9,7 +9,7 @@ import {
   type SearchReplaceSourceProvenance,
 } from '@workspace/client-core/files/search-replace'
 import { textSnapshotLineRange } from '@/lib/editor-documents/text-snapshot'
-import type { TextEdit, TextSnapshot } from '@singapore-editor/core/document'
+import type { TextEdit, TextSnapshot } from '@singapore-editor/core'
 import type { WorkspaceSearchMatch, WorkspaceSearchQuery } from '@workspace/contracts'
 
 export type WorkspaceSearchReplacePlan = {

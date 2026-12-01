@@ -1,4 +1,4 @@
-import type { EditorTextBuffer } from '@singapore-editor/core/document'
+import type { EditorTextBuffer } from '@singapore-editor/core'
 import { useQueryClient } from '@tanstack/react-query'
 import { Markdown, type MarkdownComponents } from '@workspace/markdown/components/markdown'
 import { CodeHighlighterContext } from '@workspace/markdown/providers/code-highlighter-context'

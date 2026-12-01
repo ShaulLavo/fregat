@@ -1,5 +1,6 @@
-import { createEditorBufferSession } from '@singapore-editor/core/document'
-import { Editor, createEditorStructuralOperation } from '@singapore-editor/core/editor'
+import { createEditorBufferSession } from '@singapore-editor/core'
+import { Editor, createEditorSyntaxController } from '@singapore-editor/dom'
+import { createEditorStructuralOperation } from '@singapore-editor/core/internals'
 import { afterAll, afterEach, expect, inject, test } from 'vitest'
 import { commands } from 'vitest/browser'
 import { pieceTableSnapshotsHaveSameText } from '@singapore-editor/textbuffer'
@@ -142,8 +143,8 @@ test(
         plugins: [
           {
             activate: (view) => [
-              view.registerSyntaxProvider(host.structuralProvider),
-              view.registerHighlighter(host.highlighterProvider),
+              view.registerSyntaxProvider(host.structuralProvider, createEditorSyntaxController),
+              view.registerHighlighter(host.highlighterProvider, createEditorSyntaxController),
             ],
           },
         ],

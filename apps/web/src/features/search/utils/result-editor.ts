@@ -1,5 +1,5 @@
-import type { EditorPointHit } from '@singapore-editor/core'
-import type { EditorRangeDecoration } from '@singapore-editor/core/editor'
+import type { EditorPointHit } from '@singapore-editor/dom'
+import type { EditorRangeDecoration } from '@singapore-editor/dom'
 import type { CSSProperties, KeyboardEvent, RefObject } from 'react'
 
 import type { SearchResultId } from '@/features/search/utils/result-items'

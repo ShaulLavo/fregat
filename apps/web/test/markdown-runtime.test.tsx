@@ -1,4 +1,4 @@
-import { createEditorTextBuffer } from '@singapore-editor/core/document'
+import { createEditorTextBuffer } from '@singapore-editor/core'
 import { fireEvent, screen } from '@testing-library/react'
 import { vi } from 'vitest'
 

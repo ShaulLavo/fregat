@@ -1,5 +1,6 @@
-import type { EditorTextBuffer, EditorViewSession } from '@singapore-editor/core/document'
-import type { EditorDocumentAnalysis, EditorScrollPosition } from '@singapore-editor/core/editor'
+import type { EditorTextBuffer, EditorViewSession } from '@singapore-editor/core'
+import type { EditorDocumentAnalysis } from '@singapore-editor/core/internals'
+import type { EditorScrollPosition } from '@singapore-editor/dom'
 import type { DocumentKey, DocumentRef } from '@/lib/documents/utils/types'
 
 export type EditorRenderDocument = {

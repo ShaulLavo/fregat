@@ -11,7 +11,7 @@ import {
 } from '@/lib/comparisons/snapshot-comparison'
 import { filesystemDiffAttachment } from '@/features/editor/utils/attachment-presentation'
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import { createEditorBufferSession } from '@singapore-editor/core/document'
+import { createEditorBufferSession } from '@singapore-editor/core'
 import {
   retainFilesystemConflict,
   notifyChangedFilesystemConflict,

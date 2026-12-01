@@ -1,9 +1,9 @@
 import '@workspace/ui/globals.css'
-import type { EditorTextAnchor } from '@singapore-editor/core/extensions'
+import type { EditorTextAnchor } from '@singapore-editor/dom'
 import type {
   LanguageServerDiagnosticMarkerClaim,
   LanguageServerDiagnosticMarkerEvent,
-} from '@singapore-editor/lsp-plugin'
+} from '@singapore-editor/lsp/editor'
 import { useEditor } from '@singapore-editor/react'
 import { StrictMode, useLayoutEffect, useMemo } from 'react'
 import { flushSync } from 'react-dom'

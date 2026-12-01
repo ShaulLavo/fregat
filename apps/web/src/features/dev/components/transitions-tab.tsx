@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Editor } from '@singapore-editor/core/editor'
+import type { Editor } from '@singapore-editor/dom'
 import type { FileTransitionMode } from '@singapore-editor/file-animation'
 import { Button } from '@workspace/ui/components/button'
 import { Slider } from '@workspace/ui/components/slider'

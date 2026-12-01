@@ -1,5 +1,5 @@
 import { LspServerExitedError, LspTransportClosedError } from '@singapore-editor/lsp'
-import { LspConnectionPool, type LspConnectionPoolEvent } from '@singapore-editor/lsp-plugin'
+import { LspConnectionPool, type LspConnectionPoolEvent } from '@singapore-editor/lsp/editor'
 
 import { serverExitFields } from '@/features/editor/utils/language/server-exit-fields'
 import { thrownErrorMessage } from '@/lib/errors/client-error-taxonomy'

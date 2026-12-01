@@ -8,12 +8,12 @@ import { filesystemPath } from '@/lib/documents/utils/identity'
 import type { LanguageServerDocument } from '@/lib/editor-documents/language-server-document'
 import { useQueryClient } from '@tanstack/react-query'
 import { originForQueryClient } from '@/lib/environments/state/query-clients'
-import type { LanguageServerDefinitionTarget } from '@singapore-editor/lsp-plugin/websocket'
+import type { LanguageServerDefinitionTarget } from '@singapore-editor/lsp/editor'
 import type {
   LanguageServerDiagnosticMarkerClaim,
   LanguageServerDiagnosticMarkerEvent,
   LanguageServerReferencesResult,
-} from '@singapore-editor/lsp-plugin'
+} from '@singapore-editor/lsp/editor'
 import { useLayoutEffect, useMemo, useState } from 'react'
 import { useStore } from 'zustand'
 

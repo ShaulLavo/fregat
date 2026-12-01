@@ -1,7 +1,7 @@
 import { useCommand } from '@/keymap/hooks/use-command'
 import { fileExtension } from '@/lib/documents/utils/path-formatters'
-import type { EditorTheme } from '@singapore-editor/core/rendering'
-import type { EditorPlugin } from '@singapore-editor/core/extensions'
+import type { EditorTheme } from '@singapore-editor/core'
+import type { EditorPlugin } from '@singapore-editor/dom'
 import { useEditor } from '@singapore-editor/react'
 import {
   memo,

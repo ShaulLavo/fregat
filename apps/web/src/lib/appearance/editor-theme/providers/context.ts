@@ -1,9 +1,6 @@
 import { createContext } from 'react'
-import type {
-  EditorTheme,
-  VscodeThemeDefinition,
-  VscodeThemeRegistration,
-} from '@singapore-editor/core/rendering'
+import type { EditorTheme, VscodeTheme } from '@singapore-editor/core'
+import type { VscodeThemeDefinition } from '@workspace/client-core/themes/registration'
 import type { SettingsSubmission } from '@workspace/client-core/settings/intent-store'
 
 export type EditorColorThemeState = {
@@ -13,7 +10,7 @@ export type EditorColorThemeState = {
   readonly committedThemeId: string
   readonly definition: VscodeThemeDefinition | null
   readonly editorTheme: EditorTheme
-  readonly registration: VscodeThemeRegistration | null
+  readonly registration: VscodeTheme | null
   readonly shikiTheme: string
   readonly shikiThemeResolver: () => string
   readonly selectedThemeId: string

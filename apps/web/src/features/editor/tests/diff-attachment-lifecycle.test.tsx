@@ -1,10 +1,11 @@
 import { act, waitFor } from '@testing-library/react'
 import { mkdir, writeFile, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { createEditorBufferSession } from '@singapore-editor/core/document'
+import { createEditorBufferSession } from '@singapore-editor/core'
 import { FileSyncService } from '@/features/editor/state/document/file-sync-service'
 import { createFileSyncPorts } from '@/features/editor/utils/document/file-sync-ports'
 import { diffAttachmentSubject } from '@/lib/comparisons/diff-attachment'
+import { diffPresentationDocumentId } from '@/features/editor/state/diff-presentation'
 import { savedDiffAttachment } from '@/features/editor/utils/attachment-presentation'
 import { activeEditorTab, allEditorGroups } from '@/lib/documents/utils/groups'
 import { documentTab } from '@/lib/documents/utils/tabs'
@@ -83,7 +84,7 @@ test('two attached Saved views survive independent copy, move, Save, Undo, disk 
   expect(reads[1]!.live.buffer).toBe(live.buffer)
   expect(reads[0]!.live.analysis).toBe(reads[1]!.live.analysis)
   expect(reads[0]!.saved.snapshot).toBe(reads[1]!.saved.snapshot)
-  expect(first.getState().documentId).toBe(
+  expect(diffPresentationDocumentId(first)).toBe(
     `projection:diff:${diffAttachmentSubject(savedDiffAttachment(reads[0]!)).key}:stacked`,
   )
   act(() => {
@@ -91,7 +92,9 @@ test('two attached Saved views survive independent copy, move, Save, Undo, disk 
     second.setSelection(10, 5, { reveal: false })
     first.setScrollPosition({ top: 72, left: 20 })
     second.setScrollPosition({ top: 120, left: 40 })
-    const gap = copyPresentation.diffPanes.stacked.plugin!.getRows().find((row) => row.expandKey)!
+    const gap = copyPresentation.diffPanes.stacked
+      .plugin!.getPaneProjection('modified')!
+      .rows.find((row) => row.expandKey)!
     copyPresentation.diffPanes.stacked.plugin!.toggleRegion(gap.expandKey!)
   })
   expect(first.getSelections()).not.toEqual(second.getSelections())

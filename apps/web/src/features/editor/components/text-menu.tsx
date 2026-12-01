@@ -1,4 +1,4 @@
-import type { Editor } from '@singapore-editor/core/editor'
+import type { Editor } from '@singapore-editor/dom'
 
 import { useEditorTextMenu } from '@/features/editor/hooks/use-editor-text-menu'
 import { MenuSurface } from '@/keymap/menus/components/surface'

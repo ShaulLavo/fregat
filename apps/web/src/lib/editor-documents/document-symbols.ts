@@ -1,11 +1,11 @@
 import type { ServerSocket } from '@workspace/client-core/transport/socket'
-import type { LspTransportHandler } from '@singapore-editor/lsp/types'
+import type { LspTransportHandler } from '@singapore-editor/lsp'
 import { LspClient, composeWorkspaceEditClientCapabilities } from '@singapore-editor/lsp'
-import type { EditorTextBuffer } from '@singapore-editor/core/document'
+import type { EditorTextBuffer } from '@singapore-editor/core'
 import {
   createLanguageServerDocument,
   type OnApplyWorkspaceEdit,
-} from '@singapore-editor/lsp-plugin'
+} from '@singapore-editor/lsp/editor'
 import { fileUriForPath, type LspMatch } from '@workspace/contracts'
 
 import {

@@ -1,5 +1,5 @@
 import { settingsDiffAttachment } from '@/lib/comparisons/diff-attachment'
-import { createEditorBufferSession } from '@singapore-editor/core/document'
+import { createEditorBufferSession } from '@singapore-editor/core'
 import { documentKey, settingsJsonDocument, filesystemPath } from '@/lib/documents/utils/identity'
 import { fetchSettings, saveSettingsText } from '@/lib/settings-owner/state/transport'
 import { SettingsSyncService } from '@/features/settings/state/sync-service'

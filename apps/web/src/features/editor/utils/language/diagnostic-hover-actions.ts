@@ -1,4 +1,4 @@
-import type { LanguageServerDiagnosticActions } from '@singapore-editor/lsp-plugin'
+import type { LanguageServerDiagnosticActions } from '@singapore-editor/lsp/editor'
 import { diagnosticMessageText, diagnosticTargetForUri } from '@/lib/editor-documents/diagnostic'
 import type { DiagnosticFixRequest } from '@/lib/chat-session/diagnostic-ai/utils/prompt'
 

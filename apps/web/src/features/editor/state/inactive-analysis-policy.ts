@@ -1,5 +1,4 @@
-import type { EditorDocumentAnalysis } from '@singapore-editor/core/editor'
-
+import type { EditorDocumentAnalysis } from '@singapore-editor/core/internals'
 type RetentionEntry = ReturnType<EditorDocumentAnalysis['inspectLeases']>[number]
 type Reclamation = ReturnType<EditorDocumentAnalysis['reclaimInactive']>
 

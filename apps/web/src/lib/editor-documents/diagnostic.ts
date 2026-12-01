@@ -1,9 +1,6 @@
-import { documentUriToFileName } from '@singapore-editor/lsp-plugin/paths'
-import type {
-  LanguageServerDefinitionTarget,
-  LanguageServerDiagnosticSummary,
-} from '@singapore-editor/lsp-plugin/websocket'
-
+import { documentUriToFileName } from '@singapore-editor/lsp'
+import type { LanguageServerDefinitionTarget } from '@singapore-editor/lsp/editor'
+import type { LanguageServerDiagnosticSummary } from '@singapore-editor/lsp'
 type Diagnostic = LanguageServerDiagnosticSummary['diagnostics'][number]
 
 export function diagnosticMessageText(message: Diagnostic['message']): string {

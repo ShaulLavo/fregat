@@ -25,7 +25,7 @@ import { makeTestServer } from '../../../../test/server'
 import { createRequestGate } from '../../../../test/factories/request-gate'
 import { writeFile, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { createEditorBufferSession, type TextReadSnapshot } from '@singapore-editor/core/document'
+import { createEditorBufferSession, type TextReadSnapshot } from '@singapore-editor/core'
 import { fetchFile, statPath } from '@/lib/files/file-server'
 import {
   filesystemPath,

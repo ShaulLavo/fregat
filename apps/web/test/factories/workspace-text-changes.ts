@@ -10,10 +10,8 @@ import type { Client } from '@/lib/environments/client'
 import { clientLogContext } from '@/lib/environments/log-context'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { fetchFile } from '@/lib/files/file-server'
-import {
-  createEditorBufferSession,
-  createDocumentLogicalRevisionScope,
-} from '@singapore-editor/core/document'
+import { createEditorBufferSession } from '@singapore-editor/core'
+import { createDocumentLogicalRevisionScope } from '@singapore-editor/core/internals'
 import type { TextChangePreparation, TextChangeTarget } from '@/lib/workspace-edits/utils/types'
 
 export function createWorkspaceTextChanges(client: Client) {

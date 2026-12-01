@@ -1,4 +1,4 @@
-import { createEditorBufferSession } from '@singapore-editor/core/document'
+import { createEditorBufferSession } from '@singapore-editor/core'
 
 import { createEditorDocumentStore } from '@/features/editor/state/document/document-state'
 import {

@@ -10,7 +10,7 @@ import {
   Editor,
   type EditorPreparedDocumentMatch,
   type EditorPreparedDocumentPayload,
-} from '@singapore-editor/core/editor'
+} from '@singapore-editor/dom'
 import { commands } from 'vitest/browser'
 import * as v from 'valibot'
 import { ChatFilePreview } from '@/features/chat/components/attachments/chat-file-preview'

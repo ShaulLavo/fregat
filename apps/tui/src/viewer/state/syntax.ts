@@ -1,4 +1,4 @@
-import type { EditorToken } from '@singapore-editor/core/syntax'
+import type { EditorToken } from '@singapore-editor/core'
 import { createHighlightingService, highlightLines } from '@singapore-editor/highlighting'
 import { languageIdForFilePath } from '@workspace/client-core/files/language'
 import { loadVscodeThemeRegistration } from '@workspace/client-core/themes/registration'

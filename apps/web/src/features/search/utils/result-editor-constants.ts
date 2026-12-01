@@ -1,4 +1,4 @@
-import type { BrowserTextMetrics } from '@singapore-editor/core'
+import type { BrowserTextMetrics } from '@singapore-editor/dom'
 import type { CSSProperties } from 'react'
 
 export const EXCERPT_EDITOR_FONT_SIZE = 12

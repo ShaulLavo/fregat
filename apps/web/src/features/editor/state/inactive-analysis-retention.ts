@@ -1,6 +1,5 @@
 import { mutationOptions, type QueryClient } from '@tanstack/react-query'
-import type { EditorDocumentAnalysis } from '@singapore-editor/core/editor'
-
+import type { EditorDocumentAnalysis } from '@singapore-editor/core/internals'
 import { reconcileInactiveAnalysis } from '@/features/editor/state/inactive-analysis-policy'
 import { editorMutationKeys } from '@/features/editor/utils/mutation-keys'
 import { log } from '@/lib/client-logging/client-logging'

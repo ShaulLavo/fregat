@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { LanguageServerDefinitionTarget } from '@singapore-editor/lsp-plugin/websocket'
-
+import type { LanguageServerDefinitionTarget } from '@singapore-editor/lsp/editor'
 import { openWorkspaceSearchMatch } from '@/features/search/utils/open-match'
 
 describe('openWorkspaceSearchMatch', () => {

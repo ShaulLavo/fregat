@@ -2,13 +2,13 @@ import type { DocumentKey, FilesystemPath, TabId } from '@/lib/documents/utils/t
 import { createContext } from 'react'
 
 import type { EditorStatusBarSource } from '@/features/editor/state/status-bar-source'
-import type { DocumentSessionChange } from '@singapore-editor/core/document'
-import type { EditorScrollPosition } from '@singapore-editor/core/editor'
-import type { LanguageServerDefinitionTarget } from '@singapore-editor/lsp-plugin/websocket'
+import type { DocumentSessionChange } from '@singapore-editor/core'
+import type { EditorScrollPosition } from '@singapore-editor/dom'
+import type { LanguageServerDefinitionTarget } from '@singapore-editor/lsp/editor'
 import type {
   LanguageServerReferencesResult,
   OnApplyWorkspaceEdit,
-} from '@singapore-editor/lsp-plugin'
+} from '@singapore-editor/lsp/editor'
 
 export type EditorSurfaceActions = {
   readonly applyWorkspaceEdit: OnApplyWorkspaceEdit

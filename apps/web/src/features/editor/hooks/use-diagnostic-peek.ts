@@ -1,4 +1,4 @@
-import type { LanguageServerDiagnosticMarkerEvent } from '@singapore-editor/lsp-plugin'
+import type { LanguageServerDiagnosticMarkerEvent } from '@singapore-editor/lsp/editor'
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 
 import { createDiagnosticPeekSource } from '@/features/editor/state/diagnostic-peek-source'

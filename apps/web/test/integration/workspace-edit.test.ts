@@ -1,17 +1,14 @@
 import { createAddressTestRuntime } from '../factories/address-runtime'
 import { testScopedStorage } from '../factories/scoped-storage'
 import { fileDocumentKey, filesystemPath } from '@/lib/documents/utils/identity'
-import {
-  createDocumentLogicalRevisionScope,
-  createEditorBufferSession,
-  type EditorTextBuffer,
-} from '@singapore-editor/core/document'
+import { createDocumentLogicalRevisionScope } from '@singapore-editor/core/internals'
+import { createEditorBufferSession, type EditorTextBuffer } from '@singapore-editor/core'
+import type { ApplyWorkspaceEditRequest } from '@singapore-editor/lsp/editor'
 import type {
-  ApplyWorkspaceEditRequest,
   ParsedWorkspaceEdit,
   WorkspaceEditOperation,
   WorkspaceTextDocumentProvenance,
-} from '@singapore-editor/lsp-plugin'
+} from '@singapore-editor/lsp'
 import { mkdir, readFile, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'

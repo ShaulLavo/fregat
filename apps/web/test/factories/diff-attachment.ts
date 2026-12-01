@@ -1,21 +1,28 @@
 import {
+  createDiffEditorOptions,
   createDiffPlugin,
+  type DiffPaneElements,
+  type DiffPaneProjection,
+  type DiffProjection,
+  type DiffSplitLayout,
+} from '@singapore-editor/diff/editor'
+import {
   createDiffRegionStore,
   type DiffFile,
   type DiffGutterSide,
+  type DiffRenderRow,
   type DiffSyntaxSourceReader,
-  type PreparedDiffSyntaxInput,
 } from '@singapore-editor/diff'
+import type { EditorToken } from '@singapore-editor/core'
 import { highlightingService } from '@/lib/content/highlighting/state/service'
 import type { DiffAttachment } from '@/lib/comparisons/diff-attachment'
-import { Editor } from '@singapore-editor/core/editor'
-import type {
-  EditorViewSnapshot,
-  EditorViewContributionContext,
-} from '@singapore-editor/core/extensions'
+import { Editor } from '@singapore-editor/dom'
+import type { EditorViewSnapshot, EditorViewContributionContext } from '@singapore-editor/dom'
 import {
   bindDiffPlugin,
   createDiffPresentationBinding,
+  diffPresentationDocumentId,
+  subscribeDiffPresentationInstalls,
 } from '@/features/editor/state/diff-presentation'
 import {
   createTabPresentation,
@@ -35,7 +42,10 @@ export function projectionControl(
 export function observeDiffEditors() {
   const installations: {
     readonly editor: Editor
-    readonly request: Parameters<Editor['openDocument']>[0]
+    readonly request: {
+      readonly documentId: string
+      readonly tokens: readonly EditorToken[]
+    }
   }[] = []
   const mounted: {
     editor: Editor
@@ -50,29 +60,21 @@ export function observeDiffEditors() {
       delivered: EditorViewSnapshot | null
     }
   >()
-  const openDocument = Editor.prototype.openDocument
-  const observed = vi.spyOn(Editor.prototype, 'openDocument').mockImplementation(function (
-    this: Editor,
-    ...args: Parameters<Editor['openDocument']>
-  ) {
-    const result = openDocument.apply(this, args)
-    const id = args[0].documentId
-    const side = observedSide(id)
-    if (!id?.startsWith('projection:diff:')) return result
-    installations.push({ editor: this, request: args[0] })
-    if (editors.get(side)?.editor === this) return result
+  const stop = subscribeDiffPresentationInstalls(({ editor, side, documentId, tokens }) => {
+    installations.push({ editor, request: { documentId, tokens } })
+    if (editors.get(side)?.editor === editor) return
     const entry: {
       editor: Editor
       context: EditorViewContributionContext | null
       delivered: EditorViewSnapshot | null
     } = {
-      editor: this,
+      editor,
       context: null,
       delivered: null,
     }
     editors.set(side, entry)
     mounted.push(entry)
-    this.addPlugin({
+    editor.addPlugin({
       name: 'diff-editor-observer',
       activate: (owner) =>
         owner.registerViewContribution({
@@ -90,9 +92,8 @@ export function observeDiffEditors() {
           },
         }),
     })
-    return result
   })
-  onTestFinished(() => observed.mockRestore())
+  onTestFinished(() => stop())
   return {
     installations,
     all() {
@@ -131,7 +132,7 @@ export function observeDiffSyntaxLoans() {
     readonly file: DiffFile
     readonly side: DiffGutterSide
     readonly backend: ReturnType<typeof service.documentBackend>
-    readonly theme: ReturnType<Parameters<typeof service.showDiff>[3]['current']>
+    readonly theme: ReturnType<Parameters<typeof service.borrowDiffSyntax>[0]['current']>
     readers: readonly DiffSyntaxSourceReader[] | null
     failed: boolean
     released: boolean
@@ -141,60 +142,56 @@ export function observeDiffSyntaxLoans() {
     readonly completion: ReturnType<typeof Promise.withResolvers<void>>
   }[] = []
   let holdNext = false
-  const showDiff = service.showDiff
-  const observed = vi.spyOn(service, 'showDiff').mockImplementation((view, file, side, theme) => {
-    const loan: (typeof loans)[number] = {
-      file,
-      side,
-      backend: service.documentBackend(theme),
-      theme: theme.current(),
-      readers: null,
-      failed: false,
-      released: false,
-    }
-    loans.push(loan)
-    const held: (typeof holds)[number] | null = holdNext
-      ? { readers: null, completion: Promise.withResolvers<void>() }
-      : null
-    holdNext = false
-    if (held) holds.push(held)
-    const shown = showDiff.call(
-      service,
-      {
-        setFile(source, prepared: PreparedDiffSyntaxInput = []) {
-          if (!held) {
-            if (prepared instanceof Promise)
-              void prepared.then(
-                (readers) => {
-                  loan.readers = readers
-                },
-                () => {
-                  loan.failed = true
-                },
-              )
-            else loan.readers = prepared
-            view.setFile(source, prepared)
-            return
-          }
-          const delivered = Promise.resolve(prepared).then(async (readers) => {
-            loan.readers = readers
-            held.readers = readers
-            await held.completion.promise
-            return readers
-          })
-          view.setFile(source, delivered)
+  const borrowDiffSyntax = service.borrowDiffSyntax
+  const observed = vi.spyOn(service, 'borrowDiffSyntax').mockImplementation((theme) => {
+    const actualBorrow = borrowDiffSyntax.call(service, theme)
+    return (request) => {
+      const loan: (typeof loans)[number] = {
+        file: request.file,
+        side: request.side,
+        backend: service.documentBackend(theme),
+        theme: theme.current(),
+        readers: null,
+        failed: false,
+        released: false,
+      }
+      loans.push(loan)
+      const held: (typeof holds)[number] | null = holdNext
+        ? { readers: null, completion: Promise.withResolvers<void>() }
+        : null
+      holdNext = false
+      if (held) holds.push(held)
+      request.signal.addEventListener(
+        'abort',
+        () => {
+          loan.released = true
         },
-        releaseSyntax: () => view.releaseSyntax?.(),
-      },
-      file,
-      side,
-      theme,
-    )
-    return {
-      dispose() {
-        loan.released = true
-        shown.dispose()
-      },
+        { once: true },
+      )
+      const prepared = actualBorrow(request)
+      if (!prepared) return null
+      if (!held) {
+        if (prepared instanceof Promise) {
+          return prepared.then(
+            (readers) => {
+              loan.readers = readers
+              return readers
+            },
+            (error) => {
+              loan.failed = true
+              throw error
+            },
+          )
+        }
+        loan.readers = prepared
+        return prepared
+      }
+      return Promise.resolve(prepared).then(async (readers) => {
+        loan.readers = readers
+        held.readers = readers
+        await held.completion.promise
+        return readers
+      })
     }
   })
   onTestFinished(() => {
@@ -211,6 +208,17 @@ export function observeDiffSyntaxLoans() {
   }
 }
 
+function bufferRowOffset(rows: readonly DiffRenderRow[], targetIndex: number): number {
+  let offset = 0
+  for (let index = 0; index < targetIndex; index += 1) {
+    const row = rows[index]!
+    if (row.oldLineNumber !== undefined || row.newLineNumber !== undefined) {
+      offset += row.text.length + 1
+    }
+  }
+  return offset
+}
+
 export function mountDiffProjectionControl(
   initial: DiffAttachment,
   side: DiffGutterSide = 'stacked',
@@ -219,9 +227,12 @@ export function mountDiffProjectionControl(
 ) {
   const host = document.createElement('div')
   document.body.append(host)
+  const auxHost = side === 'stacked' ? null : document.createElement('div')
+  if (auxHost) {
+    auxHost.style.display = 'none'
+    document.body.append(auxHost)
+  }
   const regions = createDiffRegionStore()
-  const plugin = createDiffPlugin({ mode: 'document', side, regions, syntaxHighlight: false })
-  const releasePlugin = bindDiffPlugin(presentation, plugin)
   const binding = createDiffPresentationBinding(presentation, side, onPublication)
   const configuration = {
     backend: { kind: 'tree-sitter' as const, provider: null },
@@ -231,50 +242,100 @@ export function mountDiffProjectionControl(
   let current = initial
   let context: EditorViewContributionContext | null = null
   let delivered: EditorViewSnapshot | null = null
-  const editor = new Editor(host, {
-    documentMode: 'static',
-    plugins: [
-      plugin,
-      binding.plugin,
-      {
-        name: 'diff-control-observer',
-        activate: (owner) =>
-          owner.registerViewContribution({
-            createContribution(view) {
-              context = view
-              return {
-                update(snapshot) {
-                  delivered = snapshot
-                },
-                dispose() {
-                  context = null
-                  delivered = null
-                },
-              }
+  let targetEditor: Editor | null = null
+
+  const observerPlugin = {
+    name: 'diff-control-observer',
+    activate: (owner: Parameters<typeof binding.plugin.activate>[0]) =>
+      owner.registerViewContribution({
+        createContribution(view) {
+          context = view
+          return {
+            update(snapshot) {
+              delivered = snapshot
             },
-          }),
-      },
-    ],
+            dispose() {
+              context = null
+              delivered = null
+            },
+          }
+        },
+      }),
+  }
+
+  function paneProjectionFrom(projection: DiffProjection | null): DiffPaneProjection | null {
+    if (!projection) return null
+    return side === 'old' ? projection.original : projection.modified
+  }
+
+  let reconcileReady = false
+  function reconcileFrom(projection: DiffProjection | null) {
+    if (!reconcileReady || !targetEditor) return
+    const pane = paneProjectionFrom(projection)
+    if (pane) binding.reconcile(targetEditor, current, pane, configuration)
+  }
+
+  const splitLayout: DiffSplitLayout | undefined =
+    side === 'stacked'
+      ? undefined
+      : {
+          renderPanes(elements: DiffPaneElements) {
+            if (side === 'old') {
+              host.append(elements.original)
+              auxHost?.append(elements.modified)
+            } else {
+              auxHost?.append(elements.original)
+              host.append(elements.modified)
+            }
+          },
+          paneOptions:
+            side === 'old'
+              ? { original: { plugins: [binding.plugin, observerPlugin] } }
+              : undefined,
+        }
+
+  const makeOptions = (attachment: DiffAttachment) => ({
+    source: { kind: 'patch' as const, file: attachment.file },
+    mode: side === 'stacked' ? ('unified' as const) : ('split' as const),
+    regions,
+    syntaxHighlight: false,
+    splitLayout,
+    onProjectionChange: (projection: DiffProjection) => reconcileFrom(projection),
   })
-  let applied: DiffAttachment | null = null
-  const rows = plugin.onDidChangeRows(() => {
-    if (applied === current)
-      binding.publish(editor, current, plugin.getRows(), plugin.getTokens(), configuration)
+
+  const plugin = createDiffPlugin(makeOptions(initial))
+  const releasePlugin = bindDiffPlugin(presentation, plugin)
+
+  const mountRoot = side === 'old' ? auxHost! : host
+  const primaryEditor = new Editor(mountRoot, {
+    ...createDiffEditorOptions(),
+    plugins: side === 'old' ? [plugin] : [plugin, binding.plugin, observerPlugin],
   })
+  targetEditor = side === 'old' ? plugin.originalEditor! : primaryEditor
+  reconcileReady = true
+
+  function currentProjection(): DiffPaneProjection {
+    const pane = paneProjectionFrom(plugin.getProjection())
+    if (!pane) throw new RangeError('Diff control projection is missing')
+    return pane
+  }
+
   function publish(attachment: DiffAttachment) {
     current = attachment
-    plugin.setFile(attachment.file)
-    applied = attachment
-    binding.publish(editor, attachment, plugin.getRows(), plugin.getTokens(), configuration)
+    plugin.configure(makeOptions(attachment))
+    reconcileFrom(plugin.getProjection())
   }
-  publish(initial)
+  reconcileFrom(plugin.getProjection())
+
   onTestFinished(() => {
-    rows.dispose()
     releasePlugin()
     binding.detach()
-    editor.dispose()
+    primaryEditor.dispose()
     host.remove()
+    auxHost?.remove()
   })
+
+  const editor = targetEditor
   return {
     host,
     editor,
@@ -283,6 +344,9 @@ export function mountDiffProjectionControl(
     presentation,
     publish,
     binding,
+    documentId: () => diffPresentationDocumentId(editor),
+    rows: () => currentProjection().rows,
+    tokens: () => currentProjection().tokens,
     snapshot() {
       if (!context) throw new RangeError('Diff control view is missing')
       return context.getSnapshot()
@@ -295,22 +359,12 @@ export function mountDiffProjectionControl(
       return context
     },
     offset(line: number, sourceSide: 'old' | 'new' = 'new') {
-      const row = plugin
-        .getRows()
-        .findIndex(
-          (entry) => (sourceSide === 'old' ? entry.oldLineNumber : entry.newLineNumber) === line,
-        )
+      const rows = currentProjection().rows
+      const row = rows.findIndex(
+        (entry) => (sourceSide === 'old' ? entry.oldLineNumber : entry.newLineNumber) === line,
+      )
       if (row < 0) throw new RangeError('Diff control source line is hidden')
-      return plugin
-        .getRows()
-        .slice(0, row)
-        .reduce((offset, entry) => offset + entry.text.length + 1, 0)
+      return bufferRowOffset(rows, row)
     },
   }
-}
-
-function observedSide(id: string | undefined): DiffGutterSide {
-  if (id?.endsWith(':old')) return 'old'
-  if (id?.endsWith(':new')) return 'new'
-  return 'stacked'
 }

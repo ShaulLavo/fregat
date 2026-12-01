@@ -1,10 +1,8 @@
+import { importVscodeTheme, type EditorTheme, type VscodeTheme } from '@singapore-editor/core'
 import {
-  editorThemeFromVscodeTheme,
   VSCODE_THEMES,
-  type EditorTheme,
   type VscodeThemeDefinition,
-  type VscodeThemeRegistration,
-} from '@singapore-editor/core/rendering'
+} from '@workspace/client-core/themes/registration'
 import { createStore } from 'zustand/vanilla'
 
 import {
@@ -27,7 +25,7 @@ export type EditorColorMode = 'dark' | 'light'
 export type LoadedEditorColorTheme = {
   /** `null` for the built-in themes: they are not backed by a VSCode theme. */
   readonly definition: VscodeThemeDefinition | null
-  readonly registration: VscodeThemeRegistration | null
+  readonly registration: VscodeTheme | null
   readonly editorTheme: EditorTheme
   readonly resolvedThemeId: string
 }
@@ -140,9 +138,7 @@ export function activeShikiThemeId(): string {
 /**
  * The registration the highlighter worker should use for `themeId`, if it has finished loading.
  */
-export function getLoadedVscodeThemeRegistration(
-  themeId: string,
-): VscodeThemeRegistration | undefined {
+export function getLoadedVscodeThemeRegistration(themeId: string): VscodeTheme | undefined {
   const registration = resourceQueryClient.getQueryData(
     themeRegistrationQueryOptions(themeId).queryKey,
   )?.registration
@@ -151,9 +147,7 @@ export function getLoadedVscodeThemeRegistration(
   return registration
 }
 
-export async function resolveEditorShikiThemeRegistration(
-  themeId: string,
-): Promise<VscodeThemeRegistration> {
+export async function resolveEditorShikiThemeRegistration(themeId: string): Promise<VscodeTheme> {
   await ensureRegistrationLoaded(themeId)
   const registration = getLoadedVscodeThemeRegistration(themeId)
   if (registration) return registration
@@ -229,7 +223,7 @@ export function loadedEditorThemeForSelection(
   return {
     definition,
     registration,
-    editorTheme: editorThemeFromVscodeTheme(registration),
+    editorTheme: importVscodeTheme(registration),
     resolvedThemeId: themeId,
   }
 }
@@ -281,7 +275,7 @@ async function loadEditorTheme(
         return {
           definition,
           registration,
-          editorTheme: editorThemeFromVscodeTheme(registration),
+          editorTheme: importVscodeTheme(registration),
           resolvedThemeId: definition.id,
         }
       },
