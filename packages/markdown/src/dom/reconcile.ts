@@ -1,8 +1,16 @@
 import type { MarkdownBlock } from '../utils/blocks'
 import { projectRangeLines } from '../utils/positions'
+import type {
+  MarkdownBlockNode,
+  MarkdownCodeBlockNode,
+  MarkdownListNode,
+  SourceRange,
+} from '../utils/semantic-ir'
 import {
   emitBlock,
+  findLastCodeBlock,
   firstLanguageToken,
+  type MarkdownCodeBlockSlotInput,
   type MarkdownDomExtensions,
   type MarkdownHostOptions,
   type MarkdownSlotEntry,
@@ -93,12 +101,7 @@ export function createMarkdownDomReconciler<TIsland>(): MarkdownDomReconciler<TI
     }
 
     // Detach only replaced or removed blocks before syncing ordered children.
-    if (retainedKeys) {
-      for (const record of records) {
-        if (retainedKeys.has(record.block.key)) continue
-        for (const node of record.nodes) node.remove()
-      }
-    }
+    if (retainedKeys) detachReplacedBlocks(records, retainedKeys)
 
     syncContainerChildren(container, nextRecords, showEmptyCaret, doc)
     records = nextRecords
@@ -197,9 +200,20 @@ function isBlockReusable<TIsland>(
   return true
 }
 
+function detachReplacedBlocks<TIsland>(
+  records: readonly BlockRecord<TIsland>[],
+  retainedKeys: ReadonlySet<number>,
+): void {
+  for (const record of records) {
+    if (retainedKeys.has(record.block.key)) continue
+    for (const node of record.nodes) node.remove()
+  }
+}
+
 /**
- * Updates a streaming single-fence tail block in place without detaching its
- * portal host so component state and active button focus survive every chunk.
+ * Updates a streaming block's code-block slot(s) in place—whether top-level or
+ * nested inside blockquotes/lists—without detaching portal hosts or wrappers so
+ * component state, text selection, and active button focus survive every chunk.
  */
 function tryInPlaceCodeBlockUpdate<TIsland>(
   existing: BlockRecord<TIsland>,
@@ -208,38 +222,226 @@ function tryInPlaceCodeBlockUpdate<TIsland>(
   hasKatex: boolean,
   hostOptions: MarkdownHostOptions<TIsland>,
 ): BlockRecord<TIsland> | null {
-  if (nextBlock.hasHtml || existing.nodes.length !== 1 || existing.slots.length !== 1) return null
-  const existingSlot = existing.slots[0]!
-  if (existingSlot.kind !== 'codeBlock' || existingSlot.key !== `${nextBlock.key}:code:0`) {
+  if (
+    existing.block.hasHtml ||
+    nextBlock.hasHtml ||
+    existing.renderedHtml !== hasDomPurify ||
+    existing.renderedMath !== hasKatex ||
+    existing.hostOptions !== hostOptions
+  ) {
     return null
   }
-  if (existing.nodes[0] !== existingSlot.host) return null
-  if (nextBlock.nodes.length !== 1) return null
-  const single = nextBlock.nodes[0]
-  if (single?.type !== 'code') return null
-  const language = firstLanguageToken(single.language)
-  if (language === 'math' && hasKatex && !nextBlock.openFence) return null
   const renderer = hostOptions.slots?.codeBlock
   if (!renderer) return null
-  const sourceLines =
-    single.sourceLines ??
-    (single.range ? projectRangeLines(nextBlock.input, single.range) : undefined)
-  const island = renderer({
-    code: single.value,
-    incomplete: nextBlock.openFence,
-    language,
-    meta: single.meta ?? undefined,
-    sourceLines,
-  })
-  if (island === null) return null
+  let existingCodeSlots = 0
+  for (const slot of existing.slots) {
+    if (slot.kind === 'codeBlock') existingCodeSlots += 1
+  }
+  if (existingCodeSlots === 0) return null
+
+  const ctx: InPlaceMatchContext = {
+    prevOpenFenceNode: existing.block.openFence ? findLastCodeBlock(existing.block.nodes) : null,
+    nextOpenFenceNode: nextBlock.openFence ? findLastCodeBlock(nextBlock.nodes) : null,
+    nextBlock,
+    hasKatex,
+    nextInputs: [],
+  }
+  if (!matchBlockNodes(existing.block.nodes, nextBlock.nodes, ctx)) return null
+  if (ctx.nextInputs.length !== existingCodeSlots) return null
+
+  const nextSlots: MarkdownSlotEntry<TIsland>[] = []
+  let codeIndex = 0
+  for (const slot of existing.slots) {
+    if (slot.kind !== 'codeBlock') {
+      nextSlots.push(slot)
+      continue
+    }
+    const island = renderer(ctx.nextInputs[codeIndex]!)
+    if (island === null) return null
+    codeIndex += 1
+    nextSlots.push({ ...slot, island })
+  }
+
+  syncContainerSourceLines(existing.nodes, nextBlock.nodes, nextBlock)
   return {
     block: nextBlock,
     nodes: existing.nodes,
-    slots: [{ ...existingSlot, island }],
+    slots: nextSlots,
     renderedHtml: hasDomPurify,
     renderedMath: hasKatex,
     hostOptions,
   }
+}
+
+type InPlaceMatchContext = {
+  readonly prevOpenFenceNode: MarkdownCodeBlockNode | null
+  readonly nextOpenFenceNode: MarkdownCodeBlockNode | null
+  readonly nextBlock: MarkdownBlock
+  readonly hasKatex: boolean
+  readonly nextInputs: MarkdownCodeBlockSlotInput[]
+}
+
+function matchBlockNodes(
+  prevNodes: readonly MarkdownBlockNode[],
+  nextNodes: readonly MarkdownBlockNode[],
+  ctx: InPlaceMatchContext,
+): boolean {
+  if (prevNodes.length !== nextNodes.length) return false
+  for (let index = 0; index < prevNodes.length; index += 1) {
+    if (!matchBlockNode(prevNodes[index]!, nextNodes[index]!, ctx)) return false
+  }
+  return true
+}
+
+function matchBlockNode(
+  prev: MarkdownBlockNode,
+  next: MarkdownBlockNode,
+  ctx: InPlaceMatchContext,
+): boolean {
+  if (prev.type !== next.type) return false
+  if (prev.type === 'code' && next.type === 'code') {
+    return matchCodeNode(prev, next, ctx)
+  }
+  if (prev.type === 'math' && next.type === 'math') {
+    return matchMathNode(prev, next, ctx)
+  }
+  if (prev.type === 'quote' && next.type === 'quote') {
+    return matchBlockNodes(prev.children, next.children, ctx)
+  }
+  if (prev.type === 'list' && next.type === 'list') {
+    return matchListNode(prev, next, ctx)
+  }
+  return sameNonCodeNode(prev, next)
+}
+
+function matchCodeNode(
+  prev: MarkdownCodeBlockNode,
+  next: MarkdownCodeBlockNode,
+  ctx: InPlaceMatchContext,
+): boolean {
+  const prevLang = firstLanguageToken(prev.language)
+  const nextLang = firstLanguageToken(next.language)
+  const prevOpen = ctx.prevOpenFenceNode === prev
+  const nextOpen = ctx.nextOpenFenceNode === next
+  const prevKatex = prevLang === 'math' && ctx.hasKatex && !prevOpen
+  const nextKatex = nextLang === 'math' && ctx.hasKatex && !nextOpen
+  if (prevKatex !== nextKatex) return false
+  if (prevKatex) return sameNonCodeNode(prev, next)
+  const sourceLines =
+    next.sourceLines ??
+    (next.range ? projectRangeLines(ctx.nextBlock.input, next.range) : undefined)
+  ctx.nextInputs.push({
+    code: next.value,
+    incomplete: nextOpen,
+    language: nextLang,
+    meta: next.meta ?? undefined,
+    sourceLines,
+  })
+  return true
+}
+
+function matchMathNode(
+  prev: Extract<MarkdownBlockNode, { type: 'math' }>,
+  next: Extract<MarkdownBlockNode, { type: 'math' }>,
+  ctx: InPlaceMatchContext,
+): boolean {
+  if (ctx.hasKatex) return sameNonCodeNode(prev, next)
+  const sourceLines =
+    next.sourceLines ??
+    (next.range ? projectRangeLines(ctx.nextBlock.input, next.range) : undefined)
+  ctx.nextInputs.push({
+    code: next.value,
+    incomplete: false,
+    language: 'math',
+    meta: next.meta ?? undefined,
+    sourceLines,
+  })
+  return true
+}
+
+function matchListNode(
+  prev: MarkdownListNode,
+  next: MarkdownListNode,
+  ctx: InPlaceMatchContext,
+): boolean {
+  if (prev.ordered !== next.ordered || prev.start !== next.start || prev.spread !== next.spread) {
+    return false
+  }
+  if (prev.items.length !== next.items.length) return false
+  for (let index = 0; index < prev.items.length; index += 1) {
+    const prevItem = prev.items[index]!
+    const nextItem = next.items[index]!
+    if (prevItem.checked !== nextItem.checked || prevItem.spread !== nextItem.spread) return false
+    if (!matchBlockNodes(prevItem.children, nextItem.children, ctx)) return false
+  }
+  return true
+}
+
+function sameNonCodeNode(prev: unknown, next: unknown): boolean {
+  if (prev === next) return true
+  if (typeof prev !== typeof next || prev === null || next === null) return false
+  if (typeof prev !== 'object') return false
+  if (Array.isArray(prev)) {
+    if (!Array.isArray(next) || prev.length !== next.length) return false
+    return prev.every((item, index) => sameNonCodeNode(item, next[index]))
+  }
+  if (Array.isArray(next)) return false
+  const left = prev as Record<string, unknown>
+  const right = next as Record<string, unknown>
+  const keys = Object.keys(left)
+  if (keys.length !== Object.keys(right).length) return false
+  return keys.every((key) => sameNonCodeNode(left[key], right[key]))
+}
+
+function syncContainerSourceLines(
+  domNodes: readonly ChildNode[],
+  semanticNodes: readonly MarkdownBlockNode[],
+  block: MarkdownBlock,
+): void {
+  const elements = domNodes.filter((node): node is HTMLElement => node.nodeType === 1)
+  let elementIndex = 0
+  for (const node of semanticNodes) {
+    if (node.type === 'definition' || node.type === 'footnoteDefinition') continue
+    const el = elements[elementIndex]
+    elementIndex += 1
+    if (!el) break
+    syncElementSourceLines(el, node, block)
+  }
+}
+
+function syncElementSourceLines(
+  el: HTMLElement,
+  node: MarkdownBlockNode,
+  block: MarkdownBlock,
+): void {
+  if (node.type === 'quote') {
+    updateSourceLineAttributes(el, node.range, block)
+    syncContainerSourceLines(Array.from(el.childNodes), node.children, block)
+    return
+  }
+  if (node.type !== 'list') return
+  updateSourceLineAttributes(el, node.range, block)
+  const items = Array.from(el.children).filter(
+    (child): child is HTMLElement => child.nodeType === 1,
+  )
+  for (let index = 0; index < node.items.length; index += 1) {
+    const li = items[index]
+    const item = node.items[index]!
+    if (!li) break
+    updateSourceLineAttributes(li, item.range, block)
+    syncContainerSourceLines(Array.from(li.childNodes), item.children, block)
+  }
+}
+
+function updateSourceLineAttributes(
+  el: HTMLElement,
+  range: SourceRange | null,
+  block: MarkdownBlock,
+): void {
+  if (!range) return
+  const lines = projectRangeLines(block.input, range)
+  el.setAttribute('data-source-line', String(lines.start))
+  el.setAttribute('data-source-end-line', String(lines.end))
 }
 
 function collectSlots<TIsland>(

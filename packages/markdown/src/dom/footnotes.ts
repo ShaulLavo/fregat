@@ -16,14 +16,23 @@ export type FootnoteBackrefSpec = {
 }
 
 export type FootnoteItemSpec = {
+  readonly key: string
   readonly id: string
   readonly definition: MarkdownFootnoteDefinitionNode
   readonly backrefs: readonly FootnoteBackrefSpec[]
 }
 
+export type PendingFootnoteDefinition = {
+  readonly key: string
+  readonly definition: MarkdownFootnoteDefinitionNode
+}
+
 export type FootnoteCollector = {
   readonly hasDefinition: (identifier: string) => boolean
   readonly registerReference: (identifier: string) => FootnoteReferenceRegistration
+  readonly nextPendingDefinition: (
+    rendered: ReadonlySet<string>,
+  ) => PendingFootnoteDefinition | null
   readonly footerItems: () => readonly FootnoteItemSpec[]
 }
 
@@ -39,6 +48,7 @@ const EMPTY_FOOTNOTE_COLLECTOR: FootnoteCollector = {
     defHref: '',
     describedBy: FOOTNOTE_LABEL_ID,
   }),
+  nextPendingDefinition: () => null,
   footerItems: () => EMPTY_ITEMS,
 }
 
@@ -74,6 +84,14 @@ export function createFootnoteCollector(nodes: readonly MarkdownBlockNode[]): Fo
         describedBy: FOOTNOTE_LABEL_ID,
       }
     },
+    nextPendingDefinition(rendered) {
+      for (const id of order) {
+        if (rendered.has(id)) continue
+        const definition = definitions.get(id)
+        if (definition) return { key: id, definition }
+      }
+      return null
+    },
     footerItems() {
       const items: FootnoteItemSpec[] = []
       for (let referenceIndex = 0; referenceIndex < order.length; referenceIndex += 1) {
@@ -91,7 +109,7 @@ export function createFootnoteCollector(nodes: readonly MarkdownBlockNode[]): Fo
             rereferenceIndex,
           })
         }
-        items.push({ id: `${MARKDOWN_ID_PREFIX}fn-${safeId}`, definition, backrefs })
+        items.push({ key: id, id: `${MARKDOWN_ID_PREFIX}fn-${safeId}`, definition, backrefs })
       }
       return items
     },

@@ -4,7 +4,6 @@ import { join } from 'node:path'
 import { createEditorBufferSession } from '@singapore-editor/core/document'
 import { Markdown } from '@workspace/markdown/components/markdown'
 
-import { MarkdownPreviewCodeBlock } from '@/features/workbench/components/markdown/markdown-preview-code-block'
 import {
   MarkdownPreviewPane,
   PREVIEW_MARKDOWN_SLOTS,
@@ -215,7 +214,7 @@ test('loads an external fallback beside a workspace source as a CORS request', (
 
 test('renders both source endpoints of a standalone fence for scroll sync', () => {
   const { container } = render(
-    <Markdown codeBlock={MarkdownPreviewCodeBlock} text={'```ts\none\ntwo\nthree\n```'} />,
+    <Markdown slots={PREVIEW_MARKDOWN_SLOTS} text={'```ts\none\ntwo\nthree\n```'} />,
   )
   const fence = container.querySelector<HTMLElement>('[data-source-line]')
   expect(fence?.dataset.sourceLine).toBe('1')

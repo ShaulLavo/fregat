@@ -1,10 +1,11 @@
 import { renderDomNodes } from '@workspace/markdown/components/dom-nodes'
 import { Markdown, type MarkdownSlots } from '@workspace/markdown/components/markdown'
-import type {
-  MarkdownCodeBlockSlotInput,
-  MarkdownImageSlotInput,
-  MarkdownInlineCodeSlotInput,
-  MarkdownLinkSlotInput,
+import {
+  markdownLinkAnchorProps,
+  type MarkdownCodeBlockSlotInput,
+  type MarkdownImageSlotInput,
+  type MarkdownInlineCodeSlotInput,
+  type MarkdownLinkSlotInput,
 } from '@workspace/markdown/dom/emit-nodes'
 import { CodeHighlighterContext } from '@workspace/markdown/providers/code-highlighter-context'
 import type { MarkdownTransform } from '@workspace/markdown/utils/semantic-ir'
@@ -62,19 +63,7 @@ function renderAssistantInlineCode(input: MarkdownInlineCodeSlotInput, rootPath:
 
 function renderAssistantLink(input: MarkdownLinkSlotInput) {
   return (
-    <AssistantMarkdownLink
-      aria-describedby={input.ariaDescribedBy}
-      aria-label={input.ariaLabel}
-      className={input.className}
-      data-footnote-backref={input.dataFootnoteBackref ? '' : undefined}
-      data-footnote-ref={input.dataFootnoteRef ? '' : undefined}
-      data-incomplete={input.incomplete ? 'true' : undefined}
-      data-source-end-line={input.sourceLines?.end}
-      data-source-line={input.sourceLines?.start}
-      href={input.href}
-      id={input.id}
-      title={input.title}
-    >
+    <AssistantMarkdownLink {...markdownLinkAnchorProps(input)}>
       {renderDomNodes(input.childNodes)}
     </AssistantMarkdownLink>
   )

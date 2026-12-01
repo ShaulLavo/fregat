@@ -2,7 +2,10 @@ import { loadMarkdownExtension } from '@workspace/markdown/state/extensions'
 import { beforeAll, vi } from 'vitest'
 
 import { expect, test } from '../../../../test/fixtures'
-import { observeMarkdownDom } from '../../../../test/factories/markdown-observation'
+import {
+  observeMarkdownDom,
+  observeMarkdownSemantics,
+} from '../../../../test/factories/markdown-observation'
 import {
   checkChatExpectations,
   createMarkdownBrowser,
@@ -90,6 +93,26 @@ const PROJECTION_TAGS: readonly string[] = [
 
 const RELEVANT_TAGS = new Set(PROJECTION_TAGS)
 
+const SEMANTIC_ATTRIBUTES = new Set([
+  'href',
+  'src',
+  'alt',
+  'title',
+  'align',
+  'start',
+  'type',
+  'disabled',
+  'checked',
+  'colspan',
+  'rowspan',
+  'open',
+  'id',
+  'name',
+  'aria-label',
+  'aria-describedby',
+  'aria-labelledby',
+])
+
 beforeAll(() => ensureMarkdownBrowserRuntime())
 
 test('records real first-message mount to a matching painted frame', async () => {
@@ -167,26 +190,63 @@ test('frozen projection checks reject changed nesting with equal tag counts and 
   expect(observed.parentPathsSha256).not.toBe(expected.parentPathsSha256)
 })
 
+test('frozen projection checks reject changed text or href with equal tag counts and nesting', async () => {
+  const source = mixedWorkload(256).source
+  const expected = frozenProjection('warm:256')
+  const proof = await createMarkdownBrowser()
+  await proof.update(source)
+  await expectFrozenProjection(proof.message(), expected)
+
+  const link = requiredElement(proof.host, 'a')
+  const originalHref = link.getAttribute('href')
+  link.setAttribute('href', 'https://tampered.test/evil')
+  const tamperedHref = await observeProjection(proof.message())
+  expect(tamperedHref.tagCounts).toEqual(expected.tagCounts)
+  expect(tamperedHref.parentPathsSha256).toBe(expected.parentPathsSha256)
+  expect(tamperedHref.elementsSha256).not.toBe(expected.elementsSha256)
+
+  if (originalHref !== null) link.setAttribute('href', originalHref)
+  const heading = requiredElement(proof.host, 'h1')
+  heading.textContent = 'Tampered heading'
+  const tamperedText = await observeProjection(proof.message())
+  expect(tamperedText.tagCounts).toEqual(expected.tagCounts)
+  expect(tamperedText.parentPathsSha256).toBe(expected.parentPathsSha256)
+  expect(tamperedText.elementsSha256).not.toBe(expected.elementsSha256)
+})
+
 test('records streamed prefixes, completion receipts, held syntax and release paint separately', async () => {
   const workload = mixedWorkload(256)
   const proof = await createMarkdownBrowser()
   let receipts = 0
-  for (const chunk of fixedChunks(workload.source, 24)) {
-    const expected = frozenProjection(`stream256:${chunk.offset}`)
-    const receipt = await proof.update(chunk.text, true)
-    await expectFrozenProjection(proof.message(), expected)
-    receipts += 1
-    latency(
-      'streaming-replay',
-      { ...workload, id: `${workload.id}-prefix-${chunk.offset}`, sourceBytes: bytes(chunk.text) },
-      receipt,
-      'receiptToCommitMs',
-      'receiptToMatchingPaintMs',
-    )
+  let settledWatch: SettledNodeWatch | null = null
+  let settled: MarkdownPaintReceipt
+  try {
+    for (const chunk of fixedChunks(workload.source, 24)) {
+      const expected = frozenProjection(`stream256:${chunk.offset}`)
+      const receipt = await proof.update(chunk.text, true)
+      await expectFrozenProjection(proof.message(), expected)
+      settledWatch ??= tryWatchSettledHeading(proof.message())
+      receipts += 1
+      latency(
+        'streaming-replay',
+        {
+          ...workload,
+          id: `${workload.id}-prefix-${chunk.offset}`,
+          sourceBytes: bytes(chunk.text),
+        },
+        receipt,
+        'receiptToCommitMs',
+        'receiptToMatchingPaintMs',
+      )
+    }
+    settled = await proof.update(workload.source)
+    await expectFrozenProjection(proof.message(), frozenProjection('warm:256'))
+    expect(settledWatch?.node.isConnected).toBe(true)
+    expect(settledWatch?.mutations()).toBe(0)
+    latency('streaming-replay', workload, settled, 'settlementCommitMs', 'settlementPaintMs')
+  } finally {
+    settledWatch?.disconnect()
   }
-  const settled = await proof.update(workload.source)
-  await expectFrozenProjection(proof.message(), frozenProjection('warm:256'))
-  latency('streaming-replay', workload, settled, 'settlementCommitMs', 'settlementPaintMs')
   const heldSource = 'Stable\n\n## '
   const held = await proof.update(heldSource, true)
   expect(observeMarkdownDom(proof.message()).text).toBe('Stable')
@@ -431,6 +491,37 @@ test.each([1, 20, 100])(
         'lastMessageUpdateCommitMs',
         'lastMessageUpdateToPaintMs',
       )
+
+      // Also verify settled blocks inside the actively streaming message from their parent container.
+      const lastId = messages.at(-1)?.id ?? 'last'
+      const prefix = messages.slice(0, -1)
+      await proof.updateMessages(
+        prefix.concat([{ id: lastId, text: `${source}\n\nTail **grows`, live: true }]),
+      )
+      const activeContainer = Array.from(
+        proof.host.querySelectorAll<HTMLElement>('[data-chat-markdown] [data-source-line-offset]'),
+      ).at(-1)!
+      const settledParagraph = activeContainer.querySelector<HTMLElement>('p')!
+      let activeSettledMutations = 0
+      const activeObserver = new MutationObserver((records) => {
+        if (recordsTouchNode(records, settledParagraph)) activeSettledMutations += 1
+      })
+      activeObserver.observe(activeContainer, {
+        attributes: true,
+        characterData: true,
+        childList: true,
+        subtree: true,
+      })
+      try {
+        await proof.updateMessages(
+          prefix.concat([{ id: lastId, text: `${source}\n\nTail **grows more**`, live: true }]),
+        )
+        expect(settledParagraph.isConnected).toBe(true)
+        expect(activeSettledMutations).toBe(0)
+        expect(settledMutations).toBe(0)
+      } finally {
+        activeObserver.disconnect()
+      }
     } finally {
       observer.disconnect()
     }
@@ -620,13 +711,15 @@ async function expectFrozenProjection(
   const observed = await observeProjection(host)
   expect(observed.tagCounts).toEqual(expected.tagCounts)
   expect(observed.parentPathsSha256).toBe(expected.parentPathsSha256)
+  expect(observed.elementsSha256).toBe(expected.elementsSha256)
 }
 
 async function observeProjection(host: HTMLElement): Promise<{
   readonly tagCounts: Record<string, number>
   readonly parentPathsSha256: string
+  readonly elementsSha256: string
 }> {
-  const elements = observeMarkdownDom(host).elements.filter((element) =>
+  const elements = observeMarkdownSemantics(host).elements.filter((element) =>
     RELEVANT_TAGS.has(element.tag),
   )
   const tagCounts: Record<string, number> = {}
@@ -637,8 +730,77 @@ async function observeProjection(host: HTMLElement): Promise<{
       parents: (element.parents ?? []).filter((tag) => RELEVANT_TAGS.has(tag)),
     }
   })
-  const parentPathsSha256 = await sha256Hex(JSON.stringify(parentPaths))
-  return { tagCounts, parentPathsSha256 }
+  const semanticElements = elements.map((element) => ({
+    tag: element.tag,
+    text: element.text,
+    attributes: filterSemanticAttributes(element.attributes),
+    parents: (element.parents ?? []).filter((tag) => RELEVANT_TAGS.has(tag)),
+  }))
+  const [parentPathsSha256, elementsSha256] = await Promise.all([
+    sha256Hex(JSON.stringify(parentPaths)),
+    sha256Hex(JSON.stringify(semanticElements)),
+  ])
+  return { tagCounts, parentPathsSha256, elementsSha256 }
+}
+
+function filterSemanticAttributes(
+  attributes: Readonly<Record<string, string>>,
+): Record<string, string> {
+  const result: Record<string, string> = {}
+  for (const [key, value] of Object.entries(attributes)) {
+    if (!SEMANTIC_ATTRIBUTES.has(key)) continue
+    if (
+      (key === 'id' || key === 'aria-describedby' || key === 'aria-labelledby') &&
+      value.includes('react-generated-')
+    ) {
+      continue
+    }
+    result[key] = value
+  }
+  return result
+}
+
+type SettledNodeWatch = {
+  readonly node: HTMLElement
+  readonly mutations: () => number
+  readonly disconnect: () => void
+}
+
+function tryWatchSettledHeading(message: HTMLElement): SettledNodeWatch | null {
+  const heading = message.querySelector<HTMLElement>('h1')
+  const root = message.querySelector<HTMLElement>('[data-source-line-offset]')
+  if (!heading || !root || root.children.length < 2) return null
+  let count = 0
+  const observer = new MutationObserver((records) => {
+    if (recordsTouchNode(records, heading)) count += 1
+  })
+  observer.observe(root, {
+    attributes: true,
+    characterData: true,
+    childList: true,
+    subtree: true,
+  })
+  return {
+    node: heading,
+    mutations: () => count,
+    disconnect: () => observer.disconnect(),
+  }
+}
+
+function recordsTouchNode(records: readonly MutationRecord[], targetNode: Node): boolean {
+  for (const record of records) {
+    if (record.target === targetNode || targetNode.contains(record.target)) return true
+    if (nodeListTouches(record.addedNodes, targetNode)) return true
+    if (nodeListTouches(record.removedNodes, targetNode)) return true
+  }
+  return false
+}
+
+function nodeListTouches(nodes: NodeList, targetNode: Node): boolean {
+  for (const node of nodes) {
+    if (node === targetNode || node.contains(targetNode) || targetNode.contains(node)) return true
+  }
+  return false
 }
 
 async function sha256Hex(value: string): Promise<string> {

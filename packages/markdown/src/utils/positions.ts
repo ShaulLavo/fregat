@@ -110,8 +110,12 @@ export function countLines(text: string): number {
 export function lineStartOffset(text: string, offset: number): number {
   if (offset <= 0) return 0
   const lastLf = text.lastIndexOf('\n', offset - 1)
-  const lastCr = text.lastIndexOf('\r', offset - 1)
-  return Math.max(lastLf, lastCr) + 1
+  if (lastLf === offset - 1) return offset
+  // Only scan back to lastLf for bare CR; any earlier CR cannot exceed lastLf.
+  for (let index = offset - 1; index > lastLf; index -= 1) {
+    if (text.charCodeAt(index) === 13) return index + 1
+  }
+  return lastLf + 1
 }
 
 /** Projects a prepared UTF-16 range through `input` to an authored UTF-16 range. */

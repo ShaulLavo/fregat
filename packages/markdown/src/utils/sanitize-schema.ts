@@ -142,11 +142,30 @@ const HREF_SCHEMES = new Set([
 const SRC_SCHEMES = new Set(['http', 'https'])
 const CITE_SCHEMES = new Set(['http', 'https'])
 const SAFE_DATA_IMAGE = /^data:image\/(?:png|jpeg|gif|webp);/iu
-const ASCII_CONTROL = /[\u0000-\u001f\u007f]/u
 const ASCII_SPACE = /^[ \t\n\f\r]$/u
+const ASCII_SPACE_RUN = /[ \t\n\f\r]+/gu
 const LEADING_TRAILING_ASCII_SPACE = /^[ \t\n\f\r]+|[ \t\n\f\r]+$/gu
 const SCHEME_PREFIX = /^([a-z][a-z0-9+.-]*):/iu
 const LANGUAGE_CLASS = /^language-\S+$/u
+
+function hasAsciiControl(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index)
+    if (code <= 0x1f || code === 0x7f) return true
+  }
+  return false
+}
+
+function hasNonWhitespaceAsciiControl(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index)
+    if (code === 0x7f) return true
+    if (code <= 0x1f && code !== 0x09 && code !== 0x0a && code !== 0x0c && code !== 0x0d) {
+      return true
+    }
+  }
+  return false
+}
 
 export type MarkdownUrlAttr = 'href' | 'src' | 'srcset' | 'cite' | 'longdesc'
 
@@ -211,7 +230,7 @@ export function validateMarkdownUrl(
 ): string | null {
   if (attrName === 'srcset') return validateSrcSet(rawValue)
   const trimmed = trimAsciiWhitespace(rawValue)
-  if (ASCII_CONTROL.test(trimmed)) return null
+  if (hasAsciiControl(trimmed)) return null
   if (trimmed.length === 0) return attrName === 'href' ? '' : null
   if (attrName === 'href' && trimmed.startsWith('#')) return prefixFragmentHref(trimmed)
 
@@ -234,14 +253,18 @@ export function validateMarkdownUrl(
 }
 
 function validateSrcSet(rawValue: string): string | null {
-  if (ASCII_CONTROL.test(trimAsciiWhitespace(rawValue))) return null
+  if (hasNonWhitespaceAsciiControl(rawValue)) return null
   const candidates = splitSrcSetCandidates(rawValue)
   if (candidates.length === 0) return null
   const kept: string[] = []
   for (const candidate of candidates) {
     const validated = validateMarkdownUrl(candidate.url, 'src')
     if (validated === null) continue
-    kept.push(candidate.descriptor ? `${validated} ${candidate.descriptor}` : validated)
+    const descriptor = candidate.descriptor
+      ? trimAsciiWhitespace(candidate.descriptor).replace(ASCII_SPACE_RUN, ' ')
+      : ''
+    if (descriptor && hasAsciiControl(descriptor)) continue
+    kept.push(descriptor ? `${validated} ${descriptor}` : validated)
   }
   return kept.length > 0 ? kept.join(', ') : null
 }

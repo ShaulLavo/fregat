@@ -2,11 +2,12 @@ import type { EditorTextBuffer } from '@singapore-editor/core/document'
 import { useQueryClient } from '@tanstack/react-query'
 import { renderDomNodes } from '@workspace/markdown/components/dom-nodes'
 import { Markdown, type MarkdownSlots } from '@workspace/markdown/components/markdown'
-import type {
-  MarkdownCodeBlockSlotInput,
-  MarkdownImageSlotInput,
-  MarkdownLinkSlotInput,
-  MarkdownPictureSlotInput,
+import {
+  markdownLinkAnchorProps,
+  type MarkdownCodeBlockSlotInput,
+  type MarkdownImageSlotInput,
+  type MarkdownLinkSlotInput,
+  type MarkdownPictureSlotInput,
 } from '@workspace/markdown/dom/emit-nodes'
 import { CodeHighlighterContext } from '@workspace/markdown/providers/code-highlighter-context'
 import { useCallback, useDeferredValue, useEffect, useRef, useSyncExternalStore } from 'react'
@@ -48,18 +49,7 @@ function renderPreviewImage(input: MarkdownImageSlotInput) {
 
 function renderPreviewLink(input: MarkdownLinkSlotInput) {
   return (
-    <MarkdownPreviewLink
-      aria-describedby={input.ariaDescribedBy}
-      aria-label={input.ariaLabel}
-      className={input.className}
-      data-footnote-backref={input.dataFootnoteBackref ? '' : undefined}
-      data-footnote-ref={input.dataFootnoteRef ? '' : undefined}
-      data-source-end-line={input.sourceLines?.end}
-      data-source-line={input.sourceLines?.start}
-      href={input.href}
-      id={input.id}
-      title={input.title}
-    >
+    <MarkdownPreviewLink {...markdownLinkAnchorProps(input)}>
       {renderDomNodes(input.childNodes)}
     </MarkdownPreviewLink>
   )

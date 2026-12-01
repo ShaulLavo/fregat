@@ -45,8 +45,11 @@ describe('Markdown', () => {
   })
 
   test('hands every fence to the code block renderer with its streaming state', () => {
+    const codeBlockSlots = {
+      codeBlock: (props: MarkdownCodeBlockProps) => <CodeBlock {...props} />,
+    }
     const { container, rerender } = render(
-      <Markdown codeBlock={CodeBlock} streaming text={'```ts title="a.ts"\nconst open ='} />,
+      <Markdown slots={codeBlockSlots} streaming text={'```ts title="a.ts"\nconst open ='} />,
     )
     const streaming = container.querySelector('[data-code-block="ts"]')
 
@@ -54,7 +57,7 @@ describe('Markdown', () => {
     expect(streaming?.getAttribute('data-incomplete')).toBe('true')
     expect(streaming?.getAttribute('data-meta')).toBe('title="a.ts"')
 
-    rerender(<Markdown codeBlock={CodeBlock} text={'```ts title="a.ts"\nconst open = 1\n```\n'} />)
+    rerender(<Markdown slots={codeBlockSlots} text={'```ts title="a.ts"\nconst open = 1\n```\n'} />)
 
     expect(container.querySelector('[data-code-block="ts"]')?.getAttribute('data-incomplete')).toBe(
       'false',
@@ -128,7 +131,10 @@ describe('Markdown', () => {
   })
 
   test('math renders as MathML once KaTeX has loaded', async () => {
-    const { container } = render(<Markdown codeBlock={CodeBlock} text={'$$\nx^2\n$$'} />)
+    const codeBlockSlots = {
+      codeBlock: (props: MarkdownCodeBlockProps) => <CodeBlock {...props} />,
+    }
+    const { container } = render(<Markdown slots={codeBlockSlots} text={'$$\nx^2\n$$'} />)
 
     expect(container.querySelector('[data-code-block="math"]')).not.toBeNull()
     await waitFor(() => expect(container.querySelector('math')).not.toBeNull(), {

@@ -63,14 +63,41 @@ export type MarkdownLinkSlotInput = {
   readonly href: string | undefined
   readonly title: string | undefined
   readonly id: string | undefined
+  readonly name?: string | undefined
   readonly ariaLabel: string | undefined
+  readonly ariaLabelledBy?: string | undefined
   readonly ariaDescribedBy: string | undefined
+  readonly dir?: string | undefined
+  readonly lang?: string | undefined
+  readonly hrefLang?: string | undefined
   readonly dataFootnoteRef: boolean
   readonly dataFootnoteBackref: boolean
   readonly incomplete: boolean
   readonly className: string
   readonly childNodes: readonly ChildNode[]
   readonly sourceLines?: SourceLines
+}
+
+/** Projects a `MarkdownLinkSlotInput` into standard HTML anchor props for link islands. */
+export function markdownLinkAnchorProps(input: MarkdownLinkSlotInput) {
+  return {
+    'aria-describedby': input.ariaDescribedBy,
+    'aria-label': input.ariaLabel,
+    'aria-labelledby': input.ariaLabelledBy,
+    className: input.className,
+    'data-footnote-backref': input.dataFootnoteBackref ? '' : undefined,
+    'data-footnote-ref': input.dataFootnoteRef ? '' : undefined,
+    'data-incomplete': input.incomplete ? 'true' : undefined,
+    'data-source-end-line': input.sourceLines?.end,
+    'data-source-line': input.sourceLines?.start,
+    dir: input.dir,
+    href: input.href,
+    hrefLang: input.hrefLang,
+    id: input.id,
+    lang: input.lang,
+    name: input.name,
+    title: input.title,
+  }
 }
 
 export type MarkdownPictureSourceMeta = {
@@ -555,7 +582,7 @@ function emitTable<TIsland>(
     const thead = state.doc.createElement('thead')
     decorateSemanticElement(state, thead, 'thead', headerRow.range)
     const tr = emitTableRow(state, headerRow, node.align, true, insideLink)
-    appendWrapped(state.doc, thead, [tr], true)
+    thead.append(tr)
     sections.push(thead)
   }
   if (bodyRows.length > 0) {
@@ -565,10 +592,10 @@ function emitTable<TIsland>(
     const bodyRange = first && last ? { start: first.start, end: last.end } : null
     decorateSemanticElement(state, tbody, 'tbody', bodyRange)
     const rows = bodyRows.map((row) => emitTableRow(state, row, node.align, false, insideLink))
-    appendWrapped(state.doc, tbody, rows, true)
+    tbody.append(...rows)
     sections.push(tbody)
   }
-  appendWrapped(state.doc, table, sections, true)
+  table.append(...sections)
   if (state.mode === 'mixed') return table
   return wrapTableElement(state.doc, table)
 }
@@ -594,7 +621,7 @@ function emitTableRow<TIsland>(
     emitInlines(state, cell.children, cellEl, insideLink)
     return cellEl
   })
-  appendWrapped(state.doc, tr, cells, true)
+  tr.append(...cells)
   return tr
 }
 
@@ -925,6 +952,20 @@ function emitFootnoteReference<TIsland>(
 }
 
 function buildFootnotesSection<TIsland>(state: EmitState<TIsland>): HTMLElement | null {
+  // Pass 1: expand every transitively reachable footnote definition body once
+  // (cycle-safe) so nested and cyclic references register before backlinks snapshot.
+  const renderedBodies = new Map<string, readonly Node[]>()
+  const visited = new Set<string>()
+  for (
+    let pending = state.footnotes.nextPendingDefinition(visited);
+    pending !== null;
+    pending = state.footnotes.nextPendingDefinition(visited)
+  ) {
+    visited.add(pending.key)
+    renderedBodies.set(pending.key, collectBlockChildren(state, pending.definition.children, false))
+  }
+
+  // Pass 2: snapshot final footnote order and backref counts across all references.
   const items = state.footnotes.footerItems()
   if (items.length === 0) return null
 
@@ -946,7 +987,7 @@ function buildFootnotesSection<TIsland>(state: EmitState<TIsland>): HTMLElement 
     const li = state.doc.createElement('li')
     li.id = item.id
     decorateSemanticElement(state, li, 'li', item.definition.range, item.definition.sourceLines)
-    const content = collectBlockChildren(state, item.definition.children, false)
+    const content = renderedBodies.get(item.key) ?? []
     appendWrapped(state.doc, li, content, true)
     const backrefNodes = item.backrefs.map((spec) => emitFootnoteBackref(state, spec))
     appendBackrefsToListItem(state.doc, li, backrefNodes)
@@ -1285,8 +1326,13 @@ function finalizeTrustedAnchor<TIsland>(
       href,
       title: anchor.getAttribute('title') ?? undefined,
       id,
+      name: anchor.getAttribute('name') ?? undefined,
       ariaLabel,
+      ariaLabelledBy: anchor.getAttribute('aria-labelledby') ?? undefined,
       ariaDescribedBy,
+      dir: anchor.getAttribute('dir') ?? undefined,
+      lang: anchor.getAttribute('lang') ?? undefined,
+      hrefLang: anchor.getAttribute('hreflang') ?? undefined,
       dataFootnoteRef: isRef,
       dataFootnoteBackref: isBackref,
       incomplete: Boolean(meta.incomplete),
@@ -1442,8 +1488,13 @@ function finalizeRawAnchor<TIsland>(
       href,
       title: anchor.getAttribute('title') ?? undefined,
       id: anchor.getAttribute('id') ?? undefined,
+      name: anchor.getAttribute('name') ?? undefined,
       ariaLabel: anchor.getAttribute('aria-label') ?? undefined,
+      ariaLabelledBy: anchor.getAttribute('aria-labelledby') ?? undefined,
       ariaDescribedBy: anchor.getAttribute('aria-describedby') ?? undefined,
+      dir: anchor.getAttribute('dir') ?? undefined,
+      lang: anchor.getAttribute('lang') ?? undefined,
+      hrefLang: anchor.getAttribute('hreflang') ?? undefined,
       dataFootnoteRef: false,
       dataFootnoteBackref: false,
       incomplete: false,
@@ -1588,7 +1639,9 @@ function rawElementLines(
   return undefined
 }
 
-function findLastCodeBlock(nodes: readonly MarkdownBlockNode[]): MarkdownCodeBlockNode | null {
+export function findLastCodeBlock(
+  nodes: readonly MarkdownBlockNode[],
+): MarkdownCodeBlockNode | null {
   for (let index = nodes.length - 1; index >= 0; index -= 1) {
     const node = nodes[index]
     if (!node) continue

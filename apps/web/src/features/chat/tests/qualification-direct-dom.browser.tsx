@@ -23,6 +23,9 @@ import {
 import { expect, test } from '../../../../test/fixtures'
 import { renderWithProviders } from '../../../../test/render'
 
+const PIXEL_PNG =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+
 beforeAll(async () => {
   await ensureMarkdownBrowserRuntime()
   await Promise.all([loadMarkdownExtension('raw'), loadMarkdownExtension('math')])
@@ -46,7 +49,7 @@ test('mixed HTML5 details, nested details, adoption-agency links, and unclosed t
       'const nested = 1',
       '```',
       '',
-      '![alt](https://example.test/a.png)',
+      `![alt](${PIXEL_PNG})`,
       '',
       '</details>',
       '',
@@ -80,13 +83,13 @@ test('final DOM ancestry suppresses nested interactive slots inside Markdown and
 
   await proof.update(
     [
-      '[![alt](https://example.test/img.png)](https://a.test)',
+      `[![alt](${PIXEL_PNG})](https://a.test)`,
       '',
       '[`src/editor-tab-a.ts`](https://a.test)',
       '',
       '<a href="https://a.test">`src/editor-tab-a.ts`</a>',
       '',
-      '<a href="https://a.test">![alt](https://example.test/img.png)</a>',
+      `<a href="https://a.test">![alt](${PIXEL_PNG})</a>`,
     ].join('\n'),
   )
   expect(proof.message().querySelector('a a')).toBeNull()
@@ -120,7 +123,7 @@ test('sanitizer and URL policy enforce tag, attribute, protocol, IDREF, and KaTe
     '- [x] done task',
     '',
     '<img src="data:image/png;base64,AAAA" alt="blocked">',
-    '<picture><source srcset="data:image/png;base64,AAAA 1x, javascript:alert(1) 2x"><img src="https://example.test/ok.png" alt="ok"></picture>',
+    '<picture><source srcset="data:image/png;base64,AAAA 1x, javascript:alert(1) 2x"><img src="/ok.png" alt="ok"></picture>',
     '',
     '<a href="irc://irc.example/chan">irc</a>',
     '<a href="ssh://host.example">ssh</a>',
@@ -332,6 +335,94 @@ test('focusing the wrap toggle inside a streaming fence keeps focus and state ac
   expect(
     requiredElement(proof.message(), '[data-markdown="code-block-body"]').textContent,
   ).toContain('const b = 2')
+})
+
+test('streaming a fence inside a blockquote preserves host identity, focus, selection, and wrap state', async () => {
+  const proof = await createMarkdownBrowser()
+  await proof.update('> Quoted intro\n>\n> ```ts\n> const a = 1', true)
+  const quote = requiredElement(proof.message(), 'blockquote')
+  const intro = requiredElement(quote, 'p')
+  const slotHost = requiredElement(quote, '[data-md-slot="code-block"]')
+  const block = requiredElement(quote, '[data-markdown="code-block"]')
+
+  await userEvent.click(page.getByRole('button', { name: 'Wrap lines' }))
+  expect(block.getAttribute('data-wrap')).toBe('true')
+
+  selectContents(intro)
+  expect(window.getSelection()?.toString()).toBe('Quoted intro')
+
+  await proof.update('> Quoted intro\n>\n> ```ts\n> const a = 1 line', true)
+  await paintedFrame()
+
+  expect(requiredElement(proof.message(), 'blockquote')).toBe(quote)
+  expect(requiredElement(quote, '[data-md-slot="code-block"]')).toBe(slotHost)
+  expect(requiredElement(quote, '[data-markdown="code-block"]')).toBe(block)
+  expect(block.getAttribute('data-wrap')).toBe('true')
+  expect(window.getSelection()?.toString()).toBe('Quoted intro')
+  expect(requiredElement(quote, '[data-markdown="code-block-body"]').textContent).toContain(
+    'const a = 1 line',
+  )
+
+  const stopWrap = requiredElement(quote, 'button[aria-label="Stop wrapping lines"]')
+  stopWrap.focus()
+  expect(document.activeElement).toBe(stopWrap)
+
+  await proof.update('> Quoted intro\n>\n> ```ts\n> const a = 1 line\n> const b = 2', true)
+  await paintedFrame()
+
+  expect(requiredElement(proof.message(), 'blockquote')).toBe(quote)
+  expect(requiredElement(quote, '[data-md-slot="code-block"]')).toBe(slotHost)
+  expect(document.activeElement).toBe(stopWrap)
+  expect(block.getAttribute('data-wrap')).toBe('true')
+  expect(requiredElement(quote, '[data-markdown="code-block-body"]').textContent).toContain(
+    'const b = 2',
+  )
+})
+
+test('transitive and cyclic footnote definitions render with live links and complete backlinks', async () => {
+  const proof = await createMarkdownBrowser()
+  await proof.update(
+    'Main[^a].\n\n[^a]: A points to B[^b].\n\n[^b]: B body pointing back to A[^a].',
+  )
+  expect(proof.message().querySelector('#user-content-fn-a')).not.toBeNull()
+  expect(proof.message().querySelector('#user-content-fn-b')).not.toBeNull()
+  const refB = proof.message().querySelector('a[href="#user-content-fn-b"]')
+  expect(refB?.textContent).toBe('2')
+  const aBackrefs = Array.from(
+    proof.message().querySelectorAll('#user-content-fn-a a[data-footnote-backref]'),
+    (el) => el.getAttribute('href'),
+  )
+  expect(aBackrefs).toEqual(['#user-content-fnref-a', '#user-content-fnref-a-2'])
+  expect(
+    proof
+      .message()
+      .querySelector('#user-content-fn-b a[data-footnote-backref]')
+      ?.getAttribute('href'),
+  ).toBe('#user-content-fnref-b')
+})
+
+test('raw HTML link portals preserve sanitized name, aria-labelledby, and multiline srcset', async () => {
+  const proof = await createMarkdownBrowser()
+  await proof.update(
+    [
+      '<span id="label">Heading</span>',
+      '<a name="target" aria-labelledby="label" aria-label="Jump" dir="ltr" lang="en">Anchor</a>',
+      '',
+      '<picture>',
+      '  <source srcset="/review-a.png 1x,\n/review-b.png 2x">',
+      '  <img alt="multi" src="/review-a.png">',
+      '</picture>',
+    ].join('\n'),
+  )
+  const anchor = requiredElement(proof.message(), 'a[name="user-content-target"]')
+  expect(anchor.getAttribute('aria-labelledby')).toBe('user-content-label')
+  expect(anchor.getAttribute('aria-label')).toBe('Jump')
+  expect(anchor.getAttribute('dir')).toBe('ltr')
+  expect(anchor.getAttribute('lang')).toBe('en')
+  expect(anchor.textContent).toBe('Anchor')
+
+  const source = proof.message().querySelector('picture source')
+  expect(source?.getAttribute('srcset')).toBe('/review-a.png 1x, /review-b.png 2x')
 })
 
 function selectContents(element: Element): void {

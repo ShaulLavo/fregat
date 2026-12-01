@@ -9,7 +9,10 @@ import { findMarkdownFragmentTarget } from '@/features/chat/utils/markdown/markd
 import { MarkdownLinkFavicon } from './markdown-link-favicon'
 import { MarkdownLinkMenu } from './markdown-link-menu'
 
-type AssistantMarkdownLinkProps = Omit<ComponentProps<'a'>, 'ref'> & { node?: unknown }
+type AssistantMarkdownLinkProps = Omit<ComponentProps<'a'>, 'ref'> & {
+  name?: string
+  node?: unknown
+}
 
 /**
  * Replaces the renderer's own link element for two reasons: it renders links as

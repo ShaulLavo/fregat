@@ -1,11 +1,4 @@
-import {
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ComponentType,
-  type ReactNode,
-} from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
 import type {
@@ -16,7 +9,6 @@ import type {
 import { createMarkdownDomReconciler } from '../dom/reconcile'
 import { useMarkdownBlocks } from '../hooks/use-markdown-blocks'
 import { useMarkdownExtensions } from '../hooks/use-markdown-extensions'
-import type { MarkdownCodeBlockProps } from '../providers/render-context'
 import type { MarkdownBlock } from '../utils/blocks'
 import type { MarkdownTransform } from '../utils/semantic-ir'
 
@@ -28,7 +20,6 @@ export type MarkdownProps = {
   /** Show a caret after the last block while streaming. */
   readonly caret?: boolean
   readonly className?: string
-  readonly codeBlock?: ComponentType<MarkdownCodeBlockProps>
   /** Marks `transforms` as pure stateless transforms safe for inline render updates. */
   readonly pureTransforms?: boolean
   /** Narrow React island renderers mounted via portals only where needed. */
@@ -49,7 +40,6 @@ export function Markdown({
   allowImageDataUri = false,
   caret = false,
   className,
-  codeBlock,
   pureTransforms = false,
   slots,
   streaming = false,
@@ -65,8 +55,8 @@ export function Markdown({
 
   // Manual memo: the DOM reconciler keys block reuse on hostOptions identity.
   const hostOptions: MarkdownHostOptions<ReactNode> = useMemo(
-    () => buildHostOptions(slots, codeBlock, allowImageDataUri),
-    [slots, codeBlock, allowImageDataUri],
+    () => ({ slots, allowImageDataUri }),
+    [slots, allowImageDataUri],
   )
   const showCaret = caret && streaming && caretFits(blocks.at(-1))
 
@@ -91,23 +81,6 @@ export function Markdown({
       {portalSlots.map((slot) => createPortal(slot.island, slot.host, slot.key))}
     </>
   )
-}
-
-function buildHostOptions(
-  slots: MarkdownSlots | undefined,
-  CodeBlock: ComponentType<MarkdownCodeBlockProps> | undefined,
-  allowImageDataUri: boolean,
-): MarkdownHostOptions<ReactNode> {
-  if (!CodeBlock || slots?.codeBlock) {
-    return { slots, allowImageDataUri }
-  }
-  return {
-    allowImageDataUri,
-    slots: {
-      ...slots,
-      codeBlock: (input) => <CodeBlock {...input} />,
-    },
-  }
 }
 
 /** A caret inside an open fence or a table row would land inside the code or the cell. */

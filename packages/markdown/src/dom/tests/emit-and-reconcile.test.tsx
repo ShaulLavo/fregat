@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from 'vitest'
 
 import { emitBlock, type MarkdownDomExtensions, type MarkdownHostOptions } from '../emit-nodes'
 import { createMarkdownDomReconciler } from '../reconcile'
+import { validateMarkdownUrl } from '../../utils/sanitize-schema'
 import { createMarkdownSession } from '../../utils/session'
 
 const BARE: MarkdownDomExtensions = { dompurify: null, katex: null }
@@ -243,5 +244,87 @@ describe('DOM reconciler reuse and focus-safe streaming fence updates', () => {
       reconciler.dispose()
       session.dispose()
     }
+  })
+
+  test('preserves nested blockquote fence portal host in place while streaming', () => {
+    const session = createMarkdownSession()
+    const reconciler = createMarkdownDomReconciler<string>()
+    const container = document.createElement('div')
+    document.body.append(container)
+    const hostOptions: MarkdownHostOptions<string> = {
+      slots: {
+        codeBlock: (input) => `${input.language}:${input.code}:${input.incomplete}`,
+      },
+    }
+    try {
+      const first = reconciler.reconcile(
+        container,
+        session.update('> Intro\n>\n> ```ts\n> const a = 1', { heal: true }),
+        BARE,
+        hostOptions,
+        false,
+      )
+      const quote = container.querySelector('blockquote')
+      const intro = container.querySelector('blockquote p')
+      const codeHost = first.slots[0]?.host
+      expect(quote).not.toBeNull()
+      expect(intro?.textContent).toBe('Intro')
+      expect(codeHost).not.toBeUndefined()
+
+      const second = reconciler.reconcile(
+        container,
+        session.update('> Intro\n>\n> ```ts\n> const a = 1 line', { heal: true }),
+        BARE,
+        hostOptions,
+        false,
+      )
+      expect(container.querySelector('blockquote')).toBe(quote)
+      expect(container.querySelector('blockquote p')).toBe(intro)
+      expect(second.slots[0]?.host).toBe(codeHost)
+      expect(codeHost?.isConnected).toBe(true)
+      expect(second.slots[0]?.island).toBe('ts:const a = 1 line:true')
+    } finally {
+      reconciler.dispose()
+      session.dispose()
+    }
+  })
+
+  test('expands transitive and cyclic footnote definitions with complete backlinks', () => {
+    const transitive = renderFast('Main[^a].\n\n[^a]: A points to B[^b].\n\n[^b]: B body.')
+    expect(transitive.container.querySelector('#user-content-fn-a')).not.toBeNull()
+    expect(transitive.container.querySelector('#user-content-fn-b')).not.toBeNull()
+    expect(transitive.container.querySelector('a[href="#user-content-fn-b"]')?.textContent).toBe(
+      '2',
+    )
+    expect(
+      transitive.container
+        .querySelector('#user-content-fn-b a[data-footnote-backref]')
+        ?.getAttribute('href'),
+    ).toBe('#user-content-fnref-b')
+
+    const cyclic = renderFast(
+      'Main[^a].\n\n[^a]: A points to B[^b].\n\n[^b]: B points back to A[^a].',
+    )
+    expect(cyclic.container.querySelector('#user-content-fn-a')).not.toBeNull()
+    expect(cyclic.container.querySelector('#user-content-fn-b')).not.toBeNull()
+    const aBackrefs = Array.from(
+      cyclic.container.querySelectorAll('#user-content-fn-a a[data-footnote-backref]'),
+      (el) => el.getAttribute('href'),
+    )
+    expect(aBackrefs).toEqual(['#user-content-fnref-a', '#user-content-fnref-a-2'])
+    expect(cyclic.container.querySelector('#user-content-fnref-a-2')).not.toBeNull()
+  })
+
+  test('validates multiline srcset candidates while rejecting control chars and bad schemes', () => {
+    expect(validateMarkdownUrl('/review-a.png 1x,\n/review-b.png 2x', 'srcset')).toBe(
+      '/review-a.png 1x, /review-b.png 2x',
+    )
+    expect(
+      validateMarkdownUrl(
+        'https://example.test/a.png 1x,\r\njavascript:alert(1) 2x,\n\t/b.png 3x',
+        'srcset',
+      ),
+    ).toBe('https://example.test/a.png 1x, /b.png 3x')
+    expect(validateMarkdownUrl('/a.png\u0000 1x', 'srcset')).toBeNull()
   })
 })
