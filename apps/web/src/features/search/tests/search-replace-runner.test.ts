@@ -3,7 +3,7 @@ import { testScopedStorage } from '../../../../test/factories/scoped-storage'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { QueryClient } from '@tanstack/react-query'
 import { createHash } from 'node:crypto'
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createEditorBufferSession } from '@singapore-editor/core/document'
 import { collectWorkspaceSearch } from '@workspace/client-core/files/search-client'
@@ -398,6 +398,201 @@ test.describe('workspace search replacement runner', () => {
 
     const webDiskBytes = await readFile(diskPath, 'utf8')
     expect(webDiskBytes).toBe(expectedOutput)
+  })
+
+  test('does not attach a delayed save digest to a replaced clean buffer at revision 0', async () => {
+    let releaseSave: ((entry: TreeEntry) => void) | null = null
+    const path = filesystemPath(`${ROOT}/raced.ts`)
+    const files = new Map<string, FileResult>()
+    const oldContent = 'foo old\n'
+    const newContent = 'foo new\n'
+    const oldFile: FileResult = {
+      content: oldContent,
+      mtimeMs: 10,
+      path,
+      size: oldContent.length,
+      version: 'sha256:foo-old',
+    }
+    const newFile: FileResult = {
+      content: newContent,
+      mtimeMs: 20,
+      path,
+      size: newContent.length,
+      version: 'sha256:foo-new',
+    }
+    files.set(path, oldFile)
+
+    const store = createEditorDocumentStore({ environmentId: testScopedStorage.environmentId })
+    const transport = new SearchBatchEditTransport(ROOT, files, {})
+    const queries = new QueryClient()
+    const fileSync = new FileSyncService(store, queries, {
+      recreateFileContent: () => Promise.reject('Unexpected file recreation'),
+      readFileContent: async (targetPath, signal) => {
+        signal.throwIfAborted()
+        return requiredFile({ files }, targetPath)
+      },
+      applyBatchEdit: (request) => transport.applyBatchEdit(request),
+      writeFileContent: () =>
+        new Promise<TreeEntry>((resolve) => {
+          releaseSave = resolve
+        }),
+    })
+    const service = new WorkspaceEditService({
+      owner: { environmentId: null, machine: null },
+      createOperationId: () => OPERATION_ID,
+      documentStore: store,
+      fileSync,
+      getRoot: () => ({ generation: 1, path: filesystemPath(ROOT) }),
+      inspectPath: async (targetPath) => {
+        const file = files.get(targetPath)
+        if (!file) return { exists: false, path: targetPath }
+        return {
+          canonicalPath: targetPath,
+          exists: true,
+          mtimeMs: file.mtimeMs,
+          path: targetPath,
+          type: 'file',
+          version: file.version,
+        }
+      },
+    })
+    onTestFinished(() => {
+      service.dispose()
+      store.getState().disposeEditorDocuments()
+      queries.clear()
+    })
+
+    const oldDoc = store.getState().ensureLiveEditorDocument(oldFile)
+    const delayedSave = fileSync.save(oldDoc)
+    expect(releaseSave).not.toBeNull()
+
+    // Replace the live document with a new clean buffer also at revision 0 before the old save returns.
+    store.getState().disposeEditorDocuments()
+    files.set(path, newFile)
+    const replacementDoc = store.getState().ensureLiveEditorDocument(newFile)
+    expect(replacementDoc.buffer.getRevision()).toBe(0)
+
+    releaseSave!({
+      birthtimeMs: 10,
+      mtimeMs: 15,
+      name: 'raced.ts',
+      path,
+      size: oldContent.length,
+      type: 'file',
+      version: 'sha256:foo-old-saved',
+    })
+    await delayedSave
+
+    const current = store.getState().getLiveEditorDocument(replacementDoc.key)!
+    expect(current.sync).toMatchObject({ fileVersion: 'sha256:foo-new', mtimeMs: 20 })
+
+    // A disk capture referencing the delayed save digest must be skipped and never edit `foo new`.
+    const result = await replaceWorkspaceSearchMatches({
+      workspaceEdits: service,
+      signal: new AbortController().signal,
+      matches: [
+        match(path, 1, 4, { kind: 'disk', version: 'sha256:foo-old-saved' }),
+        match(path, 1, 4, { kind: 'disk', version: 'sha256:foo-old' }),
+      ],
+      query: { ...QUERY, query: 'foo' },
+      replaceText: 'bar',
+    })
+    expect(result).toEqual({
+      changedFiles: 0,
+      replacedMatches: 0,
+      skippedMatches: 2,
+      status: 'applied',
+      unchangedMatches: 0,
+    })
+    expect(current.buffer.materializeFullText()).toBe(newContent)
+  })
+
+  test('skips deleted, newly binary, and lone-CR siblings during preview while editing intact siblings', async ({
+    server,
+    client,
+  }) => {
+    const deletedPath = join(server.root, 'deleted.txt')
+    const binaryPath = join(server.root, 'binary.txt')
+    const intactPath = join(server.root, 'intact.txt')
+    const loneCrPath = join(server.root, 'lone-cr.txt')
+    await writeFile(deletedPath, 'needle\n')
+    await writeFile(binaryPath, 'needle\n')
+    await writeFile(intactPath, 'needle\n')
+    await writeFile(loneCrPath, 'prefix\rneedle')
+
+    const searchQuery: WorkspaceSearchQuery = {
+      capture: true,
+      includeContent: true,
+      includeNames: false,
+      limit: 50,
+      matchMode: 'literal',
+      path: '',
+      query: 'needle',
+    }
+    const captured = await collectWorkspaceSearch(searchQuery, undefined, client)
+    expect(captured.matches.map((item) => item.path).toSorted()).toEqual([
+      'binary.txt',
+      'deleted.txt',
+      'intact.txt',
+    ])
+
+    const binaryBytes = Buffer.from([0x00, 0x01, 0x02, 0x00, ...Buffer.from('needle')])
+    await rm(deletedPath)
+    await writeFile(binaryPath, binaryBytes)
+
+    const store = createEditorDocumentStore({ environmentId: testScopedStorage.environmentId })
+    const queries = new QueryClient()
+    const fileSync = new FileSyncService(store, queries, createFileSyncPorts(client))
+    const service = new WorkspaceEditService({
+      owner: { environmentId: null, machine: null },
+      documentStore: store,
+      fileSync,
+      getRoot: () => ({
+        generation: 1,
+        path: filesystemPath(''),
+        uriPath: filesystemPath('/'),
+        workspacePath: filesystemPath(''),
+      }),
+    })
+    onTestFinished(() => {
+      service.dispose()
+      store.getState().disposeEditorDocuments()
+      queries.clear()
+    })
+
+    const loneCrVersion = `sha256:${createHash('sha256').update('prefix\rneedle').digest('hex')}`
+    const pending = replaceWorkspaceSearchMatches({
+      workspaceEdits: service,
+      signal: new AbortController().signal,
+      matches: captured.matches.concat([
+        {
+          column: 8,
+          endColumn: 14,
+          kind: 'content',
+          line: 1,
+          path: 'lone-cr.txt',
+          provenance: { kind: 'disk', version: loneCrVersion },
+          source: 'disk',
+          type: 'file',
+        },
+      ]),
+      query: searchQuery,
+      replaceText: 'pin',
+    })
+    await waitForPhase(service, 'awaiting-confirmation')
+    expect(service.getSnapshot().preview?.label).toBe('Replace 1 match (3 skipped)')
+    service.confirmPreview(service.getSnapshot().preview!.operationId)
+
+    await expect(pending).resolves.toEqual({
+      changedFiles: 1,
+      replacedMatches: 1,
+      skippedMatches: 3,
+      status: 'applied',
+      unchangedMatches: 0,
+    })
+    expect(await readFile(intactPath, 'utf8')).toBe('pin\n')
+    expect(await readFile(binaryPath)).toEqual(binaryBytes)
+    expect(await readFile(loneCrPath, 'utf8')).toBe('prefix\rneedle')
   })
 
   test('summarizes an applied search replace result with skipped and unchanged counts', () => {

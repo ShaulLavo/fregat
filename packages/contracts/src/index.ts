@@ -157,6 +157,7 @@ export {
 export {
   advancePastEmptyMatch,
   createWorkspaceSearchMatcher,
+  hasLoneCarriageReturn,
   isWholeWordMatch,
   workspaceSearchGlobPath,
   workspaceSearchGlobPatterns,

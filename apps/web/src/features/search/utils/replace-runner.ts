@@ -3,7 +3,10 @@ import { filesystemPath } from '@/lib/documents/utils/identity'
 import type { TextChangeTarget, WorkspaceTextChanges } from '@/lib/workspace-edits/utils/types'
 import { workspaceSearchReplacePlan } from '@/features/search/utils/replace'
 import type { ApplyWorkspaceEditResult } from '@singapore-editor/lsp-plugin'
-import { groupContentMatchesByPath } from '@workspace/client-core/files/search-replace'
+import {
+  groupContentMatchesByPath,
+  isSkippableSearchReplaceReadError,
+} from '@workspace/client-core/files/search-replace'
 import type { WorkspaceSearchMatch, WorkspaceSearchQuery } from '@workspace/contracts'
 
 export type AppliedWorkspaceSearchReplaceResult = {
@@ -43,7 +46,11 @@ export async function replaceWorkspaceSearchMatches({
     prepare: async (operation) => {
       const targets: TextChangeTarget[] = []
       for (const [path, pathMatches] of groups) {
-        const source = await operation.readText(filesystemPath(path))
+        const source = await readReplaceTargetSource(operation, filesystemPath(path), signal)
+        if (!source) {
+          skippedMatches += pathMatches.length
+          continue
+        }
         const plan = workspaceSearchReplacePlan({
           matches: pathMatches,
           path: source.path,
@@ -82,6 +89,19 @@ export function workspaceSearchReplaceSummary(result: AppliedWorkspaceSearchRepl
   }
 
   return `${parts.join(', ')}.`
+}
+
+async function readReplaceTargetSource(
+  operation: Parameters<Parameters<WorkspaceTextChanges['applyTextChange']>[0]['prepare']>[0],
+  path: ReturnType<typeof filesystemPath>,
+  signal: AbortSignal,
+) {
+  try {
+    return await operation.readText(path)
+  } catch (error) {
+    if (!signal.aborted && isSkippableSearchReplaceReadError(error)) return null
+    throw error
+  }
 }
 
 function replaceLabel(count: number, skipped: number) {

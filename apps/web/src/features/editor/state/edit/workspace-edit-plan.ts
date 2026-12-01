@@ -549,7 +549,11 @@ class TextChangeSources implements TextChangePreparation {
           'A file changed while the edit was being prepared',
         )
       const diskVersion =
-        !stamp.dirty && live.sync.kind === 'file' && !live.sync.orphaned
+        !stamp.dirty &&
+        live.sync.kind === 'file' &&
+        !live.sync.orphaned &&
+        (live.sync.savedBufferRevision === undefined ||
+          live.sync.savedBufferRevision === stamp.bufferRevision)
           ? live.sync.fileVersion
           : undefined
       const source = issueTextSource(path, live.buffer, {

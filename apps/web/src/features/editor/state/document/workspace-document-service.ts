@@ -10,6 +10,7 @@ import { markEditorOpenBenchmark } from '@/lib/files/editor-open-benchmark-mark'
 import { createHistoryBuffer } from '@/features/editor/state/history/history-buffer'
 import { createBinaryFileError, createClientInvariantError } from '@/lib/errors/structured-errors'
 
+import { editorBufferIncarnation } from '@/lib/editor-documents/buffer-incarnation'
 import { contentRevisionForText, fileContentRevision } from '@/lib/editor-documents/text-snapshot'
 import { textSnapshotEqualsText } from '@/lib/editor-documents/text-snapshot-equality'
 import type {
@@ -492,6 +493,7 @@ export class WorkspaceDocumentService {
     fileVersion,
     documentKey,
     mtimeMs,
+    savedBufferIncarnation,
     savedBufferRevision,
     savedContentRevision,
     savedText,
@@ -499,6 +501,7 @@ export class WorkspaceDocumentService {
     fileVersion: string
     documentKey: DocumentKey
     mtimeMs: number
+    savedBufferIncarnation?: string
     savedBufferRevision?: number
     savedContentRevision: string
     savedText: string
@@ -506,6 +509,12 @@ export class WorkspaceDocumentService {
     const document = this.liveDocumentsByKey.get(documentKey)
     if (!document) return false
     if (document.sync.kind !== 'file') return false
+    if (
+      savedBufferIncarnation !== undefined &&
+      editorBufferIncarnation(document.buffer) !== savedBufferIncarnation
+    ) {
+      return false
+    }
 
     return this.applySaved(
       document,

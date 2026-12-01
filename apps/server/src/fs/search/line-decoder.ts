@@ -17,7 +17,18 @@ type LineByteState = {
 const LINE_FEED = 0x0a
 const CARRIAGE_RETURN = 0x0d
 
-export async function* readLines(stream: NodeJS.ReadableStream | null): AsyncGenerator<string> {
+export function readLines(stream: NodeJS.ReadableStream | null): AsyncGenerator<string> {
+  return readDelimited(stream, /\r?\n/u)
+}
+
+export function readNullDelimited(stream: NodeJS.ReadableStream | null): AsyncGenerator<string> {
+  return readDelimited(stream, '\0')
+}
+
+async function* readDelimited(
+  stream: NodeJS.ReadableStream | null,
+  separator: RegExp | string,
+): AsyncGenerator<string> {
   if (!stream) return
 
   const decoder = new StringDecoder('utf8')
@@ -25,10 +36,10 @@ export async function* readLines(stream: NodeJS.ReadableStream | null): AsyncGen
 
   for await (const chunk of stream) {
     buffered += decodeChunk(decoder, chunk)
-    const lines = buffered.split(/\r?\n/u)
-    buffered = lines.pop() ?? ''
+    const records = buffered.split(separator)
+    buffered = records.pop() ?? ''
 
-    for (const line of lines) yield line
+    for (const record of records) yield record
   }
 
   buffered += decoder.end()

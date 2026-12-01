@@ -182,6 +182,13 @@ export function advancePastEmptyMatch(regex: RegExp, line: string) {
   regex.lastIndex = current + (codePoint && codePoint > 0xffff ? 2 : 1)
 }
 
+export function hasLoneCarriageReturn(text: string): boolean {
+  for (let index = text.indexOf('\r'); index !== -1; index = text.indexOf('\r', index + 1)) {
+    if (text.charCodeAt(index + 1) !== 0x0a) return true
+  }
+  return false
+}
+
 export function isWholeWordMatch(text: string, start: number, end: number, wholeWord?: boolean) {
   if (!wholeWord) return true
 

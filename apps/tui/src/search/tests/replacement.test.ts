@@ -2,8 +2,9 @@ import { createControlledInProcessTransport, createInProcessClient } from '../..
 import { makeTestServer } from '../../../test/server'
 import { createEnvironmentClient } from '@workspace/client-core/transport/client'
 import { createHash } from 'node:crypto'
-import { mkdir, readFile, rename as fsRename, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename as fsRename, rm, writeFile } from 'node:fs/promises'
 import { test, expect } from '../../../test/fixtures'
+import { createTuiError } from '@/host/utils/structured-errors'
 import { prepareReplacement, applyReplacement } from '@/search/state/replacement'
 import { searchQuery } from '@/search/utils/results'
 import { createSearchWorkbench } from '@/search/state/workbench'
@@ -145,9 +146,10 @@ test('reports a typed partial outcome when a later rename fails mid-batch', asyn
       rename: async (from, to) => {
         renameCount += 1
         if (renameCount === 2) {
-          const error = new Error('Simulated rename failure') as NodeJS.ErrnoException
-          error.code = 'EIO'
-          throw error
+          throw Object.assign(
+            createTuiError('Simulated rename failure', 'Retry the batch replacement.'),
+            { code: 'EIO' },
+          )
         }
         await fsRename(from, to)
       },
@@ -164,7 +166,7 @@ test('reports a typed partial outcome when a later rename fails mid-batch', asyn
     const plan = await prepareReplacement({ client, query, matches, replacement: 'pin', signal })
     const result = await applyReplacement(plan)
     expect(result.status).toBe('partial')
-    if (result.status !== 'partial') throw new Error('Expected partial batch outcome')
+    if (result.status !== 'partial') return
     expect(result.applied).toHaveLength(1)
     expect(result.applied[0]?.path).toBe('a.txt')
     expect(result.failed.path).toBe('b.txt')
@@ -314,4 +316,52 @@ test('prepared replacement retains its owner and inputs and submits only once', 
     read.release()
     await other.cleanup()
   }
+})
+
+test('skips deleted, newly binary, and lone-CR sibling files during preview while replacing intact siblings', async ({
+  server,
+  client,
+}) => {
+  await writeFile(`${server.root}/deleted.txt`, 'needle\n')
+  await writeFile(`${server.root}/binary.txt`, 'needle\n')
+  await writeFile(`${server.root}/intact.txt`, 'needle\n')
+  await writeFile(`${server.root}/lone-cr.txt`, 'prefix\rneedle')
+  const store = createSearchWorkbench(client)
+  await store.search(query)
+  const captured = store.getSnapshot().matches
+  expect(captured.map((item) => item.path).toSorted()).toEqual([
+    'binary.txt',
+    'deleted.txt',
+    'intact.txt',
+  ])
+
+  const binaryBytes = Buffer.from([0x00, 0x01, 0x02, 0x00, ...Buffer.from('needle')])
+  await rm(`${server.root}/deleted.txt`)
+  await writeFile(`${server.root}/binary.txt`, binaryBytes)
+
+  const plan = await prepareReplacement({
+    client,
+    query,
+    matches: captured.concat([
+      {
+        path: 'lone-cr.txt',
+        kind: 'content',
+        source: 'disk',
+        type: 'file',
+        line: 1,
+        column: 8,
+        endColumn: 14,
+        provenance: { kind: 'disk', version: diskVersion('prefix\rneedle') },
+      },
+    ]),
+    replacement: 'pin',
+    signal: new AbortController().signal,
+  })
+  expect(plan).toMatchObject({ changedCount: 1, count: 1, skippedCount: 3, unchangedCount: 0 })
+
+  const result = await applyReplacement(plan)
+  expect(result.status).toBe('applied')
+  expect(await readFile(`${server.root}/intact.txt`, 'utf8')).toBe('pin\n')
+  expect(await readFile(`${server.root}/binary.txt`)).toEqual(binaryBytes)
+  expect(await readFile(`${server.root}/lone-cr.txt`, 'utf8')).toBe('prefix\rneedle')
 })

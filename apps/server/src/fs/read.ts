@@ -3,6 +3,7 @@ import { open, stat, type FileHandle } from 'node:fs/promises'
 import { FsError, mapNodeError } from './errors'
 import { resolveExistingPath, type WorkspacePaths } from './path'
 import { assertFile } from './stat'
+import { hasLoneCarriageReturn } from '@workspace/contracts'
 import {
   detectTextEncoding,
   decodeText,
@@ -86,7 +87,14 @@ export async function readCaptureTextFile(
   try {
     const file = await readBoundedFileBytes(paths, input, maxBytes, { acceptTextOnly: true })
     const decoded = decodeText(file.bytes)
-    if (decoded.seemsBinary || decoded.encoding !== 'utf8' || decoded.lossy) return null
+    if (
+      decoded.seemsBinary ||
+      decoded.encoding !== 'utf8' ||
+      decoded.lossy ||
+      hasLoneCarriageReturn(decoded.content)
+    ) {
+      return null
+    }
     return {
       birthtimeMs: file.birthtimeMs,
       content: decoded.content,

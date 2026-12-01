@@ -1,13 +1,30 @@
 import {
   advancePastEmptyMatch,
   createWorkspaceSearchMatcher,
+  errorStringField,
   isWholeWordMatch,
   type WorkspaceSearchMatch,
   type WorkspaceSearchMatcher,
   type WorkspaceSearchProvenance,
   type WorkspaceSearchQuery,
 } from '@workspace/contracts'
+import { rpcErrorPayload } from '../transport/rpc-error'
 import { searchErrors } from './search-errors'
+
+const SKIPPABLE_READ_ERROR_CODES = new Set([
+  'NOT_FOUND',
+  'NOT_A_FILE',
+  'FILE_IS_BINARY',
+  'FILE_TOO_LARGE',
+  'FILE_CHANGED',
+  'client.BINARY_TEXT_UNAVAILABLE',
+  'unsafe-text-round-trip',
+])
+
+export function isSkippableSearchReplaceReadError(error: unknown): boolean {
+  const code = errorStringField(error, 'code') ?? errorStringField(rpcErrorPayload(error), 'code')
+  return code !== undefined && SKIPPABLE_READ_ERROR_CODES.has(code)
+}
 
 export type SearchReplaceLineRange = {
   readonly end: number
@@ -145,7 +162,7 @@ export function planCapturedSearchReplacements({
   const state: PlanState = {
     changedCount: 0,
     edits: [],
-    outcomes: new Array<SearchReplaceMatchOutcome | undefined>(matches.length),
+    outcomes: Array.from<SearchReplaceMatchOutcome | undefined>({ length: matches.length }),
     previousSpan: null,
     skippedCount: 0,
     unchangedCount: 0,

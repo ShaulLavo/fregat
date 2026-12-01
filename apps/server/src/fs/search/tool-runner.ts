@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { QueryClient } from '@tanstack/query-core'
 
 import { FsError } from '../errors'
-import { collectDecodedStreamTail, readLines } from './line-decoder'
+import { collectDecodedStreamTail, readLines, readNullDelimited } from './line-decoder'
 import { limitText, recordRequestContext, recordRequestWarning } from '../../observability'
 
 type SearchToolRequirements = {
@@ -19,6 +19,7 @@ export type SearchToolWarning = {
 
 type SearchToolRunOptions = {
   cwd?: string
+  delimiter?: 'line' | 'null'
   onWarning?: (warning: SearchToolWarning) => void
 }
 
@@ -69,7 +70,9 @@ export async function* runToolLines(
   let lineCount = 0
 
   try {
-    for await (const line of readLines(child.stdout)) {
+    const records =
+      options.delimiter === 'null' ? readNullDelimited(child.stdout) : readLines(child.stdout)
+    for await (const line of records) {
       lineCount += 1
       yield line
     }

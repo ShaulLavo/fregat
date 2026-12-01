@@ -903,6 +903,7 @@ async function* rgCandidatePaths(
   const seen = new Set<string>()
   for await (const line of runToolLines('rg', args, signal, [0, 1], [2], {
     cwd: context.root.absolutePath,
+    delimiter: 'null',
     onWarning: (warning) => context.warnings.push(contentToolWarning(warning)),
   })) {
     if (!line) continue
@@ -980,6 +981,7 @@ export function contentSearchRgArgs(input: ContentSearchRgArgsInput) {
 export function contentCaptureRgArgs(input: ContentSearchRgArgsInput) {
   if (!canUseRgCapturePrefilter(input.options)) {
     const args = rgBaseDiscoveryArgs(input, '--files')
+    args.push('--null')
     appendRgFilterArgs(args, input)
     args.push(input.rootSearchPath)
     return args
@@ -987,6 +989,7 @@ export function contentCaptureRgArgs(input: ContentSearchRgArgsInput) {
 
   // Omit `--word-regexp` so ripgrep stays a conservative superset of JS whole-word matching.
   const args = rgBaseDiscoveryArgs(input, '--files-with-matches')
+  args.push('--null')
   const matchMode = searchMatchMode(input.options)
   if (matchMode === 'literal') args.push('--fixed-strings')
   if (matchMode === 'regex') args.push('--crlf', '--engine', 'default')

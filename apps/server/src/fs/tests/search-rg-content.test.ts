@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { textFileVersion } from '../io/version'
 import { createWorkspacePaths } from '../path'
+import { captureCandidateFiles } from '../search/capture'
 import { searchWithFallback } from '../search/fallback'
 import {
   contentCaptureRgArgs,
@@ -298,6 +299,157 @@ describe.skipIf(!rgExecutable)('ripgrep content events (requires rg)', () => {
     // Rust-only inline flag regex has different semantics from JS RegExp and is ineligible.
     const ineligible = await captureSearch(root, { matchMode: 'regex', query: '(?i)needle' })
     expect(contentMatches(ineligible)).toEqual([])
+  })
+
+  it('routes Rust-divergent regex character classes and huge quantifiers to --files with fallback parity', async () => {
+    const base = {
+      capture: true,
+      includeContent: true,
+      includeNames: false,
+      limit: 20,
+      maxContentBytes: 1_000_000,
+      path: '',
+      matchMode: 'regex',
+    } as const
+
+    for (const query of ['[a&&b]', '[]|foo', '[a~~b]', '[!--]', 'a{100000}']) {
+      const args = contentCaptureRgArgs({ options: { ...base, query }, query, rootSearchPath: '.' })
+      expect(args).toContain('--files')
+      expect(args).toContain('--null')
+      expect(args).not.toContain('--files-with-matches')
+    }
+
+    const root = await fixtureRoot()
+    const bytes = Buffer.from('a & b foo\n', 'utf8')
+    await writeFile(path.join(root, 'sample.txt'), bytes)
+
+    for (const query of ['[a&&b]', '[]|foo']) {
+      const rgEvents = await captureSearch(root, { matchMode: 'regex', query })
+      expect(rgEvents.filter((event) => event.type === 'warning')).toEqual([])
+      const rgMatches = contentMatches(rgEvents)
+
+      const fallbackContext = await createFindContext(createWorkspacePaths(root), {
+        ...base,
+        query,
+      })
+      const fallbackMatches = await Array.fromAsync(searchWithFallback(fallbackContext))
+
+      expect(rgMatches.length).toBeGreaterThan(0)
+      expect(
+        rgMatches.map(({ column, endColumn, line, path: filePath, provenance }) => ({
+          column,
+          endColumn,
+          line,
+          path: filePath,
+          provenance,
+        })),
+      ).toEqual(
+        fallbackMatches.map(({ column, endColumn, line, path: filePath, provenance }) => ({
+          column,
+          endColumn,
+          line,
+          path: filePath,
+          provenance,
+        })),
+      )
+    }
+  })
+
+  it('captures filenames containing newlines via NUL-delimited ripgrep paths and excludes lone CR files', async () => {
+    const root = await fixtureRoot()
+    const newlineBytes = Buffer.from('needle\n', 'utf8')
+    const loneCrBytes = Buffer.from('prefix\rneedle', 'utf8')
+    const crlfBytes = Buffer.from('prefix\r\nneedle\r\n', 'utf8')
+    const newlineName = 'newline\nname.txt'
+    await writeFile(path.join(root, newlineName), newlineBytes)
+    await writeFile(path.join(root, 'lone-cr.txt'), loneCrBytes)
+    await writeFile(path.join(root, 'crlf.txt'), crlfBytes)
+
+    // Both prefilter (`--files-with-matches --null`) and `--files --null` modes must find newline filenames
+    // and treat lone-CR files as ineligible, matching fallback.
+    for (const options of [
+      { matchMode: 'literal' as const, query: 'needle' },
+      { matchMode: 'regex' as const, query: '[]|needle' },
+    ]) {
+      const rgEvents = await captureSearch(root, options)
+      expect(rgEvents.filter((event) => event.type === 'warning')).toEqual([])
+      const rgMatches = contentMatches(rgEvents).toSorted((l, r) => l.path.localeCompare(r.path))
+      expect(rgMatches).toEqual([
+        expect.objectContaining({
+          column: 1,
+          endColumn: 7,
+          line: 2,
+          path: 'crlf.txt',
+          provenance: { kind: 'disk', version: textFileVersion(crlfBytes) },
+        }),
+        expect.objectContaining({
+          column: 1,
+          endColumn: 7,
+          line: 1,
+          path: newlineName,
+          provenance: { kind: 'disk', version: textFileVersion(newlineBytes) },
+        }),
+      ])
+
+      const fallbackContext = await createFindContext(createWorkspacePaths(root), {
+        capture: true,
+        includeContent: true,
+        includeNames: false,
+        limit: 20,
+        matchMode: options.matchMode,
+        maxContentBytes: 1_000_000,
+        path: '',
+        query: options.query,
+      })
+      const fallbackMatches = (await Array.fromAsync(searchWithFallback(fallbackContext))).toSorted(
+        (l, r) => l.path.localeCompare(r.path),
+      )
+      expect(fallbackMatches.map((m) => m.path)).toEqual(['crlf.txt', newlineName])
+    }
+  })
+
+  it('bounds total collected spans across concurrent capture workers by the shared result budget', async () => {
+    const root = await fixtureRoot()
+    const fileNames = Array.from({ length: 12 }, (_, index) => `file-${index}.txt`)
+    const body = `${'needle '.repeat(20)}\n`
+    await Promise.all(fileNames.map((name) => writeFile(path.join(root, name), body)))
+
+    const paths = createWorkspacePaths(root)
+    const limit = 5
+    const context = await createFindContext(paths, {
+      capture: true,
+      includeContent: true,
+      includeNames: false,
+      limit,
+      matchMode: 'literal',
+      maxContentBytes: 1_000_000,
+      path: '',
+      query: 'needle',
+    })
+
+    let totalCollectedSpans = 0
+    const originalLineMatches = context.matcher.lineMatches
+    context.matcher = {
+      ...context.matcher,
+      lineMatches(line, maxMatches) {
+        const matches = originalLineMatches(line, maxMatches)
+        totalCollectedSpans += matches.length
+        return matches
+      },
+    }
+
+    const yielded = await Array.fromAsync(
+      captureCandidateFiles({
+        candidates: async function* () {
+          for (const name of fileNames) yield name
+        },
+        context,
+        paths,
+      }),
+    )
+
+    expect(yielded).toHaveLength(limit + 1)
+    expect(totalCollectedSpans).toBeLessThanOrEqual(limit + 1)
   })
 })
 

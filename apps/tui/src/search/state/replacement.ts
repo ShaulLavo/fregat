@@ -4,15 +4,17 @@ import {
   applyOrderedSearchReplaceEdits,
   createStringLineReader,
   groupContentMatchesByPath,
+  isSkippableSearchReplaceReadError,
   planCapturedSearchReplacements,
 } from '@workspace/client-core/files/search-replace'
 import { commitWorkspaceEdits } from '@workspace/client-core/files/write'
 import { toWorkspaceRelative } from '@workspace/client-core/files/path'
-import type {
-  BatchEditOperation,
-  BatchEditResult,
-  WorkspaceSearchMatch,
-  WorkspaceSearchQuery,
+import {
+  hasLoneCarriageReturn,
+  type BatchEditOperation,
+  type BatchEditResult,
+  type WorkspaceSearchMatch,
+  type WorkspaceSearchQuery,
 } from '@workspace/contracts'
 import { createTuiError } from '@/host/utils/structured-errors'
 
@@ -145,22 +147,23 @@ async function planFileReplacement({
   } | null
 }> {
   if (!hasDiskProvenance(matches)) {
-    const emptyPlan = planCapturedSearchReplacements({
-      matches,
-      query,
-      replacement,
-      source: { path, provenance: {}, readLine: () => null },
-    })
-    return {
-      changedCount: emptyPlan.changedCount,
-      skippedCount: emptyPlan.skippedCount,
-      unchangedCount: emptyPlan.unchangedCount,
-      write: null,
-    }
+    return skipUnavailableFileMatches(matches, path, query, replacement)
   }
 
-  const file = await readFilePreview({ acceptTextOnly: true, client, path, signal })
-  const eligible = !file.seemsBinary && !file.lossy && file.encoding === 'utf8'
+  let file: Awaited<ReturnType<typeof readFilePreview>>
+  try {
+    file = await readFilePreview({ acceptTextOnly: true, client, path, signal })
+  } catch (error) {
+    if (!signal.aborted && isSkippableSearchReplaceReadError(error)) {
+      return skipUnavailableFileMatches(matches, path, query, replacement)
+    }
+    throw error
+  }
+  const eligible =
+    !file.seemsBinary &&
+    !file.lossy &&
+    file.encoding === 'utf8' &&
+    !hasLoneCarriageReturn(file.content)
   const plan = planCapturedSearchReplacements({
     matches,
     query,
@@ -195,6 +198,26 @@ async function planFileReplacement({
     skippedCount: plan.skippedCount,
     unchangedCount: plan.unchangedCount,
     write: { mtimeMs: file.mtimeMs, text: nextText, version: file.version },
+  }
+}
+
+function skipUnavailableFileMatches(
+  matches: readonly WorkspaceSearchMatch[],
+  path: string,
+  query: WorkspaceSearchQuery,
+  replacement: string,
+) {
+  const emptyPlan = planCapturedSearchReplacements({
+    matches,
+    query,
+    replacement,
+    source: { path, provenance: {}, readLine: () => null },
+  })
+  return {
+    changedCount: emptyPlan.changedCount,
+    skippedCount: emptyPlan.skippedCount,
+    unchangedCount: emptyPlan.unchangedCount,
+    write: null,
   }
 }
 
