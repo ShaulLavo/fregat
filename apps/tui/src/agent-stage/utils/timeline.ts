@@ -49,32 +49,6 @@ export function activityText(activity: OrchestrationSessionActivity) {
   return activity.summary || activity.kind.replaceAll('.', ' ')
 }
 
-export function transcriptMarkdown(session: ChatSession) {
-  const lines = [
-    `# ${session.title}`,
-    '',
-    `Project: ${session.project.title}`,
-    `Checkout: ${session.worktree.canonicalPath}`,
-    '',
-  ]
-  for (const row of timelineRows(session)) appendTranscriptRow(lines, row)
-  return `${lines.join('\n').trimEnd()}\n`
-}
-
-function appendTranscriptRow(lines: string[], row: TimelineRow) {
-  if (row.kind === 'activity') {
-    lines.push(`- ${activityText(row.activity)}`, '')
-    return
-  }
-  if (row.kind === 'plan') {
-    lines.push('## Proposed plan', '', row.plan.planMarkdown, '')
-    return
-  }
-  lines.push(`## ${row.message.role === 'user' ? 'You' : 'Assistant'}`, '', row.message.text, '')
-  for (const attachment of row.message.attachments)
-    lines.push(`[Image: ${attachment.name}, ${attachment.sizeBytes} bytes]`, '')
-}
-
 export type GroupedTimelineRow =
   | Exclude<TimelineRow, { kind: 'activity' }>
   | {

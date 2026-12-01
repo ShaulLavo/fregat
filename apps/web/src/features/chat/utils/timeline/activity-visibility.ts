@@ -1,5 +1,5 @@
-import type { ChatWorkLogEntry } from '@/features/chat/utils/timeline/work-log'
-import { isWorkLogToolEntry } from '@/features/chat/utils/timeline/tool-label'
+import type { ChatWorkLogEntry } from '@workspace/client-core/chat/work-log'
+import { isWorkLogToolEntry } from '@workspace/client-core/chat/tool-label'
 import { formatChatElapsed } from '@/features/chat/utils/markdown/formatters'
 import { isWorkLogFailure } from '@/features/chat/utils/timeline/work-row'
 

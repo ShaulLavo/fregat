@@ -2,7 +2,7 @@ import {
   questionAnswerHistory,
   questionAnswerHistoryEqual,
   questionAnswerText,
-} from '../requests/question-answer-history'
+} from '@workspace/client-core/chat/question-answer-history'
 import { expect, test } from '../../../../../test/fixtures'
 
 const file = { type: 'file', id: 'spec', name: 'spec.txt', mimeType: 'text/plain', sizeBytes: 3 }

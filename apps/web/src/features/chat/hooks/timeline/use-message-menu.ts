@@ -16,7 +16,7 @@ import {
 import { checkpointAvailability } from '@/lib/comparisons/checkpoint-availability'
 import type { OptimisticChatMessage } from '@/features/chat/state/chat-message-intents'
 import type { ChatTurnDiffSummary } from '@workspace/client-core/chat/types'
-import { messageMarkdown } from '@/features/chat/utils/markdown/message-markdown'
+import { messageMarkdown } from '@workspace/client-core/chat/message-markdown'
 import { chatMessageMenu } from '@/features/chat/utils/timeline/message-menu'
 import { markdownToPlainText } from '@/features/chat/utils/timeline/message-text'
 import { copyTextToClipboard } from '@/lib/platform/clipboard'

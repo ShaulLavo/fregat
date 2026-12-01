@@ -1,4 +1,4 @@
-import type { ChatActivityPlanStep } from '@/features/chat/utils/timeline/activity-presentation'
+import type { ChatActivityPlanStep } from './activity-presentation'
 
 export type ChatPlanStep = {
   /** `dropped`: an earlier snapshot listed it and a later one did not. */

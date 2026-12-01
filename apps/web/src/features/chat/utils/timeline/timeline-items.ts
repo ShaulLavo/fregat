@@ -18,7 +18,7 @@ import type { ChatTurnDiffSummary } from '@workspace/client-core/chat/types'
 import { chatActiveResponseTurnIds } from '@/features/chat/utils/timeline/active-response'
 import { isWorkLogFailure } from '@/features/chat/utils/timeline/work-row'
 import { isPinnedWorkLogEntry } from '@/features/chat/utils/timeline/activity-visibility'
-import { isWorkLogToolEntry } from '@/features/chat/utils/timeline/tool-label'
+import { isWorkLogToolEntry } from '@workspace/client-core/chat/tool-label'
 import {
   deriveChatLiveActivity,
   type ChatLiveActivity,
@@ -40,7 +40,7 @@ import {
   chatWorkLogEntries,
   chatWorkLogEntryEquals,
   type ChatWorkLogEntry,
-} from '@/features/chat/utils/timeline/work-log'
+} from '@workspace/client-core/chat/work-log'
 
 export type ChatTimelineItem =
   | {

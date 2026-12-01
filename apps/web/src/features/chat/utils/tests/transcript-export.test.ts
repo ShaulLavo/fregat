@@ -1,3 +1,4 @@
+import { transcriptMarkdown } from '@workspace/client-core/chat/transcript'
 import { proposedPlanIdSchema, turnIdSchema } from '@workspace/contracts'
 import * as v from 'valibot'
 import { fromMarkdown } from 'mdast-util-from-markdown'
@@ -6,7 +7,6 @@ import { appendTerminalContextsToPrompt } from '@workspace/client-core/chat/term
 import {
   transcriptFilename,
   transcriptJson,
-  transcriptMarkdown,
 } from '@/features/chat/utils/timeline/transcript-export'
 import {
   chatMessage,
@@ -61,6 +61,14 @@ async function fixtureTranscript(command = 'git status') {
         turnId,
         updatedAt: '2026-05-28T00:00:03.000Z',
       },
+      {
+        createdAt: '2026-05-28T00:00:05.000Z',
+        id: v.parse(proposedPlanIdSchema, 'plan-2'),
+        planMarkdown: 'Review changes',
+        sessionId: TEST_SESSION_ID,
+        turnId,
+        updatedAt: '2026-05-28T00:00:05.000Z',
+      },
     ],
     session: orchestrationSession({
       activities,
@@ -82,6 +90,12 @@ async function fixtureTranscript(command = 'git status') {
           turnId,
         }),
         chatMessage({
+          createdAt: '2026-05-28T00:00:06.000Z',
+          role: 'system',
+          text: 'Conversation resumed.',
+          turnId,
+        }),
+        chatMessage({
           createdAt: '2026-05-28T00:00:04.000Z',
           role: 'assistant',
           text: 'Yes, **clean**.',
@@ -100,6 +114,7 @@ test('markdown keeps messages and plans whole and each tool call as one line', a
   expect(markdown).not.toContain('nothing to commit')
   expect(markdown).toContain('## Plan\n\n# Ship it\n\n1. Commit')
   expect(markdown).toContain('## Assistant\n\nYes, **clean**.')
+  expect(markdown).toContain('## Plan\n\nReview changes\n\n## System\n\nConversation resumed.')
   expect(markdown.indexOf('## User')).toBeLessThan(markdown.indexOf('- Ran git'))
   expect(markdown.indexOf('- Ran git')).toBeLessThan(markdown.indexOf('## Plan'))
   expect(markdown.indexOf('## Plan')).toBeLessThan(markdown.indexOf('## Assistant'))
@@ -109,7 +124,8 @@ test('json carries the whole projection, tool output included', async () => {
   const transcript = await fixtureTranscript()
   const parsed = JSON.parse(transcriptJson(transcript))
 
-  expect(parsed.session.messages).toHaveLength(2)
+  expect(parsed.session.messages).toHaveLength(3)
+  expect(parsed.proposedPlans).toHaveLength(2)
   expect(parsed.session.activities).toHaveLength(transcript.session.activities.length)
   expect(JSON.stringify(parsed)).toContain('nothing to commit')
 })

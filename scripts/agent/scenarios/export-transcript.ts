@@ -28,7 +28,7 @@ async function waitForUserMessage(page: Page, base: string, sessionId: string) {
 export const exportTranscript: Scenario = {
   name: 'export-transcript',
   description:
-    'One disposable session whose provider instance does not exist, so its turn fails without spending tokens. Exports it as Markdown and JSON from the rail menu, as Markdown from the message menu and from the palette, and reads each downloaded file.',
+    'Exports a disposable session as Markdown and JSON from the rail, then compares the Markdown from the message menu and palette. On Chromium it also checks the clipboard.',
   async run(page, { step }) {
     // A fresh throwaway home has no default model, and this session needs none.
     const { base, worktree } = await openChatWorkspace(page)
@@ -83,6 +83,16 @@ export const exportTranscript: Scenario = {
       const palette = downloaded(page.waitForEvent('download'))
       await runPaletteCommand(page, 'Export transcript')
       strictEqual((await palette).text, railMarkdown.text)
+
+      if (page.context().browser()?.browserType().name() === 'chromium') {
+        await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+        await bubble.click({ button: 'right' })
+        await selectors.menuItem(page, 'Copy Conversation as Markdown').click()
+        await page.waitForFunction(
+          async (expected) => (await navigator.clipboard.readText()) === expected,
+          railMarkdown.text,
+        )
+      }
       await step('exported')
     } catch (error) {
       await step('failed-before-cleanup')

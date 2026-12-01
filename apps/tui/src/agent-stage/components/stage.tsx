@@ -39,7 +39,6 @@ import {
   attachmentFromBytes,
   readAttachment,
 } from '@/agent-stage/state/attachments'
-import { transcriptMarkdown } from '@/agent-stage/utils/timeline'
 import { expandedPrompt } from '@/agent-stage/utils/prompt'
 import { queuePrompt } from '@/agent-stage/state/inbox'
 import { draftKey } from '@/agent-stage/state/drafts'
@@ -624,8 +623,7 @@ export function AgentStage({
           initial={`/work/tmp/platform-${conversation.id}.md`}
           onClose={close}
           onSubmit={async (filename) => {
-            const transcript = await ready.chat.readTranscript(conversation.id)
-            const markdown = transcriptMarkdown(transcript)
+            const markdown = await ready.chat.readTranscriptMarkdown(conversation.id)
             if (filename === 'clipboard') {
               renderer.copyToClipboardOSC52(markdown)
               return

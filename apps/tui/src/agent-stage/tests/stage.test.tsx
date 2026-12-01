@@ -107,14 +107,23 @@ test('an export completed after Back and Forward keeps the newer dialog and its 
     const exporting = frame.renderer.currentFocusedRenderable
     assert(exporting instanceof InputRenderable)
     const initialLength = exporting.value.length
-    gate = transport.pauseNextResponse('/orchestration/session-detail')
+    gate = transport.pauseNextResponse('/orchestration/session-transcript')
     await act(async () => {
       frame.mockInput.pressKey('END')
       for (let index = 0; index < initialLength; index += 1) frame.mockInput.pressKey('BACKSPACE')
       await frame.mockInput.typeText(destination)
       frame.mockInput.pressEnter()
     })
-    expect(new URL((await gate.reached).url).searchParams.get('sessionId')).toBe(first)
+    await expect
+      .poll(async () => {
+        await frame.renderOnce()
+        return transport.requests
+          .map((request) => new URL(request.url))
+          .filter((url) => url.pathname === '/orchestration/session-transcript')
+          .map((url) => url.searchParams.get('sessionId'))
+      })
+      .toEqual([first])
+    await gate.reached
     await frame.renderOnce()
     await runPaletteCommand(frame, 'Go forward')
     await expect.poll(() => ready.chat.getSnapshot().selectedSessionId).toBe(second)
@@ -164,7 +173,12 @@ test('an export that finishes in its originating dialog returns focus to the com
       await frame.mockInput.typeText(destination)
       frame.mockInput.pressEnter()
     })
-    await expect.poll(() => frame.renderer.currentFocusedRenderable?.id).toBe('agent-composer')
+    await expect
+      .poll(async () => {
+        await frame.renderOnce()
+        return frame.renderer.currentFocusedRenderable?.id
+      })
+      .toBe('agent-composer')
     expect(await readFile(destination, 'utf8')).toContain('Normal export conversation')
     await frame.renderOnce()
     expect(frame.captureCharFrame()).not.toContain('Export transcript · local path or clipboard')

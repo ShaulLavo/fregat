@@ -5,8 +5,8 @@ import { cn } from '@workspace/ui/lib/utils'
 import { ActivityDetails } from '@/features/chat/components/activity/activity-details'
 import { ActivitySummary } from '@/features/chat/components/activity/activity-summary'
 import { useChatWorkLogExpansionStore } from '@/features/chat/state/chat-work-log-expansion-store'
-import { workLogEntryLabel } from '@/features/chat/utils/timeline/tool-label'
-import type { ChatWorkLogEntry } from '@/features/chat/utils/timeline/work-log'
+import { workLogEntryLabel } from '@workspace/client-core/chat/tool-label'
+import type { ChatWorkLogEntry } from '@workspace/client-core/chat/work-log'
 import { isWorkLogFailure, workRowExpandable } from '@/features/chat/utils/timeline/work-row'
 
 export function ActivityRow({ activity }: { activity: ChatWorkLogEntry }) {

@@ -5,7 +5,7 @@ import { cn } from '@workspace/ui/lib/utils'
 
 import { AssistantMarkdown } from '@/features/chat/components/markdown/assistant-markdown'
 import { useChatWorkLogExpansionStore } from '@/features/chat/state/chat-work-log-expansion-store'
-import type { ChatWorkLogEntry } from '@/features/chat/utils/timeline/work-log'
+import type { ChatWorkLogEntry } from '@workspace/client-core/chat/work-log'
 
 export function ReasoningRow({
   entry,

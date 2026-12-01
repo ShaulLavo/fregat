@@ -1,5 +1,5 @@
 import { CopyButton } from '@/components/copy-button'
-import { codexFileCitationsMarkdown } from '@/features/chat/utils/markdown/codex-file-citations'
+import { codexFileCitationsMarkdown } from '@workspace/client-core/chat/codex-file-citations'
 import { artifactTemplateCopyText } from '@/features/chat/utils/artifact-templates'
 import type { ChatTimelineItem } from '@/features/chat/utils/timeline/timeline-items'
 import { useChatWorkLogExpansionStore } from '../../state/chat-work-log-expansion-store'

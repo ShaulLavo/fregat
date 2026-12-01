@@ -5,7 +5,7 @@ import { cn } from '@workspace/ui/lib/utils'
 import { ActivityRow } from '@/features/chat/components/activity/activity-row'
 import { ActivityHistory } from '@/features/chat/components/activity/activity-history'
 import { useChatWorkLogExpansionStore } from '@/features/chat/state/chat-work-log-expansion-store'
-import type { ChatWorkLogEntry } from '@/features/chat/utils/timeline/work-log'
+import type { ChatWorkLogEntry } from '@workspace/client-core/chat/work-log'
 import {
   activityGroupSummary,
   isPinnedWorkLogEntry,

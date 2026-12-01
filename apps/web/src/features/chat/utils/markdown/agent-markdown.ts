@@ -1,4 +1,4 @@
-import { codexFileCitationsMarkdown } from '@/features/chat/utils/markdown/codex-file-citations'
+import { codexFileCitationsMarkdown } from '@workspace/client-core/chat/codex-file-citations'
 
 const FENCE_LINE_REGEX = /^([ \t]{0,3})(`{3,}|~{3,})(.*)$/
 

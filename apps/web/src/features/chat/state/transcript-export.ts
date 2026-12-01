@@ -1,13 +1,14 @@
 import { queryOptions } from '@tanstack/react-query'
 import type { ScopedSessionRef } from '@workspace/contracts'
 
-import { fetchOrchestrationSessionTranscriptHttp } from '@/lib/chat-session/transport/orchestration-http-snapshots'
+import { readSessionTranscript, transcriptMarkdown } from '@workspace/client-core/chat/transcript'
+import { clientLogContext } from '@/lib/environments/log-context'
+import { observeClientOperation } from '@/lib/client-logging/client-logging'
 import { downloadTextFile } from '@/features/chat/utils/composer/download-text-file'
 import { sessionTranscriptKeys } from '@/features/chat/utils/query-keys'
 import {
   transcriptFilename,
   transcriptJson,
-  transcriptMarkdown,
   type TranscriptFormat,
 } from '@/features/chat/utils/timeline/transcript-export'
 import { copyTextToClipboard } from '@/lib/platform/clipboard'
@@ -25,12 +26,32 @@ function sessionTranscriptQueryOptions(ref: ScopedSessionRef) {
   return queryOptions({
     queryKey: sessionTranscriptKeys.transcript(ref.environmentId, ref.sessionId),
     queryFn: ({ client, signal }) =>
-      fetchOrchestrationSessionTranscriptHttp(ref.sessionId, clientForQueryClient(client), signal),
+      observeTranscriptRead(ref, clientForQueryClient(client), signal),
     // Every export reads the session as it is now, and a long transcript is not
     // worth holding once it has been written out.
     gcTime: 0,
     staleTime: 0,
   })
+}
+
+function observeTranscriptRead(
+  ref: ScopedSessionRef,
+  client: ReturnType<typeof clientForQueryClient>,
+  signal: AbortSignal,
+) {
+  return observeClientOperation(
+    {
+      ...clientLogContext(client),
+      action: 'chat.session_transcript.http',
+      area: 'chat',
+      sessionId: ref.sessionId,
+    },
+    () => readSessionTranscript(client, ref.sessionId, signal),
+    (transcript) => ({
+      activityCount: transcript.session.activities.length,
+      messageCount: transcript.session.messages.length,
+    }),
+  )
 }
 
 export async function downloadSessionTranscript(ref: ScopedSessionRef, format: TranscriptFormat) {

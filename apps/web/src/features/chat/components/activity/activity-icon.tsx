@@ -8,7 +8,7 @@ import {
   UserCircleIcon,
   WarningCircleIcon,
 } from '@phosphor-icons/react'
-import type { ChatActivityIconKey } from '@/features/chat/utils/timeline/activity-presentation'
+import type { ChatActivityIconKey } from '@workspace/client-core/chat/activity-presentation'
 
 const icons = {
   approval: ShieldCheckIcon,

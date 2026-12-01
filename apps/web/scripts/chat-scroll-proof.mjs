@@ -26,7 +26,8 @@ const baselineMovedImports = {
   'features/chat/utils/checkpoint-restore': 'features/chat/utils/timeline/checkpoint-restore',
   'features/chat/components/timeline-viewport':
     'features/chat/components/timeline/timeline-viewport',
-  'features/chat/utils/tool-label': 'features/chat/utils/timeline/tool-label',
+  'features/chat/utils/tool-label': '@workspace/client-core/chat/tool-label',
+  'features/chat/utils/timeline/tool-label': '@workspace/client-core/chat/tool-label',
 }
 await mkdir(artifactDirectory, { recursive: true })
 const browser = await chromium.launch({ channel: 'chromium', headless: true })
@@ -476,13 +477,12 @@ async function buildProof(outDir) {
           if (!module) return
           const text = await readFile(resolve(baselineSourceDirectory, basename(module)), 'utf8')
           loadedBaselineModules.add(module)
-          return Object.entries(baselineMovedImports).reduce(
-            (source, [before, after]) =>
-              source
-                .replaceAll(`'@/${before}'`, `'@/${after}'`)
-                .replaceAll(`"@/${before}"`, `"@/${after}"`),
-            text,
-          )
+          return Object.entries(baselineMovedImports).reduce((source, [before, after]) => {
+            const target = after.startsWith('@') ? after : `@/${after}`
+            return source
+              .replaceAll(`'@/${before}'`, `'${target}'`)
+              .replaceAll(`"@/${before}"`, `"${target}"`)
+          }, text)
         },
       },
     ],

@@ -1,5 +1,5 @@
 import { QuestionAnswerHistory } from '../transcript/question-answer-history'
-import type { ChatWorkLogEntry } from '@/features/chat/utils/timeline/work-log'
+import type { ChatWorkLogEntry } from '@workspace/client-core/chat/work-log'
 import { isWorkLogFailure, workRowSections } from '@/features/chat/utils/timeline/work-row'
 import { ActivityDetailSection } from '@/features/chat/components/activity/activity-detail-section'
 

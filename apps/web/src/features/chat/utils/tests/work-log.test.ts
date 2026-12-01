@@ -8,7 +8,7 @@ import {
 } from '@workspace/contracts'
 import * as v from 'valibot'
 
-import { chatActiveWorkLogPlan, chatWorkLogEntries } from '@/features/chat/utils/timeline/work-log'
+import { chatActiveWorkLogPlan, chatWorkLogEntries } from '@workspace/client-core/chat/work-log'
 
 describe('chat work log entries', () => {
   it('retains every buffered reasoning chunk in both the label and expanded detail', () => {

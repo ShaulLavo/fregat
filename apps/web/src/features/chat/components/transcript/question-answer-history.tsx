@@ -1,4 +1,4 @@
-import type { QuestionAnswerRow } from '../../utils/requests/question-answer-history'
+import type { QuestionAnswerRow } from '@workspace/client-core/chat/question-answer-history'
 import { ChatAttachmentThumbnails } from '../attachments/chat-attachment-thumbnails'
 
 export function QuestionAnswerHistory({ rows }: { rows: readonly QuestionAnswerRow[] }) {
