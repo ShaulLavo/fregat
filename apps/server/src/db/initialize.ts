@@ -3,13 +3,14 @@ import { sql, type SQL } from 'drizzle-orm'
 
 import { recordProcessInfo } from '../observability/runtime'
 import { getDefaultPlatformDatabase, type PlatformDatabase } from './client'
+import { backfillMessageSearchIndex, CREATE_MESSAGE_SEARCH_FTS_SQL } from './message-search-index'
 import { backfillSessionRequestProjections } from './request-projection'
 import { upsertRewindOutcome } from './rewind-outcomes'
 import { environmentIdentity } from './schema'
 import { dbErrors } from './structured-errors'
 
 /** Stamped in `PRAGMA user_version`. Any change to `SCHEMA` bumps it. */
-export const SCHEMA_VERSION = 4
+export const SCHEMA_VERSION = 5
 
 /**
  * Creates an empty database or upgrades a supported previous schema in place.
@@ -29,7 +30,12 @@ export function initializePlatformDatabase(
       if (found === SCHEMA_VERSION) return
       if (found === 1) upgradeWorktreeProjection(scoped)
       if (found === 1 || found === 2) upgradeTerminalHistory(scoped)
-      if (found === 1 || found === 2 || found === 3) return upgradeChatProjections(scoped)
+      if (found === 1 || found === 2 || found === 3) upgradeChatProjections(scoped)
+      if (found >= 1 && found <= 4) {
+        upgradeMessageSearchIndex(scoped)
+        scoped.run(sql.raw(`PRAGMA user_version = ${SCHEMA_VERSION}`))
+        return
+      }
       const objectCount = schemaObjectCount(scoped)
       if (found !== 0 || objectCount > 0) throw schemaMismatch(scoped, found, objectCount)
 
@@ -106,7 +112,13 @@ function upgradeChatProjections(database: PlatformDatabase) {
   backfillChatProjectionColumns(database)
   backfillSessionRequestProjections(database)
   backfillRewindOutcomes(database)
-  database.run(sql.raw(`PRAGMA user_version = ${SCHEMA_VERSION}`))
+}
+
+function upgradeMessageSearchIndex(database: PlatformDatabase) {
+  for (const statement of MESSAGE_SEARCH_UPGRADE_STATEMENTS) {
+    database.run(sql.raw(statement))
+  }
+  backfillMessageSearchIndex(database)
 }
 
 function backfillChatProjectionColumns(database: PlatformDatabase) {
@@ -321,6 +333,65 @@ const CHAT_PROJECTION_UPGRADE_STATEMENTS = [
   `CREATE INDEX projection_rewind_outcomes_session_latest_idx ON projection_rewind_outcomes (session_id, sequence, command_id)`,
 ] as const
 
+const CREATE_PROJECTION_SESSION_MESSAGES_SQL = `CREATE TABLE "projection_session_messages" (
+  "search_doc_id" integer PRIMARY KEY NOT NULL,
+  "message_id" text NOT NULL,
+  "session_id" text NOT NULL,
+  "turn_id" text,
+  "role" text NOT NULL,
+  "text" text NOT NULL,
+  "attachments_json" text NOT NULL DEFAULT '[]',
+  "streaming" integer NOT NULL,
+  "created_at" text NOT NULL,
+  "updated_at" text NOT NULL,
+  model_selection_json TEXT,
+  last_change_sequence INTEGER NOT NULL DEFAULT 0,
+  FOREIGN KEY ("session_id") REFERENCES "projection_sessions" ("session_id")
+)`
+
+const PROJECTION_SESSION_MESSAGES_INDEX_STATEMENTS = [
+  `CREATE UNIQUE INDEX projection_session_messages_message_id_idx ON projection_session_messages (message_id)`,
+  `CREATE INDEX projection_session_messages_session_created_idx ON projection_session_messages (session_id, created_at, message_id)`,
+  `CREATE INDEX projection_session_messages_streaming_idx ON projection_session_messages (session_id, created_at, message_id) WHERE streaming = 1`,
+] as const
+
+const MESSAGE_SEARCH_UPGRADE_STATEMENTS = [
+  `ALTER TABLE projection_session_messages RENAME TO projection_session_messages_v4`,
+  CREATE_PROJECTION_SESSION_MESSAGES_SQL,
+  `INSERT INTO projection_session_messages (
+    search_doc_id,
+    message_id,
+    session_id,
+    turn_id,
+    role,
+    text,
+    attachments_json,
+    streaming,
+    created_at,
+    updated_at,
+    model_selection_json,
+    last_change_sequence
+  )
+  SELECT
+    rowid,
+    message_id,
+    session_id,
+    turn_id,
+    role,
+    text,
+    attachments_json,
+    streaming,
+    created_at,
+    updated_at,
+    model_selection_json,
+    last_change_sequence
+  FROM projection_session_messages_v4
+  ORDER BY rowid ASC`,
+  `DROP TABLE projection_session_messages_v4`,
+  ...PROJECTION_SESSION_MESSAGES_INDEX_STATEMENTS,
+  CREATE_MESSAGE_SEARCH_FTS_SQL,
+] as const
+
 // Columns keep the declared spelling of the chain this replaced (versions 11 to 38),
 // so `PRAGMA table_info` reads the same on both.
 const SCHEMA = [
@@ -488,20 +559,8 @@ const SCHEMA = [
   agent TEXT,
   FOREIGN KEY ("worktree_id") REFERENCES "projection_worktrees" ("worktree_id")
 )`,
-  `CREATE TABLE "projection_session_messages" (
-  "message_id" text PRIMARY KEY NOT NULL,
-  "session_id" text NOT NULL,
-  "turn_id" text,
-  "role" text NOT NULL,
-  "text" text NOT NULL,
-  "attachments_json" text NOT NULL DEFAULT '[]',
-  "streaming" integer NOT NULL,
-  "created_at" text NOT NULL,
-  "updated_at" text NOT NULL,
-  model_selection_json TEXT,
-  last_change_sequence INTEGER NOT NULL DEFAULT 0,
-  FOREIGN KEY ("session_id") REFERENCES "projection_sessions" ("session_id")
-)`,
+  CREATE_PROJECTION_SESSION_MESSAGES_SQL,
+  CREATE_MESSAGE_SEARCH_FTS_SQL,
   `CREATE TABLE "projection_session_activities" (
   "activity_id" text PRIMARY KEY NOT NULL,
   "session_id" text NOT NULL,
@@ -746,7 +805,7 @@ const SCHEMA = [
   `CREATE INDEX projection_terminal_leases_worktree_idx ON projection_terminal_leases(worktree_id)`,
   `CREATE INDEX "projection_sessions_worktree_deleted_created_idx" ON "projection_sessions" ("worktree_id", "deleted_at", "created_at")`,
   `CREATE INDEX "projection_sessions_pinned_order_idx" ON "projection_sessions" ("pinned_at", "pin_order_key")`,
-  `CREATE INDEX projection_session_messages_session_created_idx ON projection_session_messages (session_id, created_at, message_id)`,
+  ...PROJECTION_SESSION_MESSAGES_INDEX_STATEMENTS,
   `CREATE INDEX "projection_session_activities_session_created_idx" ON "projection_session_activities" ("session_id", "created_at")`,
   `CREATE INDEX projection_session_activities_session_created_id_idx ON projection_session_activities (session_id, created_at, activity_id)`,
   `CREATE INDEX "projection_session_activities_session_kind_idx" ON "projection_session_activities" ("session_id", "kind")`,

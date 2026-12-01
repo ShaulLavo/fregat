@@ -54,6 +54,7 @@ import {
   refreshSessionActionableProposedPlan,
   refreshSessionPlanProgress,
   replaceImportedSessionHistory,
+  upsertSessionProjection,
 } from './projection/session-history-ops'
 import {
   orchestrationEventBatchSummary,
@@ -66,6 +67,10 @@ import {
   settledTurnStateForSessionStatus,
 } from './read-model'
 import { classifyRequestActivity, recomputeSessionRequestKeys } from '../db/request-projection'
+import {
+  deleteSessionMessagesFromSearchIndex,
+  syncMessageSearchEntry,
+} from '../db/message-search-index'
 import { upsertRewindOutcome } from '../db/rewind-outcomes'
 
 import {
@@ -338,6 +343,7 @@ export class OrchestrationProjectionPipeline {
           deletedAt: event.payload.deletedAt,
           updatedAt: event.payload.deletedAt,
         })
+        deleteSessionMessagesFromSearchIndex(this.database, event.payload.sessionId)
         return
       case 'session.lifecycle-restored':
         this.restoreLifecycle(event)
@@ -778,61 +784,7 @@ export class OrchestrationProjectionPipeline {
   }
 
   private upsertSession(event: Extract<OrchestrationEvent, { type: 'session.created' }>) {
-    this.database
-      .insert(projectionSessions)
-      .values({
-        archivedAt: null,
-        createdAt: event.payload.createdAt,
-        deletedAt: null,
-        hasActionableProposedPlan: false,
-        interactionMode: event.payload.interactionMode,
-        latestTurnId: null,
-        latestTurnJson: null,
-        latestUserMessageAt: null,
-        modelSelectionJson: JSON.stringify(event.payload.modelSelection),
-        pendingApprovalCount: 0,
-        pendingUserInputCount: 0,
-        pendingMessageQuestionCount: 0,
-        historyGeneration: 0,
-        pinOrderKey: null,
-        planProgressJson: null,
-        forkedFromJson: event.payload.forkedFrom ? JSON.stringify(event.payload.forkedFrom) : null,
-        agent: event.payload.agent ?? null,
-        pinnedAt: null,
-        worktreeId: event.payload.worktreeId,
-        origin: event.payload.origin,
-        attentionState: 'settled',
-        attentionReason: null,
-        hasError: false,
-        runtimeMode: event.payload.runtimeMode,
-        settledAt: null,
-        activeOrderKey: null,
-        unsettledAt: null,
-        settledOverride: null,
-        snoozedAt: null,
-        snoozedUntil: null,
-        sessionId: event.payload.sessionId,
-        title: event.payload.title,
-        updatedAt: event.payload.updatedAt,
-      })
-      .onConflictDoUpdate({
-        target: projectionSessions.sessionId,
-        set: {
-          archivedAt: null,
-          deletedAt: null,
-          interactionMode: event.payload.interactionMode,
-          modelSelectionJson: JSON.stringify(event.payload.modelSelection),
-          worktreeId: event.payload.worktreeId,
-          origin: event.payload.origin,
-          attentionState: 'settled',
-          attentionReason: null,
-          hasError: false,
-          runtimeMode: event.payload.runtimeMode,
-          title: event.payload.title,
-          updatedAt: event.payload.updatedAt,
-        },
-      })
-      .run()
+    upsertSessionProjection(this.database, event)
   }
 
   private replaceImportedHistory(
@@ -856,7 +808,7 @@ export class OrchestrationProjectionPipeline {
         ? JSON.stringify(event.payload.attachments)
         : (existing?.attachmentsJson ?? '[]')
 
-    this.database
+    const saved = this.database
       .insert(projectionSessionMessages)
       .values({
         attachmentsJson,
@@ -881,7 +833,17 @@ export class OrchestrationProjectionPipeline {
           updatedAt: event.payload.updatedAt,
         },
       })
-      .run()
+      .returning({ searchDocId: projectionSessionMessages.searchDocId })
+      .get()!
+
+    syncMessageSearchEntry(this.database, {
+      existing,
+      searchDocId: saved.searchDocId,
+      sessionId: existing?.sessionId ?? event.payload.sessionId,
+      role: existing?.role ?? event.payload.role,
+      streaming: event.payload.streaming,
+      text,
+    })
 
     const isIncrementalAppend =
       existing !== undefined &&

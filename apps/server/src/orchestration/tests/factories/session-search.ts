@@ -45,10 +45,15 @@ export function searchSessionCreatedEvent(input: {
 export function searchMessageEvent(input: {
   createdAt: string
   messageId: string
-  role?: 'assistant' | 'user'
+  role?: 'assistant' | 'user' | 'system'
+  streaming?: boolean
   text: string
   sessionId: string
+  turnId?: string | null
+  updatedAt?: string
 }) {
+  const updatedAt = input.updatedAt ?? input.createdAt
+
   return forSession(
     input.sessionId,
     pendingEvent(
@@ -58,13 +63,27 @@ export function searchMessageEvent(input: {
         createdAt: input.createdAt,
         messageId: input.messageId,
         role: input.role ?? 'assistant',
-        streaming: false,
+        streaming: input.streaming ?? false,
         text: input.text,
         sessionId: input.sessionId,
-        turnId: null,
-        updatedAt: input.createdAt,
+        turnId: input.turnId ?? null,
+        updatedAt,
       },
-      input.createdAt,
+      updatedAt,
+    ),
+  )
+}
+
+export function searchSessionDeletedEvent(input: { deletedAt: string; sessionId: string }) {
+  return forSession(
+    input.sessionId,
+    pendingEvent(
+      'session.deleted',
+      {
+        deletedAt: input.deletedAt,
+        sessionId: input.sessionId,
+      },
+      input.deletedAt,
     ),
   )
 }
