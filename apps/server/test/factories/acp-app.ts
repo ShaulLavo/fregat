@@ -1,10 +1,9 @@
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { closeApp, orchestrationForApp } from '../../src/app'
 import type { AnyProviderDriver } from '../../src/provider/driver'
 import { ProviderAdapterRegistry } from '../../src/provider/provider-adapter-registry'
 import { runGit } from '../../src/testing/git'
-import { createTestApp } from '../server'
+import { createTestServer } from '../server'
 import { createAcpFixture } from './acp'
 
 export async function createAcpAppFixture(driver: AnyProviderDriver) {
@@ -13,7 +12,7 @@ export async function createAcpAppFixture(driver: AnyProviderDriver) {
   await writeFile(path.join(native.root, 'tracked.txt'), 'fixture\n')
   await runGit(native.root, ['add', 'tracked.txt'], { cwdMode: 'option' })
   await runGit(native.root, ['commit', '-m', 'fixture'], { cwdMode: 'option' })
-  const app = createTestApp({
+  const server = createTestServer({
     workspaceRoot: native.root,
     settings: { userFilePath: path.join(native.root, '.git', 'settings.json') },
     orchestration: {
@@ -25,7 +24,8 @@ export async function createAcpAppFixture(driver: AnyProviderDriver) {
       }),
     },
   })
-  const engine = orchestrationForApp(app)
+  const { app } = server
+  const engine = server.services.orchestration
   const registered = await engine.dispatchClientCommand({
     type: 'project.create',
     commandId: `${driver.driverKind}-app-project`,
@@ -48,7 +48,7 @@ export async function createAcpAppFixture(driver: AnyProviderDriver) {
         }),
       ),
     dispose: async () => {
-      await closeApp(app)
+      await server.dispose()
       await native.dispose()
     },
   }

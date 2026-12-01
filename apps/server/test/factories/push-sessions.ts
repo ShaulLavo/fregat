@@ -3,12 +3,12 @@ import path from 'node:path'
 import * as v from 'valibot'
 import { orchestrationCommandSchema, sessionIdSchema, type PushDevices } from '@workspace/contracts'
 import { expect } from 'vitest'
-import { orchestrationForApp, type App } from '../../src/app'
+import type { App } from '../../src/app'
 import type { MetadataDatabaseHandle } from '../../src/db/client'
 import { MockProviderAdapter } from '../../src/provider/adapters/mock'
 import { ProviderAdapterRegistry } from '../../src/provider/provider-adapter-registry'
 import { testSettingsOptions } from '../../src/settings/testing'
-import { createTestApp } from '../server'
+import { createTestServer } from '../server'
 import { createPushSubscriber, type PushSubscriber } from './push-subscriber'
 
 export const PUSH_SESSION_ORIGIN = 'http://localhost:5173'
@@ -39,7 +39,7 @@ export async function createPushSessionFixture(options: {
   const pushed: Pushed[] = []
   const adapter = new MockProviderAdapter()
   const database = options.database
-  const app = createTestApp({
+  const server = createTestServer({
     auth: { allowedOrigins: [PUSH_SESSION_ORIGIN] },
     push: {
       fetcher: async (url, init) => {
@@ -61,13 +61,15 @@ export async function createPushSessionFixture(options: {
       }),
     },
   })
-  const engine = orchestrationForApp(app)
+  const { app } = server
+  const engine = server.services.orchestration
   await engine.ready
   const environmentId = (await (await get(app, '/health')).json()).environmentId as string
   const command = (input: unknown) => engine.dispatch(v.parse(orchestrationCommandSchema, input))
 
   return {
     app,
+    dispose: server.dispose,
     root,
     pushed,
     environmentId,

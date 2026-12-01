@@ -302,6 +302,7 @@ describe("Platform's MCP endpoint", () => {
       mcp: { endpoint: ENDPOINT, grants },
       sessionDirectory: new ProviderSessionDirectory(database),
     })
+    service.start()
     cleanups.push(() => service.shutdown())
     const sessionId = v.parse(sessionIdSchema, '5d0c3a4e-8f1b-4c2d-9e7a-6b5c4d3e2f10')
     await service.ensureRuntime({

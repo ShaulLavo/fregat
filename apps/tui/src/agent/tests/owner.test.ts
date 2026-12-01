@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import * as v from 'valibot'
-import { MockProviderAdapter, orchestrationForApp } from 'server/testing'
+import { MockProviderAdapter } from 'server/testing'
 import {
   approvalRequestIdSchema,
   commandIdSchema,
@@ -119,7 +119,7 @@ test('routes approvals, questions, and interrupt through the real provider servi
     await chat.dispatch(submission.command)
     chat.selectSession(sessionId)
     await expect.poll(() => conversationTurns(adapter).length).toBe(1)
-    const engine = orchestrationForApp(server.app)
+    const engine = server.services.orchestration
     assert(engine)
     await engine.providerRuntimeIdle()
     const requestId = v.parse(approvalRequestIdSchema, 'approval-tui')
@@ -288,7 +288,7 @@ test('resnapshots a source plan after implementation starts in another session',
     await chat.dispatch(source.command)
     chat.selectSession(source.command.sessionId)
     await expect.poll(() => chat.getSnapshot().detailLoading).toBe(false)
-    const engine = orchestrationForApp(server.app)
+    const engine = server.services.orchestration
     assert(engine)
     const planId = v.parse(proposedPlanIdSchema, 'plan-tui')
     const createdAt = new Date().toISOString()

@@ -9,9 +9,8 @@ import {
   settingsMutationResultSchema,
 } from '@workspace/contracts'
 import { afterEach, expect, test, vi } from 'vitest'
-import { createTestApp, closeTestApps } from '../../../test/server'
+import { createTestServer, closeTestApps } from '../../../test/server'
 import { startProxyUsageHttpFixture } from '../../../test/factories/proxy-usage'
-import { appUsageCollector, appUsageHistory } from '../../app'
 import { testSettingsOptions } from '../../settings/testing'
 import { PROXY_USAGE_MANAGEMENT_KEY_REF } from '../../settings/secrets'
 import { nativeClaudeResponse, TRANSCRIPT_FIXTURE_NOW } from '../../testing/transcript-usage'
@@ -95,7 +94,7 @@ test('clearing the proxy URL through settings stops collection while retaining m
   const observedAt = new Date(TRANSCRIPT_FIXTURE_NOW - 60_000).toISOString()
   const source = startProxyUsageHttpFixture(observedAt)
   sources.push(source)
-  const app = createTestApp({
+  const server = createTestServer({
     homeDirectory: root,
     workspaceRoot: root,
     systemRoot: root,
@@ -109,6 +108,7 @@ test('clearing the proxy URL through settings stops collection while retaining m
     auth: { allowedOrigins: [origin] },
     watch: false,
   })
+  const { app } = server
   const configured = await app.handle(
     new Request('http://local/settings/write', {
       method: 'POST',
@@ -124,7 +124,7 @@ test('clearing the proxy URL through settings stops collection while retaining m
     }),
   )
   expect(configured.status, await configured.text()).toBe(200)
-  const collector = appUsageCollector(app)
+  const collector = server.services.usageCollector
   await vi.waitFor(async () => {
     const cache = JSON.parse(
       await readFile(path.join(root, 'state', 'usage', 'accounts.json'), 'utf8'),
@@ -142,7 +142,7 @@ test('clearing the proxy URL through settings stops collection while retaining m
     routing: { mode: 'rotating', active: true },
   })
   expect(nativeProbes).toBe(0)
-  const history = appUsageHistory(app)
+  const history = server.services.usageHistory
   await history.refresh()
   const query = { days: 7 as const, utcOffsetMinutes: 0 }
   const before = history.read(query)
@@ -298,7 +298,7 @@ test.each([
   }
   const registry = new ProviderAdapterRegistry({ services: { cwd: root }, drivers: [] })
   registries.push(registry)
-  const app = createTestApp({
+  const server = createTestServer({
     homeDirectory: root,
     workspaceRoot: root,
     systemRoot: root,
@@ -309,7 +309,8 @@ test.each([
     auth: { allowedOrigins: [origin] },
     watch: false,
   })
-  const collector = appUsageCollector(app)
+  const { app } = server
+  const collector = server.services.usageCollector
   await collector.refresh()
   for (let read = 0; read < 2; read += 1) {
     const response = await app.handle(new Request('http://local/providers/usage/feed'))
@@ -500,7 +501,7 @@ test.each(['different', 'same'] as const)(
       }),
     )
     const stateHome = path.join(root, 'state')
-    const app = createTestApp({
+    const server = createTestServer({
       homeDirectory: root,
       workspaceRoot: root,
       systemRoot: root,
@@ -511,7 +512,8 @@ test.each(['different', 'same'] as const)(
       auth: { allowedOrigins: [origin] },
       watch: false,
     })
-    const collector = appUsageCollector(app)
+    const { app } = server
+    const collector = server.services.usageCollector
     const cacheFile = path.join(stateHome, 'usage', 'accounts.json')
     const cache = async () => JSON.parse(await readFile(cacheFile, 'utf8'))
     try {

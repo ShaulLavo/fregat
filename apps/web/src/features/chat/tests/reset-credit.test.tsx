@@ -1,7 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import * as v from 'valibot'
 import { providerAccountUsageSchema, providerInstanceIdSchema } from '@workspace/contracts'
-import { appUsageCollector } from 'server/testing'
 import { ResetCreditFixtureAdapter } from '../../../../test/factories/usage'
 import { UsageLimitsMeter } from '@/features/chat/components/providers/usage-limits-meter'
 import { ResetCreditAction } from '@/features/chat/components/providers/reset-credit-action'
@@ -33,7 +32,7 @@ test('requires confirmation, calls the real route once and settles usage cache',
   expect(cached).toBeDefined()
   if (!cached) return
   // The restart retains the previous adapter's cache cooldown; seed the replacement's grant explicitly.
-  await appUsageCollector(server.app).refreshAccount(cached.accountKey)
+  await server.services.usageCollector.refreshAccount(cached.accountKey)
   const actual = (await client.providers.usage.get()).data?.accounts.find((item) =>
     item.providerInstanceIds.includes(adapter.adapterKey),
   )

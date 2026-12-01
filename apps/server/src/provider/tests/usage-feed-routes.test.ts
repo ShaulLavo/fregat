@@ -4,8 +4,8 @@ import path from 'node:path'
 import { providerUsageFeedSchema } from '@workspace/contracts'
 import * as v from 'valibot'
 import { afterEach, beforeEach, expect, test } from 'vitest'
-import { createTestApp, closeTestApps } from '../../../test/server'
-import { appUsageCollector, type App } from '../../app'
+import { createTestServer, closeTestApps } from '../../../test/server'
+import type { App, ServerHandle } from '../../app'
 import { testSettingsOptions } from '../../settings/testing'
 import { MockProviderAdapter } from '../adapters/mock'
 import { ProviderAdapterRegistry } from '../provider-adapter-registry'
@@ -14,13 +14,14 @@ import { codexUsageUpdate } from '../utils/usage-windows'
 const REMOTE_CLIENT = '192.0.2.123'
 const ORIGIN = 'http://localhost:5173'
 let root: string
+let server: ServerHandle
 let app: App
 let providerAdapter: MockProviderAdapter
 
 beforeEach(async () => {
   root = await mkdtemp(path.join(tmpdir(), 'platform-usage-feed-routes-'))
   providerAdapter = new MockProviderAdapter()
-  app = createTestApp({
+  server = createTestServer({
     auth: { allowedOrigins: [ORIGIN] },
     homeDirectory: root,
     workspaceRoot: root,
@@ -37,6 +38,7 @@ beforeEach(async () => {
     },
     watch: false,
   })
+  app = server.app
 })
 
 afterEach(async () => {
@@ -97,7 +99,7 @@ test('the real app serves its cache-only usage feed without a browser origin or 
     expect(probes).toBe(1)
   }
 
-  await appUsageCollector(app).refresh()
+  await server.services.usageCollector.refresh()
   expect(probes).toBe(2)
   const cached = await app.handle(
     new Request('http://local/providers/usage/feed', {
@@ -188,7 +190,7 @@ test.each([
       return { kind: 'reading' as const, update }
     },
   })
-  const collector = appUsageCollector(app)
+  const collector = server.services.usageCollector
   await collector.refresh()
   const account = (await collector.read()).accounts[0]!
   expect(account.windows[0]).toMatchObject({

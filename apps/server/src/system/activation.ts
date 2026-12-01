@@ -120,7 +120,7 @@ export async function startRelay(
       await Promise.race([closed, Bun.sleep(graceMs)])
       for (const connection of connections) connection.destroy()
       await closed
-      rmSync(upstream.directory, { recursive: true, force: true })
+      removePrivateSocket(upstream)
     },
   }
 }
@@ -136,4 +136,9 @@ export function privateSocket(env: NodeJS.ProcessEnv = process.env): PrivateSock
 /** Call once the app listens on the socket: Bun creates it with the process umask. */
 export function restrictPrivateSocket(socket: PrivateSocket) {
   chmodSync(socket.socketPath, 0o600)
+}
+
+/** Removes the private socket directory created for an activation attempt. Idempotent. */
+export function removePrivateSocket(socket: PrivateSocket) {
+  rmSync(socket.directory, { recursive: true, force: true })
 }

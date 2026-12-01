@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { act } from 'react'
 import { SelectRenderable } from '@opentui/core'
 import { commandIdSchema, turnIdSchema } from '@workspace/contracts'
-import { orchestrationForApp } from 'server/testing'
 import * as v from 'valibot'
 import { test, expect } from '../../../test/fixtures'
 import { renderAgentStage } from '../../../test/factories/agent-stage'
@@ -13,7 +12,7 @@ test('session-wide changed files paginates past page one to reach checkpoint 1 o
 }) => {
   const app = await renderAgentStage(server, { conversation: true })
   try {
-    const engine = orchestrationForApp(server.app)
+    const engine = server.services.orchestration
     assert(engine)
     const sessionId = app.submission?.command.sessionId
     assert(sessionId)

@@ -1548,6 +1548,7 @@ describe('CodexProviderAdapter', () => {
         sessionDirectory: new ProviderSessionDirectory(database),
         mcp: { endpoint, grants },
       })
+      service.start()
       const events: ProviderRuntimeEvent[] = []
       collectAdapterEvents(adapter, events)
       const input = providerTurnInput()
@@ -3496,6 +3497,7 @@ describe('CodexProviderAdapter', () => {
           adapterRegistry: registry,
           sessionDirectory: directory,
         })
+        service.start()
         try {
           const registration = await fixture.register()
           assert(registration.result)

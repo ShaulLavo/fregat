@@ -77,6 +77,7 @@ function createStore(
     userFilePath: path.join(root, 'settings.json'),
     watch: options.watch ?? true,
   })
+  store.start()
   stores.push(store)
 
   return store
@@ -413,6 +414,7 @@ describe('external edits', () => {
       secretsFilePath: path.join(root, 'secrets.json'),
       userFilePath: alias,
     })
+    store.start()
     stores.push(store)
 
     await store.write({

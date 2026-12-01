@@ -4,8 +4,7 @@ import path from 'node:path'
 import { readFsLogs } from 'evlog/fs'
 import type { WideEvent } from 'evlog'
 import { afterEach, expect, it, vi } from 'vitest'
-import { closeApp } from '../../app'
-import { closeTestApps, createTestApp } from '../../../test/server'
+import { closeTestApps, createTestApp, createTestServer } from '../../../test/server'
 import { createInProcessOrchestrationSocket } from '../../../test/orchestration-socket'
 import {
   flushObservability,
@@ -132,12 +131,12 @@ it('closes every socket with 1012 when the app shuts down, and logs it at info',
     OBSERVABILITY_INFO_SAMPLE_RATE: '100',
     NODE_ENV: 'production',
   })
-  const app = createTestApp({
+  const server = createTestServer({
     workspaceRoot: root,
     settings: testSettingsOptions(root),
     watch: false,
   })
-  const tab = createInProcessOrchestrationSocket(app, origin, { instance: 'tab-open' })
+  const tab = createInProcessOrchestrationSocket(server.app, origin, { instance: 'tab-open' })
   tab.receive({
     kind: 'subscribe',
     method: 'subscribeStream',
@@ -147,8 +146,10 @@ it('closes every socket with 1012 when the app shuts down, and logs it at info',
   })
   await expect.poll(() => deliveries(tab).length).toBe(1)
 
-  const closing = closeApp(app)
-  const reconnect = createInProcessOrchestrationSocket(app, origin, { instance: 'tab-reconnect' })
+  const closing = server.dispose()
+  const reconnect = createInProcessOrchestrationSocket(server.app, origin, {
+    instance: 'tab-reconnect',
+  })
   expect(reconnect.messages).toEqual([])
   expect(reconnect.closes).toEqual([{ code: 1012, reason: 'service restart' }])
   await closing

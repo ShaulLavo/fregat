@@ -33,6 +33,7 @@ describe('explicit application settings cleanup', () => {
     await mkdir(path.dirname(paths.user), { recursive: true })
     await writeFile(paths.user, text)
     const store = new SettingsStore(options)
+    store.start()
     stores.push(store)
     const before = store.snapshot()
     expect(await readFile(paths.user, 'utf8')).toBe(text)
@@ -72,6 +73,7 @@ describe('explicit application settings cleanup', () => {
     await mkdir(path.dirname(paths.user), { recursive: true })
     await writeFile(paths.user, text)
     const store = new SettingsStore(options)
+    store.start()
     stores.push(store)
     let ready = () => {}
     const admitted = new Promise<void>((resolve) => {
@@ -106,6 +108,7 @@ describe('explicit application settings cleanup', () => {
     await mkdir(path.dirname(paths.user), { recursive: true })
     await writeFile(paths.user, '{ "editor.fontSize": 18 }\n')
     const store = new SettingsStore(options)
+    store.start()
     stores.push(store)
 
     const beforePruneEnabled = '{ "editor.fontSize": 19, "obsolete": true }\n'

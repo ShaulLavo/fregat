@@ -1,4 +1,3 @@
-import { orchestrationForApp, updateForApp } from '../../app'
 import { createShellWorkspace } from './factories/shell-workspace'
 import { domainCommand } from './factories/engine'
 import { mkdir, mkdtemp, rm, symlink } from 'node:fs/promises'
@@ -11,7 +10,7 @@ import {
 } from '@workspace/contracts'
 import { afterEach, expect, it } from 'vitest'
 import * as v from 'valibot'
-import { closeTestApps, createTestApp } from '../../../test/server'
+import { closeTestApps, createTestApp, createTestServer } from '../../../test/server'
 import { createInProcessOrchestrationSocket } from '../../../test/orchestration-socket'
 import { testSettingsOptions } from '../../settings/testing'
 
@@ -61,13 +60,13 @@ it('pushes the update state after the handshake and on every change, until the s
   const root = await mkdtemp(path.join(tmpdir(), 'platform-ws-update-'))
   roots.push(root)
   const production = path.join(root, 'production')
-  const app = createTestApp({
+  const server = createTestServer({
     workspaceRoot: root,
     settings: testSettingsOptions(root),
     update: { root: production, restart: () => {} },
     watch: false,
   })
-  const socket = createInProcessOrchestrationSocket(app, origin)
+  const socket = createInProcessOrchestrationSocket(server.app, origin)
 
   expect(socket.messages.map((message) => message.kind)).toEqual(['connected', 'server.update'])
   expect(socket.messages[1]).toEqual({
@@ -78,8 +77,8 @@ it('pushes the update state after the handshake and on every change, until the s
   const staged = path.join(production, 'releases', 'staged-release')
   await mkdir(staged, { recursive: true })
   await symlink(staged, path.join(production, 'pending'))
-  updateForApp(app).reread('signal')
-  updateForApp(app).reread('signal')
+  server.services.update.reread('signal')
+  server.services.update.reread('signal')
 
   expect(socket.messages.slice(2)).toEqual([
     {
@@ -94,7 +93,7 @@ it('pushes the update state after the handshake and on every change, until the s
 
   socket.close()
   await rm(path.join(production, 'pending'))
-  updateForApp(app).reread('signal')
+  server.services.update.reread('signal')
   expect(socket.messages).toHaveLength(3)
 })
 
@@ -203,14 +202,14 @@ it('isolates a scoped overflow on one session while keeping the multiplexed stre
   const root = await mkdtemp(path.join(tmpdir(), 'platform-ws-overflow-'))
   roots.push(root)
   const workspace = createShellWorkspace(2)
-  const app = createTestApp({
+  const server = createTestServer({
     workspaceRoot: root,
     settings: testSettingsOptions(root),
     watch: false,
     orchestration: { database: workspace.database },
   })
-  const engine = orchestrationForApp(app)
-  const socket = createInProcessOrchestrationSocket(app, origin)
+  const engine = server.services.orchestration
+  const socket = createInProcessOrchestrationSocket(server.app, origin)
   const sessionA = v.parse(sessionIdSchema, workspace.sessionIds[0]!)
   const sessionB = v.parse(sessionIdSchema, workspace.sessionIds[1]!)
   try {
@@ -355,15 +354,15 @@ it('streams multi-chunk assistant message appends in O(N) wire bytes without res
   roots.push(root)
   const workspace = createShellWorkspace(1)
   try {
-    const app = createTestApp({
+    const server = createTestServer({
       workspaceRoot: root,
       settings: testSettingsOptions(root),
       watch: false,
       orchestration: { database: workspace.database },
     })
-    const engine = orchestrationForApp(app)
+    const engine = server.services.orchestration
     const sessionId = v.parse(sessionIdSchema, workspace.sessionIds[0]!)
-    const socket = createInProcessOrchestrationSocket(app, origin)
+    const socket = createInProcessOrchestrationSocket(server.app, origin)
     let seen = 0
     const detailFrames: unknown[] = []
     const drain = () => {
@@ -530,15 +529,15 @@ it('emits scoped session removal instead of a deleted head delta when deleting w
   roots.push(root)
   const workspace = createShellWorkspace(2)
   try {
-    const app = createTestApp({
+    const server = createTestServer({
       workspaceRoot: root,
       settings: testSettingsOptions(root),
       watch: false,
       orchestration: { database: workspace.database },
     })
-    const engine = orchestrationForApp(app)
+    const engine = server.services.orchestration
     const sessionA = v.parse(sessionIdSchema, workspace.sessionIds[0]!)
-    const socket = createInProcessOrchestrationSocket(app, origin)
+    const socket = createInProcessOrchestrationSocket(server.app, origin)
 
     socket.receive({
       kind: 'subscribe',

@@ -8,17 +8,34 @@ import {
   lstat,
   readdir,
   readFile,
+  readlink,
   rm,
   symlink,
   truncate,
   writeFile,
 } from 'node:fs/promises'
 import { hostname, tmpdir } from 'node:os'
-import { healthDescriptorSchema, ORCHESTRATION_WS_PROTOCOL_VERSION } from '@workspace/contracts'
+import { Database } from 'bun:sqlite'
+import {
+  healthDescriptorSchema,
+  ORCHESTRATION_WS_PROTOCOL_VERSION,
+  providerInstanceIdSchema,
+} from '@workspace/contracts'
 import * as v from 'valibot'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
-import { closeTestApps, createTestApp } from '../../test/server'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createApp, startServer } from '../app'
+import {
+  closeTestApps,
+  createTestApp,
+  createTestDatabase,
+  createTestServer,
+} from '../../test/server'
+import { createFakePtyFactory } from '../../test/factories/terminal'
+import { createInProcessTerminalSocket } from '../../test/terminal-socket'
+import { createInternalError } from '../observability/structured-errors'
+import { MockProviderAdapter } from '../provider/adapters/mock'
+import { ProviderAdapterRegistry } from '../provider/provider-adapter-registry'
 import { testSettingsOptions } from '../settings/testing'
 import { textFileVersion } from '../fs/io/version'
 import { FsError } from '../fs/errors'
@@ -1606,6 +1623,494 @@ describe('git rpc', () => {
     expect(diff.oldPath).toBeUndefined()
   })
 })
+
+describe('server assembly and lifecycle', () => {
+  it('disposes started services once in reverse order on repeated and concurrent dispose calls', async () => {
+    const root = await fixtureRoot()
+    const disposed: string[] = []
+    const server = createTestServer({
+      auth: { allowedOrigins: [TRUSTED_ORIGIN] },
+      lifecycle: { onDispose: (name) => disposed.push(name) },
+      settings: testSettingsOptions(root),
+      watch: false,
+      workspaceRoot: root,
+    })
+
+    expect(server.services.orchestration).toBeDefined()
+    expect(server.services.machines).toBeDefined()
+    expect(server.services.system).toBeDefined()
+    expect(server.services.update).toBeDefined()
+    expect(server.services.usageCollector).toBeDefined()
+    expect(server.services.usageHistory).toBeDefined()
+    expect(server.services.terminal).toBeDefined()
+
+    const [first, second] = [server.dispose(), server.dispose()]
+    expect(second).toBe(first)
+    await Promise.all([first, second])
+    await server.dispose()
+
+    expect(disposed).toEqual([
+      'deviceSweep',
+      'sessionPush',
+      'providerSubscriptions',
+      'settingsListeners',
+      'lspPool',
+      'orchestrationSockets',
+      'mcpSignIns',
+      'autoPull',
+      'orchestration',
+      'terminal',
+      'providerMaintenance',
+      'providerTranscriptHistory',
+      'providerResetCredits',
+      'providerUsage',
+      'providerService',
+      'providerAdapterRegistry',
+      'fs',
+      'machines',
+      'providerPrices',
+      'settings',
+    ])
+  })
+
+  it('disposes already-started owners in reverse order when startup fails before reactors start', async () => {
+    const root = await fixtureRoot()
+    const disposed: string[] = []
+    let rollback: Promise<void> | null = null
+    const failure = createInternalError('Injected startup failure')
+
+    expect(() =>
+      createTestServer({
+        auth: { allowedOrigins: [TRUSTED_ORIGIN] },
+        lifecycle: {
+          beforeStart: () => {
+            throw failure
+          },
+          onDispose: (name) => disposed.push(name),
+          onRollback: (done) => {
+            rollback = done
+          },
+        },
+        settings: testSettingsOptions(root),
+        watch: false,
+        workspaceRoot: root,
+      }),
+    ).toThrow(failure)
+
+    // Synchronous pre-await disposers run immediately before createApp throws.
+    expect(disposed.slice(0, 3)).toEqual(['lspPool', 'orchestrationSockets', 'mcpSignIns'])
+    expect(rollback).not.toBeNull()
+    await rollback
+
+    expect(disposed).toEqual([
+      'lspPool',
+      'orchestrationSockets',
+      'mcpSignIns',
+      'orchestration',
+      'terminal',
+      'providerMaintenance',
+      'providerTranscriptHistory',
+      'providerResetCredits',
+      'providerUsage',
+      'providerService',
+      'providerAdapterRegistry',
+      'fs',
+      'machines',
+      'providerPrices',
+      'settings',
+    ])
+    expect(disposed).not.toContain('settingsListeners')
+    expect(disposed).not.toContain('autoPull')
+  })
+
+  it('rolls back settings and stateless owners when FileSystemService fails early during startup', async () => {
+    const root = await fixtureRoot()
+    const disposed: string[] = []
+    let rollback: Promise<void> | null = null
+
+    expect(() =>
+      createTestServer({
+        auth: { allowedOrigins: [TRUSTED_ORIGIN] },
+        lifecycle: {
+          onDispose: (name) => disposed.push(name),
+          onRollback: (done) => {
+            rollback = done
+          },
+        },
+        settings: testSettingsOptions(root),
+        watch: false,
+        workspaceRoot: path.join(root, 'missing-workspace'),
+      }),
+    ).toThrow()
+
+    expect(rollback).not.toBeNull()
+    await rollback
+    expect(disposed).toEqual([
+      'orchestrationSockets',
+      'mcpSignIns',
+      'machines',
+      'providerPrices',
+      'settings',
+    ])
+  })
+
+  it('runs two simultaneous server handles with independent state homes and lifecycles', async () => {
+    const [rootA, rootB, stateA, stateB] = await Promise.all([
+      fixtureRoot(),
+      fixtureRoot(),
+      fixtureRoot(),
+      fixtureRoot(),
+    ])
+    await writeFile(path.join(rootA, 'marker.txt'), 'from-a')
+    await writeFile(path.join(rootB, 'marker.txt'), 'from-b')
+
+    const serverA = createTestServer({
+      auth: { allowedOrigins: [TRUSTED_ORIGIN] },
+      settings: testSettingsOptions(stateA),
+      system: { stateHome: stateA },
+      watch: false,
+      workspaceRoot: rootA,
+    })
+    const serverB = createTestServer({
+      auth: { allowedOrigins: [TRUSTED_ORIGIN] },
+      settings: testSettingsOptions(stateB),
+      system: { stateHome: stateB },
+      watch: false,
+      workspaceRoot: rootB,
+    })
+
+    const [healthA, healthB] = await Promise.all([
+      serverA.app.handle(new Request('http://local/health', { headers: trustedOriginHeaders() })),
+      serverB.app.handle(new Request('http://local/health', { headers: trustedOriginHeaders() })),
+    ])
+    const descriptorA = v.parse(healthDescriptorSchema, await healthA.json())
+    const descriptorB = v.parse(healthDescriptorSchema, await healthB.json())
+    expect(descriptorA.environmentId).not.toBe(descriptorB.environmentId)
+    expect(serverA.services.system.identity().stateHome).toBe(stateA)
+    expect(serverB.services.system.identity().stateHome).toBe(stateB)
+
+    const writeSettingA = await serverA.app.handle(
+      new Request('http://local/settings/write', {
+        method: 'POST',
+        headers: trustedOriginHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify({
+          mutationId: 'isolate-server-a',
+          target: 'user',
+          operations: [{ kind: 'set', key: 'editor.fontSize', value: 19 }],
+        }),
+      }),
+    )
+    expect(writeSettingA.status).toBe(200)
+    expect(serverA.services.settings.snapshot().values['editor.fontSize']).toBe(19)
+    expect(serverB.services.settings.snapshot().values['editor.fontSize']).not.toBe(19)
+
+    await serverA.dispose()
+
+    const readB = await serverB.app.handle(
+      new Request('http://local/fs/read?path=marker.txt', { headers: trustedOriginHeaders() }),
+    )
+    expect(readB.status).toBe(200)
+    expect(await readTextResponse(readB)).toMatchObject({ content: 'from-b' })
+    await serverB.dispose()
+  })
+
+  it('detaches terminals on dispose without killing retained terminal processes', async () => {
+    const root = await fixtureRoot()
+    const pty = createFakePtyFactory()
+    const server = createTestServer({
+      auth: { allowedOrigins: [TRUSTED_ORIGIN] },
+      settings: testSettingsOptions(root),
+      terminal: { ptyFactory: pty.factory },
+      watch: false,
+      workspaceRoot: root,
+    })
+    const registered = await server.services.orchestration.dispatchClientCommand({
+      type: 'project.create',
+      commandId: 'retained-terminal-project',
+      title: 'Retained terminal',
+      workspaceRoot: root,
+    })
+    const worktreeId = registered.result?.worktreeId
+    if (!worktreeId) throw createInternalError('Missing worktreeId from project registration')
+
+    const socket = createInProcessTerminalSocket(
+      server.app,
+      { worktreeId, terminalId: 'main', cols: 80, rows: 24 },
+      TRUSTED_ORIGIN,
+    )
+    await socket.open()
+    expect(pty.ptys).toHaveLength(1)
+    expect(pty.ptys[0]?.killed).toBe(false)
+
+    await server.dispose()
+
+    expect(socket.closes).toHaveLength(1)
+    expect(pty.ptys[0]?.killed).toBe(false)
+  })
+
+  it('rolls back and refuses HTTP requests when async orchestration bootstrap rejects', async () => {
+    const root = await fixtureRoot()
+    const database = createTestDatabase()
+    const disposed: string[] = []
+    let rollback: Promise<void> | null = null
+
+    const server = createTestServer({
+      auth: { allowedOrigins: [TRUSTED_ORIGIN] },
+      lifecycle: {
+        onDispose: (name) => disposed.push(name),
+        onRollback: (done) => {
+          rollback = done
+        },
+      },
+      metadataDatabase: database,
+      orchestration: { database: database.db },
+      settings: testSettingsOptions(root),
+      watch: false,
+      workspaceRoot: root,
+    })
+
+    // Drop projection_state before bootstrapOrchestration's microtask executes.
+    database.db.$client.run('DROP TABLE projection_state')
+
+    await expect(server.ready).rejects.toThrow()
+    expect(rollback).not.toBeNull()
+    await rollback
+
+    expect(disposed).toContain('orchestration')
+    expect(disposed).toContain('settings')
+    expect(disposed.indexOf('orchestration')).toBeLessThan(disposed.indexOf('settings'))
+
+    const health = await server.app.handle(
+      new Request('http://local/health', { headers: trustedOriginHeaders() }),
+    )
+    expect(health.status).toBe(503)
+    expect(await errorCode(health)).toBe('server.STARTUP_FAILED')
+
+    // Calling dispose() again after async rollback is idempotent and resolves cleanly.
+    await expect(server.dispose()).resolves.toBeUndefined()
+  })
+
+  it('rolls back server and listener when startServer fails during listener startup', async () => {
+    const root = await fixtureRoot()
+    const disposed: string[] = []
+    const listenerFailure = createInternalError('Injected listener failure')
+    let listenerStopped = false
+
+    const server = createTestServer({
+      auth: { allowedOrigins: [TRUSTED_ORIGIN] },
+      lifecycle: { onDispose: (name) => disposed.push(name) },
+      settings: testSettingsOptions(root),
+      watch: false,
+      workspaceRoot: root,
+    })
+
+    await expect(
+      startServer(
+        server,
+        () => {
+          throw listenerFailure
+        },
+        () => {
+          listenerStopped = true
+        },
+      ),
+    ).rejects.toBe(listenerFailure)
+
+    expect(listenerStopped).toBe(true)
+    expect(disposed).toContain('orchestration')
+    expect(disposed).toContain('settings')
+
+    const health = await server.app.handle(
+      new Request('http://local/health', { headers: trustedOriginHeaders() }),
+    )
+    expect(health.status).toBe(503)
+    expect(await errorCode(health)).toBe('server.DISPOSED')
+  })
+
+  it('closes owned SQLite descriptors on synchronous rollback for missing settings', async () => {
+    const root = await fixtureRoot()
+    const dbPath = path.join(root, 'owned-platform.sqlite')
+    const disposed: string[] = []
+    let rollback: Promise<void> | null = null
+
+    expect(() =>
+      createApp({
+        auth: { allowedOrigins: [TRUSTED_ORIGIN] },
+        lifecycle: {
+          onDispose: (name) => disposed.push(name),
+          onRollback: (done) => {
+            rollback = done
+          },
+        },
+        metadataDatabasePath: dbPath,
+        watch: false,
+        workspaceRoot: root,
+      }),
+    ).toThrow()
+
+    expect(rollback).not.toBeNull()
+    await rollback
+    expect(disposed).toEqual(['database'])
+    expect(await openSqliteDescriptorsFor(dbPath)).toEqual([])
+  })
+
+  it('closes filesystem-owned SQLite descriptors on unsupported schema while keeping caller DB open', async () => {
+    const root = await fixtureRoot()
+    const callerDb = createTestDatabase()
+    const fsDbPath = path.join(root, 'unsupported-fs.sqlite')
+    const seed = new Database(fsDbPath, { create: true })
+    seed.exec('PRAGMA journal_mode = WAL; PRAGMA user_version = 999;')
+    seed.close()
+
+    const disposed: string[] = []
+    let rollback: Promise<void> | null = null
+
+    expect(() =>
+      createApp({
+        auth: { allowedOrigins: [TRUSTED_ORIGIN] },
+        lifecycle: {
+          onDispose: (name) => disposed.push(name),
+          onRollback: (done) => {
+            rollback = done
+          },
+        },
+        metadataDatabasePath: fsDbPath,
+        orchestration: { database: callerDb.db, pullRequestLookup: null },
+        settings: testSettingsOptions(root),
+        system: { stateHome: path.join(root, 'state') },
+        watch: false,
+        workspaceRoot: root,
+      }),
+    ).toThrow()
+
+    expect(rollback).not.toBeNull()
+    await rollback
+    expect(disposed).not.toContain('database')
+    expect(disposed).toContain('settings')
+    expect(await openSqliteDescriptorsFor(fsDbPath)).toEqual([])
+    expect(callerDb.db.$client.query('SELECT 1 AS ok').get()).toEqual({ ok: 1 })
+  })
+
+  it('does not subscribe to provider adapters before ports connect and cleans up partial adapter start failures', async () => {
+    const root = await fixtureRoot()
+    let firstSubscribeCalls = 0
+    let firstUnsubscribeCalls = 0
+    const adapterFailure = createInternalError('Injected adapter subscription failure')
+
+    const codexId = v.parse(providerInstanceIdSchema, 'codex')
+    const claudeId = v.parse(providerInstanceIdSchema, 'claude')
+    const beforeStartAdapter = new MockProviderAdapter({ providerInstanceId: codexId })
+    const origSubscribe = beforeStartAdapter.subscribeEvents.bind(beforeStartAdapter)
+    beforeStartAdapter.subscribeEvents = (listener) => {
+      firstSubscribeCalls += 1
+      return origSubscribe(listener)
+    }
+
+    let beforeStartRollback: Promise<void> | null = null
+    expect(() =>
+      createTestServer({
+        auth: { allowedOrigins: [TRUSTED_ORIGIN] },
+        lifecycle: {
+          beforeStart: () => {
+            throw createInternalError('Stop before start phase')
+          },
+          onRollback: (done) => {
+            beforeStartRollback = done
+          },
+        },
+        orchestration: {
+          providerAdapterRegistry: new ProviderAdapterRegistry({
+            adapters: [beforeStartAdapter],
+            services: { cwd: root },
+          }),
+        },
+        settings: testSettingsOptions(root, { watch: true }),
+        watch: false,
+        workspaceRoot: root,
+      }),
+    ).toThrow('Stop before start phase')
+
+    expect(firstSubscribeCalls).toBe(0)
+    await beforeStartRollback
+
+    const goodAdapter = new MockProviderAdapter({ providerInstanceId: codexId })
+    goodAdapter.subscribeEvents = () => {
+      firstSubscribeCalls += 1
+      return () => {
+        firstUnsubscribeCalls += 1
+      }
+    }
+    const failingAdapter = new MockProviderAdapter({ providerInstanceId: claudeId })
+    failingAdapter.subscribeEvents = () => {
+      throw adapterFailure
+    }
+
+    const activeTimers = new Set<ReturnType<typeof setInterval>>()
+    const realSetInterval = globalThis.setInterval
+    const realClearInterval = globalThis.clearInterval
+    const setIntervalSpy = vi.spyOn(globalThis, 'setInterval').mockImplementation(((
+      ...args: Parameters<typeof setInterval>
+    ) => {
+      const handle = realSetInterval(...args)
+      activeTimers.add(handle)
+      return handle
+    }) as typeof setInterval)
+    const clearIntervalSpy = vi.spyOn(globalThis, 'clearInterval').mockImplementation(((
+      handle: Parameters<typeof clearInterval>[0],
+    ) => {
+      activeTimers.delete(handle as ReturnType<typeof setInterval>)
+      return realClearInterval(handle)
+    }) as typeof clearInterval)
+
+    const disposed: string[] = []
+    let startRollback: Promise<void> | null = null
+    try {
+      expect(() =>
+        createTestServer({
+          auth: { allowedOrigins: [TRUSTED_ORIGIN] },
+          lifecycle: {
+            onDispose: (name) => disposed.push(name),
+            onRollback: (done) => {
+              startRollback = done
+            },
+          },
+          orchestration: {
+            providerAdapterRegistry: new ProviderAdapterRegistry({
+              adapters: [goodAdapter, failingAdapter],
+              services: { cwd: root },
+            }),
+          },
+          settings: testSettingsOptions(root, { watch: true }),
+          watch: false,
+          workspaceRoot: root,
+        }),
+      ).toThrow(adapterFailure)
+
+      expect(startRollback).not.toBeNull()
+      await startRollback
+    } finally {
+      setIntervalSpy.mockRestore()
+      clearIntervalSpy.mockRestore()
+    }
+
+    expect(firstSubscribeCalls).toBe(1)
+    expect(firstUnsubscribeCalls).toBe(1)
+    expect(activeTimers.size).toBe(0)
+    expect(disposed).toContain('providerService')
+    expect(disposed).toContain('settings')
+  })
+})
+
+async function openSqliteDescriptorsFor(dbPath: string): Promise<string[]> {
+  if (process.platform !== 'linux') return []
+  const names = await readdir('/proc/self/fd').catch(() => [])
+  const targets = await Promise.all(
+    names.map((name) => readlink(`/proc/self/fd/${name}`).catch(() => '')),
+  )
+  return targets.filter(
+    (target) => target === dbPath || target === `${dbPath}-wal` || target === `${dbPath}-shm`,
+  )
+}
 
 type GitStatusTestPayload = {
   repository: { branch: string | null; path: string } | null

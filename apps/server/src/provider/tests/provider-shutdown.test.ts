@@ -71,6 +71,7 @@ describe('provider shutdown', () => {
       adapterRegistry: registry,
       sessionDirectory: new ProviderSessionDirectory(fixture.database),
     })
+    service.start()
     const adapter = registry.getByInstance(INSTANCE_ID)
     await service.ensureRuntime({
       providerInstanceId: INSTANCE_ID,

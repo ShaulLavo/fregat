@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import * as v from 'valibot'
-import { orchestrationForApp } from 'server/testing'
 import {
   commandIdSchema,
   eventIdSchema,
@@ -88,7 +87,7 @@ export async function appendAgentPlan(
   server: TestServer,
   input: { readonly sessionId: SessionId; readonly turnId: TurnId; readonly text: string },
 ) {
-  const engine = orchestrationForApp(server.app)
+  const engine = server.services.orchestration
   assert(engine)
   await engine.providerRuntimeIdle()
   const createdAt = new Date().toISOString()
@@ -123,7 +122,7 @@ export async function appendAgentRequest(
     readonly payload: unknown
   },
 ) {
-  const engine = orchestrationForApp(server.app)
+  const engine = server.services.orchestration
   assert(engine)
   await engine.providerRuntimeIdle()
   return engine.dispatch({
@@ -151,7 +150,7 @@ export async function appendAgentMessage(
     readonly createdAt?: string
   },
 ) {
-  const engine = orchestrationForApp(server.app)
+  const engine = server.services.orchestration
   assert(engine)
   const messageId = input.messageId ?? v.parse(messageIdSchema, crypto.randomUUID())
   await engine.dispatch({

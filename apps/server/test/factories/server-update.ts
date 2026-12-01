@@ -5,12 +5,11 @@ import { orchestrationCommandSchema, serverRestartResultSchema } from '@workspac
 import * as v from 'valibot'
 import { onTestFinished } from 'vitest'
 
-import { closeApp, orchestrationForApp, updateForApp } from '../../src/app'
 import { MockProviderAdapter } from '../../src/provider/adapters/mock'
 import { ProviderAdapterRegistry } from '../../src/provider/provider-adapter-registry'
 import { testSettingsOptions } from '../../src/settings/testing'
 import type { RestartRecord } from '../../src/update/service'
-import { createTestApp, createTestDatabase } from '../server'
+import { createTestDatabase, createTestServer } from '../server'
 
 const origin = 'http://localhost:5173'
 const model = { providerInstanceId: 'codex', model: 'gpt-5-codex' }
@@ -61,7 +60,7 @@ export async function restartFixture(
   const database = createTestDatabase()
   const exits: RestartRecord[] = []
   const open = (next: MockProviderAdapter) =>
-    createTestApp({
+    createTestServer({
       auth: { allowedOrigins: [origin] },
       metadataDatabase: database,
       orchestration: {
@@ -77,10 +76,10 @@ export async function restartFixture(
       watch: false,
       workspaceRoot: workspace,
     })
-  let app = open(adapter)
+  let server = open(adapter)
   let nextCommand = 0
   const dispatch = (command: Record<string, unknown>) =>
-    orchestrationForApp(app).dispatchClientCommand({
+    server.services.orchestration.dispatchClientCommand({
       commandId: `server-update-${++nextCommand}`,
       ...command,
     })
@@ -89,10 +88,13 @@ export async function restartFixture(
     exits,
     production,
     get app() {
-      return app
+      return server.app
+    },
+    get services() {
+      return server.services
     },
     get engine() {
-      return orchestrationForApp(app)
+      return server.services.orchestration
     },
     async register() {
       const receipt = await dispatch({
@@ -128,7 +130,7 @@ export async function restartFixture(
     // An approval the provider opened and nobody answered yet.
     openApproval(sessionId: string, requestId: string) {
       const createdAt = new Date().toISOString()
-      return orchestrationForApp(app).dispatch(
+      return server.services.orchestration.dispatch(
         v.parse(orchestrationCommandSchema, {
           type: 'session.activity.append',
           commandId: `server-update-${++nextCommand}`,
@@ -151,11 +153,11 @@ export async function restartFixture(
     async restart(interrupt: readonly string[], from: string | null = origin) {
       const headers = new Headers({ 'content-type': 'application/json' })
       if (from !== null) headers.set('origin', from)
-      const response = await app.handle(
+      const response = await server.app.handle(
         new Request('http://local/server/restart', {
           body: JSON.stringify({
             interrupt,
-            target: updateForApp(app).reread('release').pending ?? {
+            target: server.services.update.reread('release').pending ?? {
               release: 'staged-release',
               stagedAt: '2026-09-25T00:00:00.000Z',
             },
@@ -169,17 +171,17 @@ export async function restartFixture(
       return { status: response.status, body, result: v.parse(serverRestartResultSchema, body) }
     },
     async latestTurn(sessionId: string) {
-      const model = await orchestrationForApp(app).readModelSnapshot()
+      const model = await server.services.orchestration.readModelSnapshot()
       return model.sessions.get(sessionId)?.latestTurn ?? null
     },
-    /** closeApp, then promote `pending` the way ExecStartPre does, then boot over the same database. */
+    /** Dispose, then promote `pending` the way ExecStartPre does, then boot over the same database. */
     async reopen(next: MockProviderAdapter) {
-      await closeApp(app)
+      await server.dispose()
       await rm(path.join(production, 'pending'), { force: true })
-      app = open(next)
-      await orchestrationForApp(app).ready
-      await orchestrationForApp(app).providerRuntimeIdle()
-      return app
+      server = open(next)
+      await server.services.orchestration.ready
+      await server.services.orchestration.providerRuntimeIdle()
+      return server.app
     },
   }
 }

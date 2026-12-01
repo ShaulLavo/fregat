@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import * as v from 'valibot'
-import { orchestrationForApp, type MockProviderAdapter } from 'server/testing'
+import type { MockProviderAdapter } from 'server/testing'
 import {
   commandIdSchema,
   messageIdSchema,
@@ -44,7 +44,7 @@ export async function appendChatMessages(
   server: TestServer,
   { sessionId, count }: { readonly sessionId: SessionId; readonly count: number },
 ) {
-  const engine = orchestrationForApp(server.app)
+  const engine = server.services.orchestration
   assert(engine)
   const startedAt = Date.now()
   for (let index = 0; index < count; index += 1) {

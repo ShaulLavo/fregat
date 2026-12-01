@@ -6,8 +6,7 @@ import { providerInstanceIdSchema, sessionIdSchema } from '@workspace/contracts'
 import { SessionDiscoveryReconciler } from '../session-lifecycle/session-discovery'
 import { discoveryFixture, discoveryHistory } from './factories/discovery'
 import type { ProviderDiscoveredSession } from '../../provider/types'
-import { closeTestApps, createTestApp } from '../../../test/server'
-import { orchestrationForApp } from '../../app'
+import { closeTestApps, createTestServer } from '../../../test/server'
 import { ClaudeProviderAdapter } from '../../provider/adapters/claude'
 import { DEFAULT_CLAUDE_MODEL } from '../../provider/adapters/utils/claude-models'
 import { ProviderAdapterRegistry } from '../../provider/provider-adapter-registry'
@@ -42,14 +41,14 @@ describe('session discovery reconciliation', () => {
       services: { cwd: fixture.main },
     })
     const origin = 'http://localhost:5173'
-    const app = createTestApp({
+    const server = createTestServer({
       auth: { allowedOrigins: [origin] },
       settings: testSettingsOptions(fixture.root),
       watch: false,
       workspaceRoot: fixture.root,
       orchestration: { providerRuntime: true, providerAdapterRegistry },
     })
-    const engine = orchestrationForApp(app)
+    const engine = server.services.orchestration
     await engine.dispatchClientCommand({
       type: 'project.create',
       commandId: 'register-adopted-claude',
@@ -57,7 +56,7 @@ describe('session discovery reconciliation', () => {
       workspaceRoot: fixture.main,
     })
 
-    const response = await app.handle(
+    const response = await server.app.handle(
       new Request('http://local/orchestration/session-import', {
         method: 'POST',
         headers: { origin, 'content-type': 'application/json' },

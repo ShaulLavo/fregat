@@ -107,6 +107,7 @@ export async function createClaudeUsageLifecycleFixture(env: NodeJS.ProcessEnv =
   await store.refresh()
   const directory = new ProviderSessionDirectory(fixture.database)
   const service = new ProviderService({ adapterRegistry: registry, sessionDirectory: directory })
+  service.start()
   const events: ProviderRuntimeEvent[] = []
   service.subscribeRuntimeEvents((event) => {
     events.push(event)

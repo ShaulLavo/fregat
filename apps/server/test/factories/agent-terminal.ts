@@ -9,7 +9,7 @@ import {
   sessionIdSchema,
   providerDriverKindSchema,
 } from '@workspace/contracts'
-import { closeApp, createApp, orchestrationForApp } from '../../src/app'
+import { createApp } from '../../src/app'
 import { createMetadataDatabase } from '../../src/db/client'
 import {
   MockProviderAdapter,
@@ -98,8 +98,8 @@ export async function createAgentTerminalFixture(
         pullRequestLookup: null,
       },
     })
-  let app = openApp()
-  let engine = orchestrationForApp(app)
+  let server = openApp()
+  let engine = server.services.orchestration
   const receipt = await engine.dispatchClientCommand({
     type: 'project.create',
     commandId: 'terminal-project',
@@ -121,7 +121,7 @@ export async function createAgentTerminalFixture(
   let turns = 0
   return {
     get app() {
-      return app
+      return server.app
     },
     get engine() {
       return engine
@@ -143,7 +143,7 @@ export async function createAgentTerminalFixture(
     instanceId,
     socket: (terminalId = 'viewer', selectedWorktree = worktreeId, selectedSession = sessionId) =>
       createInProcessTerminalSocket(
-        app,
+        server.app,
         { worktreeId: selectedWorktree, agentSessionId: selectedSession, terminalId },
         'platform-tui://local',
       ),
@@ -159,7 +159,7 @@ export async function createAgentTerminalFixture(
       })
     },
     async restart() {
-      await closeApp(app)
+      await server.dispose()
       handle.close()
       handle = createMetadataDatabase({ databasePath })
       const history = adapter.history
@@ -172,12 +172,12 @@ export async function createAgentTerminalFixture(
         drivers: [driver],
       })
       await registry.reconcile(instanceConfig)
-      app = openApp()
-      engine = orchestrationForApp(app)
+      server = openApp()
+      engine = server.services.orchestration
       await engine.ready
     },
     async close() {
-      await closeApp(app)
+      await server.dispose()
       handle.close()
       await rm(root, { force: true, recursive: true })
     },

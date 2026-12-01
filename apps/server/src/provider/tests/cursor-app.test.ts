@@ -6,9 +6,8 @@ import { afterEach, expect, test, vi } from 'vitest'
 import * as v from 'valibot'
 import { approvalRequestIdSchema, sessionIdSchema } from '@workspace/contracts'
 import { createAcpAppFixture } from '../../../test/factories/acp-app'
-import { closeTestApps, createTestApp } from '../../../test/server'
+import { closeTestApps, createTestServer } from '../../../test/server'
 import { createAcpExecutableFixture } from '../../../test/factories/acp'
-import { orchestrationForApp } from '../../app'
 import { DEFAULT_PROVIDER_INSTANCES } from '../drivers/built-in'
 import { testSettingsOptions } from '../../settings/testing'
 import { runGit } from '../../testing/git'
@@ -166,7 +165,7 @@ test('production app composition uses its configured Cursor service without crea
         })),
       }),
     )
-    const app = createTestApp({
+    const server = createTestServer({
       workspaceRoot: executable.root,
       homeDirectory: executable.root,
       settings,
@@ -174,7 +173,7 @@ test('production app composition uses its configured Cursor service without crea
       orchestration: { providerRuntime: true },
     })
     const request = (route: string, body?: unknown) =>
-      app.handle(
+      server.app.handle(
         new Request(`http://local${route}`, {
           headers: { origin: 'http://localhost:5173', 'content-type': 'application/json' },
           ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
@@ -195,7 +194,7 @@ test('production app composition uses its configured Cursor service without crea
     expect(catalogueRecords.filter((record) => record.event === 'spawn')).toMatchObject([
       { profile: path.join(executable.root, 'home', 'providers', 'cursor', 'cursor') },
     ])
-    const engine = orchestrationForApp(app)
+    const engine = server.services.orchestration
     const registered = await engine.dispatchClientCommand({
       type: 'project.create',
       commandId: 'cursor-composition-project',

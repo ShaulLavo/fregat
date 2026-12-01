@@ -199,6 +199,7 @@ export class OrchestrationEngine {
   private readonly reactors = new ReactorScheduler()
   private readonly snapshotQuery: OrchestrationSnapshotQuery
   private readonly streams: OrchestrationStreams
+  private closed = false
   private readonly publications: CommittedPublicationQueue
   private readModel: OrchestrationReadModel = createEmptyReadModel()
 
@@ -242,12 +243,15 @@ export class OrchestrationEngine {
     this.publications = new CommittedPublicationQueue(this.streams, this.domainEvents)
     this.ready = bootstrapOrchestration({
       initialize: () => {
+        if (this.closed) return
         initializePlatformDatabase(database)
       },
       catchUp: () => {
+        if (this.closed) return
         this.projectionPipeline.catchUp()
       },
       load: () => {
+        if (this.closed) return
         this.readModel = this.snapshotQuery.fullReadModel()
         this.streams.observeSequence(this.readModel.sequence)
         this.providerCommandReactor = this.createProviderCommandReactor(options)
@@ -259,8 +263,9 @@ export class OrchestrationEngine {
         this.createIdleShellReactor(options.terminalService)
         this.createDiscoveryReconciler()
       },
-      recover: () => this.recover(),
+      recover: () => (this.closed ? Promise.resolve() : this.recover()),
       startReactors: () => {
+        if (this.closed) return
         this.reactorsStarted = true
         if (this.worktreeReactor) this.domainEvents.subscribe(this.worktreeReactor)
         if (this.deletionReactor) this.domainEvents.subscribe(this.deletionReactor)
@@ -625,9 +630,11 @@ export class OrchestrationEngine {
     await this.sessionWorkers.drain(sessionId)
   }
   async close() {
+    this.closed = true
     this.worktreeCreationWait.close()
     this.providerCommandReactor?.fenceRuntimeIngress()
-    await this.ready
+    // Bootstrap may have rejected; wait for it to settle, then still clean up any created reactors.
+    await this.ready.catch(noop)
     this.providerCommandReactor?.fenceRuntimeIngress()
     await this.titleReactor?.close()
     await this.discovery?.close()

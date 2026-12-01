@@ -9,11 +9,11 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { closeApp, createApp, type App, type AppOptions } from '../src/app'
+import { createApp, type App, type AppOptions, type ServerHandle } from '../src/app'
 import { createMetadataDatabase, type MetadataDatabaseHandle } from '../src/db/client'
 import { testLoopbackPeer } from '../src/testing/request'
 
-const openApps: App[] = []
+const openServers: ServerHandle[] = []
 const openDatabases: MetadataDatabaseHandle[] = []
 const openJournalRoots: string[] = []
 
@@ -25,13 +25,13 @@ export function createTestDatabase(): MetadataDatabaseHandle {
 }
 
 /**
- * Builds the real app over a fresh in-memory database. An explicit
+ * Builds the real server handle over a fresh in-memory database. An explicit
  * `orchestration.database` or `metadataDatabase` in `options` still wins — some
  * suites drive the orchestration store directly and hand in their own handle.
  */
-export function createTestApp(options: AppOptions = {}): App {
+export function createTestServer(options: AppOptions = {}): ServerHandle {
   const database = createTestDatabase()
-  const app = createApp({
+  const server = createApp({
     ...options,
     metadataDatabase: options.metadataDatabase ?? database,
     // Persistent service state stays outside the workspace being inspected by Git and files.
@@ -44,14 +44,19 @@ export function createTestApp(options: AppOptions = {}): App {
     // Never the real state home: a pairing test writes the device file.
     devices: { filePath: path.join(createTestJournalRoot(), 'devices.json'), ...options.devices },
   })
-  openApps.push(app)
+  openServers.push(server)
 
-  return app
+  return server
+}
+
+/** Builds a test server and returns its HTTP app handle; tracked for `closeTestApps`. */
+export function createTestApp(options: AppOptions = {}): App {
+  return createTestServer(options).app
 }
 
 /** Closes every app and database this module handed out. Call from `afterEach`. */
 export async function closeTestApps(): Promise<void> {
-  await Promise.all(openApps.splice(0).map((app) => closeApp(app)))
+  await Promise.all(openServers.splice(0).map((server) => server.dispose()))
   for (const database of openDatabases.splice(0)) {
     database.close()
   }

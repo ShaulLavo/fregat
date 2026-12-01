@@ -8,7 +8,7 @@ import {
   createDraftSessionSubmission,
   createSessionDeleteCommand,
 } from '@workspace/client-core/chat/commands'
-import { orchestrationForApp, runGit } from 'server/testing'
+import { runGit } from 'server/testing'
 import { openTestChat } from './chat'
 import { prepareGitWorkbench } from './git-workbench'
 import type { TestServer } from '../server'
@@ -31,7 +31,7 @@ export async function openManagedTestChat(server: TestServer) {
     worktreeTarget: { kind: 'new', worktreeId, baseWorktreeId: baseId },
   })
   await chat.dispatch(submission.command)
-  const engine = orchestrationForApp(server.app)
+  const engine = server.services.orchestration
   assert(engine)
   await engine.providerRuntimeIdle()
   await chat.dispatch(createSessionDeleteCommand({ sessionId: submission.command.sessionId }))

@@ -4,7 +4,6 @@ import path from 'node:path'
 
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { updateForApp } from 'server/testing'
 import { orchestrationServerConfig } from '@workspace/client-core/test/orchestration-server-config'
 import { toast } from 'sonner'
 import { onTestFinished } from 'vitest'
@@ -83,7 +82,7 @@ async function releaseFixture({ liveCheck = true } = {}) {
       serverInstanceId: 'server-1',
     }),
   )
-  useEnvironmentsStore.getState().recordServerUpdate(origin, updateForApp(server.app).state())
+  useEnvironmentsStore.getState().recordServerUpdate(origin, server.services.update.state())
   onTestFinished(async () => {
     restartTransport.resolve()
     await waitFor(() =>
@@ -102,7 +101,7 @@ async function releaseFixture({ liveCheck = true } = {}) {
 
   async function refresh() {
     await act(async () => {
-      useEnvironmentsStore.getState().recordServerUpdate(origin, updateForApp(server.app).state())
+      useEnvironmentsStore.getState().recordServerUpdate(origin, server.services.update.state())
       await primaryQueryClient().invalidateQueries({
         queryKey: serverUpdateQueryKeys.release(),
       })
@@ -170,7 +169,7 @@ async function releaseFixture({ liveCheck = true } = {}) {
     async publishWeb(name = 'newer-release') {
       await rm(path.join(production, 'current'))
       await symlink(release(name), path.join(production, 'current'))
-      updateForApp(server.app).reread('release')
+      server.services.update.reread('release')
       await refresh()
     },
     async verdict(
@@ -182,18 +181,18 @@ async function releaseFixture({ liveCheck = true } = {}) {
         path.join(release(name), 'live-check.json'),
         JSON.stringify({ release: name, status, checkedAt, fresh: [] }),
       )
-      updateForApp(server.app).reread('release')
+      server.services.update.reread('release')
       await refresh()
     },
     async clearVerdict(name = 'target-release') {
       await rm(path.join(release(name), 'live-check.json'), { force: true })
-      updateForApp(server.app).reread('release')
+      server.services.update.reread('release')
       await refresh()
     },
     async restage(name = 'newer-release') {
       await rm(path.join(production, 'pending'), { force: true })
       await symlink(release(name), path.join(production, 'pending'))
-      updateForApp(server.app).reread('release')
+      server.services.update.reread('release')
       await refresh()
     },
     async response() {

@@ -1,5 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query'
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { pushDeviceId } from '@workspace/contracts'
 import { http, HttpResponse } from 'msw'
@@ -9,6 +9,7 @@ import { Toaster } from '@workspace/ui/components/sonner'
 import { PushSection } from '@/features/settings/components/machines/push-section'
 import { useSettingsProjection } from '@/lib/settings-owner/hooks/use-settings-projection'
 import { SettingsPage } from '@/features/settings/components/page'
+import { selectSettingsSearch } from '@/features/settings/state/search-store'
 import {
   pushThisDeviceQueryOptions,
   subscribeThisDevice,
@@ -21,6 +22,10 @@ import { expect, test } from '../../../../test/fixtures'
 import { installPushPlatform } from '../../../../test/factories/push-platform'
 import { server as msw } from '../../../../test/msw/server'
 import { renderWithProviders } from '../../../../test/render'
+
+test.afterEach(() => {
+  selectSettingsSearch('')
+})
 
 test('says why a browser without push cannot turn it on', async ({ client }) => {
   void client
@@ -332,10 +337,8 @@ test('settings search reaches the push section by its own words', async ({ clien
   const rendered = renderWithProviders(<SettingsPage />)
 
   try {
-    await userEvent.type(
-      await screen.findByRole('textbox', { name: 'Search settings' }),
-      'push devices',
-    )
+    const search = await screen.findByRole('textbox', { name: 'Search settings' })
+    fireEvent.change(search, { target: { value: 'push devices' } })
     expect(await screen.findByRole('heading', { name: 'Push notifications' })).toBeVisible()
   } finally {
     rendered.unmount()
@@ -348,9 +351,7 @@ test('the page shows the push switch once, inside the push section', async ({ cl
 
   try {
     const search = await screen.findByRole('textbox', { name: 'Search settings' })
-    // The search store outlives a render, so the previous test's query may still be there.
-    await userEvent.clear(search)
-    await userEvent.type(search, 'push session')
+    fireEvent.change(search, { target: { value: 'push session' } })
     const section = await screen.findByRole('region', { name: 'Push notifications' })
     expect(
       await within(section).findByRole('switch', { name: 'Push session notifications' }),

@@ -6,7 +6,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, onTestFinished } from 'vitest'
 import { orchestrationServerConfig } from '@workspace/client-core/test/orchestration-server-config'
-import { MockProviderAdapter, orchestrationForApp, updateForApp } from 'server/testing'
+import { MockProviderAdapter } from 'server/testing'
 
 import { createObservedInProcessClient } from '../../../../test/client'
 import { TEST_ENVIRONMENT_ID } from '../../../../test/factories/chat'
@@ -80,7 +80,7 @@ async function busyServer() {
     await rm(production, { force: true, recursive: true })
   })
 
-  const engine = orchestrationForApp(server.app)
+  const engine = server.services.orchestration
   let command = 0
   const dispatch = (input: Record<string, unknown>) =>
     engine.dispatchClientCommand({ commandId: `server-update-${++command}`, ...input })
@@ -119,7 +119,7 @@ async function busyServer() {
   // The socket's push, delivered the way the orchestration client records it.
   useEnvironmentsStore
     .getState()
-    .recordServerUpdate(primaryServerOrigin(), updateForApp(server.app).state())
+    .recordServerUpdate(primaryServerOrigin(), server.services.update.state())
   return {
     async deadlineSettings() {
       await saveSettings(
@@ -311,7 +311,7 @@ test('a dropped restart reaches bounded exact-target retry when the same server 
     serverInstanceId: 'server-1',
   })
   store.recordHandshake(origin, connected)
-  store.recordServerUpdate(origin, updateForApp(server.app).state())
+  store.recordServerUpdate(origin, server.services.update.state())
   await saveSettings(
     {
       mutationId: 'dropped-update-deadline',

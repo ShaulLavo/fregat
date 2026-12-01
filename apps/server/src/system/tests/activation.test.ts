@@ -1,9 +1,10 @@
-import { mkdtemp, rm, stat } from 'node:fs/promises'
+import { mkdtemp, readdir, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import net from 'node:net'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { activatedSocket } from '../activation'
+import { acquireStateHomeLock } from '../state-home-lock'
 
 // systemd's own activation harness hands the socket over exactly as a socket unit would.
 const activator = Bun.which('systemd-socket-activate')
@@ -145,6 +146,108 @@ describe.skipIf(!activator)('socket activation relay', () => {
     await download.catch(() => null)
     controller.abort()
     expect((await fetch(`${base}/after`)).status).toBe(200)
+  })
+
+  it('removes the private socket directory when real server activation fails', async () => {
+    const actualPort = await freePort()
+    const wrongPort = await freePort()
+    const runtime = await mkdtemp(path.join(tmpdir(), 'platform-act-fail-'))
+    const stateHome = await mkdtemp(path.join(tmpdir(), 'platform-act-state-'))
+    runtimeDirectories.push(runtime, stateHome)
+    const entry = path.resolve(import.meta.dirname, '../../index.ts')
+    const child = Bun.spawn({
+      cmd: [
+        activator!,
+        '--now',
+        '-l',
+        `127.0.0.1:${actualPort}`,
+        '-E',
+        'FS_WATCH=false',
+        '-E',
+        `HOME=${stateHome}`,
+        '-E',
+        'HOST=127.0.0.1',
+        '-E',
+        'OBSERVABILITY_ENABLED=false',
+        '-E',
+        `PATH=${process.env.PATH ?? ''}`,
+        '-E',
+        'PLATFORM_AGENT_HARNESS=1',
+        '-E',
+        `PLATFORM_HOME=${stateHome}`,
+        '-E',
+        `PORT=${wrongPort}`,
+        '-E',
+        `XDG_RUNTIME_DIR=${runtime}`,
+        process.execPath,
+        entry,
+      ],
+      stdout: 'ignore',
+      stderr: 'pipe',
+    })
+    children.push(child)
+
+    expect(await child.exited).toBe(1)
+    const entries = await readdir(runtime)
+    expect(entries.filter((name) => name.startsWith('fregat-server-'))).toEqual([])
+    const lock = acquireStateHomeLock(stateHome)
+    lock.release()
+  })
+
+  it('cleans up the private socket directory and state lock on SIGTERM during activated boot', async () => {
+    const port = await freePort()
+    const runtime = await mkdtemp(path.join(tmpdir(), 'platform-act-sigterm-'))
+    const stateHome = await mkdtemp(path.join(tmpdir(), 'platform-act-state-'))
+    runtimeDirectories.push(runtime, stateHome)
+    const entry = path.resolve(import.meta.dirname, '../../index.ts')
+    const child = Bun.spawn({
+      cmd: [
+        activator!,
+        '--now',
+        '-l',
+        `127.0.0.1:${port}`,
+        '-E',
+        'FS_WATCH=false',
+        '-E',
+        `HOME=${stateHome}`,
+        '-E',
+        'HOST=127.0.0.1',
+        '-E',
+        'OBSERVABILITY_ENABLED=false',
+        '-E',
+        `PATH=${process.env.PATH ?? ''}`,
+        '-E',
+        'PLATFORM_AGENT_HARNESS=1',
+        '-E',
+        `PLATFORM_HOME=${stateHome}`,
+        '-E',
+        `PORT=${port}`,
+        '-E',
+        `XDG_RUNTIME_DIR=${runtime}`,
+        process.execPath,
+        entry,
+      ],
+      stdout: 'ignore',
+      stderr: 'pipe',
+    })
+    children.push(child)
+
+    await expect
+      .poll(
+        async () => (await readdir(runtime)).some((name) => name.startsWith('fregat-server-')),
+        {
+          timeout: 15_000,
+        },
+      )
+      .toBe(true)
+
+    child.kill('SIGTERM')
+    expect(await child.exited).toBe(143)
+
+    const entries = await readdir(runtime)
+    expect(entries.filter((name) => name.startsWith('fregat-server-'))).toEqual([])
+    const lock = acquireStateHomeLock(stateHome)
+    lock.release()
   })
 })
 

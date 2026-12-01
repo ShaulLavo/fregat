@@ -8,7 +8,7 @@ import {
   orchestrationCommandSchema,
   turnIdSchema,
 } from '@workspace/contracts'
-import { checkpointRefForSessionTurn, orchestrationForApp, runGit } from 'server/testing'
+import { checkpointRefForSessionTurn, runGit } from 'server/testing'
 import * as v from 'valibot'
 
 import { TurnFiles } from '@/features/chat-mode/components/stage/turn-files'
@@ -46,7 +46,7 @@ test('undoes and reapplies changes, then retains the turn until an empty session
   await runGit(root, IDENTITY.concat(['commit', '-qam', 'one']), { cwdMode: 'option' })
   const checkpointRef = checkpointRefForSessionTurn(sessionId, 1)
   await runGit(root, ['update-ref', checkpointRef, 'HEAD'], { cwdMode: 'option' })
-  await orchestrationForApp(server.app).dispatch(
+  await server.services.orchestration.dispatch(
     v.parse(orchestrationCommandSchema, {
       assistantMessageId: v.parse(messageIdSchema, 'message-1'),
       checkpointRef,
@@ -153,7 +153,7 @@ test('undoes and reapplies changes, then retains the turn until an empty session
     status: 'ready' as const,
     turnId: v.parse(turnIdSchema, 'turn-two'),
   }
-  await orchestrationForApp(server.app).dispatch(
+  await server.services.orchestration.dispatch(
     v.parse(orchestrationCommandSchema, {
       ...nextSummary,
       assistantMessageId: v.parse(messageIdSchema, 'message-2'),

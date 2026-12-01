@@ -3,7 +3,6 @@ import { vi } from 'vitest'
 import { focusManager } from '@tanstack/react-query'
 import { providerInstanceIdSchema, type ProviderUsageWindow } from '@workspace/contracts'
 import * as v from 'valibot'
-import { appUsageCollector } from 'server/testing'
 
 import { expect, test } from '../../../../test/fixtures'
 import { useProviderUsage } from '@/features/chat/hooks/providers/use-provider-usage'
@@ -98,7 +97,7 @@ test('mounted idle composer receives a passive cache observation while repeated 
     expect(view.result.current.accounts[0]?.windows).toEqual([])
     const checkedAt = accountsUsageFor(baseline.data ?? undefined, adapter.adapterKey)[0]?.checkedAt
     expect(checkedAt).toBeTruthy()
-    appUsageCollector(server.app).accept(adapter.usageObservation(checkedAt!))
+    server.services.usageCollector.accept(adapter.usageObservation(checkedAt!))
     const published = await client.providers.usage.get()
     expect(
       accountsUsageFor(published.data ?? undefined, adapter.adapterKey)[0]?.windows[0]?.usedPercent,

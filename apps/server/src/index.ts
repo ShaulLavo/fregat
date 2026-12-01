@@ -2,11 +2,9 @@ import { unique } from '@workspace/utils/collections'
 import { errorMessage } from '@workspace/contracts'
 import { homedir } from 'node:os'
 import path from 'node:path'
-import { closeApp, createApp, systemForApp, updateForApp } from './app'
+import { createApp, startServer, type ServerHandle } from './app'
 import { DEFAULT_ALLOWED_ORIGINS } from './auth'
-import { getDefaultPlatformDatabase } from './db/client'
 import { platformHomePath } from './home'
-import { readEnvironmentIdentity } from './db/environment-identity'
 import {
   operatorErrorSummary,
   flushObservability,
@@ -25,8 +23,10 @@ import { readReleaseInfoSync, readReleaseWebBase, releaseFileFor } from './web/r
 import {
   activatedSocket,
   privateSocket,
+  removePrivateSocket,
   restrictPrivateSocket,
   startRelay,
+  type PrivateSocket,
   type Relay,
 } from './system/activation'
 import { ensureIdentityKey } from './system/identity-key'
@@ -56,6 +56,8 @@ const allowedOrigins = unique(origins.concat(loopbackOrigins(hostname, port)))
 const maxTextFileBytes = numberFromEnv(Bun.env.FS_DEV_MAX_TEXT_FILE_BYTES)
 const treeConcurrency = numberFromEnv(Bun.env.FS_TREE_CONCURRENCY)
 let serverShutdown: Promise<void> | null = null
+let listenerShutdown: Promise<void> | null = null
+let cachedStopGraceMs = 0
 // Module scope: a SIGTERM during a Restart must not start a second exit path.
 let stopping = false
 
@@ -70,74 +72,135 @@ const activated = activatedSocket()
 const service = serviceFromArgv(process.argv)
 const address = publicAddress(hostname, port)
 let relay: Relay | null = null
+let upstreamSocket: PrivateSocket | null = null
+let activeServer: ServerHandle | null = null
 
-export const app = createApp({
-  // Cookies ignore ports: two servers on one host would otherwise sign each other's devices out.
-  devices: { cookieName: `platform_device_${port}` },
-  auth: { allowedOrigins },
-  homeDirectory,
-  maxTextFileBytes,
-  orchestration: { providerRuntime: true },
-  settings: {
-    policy: settingsPolicyFromEnv(Bun.env),
-    secretsFilePath: defaultSecretsFilePath(),
-    userFilePath: defaultSettingsFilePath(),
-    watch: Bun.env.FS_WATCH !== 'false',
-  },
-  systemRoot,
-  themes: {
-    seedWallpapers: true,
-    // An agent:browser run's home is thrown away with the run; importing the machine's art there is waste.
-    importOmarchyWallpapers: Bun.env.PLATFORM_AGENT_HARNESS !== '1',
-  },
-  treeConcurrency,
-  watch,
-  update: {
-    root: productionRoot,
-    // After the POST answer flushes; closeApp runs before the listener stops.
-    restart: (record) => setImmediate(() => stop({ reason: 'restart', record })),
-  },
-  mcp: { endpoint: `http://${hostname === '::1' ? '[::1]' : hostname}:${port}/mcp` },
-  system: {
-    address,
-    webBase: readReleaseWebBase(webRoot ? releaseFileFor(webRoot) : undefined),
-    service,
-    stateHome,
-    // Behind the relay every request arrives on the private socket; the relay admits loopback only.
-    peer: activated ? () => '127.0.0.1' : undefined,
-  },
-  web: {
-    root: webRoot,
-    serverReleaseFile,
-    bootstrapDevelopment: Bun.env.NODE_ENV !== 'production',
-  },
-  webOrigin: configuredOrigins?.[0] ?? loopbackOrigins(hostname, port)[0],
-  workspaceRoot: configuredWorkspaceRoot,
-})
-await listen()
+// Install signal handlers before boot awaits readiness so SIGTERM/SIGINT during recovery
+// runs graceful shutdown and cleans up listeners, private socket dirs, and locks.
 installShutdownHandlers()
 installUpdateHandler()
 
+export const server = await bootServer()
+export const app = server.app
+
 export type App = typeof app
 
-async function listen() {
+async function bootServer(): Promise<ServerHandle> {
+  try {
+    const handle = createApp({
+      // Cookies ignore ports: two servers on one host would otherwise sign each other's devices out.
+      devices: { cookieName: `platform_device_${port}` },
+      auth: { allowedOrigins },
+      homeDirectory,
+      maxTextFileBytes,
+      orchestration: { providerRuntime: true },
+      settings: {
+        policy: settingsPolicyFromEnv(Bun.env),
+        secretsFilePath: defaultSecretsFilePath(),
+        userFilePath: defaultSettingsFilePath(),
+        watch: Bun.env.FS_WATCH !== 'false',
+      },
+      systemRoot,
+      themes: {
+        seedWallpapers: true,
+        // An agent:browser run's home is thrown away with the run; importing the machine's art there is waste.
+        importOmarchyWallpapers: Bun.env.PLATFORM_AGENT_HARNESS !== '1',
+      },
+      treeConcurrency,
+      watch,
+      update: {
+        root: productionRoot,
+        // After the POST answer flushes; dispose runs before the listener stops.
+        restart: (record) => setImmediate(() => stop({ reason: 'restart', record })),
+      },
+      mcp: { endpoint: `http://${hostname === '::1' ? '[::1]' : hostname}:${port}/mcp` },
+      system: {
+        address,
+        webBase: readReleaseWebBase(webRoot ? releaseFileFor(webRoot) : undefined),
+        service,
+        stateHome,
+        // Behind the relay every request arrives on the private socket; the relay admits loopback only.
+        peer: activated ? () => '127.0.0.1' : undefined,
+      },
+      web: {
+        root: webRoot,
+        serverReleaseFile,
+        bootstrapDevelopment: Bun.env.NODE_ENV !== 'production',
+      },
+      webOrigin: configuredOrigins?.[0] ?? loopbackOrigins(hostname, port)[0],
+      workspaceRoot: configuredWorkspaceRoot,
+    })
+    activeServer = handle
+    cachedStopGraceMs = readStopGraceMs(handle)
+    if (stopping) {
+      await shutdownServer()
+      return handle
+    }
+    await startServer(
+      handle,
+      () => listen(handle),
+      () => stopListener(handle),
+    )
+    if (!stopping) recordStart(handle)
+    return handle
+  } catch (error) {
+    // A signal received during startup owns the shutdown and exit code.
+    if (stopping) {
+      await shutdownServer().catch(() => {})
+      return await new Promise<never>(() => {})
+    }
+    recordProcessError('server.start_failed', { error: operatorErrorSummary(error), port })
+    stateHomeLock.release()
+    await flushObservability()
+    process.exit(1)
+  }
+}
+
+async function listen(handle: ServerHandle) {
   if (!activated) {
-    // A separate statement: Bun runs this callback inside listen(), before a chained `app` exists.
-    app.listen({ hostname, port }, () => recordStart())
+    handle.app.listen({ hostname, port })
     return
   }
   // The app listens on its private socket before the relay accepts the queued first connection.
-  const upstream = privateSocket()
-  app.listen({ unix: upstream.socketPath })
-  restrictPrivateSocket(upstream)
-  relay = await startRelay(activated, { hostname, port }, upstream)
-  recordStart()
+  upstreamSocket = privateSocket()
+  handle.app.listen({ unix: upstreamSocket.socketPath })
+  restrictPrivateSocket(upstreamSocket)
+  const startedRelay = await startRelay(activated, { hostname, port }, upstreamSocket)
+  if (stopping) {
+    await startedRelay.close(readStopGraceMs(handle)).catch(() => {})
+    return
+  }
+  relay = startedRelay
 }
 
-function recordStart() {
+function stopListener(handle: ServerHandle | null, graceMs = readStopGraceMs(handle)) {
+  if (listenerShutdown) return listenerShutdown
+  listenerShutdown = (async () => {
+    const activeRelay = relay
+    relay = null
+    await activeRelay?.close(graceMs).catch(() => {})
+    if (handle?.app.server) await handle.app.stop(true).catch(() => {})
+    const activeUpstream = upstreamSocket
+    upstreamSocket = null
+    if (activeUpstream) removePrivateSocket(activeUpstream)
+  })()
+  return listenerShutdown
+}
+
+function readStopGraceMs(handle: ServerHandle | null): number {
+  if (!handle) return cachedStopGraceMs
+  try {
+    cachedStopGraceMs = handle.services.system.stopGraceMs()
+    return cachedStopGraceMs
+  } catch {
+    return cachedStopGraceMs
+  }
+}
+
+function recordStart(handle: ServerHandle) {
   recordProcessInfo('server.start', {
     activation: activated?.manager ?? null,
-    environmentId: readEnvironmentIdentity(getDefaultPlatformDatabase()).id,
+    environmentId: handle.services.system.identity().environmentId,
     homeDirectory,
     hostname,
     pendingRelease: readStagedRelease(productionRoot, serverRelease).staged?.release ?? null,
@@ -196,13 +259,18 @@ async function crash() {
 
 function shutdownServer() {
   if (serverShutdown) return serverShutdown
-  // Read before closeApp: the settings store closes with the app.
-  const graceMs = systemForApp(app).stopGraceMs()
-  serverShutdown = closeApp(app).then(async () => {
-    await relay?.close(graceMs)
-    await app.stop(true)
-    stateHomeLock.release()
-  })
+  const handle = activeServer
+  // Read before dispose: the settings store closes with the server.
+  const graceMs = readStopGraceMs(handle)
+  serverShutdown = (async () => {
+    try {
+      if (handle) await handle.dispose()
+    } finally {
+      await stopListener(handle, graceMs)
+      stateHomeLock.release()
+      await flushObservability()
+    }
+  })()
   return serverShutdown
 }
 
@@ -214,7 +282,9 @@ function installShutdownHandlers() {
 // Unconditional, so an answered /release proves SIGUSR2 no longer terminates this server.
 function installUpdateHandler() {
   process.on('SIGUSR2', () => {
-    runDetached(async () => updateForApp(app).reread('signal'), {
+    const update = activeServer?.services.update
+    if (!update) return
+    runDetached(async () => update.reread('signal'), {
       area: 'update',
       operation: 'reread',
     })
@@ -263,7 +333,7 @@ function stopEvent(reason: StopReason) {
       reason,
       trigger: 'signal',
       release: { from: serverRelease },
-      pendingRelease: updateForApp(app).state().pending?.release ?? null,
+      pendingRelease: activeServer?.services.update.state().pending?.release ?? null,
     }
   }
 
