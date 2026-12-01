@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import { page, commands } from 'vitest/browser'
 import { ForesightManager } from 'js.foresight'
 import { activeEditorTab } from '@/lib/documents/utils/groups'
-import { filesystemPath } from '@/lib/documents/utils/identity'
+import { fileDocumentKey, filesystemPath } from '@/lib/documents/utils/identity'
 import {
   ensureFileSnapshotQuery,
   fileSnapshotQueryOptions,
@@ -55,25 +55,19 @@ test(
     )
     transport.release()
     await shared
+    expect(app.read().documents.getState().hasLiveEditorDocument(fileDocumentKey(path))).toBe(false)
     await page.getByRole('button', { name: 'Open survivor', exact: true }).click()
     await awaitRetentionAcceptanceReady(app, path)
     const tab = activeEditorTab(app.read().workspace.getState().workbenchPanels.editorGroups)
     expect(tab).not.toBeNull()
     if (!tab) return
     const adopted = app.read().documents.getState().viewsByTabId[tab.id]
-    expect(adopted?.prepared).not.toBeNull()
-    await context.annotate(
-      JSON.stringify({
-        point: 'remaining-prepared-stage-ids-after-activation',
-        remainingRuntimeSessionIds: adopted?.prepared?.document.runtimeSessionIds(),
-      }),
-      'retention-acceptance-prepared-stage-receipt',
-    )
+    expect(adopted?.documentKey).toBe(fileDocumentKey(path))
     const reference = retentionAcceptanceReference(app, path)
     const sample = captureRetentionAcceptancePaint(app, path, tab.id)
     await context.annotate(
       JSON.stringify({
-        point: 'survivor-promoted',
+        point: 'survivor-opened',
         sample,
         reference,
         retention: retentionAcceptanceSubject(app, path).document.analysis.inspectRetention(),
@@ -84,8 +78,8 @@ test(
     if (typeof commands.retentionAcceptanceScreenshot === 'function')
       await commands.retentionAcceptanceScreenshot('caller-promoted')
     app.setPredictions([])
-    expect(app.read().documents.getState().viewsByTabId[tab.id]?.prepared?.document).toBe(
-      adopted?.prepared?.document,
+    expect(app.read().documents.getState().viewsByTabId[tab.id]?.documentKey).toBe(
+      adopted?.documentKey,
     )
     const reads = performance.getEntriesByType('resource').filter((entry) => {
       const url = new URL(entry.name)
@@ -142,18 +136,18 @@ test(
     transport.release()
     await shared
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
-    const abandoned = app.read().interests.service.join(path)
+    const leaked = app.read().documents.getState().hasLiveEditorDocument(fileDocumentKey(path))
     await context.annotate(
       JSON.stringify({
         point: 'real-deadline-late-query',
         events,
         elapsedMs: Date.now() - began,
-        join: abandoned ? 'unexpected' : 'absent',
+        liveDocumentPresent: leaked,
         query: app.queryClient.getQueryState(fileSnapshotQueryOptions(path).queryKey),
       }),
       'retention-acceptance-interest-expiry',
     )
-    expect(abandoned).toBeNull()
+    expect(leaked).toBe(false)
   },
 )
 

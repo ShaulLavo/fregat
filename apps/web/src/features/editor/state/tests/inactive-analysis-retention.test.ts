@@ -10,7 +10,7 @@ import {
 import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 import { fetchFile } from '@/lib/files/file-server'
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import { preparationDocuments } from '../../../../../test/factories/file-preparation'
+import { WorkspaceDocumentService } from '@/features/editor/state/document/workspace-document-service'
 import { retentionProvider } from '../../../../../test/factories/retention-provider'
 import { settingsSnapshot } from '../../../../../test/factories/settings'
 import { expect, test } from '../../../../../test/fixtures'
@@ -24,7 +24,7 @@ test('global retention settles membership, live settings and actual core lease r
   const path = filesystemPath('retention.ts')
   await writeFile(join(server.root, path), 'const retained = true\n')
   const file = await fetchFile(path, new AbortController().signal, client)
-  const owners = [preparationDocuments(), preparationDocuments()]
+  const owners = [new WorkspaceDocumentService(), new WorkspaceDocumentService()]
   const queries = createTestQueryClient()
   queries.setQueryData(settingsDocumentKey(queries), settingsSnapshot())
   const enumerate = function* () {
@@ -89,7 +89,7 @@ test('membership replacement detaches the former analysis before its terminal di
 }) => {
   const path = filesystemPath('replacement.ts')
   await writeFile(join(server.root, path), 'const first = true\n')
-  const owner = preparationDocuments()
+  const owner = new WorkspaceDocumentService()
   const queries = createTestQueryClient()
   const retention = createInactiveAnalysisRetention({
     enumerate: () => owner.enumerateEditorAnalyses(),
@@ -134,7 +134,7 @@ test('disposal detaches membership and core notifications and abandons queued re
 }) => {
   const path = filesystemPath('disposed.ts')
   await writeFile(join(server.root, path), 'const disposed = true\n')
-  const owner = preparationDocuments()
+  const owner = new WorkspaceDocumentService()
   const queries = createTestQueryClient()
   const document = owner.ensureLiveDocument(
     await fetchFile(path, new AbortController().signal, client),

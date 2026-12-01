@@ -272,9 +272,7 @@ jobs:
       # cancels out, and it is pure in-process: no browser, no server, no sibling
       # Editor checkout. ~4s, currently passing with ~4x margin. Every other
       # bench here gates on absolute milliseconds calibrated on one developer
-      # machine, and `bench:editor-open:gate` cannot run in CI at all — its
-      # calibration identity is a hash of `apps/web/src`, so any PR invalidates
-      # it before a measurement happens.
+      # machine.
       - name: Benchmark gate (file tree prepared input)
         if: ${{ needs.changes.outputs.web == 'true' }}
         run: bun run --cwd apps/web bench:file-tree-prepared-input:gate

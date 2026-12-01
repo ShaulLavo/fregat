@@ -5,7 +5,9 @@ import { expect, test as it } from '../../../test/fixtures'
 
 import {
   FILE_SNAPSHOT_QUERY_GC_TIME_MS,
+  FILE_SNAPSHOT_STALE_MS,
   ensureFileSnapshotQuery,
+  freshCachedFileSnapshot,
   setFileSnapshotQueryData,
 } from '@/lib/files/file-snapshot-query-cache'
 import { pruneFileSnapshotQueryCache } from '@/lib/environments/state/file-snapshot-cache-policy'
@@ -78,6 +80,24 @@ describe('file snapshot query cache policy', () => {
     expect(fetchCount).toBe(1)
     resolveFetch()
     await Promise.all([firstRead, secondRead])
+  })
+
+  it('returns cached snapshots only while fresh, valid, and not invalidated', async () => {
+    const client = new QueryClient()
+    const path = filesystemPath('repo/a.ts')
+    setFileSnapshotQueryData(client, file('repo/a.ts'), { updatedAt: 1000 })
+
+    expect(freshCachedFileSnapshot(client, path, 1000 + FILE_SNAPSHOT_STALE_MS - 1)?.path).toBe(
+      path,
+    )
+    expect(freshCachedFileSnapshot(client, path, 1000 + FILE_SNAPSHOT_STALE_MS)).toBeNull()
+
+    await client.invalidateQueries({
+      exact: true,
+      queryKey: fileSystemKeys.fileSnapshot(path),
+      refetchType: 'none',
+    })
+    expect(freshCachedFileSnapshot(client, path, 1000)).toBeNull()
   })
 })
 

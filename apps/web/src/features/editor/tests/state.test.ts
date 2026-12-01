@@ -1,4 +1,3 @@
-import { preparedDocumentLease } from '../../../../test/factories/prepared-document'
 import { testWorkspaceAddress } from '../../../../test/factories/workspace-address'
 import { allEditorTabs, activeEditorTab as selectedGroupTab } from '@/lib/documents/utils/groups'
 import {
@@ -15,9 +14,8 @@ import { filesystemPath, tabId as testTabId } from '@/lib/documents/utils/identi
 import { createDefaultWorkbenchLayout } from '@/lib/workbench-layout/layout'
 import { createDefaultChatModePanels } from '@/features/chat-mode/utils/panels'
 import { QueryClient } from '@tanstack/react-query'
-import { createEditorBufferSession, type EditorTextBuffer } from '@singapore-editor/core/document'
-import type { EditorPreparedDocument } from '@singapore-editor/core/editor'
-import { describe, vi } from 'vitest'
+import { createEditorBufferSession } from '@singapore-editor/core/document'
+import { describe } from 'vitest'
 import { expect, test } from '../../../../test/fixtures'
 import {
   createEditorActivation,
@@ -238,10 +236,11 @@ describe('editor workspace state', () => {
     const documentStore = createEditorDocumentStore()
     const file = fileResult(path)
     const document = documentStore.getState().ensureLiveEditorDocument(file)
-    const { owner } = fileOpenIntentService(documentStore)
+    const queryClient = new QueryClient()
+    const { owner } = fileOpenIntentService(documentStore, queryClient)
     let historyReversing = true
     const activation = createEditorActivation(
-      owner.activation,
+      queryClient,
       documentStore,
       owner,
       () => historyReversing,
@@ -267,10 +266,11 @@ describe('editor workspace state', () => {
       null)!
     const document = documentStore.getState().ensureEditorView(testTabId(tabId), fileResult(path))
     createEditorBufferSession(document.buffer).applyText('dirty')
-    const { owner } = fileOpenIntentService(documentStore)
+    const queryClient = new QueryClient()
+    const { owner } = fileOpenIntentService(documentStore, queryClient)
     const commands = createEditorApplyActions({
       retainedTextBudget: () => Number.MAX_SAFE_INTEGER,
-      activation: createEditorActivation(owner.activation, documentStore, owner, () => false),
+      activation: createEditorActivation(queryClient, documentStore, owner, () => false),
       documentStore,
       searchStore,
       uiStore,
@@ -299,8 +299,8 @@ describe('editor workspace state', () => {
   })
 
   test.for(['tab', 'definition'] as const)(
-    'installs a %s preparation before publishing a new tab',
-    async (source) => {
+    'takes document ownership from a warm %s snapshot before publishing a new tab',
+    (source) => {
       const path = filesystemPath('/repo/src/prepared.ts')
       const file = fileResult(path)
       const documentStore = createEditorDocumentStore()
@@ -309,29 +309,22 @@ describe('editor workspace state', () => {
       const workspaceStore = createEditorWorkspaceStore(cachedWorkspace({}))
       const queryClient = new QueryClient()
       queryClient.setQueryData(fileSnapshotQueryOptions(path).queryKey, file)
-      const preparedDocument = preparedDocumentLease()
-      const { owner, prepare, service } = fileOpenIntentService(
-        documentStore,
-        queryClient,
-        preparedDocument,
-      )
+      const { owner } = fileOpenIntentService(documentStore, queryClient)
       const commands = createEditorApplyActions({
         retainedTextBudget: () => Number.MAX_SAFE_INTEGER,
-        activation: createEditorActivation(owner.activation, documentStore, owner, () => false),
+        activation: createEditorActivation(queryClient, documentStore, owner, () => false),
         documentStore,
         searchStore,
         uiStore,
         workspaceStore,
       })
-      service.prepare({ path, rootPath: filesystemPath('/repo'), source })
-      await vi.waitFor(() => expect(prepare).toHaveBeenCalledOnce())
-      let preparedAtPublication: EditorPreparedDocument | null = null
+      expect(documentStore.getState().hasLiveEditorDocument(testDocumentKey(path))).toBe(false)
+      let documentKeyAtPublication: string | null = null
       const unsubscribe = workspaceStore.subscribe((state) => {
         if (!testContentMatches(state.selectedTabContent, path)) return
         const activeTabId = selectedGroupTab(state.workbenchPanels.editorGroups)?.id ?? null
-        preparedAtPublication = activeTabId
-          ? (documentStore.getState().getEditorView(testTabId(activeTabId))?.prepared?.document ??
-            null)
+        documentKeyAtPublication = activeTabId
+          ? (documentStore.getState().getEditorView(testTabId(activeTabId))?.documentKey ?? null)
           : null
       })
 
@@ -344,7 +337,7 @@ describe('editor workspace state', () => {
       if (source === 'tab') commands.openFileSurface(filesystemPath(path))
       unsubscribe()
 
-      expect(preparedAtPublication).toBe(preparedDocument)
+      expect(documentKeyAtPublication).toBe(testDocumentKey(path))
       if (source === 'definition')
         expect(uiStore.getState().definitionTarget?.target).toEqual(definition)
       owner.disposeNow()
@@ -767,39 +760,18 @@ function fileResult(path: string, content = 'const a = 1') {
 function fileOpenIntentService(
   documentStore: ReturnType<typeof createEditorDocumentStore>,
   queryClient = new QueryClient(),
-  preparedDocument = preparedDocumentLease(),
 ) {
-  const prepare = vi.fn((buffer: EditorTextBuffer) => ({ buffer, preparedDocument }))
   const owner = createFileOpenIntentServiceOwner({
-    acquireFilePreparation: (input) => documentStore.getState().acquireFilePreparation(input),
-    getLiveDocument: (path) =>
-      documentStore.getState().getLiveEditorDocument(testDocumentKey(path)),
-    getRetainedScrollPosition: () => null,
+    hasLiveDocument: (path) =>
+      documentStore.getState().hasLiveEditorDocument(testDocumentKey(path)),
     isActive: () => false,
-    mountedEditors: {
-      has: () => false,
-      subscribe: () => () => undefined,
-    },
-    preparer: {
-      environment: {
-        configurationTag: ['test'],
-        highlighterProvider: null,
-        structuralProvider: null,
-      },
-      prepare: (buffer) => ({
-        ...prepare(buffer),
-        documentConfigurationTag: [],
-        stages: [],
-      }),
-      reconfigure: () => ({ documentConfigurationTag: [], stages: [] }),
-    },
+    isMounted: () => false,
     prefetchRelated: () => undefined,
     queryClient,
-    subscribeLiveDocuments: (listener) => documentStore.subscribe(() => listener()),
   })
   owner.setRoot(filesystemPath('/repo'))
   owner.connect()
-  return { owner, prepare, service: owner.service }
+  return { owner, service: owner.service }
 }
 
 function pickedDirectory(path: string): WorkspaceRootFolder {

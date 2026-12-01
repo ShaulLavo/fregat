@@ -1,7 +1,3 @@
-import {
-  preparedDocumentLease,
-  preparedLeaseFor,
-} from '../../../../test/factories/prepared-document'
 import { filesystemPath, tabId } from '@/lib/documents/utils/identity'
 import { testDocumentKey, testScrollPositions } from '../../../../test/factories/document-targets'
 import { describe } from 'vitest'
@@ -277,39 +273,23 @@ describe('editor document store state identity', () => {
     expect(store.getState().viewsByTabId[tabId('tab-1')]).toBe(view)
   })
 
-  it('installs a joined preparation once and keeps the view hold on a repeated join', () => {
+  it('reuses the existing view session on repeated opens and preserves dirty live content', () => {
     const store = createEditorDocumentStore()
     const file = fileResult('/repo/a.ts')
-    const live = store.getState().ensureLiveEditorDocument(file)
-    const joined = preparedLeaseFor(live, file.path, preparedDocumentLease(), file.version)
+    const view = store.getState().ensureEditorView(tabId('tab-1'), file)
+    createEditorBufferSession(view.buffer).applyText('!')
 
-    const view = store.getState().ensureEditorView(tabId('tab-1'), file, joined)
-    const repeated = preparedLeaseFor(live, file.path, joined.document, file.version)
-    const again = store.getState().ensureEditorView(tabId('tab-1'), file, repeated)
+    const again = store.getState().ensureEditorView(tabId('tab-1'), {
+      ...file,
+      content: 'const replaced = 2',
+      version: 'v2',
+    })
 
-    expect(view.buffer).toBe(live.buffer)
-    expect(view.preparedDocument).toBe(joined.document)
-    expect(again.preparedDocument).toBe(joined.document)
-    expect(store.getState().viewsByTabId[tabId('tab-1')]?.prepared).toBe(joined)
-    expect(joined.release).not.toHaveBeenCalled()
-    expect(repeated.release).toHaveBeenCalledOnce()
+    expect(again.buffer).toBe(view.buffer)
+    expect(again.view).toBe(view.view)
+    expect(again.buffer.materializeFullText()).toBe('contents of /repo/a.ts!')
     store.getState().removeEditorView(tabId('tab-1'))
-    expect(joined.release).toHaveBeenCalledOnce()
-  })
-
-  it('keeps dirty live content ahead of a stale clean joined preparation', () => {
-    const store = createEditorDocumentStore()
-    const file = fileResult('/repo/a.ts')
-    const live = store.getState().ensureLiveEditorDocument(file)
-    const stale = preparedLeaseFor(live, file.path, preparedDocumentLease(), file.version)
-    createEditorBufferSession(live.buffer).applyText('!')
-
-    const view = store.getState().ensureEditorView(tabId('tab-1'), file, stale)
-
-    expect(view.buffer).toBe(live.buffer)
-    expect(view.preparedDocument).toBeNull()
-    expect(stale.release).toHaveBeenCalledOnce()
-    expect(stale.document.dispose).not.toHaveBeenCalled()
+    expect(store.getState().viewsByTabId[tabId('tab-1')]).toBeUndefined()
   })
 
   it('names clean file revisions from the opaque server version after an unraced save', () => {

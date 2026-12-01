@@ -1,13 +1,12 @@
-import type { FileSnapshot } from '@/lib/files/file-snapshot'
-import { markEditorOpenBenchmark } from '@/lib/files/editor-open-benchmark-mark'
-import type { FilesystemPath } from '@/lib/documents/utils/types'
-import type { QueryClient } from '@tanstack/react-query'
+import { QueryObserver, type QueryClient } from '@tanstack/react-query'
 
-import type { FileResult } from '@/lib/files/file-system-types'
-import { fetchFile } from '@/lib/files/file-server'
-import { clientForQueryClient } from '@/lib/environments/state/query-clients'
-import { fileSystemKeys } from '@/lib/requests/query-keys'
+import type { FilesystemPath } from '@/lib/documents/utils/types'
 import { pruneFileSnapshotQueryCache } from '@/lib/environments/state/file-snapshot-cache-policy'
+import { clientForQueryClient } from '@/lib/environments/state/query-clients'
+import { fetchFile } from '@/lib/files/file-server'
+import type { FileSnapshot } from '@/lib/files/file-snapshot'
+import type { FileResult } from '@/lib/files/file-system-types'
+import { fileSystemKeys } from '@/lib/requests/query-keys'
 
 export const FILE_SNAPSHOT_QUERY_GC_TIME_MS = 2 * 60 * 1000
 export const FILE_SNAPSHOT_STALE_MS = 5_000
@@ -35,13 +34,24 @@ export function fileSnapshotQueryOptions(
       client: QueryClient
       signal: AbortSignal
     }): Promise<FileSnapshot> => {
-      markEditorOpenBenchmark('editor.file_open.file_read', path)
       if (config.fetcher) return config.fetcher(path, signal)
       return fetchFile(path, signal, clientForQueryClient(client))
     },
     queryKey: fileSystemKeys.fileSnapshot(path),
     staleTime: FILE_SNAPSHOT_STALE_MS,
   }
+}
+
+export function freshCachedFileSnapshot(
+  queryClient: QueryClient,
+  path: FilesystemPath,
+  now = Date.now(),
+): FileSnapshot | null {
+  const state = queryClient.getQueryState<FileSnapshot>(fileSystemKeys.fileSnapshot(path))
+  if (!state || state.status !== 'success' || state.isInvalidated) return null
+  if (!state.data || state.data.path !== path) return null
+  if (now - state.dataUpdatedAt >= FILE_SNAPSHOT_STALE_MS) return null
+  return state.data
 }
 
 export function setFileSnapshotQueryData(
@@ -74,10 +84,25 @@ export function moveFileSnapshotQueryData(
   setFileSnapshotQueryData(queryClient, { ...file, path: to })
 }
 
-export function ensureFileSnapshotQuery(
+/**
+ * Joins or starts a foreground file-snapshot read while holding a passive observer
+ * so cancelling an unrelated hover interest cannot abort this caller's shared fetch.
+ */
+export async function ensureFileSnapshotQuery(
   queryClient: QueryClient,
   path: FilesystemPath,
   config: FileSnapshotQueryConfig = {},
 ) {
-  return queryClient.query(fileSnapshotQueryOptions(path, config))
+  const options = fileSnapshotQueryOptions(path, config)
+  const observer = new QueryObserver<FileSnapshot>(queryClient, {
+    ...options,
+    enabled: false,
+  })
+  const unsubscribe = observer.subscribe(() => undefined)
+  try {
+    return await queryClient.query(options)
+  } finally {
+    unsubscribe()
+    observer.destroy()
+  }
 }

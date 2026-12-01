@@ -313,7 +313,6 @@ export function Editor({
         analysis: liveDocument.analysis,
         ...preparedTags,
         languageId: documentLanguageId,
-        preparedDocument: liveDocument.preparedDocument,
         view: liveDocument.view,
       }
     : null

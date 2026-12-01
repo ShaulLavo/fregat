@@ -1,4 +1,3 @@
-import type { EditorOpenSampleResetResult } from '@/features/editor/state/performance-trace'
 import { activeEditorTab as selectedGroupTab, allEditorGroups } from '@/lib/documents/utils/groups'
 import { filesystemPath, fileDocumentKey, tabId } from '@/lib/documents/utils/identity'
 import { testTabContent } from '../../../../test/factories/document-targets'
@@ -29,7 +28,6 @@ import {
 } from '@/features/editor/state/color-theme-store'
 import { installEditorPerformanceTraceFromUrl } from '@/features/editor/state/performance-recording'
 import {
-  awaitEditorSyntaxRuntimeSessionIdle,
   awaitEditorSyntaxWorkerIdleFences,
   disposeEditorSyntaxHighlighting,
   editorHighlighterProvider,
@@ -48,7 +46,6 @@ import {
   fileSnapshotQueryOptions,
   FILE_SNAPSHOT_STALE_MS,
 } from '@/lib/files/file-snapshot-query-cache'
-import type { FileResult } from '@/lib/files/file-system-types'
 import { activeEnvironmentId } from '@/lib/environments/state/domain'
 import { environmentScopedStorage } from '@/lib/environments/state/scoped-storage'
 import { removeEditorVisibleSnapshotCacheForPath } from '@/lib/editor-documents/editor-visible-snapshot-cache'
@@ -74,11 +71,8 @@ let root: Root | null = null
 let runtime: PreparedOpenRuntime | null = null
 let diagnostics: EditorDiagnostic[] = []
 let delayedFileRead: DelayedFileReadClient | null = null
-let workerRequestGate: EditorWorkerRequestGate | null = null
 
 afterEach(async () => {
-  workerRequestGate?.restore()
-  workerRequestGate = null
   delayedFileRead?.restore()
   delayedFileRead = null
   if (root) flushSync(() => root?.unmount())
@@ -139,16 +133,10 @@ test(
   },
 )
 
-test.for([
-  { delay: 0, prepared: true, opening: 'promotes a ready real Foresight prediction' },
-  { delay: 200, prepared: true, opening: 'promotes a ready real Foresight prediction' },
-  { delay: 2_000, prepared: true, opening: 'promotes a ready real Foresight prediction' },
-  // The preparation's 30-second lifetime expires; the canonical document stays warm.
-  { delay: 35_000, prepared: false, opening: 'warmly reopens after Foresight preparation expires' },
-])(
-  '$opening after $delay ms without duplicate worker work',
+test(
+  'warms a file snapshot on Foresight prediction without creating a live document and reuses cached bytes on click',
   { timeout: 30_000 },
-  async ({ delay, prepared }) => {
+  async () => {
     seedHtmlTheme('dark')
     resetEditorColorThemeStore()
     syncEditorThemeSelection('dark', 'dark-plus')
@@ -159,32 +147,19 @@ test.for([
     const harness = requiredRuntime()
 
     expect(await harness.commands.openSearchEditor(ROOT_PATH)).toEqual({ status: 'applied' })
-    const sampleId = await beginBenchmarkSampleWhenReady()
     await expect.poll(registeredForesightTarget).toMatchObject({
       meta: { path: PATH, rootPath: ROOT_PATH, tabId: 'prepared-open-browser-target' },
       name: expect.stringContaining('editor-tab:'),
     })
-    performance.clearMarks('editor.worker.request')
+    performance.clearResourceTimings()
     holdWallClock()
     await triggerForesightIntent()
-    await expect
-      .poll(preparationRequestTypes, { timeout: 20_000 })
-      .toEqual(expect.arrayContaining(['highlightOpen', 'parse', 'queryRange']))
-    await awaitEditorSyntaxWorkerIdleFences()
-    await Promise.resolve()
-    const preparedAnalyses = [...harness.documentStore.getState().enumerateEditorAnalyses()]
-    expect(preparedAnalyses).toHaveLength(1)
-    const preparedAnalysis = preparedAnalyses[0]!
-    const preparedSessions = preparedAnalysis
-      .inspectRetention()
-      .entries.map((entry) => entry.runtimeSessionId)
-    expect(preparedSessions).toHaveLength(2)
-    vi.setSystemTime(Date.now() + delay)
+    await expect.poll(() => fileReadResourceCount(PATH), { timeout: 10_000 }).toBe(1)
+    expect(harness.documentStore.getState().hasLiveEditorDocument(fileDocumentKey(PATH))).toBe(
+      false,
+    )
 
     diagnostics = []
-    performance.clearMarks('editor.worker.request')
-    performance.clearMarks('editor.file_open.buffer_built')
-    performance.clearMarks('editor.file_open.file_read')
     performance.clearMarks('editor.authoritative_text_paint')
     performance.clearMarks('editor.authoritative_highlight_paint')
     const firstFrame = await activateAndCaptureFirstFrame()
@@ -193,49 +168,15 @@ test.for([
     expect(firstFrame.rowCount).toBeGreaterThan(0)
     expect(firstFrame.viewportHeight).toBeGreaterThan(0)
     expect(firstFrame.viewportWidth).toBeGreaterThan(0)
+    expect(harness.documentStore.getState().hasLiveEditorDocument(fileDocumentKey(PATH))).toBe(true)
     await expect
-      .poll(() => document.querySelector('.editor-virtualized')?.textContent, { timeout: 10_000 })
-      .toContain("export const editorTabA = 'real browser fixture A'")
-    await expect
-      .poll(() => performance.getEntriesByName('editor.authoritative_highlight_paint').length)
+      .poll(() => performance.getEntriesByName('editor.authoritative_highlight_paint').length, {
+        timeout: 10_000,
+      })
       .toBe(1)
     await awaitEditorSyntaxWorkerIdleFences()
-    expect(firstFrame.tokens).not.toBeNull()
-    expect(
-      tokenPaintMismatch(requiredTokenPaint(firstFrame.tokens), currentTokenReference()),
-    ).toBeNull()
-
-    expect(
-      harness.documentStore.getState().getLiveEditorDocument(fileDocumentKey(PATH))?.analysis,
-    ).toBe(preparedAnalysis)
-    expect(
-      preparedAnalysis.inspectRetention().entries.map((entry) => entry.runtimeSessionId),
-    ).toEqual(preparedSessions)
-
-    expect(postActivationTransferRequestTypes()).toEqual([])
-    expect(performance.getEntriesByName('editor.file_open.buffer_built')).toEqual([])
-    expect(performance.getEntriesByName('editor.file_open.file_read')).toHaveLength(
-      delay < FILE_SNAPSHOT_STALE_MS ? 0 : 1,
-    )
+    expect(fileReadResourceCount(PATH)).toBe(1)
     expect(performance.getEntriesByName('editor.authoritative_text_paint')).toHaveLength(1)
-    const sample = await resetBenchmarkSample(sampleId)
-    if (prepared) {
-      expect(attachmentDiagnostic()?.detail).toMatchObject({
-        highlighter: 'ready',
-        prepared: true,
-        structural: 'ready',
-      })
-      expect(postActivationStructuralDiagnostics()).toEqual([])
-      assertDistinctJoinedRuntimeIds(sample)
-      return
-    }
-    expect(attachmentDiagnostic()?.detail).toMatchObject({ prepared: false })
-    expect(postActivationStructuralDiagnostics()).toEqual([
-      'editor.syntax.session_created',
-      'editor.syntax.session_created',
-    ])
-    expect(sample.joinedHighlighterRuntimeSessionIds).toEqual([])
-    expect(sample.joinedStructuralRuntimeSessionIds).toEqual([])
   },
 )
 
@@ -482,7 +423,7 @@ test(
     holdWallClock()
     await ensureFileSnapshotQuery(queryClient, PATH)
     diagnostics = []
-    performance.clearMarks('editor.file_open.file_read')
+    performance.clearResourceTimings()
     performance.clearMarks('editor.authoritative_text_paint')
     const firstFrame = await activateAndCaptureFirstFrame()
 
@@ -494,7 +435,7 @@ test(
       .poll(() => performance.getEntriesByName('editor.authoritative_text_paint').length)
       .toBe(1)
     expect(attachmentDiagnostic()?.detail).toMatchObject({ prepared: false })
-    expect(performance.getEntriesByName('editor.file_open.file_read')).toEqual([])
+    expect(fileReadResourceCount(PATH)).toBe(0)
   },
 )
 
@@ -509,6 +450,7 @@ test(
     const queryClient = await mountHarness()
     await expect.poll(() => runtime).not.toBeNull()
     await expect.poll(activeThemeIdentity, { timeout: 10_000 }).toBe('dark-plus|dark-plus')
+    performance.clearResourceTimings()
     delayedFileRead = installDelayedFileReadClient(queryClient)
 
     const firstFrame = await activateAndCaptureFirstFrame()
@@ -534,7 +476,7 @@ test(
     expect(highlighterRuntimeSessionIds).toHaveLength(1)
     expect(structuralRuntimeSessionIds).toHaveLength(1)
     expect(highlighterRuntimeSessionIds[0]).not.toBe(structuralRuntimeSessionIds[0])
-    expect(performance.getEntriesByName('editor.file_open.file_read')).toHaveLength(1)
+    expect(fileReadResourceCount(PATH)).toBe(1)
   },
 )
 
@@ -635,141 +577,6 @@ test(
         .toBeNull()
       expect(currentTokenPaint().rows.every((row) => row.presentation === 'live')).toBe(true)
     }
-  },
-)
-
-test(
-  'adopts pending Tree-sitter beside ready Shiki without duplicate worker requests',
-  { timeout: 30_000 },
-  async () => {
-    seedHtmlTheme('dark')
-    resetEditorColorThemeStore()
-    syncEditorThemeSelection('dark', 'dark-plus')
-    installBenchmarkTrace()
-    await mountHarness()
-    await expect.poll(() => runtime).not.toBeNull()
-    await expect.poll(activeThemeIdentity, { timeout: 10_000 }).toBe('dark-plus|dark-plus')
-    const harness = requiredRuntime()
-    expect(await harness.commands.openSearchEditor(ROOT_PATH)).toEqual({ status: 'applied' })
-    const sampleId = await beginBenchmarkSampleWhenReady()
-    workerRequestGate = installEditorWorkerRequestGate(['queryRange'])
-    holdWallClock()
-
-    await triggerForesightIntent()
-    await expect.poll(workerRequestGate.heldTypes, { timeout: 20_000 }).toEqual(['queryRange'])
-    // Both stages start together; Shiki finishes while Tree-sitter's query is held.
-    await expect
-      .poll(() => workerRuntimeSessionIds('highlighter').length, { timeout: 10_000 })
-      .toBe(1)
-    await Promise.all(
-      workerRuntimeSessionIds('highlighter').map(awaitEditorSyntaxRuntimeSessionIdle),
-    )
-    diagnostics = []
-    performance.clearMarks('editor.worker.request')
-    performance.clearMarks('editor.authoritative_text_paint')
-    performance.clearMarks('editor.authoritative_highlight_paint')
-
-    const firstFrame = await activateAndCaptureFirstFrame()
-
-    expect(firstFrame.text).toContain("export const editorTabA = 'real browser fixture A'")
-    expect(firstFrame.rowCount).toBeGreaterThan(0)
-    expect(attachmentDiagnostic()?.detail).toMatchObject({
-      highlighter: 'ready',
-      prepared: true,
-      structural: 'pending',
-    })
-    workerRequestGate.restore()
-    workerRequestGate = null
-    await expect
-      .poll(() => performance.getEntriesByName('editor.authoritative_highlight_paint').length, {
-        timeout: 10_000,
-      })
-      .toBe(1)
-    expect(postActivationTransferRequestTypes()).toEqual([])
-    assertDistinctJoinedRuntimeIds(await resetBenchmarkSample(sampleId))
-  },
-)
-
-test(
-  'joins hover work on click and on a repeated activation without a second session or request',
-  { timeout: 30_000 },
-  async () => {
-    seedHtmlTheme('dark')
-    resetEditorColorThemeStore()
-    syncEditorThemeSelection('dark', 'dark-plus')
-    installBenchmarkTrace()
-    await mountHarness()
-    await expect.poll(() => runtime).not.toBeNull()
-    await expect.poll(activeThemeIdentity, { timeout: 10_000 }).toBe('dark-plus|dark-plus')
-    const harness = requiredRuntime()
-    expect(await harness.commands.openSearchEditor(ROOT_PATH)).toEqual({ status: 'applied' })
-    const sampleId = await beginBenchmarkSampleWhenReady()
-    performance.clearMarks('editor.worker.request')
-    workerRequestGate = installEditorWorkerRequestGate(['queryRange'])
-    holdWallClock()
-
-    await triggerForesightIntent()
-    await expect.poll(workerRequestGate.heldTypes, { timeout: 20_000 }).toEqual(['queryRange'])
-    diagnostics = []
-    await activateAndCaptureFirstFrame()
-    await activateAndCaptureFirstFrame()
-
-    expect(attachmentDiagnostic()?.detail).toMatchObject({ prepared: true })
-    workerRequestGate.restore()
-    workerRequestGate = null
-    await expect
-      .poll(() => performance.getEntriesByName('editor.authoritative_highlight_paint').length, {
-        timeout: 10_000,
-      })
-      .toBe(1)
-    await awaitEditorSyntaxWorkerIdleFences()
-    expect(workerRuntimeSessionIds('highlighter')).toHaveLength(1)
-    expect(workerRuntimeSessionIds('structural')).toHaveLength(1)
-    expect(workerRequestCount('tree-sitter', 'highlightOpen')).toBe(1)
-    expect(workerRequestCount('tree-sitter', 'parse')).toBe(1)
-    const result = await resetBenchmarkSample(sampleId)
-    expect(result.preparedJoins).toBe(1)
-    assertDistinctJoinedRuntimeIds(result)
-  },
-)
-
-test(
-  'rejects an invalidated exact lease and lets normal highlighting win',
-  { timeout: 30_000 },
-  async () => {
-    seedHtmlTheme('dark')
-    resetEditorColorThemeStore()
-    syncEditorThemeSelection('dark', 'dark-plus')
-    editorDiagnosticGlobal.__EDITOR_PERFORMANCE_DIAGNOSTICS__ = (diagnostic) => {
-      diagnostics.push(diagnostic)
-    }
-    editorDiagnosticGlobal.__editorPerfTrace = { mark: () => undefined }
-    const queryClient = await mountHarness()
-    await expect.poll(() => runtime).not.toBeNull()
-    await expect.poll(activeThemeIdentity, { timeout: 10_000 }).toBe('dark-plus|dark-plus')
-    await triggerForesightIntent()
-    await expect
-      .poll(preparationRequestTypes, { timeout: 20_000 })
-      .toEqual(expect.arrayContaining(['highlightOpen', 'parse', 'queryRange']))
-    await awaitEditorSyntaxWorkerIdleFences()
-    const queryKey = fileSnapshotQueryOptions(PATH).queryKey
-    const file = queryClient.getQueryData<FileResult>(queryKey)
-    if (!file) throw new RangeError('prepared browser file unavailable')
-    queryClient.setQueryData(queryKey, { ...file, version: `${file.version}:invalidated` })
-    await awaitEditorSyntaxWorkerIdleFences()
-    diagnostics = []
-    performance.clearMarks('editor.authoritative_highlight_paint')
-
-    const firstFrame = await activateAndCaptureFirstFrame()
-
-    expect(firstFrame.selectedContent).toEqual(testTabContent(PATH))
-    expect(firstFrame.text).toContain("export const editorTabA = 'real browser fixture A'")
-    await expect
-      .poll(() => performance.getEntriesByName('editor.authoritative_highlight_paint').length, {
-        timeout: 10_000,
-      })
-      .toBe(1)
-    expect(attachmentDiagnostic()?.detail).toMatchObject({ prepared: false })
   },
 )
 
@@ -920,31 +727,6 @@ function activeThemeIdentity(): string | null {
   return document.querySelector<HTMLElement>('[data-active-theme]')?.dataset.activeTheme ?? null
 }
 
-function preparationRequestTypes(): string[] {
-  return performance
-    .getEntriesByName('editor.worker.request', 'mark')
-    .map((entry) => (entry as PerformanceMark).detail?.type)
-    .filter((type): type is string => typeof type === 'string')
-}
-
-function postActivationTransferRequestTypes(): string[] {
-  const transferRequests = new Set([
-    'highlightOpen',
-    'highlightEdit',
-    'parse',
-    'queryRange',
-    'edit',
-  ])
-  return preparationRequestTypes().filter((type) => transferRequests.has(type))
-}
-
-function workerRequestCount(family: string, type: string): number {
-  return performance.getEntriesByName('editor.worker.request', 'mark').filter((entry) => {
-    const detail = (entry as PerformanceMark).detail
-    return detail?.family === family && detail?.type === type
-  }).length
-}
-
 function workerRuntimeSessionIds(role: 'highlighter' | 'structural'): string[] {
   const types =
     role === 'highlighter'
@@ -966,13 +748,6 @@ function workerRuntimeSessionIds(role: 'highlighter' | 'structural'): string[] {
 
 function attachmentDiagnostic(): EditorDiagnostic | undefined {
   return diagnostics.findLast((diagnostic) => diagnostic.name === 'editor.document.attach')
-}
-
-function postActivationStructuralDiagnostics(): string[] {
-  const structuralNames = new Set(['editor.line_starts.scan', 'editor.syntax.session_created'])
-  return diagnostics
-    .filter((diagnostic) => structuralNames.has(diagnostic.name))
-    .map((diagnostic) => diagnostic.name)
 }
 
 function registeredForesightTarget() {
@@ -1031,96 +806,15 @@ async function activateAndCaptureFirstFrame() {
   return firstFrame
 }
 
+function fileReadResourceCount(path: string): number {
+  return performance.getEntriesByType('resource').filter((entry) => {
+    const url = new URL(entry.name)
+    return url.pathname === '/fs/read' && url.searchParams.get('path') === path
+  }).length
+}
+
 function nextAnimationFrame(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => resolve()))
-}
-
-async function beginBenchmarkSampleWhenReady(): Promise<string> {
-  let sampleId: string | null = null
-  await expect
-    .poll(
-      () => {
-        if (sampleId) return true
-        try {
-          sampleId = requiredBenchmarkTrace().beginEditorOpenSample({
-            path: PATH,
-            rootPath: ROOT_PATH,
-          }).sampleId
-        } catch (error) {
-          if (!benchmarkControlMayStillBeStarting(error)) throw error
-          return false
-        }
-        return true
-      },
-      { timeout: 10_000 },
-    )
-    .toBe(true)
-  if (!sampleId) throw new RangeError('editor-open benchmark sample unavailable')
-  return sampleId
-}
-
-async function resetBenchmarkSample(sampleId: string): Promise<EditorOpenSampleResetResult> {
-  return requiredBenchmarkTrace().resetEditorOpenSample({
-    path: PATH,
-    rootPath: ROOT_PATH,
-    sampleId,
-  })
-}
-
-function assertDistinctJoinedRuntimeIds(result: EditorOpenSampleResetResult): void {
-  expect(result.joinedHighlighterRuntimeSessionIds).toHaveLength(1)
-  expect(result.joinedStructuralRuntimeSessionIds).toHaveLength(1)
-  const highlighter = result.joinedHighlighterRuntimeSessionIds[0]
-  const structural = result.joinedStructuralRuntimeSessionIds[0]
-  expect(highlighter).toBeDefined()
-  expect(structural).toBeDefined()
-  expect(highlighter).not.toBe(structural)
-  expect(result.highlighterRuntimeSessionIds).toContain(highlighter)
-  expect(result.structuralRuntimeSessionIds).toContain(structural)
-}
-
-function installEditorWorkerRequestGate(
-  heldRequestTypes: readonly string[],
-): EditorWorkerRequestGate {
-  const descriptor = Object.getOwnPropertyDescriptor(Worker.prototype, 'postMessage')
-  const originalPostMessage = descriptor?.value as Worker['postMessage'] | undefined
-  if (!descriptor || typeof originalPostMessage !== 'function') {
-    throw new RangeError('Worker postMessage descriptor unavailable')
-  }
-
-  const heldTypes = new Set(heldRequestTypes)
-  const heldRequests: HeldWorkerRequest[] = []
-  let restored = false
-  const replacement = function (this: Worker, ...args: Parameters<Worker['postMessage']>): void {
-    const type = workerRequestType(args[0])
-    if (!type || !heldTypes.has(type)) {
-      Reflect.apply(originalPostMessage, this, args)
-      return
-    }
-    heldRequests.push({ args, type, worker: this })
-  }
-  Object.defineProperty(Worker.prototype, 'postMessage', { ...descriptor, value: replacement })
-
-  return {
-    heldTypes: () => [...new Set(heldRequests.map((request) => request.type))].sort(),
-    restore: () => {
-      if (restored) return
-
-      restored = true
-      Object.defineProperty(Worker.prototype, 'postMessage', descriptor)
-      for (const request of heldRequests) {
-        Reflect.apply(originalPostMessage, request.worker, request.args)
-      }
-      heldRequests.length = 0
-    },
-  }
-}
-
-function workerRequestType(value: unknown): string | null {
-  if (!value || typeof value !== 'object' || !('payload' in value)) return null
-  const payload = value.payload
-  if (!payload || typeof payload !== 'object' || !('type' in payload)) return null
-  return typeof payload.type === 'string' ? payload.type : null
 }
 
 function requiredRuntime(): PreparedOpenRuntime {
@@ -1345,17 +1039,6 @@ function delayTokenInstall(): () => void {
   }
 }
 
-type EditorWorkerRequestGate = {
-  readonly heldTypes: () => readonly string[]
-  readonly restore: () => void
-}
-
-type HeldWorkerRequest = {
-  readonly args: Parameters<Worker['postMessage']>
-  readonly type: string
-  readonly worker: Worker
-}
-
 type EditorDiagnostic = {
   readonly detail?: Readonly<Record<string, unknown>>
   readonly name: string
@@ -1369,27 +1052,8 @@ type EditorDiagnosticSink =
     }
 
 type EditorPerformanceTrace = {
-  beginEditorOpenSample?(request: { readonly path: string; readonly rootPath: string }): {
-    readonly sampleId: string
-  }
   mark(name: string, detail?: Readonly<Record<string, unknown>>): void
-  resetEditorOpenSample?(request: {
-    readonly path: string
-    readonly rootPath: string
-    readonly sampleId: string
-  }): Promise<EditorOpenSampleResetResult>
   stop?(): void
-}
-
-type EditorBenchmarkTrace = EditorPerformanceTrace & {
-  beginEditorOpenSample(request: { readonly path: string; readonly rootPath: string }): {
-    readonly sampleId: string
-  }
-  resetEditorOpenSample(request: {
-    readonly path: string
-    readonly rootPath: string
-    readonly sampleId: string
-  }): Promise<EditorOpenSampleResetResult>
 }
 
 const editorDiagnosticGlobal = globalThis as typeof globalThis & {
@@ -1418,25 +1082,4 @@ function recordDiagnostic(
     return
   }
   sink?.record?.(diagnostic)
-}
-
-function requiredBenchmarkTrace(): EditorBenchmarkTrace {
-  const trace = editorDiagnosticGlobal.__editorPerfTrace
-  if (trace?.beginEditorOpenSample && trace.resetEditorOpenSample) {
-    return {
-      ...trace,
-      beginEditorOpenSample: trace.beginEditorOpenSample,
-      resetEditorOpenSample: trace.resetEditorOpenSample,
-    }
-  }
-
-  throw new RangeError('editor-open benchmark trace unavailable')
-}
-
-function benchmarkControlMayStillBeStarting(error: unknown): boolean {
-  if (!(error instanceof Error)) return false
-  return (
-    error.message.includes('benchmark control is unavailable') ||
-    error.message.includes('requires a connected owner')
-  )
 }

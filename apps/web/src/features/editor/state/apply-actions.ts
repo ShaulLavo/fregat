@@ -4,6 +4,7 @@ import { captureEditorScrollPositions } from '@/features/editor/state/scroll-per
 import {
   documentKey,
   fileDocument,
+  fileDocumentKey,
   fileResource,
   filesystemPath,
   workspaceRoot,
@@ -59,12 +60,12 @@ import {
   notePressPrefetch,
   type PressPrefetch,
 } from '@/lib/intent-prefetch/state/press-paint'
+import type { QueryClient } from '@tanstack/react-query'
 import type { WorkspaceRootFolder } from '@/lib/files/file-system-types'
+import { supportsTextFile } from '@/lib/files/file-snapshot'
+import { freshCachedFileSnapshot } from '@/lib/files/file-snapshot-query-cache'
 import type { LanguageServerDefinitionTarget } from '@singapore-editor/lsp-plugin/websocket'
-import type {
-  FileOpenIntentActivation,
-  FileOpenIntentServiceOwner,
-} from '@/lib/file-open-intent/state/service'
+import type { FileOpenIntentServiceOwner } from '@/lib/file-open-intent/state/service'
 import {
   updateWorkspaceDocument,
   type WorkspaceDocumentChange,
@@ -612,7 +613,7 @@ function editorTabForContent(panels: WorkbenchPanels, content: TabContent) {
 }
 
 export function createEditorActivation(
-  fileOpenIntent: FileOpenIntentActivation,
+  queryClient: QueryClient,
   documentStore: EditorDocumentStoreApi,
   rootOwner: Pick<FileOpenIntentServiceOwner, 'setRoot'>,
   historyReversing: () => boolean,
@@ -633,12 +634,18 @@ export function createEditorActivation(
       const filePath = content.document.resource.path
       if (historyReversing()) return null
 
-      const joined = fileOpenIntent.join(filePath)
-      if (!joined) return 'miss'
-      documentStore
-        .getState()
-        .ensureEditorViewForDocument(tabId, joined.documentKey, joined.prepared)
-      return joined.prepared ? 'hit' : 'live'
+      const documents = documentStore.getState()
+      const live = documents.getLiveEditorDocument(fileDocumentKey(filePath))
+      if (live) {
+        documents.ensureEditorViewForDocument(tabId, live.key)
+        return 'live'
+      }
+
+      const cached = freshCachedFileSnapshot(queryClient, filePath)
+      if (!cached || !supportsTextFile(cached)) return 'miss'
+
+      documents.ensureEditorView(tabId, cached)
+      return 'hit'
     },
     setRoot: (rootPath) => rootOwner.setRoot(rootPath),
   }

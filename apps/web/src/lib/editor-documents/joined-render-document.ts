@@ -15,7 +15,6 @@ export function joinedEditorRenderDocument({
   documentKey,
   editability,
   target,
-  preparedDocument,
   view,
 }: {
   analysis?: EditorRenderDocument['analysis']
@@ -23,7 +22,6 @@ export function joinedEditorRenderDocument({
   documentKey: DocumentKey | null
   editability: EditorRenderDocument['editability']
   target: DocumentRef | null
-  preparedDocument?: EditorRenderDocument['preparedDocument']
   view: EditorRenderDocument['view'] | null
 }): EditorRenderDocument | null {
   if (!buffer) return null
@@ -37,7 +35,6 @@ export function joinedEditorRenderDocument({
     editability,
     key: documentKey,
     target,
-    preparedDocument,
     view,
   }
 }

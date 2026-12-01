@@ -13,11 +13,7 @@ import {
   installDisabledFeatureStyles,
   editorPerformanceLayoutVariant,
   editorPerformanceTraceEnabled,
-  requireEditorOpenBenchmarkControl,
   type EditorPerformanceLayoutVariant,
-  type EditorOpenSampleResetRequest,
-  type EditorOpenSampleTarget,
-  type EditorOpenSampleResetResult,
 } from '@/features/editor/state/performance-trace'
 
 type EditorPerformanceDiagnosticSink = {
@@ -69,14 +65,11 @@ type EditorPerformanceTraceTargetSummary = {
 }
 
 type EditorPerformanceTraceHandle = {
-  beginEditorOpenSample(request: EditorOpenSampleTarget): { readonly sampleId: string }
   download(): EditorPerformanceTraceReport
   mark(name: string, detail?: Readonly<Record<string, unknown>>): void
   print(): EditorPerformanceTraceReport
-  primeEditorOpenQuery(request: EditorOpenSampleTarget): Promise<{ readonly ready: true }>
   report(): EditorPerformanceTraceReport
   reset(): void
-  resetEditorOpenSample(request: EditorOpenSampleResetRequest): Promise<EditorOpenSampleResetResult>
   stop(): void
 }
 
@@ -173,12 +166,6 @@ function createEditorPerformanceTrace(initial?: InitialDiagnostics): {
   document.addEventListener('visibilitychange', onVisibilityChange)
 
   const handle: EditorPerformanceTraceHandle = {
-    beginEditorOpenSample: (request) => {
-      performance.clearMarks('editor.file_open_intent.detected')
-      const sampleId = crypto.randomUUID()
-      requireEditorOpenBenchmarkControl().begin({ ...request, sampleId })
-      return { sampleId }
-    },
     download: () => {
       const report = createReport()
       downloadJson(report)
@@ -194,7 +181,6 @@ function createEditorPerformanceTrace(initial?: InitialDiagnostics): {
       console.info('[editor-perf] report', report)
       return report
     },
-    primeEditorOpenQuery: (request) => requireEditorOpenBenchmarkControl().prime(request),
     report: () => createReport(),
     reset: () => {
       observer?.takeRecords()
@@ -207,7 +193,6 @@ function createEditorPerformanceTrace(initial?: InitialDiagnostics): {
       startedAt = performance.now()
       lastFrameTime = startedAt
     },
-    resetEditorOpenSample: (request) => requireEditorOpenBenchmarkControl().reset(request),
     stop: () => {
       if (stopped) return
 

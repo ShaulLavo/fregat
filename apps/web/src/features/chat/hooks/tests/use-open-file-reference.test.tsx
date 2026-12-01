@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { toast } from 'sonner'
 import { vi } from 'vitest'
 
-import { filesystemPath } from '@/lib/documents/utils/identity'
+import { fileDocumentKey, filesystemPath } from '@/lib/documents/utils/identity'
 import { fileSnapshotQueryOptions } from '@/lib/files/file-snapshot-query-cache'
 import { expect, test } from '../../../../../test/fixtures'
 import { recordMarkdownInputReceipt } from '../../../../../test/markdown-input-receipt'
@@ -119,18 +119,18 @@ test.for(['markdown', 'stack'] as const)(
       await started.promise
       view.rerenderContent(null)
       gate.resolve()
-      const options = fileSnapshotQueryOptions(filesystemPath('repo/src/foo.ts'))
+      const filePath = filesystemPath('repo/src/foo.ts')
+      const options = fileSnapshotQueryOptions(filePath)
       const snapshot = await editor.queryClient.query(options)
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 0))
       })
-      expect(
-        editor.fileOpenIntentOwner.service.join(filesystemPath('repo/src/foo.ts'))?.prepared ??
-          null,
-      ).toBeNull()
+      expect(editor.documentStore.getState().hasLiveEditorDocument(fileDocumentKey(filePath))).toBe(
+        false,
+      )
       expect(editor.queryClient.getQueryData(options.queryKey)).toBe(snapshot)
-      expect(reads).toBe(1)
-      expect(aborts).toBe(0)
+      expect(aborts).toBe(1)
+      expect(reads).toBe(2)
     } finally {
       gate.resolve()
       view.unmount()
@@ -165,19 +165,13 @@ test('two rendered links keep independent interests when one departs and the oth
     gate.resolve()
     const filePath = filesystemPath('repo/src/foo.ts')
     const snapshot = await editor.queryClient.query(fileSnapshotQueryOptions(filePath))
-    const result: { joined: ReturnType<typeof editor.fileOpenIntentOwner.service.join> } = {
-      joined: null,
-    }
-    await waitFor(() => {
-      result.joined?.prepared?.release()
-      result.joined = editor.fileOpenIntentOwner.service.join(filePath)
-      expect(result.joined?.prepared).not.toBeNull()
-    })
     expect(reads).toBe(1)
+    expect(editor.documentStore.getState().hasLiveEditorDocument(fileDocumentKey(filePath))).toBe(
+      false,
+    )
     expect(editor.queryClient.getQueryData(fileSnapshotQueryOptions(filePath).queryKey)).toBe(
       snapshot,
     )
-    result.joined?.prepared?.release()
   } finally {
     gate.resolve()
     view.unmount()
