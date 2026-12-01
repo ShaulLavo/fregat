@@ -258,7 +258,13 @@ export class Ecma48SequenceTracker {
     }
     this.seqParts.push(bytes)
     this.seqBytes = bytes.byteLength
-    const lastEsc = bytes.lastIndexOf(ESC)
+    // In `osc-escape` / `string-escape`, the trailing ESC may be the first byte of an ST (`ESC \`),
+    // not a confirmed interruption; search strictly before it to match live tracker `lastEscOffset`.
+    const searchFrom =
+      saved.state === 'osc-escape' || saved.state === 'string-escape'
+        ? bytes.byteLength - 2
+        : bytes.byteLength - 1
+    const lastEsc = searchFrom > 0 ? bytes.lastIndexOf(ESC, searchFrom) : -1
     this.lastEscOffset = lastEsc > 0 ? lastEsc : -1
   }
 

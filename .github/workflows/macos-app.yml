@@ -83,8 +83,9 @@ jobs:
               upgrade.db.$client.query("INSERT INTO projection_projects (project_id, title, repository_key, repository_kind, repository_identity_json, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)").run("p", "P", "r", "directory", "{}", "now", "now");
               upgrade.db.$client.query("INSERT INTO projection_worktrees (worktree_id, project_id, registration_generation, canonical_path, path, kind, ownership, created_at, updated_at) VALUES (?1, ?2, 0, ?3, ?4, ?5, ?6, ?7, ?8)").run("w", "p", "/r", "/r", "current", "protected", "now", "now");
               upgrade.db.$client.query("INSERT INTO projection_sessions (session_id, worktree_id, origin, attention_state, title, runtime_mode, interaction_mode, model_selection_json, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)").run("s", "w", "platform", "settled", "S", "full-access", "default", "{}", "now", "now");
-              upgrade.db.$client.exec("DROP TABLE projection_session_messages_fts; DROP TABLE projection_session_messages;");
+              upgrade.db.$client.exec("DROP TABLE projection_session_messages_fts; DROP TABLE projection_session_messages; DROP TABLE terminal_session_offsets;");
               upgrade.db.$client.exec("CREATE TABLE projection_session_messages (message_id TEXT PRIMARY KEY NOT NULL, session_id TEXT NOT NULL, turn_id TEXT, role TEXT NOT NULL, text TEXT NOT NULL, attachments_json TEXT NOT NULL, streaming INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, model_selection_json TEXT, last_change_sequence INTEGER NOT NULL DEFAULT 0, FOREIGN KEY (session_id) REFERENCES projection_sessions (session_id))");
+              upgrade.db.$client.exec("CREATE TABLE terminal_session_offsets (owner TEXT PRIMARY KEY NOT NULL, offset INTEGER NOT NULL, epoch TEXT, retained_bytes INTEGER NOT NULL DEFAULT 0, retained_line_breaks INTEGER NOT NULL DEFAULT 0, cleared_through INTEGER, final_offset INTEGER)");
               upgrade.db.$client.query("INSERT INTO projection_session_messages (message_id, session_id, role, text, attachments_json, streaming, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?7)").run("m1", "s", "assistant", "MacOS Upgrade Trigram", "[]", "now", "now");
               upgrade.db.$client.exec("PRAGMA user_version = 4");
               initializePlatformDatabase(upgrade.db);
@@ -96,7 +97,7 @@ jobs:
               upgrade.close();
               rmSync(dir, { force: true, recursive: true });
             }
-          ' | grep -Fx "macos-fts5-ok 5"
+          ' | grep -Fx "macos-fts5-ok 6"
           tar -C "$(dirname "$app")" -czf "$RUNNER_TEMP/Fregat.app.tar.gz" Fregat.app
       - uses: actions/upload-artifact@v4
         with:

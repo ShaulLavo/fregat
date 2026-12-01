@@ -292,6 +292,21 @@ describe('Ecma48SequenceTracker', () => {
     expect(split).not.toBeNull()
     expect(decoder.decode(split!.suffix)).toBe('[31m')
     expect(decoder.decode(split!.postBoundary)).toBe('HELLO')
+
+    // Restoring a checkpoint in osc-escape at 64 KiB must match live tracker behavior when ST (`\`) lands.
+    const capOscEsc = encoder.encode(`\x1b]0;${'a'.repeat(MAX_SEQUENCE_BUFFER_BYTES - 5)}\x1b`)
+    const liveTracker = new Ecma48SequenceTracker()
+    liveTracker.write(capOscEsc)
+    const restoredTracker = new Ecma48SequenceTracker()
+    restoredTracker.restore(liveTracker.serialize())
+    const liveRecs: string[] = []
+    const restoredRecs: string[] = []
+    liveTracker.write(encoder.encode('\\HELLO'), (rec) => liveRecs.push(decoder.decode(rec.bytes)))
+    restoredTracker.write(encoder.encode('\\HELLO'), (rec) =>
+      restoredRecs.push(decoder.decode(rec.bytes)),
+    )
+    expect(restoredRecs).toEqual(liveRecs)
+    expect(restoredRecs).toEqual(['HELLO'])
   })
 
   it('recovers at an interrupting ESC identically across lengths around 64 KiB and read boundaries', () => {
