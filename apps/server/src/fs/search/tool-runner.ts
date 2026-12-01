@@ -3,8 +3,11 @@ import { spawn } from 'node:child_process'
 import { QueryClient } from '@tanstack/query-core'
 
 import { FsError } from '../errors'
-import { collectDecodedStreamTail, readLines, readNullDelimited } from './line-decoder'
+import { collectDecodedStreamBounds, readLines, readNullDelimited } from './line-decoder'
 import { limitText, recordRequestContext, recordRequestWarning } from '../../observability'
+
+const REGEX_COMPILE_FAILURE_PATTERN =
+  /regex parse error|compiled regex exceeds size limit|error parsing regex/i
 
 type SearchToolRequirements = {
   content: boolean
@@ -14,6 +17,7 @@ type SearchToolRequirements = {
 export type SearchToolWarning = {
   code: number
   command: string
+  regexCompileFailure: boolean
   stderrTail: string
 }
 
@@ -65,7 +69,7 @@ export async function* runToolLines(
   })
   const exit = waitForExit(child)
   const cleanup = attachAbort(signal, child)
-  const stderr = collectDecodedStreamTail(child.stderr)
+  const stderr = collectDecodedStreamBounds(child.stderr)
   let completed = false
   let lineCount = 0
 
@@ -86,12 +90,13 @@ export async function* runToolLines(
   recordSearchToolRun(command, code, lineCount, elapsedMs(startedAt), signal?.aborted ?? false)
   if (successCodes.includes(code)) return
   if (signal?.aborted) return
+  const capturedStderr = stderr()
   if (toleratedFailureCodes.includes(code)) {
-    reportToolWarning(command, code, stderr(), options.onWarning)
+    reportToolWarning(command, code, capturedStderr, options.onWarning)
     return
   }
 
-  throw new FsError('OPERATION_FAILED', toolErrorMessage(command, code, stderr()))
+  throw new FsError('OPERATION_FAILED', toolErrorMessage(command, code, capturedStderr.tail))
 }
 
 function checkCommand(command: string, environment: { cwd: string; env: NodeJS.ProcessEnv }) {
@@ -105,10 +110,13 @@ function checkCommand(command: string, environment: { cwd: string; env: NodeJS.P
 function reportToolWarning(
   command: string,
   code: number,
-  stderr: string,
+  stderr: { readonly head: string; readonly tail: string },
   onWarning?: (warning: SearchToolWarning) => void,
 ) {
-  const stderrTail = stderr ? limitText(stderr, 500) : ''
+  const regexCompileFailure =
+    REGEX_COMPILE_FAILURE_PATTERN.test(stderr.head) ||
+    REGEX_COMPILE_FAILURE_PATTERN.test(stderr.tail)
+  const stderrTail = stderr.tail ? limitText(stderr.tail, 500) : ''
 
   recordRequestWarning('search tool exited with tolerated failure', {
     area: 'search',
@@ -122,7 +130,7 @@ function reportToolWarning(
   // results are incomplete. A tolerated exit means `rg` printed real matches and
   // also failed to read part of the tree, so a silent `done` would report a
   // partial result set as a complete one.
-  onWarning?.({ code, command, stderrTail })
+  onWarning?.({ code, command, regexCompileFailure, stderrTail })
 }
 
 function toolErrorMessage(command: string, code: number, stderr: string) {

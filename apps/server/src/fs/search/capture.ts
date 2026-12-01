@@ -94,15 +94,10 @@ export async function captureFileMatches({
 
   const captured = await readCaptureTextFile(paths, relativePath, context.options.maxContentBytes)
   if (!captured) return []
-  if (!(await waitForUnreservedBudget(maxMatches, budget, signal))) return []
 
-  const remaining = availableMatchBudget(maxMatches, budget)
-  if (remaining <= 0) return []
-
-  const spans = collectCapturedSpans(captured.content, context, remaining)
+  const spans = await reserveCapturedSpans(captured.content, context, maxMatches, budget, signal)
   if (spans.length === 0) return []
 
-  reserveCaptureBudget(budget, spans.length)
   try {
     const entryKind = await captureEntryKind(paths, context, relativePath, entry)
     if (!entryKind) {
@@ -122,6 +117,27 @@ export async function captureFileMatches({
     refundCaptureBudget(budget, spans.length)
     throw error
   }
+}
+
+async function reserveCapturedSpans(
+  content: string,
+  context: FindContext,
+  maxMatches: number,
+  budget: CaptureBudget | undefined,
+  signal: AbortSignal | undefined,
+): Promise<readonly CapturedSpan[]> {
+  while (!signal?.aborted) {
+    if (!(await waitForUnreservedBudget(maxMatches, budget, signal))) return []
+    if (!hasUnreservedCapacity(maxMatches, budget)) continue
+
+    const remaining = availableMatchBudget(maxMatches, budget)
+    const spans = collectCapturedSpans(content, context, remaining)
+    if (spans.length === 0) return []
+
+    reserveCaptureBudget(budget, spans.length)
+    return spans
+  }
+  return []
 }
 
 function availableMatchBudget(maxMatches: number, budget?: CaptureBudget) {

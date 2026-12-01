@@ -65,29 +65,40 @@ export async function* streamLines(
   if (state.byteLength > 0) yield consumeLine(state, Buffer.alloc(0), false)
 }
 
-export function collectDecodedStreamTail(
+export function collectDecodedStreamBounds(
   stream: NodeJS.ReadableStream | null | undefined,
-  maxLength = 4_000,
+  maxTailLength = 4_000,
+  maxHeadLength = 1_024,
 ) {
   const decoder = new StringDecoder('utf8')
+  let head = ''
   let tail = ''
   let ended = false
+
+  const append = (text: string) => {
+    if (!text) return
+    if (head.length < maxHeadLength) head = `${head}${text}`.slice(0, maxHeadLength)
+    tail = appendTail(tail, text, maxTailLength)
+  }
 
   const finish = () => {
     if (ended) return
     ended = true
-    tail = appendTail(tail, decoder.end(), maxLength)
+    append(decoder.end())
   }
 
   stream?.on('data', (chunk) => {
-    tail = appendTail(tail, decodeChunk(decoder, chunk), maxLength)
+    append(decodeChunk(decoder, chunk))
   })
   stream?.once('end', finish)
   stream?.once('close', finish)
 
   return () => {
     finish()
-    return tail.trim()
+    return {
+      head: head.trim(),
+      tail: tail.trim(),
+    }
   }
 }
 

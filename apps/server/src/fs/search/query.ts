@@ -887,7 +887,7 @@ async function* searchCapturedContentWithRg(
   const args = contentCaptureRgArgs(input)
 
   let emittedCandidate = false
-  let prefilterWarning: SearchToolWarning | null = null
+  let prefilterWarning = null as SearchToolWarning | null
   yield* captureCandidateFiles({
     candidates: (producerSignal) =>
       rgCandidatePaths(paths, context, args, producerSignal, contentIndexFilter, {
@@ -906,7 +906,7 @@ async function* searchCapturedContentWithRg(
   })
 
   if (!usePrefilter || !prefilterWarning) return
-  if (!emittedCandidate && isRgRegexCompileFailure(prefilterWarning)) {
+  if (!emittedCandidate && prefilterWarning.regexCompileFailure) {
     const filesArgs = contentCaptureFilesRgArgs(input)
     yield* captureCandidateFiles({
       candidates: (producerSignal) =>
@@ -954,12 +954,6 @@ async function* rgCandidatePaths(
     hooks?.onCandidate?.()
     yield relativePath
   }
-}
-
-function isRgRegexCompileFailure(warning: SearchToolWarning): boolean {
-  return /regex parse error|compiled regex exceeds size limit|error parsing regex/i.test(
-    warning.stderrTail,
-  )
 }
 
 function fdArgs(context: FindContext, searchPaths: readonly string[] = []) {

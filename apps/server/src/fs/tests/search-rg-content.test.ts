@@ -519,6 +519,94 @@ describe.skipIf(!rgExecutable)('ripgrep content events (requires rg)', () => {
       ])
     }
   })
+
+  it('keeps woken sibling workers waiting when another woken worker re-reserves and refunds', async () => {
+    const root = await fixtureRoot()
+    const firstPath = path.join(root, 'vanishing-1.txt')
+    const secondPath = path.join(root, 'vanishing-2.txt')
+    const intactPath = path.join(root, 'intact.txt')
+    const intactBytes = Buffer.from('needle\n', 'utf8')
+    await Promise.all([
+      writeFile(firstPath, 'needle needle first\n'),
+      writeFile(secondPath, 'needle needle second\n'),
+      writeFile(intactPath, intactBytes),
+    ])
+
+    const paths = createWorkspacePaths(root)
+    const context = await createFindContext(paths, {
+      capture: true,
+      includeContent: true,
+      includeNames: false,
+      limit: 1,
+      matchMode: 'literal',
+      maxContentBytes: 1_000_000,
+      path: '',
+      query: 'needle',
+    })
+    let deletedFirst = false
+    let deletedSecond = false
+    const originalLineMatches = context.matcher.lineMatches
+    context.matcher = {
+      ...context.matcher,
+      lineMatches(line, maxMatches) {
+        const matches = originalLineMatches(line, maxMatches)
+        if (!deletedFirst && line === 'needle needle first') {
+          deletedFirst = true
+          rmSync(firstPath)
+        } else if (!deletedSecond && line === 'needle needle second') {
+          deletedSecond = true
+          rmSync(secondPath)
+        }
+        return matches
+      },
+    }
+
+    const yielded = await Array.fromAsync(
+      captureCandidateFiles({
+        candidates: async function* () {
+          yield 'vanishing-1.txt'
+          yield 'vanishing-2.txt'
+          yield 'intact.txt'
+        },
+        context,
+        paths,
+      }),
+    )
+
+    expect(deletedFirst).toBe(true)
+    expect(deletedSecond).toBe(true)
+    expect(yielded).toEqual([
+      expect.objectContaining({
+        column: 1,
+        endColumn: 7,
+        line: 1,
+        path: 'intact.txt',
+        provenance: { kind: 'disk', version: textFileVersion(intactBytes) },
+      }),
+    ])
+  })
+
+  it.skipIf(!rgExecutable)(
+    'falls back to rg --files when a long ripgrep regex parse error header falls before the stderr tail',
+    async () => {
+      const root = await fixtureRoot()
+      const fileBytes = Buffer.from('foo\n')
+      await writeFile(path.join(root, 'foo.txt'), fileBytes)
+      const deeplyNested = `foo|${'('.repeat(260)}x${')'.repeat(260)}`
+
+      const events = await captureSearch(root, { matchMode: 'regex', query: deeplyNested })
+      expect(events.filter((event) => event.type === 'warning')).toEqual([])
+      expect(contentMatches(events)).toEqual([
+        expect.objectContaining({
+          column: 1,
+          endColumn: 4,
+          line: 1,
+          path: 'foo.txt',
+          provenance: { kind: 'disk', version: textFileVersion(fileBytes) },
+        }),
+      ])
+    },
+  )
 })
 
 async function fixtureRoot() {
