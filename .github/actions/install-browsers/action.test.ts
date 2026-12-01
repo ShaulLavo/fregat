@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
@@ -44,6 +44,10 @@ function runMirrorSetup({
   mkdirSync(path.join(apt, 'apt.conf.d'), { recursive: true })
   mkdirSync(archives)
   writeFileSync(osRelease, 'VERSION_CODENAME=resolute\n')
+  writeFileSync(
+    path.join(apt, 'apt.conf.d/zz-retries'),
+    'Acquire::Retries "10";\nAcquire::http::Timeout "15";\nAcquire::https::Timeout "15";\n',
+  )
   writeFileSync(
     path.join(apt, 'apt-mirrors.txt'),
     'http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\n' +
@@ -97,13 +101,32 @@ function runMirrorSetup({
       },
       timeout: 5_000,
     })
+    const confDir = path.join(apt, 'apt.conf.d')
+    const parts = readdirSync(confDir).sort()
+    const effectiveConfig =
+      Bun.which('apt-config') !== null
+        ? Bun.spawnSync(
+            [
+              'apt-config',
+              '-o',
+              `Dir::Etc::parts=${confDir}`,
+              '-o',
+              'Dir::Etc::main=/dev/null',
+              'dump',
+            ],
+            { timeout: 5_000 },
+          ).stdout.toString()
+        : null
     return {
-      aptConf: readFileSync(path.join(apt, 'apt.conf.d/99-playwright-cache'), 'utf8'),
+      aptConf: readFileSync(path.join(confDir, '99-playwright-cache'), 'utf8'),
       cachedPresent: cached ? readFileSync(path.join(archives, 'dependency.deb'), 'utf8') : null,
+      effectiveConfig,
       exitCode: result.exitCode,
       mirrors: readFileSync(path.join(apt, 'apt-mirrors.txt'), 'utf8'),
       output: readFileSync(output, 'utf8'),
+      parts,
       stderr: result.stderr.toString(),
+      timeoutsConf: readFileSync(path.join(confDir, 'zzz-playwright-timeouts'), 'utf8'),
     }
   } finally {
     rmSync(root, { recursive: true, force: true })
@@ -125,9 +148,18 @@ for (const cached of [false, true]) {
           'http://azure.archive.ubuntu.com/ubuntu/\n',
       )
       expect(result.output).toMatch(/^key=browser-apt-v3-ubuntu24-fixture-X64-1\.63\.0-/)
-      expect(result.aptConf).toContain('Acquire::http::Timeout "5";')
-      expect(result.aptConf).toContain('Acquire::https::Timeout "5";')
-      expect(result.aptConf).toContain('Acquire::Retries "1";')
+      expect(result.aptConf).toContain('Dir::Cache::archives ')
+      expect(result.parts.indexOf('zzz-playwright-timeouts')).toBeGreaterThan(
+        result.parts.indexOf('zz-retries'),
+      )
+      expect(result.timeoutsConf).toContain('Acquire::http::Timeout "5";')
+      expect(result.timeoutsConf).toContain('Acquire::https::Timeout "5";')
+      expect(result.timeoutsConf).toContain('Acquire::Retries "1";')
+      if (result.effectiveConfig !== null) {
+        expect(result.effectiveConfig).toContain('Acquire::http::Timeout "5";')
+        expect(result.effectiveConfig).toContain('Acquire::https::Timeout "5";')
+        expect(result.effectiveConfig).toContain('Acquire::Retries "1";')
+      }
       if (cached) expect(result.cachedPresent).toBe('cached dependency')
     },
   )

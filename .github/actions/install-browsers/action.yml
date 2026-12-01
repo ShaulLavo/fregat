@@ -112,6 +112,9 @@ runs:
         Dir::Cache::archives "$archives";
         APT::Keep-Downloaded-Packages "true";
         Binary::apt-get::APT::Keep-Downloaded-Packages "true";
+        EOF
+        # Sort after GitHub's runner zz-retries fragment so bounded timeouts take effect.
+        sudo tee /etc/apt/apt.conf.d/zzz-playwright-timeouts > /dev/null <<EOF
         Acquire::http::Timeout "5";
         Acquire::https::Timeout "5";
         Acquire::Retries "1";
