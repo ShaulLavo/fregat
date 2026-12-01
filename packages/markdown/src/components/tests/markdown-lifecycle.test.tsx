@@ -1,6 +1,15 @@
 import { act, cleanup, render } from '@testing-library/react'
 import type { Root } from 'mdast'
-import { Component, Profiler, StrictMode, type ReactNode } from 'react'
+import {
+  Component,
+  Profiler,
+  StrictMode,
+  Suspense,
+  startTransition,
+  use,
+  useState,
+  type ReactNode,
+} from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { visit } from 'unist-util-visit'
 import { afterEach, expect, test } from 'vitest'
@@ -408,4 +417,97 @@ test('a throwing subsequent update disposes the retained handle when the error b
   } finally {
     console.error = originalError
   }
+})
+
+test('superseded Suspense transition does not advance stateful remark plugins', async () => {
+  const tracker = createTracker()
+  let runs = 0
+  const countingPlugins = [
+    () => (tree: Root) => {
+      runs += 1
+      const currentRun = runs
+      visit(tree, 'text', (node) => {
+        node.value = `${currentRun}:${node.value}`
+      })
+    },
+  ]
+  const neverResolves = new Promise<void>(() => {})
+  let updateState: ((next: { readonly text: string; readonly gate: boolean }) => void) | null = null
+
+  function Gate({ active }: { readonly active: boolean }) {
+    if (active) use(neverResolves)
+    return null
+  }
+
+  function Harness() {
+    const [state, setState] = useState({ text: 'initial', gate: false })
+    updateState = setState
+    return (
+      <Suspense fallback={<div>loading</div>}>
+        <MarkdownSessionContext value={tracker.acquire}>
+          <Markdown text={state.text} remarkPlugins={countingPlugins} />
+          <Gate active={state.gate} />
+        </MarkdownSessionContext>
+      </Suspense>
+    )
+  }
+
+  const view = render(<Harness />)
+  expect(view.container.textContent).toBe('1:initial')
+  expect(runs).toBe(1)
+
+  await act(async () => {
+    startTransition(() => {
+      updateState?.({ text: 'abandoned', gate: true })
+    })
+  })
+  expect(view.container.textContent).toBe('1:initial')
+  expect(runs).toBe(1)
+
+  await act(async () => {
+    updateState?.({ text: 'final', gate: false })
+  })
+  expect(view.container.textContent).toBe('2:final')
+  expect(runs).toBe(2)
+
+  view.unmount()
+  expect(tracker.handles[0]?.disposed).toBe(1)
+})
+
+test('streaming updates with pureRemarkPlugins commit in a single render pass', () => {
+  const tracker = createTracker()
+  const upperPlugins = [
+    () => (tree: Root) => {
+      visit(tree, 'text', (node) => {
+        node.value = node.value.toUpperCase()
+      })
+    },
+  ]
+  let commits = 0
+  const onRender = () => {
+    commits += 1
+  }
+
+  const view = render(
+    <MarkdownSessionContext value={tracker.acquire}>
+      <Profiler id='pure-stream' onRender={onRender}>
+        <Markdown text='hello' remarkPlugins={upperPlugins} pureRemarkPlugins streaming />
+      </Profiler>
+    </MarkdownSessionContext>,
+  )
+  expect(view.container.textContent).toBe('HELLO')
+
+  commits = 0
+  view.rerender(
+    <MarkdownSessionContext value={tracker.acquire}>
+      <Profiler id='pure-stream' onRender={onRender}>
+        <Markdown text='hello **world' remarkPlugins={upperPlugins} pureRemarkPlugins streaming />
+      </Profiler>
+    </MarkdownSessionContext>,
+  )
+  expect(commits).toBe(1)
+  expect(view.container.querySelector('strong')?.textContent).toBe('WORLD')
+
+  view.unmount()
+  expect(tracker.handles[0]?.disposed).toBe(1)
 })

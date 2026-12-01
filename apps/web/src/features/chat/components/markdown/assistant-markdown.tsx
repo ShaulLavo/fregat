@@ -90,6 +90,7 @@ export function AssistantMarkdown({
       className={cn('max-w-full min-w-0 break-words whitespace-pre-wrap', className)}
       codeBlock={AssistantMarkdownCodeBlock}
       components={markdownComponents}
+      pureRemarkPlugins
       remarkPlugins={remarkPlugins}
       streaming={live}
       text={markdown}

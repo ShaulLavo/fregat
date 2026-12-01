@@ -19,6 +19,8 @@ export type MarkdownProps = {
   readonly className?: string
   readonly codeBlock?: ComponentType<MarkdownCodeBlockProps>
   readonly components?: MarkdownComponents
+  /** Marks `remarkPlugins` as pure stateless transforms safe for inline render updates. */
+  readonly pureRemarkPlugins?: boolean
   /** Transforms appended after GFM, math and CJK. Keep the identity stable: a new list is a new parser. */
   readonly remarkPlugins?: PluggableList
   /** Heals unfinished syntax and marks the tail as still being written. */
@@ -38,12 +40,13 @@ export function Markdown({
   className,
   codeBlock,
   components = NO_COMPONENTS,
+  pureRemarkPlugins = false,
   remarkPlugins,
   streaming = false,
   text,
   sourceLineOffset = 0,
 }: MarkdownProps) {
-  const blocks = useMarkdownBlocks(text, { heal: streaming, remarkPlugins })
+  const blocks = useMarkdownBlocks(text, { heal: streaming, pureRemarkPlugins, remarkPlugins })
   const extensions = useMarkdownExtensions(blocks)
   // Identity is the block render cache key: rebuilt only when a stage loads or
   // the consumer's overrides change.

@@ -24,10 +24,11 @@ type MarkdownBlockOwner = {
     version: number,
     factory: MarkdownSessionAcquirer,
     remarkPlugins: PluggableList | undefined,
+    inlineActive: boolean,
     text: string,
     heal: boolean,
   ) => readonly MarkdownBlock[]
-  readonly sync: (text: string, heal: boolean) => void
+  readonly sync: (text: string, heal: boolean, inlineActive: boolean) => void
   readonly acquire: (
     factory: MarkdownSessionAcquirer,
     remarkPlugins: PluggableList | undefined,
@@ -41,6 +42,7 @@ function createMarkdownBlockOwner(): MarkdownBlockOwner {
   let session: MarkdownSession | null = null
   let activeFactory: MarkdownSessionAcquirer | null = null
   let activeRemarkPlugins: PluggableList | undefined
+  let committedBlocks: readonly MarkdownBlock[] = EMPTY_BLOCKS
   let cachedBlocks: readonly MarkdownBlock[] = EMPTY_BLOCKS
   let cachedText = ''
   let cachedHeal = false
@@ -90,7 +92,8 @@ function createMarkdownBlockOwner(): MarkdownBlockOwner {
     session = acquired
     activeFactory = factory
     activeRemarkPlugins = remarkPlugins
-    const unchanged = !snapshot.hasError && next === cachedBlocks
+    const unchanged = !snapshot.hasError && next === committedBlocks
+    committedBlocks = next
     cachedBlocks = next
     cachedText = latestText
     cachedHeal = latestHeal
@@ -106,9 +109,13 @@ function createMarkdownBlockOwner(): MarkdownBlockOwner {
       }
     },
     getSnapshot: () => snapshot,
-    read: (_version, factory, remarkPlugins, text, heal) => {
+    read: (_version, factory, remarkPlugins, inlineActive, text, heal) => {
       if (!session || factory !== activeFactory || remarkPlugins !== activeRemarkPlugins) {
-        return cachedBlocks
+        return committedBlocks
+      }
+      // Keep potentially stateful caller plugins tied to committed effects so discarded renders cannot advance them.
+      if (!inlineActive) {
+        return committedBlocks
       }
       if (hasCache && cachedText === text && cachedHeal === heal) {
         return cachedBlocks
@@ -120,14 +127,20 @@ function createMarkdownBlockOwner(): MarkdownBlockOwner {
       hasCache = true
       return next
     },
-    sync: (text, heal) => {
+    sync: (text, heal, inlineActive) => {
       latestText = text
       latestHeal = heal
       hasInput = true
       if (!session) return
-      if (hasCache && cachedText === text && cachedHeal === heal) return
+      if (hasCache && cachedText === text && cachedHeal === heal) {
+        const needsPublish = !inlineActive && committedBlocks !== cachedBlocks
+        committedBlocks = cachedBlocks
+        if (needsPublish) bump()
+        return
+      }
       const next = session.update(text, { heal })
-      const unchanged = !snapshot.hasError && next === cachedBlocks
+      const unchanged = !snapshot.hasError && next === committedBlocks
+      committedBlocks = next
       cachedBlocks = next
       cachedText = text
       cachedHeal = heal
@@ -142,7 +155,8 @@ function createMarkdownBlockOwner(): MarkdownBlockOwner {
         install(token, acquired, factory, remarkPlugins)
         return
       }
-      const hadVisibleState = snapshot.hasError || cachedBlocks !== EMPTY_BLOCKS
+      const hadVisibleState = snapshot.hasError || committedBlocks !== EMPTY_BLOCKS
+      committedBlocks = EMPTY_BLOCKS
       cachedBlocks = EMPTY_BLOCKS
       hasCache = false
       if (hadVisibleState) bump()
@@ -165,6 +179,8 @@ function createMarkdownBlockOwner(): MarkdownBlockOwner {
       session = null
       activeFactory = null
       activeRemarkPlugins = undefined
+      committedBlocks = EMPTY_BLOCKS
+      cachedBlocks = EMPTY_BLOCKS
       hasCache = false
       current?.dispose()
     },
@@ -180,20 +196,31 @@ function isPromise(
 /**
  * Acquires one retained Markdown session only in a committed layout effect and
  * disposes it on cleanup, Strict Mode remount, or factory/plugin replacement.
- * Once a session is committed for the active factory and plugins, subsequent
- * text updates compute blocks inline so streaming ticks commit in a single pass.
+ * Caller-supplied remark plugins default to commit-only updates so discarded
+ * renders cannot advance stateful plugin closures; stateless pipelines compute
+ * inline once committed so streaming ticks commit in a single pass.
  */
 export function useMarkdownBlocks(
   text: string,
-  { heal, remarkPlugins }: { readonly heal: boolean; readonly remarkPlugins?: PluggableList },
+  {
+    heal,
+    pureRemarkPlugins = false,
+    remarkPlugins,
+  }: {
+    readonly heal: boolean
+    readonly pureRemarkPlugins?: boolean
+    readonly remarkPlugins?: PluggableList
+  },
 ): readonly MarkdownBlock[] {
   const factory = use(MarkdownSessionContext) ?? createMarkdownSession
   const [owner] = useState(createMarkdownBlockOwner)
   const snapshot = useSyncExternalStore(owner.subscribe, owner.getSnapshot, owner.getSnapshot)
 
+  const inlineActive = pureRemarkPlugins || !remarkPlugins || remarkPlugins.length === 0
+
   useLayoutEffect(() => {
-    owner.sync(text, heal)
-  }, [owner, text, heal])
+    owner.sync(text, heal, inlineActive)
+  }, [owner, text, heal, inlineActive])
 
   useLayoutEffect(() => {
     owner.acquire(factory, remarkPlugins)
@@ -202,5 +229,5 @@ export function useMarkdownBlocks(
 
   if (snapshot.hasError) throw snapshot.error
   // Pass snapshot.version so React Compiler invalidates its memo cache when effect-owned acquisition commits.
-  return owner.read(snapshot.version, factory, remarkPlugins, text, heal)
+  return owner.read(snapshot.version, factory, remarkPlugins, inlineActive, text, heal)
 }
