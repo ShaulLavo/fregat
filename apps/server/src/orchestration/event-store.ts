@@ -197,13 +197,6 @@ export class OrchestrationEventStore {
       : null
   }
 
-  /**
-   * Reachable from a client through the `replayEvents` RPC and the `/replay`
-   * route, so it is always paged: an unbounded read is a request-shaped way to
-   * make the server decode the entire event log — every other session's tool
-   * payloads included — into one array. Callers that want the rest page by
-   * passing the last returned sequence back as `afterSequence`.
-   */
   /** Whether the session has any event after `afterSequence`; no replay logging. */
   hasSessionEventAfter(sessionId: string, afterSequence: number) {
     const row = this.database

@@ -43,13 +43,19 @@ export function ChangedFiles({
   )
   useEffect(() => {
     let active = true
-    void chat
-      .loadSessionCheckpoints(conversation.id)
-      .then((result) => {
+    void (async () => {
+      let collected: OrchestrationCheckpointSummary[] = []
+      let beforeTurnCount: number | null = null
+      while (active) {
+        const result = await chat.loadSessionCheckpoints(conversation.id, beforeTurnCount)
         if (!active) return
-        setCheckpoints(result.checkpoints)
-      })
-      .catch(() => {})
+        collected = result.checkpoints.concat(collected)
+        setCheckpoints(collected)
+        if (!result.hasEarlier || result.nextBeforeTurnCount === null) break
+        if (beforeTurnCount !== null && result.nextBeforeTurnCount >= beforeTurnCount) break
+        beforeTurnCount = result.nextBeforeTurnCount
+      }
+    })().catch(() => {})
     return () => {
       active = false
     }

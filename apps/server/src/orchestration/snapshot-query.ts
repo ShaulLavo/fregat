@@ -298,6 +298,16 @@ export class OrchestrationSnapshotQuery {
     return v.parse(orchestrationSessionDetailSnapshotSchema, result)
   }
 
+  /** True when the session exists and has not been soft-deleted. */
+  sessionExists(sessionId: string): boolean {
+    const row = this.database
+      .select({ sessionId: projectionSessions.sessionId })
+      .from(projectionSessions)
+      .where(and(eq(projectionSessions.sessionId, sessionId), isNull(projectionSessions.deletedAt)))
+      .get()
+    return row !== undefined
+  }
+
   /** Reads the bounded live head for one session (used by both snapshots and live deltas). */
   readSessionHead(
     sessionId: string,

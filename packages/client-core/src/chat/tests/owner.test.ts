@@ -446,3 +446,405 @@ test('dispatchCommand waits for live publication fence and awaitRewind resolves 
     queryClient.clear()
   }
 })
+
+test('applies incremental messageAppends deltas and resyncs when target message is missing', async () => {
+  const { rpcFixture, owner, queryClient } = createOwnerFixture()
+  const release = owner.retainSessionDetail(SESSION_A)
+  try {
+    owner.start()
+    rpcFixture.socket.open()
+    await vi.waitFor(() =>
+      expect(parsedSent(rpcFixture.socket).some((m) => m.kind === 'subscribe')).toBe(true),
+    )
+    const sub = parsedSent(rpcFixture.socket).find((m) => m.kind === 'subscribe')!
+    if (sub.kind !== 'subscribe') return expect.unreachable()
+    const gen = sub.sessions[0]!.interestGeneration
+    const messageId = v.parse(messageIdSchema, 'msg-latest')
+
+    rpcFixture.socket.deliver({
+      kind: 'subscription.next',
+      deliveryId: 1,
+      subscriptionId: sub.subscriptionId,
+      item: { scope: { kind: 'shell' }, kind: 'snapshot', snapshot: makeShellSnapshot(5) },
+    })
+    rpcFixture.socket.deliver({
+      kind: 'subscription.next',
+      deliveryId: 2,
+      subscriptionId: sub.subscriptionId,
+      item: { scope: { kind: 'shell' }, kind: 'synchronized', sequence: 5 },
+    })
+    await vi.waitFor(() => expect(owner.getSnapshot().phase).toBe('live'))
+    rpcFixture.socket.deliver({
+      kind: 'subscription.next',
+      deliveryId: 3,
+      subscriptionId: sub.subscriptionId,
+      item: {
+        scope: { kind: 'session', sessionId: SESSION_A, interestGeneration: gen },
+        kind: 'snapshot',
+        snapshot: makeDetailSnapshot(SESSION_A, 5, 1, 'Hello'),
+      },
+    })
+    await vi.waitFor(() =>
+      expect(owner.getSnapshot().projection.sessionDetailSequenceById[SESSION_A]).toBe(5),
+    )
+    rpcFixture.socket.deliver({
+      kind: 'subscription.next',
+      deliveryId: 4,
+      subscriptionId: sub.subscriptionId,
+      item: {
+        scope: { kind: 'session', sessionId: SESSION_A, interestGeneration: gen },
+        kind: 'delta',
+        delta: {
+          sessionId: SESSION_A,
+          sequence: 6,
+          historyGeneration: 1,
+          upsertedRows: [],
+          messageAppends: [
+            {
+              messageId,
+              delta: ', world!',
+              streaming: false,
+              updatedAt: NOW,
+              changeSequence: 6,
+            },
+          ],
+          deletedRows: [],
+          rewindOutcomes: [],
+        },
+      },
+    })
+
+    await vi.waitFor(() =>
+      expect(
+        selectChatSessionById(owner.getSnapshot().projection, SESSION_A)?.messages[0]?.text,
+      ).toBe('Hello, world!'),
+    )
+    expect(
+      selectChatSessionById(owner.getSnapshot().projection, SESSION_A)?.messages[0]?.streaming,
+    ).toBe(false)
+
+    // Receiving a messageAppend for an unknown messageId triggers a resync interest update.
+    rpcFixture.socket.deliver({
+      kind: 'subscription.next',
+      deliveryId: 5,
+      subscriptionId: sub.subscriptionId,
+      item: {
+        scope: { kind: 'session', sessionId: SESSION_A, interestGeneration: gen },
+        kind: 'delta',
+        delta: {
+          sessionId: SESSION_A,
+          sequence: 7,
+          historyGeneration: 1,
+          upsertedRows: [],
+          messageAppends: [
+            {
+              messageId: v.parse(messageIdSchema, 'msg-missing'),
+              delta: 'orphan',
+              streaming: true,
+              updatedAt: NOW,
+              changeSequence: 7,
+            },
+          ],
+          deletedRows: [],
+          rewindOutcomes: [],
+        },
+      },
+    })
+
+    await vi.waitFor(() =>
+      expect(
+        parsedSent(rpcFixture.socket).some(
+          (m) =>
+            m.kind === 'subscription.interest' && m.add.some((item) => item.afterSequence === 0),
+        ),
+      ).toBe(true),
+    )
+  } finally {
+    release()
+    owner.dispose()
+    rpcFixture.client.close()
+    queryClient.clear()
+  }
+})
+
+test('offline refresh settles promptly after offline phase is published', async () => {
+  const rpcFixture = rpcClientFixture()
+  const owner = createChatOwner({
+    client: {} as Client,
+    environmentId: ENV_ID,
+    queryClient: new QueryClient(),
+    rpc: rpcFixture.client,
+    isOnline: () => false,
+  })
+  try {
+    let settled = false
+    const refresh = owner.refresh().then(() => {
+      settled = true
+    })
+    expect(owner.getSnapshot().phase).toBe('offline')
+    await vi.waitFor(() => expect(settled).toBe(true), { timeout: 250 })
+    await refresh
+  } finally {
+    owner.dispose()
+    rpcFixture.client.close()
+  }
+})
+
+test('live append preserves already-traversed older pages and unpaged trim advances nextCursor', async () => {
+  const { owner } = createOwnerFixture()
+  const {
+    applyChatProjectionSessionDelta,
+    prependChatProjectionSessionDetailPage,
+    syncChatProjectionSessionDetailSnapshot,
+  } = await import('../writers')
+  const generate = (n: number) => {
+    const msg = makeDetailSnapshot(SESSION_A, 23, 1, String(n)).page.rows[0]!
+    if (msg.kind !== 'message') throw new TypeError('Expected message')
+    const id = v.parse(messageIdSchema, `message-${String(n).padStart(4, '0')}`)
+    const rowTime = new Date(Date.UTC(2026, 8, 5, 10, 0, n)).toISOString()
+    return { ...msg, rowId: id, rowTime, message: { ...msg.message, id, createdAt: rowTime } }
+  }
+  const cursor = (n: number) => {
+    const row = generate(n)
+    return { kind: row.kind, rowId: row.rowId, rowTime: row.rowTime }
+  }
+  try {
+    // Case 1: older pages already loaded -> live append must never evict traversed history.
+    let projection = owner.getSnapshot().projection
+    const snapshot = makeDetailSnapshot(SESSION_A, 23, 1, 'head', true)
+    projection = syncChatProjectionSessionDetailSnapshot(projection, {
+      ...snapshot,
+      page: {
+        ...snapshot.page,
+        rows: Array.from({ length: 200 }, (_, i) => generate(1802 + i)),
+        nextCursor: cursor(1802),
+      },
+    })
+    for (let oldest = 1602; oldest >= 2; oldest -= 200) {
+      projection = prependChatProjectionSessionDetailPage(projection, {
+        ...snapshot.page,
+        rows: Array.from({ length: 200 }, (_, i) => generate(oldest + i)),
+        nextCursor: cursor(oldest),
+      })
+    }
+    const afterPagedAppend = applyChatProjectionSessionDelta(projection, {
+      sessionId: SESSION_A,
+      sequence: 24,
+      historyGeneration: 1,
+      upsertedRows: [generate(2002)],
+      deletedRows: [],
+      rewindOutcomes: [],
+    })
+    expect(afterPagedAppend.sessionNextCursorById[SESSION_A]).toEqual(cursor(2))
+    expect(afterPagedAppend.messageIdsBySessionId[SESSION_A]?.[0]).toEqual(cursor(2).rowId)
+    expect(afterPagedAppend.messageIdsBySessionId[SESSION_A]).toHaveLength(2001)
+
+    // Case 2: unpaged session trimming on live append advances nextCursor to the oldest surviving row.
+    let unpaged = syncChatProjectionSessionDetailSnapshot(owner.getSnapshot().projection, {
+      ...snapshot,
+      page: {
+        ...snapshot.page,
+        hasEarlier: false,
+        rows: Array.from({ length: 2000 }, (_, i) => generate(1 + i)),
+        nextCursor: null,
+      },
+    })
+    unpaged = applyChatProjectionSessionDelta(unpaged, {
+      sessionId: SESSION_A,
+      sequence: 25,
+      historyGeneration: 1,
+      upsertedRows: [generate(2001)],
+      deletedRows: [],
+      rewindOutcomes: [],
+    })
+    expect(unpaged.sessionHasEarlierById[SESSION_A]).toBe(true)
+    expect(unpaged.messageIdsBySessionId[SESSION_A]?.[0]).toEqual(cursor(2).rowId)
+    expect(unpaged.sessionNextCursorById[SESSION_A]).toEqual(cursor(2))
+  } finally {
+    owner.dispose()
+  }
+})
+
+test('authoritative reset clears rewind outcomes from abandoned history', () => {
+  const { owner } = createOwnerFixture()
+  const release = owner.retainSessionDetail(SESSION_A)
+  try {
+    const commandId = v.parse(commandIdSchema, 'rewind-abandoned')
+    const snapshot = makeDetailSnapshot(SESSION_A, 23, 22, 'before reset')
+    owner.applyStreamFrame({
+      scope: { kind: 'session', sessionId: SESSION_A, interestGeneration: 1 },
+      kind: 'snapshot',
+      snapshot: {
+        ...snapshot,
+        head: {
+          ...snapshot.head,
+          latestRewindOutcome: {
+            commandId,
+            sessionId: SESSION_A,
+            status: 'reverted',
+            sequence: 22,
+            turnCount: 0,
+            restoreFiles: false,
+            error: null,
+            updatedAt: NOW,
+          },
+        },
+      },
+    })
+    owner.applyStreamFrame({
+      scope: { kind: 'session', sessionId: SESSION_A, interestGeneration: 1 },
+      kind: 'snapshot',
+      reset: true,
+      snapshot: makeDetailSnapshot(SESSION_A, 8, 0, 'after reset'),
+    })
+    expect(
+      owner.getSnapshot().projection.sessionRewindOutcomesById[SESSION_A]?.[commandId],
+    ).toBeUndefined()
+  } finally {
+    release()
+    owner.dispose()
+  }
+})
+
+test('delayed detail frame after shell removal never resurrects a deleted chat', () => {
+  const { owner } = createOwnerFixture()
+  const release = owner.retainSessionDetail(SESSION_A)
+  try {
+    owner.syncShellSnapshot(makeShellSnapshot(4))
+    owner.syncSessionDetailSnapshot(makeDetailSnapshot(SESSION_A, 4, 0, 'old'))
+    owner.applyStreamFrame({
+      scope: { kind: 'shell' },
+      kind: 'delta',
+      delta: {
+        sequence: 5,
+        upsertedProjects: [],
+        removedProjectIds: [],
+        upsertedWorktrees: [],
+        removedWorktreeIds: [],
+        upsertedSessions: [],
+        removedSessionIds: [SESSION_A],
+      },
+    })
+    expect(owner.getSnapshot().projection.sessionIds).not.toContain(SESSION_A)
+    const snapshot = makeDetailSnapshot(SESSION_A, 4, 0, 'old')
+    // Deleted head delta arriving after shell removal must not resurrect the session.
+    owner.applyStreamFrame({
+      scope: { kind: 'session', sessionId: SESSION_A, interestGeneration: 1 },
+      kind: 'delta',
+      delta: {
+        sequence: 5,
+        historyGeneration: 0,
+        sessionId: SESSION_A,
+        head: { ...snapshot.head, deletedAt: NOW },
+        upsertedRows: [],
+        deletedRows: [],
+        rewindOutcomes: [],
+      },
+    })
+    // Pre-deletion detail snapshot arriving late must also not resurrect the session.
+    owner.applyStreamFrame({
+      scope: { kind: 'session', sessionId: SESSION_A, interestGeneration: 1 },
+      kind: 'snapshot',
+      snapshot,
+    })
+    expect(owner.getSnapshot().projection.sessionIds).not.toContain(SESSION_A)
+    expect(owner.getSnapshot().projection.sessionById[SESSION_A]).toBeUndefined()
+  } finally {
+    release()
+    owner.dispose()
+  }
+})
+
+test('awaitRewind waits until open session detail applies the terminal rewind sequence', async () => {
+  const { rpcFixture, owner, queryClient } = createOwnerFixture()
+  const commandId = v.parse(commandIdSchema, 'rewind-fence-test')
+  const release = owner.retainSessionDetail(SESSION_A)
+  try {
+    owner.start()
+    rpcFixture.socket.open()
+    await vi.waitFor(() =>
+      expect(parsedSent(rpcFixture.socket).some((m) => m.kind === 'subscribe')).toBe(true),
+    )
+    const sub = parsedSent(rpcFixture.socket).find((m) => m.kind === 'subscribe')!
+    if (sub.kind !== 'subscribe') return expect.unreachable()
+    rpcFixture.socket.deliver({
+      kind: 'subscription.next',
+      deliveryId: 1,
+      subscriptionId: sub.subscriptionId,
+      item: { scope: { kind: 'shell' }, kind: 'synchronized', sequence: 5 },
+    })
+    const sessionScope = {
+      kind: 'session',
+      sessionId: SESSION_A,
+      interestGeneration: sub.sessions[0]!.interestGeneration,
+    } as const
+    rpcFixture.socket.deliver({
+      kind: 'subscription.next',
+      deliveryId: 2,
+      subscriptionId: sub.subscriptionId,
+      item: {
+        scope: sessionScope,
+        kind: 'snapshot',
+        snapshot: makeDetailSnapshot(SESSION_A, 5, 0, 'old'),
+      },
+    })
+    await vi.waitFor(() =>
+      expect(owner.getSnapshot().projection.sessionDetailSequenceById[SESSION_A]).toBe(5),
+    )
+    let settled = false
+    const rewind = owner.awaitRewind(SESSION_A, commandId).then((result) => {
+      settled = true
+      return result
+    })
+    await vi.waitFor(
+      () =>
+        expect(
+          parsedSent(rpcFixture.socket).some(
+            (m) => m.kind === 'request' && m.method === 'rewindOutcome',
+          ),
+        ).toBe(true),
+      { timeout: 2500 },
+    )
+    const req = parsedSent(rpcFixture.socket).find(
+      (m) => m.kind === 'request' && m.method === 'rewindOutcome',
+    )!
+    if (req.kind !== 'request') return expect.unreachable()
+    const outcome = {
+      commandId,
+      sessionId: SESSION_A,
+      status: 'reverted',
+      sequence: 8,
+      turnCount: 0,
+      restoreFiles: false,
+      error: null,
+      updatedAt: NOW,
+    } as const
+    rpcFixture.socket.deliver({
+      kind: 'response',
+      requestId: req.requestId,
+      ok: true,
+      data: { outcome, snapshotSequence: 8 },
+    })
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    expect(owner.getSnapshot().projection.sessionDetailSequenceById[SESSION_A]).toBe(5)
+    expect(settled).toBe(false)
+
+    rpcFixture.socket.deliver({
+      kind: 'subscription.next',
+      deliveryId: 3,
+      subscriptionId: sub.subscriptionId,
+      item: {
+        scope: sessionScope,
+        kind: 'snapshot',
+        reset: true,
+        snapshot: makeDetailSnapshot(SESSION_A, 8, 8, 'new'),
+      },
+    })
+    expect(await rewind).toMatchObject(outcome)
+  } finally {
+    release()
+    owner.dispose()
+    rpcFixture.client.close()
+    queryClient.clear()
+  }
+})

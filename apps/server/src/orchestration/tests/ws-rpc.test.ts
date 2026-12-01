@@ -349,3 +349,279 @@ it('isolates a scoped overflow on one session while keeping the multiplexed stre
     workspace.close()
   }
 })
+
+it('streams multi-chunk assistant message appends in O(N) wire bytes without resending accumulated text', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'platform-ws-stream-wire-'))
+  roots.push(root)
+  const workspace = createShellWorkspace(1)
+  try {
+    const app = createTestApp({
+      workspaceRoot: root,
+      settings: testSettingsOptions(root),
+      watch: false,
+      orchestration: { database: workspace.database },
+    })
+    const engine = orchestrationForApp(app)
+    const sessionId = v.parse(sessionIdSchema, workspace.sessionIds[0]!)
+    const socket = createInProcessOrchestrationSocket(app, origin)
+    let seen = 0
+    const detailFrames: unknown[] = []
+    const drain = () => {
+      while (seen < socket.messages.length) {
+        const next = socket.messages[seen++]!
+        if (next.kind !== 'subscription.next') continue
+        if (next.item.scope.kind === 'session' && next.item.kind === 'delta') {
+          detailFrames.push(next)
+        }
+        socket.receive({
+          kind: 'subscription.ack',
+          subscriptionId: 'wire',
+          deliveryId: next.deliveryId,
+        })
+      }
+    }
+
+    socket.receive({
+      kind: 'subscribe',
+      method: 'subscribeStream',
+      subscriptionId: 'wire',
+      shellAfterSequence: 0,
+      sessions: [{ sessionId, interestGeneration: 1, afterSequence: 0 }],
+    })
+    await expect
+      .poll(() => {
+        drain()
+        return socket.messages.some(
+          (message) =>
+            message.kind === 'subscription.next' &&
+            message.item.scope.kind === 'session' &&
+            message.item.kind === 'synchronized',
+        )
+      })
+      .toBe(true)
+
+    const chunk = 'x'.repeat(4_096)
+    for (let index = 0; index < 128; index += 1) {
+      await engine.dispatch(
+        domainCommand({
+          type: 'session.message.assistant.delta',
+          commandId: `wire-chunk-${index}`,
+          sessionId,
+          messageId: 'wire-assistant-msg',
+          delta: chunk,
+          createdAt: '2026-05-24T00:00:00.000Z',
+        }),
+      )
+      await expect
+        .poll(() => {
+          drain()
+          return detailFrames.length
+        })
+        .toBe(index + 1)
+    }
+
+    const totalWireBytes = detailFrames.reduce<number>(
+      (sum, frame) => sum + Buffer.byteLength(JSON.stringify(frame)),
+      0,
+    )
+    const lastFrameBytes = Buffer.byteLength(JSON.stringify(detailFrames.at(-1)))
+    expect(totalWireBytes).toBeLessThan(750_000)
+    expect(lastFrameBytes).toBeLessThan(6_000)
+
+    const snapshot = await engine.sessionDetailSnapshot(sessionId)
+    const finalMessage = snapshot.page.rows.find(
+      (row) => row.kind === 'message' && row.message.id === 'wire-assistant-msg',
+    )
+    expect(finalMessage?.kind === 'message' ? finalMessage.message.text.length : 0).toBe(
+      128 * 4_096,
+    )
+
+    socket.receive({ kind: 'unsubscribe', subscriptionId: 'wire' })
+  } finally {
+    await closeTestApps()
+    workspace.close()
+  }
+})
+
+it('handles missing sessions per scope on initial subscribe and dynamic interest without failing the shared stream', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'platform-ws-missing-session-'))
+  roots.push(root)
+  const workspace = createShellWorkspace(1)
+  try {
+    const app = createTestApp({
+      workspaceRoot: root,
+      settings: testSettingsOptions(root),
+      watch: false,
+      orchestration: { database: workspace.database },
+    })
+    const socket = createInProcessOrchestrationSocket(app, origin)
+    const missingA = v.parse(sessionIdSchema, '90000000-0000-4000-8000-000000000001')
+    const missingB = v.parse(sessionIdSchema, '90000000-0000-4000-8000-000000000002')
+    let acked = 0
+    const ackAll = () => {
+      while (acked < socket.messages.length) {
+        const next = socket.messages[acked++]!
+        if (next.kind !== 'subscription.next') continue
+        socket.receive({
+          kind: 'subscription.ack',
+          subscriptionId: 'mux',
+          deliveryId: next.deliveryId,
+        })
+      }
+    }
+
+    socket.receive({
+      kind: 'subscribe',
+      method: 'subscribeStream',
+      subscriptionId: 'mux',
+      shellAfterSequence: 0,
+      sessions: [{ sessionId: missingA, interestGeneration: 1, afterSequence: 0 }],
+    })
+    await expect
+      .poll(() => {
+        ackAll()
+        const hasShellSync = socket.messages.some(
+          (message) =>
+            message.kind === 'subscription.next' &&
+            message.item.scope.kind === 'shell' &&
+            message.item.kind === 'synchronized',
+        )
+        const hasMissingRemoved = socket.messages.some(
+          (message) =>
+            message.kind === 'subscription.next' &&
+            message.item.scope.kind === 'session' &&
+            message.item.scope.sessionId === missingA &&
+            message.item.kind === 'removed',
+        )
+        return hasShellSync && hasMissingRemoved
+      })
+      .toBe(true)
+
+    socket.receive({
+      kind: 'subscription.interest',
+      subscriptionId: 'mux',
+      add: [{ sessionId: missingB, interestGeneration: 2, afterSequence: 0 }],
+      remove: [],
+    })
+    await expect
+      .poll(() => {
+        ackAll()
+        return socket.messages.some(
+          (message) =>
+            message.kind === 'subscription.next' &&
+            message.item.scope.kind === 'session' &&
+            message.item.scope.sessionId === missingB &&
+            message.item.kind === 'removed',
+        )
+      })
+      .toBe(true)
+
+    expect(socket.closes).toEqual([])
+    expect(socket.messages.map((message) => message.kind)).not.toContain('subscription.error')
+    socket.receive({ kind: 'unsubscribe', subscriptionId: 'mux' })
+  } finally {
+    await closeTestApps()
+    workspace.close()
+  }
+})
+
+it('emits scoped session removal instead of a deleted head delta when deleting with a held detail ACK', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'platform-ws-delete-held-ack-'))
+  roots.push(root)
+  const workspace = createShellWorkspace(2)
+  try {
+    const app = createTestApp({
+      workspaceRoot: root,
+      settings: testSettingsOptions(root),
+      watch: false,
+      orchestration: { database: workspace.database },
+    })
+    const engine = orchestrationForApp(app)
+    const sessionA = v.parse(sessionIdSchema, workspace.sessionIds[0]!)
+    const socket = createInProcessOrchestrationSocket(app, origin)
+
+    socket.receive({
+      kind: 'subscribe',
+      method: 'subscribeStream',
+      subscriptionId: 'mux',
+      shellAfterSequence: 0,
+      sessions: [{ sessionId: sessionA, interestGeneration: 1, afterSequence: 0 }],
+    })
+
+    let heldDetailDeliveryId: number | null = null
+    let scanned = 0
+    await expect
+      .poll(() => {
+        while (scanned < socket.messages.length) {
+          const message = socket.messages[scanned++]!
+          if (message.kind !== 'subscription.next') continue
+          if (message.item.scope.kind === 'session' && message.item.kind === 'synchronized') {
+            heldDetailDeliveryId = message.deliveryId
+            continue
+          }
+          socket.receive({
+            kind: 'subscription.ack',
+            subscriptionId: 'mux',
+            deliveryId: message.deliveryId,
+          })
+        }
+        return heldDetailDeliveryId !== null
+      })
+      .toBe(true)
+
+    await engine.dispatch(
+      domainCommand({
+        type: 'session.delete',
+        commandId: 'delete-held-ack-session',
+        sessionId: sessionA,
+      }),
+    )
+
+    // Shell removal arrives even while detail ACK is still held.
+    await expect
+      .poll(() =>
+        socket.messages.some(
+          (message) =>
+            message.kind === 'subscription.next' &&
+            message.item.scope.kind === 'shell' &&
+            message.item.kind === 'delta' &&
+            'removedSessionIds' in message.item.delta &&
+            message.item.delta.removedSessionIds.includes(sessionA),
+        ),
+      )
+      .toBe(true)
+
+    socket.receive({
+      kind: 'subscription.ack',
+      subscriptionId: 'mux',
+      deliveryId: heldDetailDeliveryId!,
+    })
+
+    await expect
+      .poll(() =>
+        socket.messages.some(
+          (message) =>
+            message.kind === 'subscription.next' &&
+            message.item.scope.kind === 'session' &&
+            message.item.scope.sessionId === sessionA &&
+            message.item.kind === 'removed',
+        ),
+      )
+      .toBe(true)
+
+    const deletedHeadDeltas = socket.messages.filter(
+      (message) =>
+        message.kind === 'subscription.next' &&
+        message.item.scope.kind === 'session' &&
+        message.item.scope.sessionId === sessionA &&
+        message.item.kind === 'delta' &&
+        'head' in message.item.delta &&
+        message.item.delta.head?.deletedAt !== null,
+    )
+    expect(deletedHeadDeltas).toHaveLength(0)
+    socket.receive({ kind: 'unsubscribe', subscriptionId: 'mux' })
+  } finally {
+    await closeTestApps()
+    workspace.close()
+  }
+})

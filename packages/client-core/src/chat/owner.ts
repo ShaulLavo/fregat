@@ -35,6 +35,7 @@ import { createInitialChatProjectionSlice, type ChatProjectionSlice } from './ty
 import {
   applyChatProjectionStreamFrame,
   prependChatProjectionSessionDetailPage,
+  sessionDeltaHasMissingMessageAppendTarget,
   syncChatProjectionSessionDetailSnapshot,
   syncChatProjectionShellSnapshot,
 } from './writers'
@@ -286,10 +287,12 @@ class ChatOwnerImpl implements ChatOwner {
     this.stopSupervisor()
     this.started = true
     this.publish({ status: 'loading', error: null })
-    const owner = this.startSupervisor()
-    await new Promise<void>((resolve) => {
+    const owner = new AbortController()
+    const waitForRefresh = new Promise<void>((resolve) => {
       this.refreshWaiters.add({ owner, resolve })
     })
+    this.startSupervisor(owner)
+    await waitForRefresh
   }
 
   retainSessionDetail = (sessionId: SessionId): (() => void) => {
@@ -450,7 +453,7 @@ class ChatOwnerImpl implements ChatOwner {
     options: { readonly signal?: AbortSignal; readonly timeoutMs?: number } = {},
   ): Promise<OrchestrationRewindOutcome | null> {
     const existing = this.readTerminalRewindOutcome(sessionId, commandId)
-    if (existing) return existing
+    if (existing && this.isRewindOutcomeApplied(sessionId, existing)) return existing
 
     const signal = options.signal
       ? AbortSignal.any([this.lifetime.signal, options.signal])
@@ -459,6 +462,7 @@ class ChatOwnerImpl implements ChatOwner {
 
     return new Promise<OrchestrationRewindOutcome | null>((resolve) => {
       let settled = false
+      let observedOutcome: OrchestrationRewindOutcome | null = existing
       const finish = (outcome: OrchestrationRewindOutcome | null) => {
         if (settled) return
         settled = true
@@ -471,17 +475,17 @@ class ChatOwnerImpl implements ChatOwner {
       }
       const onAbort = () => finish(null)
       const checkStore = () => {
-        const outcome = this.readTerminalRewindOutcome(sessionId, commandId)
-        if (outcome) finish(outcome)
+        const outcome = this.readTerminalRewindOutcome(sessionId, commandId) ?? observedOutcome
+        if (outcome && this.isRewindOutcomeApplied(sessionId, outcome)) finish(outcome)
       }
       const checkRpc = () => {
         if (settled || signal.aborted) return
         void this.options.rpc
           .rewindOutcome({ sessionId, commandId })
           .then((result) => {
-            if (result.outcome && isTerminalRewindOutcome(result.outcome)) {
-              finish(result.outcome)
-            }
+            if (!result.outcome || !isTerminalRewindOutcome(result.outcome)) return
+            observedOutcome = result.outcome
+            checkStore()
           })
           .catch(() => {})
       }
@@ -559,8 +563,7 @@ class ChatOwnerImpl implements ChatOwner {
     this.options.onDispose?.()
   }
 
-  private startSupervisor() {
-    const abort = new AbortController()
+  private startSupervisor(abort = new AbortController()) {
     this.supervisorAbort = abort
     const wake = this.options.createWakeSource?.() ?? createNoopWakeSource()
     this.wakeSource = wake
@@ -714,6 +717,14 @@ class ChatOwnerImpl implements ChatOwner {
       return
     }
 
+    if (
+      frame.kind === 'delta' &&
+      sessionDeltaHasMissingMessageAppendTarget(this.state.projection, frame.delta)
+    ) {
+      this.resyncSessionFromStart(frame.scope.sessionId)
+      return
+    }
+
     if (frame.kind === 'snapshot' && frame.reset) {
       this.earlier.resetSession(frame.scope.sessionId)
       this.options.onResetSessions?.([frame.scope.sessionId])
@@ -722,6 +733,15 @@ class ChatOwnerImpl implements ChatOwner {
     const nextProjection = applyChatProjectionStreamFrame(this.state.projection, frame)
     const patch: { -readonly [K in keyof ChatOwnerSnapshot]?: ChatOwnerSnapshot[K] } = {}
     if (nextProjection !== this.state.projection) patch.projection = nextProjection
+
+    if (frame.kind === 'removed') {
+      this.earlier.resetSession(frame.scope.sessionId)
+      const nextSync = this.nextDetailSyncMap(frame.scope.sessionId, IDLE_SESSION_DETAIL_SYNC)
+      if (nextSync) patch.detailSyncBySessionId = nextSync
+      if (this.state.selectedSessionId === frame.scope.sessionId && this.state.detailLoading) {
+        patch.detailLoading = false
+      }
+    }
 
     if (frame.kind === 'snapshot' || frame.kind === 'synchronized') {
       const nextSync = this.nextDetailSyncMap(frame.scope.sessionId, {
@@ -861,6 +881,12 @@ class ChatOwnerImpl implements ChatOwner {
       return latest
     }
     return null
+  }
+
+  private isRewindOutcomeApplied(sessionId: SessionId, outcome: OrchestrationRewindOutcome) {
+    if (!this.interests.has(sessionId)) return true
+    const appliedSequence = this.state.projection.sessionDetailSequenceById[sessionId] ?? 0
+    return appliedSequence >= outcome.sequence
   }
 
   private waitForPublicationFence(targetSequence: number, sessionIds: readonly SessionId[]) {

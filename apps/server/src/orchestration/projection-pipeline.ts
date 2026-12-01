@@ -43,6 +43,7 @@ import {
   markProjectDirty,
   markRewindOutcomeDirty,
   markSessionHeadDirty,
+  markSessionMessageAppended,
   markSessionRowUpserted,
   markWorktreeDirty,
   noteCommitSequence,
@@ -882,7 +883,22 @@ export class OrchestrationProjectionPipeline {
       })
       .run()
 
-    this.markRow(event.payload.sessionId, 'message', event.payload.messageId)
+    const isIncrementalAppend =
+      existing !== undefined &&
+      existing.turnId === turnId &&
+      event.payload.attachments.length === 0 &&
+      (event.payload.streaming || event.payload.text.length === 0)
+    if (isIncrementalAppend && this.activeDelta) {
+      markSessionMessageAppended(this.activeDelta, event.payload.sessionId, {
+        messageId: event.payload.messageId,
+        delta: event.payload.text,
+        streaming: event.payload.streaming,
+        updatedAt: event.payload.updatedAt,
+        changeSequence: event.sequence,
+      })
+    } else {
+      this.markRow(event.payload.sessionId, 'message', event.payload.messageId)
+    }
     const isSubsequentStreamingDelta =
       existing !== undefined &&
       event.payload.role === 'assistant' &&

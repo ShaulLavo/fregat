@@ -222,6 +222,11 @@ export class OrchestrationDomainEventBus {
   }
 }
 
+type InitialQueueEntry = {
+  readonly frame: OrchestrationStreamFrame
+  readonly retained: RetainedLiveItem<OrchestrationStreamFrame> | null
+}
+
 type ScopeQueue = {
   readonly key: string
   readonly scope: OrchestrationStreamScope
@@ -232,9 +237,11 @@ type ScopeQueue = {
   pendingSnapshotReset: boolean
   overflowedAtSequence: number | null
   overflowEmitted: boolean
+  removedAtSequence: number | null
+  removedEmitted: boolean
   inFlightDeliveryId: number | null
   coalesceTimer: ReturnType<typeof setTimeout> | null
-  readonly initialFrames: OrchestrationStreamFrame[]
+  readonly initialFrames: InitialQueueEntry[]
   readonly liveDeltas: RetainedLiveItem<OrchestrationStreamFrame>[]
 }
 
@@ -273,17 +280,22 @@ export class MultiplexedOrchestrationStream {
       close: () => this.close(),
     })
 
-    if (this.signal) {
-      this.signal.addEventListener('abort', this.onAbort, { once: true })
-      if (this.signal.aborted) {
-        this.close()
-        return
+    try {
+      if (this.signal) {
+        this.signal.addEventListener('abort', this.onAbort, { once: true })
+        if (this.signal.aborted) {
+          this.close()
+          return
+        }
       }
-    }
 
-    this.startShellScope(options.shellAfterSequence ?? 0)
-    for (const interest of options.sessions ?? []) {
-      this.startSessionScope(interest)
+      this.startShellScope(options.shellAfterSequence ?? 0)
+      for (const interest of options.sessions ?? []) {
+        this.startSessionScope(interest)
+      }
+    } catch (error) {
+      this.close()
+      throw error
     }
   }
 
@@ -378,41 +390,60 @@ export class MultiplexedOrchestrationStream {
     if (plan.kind === 'replay') {
       const merged = mergeShellRecords(plan.records)
       const sequence = Math.max(afterSequence, this.hub.currentHeadSequence)
-      if (merged) queue.initialFrames.push({ scope, kind: 'delta', delta: merged })
-      queue.initialFrames.push({ scope, kind: 'synchronized', sequence })
-      queue.cursorSequence = sequence
-      queue.deliveredSequence = afterSequence
-      recordChatPipelineInfo('chat.pipeline.shell_stream.start', {
+      if (!merged || this.tryQueueReplayDeltas(queue, [{ scope, kind: 'delta', delta: merged }])) {
+        queue.initialFrames.push({
+          frame: { scope, kind: 'synchronized', sequence },
+          retained: null,
+        })
+        queue.cursorSequence = sequence
+        queue.deliveredSequence = afterSequence
+        recordChatPipelineInfo('chat.pipeline.shell_stream.start', {
+          afterSequence,
+          mode: 'replay',
+          recordCount: plan.records.length,
+          resumeGap: plan.gap,
+          sequence,
+        })
+        return
+      }
+      this.enqueueShellSnapshot(
+        queue,
+        scope,
+        true,
         afterSequence,
-        mode: 'replay',
-        recordCount: plan.records.length,
-        resumeGap: plan.gap,
-        sequence,
-      })
+        plan.gap,
+        'replay-budget-exceeded',
+      )
       return
     }
 
+    this.enqueueShellSnapshot(queue, scope, plan.reset, afterSequence, plan.gap, plan.reason)
+  }
+
+  private enqueueShellSnapshot(
+    queue: ScopeQueue,
+    scope: Extract<OrchestrationStreamScope, { kind: 'shell' }>,
+    reset: boolean,
+    afterSequence: number,
+    gap: number,
+    reason: string,
+  ) {
     const snapshot = this.snapshots.shellSnapshot()
-    this.hub.observeSequence(snapshot.snapshotSequence)
-    const sequence = plan.reset
-      ? snapshot.snapshotSequence
-      : Math.max(afterSequence, snapshot.snapshotSequence)
-    queue.initialFrames.push({
-      scope,
-      kind: 'snapshot',
-      ...(plan.reset ? { reset: true } : {}),
-      snapshot,
-    })
-    queue.initialFrames.push({ scope, kind: 'synchronized', sequence })
-    queue.cursorSequence = snapshot.snapshotSequence
-    queue.deliveredSequence = plan.reset ? 0 : afterSequence
+    this.pushInitialSnapshot(
+      queue,
+      { scope, kind: 'snapshot', ...(reset ? { reset: true } : {}), snapshot },
+      (sequence) => ({ scope, kind: 'synchronized', sequence }),
+      snapshot.snapshotSequence,
+      reset,
+      afterSequence,
+    )
     recordChatPipelineInfo('chat.pipeline.shell_stream.start', {
       afterSequence,
       mode: 'snapshot',
-      reset: plan.reset,
+      reset,
       projectCount: snapshot.projects.length,
-      resumeGap: plan.gap,
-      resumeSkipReason: plan.reason,
+      resumeGap: gap,
+      resumeSkipReason: reason,
       snapshotSequence: snapshot.snapshotSequence,
       sessionCount: snapshot.sessions.length,
     })
@@ -430,27 +461,30 @@ export class MultiplexedOrchestrationStream {
     this.scopes.set(key, queue)
 
     const afterSequence = interest.afterSequence ?? 0
+    if (!this.snapshots.sessionExists(interest.sessionId)) {
+      this.markScopeRemoved(queue, Math.max(afterSequence, this.hub.currentHeadSequence))
+      return
+    }
+
     const plan = this.hub.resumePlan(afterSequence)
-    if (plan.kind === 'replay') {
-      const replay = collectSessionReplay(plan.records, interest.sessionId)
-      if (!replay.replaced) {
-        const sequence = Math.max(afterSequence, this.hub.currentHeadSequence)
-        for (const delta of replay.deltas) {
-          queue.initialFrames.push({ scope, kind: 'delta', delta })
-        }
-        queue.initialFrames.push({ scope, kind: 'synchronized', sequence })
-        queue.cursorSequence = sequence
-        queue.deliveredSequence = afterSequence
-        recordChatPipelineInfo('chat.pipeline.session_stream.start', {
-          afterSequence,
-          mode: 'replay',
-          deltaCount: replay.deltas.length,
-          resumeGap: plan.gap,
-          sequence,
-          sessionId: interest.sessionId,
-        })
-        return
-      }
+    if (plan.kind !== 'replay') {
+      this.enqueueSessionSnapshot(
+        queue,
+        scope,
+        interest.sessionId,
+        plan.reset,
+        afterSequence,
+        plan.reason,
+      )
+      return
+    }
+
+    const replay = collectSessionReplay(plan.records, interest.sessionId)
+    if (replay.kind === 'removed') {
+      this.markScopeRemoved(queue, replay.sequence)
+      return
+    }
+    if (replay.kind === 'replaced') {
       this.enqueueSessionSnapshot(
         queue,
         scope,
@@ -462,14 +496,57 @@ export class MultiplexedOrchestrationStream {
       return
     }
 
-    this.enqueueSessionSnapshot(
-      queue,
+    const frames: OrchestrationStreamFrame[] = replay.deltas.map((delta) => ({
       scope,
-      interest.sessionId,
-      plan.reset,
+      kind: 'delta',
+      delta,
+    }))
+    if (!this.tryQueueReplayDeltas(queue, frames)) {
+      this.enqueueSessionSnapshot(
+        queue,
+        scope,
+        interest.sessionId,
+        true,
+        afterSequence,
+        'replay-budget-exceeded',
+      )
+      return
+    }
+
+    const sequence = Math.max(afterSequence, this.hub.currentHeadSequence)
+    queue.initialFrames.push({
+      frame: { scope, kind: 'synchronized', sequence },
+      retained: null,
+    })
+    queue.cursorSequence = sequence
+    queue.deliveredSequence = afterSequence
+    recordChatPipelineInfo('chat.pipeline.session_stream.start', {
       afterSequence,
-      plan.reason,
-    )
+      mode: 'replay',
+      deltaCount: replay.deltas.length,
+      resumeGap: plan.gap,
+      sequence,
+      sessionId: interest.sessionId,
+    })
+  }
+
+  private tryQueueReplayDeltas(
+    queue: ScopeQueue,
+    frames: readonly OrchestrationStreamFrame[],
+  ): boolean {
+    const retained: RetainedLiveItem<OrchestrationStreamFrame>[] = []
+    try {
+      for (const frame of frames) {
+        retained.push(queue.budget.retain(frame))
+      }
+    } catch {
+      queue.budget.release(retained)
+      return false
+    }
+    for (const item of retained) {
+      queue.initialFrames.push({ frame: item.value, retained: item })
+    }
+    return true
   }
 
   private enqueueSessionSnapshot(
@@ -480,20 +557,19 @@ export class MultiplexedOrchestrationStream {
     afterSequence: number,
     reason: string,
   ) {
-    const snapshot = this.snapshots.sessionDetailSnapshot(sessionId)
-    this.hub.observeSequence(snapshot.snapshotSequence)
-    const sequence = reset
-      ? snapshot.snapshotSequence
-      : Math.max(afterSequence, snapshot.snapshotSequence)
-    queue.initialFrames.push({
-      scope,
-      kind: 'snapshot',
-      ...(reset ? { reset: true } : {}),
-      snapshot,
-    })
-    queue.initialFrames.push({ scope, kind: 'synchronized', sequence })
-    queue.cursorSequence = snapshot.snapshotSequence
-    queue.deliveredSequence = reset ? 0 : afterSequence
+    const snapshot = this.readSessionSnapshotOrMissing(sessionId)
+    if (!snapshot || snapshot.head.deletedAt !== null) {
+      this.markScopeRemoved(queue, Math.max(afterSequence, this.hub.currentHeadSequence))
+      return
+    }
+    this.pushInitialSnapshot(
+      queue,
+      { scope, kind: 'snapshot', ...(reset ? { reset: true } : {}), snapshot },
+      (sequence) => ({ scope, kind: 'synchronized', sequence }),
+      snapshot.snapshotSequence,
+      reset,
+      afterSequence,
+    )
     recordChatPipelineInfo('chat.pipeline.session_stream.start', {
       afterSequence,
       historyGeneration: snapshot.historyGeneration,
@@ -506,12 +582,28 @@ export class MultiplexedOrchestrationStream {
     })
   }
 
+  private pushInitialSnapshot(
+    queue: ScopeQueue,
+    snapshotFrame: OrchestrationStreamFrame,
+    synchronizedFrame: (sequence: number) => OrchestrationStreamFrame,
+    snapshotSequence: number,
+    reset: boolean,
+    afterSequence: number,
+  ) {
+    this.hub.observeSequence(snapshotSequence)
+    const sequence = reset ? snapshotSequence : Math.max(afterSequence, snapshotSequence)
+    queue.initialFrames.push({ frame: snapshotFrame, retained: null })
+    queue.initialFrames.push({ frame: synchronizedFrame(sequence), retained: null })
+    queue.cursorSequence = snapshotSequence
+    queue.deliveredSequence = reset ? 0 : afterSequence
+  }
+
   private handleCommitRecord(record: ProjectedCommitRecord) {
     if (this.closed) return
     let woke = false
     for (const queue of this.scopes.values()) {
       if (record.sequence <= queue.cursorSequence) continue
-      if (queue.overflowedAtSequence !== null) continue
+      if (queue.overflowedAtSequence !== null || queue.removedAtSequence !== null) continue
       if (queue.scope.kind === 'shell') {
         this.routeToShellScope(queue, record)
       } else {
@@ -578,6 +670,10 @@ export class MultiplexedOrchestrationStream {
       }
       return
     }
+    if (change.kind === 'removed') {
+      this.markScopeRemoved(queue, change.sequence)
+      return
+    }
     if (change.kind === 'replaced') {
       // Coalesce into one bounded snapshot read on delivery; never queue imported messages.
       queue.budget.release(queue.liveDeltas)
@@ -619,12 +715,40 @@ export class MultiplexedOrchestrationStream {
     queue.overflowEmitted = false
   }
 
+  private markScopeRemoved(queue: ScopeQueue, sequence: number) {
+    this.releaseInitialRetained(queue)
+    queue.initialFrames.length = 0
+    queue.budget.release(queue.liveDeltas)
+    queue.liveDeltas.length = 0
+    queue.pendingSnapshotReset = false
+    queue.removedAtSequence = sequence
+    queue.removedEmitted = false
+  }
+
+  private releaseInitialRetained(queue: ScopeQueue) {
+    const retained = queue.initialFrames.flatMap((entry) =>
+      entry.retained ? [entry.retained] : [],
+    )
+    if (retained.length > 0) queue.budget.release(retained)
+  }
+
   private takeNextFrameFromScope(queue: ScopeQueue): OrchestrationStreamFrame | null {
+    if (queue.removedAtSequence !== null) {
+      if (queue.removedEmitted || queue.scope.kind !== 'session') return null
+      queue.removedEmitted = true
+      queue.deliveredSequence = Math.max(queue.deliveredSequence, queue.removedAtSequence)
+      return {
+        scope: queue.scope,
+        kind: 'removed',
+        sequence: queue.removedAtSequence,
+      }
+    }
     const initial = queue.initialFrames.shift()
     if (initial) {
-      const seq = orchestrationStreamFrameSequence(initial)
+      if (initial.retained) queue.budget.release([initial.retained])
+      const seq = orchestrationStreamFrameSequence(initial.frame)
       if (seq > queue.deliveredSequence) queue.deliveredSequence = seq
-      return initial
+      return initial.frame
     }
     if (queue.overflowedAtSequence !== null) {
       if (queue.overflowEmitted) return null
@@ -644,8 +768,13 @@ export class MultiplexedOrchestrationStream {
     }
     if (queue.pendingSnapshotReset && queue.scope.kind === 'session') {
       queue.pendingSnapshotReset = false
-      const snapshot = this.readSessionSnapshotSafely(queue.scope.sessionId)
-      if (!snapshot) return null
+      const snapshot = this.readSessionSnapshotOrMissing(queue.scope.sessionId)
+      if (!snapshot || snapshot.head.deletedAt !== null) {
+        const sequence = Math.max(queue.deliveredSequence, this.hub.currentHeadSequence)
+        queue.removedAtSequence = sequence
+        queue.removedEmitted = true
+        return { scope: queue.scope, kind: 'removed', sequence }
+      }
       queue.cursorSequence = snapshot.snapshotSequence
       queue.deliveredSequence = snapshot.snapshotSequence
       return {
@@ -683,15 +812,17 @@ export class MultiplexedOrchestrationStream {
     return null
   }
 
-  private readSessionSnapshotSafely(sessionId: SessionId) {
+  private readSessionSnapshotOrMissing(sessionId: SessionId) {
     try {
       return this.snapshots.sessionDetailSnapshot(sessionId)
-    } catch {
-      return null
+    } catch (error) {
+      if (isSessionNotFoundError(error)) return null
+      throw error
     }
   }
 
   private scopeHasWork(queue: ScopeQueue) {
+    if (queue.removedAtSequence !== null) return !queue.removedEmitted
     if (queue.initialFrames.length > 0) return true
     if (queue.overflowedAtSequence !== null && !queue.overflowEmitted) return true
     if (queue.pendingSnapshotReset) return true
@@ -719,6 +850,8 @@ export class MultiplexedOrchestrationStream {
       pendingSnapshotReset: false,
       overflowedAtSequence: null,
       overflowEmitted: false,
+      removedAtSequence: null,
+      removedEmitted: false,
       inFlightDeliveryId: null,
       coalesceTimer: null,
       initialFrames: [],
@@ -795,18 +928,29 @@ export function sessionScopeKey(sessionId: string) {
   return SESSION_SCOPE_PREFIX + sessionId
 }
 
+type SessionReplayCollection =
+  | { readonly kind: 'removed'; readonly sequence: number }
+  | { readonly kind: 'replaced' }
+  | { readonly kind: 'deltas'; readonly deltas: OrchestrationSessionDelta[] }
+
 function collectSessionReplay(
   records: readonly ProjectedCommitRecord[],
   sessionId: SessionId,
-): { readonly replaced: boolean; readonly deltas: OrchestrationSessionDelta[] } {
+): SessionReplayCollection {
   const deltas: OrchestrationSessionDelta[] = []
   for (const record of records) {
     const entry = record.sessions.get(sessionId)
     if (!entry) continue
-    if (entry.kind === 'replaced') return { replaced: true, deltas: [] }
+    if (entry.kind === 'removed') return { kind: 'removed', sequence: entry.sequence }
+    if (entry.kind === 'replaced') return { kind: 'replaced' }
     deltas.push(entry.delta)
   }
-  return { replaced: false, deltas }
+  return { kind: 'deltas', deltas }
+}
+
+function isSessionNotFoundError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false
+  return 'code' in error && error.code === 'orchestration.SESSION_NOT_FOUND'
 }
 
 function mergeShellRecords(

@@ -330,12 +330,21 @@ export const orchestrationTimelineRowDeletionSchema = v.object({
   rowId: trimmedNonEmptyStringSchema,
 })
 
+export const orchestrationMessageTextAppendSchema = v.object({
+  messageId: messageIdSchema,
+  delta: v.string(),
+  streaming: v.boolean(),
+  updatedAt: isoDateTimeSchema,
+  changeSequence: nonNegativeIntegerSchema,
+})
+
 export const orchestrationSessionDeltaSchema = v.object({
   sessionId: sessionIdSchema,
   sequence: nonNegativeIntegerSchema,
   historyGeneration: nonNegativeIntegerSchema,
   head: v.optional(orchestrationSessionHeadSchema),
   upsertedRows: v.array(orchestrationTimelineRowSchema),
+  messageAppends: v.optional(v.array(orchestrationMessageTextAppendSchema)),
   deletedRows: v.array(orchestrationTimelineRowDeletionSchema),
   rewindOutcomes: v.array(orchestrationRewindOutcomeSchema),
 })
@@ -409,6 +418,11 @@ export const orchestrationSessionScopeFrameSchema = v.variant('kind', [
   v.object({
     scope: sessionScopeHeaderSchema,
     kind: v.literal('overflow'),
+    sequence: nonNegativeIntegerSchema,
+  }),
+  v.object({
+    scope: sessionScopeHeaderSchema,
+    kind: v.literal('removed'),
     sequence: nonNegativeIntegerSchema,
   }),
 ])
@@ -581,6 +595,9 @@ export type OrchestrationShellSnapshot = v.InferOutput<typeof orchestrationShell
 export type OrchestrationShellDelta = v.InferOutput<typeof orchestrationShellDeltaSchema>
 export type OrchestrationTimelineRowDeletion = v.InferOutput<
   typeof orchestrationTimelineRowDeletionSchema
+>
+export type OrchestrationMessageTextAppend = v.InferOutput<
+  typeof orchestrationMessageTextAppendSchema
 >
 export type OrchestrationSessionDelta = v.InferOutput<typeof orchestrationSessionDeltaSchema>
 export type OrchestrationStreamScope = v.InferOutput<typeof orchestrationStreamScopeSchema>

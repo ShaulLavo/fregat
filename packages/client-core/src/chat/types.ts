@@ -87,11 +87,13 @@ export type ChatProjectionSlice = {
   worktreeIds: WorktreeId[]
   proposedPlanBySessionId: Record<SessionId, Record<ProposedPlanId, OrchestrationProposedPlan>>
   proposedPlanIdsBySessionId: Record<SessionId, ProposedPlanId[]>
+  removedSessionSequenceById: Record<SessionId, number>
   sessionById: Record<SessionId, ProjectionSession>
   sessionDetailSequenceById: Record<SessionId, number>
   sessionHasEarlierById: Record<SessionId, boolean>
   sessionHistoryGenerationById: Record<SessionId, number>
   sessionIds: SessionId[]
+  sessionLoadedEarlierById: Record<SessionId, boolean>
   sessionNextCursorById: Record<SessionId, OrchestrationTimelineCursor | null>
   sessionRewindOutcomesById: Record<SessionId, Record<CommandId, OrchestrationRewindOutcome>>
   sessionRowChangeSequenceById: Record<SessionId, Record<string, number>>
@@ -114,11 +116,13 @@ export function createInitialChatProjectionSlice(): ChatProjectionSlice {
     worktreeIds: [],
     proposedPlanBySessionId: {},
     proposedPlanIdsBySessionId: {},
+    removedSessionSequenceById: {},
     sessionById: {},
     sessionDetailSequenceById: {},
     sessionHasEarlierById: {},
     sessionHistoryGenerationById: {},
     sessionIds: [],
+    sessionLoadedEarlierById: {},
     sessionNextCursorById: {},
     sessionRewindOutcomesById: {},
     sessionRowChangeSequenceById: {},

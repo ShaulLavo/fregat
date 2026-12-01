@@ -424,6 +424,71 @@ describe('connection handshake', () => {
     expect(orchestrationWsServerConfig(identity).serverInstanceId).toBe(config.serverInstanceId)
     workspace.close()
   })
+
+  it('enforces per-scope item budget during reconnect replay and tracks replay budget usage', () => {
+    const workspace = createShellWorkspace(2)
+    const hub = new OrchestrationStreamHub()
+    const streams = new OrchestrationStreams(workspace.snapshots, {
+      database: workspace.database,
+      hub,
+    })
+    const sessionA = v.parse(sessionIdSchema, workspace.sessionIds[0]!)
+    const baseSequence = workspace.snapshots.shellSnapshot().snapshotSequence
+    hub.observeSequence(baseSequence)
+
+    for (let index = 1; index <= 3; index += 1) {
+      const events = workspace.commit([assistantDeltaEvent(sessionA, `chunk-${index}`)])
+      streams.publish(events)
+    }
+
+    const overBudget = streams.openMultiplexedStream({
+      shellAfterSequence: baseSequence,
+      sessions: [{ sessionId: sessionA, interestGeneration: 1, afterSequence: baseSequence }],
+      limits: { maxItems: 1, maxBytes: 1_000_000 },
+    })
+    try {
+      const frames = drainReadyFrames(overBudget).filter(
+        (frame) => frame.scope.kind === 'session' && frame.scope.sessionId === sessionA,
+      )
+      expect(frames.filter((frame) => frame.kind === 'delta').length).toBeLessThanOrEqual(1)
+      expect(frames.some((frame) => frame.kind === 'snapshot' && frame.reset === true)).toBe(true)
+    } finally {
+      overBudget.close()
+    }
+
+    // When replay fits within budget (1 delta <= maxItems: 1), usage reflects the queued delta until drained.
+    const withinBudget = streams.openMultiplexedStream({
+      shellAfterSequence: baseSequence + 2,
+      sessions: [{ sessionId: sessionA, interestGeneration: 2, afterSequence: baseSequence + 2 }],
+      limits: { maxItems: 1, maxBytes: 1_000_000 },
+    })
+    try {
+      const usageBefore = withinBudget.scopeBudgetUsage(sessionScopeKey(sessionA))
+      expect(usageBefore?.items).toBe(1)
+      expect(usageBefore?.bytes).toBeGreaterThan(0)
+      const frames = drainReadyFrames(withinBudget).filter(
+        (frame) => frame.scope.kind === 'session' && frame.scope.sessionId === sessionA,
+      )
+      expect(frames.map((frame) => frame.kind)).toEqual(['delta', 'synchronized'])
+      expect(withinBudget.scopeBudgetUsage(sessionScopeKey(sessionA))).toEqual({
+        items: 0,
+        bytes: 0,
+      })
+    } finally {
+      withinBudget.close()
+      workspace.close()
+    }
+  })
+
+  it('unregisters hub subscriber when constructor initialization throws', () => {
+    const workspace = createShellWorkspace(1)
+    const hub = new OrchestrationStreamHub()
+    // Closing the database makes the constructor's initial shellSnapshot() throw.
+    workspace.close()
+
+    expect(() => new MultiplexedOrchestrationStream(hub, workspace.snapshots, {})).toThrow()
+    expect(hub.subscriberCount).toBe(0)
+  })
 })
 
 function drainReadyFrames(stream: MultiplexedOrchestrationStream): OrchestrationStreamFrame[] {

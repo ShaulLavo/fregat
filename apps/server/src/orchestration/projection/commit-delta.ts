@@ -1,7 +1,9 @@
 import { eq } from 'drizzle-orm'
 import type {
   CommandId,
+  MessageId,
   OrchestrationEvent,
+  OrchestrationMessageTextAppend,
   OrchestrationProjectShell,
   OrchestrationRewindOutcome,
   OrchestrationSessionDelta,
@@ -32,6 +34,7 @@ export type SessionCommitChange = {
   historyGeneration: number | null
   headChanged: boolean
   readonly upsertedRows: Map<string, TimelineRowIdentity>
+  readonly messageAppends: Map<MessageId, OrchestrationMessageTextAppend>
   readonly deletedRows: Map<string, TimelineRowIdentity>
   readonly rewindOutcomeCommandIds: Set<CommandId>
 }
@@ -50,6 +53,11 @@ type ProjectedSessionRecord =
       readonly sessionId: SessionId
       readonly sequence: number
       readonly historyGeneration: number
+    }
+  | {
+      readonly kind: 'removed'
+      readonly sessionId: SessionId
+      readonly sequence: number
     }
   | {
       readonly kind: 'delta'
@@ -104,7 +112,32 @@ export function markSessionRowUpserted(
   if (change.historyReplaced) return
   const key = `${kind}:${rowId}`
   change.deletedRows.delete(key)
+  if (kind === 'message') change.messageAppends.delete(rowId as MessageId)
   change.upsertedRows.set(key, { kind, rowId })
+}
+
+export function markSessionMessageAppended(
+  delta: ProjectionCommitDelta,
+  sessionId: string,
+  append: OrchestrationMessageTextAppend,
+) {
+  const change = ensureSessionChange(delta, sessionId)
+  if (change.historyReplaced) return
+  const key = `message:${append.messageId}`
+  if (change.upsertedRows.has(key)) return
+  change.deletedRows.delete(key)
+  const existing = change.messageAppends.get(append.messageId)
+  if (existing) {
+    change.messageAppends.set(append.messageId, {
+      messageId: append.messageId,
+      delta: `${existing.delta}${append.delta}`,
+      streaming: append.streaming,
+      updatedAt: append.updatedAt,
+      changeSequence: Math.max(existing.changeSequence, append.changeSequence),
+    })
+    return
+  }
+  change.messageAppends.set(append.messageId, append)
 }
 
 export function markSessionHistoryReplaced(
@@ -117,6 +150,7 @@ export function markSessionHistoryReplaced(
   change.historyGeneration = historyGeneration
   change.headChanged = true
   change.upsertedRows.clear()
+  change.messageAppends.clear()
   change.deletedRows.clear()
   delta.dirtyShellSessions.add(sessionId as SessionId)
 }
@@ -158,12 +192,22 @@ export function resolveCommitDelta(
     }
 
     const resolvedHead = change.headChanged ? readSessionHead(sessionId) : null
+    if (resolvedHead && resolvedHead.head.deletedAt !== null) {
+      sessions.set(sessionId, {
+        kind: 'removed',
+        sessionId,
+        sequence: delta.sequence,
+      })
+      continue
+    }
+
     const historyGeneration =
       resolvedHead?.historyGeneration ?? readHistoryGeneration(database, sessionId)
     const upsertedRows =
       change.upsertedRows.size > 0
         ? readTimelineRowsByIdentity(database, sessionId, change.upsertedRows.values())
         : []
+    const messageAppends = Array.from(change.messageAppends.values())
     const deletedRows: OrchestrationTimelineRowDeletion[] = Array.from(change.deletedRows.values())
     const rewindOutcomes = resolveRewindOutcomes(
       database,
@@ -174,6 +218,7 @@ export function resolveCommitDelta(
     if (
       !resolvedHead &&
       upsertedRows.length === 0 &&
+      messageAppends.length === 0 &&
       deletedRows.length === 0 &&
       rewindOutcomes.length === 0
     ) {
@@ -188,6 +233,7 @@ export function resolveCommitDelta(
         historyGeneration,
         ...(resolvedHead ? { head: resolvedHead.head } : {}),
         upsertedRows,
+        ...(messageAppends.length > 0 ? { messageAppends } : {}),
         deletedRows,
         rewindOutcomes,
       },
@@ -386,6 +432,7 @@ function ensureSessionChange(delta: ProjectionCommitDelta, sessionId: string): S
     historyGeneration: null,
     headChanged: false,
     upsertedRows: new Map(),
+    messageAppends: new Map(),
     deletedRows: new Map(),
     rewindOutcomeCommandIds: new Set(),
   }

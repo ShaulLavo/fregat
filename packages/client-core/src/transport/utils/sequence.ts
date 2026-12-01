@@ -36,7 +36,7 @@ export async function* guardOrchestrationStreamFrames(
     const floor = floors.get(key) ?? { lastSequence: -1, snapshotFloor: -1 }
     floors.set(key, floor)
 
-    if (frame.kind === 'overflow') {
+    if (frame.kind === 'overflow' || frame.kind === 'removed') {
       yield frame
       continue
     }

@@ -5,6 +5,7 @@ import {
   type MessageId,
   type OrchestrationCheckpointSummary,
   type OrchestrationMessage,
+  type OrchestrationMessageTextAppend,
   type OrchestrationProjectShell,
   type OrchestrationProposedPlan,
   type OrchestrationRewindOutcome,
@@ -18,6 +19,7 @@ import {
   type OrchestrationShellDelta,
   type OrchestrationShellSnapshot,
   type OrchestrationStreamFrame,
+  type OrchestrationTimelineCursor,
   type OrchestrationTimelineRow,
   type OrchestrationTimelineRowDeletion,
   type ProjectId,
@@ -54,10 +56,64 @@ export function applyChatProjectionStreamFrame(
   if (frame.kind === 'delta') {
     return applyChatProjectionSessionDelta(state, frame.delta)
   }
+  if (frame.kind === 'removed') {
+    return applyChatProjectionSessionRemoved(state, sessionId, frame.sequence)
+  }
   if (frame.kind === 'progress' || frame.kind === 'synchronized') {
     return advanceChatProjectionSessionSequence(state, sessionId, frame.sequence)
   }
   return state
+}
+
+export function sessionDeltaHasMissingMessageAppendTarget(
+  state: ChatProjectionSlice,
+  delta: OrchestrationSessionDelta,
+): boolean {
+  const appends = delta.messageAppends
+  if (!appends || appends.length === 0) return false
+  const upsertedMessageIds = new Set<MessageId>()
+  for (const row of delta.upsertedRows) {
+    if (row.kind === 'message') upsertedMessageIds.add(row.message.id)
+  }
+  const existing = state.messageBySessionId[delta.sessionId]
+  for (const append of appends) {
+    if (!upsertedMessageIds.has(append.messageId) && !existing?.[append.messageId]) {
+      return true
+    }
+  }
+  return false
+}
+
+export function applyChatProjectionSessionRemoved(
+  state: ChatProjectionSlice,
+  sessionId: SessionId,
+  sequence: number,
+): ChatProjectionSlice {
+  const previousTombstone = state.removedSessionSequenceById[sessionId] ?? 0
+  const nextTombstone = Math.max(previousTombstone, sequence)
+  const hadSession = state.sessionById[sessionId] !== undefined
+  const hadDetail =
+    state.sessionDetailSequenceById[sessionId] !== undefined ||
+    state.messageBySessionId[sessionId] !== undefined ||
+    state.activityBySessionId[sessionId] !== undefined ||
+    state.sessionRewindOutcomesById[sessionId] !== undefined
+  if (!hadSession && !hadDetail && previousTombstone === nextTombstone) return state
+
+  const pruned = pruneSessionDetailMaps(state, [sessionId])
+  const sessionById = hadSession ? omitKey(state.sessionById, sessionId) : state.sessionById
+  const sessionIds = hadSession
+    ? state.sessionIds.filter((id) => id !== sessionId)
+    : state.sessionIds
+
+  return {
+    ...pruned,
+    sessionById,
+    sessionIds,
+    removedSessionSequenceById: {
+      ...state.removedSessionSequenceById,
+      [sessionId]: nextTombstone,
+    },
+  }
 }
 
 export function syncChatProjectionShellSnapshot(
@@ -99,6 +155,12 @@ export function syncChatProjectionShellSnapshot(
 
   const removedIds = state.sessionIds.filter((id) => !survivingSessions.has(id))
   const pruned = removedIds.length > 0 ? pruneSessionDetailMaps(state, removedIds) : state
+  const removedSessionSequenceById = updateRemovedSessionTombstones(
+    options.reset ? {} : state.removedSessionSequenceById,
+    removedIds,
+    snapshot.sessions.map((session) => session.id),
+    snapshot.snapshotSequence,
+  )
 
   return {
     ...pruned,
@@ -111,6 +173,7 @@ export function syncChatProjectionShellSnapshot(
     projectIds,
     worktreeById,
     worktreeIds,
+    removedSessionSequenceById,
     sessionById,
     sessionIds,
   }
@@ -169,6 +232,12 @@ export function applyChatProjectionShellDelta(
     delta.removedSessionIds.length > 0
       ? pruneSessionDetailMaps(state, delta.removedSessionIds)
       : state
+  const removedSessionSequenceById = updateRemovedSessionTombstones(
+    state.removedSessionSequenceById,
+    delta.removedSessionIds,
+    delta.upsertedSessions.map((session) => session.id),
+    delta.sequence,
+  )
 
   return {
     ...base,
@@ -178,6 +247,7 @@ export function applyChatProjectionShellDelta(
     projectIds,
     worktreeById,
     worktreeIds,
+    removedSessionSequenceById,
     sessionById,
     sessionIds,
   }
@@ -202,6 +272,12 @@ export function syncChatProjectionSessionDetailSnapshot(
   options: { readonly reset?: boolean } = {},
 ): ChatProjectionSlice {
   const sessionId = snapshot.head.session.id
+  if (snapshot.head.deletedAt !== null) {
+    return applyChatProjectionSessionRemoved(state, sessionId, snapshot.snapshotSequence)
+  }
+  if (!options.reset && isTombstonedAtOrBefore(state, sessionId, snapshot.snapshotSequence)) {
+    return state
+  }
   const previousSequence = state.sessionDetailSequenceById[sessionId] ?? 0
   if (!options.reset && snapshot.snapshotSequence < previousSequence) {
     return state
@@ -230,8 +306,17 @@ export function syncChatProjectionSessionDetailSnapshot(
     options.reset ? undefined : state.sessionRewindOutcomesById[sessionId],
     snapshot.head.latestRewindOutcome ? [snapshot.head.latestRewindOutcome] : [],
   )
+  const sessionRewindOutcomesById = nextRewindOutcomesMap(
+    state.sessionRewindOutcomesById,
+    sessionId,
+    rewindOutcomes,
+    options.reset === true,
+  )
 
   const committed = commitSessionBucketMaps(state, sessionId, bucket, true, ALL_BUCKET_KINDS)
+  const nextCursor = committed.trimmed
+    ? advanceNextCursorAfterTrim(snapshot.page.nextCursor, committed.oldestTrimmedCursor)
+    : snapshot.page.nextCursor
 
   return {
     ...state,
@@ -250,13 +335,15 @@ export function syncChatProjectionSessionDetailSnapshot(
       ...state.sessionHasEarlierById,
       [sessionId]: snapshot.page.hasEarlier || committed.trimmed,
     },
+    sessionLoadedEarlierById: {
+      ...state.sessionLoadedEarlierById,
+      [sessionId]: false,
+    },
     sessionNextCursorById: {
       ...state.sessionNextCursorById,
-      [sessionId]: snapshot.page.nextCursor,
+      [sessionId]: nextCursor,
     },
-    sessionRewindOutcomesById: rewindOutcomes
-      ? { ...state.sessionRewindOutcomesById, [sessionId]: rewindOutcomes }
-      : state.sessionRewindOutcomesById,
+    sessionRewindOutcomesById,
   }
 }
 
@@ -265,6 +352,12 @@ export function applyChatProjectionSessionDelta(
   delta: OrchestrationSessionDelta,
 ): ChatProjectionSlice {
   const sessionId = delta.sessionId
+  if (delta.head && delta.head.deletedAt !== null) {
+    return applyChatProjectionSessionRemoved(state, sessionId, delta.sequence)
+  }
+  if (isTombstonedAtOrBefore(state, sessionId, delta.sequence)) {
+    return state
+  }
   const previousSequence = state.sessionDetailSequenceById[sessionId] ?? 0
   if (delta.sequence <= previousSequence) return state
 
@@ -275,6 +368,9 @@ export function applyChatProjectionSessionDelta(
   }
   for (const row of delta.upsertedRows) {
     upsertRowIntoBucket(bucket, sessionId, row)
+  }
+  for (const append of delta.messageAppends ?? []) {
+    applyMessageAppendToBucket(bucket, append)
   }
 
   let sessionById = state.sessionById
@@ -301,10 +397,26 @@ export function applyChatProjectionSessionDelta(
     incomingOutcomes,
   )
 
-  const committed = commitSessionBucketMaps(state, sessionId, bucket, true, touched)
+  const preserveLoadedEarlier = state.sessionLoadedEarlierById[sessionId] === true
+  const committed = commitSessionBucketMaps(
+    state,
+    sessionId,
+    bucket,
+    !preserveLoadedEarlier,
+    touched,
+  )
   const sessionHasEarlierById = committed.trimmed
     ? { ...state.sessionHasEarlierById, [sessionId]: true }
     : state.sessionHasEarlierById
+  const sessionNextCursorById = committed.trimmed
+    ? {
+        ...state.sessionNextCursorById,
+        [sessionId]: advanceNextCursorAfterTrim(
+          state.sessionNextCursorById[sessionId] ?? null,
+          committed.oldestTrimmedCursor,
+        ),
+      }
+    : state.sessionNextCursorById
 
   return {
     ...state,
@@ -320,6 +432,7 @@ export function applyChatProjectionSessionDelta(
       [sessionId]: delta.historyGeneration,
     },
     sessionHasEarlierById,
+    sessionNextCursorById,
     sessionRewindOutcomesById: rewindOutcomes
       ? { ...state.sessionRewindOutcomesById, [sessionId]: rewindOutcomes }
       : state.sessionRewindOutcomesById,
@@ -381,6 +494,10 @@ export function prependChatProjectionSessionDetailPage(
       ...state.sessionHasEarlierById,
       [sessionId]: page.hasEarlier,
     },
+    sessionLoadedEarlierById: {
+      ...state.sessionLoadedEarlierById,
+      [sessionId]: true,
+    },
     sessionNextCursorById: {
       ...state.sessionNextCursorById,
       [sessionId]: page.nextCursor,
@@ -439,7 +556,7 @@ function touchedKindsForRows(
 
 function touchedKindsForDelta(delta: OrchestrationSessionDelta): TouchedBucketKinds {
   const touched = {
-    message: false,
+    message: (delta.messageAppends?.length ?? 0) > 0,
     activity: false,
     proposedPlan: false,
     checkpoint: false,
@@ -458,6 +575,7 @@ function commitSessionBucketMaps(
   touched: TouchedBucketKinds,
 ) {
   let trimmed = false
+  let oldestTrimmedCursor: OrchestrationTimelineCursor | null = null
   let messageBySessionId = state.messageBySessionId
   let messageIdsBySessionId = state.messageIdsBySessionId
   if (touched.message) {
@@ -465,7 +583,18 @@ function commitSessionBucketMaps(
     const messages = trimToLimit
       ? trimRecordToLimit(bucket.messagesById, messageIds, CHAT_MESSAGE_CACHE_LIMIT)
       : { byId: bucket.messagesById, ids: messageIds, trimmed: false }
-    trimmed ||= messages.trimmed
+    if (messages.trimmed) {
+      trimmed = true
+      const oldestId = messages.ids[0]
+      const oldest = oldestId ? messages.byId[oldestId] : undefined
+      if (oldest) {
+        oldestTrimmedCursor = newerTimelineCursor(oldestTrimmedCursor, {
+          kind: 'message',
+          rowId: oldest.id,
+          rowTime: oldest.createdAt,
+        })
+      }
+    }
     messageBySessionId = { ...state.messageBySessionId, [sessionId]: messages.byId }
     messageIdsBySessionId = { ...state.messageIdsBySessionId, [sessionId]: messages.ids }
   }
@@ -477,7 +606,18 @@ function commitSessionBucketMaps(
     const activities = trimToLimit
       ? trimRecordToLimit(bucket.activitiesById, activityIds, CHAT_ACTIVITY_CACHE_LIMIT)
       : { byId: bucket.activitiesById, ids: activityIds, trimmed: false }
-    trimmed ||= activities.trimmed
+    if (activities.trimmed) {
+      trimmed = true
+      const oldestId = activities.ids[0]
+      const oldest = oldestId ? activities.byId[oldestId] : undefined
+      if (oldest) {
+        oldestTrimmedCursor = newerTimelineCursor(oldestTrimmedCursor, {
+          kind: 'activity',
+          rowId: oldest.id,
+          rowTime: oldest.createdAt,
+        })
+      }
+    }
     activityBySessionId = { ...state.activityBySessionId, [sessionId]: activities.byId }
     activityIdsBySessionId = { ...state.activityIdsBySessionId, [sessionId]: activities.ids }
   }
@@ -491,6 +631,7 @@ function commitSessionBucketMaps(
 
   return {
     trimmed,
+    oldestTrimmedCursor,
     maps: {
       sessionRowChangeSequenceById: anyRowTouched
         ? { ...state.sessionRowChangeSequenceById, [sessionId]: bucket.rowChangeSequence }
@@ -592,6 +733,24 @@ function upsertRowIntoBucket(
       return
     case 'turn':
       bucket.turns[row.turn.turnId] = row.turn
+  }
+}
+
+function applyMessageAppendToBucket(
+  bucket: SessionRowBucket,
+  append: OrchestrationMessageTextAppend,
+) {
+  const key = rowKey('message', append.messageId)
+  const existingSequence = bucket.rowChangeSequence[key]
+  if (existingSequence !== undefined && append.changeSequence < existingSequence) return
+  const existing = bucket.messagesById[append.messageId]
+  if (!existing) return
+  bucket.rowChangeSequence[key] = append.changeSequence
+  bucket.messagesById[append.messageId] = {
+    ...existing,
+    text: `${existing.text}${append.delta}`,
+    streaming: append.streaming,
+    updatedAt: append.updatedAt,
   }
 }
 
@@ -710,6 +869,81 @@ function buildRewindOutcomeRecord(
   return next
 }
 
+function nextRewindOutcomesMap(
+  current: Record<SessionId, Record<CommandId, OrchestrationRewindOutcome>>,
+  sessionId: SessionId,
+  outcomes: Record<CommandId, OrchestrationRewindOutcome> | undefined,
+  reset: boolean,
+): Record<SessionId, Record<CommandId, OrchestrationRewindOutcome>> {
+  if (outcomes) return { ...current, [sessionId]: outcomes }
+  if (!reset || current[sessionId] === undefined) return current
+  return omitKey(current, sessionId)
+}
+
+function isTombstonedAtOrBefore(
+  state: ChatProjectionSlice,
+  sessionId: SessionId,
+  sequence: number,
+): boolean {
+  const removedSequence = state.removedSessionSequenceById[sessionId]
+  return removedSequence !== undefined && sequence <= removedSequence
+}
+
+function updateRemovedSessionTombstones(
+  current: Record<SessionId, number>,
+  removedIds: readonly SessionId[],
+  upsertedIds: readonly SessionId[],
+  sequence: number,
+): Record<SessionId, number> {
+  let next = current
+  for (const id of removedIds) {
+    const prev = next[id] ?? 0
+    if (sequence <= prev) continue
+    if (next === current) next = { ...current }
+    next[id] = sequence
+  }
+  for (const id of upsertedIds) {
+    const prev = next[id]
+    if (prev === undefined || sequence <= prev) continue
+    if (next === current) next = { ...current }
+    delete next[id]
+  }
+  return next
+}
+
+function newerTimelineCursor(
+  left: OrchestrationTimelineCursor | null,
+  right: OrchestrationTimelineCursor | null,
+): OrchestrationTimelineCursor | null {
+  if (!left) return right
+  if (!right) return left
+  return compareTimelineCursor(left, right) >= 0 ? left : right
+}
+
+function advanceNextCursorAfterTrim(
+  existing: OrchestrationTimelineCursor | null,
+  trimmedOldest: OrchestrationTimelineCursor | null,
+): OrchestrationTimelineCursor | null {
+  return newerTimelineCursor(existing, trimmedOldest)
+}
+
+function compareTimelineCursor(
+  left: OrchestrationTimelineCursor,
+  right: OrchestrationTimelineCursor,
+): number {
+  if (left.rowTime !== right.rowTime) return left.rowTime.localeCompare(right.rowTime)
+  if (left.kind !== right.kind) return left.kind.localeCompare(right.kind)
+  return left.rowId.localeCompare(right.rowId)
+}
+
+function omitKey<TKey extends string, TValue>(
+  record: Record<TKey, TValue>,
+  key: TKey,
+): Record<TKey, TValue> {
+  const { [key]: _removed, ...rest } = record
+  return rest as Record<TKey, TValue>
+}
+
 function applyEntityDelta<TId extends string, TEntity extends { readonly id: TId }>(
   byId: Record<TId, TEntity>,
   ids: readonly TId[],
@@ -747,6 +981,7 @@ function pruneSessionDetailMaps(
     sessionDetailSequenceById: omitKeys(state.sessionDetailSequenceById, remove),
     sessionHasEarlierById: omitKeys(state.sessionHasEarlierById, remove),
     sessionHistoryGenerationById: omitKeys(state.sessionHistoryGenerationById, remove),
+    sessionLoadedEarlierById: omitKeys(state.sessionLoadedEarlierById, remove),
     sessionNextCursorById: omitKeys(state.sessionNextCursorById, remove),
     sessionRewindOutcomesById: omitKeys(state.sessionRewindOutcomesById, remove),
     sessionRowChangeSequenceById: omitKeys(state.sessionRowChangeSequenceById, remove),
