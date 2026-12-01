@@ -12,8 +12,7 @@ import {
 } from '@workspace/ui/components/dialog'
 
 import { useSessionActions } from '@/features/chat-mode/hooks/use-session-actions'
-import { useSessionDeleteRequestStore } from '@/features/chat-mode/state/session-delete-request-store'
-import { useWorktreeManagerStore } from '@/features/chat-mode/state/worktree-manager-store'
+import { useChatLifecycleDialogStore } from '@/features/chat-mode/state/lifecycle-dialog-store'
 import {
   selectChatProjectionSlice,
   useChatProjectionStore,
@@ -32,7 +31,9 @@ import { useSettingValue } from '@/hooks/use-setting-value'
  * never runs straight off a menu click.
  */
 export function SessionDeleteDialog() {
-  const request = useSessionDeleteRequestStore((state) => state.request)
+  const request = useChatLifecycleDialogStore((state) =>
+    state.dialog?.kind === 'session-delete' ? state.dialog.request : null,
+  )
   const actions = useSessionActions()
   const pending =
     useIsMutating({ mutationKey: chatModeMutationKeys.session() }, primaryQueryClient()) > 0
@@ -77,8 +78,8 @@ export function SessionDeleteDialog() {
             variant='link'
             className='justify-start px-0'
             onClick={() => {
-              close()
-              useWorktreeManagerStore.getState().openManager({
+              setRemoveWorktree(false)
+              useChatLifecycleDialogStore.getState().openWorktreeManager({
                 environmentId: ref.environmentId,
                 projectId: worktree.projectId,
               })

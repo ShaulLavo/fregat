@@ -3,7 +3,7 @@ import { ChatModeSessionContext } from '@/features/chat-mode/providers/session-c
 import { EditorStateProvider } from '@/features/editor/providers/state-provider'
 import type { Navigation } from '@/state/navigation'
 import { activeSession } from '@/features/chat-mode/utils/active-session'
-import { useSessionSelectionStore } from '@/features/chat-mode/state/session-selection-store'
+import { readRouteMainChat } from '@/lib/navigation/route-selection'
 import type { createRailHarness } from './rail-harness'
 import { renderWithProviders } from '../render'
 
@@ -11,7 +11,7 @@ export function renderSessionDiffScope(
   harness: Awaited<ReturnType<typeof createRailHarness>>,
   navigation: Navigation,
 ) {
-  const { selection, restored } = useSessionSelectionStore.getState()
+  const { selection, restored } = readRouteMainChat()
   const context = {
     ...harness.context,
     activeSession: activeSession({

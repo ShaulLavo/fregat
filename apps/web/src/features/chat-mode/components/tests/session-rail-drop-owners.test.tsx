@@ -6,7 +6,7 @@ import {
   createSessionLifecycleCommand,
 } from '@workspace/client-core/chat/commands'
 import { sessionRailModel } from '@workspace/client-core/chat/rail/model'
-import { currentRailEnvironments } from '@/features/chat-mode/state/rail-environments'
+import { currentRailEnvironments } from '@/lib/chat-session/state/rail-environments'
 import { reorderRailSession } from '@/features/chat-mode/state/rail-order-commands'
 import { railOrderOverrides } from '@/features/chat-mode/state/rail-order-intents'
 import {

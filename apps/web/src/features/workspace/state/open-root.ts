@@ -15,12 +15,14 @@ import { fileSystemKeys } from '@/lib/requests/query-keys'
 import { runMutation } from '@/lib/requests/mutations/run'
 import { recordRecentMutationOptions } from '@/features/workspace/utils/record-recent-mutation'
 import { openWorkspaceRootMutationOptions } from '@/features/workspace/utils/open-root-mutation'
+import { selectEnvironmentEntry } from '@workspace/client-core/environments/state/store'
+import { useEnvironmentsStore } from '@/lib/environments/store'
 import {
-  activateWorkspaceRoot,
-  holdsActiveProject,
-  releaseActiveProject,
-  useActiveProjectStore,
-} from '@/features/workspace/state/active-project'
+  activateRouteWorkspace,
+  holdsRouteWorkspace,
+  readRouteWorkspace,
+  releaseRouteWorkspace,
+} from '@/lib/navigation/route-selection'
 
 export type OpenWorkspaceRootResult = 'already-open' | 'failed' | 'opened' | 'superseded'
 
@@ -44,12 +46,14 @@ export async function openWorkspaceRootForOwner(
   const reservation = workspaceEdits?.acquireRootSwitchReservation() ?? null
   if (workspaceEdits && !reservation) return 'failed'
   const startedAt = performance.now()
-  const previous = useActiveProjectStore.getState()
-  let activation = activateWorkspaceRoot(workspaceRoot)
+  const environmentId =
+    selectEnvironmentEntry(useEnvironmentsStore.getState(), origin)?.environmentId ?? null
+  const previous = readRouteWorkspace()
+  let activation = activateRouteWorkspace(environmentId, workspaceRoot)
   // Chat follows the active project at once; an open that never lands must hand it back.
   // A later open of this same root holds a newer activation; handing back would strand it.
   const abandon = (endedBy: string) => {
-    const claimed = !releaseActiveProject(activation, previous)
+    const claimed = !releaseRouteWorkspace(activation, previous)
     log.info({
       action: 'workspace.root_open_superseded',
       area: 'workspace',
@@ -61,7 +65,7 @@ export async function openWorkspaceRootForOwner(
   }
 
   try {
-    confirmedEnvironmentId(origin)
+    const confirmedId = confirmedEnvironmentId(origin)
     const result = await runMutation(
       queryClient,
       openWorkspaceRootMutationOptions(filesystemPath(workspaceRoot)),
@@ -70,11 +74,11 @@ export async function openWorkspaceRootForOwner(
     // A later request already claimed the app; landing now would drag it back.
     if (activity.aborted) return abandon('aborted')
     if (options.isCurrent?.() === false) return abandon('not-current')
-    if (!holdsActiveProject(activation)) return abandon('claimed')
+    if (!holdsRouteWorkspace(activation)) return abandon('claimed')
     confirmedEnvironmentId(origin)
     const entry = result.entry
     // Still this open's activation: a switch that throws must hand the project back.
-    activation = activateWorkspaceRoot(entry.path)
+    activation = activateRouteWorkspace(confirmedId, entry.path)
     const alreadyOpen = workspaceStore.getState().rootFolder?.path === entry.path
     if (alreadyOpen) {
       workspaceStore.setState({
@@ -96,7 +100,7 @@ export async function openWorkspaceRootForOwner(
   } catch (error) {
     if (activity.aborted) return abandon('aborted')
     if (options.isCurrent?.() === false) return abandon('not-current')
-    releaseActiveProject(activation, previous)
+    releaseRouteWorkspace(activation, previous)
     log.warn({ action: 'workspace.root_open_rejected', area: 'workspace', path: workspaceRoot })
     reportError(toClientError(error))
     return 'failed'

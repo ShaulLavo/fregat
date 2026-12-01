@@ -1,6 +1,6 @@
 import type { ScopedProjectRef } from '@workspace/contracts'
 
-import { useRailEnvironments } from '@/features/chat-mode/hooks/use-rail-environments'
+import { useRailEnvironments } from '@/lib/chat-session/hooks/use-rail-environments'
 import { draftMachines } from '@/features/chat-mode/utils/draft-machines'
 import { useSettingValue } from '@/hooks/use-setting-value'
 

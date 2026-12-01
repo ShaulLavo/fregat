@@ -14,7 +14,7 @@ import { installHtmlBootstrap } from '../../../test/factories/html-bootstrap'
 import { getClient } from '@/lib/environments/client'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { selectSettingsSearch } from '@/features/settings/state/search-store'
-import { selectSettingsCategory } from '@/features/settings/state/category-store'
+import { setRouteSettingsCategory } from '@/lib/navigation/route-selection'
 import { selectSettingsView } from '@/features/settings/state/view-store'
 import { testScopedStorage } from '../../../test/factories/scoped-storage'
 import { useEffect } from 'react'
@@ -53,7 +53,7 @@ test.beforeEach(() => {
   selectSettingsProject(null)
   selectSettingsScope('user')
   selectSettingsSearch('')
-  selectSettingsCategory(null)
+  setRouteSettingsCategory(null)
   selectSettingsView('form')
   resetSettingsIntentStore()
   writeRootFolderCache(testScopedStorage, null)
@@ -65,7 +65,7 @@ test.afterEach(() => {
   selectSettingsProject(null)
   selectSettingsScope('user')
   selectSettingsSearch('')
-  selectSettingsCategory(null)
+  setRouteSettingsCategory(null)
   selectSettingsView('form')
   resetSettingsIntentStore()
   writeRootFolderCache(testScopedStorage, null)
@@ -85,7 +85,7 @@ test.each([
     settingsDocumentKey(queryClient),
     await fetchSettings(undefined, getClient()),
   )
-  selectSettingsCategory('Machines')
+  setRouteSettingsCategory('Machines')
   selectSettingsView('json')
   const view = renderCommandProvider(queryClient)
   await waitFor(() => expect(capturedBus).not.toBeNull())

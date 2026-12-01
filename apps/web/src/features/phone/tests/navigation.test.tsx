@@ -6,17 +6,22 @@ import path from 'node:path'
 import { fileDocumentKey, filesystemPath } from '@/lib/documents/utils/identity'
 import { settingsTab } from '@/lib/documents/utils/tabs'
 import { rememberDeskMode, takeDeskMode, useShellStore } from '@/lib/platform/shell/state/store'
+import {
+  readRouteMainChat,
+  readRoutePhoneScreen,
+  setRoutePhoneScreen,
+} from '@/lib/navigation/route-selection'
 import { phoneLevel } from '@/features/phone/utils/level'
-import { useSessionSelectionStore } from '@/features/chat-mode/state/session-selection-store'
 import { expect, test } from '../../../../test/fixtures'
 import { createChatNavigationFixture } from '../../../../test/factories/chat-navigation'
 import { DOMAIN_SESSION } from '../../../../test/factories/session-domain'
 import { editorTabContents, pressBack } from '../../../../test/address'
 import type { EditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 
-afterEach(() =>
-  useShellStore.setState({ kind: 'workbench', phoneScreen: null, deskMode: null, phoneTab: null }),
-)
+afterEach(() => {
+  useShellStore.setState({ kind: 'workbench', deskMode: null, phoneTab: null })
+  setRoutePhoneScreen(null)
+})
 
 function openPaths(workspace: EditorWorkspaceStoreApi) {
   return editorTabContents(workspace).map((content) =>
@@ -27,8 +32,8 @@ function openPaths(workspace: EditorWorkspaceStoreApi) {
 }
 
 function shownLevel() {
-  const selection = useSessionSelectionStore.getState().selection.kind
-  return phoneLevel(selection, useShellStore.getState().phoneScreen)
+  const selection = readRouteMainChat().selection.kind
+  return phoneLevel(selection, readRoutePhoneScreen())
 }
 
 test('the phone stack pushes each screen onto the history and Back pops them in order', async () => {
@@ -39,21 +44,21 @@ test('the phone stack pushes each screen onto the history and Back pops them in 
   await refresh()
   await navigation.openWorkspace({ environmentId, path: 'main' })
   await navigation.showPhoneSessions()
-  expect(useSessionSelectionStore.getState().selection.kind).toBe('auto')
+  expect(readRouteMainChat().selection.kind).toBe('auto')
 
   await navigation.openChat({ environmentId, sessionId: DOMAIN_SESSION, surface: 'main' })
   await navigation.showPhoneScreen('changes')
   await navigation.openFile({ owner: editor.workspaceStore, path: filesystemPath('main/keep.txt') })
-  expect(useShellStore.getState().phoneScreen).toBe('file')
+  expect(readRoutePhoneScreen()).toBe('file')
   expect(navigation.router.history.location.href).toContain('screen=file')
 
   await pressBack(navigation)
-  expect(useShellStore.getState().phoneScreen).toBe('changes')
+  expect(readRoutePhoneScreen()).toBe('changes')
   await pressBack(navigation)
-  expect(useShellStore.getState().phoneScreen).toBeNull()
-  expect(useSessionSelectionStore.getState().selection).toMatchObject({ sessionId: DOMAIN_SESSION })
+  expect(readRoutePhoneScreen()).toBeNull()
+  expect(readRouteMainChat().selection).toMatchObject({ sessionId: DOMAIN_SESSION })
   await pressBack(navigation)
-  expect(useSessionSelectionStore.getState().selection.kind).toBe('auto')
+  expect(readRouteMainChat().selection.kind).toBe('auto')
   expect(editor.workspaceStore.getState().rootFolder?.path).toBe('main')
 })
 

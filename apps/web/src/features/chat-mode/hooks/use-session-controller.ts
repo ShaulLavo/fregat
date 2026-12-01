@@ -10,11 +10,14 @@ import { selectChatSessionsForProject } from '@workspace/client-core/chat/select
 import { useEditorWorkspaceState } from '@/lib/workbench-layout/workspace-store'
 import { useProjectRetry } from '@/features/chat-mode/hooks/use-project-retry'
 import type { ChatModeSession } from '@/features/chat-mode/providers/session-context'
-import { useSessionSelectionStore } from '@/features/chat-mode/state/session-selection-store'
+import {
+  activeWorkspaceRootForEnvironment,
+  useRouteMainChat,
+  useRouteWorkspace,
+} from '@/lib/navigation/route-selection'
 import { activeSession } from '@/features/chat-mode/utils/active-session'
 import { activeWorktree } from '@/features/chat-mode/utils/active-worktree'
 import { comparePinnedSessions } from '@workspace/client-core/chat/rail/session-order'
-import { useActiveProjectStore } from '@/features/workspace/state/active-project'
 
 export function useSessionController(editorRootPath: string) {
   const transport = useChatTransport()
@@ -25,8 +28,9 @@ export function useSessionController(editorRootPath: string) {
     return entry.lastError
   })
   const shellError = shellFailure ? clientErrorDescription(shellFailure) : null
-  const activeWorkspaceRoot = useActiveProjectStore((state) => state.workspaceRoot)
-  const rootPath = activeWorkspaceRoot ?? editorRootPath
+  const activeWorkspace = useRouteWorkspace()
+  const rootPath =
+    activeWorkspaceRootForEnvironment(activeWorkspace, transport.environmentId) ?? editorRootPath
   const projectState = useWorkspaceChatProject({ transport, rootPath })
   const projectId = projectState.project?.id ?? null
   const projectSessions = useChatProjection(transport.environmentId, (state) =>
@@ -39,9 +43,9 @@ export function useSessionController(editorRootPath: string) {
   const archivedSessionIds = projectSessions
     .filter((session) => Boolean(session.archivedAt))
     .map((session) => session.id)
-  const restored = useSessionSelectionStore((state) => state.restored)
-  const selection = useSessionSelectionStore((state) => state.selection)
-  const draftWorktreeId = useSessionSelectionStore((state) => state.draftWorktreeId)
+  const restored = useRouteMainChat((state) => state.restored)
+  const selection = useRouteMainChat((state) => state.selection)
+  const draftWorktreeId = useRouteMainChat((state) => state.draftWorktreeId)
   const draftWorktree = useChatProjection(transport.environmentId, (state) =>
     draftWorktreeId ? state.worktreeById[draftWorktreeId] : undefined,
   )

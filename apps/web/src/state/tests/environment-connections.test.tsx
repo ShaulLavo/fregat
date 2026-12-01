@@ -4,7 +4,7 @@ import { inProcessOrchestrationSocketFactory } from '@workspace/client-core/test
 import { createChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
 import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
 import { writeBootMirror } from '@/lib/application/settings-boot-mirror'
-import { currentRailEnvironments } from '@/features/chat-mode/state/rail-environments'
+import { currentRailEnvironments } from '@/lib/chat-session/state/rail-environments'
 import { createEnvironmentConnections } from '@/state/environment-connections'
 import { readConnectedMachines } from '@/state/connected-machines'
 import { renderHook, waitFor } from '@testing-library/react'

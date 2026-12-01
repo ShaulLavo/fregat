@@ -22,10 +22,12 @@ import { registerTestWorkspaceAddress } from '../../../../test/factories/workspa
 import { createObservedInProcessClient } from '../../../../test/client'
 import { applyAddressView } from '@/features/address/state/apply-view'
 import { parseAddressIntent } from '@/features/address/utils/intent'
-import { useSessionRailStore } from '@/features/chat-mode/state/session-rail-store'
-import { useSidebarSelectionStore } from '@/features/chat/state/sidebar-selection-store'
 import { makeSessionDomainFixture, DOMAIN_SESSION } from '../../../../test/factories/session-domain'
-import { useSessionSelectionStore } from '@/features/chat-mode/state/session-selection-store'
+import {
+  readRouteMainChat,
+  readRouteRailView,
+  readRouteSidebarChat,
+} from '@/lib/navigation/route-selection'
 import { useSessionDiffScopeStore } from '@/lib/chat-session/state/session-diff-scope-store'
 import { scopedSessionKey } from '@workspace/contracts'
 
@@ -139,8 +141,8 @@ test('traversal preserves utility panels and filters while restoring document fo
     activeBottomTab: 'problems',
   })
   expect(editor.workspaceStore.getState().chatModePanels.activeToolTab).toBe('logs')
-  expect(useSessionRailStore.getState().view).toBe('archived')
-  expect(useSidebarSelectionStore.getState().selection).toEqual({ kind: 'auto' })
+  expect(readRouteRailView()).toBe('archived')
+  expect(readRouteSidebarChat()).toEqual({ kind: 'auto' })
   expect(editor.searchBufferStore.getState().active).toMatchObject({
     query: 'hello',
     matchMode: 'literal',
@@ -185,13 +187,13 @@ test('sidebar sessions retain the editor worktree while main sessions select the
       (await apply(`/workbench/f/keep.txt?tabs=@&side=chat&chat=t/${DOMAIN_SESSION}`)).status,
     ).toBe('applied')
     expect(editor.workspaceStore.getState().rootFolder?.path).toBe('main')
-    expect(useSidebarSelectionStore.getState().selection).toMatchObject({
+    expect(readRouteSidebarChat()).toMatchObject({
       environmentId,
       sessionId: DOMAIN_SESSION,
     })
     expect((await apply(`/chat/t/${DOMAIN_SESSION}?diff=opaque-turn`)).status).toBe('applied')
     expect(editor.workspaceStore.getState().rootFolder?.path).toBe('linked')
-    expect(useSessionSelectionStore.getState().selection).toMatchObject({
+    expect(readRouteMainChat().selection).toMatchObject({
       environmentId,
       sessionId: DOMAIN_SESSION,
     })

@@ -1,5 +1,5 @@
 import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
-import { createRailEnvironmentsSelector } from '@/features/chat-mode/state/rail-environments'
+import { createRailEnvironmentsSelector } from '@/lib/chat-session/state/rail-environments'
 import { useEnvironmentsStore } from '@/lib/environments/store'
 import { useMemo } from 'react'
 

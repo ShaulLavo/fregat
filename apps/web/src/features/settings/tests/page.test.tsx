@@ -4,7 +4,7 @@ import path from 'node:path'
 import { registerTestWorkspaceAddress } from '../../../../test/factories/workspace-address'
 import { ensureFolderPath } from '@/lib/files/file-server'
 import { selectSettingsSearch } from '@/features/settings/state/search-store'
-import { selectSettingsCategory } from '@/features/settings/state/category-store'
+import { setRouteSettingsCategory } from '@/lib/navigation/route-selection'
 import {
   documentKey,
   settingsJsonDocument,
@@ -37,7 +37,7 @@ test.beforeEach(() => {
   selectSettingsScope('user')
   selectSettingsView('form')
   selectSettingsSearch('')
-  selectSettingsCategory(null)
+  setRouteSettingsCategory(null)
 })
 
 function planModeSwitch() {

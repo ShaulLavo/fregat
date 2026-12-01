@@ -5,7 +5,7 @@ import { writeWorkspaceCacheEntry } from '@/lib/environments/state/workspace-cac
 import * as v from 'valibot'
 import { selectSettingsScope, type SettingsScope } from '@/features/settings/state/scope-store'
 import { selectSettingsView, type SettingsView } from '@/features/settings/state/view-store'
-import { selectSettingsCategory } from '@/features/settings/state/category-store'
+import { setRouteSettingsCategory } from '@/lib/navigation/route-selection'
 import { selectSettingsSearch } from '@/features/settings/state/search-store'
 
 const KEY = 'settings.view.v1'
@@ -68,7 +68,7 @@ export function restoreSettingsView(owner: QueryClient) {
   selectSettingsScope(view.scope)
   selectSettingsView(view.view)
   selectSettingsSearch(view.search)
-  selectSettingsCategory(view.category)
+  setRouteSettingsCategory(view.category)
 }
 
 export function settingsScrollTop(

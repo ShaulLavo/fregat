@@ -23,7 +23,10 @@ import {
   type ScopedStorage,
 } from '@/lib/environments/state/scoped-storage'
 import { initializeEnvironmentPersistence } from '@/state/environment-persistence'
-import { restoreEnvironmentSessionSelection } from '@/features/chat-mode/state/session-selection-store'
+import {
+  activateRouteWorkspace,
+  restoreEnvironmentMainChat,
+} from '@/lib/navigation/route-selection'
 import { resetLanguageServerConnectionPool } from '@/features/editor/state/language/language-server-connection-pool'
 import { markerStore } from '@/lib/markers/store'
 import {
@@ -43,7 +46,6 @@ import {
 } from '@/features/workspace/state/cache'
 import type { ChatSelection } from '@/lib/chat-session/chat-selection'
 import { subscribeWorkspaceCachePersistence } from '@/features/workspace/state/cache-persistence'
-import { activateWorkspaceRoot } from '@/features/workspace/state/active-project'
 import { createCommandRuntimeBinding } from '@/state/command-runtime-binding'
 import { canonicalServerOrigin } from '@workspace/client-core/transport/client'
 import { activeServerOrigin, primaryServerOrigin } from '@/lib/environments/client'
@@ -176,7 +178,7 @@ export function createApplicationRuntime({
         (state) => state.rootFolder?.path ?? null,
         (root) => {
           prepareReloadOwners(queryClient, windowStorage, root)
-          if (current.editor === editor) activateWorkspaceRoot(root)
+          if (current.editor === editor) activateRouteWorkspace(storage.environmentId, root)
         },
       ),
     }
@@ -187,15 +189,19 @@ export function createApplicationRuntime({
       writeSessionSelectionCache(environmentScopedStorage(environmentId), initialSession.selection)
       initialSession = undefined
     }
-    restoreEnvironmentSessionSelection(environmentId)
+    restoreEnvironmentMainChat(environmentId)
   }
 
   current = createEnvironment(activeServerOrigin(), workspaceCache)
-  restoreSessionSelection(confirmedEnvironmentId(current.origin))
+  const initialEnvironmentId = confirmedEnvironmentId(current.origin)
+  restoreSessionSelection(initialEnvironmentId)
   resumeEnvironmentActivity(current.origin)
-  environments.set(confirmedEnvironmentId(current.origin), current)
+  environments.set(initialEnvironmentId, current)
   syncReloadSafety()
-  activateWorkspaceRoot(current.editor.workspaceStore.getState().rootFolder?.path ?? null)
+  activateRouteWorkspace(
+    initialEnvironmentId,
+    current.editor.workspaceStore.getState().rootFolder?.path ?? null,
+  )
 
   const connections = createEnvironmentConnections()
   let updateGateSignature = ''
@@ -278,7 +284,10 @@ export function createApplicationRuntime({
       resumeEnvironmentActivity(next.origin)
       current = next
       syncActiveEditor()
-      activateWorkspaceRoot(current.editor.workspaceStore.getState().rootFolder?.path ?? null)
+      activateRouteWorkspace(
+        environmentId,
+        current.editor.workspaceStore.getState().rootFolder?.path ?? null,
+      )
       restoreSessionSelection(environmentId)
       useEnvironmentsStore.getState().activate(next.origin)
     },

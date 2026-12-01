@@ -20,7 +20,7 @@ import { EmptyState } from '@workspace/ui/components/empty-state'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@workspace/ui/components/tooltip'
 import { LogsTimeline } from '@/features/logs/components/timeline'
 import { LogsToolbar } from '@/features/logs/components/toolbar'
-import { useLogsFilters } from '@/features/logs/state/filter-store'
+import { useLogsFilters } from '@/features/logs/hooks/use-logs-filters'
 import { ToolPaneHeader } from '@/components/panes/tool-pane-header'
 
 type LogsPanelProps = {

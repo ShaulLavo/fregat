@@ -9,7 +9,7 @@ import {
   DOMAIN_SESSION,
   TERMINAL_SESSION,
 } from '../../../../test/factories/session-domain'
-import { useSessionSelectionStore } from '@/features/chat-mode/state/session-selection-store'
+import { readRouteMainChat } from '@/lib/navigation/route-selection'
 import { useSessionDiffScopeStore } from '@/lib/chat-session/state/session-diff-scope-store'
 
 test('changing an automatic session diff scope pins its session and applies the scope', async () => {
@@ -25,7 +25,7 @@ test('changing an automatic session diff scope pins its session and applies the 
   await refresh()
   await navigation.openWorkspace({ environmentId, path: 'main' })
   await navigation.setMode('chat')
-  expect(useSessionSelectionStore.getState().selection).toEqual({ kind: 'auto' })
+  expect(readRouteMainChat().selection).toEqual({ kind: 'auto' })
   expect(navigation.currentAddress().document).toBeNull()
   const ref = { environmentId, sessionId: DOMAIN_SESSION }
   const scope = {
@@ -37,7 +37,7 @@ test('changing an automatic session diff scope pins its session and applies the 
     await navigation.setDiffScope(scope, { environmentId, sessionId: AMBIGUOUS_SESSION }),
   ).toEqual({ status: 'superseded' })
   expect(await navigation.setDiffScope(scope, ref)).toEqual({ status: 'applied' })
-  expect(useSessionSelectionStore.getState().selection).toMatchObject({ kind: 'session', ...ref })
+  expect(readRouteMainChat().selection).toMatchObject({ kind: 'session', ...ref })
   expect(
     useSessionDiffScopeStore.getState().scopeBySessionKey[scopedSessionKey(ref)]?.scope,
   ).toEqual(scope)
@@ -79,7 +79,7 @@ test('diff scope rejects another environment, project or session while retaining
     })
     expect(navigation.router.history.location.href).toBe(href)
   }
-  expect(useSessionSelectionStore.getState().selection).toMatchObject({
+  expect(readRouteMainChat().selection).toMatchObject({
     kind: 'session',
     environmentId,
     sessionId: DOMAIN_SESSION,
@@ -108,7 +108,7 @@ test('a scope callback from the automatic session cannot supersede a newer sessi
   await refresh()
   await navigation.openWorkspace({ environmentId, path: 'main' })
   await navigation.setMode('chat')
-  expect(useSessionSelectionStore.getState().selection).toEqual({ kind: 'auto' })
+  expect(readRouteMainChat().selection).toEqual({ kind: 'auto' })
   await domain.createSession(registration.worktreeId, AMBIGUOUS_SESSION)
   blockShell = true
   const pending = navigation.openChat({

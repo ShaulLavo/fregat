@@ -1,20 +1,22 @@
 import { readTerminalNamespace } from '@/lib/platform/terminal-namespace'
 import type { Address } from '@workspace/client-core/address/grammar'
 import type { AddressApplyReason } from '@/features/address/state/apply-view'
-import { setPhoneScreen } from '@/lib/platform/shell/state/store'
+import {
+  setRouteLogsFilters,
+  setRoutePhoneScreen,
+  setRouteRailView,
+  setRouteSettingsCategory,
+} from '@/lib/navigation/route-selection'
 import { searchStateFor } from '@/features/address/utils/search-params'
 import { logsFiltersFor } from '@/features/address/utils/logs-params'
-import { useSessionRailStore } from '@/features/chat-mode/state/session-rail-store'
 import {
   createDefaultChatModePanels,
   isChatModeToolTab,
   showChatModeToolTab,
 } from '@/features/chat-mode/utils/panels'
 import type { EditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
-import { resetLogsFilters, setLogsFilters } from '@/features/logs/state/filter-store'
 import { defaultLogsFilterState } from '@/features/logs/utils/filter-params'
 import type { SearchBufferStoreApi } from '@/features/search/state/buffer-state'
-import { selectSettingsCategory } from '@/features/settings/state/category-store'
 import {
   createDefaultWorkbenchPanels,
   setWorkbenchBottomTab,
@@ -40,8 +42,8 @@ export function applyAddressFields({
   const state = workspaceStore.getState()
   const mode = address.mode ?? (reason === 'boot' ? null : 'workbench')
   if (mode) state.setUiMode(mode)
-  setPhoneScreen(address.screen)
-  if (address.settings || reason !== 'boot') selectSettingsCategory(settingsCategory)
+  setRoutePhoneScreen(address.screen)
+  if (address.settings || reason !== 'boot') setRouteSettingsCategory(settingsCategory)
   if (reason === 'traverse') {
     if (address.mode === 'chat' && address.editor && address.tool === 'editor')
       state.setChatModePanels(showChatModeToolTab(state.chatModePanels, 'editor'))
@@ -51,8 +53,7 @@ export function applyAddressFields({
   }
   applyPanels(address, workspaceStore, reason)
   applyTool(address, workspaceStore, reason)
-  if (address.rail || reason !== 'boot')
-    useSessionRailStore.getState().setView(address.rail ?? 'active')
+  if (address.rail || reason !== 'boot') setRouteRailView(address.rail ?? 'active')
   if (rootPath !== null) applySearch(address, rootPath, searchStore, reason)
   applyLogs(address, reason)
 }
@@ -119,8 +120,8 @@ function searchMatchMode(mode: string | undefined) {
 function applyLogs(address: Address, reason: AddressApplyReason) {
   const filters = logsFiltersFor(address.logs, defaultLogsFilterState())
   if (filters) {
-    setLogsFilters(filters)
+    setRouteLogsFilters(filters)
     return
   }
-  if (reason !== 'boot') resetLogsFilters()
+  if (reason !== 'boot') setRouteLogsFilters(null)
 }

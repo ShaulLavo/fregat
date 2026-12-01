@@ -1,4 +1,4 @@
-import { railEnvironments } from '@/features/chat-mode/state/rail-environments'
+import { railEnvironments } from '@/lib/chat-session/state/rail-environments'
 import { useEnvironmentsStore } from '@/lib/environments/store'
 import { createEnvironmentEntry } from '@workspace/client-core/environments/utils/connection'
 import { railEnvironment as environment } from '../../../../../test/factories/chat-mode'

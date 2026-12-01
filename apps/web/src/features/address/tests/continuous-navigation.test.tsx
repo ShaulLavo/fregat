@@ -2,7 +2,7 @@ import { waitFor } from '@testing-library/react'
 import { parseAddress } from '@workspace/client-core/address/grammar'
 import { vi } from 'vitest'
 
-import { readLogsFilters } from '@/features/logs/state/filter-store'
+import { readRouteLogsFilters } from '@/lib/navigation/route-selection'
 import { defaultLogsFilterState } from '@/features/logs/utils/filter-params'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { expect, test } from '../../../../test/fixtures'
@@ -35,7 +35,7 @@ for (const field of ['logs', 'search', 'globs'] as const) {
       const query = 'x'.repeat(length)
       if (field === 'logs') {
         await navigation.setLogsFilters({ ...defaultLogsFilterState(), search: query })
-        expect(readLogsFilters().search).toBe(query)
+        expect(readRouteLogsFilters(defaultLogsFilterState()).search).toBe(query)
         continue
       }
       if (field === 'search') {
@@ -86,7 +86,7 @@ test('pending filter copy and explicit destinations survive Back and Forward wit
   expect(parseAddress(reached).document).toBe('f/c.ts')
   await new Promise((resolve) => setTimeout(resolve, 750))
   expect(navigation.router.history.location.href).toBe(reached)
-  expect(readLogsFilters().search).toBe('latest filter')
+  expect(readRouteLogsFilters(defaultLogsFilterState()).search).toBe('latest filter')
 })
 
 test('disposing navigation cancels a pending filter history write', async ({ client, server }) => {
@@ -148,14 +148,14 @@ test('native traversal cancels pending filter publication in both directions', a
   await waitForNavigation(navigation)
   await new Promise((resolve) => setTimeout(resolve, 750))
   expect(parseAddress(navigation.router.history.location.href).document).toBe('f/c.ts')
-  expect(readLogsFilters().search).toBe('before forward')
+  expect(readRouteLogsFilters(defaultLogsFilterState()).search).toBe('before forward')
 
   await navigation.setLogsFilters({ ...defaultLogsFilterState(), search: 'before back' })
   navigation.router.history.back()
   await waitForNavigation(navigation)
   await new Promise((resolve) => setTimeout(resolve, 750))
   expect(parseAddress(navigation.router.history.location.href).document).toBe('f/b.ts')
-  expect(readLogsFilters().search).toBe('before back')
+  expect(readRouteLogsFilters(defaultLogsFilterState()).search).toBe('before back')
   navigation.forward()
   await waitForNavigation(navigation)
   expect(parseAddress(navigation.router.history.location.href).document).toBe('f/c.ts')

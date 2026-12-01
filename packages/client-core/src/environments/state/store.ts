@@ -1,6 +1,7 @@
 import {
   ORCHESTRATION_WS_PROTOCOL_VERSION,
   type ConnectionError,
+  type EnvironmentId,
   type HealthDescriptor,
   type OrchestrationWsServerConfig,
   type ServerUpdate,
@@ -299,4 +300,38 @@ export function selectServerConnection(
   origin: string,
 ): ServerConnectionState {
   return state.connectionByOrigin[canonicalServerOrigin(origin)] ?? initialServerConnection
+}
+
+export function selectEnvironmentEntry(
+  state: EnvironmentsState,
+  origin: string,
+): EnvironmentEntry | undefined {
+  return state.entries[canonicalServerOrigin(origin)]
+}
+
+export function selectPrimaryEnvironment(state: EnvironmentsState): EnvironmentEntry | undefined {
+  for (const entry of Object.values(state.entries)) {
+    if (entry.kind === 'primary') return entry
+  }
+  return undefined
+}
+
+export function selectEnvironmentById(
+  state: EnvironmentsState,
+  environmentId: EnvironmentId,
+): EnvironmentEntry | undefined {
+  let matched: EnvironmentEntry | undefined
+  for (const entry of Object.values(state.entries)) {
+    if (entry.environmentId !== environmentId) continue
+    if (entry.kind === 'primary') return entry
+    matched ??= entry
+  }
+  return matched
+}
+
+export function selectOriginForEnvironmentId(
+  state: EnvironmentsState,
+  environmentId: EnvironmentId,
+): string | null {
+  return selectEnvironmentById(state, environmentId)?.origin ?? null
 }

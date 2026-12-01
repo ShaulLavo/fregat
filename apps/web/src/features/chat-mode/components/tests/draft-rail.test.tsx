@@ -3,7 +3,7 @@ import { screen, within, waitFor } from '@testing-library/react'
 import { onTestFinished } from 'vitest'
 import { expect, test } from '../../../../../test/fixtures'
 import { createRailHarness, renderRailHarness } from '../../../../../test/factories/rail-harness'
-import { useSessionSelectionStore } from '@/features/chat-mode/state/session-selection-store'
+import { readRouteMainChat } from '@/lib/navigation/route-selection'
 import {
   useChatInputDraftStore,
   hydrateChatInputDraftStoreFromStorage,
@@ -43,7 +43,7 @@ test('draft options open with click and Enter while discarding another row prese
   expect(first).toHaveAttribute('aria-selected', 'false')
   await userEvent.click(first)
   await waitFor(() =>
-    expect(useSessionSelectionStore.getState().selection).toMatchObject({
+    expect(readRouteMainChat().selection).toMatchObject({
       kind: 'draft',
       draftId: targets[0]!.draftKey,
     }),
@@ -51,7 +51,7 @@ test('draft options open with click and Enter while discarding another row prese
   list.focus()
   await userEvent.keyboard('{Home}{Enter}')
   await waitFor(() =>
-    expect(useSessionSelectionStore.getState().selection).toMatchObject({
+    expect(readRouteMainChat().selection).toMatchObject({
       kind: 'draft',
       draftId: targets[1]!.draftKey,
     }),
@@ -60,7 +60,7 @@ test('draft options open with click and Enter while discarding another row prese
   await waitFor(() =>
     expect(within(list).queryByRole('option', { name: /Recover message 0/ })).toBeNull(),
   )
-  expect(useSessionSelectionStore.getState().selection).toMatchObject({
+  expect(readRouteMainChat().selection).toMatchObject({
     kind: 'draft',
     draftId: targets[1]!.draftKey,
   })

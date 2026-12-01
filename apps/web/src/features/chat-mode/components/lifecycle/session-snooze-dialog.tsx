@@ -17,14 +17,17 @@ import {
   snoozePresets,
   type CustomSnoozeInput,
 } from '@workspace/client-core/chat/rail/snooze'
-import { useSessionSnoozeRequestStore } from '@/features/chat-mode/state/session-snooze-request-store'
+import { useChatLifecycleDialogStore } from '@/features/chat-mode/state/lifecycle-dialog-store'
 import { useSessionActions } from '@/features/chat-mode/hooks/use-session-actions'
 import { chatModeMutationKeys } from '@/features/chat-mode/utils/mutation-keys'
 import { primaryQueryClient } from '@/lib/environments/state/query-clients'
 
 export function SessionSnoozeDialog() {
-  const request = useSessionSnoozeRequestStore((state) => state.request)
-  const dismiss = useSessionSnoozeRequestStore((state) => state.dismiss)
+  const request = useChatLifecycleDialogStore((state) =>
+    state.dialog?.kind === 'session-snooze' ? state.dialog.request : null,
+  )
+  const dismissDialog = useChatLifecycleDialogStore((state) => state.dismiss)
+  const dismiss = () => dismissDialog('session-snooze')
   const actions = useSessionActions()
   const pending =
     useIsMutating({ mutationKey: chatModeMutationKeys.lifecycle() }, primaryQueryClient()) > 0

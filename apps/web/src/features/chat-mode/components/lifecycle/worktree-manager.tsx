@@ -16,17 +16,20 @@ import {
 import { EmptyState } from '@workspace/ui/components/empty-state'
 import { Spinner } from '@workspace/ui/components/spinner'
 import { WorktreeManagerRow } from '@/features/chat-mode/components/lifecycle/worktree-manager-row'
-import { useRailEnvironments } from '@/features/chat-mode/hooks/use-rail-environments'
-import { useWorktreeManagerStore } from '@/features/chat-mode/state/worktree-manager-store'
+import { useRailEnvironments } from '@/lib/chat-session/hooks/use-rail-environments'
+import { useChatLifecycleDialogStore } from '@/features/chat-mode/state/lifecycle-dialog-store'
 import {
   selectChatProjectionSlice,
   useChatProjectionStore,
 } from '@/lib/chat-session/state/chat-projection-store'
 
 export function WorktreeManager() {
-  const ref = useWorktreeManagerStore((state) => state.project)
-  const close = useWorktreeManagerStore((state) => state.closeManager)
-  const open = useWorktreeManagerStore((state) => state.openManager)
+  const ref = useChatLifecycleDialogStore((state) =>
+    state.dialog?.kind === 'worktree-manager' ? state.dialog.project : null,
+  )
+  const dismiss = useChatLifecycleDialogStore((state) => state.dismiss)
+  const close = () => dismiss('worktree-manager')
+  const open = useChatLifecycleDialogStore((state) => state.openWorktreeManager)
   const environments = useRailEnvironments()
   const projection = useChatProjectionStore((state) =>
     ref ? selectChatProjectionSlice(state, ref.environmentId) : null,

@@ -9,10 +9,10 @@ import {
   ENVIRONMENT_BINDING_STORAGE_KEY,
 } from '@/lib/environments/state/binding-cache'
 import {
-  initializeSessionSelectionStorage,
-  restoreEnvironmentSessionSelection,
-  useSessionSelectionStore,
-} from '@/features/chat-mode/state/session-selection-store'
+  readRouteMainChat,
+  registerMainChatPersistence,
+  restoreEnvironmentMainChat,
+} from '@/lib/navigation/route-selection'
 import {
   readSessionSelectionCache,
   writeSessionSelectionCache,
@@ -139,8 +139,14 @@ test('prompt queues reload independently', () => {
 })
 
 test('switching into an empty machine preserves the outgoing remembered session', () => {
-  initializeSessionSelectionStorage(a)
-  initializeSessionSelectionStorage(b)
+  registerMainChatPersistence(a.environmentId, {
+    read: () => readSessionSelectionCache(a),
+    write: (selection) => writeSessionSelectionCache(a, selection),
+  })
+  registerMainChatPersistence(b.environmentId, {
+    read: () => readSessionSelectionCache(b),
+    write: (selection) => writeSessionSelectionCache(b, selection),
+  })
   const selection = {
     kind: 'session',
     environmentId: a.environmentId,
@@ -148,9 +154,9 @@ test('switching into an empty machine preserves the outgoing remembered session'
     sessionId: TEST_SESSION_ID,
   } as const
   writeSessionSelectionCache(a, selection)
-  restoreEnvironmentSessionSelection(a.environmentId)
-  restoreEnvironmentSessionSelection(b.environmentId)
-  expect(useSessionSelectionStore.getState().selection).toEqual({ kind: 'auto' })
+  restoreEnvironmentMainChat(a.environmentId)
+  restoreEnvironmentMainChat(b.environmentId)
+  expect(readRouteMainChat().selection).toEqual({ kind: 'auto' })
   expect(readSessionSelectionCache(a)).toEqual(selection)
 })
 

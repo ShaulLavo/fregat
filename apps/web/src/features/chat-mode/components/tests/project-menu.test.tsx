@@ -2,7 +2,7 @@ import { scopedProjectKey } from '@workspace/contracts'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useSessionRailStore } from '@/features/chat-mode/state/session-rail-store'
-import { useSessionSelectionStore } from '@/features/chat-mode/state/session-selection-store'
+import { readRouteMainChat } from '@/lib/navigation/route-selection'
 import { createRailHarness, renderRailHarness } from '../../../../../test/factories/rail-harness'
 import { expect, test } from '../../../../../test/fixtures'
 import { holdToConfirm } from '../../../../../test/hold'
@@ -42,7 +42,7 @@ test('new session opens the actual project checkout before selecting its draft',
     await screen.findByRole('menuitem', { name: 'New Session in This Project' }),
   )
   await waitFor(() =>
-    expect(useSessionSelectionStore.getState().selection).toEqual({
+    expect(readRouteMainChat().selection).toEqual({
       kind: 'draft',
       environmentId: h.environmentId,
       projectId: h.projectId,

@@ -7,7 +7,7 @@ import { Toaster } from '@workspace/ui/components/sonner'
 import { toast } from 'sonner'
 import { DeferredSessionDialogs } from '@/features/chat-mode/components/lifecycle/deferred-session-dialogs'
 import { ChatPanelHeader } from '@/features/chat/components/chat-panel-header'
-import { useWorktreeManagerStore } from '@/features/chat-mode/state/worktree-manager-store'
+import { useChatLifecycleDialogStore } from '@/features/chat-mode/state/lifecycle-dialog-store'
 import { createEnvironmentEntry } from '@workspace/client-core/environments/utils/connection'
 import { environmentScopedStorage } from '@/lib/environments/state/scoped-storage'
 import { activeEnvironmentId } from '@/lib/environments/state/domain'
@@ -34,11 +34,12 @@ import { ProjectDeleteDialog } from '@/features/chat-mode/components/lifecycle/p
 import { ProjectRenameDialog } from '@/features/chat-mode/components/lifecycle/project-rename-dialog'
 import { ChatStageHeader } from '@/app/chat-stage-header'
 import { sessionRailModel } from '@workspace/client-core/chat/rail/model'
-import { currentRailEnvironments } from '@/features/chat-mode/state/rail-environments'
+import { currentRailEnvironments } from '@/lib/chat-session/state/rail-environments'
 import {
-  resetSessionSelectionStore,
-  useSessionSelectionStore,
-} from '@/features/chat-mode/state/session-selection-store'
+  resetRouteMainChat,
+  selectRouteMainSession,
+  setRouteRailView,
+} from '@/lib/navigation/route-selection'
 import { resetRailOrderIntents } from '@/features/chat-mode/state/rail-order-intents'
 import { resetSessionUndo } from '@/features/chat-mode/state/session-undo'
 import { useSessionRailStore } from '@/features/chat-mode/state/session-rail-store'
@@ -138,8 +139,9 @@ export async function createRailHarness(
     return snapshot
   }
   const snapshot = await refresh()
-  useWorktreeManagerStore.getState().closeManager()
-  resetSessionSelectionStore()
+  useChatLifecycleDialogStore.getState().dismiss()
+  resetRouteMainChat()
+  setRouteRailView('active')
   resetRailOrderIntents()
   resetSessionUndo()
   useSessionMultiSelectStore.getState().clear()
@@ -149,7 +151,6 @@ export async function createRailHarness(
     query: '',
     scope: null,
     machineFilter: null,
-    view: 'active',
   })
   const application = createApplicationRuntime({
     workspaceCache: readWorkspaceCache(environmentScopedStorage(activeEnvironmentId())),
@@ -165,8 +166,7 @@ export async function createRailHarness(
   await application.openEnvironmentWorkspaceRoot(environmentId, rootPath)
   application.getSnapshot().editor.workspaceStore.getState().setUiMode('chat')
   const firstSessionId = sessionIds[0]
-  if (firstSessionId)
-    useSessionSelectionStore.getState().restoreSession(environmentId, projectId, firstSessionId)
+  if (firstSessionId) selectRouteMainSession(environmentId, projectId, firstSessionId, true)
   const navigation = createTestNavigation({ application })
   const transport = createChatSessionRuntime(origin, {
     createSocket: inProcessOrchestrationSocketFactory({
