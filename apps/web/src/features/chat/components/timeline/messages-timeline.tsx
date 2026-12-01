@@ -41,6 +41,7 @@ export function MessagesTimeline({
     messages: session.messages,
     optimisticMessages,
     proposedPlans: session.proposedPlans,
+    timelineBuckets: session.timelineBuckets,
     turnDiffSummaries: session.turnDiffSummaries,
   })
 

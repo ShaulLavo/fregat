@@ -48,10 +48,14 @@ export function chatMessageTimelineMetadata({
     const turn =
       message.turnId === latestTurn?.turnId ? latestTurn : (turns[message.turnId ?? ''] ?? null)
     const assistantTurnInProgress = isAssistantTurnInProgress(message, activeResponseTurnIds)
+    const carriesCompletionSummary =
+      message.role === 'assistant' &&
+      latestTurn !== null &&
+      (message.turnId === latestTurn.turnId || completionDividerMessageId === message.id)
     metadataByMessageId.set(message.id, {
       assistantStreaming: isAssistantMessageStreaming(message, latestTurn),
       assistantTurnInProgress,
-      completionSummary,
+      completionSummary: carriesCompletionSummary ? completionSummary : null,
       durationEnd: durationEndForMessage(message, latestTurn, completionDividerMessageId),
       durationStart: durationStartByMessageId.get(message.id) ?? message.createdAt,
       incomplete: turnStoppedShort(turn) && terminalAssistantMessageIds.has(message.id),
@@ -121,7 +125,7 @@ function computeMessageDurationStart(messages: readonly ChatTimelineMessage[]) {
   return result
 }
 
-function assistantCompletionBoundary(message: ChatTimelineMessage) {
+export function assistantCompletionBoundary(message: ChatTimelineMessage) {
   const completedAt = (message as { completedAt?: unknown }).completedAt
   if (typeof completedAt === 'string') return completedAt
 
@@ -195,7 +199,7 @@ function isAssistantTurnInProgress(
   return activeResponseTurnIds.has(message.turnId)
 }
 
-function isAssistantMessageStreaming(
+export function isAssistantMessageStreaming(
   message: ChatTimelineMessage,
   latestTurn: OrchestrationLatestTurn | null,
 ) {
@@ -210,7 +214,7 @@ function isAssistantMessageStreaming(
   )
 }
 
-function durationEndForMessage(
+export function durationEndForMessage(
   message: ChatTimelineMessage,
   latestTurn: OrchestrationLatestTurn | null,
   completionDividerMessageId: string | null,
@@ -227,7 +231,7 @@ export function compareMessagesByCreatedAt(left: ChatTimelineMessage, right: Cha
   return left.createdAt.localeCompare(right.createdAt)
 }
 
-function formatCompletionSummary(turn: OrchestrationLatestTurn) {
+export function formatCompletionSummary(turn: OrchestrationLatestTurn) {
   if (!turn.completedAt) return null
   const elapsed = formatChatElapsed(turn.startedAt ?? turn.requestedAt, turn.completedAt)
   if (!elapsed) return null

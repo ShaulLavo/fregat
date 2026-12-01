@@ -31,6 +31,15 @@ import {
   type OrchestrationWorktreeShell,
 } from '@workspace/contracts'
 import { CHAT_ACTIVITY_CACHE_LIMIT, CHAT_MESSAGE_CACHE_LIMIT } from './cache-constants'
+import {
+  applyTimelineBucketMutations,
+  buildChatSessionTimelineBuckets,
+  compareCreatedThenId,
+  createEmptySessionTimelineBuckets,
+  timelineBucketRowKey,
+  type ChatSessionTimelineBuckets,
+  type TimelineBucketMutation,
+} from './timeline-buckets'
 import type { ChatProjectionSlice, ChatTurnDiffSummary, ProjectionSession } from './types'
 
 export function applyChatProjectionStreamFrame(
@@ -97,6 +106,7 @@ export function applyChatProjectionSessionRemoved(
     state.sessionDetailSequenceById[sessionId] !== undefined ||
     state.messageBySessionId[sessionId] !== undefined ||
     state.activityBySessionId[sessionId] !== undefined ||
+    state.timelineBucketsBySessionId[sessionId] !== undefined ||
     state.sessionRewindOutcomesById[sessionId] !== undefined
   if (!hadSession && !hadDetail && previousTombstone === nextTombstone) return state
 
@@ -315,6 +325,12 @@ export function syncChatProjectionSessionDetailSnapshot(
   )
 
   const committed = commitSessionBucketMaps(state, sessionId, bucket, true, ALL_BUCKET_KINDS)
+  const timelineBuckets = buildSessionTimelineBucketsFromCommitted(
+    sessionId,
+    snapshot.historyGeneration,
+    committed,
+    bucket.turns,
+  )
   const nextCursor = committed.trimmed
     ? advanceNextCursorAfterTrim(snapshot.page.nextCursor, committed.oldestTrimmedCursor)
     : snapshot.page.nextCursor
@@ -322,6 +338,10 @@ export function syncChatProjectionSessionDetailSnapshot(
   return {
     ...state,
     ...committed.maps,
+    timelineBucketsBySessionId: {
+      ...state.timelineBucketsBySessionId,
+      [sessionId]: timelineBuckets,
+    },
     sessionById,
     sessionIds,
     sessionDetailSequenceById: {
@@ -406,6 +426,18 @@ export function applyChatProjectionSessionDelta(
     !preserveLoadedEarlier,
     touched,
   )
+  const existingBuckets =
+    state.timelineBucketsBySessionId[sessionId] ??
+    buildSessionTimelineBucketsFromSlice(state, sessionId, delta.historyGeneration)
+  const nextBuckets = applyTimelineBucketMutations(
+    existingBuckets,
+    bucket.mutations.concat(committed.trimDeletions),
+    delta.historyGeneration,
+  )
+  const timelineBucketsBySessionId =
+    nextBuckets !== state.timelineBucketsBySessionId[sessionId]
+      ? { ...state.timelineBucketsBySessionId, [sessionId]: nextBuckets }
+      : state.timelineBucketsBySessionId
   const sessionHasEarlierById = committed.trimmed
     ? { ...state.sessionHasEarlierById, [sessionId]: true }
     : state.sessionHasEarlierById
@@ -422,6 +454,7 @@ export function applyChatProjectionSessionDelta(
   return {
     ...state,
     ...committed.maps,
+    timelineBucketsBySessionId,
     sessionById,
     sessionIds,
     sessionDetailSequenceById: {
@@ -487,6 +520,18 @@ export function prependChatProjectionSessionDetailPage(
         }
       : state.sessionById
   const committed = commitSessionBucketMaps(state, sessionId, bucket, false, touched)
+  const existingBuckets =
+    state.timelineBucketsBySessionId[sessionId] ??
+    buildSessionTimelineBucketsFromSlice(state, sessionId, page.historyGeneration)
+  const nextBuckets = applyTimelineBucketMutations(
+    existingBuckets,
+    bucket.mutations,
+    page.historyGeneration,
+  )
+  const timelineBucketsBySessionId =
+    nextBuckets !== state.timelineBucketsBySessionId[sessionId]
+      ? { ...state.timelineBucketsBySessionId, [sessionId]: nextBuckets }
+      : state.timelineBucketsBySessionId
 
   // If live-head trimming advanced the cursor past `requestedBefore` while this page was
   // in flight, rows between `requestedBefore` and `currentCursor` were evicted; keep the
@@ -502,6 +547,7 @@ export function prependChatProjectionSessionDetailPage(
   return {
     ...state,
     ...committed.maps,
+    timelineBucketsBySessionId,
     sessionById,
     sessionHasEarlierById: {
       ...state.sessionHasEarlierById,
@@ -589,50 +635,69 @@ function commitSessionBucketMaps(
 ) {
   let trimmed = false
   let oldestTrimmedCursor: OrchestrationTimelineCursor | null = null
+  const trimDeletions: TimelineBucketMutation[] = []
   let messageBySessionId = state.messageBySessionId
   let messageIdsBySessionId = state.messageIdsBySessionId
   if (touched.message) {
-    const messageIds = sortedTimelineRecordIds(bucket.messagesById)
+    const existingIds = state.messageIdsBySessionId[sessionId]
+    const messageIds =
+      bucket.messagesOrderDirty || !existingIds
+        ? sortedTimelineRecordIds(bucket.messagesById)
+        : existingIds
     const messages = trimToLimit
       ? trimRecordToLimit(bucket.messagesById, messageIds, CHAT_MESSAGE_CACHE_LIMIT)
-      : { byId: bucket.messagesById, ids: messageIds, trimmed: false }
+      : {
+          byId: bucket.messagesById,
+          ids: messageIds,
+          trimmed: false,
+          removedIds: [] as MessageId[],
+        }
     if (messages.trimmed) {
       trimmed = true
-      const oldestId = messages.ids[0]
-      const oldest = oldestId ? messages.byId[oldestId] : undefined
-      if (oldest) {
-        oldestTrimmedCursor = newerTimelineCursor(oldestTrimmedCursor, {
-          kind: 'message',
-          rowId: oldest.id,
-          rowTime: oldest.createdAt,
-        })
-      }
+      oldestTrimmedCursor = advanceTrimmedCursor(
+        oldestTrimmedCursor,
+        'message',
+        messages.ids[0] ? messages.byId[messages.ids[0]] : undefined,
+      )
+      appendTrimDeletions(trimDeletions, 'message', messages.removedIds)
     }
     messageBySessionId = { ...state.messageBySessionId, [sessionId]: messages.byId }
-    messageIdsBySessionId = { ...state.messageIdsBySessionId, [sessionId]: messages.ids }
+    messageIdsBySessionId =
+      messages.ids === existingIds
+        ? state.messageIdsBySessionId
+        : { ...state.messageIdsBySessionId, [sessionId]: messages.ids }
   }
 
   let activityBySessionId = state.activityBySessionId
   let activityIdsBySessionId = state.activityIdsBySessionId
   if (touched.activity) {
-    const activityIds = sortedTimelineRecordIds(bucket.activitiesById)
+    const existingIds = state.activityIdsBySessionId[sessionId]
+    const activityIds =
+      bucket.activitiesOrderDirty || !existingIds
+        ? sortedTimelineRecordIds(bucket.activitiesById)
+        : existingIds
     const activities = trimToLimit
       ? trimRecordToLimit(bucket.activitiesById, activityIds, CHAT_ACTIVITY_CACHE_LIMIT)
-      : { byId: bucket.activitiesById, ids: activityIds, trimmed: false }
+      : {
+          byId: bucket.activitiesById,
+          ids: activityIds,
+          trimmed: false,
+          removedIds: [] as EventId[],
+        }
     if (activities.trimmed) {
       trimmed = true
-      const oldestId = activities.ids[0]
-      const oldest = oldestId ? activities.byId[oldestId] : undefined
-      if (oldest) {
-        oldestTrimmedCursor = newerTimelineCursor(oldestTrimmedCursor, {
-          kind: 'activity',
-          rowId: oldest.id,
-          rowTime: oldest.createdAt,
-        })
-      }
+      oldestTrimmedCursor = advanceTrimmedCursor(
+        oldestTrimmedCursor,
+        'activity',
+        activities.ids[0] ? activities.byId[activities.ids[0]] : undefined,
+      )
+      appendTrimDeletions(trimDeletions, 'activity', activities.removedIds)
     }
     activityBySessionId = { ...state.activityBySessionId, [sessionId]: activities.byId }
-    activityIdsBySessionId = { ...state.activityIdsBySessionId, [sessionId]: activities.ids }
+    activityIdsBySessionId =
+      activities.ids === existingIds
+        ? state.activityIdsBySessionId
+        : { ...state.activityIdsBySessionId, [sessionId]: activities.ids }
   }
 
   const anyRowTouched =
@@ -645,6 +710,7 @@ function commitSessionBucketMaps(
   return {
     trimmed,
     oldestTrimmedCursor,
+    trimDeletions,
     maps: {
       sessionRowChangeSequenceById: anyRowTouched
         ? { ...state.sessionRowChangeSequenceById, [sessionId]: bucket.rowChangeSequence }
@@ -675,6 +741,98 @@ function commitSessionBucketMaps(
   }
 }
 
+function advanceTrimmedCursor(
+  current: OrchestrationTimelineCursor | null,
+  kind: 'message' | 'activity',
+  oldest: { readonly id: string; readonly createdAt: string } | undefined,
+): OrchestrationTimelineCursor | null {
+  if (!oldest) return current
+  return newerTimelineCursor(current, {
+    kind,
+    rowId: oldest.id,
+    rowTime: oldest.createdAt,
+  })
+}
+
+function appendTrimDeletions(
+  target: TimelineBucketMutation[],
+  rowKind: 'message' | 'activity',
+  removedIds: readonly string[],
+) {
+  for (const rowId of removedIds) {
+    target.push({ kind: 'delete', rowKind, rowId })
+  }
+}
+
+function buildSessionTimelineBucketsFromCommitted(
+  sessionId: SessionId,
+  historyGeneration: number,
+  committed: ReturnType<typeof commitSessionBucketMaps>,
+  turns: NonNullable<OrchestrationSession['turns']>,
+): ChatSessionTimelineBuckets {
+  const messageById = committed.maps.messageBySessionId[sessionId] ?? {}
+  const messageIds = committed.maps.messageIdsBySessionId[sessionId] ?? []
+  const activityById = committed.maps.activityBySessionId[sessionId] ?? {}
+  const activityIds = committed.maps.activityIdsBySessionId[sessionId] ?? []
+  const planById = committed.maps.proposedPlanBySessionId[sessionId] ?? {}
+  const planIds = committed.maps.proposedPlanIdsBySessionId[sessionId] ?? []
+  const turnDiffById = committed.maps.turnDiffSummaryBySessionId[sessionId] ?? {}
+  const turnDiffIds = committed.maps.turnDiffIdsBySessionId[sessionId] ?? []
+
+  return buildChatSessionTimelineBuckets({
+    sessionId,
+    historyGeneration,
+    messages: collectOrderedRecordValues(messageIds, messageById),
+    activities: collectOrderedRecordValues(activityIds, activityById),
+    proposedPlans: collectOrderedRecordValues(planIds, planById),
+    turns,
+    turnDiffSummaries: collectOrderedRecordValues(turnDiffIds, turnDiffById),
+  })
+}
+
+function buildSessionTimelineBucketsFromSlice(
+  state: ChatProjectionSlice,
+  sessionId: SessionId,
+  historyGeneration: number,
+): ChatSessionTimelineBuckets {
+  const messageById = state.messageBySessionId[sessionId]
+  const activityById = state.activityBySessionId[sessionId]
+  const planById = state.proposedPlanBySessionId[sessionId]
+  const turnDiffById = state.turnDiffSummaryBySessionId[sessionId]
+  const turns = state.sessionById[sessionId]?.turns
+  if (!messageById && !activityById && !planById && !turnDiffById && !turns) {
+    return createEmptySessionTimelineBuckets(sessionId, historyGeneration)
+  }
+  return buildChatSessionTimelineBuckets({
+    sessionId,
+    historyGeneration,
+    messages: collectOrderedRecordValues(state.messageIdsBySessionId[sessionId], messageById),
+    activities: collectOrderedRecordValues(state.activityIdsBySessionId[sessionId], activityById),
+    proposedPlans: collectOrderedRecordValues(
+      state.proposedPlanIdsBySessionId[sessionId],
+      planById,
+    ),
+    turns: turns ?? {},
+    turnDiffSummaries: collectOrderedRecordValues(
+      state.turnDiffIdsBySessionId[sessionId],
+      turnDiffById,
+    ),
+  })
+}
+
+function collectOrderedRecordValues<TKey extends string, TValue>(
+  ids: readonly TKey[] | undefined,
+  byId: Record<TKey, TValue> | undefined,
+): TValue[] {
+  if (!ids || ids.length === 0 || !byId) return []
+  const values: TValue[] = []
+  for (const id of ids) {
+    const value = byId[id]
+    if (value !== undefined) values.push(value)
+  }
+  return values
+}
+
 type SessionRowBucket = {
   messagesById: Record<MessageId, OrchestrationMessage>
   activitiesById: Record<EventId, OrchestrationSessionActivity>
@@ -682,6 +840,9 @@ type SessionRowBucket = {
   turnDiffsById: Record<TurnId, ChatTurnDiffSummary>
   turns: NonNullable<OrchestrationSession['turns']>
   rowChangeSequence: Record<string, number>
+  mutations: TimelineBucketMutation[]
+  messagesOrderDirty: boolean
+  activitiesOrderDirty: boolean
 }
 
 function buildEmptySessionBucket(): SessionRowBucket {
@@ -692,6 +853,9 @@ function buildEmptySessionBucket(): SessionRowBucket {
     turnDiffsById: {},
     turns: {},
     rowChangeSequence: {},
+    mutations: [],
+    messagesOrderDirty: true,
+    activitiesOrderDirty: true,
   }
 }
 
@@ -713,11 +877,10 @@ function cloneSessionBucket(
     turnDiffsById: touched.checkpoint ? { ...state.turnDiffSummaryBySessionId[sessionId] } : {},
     turns: touched.turn ? { ...state.sessionById[sessionId]?.turns } : {},
     rowChangeSequence: anyRowTouched ? { ...state.sessionRowChangeSequenceById[sessionId] } : {},
+    mutations: [],
+    messagesOrderDirty: false,
+    activitiesOrderDirty: false,
   }
-}
-
-function rowKey(kind: OrchestrationTimelineRow['kind'], rowId: string) {
-  return `${kind}:${rowId}`
 }
 
 function upsertRowIntoBucket(
@@ -725,57 +888,77 @@ function upsertRowIntoBucket(
   sessionId: SessionId,
   row: OrchestrationTimelineRow,
 ) {
-  const key = rowKey(row.kind, row.rowId)
+  const key = timelineBucketRowKey(row.kind, row.rowId)
   const existingSequence = bucket.rowChangeSequence[key]
   // Never let an older page or out-of-order replay overwrite a newer live row version.
   if (existingSequence !== undefined && row.changeSequence < existingSequence) return
   bucket.rowChangeSequence[key] = row.changeSequence
 
-  switch (row.kind) {
-    case 'message':
-      bucket.messagesById[row.message.id] = row.message
-      return
-    case 'activity':
-      bucket.activitiesById[row.activity.id] = row.activity
-      return
-    case 'proposed-plan':
-      bucket.proposedPlansById[row.proposedPlan.id] = row.proposedPlan
-      return
-    case 'checkpoint':
-      bucket.turnDiffsById[row.checkpoint.turnId] = toChatTurnDiffSummary(sessionId, row.checkpoint)
-      return
-    case 'turn':
-      bucket.turns[row.turn.turnId] = row.turn
+  if (row.kind === 'message') {
+    const existing = bucket.messagesById[row.message.id]
+    if (!existing || existing.createdAt !== row.message.createdAt) {
+      bucket.messagesOrderDirty = true
+    }
+    bucket.messagesById[row.message.id] = row.message
+    bucket.mutations.push({ kind: 'upsert-message', message: row.message })
+    return
   }
+  if (row.kind === 'activity') {
+    const existing = bucket.activitiesById[row.activity.id]
+    if (!existing || existing.createdAt !== row.activity.createdAt) {
+      bucket.activitiesOrderDirty = true
+    }
+    bucket.activitiesById[row.activity.id] = row.activity
+    bucket.mutations.push({ kind: 'upsert-activity', activity: row.activity })
+    return
+  }
+  if (row.kind === 'proposed-plan') {
+    bucket.proposedPlansById[row.proposedPlan.id] = row.proposedPlan
+    bucket.mutations.push({ kind: 'upsert-proposed-plan', proposedPlan: row.proposedPlan })
+    return
+  }
+  if (row.kind === 'checkpoint') {
+    const summary = toChatTurnDiffSummary(sessionId, row.checkpoint)
+    bucket.turnDiffsById[row.checkpoint.turnId] = summary
+    bucket.mutations.push({ kind: 'upsert-checkpoint', summary })
+    return
+  }
+  bucket.turns[row.turn.turnId] = row.turn
+  bucket.mutations.push({ kind: 'upsert-turn', turn: row.turn })
 }
 
 function applyMessageAppendToBucket(
   bucket: SessionRowBucket,
   append: OrchestrationMessageTextAppend,
 ) {
-  const key = rowKey('message', append.messageId)
+  const key = timelineBucketRowKey('message', append.messageId)
   const existingSequence = bucket.rowChangeSequence[key]
   if (existingSequence !== undefined && append.changeSequence < existingSequence) return
   const existing = bucket.messagesById[append.messageId]
   if (!existing) return
   bucket.rowChangeSequence[key] = append.changeSequence
-  bucket.messagesById[append.messageId] = {
+  const nextMessage: OrchestrationMessage = {
     ...existing,
     text: `${existing.text}${append.delta}`,
     streaming: append.streaming,
     updatedAt: append.updatedAt,
   }
+  bucket.messagesById[append.messageId] = nextMessage
+  bucket.mutations.push({ kind: 'upsert-message', message: nextMessage })
 }
 
 function deleteRowFromBucket(bucket: SessionRowBucket, deletion: OrchestrationTimelineRowDeletion) {
-  const key = rowKey(deletion.kind, deletion.rowId)
+  const key = timelineBucketRowKey(deletion.kind, deletion.rowId)
   delete bucket.rowChangeSequence[key]
+  bucket.mutations.push({ kind: 'delete', rowKind: deletion.kind, rowId: deletion.rowId })
 
   switch (deletion.kind) {
     case 'message':
+      bucket.messagesOrderDirty = true
       delete bucket.messagesById[deletion.rowId as MessageId]
       return
     case 'activity':
+      bucket.activitiesOrderDirty = true
       delete bucket.activitiesById[deletion.rowId as EventId]
       return
     case 'proposed-plan':
@@ -860,14 +1043,21 @@ function trimRecordToLimit<TId extends string, TValue>(
   byId: Record<TId, TValue>,
   ids: TId[],
   limit: number,
-): { readonly byId: Record<TId, TValue>; readonly ids: TId[]; readonly trimmed: boolean } {
-  if (ids.length <= limit) return { byId, ids, trimmed: false }
-  const keptIds = ids.slice(-limit)
+): {
+  readonly byId: Record<TId, TValue>
+  readonly ids: TId[]
+  readonly trimmed: boolean
+  readonly removedIds: TId[]
+} {
+  if (ids.length <= limit) return { byId, ids, trimmed: false, removedIds: [] }
+  const splitIndex = ids.length - limit
+  const removedIds = ids.slice(0, splitIndex)
+  const keptIds = ids.slice(splitIndex)
   const keptById = {} as Record<TId, TValue>
   for (const id of keptIds) {
     keptById[id] = byId[id]
   }
-  return { byId: keptById, ids: keptIds, trimmed: true }
+  return { byId: keptById, ids: keptIds, trimmed: true, removedIds }
 }
 
 function buildRewindOutcomeRecord(
@@ -1000,6 +1190,7 @@ function pruneSessionDetailMaps(
     sessionNextCursorById: omitKeys(state.sessionNextCursorById, remove),
     sessionRewindOutcomesById: omitKeys(state.sessionRewindOutcomesById, remove),
     sessionRowChangeSequenceById: omitKeys(state.sessionRowChangeSequenceById, remove),
+    timelineBucketsBySessionId: omitKeys(state.timelineBucketsBySessionId, remove),
   }
 }
 
@@ -1012,14 +1203,6 @@ function omitKeys<TKey extends string, TValue>(
     delete next[key]
   }
   return next
-}
-
-function compareCreatedThenId(
-  left: { readonly createdAt: string; readonly id: string },
-  right: { readonly createdAt: string; readonly id: string },
-) {
-  if (left.createdAt !== right.createdAt) return left.createdAt.localeCompare(right.createdAt)
-  return left.id.localeCompare(right.id)
 }
 
 function sortedTimelineRecordIds<TId extends string>(

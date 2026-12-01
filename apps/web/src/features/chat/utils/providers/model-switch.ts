@@ -13,6 +13,7 @@ export type ModelSwitchKind = 'rerouted' | 'switched'
 
 export type ModelSwitch = {
   /** The message or activity the marker sits above. */
+  anchor: object
   anchorId: string
   kind: ModelSwitchKind
   selection: ModelSelection
@@ -39,14 +40,20 @@ export function sameModelSelection(left: ModelSelection, right: ModelSelection) 
 export function modelSwitches(
   messages: readonly OrchestrationMessage[],
   activities: readonly OrchestrationSessionActivity[],
+  options: {
+    readonly previousSelection?: ModelSelection | null
+    readonly fallbackUnboundSelection?: ModelSelection | null
+    readonly turnSelectionByTurnId?: ReadonlyMap<string, ModelSelection | null>
+  } = {},
 ): ModelSwitch[] {
   const switches: ModelSwitch[] = []
-  let previous: ModelSelection | null = null
+  let previous: ModelSelection | null = options.previousSelection ?? null
   for (const message of messages) {
     if (message.role !== 'user' || !message.modelSelection) continue
 
     if (previous && !sameModelSelection(previous, message.modelSelection)) {
       switches.push({
+        anchor: message,
         anchorId: message.id,
         kind: 'switched',
         selection: message.modelSelection,
@@ -56,23 +63,31 @@ export function modelSwitches(
     previous = message.modelSelection
   }
 
-  return switches.concat(reroutes(messages, activities))
+  return switches.concat(
+    reroutes(messages, activities, options.fallbackUnboundSelection, options.turnSelectionByTurnId),
+  )
 }
 
 function reroutes(
   messages: readonly OrchestrationMessage[],
   activities: readonly OrchestrationSessionActivity[],
+  fallbackUnboundSelection: ModelSelection | null | undefined,
+  turnSelectionByTurnId: ReadonlyMap<string, ModelSelection | null> | undefined,
 ): ModelSwitch[] {
   return activities.flatMap((activity) => {
     if (activity.kind !== REROUTED_ACTIVITY_KIND) return []
     const toModel = payloadString(activity.payload, 'toModel')
-    const turnSelection = messages.find(
-      (message) => message.role === 'user' && message.turnId === activity.turnId,
-    )?.modelSelection
+    const turnSelection = resolveRerouteSelection(
+      messages,
+      activity,
+      fallbackUnboundSelection,
+      turnSelectionByTurnId,
+    )
     if (!toModel || !turnSelection) return []
 
     return [
       {
+        anchor: activity,
         anchorId: activity.id,
         kind: 'rerouted' as const,
         selection: { providerInstanceId: turnSelection.providerInstanceId, model: toModel },
@@ -80,6 +95,28 @@ function reroutes(
       },
     ]
   })
+}
+
+function resolveRerouteSelection(
+  messages: readonly OrchestrationMessage[],
+  activity: OrchestrationSessionActivity,
+  fallbackUnboundSelection: ModelSelection | null | undefined,
+  turnSelectionByTurnId: ReadonlyMap<string, ModelSelection | null> | undefined,
+): ModelSelection | null {
+  if (activity.turnId === null) {
+    if (fallbackUnboundSelection !== undefined) return fallbackUnboundSelection
+    return (
+      messages.find((message) => message.role === 'user' && message.turnId === null)
+        ?.modelSelection ?? null
+    )
+  }
+  if (turnSelectionByTurnId?.has(activity.turnId)) {
+    return turnSelectionByTurnId.get(activity.turnId) ?? null
+  }
+  return (
+    messages.find((message) => message.role === 'user' && message.turnId === activity.turnId)
+      ?.modelSelection ?? null
+  )
 }
 
 /** "Switched to GPT-5.2 · High", in the words the model picker uses. */

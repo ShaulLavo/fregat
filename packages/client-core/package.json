@@ -140,6 +140,7 @@
     "./chat/plan-steps": "./src/chat/plan-steps.ts",
     "./chat/question-answer-history": "./src/chat/question-answer-history.ts",
     "./chat/tool-label": "./src/chat/tool-label.ts",
+    "./chat/timeline-buckets": "./src/chat/timeline-buckets.ts",
     "./chat/transcript": "./src/chat/transcript.ts",
     "./chat/work-log": "./src/chat/work-log.ts"
   },
