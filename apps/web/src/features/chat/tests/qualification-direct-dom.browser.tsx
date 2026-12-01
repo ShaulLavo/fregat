@@ -654,9 +654,11 @@ test('streaming updates foster-parented blockquotes and preserves hosts with fos
   expect(normalizeSlotHtml(imageSlotHost.innerHTML)).toBe(
     normalizeSlotHtml(freshImageSlotHost.innerHTML),
   )
-  expect(requiredElement(fenceHost, '[data-markdown="code-block-body"]').innerHTML).toBe(
-    requiredElement(freshFenceHost, '[data-markdown="code-block-body"]').innerHTML,
-  )
+  await vi.waitFor(() => {
+    expect(requiredElement(fenceHost, '[data-markdown="code-block-body"]').innerHTML).toBe(
+      requiredElement(freshFenceHost, '[data-markdown="code-block-body"]').innerHTML,
+    )
+  })
 })
 
 function selectContents(element: Element): void {
