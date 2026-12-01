@@ -1,4 +1,3 @@
-import { notifyUndoBarrier } from '@/features/editor/state/edit/undo-barrier'
 import { editorCommands } from '@/keymap/editor-commands'
 import { environmentCommands } from '@/keymap/environment-commands'
 import { nodeCommands } from '@/keymap/node-commands'
@@ -43,8 +42,7 @@ export function createAppCommandBus(
       resolveCommandTarget(runtime.focus, entry.target, invocation, snapshot),
     targetIsAvailable: (target, runtime) =>
       target.kind === 'workspace' || runtime.focus.isRegistered(target.token),
-    dispatchEditor: (entry, { target, invocation, runtime }) =>
-      dispatchEditor(entry, target, invocation, (id) => notifyUndoBarrier(runtime, id)),
+    dispatchEditor: (entry, { target, invocation }) => dispatchEditor(entry, target, invocation),
   })
 }
 

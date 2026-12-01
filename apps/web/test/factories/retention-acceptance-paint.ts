@@ -5,7 +5,7 @@ import { allEditorGroups } from '@/lib/documents/utils/groups'
 import { fileDocumentKey } from '@/lib/documents/utils/identity'
 import type { FilesystemPath, TabId } from '@/lib/documents/utils/types'
 import { readSettingsMirror } from '@/lib/application/settings-boot-mirror'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 import { projectSettings } from '@workspace/client-core/settings/projection'
 import { settingsIntentStore } from '@workspace/client-core/settings/intent-store'
 import type { SettingsSnapshot } from '@workspace/contracts'
@@ -131,14 +131,25 @@ export async function configureRetentionAcceptanceSyntax(
   app: RetentionAcceptanceApp,
   enabled: boolean,
 ) {
-  await app.queryClient.cancelQueries({ queryKey: settingsKeys.document(), exact: true })
+  const key = settingsDocumentKey(app.queryClient)
+  await app.queryClient.cancelQueries({
+    queryKey: key,
+    exact: true,
+  })
+  const current = app.queryClient.getQueryData<SettingsSnapshot>(key)
   app.queryClient.setQueryData(
-    settingsKeys.document(),
-    settingsSnapshot({ values: { 'editor.syntaxHighlighting.enabled': enabled } }),
+    key,
+    settingsSnapshot({
+      epoch: current?.serverVersion.epoch,
+      sequence: (current?.serverVersion.sequence ?? 0) + 1,
+      values: { 'editor.syntaxHighlighting.enabled': enabled },
+    }),
   )
   await expect
     .poll(() => {
-      const snapshot = app.queryClient.getQueryData<SettingsSnapshot>(settingsKeys.document())
+      const snapshot = app.queryClient.getQueryData<SettingsSnapshot>(
+        settingsDocumentKey(app.queryClient),
+      )
       const intents = settingsIntentStore
         .getState()
         .active.filter((entry) => entry.patch.owner === app.queryClient)

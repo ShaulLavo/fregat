@@ -14,9 +14,9 @@ import { CommandPalette } from '@/features/command-palette/components/dialog'
 import { TestEditorStateProvider as EditorStateProvider } from '../../../../test/factories/editor-state-provider'
 import { useSettingsIntentStore } from '@/features/settings/state/intent-store'
 import { resetSettingsIntentStore } from '@workspace/client-core/settings/intent-store'
-import { resetSettingsSnapshotAdmission } from '@/lib/settings-owner/state/snapshot-admission'
-import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { disposeSettingsOwner } from '@/lib/settings-owner/state/owner-registry'
+import { fetchSettings } from '@/lib/settings-owner/state/transport'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 import { useTheme } from '@/features/settings/hooks/appearance/use-theme'
 import { writeRootFolderCache } from '@/features/workspace/state/cache'
 
@@ -27,7 +27,7 @@ test('real palette preview and cancel write nothing while selection dispatches o
   writeRootFolderCache(testScopedStorage, null)
   const queryClient = createTestQueryClient()
   const before = await fetchSettings(undefined, getClient())
-  queryClient.setQueryData(settingsKeys.document(), before)
+  queryClient.setQueryData(settingsDocumentKey(queryClient), before)
   const firstPalette = await renderPalette(queryClient)
   const user = userEvent.setup()
   const input = await screen.findByPlaceholderText(/Select light or dark mode/)
@@ -82,7 +82,7 @@ test('real palette preview and cancel write nothing while selection dispatches o
   )
 
   secondPalette.unmount()
-  resetSettingsSnapshotAdmission(queryClient)
+  disposeSettingsOwner(queryClient)
   resetSettingsIntentStore()
   queryClient.clear()
   writeRootFolderCache(testScopedStorage, null)

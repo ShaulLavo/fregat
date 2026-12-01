@@ -456,25 +456,30 @@ function observeSettings(
   if (!native || !controller) return null
   const nativeFacts = (editor: NativeEditor, owner: Controller) => {
     const input = editor.getInputElement()
-    const rect = input.closest(identity.dom.host)?.getBoundingClientRect()
+    const host = input.closest(identity.dom.host)
+    const rect = host?.getBoundingClientRect()
     const snapshot = editor.captureSnapshot()
     const paint = snapshot ? JSON.parse(snapshot.paint) : null
+    const liveDomText = host?.textContent ?? ''
+    const presentation = editor.getPresentationState()
     return {
       connected: input.isConnected,
       focused: input === identity.ownerDocument.activeElement,
       editability: editor.getState().editability,
       documentId: editor.getState().documentId,
-      presentation: editor.getPresentationState(),
+      presentation,
       geometryCommitted: owner.getSnapshot()?.geometryCommitted ?? false,
-      capturedCurrentPaint:
-        snapshot !== null && snapshot.documentId === editor.getState().documentId,
-      paintWidth: paint?.viewportWidth ?? 0,
-      paintHeight: paint?.viewportHeight ?? 0,
-      visibleText:
-        paint?.rows
-          .flatMap((row: { segments: readonly { text: string }[] }) => row.segments)
-          .map((segment: { text: string }) => segment.text)
-          .join('') ?? '',
+      capturedCurrentPaint: snapshot
+        ? snapshot.documentId === editor.getState().documentId
+        : presentation === 'live' && liveDomText.length > 0,
+      paintWidth: paint?.viewportWidth ?? rect?.width ?? 0,
+      paintHeight: paint?.viewportHeight ?? rect?.height ?? 0,
+      visibleText: snapshot
+        ? (paint?.rows
+            .flatMap((row: { segments: readonly { text: string }[] }) => row.segments)
+            .map((segment: { text: string }) => segment.text)
+            .join('') ?? '')
+        : liveDomText,
       snapshotDocumentId: snapshot?.documentId,
       textVersion: snapshot?.textVersion,
       visibleRows: paint?.rows.length ?? 0,
@@ -532,17 +537,31 @@ function observeSettings(
       'read' in value &&
       'file' in value,
     )
+  const controllerOf = (node: Fiber): Controller | null => {
+    if (isController(node.memoizedProps?.controller)) return node.memoizedProps.controller
+    type HookNode = { memoizedState?: unknown; next?: HookNode | null }
+    let hook = (node as { memoizedState?: HookNode | null }).memoizedState ?? null
+    while (hook && typeof hook === 'object') {
+      const value = hook.memoizedState
+      if (isController(value)) return value
+      if (Array.isArray(value) && isController(value[0])) return value[0]
+      if (value && typeof value === 'object' && 'current' in value && isController(value.current))
+        return value.current
+      hook = hook.next ?? null
+    }
+    return null
+  }
   const queue: (Fiber | null)[] = [identity.root.current]
   let display = null
   while (queue.length) {
     const fiber = queue.pop()
     if (!fiber) continue
     queue.push(fiber.child, fiber.sibling)
-    const candidate = fiber.memoizedProps?.controller
-    if (!isController(candidate)) continue
+    const candidate = controllerOf(fiber)
+    if (!candidate) continue
     const diffNative = candidate.getEditor()
     if (!diffNative?.getState().documentId?.startsWith('projection:diff:')) continue
-    let ancestor = fiber.return
+    let ancestor: Fiber | null = fiber
     while (ancestor && !isAttachment(ancestor.memoizedProps?.attachment)) ancestor = ancestor.return
     const attachment = ancestor?.memoizedProps?.attachment
     if (!isAttachment(attachment)) continue

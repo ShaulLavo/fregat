@@ -14,8 +14,8 @@ import { originForQueryClient } from '@/lib/environments/state/query-clients'
 import { useEnvironmentsStore } from '@/lib/environments/store'
 
 import { useMermaid } from '../../hooks/timeline/use-mermaid'
+import { MarkdownRuntimeProvider } from '@/lib/markdown/providers/runtime-provider'
 import { useOpenFileReference } from '../../hooks/timeline/use-open-file-reference'
-import { ChatMarkdownProvider } from '../../providers/markdown-session-provider'
 import { MarkdownDiagramContext } from '../../providers/markdown-diagram-context'
 import { MarkdownFileLinkContext } from '../../providers/markdown-file-link-context'
 import { normalizeAgentMarkdown } from '@/features/chat/utils/markdown/agent-markdown'
@@ -90,6 +90,7 @@ export function AssistantMarkdown({
       className={cn('max-w-full min-w-0 break-words whitespace-pre-wrap', className)}
       codeBlock={AssistantMarkdownCodeBlock}
       components={markdownComponents}
+      pureRemarkPlugins
       remarkPlugins={remarkPlugins}
       streaming={live}
       text={markdown}
@@ -111,7 +112,8 @@ export function AssistantMarkdown({
 
   return (
     <div className='min-w-0' data-chat-markdown='true' onCopy={handleCopy}>
-      <ChatMarkdownProvider
+      <MarkdownRuntimeProvider
+        label='message renderer'
         fallback={
           <div
             className={cn('max-w-full min-w-0 break-words whitespace-pre-wrap', className)}
@@ -131,7 +133,7 @@ export function AssistantMarkdown({
             </MarkdownDiagramContext>
           </CodeHighlighterContext>
         </MarkdownFileLinkContext>
-      </ChatMarkdownProvider>
+      </MarkdownRuntimeProvider>
     </div>
   )
 }

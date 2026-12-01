@@ -1,10 +1,6 @@
 import { documentTab } from '@/lib/documents/utils/tabs'
 import { fileResource, filesystemPath, tabId as typedTabId } from '@/lib/documents/utils/identity'
-import {
-  testDocumentKey,
-  testDocumentRef,
-  testTabContent,
-} from '../../../test/factories/document-targets'
+import { testDocumentRef, testTabContent } from '../../../test/factories/document-targets'
 import { afterEach, vi } from 'vitest'
 
 import type {
@@ -297,7 +293,6 @@ test.each([
             ...unusedFileOperations,
             canMutateWorkspace: () => true,
             getSnapshot: idleWorkspaceEditSnapshot,
-            hasHistoryBarrier: () => false,
             redo,
             runWorkspaceMutation: runTestWorkspaceMutation,
             undo,
@@ -328,7 +323,6 @@ test('workspace history commands are disabled while the coordinator has no avail
           ...unusedFileOperations,
           canMutateWorkspace: () => true,
           getSnapshot: idleWorkspaceEditSnapshot,
-          hasHistoryBarrier: () => false,
           redo: async () => false,
           runWorkspaceMutation: runTestWorkspaceMutation,
           undo,
@@ -371,43 +365,6 @@ async function runTestWorkspaceMutation<T>(
 ): Promise<T> {
   return operation(() => undefined)
 }
-
-test('a recovery-conflicted active document is not exposed as savable', () => {
-  const focus = trackedFocusService()
-  const commandRuntime = createTestCommandRuntime({
-    focus,
-    options: { rootPath: '/repo' },
-    queryClient: createTestQueryClient(),
-  })
-  const path = filesystemPath('/repo/a.ts')
-  commandRuntime.runtime.documents.store.getState().ensureLiveEditorDocument({
-    content: 'unsaved',
-    mtimeMs: 1,
-    path,
-    size: 7,
-    version: 'v1',
-  })
-  commandRuntime.runtime.editor.openTabContent(testTabContent(path))
-  commandRuntime.runtime.documents.store
-    .getState()
-    .markWorkspaceDocumentRecoveryConflict([path], 'partial')
-
-  expect(commandRuntime.captureSnapshot().activeDocumentSavable).toBe(false)
-  expect(commandRuntime.bus.dispatch('workspace.saveFile', invocation()).claimed).toBe(false)
-
-  const document = commandRuntime.runtime.documents.store
-    .getState()
-    .getLiveEditorDocument(testDocumentKey(path))
-  commandRuntime.runtime.documents.store
-    .getState()
-    .clearWorkspaceDocumentRecoveryConflict('partial')
-
-  expect(commandRuntime.captureSnapshot().activeDocumentSavable).toBe(true)
-  expect(
-    commandRuntime.runtime.documents.store.getState().getLiveEditorDocument(testDocumentKey(path))
-      ?.buffer,
-  ).toBe(document?.buffer)
-})
 
 test.each(['busy', 'not-found'] as const)(
   'close current tab leaves a %s rejection unclaimed',
@@ -525,13 +482,15 @@ function invocation() {
 function idleWorkspaceEditSnapshot(): WorkspaceEditServiceSnapshot {
   return {
     canCancel: false,
+    canFileRedo: false,
+    canFileUndo: false,
     canRedo: false,
     canUndo: false,
     code: null,
     message: null,
+    partial: null,
     phase: 'idle',
     preview: null,
-    recovery: null,
   }
 }
 

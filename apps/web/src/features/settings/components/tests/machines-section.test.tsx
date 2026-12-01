@@ -5,9 +5,8 @@ import userEvent from '@testing-library/user-event'
 import { MachinesSection } from '@/features/settings/components/machines/machines-section'
 import { useSettingValue } from '@/hooks/use-setting-value'
 import { useSettingsActions } from '@/features/settings/hooks/use-settings-actions'
-import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
-import { saveSettings } from '@/features/settings/utils/api'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { fetchSettings, saveSettings } from '@/lib/settings-owner/state/transport'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 import { registerEnvironmentQueryClient } from '@/lib/environments/state/query-clients'
 import { createFederationHarness } from '../../../../../test/factories/federation'
 import { createInProcessClient } from '../../../../../test/client'
@@ -85,8 +84,8 @@ test('global values and semantic writes keep the primary owner under another edi
     },
     client,
   )
-  primary.setQueryData(settingsKeys.document(), await fetchSettings(undefined, client))
-  editor.setQueryData(settingsKeys.document(), await fetchSettings(undefined, clientB))
+  primary.setQueryData(settingsDocumentKey(primary), await fetchSettings(undefined, client))
+  editor.setQueryData(settingsDocumentKey(editor), await fetchSettings(undefined, clientB))
   const rendered = renderHookWithProviders(
     () => ({ value: useSettingValue('editor.fontSize'), actions: useSettingsActions() }),
     { queryClient: editor, settingsOwner: primary },

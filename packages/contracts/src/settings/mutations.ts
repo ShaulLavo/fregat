@@ -27,6 +27,7 @@ import {
   modelRefListSchema,
   modelRefSchema,
   providerEnvironmentVariableSchema,
+  REDACTED_SETTINGS_VALUE,
   type ModelRef,
 } from '../settings'
 import { jsonEqual } from './json-equal'
@@ -241,6 +242,28 @@ export type SettingsRawWriteResult = {
   readonly snapshot: SettingsSnapshot
 }
 
+export type ProviderSecretMutationRequest =
+  | {
+      readonly action: 'set'
+      readonly target: SettingsWriteTarget
+      readonly providerInstanceId: ProviderInstanceId
+      readonly variableName: string
+      readonly value: string
+    }
+  | {
+      readonly action: 'clear'
+      readonly target: SettingsWriteTarget
+      readonly providerInstanceId: ProviderInstanceId
+      readonly variableName: string
+    }
+
+export type ProviderSecretMutationResult = {
+  readonly appliedVersion: SettingsSnapshot['serverVersion']
+  readonly changed: boolean
+  readonly changedSettingIds: readonly SettingId[]
+  readonly snapshot: SettingsSnapshot
+}
+
 export type SettingsMutationReduction = {
   readonly raw: Readonly<Record<string, unknown>>
   readonly touchedSettingIds: readonly SettingId[]
@@ -432,6 +455,44 @@ export const settingsRawWriteResultSchema: v.GenericSchema<unknown, SettingsRawW
     duplicate: v.boolean(),
     snapshot: settingsSnapshotSchema,
   })
+
+const providerSecretValueSchema = v.pipe(
+  v.string(),
+  v.minLength(1),
+  v.check(
+    (value) => value !== REDACTED_SETTINGS_VALUE,
+    'credential value cannot be the redaction placeholder',
+  ),
+)
+
+export const providerSecretMutationRequestSchema: v.GenericSchema<
+  unknown,
+  ProviderSecretMutationRequest
+> = v.union([
+  v.strictObject({
+    action: v.literal('set'),
+    target: settingsWriteTargetSchema,
+    providerInstanceId: providerInstanceIdSchema,
+    variableName: providerEnvironmentVariableSchema.entries.name,
+    value: providerSecretValueSchema,
+  }),
+  v.strictObject({
+    action: v.literal('clear'),
+    target: settingsWriteTargetSchema,
+    providerInstanceId: providerInstanceIdSchema,
+    variableName: providerEnvironmentVariableSchema.entries.name,
+  }),
+])
+
+export const providerSecretMutationResultSchema: v.GenericSchema<
+  unknown,
+  ProviderSecretMutationResult
+> = v.strictObject({
+  appliedVersion: settingsSnapshotSchema.entries.serverVersion,
+  changed: v.boolean(),
+  changedSettingIds: changedSettingIdsSchema,
+  snapshot: settingsSnapshotSchema,
+})
 
 export function applySettingsOperations(
   raw: Readonly<Record<string, unknown>>,

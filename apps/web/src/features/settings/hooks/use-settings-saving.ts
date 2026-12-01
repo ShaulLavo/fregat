@@ -1,14 +1,20 @@
 import { useMutationState, type QueryClient } from '@tanstack/react-query'
-import { SETTINGS_MUTATION_KEY } from '@/features/settings/utils/mutation-keys'
-import { useSettingsOwner } from '@/lib/settings-owner/hooks/use-settings-owner'
+import { settingsMutationKeys } from '@workspace/client-core/settings/mutation-keys'
+
+import { useSharedSettingsOwner } from '@/lib/settings-owner/hooks/use-settings-owner'
 
 /** True while a settings write is in flight for the owner on screen. */
 export function useSettingsSaving(queryClient?: QueryClient) {
-  const settingsOwner = useSettingsOwner()
-  const owner = queryClient ?? settingsOwner
+  const settingsOwner = useSharedSettingsOwner(queryClient)
   const pending = useMutationState(
-    { filters: { mutationKey: SETTINGS_MUTATION_KEY, status: 'pending' }, select: () => true },
-    owner,
+    {
+      filters: {
+        mutationKey: settingsMutationKeys.writes(settingsOwner.environmentId),
+        status: 'pending',
+      },
+      select: () => true,
+    },
+    settingsOwner.queryClient,
   )
   return pending.length > 0
 }

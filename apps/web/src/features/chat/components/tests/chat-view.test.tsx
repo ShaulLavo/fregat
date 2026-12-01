@@ -1,4 +1,4 @@
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 import { settingsSnapshot } from '../../../../../test/factories/settings'
 import { providerListQueryOptions } from '@/lib/chat-session/provider-query'
 import {
@@ -364,9 +364,9 @@ test('correction retry consumes content while model and mode choices reach the n
   stubEditorViewport({ height: 120, width: 400 })
   const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(600)
   const view = renderCachedChatSelection(running.id)
-  await view.queryClient.cancelQueries({ queryKey: settingsKeys.document() })
+  await view.queryClient.cancelQueries({ queryKey: settingsDocumentKey(view.queryClient) })
   view.queryClient.setQueryData(
-    settingsKeys.document(),
+    settingsDocumentKey(view.queryClient),
     settingsSnapshot({
       userRaw: { 'chat.followUpBehavior': 'steer', 'chat.planModeEnabled': true },
       values: { 'chat.followUpBehavior': 'steer', 'chat.planModeEnabled': true },

@@ -40,14 +40,11 @@ export const searchReplaceRefresh: Scenario = {
       await selectors.replaceToggle(page).click()
       await selectors.replaceBox(page).fill('renamedValue')
       await step('original-matches')
-      await page.route(
-        '**/fs/workspace-edit/finalize',
-        async (route) => {
-          await first.waitFor({ state: 'hidden' })
-          await route.continue()
-        },
-        { times: 1 },
-      )
+      let batchCalls = 0
+      await page.route('**/fs/batch-edit', async (route) => {
+        batchCalls += 1
+        await route.continue()
+      })
       await selectors.workspaceReplaceAll(page).click()
       const previewRows = selectors.workspaceEditPreviewRows(page)
       await previewRows.last().waitFor()
@@ -55,30 +52,32 @@ export const searchReplaceRefresh: Scenario = {
       await step('reviewed-previews')
       await selectors.workspaceEditApplyAll(page).click()
       await selectors.textAnywhere(page, '3 matches replaced.').waitFor()
+      strictEqual(batchCalls, 1, 'Multi-file replace should complete in one /fs/batch-edit RPC')
+      await first.waitFor({ state: 'hidden' })
       await expectDisk(fixture, true)
       await step('replacement-settled-after-refresh')
-      const undoFinalized = page.waitForResponse(
-        (response) =>
-          response.url().endsWith('/fs/workspace-edit/finalize') && response.status() === 200,
+      const undoApplied = page.waitForResponse(
+        (response) => response.url().endsWith('/fs/batch-edit') && response.status() === 200,
       )
       await runPaletteCommand(page, 'Undo multi-file edit')
-      await undoFinalized
+      await undoApplied
+      strictEqual(batchCalls, 2, 'Undo should complete in one /fs/batch-edit RPC')
       await first.waitFor()
       await expectDisk(fixture, false)
       await selectors.searchSummary(page, /^3 matches in 3 files(?: ·|$)/).waitFor()
       await step('undo-restored-matches')
-      const redoFinalized = page.waitForResponse(
-        (response) =>
-          response.url().endsWith('/fs/workspace-edit/finalize') && response.status() === 200,
+      const redoApplied = page.waitForResponse(
+        (response) => response.url().endsWith('/fs/batch-edit') && response.status() === 200,
       )
       await runPaletteCommand(page, 'Redo multi-file edit')
-      await redoFinalized
+      await redoApplied
+      strictEqual(batchCalls, 3, 'Redo should complete in one /fs/batch-edit RPC')
       await first.waitFor({ state: 'hidden' })
       await expectDisk(fixture, true)
       await selectors.searchSummary(page, /^0 matches in 0 files(?: ·|$)/).waitFor()
       await step('redo-refreshed-matches')
     } finally {
-      await page.unroute('**/fs/workspace-edit/finalize')
+      await page.unroute('**/fs/batch-edit')
       await page.goto(originalUrl)
       await releaseFixture(fixture)
     }

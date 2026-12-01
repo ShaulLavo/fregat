@@ -66,7 +66,7 @@ test('editing outside the current workspace preserves the draft without writing 
   }
 })
 
-test('external edit preserves the native filename and commits through workspace-edit', async ({
+test('external edit preserves the native filename and commits through batch-edit', async ({
   server,
 }) => {
   await writeFile(`${server.root}/sample.ts`, 'const answer = 1\n')
@@ -93,10 +93,6 @@ test('external edit preserves the native filename and commits through workspace-
       error: null,
       file: { content: 'const answer = 42\n' },
     })
-    const recovery = await session.client.fs['workspace-edit'].recovery.get({
-      query: { workspace: '' },
-    })
-    expect(recovery.data).toMatchObject({ operations: [] })
   } finally {
     document.dispose()
     session.dispose()

@@ -1,1040 +1,743 @@
+import { createAddressTestRuntime } from '../factories/address-runtime'
 import { testScopedStorage } from '../factories/scoped-storage'
-import { lstat, mkdir, readFile, symlink, writeFile } from 'node:fs/promises'
-import path from 'node:path'
-import { pathToFileURL } from 'node:url'
-
+import { fileDocumentKey, filesystemPath } from '@/lib/documents/utils/identity'
 import {
   createDocumentLogicalRevisionScope,
   createEditorBufferSession,
-} from '@singapore-editor/core'
+  type EditorTextBuffer,
+} from '@singapore-editor/core/document'
 import type {
   ApplyWorkspaceEditRequest,
-  WorkspaceTextDocumentProvenance,
-} from '@singapore-editor/lsp-plugin'
-import type {
   ParsedWorkspaceEdit,
   WorkspaceEditOperation,
-} from '@singapore-editor/lsp-plugin/workspace-edit'
-import { createTestQueryClient } from '../providers'
-import {
-  nodeWorkspaceEditFileSystemDriver,
-  type WorkspaceEditFileSystemDriver,
-} from 'server/testing'
+  WorkspaceTextDocumentProvenance,
+} from '@singapore-editor/lsp-plugin'
+import { mkdir, readFile, stat, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { defaultBatchEditDriver, type BatchEditDriver } from 'server/testing'
 
-import { fileDocumentKey, filesystemPath, tabId } from '@/lib/documents/utils/identity'
 import { createEditorDocumentStore } from '@/features/editor/state/document/document-state'
 import { FileSyncService } from '@/features/editor/state/document/file-sync-service'
+import { createFileSyncPorts } from '@/features/editor/utils/document/file-sync-ports'
 import { WorkspaceEditService } from '@/features/editor/state/edit/workspace-edit-service'
 import type { WorkspaceEditServicePhase } from '@/features/editor/state/edit/workspace-edit-types'
+import { applyWorkspaceEvents } from '@/features/workspace/hooks/use-events'
+import { documentKey } from '@/lib/documents/utils/identity'
 import { getClient, setClient } from '@/lib/environments/client'
-import { fetchFile, fetchTree, writeFileContent } from '@/lib/files/file-server'
-import { fileSystemKeys } from '@/lib/requests/query-keys'
-import { treeModel } from '@/lib/files/tree-model'
-
-import {
-  createInProcessClient,
-  createObservedInProcessClient,
-  createRestartableInProcessClient,
-} from '../client'
+import { fetchFile } from '@/lib/files/file-server'
+import { setFileSnapshotQueryData } from '@/lib/files/file-snapshot-query-cache'
+import { createWideEventScope } from '@/lib/client-logging/wide-event-scope'
+import { createInProcessClient, createObservedInProcessClient } from '../client'
 import { expect, test } from '../fixtures'
+import { createTestQueryClient } from '../providers'
 import { makeTestServer, type TestServer } from '../server'
 
-test('applies one group across a dirty active buffer an open secondary and an unopened file', async ({
-  client,
+test('applies one group across a dirty active buffer, an open secondary, and an unopened file in one batch RPC', async ({
   server,
+  onTestFinished,
 }) => {
-  void client
-  const harness = createHarness()
-  const activePath = 'active.ts'
-  const secondaryPath = 'secondary.ts'
-  const unopenedPath = 'unopened.ts'
-  await writeWorkspaceFiles(server.root, [
-    [activePath, 'active'],
-    [secondaryPath, 'secondary'],
-    [unopenedPath, 'unopened'],
-  ])
-  const active = await openDocument(harness, activePath)
-  const secondary = await openDocument(harness, secondaryPath)
-  createEditorBufferSession(active.buffer).applyEdits([{ from: 6, to: 6, text: '!' }])
-  const activeUri = fileUri(activePath)
-  const provenance = currentProvenance(active, activeUri, 7)
+  await mkdir(path.join(server.root, 'src'), { recursive: true })
+  await writeFile(path.join(server.root, 'src/active.ts'), 'const old = 1\n')
+  await writeFile(path.join(server.root, 'src/secondary.ts'), 'const old = 2\n')
+  await writeFile(path.join(server.root, 'src/unopened.ts'), 'const old = 3\n')
 
-  const pending = harness.service.onApplyWorkspaceEdit(
-    request(
-      [
-        textOperation(activeUri, null, 0, 1, 'A'),
-        textOperation(fileUri(secondaryPath), null, 0, 1, 'S'),
-        textOperation(fileUri(unopenedPath), null, 0, 1, 'U'),
-      ],
-      activeUri,
-      [provenance],
-    ),
-  )
-  await waitForPhase(harness.service, 'awaiting-confirmation')
-
-  expect(harness.service.getSnapshot().preview?.rows).toMatchObject([
-    {
-      path: activePath,
-      targetKind: 'dirty',
-    },
-    {
-      path: secondaryPath,
-      targetKind: 'open',
-    },
-    {
-      path: unopenedPath,
-      targetKind: 'unopened',
-    },
-  ])
-  expect(
-    harness.service.getSnapshot().preview?.rows.map((row) => {
-      const read = row.comparison
-      return read?.kind === 'ready' && read.input.kind === 'operation'
-        ? [read.input.old.materializeFullText(), read.input.new.materializeFullText()]
-        : null
-    }),
-  ).toEqual([
-    ['active!', 'Active!'],
-    ['secondary', 'Secondary'],
-    ['unopened', 'Unopened'],
-  ])
-  harness.service.confirmPreview(harness.service.getSnapshot().preview!.operationId)
-  await expect(pending).resolves.toEqual({ status: 'applied' })
-
-  expect(active.buffer.materializeFullText()).toBe('Active!')
-  expect(secondary.buffer.materializeFullText()).toBe('Secondary')
-  expect(active.buffer.isDirty()).toBe(true)
-  expect(secondary.buffer.isDirty()).toBe(true)
-  expect(await readText(server.root, activePath)).toBe('active')
-  expect(await readText(server.root, secondaryPath)).toBe('secondary')
-  expect(await readText(server.root, unopenedPath)).toBe('Unopened')
-  expect(
-    harness.store.getState().hasLiveEditorDocument(fileDocumentKey(filesystemPath(unopenedPath))),
-  ).toBe(false)
-  expect(Object.keys(harness.store.getState().liveDocumentsByKey)).toHaveLength(2)
-  expect(harness.service.getSnapshot()).toMatchObject({ canRedo: false, canUndo: true })
-  expectPathsAvailable(harness, [activePath, secondaryPath, unopenedPath])
-})
-
-test('rejects live and unopened drift after preview with zero net mutation', async ({
-  client,
-  server,
-}) => {
-  void client
-  const harness = createHarness()
-  const livePath = 'live.ts'
-  const unopenedPath = 'unopened.ts'
-  const untouchedPath = 'untouched.ts'
-  await writeWorkspaceFiles(server.root, [
-    [livePath, 'live'],
-    [unopenedPath, 'unopened'],
-    [untouchedPath, 'untouched'],
-  ])
-  const live = await openDocument(harness, livePath)
-  const unopened = await fetchFile(unopenedPath, signal(), harness.client)
-  const liveUri = fileUri(livePath)
-  const pending = harness.service.onApplyWorkspaceEdit(
-    request(
-      [
-        textOperation(liveUri, null, 0, 1, 'L'),
-        textOperation(fileUri(unopenedPath), null, 0, 1, 'U'),
-        textOperation(fileUri(untouchedPath), null, 0, 1, 'T'),
-      ],
-      liveUri,
-      [currentProvenance(live, liveUri, 3)],
-    ),
-  )
-  await waitForPhase(harness.service, 'awaiting-confirmation')
-
-  createEditorBufferSession(live.buffer).applyEdits([{ from: 4, to: 4, text: '!' }])
-  await writeFileContent(
-    unopenedPath,
-    'external change',
-    {
-      baseVersion: unopened.version,
-      expectedMtimeMs: unopened.mtimeMs,
-    },
-    harness.client,
-  )
-  harness.service.confirmPreview(harness.service.getSnapshot().preview!.operationId)
-
-  await expect(pending).resolves.toMatchObject({ code: 'snapshot-drift', status: 'failed' })
-  expect(live.buffer.materializeFullText()).toBe('live!')
-  expect(await readText(server.root, livePath)).toBe('live')
-  expect(await readText(server.root, unopenedPath)).toBe('external change')
-  expect(await readText(server.root, untouchedPath)).toBe('untouched')
-  expect(
-    harness.store.getState().hasLiveEditorDocument(fileDocumentKey(filesystemPath(unopenedPath))),
-  ).toBe(false)
-  expect(harness.service.getSnapshot().canUndo).toBe(false)
-  await expect(harness.fileSync.discoverWorkspaceRecovery('')).resolves.toMatchObject({
-    operations: [],
+  let batchRpcCount = 0
+  const observed = createObservedInProcessClient(server, (req) => {
+    if (new URL(req.url).pathname === '/fs/batch-edit') batchRpcCount += 1
   })
-  expectPathsAvailable(harness, [livePath, unopenedPath, untouchedPath])
-})
+  const previous = getClient()
+  setClient(observed)
+  onTestFinished(() => setClient(previous))
 
-test('rejects an unopened target that becomes a clean live document after preview', async ({
-  client,
-  server,
-}) => {
-  void client
   const harness = createHarness()
-  const unopenedPath = 'late-open.ts'
-  await writeWorkspaceFiles(server.root, [[unopenedPath, 'unopened']])
-  const uri = fileUri(unopenedPath)
-  const pending = harness.service.onApplyWorkspaceEdit(
-    request([textOperation(uri, null, 0, 1, 'U')], uri),
-  )
-  await waitForPhase(harness.service, 'awaiting-confirmation')
+  onTestFinished(() => cleanupHarness(harness))
+  const active = await openDocument(harness, 'src/active.ts')
+  createEditorBufferSession(active.buffer).applyText('// unsaved\n')
+  const secondary = await openDocument(harness, 'src/secondary.ts')
 
-  const opened = await openDocument(harness, unopenedPath)
+  const pending = harness.service.onApplyWorkspaceEdit(
+    request(
+      [
+        textOp('file:///src/active.ts', 'next', active.buffer.getRevision()),
+        textOp('file:///src/secondary.ts', 'next', secondary.buffer.getRevision()),
+        textOp('file:///src/unopened.ts', 'next', null),
+      ],
+      'file:///src/active.ts',
+      active.buffer.getRevision(),
+      [
+        provenance('file:///src/active.ts', active.buffer),
+        provenance('file:///src/secondary.ts', secondary.buffer),
+      ],
+    ),
+  )
+
+  await waitForPhase(harness.service, 'awaiting-confirmation')
   harness.service.confirmPreview(harness.service.getSnapshot().preview!.operationId)
 
-  await expect(pending).resolves.toMatchObject({ code: 'snapshot-drift', status: 'failed' })
-  expect(opened.buffer.materializeFullText()).toBe('unopened')
-  expect(opened.buffer.isDirty()).toBe(false)
-  expect(await readText(server.root, unopenedPath)).toBe('unopened')
-  expect(harness.service.getSnapshot().canUndo).toBe(false)
+  await expect(pending).resolves.toEqual({ status: 'applied' })
+  expect(batchRpcCount).toBe(1)
+  expect(active.buffer.materializeFullText()).toBe('const next = 1\n// unsaved\n')
+  expect(secondary.buffer.materializeFullText()).toBe('const next = 2\n')
+  expect(await readFile(path.join(server.root, 'src/active.ts'), 'utf8')).toBe('const old = 1\n')
+  expect(await readFile(path.join(server.root, 'src/secondary.ts'), 'utf8')).toBe('const old = 2\n')
+  expect(await readFile(path.join(server.root, 'src/unopened.ts'), 'utf8')).toBe('const next = 3\n')
 })
 
-test('rolls back when an unopened target becomes dirty after server prepare starts', async () => {
-  const entered = deferred<void>()
-  const release = deferred<void>()
-  await withCustomServer(pausingPrepareDriver(entered, release), async (server) => {
+test('upfront stale preflight rejects with zero target writes across unopened files', async ({
+  client,
+  server,
+  onTestFinished,
+}) => {
+  void client
+  await mkdir(path.join(server.root, 'src'), { recursive: true })
+  await writeFile(path.join(server.root, 'src/first.ts'), 'const old = 1\n')
+  await writeFile(path.join(server.root, 'src/second.ts'), 'const old = 2\n')
+
+  const harness = createHarness()
+  onTestFinished(() => cleanupHarness(harness))
+
+  const pending = harness.service.onApplyWorkspaceEdit(
+    request(
+      [textOp('file:///src/first.ts', 'next', null), textOp('file:///src/second.ts', 'next', null)],
+      'file:///src/first.ts',
+    ),
+  )
+
+  await waitForPhase(harness.service, 'awaiting-confirmation')
+  // Mutate the second file externally before confirmation so server preflight rejects the batch.
+  await writeFile(path.join(server.root, 'src/second.ts'), 'const external = 99\n')
+  harness.service.confirmPreview(harness.service.getSnapshot().preview!.operationId)
+
+  await expect(pending).resolves.toMatchObject({ status: 'failed' })
+  expect(harness.service.getSnapshot().phase).toBe('stale')
+  // First target was NOT written because upfront preflight caught the stale second target.
+  expect(await readFile(path.join(server.root, 'src/first.ts'), 'utf8')).toBe('const old = 1\n')
+  expect(await readFile(path.join(server.root, 'src/second.ts'), 'utf8')).toBe(
+    'const external = 99\n',
+  )
+})
+
+test('later atomic rename failure returns an accurate typed partial outcome', async () => {
+  await withCustomServer(failingSecondRenameDriver(), async (server) => {
+    await mkdir(path.join(server.root, 'src'), { recursive: true })
+    await writeFile(path.join(server.root, 'src/first.ts'), 'const old = 1\n')
+    await writeFile(path.join(server.root, 'src/second.ts'), 'const old = 2\n')
+    await writeFile(path.join(server.root, 'src/third.ts'), 'const old = 3\n')
+
     const harness = createHarness()
-    const livePath = 'prepare-live.ts'
-    const unopenedPath = 'prepare-unopened.ts'
-    await writeWorkspaceFiles(server.root, [
-      [livePath, 'live'],
-      [unopenedPath, 'unopened'],
-    ])
-    const live = await openDocument(harness, livePath)
-    const unopenedFile = await fetchFile(unopenedPath, signal(), harness.client)
-    const liveUri = fileUri(livePath)
-    const pending = harness.service.onApplyWorkspaceEdit(
-      request(
-        [
-          textOperation(liveUri, null, 0, 1, 'L'),
-          textOperation(fileUri(unopenedPath), null, 0, 1, 'U'),
-        ],
-        liveUri,
-        [currentProvenance(live, liveUri, 4)],
-      ),
-    )
-    await waitForPhase(harness.service, 'awaiting-confirmation')
-    harness.service.confirmPreview(harness.service.getSnapshot().preview!.operationId)
-    await entered.promise
-
-    const opened = harness.store.getState().ensureLiveEditorDocument(unopenedFile)
-    createEditorBufferSession(opened.buffer).applyEdits([{ from: 8, to: 8, text: '!' }])
-    release.resolve()
-
-    await expect(pending).resolves.toMatchObject({ code: 'workspace-path-stale', status: 'failed' })
-    expect(live.buffer.materializeFullText()).toBe('live')
-    expect(opened.buffer.materializeFullText()).toBe('unopened!')
-    expect(opened.buffer.isDirty()).toBe(true)
-    expect(await readText(server.root, unopenedPath)).toBe('unopened')
-    expect(harness.service.getSnapshot()).toMatchObject({ canUndo: false, phase: 'stale' })
-    await expect(harness.fileSync.discoverWorkspaceRecovery('')).resolves.toMatchObject({
-      operations: [],
-    })
-    expectPathsAvailable(harness, [livePath, unopenedPath])
-  })
-})
-
-test('commits and reconciles create edit rename delete options in order', async ({
-  client,
-  server,
-}) => {
-  void client
-  const harness = createHarness()
-  const createdPath = 'created.ts'
-  const renamedPath = 'renamed.ts'
-  const deletedPath = 'deleted.ts'
-  await writeWorkspaceFiles(server.root, [[deletedPath, 'delete me']])
-  const deletedSnapshot = await fetchFile(deletedPath, signal(), harness.client)
-  const initialTree = await fetchTree('', signal(), harness.client)
-  harness.queryClient.setQueryData(fileSystemKeys.fileSnapshot(deletedPath), deletedSnapshot)
-  harness.queryClient.setQueryData(fileSystemKeys.tree(''), treeModel(initialTree, ''))
-  const createdUri = fileUri(createdPath)
-  const pending = harness.service.onApplyWorkspaceEdit(
-    request(
-      [
-        createOperation(createdUri),
-        textOperation(createdUri, null, 0, 0, 'created text'),
-        renameOperation(createdUri, fileUri(renamedPath)),
-        deleteOperation(fileUri(deletedPath)),
-      ],
-      createdUri,
-    ),
-  )
-  await waitForPhase(harness.service, 'awaiting-confirmation')
-
-  expect(harness.service.getSnapshot().preview?.rows.map((row) => row.kind)).toEqual([
-    'create',
-    'text-document',
-    'rename',
-    'delete',
-  ])
-  harness.service.confirmPreview(harness.service.getSnapshot().preview!.operationId)
-  await expect(pending).resolves.toEqual({ status: 'applied' })
-
-  expect(await pathExists(server.root, createdPath)).toBe(false)
-  expect(await pathExists(server.root, deletedPath)).toBe(false)
-  expect(await readText(server.root, renamedPath)).toBe('created text')
-  expect(
-    harness.store.getState().hasLiveEditorDocument(fileDocumentKey(filesystemPath(createdPath))),
-  ).toBe(false)
-  expect(
-    harness.store.getState().hasLiveEditorDocument(fileDocumentKey(filesystemPath(renamedPath))),
-  ).toBe(false)
-  const snapshot = await fetchFile(renamedPath, signal(), harness.client)
-  expect(snapshot).toMatchObject({ content: 'created text', path: renamedPath })
-  expect(harness.queryClient.getQueryData(fileSystemKeys.fileSnapshot(renamedPath))).toMatchObject({
-    content: 'created text',
-    path: renamedPath,
-  })
-  expect(harness.queryClient.getQueryData(fileSystemKeys.fileSnapshot(deletedPath))).toBeUndefined()
-  const projectedTree = harness.queryClient.getQueryData<ReturnType<typeof treeModel>>(
-    fileSystemKeys.tree(''),
-  )
-  expect(projectedTree?.entriesByTreePath.has(renamedPath)).toBe(true)
-  expect(projectedTree?.entriesByTreePath.has(deletedPath)).toBe(false)
-  const tree = await fetchTree('', signal(), harness.client)
-  expect(tree.entries.map((entry) => entry.name)).toContain('renamed.ts')
-  expect(tree.entries.map((entry) => entry.name)).not.toContain('deleted.ts')
-})
-
-test('undoes and redoes an applied group only while every after stamp matches', async ({
-  client,
-  server,
-}) => {
-  void client
-  const harness = createHarness()
-  const livePath = 'history-live.ts'
-  const unopenedPath = 'history-disk.ts'
-  await writeWorkspaceFiles(server.root, [
-    [livePath, 'live'],
-    [unopenedPath, 'disk'],
-  ])
-  const unopenedSnapshot = await fetchFile(unopenedPath, signal(), harness.client)
-  harness.queryClient.setQueryData(fileSystemKeys.fileSnapshot(unopenedPath), unopenedSnapshot)
-  const live = await openDocument(harness, livePath)
-  const uri = fileUri(livePath)
-  const pending = harness.service.onApplyWorkspaceEdit(
-    request(
-      [textOperation(uri, null, 0, 1, 'L'), textOperation(fileUri(unopenedPath), null, 0, 1, 'D')],
-      uri,
-      [currentProvenance(live, uri, 5)],
-    ),
-  )
-  await waitForPhase(harness.service, 'awaiting-confirmation')
-  harness.service.confirmPreview(harness.service.getSnapshot().preview!.operationId)
-  await expect(pending).resolves.toEqual({ status: 'applied' })
-
-  await expect(harness.service.undo()).resolves.toBe(true)
-  expect(live.buffer.materializeFullText()).toBe('live')
-  expect(await readText(server.root, unopenedPath)).toBe('disk')
-  expect(harness.queryClient.getQueryData(fileSystemKeys.fileSnapshot(unopenedPath))).toMatchObject(
-    {
-      content: 'disk',
-    },
-  )
-  await expect(harness.service.redo()).resolves.toBe(true)
-  expect(live.buffer.materializeFullText()).toBe('Live')
-  expect(await readText(server.root, unopenedPath)).toBe('Disk')
-  expect(harness.queryClient.getQueryData(fileSystemKeys.fileSnapshot(unopenedPath))).toMatchObject(
-    {
-      content: 'Disk',
-    },
-  )
-
-  await writeFile(diskPath(server.root, unopenedPath), 'external history drift')
-  await expect(harness.service.undo()).resolves.toBe(false)
-  expect(live.buffer.materializeFullText()).toBe('Live')
-  expect(await readText(server.root, unopenedPath)).toBe('external history drift')
-  expect(harness.service.getSnapshot()).toMatchObject({ canRedo: false, canUndo: false })
-})
-
-test.for(['undo', 'redo'] as const)(
-  'declines forward edits and concurrent direct %s while the server reversal owns the group',
-  async (direction) => {
-    const entered = deferred<void>()
-    const release = deferred<void>()
-    const reversalRename = direction === 'undo' ? 2 : 3
-    await withCustomServer(
-      pausingHistoryDriver(reversalRename, entered, release),
-      async (server) => {
-        const releases: string[] = []
-        setClient(
-          createObservedInProcessClient(server, (request) => {
-            if (new URL(request.url).pathname === '/fs/workspace-edit/release') {
-              releases.push(request.url)
-            }
-          }),
-        )
-        const harness = createHarness()
-        const livePath = 'concurrent-live.ts'
-        const diskPath = 'concurrent-disk.ts'
-        await writeWorkspaceFiles(server.root, [
-          [livePath, 'live'],
-          [diskPath, 'disk'],
-          ['forward.ts', 'forward'],
-        ])
-        const live = await openDocument(harness, livePath)
-        const uri = fileUri(livePath)
-        const applying = harness.service.onApplyWorkspaceEdit(
-          request(
-            [
-              textOperation(uri, null, 0, 1, 'L'),
-              textOperation(fileUri(diskPath), null, 0, 1, 'D'),
-            ],
-            uri,
-            [currentProvenance(live, uri, 5)],
-          ),
-        )
-        await waitForPhase(harness.service, 'awaiting-confirmation')
-        harness.service.confirmPreview(harness.service.getSnapshot().preview!.operationId)
-        await expect(applying).resolves.toEqual({ status: 'applied' })
-        if (direction === 'redo') await expect(harness.service.undo()).resolves.toBe(true)
-
-        const reversing = harness.service[direction]()
-        await entered.promise
-        const forwardController = new AbortController()
-        let forwardResult:
-          | Awaited<ReturnType<typeof harness.service.onApplyWorkspaceEdit>>
-          | undefined
-        const forward = harness.service
-          .onApplyWorkspaceEdit({
-            ...request([textOperation(fileUri('forward.ts'), null, 0, 1, 'F')], uri, []),
-            signal: forwardController.signal,
-          })
-          .then((result) => {
-            forwardResult = result
-            return result
-          })
-        let secondResult: boolean | undefined
-        const concurrent = harness.service[direction]().then((result) => {
-          secondResult = result
-          return result
-        })
-        try {
-          expect(harness.service.getSnapshot().phase).toBe(
-            direction === 'undo' ? 'undoing' : 'redoing',
-          )
-          await expect
-            .poll(() => forwardResult, { timeout: 1_000 })
-            .toMatchObject({
-              status: 'failed',
-              code: 'workspace-edit-busy',
-            })
-          expect(harness.service.getSnapshot()).toMatchObject({
-            canRedo: false,
-            canUndo: false,
-            phase: direction === 'undo' ? 'undoing' : 'redoing',
-          })
-          await expect.poll(() => secondResult, { timeout: 1_000 }).toBe(false)
-          expect(releases).toHaveLength(0)
-          if (direction === 'undo') {
-            expect(harness.service.historyBarrierGroup(live.buffer)).not.toBeNull()
-          }
-          expect(harness.service.getSnapshot().phase).toBe(
-            direction === 'undo' ? 'undoing' : 'redoing',
-          )
-        } finally {
-          forwardController.abort()
-          release.resolve()
-          const [reversed, declined] = await Promise.all([reversing, concurrent, forward])
-          expect(declined).toBe(false)
-          expect(reversed).toBe(true)
-        }
-
-        expect(live.buffer.materializeFullText()).toBe(direction === 'undo' ? 'live' : 'Live')
-        expect(await readText(server.root, diskPath)).toBe(direction === 'undo' ? 'disk' : 'Disk')
-        expect(await readText(server.root, 'forward.ts')).toBe('forward')
-        expectPathsAvailable(harness, [livePath, diskPath])
-        const opposite = direction === 'undo' ? 'redo' : 'undo'
-        await expect(harness.service[opposite]()).resolves.toBe(true)
-        expect(live.buffer.materializeFullText()).toBe(direction === 'undo' ? 'Live' : 'live')
-        expect(await readText(server.root, diskPath)).toBe(direction === 'undo' ? 'Disk' : 'disk')
-        await expect(harness.service[direction]()).resolves.toBe(true)
-        expect(live.buffer.materializeFullText()).toBe(direction === 'undo' ? 'live' : 'Live')
-        expect(await readText(server.root, diskPath)).toBe(direction === 'undo' ? 'disk' : 'Disk')
-        expectPathsAvailable(harness, [livePath, diskPath])
-        expect(releases).toHaveLength(0)
-        harness.service.resetForRoot()
-        await expect.poll(() => releases.length).toBe(1)
-        expect(harness.service.historyBarrierGroup(live.buffer)).toBeNull()
-      },
-    )
-  },
-)
-
-test.for([
-  { direction: 'undo', blocker: 'preparing' },
-  { direction: 'redo', blocker: 'preparing' },
-  { direction: 'undo', blocker: 'recovery-required' },
-  { direction: 'redo', blocker: 'recovery-required' },
-] as const)(
-  'declines direct $direction during $blocker and retains history',
-  async ({ direction, blocker }) => {
-    const failure: PartialWriteFailure = {
-      failCompensation: true,
-      failSecondForward: true,
-      firstRenameCount: 0,
-    }
-    const entered = deferred<void>()
-    const release = deferred<void>()
-    await withCustomServer(partialWriteDriver(failure), async (server) => {
-      const observed = createObservedInProcessClient(server, (request) => {
-        const url = new URL(request.url)
-        if (
-          blocker !== 'preparing' ||
-          url.pathname !== '/fs/stat' ||
-          url.searchParams.get('path') !== 'next.ts'
-        )
-          return
-        entered.resolve()
-        return release.promise
-      })
-      setClient(observed)
-      const harness = createHarness()
-      await writeWorkspaceFiles(server.root, [
-        ['history.ts', 'history'],
-        ['next.ts', 'next'],
-        ['first.ts', 'first'],
-        ['second.ts', 'second'],
-      ])
-      const historyUri = fileUri('history.ts')
-      const applying = harness.service.onApplyWorkspaceEdit(
-        request([textOperation(historyUri, null, 0, 1, 'H')], historyUri),
+    try {
+      const pending = harness.service.onApplyWorkspaceEdit(
+        request(
+          [
+            textOp('file:///src/first.ts', 'next', null),
+            textOp('file:///src/second.ts', 'next', null),
+            textOp('file:///src/third.ts', 'next', null),
+          ],
+          'file:///src/first.ts',
+        ),
       )
+
       await waitForPhase(harness.service, 'awaiting-confirmation')
       harness.service.confirmPreview(harness.service.getSnapshot().preview!.operationId)
-      await expect(applying).resolves.toEqual({ status: 'applied' })
-      if (direction === 'redo') await expect(harness.service.undo()).resolves.toBe(true)
 
-      const nextUri = fileUri(blocker === 'preparing' ? 'next.ts' : 'first.ts')
-      const operations =
-        blocker === 'preparing'
-          ? [textOperation(nextUri, null, 0, 1, 'N')]
-          : [
-              textOperation(nextUri, null, 0, 1, 'F'),
-              textOperation(fileUri('second.ts'), null, 0, 1, 'S'),
-            ]
-      const nextApplying = harness.service.onApplyWorkspaceEdit(request(operations, nextUri))
-      if (blocker === 'preparing') {
-        await entered.promise
-      } else {
-        await waitForPhase(harness.service, 'awaiting-confirmation')
-        harness.service.confirmPreview(harness.service.getSnapshot().preview!.operationId)
-        await expect(nextApplying).resolves.toMatchObject({ status: 'recovery-required' })
-      }
-
-      try {
-        expect(harness.service.getSnapshot()).toMatchObject({
-          phase: blocker,
-          canUndo: false,
-          canRedo: false,
-        })
-        await expect(harness.service[direction]()).resolves.toBe(false)
-        expect(harness.service.getSnapshot().phase).toBe(blocker)
-        expect(await readText(server.root, 'history.ts')).toBe(
-          direction === 'undo' ? 'History' : 'history',
-        )
-      } finally {
-        release.resolve()
-        if (blocker === 'preparing') {
-          await waitForPhase(harness.service, 'awaiting-confirmation')
-          harness.service.cancelPreview(harness.service.getSnapshot().preview!.operationId)
-          await expect(nextApplying).resolves.toEqual({ status: 'cancelled' })
-        }
-      }
-
-      if (blocker === 'recovery-required') {
-        failure.failCompensation = false
-        await expect(harness.service.retryRecovery()).resolves.toBe(true)
-      }
-      await expect(harness.service[direction]()).resolves.toBe(true)
-      expect(await readText(server.root, 'history.ts')).toBe(
-        direction === 'undo' ? 'history' : 'History',
+      await expect(pending).resolves.toMatchObject({ status: 'failed' })
+      expect(harness.service.getSnapshot().phase).toBe('partial')
+      expect(harness.service.getSnapshot().partial).toMatchObject({
+        appliedPaths: [filesystemPath('src/first.ts')],
+        failed: { path: filesystemPath('src/second.ts') },
+        unattemptedCount: 1,
+      })
+      expect(await readFile(path.join(server.root, 'src/first.ts'), 'utf8')).toBe(
+        'const next = 1\n',
       )
-      expectPathsAvailable(harness, ['history.ts', 'next.ts', 'first.ts', 'second.ts'])
-    })
-  },
-)
+      expect(await readFile(path.join(server.root, 'src/second.ts'), 'utf8')).toBe(
+        'const old = 2\n',
+      )
+      expect(await readFile(path.join(server.root, 'src/third.ts'), 'utf8')).toBe('const old = 3\n')
+    } finally {
+      cleanupHarness(harness)
+    }
+  })
+})
 
-test('evicts the oldest history group at the cap and releases every path', async ({
+test('commits create, edit, and rename in order and undoes/redoes while stamps match', async ({
   client,
   server,
+  onTestFinished,
 }) => {
   void client
+  await mkdir(path.join(server.root, 'src'), { recursive: true })
+  await writeFile(path.join(server.root, 'src/old.ts'), 'const old = 1\n')
+  await writeFile(path.join(server.root, 'src/remove.ts'), 'bye\n')
+
   const harness = createHarness()
-  const groups = Array.from({ length: 21 }, (_, index) => ({
-    firstPath: `cap-${index}-first.ts`,
-    secondPath: `cap-${index}-second.ts`,
-  }))
-  await writeWorkspaceFiles(
-    server.root,
-    groups.flatMap(({ firstPath, secondPath }) => [
-      [firstPath, 'a'] as const,
-      [secondPath, 'b'] as const,
-    ]),
-  )
-  const documents: {
-    readonly first: Awaited<ReturnType<typeof openDocument>>
-    readonly second: Awaited<ReturnType<typeof openDocument>>
-  }[] = []
+  onTestFinished(() => cleanupHarness(harness))
 
-  for (let index = 0; index < 21; index += 1) {
-    const group = groups[index]!
-    const first = await openDocument(harness, group.firstPath)
-    const second = await openDocument(harness, group.secondPath)
-    documents.push({ first, second })
-    const firstUri = fileUri(group.firstPath)
-    const secondUri = fileUri(group.secondPath)
-    const pending = harness.service.onApplyWorkspaceEdit(
-      request(
-        [textOperation(firstUri, null, 1, 1, 'x'), textOperation(secondUri, null, 1, 1, 'y')],
-        firstUri,
-        [
-          currentProvenance(first, firstUri, index + 1),
-          currentProvenance(second, secondUri, index + 1),
-        ],
-      ),
-    )
-    await waitForPhase(harness.service, 'awaiting-confirmation')
-    harness.service.confirmPreview(harness.service.getSnapshot().preview!.operationId)
-    await expect(pending).resolves.toEqual({ status: 'applied' })
-  }
-
-  let undoCount = 0
-  for (let index = 0; index < 21; index += 1) {
-    if (!(await harness.service.undo())) break
-    undoCount += 1
-  }
-  expect(undoCount).toBe(20)
-  await expect(harness.service.undo()).resolves.toBe(false)
-  expect(documents[0]?.first.buffer.materializeFullText()).toBe('ax')
-  expect(documents[0]?.second.buffer.materializeFullText()).toBe('by')
-  expect(documents[1]?.first.buffer.materializeFullText()).toBe('a')
-  expect(documents[1]?.second.buffer.materializeFullText()).toBe('b')
-  expect(harness.service.getSnapshot()).toMatchObject({ canRedo: true, canUndo: false })
-  harness.service.resetForRoot()
-  expect(harness.service.getSnapshot()).toMatchObject({ canRedo: false, canUndo: false })
-  expectPathsAvailable(
-    harness,
-    groups.flatMap(({ firstPath, secondPath }) => [firstPath, secondPath]),
-  )
-})
-
-test('invalidates history when the server epoch changes after restart', async () => {
-  const previous = getClient()
-  const firstServer = await makeTestServer()
-  const connection = createRestartableInProcessClient(firstServer)
-  setClient(connection.client)
-  try {
-    const harness = createHarness()
-    const livePath = 'restart-live.ts'
-    const unopenedPath = 'restart-disk.ts'
-    await writeWorkspaceFiles(firstServer.root, [
-      [livePath, 'live'],
-      [unopenedPath, 'disk'],
-    ])
-    const live = await openDocument(harness, livePath)
-    const liveUri = fileUri(livePath)
-    const pending = harness.service.onApplyWorkspaceEdit(
-      request(
-        [
-          textOperation(liveUri, null, 0, 1, 'L'),
-          textOperation(fileUri(unopenedPath), null, 0, 1, 'D'),
-        ],
-        liveUri,
-        [currentProvenance(live, liveUri, 3)],
-      ),
-    )
-    await waitForPhase(harness.service, 'awaiting-confirmation')
-    harness.service.confirmPreview(harness.service.getSnapshot().preview!.operationId)
-    await expect(pending).resolves.toEqual({ status: 'applied' })
-    expect(harness.service.getSnapshot().canUndo).toBe(true)
-
-    const restarted = await makeTestServer()
-    try {
-      connection.reconnect(restarted)
-      await harness.fileSync.discoverWorkspaceRecovery('')
-      expect(harness.service.getSnapshot()).toMatchObject({ canRedo: false, canUndo: false })
-      await expect(harness.service.undo()).resolves.toBe(false)
-      expect(live.buffer.materializeFullText()).toBe('Live')
-      expect(await readText(firstServer.root, unopenedPath)).toBe('Disk')
-      expectPathsAvailable(harness, [livePath, unopenedPath])
-    } finally {
-      await restarted.cleanup()
-    }
-  } finally {
-    setClient(previous)
-    await firstServer.cleanup()
-  }
-})
-
-test('compensates a later persistence failure and restores live state', async () => {
-  await withCustomServer(failingSecondWriteDriver(), async (server) => {
-    const harness = createHarness()
-    const livePath = 'failure-live.ts'
-    const firstPath = 'first.ts'
-    const secondPath = 'second.ts'
-    await writeWorkspaceFiles(server.root, [
-      [livePath, 'live'],
-      [firstPath, 'first'],
-      [secondPath, 'second'],
-    ])
-    const live = await openDocument(harness, livePath)
-    createEditorBufferSession(live.buffer).applyEdits([{ from: 4, to: 4, text: '!' }])
-    const liveUri = fileUri(livePath)
-    const pending = harness.service.onApplyWorkspaceEdit(
-      request(
-        [
-          textOperation(liveUri, null, 0, 1, 'L'),
-          textOperation(fileUri(firstPath), null, 0, 1, 'F'),
-          textOperation(fileUri(secondPath), null, 0, 1, 'S'),
-        ],
-        liveUri,
-        [currentProvenance(live, liveUri, 12)],
-      ),
-    )
-    await waitForPhase(harness.service, 'awaiting-confirmation')
-
-    harness.service.confirmPreview(harness.service.getSnapshot().preview!.operationId)
-    await expect(pending).resolves.toMatchObject({ status: 'rolled-back' })
-    expect(live.buffer.materializeFullText()).toBe('live!')
-    expect(live.buffer.isDirty()).toBe(true)
-    expect(await readText(server.root, firstPath)).toBe('first')
-    expect(await readText(server.root, secondPath)).toBe('second')
-    expect(harness.service.getSnapshot()).toMatchObject({ canRedo: false, canUndo: false })
-    await expect(harness.fileSync.discoverWorkspaceRecovery('')).resolves.toMatchObject({
-      operations: [],
-    })
-    expectPathsAvailable(harness, [livePath, firstPath, secondPath])
-  })
-})
-
-test('surfaces exact recovery state and resumes it from a fresh service', async () => {
-  const failure: PartialWriteFailure = {
-    failCompensation: true,
-    failSecondForward: true,
-    firstRenameCount: 0,
-  }
-  await withCustomServer(partialWriteDriver(failure), async (server) => {
-    const firstPath = 'first.ts'
-    const secondPath = 'second.ts'
-    await writeWorkspaceFiles(server.root, [
-      [firstPath, 'first'],
-      [secondPath, 'second'],
-    ])
-    const harness = createHarness()
-    const firstUri = fileUri(firstPath)
-    const pending = harness.service.onApplyWorkspaceEdit(
-      request(
-        [
-          textOperation(firstUri, null, 0, 1, 'F'),
-          textOperation(fileUri(secondPath), null, 0, 1, 'S'),
-        ],
-        firstUri,
-      ),
-    )
-    await waitForPhase(harness.service, 'awaiting-confirmation')
-    harness.service.confirmPreview(harness.service.getSnapshot().preview!.operationId)
-
-    await expect(pending).resolves.toMatchObject({ status: 'recovery-required' })
-    expect(harness.service.getSnapshot()).toMatchObject({
-      canUndo: false,
-      phase: 'recovery-required',
-      recovery: { unrecoveredPaths: [firstPath] },
-    })
-    expect(await readText(server.root, firstPath)).toBe('First')
-    expect(await readText(server.root, secondPath)).toBe('second')
-
-    const reloaded = createHarness()
-    await reloaded.service.discoverRecovery()
-    expect(reloaded.service.getSnapshot()).toMatchObject({
-      phase: 'recovery-required',
-      recovery: { unrecoveredPaths: [firstPath] },
-    })
-    await expect(reloaded.service.retryRecovery()).resolves.toBe(false)
-    failure.failCompensation = false
-    await expect(reloaded.service.retryRecovery()).resolves.toBe(true)
-    expect(await readText(server.root, firstPath)).toBe('first')
-    expect(await readText(server.root, secondPath)).toBe('second')
-    await expect(reloaded.fileSync.discoverWorkspaceRecovery('')).resolves.toMatchObject({
-      operations: [],
-    })
-    expectPathsAvailable(reloaded, [firstPath, secondPath])
-  })
-})
-
-test('acknowledges exact partial paths and keeps unsaved live text read only', async () => {
-  await withCustomServer(partialRenameWriteDriver(), async (server) => {
-    const harness = createHarness()
-    const firstPath = 'first.ts'
-    const renamedPath = 'renamed.ts'
-    const secondPath = 'second.ts'
-    await writeWorkspaceFiles(server.root, [
-      [firstPath, 'first'],
-      [secondPath, 'second'],
-    ])
-    const live = await openDocument(harness, firstPath)
-    createEditorBufferSession(live.buffer).applyEdits([{ from: 5, to: 5, text: '!' }])
-    const firstUri = fileUri(firstPath)
-    const pending = harness.service.onApplyWorkspaceEdit(
-      request(
-        [
-          renameOperation(firstUri, fileUri(renamedPath)),
-          textOperation(fileUri(secondPath), null, 0, 1, 'S'),
-        ],
-        firstUri,
-      ),
-    )
-    await waitForPhase(harness.service, 'awaiting-confirmation')
-    harness.service.confirmPreview(harness.service.getSnapshot().preview!.operationId)
-    await expect(pending).resolves.toMatchObject({ status: 'recovery-required' })
-
-    expect(live.buffer.materializeFullText()).toBe('first!')
-    await expect(harness.service.discardRecoveryData([secondPath])).resolves.toBe(false)
-    const unrecoveredPaths = harness.service.getSnapshot().recovery!.unrecoveredPaths
-    expect(unrecoveredPaths).toEqual([firstPath, renamedPath])
-    await expect(harness.service.discardRecoveryData(unrecoveredPaths)).resolves.toBe(true)
-    const retained = harness.store
-      .getState()
-      .getLiveEditorDocument(fileDocumentKey(filesystemPath(firstPath)))!
-    expect(retained.buffer).toBe(live.buffer)
-    expect(retained.target).toEqual({ kind: 'file', resource: { path: firstPath } })
-    expect(retained.sync).toMatchObject({
-      affectedPaths: [firstPath, renamedPath, secondPath],
-      kind: 'recovery-conflict',
-    })
-    createEditorBufferSession(retained.buffer).applyEdits([{ from: 6, to: 6, text: '?' }])
-    expect(retained.buffer.materializeFullText()).toBe('first!')
-    await expect(harness.fileSync.save(retained)).rejects.toBeDefined()
-    expect(await pathExists(server.root, firstPath)).toBe(false)
-    expect(await readText(server.root, renamedPath)).toBe('first')
-    expect(await readText(server.root, secondPath)).toBe('second')
-    await expect(harness.fileSync.discoverWorkspaceRecovery('')).resolves.toMatchObject({
-      operations: [],
-    })
-    expectPathsAvailable(harness, [firstPath, renamedPath, secondPath])
-  })
-})
-
-test('excludes an overlapping legacy write while commit holds the transaction lease', async () => {
-  const entered = deferred<void>()
-  const release = deferred<void>()
-  await withCustomServer(pausingCommitDriver(entered, release), async (server) => {
-    const harness = createHarness()
-    const filePath = 'lease.ts'
-    await writeWorkspaceFiles(server.root, [[filePath, 'before']])
-    const before = await fetchFile(filePath, signal(), harness.client)
-    const uri = fileUri(filePath)
-    const pending = harness.service.onApplyWorkspaceEdit(
-      request([textOperation(uri, null, 0, 1, 'A')], uri),
-    )
-    await waitForPhase(harness.service, 'awaiting-confirmation')
-    harness.service.confirmPreview(harness.service.getSnapshot().preview!.operationId)
-    await entered.promise
-
-    try {
-      await expect(
-        writeFileContent(
-          filePath,
-          'legacy',
-          {
-            baseVersion: before.version,
-            expectedMtimeMs: before.mtimeMs,
-          },
-          harness.client,
-        ),
-      ).rejects.toMatchObject({ code: 'WORKSPACE_EDIT_BUSY' })
-    } finally {
-      release.resolve()
-    }
-
-    await expect(pending).resolves.toEqual({ status: 'applied' })
-    expect(await readText(server.root, filePath)).toBe('Aefore')
-    const committed = await fetchFile(filePath, signal(), harness.client)
-    await expect(
-      writeFileContent(
-        filePath,
-        'after lease',
+  const pending = harness.service.onApplyWorkspaceEdit(
+    request(
+      [
         {
-          baseVersion: committed.version,
-          expectedMtimeMs: committed.mtimeMs,
+          ignoreIfExists: false,
+          kind: 'create',
+          overwrite: false,
+          uri: 'file:///src/created.ts',
         },
-        harness.client,
-      ),
-    ).resolves.toMatchObject({ path: filePath })
-    expect(await readText(server.root, filePath)).toBe('after lease')
-  })
-})
+        {
+          edits: [
+            {
+              newText: 'hello\n',
+              range: { end: { character: 0, line: 0 }, start: { character: 0, line: 0 } },
+            },
+          ],
+          kind: 'text-document',
+          uri: 'file:///src/created.ts',
+          version: null,
+        },
+        {
+          ignoreIfExists: false,
+          kind: 'rename',
+          newUri: 'file:///src/renamed.ts',
+          oldUri: 'file:///src/old.ts',
+          overwrite: false,
+        },
+      ],
+      'file:///src/old.ts',
+    ),
+  )
 
-test('cancels a paused prepare and blocks root reset during commit', async () => {
-  const entered = deferred<void>()
-  const release = deferred<void>()
-  await withCustomServer(pausingPrepareDriver(entered, release), async (server) => {
-    const harness = createHarness()
-    const filePath = 'paused.ts'
-    await writeWorkspaceFiles(server.root, [[filePath, 'before']])
-    const uri = fileUri(filePath)
-    const pending = harness.service.onApplyWorkspaceEdit(
-      request([textOperation(uri, null, 0, 1, 'A')], uri),
-    )
-    await waitForPhase(harness.service, 'awaiting-confirmation')
-    const operationId = harness.service.getSnapshot().preview!.operationId
-    harness.service.confirmPreview(harness.service.getSnapshot().preview!.operationId)
-    await entered.promise
+  await waitForPhase(harness.service, 'awaiting-confirmation')
+  harness.service.confirmPreview(harness.service.getSnapshot().preview!.operationId)
+  await expect(pending).resolves.toEqual({ status: 'applied' })
 
-    expect(harness.service.canSwitchRoot()).toBe(false)
-    harness.service.resetForRoot()
-    expect(harness.service.getSnapshot().phase).toBe('committing')
-    const aborting = harness.fileSync.abortWorkspaceMutation(operationId, 0)
-    release.resolve()
+  expect(await readFile(path.join(server.root, 'src/created.ts'), 'utf8')).toBe('hello\n')
+  expect(await readFile(path.join(server.root, 'src/renamed.ts'), 'utf8')).toBe('const old = 1\n')
+  await expect(stat(path.join(server.root, 'src/old.ts'))).rejects.toThrow()
 
-    const [aborted, applyResult] = await Promise.all([aborting, pending])
-    expect(aborted.state).toBe('aborted')
-    expect(applyResult).toEqual({ status: 'cancelled' })
-    expect(await readText(server.root, filePath)).toBe('before')
-    expect(harness.service.canSwitchRoot()).toBe(true)
-    await expect(harness.fileSync.discoverWorkspaceRecovery('')).resolves.toMatchObject({
-      operations: [],
-    })
-    expectPathsAvailable(harness, [filePath])
-  })
-})
+  await expect(harness.service.undo()).resolves.toBe(true)
+  expect(await readFile(path.join(server.root, 'src/old.ts'), 'utf8')).toBe('const old = 1\n')
+  await expect(stat(path.join(server.root, 'src/created.ts'))).rejects.toThrow()
+  await expect(stat(path.join(server.root, 'src/renamed.ts'))).rejects.toThrow()
 
-test('rejects unsupported scheme authority outside-root symlink and dirty destructive resource', async ({
-  client,
-  server,
-}) => {
-  void client
-  const harness = createHarness()
-  const directoryPath = 'directory'
-  const sourcePath = 'source.ts'
-  const symlinkPath = 'source-link.ts'
-  const dirtyPath = 'dirty.ts'
-  await mkdir(diskPath(server.root, directoryPath))
-  await writeWorkspaceFiles(server.root, [
-    [sourcePath, 'source'],
-    [dirtyPath, 'dirty'],
-  ])
-  await symlink(diskPath(server.root, sourcePath), diskPath(server.root, symlinkPath))
-  const dirty = await openDocument(harness, dirtyPath)
-  createEditorBufferSession(dirty.buffer).applyEdits([{ from: 5, to: 5, text: '!' }])
-  const cases: readonly [string, string, readonly WorkspaceEditOperation[]][] = [
-    [
-      'unsupported-uri',
-      'untitled:unsupported.ts',
-      [textOperation('untitled:unsupported.ts', null, 0, 0, 'x')],
-    ],
-    [
-      'unsupported-uri',
-      'file://server/repo/remote.ts',
-      [textOperation('file://server/repo/remote.ts', null, 0, 0, 'x')],
-    ],
-    [
-      'outside-workspace',
-      'file:///../outside.ts',
-      [textOperation('file:///../outside.ts', null, 0, 0, 'x')],
-    ],
-    [
-      'symlink-target',
-      fileUri(symlinkPath),
-      [renameOperation(fileUri(symlinkPath), fileUri(`${symlinkPath}.renamed`))],
-    ],
-    [
-      'unsupported-resource-type',
-      fileUri(directoryPath),
-      [deleteOperation(fileUri(directoryPath))],
-    ],
-    ['dirty-destructive-target', fileUri(dirtyPath), [deleteOperation(fileUri(dirtyPath))]],
-  ]
+  await expect(harness.service.redo()).resolves.toBe(true)
+  expect(await readFile(path.join(server.root, 'src/created.ts'), 'utf8')).toBe('hello\n')
+  expect(await readFile(path.join(server.root, 'src/renamed.ts'), 'utf8')).toBe('const old = 1\n')
 
-  for (const [code, originUri, operations] of cases) {
-    const result = await harness.service.onApplyWorkspaceEdit(request(operations, originUri))
-    expect(result).toMatchObject({ code, status: 'failed' })
-  }
+  // External change blocks guarded undo.
+  await writeFile(path.join(server.root, 'src/created.ts'), 'external\n')
+  await expect(harness.service.undo()).resolves.toBe(false)
+  expect(harness.service.getSnapshot().phase).toBe('stale')
 
-  expect(await readText(server.root, sourcePath)).toBe('source')
-  expect((await lstat(diskPath(server.root, symlinkPath))).isSymbolicLink()).toBe(true)
-  expect((await lstat(diskPath(server.root, directoryPath))).isDirectory()).toBe(true)
-  expect(dirty.buffer.materializeFullText()).toBe('dirty!')
-  expect(await readText(server.root, dirtyPath)).toBe('dirty')
+  // Delete applies cleanly and can be undone while no external write touched its path.
+  const del = harness.service.onApplyWorkspaceEdit(
+    request(
+      [
+        {
+          ignoreIfNotExists: false,
+          kind: 'delete',
+          recursive: false,
+          uri: 'file:///src/remove.ts',
+        },
+      ],
+      'file:///src/remove.ts',
+    ),
+  )
+  await waitForPhase(harness.service, 'awaiting-confirmation')
+  harness.service.confirmPreview(harness.service.getSnapshot().preview!.operationId)
+  await expect(del).resolves.toEqual({ status: 'applied' })
+  await expect(stat(path.join(server.root, 'src/remove.ts'))).rejects.toThrow()
+  await expect(harness.service.undo()).resolves.toBe(true)
+  expect(await readFile(path.join(server.root, 'src/remove.ts'), 'utf8')).toBe('bye\n')
 })
 
 test('preserves old disk bytes for open edit then rename until explicit save', async ({
   client,
   server,
+  onTestFinished,
 }) => {
   void client
+  await mkdir(path.join(server.root, 'src'), { recursive: true })
+  await writeFile(path.join(server.root, 'src/open.ts'), 'const old = 1\n')
+
   const harness = createHarness()
-  const sourcePath = 'before.ts'
-  const destinationPath = 'after.ts'
-  await writeWorkspaceFiles(server.root, [[sourcePath, 'saved bytes']])
-  const sourceFile = await fetchFile(sourcePath, signal(), harness.client)
-  const live = harness.store.getState().ensureEditorView(tabId('source-tab'), sourceFile)
-  const sourceUri = fileUri(sourcePath)
+  onTestFinished(() => cleanupHarness(harness))
+  const live = await openDocument(harness, 'src/open.ts')
+
   const pending = harness.service.onApplyWorkspaceEdit(
     request(
       [
-        textOperation(sourceUri, null, 0, 0, 'edited '),
-        renameOperation(sourceUri, fileUri(destinationPath)),
+        textOp('file:///src/open.ts', 'next', live.buffer.getRevision()),
+        {
+          ignoreIfExists: false,
+          kind: 'rename',
+          newUri: 'file:///src/moved.ts',
+          oldUri: 'file:///src/open.ts',
+          overwrite: false,
+        },
       ],
-      sourceUri,
-      [currentProvenance(live, sourceUri, 9)],
+      'file:///src/open.ts',
+      live.buffer.getRevision(),
+      [provenance('file:///src/open.ts', live.buffer)],
+    ),
+  )
+
+  await waitForPhase(harness.service, 'awaiting-confirmation')
+  harness.service.confirmPreview(harness.service.getSnapshot().preview!.operationId)
+  await expect(pending).resolves.toEqual({ status: 'applied' })
+
+  // Disk moved the old saved bytes; live buffer holds the unsaved edit at the new path.
+  expect(await readFile(path.join(server.root, 'src/moved.ts'), 'utf8')).toBe('const old = 1\n')
+  const movedLive = harness.store
+    .getState()
+    .getLiveEditorDocument(fileDocumentKey(filesystemPath('src/moved.ts')))
+  expect(movedLive?.buffer).toBe(live.buffer)
+  expect(movedLive?.buffer.materializeFullText()).toBe('const next = 1\n')
+  expect(movedLive?.buffer.isDirty()).toBe(true)
+
+  await harness.fileSync.save(movedLive!)
+  expect(await readFile(path.join(server.root, 'src/moved.ts'), 'utf8')).toBe('const next = 1\n')
+  expect(movedLive?.buffer.isDirty()).toBe(false)
+})
+
+test('rejects unsupported scheme, outside-root symlink, and dirty destructive resource', async ({
+  client,
+  server,
+  onTestFinished,
+}) => {
+  void client
+  await mkdir(path.join(server.root, 'src'), { recursive: true })
+  await writeFile(path.join(server.root, 'src/dirty.ts'), 'const a = 1\n')
+  const outsideFile = path.join(tmpdir(), `batch-outside-${Date.now()}.txt`)
+  await writeFile(outsideFile, 'secret\n')
+  await symlink(outsideFile, path.join(server.root, 'src/escape.ts'))
+
+  const harness = createHarness()
+  onTestFinished(() => cleanupHarness(harness))
+  const dirty = await openDocument(harness, 'src/dirty.ts')
+  createEditorBufferSession(dirty.buffer).applyText('// dirty\n')
+
+  await expect(
+    harness.service.onApplyWorkspaceEdit(
+      request([textOp('untitled:///foo.ts', 'x', null)], 'untitled:///foo.ts'),
+    ),
+  ).resolves.toMatchObject({ status: 'failed' })
+
+  const symlinkPending = harness.service.onApplyWorkspaceEdit(
+    request([textOp('file:///src/escape.ts', 'x', null)], 'file:///src/escape.ts'),
+  )
+  await expect(symlinkPending).resolves.toMatchObject({ status: 'failed' })
+  expect(await readFile(outsideFile, 'utf8')).toBe('secret\n')
+
+  await expect(
+    harness.service.onApplyWorkspaceEdit(
+      request(
+        [
+          {
+            ignoreIfNotExists: false,
+            kind: 'delete',
+            recursive: false,
+            uri: 'file:///src/dirty.ts',
+          },
+        ],
+        'file:///src/dirty.ts',
+      ),
+    ),
+  ).resolves.toMatchObject({ code: 'dirty-destructive-target', status: 'failed' })
+  expect(await readFile(path.join(server.root, 'src/dirty.ts'), 'utf8')).toBe('const a = 1\n')
+})
+
+test('keeps destructive LSP create-overwrite and rename-overwrite out of reversible undo history', async ({
+  client,
+  server,
+  onTestFinished,
+}) => {
+  void client
+  await mkdir(path.join(server.root, 'src'), { recursive: true })
+  await writeFile(path.join(server.root, 'src/existing.ts'), 'original-existing\n')
+  await writeFile(path.join(server.root, 'src/source.ts'), 'source-body\n')
+  await writeFile(path.join(server.root, 'src/target.ts'), 'original-target\n')
+
+  const harness = createHarness()
+  onTestFinished(() => cleanupHarness(harness))
+
+  const createOverwrite = harness.service.onApplyWorkspaceEdit(
+    request(
+      [
+        {
+          ignoreIfExists: false,
+          kind: 'create',
+          overwrite: true,
+          uri: 'file:///src/existing.ts',
+        },
+        {
+          edits: [
+            {
+              newText: 'replaced\n',
+              range: { end: { character: 0, line: 0 }, start: { character: 0, line: 0 } },
+            },
+          ],
+          kind: 'text-document',
+          uri: 'file:///src/existing.ts',
+          version: null,
+        },
+      ],
+      'file:///src/existing.ts',
+    ),
+  )
+  await waitForPhase(harness.service, 'awaiting-confirmation')
+  harness.service.confirmPreview(harness.service.getSnapshot().preview!.operationId)
+  await expect(createOverwrite).resolves.toEqual({ status: 'applied' })
+  expect(await readFile(path.join(server.root, 'src/existing.ts'), 'utf8')).toBe('replaced\n')
+  expect(harness.service.getSnapshot().canUndo).toBe(false)
+  await expect(harness.service.undo()).resolves.toBe(false)
+  expect(await readFile(path.join(server.root, 'src/existing.ts'), 'utf8')).toBe('replaced\n')
+
+  const renameOverwrite = harness.service.onApplyWorkspaceEdit(
+    request(
+      [
+        {
+          ignoreIfExists: false,
+          kind: 'rename',
+          newUri: 'file:///src/target.ts',
+          oldUri: 'file:///src/source.ts',
+          overwrite: true,
+        },
+      ],
+      'file:///src/source.ts',
+    ),
+  )
+  await waitForPhase(harness.service, 'awaiting-confirmation')
+  harness.service.confirmPreview(harness.service.getSnapshot().preview!.operationId)
+  await expect(renameOverwrite).resolves.toEqual({ status: 'applied' })
+  expect(await readFile(path.join(server.root, 'src/target.ts'), 'utf8')).toBe('source-body\n')
+  expect(harness.service.getSnapshot().canUndo).toBe(false)
+  await expect(harness.service.undo()).resolves.toBe(false)
+  expect(await readFile(path.join(server.root, 'src/target.ts'), 'utf8')).toBe('source-body\n')
+})
+
+test('routes LSP rename and undo through renameDocumentPath so tabs and selection follow', async ({
+  client,
+  server,
+  onTestFinished,
+}) => {
+  void client
+  await mkdir(path.join(server.root, 'src'), { recursive: true })
+  await writeFile(path.join(server.root, 'src/before.ts'), 'export const a = 1\n')
+
+  const observedRenames: Array<{ from: string; to: string }> = []
+  const harness = createHarness({
+    renameDocumentPath: (from, to, store) => {
+      observedRenames.push({ from, to })
+      return store.getState().renameLiveEditorDocumentPath(from, to)
+    },
+  })
+  onTestFinished(() => cleanupHarness(harness))
+  await openDocument(harness, 'src/before.ts')
+
+  const pending = harness.service.onApplyWorkspaceEdit(
+    request(
+      [
+        {
+          ignoreIfExists: false,
+          kind: 'rename',
+          newUri: 'file:///src/after.ts',
+          oldUri: 'file:///src/before.ts',
+          overwrite: false,
+        },
+      ],
+      'file:///src/before.ts',
     ),
   )
   await waitForPhase(harness.service, 'awaiting-confirmation')
   harness.service.confirmPreview(harness.service.getSnapshot().preview!.operationId)
   await expect(pending).resolves.toEqual({ status: 'applied' })
+  expect(observedRenames).toEqual([{ from: 'src/before.ts', to: 'src/after.ts' }])
 
-  const renamed = harness.store
-    .getState()
-    .getLiveEditorDocument(fileDocumentKey(filesystemPath(destinationPath)))
-  expect(renamed?.buffer.materializeFullText()).toBe('edited saved bytes')
-  expect(renamed?.buffer.isDirty()).toBe(true)
-  expect(await pathExists(server.root, sourcePath)).toBe(false)
-  expect(await readText(server.root, destinationPath)).toBe('saved bytes')
-  expect(harness.store.getState().getEditorView(tabId('source-tab'))?.documentKey).toBe(
-    fileDocumentKey(filesystemPath(destinationPath)),
+  await expect(harness.service.undo()).resolves.toBe(true)
+  expect(observedRenames).toEqual([
+    { from: 'src/before.ts', to: 'src/after.ts' },
+    { from: 'src/after.ts', to: 'src/before.ts' },
+  ])
+})
+
+test('watcher delivery preserves a dirty destination buffer after partial undo leaves rename unclaimed', async ({
+  server,
+  onTestFinished,
+}) => {
+  await mkdir(path.join(server.root, 'src'), { recursive: true })
+  await writeFile(path.join(server.root, 'src/a.ts'), 'orig-a\n')
+
+  let batchCount = 0
+  let undoWriteId = ''
+  const enteredUndo = Promise.withResolvers<void>()
+  const releaseUndo = Promise.withResolvers<void>()
+  const baseClient = createInProcessClient(server)
+  const observed = createObservedInProcessClient(server, async (req) => {
+    if (new URL(req.url).pathname !== '/fs/batch-edit') return
+    batchCount += 1
+    if (batchCount !== 2) return
+    const body = (await req.clone().json()) as { writeId?: string }
+    undoWriteId = body.writeId ?? ''
+    enteredUndo.resolve()
+    await releaseUndo.promise
+  })
+  const previous = getClient()
+  setClient(observed)
+  onTestFinished(() => setClient(previous))
+
+  const runtime = await createAddressTestRuntime(observed)
+  const store = runtime.editor.documentStore
+  const queryClient = runtime.application.getSnapshot().queryClient
+  const fileSync = new FileSyncService(store, queryClient, createFileSyncPorts(observed))
+  const service = new WorkspaceEditService({
+    documentStore: store,
+    fileSync,
+    getRoot: () => ({
+      generation: 1,
+      path: filesystemPath(''),
+      uriPath: filesystemPath('/'),
+      workspacePath: filesystemPath(''),
+    }),
+    owner: { environmentId: runtime.environmentId, machine: null },
+  })
+  onTestFinished(() => service.dispose())
+  const liveAFile = await fetchFile(
+    filesystemPath('src/a.ts'),
+    new AbortController().signal,
+    observed,
   )
+  const liveA = store.getState().ensureLiveEditorDocument(liveAFile)
 
-  if (renamed) await harness.fileSync.save(renamed)
-  expect(await readText(server.root, destinationPath)).toBe('edited saved bytes')
+  const pending = service.onApplyWorkspaceEdit(
+    request(
+      [
+        {
+          ignoreIfExists: false,
+          kind: 'rename',
+          newUri: 'file:///src/b.ts',
+          oldUri: 'file:///src/a.ts',
+          overwrite: false,
+        },
+      ],
+      'file:///src/a.ts',
+    ),
+  )
+  await waitForPhase(service, 'awaiting-confirmation')
+  service.confirmPreview(service.getSnapshot().preview!.operationId)
+  await expect(pending).resolves.toEqual({ status: 'applied' })
   expect(
-    harness.store
-      .getState()
-      .getLiveEditorDocument(fileDocumentKey(filesystemPath(destinationPath)))
-      ?.buffer.isDirty(),
+    store.getState().getLiveEditorDocument(fileDocumentKey(filesystemPath('src/b.ts')))?.buffer,
+  ).toBe(liveA.buffer)
+
+  const undoPromise = service.undo()
+  await enteredUndo.promise
+
+  // While inverse b.ts -> a.ts is in flight on disk, open and dirty a different buffer at src/a.ts.
+  const intruder = store.getState().ensureLiveEditorDocument({
+    content: 'new-a\n',
+    encoding: 'utf-8',
+    kind: 'text',
+    mtimeMs: Date.now(),
+    path: 'src/a.ts',
+    size: 6,
+    version: 'local-intruder-v1',
+  })
+  createEditorBufferSession(intruder.buffer).applyText('unsaved-')
+  const intruderText = intruder.buffer.materializeFullText()
+  releaseUndo.resolve()
+
+  await expect(undoPromise).resolves.toBe(false)
+  expect(service.getSnapshot().phase).toBe('partial')
+  expect(
+    service.isOwnEvent({
+      oldPath: 'src/b.ts',
+      path: 'src/a.ts',
+      type: 'renamed',
+      writeId: undoWriteId,
+    }),
   ).toBe(false)
+
+  // Replay the unclaimed rename event through the production watcher planner and executor.
+  const conflictStore = runtime.editor.conflictStore
+  const scope = createWideEventScope({ action: 'test.watcher-rename', area: 'workspace-events' })
+  const documents = store.getState()
+  const aDisk = await fetchFile(
+    filesystemPath('src/a.ts'),
+    new AbortController().signal,
+    baseClient,
+  )
+  await applyWorkspaceEvents({
+    acquireSnapshotComparison: documents.acquireSnapshotComparison,
+    conflictStore,
+    dirtyDocumentKeys: documents.dirtyDocumentKeys,
+    discardLiveEditorDocument: (document) =>
+      documents.deleteLiveEditorDocument(documentKey(document)),
+    ensureUnsyncedEditorDocument: documents.ensureUnsyncedEditorDocument,
+    events: [
+      {
+        oldPath: 'src/b.ts',
+        path: 'src/a.ts',
+        type: 'renamed',
+        version: aDisk.version,
+        writeId: undoWriteId,
+      },
+    ],
+    forceReplaceLiveEditorDocument: documents.forceReplaceLiveEditorDocument,
+    getLiveEditorDocument: documents.getLiveEditorDocument,
+    setFileOrphaned: documents.setFileOrphaned,
+    isOwnWorkspaceEditEvent: (event) => service.isOwnEvent(event),
+    openFilePaths: ['src/b.ts', 'src/a.ts'],
+    queryClient,
+    renameLiveEditorDocument: documents.renameLiveEditorDocumentPath,
+    rootPath: '',
+    scheduleGitInvalidation: () => undefined,
+    scope,
+    selectContent: () => undefined,
+    signal: new AbortController().signal,
+  })
+  scope.end()
+
+  const finalState = store.getState()
+  const finalA = finalState.getLiveEditorDocument(fileDocumentKey(filesystemPath('src/a.ts')))
+  const finalB = finalState.getLiveEditorDocument(fileDocumentKey(filesystemPath('src/b.ts')))
+  expect(finalA?.buffer).toBe(intruder.buffer)
+  expect(finalA?.buffer.materializeFullText()).toBe(intruderText)
+  expect(finalB?.sync).toMatchObject({ kind: 'file', orphaned: true })
+  expect(Object.values(conflictStore.getState().conflicts)).toContainEqual(
+    expect.objectContaining({
+      eventType: 'changed',
+      localPath: 'src/a.ts',
+    }),
+  )
+  conflictStore.getState().clearConflicts()
+})
+
+test('rename followed by a destination change in the same batch detects a conflict on a dirty destination with a fresh cached snapshot', async ({
+  server,
+  onTestFinished,
+}) => {
+  await mkdir(path.join(server.root, 'src'), { recursive: true })
+  await writeFile(path.join(server.root, 'src/a.ts'), 'const value = 1\n')
+
+  const baseClient = createInProcessClient(server)
+  const runtime = await createAddressTestRuntime(baseClient)
+  const queryClient = runtime.application.getSnapshot().queryClient
+  const store = runtime.editor.documentStore
+  const conflictStore = runtime.editor.conflictStore
+  onTestFinished(() => {
+    conflictStore.getState().clearConflicts()
+  })
+
+  const initialFile = await fetchFile(
+    filesystemPath('src/a.ts'),
+    new AbortController().signal,
+    baseClient,
+  )
+  setFileSnapshotQueryData(queryClient, initialFile, { updatedAt: Date.now() })
+  const live = store.getState().ensureLiveEditorDocument(initialFile)
+  createEditorBufferSession(live.buffer).applyText('local-')
+
+  await writeFile(path.join(server.root, 'src/a.ts'), 'const value = 2\n')
+  const updatedFile = await fetchFile(
+    filesystemPath('src/a.ts'),
+    new AbortController().signal,
+    baseClient,
+  )
+  expect(updatedFile.version).not.toBe(initialFile.version)
+
+  const documents = store.getState()
+  const scope = createWideEventScope({
+    action: 'test.watcher-rename-then-change',
+    area: 'workspace-events',
+  })
+  await applyWorkspaceEvents({
+    acquireSnapshotComparison: documents.acquireSnapshotComparison,
+    conflictStore,
+    dirtyDocumentKeys: documents.dirtyDocumentKeys,
+    discardLiveEditorDocument: (document) =>
+      documents.deleteLiveEditorDocument(documentKey(document)),
+    ensureUnsyncedEditorDocument: documents.ensureUnsyncedEditorDocument,
+    events: [
+      {
+        oldPath: 'src/b.ts',
+        path: 'src/a.ts',
+        type: 'renamed',
+        version: initialFile.version,
+      },
+      {
+        path: 'src/a.ts',
+        type: 'changed',
+        version: updatedFile.version,
+      },
+    ],
+    forceReplaceLiveEditorDocument: documents.forceReplaceLiveEditorDocument,
+    getLiveEditorDocument: documents.getLiveEditorDocument,
+    isOwnWorkspaceEditEvent: () => false,
+    openFilePaths: ['src/a.ts'],
+    queryClient,
+    renameLiveEditorDocument: documents.renameLiveEditorDocumentPath,
+    rootPath: '',
+    scheduleGitInvalidation: () => undefined,
+    scope,
+    selectContent: () => undefined,
+    setFileOrphaned: documents.setFileOrphaned,
+    signal: new AbortController().signal,
+  })
+  scope.end()
+
+  expect(Object.values(conflictStore.getState().conflicts)).toContainEqual(
+    expect.objectContaining({
+      eventType: 'changed',
+      localPath: 'src/a.ts',
+    }),
+  )
 })
 
 type IntegrationHarness = ReturnType<typeof createHarness>
 
-function createHarness() {
+function createHarness(
+  options: {
+    readonly renameDocumentPath?: (
+      from: ReturnType<typeof filesystemPath>,
+      to: ReturnType<typeof filesystemPath>,
+      store: ReturnType<typeof createEditorDocumentStore>,
+    ) => unknown
+  } = {},
+) {
   const client = getClient()
   const store = createEditorDocumentStore({ environmentId: testScopedStorage.environmentId })
   const queryClient = createTestQueryClient()
-  const fileSync = new FileSyncService(store, queryClient)
+  const fileSync = new FileSyncService(store, queryClient, createFileSyncPorts(client))
+  const renameDocumentPath = options.renameDocumentPath
+    ? (from: ReturnType<typeof filesystemPath>, to: ReturnType<typeof filesystemPath>) =>
+        options.renameDocumentPath!(from, to, store)
+    : undefined
   const service = new WorkspaceEditService({
-    owner: { environmentId: null, machine: null },
     documentStore: store,
     fileSync,
-    getRoot: () => ({ generation: 1, path: '', uriPath: '/', workspacePath: '' }),
+    getRoot: () => ({
+      generation: 1,
+      path: filesystemPath(''),
+      uriPath: filesystemPath('/'),
+      workspacePath: filesystemPath(''),
+    }),
+    owner: { environmentId: null, machine: null },
+    ...(renameDocumentPath ? { renameDocumentPath } : {}),
   })
   return { client, fileSync, queryClient, service, store }
 }
 
+function cleanupHarness(harness: IntegrationHarness): void {
+  harness.service.dispose()
+  harness.store.getState().disposeEditorDocuments()
+  harness.queryClient.clear()
+}
+
 async function withCustomServer(
-  workspaceEditDriver: WorkspaceEditFileSystemDriver,
+  batchEditDriver: BatchEditDriver,
   run: (server: TestServer) => Promise<void>,
 ): Promise<void> {
-  const server = await makeTestServer({ workspaceEditDriver })
+  const server = await makeTestServer({ batchEditDriver, filesystemWatch: false })
   const previous = getClient()
   setClient(createInProcessClient(server))
   try {
@@ -1045,166 +748,61 @@ async function withCustomServer(
   }
 }
 
-function failingSecondWriteDriver(): WorkspaceEditFileSystemDriver {
-  let shouldFail = true
+function failingSecondRenameDriver(): BatchEditDriver {
+  let failedOnce = false
   return {
-    ...nodeWorkspaceEditFileSystemDriver,
+    ...defaultBatchEditDriver,
     async rename(from, to) {
-      if (!shouldFail || path.basename(to) !== 'second.ts') {
-        return nodeWorkspaceEditFileSystemDriver.rename(from, to)
+      if (!failedOnce && path.basename(to) === 'second.ts') {
+        failedOnce = true
+        return defaultBatchEditDriver.rename(
+          from,
+          path.join(path.dirname(to), '.missing', 'second.ts'),
+        )
       }
-      shouldFail = false
-      const missingDestination = path.join(path.dirname(to), '.missing', path.basename(to))
-      return nodeWorkspaceEditFileSystemDriver.rename(from, missingDestination)
+      return defaultBatchEditDriver.rename(from, to)
     },
   }
-}
-
-type PartialWriteFailure = {
-  failCompensation: boolean
-  failSecondForward: boolean
-  firstRenameCount: number
-}
-
-function partialWriteDriver(failure: PartialWriteFailure): WorkspaceEditFileSystemDriver {
-  return {
-    ...nodeWorkspaceEditFileSystemDriver,
-    async rename(from, to) {
-      const basename = path.basename(to)
-      if (basename === 'second.ts' && failure.failSecondForward) {
-        failure.failSecondForward = false
-        return renameIntoMissingDirectory(from, to)
-      }
-      if (basename !== 'first.ts') return nodeWorkspaceEditFileSystemDriver.rename(from, to)
-      failure.firstRenameCount += 1
-      if (failure.firstRenameCount <= 1 || !failure.failCompensation) {
-        return nodeWorkspaceEditFileSystemDriver.rename(from, to)
-      }
-      return renameIntoMissingDirectory(from, to)
-    },
-  }
-}
-
-function partialRenameWriteDriver(): WorkspaceEditFileSystemDriver {
-  let failSecondForward = true
-  let failCompensation = true
-  return {
-    ...nodeWorkspaceEditFileSystemDriver,
-    async rename(from, to) {
-      const basename = path.basename(to)
-      if (basename === 'second.ts' && failSecondForward) {
-        failSecondForward = false
-        return renameIntoMissingDirectory(from, to)
-      }
-      if (basename === 'first.ts' && failCompensation) {
-        failCompensation = false
-        return renameIntoMissingDirectory(from, to)
-      }
-      return nodeWorkspaceEditFileSystemDriver.rename(from, to)
-    },
-  }
-}
-
-function renameIntoMissingDirectory(from: string, to: string): Promise<void> {
-  const missingDestination = path.join(path.dirname(to), '.missing', path.basename(to))
-  return nodeWorkspaceEditFileSystemDriver.rename(from, missingDestination)
-}
-
-function pausingCommitDriver(
-  entered: Deferred<void>,
-  release: Deferred<void>,
-): WorkspaceEditFileSystemDriver {
-  let shouldPause = true
-  return {
-    ...nodeWorkspaceEditFileSystemDriver,
-    async writeFile(target, data, options) {
-      const basename = path.basename(target)
-      const isTargetWrite = basename.startsWith('.lease.ts.') && basename.endsWith('.tmp')
-      if (!shouldPause || !isTargetWrite) {
-        return nodeWorkspaceEditFileSystemDriver.writeFile(target, data, options)
-      }
-      shouldPause = false
-      entered.resolve()
-      await release.promise
-      return nodeWorkspaceEditFileSystemDriver.writeFile(target, data, options)
-    },
-  }
-}
-
-function pausingHistoryDriver(
-  reversalRename: number,
-  entered: Deferred<void>,
-  release: Deferred<void>,
-): WorkspaceEditFileSystemDriver {
-  let renameCount = 0
-  return {
-    ...nodeWorkspaceEditFileSystemDriver,
-    async rename(from, to) {
-      if (path.basename(to) !== 'concurrent-disk.ts') {
-        return nodeWorkspaceEditFileSystemDriver.rename(from, to)
-      }
-      renameCount += 1
-      if (renameCount === reversalRename) {
-        entered.resolve()
-        await release.promise
-      }
-      return nodeWorkspaceEditFileSystemDriver.rename(from, to)
-    },
-  }
-}
-
-function pausingPrepareDriver(
-  entered: Deferred<void>,
-  release: Deferred<void>,
-): WorkspaceEditFileSystemDriver {
-  let shouldPause = true
-  return {
-    ...nodeWorkspaceEditFileSystemDriver,
-    async writeFile(target, data, options) {
-      const isBeforeSnapshot = /^write-\d+-before$/u.test(path.basename(target))
-      if (!shouldPause || !isBeforeSnapshot) {
-        return nodeWorkspaceEditFileSystemDriver.writeFile(target, data, options)
-      }
-      shouldPause = false
-      entered.resolve()
-      await release.promise
-      return nodeWorkspaceEditFileSystemDriver.writeFile(target, data, options)
-    },
-  }
-}
-
-type Deferred<T> = {
-  readonly promise: Promise<T>
-  readonly resolve: (value: T | PromiseLike<T>) => void
-}
-
-function deferred<T>(): Deferred<T> {
-  let resolve!: Deferred<T>['resolve']
-  const promise = new Promise<T>((resolver) => {
-    resolve = resolver
-  })
-  return { promise, resolve }
 }
 
 async function openDocument(harness: IntegrationHarness, filePath: string) {
-  const file = await fetchFile(filePath, signal(), harness.client)
+  const file = await fetchFile(
+    filesystemPath(filePath),
+    new AbortController().signal,
+    harness.client,
+  )
   return harness.store.getState().ensureLiveEditorDocument(file)
 }
 
-function expectPathsAvailable(harness: IntegrationHarness, paths: readonly string[]): void {
-  const state = harness.store.getState()
-  const requests = paths.map((filePath) =>
-    state.prepareWorkspaceDocumentPathReservation(filesystemPath(filePath)),
-  )
-  const result = state.reserveWorkspaceDocumentPaths(requests, 'integration-probe')
-  expect(result.status).toBe('acquired')
-  if (result.status !== 'acquired') return
-  expect(state.releaseWorkspaceDocumentPaths(result.reservation).status).toBe('released')
+function provenance(uri: string, buffer: EditorTextBuffer): WorkspaceTextDocumentProvenance {
+  const syncPoint = buffer.getDocumentSyncPoint()
+  return {
+    sourceRevision: syncPoint.revision,
+    sourceSegment: syncPoint.segment,
+    textSnapshot: buffer.getTextSnapshot(),
+    uri,
+    version: buffer.getRevision(),
+  }
+}
+
+function textOp(uri: string, newText: string, version: number | null): WorkspaceEditOperation {
+  return {
+    edits: [
+      {
+        newText,
+        range: { end: { character: 9, line: 0 }, start: { character: 6, line: 0 } },
+      },
+    ],
+    kind: 'text-document',
+    uri,
+    version,
+  }
 }
 
 function request(
   operations: readonly WorkspaceEditOperation[],
   originUri: string,
+  originVersion = 0,
   documents: readonly WorkspaceTextDocumentProvenance[] = [],
 ): ApplyWorkspaceEditRequest {
   const plan: ParsedWorkspaceEdit = { annotations: new Map(), operations }
@@ -1214,125 +812,15 @@ function request(
       documents,
       isCurrent: (uri) => currentUris.has(uri),
     },
-    label: 'Integration workspace edit',
+    label: 'Integration edit',
     logicalRevisionScope: createDocumentLogicalRevisionScope(),
     originUri,
-    originVersion: documents[0]?.version ?? 0,
+    originVersion,
     plan,
-    serverId: 'integration-server',
-    signal: signal(),
-    source: 'code-action',
+    serverId: 'test-lsp',
+    signal: new AbortController().signal,
+    source: 'rename',
   }
-}
-
-function textOperation(
-  uri: string,
-  version: number | null,
-  start: number,
-  end: number,
-  newText: string,
-): Extract<WorkspaceEditOperation, { readonly kind: 'text-document' }> {
-  return {
-    edits: [
-      {
-        newText,
-        range: {
-          end: { character: end, line: 0 },
-          start: { character: start, line: 0 },
-        },
-      },
-    ],
-    kind: 'text-document',
-    uri,
-    version,
-  }
-}
-
-function createOperation(
-  uri: string,
-): Extract<WorkspaceEditOperation, { readonly kind: 'create' }> {
-  return { ignoreIfExists: false, kind: 'create', overwrite: false, uri }
-}
-
-function renameOperation(
-  oldUri: string,
-  newUri: string,
-): Extract<WorkspaceEditOperation, { readonly kind: 'rename' }> {
-  return {
-    ignoreIfExists: false,
-    kind: 'rename',
-    newUri,
-    oldUri,
-    overwrite: false,
-  }
-}
-
-function deleteOperation(
-  uri: string,
-): Extract<WorkspaceEditOperation, { readonly kind: 'delete' }> {
-  return { ignoreIfNotExists: false, kind: 'delete', recursive: false, uri }
-}
-
-function currentProvenance(
-  document: {
-    readonly buffer: Pick<
-      ReturnType<typeof createEditorBufferSession>['buffer'],
-      'getTextSnapshot' | 'getDocumentSyncPoint'
-    >
-  },
-  uri: string,
-  version: number,
-): WorkspaceTextDocumentProvenance {
-  const point = document.buffer.getDocumentSyncPoint()
-  return {
-    textSnapshot: document.buffer.getTextSnapshot(),
-    uri,
-    version,
-    sourceRevision: point.revision,
-    sourceSegment: point.segment,
-  }
-}
-
-async function writeWorkspaceFiles(
-  root: string,
-  files: readonly (readonly [string, string])[],
-): Promise<void> {
-  for (const [filePath, content] of files) {
-    const absolutePath = diskPath(root, filePath)
-    await mkdir(path.dirname(absolutePath), { recursive: true })
-    await writeFile(absolutePath, content)
-  }
-}
-
-async function readText(root: string, filePath: string): Promise<string> {
-  return readFile(diskPath(root, filePath), 'utf8')
-}
-
-async function pathExists(root: string, filePath: string): Promise<boolean> {
-  try {
-    await lstat(diskPath(root, filePath))
-    return true
-  } catch (error) {
-    if (errorCode(error) === 'ENOENT') return false
-    throw error
-  }
-}
-
-function errorCode(error: unknown): string | null {
-  if (!error || typeof error !== 'object' || !('code' in error)) return null
-  return typeof error.code === 'string' ? error.code : null
-}
-
-function fileUri(filePath: string): string {
-  return pathToFileURL(path.posix.join('/', filePath)).href
-}
-
-function diskPath(root: string, filePath: string): string {
-  return path.join(root, filePath)
-}
-
-function signal(): AbortSignal {
-  return new AbortController().signal
 }
 
 async function waitForPhase(

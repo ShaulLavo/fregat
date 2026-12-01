@@ -2,12 +2,7 @@ import { nowMs } from '@workspace/utils/timing'
 import { createWideEventScope } from '@/lib/client-logging/wide-event-scope'
 import type { WideEventScope } from '@workspace/observability/scope'
 
-export type WorkspaceEditOperationPhase =
-  | 'committing'
-  | 'finalizing'
-  | 'preparing'
-  | 'preview'
-  | 'rolling-back'
+export type WorkspaceEditOperationPhase = 'applying' | 'preparing' | 'preview'
 
 export type WorkspaceEditOperationCounts = {
   readonly affectedPathCount: number
@@ -19,8 +14,6 @@ export type WorkspaceEditOperationCounts = {
 
 export type WorkspaceEditOperationSettlement = {
   readonly outcome: string
-  readonly recoveryPaths?: readonly string[]
-  readonly rollbackOutcome?: string
 }
 
 export type WorkspaceEditOperationEventOptions = {
@@ -82,8 +75,6 @@ export class WorkspaceEditOperationEvent {
       durationMs,
       outcome: settlement.outcome,
       phaseDurationsMs: this.phaseDurationsMs,
-      recoveryPaths: settlement.recoveryPaths ?? [],
-      rollbackOutcome: settlement.rollbackOutcome ?? 'not-needed',
     })
   }
 

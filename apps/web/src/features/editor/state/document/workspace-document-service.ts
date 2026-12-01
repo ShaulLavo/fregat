@@ -33,8 +33,6 @@ import type { FileSnapshot } from '@/lib/files/file-snapshot'
 import type { EnvironmentId } from '@workspace/contracts'
 import {
   createEditorViewSession,
-  acquireDocumentMutationLease,
-  releaseDocumentMutationLease,
   type EditorTextBuffer,
   type EditorTextBufferChange,
 } from '@singapore-editor/core/document'
@@ -49,23 +47,10 @@ import type {
   EditorDocumentView,
   LiveEditorViewDocument,
   WorkspaceDocumentTargetStamp,
-  WorkspaceDocumentDeleteProjection,
-  WorkspaceDocumentPathReservation,
-  WorkspaceDocumentPathReservationRequest,
-  WorkspaceDocumentPathReservationResult,
-  ReleaseWorkspaceDocumentPathReservationResult,
-  WorkspaceDocumentMutationLeaseSet,
-  WorkspaceDocumentMutationLeaseResult,
-  WorkspaceDocumentRecoveryConflictResult,
-  WorkspaceDocumentRecoveryLeaseTransfer,
-  WorkspaceDocumentRecoveryLeaseTransferPreparationResult,
+  WorkspaceDocumentPathStamp,
   UnsyncedLiveEditorDocumentInput,
   LiveDocumentSync,
-  WorkspaceDocumentMutationLeaseEntry,
-  WorkspaceDocumentRecoveryConflictEntry,
-  WorkspaceDocumentRecoveryLeaseTransferData,
 } from '@/lib/editor-documents/types'
-import { WorkspaceDocumentProjections } from '@/features/editor/state/document/workspace-document-projections'
 import {
   WorkspaceDocumentComparisons,
   type WorkspaceDocumentComparisonState,
@@ -83,7 +68,6 @@ export type WorkspaceDocumentServiceState = WorkspaceDocumentComparisonState & {
 }
 
 export class WorkspaceDocumentService {
-  readonly projections: WorkspaceDocumentProjections
   readonly comparisons: WorkspaceDocumentComparisons
   private documentContentRevisions: Readonly<Record<DocumentKey, string>> = {}
   private dirtyDocumentKeys: ReadonlySet<DocumentKey> = new Set()
@@ -94,19 +78,6 @@ export class WorkspaceDocumentService {
   private readonly analysisListeners = new Set<() => void>()
   private readonly documentKeysByBuffer = new Map<EditorTextBuffer, DocumentKey>()
   private readonly unsubscribeByBuffer = new Map<EditorTextBuffer, () => void>()
-  private readonly recoveryConflictByBuffer = new Map<
-    EditorTextBuffer,
-    WorkspaceDocumentRecoveryConflictEntry
-  >()
-  private readonly recoveryLeaseTransfers = new WeakMap<
-    WorkspaceDocumentRecoveryLeaseTransfer,
-    WorkspaceDocumentRecoveryLeaseTransferData
-  >()
-  private readonly pathReservations = new Map<FilesystemPath, WorkspaceDocumentPathReservation>()
-  private readonly reservedPathsByToken = new WeakMap<
-    WorkspaceDocumentPathReservation,
-    readonly FilesystemPath[]
-  >()
   private readonly ownershipRevisionByPath = new Map<FilesystemPath, number>()
   private readonly viewsByTabId = new Map<TabId, EditorDocumentView>()
   /**
@@ -132,19 +103,6 @@ export class WorkspaceDocumentService {
       onStateChange,
       environmentId,
     )
-    this.projections = new WorkspaceDocumentProjections({
-      pathsAvailable: (paths, reservation) => this.pathsAvailable(paths, reservation),
-      getDocument: (key) => this.getLiveDocument(key),
-      prepareTargetStamp: (key) => this.prepareTargetStamp(key),
-      isTargetStampCurrent: (stamp) => this.isTargetStampCurrent(stamp),
-      getViews: (key) =>
-        Array.from(this.viewsByTabId.values()).filter((view) => view.documentKey === key),
-      getContentRevision: (key) => this.documentContentRevisions[key],
-      isDirty: (key) => this.isDirtyDocument(key),
-      removeDocument: (key) => this.removeLiveDocument(key),
-      restoreDocument: (projection) => this.rollbackDeleteProjection(projection),
-      renameDocument: (from, to) => this.renameLiveDocumentForOwner(from, to),
-    })
   }
 
   dispose(): void {
@@ -153,10 +111,9 @@ export class WorkspaceDocumentService {
     const views = Array.from(this.viewsByTabId.values())
     this.viewsByTabId.clear()
     for (const view of views) view.prepared?.release()
-    for (const key of this.liveDocumentsByKey.keys()) this.removeLiveDocument(key)
+    for (const key of this.liveDocumentsByKey.keys()) this.deleteLiveDocument(key)
     this.viewScrollPositionSeeds.clear()
     this.scrollPositionSeeds.clear()
-    this.pathReservations.clear()
     this.ownershipRevisionByPath.clear()
     this.preparationPins.clear()
     this.analysisListeners.clear()
@@ -187,8 +144,7 @@ export class WorkspaceDocumentService {
     if (this.isDirtyDocument(documentKey)) return true
     if (document.sync.kind !== 'file' || document.sync.orphaned) return true
 
-    const resource = filesystemResource(document.target)
-    return !resource || !this.pathsAvailable([resource.path], null)
+    return !filesystemResource(document.target)
   }
 
   /**
@@ -247,15 +203,6 @@ export class WorkspaceDocumentService {
   }
 
   deleteLiveDocument(documentKey: DocumentKey): { hadLiveDocument: boolean; wasDirty: boolean } {
-    const resource = filesystemResource(this.liveDocumentsByKey.get(documentKey)?.target)
-    if (resource) this.assertPathsAvailable([resource.path])
-    return this.removeLiveDocument(documentKey)
-  }
-
-  private removeLiveDocument(documentKey: DocumentKey): {
-    hadLiveDocument: boolean
-    wasDirty: boolean
-  } {
     const document = this.liveDocumentsByKey.get(documentKey)
     const resource = filesystemResource(document?.target)
     const wasDirty = this.isDirtyDocument(documentKey)
@@ -283,9 +230,7 @@ export class WorkspaceDocumentService {
 
   ensureLiveDocument(file: FileSnapshot): LiveEditorDocument {
     assertTextFile(file)
-    this.assertPathsAvailable([file.path])
     const existing = this.liveDocumentsByKey.get(fileDocumentKey(file.path))
-    if (existing?.sync.kind === 'recovery-conflict') return existing
     if (existing?.sync.kind === 'file' && existing.sync.fileVersion === file.version) {
       if (existing.sync.mtimeMs === file.mtimeMs) return existing
       // Save checks the timestamp too; identical disk bytes can advance it while edits stay dirty.
@@ -415,8 +360,6 @@ export class WorkspaceDocumentService {
     joined: FileOpenIntentPreparedLease | null,
   ): LiveEditorViewDocument {
     const document = this.getRequiredLiveDocument(documentKey)
-    const resource = filesystemResource(document.target)
-    if (resource) this.assertPathsAvailable([resource.path])
     const prepared = preparedLeaseForDocument(document, joined)
     const existing = this.viewsByTabId.get(tabId)
     if (existing?.documentKey === document.key) {
@@ -461,7 +404,6 @@ export class WorkspaceDocumentService {
 
   forceReplaceLiveDocument(file: FileSnapshot): { changed: boolean; wasDirty: boolean } {
     assertTextFile(file)
-    this.assertPathsAvailable([file.path])
     const wasDirty = this.isDirtyDocument(fileDocumentKey(file.path))
     const existing = this.liveDocumentsByKey.get(fileDocumentKey(file.path))
     if (existing && !wasDirty && fileSyncVersion(existing) === file.version) {
@@ -524,7 +466,7 @@ export class WorkspaceDocumentService {
     return this.isDirtyDocument(stamp.documentKey) === stamp.dirty
   }
 
-  preparePathReservation(path: FilesystemPath): WorkspaceDocumentPathReservationRequest {
+  preparePathStamp(path: FilesystemPath): WorkspaceDocumentPathStamp {
     return {
       canonicalPath: path,
       expectedDocumentKey: this.liveDocumentsByKey.has(fileDocumentKey(path))
@@ -532,226 +474,6 @@ export class WorkspaceDocumentService {
         : null,
       expectedPathOwnershipRevision: this.pathOwnershipRevisionFor(path),
     }
-  }
-
-  reservePaths(
-    requests: readonly WorkspaceDocumentPathReservationRequest[],
-    ownerId: string,
-  ): WorkspaceDocumentPathReservationResult {
-    const ordered = canonicalReservationRequests(requests)
-    if (!ordered) return { status: 'stale' }
-    for (const request of ordered) {
-      if (!this.pathReservationRequestIsCurrent(request)) return { status: 'stale' }
-      if (this.pathReservations.has(request.canonicalPath)) return { status: 'busy' }
-    }
-
-    const reservation = Object.freeze({ ownerId }) as WorkspaceDocumentPathReservation
-    const paths = Object.freeze(ordered.map((request) => request.canonicalPath))
-    this.reservedPathsByToken.set(reservation, paths)
-    for (const path of paths) this.pathReservations.set(path, reservation)
-    return { reservation, status: 'acquired' }
-  }
-
-  releasePaths(
-    reservation: WorkspaceDocumentPathReservation,
-  ): ReleaseWorkspaceDocumentPathReservationResult {
-    const paths = this.reservedPathsByToken.get(reservation)
-    if (!paths) return { status: 'already-released' }
-
-    for (const path of paths) {
-      if (this.pathReservations.get(path) === reservation) this.pathReservations.delete(path)
-    }
-    this.reservedPathsByToken.delete(reservation)
-    return { status: 'released' }
-  }
-
-  acquireMutationLeases(
-    stamps: readonly WorkspaceDocumentTargetStamp[],
-    ownerId: string,
-  ): WorkspaceDocumentMutationLeaseResult {
-    const acquired: WorkspaceDocumentMutationLeaseEntry[] = []
-    const ordered = uniqueTargetStamps(stamps)
-    for (const stamp of ordered) {
-      const result = acquireDocumentMutationLease(
-        stamp.buffer,
-        stamp.bufferRevision,
-        stamp.snapshot,
-        ownerId,
-      )
-      if (result.status === 'acquired') {
-        acquired.push({ buffer: stamp.buffer, lease: result.lease, path: stamp.path })
-        continue
-      }
-
-      releaseMutationLeaseEntries(acquired)
-      return { path: stamp.path, status: result.status }
-    }
-
-    return {
-      leaseSet: Object.freeze({ entries: Object.freeze(acquired), ownerId }),
-      status: 'acquired',
-    }
-  }
-
-  releaseMutationLeases(leaseSet: WorkspaceDocumentMutationLeaseSet): boolean {
-    return releaseMutationLeaseEntries(leaseSet.entries)
-  }
-
-  retainMutationLeasesForPaths(
-    leaseSet: WorkspaceDocumentMutationLeaseSet,
-    affectedPaths: readonly FilesystemPath[],
-  ): WorkspaceDocumentMutationLeaseSet {
-    const affected = new Set(affectedPaths)
-    const retained: WorkspaceDocumentMutationLeaseEntry[] = []
-    for (const entry of leaseSet.entries) {
-      const documentKey = this.documentKeysByBuffer.get(entry.buffer)
-      const document = documentKey ? this.liveDocumentsByKey.get(documentKey) : null
-      const resource = filesystemResource(document?.target)
-      if (resource && affected.has(resource.path)) {
-        retained.push({ ...entry, path: resource.path })
-        continue
-      }
-      releaseDocumentMutationLease(entry.buffer, entry.lease)
-    }
-    return Object.freeze({ entries: Object.freeze(retained), ownerId: leaseSet.ownerId })
-  }
-
-  prepareMutationLeaseRecoveryConflictTransfer(
-    leaseSet: WorkspaceDocumentMutationLeaseSet,
-    affectedPaths: readonly FilesystemPath[],
-    operationId: string,
-  ): WorkspaceDocumentRecoveryLeaseTransferPreparationResult {
-    const paths = Array.from(new Set(affectedPaths)).sort()
-    const affected = new Set(paths)
-    const retained = leaseSet.entries.flatMap((entry) => {
-      const documentKey = this.documentKeysByBuffer.get(entry.buffer)
-      const document = documentKey ? this.liveDocumentsByKey.get(documentKey) : null
-      const resource = filesystemResource(document?.target)
-      if (!document || !resource || !affected.has(resource.path)) return []
-      return [{ document, entry, path: resource.path }]
-    })
-    for (const { document, path } of retained) {
-      if (!this.recoveryConflictByBuffer.has(document.buffer)) continue
-      return { path, status: 'busy' }
-    }
-
-    const transfer = Object.freeze({ operationId })
-    this.recoveryLeaseTransfers.set(transfer, {
-      affectedPaths: paths,
-      leaseSet,
-      operationId,
-      retained,
-    })
-    return { status: 'prepared', transfer }
-  }
-
-  commitMutationLeaseRecoveryConflictTransfer(
-    transfer: WorkspaceDocumentRecoveryLeaseTransfer,
-  ): readonly FilesystemPath[] {
-    const prepared = this.recoveryLeaseTransfers.get(transfer)
-    if (!prepared) {
-      throw createClientInvariantError('Recovery lease transfer was not prepared')
-    }
-    this.recoveryLeaseTransfers.delete(transfer)
-
-    const retainedBuffers = new Set(prepared.retained.map(({ entry }) => entry.buffer))
-    for (const entry of prepared.leaseSet.entries) {
-      if (retainedBuffers.has(entry.buffer)) continue
-      releaseDocumentMutationLease(entry.buffer, entry.lease)
-    }
-    for (const { document, entry } of prepared.retained) {
-      this.recoveryConflictByBuffer.set(document.buffer, {
-        lease: entry.lease,
-        operationId: prepared.operationId,
-        previousSync: document.sync,
-      })
-      this.setLiveDocument({
-        ...document,
-        sync: {
-          affectedPaths: prepared.affectedPaths,
-          kind: 'recovery-conflict',
-          operationId: prepared.operationId,
-        },
-      })
-    }
-    return prepared.retained.map(({ path }) => path)
-  }
-
-  markRecoveryConflict(
-    affectedPaths: readonly FilesystemPath[],
-    operationId: string,
-  ): WorkspaceDocumentRecoveryConflictResult {
-    const paths = Array.from(new Set(affectedPaths)).sort()
-    const documents = paths.flatMap((path) => {
-      const document = this.liveDocumentsByKey.get(fileDocumentKey(path))
-      return document ? [{ document, path }] : []
-    })
-    const acquired: Array<{
-      document: LiveEditorDocument
-      entry: WorkspaceDocumentRecoveryConflictEntry
-    }> = []
-
-    for (const { document, path } of documents) {
-      const existing = this.recoveryConflictByBuffer.get(document.buffer)
-      if (existing?.operationId === operationId) continue
-      if (existing) {
-        releaseRecoveryConflictEntries(acquired)
-        return { path, status: 'busy' }
-      }
-
-      const result = acquireDocumentMutationLease(
-        document.buffer,
-        document.buffer.getRevision(),
-        document.buffer.getSnapshot(),
-        `workspace-recovery:${operationId}`,
-      )
-      if (result.status !== 'acquired') {
-        releaseRecoveryConflictEntries(acquired)
-        return { path, status: result.status }
-      }
-      acquired.push({
-        document,
-        entry: {
-          lease: result.lease,
-          operationId,
-          previousSync: document.sync,
-        },
-      })
-    }
-
-    for (const { document, entry } of acquired) {
-      this.recoveryConflictByBuffer.set(document.buffer, entry)
-      this.setLiveDocument({
-        ...document,
-        sync: {
-          affectedPaths: paths,
-          kind: 'recovery-conflict',
-          operationId,
-        },
-      })
-    }
-    return {
-      conflictedPaths: documents.map(({ path }) => path),
-      status: 'acquired',
-    }
-  }
-
-  clearRecoveryConflict(operationId: string): readonly FilesystemPath[] {
-    const cleared: FilesystemPath[] = []
-    for (const [buffer, entry] of this.recoveryConflictByBuffer) {
-      if (entry.operationId !== operationId) continue
-      const documentKey = this.documentKeysByBuffer.get(buffer)
-      const document = documentKey ? this.liveDocumentsByKey.get(documentKey) : null
-      releaseDocumentMutationLease(buffer, entry.lease)
-      this.recoveryConflictByBuffer.delete(buffer)
-      if (!document || document.sync.kind !== 'recovery-conflict') continue
-      if (document.sync.operationId !== operationId) continue
-      const resource = filesystemResource(document.target)
-      if (!resource) continue
-      this.setLiveDocument({ ...document, sync: entry.previousSync })
-      cleared.push(resource.path)
-    }
-    return cleared
   }
 
   hasLiveDocument(documentKey: DocumentKey): boolean {
@@ -947,18 +669,6 @@ export class WorkspaceDocumentService {
   }
 
   renameLiveDocument(from: FilesystemPath, to: FilesystemPath): { wasDirty: boolean } {
-    this.assertPathsAvailable([from, to])
-    const source = this.liveDocumentsByKey.get(fileDocumentKey(from))
-    if (source?.sync.kind === 'recovery-conflict') {
-      throw createClientInvariantError('Recovery-conflicted documents cannot be renamed')
-    }
-    return this.renameLiveDocumentForOwner(from, to)
-  }
-
-  private renameLiveDocumentForOwner(
-    from: FilesystemPath,
-    to: FilesystemPath,
-  ): { wasDirty: boolean } {
     const fromKey = fileDocumentKey(from)
     const toKey = fileDocumentKey(to)
     const wasDirty = this.isDirtyDocument(fromKey)
@@ -1205,36 +915,6 @@ export class WorkspaceDocumentService {
     return document.buffer.isDirty()
   }
 
-  private pathsAvailable(
-    paths: readonly FilesystemPath[],
-    reservationToken: WorkspaceDocumentPathReservation | null,
-  ): boolean {
-    for (const path of paths) {
-      const reservation = this.pathReservations.get(path)
-      if (!reservation) continue
-      if (reservation === reservationToken) continue
-      return false
-    }
-    return true
-  }
-
-  private assertPathsAvailable(paths: readonly FilesystemPath[]): void {
-    if (this.pathsAvailable(paths, null)) return
-    throw createClientInvariantError('Workspace document path is reserved by another mutation')
-  }
-
-  private pathReservationRequestIsCurrent(
-    request: WorkspaceDocumentPathReservationRequest,
-  ): boolean {
-    const documentKey = this.liveDocumentsByKey.has(fileDocumentKey(request.canonicalPath))
-      ? fileDocumentKey(request.canonicalPath)
-      : null
-    if (documentKey !== request.expectedDocumentKey) return false
-    return (
-      this.pathOwnershipRevisionFor(request.canonicalPath) === request.expectedPathOwnershipRevision
-    )
-  }
-
   private pathOwnershipRevisionFor(path: FilesystemPath): number {
     return this.ownershipRevisionByPath.get(path) ?? 0
   }
@@ -1275,26 +955,6 @@ export class WorkspaceDocumentService {
     }
   }
 
-  private rollbackDeleteProjection(projection: WorkspaceDocumentDeleteProjection): boolean {
-    if (this.liveDocumentsByKey.has(projection.document.key)) return false
-
-    if (projection.contentRevision !== undefined) {
-      this.setContentRevision(projection.document.key, projection.contentRevision)
-    }
-    if (projection.dirty) this.addDirtyKey(projection.document.key)
-    this.setLiveDocument({
-      ...projection.document,
-      analysis: createEditorDocumentAnalysis({
-        buffer: projection.document.buffer,
-        documentId: projection.document.key,
-      }),
-    })
-    for (const view of projection.views) {
-      this.viewsByTabId.set(view.tabId, { ...view, prepared: null })
-    }
-    return true
-  }
-
   private installLiveDocument(document: LiveEditorDocument): void {
     this.setContentRevision(document.key, document.contentRevision)
     this.setDirty(document.key, document.buffer.isDirty())
@@ -1329,17 +989,9 @@ export class WorkspaceDocumentService {
   }
 
   private detachBuffer(buffer: EditorTextBuffer): void {
-    this.releaseRecoveryConflict(buffer)
     this.unsubscribeByBuffer.get(buffer)?.()
     this.unsubscribeByBuffer.delete(buffer)
     this.documentKeysByBuffer.delete(buffer)
-  }
-
-  private releaseRecoveryConflict(buffer: EditorTextBuffer): void {
-    const conflict = this.recoveryConflictByBuffer.get(buffer)
-    if (!conflict) return
-    releaseDocumentMutationLease(buffer, conflict.lease)
-    this.recoveryConflictByBuffer.delete(buffer)
   }
 
   private acceptBufferChange(buffer: EditorTextBuffer, event: EditorTextBufferChange): void {
@@ -1391,68 +1043,6 @@ export class WorkspaceDocumentService {
 
 function editedContentRevision(revision: number) {
   return `e:${revision.toString(36)}`
-}
-
-function canonicalReservationRequests(
-  requests: readonly WorkspaceDocumentPathReservationRequest[],
-): readonly WorkspaceDocumentPathReservationRequest[] | null {
-  const byPath = new Map<string, WorkspaceDocumentPathReservationRequest>()
-  for (const request of requests) {
-    const existing = byPath.get(request.canonicalPath)
-    if (existing && !sameReservationRequest(existing, request)) return null
-    byPath.set(request.canonicalPath, request)
-  }
-  return Array.from(byPath.values()).sort((left, right) =>
-    comparePaths(left.canonicalPath, right.canonicalPath),
-  )
-}
-
-function sameReservationRequest(
-  left: WorkspaceDocumentPathReservationRequest,
-  right: WorkspaceDocumentPathReservationRequest,
-): boolean {
-  return (
-    left.expectedDocumentKey === right.expectedDocumentKey &&
-    left.expectedPathOwnershipRevision === right.expectedPathOwnershipRevision
-  )
-}
-
-function uniqueTargetStamps(
-  stamps: readonly WorkspaceDocumentTargetStamp[],
-): readonly WorkspaceDocumentTargetStamp[] {
-  const byBuffer = new Map<EditorTextBuffer, WorkspaceDocumentTargetStamp>()
-  for (const stamp of stamps) {
-    if (!byBuffer.has(stamp.buffer)) byBuffer.set(stamp.buffer, stamp)
-  }
-  return Array.from(byBuffer.values()).sort((left, right) => comparePaths(left.path, right.path))
-}
-
-function releaseMutationLeaseEntries(
-  entries: readonly WorkspaceDocumentMutationLeaseEntry[],
-): boolean {
-  let released = true
-  for (const entry of entries.toReversed()) {
-    const result = releaseDocumentMutationLease(entry.buffer, entry.lease)
-    if (result.status !== 'released') released = false
-  }
-  return released
-}
-
-function releaseRecoveryConflictEntries(
-  entries: {
-    readonly document: LiveEditorDocument
-    readonly entry: WorkspaceDocumentRecoveryConflictEntry
-  }[],
-): void {
-  for (const { document, entry } of entries.reverse()) {
-    releaseDocumentMutationLease(document.buffer, entry.lease)
-  }
-}
-
-function comparePaths(left: string, right: string): number {
-  if (left < right) return -1
-  if (left > right) return 1
-  return 0
 }
 
 function fileSyncVersion(document: LiveEditorDocument | undefined) {

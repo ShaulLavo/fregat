@@ -1,10 +1,45 @@
-import type { ListItem, PhrasingContent, Root, TableCell, TableRow } from 'mdast'
+import type {
+  Data as MdastData,
+  ListItem,
+  Literal as MdastLiteral,
+  PhrasingContent,
+  Root,
+  TableCell,
+  TableRow,
+} from 'mdast'
+
+interface MathNode extends MdastLiteral {
+  type: 'math'
+  meta?: string | null | undefined
+  data?: MdastData | undefined
+}
+
+interface InlineMathNode extends MdastLiteral {
+  type: 'inlineMath'
+  data?: MdastData | undefined
+}
+
+declare module 'mdast' {
+  interface BlockContentMap {
+    math: MathNode
+  }
+
+  interface PhrasingContentMap {
+    inlineMath: InlineMathNode
+  }
+
+  interface RootContentMap {
+    inlineMath: InlineMathNode
+    math: MathNode
+  }
+}
 import {
   init,
   MarkdownDocument,
   type SemanticBlock,
   type SemanticInline,
   type SemanticListItem,
+  type SemanticSnapshot,
   type SemanticTableCell,
   type SemanticTableRow,
 } from 'tree-sitter-md'
@@ -14,7 +49,33 @@ import { Parser } from 'web-tree-sitter'
 import { remarkCjkAutolinkBoundaries } from './cjk-autolinks'
 import { remarkCodeMeta } from './code-meta'
 import { attachInlineCodeSource } from './inline-code-source'
-import { createMarkdownSession, type MarkdownSessionOptions } from './session'
+import type { MarkdownParser } from './session'
+
+type FrozenTransformer = {
+  runSync(root: Root, fileValue: string): Root
+}
+
+const subparsePlugin: Plugin<[], string, Root> = function () {
+  // Plugins like remarkNormalizeListItemIndentation call `this.parse()` for small recovered fragments.
+  this.parser = (source: string) =>
+    parseTreeSitterMarkdown(source, { gfm: true, cjk: true, math: true })
+}
+
+const DEFAULT_TRANSFORMER: FrozenTransformer = unified()
+  .use(subparsePlugin)
+  .use(remarkCjkAutolinkBoundaries)
+  .use(remarkCodeMeta)
+  .freeze() as unknown as FrozenTransformer
+
+function createTransformer(remarkPlugins: PluggableList): FrozenTransformer {
+  if (remarkPlugins.length === 0) return DEFAULT_TRANSFORMER
+  return unified()
+    .use(subparsePlugin)
+    .use(remarkCjkAutolinkBoundaries)
+    .use(remarkCodeMeta)
+    .use(remarkPlugins)
+    .freeze() as unknown as FrozenTransformer
+}
 
 export type TreeSitterMarkdownOptions = {
   readonly gfm?: boolean
@@ -35,7 +96,7 @@ export async function initializeTreeSitterMarkdown(options: TreeSitterMarkdownIn
   await init(nativeOptions)
 }
 
-/** Each parse owns its native handle, including parses from speculative React renders. */
+/** One-shot parse for direct grammar and specification tests. */
 export function parseTreeSitterMarkdown(
   source: string,
   options: TreeSitterMarkdownOptions = {},
@@ -47,31 +108,122 @@ export function parseTreeSitterMarkdown(
   })
   try {
     document.setText(source)
-    const snapshot = document.semantics()
-    const positions = sourcePositions(source)
-    return {
-      type: 'root',
-      position: nodePosition(snapshot.root.range, positions),
-      children: snapshot.root.children.map((node) => blockToMdast(node, positions)),
-    }
+    return snapshotToMdast(document.semantics(), source)
   } finally {
     document.dispose()
   }
 }
 
-export function createTreeSitterMarkdownSession(options: MarkdownSessionOptions = {}) {
-  return createMarkdownSession({ processor: createTreeSitterProcessor(options.remarkPlugins) })
+/**
+ * Creates a parser backed by one retained native `MarkdownDocument`.
+ * Subsequent parses apply the minimal UTF-16 edit from the previous text
+ * and reuse the native tree and leaf inline cache until `dispose()` runs.
+ */
+export function createTreeSitterProcessor(remarkPlugins: PluggableList = []): MarkdownParser {
+  // Freeze caller-supplied plugins before allocating the native document so a throwing plugin initializer cannot leak.
+  const transformer = createTransformer(remarkPlugins)
+  const document = new MarkdownDocument({
+    gfm: true,
+    frontmatter: false,
+    cjk: true,
+    math: true,
+  })
+  let currentText = ''
+  let initialized = false
+  let disposed = false
+  let lastSnapshot: SemanticSnapshot | null = null
+
+  function parse(source: string): Root {
+    if (disposed) throw disposedDocumentError()
+    syncDocument(source)
+    const snapshot = lastSnapshot ?? document.semantics()
+    lastSnapshot = snapshot
+    return snapshotToMdast(snapshot, source)
+  }
+
+  function syncDocument(source: string): void {
+    if (!initialized) {
+      document.setText(source)
+      currentText = source
+      initialized = true
+      lastSnapshot = null
+      return
+    }
+    if (source === currentText) return
+    applyDocumentChange(source)
+    currentText = source
+    lastSnapshot = null
+  }
+
+  function applyDocumentChange(source: string): void {
+    if (source.startsWith(currentText)) {
+      document.edit(currentText.length, currentText.length, source.slice(currentText.length))
+      return
+    }
+    const edit = diffTextEdit(currentText, source)
+    if (edit.start === 0 && edit.oldEnd === currentText.length) {
+      document.setText(source)
+      return
+    }
+    document.edit(edit.start, edit.oldEnd, edit.inserted)
+  }
+
+  return {
+    parse,
+    runSync(root: Root, fileValue: string): Root {
+      if (disposed) throw disposedDocumentError()
+      return transformer.runSync(root, fileValue)
+    },
+    reset(): void {
+      if (disposed || !initialized || currentText.length === 0) return
+      document.setText('')
+      currentText = ''
+      lastSnapshot = null
+    },
+    dispose(): void {
+      if (disposed) return
+      disposed = true
+      currentText = ''
+      lastSnapshot = null
+      document.dispose()
+    },
+  }
 }
 
-function createTreeSitterProcessor(remarkPlugins: PluggableList = []) {
-  const parser: Plugin<[], string, Root> = function () {
-    this.parser = (source) => parseTreeSitterMarkdown(source, { cjk: true, math: true })
+function snapshotToMdast(snapshot: SemanticSnapshot, source: string): Root {
+  const positions = sourcePositions(source)
+  return {
+    type: 'root',
+    position: nodePosition(snapshot.root.range, positions),
+    children: snapshot.root.children.map((node) => blockToMdast(node, positions)),
   }
-  return unified()
-    .use(parser)
-    .use(remarkCjkAutolinkBoundaries)
-    .use(remarkCodeMeta)
-    .use(remarkPlugins)
+}
+
+function diffTextEdit(previous: string, next: string) {
+  const limit = Math.min(previous.length, next.length)
+  let start = 0
+  while (start < limit && previous.charCodeAt(start) === next.charCodeAt(start)) start += 1
+  let oldEnd = previous.length
+  let newEnd = next.length
+  while (
+    oldEnd > start &&
+    newEnd > start &&
+    previous.charCodeAt(oldEnd - 1) === next.charCodeAt(newEnd - 1)
+  ) {
+    oldEnd -= 1
+    newEnd -= 1
+  }
+  return { start, oldEnd, inserted: next.slice(start, newEnd) }
+}
+
+function disposedDocumentError(): TypeError {
+  return Object.assign(new TypeError('Markdown document is disposed'), {
+    code: 'MARKDOWN_DOCUMENT_DISPOSED',
+    status: 500,
+    why: 'A Markdown session parsed text after its native document handle was disposed.',
+    fix: 'Keep updates inside the mounted session lifetime.',
+    internal: { state: 'disposed' },
+  })
 }
 
 function blockToMdast(node: SemanticBlock, positions: SourcePositions): MdastBlock {

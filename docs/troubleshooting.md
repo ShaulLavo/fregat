@@ -43,3 +43,26 @@ Any browser that is not on the machine itself pairs before it gets access. Make 
 ## Terminals vanished after a server restart
 
 On Linux the terminal host keeps shells running and the new server replays their output. The host exits after 30 seconds with no shell and no client. On macOS the host runs as a detached process, and restart recovery there has not been verified. See [terminal host](terminal-host.md).
+
+## Upgrading from a build with cross-file settings journals
+
+Current builds save `settings.json` and `secrets.json` independently with single-file atomic renames and carry no cross-file transaction journal or legacy recovery reader. Installed `settings.json` and `secrets.json` files stay in place with no value migration.
+
+Before switching an existing `PLATFORM_HOME` (default `~/.platform`) from an older build that used `.secrets.json.settings-transaction.json` journals:
+
+1. **Stop the old server cleanly and settle any pending journal on the old build.** Boot the old build once against the target `PLATFORM_HOME` (and any workspace root whose `.platform/settings.json` was being edited) so its startup recovery finishes or rolls back `.secrets.json.settings-transaction.json`. If startup fails with `settings.TRANSACTION_RECOVERY_CONFLICT` or `settings.TRANSACTION_RECOVERY_INVALID`, stop the upgrade and resolve the conflict using the old build before continuing.
+2. **Detect any remaining journals, stages, or backups before starting the new build.** Check `PLATFORM_HOME` (and any `<workspace>/.platform/` directory) for leftover artifacts from interrupted old-build writes:
+
+```sh
+STATE_HOME="${PLATFORM_HOME:-$HOME/.platform}"
+find "$STATE_HOME" -maxdepth 1 \( \
+  -name '.*.settings-transaction.json' -o \
+  -name '.*.settings-transaction.json.*.tmp' -o \
+  -name '.settings.json.*.stage' -o \
+  -name '.settings.json.*.backup' -o \
+  -name '.secrets.json.*.stage' -o \
+  -name '.secrets.json.*.backup' \
+\) -print
+```
+
+3. **Proceed only when the check prints nothing.** If any journal, stage, or backup file appears, inspect it and finish recovery on the old build (or remove confirmed dead pre-journal orphan `.stage` / `.backup` files after verifying `settings.json` and `secrets.json` contain the expected contents). Verify `secrets.json` keeps mode `0600`, then start the new build.

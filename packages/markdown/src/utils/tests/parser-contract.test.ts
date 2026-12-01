@@ -3,8 +3,10 @@ import { expect, test } from 'vitest'
 
 import { createMarkdownSession, type MarkdownParser } from '../session'
 
-test('an injected parser supplies all syntax and receives authored full source for transforms', () => {
+test('an injected parser supplies all syntax, receives authored full source, and disposes once', () => {
   const sources: string[] = []
+  let disposed = 0
+  let resets = 0
   const processor: MarkdownParser = {
     parse(text): Root {
       return {
@@ -25,6 +27,12 @@ test('an injected parser supplies all syntax and receives authored full source f
       sources.push(source)
       return root
     },
+    reset() {
+      resets += 1
+    },
+    dispose() {
+      disposed += 1
+    },
   }
   const session = createMarkdownSession({ processor })
   const blocks = session.update('**authored**', { heal: false })
@@ -33,4 +41,10 @@ test('an injected parser supplies all syntax and receives authored full source f
   ])
   expect(sources).toEqual(['**authored**'])
   expect(session.update('**authored**', { heal: false })).toBe(blocks)
+  expect(session.update('', { heal: false })).toEqual([])
+  expect(resets).toBe(1)
+  session.dispose()
+  session.dispose()
+  expect(disposed).toBe(1)
+  expect(() => session.update('after', { heal: false })).toThrow('Markdown session is disposed')
 })

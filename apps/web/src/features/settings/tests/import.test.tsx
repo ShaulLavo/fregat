@@ -1,7 +1,7 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { SettingsPage } from '@/features/settings/components/page'
-import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
+import { fetchSettings } from '@/lib/settings-owner/state/transport'
 import {
   readSettingsCategory,
   selectSettingsCategory,

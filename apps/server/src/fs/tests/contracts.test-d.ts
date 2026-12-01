@@ -1,30 +1,15 @@
 import { expectTypeOf } from 'vitest'
 import type * as v from 'valibot'
 import type {
-  WorkspaceEditPrepareRequest,
-  WorkspaceEditRecoverRequest,
-  WorkspaceEditReleaseRequest,
-  WorkspaceEditResult,
-  WorkspaceEditTransitionRequest,
-  WorkspacePersistenceOperation,
+  BatchEditOperation,
+  BatchEditRequest,
   WorkspaceResourcePrecondition,
 } from '@workspace/contracts'
-import type {
-  WorkspaceEditPrepareBody,
-  WorkspaceEditRecoverBody,
-  WorkspaceEditReleaseBody,
-  WorkspaceEditTransitionBody,
-  workspaceEditResultSchema,
-  workspacePersistenceOperationSchema,
-} from '../contracts'
+import type { BatchEditBody, batchEditOperationSchema } from '../contracts'
 
-type Operation = v.InferOutput<typeof workspacePersistenceOperationSchema>
+type Operation = v.InferOutput<typeof batchEditOperationSchema>
 type Precondition = Extract<Operation, { kind: 'delete' }>['expected']
 
-expectTypeOf<WorkspaceEditPrepareBody>().toExtend<WorkspaceEditPrepareRequest>()
-expectTypeOf<WorkspaceEditTransitionBody>().toExtend<WorkspaceEditTransitionRequest>()
-expectTypeOf<WorkspaceEditRecoverBody>().toExtend<WorkspaceEditRecoverRequest>()
-expectTypeOf<WorkspaceEditReleaseBody>().toExtend<WorkspaceEditReleaseRequest>()
-expectTypeOf<Operation>().toExtend<WorkspacePersistenceOperation>()
+expectTypeOf<BatchEditBody>().toExtend<BatchEditRequest>()
+expectTypeOf<Operation>().toExtend<BatchEditOperation>()
 expectTypeOf<Precondition>().toExtend<WorkspaceResourcePrecondition>()
-expectTypeOf<v.InferOutput<typeof workspaceEditResultSchema>>().toExtend<WorkspaceEditResult>()

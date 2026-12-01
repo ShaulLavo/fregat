@@ -16,17 +16,6 @@ export function createInProcessClient(server: TestServer): Client {
   return createClient(server, directInProcessFetcher(server))
 }
 
-export function createRestartableInProcessClient(server: TestServer) {
-  let currentFetch = directInProcessFetcher(server)
-  const fetcher = ((input, init) => currentFetch(input, init)) as typeof fetch
-  return {
-    client: createClient(server, fetcher),
-    reconnect(nextServer: TestServer) {
-      currentFetch = directInProcessFetcher(nextServer)
-    },
-  }
-}
-
 export function createObservedInProcessClient(
   server: TestServer,
   beforeRequest: (request: Request) => void | Promise<void>,
@@ -126,6 +115,7 @@ class SettingsStreamFetchController {
   private failingSettingsReads: InjectedSettingsError | null = null
   private readsFromNewerServer = false
   private nextSettingsRawWriteResponse: Response | null = null
+  private nextProviderSecretResponse: Response | null = null
   private nextSettingsWriteResponse: Promise<Response> | Response | null = null
   private readonly rawWriteObservations: Promise<void>[] = []
   private readonly rawWriteRequests: unknown[] = []
@@ -210,8 +200,8 @@ class SettingsStreamFetchController {
   }
 
   /** Reads carry a diagnostic kind this build does not know, as a newer server's would. */
-  answerSettingsReadsAsNewerServer() {
-    this.readsFromNewerServer = true
+  answerSettingsReadsAsNewerServer(enabled = true) {
+    this.readsFromNewerServer = enabled
   }
 
   async reshapeRead(response: Response): Promise<Response> {
@@ -234,6 +224,18 @@ class SettingsStreamFetchController {
     readonly status: number
   }) {
     this.nextSettingsRawWriteResponse = Response.json({ code, message }, { status })
+  }
+
+  rejectNextProviderSecretWrite({
+    code,
+    message,
+    status,
+  }: {
+    readonly code: string
+    readonly message: string
+    readonly status: number
+  }) {
+    this.nextProviderSecretResponse = Response.json({ code, message }, { status })
   }
 
   async settingsRawWriteRequests() {
@@ -264,6 +266,11 @@ class SettingsStreamFetchController {
     if (path === '/settings/raw' && request.method === 'POST') {
       const response = this.nextSettingsRawWriteResponse
       this.nextSettingsRawWriteResponse = null
+      return response
+    }
+    if (path === '/settings/provider-secret' && request.method === 'POST') {
+      const response = this.nextProviderSecretResponse
+      this.nextProviderSecretResponse = null
       return response
     }
     if (path !== '/settings/write' || request.method !== 'POST') return null

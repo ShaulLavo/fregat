@@ -1,6 +1,6 @@
 import type { InlineCode, Nodes } from 'mdast'
 import type { Element, Root as HastRoot } from 'hast'
-import { beforeAll, expect, test } from 'vitest'
+import { expect, test } from 'vitest'
 import {
   attachInlineCodeSource,
   decodeCodeLines,
@@ -10,8 +10,7 @@ import {
   retainInlineCode,
   type CodeOccurrences,
 } from '../inline-code-source'
-import { createRemarkProcessor } from '../processor'
-import { initializeTreeSitterMarkdown, parseTreeSitterMarkdown } from '../tree-sitter-session'
+import { parseTreeSitterMarkdown } from '../tree-sitter-session'
 import {
   beginRepair,
   copy,
@@ -21,15 +20,12 @@ import {
   type TrackedText,
 } from '../repair-origin'
 
-beforeAll(() => initializeTreeSitterMarkdown())
-const remark = createRemarkProcessor()
-const parsers = [remark.parse.bind(remark), parseTreeSitterMarkdown]
 function codes(node: Nodes): InlineCode[] {
   if (node.type === 'inlineCode') return [node]
   return 'children' in node ? node.children.flatMap(codes) : []
 }
 function parsed(source: string): InlineCode[] {
-  return parsers.flatMap((parse) => codes(parse(source)))
+  return codes(parseTreeSitterMarkdown(source, { cjk: true, math: true }))
 }
 function input(text: string): TrackedText {
   return beginRepair({ text, start: toAuthoredOffset(0), point: { line: 1, column: 1, offset: 0 } })
@@ -247,7 +243,7 @@ test('rejects mismatched copy witnesses and prepared windows as unknown', () => 
 
 function measuredCodeComposition(lines: number) {
   const source = '> `x' + '\n> x'.repeat(lines - 1) + '`'
-  const node = codes(remark.parse(source))[0]!
+  const node = parsed(source)[0]!
   const map = inlineCodeSource(node)
   if (!map) throw new TypeError('Expected literal source runs')
   let visits = 0

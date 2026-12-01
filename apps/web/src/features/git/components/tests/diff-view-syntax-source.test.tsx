@@ -14,7 +14,7 @@ import { onTestFinished, vi } from 'vitest'
 
 import { DiffView } from '@/features/git/components/diff-view'
 import { fetchDiff } from '@/lib/comparisons/git-diff-query'
-import { saveSettings } from '@/features/settings/utils/api'
+import { saveSettings } from '@/lib/settings-owner/state/transport'
 import { blobDiffQueryKey, fetchBlobDiff } from '@/lib/comparisons/blob-diff-query'
 import { diffDocumentQueryKey } from '@/features/git/utils/diff-document-query'
 import type { Client } from '@/lib/environments/client'

@@ -11,7 +11,7 @@ import {
   selectChatProjectionSlice,
 } from '@/lib/chat-session/state/chat-projection-store'
 import { act, waitFor } from '@testing-library/react'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 import { createEnvironmentEntry } from '@workspace/client-core/environments/utils/connection'
 import { test, expect } from '../../../../../test/fixtures'
 import { fixtureEnvironmentId } from '../../../../../test/factories/chat'
@@ -25,8 +25,7 @@ import {
   queryClientFor,
   registerEnvironmentQueryClient,
 } from '@/lib/environments/state/query-clients'
-import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
-import { saveSettings } from '@/features/settings/utils/api'
+import { fetchSettings, saveSettings } from '@/lib/settings-owner/state/transport'
 import { createClientInvariantError } from '@/lib/errors/structured-errors'
 import { useChatInputDraftStore } from '../../state/chat-input-draft-store'
 import { useBalanceDraft } from '../composer/use-balance-draft'
@@ -49,7 +48,7 @@ test('a settled automatic draft keeps its intent while capacity refreshes', asyn
     },
     client,
   )
-  queryClient.setQueryData(settingsKeys.document(), await fetchSettings(undefined, client))
+  queryClient.setQueryData(settingsDocumentKey(queryClient), await fetchSettings(undefined, client))
   // Capacity is an outside-world sample; use an already received sample for both owners.
   queryClient.setQueryDefaults(['chat', 'machine-capacity'], { enabled: false })
   for (const [index, machine] of fixture.machines.entries()) {
@@ -142,7 +141,7 @@ test('a failed resource read requires manual choice even with healthy capacity o
     },
     client,
   )
-  queryClient.setQueryData(settingsKeys.document(), await fetchSettings(undefined, client))
+  queryClient.setQueryData(settingsDocumentKey(queryClient), await fetchSettings(undefined, client))
   for (const [index, machine] of fixture.machines.entries()) {
     const origin = origins[index]!
     registerEnvironmentQueryClient(
@@ -256,7 +255,10 @@ test.for(['paused', 'idle'] as const)(
       },
       client,
     )
-    queryClient.setQueryData(settingsKeys.document(), await fetchSettings(undefined, client))
+    queryClient.setQueryData(
+      settingsDocumentKey(queryClient),
+      await fetchSettings(undefined, client),
+    )
     for (const [index, machine] of fixture.machines.entries()) {
       const origin = origins[index]!
       registerEnvironmentQueryClient(

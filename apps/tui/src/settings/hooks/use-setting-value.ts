@@ -8,7 +8,7 @@ import {
   type SettingsLayer,
   type SettingsValues,
 } from '@workspace/contracts'
-import type { SettingsOwner } from '@workspace/client-core/settings/owner'
+import type { ReadySettingsOwner as SettingsOwner } from '@workspace/client-core/settings/owner'
 
 const NO_OWNER = createStore<{
   readonly projection: {

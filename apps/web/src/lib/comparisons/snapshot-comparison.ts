@@ -8,9 +8,9 @@ import type {
   DocumentTextSnapshot,
   EditorTextBuffer,
   HistoryComparisonSide,
+  PieceTableSnapshot,
   TextSnapshot,
 } from '@singapore-editor/core/document'
-import type { PreparedWorkspaceTextSegment } from '@singapore-editor/lsp-plugin/workspace-edit'
 import type { DiffFile } from '@singapore-editor/diff'
 import type {
   DocumentKey,
@@ -68,6 +68,17 @@ export type HistoryComparisonInput = {
   readonly new: HistoryComparisonSide
   readonly coverage: 'full' | 'too-large'
 }
+export type OperationComparisonSegment = {
+  readonly logicalRevisionCount: number
+  readonly segmentIndex: number
+  readonly simulatedVersionAfter: number | null
+  readonly simulatedVersionBefore: number | null
+  readonly snapshotAfter: PieceTableSnapshot
+  readonly snapshotBefore: PieceTableSnapshot
+  readonly steps: readonly { readonly operationIndex: number }[]
+  readonly uri: string
+}
+
 export type OperationComparisonInput = {
   readonly kind: 'operation'
   readonly subject: string
@@ -81,7 +92,7 @@ export type OperationComparisonInput = {
   readonly operationId: string
   readonly operationIndex: number
   readonly path: FilesystemPath
-  readonly segment: PreparedWorkspaceTextSegment
+  readonly segment: OperationComparisonSegment
   readonly old: DocumentTextSnapshot
   readonly new: DocumentTextSnapshot
   readonly display: DiffFile

@@ -32,6 +32,7 @@ import {
 } from '@/lib/environments/client'
 import { useEnvironmentsStore } from '@/lib/environments/store'
 import { primaryQueryClient, queryClientFor } from '@/lib/environments/state/query-clients'
+import { disposeSettingsOwner } from '@/lib/settings-owner/state/owner-registry'
 import {
   environmentMutationKeys,
   serverUpdateScope,
@@ -604,7 +605,9 @@ export function createEnvironmentConnections({
     useChatProjectionStore.getState().dropEnvironment(environmentId)
     forgetCachedEnvironment(environmentId)
     useEnvironmentsStore.getState().forgetIdentity(origin)
-    queryClientFor(origin).removeQueries()
+    const queryClient = queryClientFor(origin)
+    disposeSettingsOwner(queryClient)
+    queryClient.removeQueries()
   }
   async function retryPrimary(): Promise<void> {
     if (!started || attempts.has('@primary')) return

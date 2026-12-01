@@ -1,25 +1,24 @@
-import type { TextChangeRequest, TextChangeSource } from '@/lib/workspace-edits/utils/types'
+import type {
+  TextChangeRequest,
+  TextChangeSource,
+  WorkspaceEditRoot,
+} from '@/lib/workspace-edits/utils/types'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
-import type { WorkspaceEditPrepareRequest } from '@/lib/files/file-system-types'
+import type { BatchEditRequest } from '@/lib/files/file-system-types'
 import type {
   WorkspaceEditAnnotation,
   WorkspaceEditOperation,
 } from '@singapore-editor/lsp-plugin/workspace-edit'
-import type { prepareWorkspaceTextReplay } from '@singapore-editor/lsp-plugin/workspace-edit'
-import type { LanguageServerDocumentSyncController } from '@singapore-editor/lsp-plugin/document-sync-controller'
 import type { ApplyWorkspaceEditRequest } from '@singapore-editor/lsp-plugin'
 import type {
   DocumentTextSnapshot,
-  DocumentTransactionReceipt,
   EditorTextBuffer,
+  PieceTableSnapshot,
+  TextEdit,
 } from '@singapore-editor/core/document'
-import type { WorkspaceEditResult } from '@workspace/contracts'
 import type { EditorDocumentStoreApi } from '@/features/editor/state/document/document-state'
 import type {
-  WorkspaceDocumentMutationLeaseSet,
-  WorkspaceDocumentPathReservation,
-  WorkspaceDocumentPathReservationRequest,
-  WorkspaceDocumentProjection,
+  WorkspaceDocumentPathStamp,
   WorkspaceDocumentTargetStamp,
 } from '@/lib/editor-documents/types'
 import type {
@@ -30,32 +29,27 @@ import type {
   FileSyncService,
   WorkspaceFileInspection,
   WorkspaceFileSnapshot,
-  WorkspaceMutationProjectionReceipt,
 } from '@/features/editor/state/document/file-sync-service'
 import type { DiffFile } from '@singapore-editor/diff'
-import type { SnapshotComparisonRead } from '@/lib/comparisons/snapshot-comparison'
+import type {
+  OperationComparisonSegment,
+  SnapshotComparisonRead,
+} from '@/lib/comparisons/snapshot-comparison'
 
-export type WorkspacePersistenceOperation = WorkspaceEditPrepareRequest['operations'][number]
+export type BatchPersistenceOperation = BatchEditRequest['operations'][number]
 
 export type WorkspaceEditServicePhase =
   | 'idle'
   | 'preparing'
   | 'awaiting-confirmation'
-  | 'committing'
-  | 'finalizing'
+  | 'applying'
   | 'applied'
   | 'undoing'
   | 'redoing'
-  | 'rolling-back'
-  | 'rolled-back'
   | 'cancelled'
   | 'stale'
+  | 'partial'
   | 'failed'
-  | 'recovery-required'
-  | 'recovering'
-  | 'recovered'
-  | 'releasing-recovery'
-  | 'released'
 
 type WorkspaceEditPreviewTargetKind = 'dirty' | 'open' | 'unopened'
 
@@ -81,31 +75,28 @@ export type WorkspaceEditPreview = {
   readonly undoCategory: 'editor' | 'workspace'
 }
 
-export type WorkspaceEditRecovery = {
-  readonly affectedPaths: readonly FilesystemPath[]
-  readonly generation: number
-  readonly operationId: string
-  readonly unrecoveredPaths: readonly FilesystemPath[]
-}
-
-/** The newest undoable workspace group that still holds a buffer's earlier editor history. */
-export type HistoryBarrierGroup = {
-  readonly operationId: string
-  readonly affectedPaths: readonly FilesystemPath[]
-  /** Only the newest group can be undone; later groups must go first. */
-  readonly laterGroupCount: number
-  readonly undoable: boolean
+export type WorkspaceEditPartialOutcome = {
+  readonly appliedPaths: readonly FilesystemPath[]
+  readonly failed: {
+    readonly code: string
+    readonly message: string
+    readonly path: FilesystemPath
+  }
+  readonly label: string
+  readonly unattemptedCount: number
 }
 
 export type WorkspaceEditServiceSnapshot = {
   readonly canCancel: boolean
+  readonly canFileRedo: boolean
+  readonly canFileUndo: boolean
   readonly canRedo: boolean
   readonly canUndo: boolean
   readonly code: string | null
   readonly message: string | null
+  readonly partial: WorkspaceEditPartialOutcome | null
   readonly phase: WorkspaceEditServicePhase
   readonly preview: WorkspaceEditPreview | null
-  readonly recovery: WorkspaceEditRecovery | null
 }
 
 export type WorkspaceEditPathInspection = WorkspaceFileInspection
@@ -117,13 +108,10 @@ export type WorkspaceEditOperationEventPort = Pick<
 
 export type WorkspaceEditServiceOptions = {
   readonly owner: WorkspaceEditOperationEventOptions['owner']
-  readonly documentSyncController?: Pick<
-    LanguageServerDocumentSyncController,
-    'transitionDocumentUri'
-  >
   readonly documentStore: EditorDocumentStoreApi
   readonly fileSync: WorkspaceEditPersistencePort
   readonly getRoot: () => WorkspaceEditRoot | null
+  readonly renameDocumentPath?: (from: FilesystemPath, to: FilesystemPath) => unknown
   readonly onHistorySettled?: (rootPath: FilesystemPath) => void
   readonly inspectPath?: (
     path: FilesystemPath,
@@ -138,35 +126,19 @@ export type WorkspaceEditServiceOptions = {
 
 export type WorkspaceEditPersistencePort = Pick<
   FileSyncService,
-  | 'abortWorkspaceMutation'
-  | 'commitWorkspaceMutation'
-  | 'discoverWorkspaceRecovery'
-  | 'finalizeWorkspaceMutation'
-  | 'getWorkspaceMutationServerEpoch'
+  | 'applyBatchEdit'
+  | 'applyBatchResultToCache'
   | 'inspectWorkspacePath'
-  | 'invalidateWorkspaceMutationProjection'
-  | 'isWorkspaceMutationProjectionCurrent'
-  | 'prepareWorkspaceMutation'
-  | 'projectWorkspaceMutation'
+  | 'invalidateWorkspacePaths'
   | 'readWorkspaceSnapshot'
-  | 'reconcileWorkspaceMutationProjection'
-  | 'recoverWorkspaceMutation'
-  | 'redoWorkspaceMutation'
-  | 'releaseWorkspaceMutation'
-  | 'reverseWorkspaceMutationProjection'
-  | 'rollbackWorkspaceMutation'
-  | 'rollbackWorkspaceMutationProjection'
-  | 'sealWorkspaceMutationProjection'
-  | 'statusWorkspaceMutation'
-  | 'subscribeWorkspaceMutationServerEpoch'
-  | 'undoWorkspaceMutation'
+  | 'reconcileWorkspacePaths'
 >
 
 type PlanDocumentReads = Pick<
   ReturnType<EditorDocumentStoreApi['getState']>,
   | 'getLiveEditorDocument'
   | 'isWorkspaceDocumentTargetCurrent'
-  | 'prepareWorkspaceDocumentPathReservation'
+  | 'prepareWorkspaceDocumentPathStamp'
   | 'prepareWorkspaceDocumentTarget'
 >
 
@@ -178,25 +150,21 @@ export type WorkspaceEditPlanPorts = {
 
 type LocalDocumentActions = Pick<
   ReturnType<EditorDocumentStoreApi['getState']>,
-  | 'commitWorkspaceDocumentProjection'
-  | 'prepareWorkspaceDocumentDelete'
-  | 'prepareWorkspaceDocumentRename'
-  | 'rollbackWorkspaceDocumentProjection'
+  | 'deleteLiveEditorDocument'
+  | 'getLiveEditorDocument'
+  | 'renameLiveEditorDocumentPath'
   | 'runWorkspaceDocumentBatch'
 >
 
 export type WorkspaceEditLocalPorts = {
   readonly documentStore: { readonly getState: () => LocalDocumentActions }
-  readonly documentSyncController?: WorkspaceEditServiceOptions['documentSyncController']
-  readonly fileSync: Pick<
-    WorkspaceEditPersistencePort,
-    'projectWorkspaceMutation' | 'rollbackWorkspaceMutationProjection'
-  >
+  readonly fileSync: Pick<WorkspaceEditPersistencePort, 'applyBatchResultToCache'>
+  readonly renameDocumentPath?: (from: FilesystemPath, to: FilesystemPath) => unknown
 }
 
 export type SourceEvidence = {
   readonly source: TextChangeSource
-  readonly pathRequest: WorkspaceDocumentPathReservationRequest
+  readonly pathStamp: WorkspaceDocumentPathStamp
   readonly buffer: EditorTextBuffer
 } & (
   | { readonly kind: 'live'; readonly stamp: WorkspaceDocumentTargetStamp }
@@ -216,6 +184,15 @@ export type WorkspaceEditApplicationRequest =
       readonly sources: ReadonlyMap<FilesystemPath, SourceEvidence>
     }
 
+export type SimulatedTextSegment = OperationComparisonSegment & {
+  readonly forwardEdit: TextEdit | null
+  readonly inverseEdit: TextEdit | null
+}
+
+export type PreparedTextReplay = {
+  readonly segments: readonly SimulatedTextSegment[]
+}
+
 export type ResolvedTextOperation = {
   readonly index: number
   readonly kind: 'text'
@@ -231,8 +208,8 @@ export type ResolvedResourceOperation = {
   readonly index: number
   readonly kind: 'resource'
   readonly operation: Exclude<WorkspaceEditOperation, { readonly kind: 'text-document' }>
+  readonly overwroteExisting?: boolean
   readonly path: FilesystemPath
-  readonly projection: WorkspaceDocumentProjection | null
   readonly target: PreparedTarget | null
   readonly toPath?: FilesystemPath
 }
@@ -247,10 +224,7 @@ export type PreparedTarget = {
   readonly initialSyncPoint: ReturnType<EditorTextBuffer['getDocumentSyncPoint']>
   readonly kind: WorkspaceEditPreviewTargetKind
   readonly liveStamp: WorkspaceDocumentTargetStamp | null
-  readonly prepared: Extract<
-    ReturnType<typeof prepareWorkspaceTextReplay>,
-    { readonly ok: true }
-  > | null
+  readonly prepared: PreparedTextReplay | null
 }
 
 export type PreparedWorkspaceEdit = {
@@ -258,8 +232,8 @@ export type PreparedWorkspaceEdit = {
   readonly immediate: boolean
   readonly operationId: string
   readonly operations: readonly ResolvedOperation[]
-  readonly pathRequests: readonly WorkspaceDocumentPathReservationRequest[]
-  readonly persistence: readonly WorkspacePersistenceOperation[]
+  readonly pathStamps: readonly WorkspaceDocumentPathStamp[]
+  readonly persistence: readonly BatchPersistenceOperation[]
   readonly projectionAfterContents: ReadonlyMap<FilesystemPath, string>
   readonly projectionBeforeContents: ReadonlyMap<FilesystemPath, string>
   readonly request: WorkspaceEditApplicationRequest
@@ -267,39 +241,35 @@ export type PreparedWorkspaceEdit = {
   readonly targets: readonly PreparedTarget[]
 }
 
-export type LocalLeg =
-  | {
-      readonly kind: 'projection'
-      projection: WorkspaceDocumentProjection
-      readonly resolved: ResolvedResourceOperation
-    }
-  | {
-      readonly kind: 'text'
-      readonly sequenceSegmentIndex: number
-      readonly target: PreparedTarget
-    }
+export type AppliedLocalTextEdit = {
+  afterPath: FilesystemPath
+  readonly beforePath: FilesystemPath
+  readonly buffer: EditorTextBuffer
+  readonly forwardEdit: TextEdit
+  readonly inverseEdit: TextEdit
+  readonly path: FilesystemPath
+  revisionAfter: number
+  revisionBefore: number
+  snapshotAfter: PieceTableSnapshot
+  snapshotBefore: PieceTableSnapshot
+}
 
-export type LocalCommit = {
-  readonly legs: LocalLeg[]
-  readonly paths: Map<PreparedTarget, FilesystemPath>
-  projection: WorkspaceMutationProjectionReceipt | null
-  readonly receipts: Map<PreparedTarget, DocumentTransactionReceipt>
+export type AppliedLocalRename = {
+  readonly buffer?: EditorTextBuffer
+  readonly from: FilesystemPath
+  readonly hasLiveDocument: boolean
+  readonly to: FilesystemPath
 }
 
 export type WorkspaceEditGroup = {
   readonly affectedPaths: readonly FilesystemPath[]
-  readonly legs: LocalLeg[]
-  readonly paths: Map<PreparedTarget, FilesystemPath>
+  readonly afterContents: ReadonlyMap<FilesystemPath, string>
+  readonly beforeContents: ReadonlyMap<FilesystemPath, string>
+  readonly diskForwardOps: readonly BatchPersistenceOperation[]
+  readonly diskInverseOps: readonly BatchPersistenceOperation[]
+  readonly label: string
+  readonly localEdits: readonly AppliedLocalTextEdit[]
+  readonly localRenames: readonly AppliedLocalRename[]
   readonly operationId: string
   readonly root: WorkspaceEditRoot
-  projection: WorkspaceMutationProjectionReceipt | null
-  receipts: Map<PreparedTarget, DocumentTransactionReceipt>
-  server: WorkspaceEditResult | null
 }
-
-export type HeldWorkspaceLocks = {
-  leases: WorkspaceDocumentMutationLeaseSet | null
-  reservation: WorkspaceDocumentPathReservation
-}
-
-import type { WorkspaceEditRoot } from '@/lib/workspace-edits/utils/types'

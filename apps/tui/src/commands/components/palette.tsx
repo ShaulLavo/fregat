@@ -6,7 +6,7 @@ import type { ChatOwner } from '@workspace/client-core/chat/owner'
 import { quickAccessMode } from '@workspace/client-core/commands/palette'
 import { useTerminalDimensions } from '@opentui/react'
 import type { CommandId } from '@workspace/client-core/commands/catalog'
-import type { SettingsOwner } from '@workspace/client-core/settings/owner'
+import type { ReadySettingsOwner as SettingsOwner } from '@workspace/client-core/settings/owner'
 
 import { useCommands } from '@/commands/hooks/use-commands'
 import { useCommandFocus } from '@/commands/hooks/use-command-focus'

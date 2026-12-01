@@ -1,5 +1,5 @@
 import { createClientError } from '@workspace/client-core/errors'
-import type { SettingsOwner } from '@workspace/client-core/settings/owner'
+import type { ReadySettingsOwner as SettingsOwner } from '@workspace/client-core/settings/owner'
 import { themePartWriteOperation } from '@workspace/client-core/settings/operations'
 import {
   deriveWriteTarget,

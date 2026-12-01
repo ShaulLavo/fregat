@@ -6,7 +6,7 @@ import {
   entryFromResponse,
   fileResultFromResponse,
   metadataFromResponse,
-  type WorkspaceEditPrepareRequest,
+  type BatchEditRequest,
 } from '@/lib/files/file-system-types'
 import { readDirectory, readFilePreview } from '@workspace/client-core/files/read'
 import { clientLogContext } from '@/lib/environments/log-context'
@@ -26,14 +26,7 @@ import { createRpcError } from '@/lib/errors/structured-errors'
 import { collectWorkspaceSearch } from '@workspace/client-core/files/search-client'
 import { isConnectivityError } from '@workspace/client-core/transport/connectivity-error'
 import type {
-  WorkspaceEditRecoverRequest,
-  WorkspaceEditCategory,
-  WorkspaceEditHistoryResult,
-  WorkspaceEditRecoveryListResult,
-  WorkspaceEditReleaseRequest,
-  WorkspaceEditResult,
-  WorkspaceEditStatusResult,
-  WorkspaceEditTransitionRequest,
+  BatchEditResult,
   WorkspaceSearchMeasurement,
   WorkspaceRootEntry,
 } from '@workspace/contracts'
@@ -87,105 +80,13 @@ export type WriteFileContentOptions = {
   writeId?: string | null
 }
 
-export type WorkspaceEditTransitionRoute =
-  | 'abort'
-  | 'commit'
-  | 'finalize'
-  | 'redo'
-  | 'rollback'
-  | 'undo'
-
-export async function prepareWorkspaceEditMutation(
-  request: WorkspaceEditPrepareRequest,
+export async function applyBatchEditMutation(
+  request: BatchEditRequest,
   signal: AbortSignal,
   client: Client,
-): Promise<WorkspaceEditResult> {
-  const response = await client.fs['workspace-edit'].prepare.post(request, {
+): Promise<BatchEditResult> {
+  const response = await client.fs['batch-edit'].post(request, {
     fetch: { signal },
-  })
-  return unwrapWorkspaceEditResponse(response)
-}
-
-export async function transitionWorkspaceEditMutation(
-  transition: WorkspaceEditTransitionRoute,
-  request: WorkspaceEditTransitionRequest,
-  signal: AbortSignal,
-  client: Client,
-): Promise<WorkspaceEditResult> {
-  const routes = client.fs['workspace-edit']
-  if (transition === 'abort') {
-    return unwrapWorkspaceEditResponse(await routes.abort.post(request, { fetch: { signal } }))
-  }
-  if (transition === 'commit') {
-    return unwrapWorkspaceEditResponse(await routes.commit.post(request, { fetch: { signal } }))
-  }
-  if (transition === 'finalize') {
-    return unwrapWorkspaceEditResponse(await routes.finalize.post(request, { fetch: { signal } }))
-  }
-  if (transition === 'redo') {
-    return unwrapWorkspaceEditResponse(await routes.redo.post(request, { fetch: { signal } }))
-  }
-  if (transition === 'rollback') {
-    return unwrapWorkspaceEditResponse(await routes.rollback.post(request, { fetch: { signal } }))
-  }
-  return unwrapWorkspaceEditResponse(await routes.undo.post(request, { fetch: { signal } }))
-}
-
-export async function recoverWorkspaceEditMutation(
-  request: WorkspaceEditRecoverRequest,
-  signal: AbortSignal,
-  client: Client,
-): Promise<WorkspaceEditResult> {
-  const response = await client.fs['workspace-edit'].recover.post(request, {
-    fetch: { signal },
-  })
-  return unwrapWorkspaceEditResponse(response)
-}
-
-export async function releaseWorkspaceEditMutation(
-  request: WorkspaceEditReleaseRequest,
-  signal: AbortSignal,
-  client: Client,
-): Promise<WorkspaceEditResult> {
-  const response = await client.fs['workspace-edit'].release.post(request, {
-    fetch: { signal },
-  })
-  return unwrapWorkspaceEditResponse(response)
-}
-
-export async function fetchWorkspaceEditStatus(
-  operationId: string,
-  signal: AbortSignal,
-  client: Client,
-): Promise<WorkspaceEditStatusResult> {
-  const response = await client.fs['workspace-edit'].status.get({
-    fetch: { signal },
-    query: { operationId },
-  })
-  return unwrapWorkspaceEditResponse(response)
-}
-
-export async function fetchWorkspaceEditRecovery(
-  workspace: FilesystemPath,
-  signal: AbortSignal,
-  client: Client,
-): Promise<WorkspaceEditRecoveryListResult> {
-  const response = await client.fs['workspace-edit'].recovery.get({
-    fetch: { signal },
-    query: { workspace },
-  })
-  return unwrapWorkspaceEditResponse(response)
-}
-
-export async function fetchWorkspaceEditHistory(
-  workspace: FilesystemPath,
-  category: WorkspaceEditCategory,
-  signal: AbortSignal,
-  client: Client,
-): Promise<WorkspaceEditHistoryResult> {
-  const response = await client.fs['workspace-edit'].history.get({
-    fetch: { signal },
-    query: { category, workspace },
   })
   return unwrapWorkspaceEditResponse(response)
 }

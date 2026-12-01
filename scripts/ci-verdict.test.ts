@@ -51,7 +51,6 @@ function fixture() {
     typecheck: { result: 'success' },
     'test-scripts': { result: 'success' },
     'test-packages': { result: 'success' },
-    'test-promotion-evidence': { result: 'success' },
     'test-web': { result: 'success' },
     'test-server': { result: 'success' },
     'test-tui': { result: 'success' },
@@ -68,7 +67,6 @@ function fixture() {
     'Typecheck, generated, packages',
     'Script tests',
     'Package tests',
-    'Script tests (promotion evidence)',
     'Test (web 1/4)',
     'Test (web 2/4)',
     'Test (web 3/4)',
@@ -213,14 +211,13 @@ test.each([
 test('disabled consumer browser checks may skip while server coverage succeeds', () => {
   const value = fixture()
   for (const key of ['web', 'tree', 'tooling']) value.changes.outputs[key] = 'false'
-  for (const id of ['browser', 'test-web', 'test-scripts', 'test-promotion-evidence', 'lint'])
+  for (const id of ['browser', 'test-web', 'test-scripts', 'lint'])
     value.needs[id] = { result: 'skipped' }
   for (const job of value.jobs) {
     if (
       job.name === 'Browser tests' ||
       job.name.startsWith('Test (web ') ||
       job.name === 'Script tests' ||
-      job.name === 'Script tests (promotion evidence)' ||
       job.name === 'Format, lint, census'
     )
       job.conclusion = 'skipped'
@@ -492,7 +489,7 @@ test.skipIf(!shellAvailable)(
     expect(existsSync(path.join(directory, 'candidate-executed'))).toBe(false)
     for (const conclusion of ['failure', 'cancelled', 'skipped', 'missing']) {
       const changed = value.jobs.flatMap((job) => {
-        if (job.name !== 'Script tests (promotion evidence)') return [job]
+        if (job.name !== 'Script tests') return [job]
         return conclusion === 'missing' ? [] : [{ ...job, conclusion }]
       })
       writeFileSync(jobs, JSON.stringify([{ jobs: changed }]))
@@ -507,24 +504,23 @@ test.skipIf(!shellAvailable)(
 )
 
 test.each(['failure', 'cancelled', 'skipped', 'missing'])(
-  'promotion evidence job %s blocks the aggregate',
+  'script tests job %s blocks the aggregate',
   (conclusion) => {
     const value = fixture()
     if (conclusion === 'missing') {
-      expect(
-        value.evaluate(value.jobs.filter((job) => job.name !== 'Script tests (promotion evidence)'))
-          .passed,
-      ).toBe(false)
+      expect(value.evaluate(value.jobs.filter((job) => job.name !== 'Script tests')).passed).toBe(
+        false,
+      )
       return
     }
-    const job = value.jobs.find((entry) => entry.name === 'Script tests (promotion evidence)')
+    const job = value.jobs.find((entry) => entry.name === 'Script tests')
     if (!job) return
     job.conclusion = conclusion
     expect(value.run().passed).toBe(false)
   },
 )
 
-test('promotion evidence job skips only when tooling is unaffected', () => {
+test('script tests job skips only when tooling is unaffected', () => {
   const value = fixture()
   for (const key of Object.keys(value.changes.outputs)) {
     if (value.changes.outputs[key] === 'true') value.changes.outputs[key] = 'false'

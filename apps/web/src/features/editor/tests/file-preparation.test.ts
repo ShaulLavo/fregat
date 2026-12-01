@@ -8,7 +8,6 @@ import {
   fileDocumentKey,
   filesystemPath,
   settingsJsonDocument,
-  tabId,
   workspaceRoot,
 } from '@/lib/documents/utils/identity'
 import type { DocumentKey, TabId } from '@/lib/documents/utils/types'
@@ -16,10 +15,6 @@ import type { EditorDocumentAnalysis } from '@singapore-editor/core/editor'
 import { createEditorBufferSession, type EditorTextBuffer } from '@singapore-editor/core/document'
 import { expect, test } from '../../../../test/fixtures'
 import { retentionProvider } from '../../../../test/factories/retention-provider'
-import { createPlatformFileOpenPreparer } from '@/features/editor/state/document/prepared-document'
-import { preparationEnvironment } from '../../../../test/factories/file-preparation'
-import { preparedLeaseFor } from '../../../../test/factories/prepared-document'
-import { vi } from 'vitest'
 
 test('removes document membership before its provider disposal callback', async ({
   server,
@@ -222,34 +217,6 @@ test('document creation returns the canonical replacement installed by a members
   source.release()
 })
 
-test('delete rollback restores bookkeeping before a membership callback edits its buffer', async ({
-  server,
-  client,
-  onTestFinished,
-}) => {
-  const path = filesystemPath('rollback-admission.ts')
-  await writeFile(join(server.root, path), 'const restored = true\n')
-  const file = await fetchFile(path, new AbortController().signal, client)
-  const documents = new WorkspaceDocumentService()
-  onTestFinished(() => documents.dispose())
-  const before = documents.ensureLiveDocument(file)
-  const projection = documents.projections.prepareDeleteProjection(path)!
-  expect(documents.projections.commitProjection(projection)).toBe(true)
-  const stop = documents.subscribeEditorAnalyses(() => {
-    const current = documents.getLiveDocument(before.key)
-    if (current) createEditorBufferSession(current.buffer).applyText(' edited')
-  })
-  onTestFinished(stop)
-  expect(documents.projections.rollbackProjection(projection)).toBe(true)
-  const current = documents.getLiveDocument(before.key)!
-  expect(current.buffer).toBe(before.buffer)
-  expect(current.buffer.materializeFullText()).toBe('const restored = true\n edited')
-  expect(current.localRevision).toBe(current.buffer.getRevision())
-  expect(documents.state().dirtyDocumentKeys.has(current.key)).toBe(true)
-  expect(documents.state().documentContentRevisions[current.key]).toBe(current.contentRevision)
-  expect(current.buffer.canUndo()).toBe(true)
-})
-
 test('canonical preparation pins independently protect text until each caller releases', async ({
   server,
   client,
@@ -391,61 +358,3 @@ test('actual analysis membership changes before publication and former provider 
   expect(seen.at(-1)).toEqual([])
   stop()
 })
-
-test.for(['file', 'live'] as const)(
-  'a refused $0 view releases its joined preparation hold',
-  async (kind, { server, client, onTestFinished }) => {
-    const path = filesystemPath('refused.ts')
-    await writeFile(join(server.root, path), 'const refused = true\n')
-    const file = await fetchFile(path, new AbortController().signal, client)
-    const documents = new WorkspaceDocumentService()
-    onTestFinished(() => documents.dispose())
-    const source = documents.acquireFilePreparation({ kind: 'captured-file-snapshot', file })!
-    const { document } = source
-    const prepared = createPlatformFileOpenPreparer(preparationEnvironment).prepare(
-      document.buffer,
-      document.key,
-      path,
-      new AbortController().signal,
-      { startIndex: 0, endIndex: 20 },
-      document.analysis,
-    )
-    const joined = {
-      ...preparedLeaseFor(document, path, prepared.preparedDocument),
-      release: vi.fn(() => {
-        prepared.preparedDocument.dispose()
-        source.release()
-      }),
-    }
-    const reserved = documents.reservePaths(
-      [documents.preparePathReservation(path)],
-      'refusal-control',
-    )
-    expect(reserved.status).toBe('acquired')
-    expect(() =>
-      kind === 'file'
-        ? documents.ensureView(tabId('refused'), file, joined)
-        : documents.ensureViewForDocument(tabId('refused'), document.key, joined),
-    ).toThrow()
-    expect(joined.release).toHaveBeenCalledOnce()
-    if (reserved.status === 'acquired') documents.releasePaths(reserved.reservation)
-    expect(
-      documents.retain({ documentKeys: new Set(), tabIds: new Set() }).evictedDocumentKeys,
-    ).toEqual([document.key])
-    expect(
-      prepared.preparedDocument.borrow({
-        configuredTabSize: 4,
-        tabSizePolicy: 'detect-indentation',
-        documentId: document.key,
-        languageId: 'typescript',
-        snapshot: joined.snapshot,
-        documentConfigurationTag: prepared.documentConfigurationTag,
-        highlighterProvider: null,
-        structuralProvider: null,
-        structuralConfiguration: null,
-        highlighterConfigurationTag: [],
-        structuralConfigurationTag: [],
-      }),
-    ).toBeNull()
-  },
-)

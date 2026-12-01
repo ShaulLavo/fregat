@@ -250,7 +250,6 @@ test('final disposal releases shared prepared interests before analysis and pres
       .getState()
       .ensureEditorViewForDocument(tabId('second'), document.key, lease())
     createEditorBufferSession(document.buffer).applyText(' edited')
-    runtime.documentStore.getState().markWorkspaceDocumentRecoveryConflict([path], 'final')
     const settings = runtime.documentStore
       .getState()
       .ensureSettingsDocument(settingsJsonDocument('user'), {
@@ -281,56 +280,6 @@ test('final disposal releases shared prepared interests before analysis and pres
     document.buffer.undo()
     expect(document.buffer.materializeFullText()).toBe('saved')
     expect(runtime.documentStore.getState().liveDocumentsByKey).toEqual({})
-  } finally {
-    runtime.dispose()
-    queryClient.clear()
-  }
-})
-
-test('blocks saving the same file during recovery and restores saving without replacing its buffer', async ({
-  server,
-  client,
-}) => {
-  const path = 'recovery.ts'
-  await writeFile(join(server.root, path), 'saved')
-  const file = await fetchFile(filesystemPath(path), new AbortController().signal, client)
-  const queryClient = new QueryClient()
-  registerEnvironmentQueryClient(queryClient, 'http://localhost:7077', client)
-  const runtime = createWorkspaceEditorRuntime({
-    storage: testScopedStorage,
-    preparation,
-    queryClient,
-    workspaceCache: readWorkspaceCache(testScopedStorage),
-  })
-
-  try {
-    const view = runtime.documentStore.getState().ensureEditorView(tabId('recovery-tab'), file)
-    createEditorBufferSession(view.buffer, view.view).applyText(' edited')
-    runtime.documentStore
-      .getState()
-      .markWorkspaceDocumentRecoveryConflict([filesystemPath(path)], 'partial')
-
-    await expect(runtime.saveService.save(testDocumentKey(path))).resolves.toBe(false)
-    expect(await readFile(join(server.root, path), 'utf8')).toBe('saved')
-    expect(
-      runtime.documentStore.getState().getLiveEditorDocument(testDocumentKey(path))?.buffer,
-    ).toBe(view.buffer)
-    expect(view.buffer.isDirty()).toBe(true)
-
-    runtime.documentStore.getState().clearWorkspaceDocumentRecoveryConflict('partial')
-    await expect(runtime.saveService.save(testDocumentKey(path))).resolves.toBe(true)
-
-    expect(await readFile(join(server.root, path), 'utf8')).toBe('saved edited')
-    expect(
-      runtime.documentStore.getState().getLiveEditorDocument(testDocumentKey(path))?.buffer,
-    ).toBe(view.buffer)
-    expect(runtime.documentStore.getState().getEditorView(tabId('recovery-tab'))?.view).toBe(
-      view.view,
-    )
-    expect(
-      runtime.documentStore.getState().getLiveEditorDocument(testDocumentKey(path))?.sync.kind,
-    ).toBe('file')
-    expect(view.buffer.isDirty()).toBe(false)
   } finally {
     runtime.dispose()
     queryClient.clear()

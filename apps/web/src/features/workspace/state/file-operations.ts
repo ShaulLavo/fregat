@@ -1,6 +1,4 @@
-import { isCancelledError, queryOptions, type QueryClient } from '@tanstack/react-query'
-import type { WorkspaceEditHistoryEntry, WorkspaceEditResult } from '@workspace/contracts'
-import { createClientError } from '@workspace/client-core/errors'
+import type { QueryClient } from '@tanstack/react-query'
 import { isSameOrInside } from '@workspace/utils/slash-paths'
 import { toast } from 'sonner'
 
@@ -10,13 +8,15 @@ import { log } from '@/lib/client-logging/client-logging'
 import { filePathsForTabs, filesystemResource } from '@/lib/documents/utils/capabilities'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
-import { clientForQueryClient } from '@/lib/environments/state/query-clients'
 import { moveFileSnapshotQueryData } from '@/lib/files/file-snapshot-query-cache'
-import { fetchWorkspaceEditHistory } from '@/lib/files/file-server'
 import { runMutation } from '@/lib/requests/mutations/run'
 import { fileSystemKeys } from '@/lib/requests/query-keys'
 import type { EditorDocumentStoreApi } from '@/features/editor/state/document/document-state'
-import type { WorkspaceFileMutations } from '@/lib/workspace-edits/providers/file-mutations'
+import type {
+  AppliedFileOperation,
+  ReversedFileOperation,
+  WorkspaceFileMutations,
+} from '@/lib/workspace-edits/providers/file-mutations'
 import type {
   DocumentMove,
   FileOperationDocuments,
@@ -36,7 +36,7 @@ export type FileOperationRuntime = {
   readonly rootPath: FilesystemPath
   readonly workspaceEdits: Pick<
     WorkspaceFileMutations,
-    'applyFileOperation' | 'discoverRecovery' | 'reverseFileOperation'
+    'applyFileOperation' | 'reverseFileOperation'
   >
 }
 
@@ -47,24 +47,9 @@ type DocumentOwners = {
   readonly workspaceStore: EditorWorkspaceStoreApi
 }
 
-export function fileOperationHistoryQuery(queryClient: QueryClient, rootPath: FilesystemPath) {
-  return queryOptions({
-    queryKey: fileSystemKeys.fileOperationHistory(rootPath),
-    queryFn: ({ signal }) =>
-      fetchWorkspaceEditHistory(
-        rootPath,
-        'file-operation',
-        signal,
-        clientForQueryClient(queryClient),
-      ),
-    // Another window can undo at any time; a stale head would reverse the wrong operation.
-    staleTime: 0,
-  })
-}
-
 /**
  * Open tabs, editor history, recently closed tabs and live documents follow a moved path; a
- * document orphaned by a delete comes back when the delete is undone.
+ * document orphaned by a delete comes back when recreated.
  */
 export function fileOperationDocuments(owners: DocumentOwners): FileOperationDocuments {
   return {
@@ -85,7 +70,7 @@ export async function runFileOperation(
     patch,
     rendersError,
   }: {
-    /** Offer an Undo toast, for changes that happen away from where the user is looking. */
+    /** Offer an Undo toast for reversible changes that happen away from where the user is looking. */
     readonly announce?: boolean
     readonly label: string
     readonly legs: readonly FileOperationLeg[]
@@ -93,7 +78,7 @@ export async function runFileOperation(
     readonly rendersError?: (error: unknown) => boolean
   },
 ) {
-  let landed: WorkspaceEditResult | null = null
+  let landed: AppliedFileOperation | null = null
   const outcome = await runTreeIntent({
     patch,
     queryClient: runtime.queryClient,
@@ -105,16 +90,8 @@ export async function runFileOperation(
           mutationKey: workspaceMutationKeys.fileOperation(runtime.rootPath),
           scope: { id: fileHistoryScope(runtime.rootPath) },
           mutationFn: async () => {
-            try {
-              landed = await runtime.workspaceEdits.applyFileOperation(
-                label,
-                legs,
-                runtime.documents,
-              )
-              return landed
-            } finally {
-              await invalidateFileHistory(runtime)
-            }
+            landed = await runtime.workspaceEdits.applyFileOperation(label, legs, runtime.documents)
+            return landed
           },
         },
         undefined,
@@ -122,15 +99,15 @@ export async function runFileOperation(
     context: () => ({ label, legCount: legs.length, operationId: landed?.operationId ?? null }),
     rendersError,
   })
-  if (outcome.ok && outcome.confirmedBy === 'response' && announce) {
+  if (outcome.ok && outcome.confirmedBy === 'response' && announce && outcome.result.reversible) {
     announceOperation(runtime, label, outcome.result.operationId)
   }
   return outcome
 }
 
 /**
- * Reverses the head of the shared history. With `operationId`, only that operation: a toast's
- * Undo must never reach past a newer change to an older one.
+ * Reverses the head of this window's file-tree history. With `operationId`, only that operation:
+ * a toast's Undo never reaches past a newer change to an older one.
  */
 export async function reverseLatestFileOperation(
   runtime: FileOperationRuntime,
@@ -151,11 +128,7 @@ export async function reverseLatestFileOperation(
     announceReversal(runtime, entry, direction)
     return true
   } catch (error) {
-    const clientError = toClientError(error)
-    reportError(clientError)
-    if (clientError.code === 'workspace-edit-recovery-required') {
-      void runtime.workspaceEdits.discoverRecovery()
-    }
+    reportError(toClientError(error))
     return false
   }
 }
@@ -164,42 +137,24 @@ async function reverseHead(
   runtime: FileOperationRuntime,
   direction: 'redo' | 'undo',
   operationId: string | undefined,
-): Promise<WorkspaceEditHistoryEntry | null> {
+): Promise<ReversedFileOperation | null> {
   try {
-    const history = await readHistory(runtime)
-    const [source, reversed] =
-      direction === 'undo' ? [history.undo, history.redo] : [history.redo, history.undo]
-    const entry = source[0]
-    // A toast can outlive its operation: another window reversed it, or a later edit evicted it.
-    if (operationId && entry?.operationId !== operationId) {
-      if (reversed.some((candidate) => candidate.operationId === operationId)) return null
-      throw staleToastError(source, operationId, direction)
-    }
-    if (!entry) return null
-    await runtime.workspaceEdits.reverseFileOperation(entry, direction, runtime.documents)
+    const reversed = await runtime.workspaceEdits.reverseFileOperation(
+      direction,
+      runtime.documents,
+      operationId,
+    )
+    if (!reversed) return null
     log.info({
       action: 'file-operation.reverse',
       area: 'file-tree',
       direction,
-      label: entry.label,
-      operationId: entry.operationId,
+      label: reversed.label,
+      operationId: reversed.operationId,
     })
-    return entry
+    return reversed
   } finally {
     invalidateTreeQueries(runtime.queryClient)
-    await invalidateFileHistory(runtime)
-  }
-}
-
-/** An event-driven invalidation cancels a read in flight; join the fresher one it started. */
-async function readHistory(runtime: FileOperationRuntime) {
-  const query = fileOperationHistoryQuery(runtime.queryClient, runtime.rootPath)
-  for (let attempt = 1; ; attempt += 1) {
-    try {
-      return await runtime.queryClient.query(query)
-    } catch (error) {
-      if (!isCancelledError(error) || attempt === 3) throw error
-    }
   }
 }
 
@@ -215,7 +170,7 @@ function announceOperation(runtime: FileOperationRuntime, label: string, operati
 
 function announceReversal(
   runtime: FileOperationRuntime,
-  entry: WorkspaceEditHistoryEntry,
+  entry: ReversedFileOperation,
   direction: 'redo' | 'undo',
 ) {
   const opposite = direction === 'undo' ? 'redo' : 'undo'
@@ -225,12 +180,6 @@ function announceReversal(
       onClick: () => void reverseLatestFileOperation(runtime, opposite, entry.operationId),
     },
     id: `file-operation:${entry.operationId}`,
-  })
-}
-
-function invalidateFileHistory(runtime: FileOperationRuntime) {
-  return runtime.queryClient.invalidateQueries({
-    queryKey: fileSystemKeys.fileOperationHistory(runtime.rootPath),
   })
 }
 
@@ -276,35 +225,5 @@ function liveDocumentPaths(documentStore: EditorDocumentStoreApi): FilesystemPat
   return Object.values(documentStore.getState().liveDocumentsByKey).flatMap((document) => {
     const resource = filesystemResource(document.target)
     return resource ? [resource.path] : []
-  })
-}
-
-function staleToastError(
-  source: readonly WorkspaceEditHistoryEntry[],
-  operationId: string,
-  direction: 'redo' | 'undo',
-) {
-  const head = source[0]
-  const queued = source.some((candidate) => candidate.operationId === operationId)
-  if (head && queued) return newerOperationError(head, direction)
-
-  return createClientError({
-    code: 'file-operation-unavailable',
-    fix: 'The files stay as they are.',
-    internal: { direction, operationId },
-    message: `This file change can no longer be ${direction === 'undo' ? 'undone' : 'redone'}`,
-    status: 409,
-    why: 'A later change touched the same files, or the undo history expired.',
-  })
-}
-
-function newerOperationError(entry: WorkspaceEditHistoryEntry, direction: 'redo' | 'undo') {
-  return createClientError({
-    code: 'file-operation-not-head',
-    fix: `Press ${direction === 'undo' ? 'Ctrl+Z' : 'Ctrl+Shift+Z'} in the file tree to ${direction} "${entry.label}" first.`,
-    internal: { headOperationId: entry.operationId },
-    message: `"${entry.label}" is newer and has to be ${direction === 'undo' ? 'undone' : 'redone'} first`,
-    status: 409,
-    why: 'File changes are undone and redone newest first.',
   })
 }

@@ -12,7 +12,6 @@ import { Button } from '@workspace/ui/components/button'
 import { PaneBar } from '@workspace/ui/components/pane-bar'
 import { EmptyState } from '@workspace/ui/components/empty-state'
 import { useDocumentFeatureTier } from '@/features/editor/hooks/use-document-feature-tier'
-import { useUndoBarrierPlugin } from '@/features/editor/hooks/use-undo-barrier-plugin'
 import { fileExtension } from '@/lib/documents/utils/path-formatters'
 import { LargeFileNotice } from '@/features/editor/components/large-file-notice'
 import { useMarkdownView } from '@/lib/content/markdown-mode/hooks/use-markdown-view'
@@ -193,7 +192,6 @@ export function Editor({
       : null
   if (shownSettings && !heldSettings && !admittedSettings?.attachment) setShownSettings(null)
   const settingsDisplay = admittedSettings?.attachment ? admittedSettings : heldSettings
-  const undoBarrierPlugin = useUndoBarrierPlugin(key)
   const resource = filesystemResource(currentTarget)
   const filePath = languageServerTarget?.matchPath ?? documentSourcePath(currentTarget) ?? ''
   const editability = unavailable || !liveDocument ? 'readonly' : liveDocument.editability
@@ -299,9 +297,7 @@ export function Editor({
   const textMenuRequest = useEditorUiState((state) =>
     state.textMenuRequest?.tabId === tabId ? state.textMenuRequest.count : null,
   )
-  const pluginPrefix: readonly EditorPlugin[] = [undoBarrierPlugin]
-  const plugins = pluginPrefix.concat(
-    criticalEditorCorePlugins,
+  const plugins: readonly EditorPlugin[] = criticalEditorCorePlugins.concat(
     [unicodeHighlights.plugin],
     analysisAllowed && spellcheckPlugin ? [spellcheckPlugin] : [],
     [diagnosticPeek.plugin, languageServer],

@@ -1,5 +1,6 @@
 import { FileReadSessions, defaultReadSessionLimits, type ReadSessionLimits } from './read-sessions'
 import { workspaceIndexForSearch } from './search/shared'
+import { slashPathsOverlap } from '@workspace/utils/slash-paths'
 import { elapsedMs } from '@workspace/utils/timing'
 import { homedir } from 'node:os'
 import path from 'node:path'
@@ -10,7 +11,6 @@ import {
   type ServerInfo,
   type WorkspaceAddressId,
 } from '@workspace/contracts'
-import { platformHomePath } from '../home'
 import { createWorkspacePaths, localFilesystemPath } from './path'
 import { FileChangeHub } from './watch/service'
 import { entryFromStat } from './entry'
@@ -29,6 +29,7 @@ import { deletePath } from './delete'
 import { copyPath } from './copy'
 import {
   resolveMutationTarget,
+  resolvePhysicalPath,
   type MutationTarget,
   type MutationTargetKind,
 } from './mutation-target'
@@ -42,7 +43,7 @@ import {
   recordStreamSummary,
 } from '../observability'
 import { findInWorkspaceStream, type FindOptions, type SearchStreamEvent } from './search/query'
-import { FsError, isFsError } from './errors'
+import { FsError, isFsError, mapNodeError } from './errors'
 import type { MetadataDatabaseHandle } from '../db/client'
 import { FsMetadataStore } from './metadata'
 import {
@@ -53,6 +54,7 @@ import {
 import { WorkspaceIndexScopes } from './workspace-index-scopes'
 import { languageCensus } from './language-census'
 import type {
+  BatchEditBody,
   CopyBody,
   CreateFileBody,
   CreateFolderBody,
@@ -63,15 +65,9 @@ import type {
   RenameBody,
   TreeEntry,
   WatchServerMessage,
-  WorkspaceEditPrepareBody,
-  WorkspaceEditRecoverBody,
-  WorkspaceEditReleaseBody,
-  WorkspaceEditTransitionBody,
-  WorkspaceEditHistoryQuery,
   WriteBody,
 } from './contracts'
-import { WorkspaceEditController, type WorkspaceEditControllerOptions } from './workspace-edit'
-import { driveJournalName } from './workspace-edit-journals'
+import { BatchEditService, type BatchEditDriver } from './batch-edit'
 
 export type FileSystemSearchOptions = Omit<FindOptions, 'maxContentBytes'>
 
@@ -94,16 +90,8 @@ export type FileSystemServiceOptions = {
   metadataDatabase?: MetadataDatabaseHandle
   /** Path for the service-owned metadata database when no handle is provided. */
   metadataDatabasePath?: string
-  /** Internal durable transaction root. Tests must always inject an isolated path. */
-  workspaceEditJournalRoot?: string
-  /** A journal at the top of each drive. Defaults on only when no journal root is injected. */
-  workspaceEditDriveJournals?: boolean
-  /** Test seam: where a drive's journal goes instead of its real mount top. */
-  workspaceEditMountTop?: WorkspaceEditControllerOptions['mountTop']
-  /** Test seam for deterministic transaction timing. */
-  workspaceEditClock?: WorkspaceEditControllerOptions['clock']
-  /** Test seam for deterministic transaction filesystem failures. */
-  workspaceEditDriver?: WorkspaceEditControllerOptions['driver']
+  /** Test seam for deterministic batch-edit filesystem failures. */
+  batchEditDriver?: Partial<BatchEditDriver>
   /** Test seam: how long an index nobody holds stays warm, in milliseconds. */
   workspaceIndexIdleMs?: () => number
 }
@@ -141,9 +129,11 @@ export class FileSystemService {
   private readonly driveSources
   private readonly maxSearchContentBytes
   private readonly maxTextFileBytes
-  private readonly workspaceEditJournalRoot
-  private readonly workspaceEditReady
-  private readonly workspaceEdits
+  private readonly batchEdits: BatchEditService
+  private readonly activeMutations = new Set<{
+    readonly done: Promise<void>
+    readonly scopes: readonly string[]
+  }>()
   readonly readSessions: FileReadSessions
   readSessionLimits: () => ReadSessionLimits = defaultReadSessionLimits
   private readonly workspaceIndexes: WorkspaceIndexScopes
@@ -156,14 +146,7 @@ export class FileSystemService {
   constructor(options: FileSystemServiceOptions = {}) {
     const homeDirectory = options.homeDirectory ?? homedir()
     this.systemRoot = path.resolve(options.systemRoot ?? path.parse(homeDirectory).root)
-    const workspaceEditJournalRoot = path.resolve(
-      options.workspaceEditJournalRoot ?? platformHomePath('workspace-edit-journals'),
-    )
-    this.workspaceEditJournalRoot = workspaceEditJournalRoot
-    this.paths = createWorkspacePaths(options.workspaceRoot ?? this.systemRoot, {
-      excludedAbsolutePaths: [this.workspaceEditJournalRoot],
-      excludedNames: [driveJournalName(process.getuid?.() ?? 0)],
-    })
+    this.paths = createWorkspacePaths(options.workspaceRoot ?? this.systemRoot)
     this.readSessions = new FileReadSessions(this.paths, () => this.readSessionLimits())
     this.homePath = resolveHomePath(this.paths, homeDirectory)
     this.placeSources = {
@@ -188,19 +171,15 @@ export class FileSystemService {
       enabled: options.watch ?? true,
       onGitRevision: options.onGitRevision,
     })
-    this.workspaceEdits = new WorkspaceEditController({
+    this.batchEdits = new BatchEditService({
       changes: this.changes,
-      clock: options.workspaceEditClock,
-      driveJournals: options.workspaceEditDriveJournals ?? !options.workspaceEditJournalRoot,
-      driver: options.workspaceEditDriver,
-      journalRoot: this.workspaceEditJournalRoot,
-      mountTop: options.workspaceEditMountTop,
+      driver: options.batchEditDriver,
+      maxTextFileBytes: this.maxTextFileBytes,
       paths: this.paths,
     })
-    this.workspaceEditReady = this.workspaceEdits.ready()
     this.workspaceIndexes = new WorkspaceIndexScopes({
       changes: this.changes,
-      excludedAbsolutePaths: [this.workspaceEditJournalRoot],
+      excludedAbsolutePaths: [],
       idleMs:
         options.workspaceIndexIdleMs ?? (() => this.readSearchIndexSettings().idleMinutes * 60_000),
       limit: () => this.readSearchIndexSettings().limit,
@@ -320,7 +299,6 @@ export class FileSystemService {
 
   /** Validates and registers the root. Its index belongs to the clients streaming its events. */
   private async openWorkspaceRootObserved(body: OpenWorkspaceRootBody) {
-    await this.workspaceEditReady
     return { entry: await registerWorkspaceAddress(this.paths, this.metadata, body.path) }
   }
 
@@ -361,7 +339,6 @@ export class FileSystemService {
   }
 
   async tree(path: string, depth: number, entryType?: EntryTypeFilter) {
-    await this.workspaceEditReady
     return observeRequestOperation(
       { area: 'fs', depth, entryType, operation: 'tree', path },
       () =>
@@ -613,7 +590,6 @@ export class FileSystemService {
     options: FileSystemSearchOptions,
     signal?: AbortSignal,
   ): AsyncGenerator<SearchStreamEvent> {
-    await this.workspaceEditReady
     yield* observedSearchEvents(
       findInWorkspaceStream(
         this.paths,
@@ -695,7 +671,6 @@ export class FileSystemService {
     files: readonly string[] = [],
     onlyFiles = false,
   ): AsyncGenerator<WatchServerMessage> {
-    await this.workspaceEditReady
     // A project stream on one root (none means the workspace root) holds that root's index.
     const release =
       !onlyFiles && paths.length <= 1 ? this.acquireWorkspaceIndex(paths[0] ?? '') : null
@@ -718,61 +693,48 @@ export class FileSystemService {
     }
   }
 
-  workspaceEditPrepare(body: WorkspaceEditPrepareBody) {
-    return this.workspaceEdits.prepare(body)
-  }
-
-  workspaceEditCommit(body: WorkspaceEditTransitionBody) {
-    return this.workspaceEdits.commit(body)
-  }
-
-  workspaceEditFinalize(body: WorkspaceEditTransitionBody) {
-    return this.workspaceEdits.finalize(body)
-  }
-
-  workspaceEditStatus(operationId: string) {
-    return this.workspaceEdits.status(operationId)
-  }
-
-  workspaceEditAbort(body: WorkspaceEditTransitionBody) {
-    return this.workspaceEdits.abort(body)
-  }
-
-  workspaceEditRollback(body: WorkspaceEditTransitionBody) {
-    return this.workspaceEdits.rollback(body)
-  }
-
-  workspaceEditUndo(body: WorkspaceEditTransitionBody) {
-    return this.workspaceEdits.undo(body)
-  }
-
-  workspaceEditRedo(body: WorkspaceEditTransitionBody) {
-    return this.workspaceEdits.redo(body)
-  }
-
-  workspaceEditRecover(body: WorkspaceEditRecoverBody) {
-    return this.workspaceEdits.recover(body)
-  }
-
-  workspaceEditRelease(body: WorkspaceEditReleaseBody) {
-    return this.workspaceEdits.release(body)
-  }
-
-  workspaceEditRecovery(workspace: string) {
-    return this.workspaceEdits.recovery(workspace)
-  }
-
-  workspaceEditHistory(query: WorkspaceEditHistoryQuery) {
-    return this.workspaceEdits.history(query.workspace, query.category)
+  batchEdit(body: BatchEditBody) {
+    return observeRequestOperation(
+      {
+        area: 'fs',
+        operation: 'batch_edit',
+        operationCount: body.operations.length,
+        path: body.workspace,
+        writeId: body.writeId,
+      },
+      async () => {
+        const scopes = await resolveBatchScopes(this.paths, body.workspace)
+        return this.serializeMutation(scopes, () => this.batchEdits.apply(body))
+      },
+      (result) => ({
+        appliedCount: result.applied.length,
+        status: result.status,
+      }),
+    )
   }
 
   async close() {
+    await Promise.all(Array.from(this.activeMutations, (entry) => entry.done))
     await this.readSessions.close()
     await this.workspaceIndexes.close()
-    await this.workspaceEditReady
-    await this.workspaceEdits.close()
     await this.changes.close()
     this.metadata.close()
+  }
+
+  private serializeMutation<T>(scopes: readonly string[], work: () => Promise<T>): Promise<T> {
+    const waiters: Promise<void>[] = []
+    for (const active of this.activeMutations) {
+      if (scopesOverlap(scopes, active.scopes)) waiters.push(active.done)
+    }
+    const { promise: done, resolve } = Promise.withResolvers<void>()
+    const entry = { done, scopes }
+    this.activeMutations.add(entry)
+    return Promise.all(waiters)
+      .then(work)
+      .finally(() => {
+        this.activeMutations.delete(entry)
+        resolve()
+      })
   }
 
   private async withMutation<Kind extends MutationTargetKind, T>(
@@ -780,7 +742,9 @@ export class FileSystemService {
     mutation: (target: MutationTarget<Kind>) => Promise<T>,
   ) {
     const target = await resolveMutationTarget(this.paths, input)
-    return this.workspaceEdits.withLegacyMutation([target.absolutePath], () => mutation(target))
+    return this.serializeMutation(mutationTargetScopes(this.paths, [target]), () =>
+      mutation(target),
+    )
   }
 
   private async withTransfer<T>(
@@ -794,7 +758,7 @@ export class FileSystemService {
       resolveMutationTarget(this.paths, { path: input.from, kind: 'entry' }),
       resolveMutationTarget(this.paths, { path: input.to, kind: 'entry' }),
     ])
-    return this.workspaceEdits.withLegacyMutation([from.absolutePath, to.absolutePath], () =>
+    return this.serializeMutation(mutationTargetScopes(this.paths, [from, to]), () =>
       mutation({ from, to }),
     )
   }
@@ -1022,4 +986,42 @@ function resolveHomePath(paths: ReturnType<typeof createWorkspacePaths>, homeDir
   } catch {
     return ''
   }
+}
+
+function mutationTargetScopes(
+  paths: ReturnType<typeof createWorkspacePaths>,
+  targets: readonly MutationTarget<MutationTargetKind>[],
+): string[] {
+  const scopes = new Set<string>()
+  for (const target of targets) {
+    scopes.add(paths.toRealRelative(target.absolutePath))
+    scopes.add(target.relativePath)
+  }
+  return Array.from(scopes)
+}
+
+async function resolveBatchScopes(
+  paths: ReturnType<typeof createWorkspacePaths>,
+  workspace: string,
+): Promise<string[]> {
+  const target = paths.resolve(workspace)
+  if (!target.relativePath) return ['']
+  try {
+    const physical = await resolvePhysicalPath(paths, target.absolutePath)
+    const canonical = paths.toRealRelative(physical)
+    return canonical === target.relativePath ? [canonical] : [canonical, target.relativePath]
+  } catch (error) {
+    if (error instanceof FsError && error.code === 'NOT_FOUND') return [target.relativePath]
+    if (error instanceof FsError) throw error
+    throw mapNodeError(error)
+  }
+}
+
+function scopesOverlap(leftScopes: readonly string[], rightScopes: readonly string[]): boolean {
+  for (const left of leftScopes) {
+    for (const right of rightScopes) {
+      if (left === '' || right === '' || slashPathsOverlap(left, right)) return true
+    }
+  }
+  return false
 }

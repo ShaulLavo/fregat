@@ -31,6 +31,7 @@ import {
 } from './comparison-no-flicker'
 import { textFieldFkeys } from './text-field-fkeys'
 import { settingsRoutePreparation } from './settings-route-preparation'
+import { settingsProviderSecrets } from './settings-provider-secrets'
 import { startupFailure } from './startup-failure'
 import { phoneFolderRetry } from './phone-folder-retry'
 import { firstWorkspaceMachines } from './first-workspace-machines'
@@ -443,7 +444,6 @@ import { markdownLinks } from './markdown-links'
 import { editorTypeBurst } from './editor-type-burst'
 import { editorMarkdownEditAnimation } from './editor-markdown-edit-animation'
 import { editorTouchSelection } from './editor-touch-selection'
-import { editorUndoBarrier } from './editor-undo-barrier'
 import { editorUndoBranch } from './editor-undo-branch'
 import { editorTitleDiffToggle } from './editor-title-diff-toggle'
 import { editorUndoReopen } from './editor-undo-reopen'
@@ -853,6 +853,7 @@ export const scenarios: readonly Scenario[] = [
   settingsOpenNavigation,
   deviceTrustSettings,
   settingsRoutePreparation,
+  settingsProviderSecrets,
   textFieldFkeys,
   settingsModuleFailure,
   settingsNewerServer,
@@ -888,7 +889,6 @@ export const scenarios: readonly Scenario[] = [
   markdownSourceEditing,
   markdownLoadStability,
   markdownLinks,
-  editorUndoBarrier,
   editorUndoBranch,
   editorTitleDiffToggle,
   gitDiffHoverTokens,

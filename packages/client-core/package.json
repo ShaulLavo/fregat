@@ -46,6 +46,7 @@
     "./settings/snapshot-admission": "./src/settings/snapshot-admission.ts",
     "./settings/stream": "./src/settings/stream.ts",
     "./settings/write": "./src/settings/write.ts",
+    "./settings/mutation-keys": "./src/settings/mutation-keys.ts",
     "./settings/mutation-policy": "./src/settings/mutation-policy.ts",
     "./settings/owner": "./src/settings/owner.ts",
     "./settings/recording": "./src/settings/recording.ts",

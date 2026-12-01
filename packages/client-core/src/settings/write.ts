@@ -1,8 +1,10 @@
 import {
+  providerSecretMutationResultSchema,
   settingsMutationResultSchema,
   settingsRawWriteResultSchema,
   errorNumberField,
   errorStringField,
+  type ProviderSecretMutationRequest,
   type SettingsMutationRequest,
   type SettingsRawWriteRequest,
 } from '@workspace/contracts'
@@ -26,6 +28,22 @@ export async function writeSettings({
   const { data, error } = await client.settings.write.post(request, { fetch: { signal } })
   if (error) throw createRpcError(error)
   return v.parse(settingsMutationResultSchema, data)
+}
+
+export async function writeProviderSecret({
+  client,
+  request,
+  signal,
+}: {
+  readonly client: Client
+  readonly request: ProviderSecretMutationRequest
+  readonly signal?: AbortSignal
+}) {
+  const { data, error } = await client.settings['provider-secret'].post(request, {
+    fetch: { signal },
+  })
+  if (error) throw createRpcError(error)
+  return v.parse(providerSecretMutationResultSchema, data)
 }
 
 export async function writeSettingsText({

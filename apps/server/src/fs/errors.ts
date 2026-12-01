@@ -31,13 +31,7 @@ export type FsErrorCode =
   | 'LOSSY_WRITE_BLOCKED'
   | 'WORKSPACE_EDIT_INVALID'
   | 'WORKSPACE_EDIT_STALE'
-  | 'WORKSPACE_EDIT_BUSY'
-  | 'WORKSPACE_EDIT_NOT_FOUND'
   | 'WORKSPACE_EDIT_DEVICE_UNSUPPORTED'
-  | 'WORKSPACE_EDIT_QUOTA'
-  | 'WORKSPACE_EDIT_PARTIAL'
-  | 'WORKSPACE_EDIT_TARGET_OCCUPIED'
-  | 'WORKSPACE_EDIT_NOT_HEAD'
   | 'OPERATION_FAILED'
 
 const statusByCode: Record<FsErrorCode, number> = {
@@ -64,13 +58,7 @@ const statusByCode: Record<FsErrorCode, number> = {
   LOSSY_WRITE_BLOCKED: 409,
   WORKSPACE_EDIT_INVALID: 400,
   WORKSPACE_EDIT_STALE: 409,
-  WORKSPACE_EDIT_BUSY: 409,
-  WORKSPACE_EDIT_NOT_FOUND: 404,
   WORKSPACE_EDIT_DEVICE_UNSUPPORTED: 409,
-  WORKSPACE_EDIT_QUOTA: 507,
-  WORKSPACE_EDIT_PARTIAL: 409,
-  WORKSPACE_EDIT_TARGET_OCCUPIED: 409,
-  WORKSPACE_EDIT_NOT_HEAD: 409,
   OPERATION_FAILED: 500,
 }
 
@@ -184,7 +172,7 @@ const copyByCode: Record<FsErrorCode, FsErrorCopy> = {
   },
   WORKSPACE_EDIT_INVALID: {
     message: 'The file operation could not be applied.',
-    why: 'The requested changes do not form a valid workspace edit.',
+    why: 'The requested changes do not form a valid batch edit.',
     fix: 'Refresh the folder and start the operation again.',
   },
   WORKSPACE_EDIT_STALE: {
@@ -192,40 +180,10 @@ const copyByCode: Record<FsErrorCode, FsErrorCopy> = {
     why: 'The operation was prepared against an earlier state of the workspace.',
     fix: 'Refresh the folder, review the current files, then try again.',
   },
-  WORKSPACE_EDIT_BUSY: {
-    message: 'Another file operation is still running.',
-    why: 'Workspace changes run one operation at a time.',
-    fix: 'Wait for the current operation to finish, then try again.',
-  },
-  WORKSPACE_EDIT_NOT_FOUND: {
-    message: 'This file operation is unavailable.',
-    why: 'Its saved operation record could not be found.',
-    fix: 'Refresh the file history and select an available operation.',
-  },
   WORKSPACE_EDIT_DEVICE_UNSUPPORTED: {
-    message: 'These files are on an unsupported device.',
-    why: 'The workspace history requires storage that supports the requested file changes.',
-    fix: 'Move the workspace to local storage and try again.',
-  },
-  WORKSPACE_EDIT_QUOTA: {
-    message: 'The file history storage limit was reached.',
-    why: 'The workspace cannot store another recoverable file operation.',
-    fix: 'Wait for older undo history to expire before retrying the operation.',
-  },
-  WORKSPACE_EDIT_PARTIAL: {
-    message: 'The file operation needs recovery.',
-    why: 'Only part of the requested changes completed.',
-    fix: 'Review the file history and recover the operation before making more changes.',
-  },
-  WORKSPACE_EDIT_TARGET_OCCUPIED: {
-    message: 'An item is blocking the file restore.',
-    why: 'A file or folder now occupies a path the operation needs to restore.',
-    fix: 'Move or rename the item at the destination, then retry the restore.',
-  },
-  WORKSPACE_EDIT_NOT_HEAD: {
-    message: 'A newer file operation must be handled first.',
-    why: 'File history is undone or redone in order.',
-    fix: 'Undo or redo the newest available operation first.',
+    message: 'This move crosses filesystem devices.',
+    why: 'Atomic rename only moves files within the same filesystem.',
+    fix: 'Keep the source and destination on the same filesystem, or copy and delete explicitly.',
   },
   OPERATION_FAILED: {
     message: 'The file operation could not be completed.',

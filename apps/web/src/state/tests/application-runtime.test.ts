@@ -7,7 +7,7 @@ import { filesystemPath } from '@/lib/documents/utils/identity'
 import { activeServerOrigin, setActiveServerOrigin, setClient } from '@/lib/environments/client'
 import { confirmedEnvironmentId } from '@/lib/environments/state/domain'
 import { primaryQueryClient, queryClientFor } from '@/lib/environments/state/query-clients'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 import { settingsSnapshot } from '../../../test/factories/settings'
 import { environmentScopedStorage } from '@/lib/environments/state/scoped-storage'
 import { useEnvironmentsStore } from '@/lib/environments/store'
@@ -15,8 +15,6 @@ import { initialServerConnection } from '@workspace/client-core/environments/uti
 import { readEnvironmentDescriptor } from '@/lib/environments/state/descriptor'
 import { createApplicationRuntime } from '@/state/application-runtime'
 import { createInProcessClient } from '../../../test/client'
-import { vi } from 'vitest'
-import { WorkspaceEditService } from '@/features/editor/state/edit/workspace-edit-service'
 import { expect, test } from '../../../test/fixtures'
 import { makeTestServer } from '../../../test/server'
 import { writeFile } from 'node:fs/promises'
@@ -175,14 +173,14 @@ test('the active editor serves its census without a React tree, and a machine sw
 
     // Spelling reaches every retained editor, the parked one included.
     primaryQueryClient().setQueryData(
-      settingsKeys.document(),
+      settingsDocumentKey(primaryQueryClient()),
       settingsSnapshot({ values: { 'spellcheck.words': { fregat: true } } }),
     )
     for (const origin of [originA, originB]) {
       const environment = application.getEnvironment(confirmedEnvironmentId(origin))
       expect(environment?.editor.spellcheck.isAccepted('fregat')).toBe(true)
     }
-    primaryQueryClient().removeQueries({ queryKey: settingsKeys.document() })
+    primaryQueryClient().removeQueries({ queryKey: settingsDocumentKey(primaryQueryClient()) })
   } finally {
     application.dispose()
     expect(workspacePreloadLanguages()).toBeNull()
@@ -226,7 +224,6 @@ test('a machine refused before its first handshake keeps its editor suspended un
     },
   })
   const census = languageCensusQueryOptions(root).queryKey
-  const discovery = vi.spyOn(WorkspaceEditService.prototype, 'discoverRecovery')
 
   try {
     application.start()
@@ -273,9 +270,7 @@ test('a machine refused before its first handshake keeps its editor suspended un
     }))
     application.activateEnvironment(originB)
     refuse()
-    discovery.mockClear()
     openRepo()
-    expect(discovery).not.toHaveBeenCalled()
     expect(workspacePreloadLanguages()).toBeNull()
 
     useEnvironmentsStore.setState((state) => ({
@@ -284,10 +279,8 @@ test('a machine refused before its first handshake keeps its editor suspended un
         [originB]: { ...initialServerConnection, phase: 'connected', generation: 1 },
       },
     }))
-    expect(discovery).toHaveBeenCalled()
     expect(workspacePreloadLanguages()).toEqual(['python'])
   } finally {
-    discovery.mockRestore()
     application.dispose()
     queryClientFor(originA).clear()
     queryClientFor(originB).clear()

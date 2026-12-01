@@ -3,8 +3,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach } from 'vitest'
 
-import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
-import { saveSettings } from '@/features/settings/utils/api'
+import { fetchSettings, saveSettings } from '@/lib/settings-owner/state/transport'
 
 import { KeybindingSection } from '../components/keybindings/keybinding-section'
 import { expect, test } from '../../../../test/fixtures'

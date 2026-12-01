@@ -157,49 +157,6 @@ test('refuses an obsolete saved adoption and a refresh captured by another inter
   fixture.service.dispose()
 })
 
-test('publishes captured snapshot and revision pairs through a reentrant earlier buffer listener', async ({
-  server,
-  client,
-}) => {
-  const fixture = await createSavedComparisonFixture(server.root, client)
-  const initial = materializeFileSnapshotText(fixture.saved)
-  const store = createEditorDocumentStore({ environmentId: fixture.scope.environmentId })
-  const { buffer } = store.getState().ensureLiveEditorDocument(fixture.saved)
-  const deleted = store.getState().prepareWorkspaceDocumentDelete(fixture.path)!
-  expect(store.getState().commitWorkspaceDocumentProjection(deleted)).toBe(true)
-  const session = createEditorBufferSession(buffer)
-  const stopNested = buffer.subscribe((event) => {
-    if (event.revisionAfter === 1) session.applyText('nested')
-  })
-  // Rollback resubscribes the store after the listener above, so the listener runs first.
-  expect(store.getState().rollbackWorkspaceDocumentProjection(deleted)).toBe(true)
-  const lease = store.getState().acquireSavedComparison({
-    scope: fixture.scope,
-    saved: fixture.saved,
-    signal: new AbortController().signal,
-  })
-  const observed: [number, string][] = []
-  const stop = store.subscribe(() => {
-    const read = ready(lease.read())
-    observed.push([read.live.revision, read.live.snapshot.materializeFullText()])
-  })
-  try {
-    session.applyText('outer')
-    expect(observed).toEqual([
-      [1, `${initial}outer`],
-      [2, `${initial}outernested`],
-    ])
-    const latest = ready(lease.read())
-    expect(latest.live.revision).toBe(buffer.getRevision())
-    expect(latest.live.snapshot).toBe(buffer.getTextSnapshot())
-  } finally {
-    stop()
-    stopNested()
-    store.getState().disposeEditorDocuments()
-    fixture.service.dispose()
-  }
-})
-
 test('prepares independent tab interests before publication and releases each with its view', async ({
   server,
   client,
@@ -259,7 +216,7 @@ test('invalidates the old-path source on rename and keeps its exact saved input 
   fixture.service.dispose()
 })
 
-test('publishes both rename projection paths, restores them on rollback and preserves unrelated interests', async ({
+test('publishes both rename paths, restores them on reverse rename and preserves unrelated interests', async ({
   server,
   client,
 }) => {
@@ -282,15 +239,12 @@ test('publishes both rename projection paths, restores them on rollback and pres
   const sourceBefore = ready(source.read())
   const unrelatedBefore = ready(unrelated.read())
   expect(destination.read().kind).toBe('unavailable')
-  const projection = store.getState().prepareWorkspaceDocumentRename(fixture.path, to)
-  expect(projection).not.toBeNull()
-  if (!projection) throw new RangeError('saved comparison rename fixture is unavailable')
   const publications: [SavedComparisonRead | undefined, SavedComparisonRead | undefined][] = []
   const stop = store.subscribe((state) => {
     publications.push([state.savedComparisons.get(source), state.savedComparisons.get(destination)])
   })
   try {
-    expect(store.getState().commitWorkspaceDocumentProjection(projection)).toBe(true)
+    store.getState().renameLiveEditorDocumentPath(fixture.path, to)
     expect(publications).toHaveLength(1)
     expect(publications[0]?.map((read) => read?.kind)).toEqual(['unavailable', 'ready'])
     const arrived = ready(destination.read())
@@ -310,7 +264,7 @@ test('publishes both rename projection paths, restores them on rollback and pres
     expect(edited.live.snapshot.materializeFullText()).toContain('after commit')
     expect(edited.saved).toBe(arrived.saved)
     expect(source.read().kind).toBe('unavailable')
-    expect(store.getState().rollbackWorkspaceDocumentProjection(projection)).toBe(true)
+    store.getState().renameLiveEditorDocumentPath(to, fixture.path)
     expect(publications).toHaveLength(3)
     expect(publications[2]?.map((read) => read?.kind)).toEqual(['ready', 'unavailable'])
     const restored = ready(source.read())

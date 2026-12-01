@@ -18,7 +18,7 @@ import { snapshotComparison } from '../../../../../test/factories/git-diff'
 import { testDiffLanguageHost } from '../../../../../test/factories/diff-language-host'
 import { expect, test } from '../../../../../test/fixtures'
 import { renderWithProviders } from '../../../../../test/render'
-import { saveSettings } from '@/features/settings/utils/api'
+import { saveSettings } from '@/lib/settings-owner/state/transport'
 import { editorRowPoint, stubEditorViewport } from '../../../../../test/env/editor-viewport'
 import { runGit } from '../../../../../test/factories/git'
 

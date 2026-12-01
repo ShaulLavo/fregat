@@ -413,7 +413,6 @@ describe('workspace index', () => {
     const root = await fixtureRoot()
     const service = new FileSystemService({
       metadataDatabasePath: ':memory:',
-      workspaceEditJournalRoot: path.join(root, '.workspace-edit-journals'),
       workspaceRoot: root,
       watch: false,
     })
@@ -455,7 +454,6 @@ describe('workspace index', () => {
     const root = await fixtureRoot()
     const service = new FileSystemService({
       metadataDatabasePath: ':memory:',
-      workspaceEditJournalRoot: path.join(root, '.workspace-edit-journals'),
       workspaceRoot: root,
       watch: false,
     })
@@ -614,7 +612,6 @@ describe('workspace index', () => {
       await writeFile(path.join(root, 'big/a/b/deep.ts'), 'export {}\n')
       const service = new FileSystemService({
         metadataDatabasePath: ':memory:',
-        workspaceEditJournalRoot: path.join(root, '.workspace-edit-journals'),
         workspaceRoot: root,
       })
       service.watchDirectoryLimit = () => 2
@@ -640,7 +637,6 @@ describe('workspace index', () => {
       await writeFile(path.join(root, 'big/a/b/deep.ts'), 'export {}\n')
       const service = new FileSystemService({
         metadataDatabasePath: ':memory:',
-        workspaceEditJournalRoot: path.join(root, '.workspace-edit-journals'),
         workspaceRoot: root,
       })
       let limit = 2
@@ -674,7 +670,6 @@ describe('workspace index', () => {
       await chmod(locked, 0o000)
       const service = new FileSystemService({
         metadataDatabasePath: ':memory:',
-        workspaceEditJournalRoot: path.join(root, '.workspace-edit-journals'),
         workspaceRoot: root,
         watch: false,
       })
@@ -1214,7 +1209,6 @@ function testService(
 ) {
   return new FileSystemService({
     metadataDatabasePath: ':memory:',
-    workspaceEditJournalRoot: path.join(root, '.workspace-edit-journals'),
     workspaceRoot: root,
     watch: false,
     ...options,

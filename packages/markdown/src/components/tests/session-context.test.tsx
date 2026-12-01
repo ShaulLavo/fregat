@@ -20,7 +20,7 @@ const labelledSession: MarkdownSessionFactory = (options = {}) =>
     ]),
   })
 
-test('a scoped factory reaches Markdown while siblings keep the remark default', () => {
+test('a scoped factory reaches Markdown while siblings keep the default session', () => {
   const view = render(
     <>
       <MarkdownSessionContext value={labelledSession}>
@@ -49,7 +49,7 @@ test('changing the scoped factory replaces its parse cache and keeps the current
   expect(view.container.querySelector('strong')?.textContent).toBe('answer')
 })
 
-test('a null boundary restores the remark default inside an explicit host factory', () => {
+test('a null boundary restores the default session inside an explicit host factory', () => {
   const view = render(
     <MarkdownSessionContext value={labelledSession}>
       <Markdown text='**host**' />

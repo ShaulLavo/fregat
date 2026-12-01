@@ -3,9 +3,9 @@ import { expect, test } from 'vitest'
 import { MARKDOWN_CASES, type MarkdownCase } from '../../../test/fixtures/cases'
 import {
   checkExpectations,
-  createRemarkReplay,
+  createMarkdownReplay,
   observeHast,
-  renderRemark,
+  renderMarkdown,
 } from '../../../test/qualification'
 import {
   adversarialUtf16,
@@ -21,18 +21,22 @@ const EXHAUSTIVE_CASES = STREAM_CASES
 test.each(STREAM_CASES)(
   '$id: named live checkpoints match independent product expectations',
   (fixture) => {
-    const replay = createRemarkReplay()
-    for (const checkpoint of fixture.checkpoints) {
-      const observation = observeHast(
-        replay.update(fixture.source.slice(0, checkpoint.offset), checkpoint.live),
-      )
-      expect(checkExpectations(observation, checkpoint.expected), checkpoint.name).toEqual([])
-      for (const text of checkpoint.textIncludes ?? [])
-        expect(observation.text, checkpoint.name).toContain(text)
-      for (const text of checkpoint.textExcludes ?? [])
-        expect(observation.text, checkpoint.name).not.toContain(text)
+    const replay = createMarkdownReplay()
+    try {
+      for (const checkpoint of fixture.checkpoints) {
+        const observation = observeHast(
+          replay.update(fixture.source.slice(0, checkpoint.offset), checkpoint.live),
+        )
+        expect(checkExpectations(observation, checkpoint.expected), checkpoint.name).toEqual([])
+        for (const text of checkpoint.textIncludes ?? [])
+          expect(observation.text, checkpoint.name).toContain(text)
+        for (const text of checkpoint.textExcludes ?? [])
+          expect(observation.text, checkpoint.name).not.toContain(text)
+      }
+      expect(replay.update(fixture.source, false)).toEqual(renderMarkdown(fixture.source, false))
+    } finally {
+      replay.dispose()
     }
-    expect(replay.update(fixture.source, false)).toEqual(renderRemark(fixture.source, false))
   },
 )
 
@@ -81,25 +85,30 @@ test('schedules cover exact source, reproduce seeds and avoid surrogate splits i
 })
 
 test('negative control detects stale live output at a later checkpoint', () => {
-  const observation = observeHast(renderRemark('One', true))
+  const observation = observeHast(renderMarkdown('One', true))
   expect(
     checkExpectations(observation, [{ tag: 'p', count: 1, texts: ['One small'] }]).length,
   ).toBeGreaterThan(0)
 })
 
 function compareSchedule(fixture: MarkdownCase, frames: Iterable<StreamFrame>): void {
-  const raw = createRemarkReplay()
-  const live = createRemarkReplay()
-  let finalText = ''
-  for (const frame of frames) {
-    expect(raw.update(frame.text, false), `${fixture.id} raw prefix ${frame.offset}`).toEqual(
-      renderRemark(frame.text, false),
-    )
-    expect(live.update(frame.text, true), `${fixture.id} live prefix ${frame.offset}`).toEqual(
-      renderRemark(frame.text, true),
-    )
-    finalText = frame.text
+  const raw = createMarkdownReplay()
+  const live = createMarkdownReplay()
+  try {
+    let finalText = ''
+    for (const frame of frames) {
+      expect(raw.update(frame.text, false), `${fixture.id} raw prefix ${frame.offset}`).toEqual(
+        renderMarkdown(frame.text, false),
+      )
+      expect(live.update(frame.text, true), `${fixture.id} live prefix ${frame.offset}`).toEqual(
+        renderMarkdown(frame.text, true),
+      )
+      finalText = frame.text
+    }
+    expect(finalText).toBe(fixture.source)
+    expect(live.update(finalText, false)).toEqual(renderMarkdown(fixture.source, false))
+  } finally {
+    raw.dispose()
+    live.dispose()
   }
-  expect(finalText).toBe(fixture.source)
-  expect(live.update(finalText, false)).toEqual(renderRemark(fixture.source, false))
 }

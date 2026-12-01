@@ -1,5 +1,5 @@
 import { createObservableStore } from '@/host/state/observable-store'
-import type { SettingsOwner } from '@workspace/client-core/settings/owner'
+import type { ReadySettingsOwner as SettingsOwner } from '@workspace/client-core/settings/owner'
 import {
   errorStringField,
   type SettingsSnapshot,

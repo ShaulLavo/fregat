@@ -1,15 +1,9 @@
 import { createHash } from 'node:crypto'
-import { beforeAll, expect, test } from 'vitest'
+import { expect, test } from 'vitest'
 
 import adjudications from '../../../test/reference/chat-spec-adjudications.json'
-import {
-  canonicalMarkdownOutput,
-  expectedOutput,
-  referenceOutput,
-} from '../../../test/reference/oracle'
-import { initializeTreeSitterMarkdown, parseTreeSitterMarkdown } from '../tree-sitter-session'
-
-beforeAll(() => initializeTreeSitterMarkdown())
+import { canonicalMarkdownOutput, expectedOutput } from '../../../test/reference/oracle'
+import { parseTreeSitterMarkdown } from '../tree-sitter-session'
 
 test('the development adjudications remain an explicit exact-source set', () => {
   expect(adjudications.map((fixture) => fixture.id)).toEqual([
@@ -48,13 +42,6 @@ test.each(adjudications)(
     )
   },
 )
-
-test.each(adjudications)('$id retains an explicit fresh reference disagreement', (fixture) => {
-  const profile = fixture.profile.gfm ? 'gfm' : 'commonmark'
-  const reference = referenceOutput(fixture.source, profile)
-  expect(reference).toEqual(expectedOutput(fixture.remarkObserved.html))
-  expect(reference).not.toEqual(expectedOutput(fixture.independentOracle.expectedHtml))
-})
 
 test('canonical expectations distinguish literal markers, nesting, code count and indentation', () => {
   expect(expectedOutput('<p>*<em>a</em>!<em>_</em></p>')).not.toEqual(

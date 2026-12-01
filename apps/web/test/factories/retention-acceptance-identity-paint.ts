@@ -12,7 +12,7 @@ import { themeRegistrationQueryOptions } from '@/lib/appearance/code-theme/utils
 import { resourceQueryClient } from '@/lib/requests/resources/state/query-client'
 import { readSettingsMirror } from '@/lib/application/settings-boot-mirror'
 import { readLiveSettingsProjection } from '@/features/settings/state/live-projection'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 import type { SettingsSnapshot } from '@workspace/contracts'
 import { createClientInvariantError } from '@/lib/errors/structured-errors'
 import type { FilesystemPath, TabId } from '@/lib/documents/utils/types'
@@ -148,7 +148,9 @@ export function retentionIdentityInput(app: RetentionAcceptanceApp, path: Filesy
   const subject = retentionAcceptanceSubject(app, path)
   const theme = app.read().theme
   const projection = readLiveSettingsProjection(app.queryClient)
-  const confirmed = app.queryClient.getQueryData<SettingsSnapshot>(settingsKeys.document())
+  const confirmed = app.queryClient.getQueryData<SettingsSnapshot>(
+    settingsDocumentKey(app.queryClient),
+  )
   const enabled =
     projection?.values['editor.syntaxHighlighting.enabled'] ??
     readSettingsMirror()['editor.syntaxHighlighting.enabled']
@@ -192,9 +194,11 @@ export function retentionIdentityInput(app: RetentionAcceptanceApp, path: Filesy
 }
 
 export function retentionIdentityColdFailureConfiguration(app: RetentionAcceptanceApp) {
-  const confirmed = app.queryClient.getQueryData<SettingsSnapshot>(settingsKeys.document())
+  const confirmed = app.queryClient.getQueryData<SettingsSnapshot>(
+    settingsDocumentKey(app.queryClient),
+  )
   const projection = readLiveSettingsProjection(app.queryClient)
-  const query = app.queryClient.getQueryState(settingsKeys.document())
+  const query = app.queryClient.getQueryState(settingsDocumentKey(app.queryClient))
   const theme = app.read().theme
   return {
     confirmed: confirmed?.values['editor.syntaxHighlighting.enabled'] ?? null,

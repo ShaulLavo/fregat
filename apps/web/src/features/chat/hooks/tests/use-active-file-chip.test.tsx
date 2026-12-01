@@ -1,6 +1,6 @@
 import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 
 import { useActiveFileChip } from '@/features/chat/hooks/composer/use-active-file-chip'
 import { openEditorContentInWorkbenchPanels } from '@/lib/workbench-layout/panels'
@@ -17,7 +17,7 @@ test('dismissal expires after switching from A to B and back to A', async () => 
   const application = createTestApplicationRuntime()
   const queryClient = createTestQueryClient()
   queryClient.setQueryData(
-    settingsKeys.document(),
+    settingsDocumentKey(queryClient),
     settingsSnapshot({ values: { 'chat.activeFileContext': true } }),
   )
   const workspace = application.getSnapshot().editor.workspaceStore

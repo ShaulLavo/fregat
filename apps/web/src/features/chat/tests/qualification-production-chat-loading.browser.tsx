@@ -1,16 +1,17 @@
+import { createMarkdownSession } from '@workspace/markdown/utils/session'
 import { treeSitterMarkdownAssets as assets } from '@workspace/markdown/utils/tree-sitter-runtime'
 import { onTestFinished } from 'vitest'
 import { commands } from 'vitest/browser'
 
-import { chatMarkdownQueryOptions } from '@/features/chat/state/markdown-session'
-import { chatMarkdownQueryKeys } from '@/features/chat/utils/query-keys'
-import { chatMutationKeys } from '@/features/chat/utils/mutation-keys'
+import { markdownRuntimeQueryOptions } from '@/lib/markdown/state/runtime'
+import { markdownMutationKeys } from '@/lib/markdown/utils/mutation-keys'
+import { markdownQueryKeys } from '@/lib/markdown/utils/query-keys'
 import { resourceQueryClient } from '@/lib/requests/resources/state/query-client'
-import { expect, test } from '../../../../test/fixtures'
 import { createMarkdownBrowser } from '../../../../test/factories/markdown-browser'
+import { expect, test } from '../../../../test/fixtures'
 
 test('cold production chat waits for CHAT grammar after the base grammar loads', async () => {
-  expect(resourceQueryClient.getQueryData(chatMarkdownQueryKeys.runtime)).toBeUndefined()
+  expect(resourceQueryClient.getQueryData(markdownQueryKeys.runtime)).toBeUndefined()
   const chatGrammar = new URL(assets.chatGrammar, location.href)
   await commands.delayRequest({ ms: 5000, path: `${chatGrammar.pathname}${chatGrammar.search}` })
   const proof = await createMarkdownBrowser({ sessionFactory: null })
@@ -29,7 +30,7 @@ test('cold production chat waits for CHAT grammar after the base grammar loads',
     .poll(() => performance.getEntriesByName(grammar.href).length, { timeout: 15_000 })
     .toBeGreaterThan(0)
   expect(performance.getEntriesByName(chatGrammar.href)).toHaveLength(0)
-  expect(resourceQueryClient.getQueryData(chatMarkdownQueryKeys.runtime)).toBeUndefined()
+  expect(resourceQueryClient.getQueryData(markdownQueryKeys.runtime)).toBeUndefined()
   expect(proof.message().textContent).toBe('**production**\n\n$$x + y$$')
   expect(proof.message().querySelector('strong')).toBeNull()
   expect(proof.message().querySelector('[role="status"]')).not.toBeNull()
@@ -41,12 +42,9 @@ test('cold production chat waits for CHAT grammar after the base grammar loads',
   expect(observations.some((text) => text.includes('**production**'))).toBe(true)
   expect(proof.message().textContent).not.toContain('**')
   expect(proof.message().textContent).not.toContain('$$')
-  const candidate = await import('@workspace/markdown/utils/tree-sitter-session')
-  const runtime = resourceQueryClient.getQueryData(chatMarkdownQueryOptions().queryKey)
-  expect(runtime?.createSession).toBe(candidate.createTreeSitterMarkdownSession)
+  const runtime = resourceQueryClient.getQueryData(markdownRuntimeQueryOptions().queryKey)
+  expect(runtime?.createSession).toBe(createMarkdownSession)
   expect(
-    resourceQueryClient
-      .getMutationCache()
-      .findAll({ mutationKey: chatMutationKeys.markdownRuntime }),
+    resourceQueryClient.getMutationCache().findAll({ mutationKey: markdownMutationKeys.runtime }),
   ).toHaveLength(1)
 }, 30_000)

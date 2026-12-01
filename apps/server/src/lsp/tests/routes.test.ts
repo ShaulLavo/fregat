@@ -175,8 +175,10 @@ describe('LSP websocket routes', () => {
         OBSERVABILITY_INFO_SAMPLE_RATE: '100',
         NODE_ENV: 'production',
       })
-      const failure = settingsErrors.TRANSACTION_RECOVERY_REQUIRED({
-        internal: { recoveryPending: true },
+      const failure = settingsErrors.SECRETS_UNREADABLE({
+        file: 'secrets.json',
+        detail: 'injected settings error',
+        internal: { injected: true },
       })
       const deps = bufferedLspDeps(root, [])
       const resolveServer = vi
@@ -230,7 +232,7 @@ describe('LSP websocket routes', () => {
           operation: 'open',
           outcome: 'resolve_failed',
           serverId: 'buffered-lsp',
-          error: expect.objectContaining({ code: 'settings.TRANSACTION_RECOVERY_REQUIRED' }),
+          error: expect.objectContaining({ code: 'settings.SECRETS_UNREADABLE' }),
         }),
       ])
     },
@@ -253,7 +255,11 @@ describe('LSP websocket routes', () => {
     routes.message(ws, JSON.stringify(initializeRequest(1)))
     routes.close(ws)
     resolving.reject(
-      settingsErrors.TRANSACTION_RECOVERY_REQUIRED({ internal: { recoveryPending: true } }),
+      settingsErrors.SECRETS_UNREADABLE({
+        file: 'secrets.json',
+        detail: 'injected settings error',
+        internal: { injected: true },
+      }),
     )
 
     await settled

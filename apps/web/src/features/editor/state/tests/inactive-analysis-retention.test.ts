@@ -1,6 +1,5 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { QueryClient } from '@tanstack/react-query'
 
 import { createInactiveAnalysisRetention } from '@/features/editor/state/inactive-analysis-retention'
 import { editorMutationKeys } from '@/features/editor/utils/mutation-keys'
@@ -8,13 +7,14 @@ import {
   readLiveSettingsProjection,
   watchSettingValue,
 } from '@/features/settings/state/live-projection'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 import { fetchFile } from '@/lib/files/file-server'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { preparationDocuments } from '../../../../../test/factories/file-preparation'
 import { retentionProvider } from '../../../../../test/factories/retention-provider'
 import { settingsSnapshot } from '../../../../../test/factories/settings'
 import { expect, test } from '../../../../../test/fixtures'
+import { createTestQueryClient } from '../../../../../test/providers'
 
 test('global retention settles membership, live settings and actual core lease release through mutations', async ({
   server,
@@ -25,8 +25,8 @@ test('global retention settles membership, live settings and actual core lease r
   await writeFile(join(server.root, path), 'const retained = true\n')
   const file = await fetchFile(path, new AbortController().signal, client)
   const owners = [preparationDocuments(), preparationDocuments()]
-  const queries = new QueryClient()
-  queries.setQueryData(settingsKeys.document(), settingsSnapshot())
+  const queries = createTestQueryClient()
+  queries.setQueryData(settingsDocumentKey(queries), settingsSnapshot())
   const enumerate = function* () {
     for (const owner of owners) yield* owner.enumerateEditorAnalyses()
   }
@@ -72,7 +72,7 @@ test('global retention settles membership, live settings and actual core lease r
     configurationTag: ['active'],
   })!
   queries.setQueryData(
-    settingsKeys.document(),
+    settingsDocumentKey(queries),
     settingsSnapshot({ values: { 'editor.inactiveAnalysisEntryLimit': 0 } }),
   )
   await expect.poll(count).toBe(1)
@@ -90,7 +90,7 @@ test('membership replacement detaches the former analysis before its terminal di
   const path = filesystemPath('replacement.ts')
   await writeFile(join(server.root, path), 'const first = true\n')
   const owner = preparationDocuments()
-  const queries = new QueryClient()
+  const queries = createTestQueryClient()
   const retention = createInactiveAnalysisRetention({
     enumerate: () => owner.enumerateEditorAnalyses(),
     queryClient: queries,
@@ -135,7 +135,7 @@ test('disposal detaches membership and core notifications and abandons queued re
   const path = filesystemPath('disposed.ts')
   await writeFile(join(server.root, path), 'const disposed = true\n')
   const owner = preparationDocuments()
-  const queries = new QueryClient()
+  const queries = createTestQueryClient()
   const document = owner.ensureLiveDocument(
     await fetchFile(path, new AbortController().signal, client),
   )

@@ -126,19 +126,11 @@
     "arrays:inventory": "node scripts/lint/array-construction.mjs --inventory --full-types",
     "test:t3code": "bun --bun vitest run --config vitest.t3code.config.mjs",
     "product-sites:deploy": "bun run --cwd scripts product-sites:deploy",
-    "markdown:parity": "bun scripts/markdown/qualify.ts parity --baseline",
-    "markdown:stream": "bun scripts/markdown/qualify.ts stream --baseline",
-    "markdown:visual": "bun scripts/markdown/qualify.ts visual --baseline",
-    "markdown:bench": "bun scripts/markdown/qualify.ts bench --baseline",
-    "markdown:qualify": "bun scripts/markdown/qualify.ts qualify",
-    "markdown:nightly": "bun scripts/markdown/qualify.ts --checks-only",
-    "markdown:production:smoke": "bun scripts/markdown/production-browser.ts --smoke --trials 2 --warmups 1 --negative-controls",
-    "markdown:production:retention": "bun scripts/markdown/production-resource-retention.ts",
-    "markdown:check": "bun run --cwd packages/markdown test qualification-candidate && bun run --cwd apps/web test:markdown"
+    "markdown:bench": "bun run --cwd apps/web test:markdown:bench",
+    "markdown:check": "bun run --cwd packages/markdown test qualification-candidate parser-contract session-edits definition-session markdown-lifecycle session-fuzz && bun run --cwd apps/web test:markdown"
   },
   "devDependencies": {
     "@types/node": "26.6.3",
-    "@types/pngjs": "6.0.5",
     "bippy": "^0.7.3",
     "evlog": "catalog:",
     "jscpd": "^5.3.2",
@@ -147,14 +139,11 @@
     "oxc-plugin-react-compiler": "^0.2.0",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",
-    "pngjs": "7.0.0",
-    "tree-sitter-md": "github:ShaulLavo/tree-sitter-md#f02e277a34375f326572b4ade2602f44ac769005",
     "turbo": "catalog:",
     "typescript": "catalog:",
     "typescript-api": "catalog:",
     "vite": "catalog:",
-    "vitest": "catalog:",
-    "web-tree-sitter": "github:ShaulLavo/tree-sitter-x#41e3eaf4bb33cadfeb31defd7734681c238a4d1b"
+    "vitest": "catalog:"
   },
   "overrides": {
     "@opentui/core": "https://github.com/ShaulLavo/bubli/releases/download/v0.5.12-bubli.2/opentui-core-0.5.12-bubli.2.tgz",

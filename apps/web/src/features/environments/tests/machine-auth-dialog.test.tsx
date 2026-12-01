@@ -12,7 +12,7 @@ import {
 import { clientInstanceId } from '@/lib/environments/instance-id'
 import { createTestEnvironmentConnections } from '../../../../test/factories/environment-connections'
 import { createSshEnvironmentFixture } from '../../../../test/factories/ssh-environment'
-import { saveSettings } from '@/features/settings/utils/api'
+import { saveSettings } from '@/lib/settings-owner/state/transport'
 import { readConnectedMachines } from '@/state/connected-machines'
 import { createObservedInProcessClient } from '../../../../test/client'
 import { expect, test } from '../../../../test/fixtures'

@@ -25,6 +25,7 @@ import { useCodeHighlighter } from '@/lib/content/code-highlight/hooks/use-code-
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { useEditorColorTheme } from '@/lib/appearance/editor-theme/hooks/use-editor-color-theme'
 import { originForQueryClient } from '@/lib/environments/state/query-clients'
+import { MarkdownRuntimeProvider } from '@/lib/markdown/providers/runtime-provider'
 
 const PREVIEW_COMPONENTS: MarkdownComponents = {
   a: MarkdownPreviewLink,
@@ -72,6 +73,8 @@ export function MarkdownPreviewPane({
   const commands = useEditorCommands()
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const quietUntil = useRef(0)
+  const pendingLine = useRef<number | null>(null)
+  const cancelPendingScroll = useRef<(() => void) | null>(null)
   const preview = {
     origin,
     documentPath,
@@ -80,20 +83,65 @@ export function MarkdownPreviewPane({
     colorMode,
   }
 
-  useEffect(
-    () =>
-      sync.subscribe((line) => {
-        const container = scrollRef.current
-        if (!container) return
-        quietUntil.current = performance.now() + 150
-        container.scrollTop = renderedTopForLine(sourceAnchors(container), line + 1)
-      }),
-    [sync],
-  )
+  useEffect(() => {
+    const container = scrollRef.current
+    if (!container) return
+    let observer: MutationObserver | null = null
+
+    const stopObserving = () => {
+      observer?.disconnect()
+      observer = null
+    }
+
+    const clearPending = () => {
+      pendingLine.current = null
+      stopObserving()
+    }
+
+    cancelPendingScroll.current = clearPending
+
+    const applyLine = (line: number) => {
+      const anchors = sourceAnchors(container)
+      if (anchors.length === 0) return false
+      quietUntil.current = performance.now() + 150
+      container.scrollTop = renderedTopForLine(anchors, line + 1)
+      return true
+    }
+
+    const flushPending = () => {
+      const line = pendingLine.current
+      if (line === null) {
+        stopObserving()
+        return
+      }
+      if (!applyLine(line)) return
+      clearPending()
+    }
+
+    const unsubscribe = sync.subscribe((line) => {
+      if (applyLine(line)) {
+        clearPending()
+        return
+      }
+      pendingLine.current = line
+      if (observer) return
+      observer = new MutationObserver(flushPending)
+      observer.observe(container, { childList: true, subtree: true })
+    })
+
+    flushPending()
+
+    return () => {
+      cancelPendingScroll.current = null
+      unsubscribe()
+      stopObserving()
+    }
+  }, [sync])
 
   function followSource() {
     const container = scrollRef.current
     if (!container || performance.now() < quietUntil.current) return
+    cancelPendingScroll.current?.()
     const anchors = sourceAnchors(container)
     if (anchors.length === 0) return
     sync.revealLine(lineForRenderedTop(anchors, container.scrollTop) - 1)
@@ -110,15 +158,27 @@ export function MarkdownPreviewPane({
         ref={scrollRef}
         onScroll={followSource}
       >
-        <MarkdownPreviewContext value={preview}>
-          <CodeHighlighterContext value={highlighter}>
-            <Markdown
-              codeBlock={MarkdownPreviewCodeBlock}
-              components={PREVIEW_COMPONENTS}
-              text={text}
-            />
-          </CodeHighlighterContext>
-        </MarkdownPreviewContext>
+        <MarkdownRuntimeProvider
+          fallback={
+            <div
+              className='max-w-full min-w-0 break-words whitespace-pre-wrap'
+              data-markdown-preview-raw='true'
+            >
+              {text}
+            </div>
+          }
+          label='Markdown preview'
+        >
+          <MarkdownPreviewContext value={preview}>
+            <CodeHighlighterContext value={highlighter}>
+              <Markdown
+                codeBlock={MarkdownPreviewCodeBlock}
+                components={PREVIEW_COMPONENTS}
+                text={text}
+              />
+            </CodeHighlighterContext>
+          </MarkdownPreviewContext>
+        </MarkdownRuntimeProvider>
       </div>
     </section>
   )

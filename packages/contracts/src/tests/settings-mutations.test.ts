@@ -6,6 +6,8 @@ import { modelRefSchema, REDACTED_SETTINGS_VALUE, type ModelRef } from '../setti
 import { DEFAULT_SETTING_VALUES, descriptorFor, SETTING_IDS } from '../settings/keys'
 import {
   applySettingsOperations,
+  providerSecretMutationRequestSchema,
+  providerSecretMutationResultSchema,
   SCALAR_SETTING_IDS,
   settingsEventSchema,
   settingsMutationRequestSchema,
@@ -745,6 +747,61 @@ describe('settings mutation resources', () => {
     expect(settingsMutationResourcesIntersect(save, open)).toBe(false)
     expect(settingsMutationResourcesIntersect(reset, save)).toBe(true)
     expect(settingsMutationResourcesIntersect(save, reset)).toBe(true)
+  })
+
+  it('validates provider secret set and clear contracts and refuses blank or redacted values', () => {
+    expect(
+      v.safeParse(providerSecretMutationRequestSchema, {
+        action: 'set',
+        target: 'user',
+        providerInstanceId: 'codex-work',
+        variableName: 'OPENAI_API_KEY',
+        value: 'sk-live-secret',
+      }).success,
+    ).toBe(true)
+    expect(
+      v.safeParse(providerSecretMutationRequestSchema, {
+        action: 'clear',
+        target: 'user',
+        providerInstanceId: 'codex-work',
+        variableName: 'OPENAI_API_KEY',
+      }).success,
+    ).toBe(true)
+    expect(
+      v.safeParse(providerSecretMutationRequestSchema, {
+        action: 'set',
+        target: 'user',
+        providerInstanceId: 'codex-work',
+        variableName: 'OPENAI_API_KEY',
+        value: '',
+      }).success,
+    ).toBe(false)
+    expect(
+      v.safeParse(providerSecretMutationRequestSchema, {
+        action: 'set',
+        target: 'user',
+        providerInstanceId: 'codex-work',
+        variableName: 'OPENAI_API_KEY',
+        value: REDACTED_SETTINGS_VALUE,
+      }).success,
+    ).toBe(false)
+    expect(
+      v.safeParse(providerSecretMutationRequestSchema, {
+        action: 'clear',
+        target: 'user',
+        providerInstanceId: 'codex-work',
+        variableName: 'OPENAI_API_KEY',
+        value: 'extra',
+      }).success,
+    ).toBe(false)
+    expect(
+      v.safeParse(providerSecretMutationResultSchema, {
+        appliedVersion: { epoch: 'epoch-a', sequence: 1 },
+        changed: true,
+        changedSettingIds: ['providers.instances'],
+        snapshot: snapshotAt(1),
+      }).success,
+    ).toBe(true)
   })
 })
 

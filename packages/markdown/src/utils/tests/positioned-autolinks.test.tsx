@@ -76,8 +76,8 @@ describe('fallback link authored quotes', () => {
       const markdown = [
         '- [ref]: https://reference.test/',
         '  [label][ref] and 😀 &amp; `first',
-        '  second` [x(https&colon;//example.test/a)]',
-        '  [x(https&colon;//example.test/a)]',
+        '  second` [x(https://example.test/a)]',
+        '  [x(https://example.test/a)]',
       ].join('\r\n')
       const container = render(markdown, mode === 'live')
       const links = Array.from(container.querySelectorAll('a'))

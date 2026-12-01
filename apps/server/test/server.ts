@@ -31,7 +31,6 @@ export function createTestDatabase(): MetadataDatabaseHandle {
  */
 export function createTestApp(options: AppOptions = {}): App {
   const database = createTestDatabase()
-  const workspaceEditJournalRoot = options.workspaceEditJournalRoot ?? createTestJournalRoot()
   const app = createApp({
     ...options,
     metadataDatabase: options.metadataDatabase ?? database,
@@ -42,7 +41,6 @@ export function createTestApp(options: AppOptions = {}): App {
       stateHome: options.system?.stateHome ?? createTestJournalRoot(),
     },
     orchestration: { database: database.db, pullRequestLookup: null, ...options.orchestration },
-    workspaceEditJournalRoot,
     // Never the real state home: a pairing test writes the device file.
     devices: { filePath: path.join(createTestJournalRoot(), 'devices.json'), ...options.devices },
   })

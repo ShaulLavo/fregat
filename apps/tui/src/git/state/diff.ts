@@ -1,4 +1,4 @@
-import type { SettingsOwner } from '@workspace/client-core/settings/owner'
+import type { ReadySettingsOwner as SettingsOwner } from '@workspace/client-core/settings/owner'
 import { deriveWriteTarget } from '@workspace/contracts'
 import { createTuiError } from '@/host/utils/structured-errors'
 import type { Client } from '@workspace/client-core/transport/client'

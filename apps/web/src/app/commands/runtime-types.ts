@@ -102,9 +102,7 @@ export type WorkspaceCommandRuntime = {
     WorkspaceEditService,
     | 'applyFileOperation'
     | 'canMutateWorkspace'
-    | 'discoverRecovery'
     | 'getSnapshot'
-    | 'hasHistoryBarrier'
     | 'redo'
     | 'reverseFileOperation'
     | 'runWorkspaceMutation'

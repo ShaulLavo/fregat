@@ -1,217 +1,460 @@
-import { fileDocumentKey } from '@/lib/documents/utils/identity'
+import { fileDocumentKey, filesystemPath } from '@/lib/documents/utils/identity'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
 import {
-  beginReverseDocumentTransactionSequence,
-  completeReverseDocumentTransactionSequence,
-  reverseDocumentTransaction,
-  reverseNextDocumentTransactionSequenceSegment,
-  type DocumentTransactionReceipt,
-  type DocumentTransactionSequenceReverseCursor,
+  createSelectionSet,
   type EditorTextBuffer,
+  type PieceTableAnchor,
 } from '@singapore-editor/core/document'
+import type { BatchEditResult, BatchEditResultEntry } from '@workspace/contracts'
 import type {
   EditorDocumentStore,
   EditorDocumentStoreApi,
 } from '@/features/editor/state/document/document-state'
-import type { WorkspaceDocumentTargetStamp } from '@/lib/editor-documents/types'
 import type {
-  WorkspaceEditLocalPorts,
-  PreparedTarget,
-  LocalLeg,
+  AppliedLocalRename,
+  AppliedLocalTextEdit,
+  BatchPersistenceOperation,
+  PreparedWorkspaceEdit,
   WorkspaceEditGroup,
-  HeldWorkspaceLocks,
+  WorkspaceEditLocalPorts,
 } from '@/features/editor/state/edit/workspace-edit-types'
-import { requiredPath } from '@/features/editor/state/edit/workspace-edit-plan'
-import {
-  documentCommitTarget,
-  tryTransitionDocumentUri,
-} from '@/features/editor/state/edit/workspace-edit-local'
 import { workspaceEditError } from '@/features/editor/state/edit/workspace-edit-errors'
+import { workspaceDocumentPath } from '@/lib/workspace-edits/utils/paths'
 
-export function groupHoldsBarrier(group: WorkspaceEditGroup, buffer: EditorTextBuffer): boolean {
-  for (const [target, receipt] of group.receipts) {
-    if (target.buffer !== buffer) continue
-    if (receipt.history.kind === 'external-barrier') return true
+export function buildWorkspaceEditGroup(
+  prepared: PreparedWorkspaceEdit,
+  serverResult: BatchEditResult | null,
+  localEdits: readonly AppliedLocalTextEdit[],
+  localRenames: readonly AppliedLocalRename[],
+): WorkspaceEditGroup | null {
+  if (serverResult && serverResult.status !== 'applied') return null
+  if (
+    prepared.operations.some(
+      (op) => op.kind === 'resource' && !op.ignored && op.overwroteExisting === true,
+    )
+  ) {
+    return null
   }
-  return false
+  const diskInverseOps = serverResult ? buildDiskInverseOperations(prepared, serverResult) : []
+  if (diskInverseOps === null) return null
+
+  return {
+    affectedPaths: prepared.affectedPaths,
+    afterContents: prepared.projectionAfterContents,
+    beforeContents: prepared.projectionBeforeContents,
+    diskForwardOps: prepared.persistence,
+    diskInverseOps,
+    label: prepared.request.label,
+    localEdits,
+    localRenames,
+    operationId: prepared.operationId,
+    root: prepared.root,
+  }
 }
 
-export function groupLiveTargetStamps(
+export function buildNextRedoGroup(
+  group: WorkspaceEditGroup,
+  undoServerResult: BatchEditResult | null,
+): WorkspaceEditGroup | null {
+  if (undoServerResult && undoServerResult.status !== 'applied') return null
+  const refreshedForward = undoServerResult
+    ? refreshOpsAfterResult(group.diskForwardOps, undoServerResult)
+    : group.diskForwardOps
+  if (refreshedForward === null) return null
+  return { ...group, diskForwardOps: refreshedForward }
+}
+
+export function buildNextUndoGroup(
+  group: WorkspaceEditGroup,
+  redoServerResult: BatchEditResult | null,
+): WorkspaceEditGroup | null {
+  if (redoServerResult && redoServerResult.status !== 'applied') return null
+  const refreshedInverse = redoServerResult
+    ? refreshOpsAfterResult(group.diskInverseOps, redoServerResult)
+    : group.diskInverseOps
+  if (refreshedInverse === null) return null
+  return { ...group, diskInverseOps: refreshedInverse }
+}
+
+export type LocalReversalResult = {
+  readonly staleLocalFailure: {
+    readonly code: string
+    readonly message: string
+    readonly path: FilesystemPath
+    readonly unattemptedCount: number
+  } | null
+}
+
+export function verifyGroupLocalReady(
   state: ReturnType<EditorDocumentStoreApi['getState']>,
   group: WorkspaceEditGroup,
-): WorkspaceDocumentTargetStamp[] {
-  const stamps: WorkspaceDocumentTargetStamp[] = []
-  const targets = new Set(group.receipts.keys())
-  for (const leg of group.legs) {
-    if (leg.kind !== 'projection' || !leg.resolved.target) continue
-    targets.add(leg.resolved.target)
-  }
-  for (const target of targets) {
-    if (!target.liveStamp) continue
-    const stamp = state.prepareWorkspaceDocumentTarget(
-      fileDocumentKey(group.paths.get(target) ?? target.initialPath),
-    )
-    if (!stamp || stamp.buffer !== target.buffer) {
-      throw workspaceEditError('workspace-edit-stale', 'Workspace history document moved')
-    }
-    const receipt = group.receipts.get(target)
-    if (!receipt) {
-      stamps.push(stamp)
-      continue
-    }
-    if (
-      receipt.snapshotAfter !== target.buffer.getSnapshot() ||
-      receipt.revisionAfter !== target.buffer.getRevision()
-    ) {
-      throw workspaceEditError('workspace-edit-stale', 'Workspace history text changed')
-    }
-    stamps.push(stamp)
-  }
-  return stamps
+  direction: 'redo' | 'undo',
+): void {
+  const drift = findLocalReversalDrift(state, group, direction)
+  if (drift) throw workspaceEditError('workspace-edit-stale', drift.message)
 }
 
-export function reverseGroupLocal(
+export function applyGroupLocalReversal(
   options: WorkspaceEditLocalPorts,
   group: WorkspaceEditGroup,
-  locks: HeldWorkspaceLocks,
   direction: 'redo' | 'undo',
-): Map<PreparedTarget, DocumentTransactionReceipt> | null {
-  const receipts = new Map(group.receipts)
-  let succeeded = true
+): LocalReversalResult {
+  let staleLocalFailure: LocalReversalResult['staleLocalFailure'] = null
   options.documentStore.getState().runWorkspaceDocumentBatch(() => {
-    const cursors = beginGroupReverseCursors(group, locks)
-    const legs = direction === 'undo' ? group.legs.toReversed() : group.legs
-    for (const leg of legs) {
-      if (!reverseGroupLeg(options, group, locks, receipts, cursors, leg, direction)) {
-        succeeded = false
-        break
+    const store = options.documentStore.getState()
+    const drift = findLocalReversalDrift(store, group, direction)
+    if (drift) {
+      staleLocalFailure = drift
+      return
+    }
+    const renames = direction === 'undo' ? group.localRenames.toReversed() : group.localRenames
+    for (const rename of renames) {
+      const from = direction === 'undo' ? rename.to : rename.from
+      const to = direction === 'undo' ? rename.from : rename.to
+      if (options.renameDocumentPath) {
+        options.renameDocumentPath(from, to)
+      } else {
+        store.renameLiveEditorDocumentPath(from, to)
       }
     }
-    if (succeeded && !completeGroupReverseCursors(locks, receipts, cursors)) succeeded = false
-  })
-  return succeeded ? receipts : null
-}
 
-function beginGroupReverseCursors(
-  group: WorkspaceEditGroup,
-  locks: HeldWorkspaceLocks,
-): Map<PreparedTarget, DocumentTransactionSequenceReverseCursor> {
-  const cursors = new Map<PreparedTarget, DocumentTransactionSequenceReverseCursor>()
-  for (const [target, receipt] of group.receipts) {
-    if (receipt.segmentCount <= 1) continue
-    const started = beginReverseDocumentTransactionSequence(
-      documentCommitTarget(target, locks),
-      receipt,
-    )
-    if (started.status !== 'started') {
-      throw workspaceEditError('workspace-edit-stale', 'Workspace history receipt is stale')
+    const edits = direction === 'undo' ? group.localEdits.toReversed() : group.localEdits
+    for (const edit of edits) {
+      edit.buffer.breakTypingRun()
+      const patch = direction === 'undo' ? edit.inverseEdit : edit.forwardEdit
+      edit.buffer.applyEdits(createSelectionSet<PieceTableAnchor>([]), [patch], {
+        history: 'record',
+        origin: 'local',
+      })
+      edit.buffer.breakTypingRun()
+      if (direction === 'undo') {
+        edit.revisionBefore = edit.buffer.getRevision()
+        edit.snapshotBefore = edit.buffer.getSnapshot()
+      } else {
+        edit.revisionAfter = edit.buffer.getRevision()
+        edit.snapshotAfter = edit.buffer.getSnapshot()
+      }
     }
-    cursors.set(target, started.cursor)
-  }
-  return cursors
+  })
+  return { staleLocalFailure }
 }
 
-function reverseGroupLeg(
-  options: WorkspaceEditLocalPorts,
+function findLocalReversalDrift(
+  state: Pick<ReturnType<EditorDocumentStoreApi['getState']>, 'getLiveEditorDocument'>,
   group: WorkspaceEditGroup,
-  locks: HeldWorkspaceLocks,
-  receipts: Map<PreparedTarget, DocumentTransactionReceipt>,
-  cursors: Map<PreparedTarget, DocumentTransactionSequenceReverseCursor>,
-  leg: LocalLeg,
   direction: 'redo' | 'undo',
-): boolean {
-  if (leg.kind === 'projection') {
-    return reverseGroupProjection(options, group, locks, leg, direction)
+): LocalReversalResult['staleLocalFailure'] {
+  const totalLocal = group.localRenames.length + group.localEdits.length
+  const virtualBuffers = new Map<FilesystemPath, EditorTextBuffer | null>()
+  const liveBufferAt = (targetPath: FilesystemPath): EditorTextBuffer | null => {
+    if (virtualBuffers.has(targetPath)) return virtualBuffers.get(targetPath)!
+    return state.getLiveEditorDocument(fileDocumentKey(targetPath))?.buffer ?? null
   }
-  const receipt = group.receipts.get(leg.target)
-  if (!receipt) return true
-  const target = documentCommitTarget(leg.target, locks)
-  if (receipt.segmentCount === 1) {
-    const reversed = reverseDocumentTransaction(target, receipt)
-    if (reversed.status !== 'reversed') return false
-    receipts.set(leg.target, reversed.receipt)
-    return true
+
+  for (const edit of group.localEdits) {
+    const startPath = direction === 'undo' ? edit.afterPath : edit.beforePath
+    if (!virtualBuffers.has(startPath)) {
+      virtualBuffers.set(
+        startPath,
+        state.getLiveEditorDocument(fileDocumentKey(startPath))?.buffer ?? null,
+      )
+    }
   }
-  const cursor = cursors.get(leg.target)
-  if (!cursor) return false
-  const segmentIndex = groupReceiptSegmentIndex(receipt, leg.sequenceSegmentIndex, direction)
-  const reversed = reverseNextDocumentTransactionSequenceSegment(target, cursor, segmentIndex)
-  if (reversed.status !== 'reversed') return false
-  cursors.set(leg.target, reversed.cursor)
-  return true
+
+  const renames = direction === 'undo' ? group.localRenames.toReversed() : group.localRenames
+  for (const rename of renames) {
+    const from = direction === 'undo' ? rename.to : rename.from
+    const to = direction === 'undo' ? rename.from : rename.to
+    const sourceBuffer = liveBufferAt(from)
+    if (
+      rename.hasLiveDocument &&
+      (!sourceBuffer || (rename.buffer && sourceBuffer !== rename.buffer))
+    ) {
+      return {
+        code: 'snapshot-drift',
+        message: 'Workspace history document moved or closed',
+        path: from,
+        unattemptedCount: totalLocal,
+      }
+    }
+    if (from !== to && liveBufferAt(to) !== null) {
+      return {
+        code: 'snapshot-drift',
+        message: `${to} is open in the editor and cannot be overwritten`,
+        path: to,
+        unattemptedCount: totalLocal,
+      }
+    }
+    const childConflict = findMovedChildConflict(virtualBuffers, liveBufferAt, from, to)
+    if (childConflict) {
+      return {
+        code: 'snapshot-drift',
+        message: `${childConflict} is open in the editor and cannot be overwritten`,
+        path: childConflict,
+        unattemptedCount: totalLocal,
+      }
+    }
+    applyVirtualRename(virtualBuffers, from, to, sourceBuffer)
+  }
+
+  for (const edit of group.localEdits) {
+    const expectedPath = direction === 'undo' ? edit.beforePath : edit.afterPath
+    const expectedRev = direction === 'undo' ? edit.revisionAfter : edit.revisionBefore
+    const expectedSnap = direction === 'undo' ? edit.snapshotAfter : edit.snapshotBefore
+    if (
+      liveBufferAt(expectedPath) !== edit.buffer ||
+      edit.buffer.getRevision() !== expectedRev ||
+      edit.buffer.getSnapshot() !== expectedSnap
+    ) {
+      return {
+        code: 'snapshot-drift',
+        message: `${expectedPath} changed in the editor while the edit was running`,
+        path: expectedPath,
+        unattemptedCount: totalLocal,
+      }
+    }
+  }
+  return null
 }
 
-function groupReceiptSegmentIndex(
-  receipt: DocumentTransactionReceipt,
-  originalIndex: number,
-  direction: 'redo' | 'undo',
-): number {
-  if (direction === 'undo') return originalIndex
-  return receipt.segmentCount - 1 - originalIndex
+function findMovedChildConflict(
+  virtualBuffers: ReadonlyMap<FilesystemPath, EditorTextBuffer | null>,
+  liveBufferAt: (targetPath: FilesystemPath) => EditorTextBuffer | null,
+  from: FilesystemPath,
+  to: FilesystemPath,
+): FilesystemPath | null {
+  if (from === to) return null
+  const prefix = `${from}/`
+  for (const [candidate, buffer] of virtualBuffers) {
+    if (!buffer || !candidate.startsWith(prefix)) continue
+    const mapped = filesystemPath(`${to}${candidate.slice(from.length)}`)
+    if (liveBufferAt(mapped) !== null) return mapped
+  }
+  return null
 }
 
-function reverseGroupProjection(
-  options: WorkspaceEditLocalPorts,
-  group: WorkspaceEditGroup,
-  locks: HeldWorkspaceLocks,
-  leg: Extract<LocalLeg, { readonly kind: 'projection' }>,
-  direction: 'redo' | 'undo',
-): boolean {
-  if (leg.resolved.operation.kind === 'rename') {
-    return reverseGroupRenameProjection(options, group, locks, leg, direction)
+function applyVirtualRename(
+  virtualBuffers: Map<FilesystemPath, EditorTextBuffer | null>,
+  from: FilesystemPath,
+  to: FilesystemPath,
+  sourceBuffer: EditorTextBuffer | null,
+): void {
+  if (from === to) return
+  const prefix = `${from}/`
+  const movedChildren: Array<readonly [FilesystemPath, EditorTextBuffer]> = []
+  for (const [candidate, buffer] of virtualBuffers) {
+    if (!buffer || !candidate.startsWith(prefix)) continue
+    movedChildren.push([filesystemPath(`${to}${candidate.slice(from.length)}`), buffer])
+    virtualBuffers.set(candidate, null)
   }
-  if (leg.resolved.operation.kind !== 'delete') return true
-  if (direction === 'undo') {
-    const projection = { ...leg.projection, reservation: locks.reservation }
-    return options.documentStore.getState().rollbackWorkspaceDocumentProjection(projection)
-  }
-  const projection = options.documentStore
-    .getState()
-    .prepareWorkspaceDocumentDelete(leg.resolved.path, locks.reservation)
-  if (!projection) return false
-  if (!options.documentStore.getState().commitWorkspaceDocumentProjection(projection)) return false
-  leg.projection = projection
-  return true
+  virtualBuffers.set(from, null)
+  if (sourceBuffer !== null) virtualBuffers.set(to, sourceBuffer)
+  for (const [mapped, buffer] of movedChildren) virtualBuffers.set(mapped, buffer)
 }
 
-function reverseGroupRenameProjection(
-  options: WorkspaceEditLocalPorts,
-  group: WorkspaceEditGroup,
-  locks: HeldWorkspaceLocks,
-  leg: Extract<LocalLeg, { readonly kind: 'projection' }>,
-  direction: 'redo' | 'undo',
-): boolean {
-  const originalFrom = requiredPath(leg.resolved.fromPath)
-  const originalTo = requiredPath(leg.resolved.toPath)
-  const from = direction === 'undo' ? originalTo : originalFrom
-  const to = direction === 'undo' ? originalFrom : originalTo
-  const projection = options.documentStore
-    .getState()
-    .prepareWorkspaceDocumentRename(from, to, locks.reservation)
-  if (!projection) return false
-  if (!options.documentStore.getState().commitWorkspaceDocumentProjection(projection)) return false
-  if (leg.resolved.target) {
-    if (!tryTransitionDocumentUri(options, locks, leg.resolved.target, from, to)) return false
-    group.paths.set(leg.resolved.target, to)
+function buildDiskInverseOperations(
+  prepared: PreparedWorkspaceEdit,
+  serverResult: Extract<BatchEditResult, { status: 'applied' }>,
+): readonly BatchPersistenceOperation[] | null {
+  const postEntryByPath = new Map<string, BatchEditResultEntry>()
+  for (const entry of serverResult.entries) postEntryByPath.set(entry.path, entry)
+
+  const inverse: BatchPersistenceOperation[] = []
+  const createdPaths = new Set(
+    prepared.persistence.flatMap((op) => (op.kind === 'create' ? [op.path] : [])),
+  )
+  const reversed = prepared.persistence.toReversed()
+  const priorOpByPath = new Map<string, number>()
+
+  for (const op of reversed) {
+    if (op.kind === 'write' && createdPaths.has(op.path)) continue
+    const index = inverse.length
+    const built = inverseDiskOp(op, index, prepared, postEntryByPath, priorOpByPath)
+    if (!built) return null
+    inverse.push(built)
+    recordPriorPath(built, priorOpByPath)
   }
-  leg.projection = projection
-  return true
+  return inverse
 }
 
-function completeGroupReverseCursors(
-  locks: HeldWorkspaceLocks,
-  receipts: Map<PreparedTarget, DocumentTransactionReceipt>,
-  cursors: ReadonlyMap<PreparedTarget, DocumentTransactionSequenceReverseCursor>,
-): boolean {
-  for (const [target, cursor] of cursors) {
-    const completed = completeReverseDocumentTransactionSequence(
-      documentCommitTarget(target, locks),
-      cursor,
+function inverseDiskOp(
+  op: BatchPersistenceOperation,
+  index: number,
+  prepared: PreparedWorkspaceEdit,
+  postEntryByPath: ReadonlyMap<string, BatchEditResultEntry>,
+  priorOpByPath: ReadonlyMap<string, number>,
+): BatchPersistenceOperation | null {
+  if (op.kind === 'write') {
+    const fullPath = workspaceDocumentPath(prepared.root.path, op.path)
+    if (!fullPath) return null
+    const beforeText = prepared.projectionBeforeContents.get(fullPath)
+    if (beforeText === undefined) return null
+    const expected = guardForExistingFile(op.path, postEntryByPath, priorOpByPath)
+    if (!expected) return null
+    return { expected, index, kind: 'write', path: op.path, text: beforeText }
+  }
+  if (op.kind === 'create') {
+    if (op.destination.kind !== 'missing') return null
+    const expected = guardForCreatedPath(
+      op.path,
+      op.folder ?? false,
+      postEntryByPath,
+      priorOpByPath,
     )
-    if (completed.status !== 'completed') return false
-    receipts.set(target, completed.receipt)
+    if (!expected) return null
+    return {
+      expected,
+      ignoreIfNotExists: false,
+      index,
+      kind: 'delete',
+      path: op.path,
+      recursive: false,
+    }
   }
-  return true
+  if (op.kind === 'rename') {
+    if (op.destination.kind === 'snapshot' || op.destination.kind === 'present') return null
+    const source = guardForExistingPath(op.newPath, postEntryByPath, priorOpByPath)
+    if (!source) return null
+    const priorDest = priorOpByPath.get(op.oldPath)
+    return {
+      destination:
+        priorDest === undefined
+          ? { kind: 'missing' }
+          : { kind: 'prior', operationIndex: priorDest },
+      ignoreIfExists: false,
+      index,
+      kind: 'rename',
+      newPath: op.oldPath,
+      oldPath: op.newPath,
+      overwrite: false,
+      source,
+    }
+  }
+  if (op.kind === 'delete') {
+    const fullPath = workspaceDocumentPath(prepared.root.path, op.path)
+    if (!fullPath) return null
+    const beforeText = prepared.projectionBeforeContents.get(fullPath)
+    if (beforeText === undefined) return null
+    const priorDest = priorOpByPath.get(op.path)
+    return {
+      content: beforeText,
+      destination:
+        priorDest === undefined
+          ? { kind: 'missing' }
+          : { kind: 'prior', operationIndex: priorDest },
+      ignoreIfExists: false,
+      index,
+      kind: 'create',
+      overwrite: false,
+      path: op.path,
+    }
+  }
+  return null
+}
+
+function refreshOpsAfterResult(
+  ops: readonly BatchPersistenceOperation[],
+  result: Extract<BatchEditResult, { status: 'applied' }>,
+): readonly BatchPersistenceOperation[] | null {
+  const postEntryByPath = new Map<string, BatchEditResultEntry>()
+  for (const entry of result.entries) postEntryByPath.set(entry.path, entry)
+  const priorOpByPath = new Map<string, number>()
+  const refreshed: BatchPersistenceOperation[] = []
+
+  for (const op of ops) {
+    const next = refreshSingleOp(op, postEntryByPath, priorOpByPath)
+    if (!next) return null
+    refreshed.push(next)
+    recordPriorPath(next, priorOpByPath)
+  }
+  return refreshed
+}
+
+function refreshSingleOp(
+  op: BatchPersistenceOperation,
+  postEntryByPath: ReadonlyMap<string, BatchEditResultEntry>,
+  priorOpByPath: ReadonlyMap<string, number>,
+): BatchPersistenceOperation | null {
+  if (op.kind === 'write') {
+    const expected = guardForExistingFile(op.path, postEntryByPath, priorOpByPath)
+    return expected ? { ...op, expected } : null
+  }
+  if (op.kind === 'create') {
+    const prior = priorOpByPath.get(op.path)
+    return {
+      ...op,
+      destination:
+        prior === undefined ? { kind: 'missing' } : { kind: 'prior', operationIndex: prior },
+    }
+  }
+  if (op.kind === 'rename') {
+    const source = guardForExistingPath(op.oldPath, postEntryByPath, priorOpByPath)
+    if (!source) return null
+    const priorDest = priorOpByPath.get(op.newPath)
+    return {
+      ...op,
+      destination:
+        priorDest === undefined
+          ? { kind: 'missing' }
+          : { kind: 'prior', operationIndex: priorDest },
+      source,
+    }
+  }
+  if (op.kind === 'delete') {
+    const expected = guardForExistingPath(op.path, postEntryByPath, priorOpByPath)
+    return expected ? { ...op, expected } : null
+  }
+  return null
+}
+
+function guardForExistingFile(
+  path: FilesystemPath,
+  postEntryByPath: ReadonlyMap<string, BatchEditResultEntry>,
+  priorOpByPath: ReadonlyMap<string, number>,
+): Extract<BatchPersistenceOperation, { kind: 'write' }>['expected'] | null {
+  const prior = priorOpByPath.get(path)
+  if (prior !== undefined) return { kind: 'prior', operationIndex: prior }
+  const entry = postEntryByPath.get(path)
+  if (!entry || !entry.exists || entry.type !== 'file') return null
+  return { kind: 'snapshot', mtimeMs: entry.mtimeMs, version: entry.version }
+}
+
+function guardForCreatedPath(
+  path: FilesystemPath,
+  folder: boolean,
+  postEntryByPath: ReadonlyMap<string, BatchEditResultEntry>,
+  priorOpByPath: ReadonlyMap<string, number>,
+) {
+  const prior = priorOpByPath.get(path)
+  if (prior !== undefined) return { kind: 'prior' as const, operationIndex: prior }
+  if (folder) return { empty: true, kind: 'present' as const, type: 'directory' as const }
+  const entry = postEntryByPath.get(path)
+  if (!entry || !entry.exists || entry.type !== 'file') return null
+  return { kind: 'snapshot' as const, mtimeMs: entry.mtimeMs, version: entry.version }
+}
+
+function guardForExistingPath(
+  path: FilesystemPath,
+  postEntryByPath: ReadonlyMap<string, BatchEditResultEntry>,
+  priorOpByPath: ReadonlyMap<string, number>,
+) {
+  const prior = priorOpByPath.get(path)
+  if (prior !== undefined) return { kind: 'prior' as const, operationIndex: prior }
+  const entry = postEntryByPath.get(path)
+  if (!entry || !entry.exists) return null
+  if (entry.type === 'file') {
+    return { kind: 'snapshot' as const, mtimeMs: entry.mtimeMs, version: entry.version }
+  }
+  return { kind: 'present' as const, type: 'directory' as const }
+}
+
+function recordPriorPath(op: BatchPersistenceOperation, priorOpByPath: Map<string, number>): void {
+  if (op.kind === 'rename' || op.kind === 'copy') {
+    priorOpByPath.set(op.oldPath, op.index)
+    priorOpByPath.set(op.newPath, op.index)
+    return
+  }
+  priorOpByPath.set(op.path, op.index)
 }
 
 /** Whether any path equals, contains or lies inside one of `right`: a moved folder touches its files. */
@@ -238,9 +481,10 @@ export function changedFileDocumentPaths(
     if (
       previous.documentContentRevisions[document.key] ===
       current.documentContentRevisions[document.key]
-    )
+    ) {
       continue
-    paths.add(document.target.resource.path)
+    }
+    paths.add(filesystemPath(document.target.resource.path))
   }
   return Array.from(paths)
 }

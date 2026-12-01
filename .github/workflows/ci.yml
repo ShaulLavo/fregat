@@ -210,7 +210,7 @@ jobs:
           operation: produce
           selection: ${{ toJSON(needs.changes.outputs) }}
 
-  # Checks, script tests, package tests and promotion evidence run on separate runners.
+  # Checks, script tests and package tests run on separate runners.
   typecheck:
     name: Typecheck, generated, packages
     needs: [changes, workspace-builds]
@@ -306,7 +306,7 @@ jobs:
       # Script tests inspect the whole repository; package source readers are declared in Turbo.
       - name: Script tests
         if: ${{ !cancelled() && steps.builds.outputs.ready == 'true' && needs.changes.outputs.tooling == 'true' }}
-        run: bun run test:scripts --exclude scripts/markdown/promotion-evidence.test.ts --exclude scripts/agent/browser-launch.test.ts --exclude scripts/browser-gc.test.ts
+        run: bun run test:scripts --exclude scripts/agent/browser-launch.test.ts --exclude scripts/browser-gc.test.ts
 
   test-packages:
     name: Package tests
@@ -337,35 +337,6 @@ jobs:
         env:
           CI_PACKAGES: ${{ needs.changes.outputs.packages }}
         run: bun scripts/ci/packages.mjs tests "$CI_PACKAGES"
-
-  # The complete synthetic promotion controls need their own runner and full job budget.
-  test-promotion-evidence:
-    name: Script tests (promotion evidence)
-    needs: [changes, workspace-builds]
-    if: ${{ needs.changes.outputs.tooling == 'true' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-
-      - name: Setup
-        uses: ./.github/actions/setup
-        with:
-          build-packages: '[]'
-
-      - name: Import workspace builds
-        id: builds
-        uses: ./.github/actions/workspace-builds
-        with:
-          operation: consume
-          targets: all
-
-      - name: Script tests
-        if: ${{ !cancelled() && steps.builds.outputs.ready == 'true' }}
-        run: bun run test:scripts scripts/markdown/promotion-evidence.test.ts
 
   # Web is most of the time, so it is sharded by file, balanced by recorded durations
   # (`apps/web/test/shard-sequencer.ts`). The `test` scripts in `apps/web` and `packages/tree`
@@ -702,7 +673,6 @@ jobs:
         typecheck,
         test-scripts,
         test-packages,
-        test-promotion-evidence,
         test-web,
         test-server,
         test-tui,

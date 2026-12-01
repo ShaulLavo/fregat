@@ -55,22 +55,6 @@ type WatcherEntry = {
   /** When the last holder let go of a recursive watch that stays attached for the next one. */
   idleSince?: number
 }
-type TransactionBarrier = {
-  readonly internalPaths: Set<string>
-  readonly paths: Set<string>
-  readonly queued: WatchServerMessage[]
-}
-type TransactionResultMarker = {
-  readonly exists: boolean
-  readonly generation: number
-  readonly operationId: string
-  readonly version?: string
-}
-type TransactionResultSignature = {
-  readonly exists: boolean
-  readonly path: string
-  readonly version?: string
-}
 type WriteBarrier = {
   readonly paths: ReadonlySet<string>
   readonly queued: WatchServerMessage[]
@@ -78,9 +62,12 @@ type WriteBarrier = {
   readonly release: () => void
 }
 type WriteResultMarker = {
+  readonly deleted?: boolean
+  readonly directory?: boolean
   readonly origin: string
+  readonly suppressEcho?: boolean
+  readonly version?: string
   readonly writeId: string
-  readonly version: string
 }
 
 // A file is written after it is created, so a brand-new entry's mtime trails
@@ -125,8 +112,6 @@ export class FileChangeHub {
   private readonly paths: WorkspacePaths
   private readonly openFiles: OpenFileWatches
   private readonly rawListeners = new Set<Listener>()
-  private readonly transactionBarriers = new Map<string, TransactionBarrier>()
-  private readonly transactionResultMarkers = new Map<string, TransactionResultMarker>()
   private readonly writes = new Set<WriteBarrier>()
   private readonly writeResultMarkers = new Map<string, WriteResultMarker>()
   private readonly watchEnabled: boolean
@@ -167,12 +152,8 @@ export class FileChangeHub {
       write.queued.push(event)
       return
     }
-    const attributedEvent = this.attributeTransactionEvent(this.attributeWriteEvent(event))
-    const barrier = this.transactionBarrierFor(attributedEvent)
-    if (barrier) {
-      barrier.queued.push(attributedEvent)
-      return
-    }
+    const attributedEvent = this.attributeWriteEvent(event)
+    if (!attributedEvent) return
 
     const sequenced = this.withSequence(attributedEvent)
     if (!isFilesystemEvent(attributedEvent)) {
@@ -214,16 +195,6 @@ export class FileChangeHub {
     }
   }
 
-  beginTransaction(operationId: string, paths: readonly string[]) {
-    if (this.transactionBarriers.has(operationId)) return
-
-    this.transactionBarriers.set(operationId, {
-      internalPaths: new Set(),
-      paths: new Set(paths.map((input) => this.paths.resolve(input).relativePath)),
-      queued: [],
-    })
-  }
-
   beginWrite(paths: readonly string[]): WriteBarrier {
     const { promise: settled, resolve: release } = Promise.withResolvers<void>()
     const write: WriteBarrier = {
@@ -247,62 +218,49 @@ export class FileChangeHub {
     write.release()
   }
 
-  addTransactionPaths(operationId: string, paths: readonly string[]) {
-    const barrier = this.transactionBarriers.get(operationId)
-    if (!barrier) return
-
-    for (const input of paths) barrier.internalPaths.add(this.paths.resolve(input).relativePath)
-  }
-
-  finishTransaction(
-    operationId: string,
-    outcome: 'drop' | 'publish',
-    events: readonly WatchServerMessage[] = [],
-  ) {
-    const barrier = this.transactionBarriers.get(operationId)
-    if (!barrier) return
-
-    this.transactionBarriers.delete(operationId)
-    if (outcome === 'drop') return
-
+  finishBatchWrite(write: WriteBarrier, events: readonly WatchServerMessage[]) {
+    if (!this.writes.delete(write)) return
+    for (const event of events) this.recordBatchEventMarkers(event)
     for (const event of events) this.emit(event)
+    for (const queued of write.queued) this.emit(queued)
+    write.release()
   }
 
-  transactionBarrierInfo(operationId: string) {
-    const barrier = this.transactionBarriers.get(operationId)
-    if (!barrier) return null
-
-    return { paths: Array.from(barrier.paths), queuedEventCount: barrier.queued.length }
-  }
-
-  recordTransactionResults(
-    operationId: string,
-    generation: number,
-    results: readonly TransactionResultSignature[],
-  ) {
-    this.forgetTransactionResults(operationId)
-    const barrier = this.transactionBarriers.get(operationId)
-    for (const relativePath of barrier?.internalPaths ?? []) {
-      this.transactionResultMarkers.set(relativePath, {
-        exists: false,
-        generation,
-        operationId,
+  private recordBatchEventMarkers(event: WatchServerMessage) {
+    if (!isFilesystemEvent(event) || !event.origin || !event.writeId) return
+    if (event.type === 'deleted') {
+      this.writeResultMarkers.set(event.path, {
+        deleted: true,
+        origin: event.origin,
+        suppressEcho: true,
+        writeId: event.writeId,
+      })
+      return
+    }
+    if (event.type === 'renamed') {
+      this.writeResultMarkers.set(event.oldPath, {
+        deleted: true,
+        origin: event.origin,
+        suppressEcho: true,
+        writeId: event.writeId,
       })
     }
-    for (const result of results) {
-      const relativePath = this.paths.resolve(result.path).relativePath
-      this.transactionResultMarkers.set(relativePath, {
-        exists: result.exists,
-        generation,
-        operationId,
-        version: result.version,
+    if (event.version) {
+      this.writeResultMarkers.set(event.path, {
+        origin: event.origin,
+        suppressEcho: true,
+        version: event.version,
+        writeId: event.writeId,
       })
+      return
     }
-  }
-
-  forgetTransactionResults(operationId: string) {
-    for (const [relativePath, marker] of this.transactionResultMarkers) {
-      if (marker.operationId === operationId) this.transactionResultMarkers.delete(relativePath)
+    if (event.entry?.type === 'directory') {
+      this.writeResultMarkers.set(event.path, {
+        directory: true,
+        origin: event.origin,
+        suppressEcho: true,
+        writeId: event.writeId,
+      })
     }
   }
 
@@ -322,31 +280,28 @@ export class FileChangeHub {
     this.shallowWatchers.clear()
     this.listeners.clear()
     this.rawListeners.clear()
-    this.transactionBarriers.clear()
-    this.transactionResultMarkers.clear()
     for (const write of this.writes) write.release()
     this.writes.clear()
     this.writeResultMarkers.clear()
     await releaseWatchers(releases)
   }
 
-  private attributeTransactionEvent(event: WatchServerMessage): WatchServerMessage {
-    if (!isFilesystemEvent(event)) return event
-    if (event.origin || event.writeId) return event
-    const marker = this.transactionResultMarkers.get(event.path)
-    if (!marker) return event
-
-    this.transactionResultMarkers.delete(event.path)
-    if (!eventMatchesTransactionResult(event, marker)) return event
-
-    return { ...event, origin: 'workspace-edit', writeId: marker.operationId }
-  }
-
-  private attributeWriteEvent(event: WatchServerMessage): WatchServerMessage {
+  private attributeWriteEvent(event: WatchServerMessage): WatchServerMessage | null {
     if (!isFilesystemEvent(event) || event.origin || event.writeId) return event
     const marker = this.writeResultMarkers.get(event.path)
     if (!marker) return event
-    if (event.type !== 'deleted' && event.version === marker.version) {
+    if (marker.deleted && event.type === 'deleted') {
+      this.writeResultMarkers.delete(event.path)
+      if (marker.suppressEcho) return null
+      return { ...event, origin: marker.origin, writeId: marker.writeId }
+    }
+    if (event.type !== 'deleted' && marker.version && event.version === marker.version) {
+      if (marker.suppressEcho) return null
+      return { ...event, origin: marker.origin, writeId: marker.writeId }
+    }
+    if (event.type !== 'deleted' && marker.directory && event.entry?.type === 'directory') {
+      this.writeResultMarkers.delete(event.path)
+      if (marker.suppressEcho) return null
       return { ...event, origin: marker.origin, writeId: marker.writeId }
     }
     this.writeResultMarkers.delete(event.path)
@@ -379,17 +334,27 @@ export class FileChangeHub {
     relativePath: string,
     classify: (entry: TreeEntry | undefined) => 'created' | 'changed' | 'deleted' | null,
   ) {
-    // Our own writes and transactions account for their paths; waiting would outlive their barrier.
+    // Our own writes account for their paths; waiting would outlive their barrier.
     if (!this.insideBarrier(relativePath)) await delay(nativeEventSettleMs)
     while (true) {
       await this.waitForWrite(relativePath)
       const marker = this.writeResultMarkers.get(relativePath)
-      const entry = await nativeEventEntry(this.paths, relativePath, marker !== undefined)
+      const entry = await nativeEventEntry(
+        this.paths,
+        relativePath,
+        marker?.version !== undefined && marker.version.startsWith('sha256:'),
+      )
       if (this.writeForPath(relativePath) || this.writeResultMarkers.get(relativePath) !== marker)
         continue
       let type = classify(entry)
       if (!type) return
-      if (type === 'deleted' && marker && entry?.version === marker.version) type = 'changed'
+      if (
+        type === 'deleted' &&
+        marker?.version !== undefined &&
+        entry?.version === marker.version
+      ) {
+        type = 'changed'
+      }
       this.emit(nativeWatchEvent(type, relativePath, entry))
       return
     }
@@ -829,20 +794,7 @@ export class FileChangeHub {
 
   private insideBarrier(relativePath: string) {
     const probe: WatchServerMessage = { type: 'changed', path: relativePath }
-    return (
-      this.writeBarrierFor(probe) !== undefined || this.transactionBarrierFor(probe) !== undefined
-    )
-  }
-
-  private transactionBarrierFor(event: WatchServerMessage) {
-    if (!isFilesystemEvent(event)) return undefined
-
-    for (const barrier of this.transactionBarriers.values()) {
-      if (eventTouchesBarrier(event, barrier.paths)) return barrier
-      if (eventTouchesBarrier(event, barrier.internalPaths)) return barrier
-    }
-
-    return undefined
+    return this.writeBarrierFor(probe) !== undefined
   }
 }
 
@@ -995,14 +947,6 @@ function pathOrAncestorIn(relativePath: string, paths: ReadonlySet<string>) {
     if (separator < 0) return false
     candidate = candidate.slice(0, separator)
   }
-}
-
-function eventMatchesTransactionResult(event: WatchServerMessage, marker: TransactionResultMarker) {
-  if (!marker.exists) return event.type === 'deleted'
-  if (event.type === 'deleted') return false
-  if (event.type !== 'created' && event.type !== 'changed' && event.type !== 'renamed') return false
-
-  return event.version === marker.version
 }
 
 function isInternalFilesystemEvent(paths: WorkspacePaths, event: WatchServerMessage) {

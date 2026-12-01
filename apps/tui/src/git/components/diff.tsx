@@ -5,7 +5,7 @@ import {
   createStackedProjection,
   type DiffFile,
 } from '@singapore-editor/diff'
-import type { SettingsOwner } from '@workspace/client-core/settings/owner'
+import type { ReadySettingsOwner as SettingsOwner } from '@workspace/client-core/settings/owner'
 import { useSettingValue } from '@/settings/hooks/use-setting-value'
 import { toggleDiffPreference } from '@/git/state/diff'
 import { usePaneFocus } from '@/commands/hooks/use-pane-focus'

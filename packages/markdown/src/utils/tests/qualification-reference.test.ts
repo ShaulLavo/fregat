@@ -3,12 +3,12 @@ import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { beforeAll, describe, expect, test } from 'vitest'
 
+import { createMarkdownReplay, renderMarkdown } from '../../../test/qualification'
 import commonmark from '../../../test/reference/commonmark.json'
 import gfm from '../../../test/reference/gfm.json'
 import differences from '../../../test/reference/gfm-differences.json'
 import manifest from '../../../test/reference/manifest.json'
-import { expectedOutput, referenceOutput } from '../../../test/reference/oracle'
-import { createRemarkReplay } from '../../../test/qualification'
+import { expectedOutput } from '../../../test/reference/oracle'
 import { seededChunks } from '../../../test/schedules'
 import { loadRawHastExtension, type HastExtensions } from '../hast'
 
@@ -19,28 +19,7 @@ beforeAll(async () => {
   loadedHtml = { raw, math: null }
 })
 
-describe('independent specification output', () => {
-  test.each(commonmark)('$id matches decoded content, nesting and attributes', (example) => {
-    expect(referenceOutput(example.source, 'commonmark')).toEqual(expectedOutput(example.html))
-  })
-
-  test.each(gfm)(
-    '$id preserves the pinned GFM reference or its explicit disagreement',
-    (example) => {
-      const actual = referenceOutput(example.source, 'gfm')
-      const expected = expectedOutput(example.html)
-      const difference = differences.find((entry) => entry.id === example.id)
-      if (!difference) {
-        expect(actual).toEqual(expected)
-        return
-      }
-      expect(actual).not.toEqual(expected)
-      expect(hashJson(actual)).toBe(difference.actualSha256)
-      expect(hashJson(expected)).toBe(difference.expectedSha256)
-      expect(difference.reason.length).toBeGreaterThan(20)
-    },
-  )
-
+describe('independent specification denominators and oracle controls', () => {
   test('the denominators and documented differences remain explicit', () => {
     expect(commonmark).toHaveLength(652)
     expect(gfm).toHaveLength(672)
@@ -116,14 +95,18 @@ describe('published regression corpus', () => {
 })
 
 function checkCorpusStream(source: string, maxUnits = 24) {
-  const replay = createRemarkReplay({ extensions: loadedHtml })
-  for (const revision of seededChunks(source, { seed: 176, maxUnits })) {
-    replay.update(revision.text, true)
+  const replay = createMarkdownReplay({ extensions: loadedHtml })
+  try {
+    for (const revision of seededChunks(source, { seed: 176, maxUnits })) {
+      replay.update(revision.text, true)
+    }
+    const completed = replay.update(source, false)
+    expect(hashJson(completed)).toBe(
+      hashJson(renderMarkdown(source, false, { extensions: loadedHtml })),
+    )
+  } finally {
+    replay.dispose()
   }
-  const completed = replay.update(source, false)
-  expect(hashJson(completed)).toBe(
-    hashJson(createRemarkReplay({ extensions: loadedHtml }).update(source, false)),
-  )
 }
 
 function hashJson(value: unknown): string {

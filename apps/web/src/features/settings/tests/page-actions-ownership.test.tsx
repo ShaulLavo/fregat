@@ -10,9 +10,8 @@ import userEvent from '@testing-library/user-event'
 import { SettingsPage } from '@/features/settings/components/page'
 import { selectSettingsScope } from '@/features/settings/state/scope-store'
 import { selectSettingsView } from '@/features/settings/state/view-store'
-import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
-import { saveSettings } from '@/features/settings/utils/api'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { fetchSettings, saveSettings } from '@/lib/settings-owner/state/transport'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 import { registerEnvironmentQueryClient } from '@/lib/environments/state/query-clients'
 import { createInProcessClient } from '../../../../test/client'
 import { expect, test } from '../../../../test/fixtures'
@@ -29,7 +28,7 @@ test('a folderless settings host disables Workspace even when a separate form ow
   const editor = createTestQueryClient()
   const snapshot = await fetchSettings(undefined, client)
   expect(snapshot.layers.some((layer) => layer.id === 'workspace')).toBe(true)
-  primary.setQueryData(settingsKeys.document(), snapshot)
+  primary.setQueryData(settingsDocumentKey(primary), snapshot)
   selectSettingsScope('user')
   selectSettingsView('form')
   const rendered = renderWithProviders(<SettingsPage workspaceScope={null} />, {
@@ -73,7 +72,7 @@ test('page reset follows the remote JSON document and returns to the primary own
     },
     clientB,
   )
-  editor.setQueryData(settingsKeys.document(), await fetchSettings(undefined, clientB))
+  editor.setQueryData(settingsDocumentKey(editor), await fetchSettings(undefined, clientB))
   selectSettingsScope('user')
   selectSettingsView('json')
   const rendered = renderWithProviders(<SettingsPage tabId={tabId('remote-settings')} />, {
@@ -89,7 +88,7 @@ test('page reset follows the remote JSON document and returns to the primary own
     })
     const primarySnapshot = await fetchSettings(undefined, client)
     expect(primarySnapshot.values['editor.fontSize']).toBe(19)
-    act(() => primary.setQueryData(settingsKeys.document(), primarySnapshot))
+    act(() => primary.setQueryData(settingsDocumentKey(primary), primarySnapshot))
 
     await userEvent.click(screen.getByRole('tab', { name: /^Settings$/ }))
     await userEvent.click(await screen.findByRole('button', { name: 'Settings actions' }))
@@ -128,7 +127,7 @@ test('a remote project page offers no global reset and leaves the primary settin
   }
   const primaryBefore = await fetchSettings(undefined, client)
   const remoteBefore = await fetchSettings(undefined, clientB)
-  primary.setQueryData(settingsKeys.document(), primaryBefore)
+  primary.setQueryData(settingsDocumentKey(primary), primaryBefore)
   const restoreEnvironment = await installTestEnvironment('http://localhost:3514', clientB)
   selectSettingsScope('user')
   selectSettingsView('form')

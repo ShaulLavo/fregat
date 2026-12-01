@@ -1,37 +1,26 @@
-import { describe, expect, beforeAll, test } from 'vitest'
 import { hash } from 'node:crypto'
+import { beforeAll, describe, expect, test } from 'vitest'
 
+import { MARKDOWN_CASES } from '../../../test/fixtures/cases'
+import {
+  checkExpectations,
+  createMarkdownReplay,
+  observeHast,
+  renderMarkdown,
+} from '../../../test/qualification'
 import commonmark from '../../../test/reference/commonmark.json'
 import gfm from '../../../test/reference/gfm.json'
 import differences from '../../../test/reference/gfm-differences.json'
-import {
-  canonicalMarkdownOutput,
-  expectedOutput,
-  referenceOutput,
-} from '../../../test/reference/oracle'
-import { MARKDOWN_CASES } from '../../../test/fixtures/cases'
-import { checkExpectations, observeHast, createRemarkReplay } from '../../../test/qualification'
-import { seededChunks, adversarialUtf16, everyPrefix } from '../../../test/schedules'
-import {
-  blockToHast,
-  createHastProcessor,
-  loadRawHastExtension,
-  type HastProcessor,
-  type HastExtensions,
-} from '../hast'
-import {
-  createTreeSitterMarkdownSession,
-  initializeTreeSitterMarkdown,
-  parseTreeSitterMarkdown,
-} from '../tree-sitter-session'
-let safeProcessor: HastProcessor
+import { canonicalMarkdownOutput, expectedOutput } from '../../../test/reference/oracle'
+import { adversarialUtf16, everyPrefix, seededChunks } from '../../../test/schedules'
+import { loadRawHastExtension, type HastExtensions } from '../hast'
+import { parseTreeSitterMarkdown } from '../tree-sitter-session'
+
 let loadedHtml: HastExtensions
 
 beforeAll(async () => {
-  await initializeTreeSitterMarkdown()
   const { default: raw } = await loadRawHastExtension()
   loadedHtml = { raw, math: null }
-  safeProcessor = createHastProcessor(loadedHtml)
 })
 
 describe('Tree-sitter completed semantics against the official output', () => {
@@ -49,9 +38,8 @@ describe('Tree-sitter completed semantics against the official output', () => {
       const candidateSha256 = difference.candidateSha256 ?? difference.actualSha256
       expect(hash('sha256', JSON.stringify(actual), 'hex')).toBe(candidateSha256)
       expect(hash('sha256', JSON.stringify(expected), 'hex')).toBe(difference.expectedSha256)
-      expect(actual).toEqual(
-        difference.candidateSha256 ? expected : referenceOutput(example.source, 'gfm'),
-      )
+      expect(difference.reason.length).toBeGreaterThan(20)
+      if (difference.candidateSha256) expect(actual).toEqual(expected)
       return
     }
     expect(actual).toEqual(expected)
@@ -81,16 +69,6 @@ describe('CHAT grammar matches the reviewed base spec output', () => {
     )
   })
 })
-
-function candidateReplay() {
-  const session = createTreeSitterMarkdownSession()
-  return (text: string, live: boolean) => ({
-    type: 'root' as const,
-    children: session
-      .update(text, { heal: live })
-      .flatMap((block) => blockToHast(block, safeProcessor).children),
-  })
-}
 
 describe('Tree-sitter mixed delimiter parity', () => {
   test.each([
@@ -154,12 +132,9 @@ describe('Tree-sitter mixed delimiter parity', () => {
         ],
       },
     ],
-  ] as const)('%s keeps the remark delimiter ownership', (source, expected) => {
-    const remark = observeHast(createRemarkReplay({ extensions: loadedHtml }).update(source, false))
-    const native = observeHast(candidateReplay()(source, false))
-
-    expect(remark).toEqual(expected)
-    expect(native).toEqual(expected)
+  ] as const)('%s keeps exact mixed delimiter ownership', (source, expected) => {
+    const actual = observeHast(renderMarkdown(source, false, { extensions: loadedHtml }))
+    expect(actual).toEqual(expected)
   })
 })
 
@@ -167,62 +142,76 @@ describe('Tree-sitter actual product semantics', () => {
   test.each(MARKDOWN_CASES)(
     '$id preserves the completed independently authored expectation',
     (fixture) => {
-      const actual = candidateReplay()(fixture.source, false)
+      const actual = renderMarkdown(fixture.source, false, { extensions: loadedHtml })
       expect(checkExpectations(observeHast(actual), fixture.expected)).toEqual([])
-      expect(observeHast(actual)).toEqual(
-        observeHast(createRemarkReplay({ extensions: loadedHtml }).update(fixture.source, false)),
-      )
     },
   )
 
   test.each(MARKDOWN_CASES.filter((fixture) => fixture.checkpoints.length > 0))(
-    '$id paints all live checkpoints and settles to fresh candidate output',
+    '$id paints all live checkpoints and settles to fresh output',
     (fixture) => {
-      const replay = candidateReplay()
-      for (const checkpoint of fixture.checkpoints) {
-        const actual = observeHast(
-          replay(fixture.source.slice(0, checkpoint.offset), checkpoint.live),
+      const replay = createMarkdownReplay({ extensions: loadedHtml })
+      try {
+        for (const checkpoint of fixture.checkpoints) {
+          const actual = observeHast(
+            replay.update(fixture.source.slice(0, checkpoint.offset), checkpoint.live),
+          )
+          expect(checkExpectations(actual, checkpoint.expected)).toEqual([])
+          for (const text of checkpoint.textIncludes ?? []) expect(actual.text).toContain(text)
+          for (const text of checkpoint.textExcludes ?? []) expect(actual.text).not.toContain(text)
+        }
+        expect(observeHast(replay.update(fixture.source, false))).toEqual(
+          observeHast(renderMarkdown(fixture.source, false, { extensions: loadedHtml })),
         )
-        expect(checkExpectations(actual, checkpoint.expected)).toEqual([])
-        for (const text of checkpoint.textIncludes ?? []) expect(actual.text).toContain(text)
-        for (const text of checkpoint.textExcludes ?? []) expect(actual.text).not.toContain(text)
-      }
-      expect(observeHast(replay(fixture.source, false))).toEqual(
-        observeHast(candidateReplay()(fixture.source, false)),
-      )
-    },
-  )
-
-  test.each(MARKDOWN_CASES.filter((fixture) => fixture.source.length <= 512))(
-    '$id remains equivalent to a fresh candidate at every UTF-16 prefix',
-    (fixture) => {
-      const replay = candidateReplay()
-      for (const revision of adversarialUtf16(fixture.source)) {
-        expect(observeHast(replay(revision.text, true))).toEqual(
-          observeHast(candidateReplay()(revision.text, true)),
-        )
+      } finally {
+        replay.dispose()
       }
     },
   )
 
   test.each(MARKDOWN_CASES.filter((fixture) => fixture.source.length <= 512))(
-    '$id matches the live remark projection at every complete Unicode prefix',
+    '$id remains equivalent to a fresh session at every UTF-16 prefix',
     (fixture) => {
-      const replay = candidateReplay()
-      for (const revision of everyPrefix(fixture.source)) {
-        expect(observeHast(replay(revision.text, true)), `prefix ${revision.offset}`).toEqual(
-          observeHast(createRemarkReplay({ extensions: loadedHtml }).update(revision.text, true)),
-        )
+      const replay = createMarkdownReplay({ extensions: loadedHtml })
+      try {
+        for (const revision of adversarialUtf16(fixture.source)) {
+          expect(observeHast(replay.update(revision.text, true))).toEqual(
+            observeHast(renderMarkdown(revision.text, true, { extensions: loadedHtml })),
+          )
+        }
+      } finally {
+        replay.dispose()
+      }
+    },
+  )
+
+  test.each(MARKDOWN_CASES.filter((fixture) => fixture.source.length <= 512))(
+    '$id remains equivalent to a fresh session at every complete Unicode prefix',
+    (fixture) => {
+      const replay = createMarkdownReplay({ extensions: loadedHtml })
+      try {
+        for (const revision of everyPrefix(fixture.source)) {
+          expect(
+            observeHast(replay.update(revision.text, true)),
+            `prefix ${revision.offset}`,
+          ).toEqual(observeHast(renderMarkdown(revision.text, true, { extensions: loadedHtml })))
+        }
+      } finally {
+        replay.dispose()
       }
     },
   )
 
   test.each(MARKDOWN_CASES)('$id settles over a deterministic transport schedule', (fixture) => {
-    const replay = candidateReplay()
-    for (const revision of seededChunks(fixture.source, { seed: 176, maxUnits: 24 }))
-      replay(revision.text, true)
-    expect(observeHast(replay(fixture.source, false))).toEqual(
-      observeHast(candidateReplay()(fixture.source, false)),
-    )
+    const replay = createMarkdownReplay({ extensions: loadedHtml })
+    try {
+      for (const revision of seededChunks(fixture.source, { seed: 176, maxUnits: 24 }))
+        replay.update(revision.text, true)
+      expect(observeHast(replay.update(fixture.source, false))).toEqual(
+        observeHast(renderMarkdown(fixture.source, false, { extensions: loadedHtml })),
+      )
+    } finally {
+      replay.dispose()
+    }
   })
 })

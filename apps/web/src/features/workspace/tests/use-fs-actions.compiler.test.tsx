@@ -1,11 +1,13 @@
-import { open } from 'node:fs/promises'
+import { open, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
 import { FileTreeModel } from '@shaulavo/workbench/tree/model'
-import { createEditorBufferSession } from '@singapore-editor/core/document'
+import {
+  createDocumentLogicalRevisionScope,
+  createEditorBufferSession,
+} from '@singapore-editor/core/document'
 import { matchMutation } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { fileOperationWriteId } from '@workspace/contracts'
 import { DEFAULT_ACKNOWLEDGEMENT_TIMEOUT_MS } from '@workspace/client-core/optimistic/run'
 import type { ReactNode } from 'react'
 
@@ -14,7 +16,6 @@ import { useEditorRuntime } from '@/features/editor/hooks/use-runtime'
 import { useFsActions } from '@/features/workspace/hooks/use-fs-actions'
 import {
   fileOperationDocuments,
-  fileOperationHistoryQuery,
   reverseLatestFileOperation,
   type FileOperationRuntime,
 } from '@/features/workspace/state/file-operations'
@@ -48,7 +49,8 @@ import { TestEditorStateProvider } from '../../../../test/factories/editor-state
 import { registerTestWorkspaceAddress } from '../../../../test/factories/workspace-address'
 import { expect, test } from '../../../../test/fixtures'
 import { AppProviders, createTestQueryClient } from '../../../../test/providers'
-import { createObservedInProcessClient } from '../../../../test/client'
+import { createObservedInProcessClient, directInProcessFetcher } from '../../../../test/client'
+import { installTestClient } from '../../../../test/factories/client-binding'
 import {
   prepareTextTarget,
   textChangePreview,
@@ -86,7 +88,7 @@ for (const { isFolder, dirty } of [
     if (dirty) act(() => createEditorBufferSession(view.buffer, view.view).applyText('unsaved\n'))
     const text = view.buffer.materializeFullText()
 
-    await runJournaled(harness, 1, () =>
+    await runFileOp(harness, () =>
       harness.result.current.commitRename(
         isFolder ? 'src' : 'src/a.ts',
         isFolder ? 'renamed' : 'src/b.ts',
@@ -95,7 +97,7 @@ for (const { isFolder, dirty } of [
 
     expect(workspaceStore.getState().selectedTabContent).toEqual(testTabContent(to))
     expect(workspaceStore.getState().openTabContents).toEqual(
-      [isFolder ? 'repo/renamed/c.ts' : sibling, unrelated, to].map((path) => testTabContent(path)),
+      [isFolder ? 'repo/renamed/c.ts' : sibling, unrelated, to].map((p) => testTabContent(p)),
     )
     expect(workspaceStore.getState().editorHistory).toContainEqual(testTabContent(to))
     expect(workspaceStore.getState().editorHistory).not.toContainEqual(testTabContent(from))
@@ -139,26 +141,35 @@ for (const { isFolder, dirty } of [
   })
 }
 
-test('journals create, rename, duplicate and delete as one undoable operation each', async ({
+test('records create, rename, and single-file duplicate in undo history and omits permanent delete and recursive copy', async ({
   client,
 }) => {
   void client
-  await ensureFolderPath(filesystemPath('repo'), getClient())
+  await ensureFolderPath(filesystemPath('repo/folder'), getClient())
+  await createFileContent(filesystemPath('repo/folder/inside.ts'), 'inside\n', getClient())
   await createFileContent(filesystemPath('repo/rename.ts'), 'rename\n', getClient())
   await createFileContent(filesystemPath('repo/copy.ts'), 'copy\n', getClient())
   await createFileContent(filesystemPath('repo/delete.ts'), 'delete\n', getClient())
   const harness = await renderFsActions('repo')
 
-  await runJournaled(harness, 1, () => {
+  await runFileOp(harness, () => {
     harness.result.current.actions.createEntry('', false)
     harness.result.current.commitCreate('', 'file', 'created.ts')
   })
-  await runJournaled(harness, 2, () => {
+  await runFileOp(harness, () => {
     harness.result.current.commitRename('rename.ts', 'renamed.ts')
   })
-  await runJournaled(harness, 3, () =>
-    harness.result.current.actions.duplicateEntry('copy.ts', false),
-  )
+  await runFileOp(harness, () => harness.result.current.actions.duplicateEntry('copy.ts', false))
+
+  await expect(readContent('repo/created.ts')).resolves.toBe('')
+  await expect(readContent('repo/renamed.ts')).resolves.toBe('rename\n')
+  await expect(readContent('repo/copy copy.ts')).resolves.toBe('copy\n')
+
+  // Recursive directory duplicate runs in one batch call and does not enter undo history.
+  await runFileOp(harness, () => harness.result.current.actions.duplicateEntry('folder', true))
+  await expect(readContent('repo/folder copy/inside.ts')).resolves.toBe('inside\n')
+
+  // Permanent delete removes immediately after one upfront confirmation without adding to undo.
   act(() => {
     harness.result.current.actions.requestDelete({
       isDirectory: false,
@@ -167,39 +178,40 @@ test('journals create, rename, duplicate and delete as one undoable operation ea
     })
   })
   await waitFor(() => expect(harness.result.current.deleteDialog.targets).toHaveLength(1))
-  await runJournaled(harness, 4, () => harness.result.current.deleteDialog.onConfirm())
+  act(() => harness.result.current.deleteDialog.onConfirm())
+  await waitFor(async () => expect(await treePaths('repo')).not.toContain('repo/delete.ts'))
+  const afterDelete = treeModel(
+    await fetchTree(harness.rootPath, signal(), getClient()),
+    harness.rootPath,
+  )
+  act(() => harness.queryClient.setQueryData(fileSystemKeys.tree(harness.rootPath), afterDelete))
+  await waitFor(() => expect(harness.result.current.deleteDialog.targets).toEqual([]))
 
-  const history = await harness.history()
-  expect(history.undo.map((entry) => entry.label)).toEqual([
-    'Delete delete.ts',
-    'Duplicate copy.ts',
-    'Rename rename.ts to renamed.ts',
-    'New file created.ts',
-  ])
-  await expect(readContent('repo/created.ts')).resolves.toBe('')
-  await expect(readContent('repo/renamed.ts')).resolves.toBe('rename\n')
-  await expect(readContent('repo/copy copy.ts')).resolves.toBe('copy\n')
-  await expect(treePaths('repo')).resolves.not.toContain('repo/delete.ts')
-
-  for (let index = 0; index < 4; index += 1) {
+  for (let index = 0; index < 3; index += 1) {
     await act(async () => {
       expect(await reverseLatestFileOperation(harness.fileOperations(), 'undo')).toBe(true)
     })
   }
-  await expect(treePaths('repo')).resolves.toEqual([
-    'repo/copy.ts',
-    'repo/delete.ts',
-    'repo/rename.ts',
-  ])
-  await expect(readContent('repo/delete.ts')).resolves.toBe('delete\n')
-  expect((await harness.history()).redo).toHaveLength(4)
+  await act(async () => {
+    expect(await reverseLatestFileOperation(harness.fileOperations(), 'undo')).toBe(false)
+  })
+  expect(harness.result.current.runtime.workspaceEditService.getSnapshot().canFileUndo).toBe(false)
+  expect(harness.result.current.runtime.workspaceEditService.getSnapshot().canFileRedo).toBe(true)
+
+  const paths = await treePaths('repo')
+  expect(paths).toContain('repo/copy.ts')
+  expect(paths).toContain('repo/rename.ts')
+  expect(paths).not.toContain('repo/created.ts')
+  expect(paths).not.toContain('repo/renamed.ts')
+  expect(paths).not.toContain('repo/copy copy.ts')
+  expect(paths).not.toContain('repo/delete.ts')
+  expect(paths).toContain('repo/folder copy')
+  await expect(readContent('repo/folder copy/inside.ts')).resolves.toBe('inside\n')
 
   harness.cleanUp()
 })
 
-test('a dragged selection moves as one operation and a deleted folder comes back whole', async ({
-  client,
-}) => {
+test('a dragged selection moves as one undoable batch operation', async ({ client }) => {
   void client
   await ensureFolderPath(filesystemPath('repo/target'), getClient())
   await ensureFolderPath(filesystemPath('repo/two'), getClient())
@@ -207,36 +219,14 @@ test('a dragged selection moves as one operation and a deleted folder comes back
   await createFileContent(filesystemPath('repo/two/nested.ts'), 'nested\n', getClient())
   const harness = await renderFsActions('repo')
 
-  await runJournaled(harness, 1, () =>
+  await runFileOp(harness, () =>
     harness.result.current.actions.moveEntries([
       { fromTreePath: 'one.ts', toTreePath: 'target/one.ts' },
       { fromTreePath: 'two', toTreePath: 'target/two' },
     ]),
   )
-  expect((await harness.history()).undo[0]).toMatchObject({
-    label: 'Move 2 items into target',
-    legs: [
-      { kind: 'rename', newPath: 'target/one.ts', oldPath: 'one.ts' },
-      { kind: 'rename', newPath: 'target/two', oldPath: 'two' },
-    ],
-  })
   await expect(readContent('repo/target/two/nested.ts')).resolves.toBe('nested\n')
 
-  act(() => {
-    harness.result.current.actions.requestDelete({
-      isDirectory: true,
-      name: 'target',
-      path: filesystemPath('repo/target'),
-    })
-  })
-  await runJournaled(harness, 2, () => harness.result.current.deleteDialog.onConfirm())
-  await expect(treePaths('repo')).resolves.not.toContain('repo/target')
-
-  await act(async () => {
-    expect(await reverseLatestFileOperation(harness.fileOperations(), 'undo')).toBe(true)
-  })
-  await expect(readContent('repo/target/one.ts')).resolves.toBe('one\n')
-  await expect(readContent('repo/target/two/nested.ts')).resolves.toBe('nested\n')
   await act(async () => {
     expect(await reverseLatestFileOperation(harness.fileOperations(), 'undo')).toBe(true)
   })
@@ -246,7 +236,7 @@ test('a dragged selection moves as one operation and a deleted folder comes back
   harness.cleanUp()
 })
 
-test('withdraws the projected rename when the journal refuses an occupied destination', async ({
+test('withdraws the projected rename when the batch edit refuses an occupied destination', async ({
   client,
 }) => {
   void client
@@ -267,12 +257,12 @@ test('withdraws the projected rename when the journal refuses an occupied destin
   expect(projectedTreeModel(harness.model, rootPath)).toBe(harness.model)
   await expect(readContent('repo/old.ts')).resolves.toBe('old\n')
   await expect(readContent('repo/new.ts')).resolves.toBe('someone else\n')
-  expect((await harness.history()).undo).toEqual([])
+  expect(harness.result.current.runtime.workspaceEditService.getSnapshot().canFileUndo).toBe(false)
 
   harness.cleanUp()
 })
 
-test('a delete too large to undo asks again before deleting permanently', async ({
+test('deletes permanently after one upfront confirmation without adding to undo history', async ({
   client,
   server,
 }) => {
@@ -291,14 +281,11 @@ test('a delete too large to undo asks again before deleting permanently', async 
       path: filesystemPath('repo/big'),
     })
   })
-  act(() => harness.result.current.deleteDialog.onConfirm())
-  await waitFor(() => expect(harness.result.current.deleteDialog.permanent).toBe(true))
-  await expect(readContent('repo/big/small.ts')).resolves.toBe('small\n')
-  expect(harness.result.current.deleteDialog.targets).toHaveLength(1)
+  await waitFor(() => expect(harness.result.current.deleteDialog.targets).toHaveLength(1))
 
   act(() => harness.result.current.deleteDialog.onConfirm())
   await waitFor(async () => expect(await treePaths('repo')).not.toContain('repo/big'))
-  expect((await harness.history()).undo).toEqual([])
+  expect(harness.result.current.runtime.workspaceEditService.getSnapshot().canFileUndo).toBe(false)
 
   harness.cleanUp()
 })
@@ -322,7 +309,7 @@ for (const stalled of ['stat', 'reply'] as const) {
     onTestFinished(harness.cleanUp)
     const { workspaceEditService } = harness.result.current.runtime
     await prepareRedo(workspaceEditService)
-    expect(workspaceEditService.canRedoWorkspaceEdit()).toBe(true)
+    expect(workspaceEditService.getSnapshot().canRedo).toBe(true)
     const held = Promise.withResolvers<Request>()
     const release = Promise.withResolvers<void>()
     onTestFinished(() => release.resolve())
@@ -364,8 +351,6 @@ for (const stalled of ['stat', 'reply'] as const) {
       ),
     )
     act(() => harness.result.current.deleteDialog.onConfirm())
-    await waitFor(() => expect(harness.result.current.deleteDialog.permanent).toBe(true))
-    act(() => harness.result.current.deleteDialog.onConfirm())
     await waitFor(async () => expect(await treePaths('repo')).toEqual(['repo/edit.ts']), {
       timeout: DEFAULT_ACKNOWLEDGEMENT_TIMEOUT_MS + 5_000,
     })
@@ -374,7 +359,7 @@ for (const stalled of ['stat', 'reply'] as const) {
     await waitFor(() => expect(harness.result.current.deleteDialog.targets).toEqual([]))
     expect(dropped).toBe(true)
     expect((await held.promise).signal.aborted).toBe(true)
-    expect(workspaceEditService.canRedoWorkspaceEdit()).toBe(false)
+    expect(workspaceEditService.getSnapshot().canRedo).toBe(false)
   })
 }
 
@@ -396,7 +381,7 @@ test('a tree-confirmed final permanent delete settles edit history before closin
   onTestFinished(harness.cleanUp)
   const { workspaceEditService } = harness.result.current.runtime
   await prepareRedo(workspaceEditService)
-  expect(workspaceEditService.canRedoWorkspaceEdit()).toBe(true)
+  expect(workspaceEditService.getSnapshot().canRedo).toBe(true)
 
   let dropped = false
   const lossyClient = createObservedInProcessClient(server, async (request) => {
@@ -420,15 +405,13 @@ test('a tree-confirmed final permanent delete settles edit history before closin
     }),
   )
   act(() => harness.result.current.deleteDialog.onConfirm())
-  await waitFor(() => expect(harness.result.current.deleteDialog.permanent).toBe(true))
-  act(() => harness.result.current.deleteDialog.onConfirm())
   await waitFor(() => expect(dropped).toBe(true))
-  expect(workspaceEditService.canSwitchRoot()).toBe(false)
+  expect(workspaceEditService.canMutateWorkspace()).toBe(false)
   const model = treeModel(await fetchTree(harness.rootPath, signal(), client), harness.rootPath)
   act(() => harness.queryClient.setQueryData(fileSystemKeys.tree(harness.rootPath), model))
 
   await waitFor(() => expect(harness.result.current.deleteDialog.targets).toEqual([]))
-  expect(workspaceEditService.canRedoWorkspaceEdit()).toBe(false)
+  expect(workspaceEditService.getSnapshot().canRedo).toBe(false)
 })
 
 test('a stalled confirmation releases the reservation and settles the confirmed prefix', async ({
@@ -450,7 +433,7 @@ test('a stalled confirmation releases the reservation and settles the confirmed 
   onTestFinished(harness.cleanUp)
   const { workspaceEditService } = harness.result.current.runtime
   await prepareRedo(workspaceEditService)
-  expect(workspaceEditService.canRedoWorkspaceEdit()).toBe(true)
+  expect(workspaceEditService.getSnapshot().canRedo).toBe(true)
 
   const statRequest = Promise.withResolvers<Request>()
   const parentRequest = Promise.withResolvers<Request>()
@@ -489,14 +472,12 @@ test('a stalled confirmation releases the reservation and settles the confirmed 
     ),
   )
   act(() => harness.result.current.deleteDialog.onConfirm())
-  await waitFor(() => expect(harness.result.current.deleteDialog.permanent).toBe(true))
-  act(() => harness.result.current.deleteDialog.onConfirm())
   const [stat, parent] = await Promise.all([statRequest.promise, parentRequest.promise])
-  expect(workspaceEditService.canSwitchRoot()).toBe(false)
+  expect(workspaceEditService.canMutateWorkspace()).toBe(false)
 
   await waitFor(
     () =>
-      expect(harness.result.current.deleteDialog.targets.map((target) => target.name)).toEqual([
+      expect(harness.result.current.deleteDialog.targets.map((item) => item.name)).toEqual([
         'large.bin',
         'edit.ts',
       ]),
@@ -506,8 +487,8 @@ test('a stalled confirmation releases the reservation and settles the confirmed 
   )
   expect(stat.signal.aborted).toBe(true)
   expect(parent.signal.aborted).toBe(true)
-  expect(workspaceEditService.canSwitchRoot()).toBe(true)
-  expect(workspaceEditService.canRedoWorkspaceEdit()).toBe(false)
+  expect(workspaceEditService.canMutateWorkspace()).toBe(true)
+  expect(workspaceEditService.getSnapshot().canRedo).toBe(false)
   expect(await treePaths('repo')).toEqual(['repo/edit.ts'])
 })
 
@@ -545,64 +526,59 @@ async function waitForAbortOrRelease(request: Request, release: Promise<void>) {
   }
 }
 
-test('an undo survives a history refresh cancelling its read', async ({ client }) => {
+test('a window claims the events of its own batch writes and no others', async ({
+  client,
+  server,
+  onTestFinished,
+}) => {
   void client
   await ensureFolderPath(filesystemPath('repo'), getClient())
   await createFileContent(filesystemPath('repo/old.ts'), 'old\n', getClient())
-  const harness = await renderFsActions('repo')
-  await runJournaled(harness, 1, () => harness.result.current.commitRename('old.ts', 'new.ts'))
-  const historyKey = fileSystemKeys.fileOperationHistory('repo')
-  // As after a reload: nothing cached, so a cancelled read has no older answer to fall back on.
-  harness.queryClient.removeQueries({ queryKey: historyKey })
-  let cancelled = false
-  // What another window's event does: a fresher read replaces the one the undo is waiting on.
-  const unsubscribe = harness.queryClient.getQueryCache().subscribe((event) => {
-    if (cancelled || event.type !== 'updated' || event.action.type !== 'fetch') return
-    if (event.query.queryHash !== JSON.stringify(historyKey)) return
-    cancelled = true
-    // After the dispatch: the read it announces starts only once this listener returns.
-    queueMicrotask(() => void harness.queryClient.cancelQueries({ queryKey: historyKey }))
+  const seenWriteIds: string[] = []
+  const observedClient = createObservedInProcessClient(server, async (request) => {
+    if (new URL(request.url).pathname !== '/fs/batch-edit') return
+    const body = (await request.clone().json()) as { writeId?: string }
+    if (body.writeId) seenWriteIds.push(body.writeId)
   })
+  const restoreClient = installTestClient(observedClient)
+  onTestFinished(restoreClient)
+  const harness = await renderFsActions('repo')
+  onTestFinished(harness.cleanUp)
 
+  await runFileOp(harness, () => harness.result.current.commitRename('old.ts', 'new.ts'))
   await act(async () => {
     expect(await reverseLatestFileOperation(harness.fileOperations(), 'undo')).toBe(true)
   })
-  unsubscribe()
-  expect(cancelled).toBe(true)
-  await expect(readContent('repo/old.ts')).resolves.toBe('old\n')
-
-  harness.cleanUp()
-})
-
-test('a window claims the events of its own transitions and no others', async ({ client }) => {
-  void client
-  await ensureFolderPath(filesystemPath('repo'), getClient())
-  await createFileContent(filesystemPath('repo/old.ts'), 'old\n', getClient())
-  const harness = await renderFsActions('repo')
-  await runJournaled(harness, 1, () => harness.result.current.commitRename('old.ts', 'new.ts'))
-  const [moved] = (await harness.history()).undo
-  await act(async () => {
-    expect(await reverseLatestFileOperation(harness.fileOperations(), 'undo')).toBe(true)
-  })
-  const [undone] = (await harness.history()).redo
   const service = harness.result.current.runtime.workspaceEditService
 
-  // A late event from this window's own move must not move the document back after the undo.
-  expect(service.isOwnEvent(fileOperationWriteId(moved!.operationId, moved!.generation))).toBe(true)
-  expect(service.isOwnEvent(fileOperationWriteId(undone!.operationId, undone!.generation))).toBe(
-    true,
-  )
-  // Another window's redo of the same operation is not this window's to ignore.
+  expect(seenWriteIds).toHaveLength(2)
   expect(
-    service.isOwnEvent(fileOperationWriteId(undone!.operationId, undone!.generation + 2)),
+    service.isOwnEvent({
+      oldPath: 'repo/old.ts',
+      path: 'repo/new.ts',
+      type: 'renamed',
+      writeId: seenWriteIds[0]!,
+    }),
+  ).toBe(true)
+  expect(
+    service.isOwnEvent({
+      oldPath: 'repo/new.ts',
+      path: 'repo/old.ts',
+      type: 'renamed',
+      writeId: seenWriteIds[1]!,
+    }),
+  ).toBe(true)
+  expect(
+    service.isOwnEvent({
+      oldPath: 'repo/old.ts',
+      path: 'repo/new.ts',
+      type: 'renamed',
+      writeId: 'other-window:1',
+    }),
   ).toBe(false)
-
-  harness.cleanUp()
 })
 
-test('deleting an open file orphans its document here and undo brings it back', async ({
-  client,
-}) => {
+test('deleting an open file permanently orphans its document', async ({ client }) => {
   void client
   await ensureFolderPath(filesystemPath('repo/dir'), getClient())
   await createFileContent(filesystemPath('repo/dir/open.ts'), 'open\n', getClient())
@@ -627,14 +603,9 @@ test('deleting an open file orphans its document here and undo brings it back', 
       path: filesystemPath('repo/dir'),
     })
   })
-  await runJournaled(harness, 1, () => harness.result.current.deleteDialog.onConfirm())
+  act(() => harness.result.current.deleteDialog.onConfirm())
   await waitFor(() => expect(orphaned()).toBe(true))
-
-  await act(async () => {
-    expect(await reverseLatestFileOperation(harness.fileOperations(), 'undo')).toBe(true)
-  })
-  expect(orphaned()).toBe(false)
-  await expect(readContent('repo/dir/open.ts')).resolves.toBe('open\n')
+  await expect(treePaths('repo')).resolves.not.toContain('repo/dir')
 
   harness.cleanUp()
 })
@@ -649,6 +620,162 @@ test('saved rows cannot start mutations until the tree is confirmed', async ({ c
   act(() => harness.queryClient.setQueryData(fileSystemKeys.tree('repo'), harness.model))
   await waitFor(() => expect(harness.result.current.actions.mutationsEnabled).toBe(true))
   harness.cleanUp()
+})
+
+test('duplicates text and binary files with full undo and redo replay', async ({
+  client,
+  server,
+  onTestFinished,
+}) => {
+  void client
+  await ensureFolderPath(filesystemPath('repo'), getClient())
+  await createFileContent(filesystemPath('repo/note.ts'), 'export const n = 1\n', getClient())
+  const binaryBytes = Buffer.from([0x00, 0xff, 0x80, 0xfe, 0x42])
+  await writeFile(path.join(server.root, 'repo/icon.bin'), binaryBytes)
+
+  const harness = await renderFsActions('repo')
+  onTestFinished(harness.cleanUp)
+
+  // Text duplicate -> Undo -> Redo -> Undo
+  await runFileOp(harness, () => harness.result.current.actions.duplicateEntry('note.ts', false))
+  await expect(readContent('repo/note copy.ts')).resolves.toBe('export const n = 1\n')
+  await act(async () => {
+    expect(await reverseLatestFileOperation(harness.fileOperations(), 'undo')).toBe(true)
+  })
+  await expect(treePaths('repo')).resolves.not.toContain('repo/note copy.ts')
+  await act(async () => {
+    expect(await reverseLatestFileOperation(harness.fileOperations(), 'redo')).toBe(true)
+  })
+  await expect(readContent('repo/note copy.ts')).resolves.toBe('export const n = 1\n')
+
+  // Binary duplicate -> Undo -> Redo (must not fail with LOSSY_WRITE_BLOCKED)
+  await runFileOp(harness, () => harness.result.current.actions.duplicateEntry('icon.bin', false))
+  expect(Buffer.from(await readFile(path.join(server.root, 'repo/icon copy.bin')))).toEqual(
+    binaryBytes,
+  )
+  await act(async () => {
+    expect(await reverseLatestFileOperation(harness.fileOperations(), 'undo')).toBe(true)
+  })
+  await expect(treePaths('repo')).resolves.not.toContain('repo/icon copy.bin')
+  await act(async () => {
+    expect(await reverseLatestFileOperation(harness.fileOperations(), 'redo')).toBe(true)
+  })
+  expect(Buffer.from(await readFile(path.join(server.root, 'repo/icon copy.bin')))).toEqual(
+    binaryBytes,
+  )
+})
+
+test('initiating window LSP rename moves the open tab and selection via editor runtime', async ({
+  client,
+  onTestFinished,
+}) => {
+  void client
+  await ensureFolderPath(filesystemPath('repo'), getClient())
+  await createFileContent(filesystemPath('repo/old.ts'), 'export const x = 1\n', getClient())
+  const file = await fetchFile(filesystemPath('repo/old.ts'), signal(), getClient())
+
+  const harness = await renderFsActions('repo')
+  onTestFinished(harness.cleanUp)
+  const { documentStore, workspaceEditService, workspaceStore } = harness.result.current.runtime
+  setFileSnapshotQueryData(harness.queryClient, file)
+  await act(async () => {
+    await harness.result.current.commands.openFileSurface(file.path)
+  })
+  const tabId = selectedGroupTab(workspaceStore.getState().workbenchPanels.editorGroups)!.id
+  documentStore.getState().ensureEditorView(tabId, file)
+
+  const pending = workspaceEditService.onApplyWorkspaceEdit({
+    guard: { documents: [], isCurrent: () => true },
+    label: 'Rename old.ts',
+    logicalRevisionScope: createDocumentLogicalRevisionScope(),
+    originUri: 'file:///repo/old.ts',
+    originVersion: 0,
+    plan: {
+      annotations: new Map(),
+      operations: [
+        {
+          ignoreIfExists: false,
+          kind: 'rename',
+          newUri: 'file:///repo/new.ts',
+          oldUri: 'file:///repo/old.ts',
+          overwrite: false,
+        },
+      ],
+    },
+    serverId: 'test-lsp',
+    signal: signal(),
+    source: 'rename',
+  })
+  await waitFor(() =>
+    expect(workspaceEditService.getSnapshot().phase).toBe('awaiting-confirmation'),
+  )
+  await act(async () => {
+    workspaceEditService.confirmPreview(workspaceEditService.getSnapshot().preview!.operationId)
+    await expect(pending).resolves.toEqual({ status: 'applied' })
+  })
+
+  const renamedTab = selectedGroupTab(workspaceStore.getState().workbenchPanels.editorGroups)
+  expect(renamedTab?.content).toEqual(testTabContent('repo/new.ts'))
+  expect(
+    documentStore.getState().getLiveEditorDocument(testDocumentKey(filesystemPath('repo/new.ts'))),
+  ).toBeDefined()
+
+  await act(async () => {
+    await expect(workspaceEditService.undo()).resolves.toBe(true)
+  })
+  const restoredTab = selectedGroupTab(workspaceStore.getState().workbenchPanels.editorGroups)
+  expect(restoredTab?.content).toEqual(testTabContent('repo/old.ts'))
+})
+
+test('lost reply on a dirty file rename leaves the watch event unclaimed for recovery', async ({
+  client,
+  server,
+  onTestFinished,
+}) => {
+  void client
+  await ensureFolderPath(filesystemPath('repo'), getClient())
+  await createFileContent(filesystemPath('repo/dirty.ts'), 'export const d = 1\n', getClient())
+  const file = await fetchFile(filesystemPath('repo/dirty.ts'), signal(), getClient())
+
+  let capturedWriteId = ''
+  const directFetch = directInProcessFetcher(server)
+  const dropAfterCommit = createObservedInProcessClient(server, async (request) => {
+    if (new URL(request.url).pathname !== '/fs/batch-edit') return
+    const body = (await request.clone().json()) as { writeId?: string }
+    capturedWriteId = body.writeId ?? ''
+    // Commit on the real server, then drop the HTTP reply before the client sees it.
+    const committed = await directFetch(request.clone())
+    expect(committed.ok).toBe(true)
+    throw new TypeError('Failed to fetch')
+  })
+  onTestFinished(installTestClient(dropAfterCommit))
+
+  const harness = await renderFsActions('repo')
+  onTestFinished(harness.cleanUp)
+  const { documentStore, workspaceEditService, workspaceStore } = harness.result.current.runtime
+  setFileSnapshotQueryData(harness.queryClient, file)
+  await act(async () => {
+    await harness.result.current.commands.openFileSurface(file.path)
+  })
+  const tabId = selectedGroupTab(workspaceStore.getState().workbenchPanels.editorGroups)!.id
+  const live = documentStore.getState().ensureEditorView(tabId, file)
+  createEditorBufferSession(live.buffer).applyText('// unsaved\n')
+
+  await runFileOp(harness, () => harness.result.current.commitRename('dirty.ts', 'moved.ts'))
+
+  expect(capturedWriteId).not.toBe('')
+  expect(await readFile(path.join(server.root, 'repo/moved.ts'), 'utf8')).toBe(
+    'export const d = 1\n',
+  )
+  // Because the reply was lost, this window never claimed the rename — watcher recovery can act.
+  expect(
+    workspaceEditService.isOwnEvent({
+      oldPath: 'repo/dirty.ts',
+      path: 'repo/moved.ts',
+      type: 'renamed',
+      writeId: capturedWriteId,
+    }),
+  ).toBe(false)
 })
 
 test('confirmation arrival enables saved rows without fetching or a parent rerender', async ({
@@ -723,8 +850,6 @@ async function renderFsActions(rootPath: string, confirmed = true) {
   return {
     ...hook,
     fileOperations,
-    history: () =>
-      queryClient.query(fileOperationHistoryQuery(queryClient, filesystemPath(rootPath))),
     model,
     queryClient,
     rootPath: filesystemPath(rootPath),
@@ -736,15 +861,7 @@ async function renderFsActions(rootPath: string, confirmed = true) {
   }
 }
 
-/**
- * Runs a tree action and waits for its journaled operation to settle. Polling the history on a
- * deadline fails on a slow disk: the journal fsyncs every step.
- */
-async function runJournaled(
-  harness: Awaited<ReturnType<typeof renderFsActions>>,
-  count: number,
-  action: () => void,
-) {
+async function runFileOp(harness: Awaited<ReturnType<typeof renderFsActions>>, action: () => void) {
   const mutations = harness.queryClient.getMutationCache()
   const operation = { mutationKey: workspaceMutationKeys.fileOperation(harness.rootPath) }
   const settled = Promise.withResolvers<void>()
@@ -757,25 +874,23 @@ async function runJournaled(
   try {
     await act(async () => {
       action()
-      // A tree action that mutations do not allow returns silently; fail here, not on a hang.
       expect(started, 'the action started no tree intent').toBe(true)
       await settled.promise
     })
   } finally {
     unsubscribe()
   }
-  expect((await harness.history()).undo).toHaveLength(count)
 }
 
 const treeIntent = { mutationKey: ['workspace', 'tree'] }
 
-async function readContent(path: string) {
-  const result = await fetchFile(filesystemPath(path), signal(), getClient())
+async function readContent(filePath: string) {
+  const result = await fetchFile(filesystemPath(filePath), signal(), getClient())
   return result.content
 }
 
-async function treePaths(path: string) {
-  const result = await fetchTree(filesystemPath(path), signal(), getClient())
+async function treePaths(dirPath: string) {
+  const result = await fetchTree(filesystemPath(dirPath), signal(), getClient())
   return flattenedPaths(result.entries)
 }
 

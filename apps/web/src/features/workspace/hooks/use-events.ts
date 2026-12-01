@@ -60,6 +60,7 @@ import type { WideEventScope } from '@workspace/observability/scope'
 import {
   mayTrustCachedSnapshot,
   planFetchedOpenFileRefresh,
+  planWorkspaceFilesystemEvents,
   planWorkspaceReady,
   type WorkspaceEventPlan,
   type WorkspaceFetchedOpenFileOperation,
@@ -89,8 +90,11 @@ import {
 } from '@tanstack/react-query'
 import { use, useEffect, useEffectEvent } from 'react'
 import type { TreeEntry, WatchServerMessage } from '@workspace/contracts'
-import { useWorkspaceEditEventClassifier } from '@/lib/workspace-edits/providers/host-context'
-import { planWorkspaceEditAwareEventBatch } from '@/features/workspace/utils/workspace-edit-events'
+import {
+  useWorkspaceEditEventClassifier,
+  useWorkspaceEditInFlightSettler,
+  type WorkspaceWriteEventCandidate,
+} from '@/lib/workspace-edits/providers/host-context'
 
 export type FilesystemEvent = Extract<
   WatchServerMessage,
@@ -116,6 +120,7 @@ export function useWorkspaceEvents(rootFolder: PickedFsEntry | null) {
   const workspaceStore = useEditorWorkspaceStoreApi()
   const { discardLiveEditorDocument, renameLiveEditorDocument, selectContent } = useEditorCommands()
   const isOwnWorkspaceEditEvent = useWorkspaceEditEventClassifier()
+  const settleInFlightWrite = useWorkspaceEditInFlightSettler()
   const rootPath = rootFolder?.path ?? null
   const applyEvents = useEffectEvent(
     (
@@ -125,30 +130,33 @@ export function useWorkspaceEvents(rootFolder: PickedFsEntry | null) {
       eventsScope: WideEventScope,
       scheduleGitInvalidation: () => void,
     ) => {
-      const documentState = documentStore.getState()
-      const workspaceState = workspaceStore.getState()
-
-      void applyWorkspaceEvents({
-        conflictStore,
-        acquireSnapshotComparison: documentState.acquireSnapshotComparison,
-        discardLiveEditorDocument,
-        dirtyDocumentKeys: documentState.dirtyDocumentKeys,
-        ensureUnsyncedEditorDocument: documentState.ensureUnsyncedEditorDocument,
-        events,
-        forceReplaceLiveEditorDocument: documentState.forceReplaceLiveEditorDocument,
-        getLiveEditorDocument: documentState.getLiveEditorDocument,
-        setFileOrphaned: documentState.setFileOrphaned,
-        isOwnWorkspaceEditEvent,
-        openFilePaths: filePathsForTabs(workspaceState.openTabContents),
-        queryClient,
-        presentConflict,
-        renameLiveEditorDocument,
-        rootPath: currentRootPath,
-        scheduleGitInvalidation,
-        selectContent,
-        signal,
-        scope: eventsScope,
-      }).catch((error: unknown) => {
+      void (async () => {
+        await settleBatchInFlightWrites(events, settleInFlightWrite)
+        if (signal.aborted) return
+        const documentState = documentStore.getState()
+        const workspaceState = workspaceStore.getState()
+        await applyWorkspaceEvents({
+          conflictStore,
+          acquireSnapshotComparison: documentState.acquireSnapshotComparison,
+          discardLiveEditorDocument,
+          dirtyDocumentKeys: documentState.dirtyDocumentKeys,
+          ensureUnsyncedEditorDocument: documentState.ensureUnsyncedEditorDocument,
+          events,
+          forceReplaceLiveEditorDocument: documentState.forceReplaceLiveEditorDocument,
+          getLiveEditorDocument: documentState.getLiveEditorDocument,
+          setFileOrphaned: documentState.setFileOrphaned,
+          isOwnWorkspaceEditEvent,
+          openFilePaths: filePathsForTabs(workspaceState.openTabContents),
+          queryClient,
+          presentConflict,
+          renameLiveEditorDocument,
+          rootPath: currentRootPath,
+          scheduleGitInvalidation,
+          selectContent,
+          signal,
+          scope: eventsScope,
+        })
+      })().catch((error: unknown) => {
         if (signal.aborted) return
 
         eventsScope.warn('Failed to apply workspace filesystem events.', { error })
@@ -353,11 +361,15 @@ export async function applyWorkspaceEvents({
   isOwnWorkspaceEditEvent,
   openFilePaths,
   scope,
+  settleInFlightWrite,
   ...context
 }: WorkspaceEventContext & {
   events: FilesystemEvent[]
-  isOwnWorkspaceEditEvent: (writeId: string) => boolean
+  isOwnWorkspaceEditEvent: (event: WorkspaceWriteEventCandidate) => boolean
+  settleInFlightWrite?: (writeId: string) => Promise<void>
 }) {
+  await settleBatchInFlightWrites(events, settleInFlightWrite)
+  if (context.signal.aborted) return
   const conflictSources = captureWorkspaceConflictSources(context, openFilePaths)
   for (const path of openFilePaths) {
     if (!isPdfFile(path)) continue
@@ -374,15 +386,31 @@ export async function applyWorkspaceEvents({
       exact: true,
     })
   }
-  const plan = planWorkspaceEditAwareEventBatch(
+  const plan = planWorkspaceFilesystemEvents({
     events,
-    openFileSnapshots(openFilePaths, context.dirtyDocumentKeys, context.getLiveEditorDocument),
-    context.rootPath,
-    isOwnWorkspaceEditEvent,
-  )
+    isOwnEvent: isOwnWorkspaceEditEvent,
+    openFiles: openFileSnapshots(
+      openFilePaths,
+      context.dirtyDocumentKeys,
+      context.getLiveEditorDocument,
+    ),
+    rootPath: context.rootPath,
+  })
   logWorkspaceEventBatch(scope, events)
   logWorkspaceEventPlan(scope, 'workspace.events.plan', plan)
   await applyWorkspaceEventPlan({ ...context, conflictSources, plan })
+}
+
+function settleBatchInFlightWrites(
+  events: readonly FilesystemEvent[],
+  settleInFlightWrite: ((writeId: string) => Promise<void>) | undefined,
+): Promise<void> {
+  if (!settleInFlightWrite) return Promise.resolve()
+  const writeIds = new Set(events.flatMap((event) => (event.writeId ? [event.writeId] : [])))
+  if (writeIds.size === 0) return Promise.resolve()
+  return Promise.all(Array.from(writeIds, (writeId) => settleInFlightWrite(writeId))).then(
+    () => undefined,
+  )
 }
 
 function invalidateGitState(queryClient: ReturnType<typeof useQueryClient>) {
@@ -543,9 +571,6 @@ async function applyWorkspaceEventPlan({
   }
 
   if (plan.shouldInvalidateGitState) scheduleGitInvalidation()
-  if (plan.shouldInvalidateFileHistory) {
-    void queryClient.invalidateQueries({ queryKey: fileSystemKeys.fileOperationHistory(rootPath) })
-  }
 
   await applyTreeOperations(queryClient, rootPath, plan.treeOperations, signal)
   await applyOpenFileOperations({
@@ -720,7 +745,15 @@ async function applyOpenFileOperation({
   signal: AbortSignal
 }) {
   if (operation.type === 'rename-open-file') {
-    applyRenameOpenFileOperation(operation.from, operation.to, conflictContext)
+    await applyRenameOpenFileOperation({
+      conflictContext,
+      dirtyDocumentKeys,
+      forceReplaceLiveEditorDocument,
+      from: operation.from,
+      queryClient,
+      signal,
+      to: operation.to,
+    })
     return
   }
   if (operation.type === 'renamed-conflict') {
@@ -823,10 +856,49 @@ function applyFetchedOpenFileOperation(
   forceReplaceLiveEditorDocument(file)
 }
 
-function applyRenameOpenFileOperation(from: string, to: string, context: WorkspaceConflictContext) {
+async function applyRenameOpenFileOperation({
+  conflictContext,
+  dirtyDocumentKeys,
+  forceReplaceLiveEditorDocument,
+  from,
+  queryClient,
+  signal,
+  to,
+}: {
+  conflictContext: WorkspaceConflictContext
+  dirtyDocumentKeys: ReadonlySet<DocumentKey>
+  forceReplaceLiveEditorDocument: (file: FileResult) => { wasDirty: boolean }
+  from: string
+  queryClient: ReturnType<typeof useQueryClient>
+  signal: AbortSignal
+  to: string
+}) {
+  const sourceLive = conflictContext.getLiveEditorDocument(fileDocumentKey(filesystemPath(from)))
+  const destinationLive = conflictContext.getLiveEditorDocument(fileDocumentKey(filesystemPath(to)))
+  if (destinationLive && destinationLive.buffer !== sourceLive?.buffer) {
+    // Destination became occupied after planning; refresh both paths instead of clobbering it.
+    await applyRefreshOpenFileOperation({
+      conflictContext,
+      dirtyDocumentKeys,
+      forceReplaceLiveEditorDocument,
+      queryClient,
+      refresh: { path: from, reason: 'deleted', type: 'refresh-open-file' },
+      signal,
+    })
+    await applyRefreshOpenFileOperation({
+      conflictContext,
+      dirtyDocumentKeys,
+      forceReplaceLiveEditorDocument,
+      queryClient,
+      refresh: { path: to, reason: 'changed', type: 'refresh-open-file' },
+      signal,
+    })
+    return
+  }
+
   // A buffer that turned dirty after planning moves with its unsaved text; nothing is lost.
-  context.renameLiveEditorDocument(filesystemPath(from), filesystemPath(to))
-  moveFileSnapshotQueryData(context.queryClient, filesystemPath(from), filesystemPath(to))
+  conflictContext.renameLiveEditorDocument(filesystemPath(from), filesystemPath(to))
+  moveFileSnapshotQueryData(conflictContext.queryClient, filesystemPath(from), filesystemPath(to))
 }
 
 async function applyRenamedConflictOperation(

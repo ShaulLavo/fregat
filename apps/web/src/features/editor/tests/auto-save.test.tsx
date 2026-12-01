@@ -7,7 +7,7 @@ import {
 import type { UnsyncedDocumentRef } from '@/lib/documents/utils/types'
 import { testDocumentKey } from '../../../../test/factories/document-targets'
 import { renderHook, waitFor } from '@testing-library/react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { createElement, type ReactNode } from 'react'
 import { vi } from 'vitest'
 import { createEditorBufferSession } from '@singapore-editor/core/document'
@@ -17,22 +17,22 @@ import { join } from 'node:path'
 import { DEFAULT_SETTING_VALUES, type SettingId, type SettingsValues } from '@workspace/contracts'
 
 import { expect, test } from '../../../../test/fixtures'
+import { settingsSnapshot } from '../../../../test/factories/settings'
+import { createTestQueryClient } from '../../../../test/providers'
 import { EditorDocumentStateContext } from '@/features/editor/state/document/document-state'
 import { EditorRuntimeContext } from '@/features/editor/state/runtime-context'
 import { createTestEditorRuntime } from '../../../../test/factories/editor-runtime'
 import { useAutoSave } from '@/features/editor/hooks/use-auto-save'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 import type { FileResult } from '@/lib/files/file-system-types'
 import { fetchFile } from '@/lib/files/file-server'
 
 function harness(overrides: Partial<SettingsValues>) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  queryClient.setQueryData(settingsKeys.document(), {
-    diagnostics: [],
-    layers: [],
-    revision: '',
-    values: { ...DEFAULT_SETTING_VALUES, ...overrides },
-  })
+  const queryClient = createTestQueryClient()
+  queryClient.setQueryData(
+    settingsDocumentKey(queryClient),
+    settingsSnapshot({ values: overrides }),
+  )
   const runtime = createTestEditorRuntime(queryClient)
   const { documentStore } = runtime
 
@@ -153,20 +153,16 @@ test('the setting exists with an off default, so nothing changes until asked', (
 })
 
 test.for(['afterDelay', 'onWindowChange'] as const)(
-  '%s writes dirty files while leaving settings, references, conflicts and recovery buffers dirty',
+  '%s writes dirty files while leaving settings, references, and conflict buffers dirty',
   async (mode, { client, server }) => {
     const path = filesystemPath('autosave.ts')
-    const recoveryPath = filesystemPath('recovery.ts')
     await writeFile(join(server.root, path), 'saved')
-    await writeFile(join(server.root, recoveryPath), 'recovering')
     const { documentStore, queryClient, runtime, wrapper } = harness({
       'files.autoSave': mode,
       'files.autoSaveDelay': 50,
     })
     const file = await fetchFile(path, new AbortController().signal, client)
-    const recoveryFile = await fetchFile(recoveryPath, new AbortController().signal, client)
     const document = documentStore.getState().ensureLiveEditorDocument(file)
-    const recovery = documentStore.getState().ensureLiveEditorDocument(recoveryFile)
     const unsyncedTargets: readonly UnsyncedDocumentRef[] = [
       { kind: 'git-ref', source: { path, ref: 'HEAD' } },
       { kind: 'conflict', conflictId: conflictId('autosave-conflict'), path },
@@ -188,8 +184,6 @@ test.for(['afterDelay', 'onWindowChange'] as const)(
       documentKey(settingsJsonDocument('user')),
       documentKey(settingsJsonDocument('workspace')),
     ].concat(unsyncedTargets.map(documentKey))
-    createEditorBufferSession(recovery.buffer).applyText(' dirty')
-    documentStore.getState().markWorkspaceDocumentRecoveryConflict([recoveryPath], 'partial')
     const hook = renderHook(() => useAutoSave(), { wrapper })
 
     try {
@@ -198,10 +192,7 @@ test.for(['afterDelay', 'onWindowChange'] as const)(
 
       await waitFor(() => expect(document.buffer.isDirty()).toBe(false))
       expect(await readFile(join(server.root, path), 'utf8')).toBe('saved edited')
-      expect(await readFile(join(server.root, recoveryPath), 'utf8')).toBe('recovering')
-      expect(documentStore.getState().dirtyDocumentKeys).toEqual(
-        new Set(excludedIds.concat([testDocumentKey(recoveryPath)])),
-      )
+      expect(documentStore.getState().dirtyDocumentKeys).toEqual(new Set(excludedIds))
     } finally {
       hook.unmount()
       runtime.dispose()

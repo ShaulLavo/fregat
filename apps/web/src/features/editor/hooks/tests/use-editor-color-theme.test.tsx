@@ -40,9 +40,8 @@ test('a late older theme load cannot overwrite the newer applied theme id', asyn
     await import('@/lib/appearance/editor-theme/hooks/use-editor-color-theme')
   const { renderWithProviders } = await import('../../../../../test/render')
   const { createTestQueryClient } = await import('../../../../../test/providers')
-  const { settingsKeys } = await import('@workspace/client-core/settings/query-keys')
-  const { fetchSettings } = await import('@/lib/settings-owner/state/fetch-settings')
-  const { saveSettings } = await import('@/features/settings/utils/api')
+  const { settingsDocumentKey } = await import('@/lib/settings-owner/state/owner-registry')
+  const { fetchSettings, saveSettings } = await import('@/lib/settings-owner/state/transport')
   await saveSettings(
     {
       mutationId: 'theme-load-seed',
@@ -52,7 +51,10 @@ test('a late older theme load cannot overwrite the newer applied theme id', asyn
     getClient(),
   )
   const queryClient = createTestQueryClient()
-  queryClient.setQueryData(settingsKeys.document(), await fetchSettings(undefined, getClient()))
+  queryClient.setQueryData(
+    settingsDocumentKey(queryClient),
+    await fetchSettings(undefined, getClient()),
+  )
   store.resetEditorColorThemeStore()
   let selectTheme: ReturnType<typeof useEditorColorTheme>['selectTheme'] | undefined
 

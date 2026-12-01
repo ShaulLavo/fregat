@@ -5,18 +5,30 @@ import {
   descriptorFor,
   type SettingsValues,
 } from '@workspace/contracts'
-import { mkdir, rm } from 'node:fs/promises'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
+import path from 'node:path'
 import * as v from 'valibot'
 import { afterEach } from 'vitest'
 import { initLogger } from 'evlog'
 import { createWideEventScope } from '@workspace/observability/scope'
 import { SettingsStore } from '../../../../../server/src/settings/store'
-import { SecretStore } from '../../../../../server/src/settings/secrets'
 import { testSettingsOptions } from 'server/testing'
 import { expect, test } from '../../../../test/fixtures'
 import { BOOT_MIRROR_KEY } from '@/lib/application/boot-keys'
 import { writeBootMirror } from '@/lib/application/settings-boot-mirror'
 import { resolveCollaborationOptions } from '@/features/editor/state/collaboration-options'
+
+async function writeCollaborationSecrets(
+  filePath: string,
+  entries: Readonly<Record<string, string | null>>,
+) {
+  await mkdir(path.dirname(filePath), { recursive: true })
+  const stored: Record<string, string> = {}
+  for (const [key, value] of Object.entries(entries)) {
+    if (value !== null && value !== '') stored[key] = value
+  }
+  await writeFile(filePath, `${JSON.stringify(stored, null, 2)}\n`, { mode: 0o600 })
+}
 
 const admissionToken = 'fixture_broker_admission_token_01234567890123456789'
 const turnUrl = 'turns:relay.example.test:5349?transport=tcp'
@@ -75,16 +87,12 @@ test('real settings and secret stores resolve the plugin and adapter options', a
   })
   expect(response.error).toBeNull()
   const options = testSettingsOptions(server.root)
-  const secrets = new SecretStore(options.secretsFilePath!)
-  await secrets.write(
-    new Map([
-      [COLLABORATION_ADMISSION_TOKEN_REF, admissionToken],
-      [
-        COLLABORATION_TURN_CREDENTIALS_REF,
-        JSON.stringify({ [turnUrl]: { username: 'fixture-user', credential: 'fixture-password' } }),
-      ],
-    ]),
-  )
+  await writeCollaborationSecrets(options.secretsFilePath!, {
+    [COLLABORATION_ADMISSION_TOKEN_REF]: admissionToken,
+    [COLLABORATION_TURN_CREDENTIALS_REF]: JSON.stringify({
+      [turnUrl]: { username: 'fixture-user', credential: 'fixture-password' },
+    }),
+  })
   const settings = new SettingsStore(options)
   try {
     writeBootMirror(settings.snapshot().values)
@@ -102,17 +110,12 @@ test('real settings and secret stores resolve the plugin and adapter options', a
     expect(await resolved.transport.credentials.turn!('peer', signal)).toEqual([
       { urls: turnUrl, username: 'fixture-user', credential: 'fixture-password' },
     ])
-    await secrets.write(
-      new Map([
-        [COLLABORATION_ADMISSION_TOKEN_REF, 'renewed_broker_admission_token_01234567890123456789'],
-        [
-          COLLABORATION_TURN_CREDENTIALS_REF,
-          JSON.stringify({
-            [turnUrl]: { username: 'renewed-user', credential: 'renewed-password' },
-          }),
-        ],
-      ]),
-    )
+    await writeCollaborationSecrets(options.secretsFilePath!, {
+      [COLLABORATION_ADMISSION_TOKEN_REF]: 'renewed_broker_admission_token_01234567890123456789',
+      [COLLABORATION_TURN_CREDENTIALS_REF]: JSON.stringify({
+        [turnUrl]: { username: 'renewed-user', credential: 'renewed-password' },
+      }),
+    })
     expect(await resolved.transport.credentials.turn!('peer', signal)).toEqual([
       { urls: turnUrl, username: 'renewed-user', credential: 'renewed-password' },
     ])
@@ -152,17 +155,12 @@ test.for(['JSON', 'structuredClone', 'evlog'])(
   '%s serialization excludes collaboration credentials',
   async (format, { server }) => {
     const options = testSettingsOptions(server.root)
-    await new SecretStore(options.secretsFilePath!).write(
-      new Map([
-        [COLLABORATION_ADMISSION_TOKEN_REF, admissionToken],
-        [
-          COLLABORATION_TURN_CREDENTIALS_REF,
-          JSON.stringify({
-            [turnUrl]: { username: 'fixture-user', credential: 'fixture-password' },
-          }),
-        ],
-      ]),
-    )
+    await writeCollaborationSecrets(options.secretsFilePath!, {
+      [COLLABORATION_ADMISSION_TOKEN_REF]: admissionToken,
+      [COLLABORATION_TURN_CREDENTIALS_REF]: JSON.stringify({
+        [turnUrl]: { username: 'fixture-user', credential: 'fixture-password' },
+      }),
+    })
     const settings = new SettingsStore(options)
     try {
       writeBootMirror(configured)
@@ -260,9 +258,9 @@ test('STUN-only configuration resolves direct connections without TURN credentia
   server,
 }) => {
   const options = testSettingsOptions(server.root)
-  await new SecretStore(options.secretsFilePath!).write(
-    new Map([[COLLABORATION_ADMISSION_TOKEN_REF, admissionToken]]),
-  )
+  await writeCollaborationSecrets(options.secretsFilePath!, {
+    [COLLABORATION_ADMISSION_TOKEN_REF]: admissionToken,
+  })
   const settings = new SettingsStore(options)
   try {
     writeBootMirror({
@@ -323,12 +321,10 @@ test.for([
   'missing or malformed TURN credentials fail before starting a session',
   async (turnCredentials, { server }) => {
     const options = testSettingsOptions(server.root)
-    await new SecretStore(options.secretsFilePath!).write(
-      new Map([
-        [COLLABORATION_ADMISSION_TOKEN_REF, admissionToken],
-        [COLLABORATION_TURN_CREDENTIALS_REF, turnCredentials],
-      ]),
-    )
+    await writeCollaborationSecrets(options.secretsFilePath!, {
+      [COLLABORATION_ADMISSION_TOKEN_REF]: admissionToken,
+      [COLLABORATION_TURN_CREDENTIALS_REF]: turnCredentials,
+    })
     const settings = new SettingsStore(options)
     try {
       writeBootMirror(configured)

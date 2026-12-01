@@ -9,10 +9,7 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import path from 'node:path'
-import { createWorkspacePaths, isSameOrDescendant } from '../path'
-import { FileChangeHub } from '../watch/service'
-import { WorkspaceEditController } from '../workspace-edit'
-import { WorkspaceEditJournal } from '../workspace-edit-journal'
+import { isSameOrDescendant } from '../path'
 import { expect } from 'vitest'
 import { test, workspaceRequest as request } from '../../../test/factories/workspace-address'
 import { readTextResponse, textWriteRequest } from '../../../test/file-transport'
@@ -127,40 +124,46 @@ test('containment excludes the immediate parent and a sibling, and admits a ..fo
   expect(isSameOrDescendant(root, path.join(root, '..foo'))).toBe(true)
 })
 
-test('workspace edit journal rejects a stored path that resolves to the journal root', () => {
-  const journal = new WorkspaceEditJournal(path.resolve('/journal'))
-  const operationId = '00000000-0000-4000-8000-000000000000'
-
-  expect(() => journal.storedPath(operationId, '..')).toThrow(
-    expect.objectContaining({ code: 'WORKSPACE_EDIT_INVALID' }),
-  )
-  expect(journal.storedPath(operationId, '..foo')).toBe(
-    path.join(journal.operationPath(operationId), '..foo'),
-  )
-})
-
-test('workspace edit mutation gate rejects the workspace parent before calling the mutation', async ({
+test('batch edit rejects escaping symlink writes before touching any file', async ({
   workspace,
 }) => {
-  const paths = createWorkspacePaths(workspace.root)
-  const changes = new FileChangeHub(paths, { enabled: false })
-  const controller = new WorkspaceEditController({
-    paths,
-    changes,
-    journalRoot: path.join(workspace.directory, 'journal'),
+  const outside = path.join(workspace.directory, 'outside')
+  await mkdir(outside)
+  await writeFile(path.join(outside, 'private.txt'), 'private contents')
+  await writeFile(path.join(workspace.root, 'inside.txt'), 'inside before')
+  await symlink('../outside/private.txt', path.join(workspace.root, 'escape-link'))
+  const beforeOutside = await snapshotTree(outside)
+  const beforeWorkspace = await snapshotTree(workspace.root)
+
+  const response = await request(workspace.openApp(), '/fs/batch-edit', {
+    operations: [
+      {
+        content: 'should not be written',
+        destination: { kind: 'missing' },
+        ignoreIfExists: false,
+        index: 0,
+        kind: 'create',
+        overwrite: false,
+        path: 'created.txt',
+      },
+      {
+        content: 'escaped',
+        destination: { kind: 'missing' },
+        ignoreIfExists: false,
+        index: 1,
+        kind: 'create',
+        overwrite: true,
+        path: 'escape-link',
+      },
+    ],
+    workspace: '',
+    writeId: '00000000-0000-4000-8000-000000000001',
   })
-  let called = false
-  try {
-    await expect(
-      controller.withLegacyMutation([workspace.directory], async () => {
-        called = true
-      }),
-    ).rejects.toMatchObject({ code: 'WORKSPACE_EDIT_INVALID' })
-    expect(called).toBe(false)
-  } finally {
-    await controller.close()
-    await changes.close()
-  }
+
+  expect(await snapshotTree(outside)).toEqual(beforeOutside)
+  expect(await snapshotTree(workspace.root)).toEqual(beforeWorkspace)
+  expect(response.status).toBe(403)
+  expect(await response.json()).toMatchObject({ error: { code: 'PATH_OUTSIDE_WORKSPACE' } })
 })
 
 test('mutates internal file and directory aliases without replacing the links', async ({

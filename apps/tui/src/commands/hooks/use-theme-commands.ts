@@ -1,4 +1,4 @@
-import type { SettingsOwner } from '@workspace/client-core/settings/owner'
+import type { ReadySettingsOwner as SettingsOwner } from '@workspace/client-core/settings/owner'
 
 import { useCommandHandlers } from '@/commands/hooks/use-command-handlers'
 import { setThemePreference } from '@/commands/utils/theme'

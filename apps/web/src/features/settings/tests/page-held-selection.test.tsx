@@ -1,13 +1,12 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createEditorBufferSession, createEditorViewSession } from '@singapore-editor/core/document'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 import { SettingsPage } from '@/features/settings/components/page'
 import { selectSettingsScope, settingsScope } from '@/features/settings/state/scope-store'
 import { selectSettingsView, settingsView } from '@/features/settings/state/view-store'
 import { selectSettingsSearch } from '@/features/settings/state/search-store'
-import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
-import { saveSettings } from '@/features/settings/utils/api'
+import { fetchSettings, saveSettings } from '@/lib/settings-owner/state/transport'
 import {
   documentKey,
   filesystemPath,
@@ -37,9 +36,9 @@ for (const initialView of ['json', 'form'] as const) {
     const snapshot = await fetchSettings(undefined, client)
     const owner = createTestQueryClient()
     const formOwner = createTestQueryClient()
-    formOwner.setQueryData(settingsKeys.document(), snapshot)
+    formOwner.setQueryData(settingsDocumentKey(formOwner), snapshot)
     owner.setDefaultOptions({ queries: { enabled: false } })
-    if (initialView === 'json') owner.setQueryData(settingsKeys.document(), snapshot)
+    if (initialView === 'json') owner.setQueryData(settingsDocumentKey(owner), snapshot)
     const command = createTestCommandRuntime({
       focus: new FocusService(),
       queryClient: owner,
@@ -127,7 +126,7 @@ for (const control of ['Workspace', 'Settings']) {
     const formOwner = createTestQueryClient()
     const editorOwner = createTestQueryClient()
     editorOwner.setDefaultOptions({ queries: { enabled: false } })
-    formOwner.setQueryData(settingsKeys.document(), snapshot)
+    formOwner.setQueryData(settingsDocumentKey(formOwner), snapshot)
     selectSettingsScope('workspace')
     selectSettingsView('form')
     selectSettingsSearch('font size')
@@ -149,7 +148,7 @@ for (const control of ['Workspace', 'Settings']) {
       expect(settingsScope()).toBe('workspace')
       expect(settingsView()).toBe('form')
       expect(screen.queryByRole('status', { name: 'Loading settings view' })).toBeNull()
-      act(() => editorOwner.setQueryData(settingsKeys.document(), snapshot))
+      act(() => editorOwner.setQueryData(settingsDocumentKey(editorOwner), snapshot))
       await waitFor(() =>
         expect(screen.getByRole('region', { name: 'Settings form' })).toBeVisible(),
       )
@@ -188,7 +187,7 @@ for (const action of ['Enter', 'Reset to default', 'Reset all workspace settings
     const formOwner = createTestQueryClient()
     const editorOwner = createTestQueryClient()
     editorOwner.setDefaultOptions({ queries: { enabled: false } })
-    formOwner.setQueryData(settingsKeys.document(), await fetchSettings(undefined, client))
+    formOwner.setQueryData(settingsDocumentKey(formOwner), await fetchSettings(undefined, client))
     selectSettingsScope('workspace')
     selectSettingsView('form')
     selectSettingsSearch('font size')

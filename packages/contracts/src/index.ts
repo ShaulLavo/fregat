@@ -169,28 +169,15 @@ export {
 export type { ErrorCategory } from './error-category'
 export { errorNumberField, errorStringField, type ErrorStringFieldOptions } from './error-fields'
 export type {
-  WorkspaceEditCategory,
-  WorkspaceEditEventPublication,
-  WorkspaceEditHistoryEntry,
-  WorkspaceEditHistoryLeg,
-  WorkspaceEditHistoryResult,
-  WorkspaceEditPartialAcknowledgement,
-  WorkspaceEditPrepareRequest,
-  WorkspaceEditRecoverRequest,
-  WorkspaceEditRecoveryListResult,
-  WorkspaceEditRecoverySummary,
-  WorkspaceEditRecoveryTarget,
-  WorkspaceEditReleaseRequest,
-  WorkspaceEditResult,
-  WorkspaceEditResultEntry,
-  WorkspaceEditState,
-  WorkspaceEditStatusResult,
-  WorkspaceEditTransitionRequest,
-  WorkspacePersistenceOperation,
+  BatchEditAppliedOperation,
+  BatchEditFailureDetail,
+  BatchEditOperation,
+  BatchEditRequest,
+  BatchEditResult,
+  BatchEditResultEntry,
   WorkspaceResourcePrecondition,
   WorkspaceResourceType,
 } from './workspace-edit'
-export { fileOperationWriteId, isProvisionalWorkspaceEditState } from './workspace-edit'
 export {
   approvalRequestIdSchema,
   commandIdSchema,
@@ -682,6 +669,8 @@ export {
 export {
   applySettingsOperations,
   nonSecretProviderSeedSchema,
+  providerSecretMutationRequestSchema,
+  providerSecretMutationResultSchema,
   SCALAR_SETTING_IDS,
   SETTINGS_OPERATION_KINDS,
   PROJECT_OVERRIDE_SETTING_IDS,
@@ -697,6 +686,8 @@ export {
   settingsRawWriteResultSchema,
   type NonSecretProviderEnvironmentVariable,
   type NonSecretProviderSeed,
+  type ProviderSecretMutationRequest,
+  type ProviderSecretMutationResult,
   type AppendKeybindingOperation,
   type DeleteKeybindingOperation,
   type RemoveKeybindingOperation,

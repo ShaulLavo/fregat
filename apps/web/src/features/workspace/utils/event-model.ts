@@ -3,10 +3,17 @@ import { parentPath } from '@/lib/documents/utils/path-formatters'
 import type { TreeEntry } from '@workspace/contracts'
 
 export type WorkspaceFilesystemEvent =
-  | { type: 'created'; path: string; entry?: TreeEntry; version?: string }
-  | { type: 'changed'; path: string; entry?: TreeEntry; version?: string }
-  | { type: 'deleted'; path: string }
-  | { type: 'renamed'; path: string; oldPath: string; entry?: TreeEntry; version?: string }
+  | { type: 'created'; path: string; entry?: TreeEntry; version?: string; writeId?: string }
+  | { type: 'changed'; path: string; entry?: TreeEntry; version?: string; writeId?: string }
+  | { type: 'deleted'; path: string; writeId?: string }
+  | {
+      type: 'renamed'
+      path: string
+      oldPath: string
+      entry?: TreeEntry
+      version?: string
+      writeId?: string
+    }
 
 export type WorkspaceOpenFileSnapshot = {
   // Open tabs without live documents should not trigger content reads.
@@ -39,26 +46,28 @@ export type WorkspaceFetchedOpenFileOperation =
 
 export type WorkspaceEventPlan = {
   openFileOperations: WorkspaceOpenFileOperation[]
-  /** A journaled operation landed, possibly in another window: the undo history moved. */
-  shouldInvalidateFileHistory: boolean
   shouldInvalidateGitState: boolean
   treeOperations: WorkspaceTreeOperation[]
 }
 
 export function planWorkspaceFilesystemEvents({
   events,
+  isOwnEvent,
   openFiles,
   rootPath,
 }: {
   events: readonly WorkspaceFilesystemEvent[]
+  isOwnEvent?: (event: WorkspaceFilesystemEvent) => boolean
   openFiles: readonly WorkspaceOpenFileSnapshot[]
   rootPath: string
 }): WorkspaceEventPlan {
-  const recreatedPaths = recreatedOpenFilePaths(events)
+  const externalEvents = isOwnEvent
+    ? events.filter((event) => !event.writeId || !isOwnEvent(event))
+    : events
+  const recreatedPaths = recreatedOpenFilePaths(externalEvents)
 
   return {
-    openFileOperations: planOpenFileOperations(events, openFiles, recreatedPaths, rootPath),
-    shouldInvalidateFileHistory: false,
+    openFileOperations: planOpenFileOperations(externalEvents, openFiles, recreatedPaths, rootPath),
     shouldInvalidateGitState: events.length > 0,
     treeOperations: planTreeOperations(events, rootPath),
   }
@@ -75,8 +84,6 @@ export function planWorkspaceReady({
     openFileOperations: openFiles.flatMap((file) =>
       shouldRefreshReadyOpenFile(file) ? [readyOpenFileRefresh(file.path)] : [],
     ),
-    // A reconnect may have missed another window's operation.
-    shouldInvalidateFileHistory: true,
     shouldInvalidateGitState: true,
     treeOperations: [{ type: 'refresh-ready-tree', path: rootPath }],
   }
@@ -137,6 +144,7 @@ function planOpenFileOperations(
   rootPath: string,
 ): WorkspaceOpenFileOperation[] {
   const operations: WorkspaceOpenFileOperation[] = []
+  const versions = reportedVersionsByPath(events)
   const liveOpenFilePaths = openFiles
     .filter((file) => file.hasLiveDocument)
     .map((file) => file.path)
@@ -150,7 +158,7 @@ function planOpenFileOperations(
     }
     if (event.type !== 'renamed') continue
 
-    operations.push(...planRenamedOpenFileOperations(event, openFiles))
+    operations.push(...planRenamedOpenFileOperations(event, openFiles, versions))
   }
 
   const refreshPaths = affectedOpenFileRefreshPaths(
@@ -159,8 +167,14 @@ function planOpenFileOperations(
     recreatedPaths,
     rootPath,
   )
-  const versions = reportedVersionsByPath(events)
+  const alreadyRefreshing = new Set<string>()
+  for (const operation of operations) {
+    if (operation.type === 'refresh-open-file' && operation.reason === 'changed') {
+      alreadyRefreshing.add(operation.path)
+    }
+  }
   for (const path of refreshPaths) {
+    if (alreadyRefreshing.has(path)) continue
     operations.push(changedOpenFileRefresh(path, versions.get(path)))
   }
 
@@ -182,6 +196,7 @@ function changedOpenFileRefresh(
 function reportedVersionsByPath(events: readonly WorkspaceFilesystemEvent[]) {
   const versions = new Map<string, string>()
   for (const event of events) {
+    if (event.type === 'renamed') versions.delete(event.oldPath)
     if (event.type === 'deleted' || event.version === undefined) {
       versions.delete(event.path)
       continue
@@ -220,29 +235,64 @@ function planDeletedOpenFileOperations(
 function planRenamedOpenFileOperations(
   event: Extract<WorkspaceFilesystemEvent, { type: 'renamed' }>,
   openFiles: readonly WorkspaceOpenFileSnapshot[],
+  versions: ReadonlyMap<string, string>,
 ): WorkspaceOpenFileOperation[] {
   const operations: WorkspaceOpenFileOperation[] = []
+  const openFilesByPath = new Map(openFiles.map((file) => [file.path, file]))
+  const refreshedDestinations = new Set<string>()
 
   for (const openFile of openFiles) {
     const nextPath = renamedPath(openFile.path, event.oldPath, event.path)
     if (!nextPath) continue
-    if (openFile.isDirty) {
-      operations.push({
-        localPath: openFile.path,
-        remotePath: nextPath,
-        type: 'renamed-conflict',
-      })
-      continue
-    }
+    const destination = openFilesByPath.get(nextPath)
+    operations.push(planSingleRenamedOpenFile(openFile, nextPath, destination))
+    if (!destination?.hasLiveDocument || refreshedDestinations.has(nextPath)) continue
+    refreshedDestinations.add(nextPath)
+    operations.push(
+      changedOpenFileRefresh(
+        nextPath,
+        nextPath === event.path ? versions.get(nextPath) : undefined,
+      ),
+    )
+  }
 
-    operations.push({
-      from: openFile.path,
-      to: nextPath,
-      type: 'rename-open-file',
-    })
+  for (const openFile of openFiles) {
+    if (!openFile.hasLiveDocument || refreshedDestinations.has(openFile.path)) continue
+    if (!isSameOrInside(openFile.path, event.path)) continue
+    refreshedDestinations.add(openFile.path)
+    operations.push(
+      changedOpenFileRefresh(
+        openFile.path,
+        openFile.path === event.path ? versions.get(openFile.path) : undefined,
+      ),
+    )
   }
 
   return operations
+}
+
+function planSingleRenamedOpenFile(
+  openFile: WorkspaceOpenFileSnapshot,
+  nextPath: string,
+  destination: WorkspaceOpenFileSnapshot | undefined,
+): WorkspaceOpenFileOperation {
+  if (openFile.isDirty) {
+    return {
+      localPath: openFile.path,
+      remotePath: nextPath,
+      type: 'renamed-conflict',
+    }
+  }
+  if (destination) {
+    // Never move a clean buffer over an already-open destination buffer.
+    return { type: 'refresh-open-file', reason: 'deleted', path: openFile.path }
+  }
+
+  return {
+    from: openFile.path,
+    to: nextPath,
+    type: 'rename-open-file',
+  }
 }
 
 export function affectedOpenFileRefreshPaths(

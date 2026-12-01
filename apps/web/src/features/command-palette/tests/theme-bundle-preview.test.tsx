@@ -8,15 +8,15 @@ import { renderWithLoadedDialogs } from '../../../../test/render'
 import { createTestApplicationRuntime } from '../../../../test/factories/application-runtime'
 import { TestEditorStateProvider } from '../../../../test/factories/editor-state-provider'
 import { CommandPalette } from '@/features/command-palette/components/dialog'
-import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { fetchSettings } from '@/lib/settings-owner/state/transport'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 
 test('theme preview cancels without saving and selection writes the bundle', async ({
   controlledClient,
 }) => {
   const before = await fetchSettings(undefined, getClient())
   const queryClient = createTestQueryClient()
-  queryClient.setQueryData(settingsKeys.document(), before)
+  queryClient.setQueryData(settingsDocumentKey(queryClient), before)
   const options = {
     application: createTestApplicationRuntime(),
     command: { paletteOpen: true, paletteSearch: 'theme sage' },

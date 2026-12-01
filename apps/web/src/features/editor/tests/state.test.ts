@@ -1,4 +1,3 @@
-import { ok } from 'node:assert'
 import { preparedDocumentLease } from '../../../../test/factories/prepared-document'
 import { testWorkspaceAddress } from '../../../../test/factories/workspace-address'
 import { allEditorTabs, activeEditorTab as selectedGroupTab } from '@/lib/documents/utils/groups'
@@ -233,7 +232,7 @@ describe('editor workspace state', () => {
     commands.closeTab(tabId)
     expect(documentStore.getState().getLiveEditorDocument(document.key)).toBeNull()
   })
-  test('defers activation while history owns the file and preserves the reservation guard', () => {
+  test('defers activation while history owns the file', () => {
     const path = filesystemPath('/repo/src/app.ts')
     const tabId = testTabId('busy-reopen')
     const documentStore = createEditorDocumentStore()
@@ -247,22 +246,8 @@ describe('editor workspace state', () => {
       owner,
       () => historyReversing,
     )
-    const reserved = documentStore
-      .getState()
-      .reserveWorkspaceDocumentPaths(
-        [documentStore.getState().prepareWorkspaceDocumentPathReservation(path)],
-        'history-owner',
-      )
-    ok(reserved.status === 'acquired')
-    try {
-      expect(() => documentStore.getState().ensureEditorView(tabId, file)).toThrow(
-        'Workspace document path is reserved by another mutation',
-      )
-      expect(activation.activate(testTabContent(path), tabId)).toBeNull()
-      expect(documentStore.getState().getEditorView(tabId)).toBeNull()
-    } finally {
-      documentStore.getState().releaseWorkspaceDocumentPaths(reserved.reservation)
-    }
+    expect(activation.activate(testTabContent(path), tabId)).toBeNull()
+    expect(documentStore.getState().getEditorView(tabId)).toBeNull()
     historyReversing = false
     expect(activation.activate(testTabContent(path), tabId)).toBe('live')
     expect(documentStore.getState().getEditorView(tabId)?.documentKey).toBe(document.key)

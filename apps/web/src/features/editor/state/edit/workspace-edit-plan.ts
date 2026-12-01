@@ -6,11 +6,7 @@ import type {
   TextChangeTarget,
 } from '@/lib/workspace-edits/utils/types'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
-import type {
-  WorkspaceEditOperation,
-  WorkspaceTextReplaySegmentInput,
-} from '@singapore-editor/lsp-plugin/workspace-edit'
-import { prepareWorkspaceTextReplay } from '@singapore-editor/lsp-plugin/workspace-edit'
+import type { WorkspaceEditOperation } from '@singapore-editor/lsp-plugin/workspace-edit'
 import {
   createDocumentLogicalRevisionScope,
   offsetToPoint,
@@ -20,7 +16,7 @@ import {
 } from '@singapore-editor/core/document'
 import type { WorkspaceResourcePrecondition } from '@workspace/contracts'
 import type { LiveEditorDocument } from '@/features/editor/state/document/document-state'
-import type { WorkspaceDocumentPathReservationRequest } from '@/lib/editor-documents/types'
+import type { WorkspaceDocumentPathStamp } from '@/lib/editor-documents/types'
 import type { WorkspaceFileSnapshot } from '@/features/editor/state/document/file-sync-service'
 import { fileUriForPath } from '@workspace/contracts'
 import { createHistoryBuffer } from '@/features/editor/state/history/history-buffer'
@@ -32,7 +28,7 @@ import {
   workspaceEditUriPath,
 } from '@/lib/workspace-edits/utils/paths'
 import type {
-  WorkspacePersistenceOperation,
+  BatchPersistenceOperation,
   WorkspaceEditPathInspection,
   WorkspaceEditPlanPorts,
   SourceEvidence,
@@ -45,6 +41,10 @@ import type {
 } from '@/features/editor/state/edit/workspace-edit-types'
 import type { WorkspaceEditRoot } from '@/lib/workspace-edits/utils/types'
 import { workspaceEditError } from '@/features/editor/state/edit/workspace-edit-errors'
+import {
+  simulateWorkspaceTextTarget,
+  type TextSimulationSegmentInput,
+} from '@/features/editor/state/edit/workspace-edit-text-sim'
 
 type DraftTarget = Omit<PreparedTarget, 'prepared'> & {
   prepared: PreparedTarget['prepared']
@@ -68,10 +68,7 @@ class WorkspaceEditPreparationBuilder {
   private readonly operations: ResolvedOperation[] = []
   private readonly rawUriByPath = new Map<FilesystemPath, string>()
   private readonly targets = new Set<DraftTarget>()
-  private readonly initialPathRequests = new Map<
-    FilesystemPath,
-    WorkspaceDocumentPathReservationRequest
-  >()
+  private readonly initialPathStamps = new Map<FilesystemPath, WorkspaceDocumentPathStamp>()
 
   constructor(
     private readonly options: WorkspaceEditPlanPorts,
@@ -98,10 +95,10 @@ class WorkspaceEditPreparationBuilder {
     const persistence = buildPersistenceOperations(operations, this.externalGuards, this.root.path)
     const projectionAfterContents = projectionContentsAfter(this.initialDiskContents, operations)
     const affectedPaths = affectedWorkspacePaths(operations)
-    const pathRequests = affectedPaths.map(
+    const pathStamps = affectedPaths.map(
       (path) =>
-        this.initialPathRequests.get(path) ??
-        this.options.documentStore.getState().prepareWorkspaceDocumentPathReservation(path),
+        this.initialPathStamps.get(path) ??
+        this.options.documentStore.getState().prepareWorkspaceDocumentPathStamp(path),
     )
 
     return {
@@ -109,7 +106,7 @@ class WorkspaceEditPreparationBuilder {
       immediate,
       operationId,
       operations,
-      pathRequests,
+      pathStamps,
       persistence,
       projectionAfterContents,
       projectionBeforeContents: new Map(this.initialDiskContents),
@@ -192,8 +189,8 @@ class WorkspaceEditPreparationBuilder {
       index,
       kind: 'resource',
       operation,
+      overwroteExisting: !ignored && current !== null,
       path,
-      projection: null,
       target,
     })
   }
@@ -216,7 +213,6 @@ class WorkspaceEditPreparationBuilder {
         kind: 'resource',
         operation,
         path: fromPath,
-        projection: null,
         target: source.target,
         toPath,
       })
@@ -242,8 +238,8 @@ class WorkspaceEditPreparationBuilder {
       index,
       kind: 'resource',
       operation,
+      overwroteExisting: !ignored && destination !== null,
       path: fromPath,
-      projection: null,
       target: source.target,
       toPath,
     })
@@ -273,7 +269,6 @@ class WorkspaceEditPreparationBuilder {
       kind: 'resource',
       operation,
       path,
-      projection: null,
       target: node?.target ?? null,
     })
   }
@@ -393,10 +388,10 @@ class WorkspaceEditPreparationBuilder {
 
   private resolveUri(uri: string): FilesystemPath {
     const path = workspacePathFromFileUri(uri, this.root)
-    if (!this.initialPathRequests.has(path)) {
-      this.initialPathRequests.set(
+    if (!this.initialPathStamps.has(path)) {
+      this.initialPathStamps.set(
         path,
-        this.options.documentStore.getState().prepareWorkspaceDocumentPathReservation(path),
+        this.options.documentStore.getState().prepareWorkspaceDocumentPathStamp(path),
       )
     }
     const existing = this.rawUriByPath.get(path)
@@ -542,7 +537,7 @@ class TextChangeSources implements TextChangePreparation {
 
   private async capture(path: FilesystemPath): Promise<TextChangeSource> {
     const state = this.options.documentStore.getState()
-    const pathRequest = state.prepareWorkspaceDocumentPathReservation(path)
+    const pathStamp = state.prepareWorkspaceDocumentPathStamp(path)
     const live = state.getLiveEditorDocument(fileDocumentKey(path))
     if (live) {
       const stamp = state.prepareWorkspaceDocumentTarget(live.key)
@@ -552,7 +547,7 @@ class TextChangeSources implements TextChangePreparation {
           'A file changed while the edit was being prepared',
         )
       const source = issueTextSource(path, live.buffer)
-      this.issued.set(source, { kind: 'live', buffer: live.buffer, pathRequest, source, stamp })
+      this.issued.set(source, { kind: 'live', buffer: live.buffer, pathStamp, source, stamp })
       return source
     }
     const snapshot = await this.options.fileSync.readWorkspaceSnapshot(path, this.signal)
@@ -560,7 +555,7 @@ class TextChangeSources implements TextChangePreparation {
     assertSafeRoundTrip(snapshot)
     const buffer = createHistoryBuffer(snapshot.text)
     const source = issueTextSource(path, buffer)
-    const evidence: SourceEvidence = { kind: 'disk', buffer, pathRequest, snapshot, source }
+    const evidence: SourceEvidence = { kind: 'disk', buffer, pathStamp, snapshot, source }
     assertSourceCurrent(this.options, evidence)
     this.issued.set(source, evidence)
     return source
@@ -651,8 +646,8 @@ export function assertCapturedRootCurrent(
 
 function assertSourceCurrent(options: WorkspaceEditPlanPorts, evidence: SourceEvidence): void {
   const state = options.documentStore.getState()
-  const current = state.prepareWorkspaceDocumentPathReservation(evidence.source.path)
-  if (!samePathReservationRequest(current, evidence.pathRequest)) {
+  const current = state.prepareWorkspaceDocumentPathStamp(evidence.source.path)
+  if (!samePathStamp(current, evidence.pathStamp)) {
     throw workspaceEditError('snapshot-drift', 'Text source ownership changed')
   }
   if (evidence.kind !== 'live') return
@@ -679,37 +674,20 @@ function prepareTextTargets(
   request: WorkspaceEditApplicationRequest,
 ): void {
   const segmentsByTarget = collectTextSegments(operations)
+  const provenance = request.kind === 'language-server' ? request.guard.documents : []
   for (const target of targets) {
     const segments = segmentsByTarget.get(target) ?? []
     if (segments.length === 0) continue
-
-    const prepared = prepareWorkspaceTextReplay({
-      logicalRevisionScope: request.logicalRevisionScope,
-      provenance: request.kind === 'language-server' ? request.guard.documents : [],
-      segments,
-      target: {
-        buffer: target.buffer,
-        expectedRevision: target.liveStamp?.bufferRevision ?? target.buffer.getRevision(),
-        initialSnapshot: target.initialSnapshot,
-        initialSyncPoint: target.initialSyncPoint,
-      },
-    })
-    if (!prepared.ok) {
-      throw workspaceEditError(prepared.error.code, workspaceReplayFailureMessage(prepared.error))
-    }
-    target.prepared = prepared
+    target.prepared = simulateWorkspaceTextTarget(target, segments, provenance)
   }
 }
 
 function collectTextSegments(
   operations: readonly ResolvedOperation[],
-): Map<PreparedTarget, WorkspaceTextReplaySegmentInput[]> {
+): Map<PreparedTarget, TextSimulationSegmentInput[]> {
   const entries = new Map<
     PreparedTarget,
-    Map<
-      number,
-      { operations: WorkspaceTextReplaySegmentInput['operations'][number][]; uri: string }
-    >
+    Map<number, { operations: TextSimulationSegmentInput['operations'][number][]; uri: string }>
   >()
   for (const resolved of operations) {
     if (resolved.kind !== 'text') continue
@@ -726,7 +704,7 @@ function collectTextSegments(
     segment.operations.push({ operation: resolved.operation, operationIndex: resolved.index })
   }
 
-  const result = new Map<PreparedTarget, WorkspaceTextReplaySegmentInput[]>()
+  const result = new Map<PreparedTarget, TextSimulationSegmentInput[]>()
   for (const [target, targetEntries] of entries) {
     const segments = Array.from(targetEntries, ([segmentIndex, segment]) => ({
       operations: segment.operations,
@@ -738,25 +716,13 @@ function collectTextSegments(
   return result
 }
 
-function workspaceReplayFailureMessage(error: {
-  readonly editIndex?: number
-  readonly operationIndex?: number
-  readonly reason: string
-}): string {
-  const positions: string[] = []
-  if (error.operationIndex !== undefined) positions.push(`operation ${error.operationIndex}`)
-  if (error.editIndex !== undefined) positions.push(`edit ${error.editIndex}`)
-  if (positions.length === 0) return error.reason
-  return `${error.reason} (${positions.join(', ')})`
-}
-
 function buildPersistenceOperations(
   operations: readonly ResolvedOperation[],
   initialGuards: ReadonlyMap<FilesystemPath, WorkspaceResourcePrecondition>,
   rootPath: FilesystemPath,
-): readonly WorkspacePersistenceOperation[] {
+): readonly BatchPersistenceOperation[] {
   const guards = new Map(initialGuards)
-  const persistence: WorkspacePersistenceOperation[] = []
+  const persistence: BatchPersistenceOperation[] = []
   for (const resolved of operations) {
     if (resolved.kind === 'text') {
       appendPersistenceWrite(persistence, guards, resolved, rootPath)
@@ -813,7 +779,7 @@ function projectResourceContent(
 }
 
 function appendPersistenceWrite(
-  persistence: WorkspacePersistenceOperation[],
+  persistence: BatchPersistenceOperation[],
   guards: Map<FilesystemPath, WorkspaceResourcePrecondition>,
   resolved: ResolvedTextOperation,
   rootPath: FilesystemPath,
@@ -829,11 +795,11 @@ function appendPersistenceWrite(
     path: requiredRelativePath(rootPath, resolved.path),
     text: pieceTableDocumentText(segment.snapshotAfter),
   })
-  guards.set(resolved.path, transactionGuard(resolved.index))
+  guards.set(resolved.path, priorGuard(resolved.index))
 }
 
 function appendPersistenceResource(
-  persistence: WorkspacePersistenceOperation[],
+  persistence: BatchPersistenceOperation[],
   guards: Map<FilesystemPath, WorkspaceResourcePrecondition>,
   resolved: ResolvedResourceOperation,
   rootPath: FilesystemPath,
@@ -848,7 +814,7 @@ function appendPersistenceResource(
       overwrite: operation.overwrite,
       path: requiredRelativePath(rootPath, resolved.path),
     })
-    guards.set(resolved.path, transactionGuard(resolved.index))
+    guards.set(resolved.path, priorGuard(resolved.index))
     return
   }
   if (operation.kind === 'rename') {
@@ -864,8 +830,8 @@ function appendPersistenceResource(
       overwrite: operation.overwrite,
       source: requiredExistingGuard(guards, fromPath),
     })
-    guards.set(fromPath, transactionGuard(resolved.index))
-    guards.set(toPath, transactionGuard(resolved.index))
+    guards.set(fromPath, priorGuard(resolved.index))
+    guards.set(toPath, priorGuard(resolved.index))
     return
   }
   persistence.push({
@@ -876,7 +842,7 @@ function appendPersistenceResource(
     path: requiredRelativePath(rootPath, resolved.path),
     recursive: operation.recursive,
   })
-  guards.set(resolved.path, transactionGuard(resolved.index))
+  guards.set(resolved.path, priorGuard(resolved.index))
 }
 
 export function preparedSegment(resolved: ResolvedTextOperation) {
@@ -904,8 +870,8 @@ function requiredExistingGuard(
   throw workspaceEditError('missing-target', 'Text or rename source does not exist')
 }
 
-function transactionGuard(afterOperation: number): WorkspaceResourcePrecondition {
-  return { afterOperation, kind: 'transaction' }
+function priorGuard(operationIndex: number): WorkspaceResourcePrecondition {
+  return { kind: 'prior', operationIndex }
 }
 
 function requiredRelativePath(rootPath: FilesystemPath, path: FilesystemPath): FilesystemPath {
@@ -1069,17 +1035,17 @@ export function assertPreparedRequestCurrent(
       throw workspaceEditError('snapshot-drift', 'An open file changed after the edit was prepared')
     }
   }
-  for (const request of prepared.pathRequests) {
-    const current = state.prepareWorkspaceDocumentPathReservation(request.canonicalPath)
-    if (samePathReservationRequest(current, request)) continue
+  for (const stamp of prepared.pathStamps) {
+    const current = state.prepareWorkspaceDocumentPathStamp(stamp.canonicalPath)
+    if (samePathStamp(current, stamp)) continue
     throw workspaceEditError('snapshot-drift', 'Workspace document ownership changed')
   }
   assertWorkspaceEditProvenanceCurrent(prepared)
 }
 
-function samePathReservationRequest(
-  left: WorkspaceDocumentPathReservationRequest,
-  right: WorkspaceDocumentPathReservationRequest,
+function samePathStamp(
+  left: WorkspaceDocumentPathStamp,
+  right: WorkspaceDocumentPathStamp,
 ): boolean {
   return (
     left.canonicalPath === right.canonicalPath &&

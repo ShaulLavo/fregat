@@ -52,15 +52,10 @@ export const workspaceUndoReopen: Scenario = {
       )
       await step('multi-file-edit-applied')
 
-      await runPaletteCommand(page, 'Show history')
       await selectors
-        .historyStates(page)
-        .getByRole('option', { name: /Multi-file edit/ })
+        .editorTabNamed(page, /^control\.ts$/)
+        .first()
         .click()
-      await selectors
-        .historyPane(page)
-        .getByRole('button', { name: 'Undo multi-file edit', exact: true })
-        .waitFor()
       await reopenDuringUndo(page, step)
       strictEqual(await readFile(path.join(fixture, 'a.ts'), 'utf8'), originalA)
       strictEqual(await readFile(path.join(fixture, 'b.ts'), 'utf8'), originalB)
@@ -72,32 +67,31 @@ export const workspaceUndoReopen: Scenario = {
 }
 
 async function reopenDuringUndo(page: Page, step: (label: string) => Promise<void>) {
+  const intercepted = Promise.withResolvers<void>()
   const gate = Promise.withResolvers<void>()
-  await page.route(
-    '**/fs/workspace-edit/undo',
-    async (route) => {
-      await gate.promise
+  let held = false
+  await page.route('**/fs/batch-edit', async (route) => {
+    if (held || route.request().method() !== 'POST') {
       await route.continue()
-    },
-    { times: 1 },
-  )
-  const undoRequested = page.waitForRequest((request) =>
-    new URL(request.url()).pathname.endsWith('/fs/workspace-edit/undo'),
-  )
-  const applied = page.waitForRequest((request) => {
-    const body = request.postData() ?? ''
-    return (
-      new URL(request.url()).pathname.endsWith('/_log/ingest') &&
-      body.includes('workspace_edit.reverse') &&
-      body.includes('"outcome":"applied"')
-    )
+      return
+    }
+    held = true
+    intercepted.resolve()
+    await gate.promise
+    await route.continue()
   })
+  const undoFinished = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' &&
+      new URL(response.url()).pathname.endsWith('/fs/batch-edit') &&
+      response.status() === 200,
+  )
+  let succeeded = false
   try {
-    await selectors
-      .historyPane(page)
-      .getByRole('button', { name: 'Undo multi-file edit', exact: true })
-      .click()
-    await undoRequested
+    await runPaletteCommand(page, 'Undo multi-file edit')
+    await intercepted.promise
+    await page.keyboard.press('Escape')
+    await selectors.paletteInput(page).waitFor({ state: 'hidden' })
     await selectors
       .editorTabNamed(page, /^a\.ts$/)
       .first()
@@ -105,9 +99,11 @@ async function reopenDuringUndo(page: Page, step: (label: string) => Promise<voi
     await step('reopened-while-undo-held')
     await assertHealthyTab(page)
     await selectors.editorRows(page).filter({ hasText: 'renamedValue' }).first().waitFor()
+    succeeded = true
   } finally {
     gate.resolve()
-    await applied
+    if (succeeded) await undoFinished
+    await page.unroute('**/fs/batch-edit')
   }
   await selectors.editorRows(page).filter({ hasText: 'renameMe' }).first().waitFor()
   strictEqual((await selectors.editorRows(page).allInnerTexts()).join('\n'), originalA)

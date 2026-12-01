@@ -38,7 +38,6 @@ export type TestServer = {
   root: string
   /** Effective server state home, isolated from the workspace by default. */
   readonly stateHome: string
-  workspaceEditJournalRoot: string
   origin: string
   restart: (
     options?: Pick<AppOptions, 'system' | 'systemRoot' | 'workspaceRoot'> & {
@@ -55,14 +54,7 @@ export type TestServer = {
 // External providers and language-server processes use test boundaries.
 type TestServerOptions = Pick<
   AppOptions,
-  | 'workspaceEditClock'
-  | 'workspaceEditDriver'
-  | 'machines'
-  | 'update'
-  | 'web'
-  | 'system'
-  | 'systemRoot'
-  | 'workspaceRoot'
+  'batchEditDriver' | 'machines' | 'update' | 'web' | 'system' | 'systemRoot' | 'workspaceRoot'
 > & {
   persistentDatabase?: boolean
   providerRuntime?: boolean
@@ -81,8 +73,7 @@ export async function makeTestServer({
   providerAdapter = new MockProviderAdapter(),
   settingsWatch = false,
   forgeBoundaries,
-  workspaceEditClock,
-  workspaceEditDriver,
+  batchEditDriver,
   machines,
   update,
   web,
@@ -92,7 +83,6 @@ export async function makeTestServer({
 }: TestServerOptions = {}): Promise<TestServer> {
   const root = await mkdtemp(path.join(tmpdir(), 'web-itest-'))
   const stateHome = await mkdtemp(path.join(tmpdir(), 'web-istate-'))
-  const workspaceEditJournalRoot = path.join(root, '.platform-test', 'workspace-edit-journals')
   const database = createMetadataDatabase({
     databasePath: persistentDatabase
       ? path.join(root, '.platform-test', 'metadata.sqlite')
@@ -157,9 +147,7 @@ export async function makeTestServer({
       settings: testSettingsOptions(root, { watch: settingsWatch }),
       themes: { root: path.join(root, '.platform') },
       watch: filesystemWatch,
-      workspaceEditClock,
-      workspaceEditDriver,
-      workspaceEditJournalRoot,
+      batchEditDriver,
       workspaceRoot: workspaceRoot ?? root,
       machines: {
         tailnetStatusCommand: async () => '{"BackendState":"Stopped"}',
@@ -202,7 +190,6 @@ export async function makeTestServer({
     get stateHome() {
       return system?.stateHome ?? stateHome
     },
-    workspaceEditJournalRoot,
   }
 }
 

@@ -29,7 +29,7 @@ bun --bun vitest run src/search/tests/replacement.test.ts
 
 cd "$platform_root/apps/server"
 bun --bun vitest run src/fs/tests/write-event-ownership.test.ts src/fs/tests/watch.test.ts src/fs/tests/watch-classification.test.ts
-bun --bun vitest run src/fs/tests/workspace-edit.test.ts -t 'rejects last-target drift after prepare'
+bun --bun vitest run src/fs/tests/batch-edit.test.ts -t 'rejects last-target drift after staging'
 bun --bun vitest run src/fs/tests/workspace-index.test.ts -t 'binds create acknowledgement'
 
 cd "$platform_root"

@@ -5,14 +5,13 @@ import { afterEach, onTestFinished, vi } from 'vitest'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { SettingsSnapshot, SettingsWriteTarget } from '@workspace/contracts'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 import { createEditorBufferSession } from '@singapore-editor/core'
 
 import { SettingsSyncService } from '@/features/settings/state/sync-service'
 import { selectSettingsScope } from '@/features/settings/state/scope-store'
 import { selectSettingsView } from '@/features/settings/state/view-store'
-import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
-import { saveSettingsText } from '@/features/settings/utils/api'
+import { fetchSettings, saveSettingsText } from '@/lib/settings-owner/state/transport'
 import { FocusService } from '@/lib/focus/state/service'
 import { statPath } from '@/lib/files/file-server'
 import type { Client } from '@/lib/environments/client'
@@ -231,7 +230,7 @@ async function mountLifecycle(server: TestServer) {
   const folder = await statPath('project', new AbortController().signal, client)
   const workspaceAddress = await registerTestWorkspaceAddress(client, 'project')
   editor.workspaceStore.getState().switchWorkspace({ ...folder, workspaceAddress })
-  queryClient.setQueryData(settingsKeys.document(), initial)
+  queryClient.setQueryData(settingsDocumentKey(queryClient), initial)
   renderWithProviders(
     <TestEditorStateProvider>
       <SettingsLifecycle />

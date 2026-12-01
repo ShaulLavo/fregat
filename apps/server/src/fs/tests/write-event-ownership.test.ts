@@ -124,6 +124,55 @@ test.each([true, false])(
   },
 )
 
+test('deduplicates the native-watch echo for a real batchEdit write', async () => {
+  const { root, service, events } = await watchedFiles()
+  const file = path.join(root, 'file.txt')
+  await writeFile(file, 'before')
+  await delay(150)
+  events.length = 0
+
+  const beforeStat = await stat(file)
+  const result = await service.batchEdit({
+    operations: [
+      {
+        expected: {
+          kind: 'snapshot',
+          mtimeMs: beforeStat.mtimeMs,
+          version: textFileVersion('before'),
+        },
+        index: 0,
+        kind: 'write',
+        path: 'file.txt',
+        text: 'after',
+      },
+    ],
+    workspace: '',
+    writeId: 'batch-dedup-1',
+  })
+  expect(result.status).toBe('applied')
+  await vi.waitFor(() => expect(fileEvents(events).length).toBeGreaterThanOrEqual(1))
+  // Allow any native watcher settle echo to arrive and verify it is suppressed.
+  await delay(150)
+  expect(fileEvents(events)).toHaveLength(1)
+  expect(fileEvents(events)[0]).toMatchObject({
+    origin: 'workspace-edit',
+    path: 'file.txt',
+    type: 'changed',
+    version: textFileVersion('after'),
+    writeId: 'batch-dedup-1',
+  })
+
+  // A subsequent external write on the same path still emits normally with no writeId.
+  events.length = 0
+  await writeFile(file, 'external-after-batch')
+  await vi.waitFor(() =>
+    expect(
+      fileEvents(events).some((event) => event.version === textFileVersion('external-after-batch')),
+    ).toBe(true),
+  )
+  expect(fileEvents(events).every((event) => !event.writeId)).toBe(true)
+})
+
 function fileEvents(events: readonly WatchServerMessage[]) {
   return events.filter(
     (event): event is FilesystemEvent => isFilesystemEvent(event) && event.path === 'file.txt',

@@ -27,7 +27,7 @@ test('Markdown qualification files stay in the dedicated browser project', async
     root,
   )
   const qualification = await loadConfigFromFile(
-    { command: 'serve', mode: 'candidate' },
+    { command: 'serve', mode: 'test' },
     path.join(root, 'vitest.markdown-qualification.config.ts'),
     root,
   )
@@ -37,6 +37,24 @@ test('Markdown qualification files stay in the dedicated browser project', async
     'src/features/chat/tests/qualification*.browser.tsx',
   ])
   expect(qualification?.config.test?.exclude).toEqual([])
+  const qualificationFiles = (
+    await import('node:fs/promises').then((fs) =>
+      fs.readdir(path.join(root, 'src/features/chat/tests')),
+    )
+  )
+    .filter((file) => file.startsWith('qualification') && file.endsWith('.browser.tsx'))
+    .sort()
+  expect(qualificationFiles).toEqual([
+    'qualification-bench.browser.tsx',
+    'qualification-layout.browser.tsx',
+    'qualification-production-chat-loading.browser.tsx',
+    'qualification-production.browser.tsx',
+    'qualification-readiness.browser.tsx',
+    'qualification-semantics.browser.tsx',
+    'qualification-state.browser.tsx',
+    'qualification-stream.browser.tsx',
+    'qualification.browser.tsx',
+  ])
 })
 
 test('standalone browser projects have distinct optimizer cache identities', async () => {

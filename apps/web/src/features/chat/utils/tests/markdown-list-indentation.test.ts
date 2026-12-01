@@ -1,11 +1,11 @@
 import { createMarkdownSession } from '@workspace/markdown/utils/session'
-import {
-  createTreeSitterMarkdownSession,
-  initializeTreeSitterMarkdown,
-} from '@workspace/markdown/utils/tree-sitter-session'
+import { initializeTreeSitterMarkdown } from '@workspace/markdown/utils/tree-sitter-session'
+import { beforeAll } from 'vitest'
 
-import { remarkNormalizeListItemIndentation } from '../markdown/markdown-list-indentation'
 import { expect, test } from '../../../../../test/fixtures'
+import { remarkNormalizeListItemIndentation } from '../markdown/markdown-list-indentation'
+
+beforeAll(() => initializeTreeSitterMarkdown())
 
 const sources = [
   '**production**\n\n-       **aligned** bullet\n\n[docs](https://example.com)',
@@ -15,13 +15,10 @@ const sources = [
   '-       **aligned** bullet\r\n        second line\r\n',
 ]
 
-test.each([false, true])(
-  'recovered list prose keeps authored source coordinates, native=%s',
-  async (native) => {
-    if (native) await initializeTreeSitterMarkdown()
-    const createSession = native ? createTreeSitterMarkdownSession : createMarkdownSession
-    for (const source of sources) {
-      const session = createSession({ remarkPlugins: [remarkNormalizeListItemIndentation] })
+test('recovered list prose keeps authored source coordinates', () => {
+  for (const source of sources) {
+    const session = createMarkdownSession({ remarkPlugins: [remarkNormalizeListItemIndentation] })
+    try {
       const blocks = session.update(source, { heal: false })
       const elements = blocks.flatMap((block) => descendants(block.nodes))
       const emphasis = elements.filter((node) => node.type === 'strong').at(-1)
@@ -37,9 +34,11 @@ test.each([false, true])(
           .filter((node) => node.type === 'strong')
           .at(-1)?.position,
       ).toEqual(emphasis?.position)
+    } finally {
+      session.dispose()
     }
-  },
-)
+  }
+})
 
 type Position = NonNullable<
   ReturnType<

@@ -1,6 +1,7 @@
 export { createMarkdownSession } from './utils/session'
 export type {
   MarkdownSession,
+  MarkdownSessionAcquirer,
   MarkdownSessionFactory,
   MarkdownSessionOptions,
   MarkdownParser,
