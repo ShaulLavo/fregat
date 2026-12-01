@@ -1,32 +1,264 @@
+import { sql } from 'drizzle-orm'
+import { drizzle } from 'drizzle-orm/bun-sqlite'
 import { afterEach, expect, it } from 'vitest'
 import { closeTestApps, createTestDatabase } from '../../../test/server'
 import { initializePlatformDatabase } from '../../db/initialize'
-import { TerminalHistory } from '../history'
+import * as schema from '../../db/schema'
+import { terminalHistoryChunks, terminalSessionOffsets } from '../../db/schema'
+import { GAP_MESSAGE, HISTORY_FLUSH_BYTES, TerminalHistory } from '../history'
 
 afterEach(closeTestApps)
 
-it('stores the host cursor across a replay gap and scrollback clear', () => {
+it('stores an explicit replay gap and clear at the committed host cursor', () => {
   const { db } = createTestDatabase()
   initializePlatformDatabase(db)
   const history = new TerminalHistory(db, 'gap')
-  history.append(Buffer.from('before'), 6)
-  history.append(Buffer.from('Output lost while the server was down.'), 1_000)
-  history.append(Buffer.from('tail'), 1_004)
-  expect(new TerminalHistory(db, 'gap').offset).toBe(1_004)
-  history.clear({ keepOffset: true })
-  const resumed = new TerminalHistory(db, 'gap')
-  expect(resumed.values()).toEqual([])
-  expect(resumed.offset).toBe(1_004)
+  history.beginEpoch('host:1')
+  history.append('host:1', 0, Buffer.from('before'))
+  expect(history.gap('host:1', 6, 1_000)).toBe(true)
+  history.append('host:1', 1_000, Buffer.from('tail'))
+  history.flush()
+
+  const reopened = new TerminalHistory(db, 'gap')
+  expect(reopened.offset).toBe(1_004)
+  expect(Buffer.concat(reopened.values())).toEqual(
+    Buffer.concat([Buffer.from('before'), GAP_MESSAGE, Buffer.from('tail')]),
+  )
+  expect(db.select().from(terminalHistoryChunks).all()).toMatchObject([
+    { kind: 'bytes', startOffset: 0, endOffset: 6 },
+    { kind: 'gap', startOffset: 6, endOffset: 1_000, data: Buffer.alloc(0) },
+    { kind: 'bytes', startOffset: 1_000, endOffset: 1_004 },
+  ])
+
+  reopened.clear(1_004)
+  const cleared = new TerminalHistory(db, 'gap')
+  expect(cleared.values()).toEqual([])
+  expect(cleared.offset).toBe(1_004)
+  expect(db.select().from(terminalSessionOffsets).get()?.clearedThrough).toBe(1_004)
 })
 
-it('starts a replacement stream at zero while retaining earlier scrollback', () => {
+it('starts a replacement epoch at zero and fences late output from the previous epoch', () => {
   const { db } = createTestDatabase()
   initializePlatformDatabase(db)
   const history = new TerminalHistory(db, 'replacement')
-  history.append(Buffer.from('earlier output'), 1_000)
-  history.setOffset(0)
+  history.beginEpoch('host:1')
+  history.append('host:1', 0, Buffer.from('earlier output'))
+  history.beginEpoch('host:2')
+
   expect(new TerminalHistory(db, 'replacement').offset).toBe(0)
   expect(Buffer.concat(history.values()).toString()).toBe('earlier output')
-  history.append(Buffer.from('new output'), 10)
-  expect(new TerminalHistory(db, 'replacement').offset).toBe(10)
+  expect(history.append('host:1', 14, Buffer.from('old output'))).toBe(0)
+  history.append('host:2', 0, Buffer.from('new output'))
+  history.flush()
+  const reopened = new TerminalHistory(db, 'replacement')
+  expect(reopened.offset).toBe(10)
+  expect(reopened.epoch).toBe('host:2')
+  expect(Buffer.concat(reopened.values()).toString()).toBe('earlier outputnew output')
+})
+
+it('keeps the recovery cursor at the first unsaved byte after a failed append', () => {
+  const { db } = createTestDatabase()
+  initializePlatformDatabase(db)
+  const history = new TerminalHistory(db, 'failed-append')
+  history.beginEpoch('host:1')
+  history.append('host:1', 0, Buffer.from('saved'))
+  history.flush()
+  db.run(sql`CREATE TRIGGER refused_append BEFORE INSERT ON terminal_history_chunks
+    BEGIN SELECT RAISE(ABORT, 'history write failed'); END`)
+  history.append('host:1', 5, Buffer.from('missing'))
+  expect(() => history.flush()).toThrow()
+  db.run(sql`DROP TRIGGER refused_append`)
+
+  const reopened = new TerminalHistory(db, 'failed-append')
+  expect(reopened.append('host:1', 12, Buffer.from('later'))).toBe(0)
+  reopened.flush()
+  expect(reopened.offset).toBe(5)
+  expect(Buffer.concat(reopened.values()).toString()).toBe('saved')
+
+  reopened.append('host:1', 0, Buffer.from('savedmissinglater'))
+  reopened.flush()
+  expect(reopened.offset).toBe(17)
+  expect(Buffer.concat(reopened.values()).toString()).toBe('savedmissinglater')
+})
+
+it('buffers a bounded batch without writing and reuses the last chunk across flushes', () => {
+  const { db } = createTestDatabase()
+  initializePlatformDatabase(db)
+  const history = new TerminalHistory(db, 'batched')
+  history.beginEpoch('host:1')
+  const bytes = Buffer.alloc(HISTORY_FLUSH_BYTES + 7, 65)
+  expect(history.append('host:1', 0, bytes)).toBe(HISTORY_FLUSH_BYTES)
+  expect(history.offset).toBe(0)
+  expect(db.select().from(terminalHistoryChunks).all()).toHaveLength(0)
+  history.flush()
+  expect(history.append('host:1', HISTORY_FLUSH_BYTES, bytes.subarray(-7))).toBe(7)
+  history.flush()
+  expect(history.append('host:1', bytes.length, Buffer.from('more'))).toBe(4)
+  history.flush()
+  const reopened = new TerminalHistory(db, 'batched')
+  expect(reopened.values()).toHaveLength(5)
+  expect(reopened.offset).toBe(bytes.length + 4)
+  expect(Buffer.concat(reopened.values())).toEqual(Buffer.concat([bytes, Buffer.from('more')]))
+})
+
+it('preserves the old cursor and the pending suffix if clear fails', () => {
+  const { db } = createTestDatabase()
+  initializePlatformDatabase(db)
+  const history = new TerminalHistory(db, 'clear')
+  history.beginEpoch('host:1')
+  history.append('host:1', 0, Buffer.from('saved'))
+  history.flush()
+  history.append('host:1', 5, Buffer.from('pending'))
+  db.run(sql`CREATE TRIGGER refused_clear BEFORE DELETE ON terminal_history_chunks
+    BEGIN SELECT RAISE(ABORT, 'history clear failed'); END`)
+  expect(() => history.clear(12)).toThrow()
+  db.run(sql`DROP TRIGGER refused_clear`)
+  expect(history.offset).toBe(5)
+  expect(history.pendingOffset).toBe(12)
+  expect(Buffer.concat(history.values()).toString()).toBe('savedpending')
+
+  history.clear(12)
+  history.append('host:1', 5, Buffer.from('pending'))
+  history.append('host:1', 12, Buffer.from('after'))
+  history.flush()
+  expect(Buffer.concat(history.values()).toString()).toBe('after')
+  expect(new TerminalHistory(db, 'clear').offset).toBe(17)
+})
+
+it('trims split UTF-8 continuation bytes across a chunk boundary and persists the clean head', () => {
+  const { db } = createTestDatabase()
+  initializePlatformDatabase(db)
+  const history = new TerminalHistory(db, 'utf8-boundary')
+  const epoch = 'host:utf8'
+  history.beginEpoch(epoch)
+  const prefix = Buffer.alloc(16 * 1024 - 1, 97)
+  const emoji = Buffer.from('😀')
+  const fill = Buffer.alloc(8 * 1024 * 1024 - 6, 98)
+  const tail = Buffer.from('end')
+  const parts = [prefix, emoji, fill, tail]
+  let offset = 0
+  for (const part of parts) {
+    let consumed = 0
+    while (consumed < part.length) {
+      consumed += history.append(epoch, offset + consumed, part.subarray(consumed))
+      if (consumed < part.length && history.pendingBytes >= HISTORY_FLUSH_BYTES) history.flush()
+    }
+    offset += part.length
+  }
+  history.flush()
+
+  const reopened = new TerminalHistory(db, 'utf8-boundary')
+  const replay = Buffer.concat(reopened.values())
+  expect(replay.subarray(0, 4).toString()).toBe('bbbb')
+  expect(replay.subarray(-3).toString()).toBe('end')
+  expect(replay.length).toBe(fill.length + tail.length)
+})
+
+it('bounds SQLite commits, chunk writes, and blob bytes rewritten under a full scrollback', () => {
+  const { db } = createTestDatabase()
+  const counters = {
+    cursorWrites: 0,
+    chunkWrites: 0,
+    chunkDeletes: 0,
+    chunkSelects: 0,
+    writtenBlobBytes: 0,
+  }
+  const counted = drizzle({
+    client: db.$client,
+    schema,
+    logger: {
+      logQuery(query: string, params: unknown[]) {
+        if (query.startsWith('insert into "terminal_session_offsets"')) counters.cursorWrites += 1
+        if (query.startsWith('delete from "terminal_history_chunks"')) counters.chunkDeletes += 1
+        if (query.startsWith('select ') && query.includes('"terminal_history_chunks"'))
+          counters.chunkSelects += 1
+        if (!query.startsWith('insert into "terminal_history_chunks"')) return
+        counters.chunkWrites += 1
+        const blob = params.find((value) => value instanceof Uint8Array)
+        counters.writtenBlobBytes += blob?.byteLength ?? 0
+      },
+    },
+  })
+  initializePlatformDatabase(counted)
+  const history = new TerminalHistory(counted, 'bounded-work')
+  const epoch = 'host:full'
+  history.beginEpoch(epoch)
+  const fullBlock = Buffer.alloc(16 * 1024, 65)
+  fullBlock[fullBlock.length - 1] = 10
+  let offset = 0
+  for (let index = 0; index < 512; index += 1) {
+    let consumed = 0
+    while (consumed < fullBlock.length) {
+      consumed += history.append(epoch, offset + consumed, fullBlock.subarray(consumed))
+      if (history.pendingBytes >= HISTORY_FLUSH_BYTES) history.flush()
+    }
+    offset += fullBlock.length
+  }
+  history.flush()
+
+  counters.cursorWrites = 0
+  counters.chunkWrites = 0
+  counters.chunkDeletes = 0
+  counters.chunkSelects = 0
+  counters.writtenBlobBytes = 0
+
+  const burst = Array.from({ length: 128 }, (_, index) =>
+    Buffer.from(`line ${index} ${'x'.repeat(2500)}\n`),
+  )
+  let burstBytes = 0
+  for (const frame of burst) {
+    let consumed = 0
+    while (consumed < frame.length) {
+      consumed += history.append(epoch, offset + consumed, frame.subarray(consumed))
+      if (history.pendingBytes >= HISTORY_FLUSH_BYTES) history.flush()
+    }
+    offset += frame.length
+    burstBytes += frame.length
+  }
+  history.flush()
+
+  expect(counters.chunkSelects).toBe(0)
+  expect(counters.cursorWrites).toBeLessThanOrEqual(Math.ceil(burstBytes / HISTORY_FLUSH_BYTES) + 1)
+  expect(counters.chunkWrites).toBeLessThanOrEqual(40)
+  expect(counters.writtenBlobBytes).toBeLessThan(burstBytes * 2)
+  expect(counters.chunkDeletes).toBeGreaterThan(0)
+  expect(new TerminalHistory(db, 'bounded-work').offset).toBe(offset)
+})
+
+it('rolls back pending history and gap writes with a failed epoch transition and commits both on retry', () => {
+  const { db } = createTestDatabase()
+  initializePlatformDatabase(db)
+  const history = new TerminalHistory(db, 'atomic-epoch')
+  history.beginEpoch('host:1')
+  history.append('host:1', 0, Buffer.from('saved'))
+  history.flush()
+
+  history.append('host:1', 5, Buffer.from('pending'))
+  expect(history.gap('host:1', 12, 20)).toBe(true)
+  db.run(sql`CREATE TRIGGER refuse_epoch_cursor BEFORE UPDATE ON terminal_session_offsets
+    BEGIN SELECT RAISE(ABORT, 'epoch cursor write failed'); END`)
+  try {
+    expect(() => history.beginEpoch('host:2')).toThrow('epoch cursor write failed')
+  } finally {
+    db.run(sql`DROP TRIGGER refuse_epoch_cursor`)
+  }
+
+  const afterFailure = new TerminalHistory(db, 'atomic-epoch')
+  expect(afterFailure.epoch).toBe('host:1')
+  expect(afterFailure.offset).toBe(5)
+  expect(Buffer.concat(afterFailure.values()).toString()).toBe('saved')
+  expect(db.select().from(terminalHistoryChunks).all()).toHaveLength(1)
+  expect(history.epoch).toBe('host:1')
+
+  history.beginEpoch('host:2')
+  const afterRetry = new TerminalHistory(db, 'atomic-epoch')
+  expect(afterRetry.epoch).toBe('host:2')
+  expect(afterRetry.offset).toBe(0)
+  expect(Buffer.concat(afterRetry.values())).toEqual(
+    Buffer.concat([Buffer.from('savedpending'), GAP_MESSAGE]),
+  )
+  expect(db.select().from(terminalHistoryChunks).all()).toMatchObject([
+    { kind: 'bytes', epoch: 'host:1', startOffset: 0, endOffset: 12 },
+    { kind: 'gap', epoch: 'host:1', startOffset: 12, endOffset: 20 },
+  ])
 })

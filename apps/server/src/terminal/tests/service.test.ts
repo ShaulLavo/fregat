@@ -26,7 +26,7 @@ import {
 } from '../../../test/factories/terminal'
 import { requireWorktree } from '../../orchestration/read-model'
 import { terminalHostErrors } from '../../terminal-host/protocol'
-import { TerminalHistory } from '../history'
+import { GAP_MESSAGE, HISTORY_FLUSH_BYTES, INTERRUPTION_MESSAGE, TerminalHistory } from '../history'
 import { terminalSessionKey } from '../session-key'
 import { projectionTerminalLeases } from '../../db/schema'
 import { createAuthConfig } from '../../auth'
@@ -766,7 +766,9 @@ describe('terminal service', () => {
     const second = fakeSocket(root, '', 'restart-history')
     await secondService.routes(auth()).open(second)
     expect(pty.ptys).toHaveLength(2)
-    expect(terminalOutputBytes(second.messages)).toEqual(bytes)
+    expect(Buffer.from(terminalOutputBytes(second.messages))).toEqual(
+      Buffer.concat([bytes, INTERRUPTION_MESSAGE]),
+    )
     expect(second.messages).toContainEqual(
       expect.objectContaining({ type: 'ready', restoredHistory: true }),
     )
@@ -846,16 +848,84 @@ describe('terminal service', () => {
     )
     try {
       pty.ptys[0]?.emit(Buffer.from('live output'))
-      expect(socket.messages).toContainEqual({
-        type: 'warning',
-        message: 'Terminal output could not be saved for reconnect.',
-      })
+      await expect
+        .poll(() => socket.messages)
+        .toContainEqual({
+          type: 'warning',
+          message: 'Terminal output could not be saved for reconnect.',
+        })
       expect(terminalOutputText(socket.messages)).toBe('live output')
       expect(socket.closed).toBe(false)
     } finally {
       fixture.sqlite.run('DROP TRIGGER refuse_history_append')
     }
   })
+
+  it.each(['connected', 'reopened', 'ring gap'] as const)(
+    'recovers unsaved terminal bytes after history write failure while %s',
+    async (recovery) => {
+      const root = await fixtureRoot()
+      const fixture = requiredFixture(root)
+      const host = await fakeHost()
+      const worktreeId = v.parse(worktreeIdSchema, registrations.get(root))
+      const key = terminalSessionKey(worktreeId, 'storage-recovery')
+      const server = testService(root, { hostClient: host.connect() })
+      const socket = fakeSocket(root, '', 'storage-recovery')
+      await server.routes(auth()).open(socket)
+      const session = [...host.sessions.values()][0]!
+      const saved = 'saved;'
+      const missing = 'missing;'
+      const tail = 'x'.repeat(64 * 1024) + 'tail;'
+      const offset = saved.length
+      const expected = saved + missing + tail
+      host.write(session.session, saved)
+      const read = () => new TerminalHistory(fixture.database, key)
+      await expect.poll(() => read().offset).toBe(offset)
+
+      fixture.sqlite.run(
+        "CREATE TRIGGER refuse_storage BEFORE INSERT ON terminal_history_chunks BEGIN SELECT RAISE(ABORT, 'storage fixture refused'); END",
+      )
+      try {
+        host.write(session.session, missing)
+        await expect
+          .poll(() => socket.messages)
+          .toContainEqual({
+            type: 'warning',
+            message: 'Terminal output could not be saved for reconnect.',
+          })
+        host.write(session.session, tail)
+        await waitForTerminalOutput(socket.messages, 'tail;')
+        expect(read().offset).toBe(offset)
+        expect(terminalOutputText(socket.messages)).toBe(expected)
+        if (recovery !== 'connected') await server.dispose()
+      } finally {
+        fixture.sqlite.run('DROP TRIGGER refuse_storage')
+      }
+
+      if (recovery === 'ring gap') session.replayFrom = offset + missing.length
+      if (recovery !== 'connected') {
+        const next = testService(root, { hostClient: host.connect() })
+        await next.reattach()
+      }
+      await expect.poll(() => read().offset).toBe(expected.length)
+      const history = Buffer.concat(read().values()).toString()
+      if (recovery === 'ring gap') {
+        expect(history).toBe(
+          saved + '\r\nTerminal output is unavailable for part of this session.\r\n' + tail,
+        )
+        expect(
+          fixture.database
+            .select()
+            .from(terminalHistoryChunks)
+            .all()
+            .find((chunk) => chunk.kind === 'gap'),
+        ).toMatchObject({ startOffset: offset, endOffset: offset + missing.length })
+        return
+      }
+      expect(history).toBe(expected)
+      expect(terminalOutputText(socket.messages)).toBe(expected)
+    },
+  )
 
   it('reports failed history cleanup instead of claiming kill succeeded', async () => {
     const root = await fixtureRoot()
@@ -1268,6 +1338,7 @@ describe('terminal service', () => {
     const pty = createFakePtyFactory()
     const { service, activating, activate } = serviceWithHeldReplacement(root, pty)
     const terminalId = 'replacement-prompt'
+    const pendingPrompt = 'unsaved prompt\n' + 'x'.repeat(HISTORY_FLUSH_BYTES)
     const worktreeId = v.parse(worktreeIdSchema, registrations.get(root))
     const routes = service.routes(auth())
     const first = fakeSocket(root, '', terminalId)
@@ -1288,7 +1359,7 @@ describe('terminal service', () => {
         "CREATE TRIGGER refuse_startup_append BEFORE INSERT ON terminal_history_chunks BEGIN SELECT RAISE(ABORT, 'startup append refused'); END",
       )
       try {
-        pty.ptys[1]!.emit(Buffer.from('unsaved prompt\n'))
+        pty.ptys[1]!.emit(Buffer.from(pendingPrompt))
       } finally {
         sqlite.run('DROP TRIGGER refuse_startup_append')
       }
@@ -1304,15 +1375,15 @@ describe('terminal service', () => {
         expect(frames.map((frame) => frame.type)).toEqual([
           'cleared',
           'ready',
-          'warning',
           'output',
+          'warning',
           'output',
           'output',
           'replay-complete',
           'output',
         ])
         expect(terminalOutputText(frames)).toBe(
-          'unsaved prompt\nsaved output\nduring handoff\nlive output\n',
+          pendingPrompt + 'saved output\nduring handoff\nlive output\n',
         )
         expect(viewer.closed).toBe(false)
       }
@@ -1465,7 +1536,7 @@ describe('terminal service', () => {
           }),
         }),
       ])
-      expect(host.sessions.size).toBe(0)
+      await expect.poll(() => host.sessions.size).toBe(0)
     } finally {
       await resetObservabilityForTests()
     }
@@ -1605,8 +1676,11 @@ describe('terminal service', () => {
     const host = await fakeHost()
     const worktreeId = v.parse(worktreeIdSchema, registrations.get(root))
     const key = terminalSessionKey(worktreeId, 'exited-offline')
-    new TerminalHistory(fixture.database, key).append(Buffer.from('seen;'), 5)
     const session = host.add(key, 'seen;last words;')
+    const retained = new TerminalHistory(fixture.database, key)
+    retained.beginEpoch(session.epoch)
+    retained.append(session.epoch, 0, Buffer.from('seen;'))
+    retained.flush()
     host.exit(session.session, 0)
     const service = testService(root, { hostClient: host.connect() })
 
@@ -1615,7 +1689,533 @@ describe('terminal service', () => {
     const history = new TerminalHistory(fixture.database, key)
     expect(Buffer.concat(history.values()).toString()).toBe('seen;last words;')
     expect(history.offset).toBe(16)
-    expect(host.sessions.size).toBe(0)
+    await expect.poll(() => host.sessions.size).toBe(0)
+  })
+
+  it.each(['retained', 'evicted'] as const)(
+    'retries an exited drain after storage failure with the ring %s',
+    async (ring) => {
+      const root = await fixtureRoot()
+      const fixture = requiredFixture(root)
+      const host = await fakeHost()
+      const worktreeId = v.parse(worktreeIdSchema, registrations.get(root))
+      const key = terminalSessionKey(worktreeId, 'drain-retry')
+      const session = host.add(key, 'saved;uncommitted;')
+      const saved = new TerminalHistory(fixture.database, key)
+      saved.beginEpoch(session.epoch)
+      saved.append(session.epoch, 0, Buffer.from('saved;'))
+      saved.flush()
+      host.exit(session.session, 0)
+      fixture.sqlite.run(
+        "CREATE TRIGGER refuse_drain BEFORE INSERT ON terminal_history_chunks BEGIN SELECT RAISE(ABORT, 'drain fixture refused'); END",
+      )
+      const service = testService(root, { hostClient: host.connect() })
+      const read = () => new TerminalHistory(fixture.database, key)
+      try {
+        await service.reattach()
+        expect(read().offset).toBe('saved;'.length)
+        expect(host.sessions.has(session.session)).toBe(true)
+        expect(host.received.some((control) => control.type === 'drained')).toBe(false)
+        if (ring === 'evicted') host.sessions.delete(session.session)
+      } finally {
+        fixture.sqlite.run('DROP TRIGGER refuse_drain')
+      }
+
+      await expect.poll(() => read().offset, { timeout: 15_000 }).toBe('saved;uncommitted;'.length)
+      await expect.poll(() => host.sessions.has(session.session)).toBe(false)
+      const transcript = Buffer.concat(read().values()).toString()
+      if (ring === 'retained') {
+        expect(transcript).toBe('saved;uncommitted;')
+        return
+      }
+      expect(transcript).toBe(
+        'saved;\r\nTerminal output is unavailable for part of this session.\r\n',
+      )
+    },
+  )
+
+  it('recovers uncommitted final output across server restart when storage fails at exit before ACK', async () => {
+    const root = await fixtureRoot()
+    const fixture = requiredFixture(root)
+    const host = await fakeHost()
+    const worktreeId = v.parse(worktreeIdSchema, registrations.get(root))
+    const key = terminalSessionKey(worktreeId, 'exit-before-ack')
+    const first = testService(root, { hostClient: host.connect() })
+    const socket = fakeSocket(root, '', 'exit-before-ack')
+    await first.routes(auth()).open(socket)
+    const session = [...host.sessions.values()][0]!
+    host.write(session.session, 'before-exit;')
+    const read = () => new TerminalHistory(fixture.database, key)
+    await expect.poll(() => read().offset).toBe('before-exit;'.length)
+
+    fixture.sqlite.run(
+      "CREATE TRIGGER refuse_exit_commit BEFORE INSERT ON terminal_history_chunks BEGIN SELECT RAISE(ABORT, 'exit commit refused'); END",
+    )
+    try {
+      host.write(session.session, 'final-tail;')
+      host.exit(session.session, 0)
+      await expect
+        .poll(() => socket.messages)
+        .toContainEqual({
+          type: 'warning',
+          message: 'Terminal output could not be saved for reconnect.',
+        })
+      await first.dispose()
+      expect(read().offset).toBe('before-exit;'.length)
+      expect(host.sessions.has(session.session)).toBe(true)
+      expect(host.received.some((control) => control.type === 'drained')).toBe(false)
+    } finally {
+      fixture.sqlite.run('DROP TRIGGER refuse_exit_commit')
+    }
+
+    const second = testService(root, { hostClient: host.connect() })
+    await second.reattach()
+    expect(read().offset).toBe('before-exit;final-tail;'.length)
+    expect(read().finalOffset).toBe('before-exit;final-tail;'.length)
+    expect(Buffer.concat(read().values()).toString()).toBe('before-exit;final-tail;')
+    await expect.poll(() => host.sessions.has(session.session)).toBe(false)
+    expect(host.received).toContainEqual({
+      type: 'drained',
+      session: session.session,
+      epoch: session.epoch,
+      offset: 'before-exit;final-tail;'.length,
+    })
+  })
+
+  it.each(['exited-first', 'live-first'] as const)(
+    'never claims or ends a live replacement adopted lease on behalf of an earlier exited ring (%s)',
+    async (order) => {
+      const root = await fixtureRoot()
+      const fixture = requiredFixture(root)
+      const host = await fakeHost()
+      const worktreeId = v.parse(worktreeIdSchema, registrations.get(root))
+      const key = terminalSessionKey(worktreeId, 'duplicate-key')
+      const exitedSession = order === 'exited-first' ? host.add(key, 'old;') : null
+      const liveSession = host.add(key, 'live;')
+      const trailingExit = order === 'live-first' ? host.add(key, 'old;') : null
+      const retired = (exitedSession ?? trailingExit)!
+      host.exit(retired.session, 0)
+
+      const probeLease = await fixture.engine.beginTerminalLease(worktreeId)
+      const runtimeEpoch = probeLease.runtimeEpoch
+      await probeLease.end()
+      const terminalLeaseId = v.parse(terminalLeaseIdSchema, crypto.randomUUID())
+      const leaseShared = { worktreeId, terminalLeaseId, runtimeEpoch }
+      await fixture.command({
+        ...leaseShared,
+        type: 'terminal.lease.request',
+        commandId: `req-${order}`,
+        key,
+      })
+      await fixture.command({
+        ...leaseShared,
+        type: 'terminal.lease.claim',
+        commandId: `claim-${order}`,
+      })
+      await fixture.command({
+        ...leaseShared,
+        type: 'terminal.lease.activate',
+        commandId: `act-${order}`,
+      })
+      const saved = new TerminalHistory(fixture.database, key)
+      saved.beginEpoch(liveSession.epoch)
+      saved.flush()
+
+      let leaseLookups = 0
+      const service = testService(root, {
+        hostClient: host.connect(),
+        resolveAdoptedLease: async (lookupKey) => {
+          leaseLookups += 1
+          return fixture.engine.adoptedLeaseForKey(lookupKey)
+        },
+      })
+
+      await service.reattach()
+
+      expect(leaseLookups).toBe(1)
+      expect(service.hasWorktreeRuntime(worktreeId)).toBe(true)
+      expect(
+        requireWorktree(await fixture.engine.readModelSnapshot(), worktreeId).activeTerminalCount,
+      ).toBe(1)
+      expect(fixture.engine.worktreeExecutionGate.tryAcquireExclusive(worktreeId)).toEqual({
+        acquired: false,
+        reason: 'active-terminal',
+      })
+      expect(host.sessions.has(retired.session)).toBe(true)
+
+      const socket = fakeSocket(root, '', 'duplicate-key')
+      await service.routes(auth()).open(socket)
+      expect(terminalOutputText(socket.messages)).toContain('live;')
+
+      // Positive control: ending the live replacement releases the adopted lease and gate cleanly.
+      await service.kill({ worktreeId, terminalId: 'duplicate-key' })
+      expect(service.hasWorktreeRuntime(worktreeId)).toBe(false)
+      expect(
+        requireWorktree(await fixture.engine.readModelSnapshot(), worktreeId).activeTerminalCount,
+      ).toBe(0)
+      const exclusive = fixture.engine.worktreeExecutionGate.tryAcquireExclusive(worktreeId)
+      expect(exclusive.acquired).toBe(true)
+      if (exclusive.acquired) exclusive.release()
+    },
+  )
+
+  it('does not invent a gap when over-cap host replay overflows storage before attach resolves', async () => {
+    const root = await fixtureRoot()
+    const fixture = requiredFixture(root)
+    const host = await fakeHost()
+    const worktreeId = v.parse(worktreeIdSchema, registrations.get(root))
+    const key = terminalSessionKey(worktreeId, 'overcap-reattach')
+    const payload = 'a'.repeat(HISTORY_FLUSH_BYTES) + 'tail-bytes;'
+    const session = host.add(key, payload)
+    const saved = new TerminalHistory(fixture.database, key)
+    saved.beginEpoch(session.epoch)
+    saved.flush()
+    const lease = recordingLease()
+    const service = testService(root, {
+      hostClient: host.connect(),
+      resolveAdoptedLease: async () => lease,
+    })
+    const read = () => new TerminalHistory(fixture.database, key)
+
+    fixture.sqlite.run(
+      "CREATE TRIGGER refuse_overcap_reattach BEFORE INSERT ON terminal_history_chunks BEGIN SELECT RAISE(ABORT, 'reattach overflow refused'); END",
+    )
+    try {
+      await service.reattach()
+      expect(read().offset).toBe(0)
+      expect(
+        fixture.database
+          .select()
+          .from(terminalHistoryChunks)
+          .all()
+          .some((chunk) => chunk.kind === 'gap'),
+      ).toBe(false)
+      expect(Buffer.concat(read().values()).includes(GAP_MESSAGE)).toBe(false)
+    } finally {
+      fixture.sqlite.run('DROP TRIGGER refuse_overcap_reattach')
+    }
+
+    await expect.poll(() => read().offset, { timeout: 10_000 }).toBe(payload.length)
+    expect(
+      fixture.database
+        .select()
+        .from(terminalHistoryChunks)
+        .all()
+        .some((chunk) => chunk.kind === 'gap'),
+    ).toBe(false)
+    expect(Buffer.concat(read().values()).toString()).toBe(payload)
+
+    // Positive control: a non-host-backed local PTY keeps a bounded suffix with an explicit gap.
+    const localKey = terminalSessionKey(worktreeId, 'local-overcap')
+    const pty = createFakePtyFactory()
+    const localService = testService(root, { ptyFactory: pty.factory })
+    const localSocket = fakeSocket(root, '', 'local-overcap')
+    await localService.routes(auth()).open(localSocket)
+    const localRead = () => new TerminalHistory(fixture.database, localKey)
+    fixture.sqlite.run(
+      "CREATE TRIGGER refuse_local_overcap BEFORE INSERT ON terminal_history_chunks BEGIN SELECT RAISE(ABORT, 'local overflow refused'); END",
+    )
+    try {
+      pty.ptys[0]?.emit(Buffer.from(payload))
+    } finally {
+      fixture.sqlite.run('DROP TRIGGER refuse_local_overcap')
+    }
+    await expect.poll(() => localRead().offset, { timeout: 10_000 }).toBe(payload.length)
+    expect(
+      fixture.database
+        .select()
+        .from(terminalHistoryChunks)
+        .all()
+        .filter((chunk) => chunk.owner === localKey && chunk.kind === 'gap'),
+    ).toHaveLength(1)
+  })
+
+  it('detaches an abandoned exited drain without ACK or auto-reconnect while live sessions reconnect', async () => {
+    const root = await fixtureRoot()
+    const fixture = requiredFixture(root)
+    const host = await fakeHost()
+    const worktreeId = v.parse(worktreeIdSchema, registrations.get(root))
+    const exitedKey = terminalSessionKey(worktreeId, 'abandoned-drain')
+    const liveKey = terminalSessionKey(worktreeId, 'live-peer')
+    const exitedSession = host.add(exitedKey, 'saved;uncommitted;')
+    const liveSession = host.add(liveKey, 'live-start;')
+    const saved = new TerminalHistory(fixture.database, exitedKey)
+    saved.beginEpoch(exitedSession.epoch)
+    saved.append(exitedSession.epoch, 0, Buffer.from('saved;'))
+    saved.flush()
+    host.exit(exitedSession.session, 0)
+    const liveLease = recordingLease()
+    const service = testService(root, {
+      hostClient: host.connect(),
+      resolveAdoptedLease: async (key) => (key === liveKey ? liveLease : null),
+    })
+
+    fixture.sqlite.run(
+      "CREATE TRIGGER refuse_abandoned_drain BEFORE INSERT ON terminal_history_chunks WHEN NEW.owner = '" +
+        exitedKey.replaceAll("'", "''") +
+        "' BEGIN SELECT RAISE(ABORT, 'drain refused'); END",
+    )
+    try {
+      await service.reattach()
+      expect(host.sessions.has(exitedSession.session)).toBe(true)
+      expect(host.received.some((control) => control.type === 'drained')).toBe(false)
+
+      const attachesBeforeDrop = (sessionId: number) =>
+        host.received.filter(
+          (control) => control.type === 'attach' && control.session === sessionId,
+        ).length
+      const exitedBeforeDrop = attachesBeforeDrop(exitedSession.session)
+      const liveBeforeDrop = attachesBeforeDrop(liveSession.session)
+
+      host.drop()
+      // Positive control: the live peer auto-reconnects on the same host client.
+      await expect.poll(() => attachesBeforeDrop(liveSession.session)).toBe(liveBeforeDrop + 1)
+      host.write(liveSession.session, 'after-drop;')
+      const liveRead = () => new TerminalHistory(fixture.database, liveKey)
+      await expect.poll(() => liveRead().offset).toBe('live-start;after-drop;'.length)
+
+      // The abandoned drain attachment must not auto-reconnect or send a drain ACK.
+      expect(attachesBeforeDrop(exitedSession.session)).toBe(exitedBeforeDrop)
+      expect(host.received.some((control) => control.type === 'drained')).toBe(false)
+    } finally {
+      fixture.sqlite.run('DROP TRIGGER refuse_abandoned_drain')
+    }
+  })
+
+  it.each(['start-epoch-failure', 'activate-failure'] as const)(
+    'disposes spawned PTY, lease, and socket registration when normal open fails during %s',
+    async (failureKind) => {
+      const root = await fixtureRoot()
+      const fixture = requiredFixture(root)
+      const worktreeId = v.parse(worktreeIdSchema, registrations.get(root))
+      const pty = createFakePtyFactory()
+      let failActivate = failureKind === 'activate-failure'
+      const service = testService(root, {
+        ptyFactory: pty.factory,
+        lifecycle: {
+          begin: async (id, key) => {
+            const lease = await fixture.engine.beginTerminalLease(id, key)
+            return {
+              ...lease,
+              activate: async () => {
+                if (failActivate) {
+                  failActivate = false
+                  throw new TypeError('injected activate failure')
+                }
+                await lease.activate()
+              },
+            }
+          },
+        },
+      })
+      const routes = service.routes(auth())
+      const first = fakeSocket(root, '', 'failed-open')
+
+      if (failureKind === 'start-epoch-failure') {
+        fixture.sqlite.run(
+          "CREATE TRIGGER refuse_open_epoch BEFORE INSERT ON terminal_session_offsets BEGIN SELECT RAISE(ABORT, 'epoch open refused'); END",
+        )
+      }
+      try {
+        await routes.open(first)
+      } finally {
+        if (failureKind === 'start-epoch-failure') {
+          fixture.sqlite.run('DROP TRIGGER refuse_open_epoch')
+        }
+      }
+
+      expect(first.closed).toBe(true)
+      expect(first.messages.some((message) => message.type === 'error')).toBe(true)
+      expect(pty.ptys).toHaveLength(1)
+      expect(pty.ptys[0]?.killed).toBe(true)
+      expect(service.hasWorktreeRuntime(worktreeId)).toBe(false)
+      expect(
+        requireWorktree(await fixture.engine.readModelSnapshot(), worktreeId).activeTerminalCount,
+      ).toBe(0)
+      routes.message(first, new TextEncoder().encode('stale-input'))
+      expect(pty.ptys[0]?.writes).toEqual([])
+
+      // Positive control: a subsequent open on the same key succeeds cleanly.
+      const second = fakeSocket(root, '', 'failed-open')
+      await routes.open(second)
+      expect(second.closed).toBe(false)
+      expect(pty.ptys).toHaveLength(2)
+      expect(second.messages).toContainEqual(expect.objectContaining({ type: 'ready' }))
+      routes.message(second, new TextEncoder().encode('fresh-input'))
+      expect(pty.ptys[1]?.writes).toEqual([new TextEncoder().encode('fresh-input')])
+    },
+  )
+
+  it('does not reattach a host shell abandoned by a failed epoch start', async () => {
+    const root = await fixtureRoot()
+    const fixture = requiredFixture(root)
+    const host = await fakeHost()
+    const worktreeId = v.parse(worktreeIdSchema, registrations.get(root))
+    const service = testService(root, { hostClient: host.connect() })
+    const routes = service.routes(auth())
+    const failed = fakeSocket(root, '', 'failed-epoch')
+
+    fixture.sqlite.run(
+      "CREATE TRIGGER refuse_host_epoch BEFORE INSERT ON terminal_session_offsets BEGIN SELECT RAISE(ABORT, 'host epoch refused'); END",
+    )
+    try {
+      await routes.open(failed)
+    } finally {
+      fixture.sqlite.run('DROP TRIGGER refuse_host_epoch')
+    }
+
+    const abandoned = Array.from(host.sessions.values()).find(
+      (session) => session.key === terminalSessionKey(worktreeId, 'failed-epoch'),
+    )
+    expect(failed.closed).toBe(true)
+    expect(abandoned?.exit).toMatchObject({ exitCode: 129 })
+    const peer = fakeSocket(root, '', 'live-peer')
+    await routes.open(peer)
+    const live = Array.from(host.sessions.values()).find(
+      (session) => session.key === terminalSessionKey(worktreeId, 'live-peer'),
+    )
+    if (!abandoned || !live) throw new TypeError('Expected an exited shell and a live peer')
+
+    host.drop()
+    await expect
+      .poll(() =>
+        host.received.some(
+          (message) => message.type === 'attach' && message.session === live.session,
+        ),
+      )
+      .toBe(true)
+    host.write(live.session, 'peer reconnected')
+    await waitForTerminalOutput(peer.messages, 'peer reconnected')
+    expect(
+      host.received.some(
+        (message) => message.type === 'attach' && message.session === abandoned.session,
+      ),
+    ).toBe(false)
+    expect(
+      host.received.some(
+        (message) => message.type === 'drained' && message.session === abandoned.session,
+      ),
+    ).toBe(false)
+  })
+
+  it('flushes replay loss even when the automatic retry budget is exhausted', async () => {
+    const root = await fixtureRoot()
+    const fixture = requiredFixture(root)
+    const host = await fakeHost()
+    const worktreeId = v.parse(worktreeIdSchema, registrations.get(root))
+    const lossKey = terminalSessionKey(worktreeId, 'loss-after-exhaustion')
+    const service = testService(root, { hostClient: host.connect() })
+    const routes = service.routes(auth())
+    const lossSocket = fakeSocket(root, '', 'loss-after-exhaustion')
+    await routes.open(lossSocket)
+    const lossSession = [...host.sessions.values()].find((entry) => entry.key === lossKey)!
+    const lossRead = () => new TerminalHistory(fixture.database, lossKey)
+    host.write(lossSession.session, 'saved;')
+    await expect.poll(() => lossRead().offset).toBe('saved;'.length)
+
+    fixture.sqlite.run(
+      "CREATE TRIGGER refuse_loss_flush BEFORE INSERT ON terminal_history_chunks BEGIN SELECT RAISE(ABORT, 'flush refused'); END",
+    )
+    host.refused.add('attach')
+    try {
+      host.write(lossSession.session, 'x'.repeat(HISTORY_FLUSH_BYTES) + 'tail;')
+      await waitForTerminalOutput(lossSocket.messages, 'tail;')
+    } finally {
+      fixture.sqlite.run('DROP TRIGGER refuse_loss_flush')
+    }
+    const lossAttaches = () =>
+      host.received.filter(
+        (control) => control.type === 'attach' && control.session === lossSession.session,
+      ).length
+    // After 8 failed replay attempts, historyRetries is at HISTORY_RETRIES (8) while attempt 9 is queued.
+    await expect.poll(lossAttaches, { timeout: 10_000 }).toBe(8)
+    host.sessions.delete(lossSession.session)
+    host.refused.delete('attach')
+    await expect
+      .poll(() =>
+        fixture.database
+          .select()
+          .from(terminalHistoryChunks)
+          .all()
+          .some((chunk) => chunk.owner === lossKey && chunk.kind === 'interruption'),
+      )
+      .toBe(true)
+  })
+
+  it('resets an exhausted replay retry budget on explicit viewer reconnect', async () => {
+    const root = await fixtureRoot()
+    const fixture = requiredFixture(root)
+    const host = await fakeHost()
+    const worktreeId = v.parse(worktreeIdSchema, registrations.get(root))
+    const retryKey = terminalSessionKey(worktreeId, 'explicit-retry-reset')
+    const service = testService(root, { hostClient: host.connect() })
+    const routes = service.routes(auth())
+    const retrySocket = fakeSocket(root, '', 'explicit-retry-reset')
+    await routes.open(retrySocket)
+    const retrySession = [...host.sessions.values()].find((entry) => entry.key === retryKey)!
+    const retryRead = () => new TerminalHistory(fixture.database, retryKey)
+    host.write(retrySession.session, 'head;')
+    await expect.poll(() => retryRead().offset).toBe('head;'.length)
+
+    fixture.sqlite.run(
+      "CREATE TRIGGER refuse_retry_flush BEFORE INSERT ON terminal_history_chunks BEGIN SELECT RAISE(ABORT, 'flush refused'); END",
+    )
+    host.refused.add('attach')
+    try {
+      host.write(retrySession.session, 'y'.repeat(HISTORY_FLUSH_BYTES) + 'after;')
+      await waitForTerminalOutput(retrySocket.messages, 'after;')
+    } finally {
+      fixture.sqlite.run('DROP TRIGGER refuse_retry_flush')
+    }
+    const retryAttaches = () =>
+      host.received.filter(
+        (control) => control.type === 'attach' && control.session === retrySession.session,
+      ).length
+    await expect.poll(retryAttaches, { timeout: 10_000 }).toBe(9)
+    const exhaustedCount = retryAttaches()
+    await Bun.sleep(400)
+    expect(retryAttaches()).toBe(exhaustedCount)
+
+    host.refused.delete('attach')
+    const reconnecting = fakeSocket(root, '', 'explicit-retry-reset')
+    await routes.open(reconnecting)
+    await expect
+      .poll(() => retryRead().offset, { timeout: 10_000 })
+      .toBe('head;'.length + HISTORY_FLUSH_BYTES + 'after;'.length)
+  })
+
+  it('fences already-committed bytes on inactive clear without discarding unread output from a pending drain', async () => {
+    const root = await fixtureRoot()
+    const fixture = requiredFixture(root)
+    const host = await fakeHost()
+    const worktreeId = v.parse(worktreeIdSchema, registrations.get(root))
+    const key = terminalSessionKey(worktreeId, 'inactive-clear-drain')
+    const session = host.add(key, 'saved;unread;')
+    const saved = new TerminalHistory(fixture.database, key)
+    saved.beginEpoch(session.epoch)
+    saved.append(session.epoch, 0, Buffer.from('saved;'))
+    saved.flush()
+    host.exit(session.session, 0)
+
+    const service = testService(root, { hostClient: host.connect() })
+    const read = () => new TerminalHistory(fixture.database, key)
+    fixture.sqlite.run(
+      "CREATE TRIGGER refuse_clear_drain BEFORE INSERT ON terminal_history_chunks BEGIN SELECT RAISE(ABORT, 'initial drain refused'); END",
+    )
+    try {
+      await service.reattach()
+      expect(read().offset).toBe('saved;'.length)
+    } finally {
+      fixture.sqlite.run('DROP TRIGGER refuse_clear_drain')
+    }
+
+    await service.clear({ worktreeId, terminalId: 'inactive-clear-drain' })
+    expect(read().values()).toEqual([])
+    expect(read().offset).toBe('saved;'.length)
+
+    await expect.poll(() => read().offset, { timeout: 10_000 }).toBe('saved;unread;'.length)
+    expect(Buffer.concat(read().values()).toString()).toBe('unread;')
+    await expect.poll(() => host.sessions.has(session.session)).toBe(false)
   })
 
   it('kills the host session and ends its lease when reattaching fails', async () => {
@@ -1633,7 +2233,7 @@ describe('terminal service', () => {
     await service.reattach()
 
     await expect
-      .poll(() => host.received)
+      .poll(() => host.received.filter((message) => message.type === 'kill'))
       .toContainEqual({ type: 'kill', session: session.session })
     expect(lease.ended).toBe(1)
     expect(service.hasWorktreeRuntime(worktreeId)).toBe(false)
@@ -1654,7 +2254,7 @@ describe('terminal service', () => {
     await service.reattach()
 
     await expect
-      .poll(() => host.received)
+      .poll(() => host.received.filter((message) => message.type === 'kill'))
       .toContainEqual({ type: 'kill', session: session.session })
   })
 
@@ -1689,8 +2289,12 @@ describe('terminal service', () => {
     const worktreeId = v.parse(worktreeIdSchema, registrations.get(root))
     const sessionId = v.parse(sessionIdSchema, '00000000-0000-4000-8000-000000000004')
     const key = terminalSessionKey(worktreeId, sessionId, sessionId)
-    new TerminalHistory(fixture.database, key).append(Buffer.from('seen;'), 5)
-    host.exit(host.add(key, 'seen;last words;').session, 0)
+    const session = host.add(key, 'seen;last words;')
+    const retained = new TerminalHistory(fixture.database, key)
+    retained.beginEpoch(session.epoch)
+    retained.append(session.epoch, 0, Buffer.from('seen;'))
+    retained.flush()
+    host.exit(session.session, 0)
     const service = testService(root, { hostClient: host.connect() })
 
     const recovering = service.reattach()
@@ -1699,7 +2303,7 @@ describe('terminal service', () => {
 
     expect(fixture.database.select().from(terminalHistoryChunks).all()).toEqual([])
     expect(fixture.database.select().from(terminalSessionOffsets).all()).toEqual([])
-    expect(host.sessions.size).toBe(0)
+    await expect.poll(() => host.sessions.size).toBe(0)
   })
 
   it("kills a deleted session's agent shells that recovery skipped for want of a host listing", async () => {

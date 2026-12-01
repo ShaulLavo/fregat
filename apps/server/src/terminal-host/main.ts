@@ -35,6 +35,7 @@ import {
 
 const DEFAULT_IDLE_MS = 30_000
 const SHUTDOWN_GRACE_MS = 2_000
+const RETAINED_EXITS = 32
 /** Unsent bytes one connection may queue; a slower reader is dropped and resumes from its offset. */
 export const MAX_QUEUED_BYTES = 4 * RING_BYTES
 
@@ -47,6 +48,8 @@ type AttachControl = Extract<ClientControl, { type: 'attach' }>
 class TerminalHost {
   private readonly sessions = new Map<number, HostSession>()
   private readonly byKey = new Map<string, HostSession>()
+  private readonly exits = new Set<HostSession>()
+  private readonly epoch = crypto.randomUUID()
   private readonly clients = new Set<HostConnection>()
   private readonly startedAt = new Date().toISOString()
   private readonly cgroup = readCgroup()
@@ -114,8 +117,10 @@ class TerminalHost {
       return { type: 'error', request: control.request, code: 'invalid', message: 'No command.' }
     const previous = this.byKey.get(control.key)
     // Built first: a spawn that throws leaves the key's current shell running.
+    const id = this.nextSession++
     const session = new HostSession({
-      id: this.nextSession++,
+      id,
+      epoch: `${this.epoch}:${id}`,
       key: control.key,
       command: [program, ...args],
       cwd: control.cwd,
@@ -125,8 +130,7 @@ class TerminalHost {
       onExit: (ended) => this.ended(ended),
     })
     // A key names one shell: a spawn for a key that still has one replaces it.
-    if (previous?.exit) this.forget(previous)
-    else previous?.pty.kill()
+    if (previous && !previous.exit) previous.pty.kill()
     this.sessions.set(session.id, session)
     this.byKey.set(session.key, session)
     session.subscribe(connection)
@@ -137,13 +141,21 @@ class TerminalHost {
       request: control.request,
       key: session.key,
       session: session.id,
+      epoch: session.epoch,
       pid: session.pid,
     }
   }
 
   attach(connection: HostConnection, control: AttachControl) {
-    const session = this.byKey.get(control.key)
-    if (!session || (control.session !== undefined && session.id !== control.session)) {
+    const session =
+      control.session === undefined
+        ? this.byKey.get(control.key)
+        : this.sessions.get(control.session)
+    if (
+      !session ||
+      session.key !== control.key ||
+      (control.epoch && session.epoch !== control.epoch)
+    ) {
       connection.send({
         type: 'error',
         request: control.request,
@@ -158,10 +170,16 @@ class TerminalHost {
       request: control.request,
       key: session.key,
       session: session.id,
+      epoch: session.epoch,
       pid: session.pid,
     })
     session.attach(connection, control.from)
-    if (session.exit) this.forget(session)
+  }
+
+  drained(id: number, epoch: string, offset: number) {
+    const session = this.sessions.get(id)
+    if (!session?.exit || session.epoch !== epoch || offset < session.offset) return
+    this.forget(session)
   }
 
   session(id: number) {
@@ -170,8 +188,7 @@ class TerminalHost {
 
   kill(id: number, signal?: NodeJS.Signals) {
     const session = this.sessions.get(id)
-    if (!session) return
-    if (session.exit) return this.forget(session)
+    if (!session || session.exit) return
     session.pty.kill(signal)
   }
 
@@ -200,14 +217,16 @@ class TerminalHost {
   }
 
   private ended(session: HostSession) {
-    // An exit someone saw, or of a replaced shell, is done; an unseen one waits for an attach.
-    if (session.subscriberCount > 0 || this.byKey.get(session.key) !== session) this.forget(session)
+    this.exits.add(session)
+    const oldest = this.exits.values().next().value
+    if (this.exits.size > RETAINED_EXITS && oldest) this.forget(oldest)
     this.writeManifest()
     this.checkIdle()
   }
 
   private forget(session: HostSession) {
     this.sessions.delete(session.id)
+    this.exits.delete(session)
     if (this.byKey.get(session.key) === session) this.byKey.delete(session.key)
   }
 
@@ -284,7 +303,13 @@ export class HostConnection implements SessionSubscriber {
   }
 
   exited(session: HostSession, exit: PtyExit) {
-    this.send({ type: 'exited', session: session.id, exitCode: exit.exitCode, signal: exit.signal })
+    this.send({
+      type: 'exited',
+      session: session.id,
+      finalOffset: session.offset,
+      exitCode: exit.exitCode,
+      signal: exit.signal,
+    })
   }
 
   private write(bytes: Uint8Array) {
@@ -344,6 +369,8 @@ export class HostConnection implements SessionSubscriber {
   private command(control: Exclude<ClientControl, { type: 'hello' }>) {
     if (control.type === 'spawn') return this.send(this.host.spawn(this, control))
     if (control.type === 'attach') return this.host.attach(this, control)
+    if (control.type === 'drained')
+      return this.host.drained(control.session, control.epoch, control.offset)
     if (control.type === 'list')
       return this.send({ type: 'list', request: control.request, sessions: this.host.list() })
     if (control.type === 'shutdown') return void this.host.shutdown()

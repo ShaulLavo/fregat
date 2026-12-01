@@ -2,11 +2,25 @@ import { test, expect } from '../../../../test/fixtures'
 import { onTestFinished } from 'vitest'
 import { createMetadataDatabase } from '../../../../../server/src/db/client'
 import { initializePlatformDatabase } from '../../../../../server/src/db/initialize'
-import { TerminalHistory } from '../../../../../server/src/terminal/history'
+import { HISTORY_FLUSH_BYTES, TerminalHistory } from '../../../../../server/src/terminal/history'
 import {
   pinnedT3codeSource,
   requireT3codeReference,
 } from '../../../../../server/src/testing/t3code-reference'
+
+function appendAll(history: TerminalHistory, epoch: string, bytes: Uint8Array) {
+  let offset = 0
+  while (offset < bytes.length) {
+    const slice = bytes.subarray(offset, offset + 997)
+    let consumed = 0
+    while (consumed < slice.length) {
+      consumed += history.append(epoch, offset + consumed, slice.subarray(consumed))
+      if (consumed < slice.length && history.pendingBytes >= HISTORY_FLUSH_BYTES) history.flush()
+    }
+    offset += slice.length
+  }
+  history.flush()
+}
 
 test('matches pinned terminal history for text split across byte and line boundaries', async ({
   skip,
@@ -34,11 +48,11 @@ test('matches pinned terminal history for text split across byte and line bounda
   for (const [index, input] of inputs.entries()) {
     const expected = new upstream.BoundedTerminalHistory(5_000, '')
     const actual = new TerminalHistory(database.db, `oracle-${index}`)
+    const epoch = `oracle:${index}`
+    actual.beginEpoch(epoch)
     for (let offset = 0; offset < input.length; offset += 1_003)
       expected.append(input.slice(offset, offset + 1_003))
-    const bytes = Buffer.from(input)
-    for (let offset = 0; offset < bytes.length; offset += 997)
-      actual.append(bytes.subarray(offset, offset + 997))
+    appendAll(actual, epoch, Buffer.from(input))
     expect(Buffer.concat(actual.values()).toString()).toBe(expected.value())
   }
   expect(inputs).toHaveLength(20)

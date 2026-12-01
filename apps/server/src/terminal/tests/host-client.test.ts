@@ -47,6 +47,47 @@ test('reattaches a live shell from its offset after the connection drops', async
   await expect(pty.exited).resolves.toEqual({ exitCode: 0, signal: null })
 })
 
+test('resumes from the committed offset rather than the transport offset after reconnect', async () => {
+  const host = await fakeHost()
+  const session = host.add('committed', 'saved;unsaved;')
+  const output = collect()
+  const client = host.connect()
+  const pty = await client.attach({
+    key: 'committed',
+    from: 0,
+    committedOffset: () => 'saved;'.length,
+    onData: output.onData,
+  })
+  await expect.poll(() => output.text()).toBe('saved;unsaved;')
+  expect(pty.offset).toBe('saved;unsaved;'.length)
+
+  host.drop()
+  host.write(session.session, 'after;')
+  await expect.poll(() => output.text()).toBe('saved;unsaved;unsaved;after;')
+  const resumes = host.received.filter((control) => control.type === 'attach')
+  expect(resumes.at(-1)).toMatchObject({
+    key: 'committed',
+    session: session.session,
+    epoch: session.epoch,
+    from: 'saved;'.length,
+  })
+})
+
+test('reports replay unavailable immediately when the reconnected host no longer lists the session', async () => {
+  const host = await fakeHost()
+  const session = host.add('gone-replay')
+  const pty = await host.connect({ requestTimeoutMs: 5_000 }).attach({
+    key: 'gone-replay',
+    from: 0,
+    onData: () => {},
+  })
+  host.sessions.delete(session.session)
+  host.drop()
+
+  await expect(pty.exited).resolves.toEqual({ exitCode: 1, signal: null })
+  await expect(pty.replay()).resolves.toBe(false)
+})
+
 test('resends a kill that was sent while the connection was down', async () => {
   const host = await fakeHost()
   const session = host.add('killed')
@@ -55,7 +96,9 @@ test('resends a kill that was sent while the connection was down', async () => {
   pty.kill()
 
   await expect(pty.exited).resolves.toMatchObject({ exitCode: 129 })
-  expect(host.sessions.has(session.session)).toBe(false)
+  expect(host.sessions.get(session.session)?.exit).toMatchObject({ exitCode: 129 })
+  pty.acknowledgeDrain(0)
+  await expect.poll(() => host.sessions.has(session.session)).toBe(false)
 })
 
 test('reports a shell the reconnected host no longer lists as exited', async () => {

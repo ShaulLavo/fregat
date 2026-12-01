@@ -23,8 +23,10 @@ import {
 type FakeSession = {
   readonly key: string
   readonly session: number
+  readonly epoch: string
   readonly pid: number
   output: Uint8Array
+  replayFrom: number
   exit: { exitCode: number; signal: string | null } | null
   readonly subscribers: Set<net.Socket>
 }
@@ -57,6 +59,7 @@ export async function createFakeTerminalHost() {
   const refused = new Set<ClientControl['type']>()
   const clients: TerminalHostClient[] = []
   let nextSession = 1
+  const epoch = crypto.randomUUID()
 
   const send = (socket: net.Socket, control: HostControl) => {
     if (!socket.destroyed) socket.write(encodeControl(control))
@@ -64,6 +67,7 @@ export async function createFakeTerminalHost() {
   const info = (session: FakeSession): HostSessionInfo => ({
     key: session.key,
     session: session.session,
+    epoch: session.epoch,
     pid: session.pid,
     startedAt: new Date(0).toISOString(),
     offset: session.output.byteLength,
@@ -71,14 +75,19 @@ export async function createFakeTerminalHost() {
   })
   const exited = (socket: net.Socket, session: FakeSession) => {
     if (!session.exit) return
-    send(socket, { type: 'exited', session: session.session, ...session.exit })
-    sessions.delete(session.session)
+    send(socket, {
+      type: 'exited',
+      session: session.session,
+      finalOffset: session.output.byteLength,
+      ...session.exit,
+    })
   }
   const attach = (socket: net.Socket, control: Extract<ClientControl, { type: 'attach' }>) => {
     const session = [...sessions.values()].find(
       (candidate) =>
         candidate.key === control.key &&
-        (control.session === undefined || candidate.session === control.session),
+        (control.session === undefined || candidate.session === control.session) &&
+        (control.epoch === undefined || candidate.epoch === control.epoch),
     )
     if (!session) {
       send(socket, {
@@ -89,17 +98,21 @@ export async function createFakeTerminalHost() {
       })
       return
     }
-    const from = Math.min(control.from, session.output.byteLength)
+    const requested = Math.min(control.from, session.output.byteLength)
+    const from = Math.max(requested, session.replayFrom)
     send(socket, {
       type: 'attached',
       replayedBytes: session.output.byteLength - from,
-      gapBytes: 0,
+      gapBytes: from - requested,
       request: control.request,
       key: session.key,
       session: session.session,
+      epoch: session.epoch,
       pid: session.pid,
     })
     session.subscribers.add(socket)
+    if (from > requested)
+      send(socket, { type: 'gap', session: session.session, from: requested, to: from })
     if (from < session.output.byteLength)
       socket.write(encodeOutput(session.session, from, session.output.subarray(from)))
     exited(socket, session)
@@ -131,6 +144,7 @@ export async function createFakeTerminalHost() {
         sessions: [...sessions.values()].map(info),
       })
     if (control.type === 'attach') return attach(socket, control)
+    if (control.type === 'drained') return drained(control)
     if (control.type === 'kill') return kill(control.session)
     if (control.type !== 'spawn') return
     const session = add(control.key)
@@ -140,15 +154,24 @@ export async function createFakeTerminalHost() {
       request: control.request,
       key: session.key,
       session: session.session,
+      epoch: session.epoch,
       pid: session.pid,
     })
   }
+  const drained = (control: Extract<ClientControl, { type: 'drained' }>) => {
+    const session = sessions.get(control.session)
+    if (session?.exit && session.epoch === control.epoch && control.offset >= session.output.length)
+      sessions.delete(session.session)
+  }
   const add = (key: string, output = '') => {
+    const id = nextSession++
     const session: FakeSession = {
       key,
-      session: nextSession++,
+      session: id,
+      epoch: `${epoch}:${id}`,
       pid: 90_000 + nextSession,
       output: encoder.encode(output),
+      replayFrom: 0,
       exit: null,
       subscribers: new Set(),
     }
@@ -175,11 +198,7 @@ export async function createFakeTerminalHost() {
     const live = [...session.subscribers].filter((socket) => !socket.destroyed)
     for (const socket of live) exited(socket, session)
   }
-  const kill = (id: number) => {
-    const session = sessions.get(id)
-    if (session?.exit) return void sessions.delete(id)
-    exit(id, 129)
-  }
+  const kill = (id: number) => exit(id, 129)
 
   const server = net.createServer((socket) => {
     sockets.add(socket)

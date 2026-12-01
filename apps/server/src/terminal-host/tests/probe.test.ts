@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from 'vitest'
 import { createTestTerminalHost } from './fixture'
+import { PROTOCOL_VERSION } from '../protocol'
 import { TerminalHostClient } from '../../terminal/host-client'
 import { testSettingsOptions } from '../../settings/testing'
 import { closeTestApps, createTestApp } from '../../../test/server'
@@ -116,7 +117,7 @@ test.each(['hello-version', 'probe-reply'])('rejects a protocol mismatch in %s',
           socket.write(
             encodeControl({
               type: 'hello',
-              version: mode === 'hello-version' ? 2 : 1,
+              version: mode === 'hello-version' ? PROTOCOL_VERSION - 1 : PROTOCOL_VERSION,
               capabilities: [],
               pid: process.pid,
               cgroup: null,
@@ -136,6 +137,7 @@ test.each(['hello-version', 'probe-reply'])('rejects a protocol mismatch in %s',
                   type: 'attached',
                   request: control.request,
                   session: 1,
+                  epoch: 'probe:1',
                   key: 'probe',
                   pid: process.pid,
                   replayedBytes: 0,
@@ -218,7 +220,7 @@ test.each(['reply', 'close'] as const)(
             socket.write(
               encodeControl({
                 type: 'hello',
-                version: 1,
+                version: PROTOCOL_VERSION,
                 capabilities: [],
                 pid: process.pid,
                 cgroup: null,

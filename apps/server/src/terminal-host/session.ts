@@ -14,6 +14,7 @@ export type SessionSubscriber = {
 
 export type HostSessionOptions = {
   readonly id: number
+  readonly epoch: string
   readonly key: string
   readonly command: readonly [string, ...string[]]
   readonly cwd?: string
@@ -28,6 +29,7 @@ type Chunk = { readonly offset: number; readonly bytes: Uint8Array }
 /** One shell and the output ring that covers a server's absence. Offsets only grow. */
 export class HostSession {
   readonly id: number
+  readonly epoch: string
   readonly key: string
   readonly startedAt = new Date().toISOString()
   readonly pty: Pty
@@ -43,6 +45,7 @@ export class HostSession {
 
   constructor(options: HostSessionOptions) {
     this.id = options.id
+    this.epoch = options.epoch
     this.key = options.key
     this.cols = options.cols
     this.rows = options.rows
@@ -77,14 +80,11 @@ export class HostSession {
     }
   }
 
-  get subscriberCount() {
-    return this.subscribers.size
-  }
-
   info(): HostSessionInfo {
     return {
       key: this.key,
       session: this.id,
+      epoch: this.epoch,
       pid: this.pid,
       startedAt: this.startedAt,
       offset: this.end,

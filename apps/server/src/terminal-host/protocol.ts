@@ -5,7 +5,7 @@ import { defineErrorCatalog } from 'evlog'
 import * as v from 'valibot'
 
 /** In the socket name, so a host speaking another version is never reached by accident. */
-export const PROTOCOL_VERSION = 1
+export const PROTOCOL_VERSION = 2
 export const HOST_CAPABILITIES: readonly string[] = []
 /** Per-session output the host keeps for a server that is away. */
 export const RING_BYTES = 1024 * 1024
@@ -141,7 +141,14 @@ export const clientControlSchema = v.variant('type', [
     request: requestSchema,
     key: v.string(),
     session: v.optional(sessionSchema),
+    epoch: v.optional(v.string()),
     from: offsetSchema,
+  }),
+  v.object({
+    type: v.literal('drained'),
+    session: sessionSchema,
+    epoch: v.string(),
+    offset: offsetSchema,
   }),
   v.object({
     type: v.literal('resize'),
@@ -164,6 +171,7 @@ export type ClientControl = v.InferOutput<typeof clientControlSchema>
 const sessionInfoSchema = v.object({
   key: v.string(),
   session: sessionSchema,
+  epoch: v.string(),
   pid: v.number(),
   startedAt: v.string(),
   offset: offsetSchema,
@@ -195,6 +203,7 @@ export const hostControlSchema = v.variant('type', [
     request: requestSchema,
     key: v.string(),
     session: sessionSchema,
+    epoch: v.string(),
     pid: v.number(),
   }),
   v.object({
@@ -204,11 +213,13 @@ export const hostControlSchema = v.variant('type', [
     request: requestSchema,
     key: v.string(),
     session: sessionSchema,
+    epoch: v.string(),
     pid: v.number(),
   }),
   v.object({
     type: v.literal('exited'),
     session: sessionSchema,
+    finalOffset: offsetSchema,
     exitCode: v.number(),
     signal: v.nullable(v.string()),
   }),
