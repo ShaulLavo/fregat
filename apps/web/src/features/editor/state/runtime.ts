@@ -26,7 +26,11 @@ import type { QueryClient } from '@tanstack/react-query'
 
 import type { WorkspaceEditHost } from '@/lib/workspace-edits/providers/host-context'
 import { createEditorConflictStore } from '@/features/editor/state/conflict-state'
-import { createEditorActivation, type SearchWorkspace } from '@/features/editor/state/apply-actions'
+import {
+  createEditorActivation,
+  renameLiveEditorDocument,
+  type SearchWorkspace,
+} from '@/features/editor/state/apply-actions'
 import { fileSnapshotQueryOptions } from '@/lib/files/file-snapshot-query-cache'
 import {
   createEditorDocumentStore,
@@ -204,13 +208,17 @@ export function createEditorRuntime<SearchStore extends SearchWorkspace>({
     fileSync,
     getRoot: getOperationRoot,
     onHistorySettled,
+    renameDocumentPath: (from, to) =>
+      renameLiveEditorDocument(from, to, workspaceStore, documentStore, uiStore, editorActivation),
   })
   const workspaceEditHost: WorkspaceEditHost = {
     documentSyncController,
     fileOperationOwner: { getRoot: getOperationRoot, issueWriteId: fileSync.issueWriteId },
-    isOwnEvent: (writeId) =>
-      workspaceEditService.isOwnEvent(writeId) || fileSync.isOwnWriteEvent(writeId),
+    isOwnEvent: (event) =>
+      workspaceEditService.isOwnEvent(event) ||
+      (event.writeId !== undefined && fileSync.isOwnWriteEvent(event.writeId)),
     onApplyWorkspaceEdit: workspaceEditService.onApplyWorkspaceEdit,
+    settleInFlightWrite: workspaceEditService.settleInFlightWrite,
   }
   const saveService = new EditorSaveService(
     documentStore,

@@ -461,9 +461,16 @@ test.describe('WorkspaceEditService', () => {
     await expect(pending).resolves.toEqual({ status: 'applied' })
 
     const writeId = harness.transport.requests[0]!.writeId!
-    expect(harness.service.isOwnEvent(writeId)).toBe(true)
+    expect(harness.service.isOwnEvent({ path: '/repo/src/a.ts', type: 'changed', writeId })).toBe(
+      true,
+    )
+    expect(
+      harness.service.isOwnEvent({ path: '/repo/src/other.ts', type: 'changed', writeId }),
+    ).toBe(false)
     harness.service.resetForRoot()
-    expect(harness.service.isOwnEvent(writeId)).toBe(false)
+    expect(harness.service.isOwnEvent({ path: '/repo/src/a.ts', type: 'changed', writeId })).toBe(
+      false,
+    )
   })
 
   test('LSP unknown clean live source requires preview', async () => {
@@ -516,6 +523,95 @@ test.describe('WorkspaceEditService', () => {
 
     expect(result).toMatchObject({ code: 'version-mismatch', status: 'failed' })
     expect(other.buffer.materializeFullText()).toBe('before dirty')
+  })
+
+  test('undo preserves new typing entered while the inverse disk write is in flight and reports partial', async () => {
+    const undoDiskEntered = Promise.withResolvers<void>()
+    const releaseUndoDisk = Promise.withResolvers<void>()
+    let batchCount = 0
+    const harness = createHarness({
+      beforeBatch: async () => {
+        batchCount += 1
+        if (batchCount !== 2) return
+        undoDiskEntered.resolve()
+        await releaseUndoDisk.promise
+      },
+    })
+    const live = addLiveFile(harness, '/repo/src/live.ts', 'const before = 1\n')
+    addFile(harness, '/repo/src/disk.ts', 'const before = 2\n')
+
+    const pending = harness.service.onApplyWorkspaceEdit(
+      lspRequest(
+        [
+          {
+            edits: [{ newText: 'after', range: range(0, 6, 0, 12) }],
+            kind: 'text-document',
+            uri: 'file:///repo/src/live.ts',
+            version: live.buffer.getRevision(),
+          },
+          {
+            edits: [{ newText: 'after', range: range(0, 6, 0, 12) }],
+            kind: 'text-document',
+            uri: 'file:///repo/src/disk.ts',
+            version: null,
+          },
+        ],
+        'file:///repo/src/live.ts',
+        live.buffer.getRevision(),
+        [provenance('file:///repo/src/live.ts', live.buffer)],
+        'Rename before',
+      ),
+    )
+    await waitForPhase(harness.service, 'awaiting-confirmation')
+    harness.service.confirmPreview(harness.service.getSnapshot().preview!.operationId)
+    await expect(pending).resolves.toEqual({ status: 'applied' })
+    expect(live.buffer.materializeFullText()).toBe('const after = 1\n')
+    expect(harness.files.get('/repo/src/disk.ts')?.content).toBe('const after = 2\n')
+
+    const undoPromise = harness.service.undo()
+    await undoDiskEntered.promise
+
+    // User types into the live buffer while the inverse disk batch is still in flight.
+    createEditorBufferSession(live.buffer).applyText('// new typing\n')
+    const userText = live.buffer.materializeFullText()
+
+    releaseUndoDisk.resolve()
+    await expect(undoPromise).resolves.toBe(false)
+
+    expect(live.buffer.materializeFullText()).toBe(userText)
+    expect(harness.files.get('/repo/src/disk.ts')?.content).toBe('const before = 2\n')
+    expect(harness.service.getSnapshot().phase).toBe('partial')
+    expect(harness.service.getSnapshot().partial).toMatchObject({
+      appliedPaths: ['/repo/src/disk.ts'],
+      failed: { code: 'snapshot-drift', path: '/repo/src/live.ts' },
+    })
+  })
+
+  test('does not claim isOwnEvent before the server reply succeeds', async () => {
+    const harness = createHarness({ throwTransport: true })
+    addFile(harness, '/repo/src/a.ts', 'before')
+
+    const pending = harness.service.onApplyWorkspaceEdit(
+      lspRequest(
+        [
+          {
+            edits: [{ newText: 'after', range: range(0, 0, 0, 6) }],
+            kind: 'text-document',
+            uri: 'file:///repo/src/a.ts',
+            version: null,
+          },
+        ],
+        'file:///repo/src/a.ts',
+      ),
+    )
+    await waitForPhase(harness.service, 'awaiting-confirmation')
+    harness.service.confirmPreview(harness.service.getSnapshot().preview!.operationId)
+    await expect(pending).resolves.toMatchObject({ status: 'failed' })
+
+    const writeId = harness.transport.requests[0]!.writeId!
+    expect(harness.service.isOwnEvent({ path: '/repo/src/a.ts', type: 'changed', writeId })).toBe(
+      false,
+    )
   })
 })
 

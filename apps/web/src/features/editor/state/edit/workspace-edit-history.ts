@@ -24,6 +24,13 @@ export function buildWorkspaceEditGroup(
   localRenames: readonly AppliedLocalRename[],
 ): WorkspaceEditGroup | null {
   if (serverResult && serverResult.status !== 'applied') return null
+  if (
+    prepared.operations.some(
+      (op) => op.kind === 'resource' && !op.ignored && op.overwroteExisting === true,
+    )
+  ) {
+    return null
+  }
   const diskInverseOps = serverResult ? buildDiskInverseOperations(prepared, serverResult) : []
   if (diskInverseOps === null) return null
 
@@ -65,40 +72,46 @@ export function buildNextUndoGroup(
   return { ...group, diskInverseOps: refreshedInverse }
 }
 
+export type LocalReversalResult = {
+  readonly staleLocalFailure: {
+    readonly code: string
+    readonly message: string
+    readonly path: FilesystemPath
+    readonly unattemptedCount: number
+  } | null
+}
+
 export function verifyGroupLocalReady(
   state: ReturnType<EditorDocumentStoreApi['getState']>,
   group: WorkspaceEditGroup,
   direction: 'redo' | 'undo',
 ): void {
-  const expectedRenamePaths =
-    direction === 'undo'
-      ? group.localRenames.map((rename) => rename.to)
-      : group.localRenames.map((rename) => rename.from)
-  for (const path of expectedRenamePaths) {
-    if (!state.getLiveEditorDocument(fileDocumentKey(path))) {
-      throw workspaceEditError('workspace-edit-stale', 'Workspace history document moved or closed')
-    }
-  }
-  for (const edit of group.localEdits) {
-    const expectedRev = direction === 'undo' ? edit.revisionAfter : edit.revisionBefore
-    const expectedSnap = direction === 'undo' ? edit.snapshotAfter : edit.snapshotBefore
-    if (edit.buffer.getRevision() !== expectedRev || edit.buffer.getSnapshot() !== expectedSnap) {
-      throw workspaceEditError('workspace-edit-stale', 'Workspace history text changed')
-    }
-  }
+  const drift = findLocalReversalDrift(state, group, direction)
+  if (drift) throw workspaceEditError('workspace-edit-stale', drift.message)
 }
 
 export function applyGroupLocalReversal(
   options: WorkspaceEditLocalPorts,
   group: WorkspaceEditGroup,
   direction: 'redo' | 'undo',
-): void {
+): LocalReversalResult {
+  let staleLocalFailure: LocalReversalResult['staleLocalFailure'] = null
   options.documentStore.getState().runWorkspaceDocumentBatch(() => {
+    const store = options.documentStore.getState()
+    const drift = findLocalReversalDrift(store, group, direction)
+    if (drift) {
+      staleLocalFailure = drift
+      return
+    }
     const renames = direction === 'undo' ? group.localRenames.toReversed() : group.localRenames
     for (const rename of renames) {
       const from = direction === 'undo' ? rename.to : rename.from
       const to = direction === 'undo' ? rename.from : rename.to
-      options.documentStore.getState().renameLiveEditorDocumentPath(from, to)
+      if (options.renameDocumentPath) {
+        options.renameDocumentPath(from, to)
+      } else {
+        store.renameLiveEditorDocumentPath(from, to)
+      }
     }
 
     const edits = direction === 'undo' ? group.localEdits.toReversed() : group.localEdits
@@ -119,6 +132,40 @@ export function applyGroupLocalReversal(
       }
     }
   })
+  return { staleLocalFailure }
+}
+
+function findLocalReversalDrift(
+  state: Pick<ReturnType<EditorDocumentStoreApi['getState']>, 'getLiveEditorDocument'>,
+  group: WorkspaceEditGroup,
+  direction: 'redo' | 'undo',
+): LocalReversalResult['staleLocalFailure'] {
+  const totalLocal = group.localRenames.length + group.localEdits.length
+  for (const rename of group.localRenames) {
+    if (!rename.hasLiveDocument) continue
+    const path = direction === 'undo' ? rename.to : rename.from
+    if (!state.getLiveEditorDocument(fileDocumentKey(path))) {
+      return {
+        code: 'snapshot-drift',
+        message: 'Workspace history document moved or closed',
+        path,
+        unattemptedCount: totalLocal,
+      }
+    }
+  }
+  for (const edit of group.localEdits) {
+    const expectedRev = direction === 'undo' ? edit.revisionAfter : edit.revisionBefore
+    const expectedSnap = direction === 'undo' ? edit.snapshotAfter : edit.snapshotBefore
+    if (edit.buffer.getRevision() !== expectedRev || edit.buffer.getSnapshot() !== expectedSnap) {
+      return {
+        code: 'snapshot-drift',
+        message: `${edit.path} changed in the editor while the edit was running`,
+        path: edit.path,
+        unattemptedCount: totalLocal,
+      }
+    }
+  }
+  return null
 }
 
 function buildDiskInverseOperations(
@@ -163,6 +210,7 @@ function inverseDiskOp(
     return { expected, index, kind: 'write', path: op.path, text: beforeText }
   }
   if (op.kind === 'create') {
+    if (op.destination.kind !== 'missing') return null
     const expected = guardForCreatedPath(
       op.path,
       op.folder ?? false,
@@ -180,6 +228,7 @@ function inverseDiskOp(
     }
   }
   if (op.kind === 'rename') {
+    if (op.destination.kind === 'snapshot' || op.destination.kind === 'present') return null
     const source = guardForExistingPath(op.newPath, postEntryByPath, priorOpByPath)
     if (!source) return null
     const priorDest = priorOpByPath.get(op.oldPath)

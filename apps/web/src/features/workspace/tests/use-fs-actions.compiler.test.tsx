@@ -1,8 +1,11 @@
-import { open } from 'node:fs/promises'
+import { open, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
 import { FileTreeModel } from '@shaulavo/workbench/tree/model'
-import { createEditorBufferSession } from '@singapore-editor/core/document'
+import {
+  createDocumentLogicalRevisionScope,
+  createEditorBufferSession,
+} from '@singapore-editor/core/document'
 import { matchMutation } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { DEFAULT_ACKNOWLEDGEMENT_TIMEOUT_MS } from '@workspace/client-core/optimistic/run'
@@ -46,7 +49,7 @@ import { TestEditorStateProvider } from '../../../../test/factories/editor-state
 import { registerTestWorkspaceAddress } from '../../../../test/factories/workspace-address'
 import { expect, test } from '../../../../test/fixtures'
 import { AppProviders, createTestQueryClient } from '../../../../test/providers'
-import { createObservedInProcessClient } from '../../../../test/client'
+import { createObservedInProcessClient, directInProcessFetcher } from '../../../../test/client'
 import { installTestClient } from '../../../../test/factories/client-binding'
 import {
   prepareTextTarget,
@@ -549,9 +552,30 @@ test('a window claims the events of its own batch writes and no others', async (
   const service = harness.result.current.runtime.workspaceEditService
 
   expect(seenWriteIds).toHaveLength(2)
-  expect(service.isOwnEvent(seenWriteIds[0]!)).toBe(true)
-  expect(service.isOwnEvent(seenWriteIds[1]!)).toBe(true)
-  expect(service.isOwnEvent('other-window:1')).toBe(false)
+  expect(
+    service.isOwnEvent({
+      oldPath: 'repo/old.ts',
+      path: 'repo/new.ts',
+      type: 'renamed',
+      writeId: seenWriteIds[0]!,
+    }),
+  ).toBe(true)
+  expect(
+    service.isOwnEvent({
+      oldPath: 'repo/new.ts',
+      path: 'repo/old.ts',
+      type: 'renamed',
+      writeId: seenWriteIds[1]!,
+    }),
+  ).toBe(true)
+  expect(
+    service.isOwnEvent({
+      oldPath: 'repo/old.ts',
+      path: 'repo/new.ts',
+      type: 'renamed',
+      writeId: 'other-window:1',
+    }),
+  ).toBe(false)
 })
 
 test('deleting an open file permanently orphans its document', async ({ client }) => {
@@ -596,6 +620,162 @@ test('saved rows cannot start mutations until the tree is confirmed', async ({ c
   act(() => harness.queryClient.setQueryData(fileSystemKeys.tree('repo'), harness.model))
   await waitFor(() => expect(harness.result.current.actions.mutationsEnabled).toBe(true))
   harness.cleanUp()
+})
+
+test('duplicates text and binary files with full undo and redo replay', async ({
+  client,
+  server,
+  onTestFinished,
+}) => {
+  void client
+  await ensureFolderPath(filesystemPath('repo'), getClient())
+  await createFileContent(filesystemPath('repo/note.ts'), 'export const n = 1\n', getClient())
+  const binaryBytes = Buffer.from([0x00, 0xff, 0x80, 0xfe, 0x42])
+  await writeFile(path.join(server.root, 'repo/icon.bin'), binaryBytes)
+
+  const harness = await renderFsActions('repo')
+  onTestFinished(harness.cleanUp)
+
+  // Text duplicate -> Undo -> Redo -> Undo
+  await runFileOp(harness, () => harness.result.current.actions.duplicateEntry('note.ts', false))
+  await expect(readContent('repo/note copy.ts')).resolves.toBe('export const n = 1\n')
+  await act(async () => {
+    expect(await reverseLatestFileOperation(harness.fileOperations(), 'undo')).toBe(true)
+  })
+  await expect(treePaths('repo')).resolves.not.toContain('repo/note copy.ts')
+  await act(async () => {
+    expect(await reverseLatestFileOperation(harness.fileOperations(), 'redo')).toBe(true)
+  })
+  await expect(readContent('repo/note copy.ts')).resolves.toBe('export const n = 1\n')
+
+  // Binary duplicate -> Undo -> Redo (must not fail with LOSSY_WRITE_BLOCKED)
+  await runFileOp(harness, () => harness.result.current.actions.duplicateEntry('icon.bin', false))
+  expect(Buffer.from(await readFile(path.join(server.root, 'repo/icon copy.bin')))).toEqual(
+    binaryBytes,
+  )
+  await act(async () => {
+    expect(await reverseLatestFileOperation(harness.fileOperations(), 'undo')).toBe(true)
+  })
+  await expect(treePaths('repo')).resolves.not.toContain('repo/icon copy.bin')
+  await act(async () => {
+    expect(await reverseLatestFileOperation(harness.fileOperations(), 'redo')).toBe(true)
+  })
+  expect(Buffer.from(await readFile(path.join(server.root, 'repo/icon copy.bin')))).toEqual(
+    binaryBytes,
+  )
+})
+
+test('initiating window LSP rename moves the open tab and selection via editor runtime', async ({
+  client,
+  onTestFinished,
+}) => {
+  void client
+  await ensureFolderPath(filesystemPath('repo'), getClient())
+  await createFileContent(filesystemPath('repo/old.ts'), 'export const x = 1\n', getClient())
+  const file = await fetchFile(filesystemPath('repo/old.ts'), signal(), getClient())
+
+  const harness = await renderFsActions('repo')
+  onTestFinished(harness.cleanUp)
+  const { documentStore, workspaceEditService, workspaceStore } = harness.result.current.runtime
+  setFileSnapshotQueryData(harness.queryClient, file)
+  await act(async () => {
+    await harness.result.current.commands.openFileSurface(file.path)
+  })
+  const tabId = selectedGroupTab(workspaceStore.getState().workbenchPanels.editorGroups)!.id
+  documentStore.getState().ensureEditorView(tabId, file)
+
+  const pending = workspaceEditService.onApplyWorkspaceEdit({
+    guard: { documents: [], isCurrent: () => true },
+    label: 'Rename old.ts',
+    logicalRevisionScope: createDocumentLogicalRevisionScope(),
+    originUri: 'file:///repo/old.ts',
+    originVersion: 0,
+    plan: {
+      annotations: new Map(),
+      operations: [
+        {
+          ignoreIfExists: false,
+          kind: 'rename',
+          newUri: 'file:///repo/new.ts',
+          oldUri: 'file:///repo/old.ts',
+          overwrite: false,
+        },
+      ],
+    },
+    serverId: 'test-lsp',
+    signal: signal(),
+    source: 'rename',
+  })
+  await waitFor(() =>
+    expect(workspaceEditService.getSnapshot().phase).toBe('awaiting-confirmation'),
+  )
+  await act(async () => {
+    workspaceEditService.confirmPreview(workspaceEditService.getSnapshot().preview!.operationId)
+    await expect(pending).resolves.toEqual({ status: 'applied' })
+  })
+
+  const renamedTab = selectedGroupTab(workspaceStore.getState().workbenchPanels.editorGroups)
+  expect(renamedTab?.content).toEqual(testTabContent('repo/new.ts'))
+  expect(
+    documentStore.getState().getLiveEditorDocument(testDocumentKey(filesystemPath('repo/new.ts'))),
+  ).toBeDefined()
+
+  await act(async () => {
+    await expect(workspaceEditService.undo()).resolves.toBe(true)
+  })
+  const restoredTab = selectedGroupTab(workspaceStore.getState().workbenchPanels.editorGroups)
+  expect(restoredTab?.content).toEqual(testTabContent('repo/old.ts'))
+})
+
+test('lost reply on a dirty file rename leaves the watch event unclaimed for recovery', async ({
+  client,
+  server,
+  onTestFinished,
+}) => {
+  void client
+  await ensureFolderPath(filesystemPath('repo'), getClient())
+  await createFileContent(filesystemPath('repo/dirty.ts'), 'export const d = 1\n', getClient())
+  const file = await fetchFile(filesystemPath('repo/dirty.ts'), signal(), getClient())
+
+  let capturedWriteId = ''
+  const directFetch = directInProcessFetcher(server)
+  const dropAfterCommit = createObservedInProcessClient(server, async (request) => {
+    if (new URL(request.url).pathname !== '/fs/batch-edit') return
+    const body = (await request.clone().json()) as { writeId?: string }
+    capturedWriteId = body.writeId ?? ''
+    // Commit on the real server, then drop the HTTP reply before the client sees it.
+    const committed = await directFetch(request.clone())
+    expect(committed.ok).toBe(true)
+    throw new TypeError('Failed to fetch')
+  })
+  onTestFinished(installTestClient(dropAfterCommit))
+
+  const harness = await renderFsActions('repo')
+  onTestFinished(harness.cleanUp)
+  const { documentStore, workspaceEditService, workspaceStore } = harness.result.current.runtime
+  setFileSnapshotQueryData(harness.queryClient, file)
+  await act(async () => {
+    await harness.result.current.commands.openFileSurface(file.path)
+  })
+  const tabId = selectedGroupTab(workspaceStore.getState().workbenchPanels.editorGroups)!.id
+  const live = documentStore.getState().ensureEditorView(tabId, file)
+  createEditorBufferSession(live.buffer).applyText('// unsaved\n')
+
+  await runFileOp(harness, () => harness.result.current.commitRename('dirty.ts', 'moved.ts'))
+
+  expect(capturedWriteId).not.toBe('')
+  expect(await readFile(path.join(server.root, 'repo/moved.ts'), 'utf8')).toBe(
+    'export const d = 1\n',
+  )
+  // Because the reply was lost, this window never claimed the rename — watcher recovery can act.
+  expect(
+    workspaceEditService.isOwnEvent({
+      oldPath: 'repo/dirty.ts',
+      path: 'repo/moved.ts',
+      type: 'renamed',
+      writeId: capturedWriteId,
+    }),
+  ).toBe(false)
 })
 
 test('confirmation arrival enables saved rows without fetching or a parent rerender', async ({

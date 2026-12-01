@@ -341,13 +341,139 @@ test('rejects unsupported scheme, outside-root symlink, and dirty destructive re
   expect(await readFile(path.join(server.root, 'src/dirty.ts'), 'utf8')).toBe('const a = 1\n')
 })
 
+test('keeps destructive LSP create-overwrite and rename-overwrite out of reversible undo history', async ({
+  client,
+  server,
+  onTestFinished,
+}) => {
+  void client
+  await mkdir(path.join(server.root, 'src'), { recursive: true })
+  await writeFile(path.join(server.root, 'src/existing.ts'), 'original-existing\n')
+  await writeFile(path.join(server.root, 'src/source.ts'), 'source-body\n')
+  await writeFile(path.join(server.root, 'src/target.ts'), 'original-target\n')
+
+  const harness = createHarness()
+  onTestFinished(() => cleanupHarness(harness))
+
+  const createOverwrite = harness.service.onApplyWorkspaceEdit(
+    request(
+      [
+        {
+          ignoreIfExists: false,
+          kind: 'create',
+          overwrite: true,
+          uri: 'file:///src/existing.ts',
+        },
+        {
+          edits: [
+            {
+              newText: 'replaced\n',
+              range: { end: { character: 0, line: 0 }, start: { character: 0, line: 0 } },
+            },
+          ],
+          kind: 'text-document',
+          uri: 'file:///src/existing.ts',
+          version: null,
+        },
+      ],
+      'file:///src/existing.ts',
+    ),
+  )
+  await waitForPhase(harness.service, 'awaiting-confirmation')
+  harness.service.confirmPreview(harness.service.getSnapshot().preview!.operationId)
+  await expect(createOverwrite).resolves.toEqual({ status: 'applied' })
+  expect(await readFile(path.join(server.root, 'src/existing.ts'), 'utf8')).toBe('replaced\n')
+  expect(harness.service.getSnapshot().canUndo).toBe(false)
+  await expect(harness.service.undo()).resolves.toBe(false)
+  expect(await readFile(path.join(server.root, 'src/existing.ts'), 'utf8')).toBe('replaced\n')
+
+  const renameOverwrite = harness.service.onApplyWorkspaceEdit(
+    request(
+      [
+        {
+          ignoreIfExists: false,
+          kind: 'rename',
+          newUri: 'file:///src/target.ts',
+          oldUri: 'file:///src/source.ts',
+          overwrite: true,
+        },
+      ],
+      'file:///src/source.ts',
+    ),
+  )
+  await waitForPhase(harness.service, 'awaiting-confirmation')
+  harness.service.confirmPreview(harness.service.getSnapshot().preview!.operationId)
+  await expect(renameOverwrite).resolves.toEqual({ status: 'applied' })
+  expect(await readFile(path.join(server.root, 'src/target.ts'), 'utf8')).toBe('source-body\n')
+  expect(harness.service.getSnapshot().canUndo).toBe(false)
+  await expect(harness.service.undo()).resolves.toBe(false)
+  expect(await readFile(path.join(server.root, 'src/target.ts'), 'utf8')).toBe('source-body\n')
+})
+
+test('routes LSP rename and undo through renameDocumentPath so tabs and selection follow', async ({
+  client,
+  server,
+  onTestFinished,
+}) => {
+  void client
+  await mkdir(path.join(server.root, 'src'), { recursive: true })
+  await writeFile(path.join(server.root, 'src/before.ts'), 'export const a = 1\n')
+
+  const observedRenames: Array<{ from: string; to: string }> = []
+  const harness = createHarness({
+    renameDocumentPath: (from, to, store) => {
+      observedRenames.push({ from, to })
+      return store.getState().renameLiveEditorDocumentPath(from, to)
+    },
+  })
+  onTestFinished(() => cleanupHarness(harness))
+  await openDocument(harness, 'src/before.ts')
+
+  const pending = harness.service.onApplyWorkspaceEdit(
+    request(
+      [
+        {
+          ignoreIfExists: false,
+          kind: 'rename',
+          newUri: 'file:///src/after.ts',
+          oldUri: 'file:///src/before.ts',
+          overwrite: false,
+        },
+      ],
+      'file:///src/before.ts',
+    ),
+  )
+  await waitForPhase(harness.service, 'awaiting-confirmation')
+  harness.service.confirmPreview(harness.service.getSnapshot().preview!.operationId)
+  await expect(pending).resolves.toEqual({ status: 'applied' })
+  expect(observedRenames).toEqual([{ from: 'src/before.ts', to: 'src/after.ts' }])
+
+  await expect(harness.service.undo()).resolves.toBe(true)
+  expect(observedRenames).toEqual([
+    { from: 'src/before.ts', to: 'src/after.ts' },
+    { from: 'src/after.ts', to: 'src/before.ts' },
+  ])
+})
+
 type IntegrationHarness = ReturnType<typeof createHarness>
 
-function createHarness() {
+function createHarness(
+  options: {
+    readonly renameDocumentPath?: (
+      from: ReturnType<typeof filesystemPath>,
+      to: ReturnType<typeof filesystemPath>,
+      store: ReturnType<typeof createEditorDocumentStore>,
+    ) => unknown
+  } = {},
+) {
   const client = getClient()
   const store = createEditorDocumentStore({ environmentId: testScopedStorage.environmentId })
   const queryClient = createTestQueryClient()
   const fileSync = new FileSyncService(store, queryClient, createFileSyncPorts(client))
+  const renameDocumentPath = options.renameDocumentPath
+    ? (from: ReturnType<typeof filesystemPath>, to: ReturnType<typeof filesystemPath>) =>
+        options.renameDocumentPath!(from, to, store)
+    : undefined
   const service = new WorkspaceEditService({
     documentStore: store,
     fileSync,
@@ -358,6 +484,7 @@ function createHarness() {
       workspacePath: filesystemPath(''),
     }),
     owner: { environmentId: null, machine: null },
+    ...(renameDocumentPath ? { renameDocumentPath } : {}),
   })
   return { client, fileSync, queryClient, service, store }
 }

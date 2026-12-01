@@ -582,6 +582,364 @@ describe('batch edit service', () => {
       await fixture.close()
     }
   })
+
+  it('rejects nonempty directory rename-overwrite upfront and leaves empty destination untouched on EXDEV', async () => {
+    const fixture = await createFixture()
+    try {
+      await mkdir(path.join(fixture.root, 'src-dir'))
+      await writeFile(path.join(fixture.root, 'src-dir/file.txt'), 'from-src')
+      await mkdir(path.join(fixture.root, 'nonempty-dest'))
+      await writeFile(path.join(fixture.root, 'nonempty-dest/keep.txt'), 'keep')
+
+      await expect(
+        fixture.service.batchEdit({
+          operations: [
+            {
+              destination: { kind: 'present', type: 'directory' },
+              ignoreIfExists: false,
+              index: 0,
+              kind: 'rename',
+              newPath: 'nonempty-dest',
+              oldPath: 'src-dir',
+              overwrite: true,
+              source: { kind: 'present', type: 'directory' },
+            },
+          ],
+          workspace: '',
+          writeId: randomUUID(),
+        }),
+      ).rejects.toMatchObject({ code: 'WORKSPACE_EDIT_STALE', statusCode: 409 })
+
+      expect(await readFile(path.join(fixture.root, 'src-dir/file.txt'), 'utf8')).toBe('from-src')
+      expect(await readFile(path.join(fixture.root, 'nonempty-dest/keep.txt'), 'utf8')).toBe('keep')
+    } finally {
+      await fixture.close()
+    }
+
+    const exdevFixture = await createFixture({
+      driver: {
+        ...defaultBatchEditDriver,
+        rename: async () => {
+          throw Object.assign(new Error('EXDEV: cross-device link not permitted'), {
+            code: 'EXDEV',
+          })
+        },
+      },
+    })
+    try {
+      await mkdir(path.join(exdevFixture.root, 'src-dir'))
+      await writeFile(path.join(exdevFixture.root, 'src-dir/file.txt'), 'from-src')
+      await mkdir(path.join(exdevFixture.root, 'empty-dest'))
+
+      await expect(
+        exdevFixture.service.batchEdit({
+          operations: [
+            {
+              destination: { kind: 'present', type: 'directory' },
+              ignoreIfExists: false,
+              index: 0,
+              kind: 'rename',
+              newPath: 'empty-dest',
+              oldPath: 'src-dir',
+              overwrite: true,
+              source: { kind: 'present', type: 'directory' },
+            },
+          ],
+          workspace: '',
+          writeId: randomUUID(),
+        }),
+      ).rejects.toMatchObject({ code: 'WORKSPACE_EDIT_DEVICE_UNSUPPORTED', statusCode: 409 })
+
+      expect((await lstat(path.join(exdevFixture.root, 'empty-dest'))).isDirectory()).toBe(true)
+      expect(await readFile(path.join(exdevFixture.root, 'src-dir/file.txt'), 'utf8')).toBe(
+        'from-src',
+      )
+    } finally {
+      await exdevFixture.close()
+    }
+  })
+
+  it('rechecks chained prior write output version at runtime before committing the second write', async () => {
+    let stageWrites = 0
+    let targetFile = ''
+    const fixture = await createFixture({
+      driver: {
+        ...defaultBatchEditDriver,
+        writeFile: async (filePath, data, options) => {
+          await defaultBatchEditDriver.writeFile(filePath, data, options)
+          if (typeof filePath === 'string' && filePath.includes('.tmp')) {
+            stageWrites += 1
+            if (stageWrites === 2) {
+              // External edit lands while op 1 is staging its temp file.
+              await writeFile(targetFile, 'external-between-chained-writes')
+            }
+          }
+        },
+      },
+    })
+    try {
+      targetFile = path.join(fixture.root, 'chained.txt')
+      await writeFile(targetFile, 'v0')
+      const initialStat = await lstat(targetFile)
+
+      const result = await fixture.service.batchEdit({
+        operations: [
+          writeOp(0, 'chained.txt', 'v0', 'v1', initialStat.mtimeMs),
+          {
+            expected: { kind: 'prior', operationIndex: 0 },
+            index: 1,
+            kind: 'write',
+            path: 'chained.txt',
+            text: 'v2',
+          },
+        ],
+        workspace: '',
+        writeId: randomUUID(),
+      })
+
+      expect(result.status).toBe('partial')
+      if (result.status !== 'partial') return
+      expect(result.applied.map((item) => item.index)).toEqual([0])
+      expect(result.failed).toMatchObject({
+        code: 'WORKSPACE_EDIT_STALE',
+        index: 1,
+        path: 'chained.txt',
+      })
+      expect(await readFile(targetFile, 'utf8')).toBe('external-between-chained-writes')
+    } finally {
+      await fixture.close()
+    }
+  })
+
+  it('rejects structurally impossible file-then-child batches upfront with zero writes', async () => {
+    const fixture = await createFixture()
+    try {
+      await expect(
+        fixture.service.batchEdit({
+          operations: [
+            {
+              content: 'hello',
+              destination: { kind: 'missing' },
+              ignoreIfExists: false,
+              index: 0,
+              kind: 'create',
+              overwrite: false,
+              path: 'file',
+            },
+            {
+              content: 'child',
+              destination: { kind: 'missing' },
+              ignoreIfExists: false,
+              index: 1,
+              kind: 'create',
+              overwrite: false,
+              path: 'file/child',
+            },
+          ],
+          workspace: '',
+          writeId: randomUUID(),
+        }),
+      ).rejects.toMatchObject({ code: 'NOT_A_DIRECTORY', statusCode: 400 })
+
+      await expect(lstat(path.join(fixture.root, 'file'))).rejects.toMatchObject({
+        code: 'ENOENT',
+      })
+    } finally {
+      await fixture.close()
+    }
+  })
+
+  it('reports and publishes a landed write when post-rename lstat fails', async () => {
+    let renamedFirst = false
+    let failedPostLstat = false
+    let firstFile = ''
+    const fixture = await createFixture({
+      driver: {
+        ...defaultBatchEditDriver,
+        lstat: (async (...args: Parameters<typeof lstat>) => {
+          const [target] = args
+          if (renamedFirst && !failedPostLstat && target === firstFile) {
+            failedPostLstat = true
+            throw Object.assign(new Error('EIO: post-rename stat failed'), { code: 'EIO' })
+          }
+          return defaultBatchEditDriver.lstat(...args)
+        }) as typeof lstat,
+        rename: async (from, to) => {
+          await defaultBatchEditDriver.rename(from, to)
+          if (to === firstFile) renamedFirst = true
+        },
+      },
+    })
+    const events: WatchServerMessage[] = []
+    const abort = new AbortController()
+    const stream = fixture.service.changes.stream([''], abort.signal)[Symbol.asyncIterator]()
+    expect((await stream.next()).value).toMatchObject({ type: 'ready' })
+    const collect = (async () => {
+      for await (const event of { [Symbol.asyncIterator]: () => stream }) events.push(event)
+    })()
+
+    try {
+      firstFile = path.join(fixture.root, 'first.txt')
+      const secondFile = path.join(fixture.root, 'second.txt')
+      await writeFile(firstFile, 'a1')
+      await writeFile(secondFile, 'b1')
+      const [firstStat, secondStat] = await Promise.all([lstat(firstFile), lstat(secondFile)])
+      const writeId = randomUUID()
+
+      const result = await fixture.service.batchEdit({
+        operations: [
+          writeOp(0, 'first.txt', 'a1', 'a2', firstStat.mtimeMs),
+          writeOp(1, 'second.txt', 'b1', 'b2', secondStat.mtimeMs),
+        ],
+        workspace: '',
+        writeId,
+      })
+
+      expect(result.status).toBe('partial')
+      if (result.status !== 'partial') return
+      expect(result.applied.map((item) => item.index)).toEqual([0])
+      expect(result.failed).toMatchObject({ index: 0, path: 'first.txt' })
+      expect(result.unattempted).toEqual([1])
+      expect(await readFile(firstFile, 'utf8')).toBe('a2')
+      expect(await readFile(secondFile, 'utf8')).toBe('b1')
+      await expect
+        .poll(() =>
+          events.some(
+            (event) =>
+              event.type === 'changed' &&
+              event.path === 'first.txt' &&
+              event.writeId === writeId &&
+              event.origin === 'workspace-edit',
+          ),
+        )
+        .toBe(true)
+    } finally {
+      abort.abort()
+      await collect
+      await stream.return?.(undefined)
+      await fixture.close()
+    }
+  })
+
+  it('allows deleting a binary file with a sha256 guard and streams single-file copies without readFile', async () => {
+    let readFileCalls = 0
+    let copyFileCalls = 0
+    const fixture = await createFixture({
+      driver: {
+        ...defaultBatchEditDriver,
+        copyFile: async (src, dest, mode) => {
+          copyFileCalls += 1
+          return defaultBatchEditDriver.copyFile(src, dest, mode)
+        },
+        readFile: (async (...args: Parameters<typeof readFile>) => {
+          readFileCalls += 1
+          return defaultBatchEditDriver.readFile(...args)
+        }) as typeof readFile,
+      },
+    })
+    try {
+      const binBytes = Buffer.from([0x00, 0xff, 0x80, 0xfe, 0x01])
+      const srcPath = path.join(fixture.root, 'icon.bin')
+      await writeFile(srcPath, binBytes)
+
+      const copied = await fixture.service.batchEdit({
+        operations: [
+          {
+            destination: { kind: 'missing' },
+            index: 0,
+            kind: 'copy',
+            newPath: 'icon-copy.bin',
+            oldPath: 'icon.bin',
+            source: { kind: 'present', type: 'file' },
+          },
+        ],
+        workspace: '',
+        writeId: randomUUID(),
+      })
+
+      expect(copied.status).toBe('applied')
+      expect(copyFileCalls).toBe(1)
+      expect(readFileCalls).toBe(0)
+      expect(copied.entries.map((entry) => entry.path).toSorted()).toEqual([
+        'icon-copy.bin',
+        'icon.bin',
+      ])
+
+      const copyStat = await lstat(path.join(fixture.root, 'icon-copy.bin'))
+      const deleted = await fixture.service.batchEdit({
+        operations: [
+          {
+            expected: {
+              kind: 'snapshot',
+              mtimeMs: copyStat.mtimeMs,
+              version: textFileVersion(binBytes),
+            },
+            ignoreIfNotExists: false,
+            index: 0,
+            kind: 'delete',
+            path: 'icon-copy.bin',
+            recursive: false,
+          },
+        ],
+        workspace: '',
+        writeId: randomUUID(),
+      })
+
+      expect(deleted.status).toBe('applied')
+      await expect(lstat(path.join(fixture.root, 'icon-copy.bin'))).rejects.toMatchObject({
+        code: 'ENOENT',
+      })
+    } finally {
+      await fixture.close()
+    }
+  })
+
+  it('does not block a write in workspace B behind an in-flight batch edit in workspace A', async () => {
+    const releaseBatch = Promise.withResolvers<void>()
+    const enteredBatch = Promise.withResolvers<void>()
+    const fixture = await createFixture({
+      driver: {
+        ...defaultBatchEditDriver,
+        copyFile: async (src, dest, mode) => {
+          enteredBatch.resolve()
+          await releaseBatch.promise
+          return defaultBatchEditDriver.copyFile(src, dest, mode)
+        },
+      },
+    })
+    try {
+      await mkdir(path.join(fixture.root, 'ws-a'))
+      await mkdir(path.join(fixture.root, 'ws-b'))
+      await writeFile(path.join(fixture.root, 'ws-a/src.txt'), 'a')
+      await writeFile(path.join(fixture.root, 'ws-b/note.txt'), 'before')
+
+      const slowBatch = fixture.service.batchEdit({
+        operations: [
+          {
+            destination: { kind: 'missing' },
+            index: 0,
+            kind: 'copy',
+            newPath: 'dst.txt',
+            oldPath: 'src.txt',
+            source: { kind: 'present', type: 'file' },
+          },
+        ],
+        workspace: 'ws-a',
+        writeId: randomUUID(),
+      })
+      await enteredBatch.promise
+
+      // Write in disjoint workspace B completes while workspace A batch is still blocked.
+      await fixture.service.write({ path: 'ws-b/note.txt', content: 'after' })
+      expect(await readFile(path.join(fixture.root, 'ws-b/note.txt'), 'utf8')).toBe('after')
+
+      releaseBatch.resolve()
+      await expect(slowBatch).resolves.toMatchObject({ status: 'applied' })
+    } finally {
+      releaseBatch.resolve()
+      await fixture.close()
+    }
+  })
 })
 
 async function createFixture(options: { driver?: BatchEditDriver } = {}) {

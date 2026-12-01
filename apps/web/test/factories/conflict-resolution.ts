@@ -168,7 +168,8 @@ export async function watchConflictResolutionEvents(
         forceReplaceLiveEditorDocument: documents.forceReplaceLiveEditorDocument,
         setFileOrphaned: documents.setFileOrphaned,
         getLiveEditorDocument: documents.getLiveEditorDocument,
-        isOwnWorkspaceEditEvent: fixture.isOwnEvent,
+        isOwnWorkspaceEditEvent: (event) =>
+          event.writeId !== undefined && fixture.isOwnEvent(event.writeId),
         openFilePaths: [fixture.path],
         queryClient: fixture.queryClient,
         renameLiveEditorDocument: documents.renameLiveEditorDocumentPath,

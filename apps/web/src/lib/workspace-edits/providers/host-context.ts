@@ -17,10 +17,19 @@ type WorkspaceFileOperationOwner = {
   readonly issueWriteId: () => string
 }
 
+export type WorkspaceWriteEventCandidate = {
+  readonly oldPath?: string
+  readonly path: string
+  readonly type: 'created' | 'changed' | 'deleted' | 'renamed'
+  readonly version?: string
+  readonly writeId?: string
+}
+
 export type WorkspaceEditHost = {
   readonly fileOperationOwner?: WorkspaceFileOperationOwner
   readonly documentSyncController: LanguageServerDocumentSyncController
-  readonly isOwnEvent: (writeId: string) => boolean
+  readonly isOwnEvent: (event: WorkspaceWriteEventCandidate) => boolean
+  readonly settleInFlightWrite?: (writeId: string) => Promise<void>
   readonly onApplyWorkspaceEdit: OnApplyWorkspaceEdit
 }
 
@@ -38,6 +47,10 @@ export function useWorkspaceEditHost(): OnApplyWorkspaceEdit {
 
 export function useWorkspaceEditEventClassifier(): WorkspaceEditHost['isOwnEvent'] {
   return use(WorkspaceEditHostContext).isOwnEvent
+}
+
+export function useWorkspaceEditInFlightSettler(): WorkspaceEditHost['settleInFlightWrite'] {
+  return use(WorkspaceEditHostContext).settleInFlightWrite
 }
 
 export function useWorkspaceDocumentSyncController(): LanguageServerDocumentSyncController {

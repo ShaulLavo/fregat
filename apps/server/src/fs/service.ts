@@ -1,5 +1,6 @@
 import { FileReadSessions, defaultReadSessionLimits, type ReadSessionLimits } from './read-sessions'
 import { workspaceIndexForSearch } from './search/shared'
+import { slashPathsOverlap } from '@workspace/utils/slash-paths'
 import { elapsedMs } from '@workspace/utils/timing'
 import { homedir } from 'node:os'
 import path from 'node:path'
@@ -128,7 +129,10 @@ export class FileSystemService {
   private readonly maxSearchContentBytes
   private readonly maxTextFileBytes
   private readonly batchEdits: BatchEditService
-  private mutationQueue: Promise<unknown> = Promise.resolve()
+  private readonly activeMutations = new Set<{
+    readonly done: Promise<void>
+    readonly scopes: readonly string[]
+  }>()
   readonly readSessions: FileReadSessions
   readSessionLimits: () => ReadSessionLimits = defaultReadSessionLimits
   private readonly workspaceIndexes: WorkspaceIndexScopes
@@ -697,7 +701,10 @@ export class FileSystemService {
         path: body.workspace,
         writeId: body.writeId,
       },
-      () => this.serializeMutation(() => this.batchEdits.apply(body)),
+      () => {
+        const scope = this.paths.resolve(body.workspace).relativePath
+        return this.serializeMutation([scope], () => this.batchEdits.apply(body))
+      },
       (result) => ({
         appliedCount: result.applied.length,
         status: result.status,
@@ -706,20 +713,27 @@ export class FileSystemService {
   }
 
   async close() {
-    await this.mutationQueue.catch(() => undefined)
+    await Promise.all(Array.from(this.activeMutations, (entry) => entry.done))
     await this.readSessions.close()
     await this.workspaceIndexes.close()
     await this.changes.close()
     this.metadata.close()
   }
 
-  private serializeMutation<T>(work: () => Promise<T>): Promise<T> {
-    const next = this.mutationQueue.then(work, work)
-    this.mutationQueue = next.then(
-      () => undefined,
-      () => undefined,
-    )
-    return next
+  private serializeMutation<T>(scopes: readonly string[], work: () => Promise<T>): Promise<T> {
+    const waiters: Promise<void>[] = []
+    for (const active of this.activeMutations) {
+      if (scopesOverlap(scopes, active.scopes)) waiters.push(active.done)
+    }
+    const { promise: done, resolve } = Promise.withResolvers<void>()
+    const entry = { done, scopes }
+    this.activeMutations.add(entry)
+    return Promise.all(waiters)
+      .then(work)
+      .finally(() => {
+        this.activeMutations.delete(entry)
+        resolve()
+      })
   }
 
   private async withMutation<Kind extends MutationTargetKind, T>(
@@ -727,7 +741,7 @@ export class FileSystemService {
     mutation: (target: MutationTarget<Kind>) => Promise<T>,
   ) {
     const target = await resolveMutationTarget(this.paths, input)
-    return this.serializeMutation(() => mutation(target))
+    return this.serializeMutation([target.relativePath], () => mutation(target))
   }
 
   private async withTransfer<T>(
@@ -741,7 +755,9 @@ export class FileSystemService {
       resolveMutationTarget(this.paths, { path: input.from, kind: 'entry' }),
       resolveMutationTarget(this.paths, { path: input.to, kind: 'entry' }),
     ])
-    return this.serializeMutation(() => mutation({ from, to }))
+    return this.serializeMutation([from.relativePath, to.relativePath], () =>
+      mutation({ from, to }),
+    )
   }
 
   private async refreshMetadataEntry(input: string, missing: string[]) {
@@ -967,4 +983,13 @@ function resolveHomePath(paths: ReturnType<typeof createWorkspacePaths>, homeDir
   } catch {
     return ''
   }
+}
+
+function scopesOverlap(leftScopes: readonly string[], rightScopes: readonly string[]): boolean {
+  for (const left of leftScopes) {
+    for (const right of rightScopes) {
+      if (left === '' || right === '' || slashPathsOverlap(left, right)) return true
+    }
+  }
+  return false
 }

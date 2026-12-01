@@ -57,12 +57,12 @@ export function planWorkspaceFilesystemEvents({
   rootPath,
 }: {
   events: readonly WorkspaceFilesystemEvent[]
-  isOwnEvent?: (writeId: string) => boolean
+  isOwnEvent?: (event: WorkspaceFilesystemEvent) => boolean
   openFiles: readonly WorkspaceOpenFileSnapshot[]
   rootPath: string
 }): WorkspaceEventPlan {
   const externalEvents = isOwnEvent
-    ? events.filter((event) => !event.writeId || !isOwnEvent(event.writeId))
+    ? events.filter((event) => !event.writeId || !isOwnEvent(event))
     : events
   const recreatedPaths = recreatedOpenFilePaths(externalEvents)
 

@@ -27,6 +27,7 @@ import type {
   AppliedFileOperation,
   ReversedFileOperation,
 } from '@/lib/workspace-edits/providers/file-mutations'
+import type { WorkspaceWriteEventCandidate } from '@/lib/workspace-edits/providers/host-context'
 import type {
   WorkspaceEditPartialOutcome,
   WorkspaceEditPreview,
@@ -38,6 +39,7 @@ import type {
   WorkspaceEditGroup,
 } from '@/features/editor/state/edit/workspace-edit-types'
 import type {
+  DocumentMove,
   WorkspaceEditRoot,
   FileOperationLeg,
   FileOperationDocuments,
@@ -76,6 +78,13 @@ import {
   failedResult,
   isStaleWorkspaceEditCode,
 } from '@/features/editor/state/edit/workspace-edit-errors'
+
+type ClaimedBatchWrite = {
+  readonly deletedPaths: ReadonlySet<string>
+  readonly directoryPaths: ReadonlySet<string>
+  readonly renames: readonly { readonly from: string; readonly to: string }[]
+  readonly versionsByPath: ReadonlyMap<string, string>
+}
 
 const MAX_WORKSPACE_EDIT_UNDO_GROUPS = 20
 const MAX_OWN_WRITE_IDS = 256
@@ -117,7 +126,8 @@ export class WorkspaceEditService {
   private internalDocumentMutationDepth = 0
   private readonly inspectPath: NonNullable<WorkspaceEditServiceOptions['inspectPath']>
   private readonly listeners = new Set<() => void>()
-  private readonly ownWriteIds = new Set<string>()
+  private readonly claimedWrites = new Map<string, ClaimedBatchWrite>()
+  private readonly inFlightWrites = new Map<string, Promise<void>>()
   private ownWriteScopeGeneration: number | null = null
   private preparingController: AbortController | null = null
   private preparingEvent: WorkspaceEditOperationEventPort | null = null
@@ -153,7 +163,8 @@ export class WorkspaceEditService {
     if (current.documentContentRevisions === previous.documentContentRevisions) return
     const affectedPaths = changedFileDocumentPaths(previous, current)
     if (affectedPaths.length === 0) return
-    this.invalidateHistoryForForward(affectedPaths)
+    // In-memory buffer edits invalidate multi-file text history, not file-tree rename/create history.
+    this.invalidateWorkspaceHistoryForPaths(affectedPaths)
   }
 
   readonly onApplyWorkspaceEdit = (
@@ -300,9 +311,17 @@ export class WorkspaceEditService {
     this.snapshot.phase !== 'undoing' &&
     this.snapshot.phase !== 'redoing'
 
-  readonly isOwnEvent = (writeId: string): boolean => {
+  readonly isOwnEvent = (event: WorkspaceWriteEventCandidate): boolean => {
     this.syncScopeGeneration(this.options.getRoot())
-    return this.ownWriteIds.has(writeId)
+    if (!event.writeId) return false
+    const claimed = this.claimedWrites.get(event.writeId)
+    if (!claimed) return false
+    return matchesClaimedBatchWrite(claimed, event)
+  }
+
+  readonly settleInFlightWrite = async (writeId: string): Promise<void> => {
+    const pending = this.inFlightWrites.get(writeId)
+    if (pending) await pending
   }
 
   confirmPreview(operationId: string): void {
@@ -354,10 +373,12 @@ export class WorkspaceEditService {
     try {
       const { result, undoGroup } = await commitFileOperation(
         {
-          claimEvents: (writeId) => this.claimWriteId(writeId, root),
+          claimAppliedEvents: (writeId, batchResult, moves) =>
+            this.claimAppliedEvents(writeId, root, batchResult, moves),
           documents,
           fileSync: this.options.fileSync,
           root,
+          trackInFlightWrite: (writeId) => this.trackInFlightWrite(writeId),
         },
         label,
         legs,
@@ -405,10 +426,12 @@ export class WorkspaceEditService {
       source.pop()
       const { nextGroup, result } = await executeFileOperationReversal(
         {
-          claimEvents: (writeId) => this.claimWriteId(writeId, root),
+          claimAppliedEvents: (writeId, batchResult, moves) =>
+            this.claimAppliedEvents(writeId, root, batchResult, moves),
           documents,
           fileSync: this.options.fileSync,
           root,
+          trackInFlightWrite: (writeId) => this.trackInFlightWrite(writeId),
         },
         head,
         direction,
@@ -488,7 +511,7 @@ export class WorkspaceEditService {
     this.preparingEvent = null
     this.cancelPreCommitActive()
     this.releasePreviewComparisons()
-    this.ownWriteIds.clear()
+    this.claimedWrites.clear()
     this.ownWriteScopeGeneration = this.options.getRoot()?.generation ?? null
     this.undoStack.length = 0
     this.redoStack.length = 0
@@ -505,7 +528,7 @@ export class WorkspaceEditService {
     this.preparingEvent = null
     this.cancelPreCommitActive()
     this.releasePreviewComparisons()
-    this.ownWriteIds.clear()
+    this.claimedWrites.clear()
     this.undoStack.length = 0
     this.redoStack.length = 0
     this.fileUndoStack.length = 0
@@ -526,14 +549,17 @@ export class WorkspaceEditService {
     })
 
     let serverResult: BatchEditResult | null = null
+    let diskWriteId: string | null = null
+    let finishInFlight: (() => void) | null = null
     try {
       assertPreparedRequestCurrent(this.options, prepared)
       if (prepared.persistence.length > 0) {
-        const writeId = crypto.randomUUID()
-        this.claimWriteId(writeId, prepared.root)
-        serverResult = await this.sendDiskBatch(prepared, writeId, active.controller.signal)
+        diskWriteId = crypto.randomUUID()
+        finishInFlight = this.trackInFlightWrite(diskWriteId)
+        serverResult = await this.sendDiskBatch(prepared, diskWriteId, active.controller.signal)
       }
     } catch (error) {
+      finishInFlight?.()
       const result = resultForPreparationError(error, active.controller.signal)
       const keepPreview = result.status === 'failed' && isStaleWorkspaceEditCode(result.code)
       if (keepPreview) {
@@ -547,9 +573,17 @@ export class WorkspaceEditService {
       return
     }
 
-    const local = this.runInternalDocumentMutation(() =>
-      applyLocalWorkspaceEdit(this.options, prepared, serverResult),
-    )
+    let local: ReturnType<typeof applyLocalWorkspaceEdit>
+    try {
+      local = this.runInternalDocumentMutation(() =>
+        applyLocalWorkspaceEdit(this.options, prepared, serverResult),
+      )
+      if (diskWriteId && serverResult) {
+        this.claimAppliedEvents(diskWriteId, prepared.root, serverResult, local.localRenames)
+      }
+    } finally {
+      finishInFlight?.()
+    }
 
     if (serverResult?.status === 'partial') {
       const partial = partialOutcomeFromDisk(prepared, serverResult, local.appliedPaths)
@@ -652,30 +686,32 @@ export class WorkspaceEditService {
     const phase = direction === 'undo' ? 'undoing' : 'redoing'
     this.publish({ phase, preview: null, partial: null, code: null, message: null })
 
+    let finishInFlight: (() => void) | null = null
     try {
       verifyGroupLocalReady(this.options.documentStore.getState(), group, direction)
       const diskOps = direction === 'undo' ? group.diskInverseOps : group.diskForwardOps
       let serverResult: BatchEditResult | null = null
+      let diskWriteId: string | null = null
       if (diskOps.length > 0) {
-        const writeId = crypto.randomUUID()
-        this.claimWriteId(writeId, group.root)
+        diskWriteId = crypto.randomUUID()
+        finishInFlight = this.trackInFlightWrite(diskWriteId)
         serverResult = await this.options.fileSync.applyBatchEdit(
           {
             operations: diskOps,
             workspace: workspaceEditRequestPath(group.root),
-            writeId,
+            writeId: diskWriteId,
           },
           new AbortController().signal,
         )
       }
 
       if (serverResult?.status === 'partial') {
+        if (diskWriteId) this.claimAppliedEvents(diskWriteId, group.root, serverResult, [])
+        finishInFlight?.()
+        finishInFlight = null
         source.pop()
         void this.options.fileSync.reconcileWorkspacePaths(group.root.path, group.affectedPaths)
-        const appliedPaths = serverResult.applied.flatMap((item) => {
-          const docPath = workspaceDocumentPath(group.root.path, item.path)
-          return docPath ? [docPath] : []
-        })
+        const appliedPaths = appliedResultPaths(group.root.path, serverResult)
         const failedPath =
           workspaceDocumentPath(group.root.path, serverResult.failed.path) ??
           filesystemPath(serverResult.failed.path)
@@ -698,11 +734,11 @@ export class WorkspaceEditService {
         return false
       }
 
+      const renames =
+        direction === 'undo'
+          ? group.localRenames.toReversed().map(({ from, to }) => ({ from: to, to: from }))
+          : group.localRenames
       if (serverResult) {
-        const renames =
-          direction === 'undo'
-            ? group.localRenames.toReversed().map(({ from, to }) => ({ from: to, to: from }))
-            : group.localRenames
         this.options.fileSync.applyBatchResultToCache({
           afterContents: direction === 'undo' ? group.beforeContents : group.afterContents,
           entries: resolveCacheEntries(group.root.path, serverResult.entries),
@@ -711,9 +747,41 @@ export class WorkspaceEditService {
         })
       }
 
-      this.runInternalDocumentMutation(() =>
+      const localReversal = this.runInternalDocumentMutation(() =>
         applyGroupLocalReversal(this.options, group, direction),
       )
+      if (diskWriteId && serverResult) {
+        this.claimAppliedEvents(
+          diskWriteId,
+          group.root,
+          serverResult,
+          localReversal.staleLocalFailure ? [] : renames,
+        )
+      }
+      finishInFlight?.()
+      finishInFlight = null
+
+      if (localReversal.staleLocalFailure) {
+        source.pop()
+        const appliedPaths = serverResult ? appliedResultPaths(group.root.path, serverResult) : []
+        this.publish({
+          phase: 'partial',
+          preview: null,
+          partial: {
+            appliedPaths,
+            failed: {
+              code: localReversal.staleLocalFailure.code,
+              message: localReversal.staleLocalFailure.message,
+              path: localReversal.staleLocalFailure.path,
+            },
+            label: `${direction === 'undo' ? 'Undo' : 'Redo'} ${group.label}`,
+            unattemptedCount: localReversal.staleLocalFailure.unattemptedCount,
+          },
+          code: localReversal.staleLocalFailure.code,
+          message: localReversal.staleLocalFailure.message,
+        })
+        return false
+      }
 
       source.pop()
       const nextGroup =
@@ -728,6 +796,7 @@ export class WorkspaceEditService {
       this.publish({ phase: 'applied', preview: null, partial: null, code: null, message: null })
       return true
     } catch (error) {
+      finishInFlight?.()
       if (!isClientUpfrontRejection(error)) {
         void this.options.fileSync.reconcileWorkspacePaths(group.root.path, group.affectedPaths)
       }
@@ -832,12 +901,31 @@ export class WorkspaceEditService {
     return true
   }
 
-  private claimWriteId(writeId: string, root: WorkspaceEditRoot): void {
+  private trackInFlightWrite(writeId: string): () => void {
+    const { promise, resolve } = Promise.withResolvers<void>()
+    this.inFlightWrites.set(writeId, promise)
+    let settled = false
+    return () => {
+      if (settled) return
+      settled = true
+      this.inFlightWrites.delete(writeId)
+      resolve()
+    }
+  }
+
+  private claimAppliedEvents(
+    writeId: string,
+    root: WorkspaceEditRoot,
+    result: BatchEditResult,
+    localRenames: readonly DocumentMove[],
+  ): void {
     this.syncScopeGeneration(root)
-    this.ownWriteIds.add(writeId)
-    if (this.ownWriteIds.size > MAX_OWN_WRITE_IDS) {
-      const oldest = this.ownWriteIds.values().next().value
-      if (oldest) this.ownWriteIds.delete(oldest)
+    const claimed = buildClaimedBatchWrite(root.path, result, localRenames)
+    if (!claimed) return
+    this.claimedWrites.set(writeId, claimed)
+    if (this.claimedWrites.size > MAX_OWN_WRITE_IDS) {
+      const oldest = this.claimedWrites.keys().next().value
+      if (oldest) this.claimedWrites.delete(oldest)
     }
   }
 
@@ -845,7 +933,7 @@ export class WorkspaceEditService {
     const generation = root?.generation ?? null
     if (this.ownWriteScopeGeneration === generation) return
     this.ownWriteScopeGeneration = generation
-    this.ownWriteIds.clear()
+    this.claimedWrites.clear()
     this.clearAllHistory()
   }
 
@@ -1066,4 +1154,78 @@ async function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promi
     signal.removeEventListener('abort', onAbort)
     void promise.catch(() => undefined)
   }
+}
+
+function appliedResultPaths(rootPath: FilesystemPath, result: BatchEditResult): FilesystemPath[] {
+  return result.applied.flatMap((item) => {
+    if (item.ignored) return []
+    const docPath = workspaceDocumentPath(rootPath, item.path)
+    return docPath ? [docPath] : []
+  })
+}
+
+function buildClaimedBatchWrite(
+  rootPath: FilesystemPath,
+  result: BatchEditResult,
+  localRenames: readonly DocumentMove[],
+): ClaimedBatchWrite | null {
+  const deletedPaths = new Set<string>()
+  const directoryPaths = new Set<string>()
+  const versionsByPath = new Map<string, string>()
+  const renames: { readonly from: string; readonly to: string }[] = Array.from(
+    localRenames,
+    (move) => ({ from: move.from, to: move.to }),
+  )
+
+  for (const item of result.applied) {
+    if (item.ignored) continue
+    if (item.kind === 'rename' && item.oldPath && item.newPath) {
+      const from = workspaceDocumentPath(rootPath, item.oldPath)
+      const to = workspaceDocumentPath(rootPath, item.newPath)
+      if (from && to) renames.push({ from, to })
+    }
+    for (const entry of item.entries) {
+      const fullPath = workspaceDocumentPath(rootPath, entry.path)
+      if (!fullPath) continue
+      if (!entry.exists) {
+        deletedPaths.add(fullPath)
+        continue
+      }
+      if (entry.type === 'directory') {
+        directoryPaths.add(fullPath)
+        continue
+      }
+      versionsByPath.set(fullPath, entry.version)
+    }
+  }
+
+  if (
+    deletedPaths.size === 0 &&
+    directoryPaths.size === 0 &&
+    versionsByPath.size === 0 &&
+    renames.length === 0
+  ) {
+    return null
+  }
+  return { deletedPaths, directoryPaths, renames, versionsByPath }
+}
+
+function matchesClaimedBatchWrite(
+  claimed: ClaimedBatchWrite,
+  event: WorkspaceWriteEventCandidate,
+): boolean {
+  if (event.type === 'deleted') return claimed.deletedPaths.has(event.path)
+  if (event.type === 'renamed') {
+    const matched = claimed.renames.some(
+      (rename) => rename.from === event.oldPath && rename.to === event.path,
+    )
+    if (!matched) return false
+    const expectedVersion = claimed.versionsByPath.get(event.path)
+    return !expectedVersion || !event.version || expectedVersion === event.version
+  }
+  const expectedVersion = claimed.versionsByPath.get(event.path)
+  if (expectedVersion !== undefined) {
+    return !event.version || event.version === expectedVersion
+  }
+  return claimed.directoryPaths.has(event.path)
 }

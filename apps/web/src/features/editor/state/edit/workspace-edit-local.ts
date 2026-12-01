@@ -67,7 +67,7 @@ export function applyLocalWorkspaceEdit(
     for (let position = 0; position < prepared.operations.length; position += 1) {
       const resolved = prepared.operations[position]!
       if (resolved.kind === 'resource') {
-        if (resolved.ignored || !resolved.target?.liveStamp) continue
+        if (resolved.ignored) continue
         if (serverResult && !appliedDiskIndices.has(resolved.index)) continue
         applyLocalResourceOp(options, resolved, currentTargetPath, localRenames, appliedPaths)
         continue
@@ -163,12 +163,17 @@ function applyLocalResourceOp(
   if (resolved.operation.kind === 'rename') {
     const from = requiredPath(resolved.fromPath)
     const to = requiredPath(resolved.toPath)
-    store.renameLiveEditorDocumentPath(from, to)
+    if (options.renameDocumentPath) {
+      options.renameDocumentPath(from, to)
+    } else {
+      store.renameLiveEditorDocumentPath(from, to)
+    }
     if (resolved.target) currentTargetPath.set(resolved.target, to)
-    localRenames.push({ from, to })
+    localRenames.push({ from, hasLiveDocument: Boolean(resolved.target?.liveStamp), to })
     appliedPaths.add(to)
     return
   }
+  if (!resolved.target?.liveStamp) return
   if (resolved.operation.kind === 'delete') {
     const live = store.getLiveEditorDocument(fileDocumentKey(resolved.path))
     if (live && !live.buffer.isDirty()) {

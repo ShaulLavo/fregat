@@ -529,7 +529,7 @@ function selectPreviousEditor(
   return true
 }
 
-function renameLiveEditorDocument(
+export function renameLiveEditorDocument(
   from: FilesystemPath,
   to: FilesystemPath,
   workspaceStore: EditorWorkspaceStoreApi,

@@ -20,10 +20,15 @@ import {
 import { resolveCacheEntries } from '@/features/editor/state/edit/workspace-edit-local'
 
 export type FileOperationPorts = {
-  readonly claimEvents: (writeId: string) => void
+  readonly claimAppliedEvents: (
+    writeId: string,
+    result: BatchEditResult,
+    renames: readonly DocumentMove[],
+  ) => void
   readonly documents: FileOperationDocuments
   readonly fileSync: WorkspaceEditPersistencePort
   readonly root: WorkspaceEditRoot
+  readonly trackInFlightWrite: (writeId: string) => () => void
 }
 
 export type FileOperationUndoGroup = {
@@ -48,11 +53,15 @@ async function sendFileBatchEdit(
   ports: FileOperationPorts,
   operations: readonly BatchPersistenceOperation[],
   reconcilePaths: readonly FilesystemPath[],
-): Promise<BatchEditResult> {
+): Promise<{
+  readonly finishInFlight: () => void
+  readonly result: BatchEditResult
+  readonly writeId: string
+}> {
   const writeId = crypto.randomUUID()
-  ports.claimEvents(writeId)
+  const finishInFlight = ports.trackInFlightWrite(writeId)
   try {
-    return await ports.fileSync.applyBatchEdit(
+    const result = await ports.fileSync.applyBatchEdit(
       {
         operations,
         workspace: workspaceEditRequestPath(ports.root),
@@ -60,7 +69,9 @@ async function sendFileBatchEdit(
       },
       NEVER_ABORTED,
     )
+    return { finishInFlight, result, writeId }
   } catch (error) {
+    finishInFlight()
     void ports.fileSync.reconcileWorkspacePaths(ports.root.path, reconcilePaths)
     throw error
   }
@@ -76,11 +87,20 @@ export async function commitFileOperation(
   readonly undoGroup: FileOperationUndoGroup | null
 }> {
   const operations = legs.map((leg, index) => persistenceOperation(ports.root, leg, index))
-  const result = await sendFileBatchEdit(ports, operations, fileOperationAffectedPaths(legs))
+  const { finishInFlight, result, writeId } = await sendFileBatchEdit(
+    ports,
+    operations,
+    fileOperationAffectedPaths(legs),
+  )
 
-  const appliedIndices = new Set(result.applied.map((item) => item.index))
-  const appliedLegs = legs.filter((_, index) => appliedIndices.has(index))
-  applyLocalEffects(ports, appliedLegs, 'forward', result)
+  try {
+    const appliedIndices = new Set(result.applied.map((item) => item.index))
+    const appliedLegs = legs.filter((_, index) => appliedIndices.has(index))
+    const moves = applyLocalEffects(ports, appliedLegs, 'forward', result)
+    ports.claimAppliedEvents(writeId, result, moves)
+  } finally {
+    finishInFlight()
+  }
 
   if (result.status === 'partial') {
     void ports.fileSync.reconcileWorkspacePaths(ports.root.path, fileOperationAffectedPaths(legs))
@@ -107,12 +127,27 @@ export async function executeFileOperationReversal(
   readonly result: BatchEditResult
 }> {
   const operations = direction === 'undo' ? group.inverseOps : group.forwardOps
-  const result = await sendFileBatchEdit(ports, operations, group.affectedPaths)
+  const { finishInFlight, result, writeId } = await sendFileBatchEdit(
+    ports,
+    operations,
+    group.affectedPaths,
+  )
 
-  const appliedCount = result.applied.length
-  const orderedLegs = direction === 'undo' ? group.legs.toReversed() : group.legs
-  const appliedLegs = orderedLegs.slice(0, appliedCount)
-  applyLocalEffects(ports, appliedLegs, direction === 'undo' ? 'reverse' : 'forward', result, true)
+  try {
+    const appliedCount = result.applied.length
+    const orderedLegs = direction === 'undo' ? group.legs.toReversed() : group.legs
+    const appliedLegs = orderedLegs.slice(0, appliedCount)
+    const moves = applyLocalEffects(
+      ports,
+      appliedLegs,
+      direction === 'undo' ? 'reverse' : 'forward',
+      result,
+      true,
+    )
+    ports.claimAppliedEvents(writeId, result, moves)
+  } finally {
+    finishInFlight()
+  }
 
   if (result.status === 'partial') {
     void ports.fileSync.reconcileWorkspacePaths(ports.root.path, group.affectedPaths)
@@ -145,7 +180,7 @@ function applyLocalEffects(
   direction: 'forward' | 'reverse',
   result: BatchEditResult,
   alreadyOrdered = false,
-): void {
+): readonly DocumentMove[] {
   const effects = localEffects(legs, direction, alreadyOrdered)
   ports.documents.move(effects.moves)
   ports.documents.restore(effects.restored)
@@ -156,6 +191,7 @@ function applyLocalEffects(
     renames: effects.moves,
     rootPath: ports.root.path,
   })
+  return effects.moves
 }
 
 function buildFileOperationUndoGroup(
@@ -168,9 +204,15 @@ function buildFileOperationUndoGroup(
 ): FileOperationUndoGroup | null {
   if (!legs.every(isReversibleFileLeg)) return null
   const entryByPath = new Map(result.entries.map((entry) => [entry.path, entry]))
-  const inverseOps: BatchPersistenceOperation[] = []
+  const guardedForwardOps: BatchPersistenceOperation[] = []
+  for (const op of forwardOps) {
+    const guarded = captureForwardSourceGuard(op, entryByPath)
+    if (!guarded) return null
+    guardedForwardOps.push(guarded)
+  }
 
-  for (const op of forwardOps.toReversed()) {
+  const inverseOps: BatchPersistenceOperation[] = []
+  for (const op of guardedForwardOps.toReversed()) {
     const built = inverseFileOp(op, inverseOps.length, entryByPath)
     if (!built) return null
     inverseOps.push(built)
@@ -178,12 +220,25 @@ function buildFileOperationUndoGroup(
 
   return {
     affectedPaths: fileOperationAffectedPaths(legs),
-    forwardOps,
+    forwardOps: guardedForwardOps,
     inverseOps,
     label,
     legs,
     operationId,
     root,
+  }
+}
+
+function captureForwardSourceGuard(
+  op: BatchPersistenceOperation,
+  entryByPath: ReadonlyMap<string, BatchEditResultEntry>,
+): BatchPersistenceOperation | null {
+  if (op.kind !== 'copy') return op
+  const sourceEntry = entryByPath.get(op.oldPath)
+  if (!sourceEntry || !sourceEntry.exists || sourceEntry.type !== 'file') return null
+  return {
+    ...op,
+    source: { kind: 'snapshot', mtimeMs: sourceEntry.mtimeMs, version: sourceEntry.version },
   }
 }
 
@@ -298,12 +353,11 @@ function refreshOpPreconditions(
   if (op.kind === 'create') return { ...op, destination: { kind: 'missing' } }
   if (op.kind === 'copy') {
     const entry = entryByPath.get(op.oldPath)
-    if (!entry || !entry.exists || entry.type !== 'file') return null
-    return {
-      ...op,
-      destination: { kind: 'missing' },
-      source: { kind: 'snapshot', mtimeMs: entry.mtimeMs, version: entry.version },
-    }
+    const source =
+      entry && entry.exists && entry.type === 'file'
+        ? ({ kind: 'snapshot', mtimeMs: entry.mtimeMs, version: entry.version } as const)
+        : op.source
+    return { ...op, destination: { kind: 'missing' }, source }
   }
   return null
 }

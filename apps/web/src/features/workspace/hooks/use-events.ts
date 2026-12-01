@@ -90,7 +90,11 @@ import {
 } from '@tanstack/react-query'
 import { use, useEffect, useEffectEvent } from 'react'
 import type { TreeEntry, WatchServerMessage } from '@workspace/contracts'
-import { useWorkspaceEditEventClassifier } from '@/lib/workspace-edits/providers/host-context'
+import {
+  useWorkspaceEditEventClassifier,
+  useWorkspaceEditInFlightSettler,
+  type WorkspaceWriteEventCandidate,
+} from '@/lib/workspace-edits/providers/host-context'
 
 export type FilesystemEvent = Extract<
   WatchServerMessage,
@@ -116,6 +120,7 @@ export function useWorkspaceEvents(rootFolder: PickedFsEntry | null) {
   const workspaceStore = useEditorWorkspaceStoreApi()
   const { discardLiveEditorDocument, renameLiveEditorDocument, selectContent } = useEditorCommands()
   const isOwnWorkspaceEditEvent = useWorkspaceEditEventClassifier()
+  const settleInFlightWrite = useWorkspaceEditInFlightSettler()
   const rootPath = rootFolder?.path ?? null
   const applyEvents = useEffectEvent(
     (
@@ -125,30 +130,33 @@ export function useWorkspaceEvents(rootFolder: PickedFsEntry | null) {
       eventsScope: WideEventScope,
       scheduleGitInvalidation: () => void,
     ) => {
-      const documentState = documentStore.getState()
-      const workspaceState = workspaceStore.getState()
-
-      void applyWorkspaceEvents({
-        conflictStore,
-        acquireSnapshotComparison: documentState.acquireSnapshotComparison,
-        discardLiveEditorDocument,
-        dirtyDocumentKeys: documentState.dirtyDocumentKeys,
-        ensureUnsyncedEditorDocument: documentState.ensureUnsyncedEditorDocument,
-        events,
-        forceReplaceLiveEditorDocument: documentState.forceReplaceLiveEditorDocument,
-        getLiveEditorDocument: documentState.getLiveEditorDocument,
-        setFileOrphaned: documentState.setFileOrphaned,
-        isOwnWorkspaceEditEvent,
-        openFilePaths: filePathsForTabs(workspaceState.openTabContents),
-        queryClient,
-        presentConflict,
-        renameLiveEditorDocument,
-        rootPath: currentRootPath,
-        scheduleGitInvalidation,
-        selectContent,
-        signal,
-        scope: eventsScope,
-      }).catch((error: unknown) => {
+      void (async () => {
+        await settleBatchInFlightWrites(events, settleInFlightWrite)
+        if (signal.aborted) return
+        const documentState = documentStore.getState()
+        const workspaceState = workspaceStore.getState()
+        await applyWorkspaceEvents({
+          conflictStore,
+          acquireSnapshotComparison: documentState.acquireSnapshotComparison,
+          discardLiveEditorDocument,
+          dirtyDocumentKeys: documentState.dirtyDocumentKeys,
+          ensureUnsyncedEditorDocument: documentState.ensureUnsyncedEditorDocument,
+          events,
+          forceReplaceLiveEditorDocument: documentState.forceReplaceLiveEditorDocument,
+          getLiveEditorDocument: documentState.getLiveEditorDocument,
+          setFileOrphaned: documentState.setFileOrphaned,
+          isOwnWorkspaceEditEvent,
+          openFilePaths: filePathsForTabs(workspaceState.openTabContents),
+          queryClient,
+          presentConflict,
+          renameLiveEditorDocument,
+          rootPath: currentRootPath,
+          scheduleGitInvalidation,
+          selectContent,
+          signal,
+          scope: eventsScope,
+        })
+      })().catch((error: unknown) => {
         if (signal.aborted) return
 
         eventsScope.warn('Failed to apply workspace filesystem events.', { error })
@@ -353,11 +361,15 @@ export async function applyWorkspaceEvents({
   isOwnWorkspaceEditEvent,
   openFilePaths,
   scope,
+  settleInFlightWrite,
   ...context
 }: WorkspaceEventContext & {
   events: FilesystemEvent[]
-  isOwnWorkspaceEditEvent: (writeId: string) => boolean
+  isOwnWorkspaceEditEvent: (event: WorkspaceWriteEventCandidate) => boolean
+  settleInFlightWrite?: (writeId: string) => Promise<void>
 }) {
+  await settleBatchInFlightWrites(events, settleInFlightWrite)
+  if (context.signal.aborted) return
   const conflictSources = captureWorkspaceConflictSources(context, openFilePaths)
   for (const path of openFilePaths) {
     if (!isPdfFile(path)) continue
@@ -387,6 +399,18 @@ export async function applyWorkspaceEvents({
   logWorkspaceEventBatch(scope, events)
   logWorkspaceEventPlan(scope, 'workspace.events.plan', plan)
   await applyWorkspaceEventPlan({ ...context, conflictSources, plan })
+}
+
+function settleBatchInFlightWrites(
+  events: readonly FilesystemEvent[],
+  settleInFlightWrite: ((writeId: string) => Promise<void>) | undefined,
+): Promise<void> {
+  if (!settleInFlightWrite) return Promise.resolve()
+  const writeIds = new Set(events.flatMap((event) => (event.writeId ? [event.writeId] : [])))
+  if (writeIds.size === 0) return Promise.resolve()
+  return Promise.all(Array.from(writeIds, (writeId) => settleInFlightWrite(writeId))).then(
+    () => undefined,
+  )
 }
 
 function invalidateGitState(queryClient: ReturnType<typeof useQueryClient>) {

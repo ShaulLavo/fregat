@@ -63,7 +63,9 @@ type WriteBarrier = {
 }
 type WriteResultMarker = {
   readonly deleted?: boolean
+  readonly directory?: boolean
   readonly origin: string
+  readonly suppressEcho?: boolean
   readonly version?: string
   readonly writeId: string
 }
@@ -151,6 +153,7 @@ export class FileChangeHub {
       return
     }
     const attributedEvent = this.attributeWriteEvent(event)
+    if (!attributedEvent) return
 
     const sequenced = this.withSequence(attributedEvent)
     if (!isFilesystemEvent(attributedEvent)) {
@@ -229,6 +232,7 @@ export class FileChangeHub {
       this.writeResultMarkers.set(event.path, {
         deleted: true,
         origin: event.origin,
+        suppressEcho: true,
         writeId: event.writeId,
       })
       return
@@ -237,13 +241,24 @@ export class FileChangeHub {
       this.writeResultMarkers.set(event.oldPath, {
         deleted: true,
         origin: event.origin,
+        suppressEcho: true,
         writeId: event.writeId,
       })
     }
     if (event.version) {
       this.writeResultMarkers.set(event.path, {
         origin: event.origin,
+        suppressEcho: true,
         version: event.version,
+        writeId: event.writeId,
+      })
+      return
+    }
+    if (event.entry?.type === 'directory') {
+      this.writeResultMarkers.set(event.path, {
+        directory: true,
+        origin: event.origin,
+        suppressEcho: true,
         writeId: event.writeId,
       })
     }
@@ -271,15 +286,22 @@ export class FileChangeHub {
     await releaseWatchers(releases)
   }
 
-  private attributeWriteEvent(event: WatchServerMessage): WatchServerMessage {
+  private attributeWriteEvent(event: WatchServerMessage): WatchServerMessage | null {
     if (!isFilesystemEvent(event) || event.origin || event.writeId) return event
     const marker = this.writeResultMarkers.get(event.path)
     if (!marker) return event
     if (marker.deleted && event.type === 'deleted') {
       this.writeResultMarkers.delete(event.path)
+      if (marker.suppressEcho) return null
       return { ...event, origin: marker.origin, writeId: marker.writeId }
     }
     if (event.type !== 'deleted' && marker.version && event.version === marker.version) {
+      if (marker.suppressEcho) return null
+      return { ...event, origin: marker.origin, writeId: marker.writeId }
+    }
+    if (event.type !== 'deleted' && marker.directory && event.entry?.type === 'directory') {
+      this.writeResultMarkers.delete(event.path)
+      if (marker.suppressEcho) return null
       return { ...event, origin: marker.origin, writeId: marker.writeId }
     }
     this.writeResultMarkers.delete(event.path)

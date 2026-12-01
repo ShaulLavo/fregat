@@ -128,7 +128,7 @@ describe('planWorkspaceFilesystemEvents', () => {
 
 describe('workspace transaction event reconciliation', () => {
   const openFiles = [{ hasLiveDocument: true, isDirty: true, path: 'repo/a.ts' }]
-  const isOwnEvent = (writeId: string) => writeId === 'operation-1'
+  const isOwnEvent = (event: { readonly writeId?: string }) => event.writeId === 'operation-1'
 
   it('treats matching own batch-edit events as idempotent invalidation hints', () => {
     const entry = treeEntry('repo/a.ts')
@@ -345,7 +345,7 @@ function treeEntry(path: string) {
 
 describe('conflict resolution event reconciliation', () => {
   const openFiles = [{ hasLiveDocument: true, isDirty: true, path: 'repo/a.ts' }]
-  const isOwnEvent = (writeId: string) => writeId === 'resolution-1'
+  const isOwnEvent = (event: { readonly writeId?: string }) => event.writeId === 'resolution-1'
 
   it.each(['created', 'changed'] as const)(
     'keeps tree and Git effects for its own %s event',

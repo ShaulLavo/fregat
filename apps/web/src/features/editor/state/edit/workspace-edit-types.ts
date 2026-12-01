@@ -111,6 +111,7 @@ export type WorkspaceEditServiceOptions = {
   readonly documentStore: EditorDocumentStoreApi
   readonly fileSync: WorkspaceEditPersistencePort
   readonly getRoot: () => WorkspaceEditRoot | null
+  readonly renameDocumentPath?: (from: FilesystemPath, to: FilesystemPath) => unknown
   readonly onHistorySettled?: (rootPath: FilesystemPath) => void
   readonly inspectPath?: (
     path: FilesystemPath,
@@ -158,6 +159,7 @@ type LocalDocumentActions = Pick<
 export type WorkspaceEditLocalPorts = {
   readonly documentStore: { readonly getState: () => LocalDocumentActions }
   readonly fileSync: Pick<WorkspaceEditPersistencePort, 'applyBatchResultToCache'>
+  readonly renameDocumentPath?: (from: FilesystemPath, to: FilesystemPath) => unknown
 }
 
 export type SourceEvidence = {
@@ -206,6 +208,7 @@ export type ResolvedResourceOperation = {
   readonly index: number
   readonly kind: 'resource'
   readonly operation: Exclude<WorkspaceEditOperation, { readonly kind: 'text-document' }>
+  readonly overwroteExisting?: boolean
   readonly path: FilesystemPath
   readonly target: PreparedTarget | null
   readonly toPath?: FilesystemPath
@@ -251,6 +254,7 @@ export type AppliedLocalTextEdit = {
 
 export type AppliedLocalRename = {
   readonly from: FilesystemPath
+  readonly hasLiveDocument: boolean
   readonly to: FilesystemPath
 }
 

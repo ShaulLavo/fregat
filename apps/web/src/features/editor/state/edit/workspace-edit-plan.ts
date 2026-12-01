@@ -189,6 +189,7 @@ class WorkspaceEditPreparationBuilder {
       index,
       kind: 'resource',
       operation,
+      overwroteExisting: !ignored && current !== null,
       path,
       target,
     })
@@ -237,6 +238,7 @@ class WorkspaceEditPreparationBuilder {
       index,
       kind: 'resource',
       operation,
+      overwroteExisting: !ignored && destination !== null,
       path: fromPath,
       target: source.target,
       toPath,
