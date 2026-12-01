@@ -26,6 +26,7 @@ import { applyWorkspaceEvents } from '@/features/workspace/hooks/use-events'
 import { documentKey } from '@/lib/documents/utils/identity'
 import { getClient, setClient } from '@/lib/environments/client'
 import { fetchFile } from '@/lib/files/file-server'
+import { setFileSnapshotQueryData } from '@/lib/files/file-snapshot-query-cache'
 import { createWideEventScope } from '@/lib/client-logging/wide-event-scope'
 import { createInProcessClient, createObservedInProcessClient } from '../client'
 import { expect, test } from '../fixtures'
@@ -609,6 +610,87 @@ test('watcher delivery preserves a dirty destination buffer after partial undo l
     }),
   )
   conflictStore.getState().clearConflicts()
+})
+
+test('rename followed by a destination change in the same batch detects a conflict on a dirty destination with a fresh cached snapshot', async ({
+  server,
+  onTestFinished,
+}) => {
+  await mkdir(path.join(server.root, 'src'), { recursive: true })
+  await writeFile(path.join(server.root, 'src/a.ts'), 'const value = 1\n')
+
+  const baseClient = createInProcessClient(server)
+  const runtime = await createAddressTestRuntime(baseClient)
+  const queryClient = runtime.application.getSnapshot().queryClient
+  const store = runtime.editor.documentStore
+  const conflictStore = runtime.editor.conflictStore
+  onTestFinished(() => {
+    conflictStore.getState().clearConflicts()
+  })
+
+  const initialFile = await fetchFile(
+    filesystemPath('src/a.ts'),
+    new AbortController().signal,
+    baseClient,
+  )
+  setFileSnapshotQueryData(queryClient, initialFile, { updatedAt: Date.now() })
+  const live = store.getState().ensureLiveEditorDocument(initialFile)
+  createEditorBufferSession(live.buffer).applyText('local-')
+
+  await writeFile(path.join(server.root, 'src/a.ts'), 'const value = 2\n')
+  const updatedFile = await fetchFile(
+    filesystemPath('src/a.ts'),
+    new AbortController().signal,
+    baseClient,
+  )
+  expect(updatedFile.version).not.toBe(initialFile.version)
+
+  const documents = store.getState()
+  const scope = createWideEventScope({
+    action: 'test.watcher-rename-then-change',
+    area: 'workspace-events',
+  })
+  await applyWorkspaceEvents({
+    acquireSnapshotComparison: documents.acquireSnapshotComparison,
+    conflictStore,
+    dirtyDocumentKeys: documents.dirtyDocumentKeys,
+    discardLiveEditorDocument: (document) =>
+      documents.deleteLiveEditorDocument(documentKey(document)),
+    ensureUnsyncedEditorDocument: documents.ensureUnsyncedEditorDocument,
+    events: [
+      {
+        oldPath: 'src/b.ts',
+        path: 'src/a.ts',
+        type: 'renamed',
+        version: initialFile.version,
+      },
+      {
+        path: 'src/a.ts',
+        type: 'changed',
+        version: updatedFile.version,
+      },
+    ],
+    forceReplaceLiveEditorDocument: documents.forceReplaceLiveEditorDocument,
+    getLiveEditorDocument: documents.getLiveEditorDocument,
+    isOwnWorkspaceEditEvent: () => false,
+    openFilePaths: ['src/a.ts'],
+    queryClient,
+    renameLiveEditorDocument: documents.renameLiveEditorDocumentPath,
+    rootPath: '',
+    scheduleGitInvalidation: () => undefined,
+    scope,
+    selectContent: () => undefined,
+    setFileOrphaned: documents.setFileOrphaned,
+    signal: new AbortController().signal,
+  })
+  scope.end()
+
+  expect(Object.values(conflictStore.getState().conflicts)).toContainEqual(
+    expect.objectContaining({
+      eventType: 'changed',
+      localPath: 'src/a.ts',
+    }),
+  )
 })
 
 type IntegrationHarness = ReturnType<typeof createHarness>

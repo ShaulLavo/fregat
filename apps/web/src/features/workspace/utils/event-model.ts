@@ -144,6 +144,7 @@ function planOpenFileOperations(
   rootPath: string,
 ): WorkspaceOpenFileOperation[] {
   const operations: WorkspaceOpenFileOperation[] = []
+  const versions = reportedVersionsByPath(events)
   const liveOpenFilePaths = openFiles
     .filter((file) => file.hasLiveDocument)
     .map((file) => file.path)
@@ -157,7 +158,7 @@ function planOpenFileOperations(
     }
     if (event.type !== 'renamed') continue
 
-    operations.push(...planRenamedOpenFileOperations(event, openFiles))
+    operations.push(...planRenamedOpenFileOperations(event, openFiles, versions))
   }
 
   const refreshPaths = affectedOpenFileRefreshPaths(
@@ -166,7 +167,6 @@ function planOpenFileOperations(
     recreatedPaths,
     rootPath,
   )
-  const versions = reportedVersionsByPath(events)
   const alreadyRefreshing = new Set<string>()
   for (const operation of operations) {
     if (operation.type === 'refresh-open-file' && operation.reason === 'changed') {
@@ -196,6 +196,7 @@ function changedOpenFileRefresh(
 function reportedVersionsByPath(events: readonly WorkspaceFilesystemEvent[]) {
   const versions = new Map<string, string>()
   for (const event of events) {
+    if (event.type === 'renamed') versions.delete(event.oldPath)
     if (event.type === 'deleted' || event.version === undefined) {
       versions.delete(event.path)
       continue
@@ -234,6 +235,7 @@ function planDeletedOpenFileOperations(
 function planRenamedOpenFileOperations(
   event: Extract<WorkspaceFilesystemEvent, { type: 'renamed' }>,
   openFiles: readonly WorkspaceOpenFileSnapshot[],
+  versions: ReadonlyMap<string, string>,
 ): WorkspaceOpenFileOperation[] {
   const operations: WorkspaceOpenFileOperation[] = []
   const openFilesByPath = new Map(openFiles.map((file) => [file.path, file]))
@@ -247,7 +249,10 @@ function planRenamedOpenFileOperations(
     if (!destination?.hasLiveDocument || refreshedDestinations.has(nextPath)) continue
     refreshedDestinations.add(nextPath)
     operations.push(
-      changedOpenFileRefresh(nextPath, nextPath === event.path ? event.version : undefined),
+      changedOpenFileRefresh(
+        nextPath,
+        nextPath === event.path ? versions.get(nextPath) : undefined,
+      ),
     )
   }
 
@@ -258,7 +263,7 @@ function planRenamedOpenFileOperations(
     operations.push(
       changedOpenFileRefresh(
         openFile.path,
-        openFile.path === event.path ? event.version : undefined,
+        openFile.path === event.path ? versions.get(openFile.path) : undefined,
       ),
     )
   }

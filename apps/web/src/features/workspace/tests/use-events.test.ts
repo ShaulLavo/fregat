@@ -131,6 +131,34 @@ describe('planWorkspaceFilesystemEvents', () => {
     ])
   })
 
+  it('uses the last reported version when a rename destination changes again in the same batch', () => {
+    const withNewerVersion = planWorkspaceFilesystemEvents({
+      events: [
+        { oldPath: 'repo/b.ts', path: 'repo/a.ts', type: 'renamed', version: 'v1' },
+        { path: 'repo/a.ts', type: 'changed', version: 'v2' },
+      ],
+      openFiles: [{ hasLiveDocument: true, isDirty: true, path: 'repo/a.ts' }],
+      rootPath,
+    })
+
+    expect(withNewerVersion.openFileOperations).toEqual([
+      { path: 'repo/a.ts', reason: 'changed', type: 'refresh-open-file', version: 'v2' },
+    ])
+
+    const withUnversionedChange = planWorkspaceFilesystemEvents({
+      events: [
+        { oldPath: 'repo/b.ts', path: 'repo/a.ts', type: 'renamed', version: 'v1' },
+        { path: 'repo/a.ts', type: 'changed' },
+      ],
+      openFiles: [{ hasLiveDocument: true, isDirty: true, path: 'repo/a.ts' }],
+      rootPath,
+    })
+
+    expect(withUnversionedChange.openFileOperations).toEqual([
+      { path: 'repo/a.ts', reason: 'changed', type: 'refresh-open-file' },
+    ])
+  })
+
   it('does not refresh changed open files without a live document', () => {
     const plan = planWorkspaceFilesystemEvents({
       events: [{ path: 'repo/a.ts', type: 'changed' }],
