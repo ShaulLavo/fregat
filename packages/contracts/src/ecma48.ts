@@ -199,6 +199,7 @@ export class Ecma48SequenceTracker {
   private _overflowed = false
   private seqParts: Uint8Array[] = []
   private seqBytes = 0
+  private lastEscOffset = -1
 
   get state(): Ecma48State {
     return this._state
@@ -227,6 +228,7 @@ export class Ecma48SequenceTracker {
     this._overflowed = false
     this.seqParts = []
     this.seqBytes = 0
+    this.lastEscOffset = -1
     if (clearInBandResize) this.inBandResize = false
   }
 
@@ -246,6 +248,7 @@ export class Ecma48SequenceTracker {
     this._overflowed = saved.overflowed
     this.seqParts = []
     this.seqBytes = 0
+    this.lastEscOffset = -1
     if (saved.state === 'ground' || saved.overflowed) return
     const bytes = base64ToBytes(saved.sequenceBufferBase64)
     if (!bytes || bytes.byteLength === 0) return
@@ -255,6 +258,8 @@ export class Ecma48SequenceTracker {
     }
     this.seqParts.push(bytes)
     this.seqBytes = bytes.byteLength
+    const lastEsc = bytes.lastIndexOf(ESC)
+    this.lastEscOffset = lastEsc > 0 ? lastEsc : -1
   }
 
   /**
@@ -314,11 +319,13 @@ export class Ecma48SequenceTracker {
       const prev = this._state
       // A bare ESC inside escape/csi starts a fresh sequence while keeping retained ranges atomic.
       if (byte === ESC && (prev === 'escape' || prev === 'escape-intermediate' || prev === 'csi')) {
-        this.appendSequenceSlice(bytes.subarray(start, i + 1))
+        this.appendSequenceSlice(bytes.subarray(start, i))
         if (this._overflowed) {
           this.restartSequence(bytes.subarray(i, i + 1), 'escape')
           return i + 1
         }
+        this.lastEscOffset = this.seqBytes
+        this.appendSequenceSlice(bytes.subarray(i, i + 1))
         this._state = 'escape'
         return i + 1
       }
@@ -336,6 +343,7 @@ export class Ecma48SequenceTracker {
         this._overflowed = false
         this.seqParts = []
         this.seqBytes = 0
+        this.lastEscOffset = -1
         return i + 1
       }
       if (next === 'ground') {
@@ -367,10 +375,12 @@ export class Ecma48SequenceTracker {
       this.restartSequence(ESC_BYTE, 'escape')
     }
     if (byte === ESC) {
+      this.lastEscOffset = this.seqBytes
       this.appendSequenceSlice(bytes.subarray(index, index + 1))
       this._state = 'escape'
       return index + 1
     }
+    if (this.seqBytes > 1) this.lastEscOffset = this.seqBytes - 1
     const next = stepEscape(byte)
     this._state = next
     this.appendSequenceSlice(bytes.subarray(index, index + 1))
@@ -383,15 +393,32 @@ export class Ecma48SequenceTracker {
     this._overflowed = false
     this.seqParts = []
     this.seqBytes = 0
+    this.lastEscOffset = -1
     this.appendSequenceSlice(initial)
+  }
+
+  private trimToLastEsc(slice: Uint8Array): boolean {
+    if (this.lastEscOffset <= 0) return false
+    const tailPrefixLen = this.seqBytes - this.lastEscOffset
+    if (tailPrefixLen + slice.byteLength > MAX_SEQUENCE_BUFFER_BYTES) return false
+    const tail =
+      tailPrefixLen > 0
+        ? concatBytes(this.seqParts, this.seqBytes).subarray(this.lastEscOffset)
+        : null
+    this.seqParts = tail ? [tail, slice.slice()] : [slice.slice()]
+    this.seqBytes = tailPrefixLen + slice.byteLength
+    this.lastEscOffset = -1
+    return true
   }
 
   private appendSequenceSlice(slice: Uint8Array): void {
     if (this._overflowed || slice.byteLength === 0) return
     if (this.seqBytes + slice.byteLength > MAX_SEQUENCE_BUFFER_BYTES) {
+      if (this.trimToLastEsc(slice)) return
       this._overflowed = true
       this.seqParts = []
       this.seqBytes = 0
+      this.lastEscOffset = -1
       return
     }
     this.seqParts.push(slice.slice())
@@ -405,6 +432,7 @@ export class Ecma48SequenceTracker {
     this._overflowed = false
     this.seqParts = []
     this.seqBytes = 0
+    this.lastEscOffset = -1
     if (overflowed || total === 0) return
     const sequence = concatBytes(parts, total)
     this.inBandResize = applyModeUpdate(sequence, this.inBandResize)
@@ -645,6 +673,20 @@ export function createRawAttachOutputFilter(): RawAttachOutputFilter {
   // so arbitrary large OSC/DCS/APC payloads (e.g. Kitty graphics, OSC 52) stream untouched.
   let ownerPending: number[] = []
   let ownerMode: 'ground' | 'esc' | 'csi' | 'csi-private' = 'ground'
+  // Exact parser state of bytes already emitted to the native host terminal, so stripping a
+  // `?2048h/l` sequence that interrupted a streamed CSI/OSC/DCS/APC still terminates it cleanly.
+  let nativeState: Ecma48State = 'ground'
+
+  function emitNativeByte(b: number, out: number[]): void {
+    out.push(b)
+    nativeState = stepState(nativeState, b)
+  }
+
+  function stepNativeSlice(slice: Uint8Array): void {
+    for (let i = 0; i < slice.byteLength; i += 1) {
+      nativeState = stepState(nativeState, slice[i]!)
+    }
+  }
 
   function filterObserver(bytes: Uint8Array): Uint8Array {
     if (bytes.byteLength === 0) return bytes
@@ -670,19 +712,27 @@ export function createRawAttachOutputFilter(): RawAttachOutputFilter {
       }
     })
     if (total === 0) return new Uint8Array(0)
-    return concatBytes(out, total)
+    const combined = concatBytes(out, total)
+    stepNativeSlice(combined)
+    return combined
   }
 
   function flushOwnerPending(out: number[]): void {
-    for (const b of ownerPending) out.push(b)
+    for (const b of ownerPending) emitNativeByte(b, out)
     ownerPending = []
     ownerMode = 'ground'
+  }
+
+  function terminateNativeSequenceOnStrip(out: number[]): void {
+    if (nativeState === 'ground') return
+    // Ghostty executes an OSC interrupted by ESC (BEL) and cancels interrupted CSI/ESC/DCS/APC (CAN).
+    emitNativeByte(nativeState === 'osc' || nativeState === 'osc-escape' ? BEL : CAN, out)
   }
 
   function stepOwnerByte(b: number, out: number[]): void {
     if (ownerMode === 'ground') {
       if (b !== ESC) {
-        out.push(b)
+        emitNativeByte(b, out)
         return
       }
       ownerMode = 'esc'
@@ -716,7 +766,11 @@ export function createRawAttachOutputFilter(): RawAttachOutputFilter {
       const filtered = stripOnlyMode2048(new Uint8Array(ownerPending))
       ownerPending = []
       ownerMode = 'ground'
-      if (filtered) for (const fb of filtered) out.push(fb)
+      if (filtered) {
+        for (const fb of filtered) emitNativeByte(fb, out)
+      } else {
+        terminateNativeSequenceOnStrip(out)
+      }
       return
     }
     if (!((b >= 0x30 && b <= 0x39) || b === 0x3b) || ownerPending.length >= 256) {
@@ -738,6 +792,7 @@ export function createRawAttachOutputFilter(): RawAttachOutputFilter {
       observerTracker.reset(true)
       ownerPending = []
       ownerMode = 'ground'
+      nativeState = 'ground'
     },
   }
 }
