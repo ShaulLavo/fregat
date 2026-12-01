@@ -745,7 +745,15 @@ async function applyOpenFileOperation({
   signal: AbortSignal
 }) {
   if (operation.type === 'rename-open-file') {
-    applyRenameOpenFileOperation(operation.from, operation.to, conflictContext)
+    await applyRenameOpenFileOperation({
+      conflictContext,
+      dirtyDocumentKeys,
+      forceReplaceLiveEditorDocument,
+      from: operation.from,
+      queryClient,
+      signal,
+      to: operation.to,
+    })
     return
   }
   if (operation.type === 'renamed-conflict') {
@@ -848,10 +856,49 @@ function applyFetchedOpenFileOperation(
   forceReplaceLiveEditorDocument(file)
 }
 
-function applyRenameOpenFileOperation(from: string, to: string, context: WorkspaceConflictContext) {
+async function applyRenameOpenFileOperation({
+  conflictContext,
+  dirtyDocumentKeys,
+  forceReplaceLiveEditorDocument,
+  from,
+  queryClient,
+  signal,
+  to,
+}: {
+  conflictContext: WorkspaceConflictContext
+  dirtyDocumentKeys: ReadonlySet<DocumentKey>
+  forceReplaceLiveEditorDocument: (file: FileResult) => { wasDirty: boolean }
+  from: string
+  queryClient: ReturnType<typeof useQueryClient>
+  signal: AbortSignal
+  to: string
+}) {
+  const sourceLive = conflictContext.getLiveEditorDocument(fileDocumentKey(filesystemPath(from)))
+  const destinationLive = conflictContext.getLiveEditorDocument(fileDocumentKey(filesystemPath(to)))
+  if (destinationLive && destinationLive.buffer !== sourceLive?.buffer) {
+    // Destination became occupied after planning; refresh both paths instead of clobbering it.
+    await applyRefreshOpenFileOperation({
+      conflictContext,
+      dirtyDocumentKeys,
+      forceReplaceLiveEditorDocument,
+      queryClient,
+      refresh: { path: from, reason: 'deleted', type: 'refresh-open-file' },
+      signal,
+    })
+    await applyRefreshOpenFileOperation({
+      conflictContext,
+      dirtyDocumentKeys,
+      forceReplaceLiveEditorDocument,
+      queryClient,
+      refresh: { path: to, reason: 'changed', type: 'refresh-open-file' },
+      signal,
+    })
+    return
+  }
+
   // A buffer that turned dirty after planning moves with its unsaved text; nothing is lost.
-  context.renameLiveEditorDocument(filesystemPath(from), filesystemPath(to))
-  moveFileSnapshotQueryData(context.queryClient, filesystemPath(from), filesystemPath(to))
+  conflictContext.renameLiveEditorDocument(filesystemPath(from), filesystemPath(to))
+  moveFileSnapshotQueryData(conflictContext.queryClient, filesystemPath(from), filesystemPath(to))
 }
 
 async function applyRenamedConflictOperation(

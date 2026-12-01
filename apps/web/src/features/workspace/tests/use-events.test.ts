@@ -115,6 +115,22 @@ describe('planWorkspaceFilesystemEvents', () => {
     ])
   })
 
+  it('refuses to overwrite an occupied destination open file on incoming rename', () => {
+    const plan = planWorkspaceFilesystemEvents({
+      events: [{ oldPath: 'repo/b.ts', path: 'repo/a.ts', type: 'renamed', version: 'v2' }],
+      openFiles: [
+        { hasLiveDocument: true, isDirty: false, path: 'repo/b.ts' },
+        { hasLiveDocument: true, isDirty: true, path: 'repo/a.ts' },
+      ],
+      rootPath,
+    })
+
+    expect(plan.openFileOperations).toEqual([
+      { path: 'repo/b.ts', reason: 'deleted', type: 'refresh-open-file' },
+      { path: 'repo/a.ts', reason: 'changed', type: 'refresh-open-file', version: 'v2' },
+    ])
+  })
+
   it('does not refresh changed open files without a live document', () => {
     const plan = planWorkspaceFilesystemEvents({
       events: [{ path: 'repo/a.ts', type: 'changed' }],

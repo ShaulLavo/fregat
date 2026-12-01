@@ -167,7 +167,14 @@ function planOpenFileOperations(
     rootPath,
   )
   const versions = reportedVersionsByPath(events)
+  const alreadyRefreshing = new Set<string>()
+  for (const operation of operations) {
+    if (operation.type === 'refresh-open-file' && operation.reason === 'changed') {
+      alreadyRefreshing.add(operation.path)
+    }
+  }
   for (const path of refreshPaths) {
+    if (alreadyRefreshing.has(path)) continue
     operations.push(changedOpenFileRefresh(path, versions.get(path)))
   }
 
@@ -229,27 +236,58 @@ function planRenamedOpenFileOperations(
   openFiles: readonly WorkspaceOpenFileSnapshot[],
 ): WorkspaceOpenFileOperation[] {
   const operations: WorkspaceOpenFileOperation[] = []
+  const openFilesByPath = new Map(openFiles.map((file) => [file.path, file]))
+  const refreshedDestinations = new Set<string>()
 
   for (const openFile of openFiles) {
     const nextPath = renamedPath(openFile.path, event.oldPath, event.path)
     if (!nextPath) continue
-    if (openFile.isDirty) {
-      operations.push({
-        localPath: openFile.path,
-        remotePath: nextPath,
-        type: 'renamed-conflict',
-      })
-      continue
-    }
+    const destination = openFilesByPath.get(nextPath)
+    operations.push(planSingleRenamedOpenFile(openFile, nextPath, destination))
+    if (!destination?.hasLiveDocument || refreshedDestinations.has(nextPath)) continue
+    refreshedDestinations.add(nextPath)
+    operations.push(
+      changedOpenFileRefresh(nextPath, nextPath === event.path ? event.version : undefined),
+    )
+  }
 
-    operations.push({
-      from: openFile.path,
-      to: nextPath,
-      type: 'rename-open-file',
-    })
+  for (const openFile of openFiles) {
+    if (!openFile.hasLiveDocument || refreshedDestinations.has(openFile.path)) continue
+    if (!isSameOrInside(openFile.path, event.path)) continue
+    refreshedDestinations.add(openFile.path)
+    operations.push(
+      changedOpenFileRefresh(
+        openFile.path,
+        openFile.path === event.path ? event.version : undefined,
+      ),
+    )
   }
 
   return operations
+}
+
+function planSingleRenamedOpenFile(
+  openFile: WorkspaceOpenFileSnapshot,
+  nextPath: string,
+  destination: WorkspaceOpenFileSnapshot | undefined,
+): WorkspaceOpenFileOperation {
+  if (openFile.isDirty) {
+    return {
+      localPath: openFile.path,
+      remotePath: nextPath,
+      type: 'renamed-conflict',
+    }
+  }
+  if (destination) {
+    // Never move a clean buffer over an already-open destination buffer.
+    return { type: 'refresh-open-file', reason: 'deleted', path: openFile.path }
+  }
+
+  return {
+    from: openFile.path,
+    to: nextPath,
+    type: 'rename-open-file',
+  }
 }
 
 export function affectedOpenFileRefreshPaths(

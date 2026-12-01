@@ -1,3 +1,4 @@
+import { createAddressTestRuntime } from '../factories/address-runtime'
 import { testScopedStorage } from '../factories/scoped-storage'
 import { fileDocumentKey, filesystemPath } from '@/lib/documents/utils/identity'
 import {
@@ -21,8 +22,11 @@ import { FileSyncService } from '@/features/editor/state/document/file-sync-serv
 import { createFileSyncPorts } from '@/features/editor/utils/document/file-sync-ports'
 import { WorkspaceEditService } from '@/features/editor/state/edit/workspace-edit-service'
 import type { WorkspaceEditServicePhase } from '@/features/editor/state/edit/workspace-edit-types'
+import { applyWorkspaceEvents } from '@/features/workspace/hooks/use-events'
+import { documentKey } from '@/lib/documents/utils/identity'
 import { getClient, setClient } from '@/lib/environments/client'
 import { fetchFile } from '@/lib/files/file-server'
+import { createWideEventScope } from '@/lib/client-logging/wide-event-scope'
 import { createInProcessClient, createObservedInProcessClient } from '../client'
 import { expect, test } from '../fixtures'
 import { createTestQueryClient } from '../providers'
@@ -453,6 +457,158 @@ test('routes LSP rename and undo through renameDocumentPath so tabs and selectio
     { from: 'src/before.ts', to: 'src/after.ts' },
     { from: 'src/after.ts', to: 'src/before.ts' },
   ])
+})
+
+test('watcher delivery preserves a dirty destination buffer after partial undo leaves rename unclaimed', async ({
+  server,
+  onTestFinished,
+}) => {
+  await mkdir(path.join(server.root, 'src'), { recursive: true })
+  await writeFile(path.join(server.root, 'src/a.ts'), 'orig-a\n')
+
+  let batchCount = 0
+  let undoWriteId = ''
+  const enteredUndo = Promise.withResolvers<void>()
+  const releaseUndo = Promise.withResolvers<void>()
+  const baseClient = createInProcessClient(server)
+  const observed = createObservedInProcessClient(server, async (req) => {
+    if (new URL(req.url).pathname !== '/fs/batch-edit') return
+    batchCount += 1
+    if (batchCount !== 2) return
+    const body = (await req.clone().json()) as { writeId?: string }
+    undoWriteId = body.writeId ?? ''
+    enteredUndo.resolve()
+    await releaseUndo.promise
+  })
+  const previous = getClient()
+  setClient(observed)
+  onTestFinished(() => setClient(previous))
+
+  const runtime = await createAddressTestRuntime(observed)
+  const store = runtime.editor.documentStore
+  const queryClient = runtime.application.getSnapshot().queryClient
+  const fileSync = new FileSyncService(store, queryClient, createFileSyncPorts(observed))
+  const service = new WorkspaceEditService({
+    documentStore: store,
+    fileSync,
+    getRoot: () => ({
+      generation: 1,
+      path: filesystemPath(''),
+      uriPath: filesystemPath('/'),
+      workspacePath: filesystemPath(''),
+    }),
+    owner: { environmentId: runtime.environmentId, machine: null },
+  })
+  onTestFinished(() => service.dispose())
+  const liveAFile = await fetchFile(
+    filesystemPath('src/a.ts'),
+    new AbortController().signal,
+    observed,
+  )
+  const liveA = store.getState().ensureLiveEditorDocument(liveAFile)
+
+  const pending = service.onApplyWorkspaceEdit(
+    request(
+      [
+        {
+          ignoreIfExists: false,
+          kind: 'rename',
+          newUri: 'file:///src/b.ts',
+          oldUri: 'file:///src/a.ts',
+          overwrite: false,
+        },
+      ],
+      'file:///src/a.ts',
+    ),
+  )
+  await waitForPhase(service, 'awaiting-confirmation')
+  service.confirmPreview(service.getSnapshot().preview!.operationId)
+  await expect(pending).resolves.toEqual({ status: 'applied' })
+  expect(
+    store.getState().getLiveEditorDocument(fileDocumentKey(filesystemPath('src/b.ts')))?.buffer,
+  ).toBe(liveA.buffer)
+
+  const undoPromise = service.undo()
+  await enteredUndo.promise
+
+  // While inverse b.ts -> a.ts is in flight on disk, open and dirty a different buffer at src/a.ts.
+  const intruder = store.getState().ensureLiveEditorDocument({
+    content: 'new-a\n',
+    encoding: 'utf-8',
+    kind: 'text',
+    mtimeMs: Date.now(),
+    path: 'src/a.ts',
+    size: 6,
+    version: 'local-intruder-v1',
+  })
+  createEditorBufferSession(intruder.buffer).applyText('unsaved-')
+  const intruderText = intruder.buffer.materializeFullText()
+  releaseUndo.resolve()
+
+  await expect(undoPromise).resolves.toBe(false)
+  expect(service.getSnapshot().phase).toBe('partial')
+  expect(
+    service.isOwnEvent({
+      oldPath: 'src/b.ts',
+      path: 'src/a.ts',
+      type: 'renamed',
+      writeId: undoWriteId,
+    }),
+  ).toBe(false)
+
+  // Replay the unclaimed rename event through the production watcher planner and executor.
+  const conflictStore = runtime.editor.conflictStore
+  const scope = createWideEventScope({ action: 'test.watcher-rename', area: 'workspace-events' })
+  const documents = store.getState()
+  const aDisk = await fetchFile(
+    filesystemPath('src/a.ts'),
+    new AbortController().signal,
+    baseClient,
+  )
+  await applyWorkspaceEvents({
+    acquireSnapshotComparison: documents.acquireSnapshotComparison,
+    conflictStore,
+    dirtyDocumentKeys: documents.dirtyDocumentKeys,
+    discardLiveEditorDocument: (document) =>
+      documents.deleteLiveEditorDocument(documentKey(document)),
+    ensureUnsyncedEditorDocument: documents.ensureUnsyncedEditorDocument,
+    events: [
+      {
+        oldPath: 'src/b.ts',
+        path: 'src/a.ts',
+        type: 'renamed',
+        version: aDisk.version,
+        writeId: undoWriteId,
+      },
+    ],
+    forceReplaceLiveEditorDocument: documents.forceReplaceLiveEditorDocument,
+    getLiveEditorDocument: documents.getLiveEditorDocument,
+    setFileOrphaned: documents.setFileOrphaned,
+    isOwnWorkspaceEditEvent: (event) => service.isOwnEvent(event),
+    openFilePaths: ['src/b.ts', 'src/a.ts'],
+    queryClient,
+    renameLiveEditorDocument: documents.renameLiveEditorDocumentPath,
+    rootPath: '',
+    scheduleGitInvalidation: () => undefined,
+    scope,
+    selectContent: () => undefined,
+    signal: new AbortController().signal,
+  })
+  scope.end()
+
+  const finalState = store.getState()
+  const finalA = finalState.getLiveEditorDocument(fileDocumentKey(filesystemPath('src/a.ts')))
+  const finalB = finalState.getLiveEditorDocument(fileDocumentKey(filesystemPath('src/b.ts')))
+  expect(finalA?.buffer).toBe(intruder.buffer)
+  expect(finalA?.buffer.materializeFullText()).toBe(intruderText)
+  expect(finalB?.sync).toMatchObject({ kind: 'file', orphaned: true })
+  expect(Object.values(conflictStore.getState().conflicts)).toContainEqual(
+    expect.objectContaining({
+      eventType: 'changed',
+      localPath: 'src/a.ts',
+    }),
+  )
+  conflictStore.getState().clearConflicts()
 })
 
 type IntegrationHarness = ReturnType<typeof createHarness>
