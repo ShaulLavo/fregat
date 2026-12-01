@@ -33,6 +33,7 @@ import {
 } from '@/lib/file-open-intent/state/service'
 import { statPath } from '@/lib/files/file-server'
 import { materializeFileSnapshotText, type FileSnapshot } from '@/lib/files/file-snapshot'
+import { treeModel } from '@/lib/files/tree-model'
 import {
   activeFileSnapshotFenceCount,
   ensureFileSnapshotQuery,
@@ -949,10 +950,31 @@ describe('file open intent service', () => {
       owner.disposeNow()
     })
 
-    // Seed a fresh 5-byte fileMetadata cache entry before the file grows past 1 MiB.
+    // Seed BOTH a fresh 5-byte fileMetadata cache entry AND a fresh 5-byte TreeModel entry
+    // before the file grows past 1 MiB and receives a metadata-less changed event.
     const smallStat = await statPath(path, new AbortController().signal, client)
     expect(smallStat.size).toBe(5)
     queryClient.setQueryData(fileSystemKeys.fileMetadata(path), smallStat)
+    queryClient.setQueryData(
+      fileSystemKeys.tree('repo'),
+      treeModel(
+        {
+          entries: [
+            {
+              birthtimeMs: smallStat.birthtimeMs,
+              mtimeMs: smallStat.mtimeMs,
+              name: 'growing.ts',
+              path,
+              size: smallStat.size,
+              type: 'file',
+              version: smallStat.version,
+            },
+          ],
+          path: filesystemPath('repo'),
+        },
+        'repo',
+      ),
+    )
 
     await writeFile(join(server.root, path), 'x'.repeat(1024 * 1024 + 64))
     const documentState = editor.documentStore.getState()
@@ -984,6 +1006,62 @@ describe('file open intent service', () => {
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(readCalls).toBe(0)
     expect(queryClient.getQueryData(fileSnapshotQueryOptions(path).queryKey)).toBeUndefined()
+  })
+
+  it('refetches an active open-PDF fileMetadata observer on deletion instead of removing it', async ({
+    server,
+    onTestFinished,
+  }) => {
+    await mkdir(join(server.root, 'repo'), { recursive: true })
+    const pdfPath = filesystemPath('repo/report.pdf')
+    await writeFile(join(server.root, pdfPath), '%PDF-1.4\n')
+
+    let statCalls = 0
+    const client = createObservedInProcessClient(server, (request) => {
+      if (new URL(request.url).pathname === '/fs/stat') statCalls += 1
+    })
+    const { application, editor } = await createAddressTestRuntime(client)
+    const queryClient = application.getSnapshot().queryClient
+    const metadataKey = fileSystemKeys.fileMetadata(pdfPath)
+    const observer = new QueryObserver(queryClient, {
+      queryFn: ({ signal }) => statPath(pdfPath, signal, client),
+      queryKey: metadataKey,
+      retry: false,
+    })
+    const unsubscribe = observer.subscribe(() => undefined)
+    onTestFinished(() => {
+      unsubscribe()
+      observer.destroy()
+    })
+
+    await vi.waitFor(() => expect(queryClient.getQueryState(metadataKey)?.status).toBe('success'))
+    expect(statCalls).toBe(1)
+
+    await rm(join(server.root, pdfPath))
+    const documentState = editor.documentStore.getState()
+    await applyWorkspaceEvents({
+      acquireSnapshotComparison: documentState.acquireSnapshotComparison,
+      conflictStore: editor.conflictStore,
+      dirtyDocumentKeys: documentState.dirtyDocumentKeys,
+      discardLiveEditorDocument: () => ({ wasDirty: false }),
+      ensureUnsyncedEditorDocument: documentState.ensureUnsyncedEditorDocument,
+      events: [{ path: pdfPath, type: 'deleted' }],
+      forceReplaceLiveEditorDocument: documentState.forceReplaceLiveEditorDocument,
+      getLiveEditorDocument: documentState.getLiveEditorDocument,
+      isOwnWorkspaceEditEvent: () => false,
+      openFilePaths: [pdfPath],
+      queryClient,
+      renameLiveEditorDocument: () => ({ wasDirty: false }),
+      rootPath: 'repo',
+      scheduleGitInvalidation: () => undefined,
+      scope: createWideEventScope({ action: 'test.events', area: 'test', path: 'repo' }),
+      selectContent: () => undefined,
+      setFileOrphaned: documentState.setFileOrphaned,
+      signal: new AbortController().signal,
+    })
+
+    await vi.waitFor(() => expect(queryClient.getQueryState(metadataKey)?.status).toBe('error'))
+    expect(statCalls).toBeGreaterThanOrEqual(2)
   })
 
   it('does not retain fence entries across workspace churn on unread paths', async ({ client }) => {

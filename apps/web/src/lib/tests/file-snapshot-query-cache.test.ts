@@ -13,6 +13,7 @@ import {
   fileSnapshotQueryOptions,
   freshCachedFileSnapshot,
   invalidateFileSnapshotPath,
+  refetchFileSnapshotPath,
   setFileSnapshotQueryData,
 } from '@/lib/files/file-snapshot-query-cache'
 import { QueryObserver } from '@tanstack/react-query'
@@ -201,6 +202,66 @@ describe('file snapshot query cache policy', () => {
       observer.destroy()
       client.clear()
     }
+  })
+
+  it('triggers a replacement active refetch when refetchFileSnapshotPath hits between queryFn return and commit', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const path = filesystemPath('repo/first-open-late-commit.ts')
+    const queryKey = fileSystemKeys.fileSnapshot(path)
+
+    let reads = 0
+    const observer = new QueryObserver(client, {
+      ...fileSnapshotQueryOptions(path, {
+        fetcher: async () => {
+          reads += 1
+          if (reads === 1) {
+            queueMicrotask(() => {
+              queueMicrotask(() => {
+                refetchFileSnapshotPath(client, path)
+              })
+            })
+            return { ...file(path), content: 'v1', version: 'v1' }
+          }
+          return { ...file(path), content: 'v2', version: 'v2' }
+        },
+      }),
+      retry: false,
+    })
+    const unsubscribe = observer.subscribe(() => undefined)
+    try {
+      await vi.waitFor(() => {
+        const state = client.getQueryState<FileResult>(queryKey)
+        expect(state?.status).toBe('success')
+        expect(state?.fetchStatus).toBe('idle')
+        expect(state?.data?.content).toBe('v2')
+      })
+      expect(reads).toBe(2)
+      expect(activeFileSnapshotFenceCount(client)).toBe(0)
+    } finally {
+      unsubscribe()
+      observer.destroy()
+      client.clear()
+    }
+  })
+
+  it('honors a caller staleTime longer than the default without throwing a false stale error', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const path = filesystemPath('repo/long-stale-time.ts')
+    const cached = { ...file(path), content: 'cached-7s', version: 'v1' }
+    setFileSnapshotQueryData(client, cached, { updatedAt: Date.now() - 7_000 })
+
+    let reads = 0
+    const result = await ensureFileSnapshotQuery(client, path, {
+      staleTime: 10_000,
+      fetcher: async () => {
+        reads += 1
+        return { ...file(path), content: 'network', version: 'v2' }
+      },
+    })
+
+    expect(reads).toBe(0)
+    expect(result).toEqual(cached)
+    client.clear()
   })
 })
 

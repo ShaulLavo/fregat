@@ -558,7 +558,9 @@ function reconcileAffectedMetadataPaths(
     if (!pathMatchesTarget(path, targetPath)) continue
     const queryKey = fileSystemKeys.fileMetadata(path)
     if (action === 'evict') {
-      queryClient.removeQueries({ exact: true, queryKey })
+      queryClient.removeQueries({ exact: true, queryKey, type: 'inactive' })
+      if (openSet.has(path) && isPdfFile(path)) continue
+      void queryClient.invalidateQueries({ exact: true, queryKey, refetchType: 'active' })
       continue
     }
     if (openSet.has(path) && isPdfFile(path)) continue

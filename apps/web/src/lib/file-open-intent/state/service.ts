@@ -3,19 +3,16 @@ import type { EnvironmentId } from '@workspace/contracts'
 
 import { isPdfFile } from '@/lib/content/pdf-format'
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import { toTreePath } from '@/lib/documents/utils/path-formatters'
 import type { FilesystemPath, TabId } from '@/lib/documents/utils/types'
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
 import { createClientInvariantError } from '@/lib/errors/structured-errors'
 import { statPath } from '@/lib/files/file-server'
 import type { FileSnapshot } from '@/lib/files/file-snapshot'
 import {
-  FILE_SNAPSHOT_STALE_MS,
   fileSnapshotQueryOptions,
   freshCachedFileSnapshot,
 } from '@/lib/files/file-snapshot-query-cache'
 import type { StatResult } from '@/lib/files/file-system-types'
-import type { TreeModel } from '@/lib/files/tree-model'
 import {
   hasPrefetchRoom,
   prefetchSurfaceEnabled,
@@ -192,10 +189,7 @@ class FileOpenIntentOwner implements FileOpenIntentServiceOwner {
     if (!pathBelongsToRoot(canonical, canonicalRoot)) return inertInterest
     if (isPdfFile(canonical)) return inertInterest
 
-    const knownSize =
-      intent.knownSize ??
-      cachedKnownFileSize(this.dependencies.queryClient, canonicalRoot, canonical, this.now())
-    if (knownSize !== undefined && knownSize > MAX_SPECULATIVE_FILE_BYTES) {
+    if (intent.knownSize !== undefined && intent.knownSize > MAX_SPECULATIVE_FILE_BYTES) {
       return inertInterest
     }
     if (!this.isPathEligibleForSpeculation(canonical)) return inertInterest
@@ -214,7 +208,9 @@ class FileOpenIntentOwner implements FileOpenIntentServiceOwner {
       fileSystemKeys.fileSnapshot(canonical),
     )
     const alreadyFetching = queryState?.fetchStatus === 'fetching'
-    if (knownSize === undefined && !alreadyFetching) {
+    // Unknown-size callers always confirm size with a fresh cancellable /fs/stat
+    // rather than trusting cached tree/metadata sizes that can lag disk growth.
+    if (intent.knownSize === undefined && !alreadyFetching) {
       return this.startStatGatedSpeculativeRead(key, canonical)
     }
     return this.startSpeculativeRead(key, canonical, alreadyFetching)
@@ -448,35 +444,6 @@ class FileOpenIntentOwner implements FileOpenIntentServiceOwner {
     if (!this.disposed) return
     throw createClientInvariantError(`Cannot ${operation} a disposed file-open intent owner`)
   }
-}
-
-function cachedKnownFileSize(
-  queryClient: QueryClient,
-  rootPath: FilesystemPath,
-  path: FilesystemPath,
-  now: number,
-): number | undefined {
-  const metadataState = queryClient.getQueryState<StatResult>(fileSystemKeys.fileMetadata(path))
-  if (isFreshCacheState(metadataState, now) && metadataState.data.type === 'file') {
-    return metadataState.data.size
-  }
-  const treeState = queryClient.getQueryState<TreeModel>(fileSystemKeys.tree(rootPath))
-  if (!isFreshCacheState(treeState, now)) return undefined
-  const treePath = toTreePath(path, rootPath)
-  const entry = treePath ? treeState.data.entriesByTreePath.get(treePath) : undefined
-  if (entry && entry.type === 'file') return entry.size
-  return undefined
-}
-
-function isFreshCacheState<T>(
-  state:
-    | { status: string; isInvalidated: boolean; dataUpdatedAt: number; data: T | undefined }
-    | undefined,
-  now: number,
-): state is { status: 'success'; isInvalidated: false; dataUpdatedAt: number; data: T } {
-  if (!state || state.status !== 'success' || state.isInvalidated) return false
-  if (state.data === undefined) return false
-  return now - state.dataUpdatedAt < FILE_SNAPSHOT_STALE_MS
 }
 
 function canonicalPath(value: FilesystemPath): FilesystemPath {
