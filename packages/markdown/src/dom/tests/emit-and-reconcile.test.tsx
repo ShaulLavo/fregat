@@ -374,6 +374,69 @@ describe('DOM reconciler reuse and focus-safe streaming fence updates', () => {
     }
   })
 
+  test('updates shifted nested blockquote start and end lines when an earlier fence grows', () => {
+    const session = createMarkdownSession()
+    const reconciler = createMarkdownDomReconciler<string>()
+    const container = document.createElement('div')
+    document.body.append(container)
+    const hostOptions: MarkdownHostOptions<string> = {
+      slots: {
+        codeBlock: (input) =>
+          `${input.code}@${input.sourceLines?.start ?? ''}-${input.sourceLines?.end ?? ''}`,
+      },
+    }
+    const initial = ['> ```ts', '> const a = 1', '> ```', '>', '> > ```ts', '> > const b = 2'].join(
+      '\n',
+    )
+    const grown = [
+      '> ```ts',
+      '> const a = 1',
+      '> const a2 = 2',
+      '> ```',
+      '>',
+      '> > ```ts',
+      '> > const b = 2',
+    ].join('\n')
+    try {
+      const first = reconciler.reconcile(
+        container,
+        session.update(initial, { heal: true }),
+        BARE,
+        hostOptions,
+        false,
+      )
+      const [outerQuote, innerQuote] = Array.from(container.querySelectorAll('blockquote'))
+      const firstHosts = first.slots.map((slot) => slot.host)
+      expect(outerQuote?.getAttribute('data-source-line')).toBe('1')
+      expect(outerQuote?.getAttribute('data-source-end-line')).toBe('6')
+      expect(innerQuote?.getAttribute('data-source-line')).toBe('5')
+      expect(innerQuote?.getAttribute('data-source-end-line')).toBe('6')
+
+      const second = reconciler.reconcile(
+        container,
+        session.update(grown, { heal: true }),
+        BARE,
+        hostOptions,
+        false,
+      )
+      const [nextOuter, nextInner] = Array.from(container.querySelectorAll('blockquote'))
+      expect(nextOuter).toBe(outerQuote)
+      expect(nextInner).toBe(innerQuote)
+      expect(second.slots.map((slot) => slot.host)).toEqual(firstHosts)
+      expect(outerQuote?.getAttribute('data-source-line')).toBe('1')
+      expect(outerQuote?.getAttribute('data-source-end-line')).toBe('7')
+      expect(innerQuote?.getAttribute('data-source-line')).toBe('6')
+      expect(innerQuote?.getAttribute('data-source-end-line')).toBe('7')
+      const fresh = renderFast(grown, true, hostOptions)
+      expect(second.slots.map((slot) => slot.island)).toEqual(
+        fresh.slots.map((slot) => slot.island),
+      )
+    } finally {
+      reconciler.dispose()
+      session.dispose()
+    }
+  })
+
   test('expands a deep footnote chain once per definition with a monotonic O(N) cursor', () => {
     const count = 512
     const definitions = Array.from({ length: count }, (_, index) => ({

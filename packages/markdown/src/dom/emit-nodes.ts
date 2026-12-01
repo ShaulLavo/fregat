@@ -139,6 +139,8 @@ export type MarkdownSlotEntry<TIsland> = {
   readonly host: HTMLElement
   readonly childNodes?: readonly ChildNode[]
   readonly island: TIsland
+  /** Exact semantic IR code-block order index so HTML foster-parenting cannot swap hosts. */
+  readonly semanticCodeIndex?: number
 }
 
 export type MarkdownDomExtensions = {
@@ -149,6 +151,10 @@ export type MarkdownDomExtensions = {
 export type EmittedBlock<TIsland> = {
   readonly nodes: readonly ChildNode[]
   readonly slots: readonly MarkdownSlotEntry<TIsland>[]
+  /** Raw HTML elements stamped with `blockAuthoredLines(block)` so in-place updates keep them synced. */
+  readonly blockRangeRawElements: readonly HTMLElement[]
+  /** True when a raw HTML portal slot carries `blockAuthoredLines(block)` and needs re-emit on growth. */
+  readonly hasBlockRangeRawSlot: boolean
 }
 
 type TrustedNodeMeta = {
@@ -165,6 +171,7 @@ type TrustedNodeMeta = {
   readonly footnoteRef?: { readonly id: string; readonly describedBy: string }
   readonly footnoteBackref?: { readonly ariaLabel: string }
   readonly codeBlock?: MarkdownCodeBlockSlotInput
+  readonly semanticCodeIndex?: number
   readonly math?: { readonly value: string; readonly displayMode: boolean; readonly meta?: string }
   readonly markdownImageSrc?: string
 }
@@ -182,10 +189,13 @@ type EmitState<TIsland> = {
   readonly rawChunks: string[]
   readonly rawTokenPrefix: string
   readonly slots: MarkdownSlotEntry<TIsland>[]
+  readonly blockRangeRawElements: HTMLElement[]
+  hasBlockRangeRawSlot: boolean
   rawMinLine: number
   rawMaxLine: number
   nextTrustedId: number
-  codeSlotIndex: number
+  nextSemanticCodeIndex: number
+  rawCodeSlotIndex: number
   inlineSlotIndex: number
 }
 
@@ -213,6 +223,7 @@ const RAW_BLOCK_TAGS = new Set([
 
 const EMPTY_TRUSTED_MAP = new Map<string, TrustedNodeMeta>()
 const EMPTY_RAW_CHUNKS: string[] = []
+const EMPTY_ELEMENTS: HTMLElement[] = []
 
 export function emitBlock<TIsland>(
   doc: Document,
@@ -235,10 +246,13 @@ export function emitBlock<TIsland>(
     rawChunks: mode === 'mixed' ? [] : EMPTY_RAW_CHUNKS,
     rawTokenPrefix: nonce ? `raw-${nonce}-` : '',
     slots: [],
+    blockRangeRawElements: mode === 'mixed' ? [] : EMPTY_ELEMENTS,
+    hasBlockRangeRawSlot: false,
     rawMinLine: Number.POSITIVE_INFINITY,
     rawMaxLine: 0,
     nextTrustedId: 0,
-    codeSlotIndex: 0,
+    nextSemanticCodeIndex: 0,
+    rawCodeSlotIndex: 0,
     inlineSlotIndex: 0,
   }
 
@@ -250,7 +264,12 @@ export function emitBlock<TIsland>(
     }
     const footer = buildFootnotesSection(state)
     if (footer) nodes.push(footer)
-    return { nodes, slots: state.slots }
+    return {
+      nodes,
+      slots: state.slots,
+      blockRangeRawElements: EMPTY_ELEMENTS,
+      hasBlockRangeRawSlot: false,
+    }
   }
 
   const detached = doc.createElement('div')
@@ -260,7 +279,12 @@ export function emitBlock<TIsland>(
   const compositeHtml = interleaveRawHtml(detached.innerHTML, state.rawTokenPrefix, state.rawChunks)
   const sanitized = sanitizeMixedHtml(extensions.dompurify!, compositeHtml, state.markerAttr)
   finalizeMixedFragment(state, sanitized)
-  return { nodes: Array.from(sanitized.childNodes), slots: state.slots }
+  return {
+    nodes: Array.from(sanitized.childNodes),
+    slots: state.slots,
+    blockRangeRawElements: state.blockRangeRawElements,
+    hasBlockRangeRawSlot: state.hasBlockRangeRawSlot,
+  }
 }
 
 /** Emits a sequence of semantic block nodes into `parent` without inter-block root whitespace. */
@@ -454,8 +478,10 @@ function emitCodeBlock<TIsland>(
     meta: node.meta ?? undefined,
     sourceLines,
   }
+  const semanticCodeIndex = state.nextSemanticCodeIndex
+  state.nextSemanticCodeIndex += 1
   if (state.mode === 'fast') {
-    const slotted = tryCodeBlockSlot(state, slotInput)
+    const slotted = tryCodeBlockSlot(state, slotInput, semanticCodeIndex)
     if (slotted) return slotted
     return createPlainCodeBlock(state.doc, slotInput, false)
   }
@@ -463,7 +489,7 @@ function emitCodeBlock<TIsland>(
   const code = state.doc.createElement('code')
   code.textContent = node.value ? `${node.value}\n` : ''
   pre.append(code)
-  tagTrusted(state, pre, { sourceLines, codeBlock: slotInput })
+  tagTrusted(state, pre, { sourceLines, codeBlock: slotInput, semanticCodeIndex })
   return pre
 }
 
@@ -482,8 +508,10 @@ function emitMathBlock<TIsland>(
     meta: node.meta ?? undefined,
     sourceLines,
   }
+  const semanticCodeIndex = state.nextSemanticCodeIndex
+  state.nextSemanticCodeIndex += 1
   if (state.mode === 'fast') {
-    const slotted = tryCodeBlockSlot(state, slotInput)
+    const slotted = tryCodeBlockSlot(state, slotInput, semanticCodeIndex)
     if (slotted) return slotted
     return createPlainCodeBlock(state.doc, slotInput, true)
   }
@@ -495,6 +523,7 @@ function emitMathBlock<TIsland>(
     sourceLines,
     math: { value: node.value, displayMode: true, meta: node.meta ?? undefined },
     codeBlock: slotInput,
+    semanticCodeIndex,
   })
   return pre
 }
@@ -519,6 +548,7 @@ function emitRenderedMathBlock<TIsland>(
 function tryCodeBlockSlot<TIsland>(
   state: EmitState<TIsland>,
   input: MarkdownCodeBlockSlotInput,
+  semanticCodeIndex?: number,
 ): HTMLElement | null {
   const renderer = state.hostOptions.slots?.codeBlock
   if (!renderer) return null
@@ -527,9 +557,14 @@ function tryCodeBlockSlot<TIsland>(
   const host = state.doc.createElement('div')
   host.setAttribute('data-md-slot', 'code-block')
   host.className = 'min-w-0'
-  const key = `${state.block.key}:code:${state.codeSlotIndex}`
-  state.codeSlotIndex += 1
-  state.slots.push({ key, kind: 'codeBlock', host, island })
+  let key: string
+  if (semanticCodeIndex !== undefined) {
+    key = `${state.block.key}:code:${semanticCodeIndex}`
+  } else {
+    key = `${state.block.key}:raw-code:${state.rawCodeSlotIndex}`
+    state.rawCodeSlotIndex += 1
+  }
+  state.slots.push({ key, kind: 'codeBlock', host, island, semanticCodeIndex })
   return host
 }
 
@@ -1097,7 +1132,7 @@ function finalizeMixedElement<TIsland>(
     return
   }
   if (meta?.codeBlock) {
-    finalizeTrustedCodeBlock(state, element, meta.codeBlock)
+    finalizeTrustedCodeBlock(state, element, meta.codeBlock, meta.semanticCodeIndex)
     return
   }
   if (!meta && tag === 'picture') {
@@ -1136,7 +1171,7 @@ function finalizeTrustedMath<TIsland>(
     return
   }
   if (math.displayMode && meta.codeBlock) {
-    const slotted = tryCodeBlockSlot(state, meta.codeBlock)
+    const slotted = tryCodeBlockSlot(state, meta.codeBlock, meta.semanticCodeIndex)
     element.replaceWith(slotted ?? createPlainCodeBlock(state.doc, meta.codeBlock, true))
     return
   }
@@ -1151,8 +1186,9 @@ function finalizeTrustedCodeBlock<TIsland>(
   state: EmitState<TIsland>,
   element: HTMLElement,
   slotInput: MarkdownCodeBlockSlotInput,
+  semanticCodeIndex?: number,
 ): void {
-  const slotted = tryCodeBlockSlot(state, slotInput)
+  const slotted = tryCodeBlockSlot(state, slotInput, semanticCodeIndex)
   element.replaceWith(slotted ?? createPlainCodeBlock(state.doc, slotInput, false))
 }
 
@@ -1177,6 +1213,7 @@ function tryFinalizeRawPreCode<TIsland>(
     sourceLines: lines,
   })
   if (!slotted) return false
+  if (singleLineRaw === null && lines !== undefined) state.hasBlockRangeRawSlot = true
   pre.replaceWith(slotted)
   return true
 }
@@ -1390,6 +1427,7 @@ function finalizeRawPicture<TIsland>(
       : null
     const island = renderer({ sources, img, insideLink, sourceLines })
     if (island !== null) {
+      if (singleLineRaw === null && sourceLines !== undefined) state.hasBlockRangeRawSlot = true
       picture.replaceWith(createInlineSlotHost(state, 'picture', island))
       return
     }
@@ -1412,24 +1450,28 @@ function finalizeRawElement<TIsland>(
 ): void {
   const rawLines = rawElementLines(singleLineRaw, blockLines, isRootChild, tag)
   applySourceLines(element, rawLines)
+  const usesBlockRange = singleLineRaw === null && rawLines !== undefined
 
   if (tag === 'table') {
+    if (usesBlockRange) state.blockRangeRawElements.push(element)
     element.className = MARKDOWN_CLASS_NAMES.table ?? ''
     wrapTableInPlace(state.doc, element)
     return
   }
   if (tag === 'code') {
+    if (usesBlockRange) state.blockRangeRawElements.push(element)
     finalizeRawCode(element, singleLineRaw)
     return
   }
   if (tag === 'img') {
-    finalizeRawImage(state, element, insideLink, rawLines)
+    finalizeRawImage(state, element, insideLink, rawLines, usesBlockRange)
     return
   }
   if (tag === 'a') {
-    finalizeRawAnchor(state, element, insideLink, rawLines)
+    finalizeRawAnchor(state, element, insideLink, rawLines, usesBlockRange)
     return
   }
+  if (usesBlockRange) state.blockRangeRawElements.push(element)
   const className = MARKDOWN_CLASS_NAMES[tag]
   if (className) element.className = className
   if (tag === 'th') applyHeaderAlignClass(element, element.getAttribute('align'))
@@ -1447,6 +1489,7 @@ function finalizeRawImage<TIsland>(
   img: HTMLElement,
   insideLink: boolean,
   sourceLines: SourceLines | undefined,
+  usesBlockRange: boolean,
 ): void {
   const className = MARKDOWN_CLASS_NAMES.img ?? ''
   const renderer = state.hostOptions.slots?.image
@@ -1462,10 +1505,12 @@ function finalizeRawImage<TIsland>(
       sourceLines,
     })
     if (island !== null) {
+      if (usesBlockRange) state.hasBlockRangeRawSlot = true
       img.replaceWith(createInlineSlotHost(state, 'image', island))
       return
     }
   }
+  if (usesBlockRange) state.blockRangeRawElements.push(img)
   img.className = className
 }
 
@@ -1474,6 +1519,7 @@ function finalizeRawAnchor<TIsland>(
   anchor: HTMLElement,
   insideLink: boolean,
   sourceLines: SourceLines | undefined,
+  usesBlockRange: boolean,
 ): void {
   const rawHref = anchor.getAttribute('href')
   const href = rawHref !== null ? prefixFragmentHref(rawHref) : undefined
@@ -1501,10 +1547,12 @@ function finalizeRawAnchor<TIsland>(
       sourceLines,
     })
     if (island !== null) {
+      if (usesBlockRange) state.hasBlockRangeRawSlot = true
       anchor.replaceWith(createInlineSlotHost(state, 'link', island, childNodes))
       return
     }
   }
+  if (usesBlockRange) state.blockRangeRawElements.push(anchor)
   anchor.className = className
 }
 
@@ -1604,7 +1652,7 @@ function applySourceLines(el: HTMLElement, lines: SourceLines | undefined): void
   el.setAttribute('data-source-end-line', String(lines.end))
 }
 
-function blockAuthoredLines(block: MarkdownBlock): SourceLines | undefined {
+export function blockAuthoredLines(block: MarkdownBlock): SourceLines | undefined {
   if (block.source.length === 0) return undefined
   return projectRangeLines(block.input, {
     start: block.start,

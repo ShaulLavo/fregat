@@ -462,6 +462,122 @@ test('tight list updates nested blockquote data-source-end-line in place while s
   expect(list.getAttribute('data-source-end-line')).toBe('6')
 })
 
+test('streaming a foster-parented fence after a raw table updates each fence in its own host', async () => {
+  const initial = [
+    '<table><tr><td>',
+    '',
+    '```ts',
+    'const inside = 1',
+    '```',
+    '',
+    '</td></tr>',
+    '',
+    '```ts',
+    'const outside = 2',
+  ].join('\n')
+  const updated = `${initial}\nconst extra = 3`
+
+  const proof = await createMarkdownBrowser()
+  await proof.update(initial, true)
+  const table = requiredElement(proof.message(), 'table')
+  const insideHost = requiredElement(table, '[data-md-slot="code-block"]')
+  const allHosts = Array.from(proof.message().querySelectorAll('[data-md-slot="code-block"]'))
+  const outsideHost = allHosts.find((host) => host !== insideHost)
+  expect(outsideHost).toBeDefined()
+
+  await proof.update(updated, true)
+  await paintedFrame()
+
+  expect(requiredElement(table, '[data-md-slot="code-block"]')).toBe(insideHost)
+  expect(outsideHost?.isConnected).toBe(true)
+
+  const fresh = await createMarkdownBrowser()
+  await fresh.update(updated, true)
+  const bodySelector = '[data-markdown="code-block-body"]'
+  const readPair = (root: HTMLElement) => {
+    const inside = requiredElement(root, `table td ${bodySelector}`).textContent
+    const bodies = Array.from(root.querySelectorAll(bodySelector), (el) => el.textContent)
+    const outside = bodies.find((text) => text !== inside) ?? null
+    return [inside, outside]
+  }
+  const expected = readPair(fresh.message())
+  expect(expected).toEqual(['const inside = 1', 'const outside = 2\nconst extra = 3'])
+  expect(readPair(proof.message())).toEqual(expected)
+})
+
+test('streaming updates shifted nested blockquote ranges and raw details end-line in place', async () => {
+  const initialQuote = [
+    '> ```ts',
+    '> const a = 1',
+    '> ```',
+    '>',
+    '> > ```ts',
+    '> > const b = 2',
+  ].join('\n')
+  const grownQuote = [
+    '> ```ts',
+    '> const a = 1',
+    '> const a2 = 2',
+    '> ```',
+    '>',
+    '> > ```ts',
+    '> > const b = 2',
+  ].join('\n')
+
+  const quoteProof = await createMarkdownBrowser()
+  await quoteProof.update(initialQuote, true)
+  const [outerQuote, innerQuote] = Array.from(quoteProof.message().querySelectorAll('blockquote'))
+  const quoteHosts = Array.from(
+    quoteProof.message().querySelectorAll('[data-md-slot="code-block"]'),
+  )
+  expect(innerQuote?.getAttribute('data-source-line')).toBe('5')
+  expect(innerQuote?.getAttribute('data-source-end-line')).toBe('6')
+
+  await quoteProof.update(grownQuote, true)
+  await paintedFrame()
+
+  const freshQuote = await createMarkdownBrowser()
+  await freshQuote.update(grownQuote, true)
+  const freshInner = Array.from(freshQuote.message().querySelectorAll('blockquote'))[1]
+  expect(Array.from(quoteProof.message().querySelectorAll('blockquote'))).toEqual([
+    outerQuote,
+    innerQuote,
+  ])
+  expect(Array.from(quoteProof.message().querySelectorAll('[data-md-slot="code-block"]'))).toEqual(
+    quoteHosts,
+  )
+  expect(freshInner?.getAttribute('data-source-line')).toBe('6')
+  expect(freshInner?.getAttribute('data-source-end-line')).toBe('7')
+  expect(innerQuote?.getAttribute('data-source-line')).toBe('6')
+  expect(innerQuote?.getAttribute('data-source-end-line')).toBe('7')
+
+  const initialDetails = [
+    '<details open>',
+    '<summary>More</summary>',
+    '',
+    '```ts',
+    'const a = 1',
+  ].join('\n')
+  const grownDetails = `${initialDetails}\nconst b = 2`
+
+  const detailsProof = await createMarkdownBrowser()
+  await detailsProof.update(initialDetails, true)
+  const details = requiredElement(detailsProof.message(), 'details')
+  const detailsHost = requiredElement(details, '[data-md-slot="code-block"]')
+  expect(details.getAttribute('data-source-end-line')).toBe('5')
+
+  await detailsProof.update(grownDetails, true)
+  await paintedFrame()
+
+  const freshDetailsProof = await createMarkdownBrowser()
+  await freshDetailsProof.update(grownDetails, true)
+  const freshDetails = requiredElement(freshDetailsProof.message(), 'details')
+  expect(requiredElement(detailsProof.message(), 'details')).toBe(details)
+  expect(requiredElement(details, '[data-md-slot="code-block"]')).toBe(detailsHost)
+  expect(freshDetails.getAttribute('data-source-end-line')).toBe('6')
+  expect(details.getAttribute('data-source-end-line')).toBe('6')
+})
+
 function selectContents(element: Element): void {
   const range = document.createRange()
   range.selectNodeContents(element)

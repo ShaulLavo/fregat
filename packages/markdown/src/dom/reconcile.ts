@@ -7,6 +7,7 @@ import type {
   SourceRange,
 } from '../utils/semantic-ir'
 import {
+  blockAuthoredLines,
   emitBlock,
   findLastCodeBlock,
   firstLanguageToken,
@@ -20,6 +21,8 @@ type BlockRecord<TIsland> = {
   readonly block: MarkdownBlock
   readonly nodes: readonly ChildNode[]
   readonly slots: readonly MarkdownSlotEntry<TIsland>[]
+  readonly blockRangeRawElements: readonly HTMLElement[]
+  readonly hasBlockRangeRawSlot: boolean
   readonly renderedHtml: boolean
   readonly renderedMath: boolean
   readonly hostOptions: MarkdownHostOptions<TIsland>
@@ -94,6 +97,8 @@ export function createMarkdownDomReconciler<TIsland>(): MarkdownDomReconciler<TI
         block,
         nodes: emitted.nodes,
         slots: emitted.slots,
+        blockRangeRawElements: emitted.blockRangeRawElements,
+        hasBlockRangeRawSlot: emitted.hasBlockRangeRawSlot,
         renderedHtml: hasDomPurify,
         renderedMath: hasKatex,
         hostOptions,
@@ -232,11 +237,14 @@ function tryInPlaceCodeBlockUpdate<TIsland>(
   }
   const renderer = hostOptions.slots?.codeBlock
   if (!renderer) return null
-  let existingCodeSlots = 0
-  for (const slot of existing.slots) {
-    if (slot.kind === 'codeBlock') existingCodeSlots += 1
-  }
-  if (existingCodeSlots === 0) return null
+  const prevBlockLines = existing.block.hasHtml ? blockAuthoredLines(existing.block) : undefined
+  const nextBlockLines = nextBlock.hasHtml ? blockAuthoredLines(nextBlock) : undefined
+  const blockLinesChanged =
+    prevBlockLines?.start !== nextBlockLines?.start || prevBlockLines?.end !== nextBlockLines?.end
+  if (existing.hasBlockRangeRawSlot && blockLinesChanged) return null
+
+  const existingSemanticCodeSlots = countSemanticCodeSlots(existing.slots)
+  if (existingSemanticCodeSlots === 0) return null
 
   const ctx: InPlaceMatchContext = {
     prevOpenFenceNode: existing.block.openFence ? findLastCodeBlock(existing.block.nodes) : null,
@@ -246,30 +254,64 @@ function tryInPlaceCodeBlockUpdate<TIsland>(
     nextInputs: [],
   }
   if (!matchBlockNodes(existing.block.nodes, nextBlock.nodes, ctx)) return null
-  if (ctx.nextInputs.length !== existingCodeSlots) return null
+  if (ctx.nextInputs.length !== existingSemanticCodeSlots) return null
 
-  const nextSlots: MarkdownSlotEntry<TIsland>[] = []
-  let codeIndex = 0
-  for (const slot of existing.slots) {
-    if (slot.kind !== 'codeBlock') {
-      nextSlots.push(slot)
-      continue
+  const nextSlots = rebuildSlotsInPlace(existing.slots, ctx.nextInputs, renderer)
+  if (!nextSlots) return null
+
+  if (blockLinesChanged && nextBlockLines) {
+    for (const el of existing.blockRangeRawElements) {
+      el.setAttribute('data-source-line', String(nextBlockLines.start))
+      el.setAttribute('data-source-end-line', String(nextBlockLines.end))
     }
-    const island = renderer(ctx.nextInputs[codeIndex]!)
-    if (island === null) return null
-    codeIndex += 1
-    nextSlots.push({ ...slot, island })
   }
-
-  syncContainerSourceLines(existing.nodes, nextBlock.nodes, nextBlock)
+  syncContainerSourceLines(
+    existing.nodes,
+    existing.block.nodes,
+    nextBlock.nodes,
+    existing.block,
+    nextBlock,
+  )
   return {
     block: nextBlock,
     nodes: existing.nodes,
     slots: nextSlots,
+    blockRangeRawElements: existing.blockRangeRawElements,
+    hasBlockRangeRawSlot: existing.hasBlockRangeRawSlot,
     renderedHtml: hasDomPurify,
     renderedMath: hasKatex,
     hostOptions,
   }
+}
+
+function countSemanticCodeSlots<TIsland>(slots: readonly MarkdownSlotEntry<TIsland>[]): number {
+  let count = 0
+  for (const slot of slots) {
+    if (slot.kind === 'codeBlock' && slot.semanticCodeIndex !== undefined) count += 1
+  }
+  return count
+}
+
+function rebuildSlotsInPlace<TIsland>(
+  existingSlots: readonly MarkdownSlotEntry<TIsland>[],
+  nextInputs: readonly MarkdownCodeBlockSlotInput[],
+  renderer: (input: MarkdownCodeBlockSlotInput) => TIsland | null,
+): readonly MarkdownSlotEntry<TIsland>[] | null {
+  const nextSlots: MarkdownSlotEntry<TIsland>[] = []
+  const matchedIndices = new Set<number>()
+  for (const slot of existingSlots) {
+    if (slot.kind !== 'codeBlock' || slot.semanticCodeIndex === undefined) {
+      nextSlots.push(slot)
+      continue
+    }
+    const index = slot.semanticCodeIndex
+    if (index < 0 || index >= nextInputs.length || matchedIndices.has(index)) return null
+    const island = renderer(nextInputs[index]!)
+    if (island === null) return null
+    matchedIndices.add(index)
+    nextSlots.push({ ...slot, island })
+  }
+  return matchedIndices.size === nextInputs.length ? nextSlots : null
 }
 
 type InPlaceMatchContext = {
@@ -393,28 +435,74 @@ function sameNonCodeNode(prev: unknown, next: unknown): boolean {
 }
 
 function syncContainerSourceLines(
-  domNodes: readonly ChildNode[],
-  semanticNodes: readonly MarkdownBlockNode[],
-  block: MarkdownBlock,
+  domNodes: ArrayLike<ChildNode>,
+  prevNodes: readonly MarkdownBlockNode[],
+  nextNodes: readonly MarkdownBlockNode[],
+  prevBlock: MarkdownBlock,
+  nextBlock: MarkdownBlock,
 ): void {
-  const elements = domNodes.filter((node): node is HTMLElement => node.nodeType === 1)
+  const elements = collectContainerCandidates(domNodes, nextBlock.hasHtml)
   let elementIndex = 0
-  for (const node of semanticNodes) {
-    const expectedTag = containerTagForNode(node)
+  for (let index = 0; index < nextNodes.length; index += 1) {
+    const prevNode = prevNodes[index]!
+    const nextNode = nextNodes[index]!
+    const expectedTag = containerTagForNode(nextNode)
     if (!expectedTag) continue
-    const expectedStart = node.range
-      ? String(projectRangeLines(block.input, node.range).start)
+    const expectedPrevStart = prevNode.range
+      ? String(projectRangeLines(prevBlock.input, prevNode.range).start)
       : null
     const matchedIndex = findContainerElementIndex(
       elements,
       elementIndex,
       expectedTag,
-      expectedStart,
+      expectedPrevStart,
     )
     if (matchedIndex === -1) continue
-    elementIndex = matchedIndex + 1
-    syncElementSourceLines(elements[matchedIndex]!, node, block)
+    const matched = elements[matchedIndex]!
+    elementIndex = skipContainedElements(elements, matchedIndex + 1, matched)
+    syncElementSourceLines(matched, prevNode, nextNode, prevBlock, nextBlock)
   }
+}
+
+function collectContainerCandidates(
+  domNodes: ArrayLike<ChildNode>,
+  descendIntoWrappers: boolean,
+): HTMLElement[] {
+  const out: HTMLElement[] = []
+  appendContainerCandidates(domNodes, descendIntoWrappers, out)
+  return out
+}
+
+function appendContainerCandidates(
+  domNodes: ArrayLike<ChildNode>,
+  descendIntoWrappers: boolean,
+  out: HTMLElement[],
+): void {
+  for (let index = 0; index < domNodes.length; index += 1) {
+    const node = domNodes[index]!
+    if (node.nodeType !== 1) continue
+    const el = node as HTMLElement
+    if (isContainerTag(el.tagName)) out.push(el)
+    if (descendIntoWrappers && el.childNodes.length > 0) {
+      appendContainerCandidates(el.childNodes, true, out)
+    }
+  }
+}
+
+function isContainerTag(tagName: string): boolean {
+  return tagName === 'BLOCKQUOTE' || tagName === 'UL' || tagName === 'OL'
+}
+
+function skipContainedElements(
+  elements: readonly HTMLElement[],
+  fromIndex: number,
+  ancestor: HTMLElement,
+): number {
+  let index = fromIndex
+  while (index < elements.length && ancestor.contains(elements[index]!)) {
+    index += 1
+  }
+  return index
 }
 
 function containerTagForNode(node: MarkdownBlockNode): string | null {
@@ -440,25 +528,40 @@ function findContainerElementIndex(
 
 function syncElementSourceLines(
   el: HTMLElement,
-  node: MarkdownBlockNode,
-  block: MarkdownBlock,
+  prevNode: MarkdownBlockNode,
+  nextNode: MarkdownBlockNode,
+  prevBlock: MarkdownBlock,
+  nextBlock: MarkdownBlock,
 ): void {
-  if (node.type === 'quote') {
-    updateSourceLineAttributes(el, node.range, block)
-    syncContainerSourceLines(Array.from(el.childNodes), node.children, block)
+  if (prevNode.type === 'quote' && nextNode.type === 'quote') {
+    updateSourceLineAttributes(el, nextNode.range, nextBlock)
+    syncContainerSourceLines(
+      el.childNodes,
+      prevNode.children,
+      nextNode.children,
+      prevBlock,
+      nextBlock,
+    )
     return
   }
-  if (node.type !== 'list') return
-  updateSourceLineAttributes(el, node.range, block)
+  if (prevNode.type !== 'list' || nextNode.type !== 'list') return
+  updateSourceLineAttributes(el, nextNode.range, nextBlock)
   const items = Array.from(el.children).filter(
     (child): child is HTMLElement => child.nodeType === 1 && child.tagName === 'LI',
   )
-  for (let index = 0; index < node.items.length; index += 1) {
+  for (let index = 0; index < nextNode.items.length; index += 1) {
     const li = items[index]
-    const item = node.items[index]!
+    const prevItem = prevNode.items[index]!
+    const nextItem = nextNode.items[index]!
     if (!li) break
-    updateSourceLineAttributes(li, item.range, block)
-    syncContainerSourceLines(Array.from(li.childNodes), item.children, block)
+    updateSourceLineAttributes(li, nextItem.range, nextBlock)
+    syncContainerSourceLines(
+      li.childNodes,
+      prevItem.children,
+      nextItem.children,
+      prevBlock,
+      nextBlock,
+    )
   }
 }
 
