@@ -77,6 +77,7 @@ export function applyLocalWorkspaceEdit(
       if (!resolved.target.liveStamp) continue
       if (staleLocalFailure) continue
       const failure = applyLocalTextOp(
+        options.documentStore.getState(),
         resolved,
         liveTargets,
         currentTargetPath,
@@ -89,6 +90,9 @@ export function applyLocalWorkspaceEdit(
         staleLocalFailure = { ...failure, unattemptedCount: remaining }
       }
     }
+    for (const edit of localEdits) {
+      edit.afterPath = resolvePathAcrossRenames(edit.beforePath, localRenames)
+    }
   })
 
   return {
@@ -100,6 +104,10 @@ export function applyLocalWorkspaceEdit(
 }
 
 function applyLocalTextOp(
+  store: Pick<
+    ReturnType<WorkspaceEditLocalPorts['documentStore']['getState']>,
+    'getLiveEditorDocument'
+  >,
   resolved: ResolvedTextOperation,
   liveTargets: Map<PreparedTarget, { expectedRevision: number; expectedSnapshot: unknown }>,
   currentTargetPath: ReadonlyMap<PreparedTarget, FilesystemPath>,
@@ -114,7 +122,10 @@ function applyLocalTextOp(
 
   const buffer = resolved.target.buffer
   const path = currentTargetPath.get(resolved.target) ?? resolved.path
+  const live = store.getLiveEditorDocument(fileDocumentKey(path))
   if (
+    !live ||
+    live.buffer !== buffer ||
     buffer.getRevision() !== guard.expectedRevision ||
     buffer.getSnapshot() !== guard.expectedSnapshot
   ) {
@@ -139,6 +150,8 @@ function applyLocalTextOp(
     expectedSnapshot: snapshotAfter,
   })
   localEdits.push({
+    afterPath: path,
+    beforePath: resolved.target.initialPath,
     buffer,
     forwardEdit: segment.forwardEdit,
     inverseEdit: segment.inverseEdit,
@@ -168,8 +181,15 @@ function applyLocalResourceOp(
     } else {
       store.renameLiveEditorDocumentPath(from, to)
     }
+    remapTrackedPaths(currentTargetPath, from, to)
     if (resolved.target) currentTargetPath.set(resolved.target, to)
-    localRenames.push({ from, hasLiveDocument: Boolean(resolved.target?.liveStamp), to })
+    const hasLiveDocument = Boolean(resolved.target?.liveStamp)
+    localRenames.push({
+      buffer: hasLiveDocument ? resolved.target?.buffer : undefined,
+      from,
+      hasLiveDocument,
+      to,
+    })
     appliedPaths.add(to)
     return
   }
@@ -181,6 +201,39 @@ function applyLocalResourceOp(
     }
     appliedPaths.add(resolved.path)
   }
+}
+
+function remapTrackedPaths(
+  currentTargetPath: Map<PreparedTarget, FilesystemPath>,
+  from: FilesystemPath,
+  to: FilesystemPath,
+): void {
+  for (const [target, current] of currentTargetPath) {
+    const next = remapRenamedPath(current, from, to)
+    if (next !== current) currentTargetPath.set(target, next)
+  }
+}
+
+function resolvePathAcrossRenames(
+  initialPath: FilesystemPath,
+  renames: readonly AppliedLocalRename[],
+): FilesystemPath {
+  let current = initialPath
+  for (const rename of renames) {
+    current = remapRenamedPath(current, rename.from, rename.to)
+  }
+  return current
+}
+
+function remapRenamedPath(
+  candidate: FilesystemPath,
+  from: FilesystemPath,
+  to: FilesystemPath,
+): FilesystemPath {
+  if (candidate === from) return to
+  const prefix = `${from}/`
+  if (!candidate.startsWith(prefix)) return candidate
+  return filesystemPath(`${to}${candidate.slice(from.length)}`)
 }
 
 function countRemainingLocalTextOps(

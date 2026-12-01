@@ -709,7 +709,7 @@ export class WorkspaceEditService {
         if (diskWriteId) this.claimAppliedEvents(diskWriteId, group.root, serverResult, [])
         finishInFlight?.()
         finishInFlight = null
-        source.pop()
+        removeGroupByIdentity(source, group)
         void this.options.fileSync.reconcileWorkspacePaths(group.root.path, group.affectedPaths)
         const appliedPaths = appliedResultPaths(group.root.path, serverResult)
         const failedPath =
@@ -762,7 +762,7 @@ export class WorkspaceEditService {
       finishInFlight = null
 
       if (localReversal.staleLocalFailure) {
-        source.pop()
+        removeGroupByIdentity(source, group)
         const appliedPaths = serverResult ? appliedResultPaths(group.root.path, serverResult) : []
         this.publish({
           phase: 'partial',
@@ -783,7 +783,7 @@ export class WorkspaceEditService {
         return false
       }
 
-      source.pop()
+      removeGroupByIdentity(source, group)
       const nextGroup =
         direction === 'undo'
           ? buildNextRedoGroup(group, serverResult)
@@ -802,7 +802,7 @@ export class WorkspaceEditService {
       }
       const result = failureResult(error)
       if (result.status === 'failed' && isStaleWorkspaceEditCode(result.code)) {
-        source.pop()
+        removeGroupByIdentity(source, group)
       }
       this.publishResult(result)
       return false
@@ -1156,6 +1156,11 @@ async function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promi
   }
 }
 
+function removeGroupByIdentity(stack: WorkspaceEditGroup[], target: WorkspaceEditGroup): void {
+  const index = stack.lastIndexOf(target)
+  if (index >= 0) stack.splice(index, 1)
+}
+
 function appliedResultPaths(rootPath: FilesystemPath, result: BatchEditResult): FilesystemPath[] {
   return result.applied.flatMap((item) => {
     if (item.ignored) return []
@@ -1179,24 +1184,8 @@ function buildClaimedBatchWrite(
 
   for (const item of result.applied) {
     if (item.ignored) continue
-    if (item.kind === 'rename' && item.oldPath && item.newPath) {
-      const from = workspaceDocumentPath(rootPath, item.oldPath)
-      const to = workspaceDocumentPath(rootPath, item.newPath)
-      if (from && to) renames.push({ from, to })
-    }
-    for (const entry of item.entries) {
-      const fullPath = workspaceDocumentPath(rootPath, entry.path)
-      if (!fullPath) continue
-      if (!entry.exists) {
-        deletedPaths.add(fullPath)
-        continue
-      }
-      if (entry.type === 'directory') {
-        directoryPaths.add(fullPath)
-        continue
-      }
-      versionsByPath.set(fullPath, entry.version)
-    }
+    if (item.kind === 'rename' && !hasMatchingLocalRename(rootPath, item, renames)) continue
+    recordClaimedEntries(rootPath, item.entries, deletedPaths, directoryPaths, versionsByPath)
   }
 
   if (
@@ -1208,6 +1197,40 @@ function buildClaimedBatchWrite(
     return null
   }
   return { deletedPaths, directoryPaths, renames, versionsByPath }
+}
+
+function hasMatchingLocalRename(
+  rootPath: FilesystemPath,
+  item: BatchEditResult['applied'][number],
+  renames: readonly { readonly from: string; readonly to: string }[],
+): boolean {
+  if (!item.oldPath || !item.newPath) return false
+  const from = workspaceDocumentPath(rootPath, item.oldPath)
+  const to = workspaceDocumentPath(rootPath, item.newPath)
+  if (!from || !to) return false
+  return renames.some((rename) => rename.from === from && rename.to === to)
+}
+
+function recordClaimedEntries(
+  rootPath: FilesystemPath,
+  entries: BatchEditResult['applied'][number]['entries'],
+  deletedPaths: Set<string>,
+  directoryPaths: Set<string>,
+  versionsByPath: Map<string, string>,
+): void {
+  for (const entry of entries) {
+    const fullPath = workspaceDocumentPath(rootPath, entry.path)
+    if (!fullPath) continue
+    if (!entry.exists) {
+      deletedPaths.add(fullPath)
+      continue
+    }
+    if (entry.type === 'directory') {
+      directoryPaths.add(fullPath)
+      continue
+    }
+    versionsByPath.set(fullPath, entry.version)
+  }
 }
 
 function matchesClaimedBatchWrite(

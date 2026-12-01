@@ -144,7 +144,8 @@ function findLocalReversalDrift(
   for (const rename of group.localRenames) {
     if (!rename.hasLiveDocument) continue
     const path = direction === 'undo' ? rename.to : rename.from
-    if (!state.getLiveEditorDocument(fileDocumentKey(path))) {
+    const live = state.getLiveEditorDocument(fileDocumentKey(path))
+    if (!live || (rename.buffer && live.buffer !== rename.buffer)) {
       return {
         code: 'snapshot-drift',
         message: 'Workspace history document moved or closed',
@@ -154,13 +155,20 @@ function findLocalReversalDrift(
     }
   }
   for (const edit of group.localEdits) {
+    const livePath = direction === 'undo' ? edit.afterPath : edit.beforePath
+    const live = state.getLiveEditorDocument(fileDocumentKey(livePath))
     const expectedRev = direction === 'undo' ? edit.revisionAfter : edit.revisionBefore
     const expectedSnap = direction === 'undo' ? edit.snapshotAfter : edit.snapshotBefore
-    if (edit.buffer.getRevision() !== expectedRev || edit.buffer.getSnapshot() !== expectedSnap) {
+    if (
+      !live ||
+      live.buffer !== edit.buffer ||
+      edit.buffer.getRevision() !== expectedRev ||
+      edit.buffer.getSnapshot() !== expectedSnap
+    ) {
       return {
         code: 'snapshot-drift',
-        message: `${edit.path} changed in the editor while the edit was running`,
-        path: edit.path,
+        message: `${livePath} changed in the editor while the edit was running`,
+        path: livePath,
         unattemptedCount: totalLocal,
       }
     }

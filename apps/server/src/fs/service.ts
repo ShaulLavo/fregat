@@ -29,6 +29,7 @@ import { deletePath } from './delete'
 import { copyPath } from './copy'
 import {
   resolveMutationTarget,
+  resolvePhysicalPath,
   type MutationTarget,
   type MutationTargetKind,
 } from './mutation-target'
@@ -42,7 +43,7 @@ import {
   recordStreamSummary,
 } from '../observability'
 import { findInWorkspaceStream, type FindOptions, type SearchStreamEvent } from './search/query'
-import { FsError, isFsError } from './errors'
+import { FsError, isFsError, mapNodeError } from './errors'
 import type { MetadataDatabaseHandle } from '../db/client'
 import { FsMetadataStore } from './metadata'
 import {
@@ -701,9 +702,9 @@ export class FileSystemService {
         path: body.workspace,
         writeId: body.writeId,
       },
-      () => {
-        const scope = this.paths.resolve(body.workspace).relativePath
-        return this.serializeMutation([scope], () => this.batchEdits.apply(body))
+      async () => {
+        const scopes = await resolveBatchScopes(this.paths, body.workspace)
+        return this.serializeMutation(scopes, () => this.batchEdits.apply(body))
       },
       (result) => ({
         appliedCount: result.applied.length,
@@ -741,7 +742,9 @@ export class FileSystemService {
     mutation: (target: MutationTarget<Kind>) => Promise<T>,
   ) {
     const target = await resolveMutationTarget(this.paths, input)
-    return this.serializeMutation([target.relativePath], () => mutation(target))
+    return this.serializeMutation(mutationTargetScopes(this.paths, [target]), () =>
+      mutation(target),
+    )
   }
 
   private async withTransfer<T>(
@@ -755,7 +758,7 @@ export class FileSystemService {
       resolveMutationTarget(this.paths, { path: input.from, kind: 'entry' }),
       resolveMutationTarget(this.paths, { path: input.to, kind: 'entry' }),
     ])
-    return this.serializeMutation([from.relativePath, to.relativePath], () =>
+    return this.serializeMutation(mutationTargetScopes(this.paths, [from, to]), () =>
       mutation({ from, to }),
     )
   }
@@ -982,6 +985,35 @@ function resolveHomePath(paths: ReturnType<typeof createWorkspacePaths>, homeDir
     return paths.toRelative(absoluteHome)
   } catch {
     return ''
+  }
+}
+
+function mutationTargetScopes(
+  paths: ReturnType<typeof createWorkspacePaths>,
+  targets: readonly MutationTarget<MutationTargetKind>[],
+): string[] {
+  const scopes = new Set<string>()
+  for (const target of targets) {
+    scopes.add(paths.toRealRelative(target.absolutePath))
+    scopes.add(target.relativePath)
+  }
+  return Array.from(scopes)
+}
+
+async function resolveBatchScopes(
+  paths: ReturnType<typeof createWorkspacePaths>,
+  workspace: string,
+): Promise<string[]> {
+  const target = paths.resolve(workspace)
+  if (!target.relativePath) return ['']
+  try {
+    const physical = await resolvePhysicalPath(paths, target.absolutePath)
+    const canonical = paths.toRealRelative(physical)
+    return canonical === target.relativePath ? [canonical] : [canonical, target.relativePath]
+  } catch (error) {
+    if (error instanceof FsError && error.code === 'NOT_FOUND') return [target.relativePath]
+    if (error instanceof FsError) throw error
+    throw mapNodeError(error)
   }
 }
 

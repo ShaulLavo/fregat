@@ -613,6 +613,190 @@ test.describe('WorkspaceEditService', () => {
       false,
     )
   })
+
+  test('preserves older unrelated undo groups when typing prunes the pending group mid-flight', async () => {
+    let pauseUndo = false
+    const enteredUndo = Promise.withResolvers<void>()
+    const releaseUndo = Promise.withResolvers<void>()
+    const harness = createHarness({
+      beforeBatch: async () => {
+        if (!pauseUndo) return
+        enteredUndo.resolve()
+        await releaseUndo.promise
+      },
+    })
+    const other = addLiveFile(harness, '/repo/src/other.ts', 'other-before')
+    const other2 = addLiveFile(harness, '/repo/src/other2.ts', 'other2-before')
+    const live = addLiveFile(harness, '/repo/src/live.ts', 'live-before')
+    addFile(harness, '/repo/src/disk.ts', 'disk-before')
+
+    // Group 1 (older, disjoint): edits other.ts + other2.ts.
+    await applyMultiLive(harness, [
+      { buffer: other.buffer, path: '/repo/src/other.ts', text: 'other-after' },
+      { buffer: other2.buffer, path: '/repo/src/other2.ts', text: 'other2-after' },
+    ])
+
+    // Group 2 (top of stack): edits live.ts + disk.ts.
+    const pending = harness.service.onApplyWorkspaceEdit(
+      lspRequest(
+        [
+          {
+            edits: [{ newText: 'live-after', range: range(0, 0, 0, 11) }],
+            kind: 'text-document',
+            uri: 'file:///repo/src/live.ts',
+            version: live.buffer.getRevision(),
+          },
+          {
+            edits: [{ newText: 'disk-after', range: range(0, 0, 0, 11) }],
+            kind: 'text-document',
+            uri: 'file:///repo/src/disk.ts',
+            version: null,
+          },
+        ],
+        'file:///repo/src/live.ts',
+        live.buffer.getRevision(),
+        [provenance('file:///repo/src/live.ts', live.buffer)],
+      ),
+    )
+    await waitForPhase(harness.service, 'awaiting-confirmation')
+    harness.service.confirmPreview(harness.service.getSnapshot().preview!.operationId)
+    await expect(pending).resolves.toEqual({ status: 'applied' })
+
+    // Pause group 2's inverse disk batch, then type into live.ts so group 2 is pruned mid-flight.
+    pauseUndo = true
+    const undoPromise = harness.service.undo()
+    await enteredUndo.promise
+    createEditorBufferSession(live.buffer).applyText('!')
+    const typedText = live.buffer.materializeFullText()
+    releaseUndo.resolve()
+
+    await expect(undoPromise).resolves.toBe(false)
+    expect(live.buffer.materializeFullText()).toBe(typedText)
+    expect(harness.service.getSnapshot().phase).toBe('partial')
+    expect(harness.service.getSnapshot().canUndo).toBe(true)
+
+    // Group 1 must still be intact and undoable.
+    pauseUndo = false
+    await expect(harness.service.undo()).resolves.toBe(true)
+    expect(other.buffer.materializeFullText()).toBe('other-before')
+    expect(other2.buffer.materializeFullText()).toBe('other2-before')
+  })
+
+  test('reports partial and preserves buffer when the live document is closed and reopened mid-flight', async () => {
+    let pauseUndo = false
+    const enteredUndo = Promise.withResolvers<void>()
+    const releaseUndo = Promise.withResolvers<void>()
+    const harness = createHarness({
+      beforeBatch: async () => {
+        if (!pauseUndo) return
+        enteredUndo.resolve()
+        await releaseUndo.promise
+      },
+    })
+    const live = addLiveFile(harness, '/repo/src/live.ts', 'live-before')
+    addFile(harness, '/repo/src/disk.ts', 'disk-before')
+
+    const pending = harness.service.onApplyWorkspaceEdit(
+      lspRequest(
+        [
+          {
+            edits: [{ newText: 'live-after', range: range(0, 0, 0, 11) }],
+            kind: 'text-document',
+            uri: 'file:///repo/src/live.ts',
+            version: live.buffer.getRevision(),
+          },
+          {
+            edits: [{ newText: 'disk-after', range: range(0, 0, 0, 11) }],
+            kind: 'text-document',
+            uri: 'file:///repo/src/disk.ts',
+            version: null,
+          },
+        ],
+        'file:///repo/src/live.ts',
+        live.buffer.getRevision(),
+        [provenance('file:///repo/src/live.ts', live.buffer)],
+      ),
+    )
+    await waitForPhase(harness.service, 'awaiting-confirmation')
+    harness.service.confirmPreview(harness.service.getSnapshot().preview!.operationId)
+    await expect(pending).resolves.toEqual({ status: 'applied' })
+
+    // Pause undo, then close and reopen live.ts with a fresh buffer instance.
+    pauseUndo = true
+    const undoPromise = harness.service.undo()
+    await enteredUndo.promise
+    harness.store
+      .getState()
+      .deleteLiveEditorDocument(fileDocumentKey(filesystemPath('/repo/src/live.ts')))
+    const reopened = addLiveFile(harness, '/repo/src/live.ts', 'live-after')
+    releaseUndo.resolve()
+
+    await expect(undoPromise).resolves.toBe(false)
+    expect(reopened.buffer.materializeFullText()).toBe('live-after')
+    expect(harness.service.getSnapshot()).toMatchObject({
+      code: 'snapshot-drift',
+      phase: 'partial',
+    })
+  })
+
+  test('does not claim a disk-only rename when partial undo never moves the live document', async () => {
+    let failUndoSecondOp = false
+    const harness = createHarness({
+      failAtIndex: (_request, position) => failUndoSecondOp && position === 1,
+    })
+    addLiveFile(harness, '/repo/src/old.ts', 'live-content')
+    addFile(harness, '/repo/src/old.ts', 'live-content')
+    addFile(harness, '/repo/src/disk.ts', 'disk-before')
+
+    const pending = harness.service.onApplyWorkspaceEdit(
+      lspRequest(
+        [
+          {
+            edits: [{ newText: 'disk-after', range: range(0, 0, 0, 11) }],
+            kind: 'text-document',
+            uri: 'file:///repo/src/disk.ts',
+            version: null,
+          },
+          {
+            ignoreIfExists: false,
+            kind: 'rename',
+            newUri: 'file:///repo/src/renamed.ts',
+            oldUri: 'file:///repo/src/old.ts',
+            overwrite: false,
+          },
+        ],
+        'file:///repo/src/old.ts',
+      ),
+    )
+    await waitForPhase(harness.service, 'awaiting-confirmation')
+    harness.service.confirmPreview(harness.service.getSnapshot().preview!.operationId)
+    await expect(pending).resolves.toEqual({ status: 'applied' })
+    expect(
+      harness.store
+        .getState()
+        .getLiveEditorDocument(fileDocumentKey(filesystemPath('/repo/src/renamed.ts'))),
+    ).toBeDefined()
+
+    // Inverse order: op 0 renames renamed.ts -> old.ts on disk; op 1 fails writing disk.ts.
+    failUndoSecondOp = true
+    await expect(harness.service.undo()).resolves.toBe(false)
+    expect(harness.service.getSnapshot().phase).toBe('partial')
+    expect(
+      harness.store
+        .getState()
+        .getLiveEditorDocument(fileDocumentKey(filesystemPath('/repo/src/renamed.ts'))),
+    ).toBeDefined()
+
+    const undoWriteId = harness.transport.requests.at(-1)!.writeId!
+    expect(
+      harness.service.isOwnEvent({
+        oldPath: '/repo/src/renamed.ts',
+        path: '/repo/src/old.ts',
+        type: 'renamed',
+        writeId: undoWriteId,
+      }),
+    ).toBe(false)
+  })
 })
 
 type Harness = ReturnType<typeof createHarness>
@@ -620,7 +804,7 @@ type Harness = ReturnType<typeof createHarness>
 function createHarness(
   options: {
     readonly beforeBatch?: (request: BatchEditRequest) => Promise<void>
-    readonly failAtIndex?: number
+    readonly failAtIndex?: number | ((request: BatchEditRequest, position: number) => boolean)
     readonly inspectPath?: NonNullable<
       ConstructorParameters<typeof WorkspaceEditService>[0]['inspectPath']
     >
@@ -696,7 +880,7 @@ class MockBatchEditTransport {
     private readonly files: Map<string, FileResult>,
     private readonly options: {
       readonly beforeBatch?: (request: BatchEditRequest) => Promise<void>
-      readonly failAtIndex?: number
+      readonly failAtIndex?: number | ((request: BatchEditRequest, position: number) => boolean)
       readonly throwTransport?: boolean
     },
   ) {}
@@ -711,7 +895,11 @@ class MockBatchEditTransport {
 
     for (let position = 0; position < request.operations.length; position += 1) {
       const op = request.operations[position]!
-      if (this.options.failAtIndex === position) {
+      const shouldFail =
+        typeof this.options.failAtIndex === 'function'
+          ? this.options.failAtIndex(request, position)
+          : this.options.failAtIndex === position
+      if (shouldFail) {
         return {
           applied,
           entries,
@@ -726,6 +914,36 @@ class MockBatchEditTransport {
           unattempted: request.operations.slice(position + 1).map((item) => item.index),
           writeId: request.writeId ?? 'test-write',
         }
+      }
+      if (op.kind === 'rename') {
+        const oldAbs = this.root ? `${this.root}/${op.oldPath}` : op.oldPath
+        const newAbs = this.root ? `${this.root}/${op.newPath}` : op.newPath
+        const prev = this.files.get(oldAbs)
+        this.files.delete(oldAbs)
+        const next = makeFileResult(newAbs, prev?.content ?? '', (prev?.mtimeMs ?? 10) + 1)
+        this.files.set(newAbs, next)
+        const opEntries: BatchEditResult['entries'][number][] = [
+          { exists: false, path: op.oldPath },
+          {
+            exists: true,
+            mtimeMs: next.mtimeMs,
+            path: op.newPath,
+            size: next.size,
+            type: 'file',
+            version: next.version,
+          },
+        ]
+        applied.push({
+          entries: opEntries,
+          ignored: false,
+          index: op.index,
+          kind: 'rename',
+          newPath: op.newPath,
+          oldPath: op.oldPath,
+          path: op.newPath,
+        })
+        entries.push(...opEntries)
+        continue
       }
       if (op.kind !== 'write') continue
       const absPath = this.root ? `${this.root}/${op.path}` : op.path

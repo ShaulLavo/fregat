@@ -31,6 +31,7 @@ import type { BatchEditBody, WatchServerMessage } from './contracts'
 import { entryFromStat } from './entry'
 import { FsError, mapNodeError } from './errors'
 import { commitAtomicWrite, stageAtomicWrite, type AtomicWriteDriver } from './io/atomic-write'
+import { fsyncVia } from './io/fsync'
 import { fileVersion, textFileVersion } from './io/version'
 import { statOptionalVia } from './mutation-target'
 import { isSameOrDescendant, toPosix, type WorkspacePaths } from './path'
@@ -77,7 +78,9 @@ type DiskState =
   | { readonly exists: false }
   | {
       readonly bytes?: Uint8Array
+      readonly ctimeMs: number
       readonly exists: true
+      readonly ino: number
       readonly mode: number
       readonly mtimeMs: number
       readonly size: number
@@ -90,6 +93,11 @@ type DiskState =
       readonly mtimeMs: number
       readonly type: 'directory'
     }
+
+type PreflightState = {
+  readonly implicitDirs: Set<string>
+  readonly virtual: Map<string, VirtualNode>
+}
 
 type VirtualNode = {
   readonly byteExact?: boolean
@@ -218,13 +226,16 @@ export class BatchEditService {
   }
 
   private async preflight(body: BatchEditBody, workspaceAbs: string): Promise<PlannedOp[]> {
-    const virtual = new Map<string, VirtualNode>()
+    const state: PreflightState = {
+      implicitDirs: new Set<string>(),
+      virtual: new Map<string, VirtualNode>(),
+    }
     const planned: PlannedOp[] = []
     let totalTextBytes = 0
 
     for (const operation of body.operations) {
       totalTextBytes += this.validateTextBudget(operation, totalTextBytes)
-      const plan = await this.preflightOperation(operation, workspaceAbs, virtual)
+      const plan = await this.preflightOperation(operation, workspaceAbs, state)
       planned.push(plan)
     }
     return planned
@@ -252,24 +263,24 @@ export class BatchEditService {
   private async preflightOperation(
     operation: BatchEditOperation,
     workspaceAbs: string,
-    virtual: Map<string, VirtualNode>,
+    state: PreflightState,
   ): Promise<PlannedOp> {
-    if (operation.kind === 'write') return this.preflightWrite(operation, workspaceAbs, virtual)
-    if (operation.kind === 'create') return this.preflightCreate(operation, workspaceAbs, virtual)
-    if (operation.kind === 'rename') return this.preflightRename(operation, workspaceAbs, virtual)
-    if (operation.kind === 'copy') return this.preflightCopy(operation, workspaceAbs, virtual)
-    return this.preflightDelete(operation, workspaceAbs, virtual)
+    if (operation.kind === 'write') return this.preflightWrite(operation, workspaceAbs, state)
+    if (operation.kind === 'create') return this.preflightCreate(operation, workspaceAbs, state)
+    if (operation.kind === 'rename') return this.preflightRename(operation, workspaceAbs, state)
+    if (operation.kind === 'copy') return this.preflightCopy(operation, workspaceAbs, state)
+    return this.preflightDelete(operation, workspaceAbs, state)
   }
 
   private async resolveCheckedPath(
     workspaceAbs: string,
     relPath: string,
     precondition: WorkspaceResourcePrecondition,
-    virtual: Map<string, VirtualNode>,
+    state: PreflightState,
     options: CheckOptions = {},
   ): Promise<{ readonly abs: string; readonly node: VirtualNode }> {
     const abs = await this.resolveCanonicalPath(workspaceAbs, relPath)
-    const node = await this.checkPrecondition(relPath, abs, precondition, virtual, options)
+    const node = await this.checkPrecondition(relPath, abs, precondition, state, options)
     return { abs, node }
   }
 
@@ -278,7 +289,7 @@ export class BatchEditService {
     oldPath: string,
     newPath: string,
     sourcePrecondition: WorkspaceResourcePrecondition,
-    virtual: Map<string, VirtualNode>,
+    state: PreflightState,
   ): Promise<{
     readonly newAbs: string
     readonly oldAbs: string
@@ -288,7 +299,7 @@ export class BatchEditService {
     const oldAbs = await this.resolveCanonicalPath(workspaceAbs, oldPath)
     const newAbs = await this.resolveCanonicalPath(workspaceAbs, newPath)
     const useContent = preconditionUsesContentHash(sourcePrecondition)
-    const source = await this.checkPrecondition(oldPath, oldAbs, sourcePrecondition, virtual)
+    const source = await this.checkPrecondition(oldPath, oldAbs, sourcePrecondition, state)
     if (!source.exists || !source.type) throw new FsError('WORKSPACE_EDIT_STALE')
     return { newAbs, oldAbs, source, useContent }
   }
@@ -296,19 +307,19 @@ export class BatchEditService {
   private async preflightWrite(
     operation: Extract<BatchEditOperation, { kind: 'write' }>,
     workspaceAbs: string,
-    virtual: Map<string, VirtualNode>,
+    state: PreflightState,
   ): Promise<PlannedOp> {
     const { abs, node } = await this.resolveCheckedPath(
       workspaceAbs,
       operation.path,
       operation.expected,
-      virtual,
+      state,
       { requireByteExactText: true },
     )
     if (!node.exists || node.type !== 'file') throw new FsError('WORKSPACE_EDIT_STALE')
     if (node.byteExact === false) throw new FsError('LOSSY_WRITE_BLOCKED')
 
-    virtual.set(operation.path, {
+    state.virtual.set(operation.path, {
       byteExact: true,
       exists: true,
       lastOpIndex: operation.index,
@@ -329,16 +340,16 @@ export class BatchEditService {
   private async preflightCreate(
     operation: Extract<BatchEditOperation, { kind: 'create' }>,
     workspaceAbs: string,
-    virtual: Map<string, VirtualNode>,
+    state: PreflightState,
   ): Promise<PlannedOp> {
     const { abs, node } = await this.resolveCheckedPath(
       workspaceAbs,
       operation.path,
       operation.destination,
-      virtual,
+      state,
     )
     if (node.exists && !operation.overwrite && operation.ignoreIfExists) {
-      virtual.set(operation.path, { ...node, lastOpIndex: operation.index })
+      state.virtual.set(operation.path, { ...node, lastOpIndex: operation.index })
       return { noOp: true, operation, resolvedPath: abs, sourceType: node.type }
     }
     if (node.exists && !operation.overwrite) throw new FsError('ALREADY_EXISTS')
@@ -347,10 +358,11 @@ export class BatchEditService {
     if (operation.folder && operation.content !== undefined) {
       throw new FsError('WORKSPACE_EDIT_INVALID')
     }
-    if (!operation.folder) assertNoVirtualDescendants(operation.path, virtual)
+    if (!operation.folder) assertNoVirtualDescendants(operation.path, state)
 
     const type: WorkspaceResourceType = operation.folder ? 'directory' : 'file'
-    virtual.set(operation.path, {
+    recordImplicitParentDirs(operation.path, state.implicitDirs)
+    state.virtual.set(operation.path, {
       byteExact: !operation.folder,
       empty: operation.folder ? true : undefined,
       exists: true,
@@ -364,17 +376,17 @@ export class BatchEditService {
   private async preflightRename(
     operation: Extract<BatchEditOperation, { kind: 'rename' }>,
     workspaceAbs: string,
-    virtual: Map<string, VirtualNode>,
+    state: PreflightState,
   ): Promise<PlannedOp> {
     const { newAbs, oldAbs, source, useContent } = await this.resolvePairSource(
       workspaceAbs,
       operation.oldPath,
       operation.newPath,
       operation.source,
-      virtual,
+      state,
     )
     if (operation.oldPath === operation.newPath) {
-      virtual.set(operation.oldPath, { ...source, lastOpIndex: operation.index })
+      state.virtual.set(operation.oldPath, { ...source, lastOpIndex: operation.index })
       return {
         noOp: true,
         operation,
@@ -392,12 +404,12 @@ export class BatchEditService {
       operation.newPath,
       newAbs,
       operation.destination,
-      virtual,
+      state,
       { checkEmpty: checkDestEmpty },
     )
     if (dest.exists && !operation.overwrite && operation.ignoreIfExists) {
-      virtual.set(operation.oldPath, { ...source, lastOpIndex: operation.index })
-      virtual.set(operation.newPath, { ...dest, lastOpIndex: operation.index })
+      state.virtual.set(operation.oldPath, { ...source, lastOpIndex: operation.index })
+      state.virtual.set(operation.newPath, { ...dest, lastOpIndex: operation.index })
       return {
         noOp: true,
         operation,
@@ -414,9 +426,9 @@ export class BatchEditService {
         why: 'The destination directory is not empty.',
       })
     }
-    if (source.type === 'file') assertNoVirtualDescendants(operation.newPath, virtual)
+    if (source.type === 'file') assertNoVirtualDescendants(operation.newPath, state)
 
-    moveVirtualSubtree(virtual, operation.oldPath, operation.newPath, source, operation.index)
+    moveVirtualSubtree(state, operation.oldPath, operation.newPath, source, operation.index)
     return {
       noOp: false,
       operation,
@@ -431,7 +443,7 @@ export class BatchEditService {
   private async preflightCopy(
     operation: Extract<BatchEditOperation, { kind: 'copy' }>,
     workspaceAbs: string,
-    virtual: Map<string, VirtualNode>,
+    state: PreflightState,
   ): Promise<PlannedOp> {
     if (slashPathsOverlap(operation.oldPath, operation.newPath)) {
       throw new FsError('WORKSPACE_EDIT_INVALID')
@@ -441,7 +453,7 @@ export class BatchEditService {
       operation.oldPath,
       operation.newPath,
       operation.source,
-      virtual,
+      state,
     )
     if (source.type === 'directory' && !operation.recursive) {
       throw new FsError('WORKSPACE_EDIT_INVALID')
@@ -450,13 +462,14 @@ export class BatchEditService {
       operation.newPath,
       newAbs,
       operation.destination,
-      virtual,
+      state,
     )
     if (dest.exists) throw new FsError('ALREADY_EXISTS')
-    if (source.type === 'file') assertNoVirtualDescendants(operation.newPath, virtual)
+    if (source.type === 'file') assertNoVirtualDescendants(operation.newPath, state)
 
-    virtual.set(operation.oldPath, { ...source, lastOpIndex: operation.index })
-    virtual.set(operation.newPath, {
+    recordImplicitParentDirs(operation.newPath, state.implicitDirs)
+    state.virtual.set(operation.oldPath, { ...source, lastOpIndex: operation.index })
+    state.virtual.set(operation.newPath, {
       ...source,
       lastOpIndex: operation.index,
       movedDir: source.type === 'directory',
@@ -475,12 +488,12 @@ export class BatchEditService {
   private async preflightDelete(
     operation: Extract<BatchEditOperation, { kind: 'delete' }>,
     workspaceAbs: string,
-    virtual: Map<string, VirtualNode>,
+    state: PreflightState,
   ): Promise<PlannedOp> {
     const abs = await this.resolveCanonicalPath(workspaceAbs, operation.path)
-    const node = await this.checkPrecondition(operation.path, abs, operation.expected, virtual)
+    const node = await this.checkPrecondition(operation.path, abs, operation.expected, state)
     if (!node.exists && operation.ignoreIfNotExists) {
-      virtual.set(operation.path, { exists: false, lastOpIndex: operation.index })
+      state.virtual.set(operation.path, { exists: false, lastOpIndex: operation.index })
       return { noOp: true, operation, resolvedPath: abs }
     }
     if (!node.exists) throw new FsError('NOT_FOUND')
@@ -489,7 +502,7 @@ export class BatchEditService {
       throw new FsError('WORKSPACE_EDIT_INVALID')
     }
 
-    deleteVirtualSubtree(virtual, operation.path, operation.index)
+    deleteVirtualSubtree(state, operation.path, operation.index)
     return { noOp: false, operation, resolvedPath: abs, sourceType: node.type }
   }
 
@@ -511,37 +524,45 @@ export class BatchEditService {
     relativePath: string,
     abs: string,
     precondition: WorkspaceResourcePrecondition,
-    virtual: Map<string, VirtualNode>,
+    state: PreflightState,
     options: CheckOptions = {},
   ): Promise<VirtualNode> {
-    assertVirtualAncestors(relativePath, virtual, precondition.kind === 'prior')
+    assertVirtualAncestors(relativePath, state.virtual, precondition.kind === 'prior')
     if (precondition.kind === 'prior') {
-      const current = virtual.get(relativePath)
+      const current = state.virtual.get(relativePath)
       if (!current || current.lastOpIndex !== precondition.operationIndex) {
         throw new FsError('WORKSPACE_EDIT_INVALID')
       }
       if (options.checkEmpty && current.exists && current.type === 'directory') {
-        return current.empty !== undefined
-          ? current
-          : { ...current, empty: hasNoVirtualDescendants(relativePath, virtual) }
+        return {
+          ...current,
+          empty: current.empty === true && hasNoVirtualDescendants(relativePath, state),
+        }
       }
       return current
     }
-    if (virtual.has(relativePath)) throw new FsError('WORKSPACE_EDIT_INVALID')
+    if (state.virtual.has(relativePath)) throw new FsError('WORKSPACE_EDIT_INVALID')
 
     const needEmpty =
       Boolean(options.checkEmpty) ||
       (precondition.kind === 'present' && precondition.empty === true)
     const requireByteExactText = Boolean(options.requireByteExactText)
     const useContentHash = preconditionUsesContentHash(precondition)
-    const disk = await this.readDiskState(abs, {
+    const rawDisk = await this.readDiskState(abs, {
       checkEmpty: needEmpty,
       requireByteExactText,
       useContentHash,
     })
+    const disk =
+      needEmpty && rawDisk.exists && rawDisk.type === 'directory'
+        ? {
+            ...rawDisk,
+            empty: rawDisk.empty === true && hasNoVirtualDescendants(relativePath, state),
+          }
+        : rawDisk
     assertPreconditionMatchesDisk(precondition, disk, requireByteExactText)
     const node = virtualFromDisk(disk)
-    virtual.set(relativePath, node)
+    state.virtual.set(relativePath, node)
     return node
   }
 
@@ -565,7 +586,9 @@ export class BatchEditService {
     const readBytes = options.useContentHash || options.requireByteExactText
     if (!readBytes) {
       return {
+        ctimeMs: stats.ctimeMs,
         exists: true,
+        ino: stats.ino,
         mode: stats.mode,
         mtimeMs: stats.mtimeMs,
         size: stats.size,
@@ -579,7 +602,9 @@ export class BatchEditService {
     const bytes = await this.driver.readFile(abs)
     return {
       bytes,
+      ctimeMs: stats.ctimeMs,
       exists: true,
+      ino: stats.ino,
       mode: stats.mode,
       mtimeMs: stats.mtimeMs,
       size: stats.size,
@@ -600,14 +625,13 @@ export class BatchEditService {
 
     for (let position = 0; position < planned.length; position += 1) {
       const item = planned[position]!
-      if (item.noOp) {
-        const opEntries = await this.observeNoOpEntries(item)
-        recordAppliedStep(item.operation, opEntries, true, applied, entriesByPath, runtimeOutputs)
-        continue
-      }
-
       const tracker: ExecutionTracker = { landedEvent: null }
       try {
+        if (item.noOp) {
+          const opEntries = await this.executeNoOp(workspaceAbs, item, runtimeOutputs)
+          recordAppliedStep(item.operation, opEntries, true, applied, entriesByPath, runtimeOutputs)
+          continue
+        }
         const step = await this.executeOne(body, workspaceAbs, item, runtimeOutputs, tracker)
         events.push(step.event)
         recordAppliedStep(
@@ -703,7 +727,7 @@ export class BatchEditService {
   private async stageAndCommitTempFile(
     targetAbs: string,
     stageTemp: (temp: string) => Promise<void>,
-    beforeCommit: () => Promise<void>,
+    beforeCommit: () => Promise<unknown>,
   ): Promise<void> {
     const temp = temporaryWritePath(targetAbs)
     let committed = false
@@ -722,7 +746,7 @@ export class BatchEditService {
   private async stageAndCommitAtomicFile(
     targetAbs: string,
     bytes: Buffer,
-    beforeCommit: () => Promise<void>,
+    beforeCommit: () => Promise<unknown>,
     mode?: number,
   ): Promise<void> {
     await this.stageAndCommitTempFile(
@@ -740,7 +764,7 @@ export class BatchEditService {
   private async stageAndCommitCopiedFile(
     sourceAbs: string,
     targetAbs: string,
-    beforeCommit: () => Promise<void>,
+    beforeCommit: () => Promise<unknown>,
     mode?: number,
   ): Promise<void> {
     await this.stageAndCommitTempFile(
@@ -748,12 +772,7 @@ export class BatchEditService {
       async (temp) => {
         await this.driver.copyFile(sourceAbs, temp, fsConstants.COPYFILE_EXCL)
         if (mode !== undefined) await this.driver.chmod(temp, mode & 0o777)
-        const handle = await this.driver.open(temp, 'r+')
-        try {
-          await handle.sync()
-        } finally {
-          await handle.close()
-        }
+        await fsyncVia(this.driver.open, temp)
       },
       beforeCommit,
     )
@@ -883,11 +902,15 @@ export class BatchEditService {
     tracker: ExecutionTracker,
   ): Promise<ExecutionStepResult> {
     const newAbs = item.resolvedNewPath!
-    await this.recheckPrecondition(workspaceAbs, op.oldPath, op.source, runtimeOutputs)
-    await this.recheckPrecondition(workspaceAbs, op.newPath, op.destination, runtimeOutputs, {
-      checkEmpty: op.overwrite && item.sourceType === 'directory',
-    })
+    const recheck = async () => {
+      await this.recheckPrecondition(workspaceAbs, op.oldPath, op.source, runtimeOutputs)
+      await this.recheckPrecondition(workspaceAbs, op.newPath, op.destination, runtimeOutputs, {
+        checkEmpty: op.overwrite && item.sourceType === 'directory',
+      })
+    }
+    await recheck()
     await this.driver.mkdir(path.dirname(newAbs), { recursive: true })
+    await recheck()
     await this.driver.rename(item.resolvedPath, newAbs)
 
     const oldFull = joinRelative(body.workspace, op.oldPath)
@@ -944,42 +967,35 @@ export class BatchEditService {
     tracker: ExecutionTracker,
   ): Promise<ExecutionStepResult> {
     const destAbs = item.resolvedNewPath!
-    await this.recheckPrecondition(workspaceAbs, op.oldPath, op.source, runtimeOutputs)
+    const preStageSource = await this.recheckPrecondition(
+      workspaceAbs,
+      op.oldPath,
+      op.source,
+      runtimeOutputs,
+    )
     await this.recheckPrecondition(workspaceAbs, op.newPath, op.destination, runtimeOutputs)
     await this.driver.mkdir(path.dirname(destAbs), { recursive: true })
     const destFull = joinRelative(body.workspace, op.newPath)
 
     if (item.sourceType === 'directory') {
+      await this.recheckPrecondition(workspaceAbs, op.oldPath, op.source, runtimeOutputs)
+      await this.recheckPrecondition(workspaceAbs, op.newPath, op.destination, runtimeOutputs)
       await this.driver.cp(item.resolvedPath, destAbs, {
         dereference: false,
         errorOnExist: true,
         force: false,
         recursive: true,
       })
-    } else {
-      await this.stageAndCommitCopiedFile(
-        item.resolvedPath,
-        destAbs,
-        async () => {
-          await this.recheckPrecondition(workspaceAbs, op.oldPath, op.source, runtimeOutputs)
-          await this.recheckPrecondition(workspaceAbs, op.newPath, op.destination, runtimeOutputs)
-        },
-        item.sourceMode,
-      )
-    }
-
-    tracker.landedEvent = {
-      origin: 'workspace-edit',
-      path: destFull,
-      type: 'created',
-      writeId: body.writeId,
-    }
-    const [sourceStats, destStats] = await Promise.all([
-      this.driver.lstat(item.resolvedPath),
-      this.driver.lstat(destAbs),
-    ])
-
-    if (item.sourceType === 'directory') {
+      tracker.landedEvent = {
+        origin: 'workspace-edit',
+        path: destFull,
+        type: 'created',
+        writeId: body.writeId,
+      }
+      const [sourceStats, destStats] = await Promise.all([
+        this.driver.lstat(item.resolvedPath),
+        this.driver.lstat(destAbs),
+      ])
       return {
         entries: [
           { exists: true, mtimeMs: sourceStats.mtimeMs, path: op.oldPath, type: 'directory' },
@@ -995,11 +1011,48 @@ export class BatchEditService {
       }
     }
 
-    const sourceVersion = fileVersion(sourceStats)
+    if (!preStageSource.exists || preStageSource.type !== 'file') {
+      throw new FsError('WORKSPACE_EDIT_STALE')
+    }
+    const stagedGuard: WorkspaceResourcePrecondition = {
+      kind: 'snapshot',
+      mtimeMs: preStageSource.mtimeMs,
+      version: preStageSource.version,
+    }
+    await this.stageAndCommitCopiedFile(
+      item.resolvedPath,
+      destAbs,
+      async () => {
+        const postStage = await this.recheckPrecondition(
+          workspaceAbs,
+          op.oldPath,
+          stagedGuard,
+          runtimeOutputs,
+        )
+        if (
+          !postStage.exists ||
+          postStage.type !== 'file' ||
+          postStage.ino !== preStageSource.ino ||
+          postStage.ctimeMs !== preStageSource.ctimeMs
+        ) {
+          throw new FsError('WORKSPACE_EDIT_STALE')
+        }
+        await this.recheckPrecondition(workspaceAbs, op.newPath, op.destination, runtimeOutputs)
+      },
+      preStageSource.mode,
+    )
+    tracker.landedEvent = {
+      origin: 'workspace-edit',
+      path: destFull,
+      type: 'created',
+      writeId: body.writeId,
+    }
+
+    const destStats = await this.driver.lstat(destAbs)
     const destVersion = fileVersion(destStats)
     return {
       entries: [
-        fileResultEntry(op.oldPath, sourceStats, sourceVersion),
+        resultEntryFromDiskState(op.oldPath, preStageSource),
         fileResultEntry(op.newPath, destStats, destVersion),
       ],
       event: {
@@ -1048,7 +1101,7 @@ export class BatchEditService {
     precondition: WorkspaceResourcePrecondition,
     runtimeOutputs: ReadonlyMap<string, RuntimeOutput>,
     options: CheckOptions = {},
-  ): Promise<void> {
+  ): Promise<DiskState> {
     const abs = await this.resolveCanonicalPath(workspaceAbs, relativePath)
     const effective = resolveRuntimePrecondition(precondition, relativePath, runtimeOutputs)
     const needEmpty =
@@ -1066,32 +1119,58 @@ export class BatchEditService {
         why: 'The destination directory is not empty.',
       })
     }
+    return disk
   }
 
-  private async observeNoOpEntries(item: PlannedOp): Promise<BatchEditResultEntry[]> {
+  private async executeNoOp(
+    workspaceAbs: string,
+    item: PlannedOp,
+    runtimeOutputs: ReadonlyMap<string, RuntimeOutput>,
+  ): Promise<BatchEditResultEntry[]> {
     const op = item.operation
-    if (op.kind === 'rename' && op.oldPath !== op.newPath) {
-      const [oldEntry, newEntry] = await Promise.all([
-        this.observePathEntry(item.resolvedPath, op.oldPath),
-        this.observePathEntry(item.resolvedNewPath!, op.newPath),
-      ])
-      return [oldEntry, newEntry].filter((entry): entry is BatchEditResultEntry => entry !== null)
+    if (op.kind === 'create') {
+      return [await this.validateNoOpTarget(workspaceAbs, op.path, op.destination, runtimeOutputs)]
     }
-    const entry = await this.observePathEntry(item.resolvedPath, primaryPath(op))
-    return entry ? [entry] : []
+    if (op.kind === 'delete') {
+      return [await this.validateNoOpTarget(workspaceAbs, op.path, op.expected, runtimeOutputs)]
+    }
+    if (op.kind === 'rename') {
+      const oldEntry = await this.validateNoOpTarget(
+        workspaceAbs,
+        op.oldPath,
+        op.source,
+        runtimeOutputs,
+      )
+      if (op.oldPath === op.newPath) return [oldEntry]
+      const newEntry = await this.validateNoOpTarget(
+        workspaceAbs,
+        op.newPath,
+        op.destination,
+        runtimeOutputs,
+      )
+      return [oldEntry, newEntry]
+    }
+    return []
   }
 
-  private async observePathEntry(
-    abs: string,
-    targetPath: string,
-  ): Promise<BatchEditResultEntry | null> {
-    const stats = await statOptionalVia(this.driver.lstat, abs)
-    if (!stats) return { exists: false, path: targetPath }
-    if (stats.isDirectory()) {
-      return { exists: true, mtimeMs: stats.mtimeMs, path: targetPath, type: 'directory' }
+  private async validateNoOpTarget(
+    workspaceAbs: string,
+    relativePath: string,
+    precondition: WorkspaceResourcePrecondition,
+    runtimeOutputs: ReadonlyMap<string, RuntimeOutput>,
+  ): Promise<BatchEditResultEntry> {
+    const disk = await this.recheckPrecondition(
+      workspaceAbs,
+      relativePath,
+      precondition,
+      runtimeOutputs,
+    )
+    if (precondition.kind === 'prior') {
+      const prior = runtimeOutputs.get(runtimeOutputKey(precondition.operationIndex, relativePath))
+      if (!prior) throw new FsError('WORKSPACE_EDIT_STALE')
+      return resultEntryFromRuntimeOutput(relativePath, prior)
     }
-    if (!stats.isFile()) return null
-    return fileResultEntry(targetPath, stats, fileVersion(stats))
+    return resultEntryFromDiskState(relativePath, disk)
   }
 }
 
@@ -1207,33 +1286,61 @@ function assertVirtualAncestors(
   }
 }
 
-function assertNoVirtualDescendants(
+function resultEntryFromRuntimeOutput(
   relativePath: string,
-  virtual: ReadonlyMap<string, VirtualNode>,
-): void {
-  if (!hasNoVirtualDescendants(relativePath, virtual)) {
+  state: RuntimeOutput,
+): BatchEditResultEntry {
+  if (!state.exists) return { exists: false, path: relativePath }
+  if (state.type === 'directory') {
+    return { exists: true, mtimeMs: state.mtimeMs, path: relativePath, type: 'directory' }
+  }
+  return {
+    exists: true,
+    mtimeMs: state.mtimeMs,
+    path: relativePath,
+    size: state.size,
+    type: 'file',
+    version: state.version,
+  }
+}
+
+function resultEntryFromDiskState(relativePath: string, disk: DiskState): BatchEditResultEntry {
+  return resultEntryFromRuntimeOutput(relativePath, disk)
+}
+
+function assertNoVirtualDescendants(relativePath: string, state: PreflightState): void {
+  if (!hasNoVirtualDescendants(relativePath, state)) {
     throw new FsError('NOT_A_FILE')
   }
 }
 
-function hasNoVirtualDescendants(
-  relativePath: string,
-  virtual: ReadonlyMap<string, VirtualNode>,
-): boolean {
+function hasNoVirtualDescendants(relativePath: string, state: PreflightState): boolean {
   const prefix = `${relativePath}/`
-  for (const [entryPath, node] of virtual) {
+  for (const [entryPath, node] of state.virtual) {
     if (node.exists && entryPath.startsWith(prefix)) return false
+  }
+  for (const dirPath of state.implicitDirs) {
+    if (!dirPath.startsWith(prefix)) continue
+    if (state.virtual.get(dirPath)?.exists !== false) return false
   }
   return true
 }
 
+function recordImplicitParentDirs(relativePath: string, implicitDirs: Set<string>): void {
+  const parts = relativePath.split('/')
+  for (let depth = 1; depth < parts.length; depth += 1) {
+    implicitDirs.add(parts.slice(0, depth).join('/'))
+  }
+}
+
 function moveVirtualSubtree(
-  virtual: Map<string, VirtualNode>,
+  state: PreflightState,
   oldPath: string,
   newPath: string,
   source: VirtualNode,
   opIndex: number,
 ): void {
+  const { implicitDirs, virtual } = state
   const prefix = `${oldPath}/`
   const movedChildren: Array<[string, VirtualNode]> = []
   for (const [entryPath, node] of virtual) {
@@ -1244,6 +1351,15 @@ function moveVirtualSubtree(
     ])
     virtual.set(entryPath, { exists: false, lastOpIndex: opIndex })
   }
+  const movedImplicit: string[] = []
+  for (const dirPath of implicitDirs) {
+    if (!dirPath.startsWith(prefix)) continue
+    implicitDirs.delete(dirPath)
+    movedImplicit.push(`${newPath}/${dirPath.slice(prefix.length)}`)
+  }
+  if (implicitDirs.delete(oldPath)) movedImplicit.push(newPath)
+  recordImplicitParentDirs(newPath, implicitDirs)
+  for (const dirPath of movedImplicit) implicitDirs.add(dirPath)
   virtual.set(oldPath, { exists: false, lastOpIndex: opIndex })
   virtual.set(newPath, {
     ...source,
@@ -1253,16 +1369,16 @@ function moveVirtualSubtree(
   for (const [childPath, node] of movedChildren) virtual.set(childPath, node)
 }
 
-function deleteVirtualSubtree(
-  virtual: Map<string, VirtualNode>,
-  targetPath: string,
-  opIndex: number,
-): void {
+function deleteVirtualSubtree(state: PreflightState, targetPath: string, opIndex: number): void {
+  const { implicitDirs, virtual } = state
   const prefix = `${targetPath}/`
   for (const entryPath of virtual.keys()) {
     if (entryPath.startsWith(prefix)) {
       virtual.set(entryPath, { exists: false, lastOpIndex: opIndex })
     }
+  }
+  for (const dirPath of implicitDirs) {
+    if (dirPath === targetPath || dirPath.startsWith(prefix)) implicitDirs.delete(dirPath)
   }
   virtual.set(targetPath, { exists: false, lastOpIndex: opIndex })
 }

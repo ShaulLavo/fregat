@@ -242,6 +242,8 @@ export type PreparedWorkspaceEdit = {
 }
 
 export type AppliedLocalTextEdit = {
+  afterPath: FilesystemPath
+  readonly beforePath: FilesystemPath
   readonly buffer: EditorTextBuffer
   readonly forwardEdit: TextEdit
   readonly inverseEdit: TextEdit
@@ -253,6 +255,7 @@ export type AppliedLocalTextEdit = {
 }
 
 export type AppliedLocalRename = {
+  readonly buffer?: EditorTextBuffer
   readonly from: FilesystemPath
   readonly hasLiveDocument: boolean
   readonly to: FilesystemPath
