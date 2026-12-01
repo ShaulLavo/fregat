@@ -31,6 +31,7 @@ import {
 } from './comparison-no-flicker'
 import { textFieldFkeys } from './text-field-fkeys'
 import { settingsRoutePreparation } from './settings-route-preparation'
+import { settingsProviderSecrets } from './settings-provider-secrets'
 import { startupFailure } from './startup-failure'
 import { phoneFolderRetry } from './phone-folder-retry'
 import { firstWorkspaceMachines } from './first-workspace-machines'
@@ -853,6 +854,7 @@ export const scenarios: readonly Scenario[] = [
   settingsOpenNavigation,
   deviceTrustSettings,
   settingsRoutePreparation,
+  settingsProviderSecrets,
   textFieldFkeys,
   settingsModuleFailure,
   settingsNewerServer,

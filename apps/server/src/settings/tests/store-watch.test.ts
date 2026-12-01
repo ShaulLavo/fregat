@@ -1,9 +1,14 @@
 import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import type { SettingsSnapshot } from '@workspace/contracts'
+import {
+  providerInstanceIdSchema,
+  REDACTED_SETTINGS_VALUE,
+  type SettingsSnapshot,
+} from '@workspace/contracts'
 import type { WideEvent } from 'evlog'
 import { readFsLogs } from 'evlog/fs'
+import * as v from 'valibot'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   flushObservability,
@@ -580,5 +585,59 @@ describe('a secrets file that cannot be read', () => {
     expect((await recovered).values['keybindings.overrides']).toEqual([
       { keys: 'Mod+2', command: 'a.two' },
     ])
+  })
+
+  it('drops a removed provider variable from display and spawn on external edit without deleting secrets.json', async () => {
+    const root = await tempRoot()
+    const settingsPath = path.join(root, 'settings.json')
+    const providerInstanceId = v.parse(providerInstanceIdSchema, 'codex-work')
+    const store = createStore(root)
+
+    const declared = nextChange(store)
+    await writeFile(
+      settingsPath,
+      `${JSON.stringify({
+        'providers.instances': [
+          {
+            driverKind: 'codex',
+            environment: [{ name: 'CODEX_TOKEN', value: '' }],
+            providerInstanceId,
+          },
+        ],
+      })}\n`,
+      'utf8',
+    )
+    expect((await declared).values['providers.instances'][0]?.environment).toEqual([
+      { name: 'CODEX_TOKEN', value: '' },
+    ])
+
+    await store.writeProviderSecret({
+      action: 'set',
+      providerInstanceId,
+      target: 'user',
+      value: 'sk-watch-secret',
+      variableName: 'CODEX_TOKEN',
+    })
+    expect(store.snapshot().values['providers.instances'][0]?.environment).toEqual([
+      { name: 'CODEX_TOKEN', value: REDACTED_SETTINGS_VALUE },
+    ])
+
+    const removed = nextChange(store)
+    await writeFile(
+      settingsPath,
+      `${JSON.stringify({
+        'providers.instances': [
+          {
+            driverKind: 'codex',
+            environment: [],
+            providerInstanceId,
+          },
+        ],
+      })}\n`,
+      'utf8',
+    )
+    expect((await removed).values['providers.instances'][0]?.environment).toEqual([])
+    expect((await store.providerInstancesForSpawn())[0]?.environment).toEqual([])
+    expect(await readFile(path.join(root, 'secrets.json'), 'utf8')).toContain('sk-watch-secret')
   })
 })

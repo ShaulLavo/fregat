@@ -19,7 +19,6 @@ export type TestSettingsOverrides = Pick<
   | 'layerReader'
   | 'rebaseAttempts'
   | 'rebaseBudgetMs'
-  | 'transactionHooks'
   | 'watch'
   | 'workspaceRoot'
   | 'writeHooks'

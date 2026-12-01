@@ -1,8 +1,14 @@
-import { writeSettings, writeSettingsText } from '@workspace/client-core/settings/write'
+import {
+  writeProviderSecret,
+  writeSettings,
+  writeSettingsText,
+} from '@workspace/client-core/settings/write'
 import { clientLogContext } from '@/lib/environments/log-context'
 import {
   errorNumberField,
   errorStringField,
+  type ProviderSecretMutationRequest,
+  type ProviderSecretMutationResult,
   type SettingsMutationRequest,
   type SettingsMutationResult,
   type SettingsRawWriteRequest,
@@ -42,6 +48,40 @@ export async function saveSettingsText(
     summarizeRawWriteResult,
     rawWriteFailureOutcome,
   )
+}
+
+export async function saveProviderSecret(
+  request: ProviderSecretMutationRequest,
+  client: Client,
+): Promise<ProviderSecretMutationResult> {
+  return observeClientOperation(
+    {
+      ...clientLogContext(client),
+      action: 'settings.provider-secret',
+      area: 'settings',
+      operation: request.action,
+      providerInstanceId: request.providerInstanceId,
+      target: request.target,
+    },
+    () =>
+      writeProviderSecret({ client, request }).catch((error: unknown) => {
+        throw createRpcError(error)
+      }),
+    summarizeProviderSecretResult,
+    rawWriteFailureOutcome,
+  )
+}
+
+function summarizeProviderSecretResult(result: ProviderSecretMutationResult) {
+  return {
+    appliedEpoch: result.appliedVersion.epoch,
+    appliedSequence: result.appliedVersion.sequence,
+    changed: result.changed,
+    changedSettingIds: result.changedSettingIds,
+    outcome: result.changed ? 'applied' : 'unchanged',
+    snapshotEpoch: result.snapshot.serverVersion.epoch,
+    snapshotSequence: result.snapshot.serverVersion.sequence,
+  }
 }
 
 function summarizeRawWriteResult(result: SettingsRawWriteResult) {

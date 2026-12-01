@@ -1,9 +1,10 @@
 import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { REDACTED_SETTINGS_VALUE } from '@workspace/contracts'
+import { providerInstanceIdSchema, REDACTED_SETTINGS_VALUE } from '@workspace/contracts'
 import type { WideEvent } from 'evlog'
 import { readFsLogs } from 'evlog/fs'
+import * as v from 'valibot'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   flushObservability,
@@ -35,7 +36,7 @@ function createStore(root: string) {
 }
 
 /** One instance with a variable that has a secret and one that does not. */
-function writeProviderWithSecret(store: SettingsStore) {
+async function writeProviderWithSecret(store: SettingsStore) {
   writeSequence += 1
   const text = `${JSON.stringify({
     'providers.instances': [
@@ -43,17 +44,24 @@ function writeProviderWithSecret(store: SettingsStore) {
         providerInstanceId: 'codex-work',
         driverKind: 'codex',
         environment: [
-          { name: API_KEY, value: SECRET },
+          { name: API_KEY, value: '' },
           { name: PROXY, value: '' },
         ],
       },
     ],
   })}\n`
-  return store.writeRaw({
+  await store.writeRaw({
     baseRevision: store.rawLayer('user').revision,
     target: 'user',
     text,
     writeId: `secret-ref-${writeSequence}`,
+  })
+  return store.writeProviderSecret({
+    action: 'set',
+    providerInstanceId: v.parse(providerInstanceIdSchema, 'codex-work'),
+    target: 'user',
+    value: SECRET,
+    variableName: API_KEY,
   })
 }
 

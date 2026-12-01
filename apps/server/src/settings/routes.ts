@@ -2,6 +2,8 @@ import {
   errorNumberField,
   errorStringField,
   isSettingId,
+  providerSecretMutationRequestSchema,
+  providerSecretMutationResultSchema,
   SETTINGS_OPERATION_KINDS,
   settingsMutationRequestSchema,
   settingsMutationResultSchema,
@@ -15,7 +17,7 @@ import { Elysia } from 'elysia'
 import * as v from 'valibot'
 import { recordRequestContext } from '../observability'
 import { sseResponse, toSse } from '../sse'
-import { requestRejection } from './request-rejection'
+import { providerSecretRequestRejection, requestRejection } from './request-rejection'
 import type { SettingsStore } from './store'
 
 const targetSchema = v.optional(v.picklist(['user', 'workspace'] as const), 'user')
@@ -25,7 +27,7 @@ const rawQuerySchema = v.object({ target: targetSchema })
 const OPERATION_KINDS = new Set<string>(SETTINGS_OPERATION_KINDS)
 
 /**
- * Five routes, all GET or POST — the CORS layer allows exactly GET/POST/OPTIONS,
+ * Six routes, all GET or POST — the CORS layer allows exactly GET/POST/OPTIONS,
  * so PUT and PATCH fail preflight from the web client.
  *
  * Request bodies are deliberately not validated by Elysia. It collapses any
@@ -45,6 +47,17 @@ export function settingsRoutes(settings: SettingsStore) {
       {
         response: settingsMutationResultSchema,
       },
+    )
+    .post(
+      '/settings/provider-secret',
+      ({ body, request }) => {
+        recordRequestContext(unparsedProviderSecretContext(body))
+        return settings.writeProviderSecret(
+          parseRequest(providerSecretMutationRequestSchema, body, providerSecretRequestRejection),
+          request.signal,
+        )
+      },
+      { response: providerSecretMutationResultSchema },
     )
     .get('/settings/events', ({ request }) =>
       sseResponse(
@@ -111,6 +124,23 @@ function unparsedRawContext(body: unknown) {
     settings: {
       mutationId: safeId(isRecord(body) ? body.writeId : undefined),
       operationKinds: ['raw.replace'],
+      target: safeTarget(isRecord(body) ? body.target : undefined),
+    },
+  }
+}
+
+function unparsedProviderSecretContext(body: unknown) {
+  const action =
+    isRecord(body) && (body.action === 'set' || body.action === 'clear') ? body.action : undefined
+  const provider = isRecord(body) ? safeDomainPart(body.providerInstanceId) : ''
+
+  return {
+    area: 'settings',
+    operation: 'provider-secret',
+    settings: {
+      affectedDomainIds: provider ? [`provider:${provider}`] : [],
+      operationKinds: action ? [`provider.secret.${action}`] : [],
+      settingIds: ['providers.instances'],
       target: safeTarget(isRecord(body) ? body.target : undefined),
     },
   }
@@ -204,19 +234,21 @@ function safeTarget(value: unknown) {
 function parse<TSchema extends v.GenericSchema>(
   schema: TSchema,
   input: unknown,
+  reject: (input: unknown, issues: readonly v.BaseIssue<unknown>[]) => unknown = requestRejection,
 ): v.InferOutput<TSchema> {
   const parsed = v.safeParse(schema, input)
   if (parsed.success) return parsed.output
 
-  throw requestRejection(input, parsed.issues)
+  throw reject(input, parsed.issues)
 }
 
 function parseRequest<TSchema extends v.GenericSchema>(
   schema: TSchema,
   input: unknown,
+  reject: (input: unknown, issues: readonly v.BaseIssue<unknown>[]) => unknown = requestRejection,
 ): v.InferOutput<TSchema> {
   try {
-    return parse(schema, input)
+    return parse(schema, input, reject)
   } catch (error) {
     const code = errorStringField(error, 'code')
     const status = errorNumberField(error, 'statusCode') ?? errorNumberField(error, 'status')

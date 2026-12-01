@@ -100,16 +100,12 @@ test('only a settings-synced document can be reconciled', () => {
 })
 
 /**
- * The save marks the buffer clean against what it POSTED, then replaces it with
- * what actually landed. Marking against the landed text instead made the two
- * mutually exclusive — the buffer only fails the content check when the server
- * rewrote it, which is precisely when the replacement is needed — so a save that
- * absorbed a credential left the buffer permanently dirty still displaying it.
+ * Clean raw saves write exact posted bytes, advance the revision, and clear dirty state.
+ * A rejected save leaves the buffer dirty and keeps the user's text untouched for editing.
  */
-test('a save the server rewrote marks clean and takes the written text', () => {
+test('a clean raw save marks the buffer clean without rewriting its text', () => {
   const store = createEditorDocumentStore()
-  const posted = '{ "providers.instances": [{ "env": { "K": "sk-secret" } }] }\n'
-  const written = '{ "providers.instances": [{ "env": { "K": "" } }] }\n'
+  const posted = '{ "providers.instances": [{ "environment": [{ "name": "K", "value": "" }] }] }\n'
   seed(store, posted, 'rev-1')
 
   const document = store.getState().getLiveEditorDocument(ID)
@@ -121,10 +117,10 @@ test('a save the server rewrote marks clean and takes the written text', () => {
   })
 
   expect(marked).toBe(true)
-  expect(store.getState().replaceUnsyncedEditorDocumentText(ID, written)).toBe(true)
   const after = store.getState().getLiveEditorDocument(ID)
-  expect(after?.buffer.materializeFullText()).toBe(written)
+  expect(after?.buffer.materializeFullText()).toBe(posted)
   expect(after?.buffer.isDirty()).toBe(false)
+  expect(after?.sync).toEqual({ kind: 'settings', revision: 'rev-2', state: 'idle' })
   expect(store.getState().dirtyDocumentKeys.has(ID)).toBe(false)
 })
 

@@ -72,6 +72,22 @@ test('concurrent unexpected epochs share recovery and successive changes read fr
   )
 })
 
+test('admitSettingsProviderSecretResult updates the confirmed snapshot and invalidates providers', async () => {
+  const { client, admission, invalidateProviders } = fixture(vi.fn())
+  const next = snapshot('initial', 1)
+
+  const admitted = await admission.admitSettingsProviderSecretResult(client, {
+    appliedVersion: next.serverVersion,
+    changed: true,
+    changedSettingIds: ['providers.instances'],
+    snapshot: next,
+  })
+
+  expect(admitted.admitted).toBe(true)
+  expect(client.getQueryData<SettingsSnapshot>(settingsKeys.document())).toEqual(next)
+  expect(invalidateProviders).toHaveBeenCalledTimes(1)
+})
+
 test('same-epoch delivery waits through recovery publication before acknowledging intent', async () => {
   const gate = deferredSnapshot()
   let duringPublication: Promise<unknown> | undefined

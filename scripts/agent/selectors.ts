@@ -1486,6 +1486,11 @@ export const selectors = {
   settingsNoModels: (page: Page) => page.getByText('No models are available yet.'),
   settingsProviderRow: (page: Page, providerInstanceId: string) =>
     page.locator(`[data-provider-instance="${providerInstanceId}"]`),
+  providerSecretButton: (row: Locator, label: string) =>
+    row.getByRole('button', { name: label, exact: true }),
+  providerSecretInput: (row: Locator, label: string) => row.getByLabel(label, { exact: true }),
+  providerEnvironmentTab: (page: Page, name: 'Values' | 'Agent view') =>
+    page.getByRole('tab', { name, exact: true }),
   providerUpdateChecking: (row: Locator) =>
     row.getByRole('status', { name: 'Checking for updates' }),
   paletteScriptsLoading: (page: Page) => page.getByRole('status', { name: 'Loading scripts' }),

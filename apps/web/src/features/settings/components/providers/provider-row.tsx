@@ -8,9 +8,11 @@ import { useSettingsActions } from '@/features/settings/hooks/use-settings-actio
 
 export function ProviderRow({
   agentView,
+  disabled = false,
   instance,
 }: {
   agentView: boolean
+  disabled?: boolean
   instance: ProviderInstanceConfig
 }) {
   const { setProviderEnabled } = useSettingsActions()
@@ -31,10 +33,11 @@ export function ProviderRow({
         <Switch
           aria-label={`Enable ${label}`}
           checked={instance.enabled}
+          disabled={disabled}
           onCheckedChange={(checked) => setProviderEnabled(instance, checked)}
         />
       </div>
-      <ProviderValues agentView={agentView} instance={instance} />
+      <ProviderValues agentView={agentView} disabled={disabled} instance={instance} />
       {instance.enabled ? (
         <ProviderUpdate label={label} providerInstanceId={instance.providerInstanceId} />
       ) : null}

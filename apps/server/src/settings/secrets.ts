@@ -1,21 +1,19 @@
 import { type CollaborationSecretRef, REDACTED_SETTINGS_VALUE } from '@workspace/contracts'
 import { isRecord } from '@workspace/utils/objects'
+import type { Node as JsonNode } from 'jsonc-parser'
 import {
-  discardStagedSettingsFile,
   parseSettingsDocument,
   readSettingsFile,
   readSettingsFileSync,
-  stageSettingsFile,
-  tryCommitStagedSettingsFile,
   type SettingsFileContents,
 } from './json-document'
 import { settingsErrors } from './structured-errors'
-import { SECRET_FILE_MODE } from './transaction'
+
+export const SECRET_FILE_MODE = 0o600
 
 /**
- * Identifies one provider secret. Deliberately the same pair `restoreRedactedSecrets`
- * already matches on — instance id and variable name, never position — so the
- * wire protocol needs no change; only its backing storage moves.
+ * Identifies one provider secret by instance id and variable name so reordering
+ * or removing rows never moves a secret onto another variable.
  */
 type ProviderSecretRef = `provider.${string}.env.${string}`
 
@@ -28,7 +26,10 @@ export type ServerSecretRef = typeof VAPID_PRIVATE_KEY_REF | typeof PROXY_USAGE_
 
 export type SecretRef = ProviderSecretRef | ServerSecretRef | CollaborationSecretRef
 
-export type SecretWriteOutcome = 'committed' | 'unchanged' | 'revision-mismatch'
+export type SubmittedProviderCredential = {
+  readonly providerInstanceId: string | null
+  readonly variableName: string | null
+}
 
 export function providerEnvSecretRef(instanceId: string, variableName: string): SecretRef {
   return `provider.${instanceId}.env.${variableName}`
@@ -88,6 +89,7 @@ export class SecretStore {
 
   async prepare(edits: ReadonlyMap<SecretRef, string | null>): Promise<{
     readonly changed: boolean
+    readonly current: ReadonlyMap<SecretRef, string>
     readonly expectedRevision: string | null
     readonly text: string
   }> {
@@ -105,26 +107,10 @@ export class SecretStore {
 
     return {
       changed: !secretMapsEqual(current, next),
+      current,
       expectedRevision: source.revision,
       text: serializeSecrets(next),
     }
-  }
-
-  /**
-   * Writes edits with no settings change beside them. The caller holds the
-   * settings write coordinator for this file, so a revision mismatch here is
-   * another process writing the file.
-   */
-  async write(edits: ReadonlyMap<SecretRef, string | null>): Promise<SecretWriteOutcome> {
-    const prepared = await this.prepare(edits)
-    if (!prepared.changed) return 'unchanged'
-
-    const staged = await stageSettingsFile(this.filePath, prepared.text, SECRET_FILE_MODE)
-    const outcome = await tryCommitStagedSettingsFile(staged, prepared.expectedRevision)
-    if (outcome.kind === 'committed') return 'committed'
-
-    await discardStagedSettingsFile(staged)
-    return 'revision-mismatch'
   }
 }
 
@@ -158,24 +144,199 @@ function mapEnvironment(
   })
 }
 
+export type RawProviderCredentialFinding =
+  | {
+      readonly kind: 'credential'
+      readonly providerInstanceId: string | null
+      readonly variableName: string | null
+    }
+  | {
+      readonly kind: 'ambiguous-duplicate'
+      readonly property:
+        | 'providers.instances'
+        | 'providerInstanceId'
+        | 'environment'
+        | 'name'
+        | 'value'
+      readonly providerInstanceId: string | null
+      readonly variableName: string | null
+    }
+
 /**
- * Splits provider values typed into the raw JSON hatch.
- *
- * Non-empty literals move to the secret store; empty values and masks preserve
- * existing secrets. Semantic provider intent carries no credential values.
+ * Inspects the raw JSONC AST for submitted credentials or duplicate properties
+ * in `providers.instances` so earlier duplicate keys cannot hide a secret from
+ * collapsed JSON parsing while raw bytes are persisted verbatim.
  */
-export function extractRawProviderSecrets(instances: unknown): {
-  readonly instances: unknown
-  readonly secrets: Map<SecretRef, string>
-} {
-  const secrets = new Map<SecretRef, string>()
-  const stripped = mapEnvironment(instances, (ref, value) => {
-    if (value !== '' && value !== REDACTED_SETTINGS_VALUE) secrets.set(ref, value)
+export function findSubmittedRawProviderCredential(
+  root: JsonNode | undefined,
+): RawProviderCredentialFinding | null {
+  if (root?.type !== 'object') return null
 
-    return ''
-  })
+  const providerProperties = objectPropertiesNamed(root, 'providers.instances')
+  let duplicate: RawProviderCredentialFinding | null = null
+  if (providerProperties.length > 1) {
+    duplicate = {
+      kind: 'ambiguous-duplicate',
+      property: 'providers.instances',
+      providerInstanceId: null,
+      variableName: null,
+    }
+  }
 
-  return { instances: stripped, secrets }
+  for (const property of providerProperties) {
+    const finding = inspectProviderInstancesNode(property.children?.[1])
+    if (finding?.kind === 'credential') return finding
+    duplicate ??= finding
+  }
+
+  return duplicate
+}
+
+function inspectProviderInstancesNode(
+  instancesNode: JsonNode | undefined,
+): RawProviderCredentialFinding | null {
+  if (instancesNode?.type !== 'array') return null
+
+  let duplicate: RawProviderCredentialFinding | null = null
+  for (const instanceNode of instancesNode.children ?? []) {
+    const finding = inspectProviderInstanceNode(instanceNode)
+    if (finding?.kind === 'credential') return finding
+    duplicate ??= finding
+  }
+
+  return duplicate
+}
+
+function inspectProviderInstanceNode(instanceNode: JsonNode): RawProviderCredentialFinding | null {
+  if (instanceNode.type !== 'object') return null
+
+  const idProperties = objectPropertiesNamed(instanceNode, 'providerInstanceId')
+  const providerInstanceId = firstTrimmedStringProperty(idProperties)
+  const environmentProperties = objectPropertiesNamed(instanceNode, 'environment')
+  let duplicate: RawProviderCredentialFinding | null = null
+  if (idProperties.length > 1) {
+    duplicate = {
+      kind: 'ambiguous-duplicate',
+      property: 'providerInstanceId',
+      providerInstanceId,
+      variableName: null,
+    }
+  } else if (environmentProperties.length > 1) {
+    duplicate = {
+      kind: 'ambiguous-duplicate',
+      property: 'environment',
+      providerInstanceId,
+      variableName: null,
+    }
+  }
+
+  for (const environmentProperty of environmentProperties) {
+    const finding = inspectEnvironmentNode(environmentProperty.children?.[1], providerInstanceId)
+    if (finding?.kind === 'credential') return finding
+    duplicate ??= finding
+  }
+
+  return duplicate
+}
+
+function inspectEnvironmentNode(
+  environmentNode: JsonNode | undefined,
+  providerInstanceId: string | null,
+): RawProviderCredentialFinding | null {
+  if (environmentNode?.type !== 'array') return null
+
+  let duplicate: RawProviderCredentialFinding | null = null
+  for (const entryNode of environmentNode.children ?? []) {
+    const finding = inspectEnvironmentEntryNode(entryNode, providerInstanceId)
+    if (finding?.kind === 'credential') return finding
+    duplicate ??= finding
+  }
+
+  return duplicate
+}
+
+function inspectEnvironmentEntryNode(
+  entryNode: JsonNode,
+  providerInstanceId: string | null,
+): RawProviderCredentialFinding | null {
+  if (entryNode.type !== 'object') return null
+
+  const nameProperties = objectPropertiesNamed(entryNode, 'name')
+  const variableName = firstTrimmedStringProperty(nameProperties)
+  const valueProperties = objectPropertiesNamed(entryNode, 'value')
+
+  for (const valueProperty of valueProperties) {
+    if (!isAllowedRawCredentialNode(valueProperty.children?.[1])) {
+      return { kind: 'credential', providerInstanceId, variableName }
+    }
+  }
+
+  if (valueProperties.length > 1) {
+    return { kind: 'ambiguous-duplicate', property: 'value', providerInstanceId, variableName }
+  }
+  if (nameProperties.length > 1) {
+    return { kind: 'ambiguous-duplicate', property: 'name', providerInstanceId, variableName }
+  }
+
+  return null
+}
+
+function isAllowedRawCredentialNode(valueNode: JsonNode | undefined): boolean {
+  if (!valueNode) return true
+  if (valueNode.type !== 'string' || typeof valueNode.value !== 'string') return false
+
+  return valueNode.value === '' || valueNode.value === REDACTED_SETTINGS_VALUE
+}
+
+function objectPropertiesNamed(objectNode: JsonNode, name: string): readonly JsonNode[] {
+  const matches: JsonNode[] = []
+  for (const property of objectNode.children ?? []) {
+    const key = property.children?.[0]
+    if (key?.type === 'string' && key.value === name) matches.push(property)
+  }
+
+  return matches
+}
+
+function firstTrimmedStringProperty(properties: readonly JsonNode[]): string | null {
+  for (const property of properties) {
+    const valueNode = property.children?.[1]
+    if (valueNode?.type !== 'string' || typeof valueNode.value !== 'string') continue
+    const trimmed = valueNode.value.trim()
+    if (trimmed) return trimmed
+  }
+
+  return null
+}
+
+/** Detects any non-empty environment value in a semantic provider seed. */
+export function findSubmittedSeedCredential(
+  environment: unknown,
+  providerInstanceId?: unknown,
+): SubmittedProviderCredential | null {
+  return findCredentialInEnvironment({ environment, providerInstanceId }, false)
+}
+
+function findCredentialInEnvironment(
+  instance: unknown,
+  allowRedactedPlaceholder: boolean,
+): SubmittedProviderCredential | null {
+  if (!isRecord(instance) || !Array.isArray(instance.environment)) return null
+  const providerInstanceId =
+    typeof instance.providerInstanceId === 'string' && instance.providerInstanceId.trim()
+      ? instance.providerInstanceId.trim()
+      : null
+
+  for (const variable of instance.environment) {
+    if (!isRecord(variable) || typeof variable.value !== 'string') continue
+    if (variable.value === '') continue
+    if (allowRedactedPlaceholder && variable.value === REDACTED_SETTINGS_VALUE) continue
+    const variableName =
+      typeof variable.name === 'string' && variable.name.trim() ? variable.name.trim() : null
+    return { providerInstanceId, variableName }
+  }
+
+  return null
 }
 
 /** Puts stored values back on their variables, for the spawn path only. */

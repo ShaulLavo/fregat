@@ -29,6 +29,7 @@ export const {
   admitSettingsMutationResult,
   admitSettingsEvent,
   admitSettingsRawResult,
+  admitSettingsProviderSecretResult,
   refreshConfirmedSettings,
   resetSettingsSnapshotAdmission,
 } = settingsSnapshotAdmission

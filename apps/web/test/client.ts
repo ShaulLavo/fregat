@@ -126,6 +126,7 @@ class SettingsStreamFetchController {
   private failingSettingsReads: InjectedSettingsError | null = null
   private readsFromNewerServer = false
   private nextSettingsRawWriteResponse: Response | null = null
+  private nextProviderSecretResponse: Response | null = null
   private nextSettingsWriteResponse: Promise<Response> | Response | null = null
   private readonly rawWriteObservations: Promise<void>[] = []
   private readonly rawWriteRequests: unknown[] = []
@@ -236,6 +237,18 @@ class SettingsStreamFetchController {
     this.nextSettingsRawWriteResponse = Response.json({ code, message }, { status })
   }
 
+  rejectNextProviderSecretWrite({
+    code,
+    message,
+    status,
+  }: {
+    readonly code: string
+    readonly message: string
+    readonly status: number
+  }) {
+    this.nextProviderSecretResponse = Response.json({ code, message }, { status })
+  }
+
   async settingsRawWriteRequests() {
     await Promise.all(this.rawWriteObservations)
     return Array.from(this.rawWriteRequests)
@@ -264,6 +277,11 @@ class SettingsStreamFetchController {
     if (path === '/settings/raw' && request.method === 'POST') {
       const response = this.nextSettingsRawWriteResponse
       this.nextSettingsRawWriteResponse = null
+      return response
+    }
+    if (path === '/settings/provider-secret' && request.method === 'POST') {
+      const response = this.nextProviderSecretResponse
+      this.nextProviderSecretResponse = null
       return response
     }
     if (path !== '/settings/write' || request.method !== 'POST') return null

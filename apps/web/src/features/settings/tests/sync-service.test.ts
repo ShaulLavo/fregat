@@ -31,15 +31,10 @@ function documentWith(value: string) {
 }
 
 /**
- * The one save that does not round-trip: the server lifts a provider credential
- * out of the document into the secret store and rewrites that subtree, so what
- * lands on disk is not what was posted.
- *
- * This is driven through the real service and the real server rather than
- * through the store, because the defect was in which text the service handed to
- * `markSettingsDocumentSaved` — pinning the store alone cannot see it.
+ * Raw JSON writes refuse submitted provider credential values so the buffer
+ * keeps unsaved user text intact instead of rewriting it on save.
  */
-test('a save the server rewrites leaves the buffer clean and holding the file', async ({
+test('rejecting a submitted raw credential preserves unsaved dirty buffer text without conflict', async ({
   client,
 }) => {
   expect(client).toBeDefined()
@@ -48,28 +43,25 @@ test('a save the server rewrites leaves the buffer clean and holding the file', 
   const posted = documentWith(TYPED_BY_HAND)
 
   const before = await fetchSettings(undefined, getClient())
+  const beforeRevision = before.layers.find((layer) => layer.id === 'user')?.file?.revision ?? ''
   store.getState().ensureSettingsDocument(settingsJsonDocument('user'), {
     content: posted,
-    revision: before.layers.find((layer) => layer.id === 'user')?.file?.revision ?? '',
+    revision: beforeRevision,
+  })
+  store.getState().setLiveEditorDocumentDirty(ID, true)
+
+  await expect(
+    new SettingsSyncService(store, queryClient).save(store.getState().getLiveEditorDocument(ID)!),
+  ).rejects.toMatchObject({
+    code: 'settings.CREDENTIAL_VALUE_NOT_ALLOWED',
+    fix: expect.stringContaining('Settings › Providers'),
   })
 
-  await new SettingsSyncService(store, queryClient).save(
-    store.getState().getLiveEditorDocument(ID)!,
-  )
-
   const document = store.getState().getLiveEditorDocument(ID)
-  // The credential is gone from the buffer, because it is gone from the file.
-  expect(document?.buffer.materializeFullText()).not.toContain(TYPED_BY_HAND)
-  // And the tab is clean: marking against the *written* text instead of the
-  // posted text failed this check in exactly this case, leaving the tab dirty
-  // forever with a secret on screen that the file no longer held.
-  expect(document?.buffer.isDirty()).toBe(false)
-  expect(store.getState().dirtyDocumentKeys.has(ID)).toBe(false)
-  // The revision advanced, so the next save is not refused as stale.
-  expect(document?.sync).toMatchObject({ kind: 'settings' })
-  expect(document?.target).toEqual(settingsJsonDocument('user'))
-  const sync = document?.sync
-  expect(sync?.kind === 'settings' ? sync.revision : '').not.toBe('')
+  expect(document?.buffer.materializeFullText()).toBe(posted)
+  expect(store.getState().dirtyDocumentKeys.has(ID)).toBe(true)
+  expect(document?.sync).toEqual({ kind: 'settings', revision: beforeRevision, state: 'idle' })
+  expect((await fetchSettings(undefined, getClient())).values['providers.instances']).toEqual([])
 })
 
 // The ordinary case still has to behave: no rewrite, buffer clean, text kept.
