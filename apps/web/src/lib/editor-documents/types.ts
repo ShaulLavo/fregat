@@ -1,4 +1,3 @@
-import type { FileOpenIntentPreparedLease } from '@/lib/file-open-intent/state/service'
 import type {
   DocumentKey,
   DocumentRef,
@@ -12,11 +11,7 @@ import type {
   EditorViewSession,
   PieceTableSnapshot,
 } from '@singapore-editor/core/document'
-import type {
-  EditorDocumentAnalysis,
-  EditorScrollPosition,
-  EditorPreparedDocument,
-} from '@singapore-editor/core/editor'
+import type { EditorDocumentAnalysis, EditorScrollPosition } from '@singapore-editor/core/editor'
 
 type LiveDocumentSyncState = 'idle' | 'saving' | 'conflict'
 
@@ -59,15 +54,12 @@ export type LiveEditorDocument = {
 export type EditorDocumentView = {
   readonly reopenScrollPosition?: EditorScrollPosition
   readonly documentKey: DocumentKey
-  /** This view's hold on the preparation it joined; released with the view. */
-  readonly prepared: FileOpenIntentPreparedLease | null
   readonly scrollPosition?: EditorScrollPosition
   readonly tabId: TabId
   readonly view: EditorViewSession
 }
 
 export type LiveEditorViewDocument = LiveEditorDocument & {
-  readonly preparedDocument: EditorPreparedDocument | null
   readonly scrollPosition?: EditorScrollPosition
   readonly tabId: TabId
   readonly view: EditorViewSession

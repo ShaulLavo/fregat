@@ -106,14 +106,8 @@ test.for(['ensure-member', 'force-member', 'ensure-provider', 'force-provider'] 
     expect(documents.state().dirtyDocumentKeys.has(current.key)).toBe(true)
     expect(documents.state().documentContentRevisions[current.key]).toBe(current.contentRevision)
     expect(current.buffer.canUndo()).toBe(true)
-    const source = documents.acquireFilePreparation({
-      kind: 'captured-file-snapshot',
-      file: replacement,
-    })!
-    expect(source.document).toBe(current)
-    expect(source.document.analysis).toBe(current.analysis)
+    expect(documents.ensureLiveDocument(replacement)).toBe(current)
     expect(documents.isTargetStampCurrent(documents.prepareTargetStamp(current.key)!)).toBe(true)
-    source.release()
   },
 )
 
@@ -159,7 +153,7 @@ test.for(['settings', 'unsynced', 'reset'] as const)(
   },
 )
 
-test('canonical acquisition reports membership deletion without reviving or pinning the record', async ({
+test('document admission reports membership deletion without reviving the record', async ({
   server,
   client,
   onTestFinished,
@@ -174,18 +168,14 @@ test('canonical acquisition reports membership deletion without reviving or pinn
     if (documents.getLiveDocument(key)) documents.deleteLiveDocument(key)
   })
   onTestFinished(stop)
-  expect(() => documents.acquireFilePreparation({ kind: 'captured-file-snapshot', file })).toThrow(
-    'Missing live document',
-  )
+  expect(() => documents.ensureLiveDocument(file)).toThrow('Missing live document')
   expect([...documents.enumerateEditorAnalyses()]).toEqual([])
   expect(documents.state().documentContentRevisions).toEqual({})
   expect(documents.state().dirtyDocumentKeys.size).toBe(0)
   stop()
-  const source = documents.acquireFilePreparation({ kind: 'captured-file-snapshot', file })!
+  const ensured = documents.ensureLiveDocument(file)
   const keep = { documentKeys: new Set<DocumentKey>(), tabIds: new Set<TabId>() }
-  expect(documents.retain(keep).evictedDocumentKeys).toEqual([])
-  source.release()
-  expect(documents.retain(keep).evictedDocumentKeys).toEqual([source.document.key])
+  expect(documents.retain(keep).evictedDocumentKeys).toEqual([ensured.key])
 })
 
 test('document creation returns the canonical replacement installed by a membership callback', async ({
@@ -209,42 +199,9 @@ test('document creation returns the canonical replacement installed by a members
   expect(ensured).toBe(documents.getLiveDocument(ensured.key))
   expect(ensured.buffer.materializeFullText()).toBe('const latest = true\n')
   expect(documents.state().documentContentRevisions[ensured.key]).toBe(ensured.contentRevision)
-  const source = documents.acquireFilePreparation({
-    kind: 'live-document',
-    documentKey: ensured.key,
-  })!
-  expect(source.document).toBe(ensured)
-  source.release()
 })
 
-test('canonical preparation pins independently protect text until each caller releases', async ({
-  server,
-  client,
-  onTestFinished,
-}) => {
-  const path = filesystemPath('pins.ts')
-  await writeFile(join(server.root, path), 'const pinned = true\n')
-  const file = await fetchFile(path, new AbortController().signal, client)
-  const documents = new WorkspaceDocumentService()
-  onTestFinished(() => documents.dispose())
-  const first = documents.acquireFilePreparation({ kind: 'captured-file-snapshot', file })
-  expect(first).not.toBeNull()
-  const second = documents.acquireFilePreparation({
-    kind: 'live-document',
-    documentKey: first!.document.key,
-  })
-  expect(second?.document.buffer).toBe(first?.document.buffer)
-  expect(second?.document.analysis).toBe(first?.document.analysis)
-  const keep = { documentKeys: new Set<DocumentKey>(), tabIds: new Set<TabId>() }
-  expect(documents.retain(keep).evictedDocumentKeys).toEqual([])
-  first?.release()
-  first?.release()
-  expect(documents.retain(keep).evictedDocumentKeys).toEqual([])
-  second?.release()
-  expect(documents.retain(keep).evictedDocumentKeys).toEqual([first?.document.key])
-})
-
-test('captured preparation preserves dirty authority, Undo, snapshot and mutation stamp', async ({
+test('dirty live authority outranks refreshed disk bytes and survives retention eviction', async ({
   server,
   client,
   onTestFinished,
@@ -260,14 +217,13 @@ test('captured preparation preserves dirty authority, Undo, snapshot and mutatio
   const stamp = documents.prepareTargetStamp(live.key)
   await writeFile(join(server.root, path), 'const disk = false\n')
   const file = await fetchFile(path, new AbortController().signal, client)
-  const source = documents.acquireFilePreparation({ kind: 'captured-file-snapshot', file })
-  expect(source?.document.buffer).toBe(live.buffer)
-  expect(source?.document.analysis).toBe(live.analysis)
-  expect(source?.document.buffer.getSnapshot()).toBe(snapshot)
-  expect(source?.document.localRevision).toBe(live.buffer.getRevision())
+  const ensured = documents.ensureLiveDocument(file)
+  expect(ensured.buffer).toBe(live.buffer)
+  expect(ensured.analysis).toBe(live.analysis)
+  expect(ensured.buffer.getSnapshot()).toBe(snapshot)
+  expect(ensured.localRevision).toBe(live.buffer.getRevision())
   expect(live.buffer.canUndo()).toBe(true)
   expect(stamp && documents.isTargetStampCurrent(stamp)).toBe(true)
-  source?.release()
   documents.retain({ documentKeys: new Set(), tabIds: new Set() })
   expect(documents.getLiveDocument(live.key)?.buffer).toBe(live.buffer)
 })
@@ -286,15 +242,14 @@ test('a reentrant membership edit is part of the acquired canonical revision', a
     const analysis = Array.from(documents.enumerateEditorAnalyses())[0]
     if (analysis) createEditorBufferSession(analysis.buffer).applyText(' edited')
   })
-  const source = documents.acquireFilePreparation({ kind: 'captured-file-snapshot', file })!
-  expect(source.document.localRevision).toBe(source.document.buffer.getRevision())
-  expect(documents.getLiveDocument(source.document.key)).toBe(source.document)
-  expect(source.document.buffer.isDirty()).toBe(true)
-  expect(source.document.buffer.canUndo()).toBe(true)
-  source.release()
+  const ensured = documents.ensureLiveDocument(file)
+  expect(ensured.localRevision).toBe(ensured.buffer.getRevision())
+  expect(documents.getLiveDocument(ensured.key)).toBe(ensured)
+  expect(ensured.buffer.isDirty()).toBe(true)
+  expect(ensured.buffer.canUndo()).toBe(true)
 })
 
-test('pins cannot veto replacement, rename, deletion or final owner disposal', async ({
+test('explicit replacement, rename, deletion, and disposal clear live documents cleanly', async ({
   server,
   client,
 }) => {
@@ -302,30 +257,21 @@ test('pins cannot veto replacement, rename, deletion or final owner disposal', a
   await writeFile(join(server.root, path), 'const old = true\n')
   const file = await fetchFile(path, new AbortController().signal, client)
   const documents = new WorkspaceDocumentService()
-  const first = documents.acquireFilePreparation({ kind: 'captured-file-snapshot', file })
+  const first = documents.ensureLiveDocument(file)
   await writeFile(join(server.root, path), 'const replacement = true\n')
   const replacement = await fetchFile(path, new AbortController().signal, client)
   documents.forceReplaceLiveDocument(replacement)
-  expect(documents.getLiveDocument(first!.document.key)?.buffer).not.toBe(first?.document.buffer)
-  const second = documents.acquireFilePreparation({
-    kind: 'captured-file-snapshot',
-    file: replacement,
-  })
+  expect(documents.getLiveDocument(first.key)?.buffer).not.toBe(first.buffer)
   documents.renameLiveDocument(path, filesystemPath('renamed.ts'))
-  first?.release()
-  second?.release()
-  expect(documents.getLiveDocument(second!.document.key)).toBeNull()
+  expect(documents.getLiveDocument(first.key)).toBeNull()
   expect(
     documents.retain({ documentKeys: new Set(), tabIds: new Set() }).evictedDocumentKeys,
   ).toHaveLength(1)
-  const third = documents.acquireFilePreparation({ kind: 'captured-file-snapshot', file })
-  documents.deleteLiveDocument(third!.document.key)
-  third?.release()
-  const fourth = documents.acquireFilePreparation({ kind: 'captured-file-snapshot', file })
+  const third = documents.ensureLiveDocument(file)
+  documents.deleteLiveDocument(third.key)
+  documents.ensureLiveDocument(file)
   documents.dispose()
-  fourth?.release()
   expect([...documents.enumerateEditorAnalyses()]).toEqual([])
-  expect(documents.acquireFilePreparation({ kind: 'captured-file-snapshot', file })).toBeNull()
 })
 
 test('actual analysis membership changes before publication and former provider disposal', async ({

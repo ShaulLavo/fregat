@@ -26,7 +26,7 @@ import { blobDiffQueryOptions } from '@/lib/comparisons/blob-diff-query'
 import { capturedReviewDocument } from '@/lib/documents/utils/comparisons'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { documentTab } from '@/lib/documents/utils/tabs'
-import { fileSnapshotQueryOptions } from '@/lib/files/file-snapshot-query-cache'
+import { ensureFileSnapshotQuery } from '@/lib/files/file-snapshot-query-cache'
 import { useEditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import { useNavigation } from '@/hooks/use-navigation'
 
@@ -66,9 +66,9 @@ export function useOpenReviewSource(hostSessionId: SessionId) {
     const expected = diffQuoteLines(comment.quote, 'new')
     const path = comment.anchor.path
     if (!expected) return 'missing'
-    const file = await queryClient
-      .query({ ...fileSnapshotQueryOptions(filesystemPath(path)), staleTime: 0 })
-      .catch(() => null)
+    const file = await ensureFileSnapshotQuery(queryClient, filesystemPath(path), {
+      staleTime: 0,
+    }).catch(() => null)
     if (!file) return 'missing'
     if (!linesMatch(materializeFileSnapshotText(file), range, expected)) return 'changed'
     openDefinition(fileReferenceDefinitionTarget({ column: 1, line: range.start, path }))

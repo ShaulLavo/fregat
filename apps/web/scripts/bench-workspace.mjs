@@ -21,9 +21,9 @@ import { environmentIdSchema, workspaceAddressSchema } from '@workspace/contract
 import { parse } from 'valibot'
 import { createBenchmarkError } from './structured-errors.mjs'
 
-export const browserTypes = { chromium, firefox, webkit }
+const browserTypes = { chromium, firefox, webkit }
 
-export function launchOptions(browserName) {
+function launchOptions(browserName) {
   if (browserName !== 'chromium') return { headless: true }
 
   return {

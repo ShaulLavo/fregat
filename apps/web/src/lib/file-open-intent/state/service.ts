@@ -1,62 +1,34 @@
-import type { DocumentKey, FilesystemPath, TabId } from '@/lib/documents/utils/types'
-import type { QueryClient } from '@tanstack/react-query'
-import type { EditorTextBuffer, PieceTableSnapshot } from '@singapore-editor/core/document'
-import type { EditorInitialPaintEvent } from '@singapore-editor/core/extensions'
-import type {
-  EditorPreparedDocument,
-  EditorDocumentAnalysis,
-  EditorPreparedTagValue,
-  EditorScrollPosition,
-} from '@singapore-editor/core/editor'
-import type { FileSnapshot } from '@/lib/files/file-snapshot'
-import { fileSnapshotPathFromQueryKey } from '@/lib/requests/query-keys'
-import type { WideEventScope } from '@workspace/observability/scope'
+import { QueryObserver, type QueryClient } from '@tanstack/react-query'
+import type { EnvironmentId } from '@workspace/contracts'
+
+import { isPdfFile } from '@/lib/content/pdf-format'
+import { filesystemPath } from '@/lib/documents/utils/identity'
+import type { FilesystemPath, TabId } from '@/lib/documents/utils/types'
+import { clientForQueryClient } from '@/lib/environments/state/query-clients'
 import { createClientInvariantError } from '@/lib/errors/structured-errors'
-import { FileOpenIntentServiceState, inertInterest } from './operations'
-import { fileResultIdentity } from './preparation-identity'
+import { statPath } from '@/lib/files/file-server'
+import type { FileSnapshot } from '@/lib/files/file-snapshot'
+import {
+  fileSnapshotQueryOptions,
+  freshCachedFileSnapshot,
+} from '@/lib/files/file-snapshot-query-cache'
+import type { StatResult } from '@/lib/files/file-system-types'
+import {
+  hasPrefetchRoom,
+  prefetchSurfaceEnabled,
+  SPECULATIVE_PREFETCH_LIMIT,
+} from '@/lib/intent-prefetch/state/scheduler'
+import {
+  fileSnapshotReads,
+  fileSystemKeys,
+  isFileSnapshotQueryKey,
+} from '@/lib/requests/query-keys'
 
-export type FileOpenIntentLiveDocument = {
-  readonly analysis: EditorDocumentAnalysis
-  readonly buffer: EditorTextBuffer
-  readonly key: DocumentKey
-  readonly localRevision: number
-}
+const MAX_SPECULATIVE_FILE_BYTES = 1024 * 1024
 
-export type FileOpenIntentPreparationSourceInput =
-  | { readonly kind: 'live-document'; readonly documentKey: DocumentKey }
-  | { readonly kind: 'captured-file-snapshot'; readonly file: FileSnapshot }
-
-export type FileOpenIntentPreparationSource = {
-  readonly document: FileOpenIntentLiveDocument
-  release(): void
-}
+let nextOwnerSequence = 0
 
 export type FileOpenIntentInterest = { release(): void }
-
-/** One holder's share of a preparation; the preparation is disposed when its last holder releases. */
-export type FileOpenIntentPreparedLease = {
-  readonly buffer: EditorTextBuffer
-  readonly document: EditorPreparedDocument
-  readonly documentKey: DocumentKey
-  readonly fileVersion: string | null
-  readonly localRevision: number
-  readonly path: FilesystemPath
-  readonly snapshot: PieceTableSnapshot
-  release(): void
-}
-
-export type FileOpenIntentJoin = {
-  readonly documentKey: DocumentKey
-  /** The preparation this request joined, or null when the document has none to join. */
-  readonly prepared: FileOpenIntentPreparedLease | null
-}
-
-export type FileOpenIntentPreparationFamily = 'highlighter' | 'structural'
-
-export type FileOpenIntentStructuralRange = {
-  readonly endIndex: number
-  readonly startIndex: number
-}
 
 export type FileOpenIntentSource =
   | 'file-tree'
@@ -81,111 +53,16 @@ export type FileOpenIntent = {
   readonly trigger?: FileOpenIntentTrigger
 }
 
-export type FileOpenIntentEnvironmentIdentity = {
-  readonly configurationTag: readonly EditorPreparedTagValue[]
-  readonly highlighterProvider: object | null
-  readonly structuralProvider: object | null
-}
-
-export type FileOpenIntentPreparationStage = {
-  readonly configurationTag: readonly EditorPreparedTagValue[]
-  readonly family: FileOpenIntentPreparationFamily
-  readonly provider: object
-  readonly range?: 'full' | { readonly endIndex: number; readonly startIndex: number }
-  start(): Promise<unknown> | null
-}
-
-export type FileOpenIntentPreparationConfiguration = {
-  readonly documentConfigurationTag: readonly EditorPreparedTagValue[]
-  readonly stages: readonly FileOpenIntentPreparationStage[]
-}
-
-export type FileOpenIntentPreparation = FileOpenIntentPreparationConfiguration & {
-  readonly buffer: EditorTextBuffer
-  readonly preparedDocument: EditorPreparedDocument
-}
-
-export type FileOpenIntentPreparer = {
-  readonly environment: FileOpenIntentEnvironmentIdentity
-  prepare(
-    buffer: EditorTextBuffer,
-    documentKey: DocumentKey,
-    path: FilesystemPath,
-    abortSignal: AbortSignal,
-    structuralRange: FileOpenIntentStructuralRange,
-    analysis: EditorDocumentAnalysis,
-  ): FileOpenIntentPreparation
-  reconfigure(
-    preparedDocument: EditorPreparedDocument,
-    buffer: EditorTextBuffer,
-    documentKey: DocumentKey,
-    path: FilesystemPath,
-    abortSignal: AbortSignal,
-    structuralRange: FileOpenIntentStructuralRange,
-  ): FileOpenIntentPreparationConfiguration
-}
-
-export type FileOpenIntentEventFactory = (base: {
-  readonly action: string
-  readonly area: string
-  readonly [key: string]: unknown
-}) => WideEventScope
-
-export type FileOpenIntentRuntime = {
-  now(): number
-  schedule<T>(task: () => T | Promise<T>): Promise<T>
-  scheduleTimer(task: () => void, delayMs: number): () => void
-}
-
-export type FileOpenIntentBenchmarkResult = {
-  readonly evictions: number
-  readonly nonTargetIntents: number
-  readonly joinedHighlighterRuntimeSessionIds: readonly string[]
-  readonly joinedStructuralRuntimeSessionIds: readonly string[]
-  readonly preparedJoins: number
-  readonly promotedBytes: number
-  readonly highlighterRuntimeSessionIds: readonly string[]
-  readonly structuralRuntimeSessionIds: readonly string[]
-  readonly targetIntents: number
-  readonly wastedIntents: number
-}
-
 export type FileOpenIntentService = {
-  getPreparationIdentity(): object
-  /**
-   * Joins a live document and any preparation already working on it, raising that work's
-   * priority. Null when the path has no live document yet.
-   */
-  join(path: FilesystemPath): FileOpenIntentJoin | null
-  subscribePreparationIdentity(listener: () => void): () => void
   prepare(intent: FileOpenIntent): FileOpenIntentInterest
-  recordInitialPaint(path: FilesystemPath, paint: EditorInitialPaintEvent): void
-}
-
-export type FileOpenIntentActivation = Pick<FileOpenIntentService, 'join'>
-
-export type FileOpenIntentBenchmarkSample = {
-  readonly id: string
-  readonly target: {
-    readonly path: FilesystemPath
-    readonly rootPath: FilesystemPath
-  }
-  quarantine(): void
-  quiesce(): Promise<FileOpenIntentBenchmarkResult>
-  release(): void
 }
 
 export type FileOpenIntentServiceOwner = {
-  readonly activation: FileOpenIntentActivation
+  readonly ownerId: string
   readonly service: FileOpenIntentService
-  beginBenchmarkSample(input: {
-    readonly path: FilesystemPath
-    readonly rootPath: FilesystemPath
-  }): FileOpenIntentBenchmarkSample
   connect(): void
   disposeNow(): void
   scheduleDisconnect(): void
-  setEnvironment(preparer: FileOpenIntentPreparer): void
   setRelatedPrefetch(
     prefetchRelated: (rootPath: FilesystemPath, path: FilesystemPath) => Promise<unknown> | void,
   ): void
@@ -193,27 +70,30 @@ export type FileOpenIntentServiceOwner = {
 }
 
 export type FileOpenIntentServiceOwnerDependencies = {
-  readonly acquireFilePreparation: (
-    input: FileOpenIntentPreparationSourceInput,
-  ) => FileOpenIntentPreparationSource | null
-  readonly createEvent?: FileOpenIntentEventFactory
+  readonly environmentId?: EnvironmentId | null
+  readonly hasLiveDocument: (path: FilesystemPath) => boolean
+  readonly isActive: (path: FilesystemPath) => boolean
   /** The `prefetch.files` switch; read per intent. */
   readonly isEnabled?: () => boolean
-  readonly getLiveDocument: (path: FilesystemPath) => FileOpenIntentLiveDocument | null
-  readonly getRetainedScrollPosition: (path: FilesystemPath) => EditorScrollPosition | null
-  readonly isActive: (path: FilesystemPath) => boolean
-  readonly mountedEditors: {
-    has(path: FilesystemPath): boolean
-    subscribe(listener: (path: FilesystemPath, mounted: boolean) => void): () => void
-  }
-  readonly preparer: FileOpenIntentPreparer
-  readonly prefetchRelated: (
+  readonly isMounted: (path: FilesystemPath) => boolean
+  readonly now?: () => number
+  readonly ownerId?: string
+  readonly prefetchRelated?: (
     rootPath: FilesystemPath,
     path: FilesystemPath,
   ) => Promise<unknown> | void
   readonly queryClient: QueryClient
-  readonly runtime?: FileOpenIntentRuntime
-  readonly subscribeLiveDocuments: (listener: () => void) => () => void
+}
+
+const inertInterest: FileOpenIntentInterest = { release: () => undefined }
+
+type SpeculativeReadEntry = {
+  readonly key: string
+  observer: QueryObserver<FileSnapshot> | null
+  readonly path: FilesystemPath
+  statController: AbortController | null
+  readonly tokens: Set<object>
+  unsubscribe: () => void
 }
 
 export function createFileOpenIntentServiceOwner(
@@ -223,78 +103,44 @@ export function createFileOpenIntentServiceOwner(
 }
 
 class FileOpenIntentOwner implements FileOpenIntentServiceOwner {
-  readonly activation: FileOpenIntentActivation
+  readonly ownerId: string
   readonly service: FileOpenIntentService
-  private readonly state: FileOpenIntentServiceState
+  private readonly entries = new Map<string, SpeculativeReadEntry>()
+  private readonly environmentKey: string
+  private readonly isEnabled: () => boolean
+  private readonly now: () => number
+  private prefetchRelated:
+    | ((rootPath: FilesystemPath, path: FilesystemPath) => Promise<unknown> | void)
+    | null
   private connected = false
   private connectionGeneration = 0
   private disposed = false
-  private preparationIdentity: object = {}
-  private readonly identityListeners = new Set<() => void>()
-  private nextBenchmarkSampleId = 0
-  private unsubscribeLiveDocuments: (() => void) | null = null
-  private unsubscribeMountedEditors: (() => void) | null = null
-  private unsubscribeQueries: (() => void) | null = null
+  private rootPath: FilesystemPath | null = null
+  private unsubscribeQueryCache: (() => void) | null = null
 
   constructor(private readonly dependencies: FileOpenIntentServiceOwnerDependencies) {
-    this.state = new FileOpenIntentServiceState(
-      dependencies.queryClient,
-      dependencies.preparer,
-      dependencies.getLiveDocument,
-      dependencies.getRetainedScrollPosition,
-      dependencies.isActive,
-      (path) => dependencies.mountedEditors.has(path),
-      dependencies.prefetchRelated,
-      dependencies.acquireFilePreparation,
-      dependencies.runtime,
-      dependencies.createEvent,
-      dependencies.isEnabled,
-    )
+    this.ownerId = dependencies.ownerId ?? `file-open-intent:${++nextOwnerSequence}`
+    this.environmentKey = dependencies.environmentId ?? 'default'
+    this.isEnabled = dependencies.isEnabled ?? (() => prefetchSurfaceEnabled('files'))
+    this.now = dependencies.now ?? (() => Date.now())
+    this.prefetchRelated = dependencies.prefetchRelated ?? null
     this.service = {
-      getPreparationIdentity: () => this.preparationIdentity,
-      subscribePreparationIdentity: (listener) => {
-        this.identityListeners.add(listener)
-        return () => this.identityListeners.delete(listener)
-      },
-      join: (path) => this.state.join(path, this.canConsume()),
-      prepare: (intent) => {
-        if (!this.canConsume()) return inertInterest
-        return this.state.prepare(intent)
-      },
-      recordInitialPaint: (path, paint) => {
-        if (!this.canConsume()) return
-        this.state.recordInitialPaint(path, paint)
-      },
+      prepare: (intent) => this.prepare(intent),
     }
-    this.activation = { join: this.service.join }
   }
 
   connect(): void {
     this.assertUsable('connect')
     this.connectionGeneration += 1
-    if (this.connected) return
-
     this.connected = true
-    this.state.connect()
-    this.unsubscribeLiveDocuments = this.dependencies.subscribeLiveDocuments(() =>
-      this.state.reconcileLiveAuthority(),
-    )
-    this.unsubscribeMountedEditors = this.dependencies.mountedEditors.subscribe((path, mounted) => {
-      if (mounted) this.state.invalidatePath(path)
-    })
-    this.unsubscribeQueries = this.dependencies.queryClient.getQueryCache().subscribe((event) => {
-      if (event.type !== 'updated' && event.type !== 'removed') return
-
-      const path = fileSnapshotPathFromQueryKey(event.query.queryKey)
-      if (!path) return
-      if (event.type === 'removed') {
-        this.state.reconcileFileSnapshot(path, null, true)
-        return
-      }
-
-      this.state.reconcileFileSnapshot(path, fileResultIdentity(event.query.state.data), false)
-    })
-    this.rotatePreparationIdentity()
+    if (this.unsubscribeQueryCache) return
+    this.unsubscribeQueryCache = this.dependencies.queryClient
+      .getQueryCache()
+      .subscribe((event) => {
+        if (event.type !== 'removed') return
+        if (!isFileSnapshotQueryKey(event.query.queryKey)) return
+        this.dropEntriesForRemovedPath(event.query.queryKey[2])
+      })
   }
 
   scheduleDisconnect(): void {
@@ -304,7 +150,7 @@ class FileOpenIntentOwner implements FileOpenIntentServiceOwner {
     const generation = ++this.connectionGeneration
     queueMicrotask(() => {
       if (generation !== this.connectionGeneration || !this.connected) return
-      this.disconnect('owner-disconnected')
+      this.disconnect()
     })
   }
 
@@ -313,55 +159,285 @@ class FileOpenIntentOwner implements FileOpenIntentServiceOwner {
 
     this.disposed = true
     this.connectionGeneration += 1
-    this.disconnect('owner-disposed')
+    this.disconnect()
   }
 
   setRoot(rootPath: FilesystemPath | null): void {
     this.assertUsable('setRoot')
-    if (this.state.setRoot(rootPath)) this.rotatePreparationIdentity()
-  }
+    const canonicalRoot = rootPath ? canonicalPath(rootPath) : null
+    if (canonicalRoot === this.rootPath) return
 
-  setEnvironment(preparer: FileOpenIntentPreparer): void {
-    this.assertUsable('setEnvironment')
-    if (this.state.setEnvironment(preparer)) this.rotatePreparationIdentity()
+    this.rootPath = canonicalRoot
+    this.clearEntries()
   }
 
   setRelatedPrefetch(
     prefetchRelated: (rootPath: FilesystemPath, path: FilesystemPath) => Promise<unknown> | void,
   ): void {
     this.assertUsable('setRelatedPrefetch')
-    this.state.setRelatedPrefetch(prefetchRelated)
+    this.prefetchRelated = prefetchRelated
   }
 
-  beginBenchmarkSample(input: {
-    readonly path: FilesystemPath
-    readonly rootPath: FilesystemPath
-  }): FileOpenIntentBenchmarkSample {
-    this.assertUsable('beginBenchmarkSample')
-    const sampleId = `file-open-intent:${++this.nextBenchmarkSampleId}`
-    this.state.beginBenchmarkSample(sampleId, input)
-    return createBenchmarkSample(this.state, sampleId, input)
+  private prepare(intent: FileOpenIntent): FileOpenIntentInterest {
+    if (!this.connected || this.disposed) return inertInterest
+    if (!this.isEnabled()) return inertInterest
+
+    const canonicalRoot = intent.rootPath ? canonicalPath(intent.rootPath) : this.rootPath
+    if (!canonicalRoot || canonicalRoot !== this.rootPath) return inertInterest
+
+    const canonical = canonicalPath(intent.path)
+    if (!pathBelongsToRoot(canonical, canonicalRoot)) return inertInterest
+    if (isPdfFile(canonical)) return inertInterest
+
+    if (intent.knownSize !== undefined && intent.knownSize > MAX_SPECULATIVE_FILE_BYTES) {
+      return inertInterest
+    }
+    if (!this.isPathEligibleForSpeculation(canonical)) return inertInterest
+
+    const key = this.entryKey(canonicalRoot, canonical)
+    const existing = this.entries.get(key)
+    if (existing && this.isEntryAlive(existing)) return this.attachToken(existing)
+    if (existing) this.dropEntry(existing)
+
+    this.runRelatedPrefetch(canonicalRoot, canonical)
+    if (freshCachedFileSnapshot(this.dependencies.queryClient, canonical, this.now())) {
+      return inertInterest
+    }
+
+    const queryState = this.dependencies.queryClient.getQueryState<FileSnapshot>(
+      fileSystemKeys.fileSnapshot(canonical),
+    )
+    const alreadyFetching = queryState?.fetchStatus === 'fetching'
+    // Unknown-size callers always confirm size with a fresh cancellable /fs/stat
+    // rather than trusting cached tree/metadata sizes that can lag disk growth.
+    if (intent.knownSize === undefined && !alreadyFetching) {
+      return this.startStatGatedSpeculativeRead(key, canonical)
+    }
+    return this.startSpeculativeRead(key, canonical, alreadyFetching)
   }
 
-  private rotatePreparationIdentity(): void {
-    this.preparationIdentity = {}
-    for (const listener of this.identityListeners) listener()
+  private isPathEligibleForSpeculation(canonical: FilesystemPath): boolean {
+    if (this.dependencies.isActive(canonical)) return false
+    if (this.dependencies.isMounted(canonical)) return false
+    return !this.dependencies.hasLiveDocument(canonical)
   }
 
-  private canConsume(): boolean {
-    return this.connected && !this.disposed
+  private isEntryAlive(entry: SpeculativeReadEntry): boolean {
+    if (entry.statController) return true
+    if (!entry.observer) return false
+    const query = this.dependencies.queryClient
+      .getQueryCache()
+      .find({ exact: true, queryKey: fileSystemKeys.fileSnapshot(entry.path) })
+    return query !== undefined && query.state.fetchStatus === 'fetching'
   }
 
-  private disconnect(reason: string): void {
+  private startStatGatedSpeculativeRead(
+    key: string,
+    canonical: FilesystemPath,
+  ): FileOpenIntentInterest {
+    this.evictToMakeRoom()
+    if (!hasPrefetchRoom('files', this.dependencies.queryClient, fileSnapshotReads, true)) {
+      return inertInterest
+    }
+
+    const token = {}
+    const statController = new AbortController()
+    const entry: SpeculativeReadEntry = {
+      key,
+      observer: null,
+      path: canonical,
+      statController,
+      tokens: new Set([token]),
+      unsubscribe: () => undefined,
+    }
+    this.entries.set(key, entry)
+    void this.resolveStatAndAttachObserver(entry, statController)
+    return { release: () => this.releaseToken(entry, token) }
+  }
+
+  private async resolveStatAndAttachObserver(
+    entry: SpeculativeReadEntry,
+    statController: AbortController,
+  ): Promise<void> {
+    let stat: StatResult
+    try {
+      stat = await statPath(
+        entry.path,
+        statController.signal,
+        clientForQueryClient(this.dependencies.queryClient),
+      )
+    } catch {
+      this.dropEntry(entry)
+      return
+    }
+    if (statController.signal.aborted || !this.connected || this.disposed) return
+    if (this.entries.get(entry.key) !== entry) return
+    entry.statController = null
+
+    if (stat.type !== 'file' || stat.size > MAX_SPECULATIVE_FILE_BYTES) {
+      this.dropEntry(entry)
+      return
+    }
+    if (!this.isPathEligibleForSpeculation(entry.path)) {
+      this.dropEntry(entry)
+      return
+    }
+    if (freshCachedFileSnapshot(this.dependencies.queryClient, entry.path, this.now())) {
+      this.dropEntry(entry)
+      return
+    }
+
+    const queryState = this.dependencies.queryClient.getQueryState<FileSnapshot>(
+      fileSystemKeys.fileSnapshot(entry.path),
+    )
+    const alreadyFetching = queryState?.fetchStatus === 'fetching'
+    if (!alreadyFetching) {
+      this.evictFetchingForRoom(entry.key)
+      if (!hasPrefetchRoom('files', this.dependencies.queryClient, fileSnapshotReads, true)) {
+        this.dropEntry(entry)
+        return
+      }
+    }
+    this.attachSnapshotObserver(entry)
+  }
+
+  private startSpeculativeRead(
+    key: string,
+    canonical: FilesystemPath,
+    alreadyFetching: boolean,
+  ): FileOpenIntentInterest {
+    if (!alreadyFetching) {
+      this.evictToMakeRoom()
+      if (!hasPrefetchRoom('files', this.dependencies.queryClient, fileSnapshotReads, true)) {
+        return inertInterest
+      }
+    }
+
+    const token = {}
+    const entry: SpeculativeReadEntry = {
+      key,
+      observer: null,
+      path: canonical,
+      statController: null,
+      tokens: new Set([token]),
+      unsubscribe: () => undefined,
+    }
+    this.entries.set(key, entry)
+    if (!this.attachSnapshotObserver(entry)) return inertInterest
+    return { release: () => this.releaseToken(entry, token) }
+  }
+
+  private attachSnapshotObserver(entry: SpeculativeReadEntry): boolean {
+    const observer = new QueryObserver<FileSnapshot>(this.dependencies.queryClient, {
+      ...fileSnapshotQueryOptions(entry.path),
+      refetchOnMount: true,
+      refetchOnReconnect: false,
+      refetchOnWindowFocus: false,
+      retry: false,
+    })
+    entry.observer = observer
+
+    let attached = false
+    entry.unsubscribe = observer.subscribe((result) => {
+      if (!attached || result.fetchStatus !== 'idle') return
+      this.dropEntry(entry)
+    })
+    attached = true
+
+    if (observer.getCurrentResult().fetchStatus === 'idle') {
+      this.dropEntry(entry)
+      return false
+    }
+    return true
+  }
+
+  private attachToken(entry: SpeculativeReadEntry): FileOpenIntentInterest {
+    const token = {}
+    entry.tokens.add(token)
+    // Refresh insertion order so eviction always drops the stalest untouched interest first.
+    this.entries.delete(entry.key)
+    this.entries.set(entry.key, entry)
+    return { release: () => this.releaseToken(entry, token) }
+  }
+
+  private releaseToken(entry: SpeculativeReadEntry, token: object): void {
+    if (!entry.tokens.delete(token)) return
+    if (entry.tokens.size > 0) return
+    this.dropEntry(entry)
+  }
+
+  private evictToMakeRoom(): void {
+    while (
+      this.entries.size >= SPECULATIVE_PREFETCH_LIMIT ||
+      (this.entries.size > 0 &&
+        this.dependencies.queryClient.isFetching(fileSnapshotReads) >= SPECULATIVE_PREFETCH_LIMIT)
+    ) {
+      const oldest = this.entries.values().next().value
+      if (!oldest) return
+      this.dropEntry(oldest)
+    }
+  }
+
+  private evictFetchingForRoom(preserveKey: string): void {
+    while (
+      this.dependencies.queryClient.isFetching(fileSnapshotReads) >= SPECULATIVE_PREFETCH_LIMIT
+    ) {
+      const victim = this.oldestEntryExcept(preserveKey)
+      if (!victim) return
+      this.dropEntry(victim)
+    }
+  }
+
+  private oldestEntryExcept(preserveKey: string): SpeculativeReadEntry | undefined {
+    for (const entry of this.entries.values()) {
+      if (entry.key !== preserveKey) return entry
+    }
+    return undefined
+  }
+
+  private dropEntriesForRemovedPath(path: string): void {
+    for (const entry of Array.from(this.entries.values())) {
+      if (entry.path !== path || !entry.observer) continue
+      this.dropEntry(entry)
+    }
+  }
+
+  private dropEntry(entry: SpeculativeReadEntry): void {
+    if (this.entries.get(entry.key) !== entry) return
+    this.entries.delete(entry.key)
+    entry.tokens.clear()
+    entry.statController?.abort()
+    entry.statController = null
+    entry.unsubscribe()
+    entry.unsubscribe = () => undefined
+    entry.observer?.destroy()
+    entry.observer = null
+  }
+
+  private clearEntries(): void {
+    for (const entry of Array.from(this.entries.values())) {
+      this.dropEntry(entry)
+    }
+  }
+
+  private disconnect(): void {
     this.connected = false
-    this.unsubscribeLiveDocuments?.()
-    this.unsubscribeLiveDocuments = null
-    this.unsubscribeMountedEditors?.()
-    this.unsubscribeMountedEditors = null
-    this.unsubscribeQueries?.()
-    this.unsubscribeQueries = null
-    this.state.disconnectNow(reason)
-    this.rotatePreparationIdentity()
+    this.unsubscribeQueryCache?.()
+    this.unsubscribeQueryCache = null
+    this.clearEntries()
+  }
+
+  private entryKey(rootPath: FilesystemPath, path: FilesystemPath): string {
+    return `${this.environmentKey}\0${this.ownerId}\0${rootPath}\0${path}`
+  }
+
+  private runRelatedPrefetch(rootPath: FilesystemPath, path: FilesystemPath): void {
+    if (!this.prefetchRelated) return
+    try {
+      void Promise.resolve(this.prefetchRelated(rootPath, path)).catch(() => undefined)
+    } catch {
+      return
+    }
   }
 
   private assertUsable(operation: string): void {
@@ -370,53 +446,32 @@ class FileOpenIntentOwner implements FileOpenIntentServiceOwner {
   }
 }
 
-function createBenchmarkSample(
-  state: FileOpenIntentServiceState,
-  sampleId: string,
-  target: { readonly path: FilesystemPath; readonly rootPath: FilesystemPath },
-): FileOpenIntentBenchmarkSample {
-  let phase: 'active' | 'failed' | 'quarantined' | 'quiescing' | 'quiesced' | 'released' = 'active'
-  let quiescence: Promise<FileOpenIntentBenchmarkResult> | null = null
-  return {
-    id: sampleId,
-    target,
-    quarantine: () => {
-      if (phase !== 'active') {
-        throw createClientInvariantError('Editor-open benchmark sample already quarantined')
-      }
-
-      state.quarantineBenchmarkSample(sampleId)
-      phase = 'quarantined'
-    },
-    quiesce: () => {
-      if (phase === 'released') {
-        throw createClientInvariantError('Editor-open benchmark sample already released')
-      }
-      if (quiescence) return quiescence
-      if (phase !== 'quarantined') {
-        throw createClientInvariantError('Editor-open benchmark sample must quarantine first')
-      }
-
-      phase = 'quiescing'
-      quiescence = state.finishBenchmarkSample(sampleId).then(
-        (result) => {
-          phase = 'quiesced'
-          return result
-        },
-        (error: unknown) => {
-          phase = 'failed'
-          throw error
-        },
-      )
-      return quiescence
-    },
-    release: () => {
-      if (phase !== 'quiesced') {
-        throw createClientInvariantError('Editor-open benchmark sample is not quiescent')
-      }
-
-      state.releaseBenchmarkSample(sampleId)
-      phase = 'released'
-    },
+function canonicalPath(value: FilesystemPath): FilesystemPath {
+  const slashNormalized = value.replaceAll('\\', '/')
+  const absolute = slashNormalized.startsWith('/')
+  const segments: string[] = []
+  for (const segment of slashNormalized.split('/')) {
+    pushCanonicalSegment(segments, segment, absolute)
   }
+  if (absolute) return filesystemPath(`/${segments.join('/')}`)
+  return filesystemPath(segments.join('/'))
+}
+
+function pushCanonicalSegment(segments: string[], segment: string, absolute: boolean): void {
+  if (!segment || segment === '.') return
+  if (segment !== '..') {
+    segments.push(segment)
+    return
+  }
+  if (segments.length > 0 && segments[segments.length - 1] !== '..') {
+    segments.pop()
+    return
+  }
+  if (!absolute) segments.push('..')
+}
+
+function pathBelongsToRoot(path: FilesystemPath, root: FilesystemPath): boolean {
+  if (path === root) return true
+  if (root === '/') return path.startsWith('/')
+  return path.startsWith(`${root}/`)
 }

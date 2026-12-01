@@ -4,7 +4,6 @@ import type { EditorScrollPosition } from '@singapore-editor/core/editor'
 import { subscribeWithSelector } from 'zustand/middleware'
 import { createStore, type Mutate, type StoreApi } from 'zustand/vanilla'
 import type { DocumentRetention } from '@/features/editor/utils/document/document-retention'
-import type { FileOpenIntentPreparedLease } from '@/lib/file-open-intent/state/service'
 import type {
   DocumentKey,
   FilesystemPath,
@@ -43,7 +42,6 @@ type EditorDocumentStoreActions = {
   setPreviewScope: WorkspaceDocumentService['comparisons']['setPreviewScope']
   acquireLivePreview: WorkspaceDocumentService['comparisons']['acquireLivePreview']
   adoptPreviewCapture: WorkspaceDocumentService['comparisons']['adoptPreviewCapture']
-  acquireFilePreparation: WorkspaceDocumentService['acquireFilePreparation']
   enumerateEditorAnalyses: WorkspaceDocumentService['enumerateEditorAnalyses']
   subscribeEditorAnalyses: WorkspaceDocumentService['subscribeEditorAnalyses']
   acquireSettingsComparison: WorkspaceDocumentService['comparisons']['acquireSettingsComparison']
@@ -63,16 +61,8 @@ type EditorDocumentStoreActions = {
   ) => import('@/lib/comparisons/saved-comparison').SavedComparisonLease
   disposeEditorDocuments: () => void
   deleteLiveEditorDocument: (documentKey: DocumentKey) => DeleteLiveEditorDocumentResult
-  ensureEditorView: (
-    tabId: TabId,
-    file: FileSnapshot,
-    prepared?: FileOpenIntentPreparedLease | null,
-  ) => LiveEditorViewDocument
-  ensureEditorViewForDocument: (
-    tabId: TabId,
-    documentKey: DocumentKey,
-    prepared?: FileOpenIntentPreparedLease | null,
-  ) => LiveEditorViewDocument
+  ensureEditorView: (tabId: TabId, file: FileSnapshot) => LiveEditorViewDocument
+  ensureEditorViewForDocument: (tabId: TabId, documentKey: DocumentKey) => LiveEditorViewDocument
   ensureLiveEditorDocument: (file: FileSnapshot) => LiveEditorDocument
   ensureUnsyncedEditorDocument: (input: UnsyncedLiveEditorDocumentInput) => LiveEditorDocument
   ensureSettingsDocument: (
@@ -172,11 +162,6 @@ export function createEditorDocumentStore(options: CreateEditorDocumentStoreOpti
         setPreviewScope: (root, origin) => service.comparisons.setPreviewScope(root, origin),
         acquireLivePreview: (request) => service.comparisons.acquireLivePreview(request),
         adoptPreviewCapture: (request) => service.comparisons.adoptPreviewCapture(request),
-        acquireFilePreparation: (input) => {
-          const source = service.acquireFilePreparation(input)
-          publish()
-          return source
-        },
         enumerateEditorAnalyses: () => service.enumerateEditorAnalyses(),
         subscribeEditorAnalyses: (listener) => service.subscribeEditorAnalyses(listener),
         acquireSettingsComparison: (request) =>
@@ -197,13 +182,13 @@ export function createEditorDocumentStore(options: CreateEditorDocumentStoreOpti
           publish()
           return result
         },
-        ensureEditorView: (tabId, file, prepared) => {
-          const viewDocument = service.ensureView(tabId, file, prepared)
+        ensureEditorView: (tabId, file) => {
+          const viewDocument = service.ensureView(tabId, file)
           publish()
           return viewDocument
         },
-        ensureEditorViewForDocument: (tabId, documentKey, prepared) => {
-          const viewDocument = service.ensureViewForDocument(tabId, documentKey, prepared)
+        ensureEditorViewForDocument: (tabId, documentKey) => {
+          const viewDocument = service.ensureViewForDocument(tabId, documentKey)
           publish()
           return viewDocument
         },

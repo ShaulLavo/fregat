@@ -6,17 +6,11 @@ import {
   supportsTextFile,
 } from '@/lib/files/file-snapshot'
 import { scrollPositionsEqual } from '@/lib/ui/scroll-positions'
-import { markEditorOpenBenchmark } from '@/lib/files/editor-open-benchmark-mark'
 import { createHistoryBuffer } from '@/features/editor/state/history/history-buffer'
 import { createBinaryFileError, createClientInvariantError } from '@/lib/errors/structured-errors'
 
 import { contentRevisionForText, fileContentRevision } from '@/lib/editor-documents/text-snapshot'
 import { textSnapshotEqualsText } from '@/lib/editor-documents/text-snapshot-equality'
-import type {
-  FileOpenIntentPreparationSource,
-  FileOpenIntentPreparationSourceInput,
-  FileOpenIntentPreparedLease,
-} from '@/lib/file-open-intent/state/service'
 import { documentKey, fileDocument, fileDocumentKey } from '@/lib/documents/utils/identity'
 import { filesystemResource } from '@/lib/documents/utils/capabilities'
 import { tabDocuments } from '@/lib/documents/utils/tabs'
@@ -74,7 +68,6 @@ export class WorkspaceDocumentService {
   private dirtyContentRevision = 0
   private pathOwnershipRevision = 0
   private readonly liveDocumentsByKey = new Map<DocumentKey, LiveEditorDocument>()
-  private readonly preparationPins = new Map<EditorTextBuffer, Set<object>>()
   private readonly analysisListeners = new Set<() => void>()
   private readonly documentKeysByBuffer = new Map<EditorTextBuffer, DocumentKey>()
   private readonly unsubscribeByBuffer = new Map<EditorTextBuffer, () => void>()
@@ -87,7 +80,6 @@ export class WorkspaceDocumentService {
    */
   private readonly viewScrollPositionSeeds = new Map<TabId, EditorScrollPosition>()
   private readonly scrollPositionSeeds = new Map<DocumentKey, EditorScrollPosition>()
-  private disposed = false
   private cachedState: WorkspaceDocumentServiceState | null = null
 
   constructor(
@@ -98,7 +90,6 @@ export class WorkspaceDocumentService {
       {
         getDocument: (key) => this.getLiveDocument(key),
         isDirty: (key) => this.isDirtyDocument(key),
-        pin: (key) => this.acquireFilePreparation({ kind: 'live-document', documentKey: key }),
       },
       onStateChange,
       environmentId,
@@ -106,16 +97,12 @@ export class WorkspaceDocumentService {
   }
 
   dispose(): void {
-    this.disposed = true
     this.comparisons.dispose()
-    const views = Array.from(this.viewsByTabId.values())
     this.viewsByTabId.clear()
-    for (const view of views) view.prepared?.release()
     for (const key of this.liveDocumentsByKey.keys()) this.deleteLiveDocument(key)
     this.viewScrollPositionSeeds.clear()
     this.scrollPositionSeeds.clear()
     this.ownershipRevisionByPath.clear()
-    this.preparationPins.clear()
     this.analysisListeners.clear()
   }
 
@@ -139,7 +126,6 @@ export class WorkspaceDocumentService {
   private isUnevictableDocument(documentKey: DocumentKey): boolean {
     const document = this.liveDocumentsByKey.get(documentKey)
     if (!document) return false
-    if (this.preparationPins.has(document.buffer)) return true
     if (this.comparisons.retainsBuffer(document.buffer)) return true
     if (this.isDirtyDocument(documentKey)) return true
     if (document.sync.kind !== 'file' || document.sync.orphaned) return true
@@ -194,7 +180,6 @@ export class WorkspaceDocumentService {
     for (const tabId of this.viewsByTabId.keys()) {
       if (tabIds.has(tabId)) continue
 
-      this.viewsByTabId.get(tabId)?.prepared?.release()
       this.viewsByTabId.delete(tabId)
       evictedTabIds.push(tabId)
     }
@@ -221,7 +206,6 @@ export class WorkspaceDocumentService {
     for (const [tabId, view] of this.viewsByTabId) {
       if (view.documentKey !== documentKey) continue
 
-      view.prepared?.release()
       this.viewsByTabId.delete(tabId)
     }
 
@@ -252,32 +236,6 @@ export class WorkspaceDocumentService {
     return this.getRequiredLiveDocument(record.key)
   }
 
-  acquireFilePreparation(
-    input: FileOpenIntentPreparationSourceInput,
-  ): FileOpenIntentPreparationSource | null {
-    if (this.disposed) return null
-    const acquired =
-      input.kind === 'live-document'
-        ? this.liveDocumentsByKey.get(input.documentKey)
-        : this.ensureLiveDocument(input.file)
-    if (!acquired) return null
-    const document = this.liveDocumentsByKey.get(acquired.key)
-    if (!document || document.buffer !== acquired.buffer) return null
-    const { buffer } = document
-    const token = {}
-    const pins = this.preparationPins.get(buffer) ?? new Set<object>()
-    pins.add(token)
-    this.preparationPins.set(buffer, pins)
-    return {
-      document,
-      release: () => {
-        if (!pins.delete(token)) return
-        if (pins.size === 0 && this.preparationPins.get(buffer) === pins)
-          this.preparationPins.delete(buffer)
-      },
-    }
-  }
-
   *enumerateEditorAnalyses(): Iterable<EditorDocumentAnalysis> {
     for (const document of this.liveDocumentsByKey.values()) yield document.analysis
   }
@@ -291,18 +249,9 @@ export class WorkspaceDocumentService {
     for (const listener of this.analysisListeners) listener()
   }
 
-  ensureView(
-    tabId: TabId,
-    file: FileSnapshot,
-    prepared: FileOpenIntentPreparedLease | null = null,
-  ): LiveEditorViewDocument {
-    try {
-      const document = this.ensureLiveDocument(file)
-      return this.attachViewForDocument(tabId, document.key, prepared)
-    } catch (error) {
-      prepared?.release()
-      throw error
-    }
+  ensureView(tabId: TabId, file: FileSnapshot): LiveEditorViewDocument {
+    const document = this.ensureLiveDocument(file)
+    return this.attachViewForDocument(tabId, document.key)
   }
 
   ensureUnsyncedDocument(input: UnsyncedLiveEditorDocumentInput): LiveEditorDocument {
@@ -341,36 +290,15 @@ export class WorkspaceDocumentService {
     return this.getRequiredLiveDocument(key)
   }
 
-  ensureViewForDocument(
-    tabId: TabId,
-    documentKey: DocumentKey,
-    prepared: FileOpenIntentPreparedLease | null = null,
-  ): LiveEditorViewDocument {
-    try {
-      return this.attachViewForDocument(tabId, documentKey, prepared)
-    } catch (error) {
-      prepared?.release()
-      throw error
-    }
+  ensureViewForDocument(tabId: TabId, documentKey: DocumentKey): LiveEditorViewDocument {
+    return this.attachViewForDocument(tabId, documentKey)
   }
 
-  private attachViewForDocument(
-    tabId: TabId,
-    documentKey: DocumentKey,
-    joined: FileOpenIntentPreparedLease | null,
-  ): LiveEditorViewDocument {
+  private attachViewForDocument(tabId: TabId, documentKey: DocumentKey): LiveEditorViewDocument {
     const document = this.getRequiredLiveDocument(documentKey)
-    const prepared = preparedLeaseForDocument(document, joined)
     const existing = this.viewsByTabId.get(tabId)
     if (existing?.documentKey === document.key) {
-      // A repeated join of the same preparation keeps the view's existing hold.
-      if (!prepared || prepared.document === existing.prepared?.document) {
-        prepared?.release()
-        return this.viewDocumentProjection(existing)
-      }
-      existing.prepared?.release()
-      this.viewsByTabId.set(tabId, { ...existing, prepared })
-      return this.viewDocumentProjection(this.viewsByTabId.get(tabId)!)
+      return this.viewDocumentProjection(existing)
     }
 
     const scrollPosition =
@@ -382,7 +310,6 @@ export class WorkspaceDocumentService {
     const nextView: EditorDocumentView = {
       reopenScrollPosition: this.scrollPositionSeeds.get(document.key) ?? scrollPosition,
       documentKey: document.key,
-      prepared,
       scrollPosition,
       tabId,
       view,
@@ -397,7 +324,6 @@ export class WorkspaceDocumentService {
     const view = this.viewsByTabId.get(tabId)
     if (!view) return false
 
-    view.prepared?.release()
     this.viewsByTabId.delete(tabId)
     return true
   }
@@ -676,7 +602,6 @@ export class WorkspaceDocumentService {
     const contentRevision = this.documentContentRevisions[fromKey]
 
     this.liveDocumentsByKey.delete(fromKey)
-    if (document) this.preparationPins.delete(document.buffer)
     this.documentContentRevisions = omitKey(this.documentContentRevisions, fromKey)
     this.renameDirtyKey(fromKey, toKey)
 
@@ -698,8 +623,7 @@ export class WorkspaceDocumentService {
     for (const [tabId, view] of this.viewsByTabId) {
       if (view.documentKey !== fromKey) continue
 
-      view.prepared?.release()
-      this.viewsByTabId.set(tabId, { ...view, documentKey: toKey, prepared: null })
+      this.viewsByTabId.set(tabId, { ...view, documentKey: toKey })
     }
 
     this.comparisons.refreshLiveComparison(fromKey)
@@ -805,7 +729,6 @@ export class WorkspaceDocumentService {
   }
 
   private createFileDocument(file: FileSnapshot): LiveEditorDocument {
-    markEditorOpenBenchmark('editor.file_open.buffer_built', file.path)
     const buffer = createHistoryBuffer(materializeFileSnapshotDocumentText(file))
     const target = fileDocument({ path: file.path })
     buffer.markClean()
@@ -879,10 +802,8 @@ export class WorkspaceDocumentService {
       nextView.setScrollPosition(view.scrollPosition)
       this.viewsByTabId.set(tabId, {
         ...view,
-        prepared: null,
         view: nextView,
       })
-      view.prepared?.release()
     }
   }
 
@@ -891,7 +812,6 @@ export class WorkspaceDocumentService {
 
     return {
       ...document,
-      preparedDocument: view.prepared?.document ?? null,
       scrollPosition: view.scrollPosition,
       tabId: view.tabId,
       view: view.view,
@@ -983,7 +903,6 @@ export class WorkspaceDocumentService {
 
   private detachPreviousBuffer(document: LiveEditorDocument | undefined): void {
     if (!document) return
-    this.preparationPins.delete(document.buffer)
     document.analysis.dispose()
     this.detachBuffer(document.buffer)
   }
@@ -1050,32 +969,6 @@ function fileSyncVersion(document: LiveEditorDocument | undefined) {
   if (document.sync.kind !== 'file') return null
 
   return document.sync.fileVersion
-}
-
-function preparedLeaseForDocument(
-  document: LiveEditorDocument,
-  prepared: FileOpenIntentPreparedLease | null,
-): FileOpenIntentPreparedLease | null {
-  if (!prepared) return null
-  if (preparedLeaseMatchesDocument(document, prepared)) return prepared
-
-  prepared.release()
-  return null
-}
-
-function preparedLeaseMatchesDocument(
-  document: LiveEditorDocument,
-  prepared: FileOpenIntentPreparedLease,
-): boolean {
-  if (filesystemResource(document.target)?.path !== prepared.path) return false
-  if (document.buffer !== prepared.buffer) return false
-  if (document.buffer.getSnapshot() !== prepared.snapshot) return false
-  if (document.key !== prepared.documentKey) return false
-  if (document.localRevision !== prepared.localRevision) return false
-  if (prepared.fileVersion === null) return true
-  if (document.sync.kind !== 'file') return false
-
-  return document.sync.fileVersion === prepared.fileVersion
 }
 
 function omitKey(

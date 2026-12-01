@@ -23,7 +23,6 @@ import {
 import { createClientInvariantError } from '@/lib/errors/structured-errors'
 
 import { sameGitInputRevision } from '@/lib/documents/utils/comparisons'
-import type { FileOpenIntentPreparationSource } from '@/lib/file-open-intent/state/service'
 import { documentKey, fileDocumentKey } from '@/lib/documents/utils/identity'
 import type { DocumentKey, FilesystemPath, TabId } from '@/lib/documents/utils/types'
 
@@ -85,7 +84,6 @@ type PreviewInterest = {
   readonly key: DocumentKey | null
   readonly buffer: EditorTextBuffer | null
   readonly maxBytes: number
-  readonly releasePin: () => void
   stop: () => void
 }
 
@@ -101,7 +99,6 @@ export type WorkspaceDocumentComparisonState = {
 type DocumentComparisonSource = {
   readonly getDocument: (key: DocumentKey) => LiveEditorDocument | null
   readonly isDirty: (key: DocumentKey) => boolean
-  readonly pin: (key: DocumentKey) => FileOpenIntentPreparationSource | null
 }
 
 export class WorkspaceDocumentComparisons {
@@ -183,6 +180,9 @@ export class WorkspaceDocumentComparisons {
   }
 
   retainsBuffer(buffer: EditorTextBuffer): boolean {
+    for (const entry of this.previewInterests.values()) {
+      if (entry.buffer === buffer) return true
+    }
     for (const input of this.savedComparisons.values()) {
       if (input.kind === 'ready' && input.live.buffer === buffer) return true
     }
@@ -227,11 +227,6 @@ export class WorkspaceDocumentComparisons {
       })
     const document = this.documents.getDocument(key)
     if (!document || document.target.kind !== 'file') return null
-    const pin = this.documents.pin(key)
-    if (!pin || pin.document.buffer !== document.buffer) {
-      pin?.release()
-      return null
-    }
     const read: PreviewSourceRead = {
       kind: 'live',
       scope,
@@ -248,7 +243,6 @@ export class WorkspaceDocumentComparisons {
       key,
       buffer: document.buffer,
       maxBytes,
-      releasePin: pin.release,
     })
   }
 
@@ -293,14 +287,13 @@ export class WorkspaceDocumentComparisons {
   private createPreviewInterest(
     read: PreviewSourceRead,
     signal: AbortSignal,
-    live?: Pick<PreviewInterest, 'key' | 'buffer' | 'maxBytes' | 'releasePin'>,
+    live?: Pick<PreviewInterest, 'key' | 'buffer' | 'maxBytes'>,
   ): PreviewSourceLease {
     const entry: PreviewInterest = {
       current: read,
       key: live?.key ?? null,
       buffer: live?.buffer ?? null,
       maxBytes: live?.maxBytes ?? 0,
-      releasePin: live?.releasePin ?? (() => undefined),
       stop: () => undefined,
     }
     const lease: PreviewSourceLease = {
@@ -308,7 +301,6 @@ export class WorkspaceDocumentComparisons {
       release: () => this.endPreview(lease, { kind: 'released', reason: 'interest-ended' }),
     }
     if (this.sourceOwnerDisposed || signal.aborted) {
-      entry.releasePin()
       entry.current = {
         kind: 'released',
         reason: this.sourceOwnerDisposed ? 'owner-disposed' : 'interest-ended',
@@ -336,7 +328,6 @@ export class WorkspaceDocumentComparisons {
     const reads = new Map(this.previewSources)
     reads.delete(lease)
     this.previewSources = reads
-    entry.releasePin()
     if (!this.sourceOwnerDisposed) this.onStateChange()
   }
 

@@ -29,7 +29,6 @@ import { useSelectedFile } from '@/hooks/use-selected-file'
 import type { DocumentSessionChange } from '@singapore-editor/core/document'
 import type { LanguageServerDefinitionTarget } from '@singapore-editor/lsp-plugin/websocket'
 import type { LanguageServerReferencesResult } from '@singapore-editor/lsp-plugin'
-import { useFileOpenIntent } from '@/lib/file-open-intent/providers/context'
 
 export function EditorSurfaceTabBody({
   active,
@@ -52,15 +51,11 @@ export function EditorSurfaceTabBody({
   const selectedReference = target?.kind === 'git-ref' ? target : null
   const resource = filesystemResource(target)
   const { fileState, fileVersion, readError } = useSelectedFile(resource?.path ?? null)
-  const { service: fileOpenIntent } = useFileOpenIntent()
   const selectedViewDocumentKey = useEditorDocumentState(
     (state) => state.viewsByTabId[tabId]?.documentKey ?? null,
   )
   const selectedViewSession = useEditorDocumentState(
     (state) => state.viewsByTabId[tabId]?.view ?? null,
-  )
-  const selectedPreparedDocument = useEditorDocumentState(
-    (state) => state.viewsByTabId[tabId]?.prepared?.document ?? null,
   )
   const selectedDocumentBuffer = useEditorDocumentState((state) =>
     selectedViewDocumentKey
@@ -97,7 +92,6 @@ export function EditorSurfaceTabBody({
         documentKey: selectedViewDocumentKey,
         editability: selectedDocumentEditability,
         target: selectedDocumentTarget,
-        preparedDocument: selectedPreparedDocument,
         view: selectedViewSession,
       }),
     [
@@ -105,7 +99,6 @@ export function EditorSurfaceTabBody({
       selectedDocumentBuffer,
       selectedDocumentEditability,
       selectedDocumentTarget,
-      selectedPreparedDocument,
       selectedViewDocumentKey,
       selectedViewSession,
     ],
@@ -141,8 +134,8 @@ export function EditorSurfaceTabBody({
   useLayoutEffect(() => {
     if (!selectedFile || selectedFile.seemsBinary || historyReversing) return
 
-    ensureEditorView(tabId, selectedFile, fileOpenIntent.join(selectedFile.path)?.prepared)
-  }, [ensureEditorView, fileOpenIntent, historyReversing, selectedFile, tabId])
+    ensureEditorView(tabId, selectedFile)
+  }, [ensureEditorView, historyReversing, selectedFile, tabId])
 
   useEffect(() => {
     if (!target || (!selectedConflict && !selectedReference)) return

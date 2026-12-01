@@ -1,34 +1,4 @@
 import { clientLoggingEnabled } from '@/lib/client-logging/client-logging'
-import { createClientInvariantError } from '@/lib/errors/structured-errors'
-
-export type EditorOpenSampleTarget = {
-  readonly path: string
-  readonly rootPath: string
-}
-
-export type EditorOpenSampleResetRequest = EditorOpenSampleTarget & {
-  readonly sampleId: string
-}
-
-export type EditorOpenSampleResetResult = {
-  readonly evictions: number
-  readonly joinedHighlighterRuntimeSessionIds: readonly string[]
-  readonly joinedStructuralRuntimeSessionIds: readonly string[]
-  readonly nonTargetIntents: number
-  readonly preparedJoins: number
-  readonly promotedBytes: number
-  readonly highlighterRuntimeSessionIds: readonly string[]
-  readonly quiescent: true
-  readonly targetIntents: number
-  readonly structuralRuntimeSessionIds: readonly string[]
-  readonly wastedIntents: number
-}
-
-export type EditorOpenBenchmarkControl = {
-  begin(request: EditorOpenSampleResetRequest): void
-  prime(request: EditorOpenSampleTarget): Promise<{ readonly ready: true }>
-  reset(request: EditorOpenSampleResetRequest): Promise<EditorOpenSampleResetResult>
-}
 
 const TRACE_PARAM = 'editorPerfTrace'
 const DISABLE_PARAM = 'editorPerfDisable'
@@ -37,17 +7,6 @@ const LAYOUT_PARAM = 'editorPerfLayout'
 export type EditorPerformanceLayoutVariant = 'absolute-rows' | 'default'
 
 let disabledFeatureSet: ReadonlySet<string> | null = null
-let editorOpenBenchmarkControl: EditorOpenBenchmarkControl | null = null
-
-/** The active editor runtime registers its control on resume. */
-export function registerEditorOpenBenchmarkControl(
-  control: EditorOpenBenchmarkControl,
-): () => void {
-  editorOpenBenchmarkControl = control
-  return () => {
-    if (editorOpenBenchmarkControl === control) editorOpenBenchmarkControl = null
-  }
-}
 
 export function editorPerformanceFeatureDisabled(feature: string): boolean {
   return editorPerformanceDisabledFeatures().has(feature)
@@ -58,12 +17,6 @@ export function editorPerformanceLayoutVariant(): EditorPerformanceLayoutVariant
 
   const value = new URLSearchParams(window.location.search).get(LAYOUT_PARAM)
   return value === 'absolute-rows' ? 'absolute-rows' : 'default'
-}
-
-export function requireEditorOpenBenchmarkControl(): EditorOpenBenchmarkControl {
-  if (editorOpenBenchmarkControl) return editorOpenBenchmarkControl
-
-  throw createClientInvariantError('Editor-open benchmark control is unavailable')
 }
 
 export function editorPerformanceTraceEnabled(search: string): boolean {
