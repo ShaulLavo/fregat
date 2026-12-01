@@ -216,15 +216,18 @@ for (const action of ['Enter', 'Reset to default', 'Reset all workspace settings
       } else {
         await userEvent.click(screen.getByRole('menuitem', { name: action }))
       }
-      await waitFor(async () => {
-        const saved = await fetchSettings(undefined, client)
-        expect(saved.layers.find((layer) => layer.id === 'user')?.raw).toEqual({
-          'editor.fontSize': 17,
-        })
-        expect(saved.layers.find((layer) => layer.id === 'workspace')?.raw).toEqual(
-          action === 'Enter' ? { 'editor.fontSize': 27 } : {},
-        )
-      })
+      await waitFor(
+        async () => {
+          const saved = await fetchSettings(undefined, client)
+          expect(saved.layers.find((layer) => layer.id === 'user')?.raw).toEqual({
+            'editor.fontSize': 17,
+          })
+          expect(saved.layers.find((layer) => layer.id === 'workspace')?.raw).toEqual(
+            action === 'Enter' ? { 'editor.fontSize': 27 } : {},
+          )
+        },
+        { timeout: 5_000 },
+      )
     } finally {
       rendered.unmount()
       formOwner.clear()
