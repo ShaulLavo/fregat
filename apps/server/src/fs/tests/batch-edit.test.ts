@@ -1375,6 +1375,133 @@ describe('batch edit service', () => {
       await fixture.close()
     }
   })
+
+  it('rejects creating an implicitly created parent directory with a missing guard upfront', async () => {
+    const fixture = await createFixture()
+    try {
+      await expect(
+        fixture.service.batchEdit({
+          operations: [
+            {
+              content: 'child',
+              destination: { kind: 'missing' },
+              folder: false,
+              ignoreIfExists: false,
+              index: 0,
+              kind: 'create',
+              overwrite: false,
+              path: 'dest/child.txt',
+            },
+            {
+              destination: { kind: 'missing' },
+              folder: true,
+              ignoreIfExists: false,
+              index: 1,
+              kind: 'create',
+              overwrite: false,
+              path: 'dest',
+            },
+          ],
+          workspace: '',
+          writeId: randomUUID(),
+        }),
+      ).rejects.toMatchObject({ code: 'WORKSPACE_EDIT_STALE' })
+
+      await expect(lstat(path.join(fixture.root, 'dest'))).rejects.toMatchObject({
+        code: 'ENOENT',
+      })
+    } finally {
+      await fixture.close()
+    }
+  })
+
+  it('validates the destination guard on an ignored self-rename in preflight and at runtime', async () => {
+    const fixture = await createFixture()
+    try {
+      const samePath = path.join(fixture.root, 'same.txt')
+      await writeFile(samePath, 'v1')
+      const sameStat = await lstat(samePath)
+
+      await expect(
+        fixture.service.batchEdit({
+          operations: [
+            {
+              destination: {
+                kind: 'snapshot',
+                mtimeMs: sameStat.mtimeMs,
+                version: textFileVersion('stale'),
+              },
+              ignoreIfExists: false,
+              index: 0,
+              kind: 'rename',
+              newPath: 'same.txt',
+              oldPath: 'same.txt',
+              overwrite: false,
+              source: { kind: 'present', type: 'file' },
+            },
+          ],
+          workspace: '',
+          writeId: randomUUID(),
+        }),
+      ).rejects.toMatchObject({ code: 'WORKSPACE_EDIT_STALE' })
+    } finally {
+      await fixture.close()
+    }
+
+    // Runtime check: destination drifts after an earlier op lands, before the self-rename executes.
+    let sameFile = ''
+    let otherFile = ''
+    let injected = false
+    const runtimeFixture = await createFixture({
+      driver: {
+        ...defaultBatchEditDriver,
+        rename: async (from, to) => {
+          await defaultBatchEditDriver.rename(from, to)
+          if (!injected && to === otherFile) {
+            injected = true
+            await writeFile(sameFile, 'v2-external')
+          }
+        },
+      },
+    })
+    try {
+      sameFile = path.join(runtimeFixture.root, 'same.txt')
+      otherFile = path.join(runtimeFixture.root, 'other.txt')
+      await writeFile(sameFile, 'v1')
+      await writeFile(otherFile, 'o1')
+      const [sameStat, otherStat] = await Promise.all([lstat(sameFile), lstat(otherFile)])
+
+      const result = await runtimeFixture.service.batchEdit({
+        operations: [
+          writeOp(0, 'other.txt', 'o1', 'o2', otherStat.mtimeMs),
+          {
+            destination: {
+              kind: 'snapshot',
+              mtimeMs: sameStat.mtimeMs,
+              version: textFileVersion('v1'),
+            },
+            ignoreIfExists: false,
+            index: 1,
+            kind: 'rename',
+            newPath: 'same.txt',
+            oldPath: 'same.txt',
+            overwrite: false,
+            source: { kind: 'present', type: 'file' },
+          },
+        ],
+        workspace: '',
+        writeId: randomUUID(),
+      })
+
+      expect(result.status).toBe('partial')
+      if (result.status === 'partial') {
+        expect(result.applied.map((item) => item.index)).toEqual([0])
+        expect(result.failed).toMatchObject({ code: 'WORKSPACE_EDIT_STALE', index: 1 })
+      }
+    } finally {
+      await runtimeFixture.close()
+    }
+  })
 })
 
 async function createFixture(options: { driver?: BatchEditDriver } = {}) {

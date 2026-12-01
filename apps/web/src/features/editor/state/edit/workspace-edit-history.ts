@@ -1,6 +1,10 @@
 import { fileDocumentKey, filesystemPath } from '@/lib/documents/utils/identity'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
-import { createSelectionSet, type PieceTableAnchor } from '@singapore-editor/core/document'
+import {
+  createSelectionSet,
+  type EditorTextBuffer,
+  type PieceTableAnchor,
+} from '@singapore-editor/core/document'
 import type { BatchEditResult, BatchEditResultEntry } from '@workspace/contracts'
 import type {
   EditorDocumentStore,
@@ -141,39 +145,111 @@ function findLocalReversalDrift(
   direction: 'redo' | 'undo',
 ): LocalReversalResult['staleLocalFailure'] {
   const totalLocal = group.localRenames.length + group.localEdits.length
-  for (const rename of group.localRenames) {
-    if (!rename.hasLiveDocument) continue
-    const path = direction === 'undo' ? rename.to : rename.from
-    const live = state.getLiveEditorDocument(fileDocumentKey(path))
-    if (!live || (rename.buffer && live.buffer !== rename.buffer)) {
+  const virtualBuffers = new Map<FilesystemPath, EditorTextBuffer | null>()
+  const liveBufferAt = (targetPath: FilesystemPath): EditorTextBuffer | null => {
+    if (virtualBuffers.has(targetPath)) return virtualBuffers.get(targetPath)!
+    return state.getLiveEditorDocument(fileDocumentKey(targetPath))?.buffer ?? null
+  }
+
+  for (const edit of group.localEdits) {
+    const startPath = direction === 'undo' ? edit.afterPath : edit.beforePath
+    if (!virtualBuffers.has(startPath)) {
+      virtualBuffers.set(
+        startPath,
+        state.getLiveEditorDocument(fileDocumentKey(startPath))?.buffer ?? null,
+      )
+    }
+  }
+
+  const renames = direction === 'undo' ? group.localRenames.toReversed() : group.localRenames
+  for (const rename of renames) {
+    const from = direction === 'undo' ? rename.to : rename.from
+    const to = direction === 'undo' ? rename.from : rename.to
+    const sourceBuffer = liveBufferAt(from)
+    if (
+      rename.hasLiveDocument &&
+      (!sourceBuffer || (rename.buffer && sourceBuffer !== rename.buffer))
+    ) {
       return {
         code: 'snapshot-drift',
         message: 'Workspace history document moved or closed',
-        path,
+        path: from,
         unattemptedCount: totalLocal,
       }
     }
+    if (from !== to && liveBufferAt(to) !== null) {
+      return {
+        code: 'snapshot-drift',
+        message: `${to} is open in the editor and cannot be overwritten`,
+        path: to,
+        unattemptedCount: totalLocal,
+      }
+    }
+    const childConflict = findMovedChildConflict(virtualBuffers, liveBufferAt, from, to)
+    if (childConflict) {
+      return {
+        code: 'snapshot-drift',
+        message: `${childConflict} is open in the editor and cannot be overwritten`,
+        path: childConflict,
+        unattemptedCount: totalLocal,
+      }
+    }
+    applyVirtualRename(virtualBuffers, from, to, sourceBuffer)
   }
+
   for (const edit of group.localEdits) {
-    const livePath = direction === 'undo' ? edit.afterPath : edit.beforePath
-    const live = state.getLiveEditorDocument(fileDocumentKey(livePath))
+    const expectedPath = direction === 'undo' ? edit.beforePath : edit.afterPath
     const expectedRev = direction === 'undo' ? edit.revisionAfter : edit.revisionBefore
     const expectedSnap = direction === 'undo' ? edit.snapshotAfter : edit.snapshotBefore
     if (
-      !live ||
-      live.buffer !== edit.buffer ||
+      liveBufferAt(expectedPath) !== edit.buffer ||
       edit.buffer.getRevision() !== expectedRev ||
       edit.buffer.getSnapshot() !== expectedSnap
     ) {
       return {
         code: 'snapshot-drift',
-        message: `${livePath} changed in the editor while the edit was running`,
-        path: livePath,
+        message: `${expectedPath} changed in the editor while the edit was running`,
+        path: expectedPath,
         unattemptedCount: totalLocal,
       }
     }
   }
   return null
+}
+
+function findMovedChildConflict(
+  virtualBuffers: ReadonlyMap<FilesystemPath, EditorTextBuffer | null>,
+  liveBufferAt: (targetPath: FilesystemPath) => EditorTextBuffer | null,
+  from: FilesystemPath,
+  to: FilesystemPath,
+): FilesystemPath | null {
+  if (from === to) return null
+  const prefix = `${from}/`
+  for (const [candidate, buffer] of virtualBuffers) {
+    if (!buffer || !candidate.startsWith(prefix)) continue
+    const mapped = filesystemPath(`${to}${candidate.slice(from.length)}`)
+    if (liveBufferAt(mapped) !== null) return mapped
+  }
+  return null
+}
+
+function applyVirtualRename(
+  virtualBuffers: Map<FilesystemPath, EditorTextBuffer | null>,
+  from: FilesystemPath,
+  to: FilesystemPath,
+  sourceBuffer: EditorTextBuffer | null,
+): void {
+  if (from === to) return
+  const prefix = `${from}/`
+  const movedChildren: Array<readonly [FilesystemPath, EditorTextBuffer]> = []
+  for (const [candidate, buffer] of virtualBuffers) {
+    if (!buffer || !candidate.startsWith(prefix)) continue
+    movedChildren.push([filesystemPath(`${to}${candidate.slice(from.length)}`), buffer])
+    virtualBuffers.set(candidate, null)
+  }
+  virtualBuffers.set(from, null)
+  if (sourceBuffer !== null) virtualBuffers.set(to, sourceBuffer)
+  for (const [mapped, buffer] of movedChildren) virtualBuffers.set(mapped, buffer)
 }
 
 function buildDiskInverseOperations(

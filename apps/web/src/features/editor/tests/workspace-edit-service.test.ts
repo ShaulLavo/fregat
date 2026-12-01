@@ -797,6 +797,129 @@ test.describe('WorkspaceEditService', () => {
       }),
     ).toBe(false)
   })
+
+  test('undoes and redoes a chained sequence of live renames (a -> b, b -> c, d -> b)', async () => {
+    const harness = createHarness()
+    const liveA = addLiveFile(harness, '/repo/src/a.ts', 'file-a')
+    const liveD = addLiveFile(harness, '/repo/src/d.ts', 'file-d')
+    addFile(harness, '/repo/src/a.ts', 'file-a')
+    addFile(harness, '/repo/src/d.ts', 'file-d')
+
+    const pending = harness.service.onApplyWorkspaceEdit(
+      lspRequest(
+        [
+          {
+            ignoreIfExists: false,
+            kind: 'rename',
+            newUri: 'file:///repo/src/b.ts',
+            oldUri: 'file:///repo/src/a.ts',
+            overwrite: false,
+          },
+          {
+            ignoreIfExists: false,
+            kind: 'rename',
+            newUri: 'file:///repo/src/c.ts',
+            oldUri: 'file:///repo/src/b.ts',
+            overwrite: false,
+          },
+          {
+            ignoreIfExists: false,
+            kind: 'rename',
+            newUri: 'file:///repo/src/b.ts',
+            oldUri: 'file:///repo/src/d.ts',
+            overwrite: false,
+          },
+        ],
+        'file:///repo/src/a.ts',
+      ),
+    )
+    await waitForPhase(harness.service, 'awaiting-confirmation')
+    harness.service.confirmPreview(harness.service.getSnapshot().preview!.operationId)
+    await expect(pending).resolves.toEqual({ status: 'applied' })
+
+    const docAt = (p: string) =>
+      harness.store.getState().getLiveEditorDocument(fileDocumentKey(filesystemPath(p)))
+    expect(docAt('/repo/src/c.ts')?.buffer).toBe(liveA.buffer)
+    expect(docAt('/repo/src/b.ts')?.buffer).toBe(liveD.buffer)
+    expect(docAt('/repo/src/a.ts')).toBeNull()
+    expect(docAt('/repo/src/d.ts')).toBeNull()
+
+    await expect(harness.service.undo()).resolves.toBe(true)
+    expect(docAt('/repo/src/a.ts')?.buffer).toBe(liveA.buffer)
+    expect(docAt('/repo/src/d.ts')?.buffer).toBe(liveD.buffer)
+    expect(docAt('/repo/src/b.ts')).toBeNull()
+    expect(docAt('/repo/src/c.ts')).toBeNull()
+
+    await expect(harness.service.redo()).resolves.toBe(true)
+    expect(docAt('/repo/src/c.ts')?.buffer).toBe(liveA.buffer)
+    expect(docAt('/repo/src/b.ts')?.buffer).toBe(liveD.buffer)
+    expect(docAt('/repo/src/a.ts')).toBeNull()
+    expect(docAt('/repo/src/d.ts')).toBeNull()
+  })
+
+  test('aborts local move and leaves rename unclaimed when a dirty buffer opens at the undo destination mid-flight', async () => {
+    let pauseUndo = false
+    const enteredUndo = Promise.withResolvers<void>()
+    const releaseUndo = Promise.withResolvers<void>()
+    const harness = createHarness({
+      beforeBatch: async () => {
+        if (!pauseUndo) return
+        enteredUndo.resolve()
+        await releaseUndo.promise
+      },
+    })
+    const liveA = addLiveFile(harness, '/repo/src/a.ts', 'orig-a')
+    addFile(harness, '/repo/src/a.ts', 'orig-a')
+
+    const pending = harness.service.onApplyWorkspaceEdit(
+      lspRequest(
+        [
+          {
+            ignoreIfExists: false,
+            kind: 'rename',
+            newUri: 'file:///repo/src/b.ts',
+            oldUri: 'file:///repo/src/a.ts',
+            overwrite: false,
+          },
+        ],
+        'file:///repo/src/a.ts',
+      ),
+    )
+    await waitForPhase(harness.service, 'awaiting-confirmation')
+    harness.service.confirmPreview(harness.service.getSnapshot().preview!.operationId)
+    await expect(pending).resolves.toEqual({ status: 'applied' })
+
+    // Pause inverse rename b.ts -> a.ts, then open and dirty a different buffer at a.ts.
+    pauseUndo = true
+    const undoPromise = harness.service.undo()
+    await enteredUndo.promise
+    const intruder = addLiveFile(harness, '/repo/src/a.ts', 'new-a')
+    createEditorBufferSession(intruder.buffer).applyText('!')
+    const intruderText = intruder.buffer.materializeFullText()
+    releaseUndo.resolve()
+
+    await expect(undoPromise).resolves.toBe(false)
+    expect(harness.service.getSnapshot()).toMatchObject({
+      code: 'snapshot-drift',
+      partial: { failed: { code: 'snapshot-drift', path: '/repo/src/a.ts' } },
+      phase: 'partial',
+    })
+    const docAt = (p: string) =>
+      harness.store.getState().getLiveEditorDocument(fileDocumentKey(filesystemPath(p)))
+    expect(docAt('/repo/src/b.ts')?.buffer).toBe(liveA.buffer)
+    expect(docAt('/repo/src/a.ts')?.buffer).toBe(intruder.buffer)
+    expect(intruder.buffer.materializeFullText()).toBe(intruderText)
+
+    const undoWriteId = harness.transport.requests.at(-1)!.writeId!
+    expect(
+      harness.service.isOwnEvent({
+        oldPath: '/repo/src/b.ts',
+        path: '/repo/src/a.ts',
+        type: 'renamed',
+        writeId: undoWriteId,
+      }),
+    ).toBe(false)
+  })
 })
 
 type Harness = ReturnType<typeof createHarness>

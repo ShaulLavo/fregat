@@ -378,6 +378,7 @@ export class BatchEditService {
     workspaceAbs: string,
     state: PreflightState,
   ): Promise<PlannedOp> {
+    const hadVirtualSource = state.virtual.has(operation.oldPath)
     const { newAbs, oldAbs, source, useContent } = await this.resolvePairSource(
       workspaceAbs,
       operation.oldPath,
@@ -386,6 +387,13 @@ export class BatchEditService {
       state,
     )
     if (operation.oldPath === operation.newPath) {
+      if (operation.destination.kind === 'prior') {
+        await this.checkPrecondition(operation.newPath, newAbs, operation.destination, state)
+      } else if (hadVirtualSource) {
+        throw new FsError('WORKSPACE_EDIT_INVALID')
+      } else {
+        await this.checkDiskPrecondition(operation.newPath, newAbs, operation.destination, state)
+      }
       state.virtual.set(operation.oldPath, { ...source, lastOpIndex: operation.index })
       return {
         noOp: true,
@@ -543,6 +551,19 @@ export class BatchEditService {
     }
     if (state.virtual.has(relativePath)) throw new FsError('WORKSPACE_EDIT_INVALID')
 
+    const disk = await this.checkDiskPrecondition(relativePath, abs, precondition, state, options)
+    const node = virtualFromDisk(disk)
+    state.virtual.set(relativePath, node)
+    return node
+  }
+
+  private async checkDiskPrecondition(
+    relativePath: string,
+    abs: string,
+    precondition: Exclude<WorkspaceResourcePrecondition, { kind: 'prior' }>,
+    state: PreflightState,
+    options: CheckOptions = {},
+  ): Promise<DiskState> {
     const needEmpty =
       Boolean(options.checkEmpty) ||
       (precondition.kind === 'present' && precondition.empty === true)
@@ -553,17 +574,9 @@ export class BatchEditService {
       requireByteExactText,
       useContentHash,
     })
-    const disk =
-      needEmpty && rawDisk.exists && rawDisk.type === 'directory'
-        ? {
-            ...rawDisk,
-            empty: rawDisk.empty === true && hasNoVirtualDescendants(relativePath, state),
-          }
-        : rawDisk
+    const disk = projectPreflightDiskState(relativePath, rawDisk, state, needEmpty)
     assertPreconditionMatchesDisk(precondition, disk, requireByteExactText)
-    const node = virtualFromDisk(disk)
-    state.virtual.set(relativePath, node)
-    return node
+    return disk
   }
 
   private async readDiskState(
@@ -1141,13 +1154,19 @@ export class BatchEditService {
         op.source,
         runtimeOutputs,
       )
-      if (op.oldPath === op.newPath) return [oldEntry]
       const newEntry = await this.validateNoOpTarget(
         workspaceAbs,
         op.newPath,
         op.destination,
         runtimeOutputs,
       )
+      if (op.oldPath === op.newPath) {
+        return [
+          oldEntry.exists && oldEntry.type === 'file' && oldEntry.version.startsWith('sha256:')
+            ? oldEntry
+            : newEntry,
+        ]
+      }
       return [oldEntry, newEntry]
     }
     return []
@@ -1246,6 +1265,29 @@ function assertPreconditionMatchesDisk(
   if (precondition.mtimeMs !== undefined && Math.abs(disk.mtimeMs - precondition.mtimeMs) > 1) {
     throw new FsError('WORKSPACE_EDIT_STALE')
   }
+}
+
+function projectPreflightDiskState(
+  relativePath: string,
+  rawDisk: DiskState,
+  state: PreflightState,
+  needEmpty: boolean,
+): DiskState {
+  if (!rawDisk.exists && state.implicitDirs.has(relativePath)) {
+    return {
+      empty: hasNoVirtualDescendants(relativePath, state),
+      exists: true,
+      mtimeMs: 0,
+      type: 'directory',
+    }
+  }
+  if (needEmpty && rawDisk.exists && rawDisk.type === 'directory') {
+    return {
+      ...rawDisk,
+      empty: rawDisk.empty === true && hasNoVirtualDescendants(relativePath, state),
+    }
+  }
+  return rawDisk
 }
 
 function virtualFromDisk(disk: DiskState): VirtualNode {
