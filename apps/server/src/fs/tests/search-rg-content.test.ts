@@ -525,10 +525,10 @@ describe.skipIf(!rgExecutable)('ripgrep content events (requires rg)', () => {
     const firstPath = path.join(root, 'vanishing-1.txt')
     const secondPath = path.join(root, 'vanishing-2.txt')
     const intactPath = path.join(root, 'intact.txt')
-    const intactBytes = Buffer.from('needle\n', 'utf8')
+    const intactBytes = Buffer.from(`${'x'.repeat(200_000)}\nneedle needle\n`, 'utf8')
     await Promise.all([
-      writeFile(firstPath, 'needle needle first\n'),
-      writeFile(secondPath, 'needle needle second\n'),
+      writeFile(firstPath, 'needle needle needle first\n'),
+      writeFile(secondPath, `${'x'.repeat(80_000)}\nneedle needle needle second\n`),
       writeFile(intactPath, intactBytes),
     ])
 
@@ -537,29 +537,38 @@ describe.skipIf(!rgExecutable)('ripgrep content events (requires rg)', () => {
       capture: true,
       includeContent: true,
       includeNames: false,
-      limit: 1,
+      limit: 2,
       matchMode: 'literal',
       maxContentBytes: 1_000_000,
       path: '',
       query: 'needle',
     })
-    let deletedFirst = false
-    let deletedSecond = false
+    const firstReserved = Promise.withResolvers<void>()
+    const secondReserved = Promise.withResolvers<void>()
+    const firstStatGate = Promise.withResolvers<null>()
+    const secondStatGate = Promise.withResolvers<null>()
+    context.statCache.set('vanishing-1.txt', firstStatGate.promise)
+    context.statCache.set('vanishing-2.txt', secondStatGate.promise)
+
     const originalLineMatches = context.matcher.lineMatches
     context.matcher = {
       ...context.matcher,
       lineMatches(line, maxMatches) {
         const matches = originalLineMatches(line, maxMatches)
-        if (!deletedFirst && line === 'needle needle first') {
-          deletedFirst = true
-          rmSync(firstPath)
-        } else if (!deletedSecond && line === 'needle needle second') {
-          deletedSecond = true
-          rmSync(secondPath)
-        }
+        if (line === 'needle needle needle first') firstReserved.resolve()
+        if (line === 'needle needle needle second') secondReserved.resolve()
         return matches
       },
     }
+
+    const releaseController = (async () => {
+      await firstReserved.promise
+      await new Promise((resolve) => setTimeout(resolve, 30))
+      firstStatGate.resolve(null)
+      await secondReserved.promise
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      secondStatGate.resolve(null)
+    })()
 
     const yielded = await Array.fromAsync(
       captureCandidateFiles({
@@ -572,14 +581,20 @@ describe.skipIf(!rgExecutable)('ripgrep content events (requires rg)', () => {
         paths,
       }),
     )
+    await releaseController
 
-    expect(deletedFirst).toBe(true)
-    expect(deletedSecond).toBe(true)
     expect(yielded).toEqual([
       expect.objectContaining({
         column: 1,
         endColumn: 7,
-        line: 1,
+        line: 2,
+        path: 'intact.txt',
+        provenance: { kind: 'disk', version: textFileVersion(intactBytes) },
+      }),
+      expect.objectContaining({
+        column: 8,
+        endColumn: 14,
+        line: 2,
         path: 'intact.txt',
         provenance: { kind: 'disk', version: textFileVersion(intactBytes) },
       }),
