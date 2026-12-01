@@ -1,7 +1,7 @@
 import { Tooltip, TooltipContent, TooltipTrigger } from '@workspace/ui/components/tooltip'
 import { ChatCircleIcon, NotePencilIcon, XIcon } from '@phosphor-icons/react'
 import { diffRowAtEvent, type DiffRowHit } from '@singapore-editor/diff/editor'
-import { type DiffFile, type DiffRenderRow } from '@singapore-editor/diff'
+import type { DiffFile, DiffRenderRow } from '@singapore-editor/diff'
 import { Button } from '@workspace/ui/components/button'
 import { useEffect, useRef, useState, type RefObject } from 'react'
 

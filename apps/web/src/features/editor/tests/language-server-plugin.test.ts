@@ -27,13 +27,17 @@ const { createdServerSets } = vi.hoisted(() => ({
   createdServerSets: [] as Extract<LanguageServerSetPluginOptions, { readonly lanes: unknown }>[],
 }))
 
-vi.mock('@singapore-editor/lsp/websocket', () => ({
-  createLanguageServerSetPlugin: (options: LanguageServerSetPluginOptions) => {
-    if (options.document) throw new TypeError('Expected connection options')
-    createdServerSets.push(options)
-    return { activate: () => [], name: 'editor.language-server' }
-  },
-}))
+vi.mock('@singapore-editor/lsp/editor', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@singapore-editor/lsp/editor')>()
+  return {
+    ...actual,
+    createLanguageServerSetPlugin: (options: LanguageServerSetPluginOptions) => {
+      if (options.document) throw new TypeError('Expected connection options')
+      createdServerSets.push(options)
+      return { activate: () => [], name: 'editor.language-server' }
+    },
+  }
+})
 
 const { createMatchedLanguageServerPlugin } =
   await import('@/features/editor/state/language/language-server-plugin')

@@ -37,12 +37,13 @@ def await_nvim_bracketed_paste(terminal):
     report = pathlib.Path(tempfile.mkdtemp(prefix="platform-tui-paste-")) / "line"
     deadline = time.monotonic() + 12
     try:
+        terminal.buffer = b""
         terminal.send(b"A")
-        terminal.pump(0.15)
+        terminal.expect(b"-- INSERT --")
+        terminal.buffer = b""
         terminal.send(b"\x1b[200~_PASTE_OK\x1b[201~")
-        terminal.pump(0.15)
+        terminal.expect(b"_PASTE_OK")
         terminal.send(b"\x1b")
-        terminal.pump(0.15)
         terminal.send(f':call writefile([getline(1)], "{report}")\r'.encode())
         reported = read_report(terminal, report, deadline)
         if reported != "RAW_ATTACH_NATIVE_PASTE_OK":

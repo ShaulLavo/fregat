@@ -35,7 +35,7 @@ import {
   createEditorDocumentAnalysis,
   type EditorDocumentAnalysis,
 } from '@singapore-editor/core/internals'
-import { type EditorScrollPosition } from '@singapore-editor/dom'
+import type { EditorScrollPosition } from '@singapore-editor/dom'
 import type {
   LiveEditorDocument,
   EditorDocumentView,

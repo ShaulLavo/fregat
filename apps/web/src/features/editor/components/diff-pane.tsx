@@ -10,11 +10,11 @@ import {
   type DiffPaneProjection,
   type DiffProjection,
 } from '@singapore-editor/diff/editor'
-import {
-  type DiffGutterSide,
-  type DiffRegionStore,
-  type DiffRenderRow,
-  type DiffSyntaxBackend,
+import type {
+  DiffGutterSide,
+  DiffRegionStore,
+  DiffRenderRow,
+  DiffSyntaxBackend,
 } from '@singapore-editor/diff'
 import { useEditor } from '@singapore-editor/react'
 import type { Editor } from '@singapore-editor/dom'
