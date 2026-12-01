@@ -575,6 +575,16 @@ describe('terminal protocol boundaries & reply ownership (§3B)', () => {
         .where(eq(terminalSessionOffsets.owner, key))
         .get()?.parserStateJson,
     ).toBeNull()
+
+    // Clearing history while awaitingHostGround MUST keep parserStateJson NULL (untrusted)!
+    await service1.clear({ worktreeId: wid, terminalId: 'degraded-term' })
+    expect(
+      fixture.database
+        .select()
+        .from(terminalSessionOffsets)
+        .where(eq(terminalSessionOffsets.owner, key))
+        .get()?.parserStateJson,
+    ).toBeNull()
     await service1.dispose()
 
     // Server 2 restarts after a second crash -> MUST STILL attach with requireGround: true!
@@ -615,5 +625,35 @@ describe('terminal protocol boundaries & reply ownership (§3B)', () => {
     const replayed = Buffer.concat(drainedHistory.values()).toString()
     expect(replayed).toBe('OKDONE')
     await service2.dispose()
+  })
+
+  it('delivers exit status to deferred viewers when PTY exits before admission completes', async () => {
+    const { root } = await createRoot()
+    const pty = createFakePtyFactory()
+    const service = createService(root, {
+      admissionTimeoutMs: 5_000,
+      ptyFactory: pty.factory,
+    })
+    const routes = service.routes(auth())
+    const viewerA = createSocket(root, 'deferred-exit')
+    await routes.open(viewerA)
+
+    // Leave the PTY mid-CSI so viewerB enters deferredAdmissions.
+    pty.ptys[0]!.emit(encoder.encode('\x1b[38;5;'))
+    const viewerB = createSocket(root, 'deferred-exit')
+    await routes.open(viewerB)
+    expect(viewerB.messages).toHaveLength(0)
+
+    // Exit before Ground or admission timer expires -> BOTH viewers receive exit code 23!
+    pty.ptys[0]!.exit(23)
+    await expect.poll(() => viewerA.closed && viewerB.closed).toBe(true)
+
+    expect(viewerA.messages.filter((msg) => msg.type === 'exit')).toEqual([
+      { type: 'exit', exitCode: 23 },
+    ])
+    expect(viewerB.messages.filter((msg) => msg.type === 'exit')).toEqual([
+      { type: 'exit', exitCode: 23 },
+    ])
+    await service.dispose()
   })
 })

@@ -203,6 +203,48 @@ test('raw attach suppresses queries on replay and observer streams while passing
   expect(liveOut).not.toContain('2048')
   expect(liveOut).toContain('\x1b[?2004h')
 
+  // When a host gap cancels an unfinished live owner sequence, raw attach forwards CAN + gap + subsequent live text.
+  const writesBeforeGap = ownerHost.writes.length
+  pty.processes[0]?.emit(encoder.encode('\x1b]0;Unfinished'))
+  await expect
+    .poll(() => decoder.decode(Buffer.concat(ownerHost.writes.slice(writesBeforeGap))))
+    .toContain('\x1b]0;Unfinished')
+  // Simulate server observer gap frame with CAN prefix (delivered to raw attach via onOutput with sendReply=null).
+  const gapHost = recordingAttachHost()
+  const gapSignal = new AbortController()
+  let gapCallbacks: Parameters<typeof openTerminalConnection>[2] | null = null
+  const gapConn: ReturnType<typeof openTerminalConnection> = {
+    getSnapshot: () => ({
+      kind: 'open',
+      generation: 1,
+      cwd: '/tmp',
+      shell: '/bin/sh',
+      processName: null,
+    }),
+    subscribe: () => () => {},
+    send: () => {},
+    resize: () => {},
+    close: () => {},
+    markRendered: () => {},
+  } as unknown as ReturnType<typeof openTerminalConnection>
+  const gapTask = runTerminalAttach(
+    {
+      signal: gapSignal.signal,
+      open: (output) => {
+        gapCallbacks = output
+        return gapConn
+      },
+    },
+    gapHost.host,
+  )
+  gapCallbacks!.onOutput(encoder.encode('\x1b]0;Unfinished'), () => {})
+  gapCallbacks!.onOutput(encoder.encode('\x18\r\nGAP\r\n'), null)
+  gapCallbacks!.onOutput(encoder.encode('LIVE_AFTER_GAP'), () => {})
+  const gapStream = decoder.decode(Buffer.concat(gapHost.writes))
+  expect(gapStream).toContain('\x1b]0;Unfinished\x18\r\nGAP\r\nLIVE_AFTER_GAP')
+  gapSignal.abort()
+  await gapTask.catch(() => {})
+
   ownerSignal.abort()
   await ownerTask.catch(() => {})
   embedded.close()

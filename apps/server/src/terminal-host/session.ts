@@ -22,6 +22,7 @@ export type HostSessionOptions = {
   readonly cols: number
   readonly rows: number
   readonly onExit: (session: HostSession) => void
+  readonly spawn?: typeof spawnPty
 }
 
 export type HostAttachSummary = {
@@ -61,7 +62,7 @@ export class HostSession {
     this.key = options.key
     this.cols = options.cols
     this.rows = options.rows
-    this.pty = spawnPty({
+    this.pty = (options.spawn ?? spawnPty)({
       command: options.command,
       cwd: options.cwd,
       env: options.env,
@@ -296,7 +297,12 @@ export class HostSession {
     const kept = !chunk.isSequence && chunk.bytes.byteLength > RING_BYTES ? keepTail(chunk) : chunk
     this.chunks.push(kept)
     this.ringBytes += kept.bytes.byteLength
-    while (this.ringBytes > RING_BYTES) this.dropHead()
+    let evicted = false
+    while (this.ringBytes > RING_BYTES) {
+      this.dropHead()
+      evicted = true
+    }
+    if (evicted) this.alignHeadUtf8()
   }
 
   /** Always evicts whole Ground-to-Ground records so `chunks[0]` always begins in Ground. */
@@ -304,6 +310,28 @@ export class HostSession {
     const head = this.chunks.shift()
     if (!head) return
     this.ringBytes -= head.bytes.byteLength
+  }
+
+  /** Never leave orphaned UTF-8 continuation bytes (`0x80..0xBF`) at the ring head after eviction. */
+  private alignHeadUtf8() {
+    while (this.chunks.length > 0) {
+      const head = this.chunks[0]!
+      if (head.isSequence) return
+      let skip = 0
+      while (skip < head.bytes.byteLength && (head.bytes[skip]! & 0xc0) === 0x80) skip += 1
+      if (skip === 0) return
+      if (skip >= head.bytes.byteLength) {
+        this.dropHead()
+        continue
+      }
+      this.chunks[0] = {
+        offset: head.offset + skip,
+        bytes: head.bytes.subarray(skip),
+        isSequence: false,
+      }
+      this.ringBytes -= skip
+      return
+    }
   }
 
   private finish(exit: PtyExit, onExit: (session: HostSession) => void) {

@@ -240,6 +240,43 @@ describe('Ecma48SequenceTracker', () => {
     expect(records).toHaveLength(1)
     expect(decoder.decode(records[0]!.bytes)).toBe('HELLO')
   })
+
+  it('resynchronizes when ESC interrupts OSC, DCS, or APC in one chunk or split across reads', () => {
+    for (const [label, chunks, expected] of [
+      ['osc single', ['\x1b]0;Title\x1b[31mHELLO'], ['\x1b]0;Title\x07', '\x1b[31m', 'HELLO']],
+      ['osc split', ['\x1b]0;Title\x1b', '[31mHELLO'], ['\x1b]0;Title\x07', '\x1b[31m', 'HELLO']],
+      ['dcs single', ['\x1bPfoo\x1b[31mHELLO'], ['\x1b[31m', 'HELLO']],
+      ['dcs split', ['\x1bPfoo\x1b', '[31mHELLO'], ['\x1b[31m', 'HELLO']],
+      ['apc single', ['\x1b_foo\x1b[31mHELLO'], ['\x1b[31m', 'HELLO']],
+      ['apc split', ['\x1b_foo\x1b', '[31mHELLO'], ['\x1b[31m', 'HELLO']],
+      ['osc esc7', ['\x1b]0;Title\x1b', '7HELLO'], ['\x1b]0;Title\x07', '\x1b7', 'HELLO']],
+      [
+        'osc double esc',
+        ['\x1b]0;Title\x1b\x1b[31mHELLO'],
+        ['\x1b]0;Title\x07', '\x1b[31m', 'HELLO'],
+      ],
+    ] as const) {
+      const tracker = new Ecma48SequenceTracker()
+      const records: GroundRecord[] = []
+      for (const chunk of chunks) {
+        tracker.write(encoder.encode(chunk), (rec) => records.push(rec))
+      }
+      expect(tracker.isGround, label).toBe(true)
+      expect(
+        records.map((rec) => decoder.decode(rec.bytes)),
+        label,
+      ).toEqual([...expected])
+    }
+
+    // splitAtGround matches ESC-interrupted string boundaries across reads.
+    const splitTracker = new Ecma48SequenceTracker()
+    splitTracker.write(encoder.encode('\x1b]0;Title\x1b'))
+    expect(splitTracker.state).toBe('osc-escape')
+    const split = splitTracker.splitAtGround(encoder.encode('[31mHELLO'))
+    expect(split).not.toBeNull()
+    expect(decoder.decode(split!.suffix)).toBe('[31m')
+    expect(decoder.decode(split!.postBoundary)).toBe('HELLO')
+  })
 })
 
 describe('createRawAttachOutputFilter', () => {
@@ -251,6 +288,20 @@ describe('createRawAttachOutputFilter', () => {
     )
     const out = decoder.decode(filter.filterObserver(input))
     expect(out).toBe('A\x1b[?2004h\x1b[?1000;1006h\x1b[>1u\x1b[31mhi\x1b[0m\x1b]0;Title\x07')
+  })
+
+  it('preserves CAN cancellation bytes in observer gap frames after live reply-owner prefixes and drops unsafe interrupted OSCs', () => {
+    const filter = createRawAttachOutputFilter()
+    const ownerPrefix = filter.filterReplyOwner(encoder.encode('\x1b]0;Unfinished'))
+    const gapFrame = filter.filterObserver(encoder.encode('\x18\r\nGAP\r\n'))
+    const liveAfter = filter.filterReplyOwner(encoder.encode('LIVE'))
+    expect(decoder.decode(ownerPrefix)).toBe('\x1b]0;Unfinished')
+    expect(decoder.decode(gapFrame)).toBe('\x18\r\nGAP\r\n')
+    expect(decoder.decode(liveAfter)).toBe('LIVE')
+
+    // Interrupted unsafe OSC query followed by CSI in observer mode still strips the unsafe OSC.
+    const unsafeInterrupted = filter.filterObserver(encoder.encode('\x1b]10;?\x1b[31mSAFE'))
+    expect(decoder.decode(unsafeInterrupted)).toBe('\x1b[31mSAFE')
   })
 
   it('passes live 0x02 owner traffic through untouched (including large OSC) while stripping only ?2048', () => {

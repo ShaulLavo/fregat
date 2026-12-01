@@ -530,9 +530,10 @@ export class TerminalSession {
   clearHistory() {
     this.history.clear(this.liveThrough, {
       hostSession: this.hostSessionId,
-      parserStateJson: this.modes.serializeJson(),
+      parserStateJson: this.awaitingHostGround ? null : this.modes.serializeJson(),
     })
-    this.historyTracker.restore(this.modes.serialize())
+    if (this.awaitingHostGround) this.historyTracker.reset(true)
+    else this.historyTracker.restore(this.modes.serialize())
     this.historyFailed = false
     this.historyRetries = 0
     if (this.modes.atGround) {
@@ -801,9 +802,9 @@ export class TerminalSession {
     currentEpoch: string,
   ) {
     const groundOffset = baseOffset + suffix.byteLength
-    let completedSequence: Uint8Array | null = null
+    const completedSequences: Uint8Array[] = []
     this.modes.write(suffix, (record) => {
-      if (record.isSequence) completedSequence = record.bytes
+      if (record.isSequence) completedSequences.push(record.bytes)
     })
     // Step 1: commit completed sequence (or advance offset on overflow) and deliver suffix to existing viewers.
     this.bufferSlice(suffix, baseOffset, currentEpoch)
@@ -812,11 +813,13 @@ export class TerminalSession {
     // Step 2: flush deferred clear to all admitted pre-clear viewers once.
     this.flushPendingClearViewers()
 
-    // Step 3: deliver complete <= 64 KiB sequence as one 0x00 frame to awaitingSequenceGround viewers.
-    if (completedSequence !== null) {
+    // Step 3: deliver completed <= 64 KiB sequence(s) as 0x00 frame(s) to awaitingSequenceGround viewers.
+    if (completedSequences.length > 0) {
+      const payload =
+        completedSequences.length === 1 ? completedSequences[0]! : Buffer.concat(completedSequences)
       for (const viewer of this.awaitingSequenceGround) {
         if (this.connections.has(viewer.key)) {
-          this.send(viewer, { type: 'output', data: completedSequence, replyEligible: false })
+          this.send(viewer, { type: 'output', data: payload, replyEligible: false })
         }
       }
     }
@@ -1148,6 +1151,11 @@ export class TerminalSession {
       return
     }
     for (const connection of this.connections.values()) this.send(connection, message)
+    if (message.type !== 'exit' && message.type !== 'error') return
+    for (const entry of this.deferredAdmissions.values()) {
+      clearTimeout(entry.timer)
+      this.send(entry.connection, message)
+    }
   }
 
   private send(connection: TerminalConnection, message: TerminalServerMessage) {

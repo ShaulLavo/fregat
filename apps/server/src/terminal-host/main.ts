@@ -24,7 +24,7 @@ import {
   type HostPaths,
 } from './protocol'
 import { HostSession, type SessionSubscriber } from './session'
-import { processStart } from './identity'
+import { processStart, stopOutdatedTerminalHostForPaths } from './identity'
 import { acquireHostLock } from './lock'
 import { readReleaseInfoSync, releaseFileFor } from '../web/release'
 import {
@@ -73,6 +73,9 @@ class TerminalHost {
   async listen(): Promise<Standdown | 'listening'> {
     ensureSocketDirectory(this.paths)
     this.lock = acquireHostLock(this.paths.directory)
+    if (!this.lock && (await stopOutdatedTerminalHostForPaths(this.paths))) {
+      this.lock = acquireHostLock(this.paths.directory)
+    }
     if (!this.lock) return 'lock-held'
     if (await socketAnswers(this.paths.socket)) {
       this.lock.close()
@@ -266,7 +269,7 @@ class TerminalHost {
     const staging = `${this.paths.manifest}.${process.pid}`
     writeFileSync(
       staging,
-      `${JSON.stringify({ hostPid: process.pid, processStart: processStart(process.pid), sessions: entries })}\n`,
+      `${JSON.stringify({ hostPid: process.pid, processStart: processStart(process.pid), protocolVersion: PROTOCOL_VERSION, sessions: entries })}\n`,
       {
         mode: 0o600,
       },

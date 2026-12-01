@@ -55,6 +55,7 @@ const BEL = 0x07
 const CAN = 0x18
 const SUB = 0x1a
 const BACKSLASH = 0x5c
+const ESC_BYTE = new Uint8Array([ESC])
 
 function stepState(state: Ecma48State, byte: number): Ecma48State {
   if (byte === CAN || byte === SUB) return 'ground'
@@ -63,9 +64,9 @@ function stepState(state: Ecma48State, byte: number): Ecma48State {
   if (state === 'escape-intermediate') return stepEscapeIntermediate(byte)
   if (state === 'csi') return stepCsi(byte)
   if (state === 'osc') return stepOsc(byte)
-  if (state === 'osc-escape') return stepOscEscape(byte)
+  if (state === 'osc-escape') return stepTerminatorEscape(byte)
   if (state === 'string') return byte === ESC ? 'string-escape' : 'string'
-  return stepStringEscape(byte)
+  return stepTerminatorEscape(byte)
 }
 
 function stepEscape(byte: number): Ecma48State {
@@ -97,16 +98,9 @@ function stepOsc(byte: number): Ecma48State {
   return 'osc'
 }
 
-function stepOscEscape(byte: number): Ecma48State {
-  if (byte === BACKSLASH || byte === BEL) return 'ground'
-  if (byte === ESC) return 'osc-escape'
-  return 'osc'
-}
-
-function stepStringEscape(byte: number): Ecma48State {
+function stepTerminatorEscape(byte: number): Ecma48State {
   if (byte === BACKSLASH) return 'ground'
-  if (byte === ESC) return 'string-escape'
-  return 'string'
+  return stepEscape(byte)
 }
 
 function applyModeUpdate(sequence: Uint8Array, currentInBandResize: boolean): boolean {
@@ -326,6 +320,14 @@ export class Ecma48SequenceTracker {
         this.restartSequence(bytes.subarray(i, i + 1), 'escape')
         return i + 1
       }
+      if (
+        (prev === 'osc-escape' || prev === 'string-escape') &&
+        byte !== BACKSLASH &&
+        byte !== CAN &&
+        byte !== SUB
+      ) {
+        return this.interruptStringWithEscape(bytes, start, i, prev === 'osc-escape', onRecord)
+      }
       const next = stepState(prev, byte)
       this._state = next
       if (byte === CAN || byte === SUB) {
@@ -343,6 +345,36 @@ export class Ecma48SequenceTracker {
     }
     this.appendSequenceSlice(bytes.subarray(start, i))
     return i
+  }
+
+  private interruptStringWithEscape(
+    bytes: Uint8Array,
+    start: number,
+    index: number,
+    emitInterruptedOsc: boolean,
+    onRecord?: (record: GroundRecord) => void,
+  ): number {
+    const byte = bytes[index]!
+    this.appendSequenceSlice(bytes.subarray(start, index))
+    if (emitInterruptedOsc && !this._overflowed && this.seqBytes >= 2) {
+      // Ghostty executes an OSC interrupted by ESC before starting the new sequence; normalize the
+      // trailing ESC to BEL so the retained record keeps its exact length and ends in Ground.
+      const sequence = concatBytes(this.seqParts, this.seqBytes)
+      sequence[sequence.byteLength - 1] = BEL
+      onRecord?.({
+        bytes: sequence,
+        isSequence: true,
+        endIndex: index,
+        inBandResize: this.inBandResize,
+      })
+    }
+    this.restartSequence(ESC_BYTE, 'escape')
+    if (byte === ESC) return index + 1
+    const next = stepEscape(byte)
+    this._state = next
+    this.appendSequenceSlice(bytes.subarray(index, index + 1))
+    if (next === 'ground') this.finishSequence(index + 1, onRecord)
+    return index + 1
   }
 
   private restartSequence(initial: Uint8Array, state: Ecma48State): void {
@@ -379,7 +411,7 @@ export class Ecma48SequenceTracker {
   }
 }
 
-const ALLOWED_SAFE_C0 = new Set([0x07, 0x08, 0x09, 0x0a, 0x0c, 0x0d])
+const ALLOWED_SAFE_C0 = new Set([0x07, 0x08, 0x09, 0x0a, 0x0c, 0x0d, CAN])
 const ALLOWED_SINGLE_ESC = new Set([
   0x37, // 7 DECSC
   0x38, // 8 DECRC
@@ -573,6 +605,10 @@ export function createRawAttachOutputFilter(): RawAttachOutputFilter {
 
   function filterObserver(bytes: Uint8Array): Uint8Array {
     if (bytes.byteLength === 0) return bytes
+    if (bytes[0] === CAN && ownerMode !== 'ground') {
+      ownerPending = []
+      ownerMode = 'ground'
+    }
     const out: Uint8Array[] = []
     let total = 0
     observerTracker.write(bytes, (record) => {

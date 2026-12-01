@@ -26,7 +26,12 @@ import {
   type HostControl,
   type HostSessionInfo,
 } from '../terminal-host/protocol'
-import { hostIdentityMatches, processStart, readHostIdentity } from '../terminal-host/identity'
+import {
+  hostIdentityMatches,
+  processStart,
+  readHostIdentity,
+  stopOutdatedTerminalHost,
+} from '../terminal-host/identity'
 import { launchHost } from '../terminal-host/launch'
 
 /** `key` names the shell in the terminal host, which a later server attaches to. */
@@ -239,6 +244,8 @@ export class TerminalHostClient {
         return connected
       }
       if (!socket && !launched) {
+        await stopOutdatedTerminalHost(this.stateRoot, this.env)
+        this.assertOpening(generation)
         await this.launch(this.hostArgv(), this.env)
         this.assertOpening(generation)
         launched = true
