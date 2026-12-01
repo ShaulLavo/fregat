@@ -76,23 +76,23 @@ export const settingsErrors = defineErrorCatalog('settings', {
     why: 'The app reused a save ID for a different change, so the server cannot tell which change it means.',
     fix: 'Reload the app and try again.',
   },
-  TRANSACTION_RECOVERY_INVALID: {
-    status: 500,
-    message: ({ detail }: { detail: string }) => `Settings transaction recovery failed: ${detail}`,
-    why: 'A staged settings-and-secrets transaction is incomplete or does not match its journal hashes.',
-    fix: 'Preserve the journal and staged files, then repair the named transaction artifacts before restarting.',
+  CREDENTIAL_VALUE_NOT_ALLOWED: {
+    status: 400,
+    message: () => 'Provider credentials cannot be saved in settings',
+    why: 'Settings files stay plain JSON, and provider credentials belong in the restricted secret store.',
+    fix: 'Keep the variable value empty in settings JSON, then set the credential in Settings › Providers.',
   },
-  TRANSACTION_RECOVERY_CONFLICT: {
-    status: 500,
-    message: () => 'Settings transaction recovery found an unrelated external change',
-    why: 'At least one destination matches neither the old nor new hash recorded by the interrupted transaction, so recovery cannot overwrite it safely.',
-    fix: 'Reconcile the settings, secrets, and transaction journal manually, then restart.',
-  },
-  TRANSACTION_RECOVERY_REQUIRED: {
-    status: 503,
-    message: () => 'Settings are unavailable until an interrupted save is finished',
-    why: 'A settings save was cut off partway, and changing settings now could make it impossible to finish safely.',
-    fix: 'Restart Fregat so it can finish the interrupted save.',
+  PROVIDER_SECRET_UNDECLARED: {
+    status: 400,
+    message: ({
+      providerInstanceId,
+      variableName,
+    }: {
+      providerInstanceId: string
+      variableName: string
+    }) => `${variableName} is not declared on provider ${providerInstanceId}`,
+    why: 'A credential can only be stored for an environment variable declared in user settings.',
+    fix: 'Declare the variable with an empty value in user settings.json, then set the credential in Settings › Providers.',
   },
   POLICY_CONTROLLED: {
     status: 403,

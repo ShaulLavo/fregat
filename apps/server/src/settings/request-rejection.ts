@@ -9,6 +9,7 @@ import {
 import { isRecord } from '@workspace/utils/objects'
 import type * as v from 'valibot'
 import { safeParse } from 'valibot'
+import { findSubmittedSeedCredential } from './secrets'
 import { settingsErrors } from './structured-errors'
 
 type Issue = v.BaseIssue<unknown>
@@ -44,6 +45,17 @@ export function requestRejection(input: unknown, issues: readonly Issue[]) {
     })
   }
   if (kind !== 'set') {
+    const submittedCredential = submittedSeedCredential(kind, operation)
+    if (submittedCredential) {
+      return settingsErrors.CREDENTIAL_VALUE_NOT_ALLOWED({
+        internal: {
+          at: 'request-rejection',
+          operationKind: kind,
+          providerInstanceId: submittedCredential.providerInstanceId,
+          variableName: submittedCredential.variableName,
+        },
+      })
+    }
     const unregistered = unregisteredResetKey(kind, operation)
     if (unregistered) return settingsErrors.UNKNOWN_KEY({ key: unregistered })
     return settingsErrors.WRITE_INVALID({ key: path, reason: branchReason(kind, operation) })
@@ -72,6 +84,39 @@ function unregisteredResetKey(kind: string, operation: Record<string, unknown>) 
   return operation.keys.find((key) => typeof key === 'string' && !isSettingId(key)) as
     | string
     | undefined
+}
+
+function submittedSeedCredential(kind: string, operation: Record<string, unknown>) {
+  if (kind !== 'provider.setEnabled' || !isRecord(operation.createIfMissing)) return null
+
+  return findSubmittedSeedCredential(
+    operation.createIfMissing.environment,
+    operation.providerInstanceId,
+  )
+}
+
+export function providerSecretRequestRejection(input: unknown, issues: readonly Issue[]) {
+  if (!isRecord(input)) {
+    return settingsErrors.WRITE_INVALID({
+      key: 'request',
+      reason: describe(issues),
+    })
+  }
+  const action = input.action
+  if (action !== 'set' && action !== 'clear') {
+    return settingsErrors.WRITE_INVALID({
+      key: 'action',
+      reason: `Expected ("set" | "clear"), received ${typeName(action)}`,
+    })
+  }
+
+  const branchIssues = issues.filter((issue) => issue.path && issue.path.length > 0)
+  const relevant = branchIssues.length > 0 ? branchIssues : issues
+  const firstPath = pathOf(relevant[0] ?? issues[0]!)
+  return settingsErrors.WRITE_INVALID({
+    key: firstPath || 'request',
+    reason: describe(relevant, firstPath),
+  })
 }
 
 /** Re-check a non-`set` operation against only its own branch. */

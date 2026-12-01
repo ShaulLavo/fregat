@@ -1,7 +1,8 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { REDACTED_SETTINGS_VALUE } from '@workspace/contracts'
+import { providerInstanceIdSchema, REDACTED_SETTINGS_VALUE } from '@workspace/contracts'
+import * as v from 'valibot'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DEFAULT_PROVIDER_INSTANCES } from '../../provider/drivers/built-in'
 import { mergeProviderInstanceConfigs } from '../../provider/utils/instance-config-merge'
@@ -89,10 +90,23 @@ describe('provider instances from settings', () => {
   })
 })
 
+const CODEX_WORK = v.parse(providerInstanceIdSchema, 'codex-work')
+
+async function seedInstanceWithToken(store: SettingsStore, secret: string) {
+  await writeInstances(store, [instanceWithToken('')])
+  await store.writeProviderSecret({
+    action: 'set',
+    providerInstanceId: CODEX_WORK,
+    target: 'user',
+    value: secret,
+    variableName: 'CODEX_TOKEN',
+  })
+}
+
 describe('provider secrets stay out of the document', () => {
   it('never sends a stored environment value to a client', async () => {
     const settings = await createSettings()
-    await writeInstances(settings, [instanceWithToken('sk-live-abc123')])
+    await seedInstanceWithToken(settings, 'sk-live-abc123')
 
     const snapshot = settings.snapshot()
 
@@ -108,7 +122,7 @@ describe('provider secrets stay out of the document', () => {
 
   it('keeps the value out of the settings file itself, not just off the wire', async () => {
     const settings = await createSettings()
-    await writeInstances(settings, [instanceWithToken('sk-live-abc123')])
+    await seedInstanceWithToken(settings, 'sk-live-abc123')
 
     // The raw text is what `GET /settings/raw`, the JSON editor tab and export
     // all serve. Redaction protects the wire; this is what protects the disk.
@@ -117,7 +131,7 @@ describe('provider secrets stay out of the document', () => {
 
   it('keeps the secret when the masked document is saved back unchanged', async () => {
     const settings = await createSettings()
-    await writeInstances(settings, [instanceWithToken('sk-live-abc123')])
+    await seedInstanceWithToken(settings, 'sk-live-abc123')
 
     // Exactly what an editor does: read, change something unrelated, save. The
     // value it holds for the token is the mask, and writing that through would
@@ -134,12 +148,19 @@ describe('provider secrets stay out of the document', () => {
       {
         driverKind: 'codex',
         environment: [
-          { name: 'CODEX_TOKEN', value: 'secret' },
+          { name: 'CODEX_TOKEN', value: '' },
           { name: 'CODEX_UNSET', value: '' },
         ],
         providerInstanceId: 'codex-work',
       },
     ])
+    await settings.writeProviderSecret({
+      action: 'set',
+      providerInstanceId: CODEX_WORK,
+      target: 'user',
+      value: 'secret',
+      variableName: 'CODEX_TOKEN',
+    })
 
     const environment = settings.snapshot().values['providers.instances'][0]?.environment ?? []
 
@@ -154,7 +175,7 @@ describe('provider secrets stay out of the document', () => {
     // boot path cannot await. Reading the masked snapshot there launched every
     // provider with the redaction glyph as its credential, for the whole session.
     const settings = await createSettings()
-    await writeInstances(settings, [instanceWithToken('sk-live-abc')])
+    await seedInstanceWithToken(settings, 'sk-live-abc')
 
     const spawned = settings.providerInstancesForSpawnSync()
 
@@ -164,12 +185,9 @@ describe('provider secrets stay out of the document', () => {
     )
   })
 
-  it('sees a secret added to the file by hand, without a restart', async () => {
-    // The secret store has no watcher, so the masking set has to be re-read when
-    // the document reloads. Stale refs made the page report a set variable as
-    // empty — and saving that row back deletes the secret.
+  it('keeps the stored secret across a redacted round-trip without a restart', async () => {
     const settings = await createSettings()
-    await writeInstances(settings, [instanceWithToken('sk-first')])
+    await seedInstanceWithToken(settings, 'sk-first')
     await writeInstances(settings, [instanceWithToken(REDACTED_SETTINGS_VALUE)])
 
     expect(environmentValue(settings.snapshot().values['providers.instances'])).toBe(
@@ -180,7 +198,7 @@ describe('provider secrets stay out of the document', () => {
 
   it('preserves a stored secret when a semantic toggle edits only enabled', async () => {
     const settings = await createSettings()
-    await writeInstances(settings, [instanceWithToken('sk-live-abc123')])
+    await seedInstanceWithToken(settings, 'sk-live-abc123')
     const instanceId = settings.snapshot().values['providers.instances'][0]?.providerInstanceId
     expect(instanceId).toBe('codex-work')
     await settings.write({

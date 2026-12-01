@@ -23,7 +23,6 @@ import { createPushSubscriber } from '../../../test/factories/push-subscriber'
 import { createPushSessionFixture } from '../../../test/factories/push-sessions'
 import { createInProcessOrchestrationSocket } from '../../../test/orchestration-socket'
 import { flushObservability, initializeObservability, resetObservabilityForTests } from '../runtime'
-import { settingsErrors } from '../../settings/structured-errors'
 import { testSettingsOptions, type TestSettingsOverrides } from '../../settings/testing'
 import { runGit } from '../../testing/git'
 import type { WebOptions } from '../../web/routes'
@@ -741,27 +740,17 @@ describe('observability runtime', () => {
     expect(serialized).not.toContain('editor.lineHeight": 30')
   })
 
-  it('records complete settings context when transaction recovery blocks a later write', async () => {
+  it('records complete settings context for raw credential rejection and provider secret writes without logging values', async () => {
     const root = await fixtureRoot()
     const stateHome = await fixtureRoot()
     const logDir = await fixtureRoot()
     initializeObservability(testObservabilityEnv(logDir))
-    const app = testApp(
-      root,
-      {
-        transactionHooks: {
-          afterBoundary(boundary) {
-            if (boundary !== 'settings-directory-synced') return
-
-            throw settingsErrors.TRANSACTION_RECOVERY_INVALID({ detail: 'injected interruption' })
-          },
-        },
-      },
-      undefined,
-      stateHome,
-    )
+    const app = testApp(root, undefined, undefined, stateHome)
     const headers = trustedOriginHeaders({ 'content-type': 'application/json' })
-    const interrupted = await app.handle(
+    const rawCredential = 'sk-never-log-raw-credential'
+    const dedicatedCredential = 'sk-never-log-dedicated-credential'
+
+    const rejected = await app.handle(
       new Request('http://local/settings/raw', {
         body: JSON.stringify({
           baseRevision: '',
@@ -770,51 +759,81 @@ describe('observability runtime', () => {
             'providers.instances': [
               {
                 driverKind: 'codex',
-                environment: [{ name: 'CODEX_TOKEN', value: 'test-credential' }],
+                environment: [{ name: 'CODEX_TOKEN', value: rawCredential }],
                 providerInstanceId: 'codex-work',
               },
             ],
           }),
-          writeId: 'interrupt-settings-transaction',
+          writeId: 'reject-raw-credential',
         }),
         headers,
         method: 'POST',
       }),
     )
-    const blocked = await app.handle(
-      new Request('http://local/settings/write', {
+    const declared = await app.handle(
+      new Request('http://local/settings/raw', {
         body: JSON.stringify({
-          mutationId: 'blocked-after-interruption',
-          operations: [{ key: 'editor.fontSize', kind: 'set', value: 18 }],
+          baseRevision: '',
           target: 'user',
+          text: JSON.stringify({
+            'providers.instances': [
+              {
+                driverKind: 'codex',
+                environment: [{ name: 'CODEX_TOKEN', value: '' }],
+                providerInstanceId: 'codex-work',
+              },
+            ],
+          }),
+          writeId: 'declare-provider-variable',
+        }),
+        headers,
+        method: 'POST',
+      }),
+    )
+    const savedSecret = await app.handle(
+      new Request('http://local/settings/provider-secret', {
+        body: JSON.stringify({
+          action: 'set',
+          providerInstanceId: 'codex-work',
+          target: 'user',
+          value: dedicatedCredential,
+          variableName: 'CODEX_TOKEN',
         }),
         headers,
         method: 'POST',
       }),
     )
 
-    expect(interrupted.status).toBe(500)
-    expect(blocked.status).toBe(503)
-    await Promise.all([interrupted.text(), blocked.text()])
+    expect(rejected.status).toBe(400)
+    expect(declared.status).toBe(200)
+    expect(savedSecret.status).toBe(200)
+    await Promise.all([rejected.text(), declared.text(), savedSecret.text()])
     const events = await flushedEvents(logDir)
-    const blockedEvent = events.find(
-      (event) => event.path === '/settings/write' && event.status === 503,
+    const rejectedEvent = events.find(
+      (event) => event.path === '/settings/raw' && event.status === 400,
+    ) as (WideEvent & Record<string, unknown>) | undefined
+    const secretEvent = events.find(
+      (event) => event.path === '/settings/provider-secret' && event.status === 200,
     ) as (WideEvent & Record<string, unknown>) | undefined
 
-    expect(blockedEvent?.settings).toEqual({
-      affectedDomainIds: [],
-      coordinatorWaitMs: 0,
-      error: { code: 'settings.TRANSACTION_RECOVERY_REQUIRED', status: 503 },
-      mutationId: 'blocked-after-interruption',
-      operationKinds: ['set'],
+    expect(rejectedEvent?.settings).toMatchObject({
+      error: { code: 'settings.CREDENTIAL_VALUE_NOT_ALLOWED', status: 400 },
+      mutationId: 'reject-raw-credential',
+      operationKinds: ['raw.replace'],
       outcome: 'rejected',
-      rebaseAttempts: 0,
-      settingIds: ['editor.fontSize'],
       target: 'user',
     })
+    expect(secretEvent?.settings).toMatchObject({
+      affectedDomainIds: ['provider:codex-work'],
+      operationKinds: ['provider.secret.set'],
+      outcome: 'applied',
+      settingIds: ['providers.instances'],
+      target: 'user',
+    })
+    const serialized = JSON.stringify(events)
+    expect(serialized).not.toContain(rawCredential)
+    expect(serialized).not.toContain(dedicatedCredential)
     await expect(closeApp(app)).resolves.toBeUndefined()
-    const cache = JSON.parse(await readFile(path.join(stateHome, 'usage', 'accounts.json'), 'utf8'))
-    expect(cache).toMatchObject({ version: 1, accounts: [] })
   })
 
   it('persists client logs in the shared file drain with a client source marker', async () => {

@@ -22,7 +22,13 @@ import { useSettingsOwner } from '@/lib/settings-owner/hooks/use-settings-owner'
  * constants, so listing the settings document showed an empty screen while two
  * providers were live behind it.
  */
-export function ProviderSection({ saved }: { saved: readonly ProviderInstanceConfig[] }) {
+export function ProviderSection({
+  disabled = false,
+  saved,
+}: {
+  disabled?: boolean
+  saved: readonly ProviderInstanceConfig[]
+}) {
   const { data, isPending } = useQuery(providerListQueryOptions(), useSettingsOwner())
   const instances = providerSettingRows({ saved, snapshots: data?.providers ?? [] })
   const [agentView, setAgentView] = useState(false)
@@ -48,6 +54,7 @@ export function ProviderSection({ saved }: { saved: readonly ProviderInstanceCon
         {instances.map((instance) => (
           <ProviderRow
             agentView={agentView}
+            disabled={disabled}
             key={instance.providerInstanceId}
             instance={instance}
           />

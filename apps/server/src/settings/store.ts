@@ -1,5 +1,4 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import {
   applySettingsOperations,
@@ -7,10 +6,14 @@ import {
   errorNumberField,
   errorStringField,
   isSettingId,
+  jsonEqual,
   layerAllowsScope,
   resolveSettings,
   SETTING_IDS,
   type CollaborationSecretRef,
+  type ProviderInstanceConfig,
+  type ProviderSecretMutationRequest,
+  type ProviderSecretMutationResult,
   type SettingId,
   type SettingsDiagnostic,
   type SettingsEvent,
@@ -56,8 +59,11 @@ import { settingsPaths, type SettingsPathOptions } from './paths'
 import { removedSettingsDiagnostics } from './retired'
 import {
   applyProviderSecrets,
-  extractRawProviderSecrets,
+  findSubmittedProviderCredential,
+  findSubmittedSeedCredential,
   maskProviderSecrets,
+  providerEnvSecretRef,
+  SECRET_FILE_MODE,
   SecretStore,
   type SecretRef,
   type ServerSecretRef,
@@ -69,34 +75,34 @@ import {
   type SettingsRevisionMismatch,
   type SettingsWriteContentionContext,
 } from './structured-errors'
-import {
-  commitSettingsSecretTransactionOwned,
-  hasSettingsRecoveryArtifacts,
-  recoverSettingsTransactionSync,
-  settingsTransactionJournalPath,
-  withSettingsSecretTransactionOwner,
-  type SettingsSecretTransaction,
-  type SettingsSecretTransactionResult,
-  type SettingsTransactionHooks,
-} from './transaction'
-import { canonicalSettingsPathSync } from './write-coordinator'
+import { canonicalSettingsPathSync, withSettingsWriteCoordinator } from './write-coordinator'
 
 const PROVIDER_INSTANCES = 'providers.instances' as const
 const EVERY_SECRET_REF = { has: () => true } as unknown as ReadonlySet<SecretRef>
 const DEFAULT_RECEIPT_LIMIT = 512
-const DEFAULT_REBASE_ATTEMPTS = 8
+/** Initial attempt plus one refresh on an external writer before returning a conflict. */
+const DEFAULT_REBASE_ATTEMPTS = 2
 const DEFAULT_REBASE_BUDGET_MS = 2_000
-const storesBySecretsPath = new Map<string, Set<SettingsStore>>()
 
 type SettingsWriteStageContext = {
   readonly attempt: number
   readonly id: string
-  readonly kind: 'raw' | 'semantic'
+  readonly kind: 'raw' | 'secret' | 'semantic'
   readonly staged: StagedSettingsFile
-  readonly target: SettingsWriteTarget
+  readonly target: SettingsWriteTarget | 'secrets'
+}
+
+type SettingsWriteCommitContext = {
+  readonly attempt: number
+  readonly destination: string
+  readonly id: string
+  readonly kind: 'raw' | 'secret' | 'semantic'
+  readonly revision: string
+  readonly target: SettingsWriteTarget | 'secrets'
 }
 
 export type SettingsWriteHooks = {
+  readonly afterCommit?: (context: SettingsWriteCommitContext) => void | Promise<void>
   readonly afterStage?: (context: SettingsWriteStageContext) => void | Promise<void>
 }
 
@@ -107,7 +113,6 @@ export type SettingsStoreOptions = SettingsPathOptions & {
   readonly receiptLimit?: number
   readonly rebaseAttempts?: number
   readonly rebaseBudgetMs?: number
-  readonly transactionHooks?: SettingsTransactionHooks
   readonly watch?: boolean
   readonly writeHooks?: SettingsWriteHooks
 }
@@ -145,27 +150,23 @@ type InFlightWrite = {
 type PreparedReduction = {
   readonly changedSettingIds: readonly SettingId[]
   readonly edits: readonly DocumentEdit[]
-  readonly secretEdits: ReadonlyMap<SecretRef, string | null>
 }
 
 type PreparedRawDocument = {
-  readonly raw: Readonly<Record<string, unknown>>
   readonly registeredSettingIds: readonly SettingId[]
-  readonly secretEdits: ReadonlyMap<SecretRef, string | null>
   readonly text: string
 }
 
-type SemanticAttemptState = {
-  current: LayerContents
+type AttemptState = {
   rebases: number
   lastRevisionMismatch: SettingsRevisionMismatch | null
 }
 
-type SemanticCommitResult =
+type StagedCommitOutcome =
   | { readonly kind: 'committed'; readonly revision: string }
-  | { readonly kind: 'revision-mismatch'; readonly mismatch: SettingsRevisionMismatch }
+  | { readonly foundRevision: string | null; readonly kind: 'revision-mismatch' }
 
-/** Server-authoritative settings over layered JSON files. */
+/** Server-authoritative settings over layered JSON files and an independent secret file. */
 export class SettingsStore {
   private readonly epoch = randomUUID()
   private readonly inFlightWrites = new Map<string, InFlightWrite>()
@@ -177,8 +178,6 @@ export class SettingsStore {
   private readonly receipts = new Map<string, WriteReceipt>()
   private readonly secretStore: SecretStore
   private readonly secretsPath: string
-  private readonly settingsFilePaths: readonly string[]
-  private readonly transactionHooks: SettingsTransactionHooks
   private readonly user: SettingsFileLayer
   private readonly workspace: SettingsFileLayer | null
   private readonly writeHooks: SettingsWriteHooks
@@ -189,32 +188,21 @@ export class SettingsStore {
   private secretRefs: ReadonlySet<SecretRef> = new Set()
   private nonEmptySecretRefs: ReadonlySet<SecretRef> = new Set()
   private secretRefsStale = false
-  private recoveryBlocked = false
   private pruningEnabled = false
   private sequence = 0
   private streamSubscribers = 0
 
   constructor(options: SettingsStoreOptions) {
     const paths = settingsPaths(options)
-    const configuredSettingsPaths = paths.workspace ? [paths.user, paths.workspace] : [paths.user]
-    const settingsFilePaths = configuredSettingsPaths.map(canonicalSettingsPathSync)
     const secretsPath = canonicalSettingsPathSync(paths.secrets)
-    recoverSettingsTransactionSync(settingsFilePaths, secretsPath)
 
     this.secretsPath = secretsPath
-    this.settingsFilePaths = settingsFilePaths
     this.user = new SettingsFileLayer(
       'user',
       paths.user,
       options.layerReader,
       (keys) => this.pendingRemovedDiagnostics.push(...removedSettingsDiagnostics(keys)),
-      {
-        ownerPath: secretsPath,
-        eligible: () =>
-          this.pruningEnabled &&
-          !this.recoveryBlocked &&
-          !hasSettingsRecoveryArtifacts(settingsFilePaths, secretsPath),
-      },
+      () => this.pruningEnabled,
     )
     this.workspace = paths.workspace
       ? new SettingsFileLayer('workspace', paths.workspace, options.layerReader)
@@ -224,12 +212,10 @@ export class SettingsStore {
     this.receiptLimit = positiveInteger(options.receiptLimit, DEFAULT_RECEIPT_LIMIT)
     this.rebaseAttempts = positiveInteger(options.rebaseAttempts, DEFAULT_REBASE_ATTEMPTS)
     this.rebaseBudgetMs = positiveNumber(options.rebaseBudgetMs, DEFAULT_REBASE_BUDGET_MS)
-    this.transactionHooks = options.transactionHooks ?? {}
     this.writeHooks = options.writeHooks ?? {}
 
     for (const layer of this.fileLayers()) layer.loadSync()
     this.loadSecretRefsAtStartup(secretsPath)
-    registerSettingsStore(this.secretsPath, this)
 
     if (options.watch === false) return
     for (const layer of this.fileLayers()) {
@@ -237,7 +223,7 @@ export class SettingsStore {
     }
   }
 
-  /** Application startup cleanup is separate from read-only construction and transaction recovery. */
+  /** Application startup cleanup is separate from read-only construction. */
   pruneUnknownUserSettingsSync(): void {
     this.pruningEnabled = true
     const change = this.user.pruneUnknownSettingsSync()
@@ -245,7 +231,6 @@ export class SettingsStore {
   }
 
   snapshot(): SettingsSnapshot {
-    this.assertOperational()
     if (this.cachedSnapshot) return this.cachedSnapshot
 
     const resolution = resolveSettings(this.layers(), { previous: this.resolved ?? undefined })
@@ -277,52 +262,115 @@ export class SettingsStore {
   }
 
   async providerInstancesForSpawn(): Promise<SettingsValues[typeof PROVIDER_INSTANCES]> {
-    this.assertOperational()
     const secrets = await this.secretStore.read()
 
     return applyProviderSecrets(this.snapshot().values[PROVIDER_INSTANCES], secrets)
   }
 
-  /** Last accepted nonempty key presence; cache-only reads survive recovery and shutdown. */
+  providerInstancesForSpawnSync(): SettingsValues[typeof PROVIDER_INSTANCES] {
+    return applyProviderSecrets(
+      this.snapshot().values[PROVIDER_INSTANCES],
+      this.secretStore.readSync(),
+    )
+  }
+
+  /** Last accepted nonempty key presence; cache-only reads survive reload and shutdown. */
   hasServerSecret(ref: ServerSecretRef): boolean {
     return this.nonEmptySecretRefs.has(ref)
   }
 
   async readSecret(ref: ServerSecretRef | CollaborationSecretRef): Promise<string | null> {
-    this.assertOperational()
     return (await this.secretStore.read()).get(ref) ?? null
   }
 
   async ensureSecret(ref: ServerSecretRef, create: () => string): Promise<string> {
-    this.assertOperational()
-    return withSettingsSecretTransactionOwner(this.secretsPath, async (lease) => {
-      recoverSettingsTransactionSync(this.settingsFilePaths, this.secretsPath)
+    return withSettingsWriteCoordinator(this.secretsPath, (lease) =>
+      this.ensureSecretCoordinated(ref, create, lease.waitMs),
+    )
+  }
+
+  private async ensureSecretCoordinated(
+    ref: ServerSecretRef,
+    create: () => string,
+    coordinatorWaitMs: number,
+  ): Promise<string> {
+    let createdValue: string | undefined
+    for (let attempt = 1; attempt <= this.rebaseAttempts; attempt += 1) {
       const existing = (await this.secretStore.read()).get(ref)
-      if (existing) return existing
+      if (existing) {
+        if (!this.nonEmptySecretRefs.has(ref)) this.reloadSecretRefs()
+        return existing
+      }
 
-      const value = create()
-      const outcome = await this.secretStore.write(new Map([[ref, value]]))
-      if (outcome === 'revision-mismatch')
-        throw settingsErrors.SERVER_SECRET_CONTENDED({
-          internal: {
-            coordinatorWaitMs: lease.waitMs,
-            file: 'secrets',
-            operation: 'ensure-secret',
-            ref,
-          },
-        })
+      createdValue ??= create()
+      const committed = await this.tryWriteServerSecret(ref, createdValue, attempt)
+      if (committed) return createdValue
+    }
 
-      this.reloadSecretRefs()
-      return value
+    throw settingsErrors.SERVER_SECRET_CONTENDED({
+      internal: {
+        coordinatorWaitMs,
+        file: 'secrets',
+        operation: 'ensure-secret',
+        ref,
+      },
     })
   }
 
-  providerInstancesForSpawnSync(): SettingsValues[typeof PROVIDER_INSTANCES] {
-    this.assertOperational()
-    return applyProviderSecrets(
-      this.snapshot().values[PROVIDER_INSTANCES],
-      this.secretStore.readSync(),
-    )
+  private async tryWriteServerSecret(
+    ref: ServerSecretRef,
+    value: string,
+    attempt: number,
+  ): Promise<boolean> {
+    const prepared = await this.secretStore.prepare(new Map([[ref, value]]))
+    if (!prepared.changed) {
+      this.reloadSecretRefs()
+      return true
+    }
+
+    const outcome = await this.commitStagedFile({
+      attempt,
+      destination: this.secretsPath,
+      expectedRevision: prepared.expectedRevision,
+      id: ref,
+      kind: 'secret',
+      mode: SECRET_FILE_MODE,
+      target: 'secrets',
+      text: prepared.text,
+    })
+    if (outcome.kind !== 'committed') return false
+
+    this.reloadSecretRefs()
+    return true
+  }
+
+  async writeProviderSecret(
+    request: ProviderSecretMutationRequest,
+    signal?: AbortSignal,
+  ): Promise<ProviderSecretMutationResult> {
+    try {
+      this.assertProviderSecretWritable(request)
+      this.acceptFreshIfNeeded(this.user, await this.user.readFresh())
+      if (request.action === 'set') this.assertProviderVariableDeclared(request)
+
+      const ref = providerEnvSecretRef(request.providerInstanceId, request.variableName)
+      const nextValue = request.action === 'set' ? request.value : null
+      const result = await withSettingsWriteCoordinator(this.secretsPath, (lease) =>
+        this.runProviderSecretAttempts(
+          ref,
+          nextValue,
+          request.action === 'set',
+          lease.waitMs,
+          performance.now(),
+          signal,
+        ),
+      )
+      recordRequestContext(providerSecretSuccessContext(result))
+      return result.result
+    } catch (error) {
+      recordRequestContext(failureLogContext(error))
+      throw error
+    }
   }
 
   async write(
@@ -330,7 +378,7 @@ export class SettingsStore {
     signal?: AbortSignal,
   ): Promise<SettingsMutationResult> {
     try {
-      this.assertOperational()
+      assertNoSubmittedSeedCredentials(request.operations)
       const touchedSettingIds = applySettingsOperations({}, request.operations).touchedSettingIds
       const fingerprint = semanticFingerprint(request)
       const write = await this.runIdempotentWrite('semantic', request.mutationId, fingerprint, () =>
@@ -346,14 +394,12 @@ export class SettingsStore {
         snapshot: write.snapshot,
       }
     } catch (error) {
-      this.blockIfRecoveryPending()
       recordRequestContext(failureLogContext(error))
       throw error
     }
   }
 
   rawLayer(target: SettingsWriteTarget): { text: string; revision: string } {
-    this.assertOperational()
     const contents = this.layerFor(target).snapshot()
 
     return { text: contents.text, revision: contents.revision ?? '' }
@@ -361,7 +407,6 @@ export class SettingsStore {
 
   async writeRaw(request: SettingsRawWriteRequest): Promise<SettingsRawWriteResult> {
     try {
-      this.assertOperational()
       const fingerprint = rawFingerprint(request)
       const write = await this.runIdempotentWrite('raw', request.writeId, fingerprint, () =>
         this.prepareAndApplyRawWrite(request, fingerprint),
@@ -376,21 +421,18 @@ export class SettingsStore {
         snapshot: write.snapshot,
       }
     } catch (error) {
-      this.blockIfRecoveryPending()
       recordRequestContext(failureLogContext(error))
       throw error
     }
   }
 
   onChange(listener: (event: SettingsEvent) => void): () => void {
-    this.assertOperational()
     this.listeners.add(listener)
 
     return () => this.listeners.delete(listener)
   }
 
   async *changes(signal?: AbortSignal): AsyncGenerator<SettingsEvent> {
-    this.assertOperational()
     const queue = new AsyncQueue<SettingsEvent>({ signal })
     const stop = this.onChange((event) => queue.push(event))
     this.streamSubscribers += 1
@@ -405,38 +447,141 @@ export class SettingsStore {
   }
 
   close(): void {
-    unregisterSettingsStore(this.secretsPath, this)
     for (const layer of this.fileLayers()) layer.close()
     this.listeners.clear()
   }
 
-  private assertOperational() {
-    if (!this.recoveryBlocked) return
+  private async runProviderSecretAttempts(
+    ref: SecretRef,
+    nextValue: string | null,
+    expectedPresent: boolean,
+    coordinatorWaitMs: number,
+    startedAt: number,
+    signal?: AbortSignal,
+  ): Promise<{ readonly metrics: WriteMetrics; readonly result: ProviderSecretMutationResult }> {
+    const state: AttemptState = { rebases: 0, lastRevisionMismatch: null }
 
-    throw settingsErrors.TRANSACTION_RECOVERY_REQUIRED({
-      internal: { journal: settingsTransactionJournalPath(this.secretsPath) },
-    })
-  }
-
-  private blockIfRecoveryPending() {
-    if (!existsSync(settingsTransactionJournalPath(this.secretsPath))) return
-
-    for (const store of storesBySecretsPath.get(this.secretsPath) ?? []) {
-      store.recoveryBlocked = true
-      for (const layer of store.fileLayers()) layer.close()
+    try {
+      return await this.executeProviderSecretAttempts(
+        ref,
+        nextValue,
+        expectedPresent,
+        coordinatorWaitMs,
+        startedAt,
+        state,
+        signal,
+      )
+    } catch (error) {
+      throw attachWriteMetrics(error, coordinatorWaitMs, state.rebases)
     }
   }
 
-  private async applySemanticWrite(
-    request: SettingsMutationRequest,
-    fingerprint: string,
+  private async executeProviderSecretAttempts(
+    ref: SecretRef,
+    nextValue: string | null,
+    expectedPresent: boolean,
+    coordinatorWaitMs: number,
+    startedAt: number,
+    state: AttemptState,
     signal?: AbortSignal,
-  ): Promise<WriteExecution> {
-    const layer = this.layerFor(request.target)
+  ): Promise<{ readonly metrics: WriteMetrics; readonly result: ProviderSecretMutationResult }> {
+    while (true) {
+      const elapsedMs = performance.now() - startedAt
+      const reason = this.attemptStopReason(state.rebases, elapsedMs, signal)
+      if (reason) {
+        throw settingsWriteContendedError(state.rebases, coordinatorWaitMs, {
+          reason,
+          attemptLimit: this.rebaseAttempts,
+          budgetMs: this.rebaseBudgetMs,
+          elapsedMs,
+          lastRevisionMismatch: state.lastRevisionMismatch,
+        })
+      }
 
-    return layer.coordinateWrite((context) =>
-      this.runSemanticAttempts(layer, context, request, fingerprint, performance.now(), signal),
-    )
+      const prepared = await this.secretStore.prepare(new Map([[ref, nextValue]]))
+      if (!prepared.changed) {
+        const snapshot = this.syncSecretCacheOnNoop(ref, expectedPresent)
+        return {
+          metrics: { coordinatorWaitMs, rebaseAttempts: state.rebases },
+          result: {
+            appliedVersion: snapshot.serverVersion,
+            changed: false,
+            changedSettingIds: [],
+            snapshot,
+          },
+        }
+      }
+
+      const outcome = await this.commitStagedFile({
+        attempt: state.rebases + 1,
+        destination: this.secretsPath,
+        expectedRevision: prepared.expectedRevision,
+        id: ref,
+        kind: 'secret',
+        mode: SECRET_FILE_MODE,
+        target: 'secrets',
+        text: prepared.text,
+      })
+      if (outcome.kind === 'committed') {
+        const event = this.publish([PROVIDER_INSTANCES])
+        return {
+          metrics: { coordinatorWaitMs, rebaseAttempts: state.rebases },
+          result: {
+            appliedVersion: event.snapshot.serverVersion,
+            changed: true,
+            changedSettingIds: event.changedSettingIds,
+            snapshot: event.snapshot,
+          },
+        }
+      }
+
+      state.rebases += 1
+      state.lastRevisionMismatch = {
+        source: 'secrets',
+        expectedRevision: prepared.expectedRevision,
+        observedRevision: outcome.foundRevision,
+      }
+    }
+  }
+
+  private syncSecretCacheOnNoop(ref: SecretRef, expectedPresent: boolean): SettingsSnapshot {
+    if (!this.secretRefsStale && this.secretRefs.has(ref) === expectedPresent) {
+      return this.snapshot()
+    }
+
+    return this.publish([PROVIDER_INSTANCES]).snapshot
+  }
+
+  private assertProviderSecretWritable(request: ProviderSecretMutationRequest) {
+    if (request.target !== 'user') {
+      throw settingsErrors.SCOPE_NOT_ALLOWED({
+        key: PROVIDER_INSTANCES,
+        scope: 'application',
+        target: request.target,
+        internal: { at: 'provider-secret', action: request.action },
+      })
+    }
+    if (Object.hasOwn(this.policy, PROVIDER_INSTANCES)) {
+      throw settingsErrors.POLICY_CONTROLLED({
+        key: PROVIDER_INSTANCES,
+        internal: { at: 'provider-secret', policyKeys: Object.keys(this.policy) },
+      })
+    }
+  }
+
+  private assertProviderVariableDeclared(
+    request: Extract<ProviderSecretMutationRequest, { readonly action: 'set' }>,
+  ) {
+    const instances = this.snapshot().values[PROVIDER_INSTANCES]
+    if (hasDeclaredProviderVariable(instances, request.providerInstanceId, request.variableName)) {
+      return
+    }
+
+    throw settingsErrors.PROVIDER_SECRET_UNDECLARED({
+      providerInstanceId: request.providerInstanceId,
+      variableName: request.variableName,
+      internal: { action: request.action, configuredInstanceCount: instances.length },
+    })
   }
 
   private async validateAndApplySemanticWrite(
@@ -446,8 +591,11 @@ export class SettingsStore {
     signal?: AbortSignal,
   ): Promise<WriteExecution> {
     this.assertRequestWritable(touchedSettingIds, request.target)
+    const layer = this.layerFor(request.target)
 
-    return this.applySemanticWrite(request, fingerprint, signal)
+    return layer.coordinateWrite((context) =>
+      this.runSemanticAttempts(layer, context, request, fingerprint, performance.now(), signal),
+    )
   }
 
   private async runSemanticAttempts(
@@ -458,8 +606,7 @@ export class SettingsStore {
     startedAt: number,
     signal?: AbortSignal,
   ): Promise<WriteExecution> {
-    this.assertOperational()
-    const state: SemanticAttemptState = {
+    const state: AttemptState & { current: LayerContents } = {
       current: context.current,
       rebases: 0,
       lastRevisionMismatch: null,
@@ -486,7 +633,7 @@ export class SettingsStore {
     request: SettingsMutationRequest,
     fingerprint: string,
     startedAt: number,
-    state: SemanticAttemptState,
+    state: AttemptState & { current: LayerContents },
     signal?: AbortSignal,
   ): Promise<WriteExecution> {
     while (true) {
@@ -502,10 +649,11 @@ export class SettingsStore {
           lastRevisionMismatch: state.lastRevisionMismatch,
         })
       }
+
       this.acceptFreshIfNeeded(layer, state.current)
       this.assertCurrentDocumentValid(state.current)
       const prepared = this.prepareReduction(state.current.raw, request.operations)
-      if (prepared.changedSettingIds.length === 0 && prepared.secretEdits.size === 0) {
+      if (prepared.changedSettingIds.length === 0) {
         return this.acceptNoop(
           layer,
           state.current,
@@ -517,14 +665,16 @@ export class SettingsStore {
       }
 
       const text = editSettingsText(state.current.text, prepared.edits)
-      const outcome = await this.commitSemanticAttempt(
-        context.destination,
-        state.current,
+      const outcome = await this.commitStagedFile({
+        attempt: state.rebases + 1,
+        destination: context.destination,
+        expectedRevision: state.current.revision,
+        id: request.mutationId,
+        kind: 'semantic',
+        mode: await fileMode(context.destination),
+        target: request.target,
         text,
-        prepared.secretEdits,
-        request,
-        state.rebases + 1,
-      )
+      })
       if (outcome.kind === 'committed') {
         return this.acceptCommittedWrite(
           layer,
@@ -539,95 +689,21 @@ export class SettingsStore {
       }
 
       state.rebases += 1
-      state.lastRevisionMismatch = outcome.mismatch
+      state.lastRevisionMismatch = {
+        source: 'settings',
+        expectedRevision: state.current.revision,
+        observedRevision: outcome.foundRevision,
+      }
       state.current = await layer.readFresh()
     }
   }
 
-  private async commitSemanticAttempt(
-    destination: string,
-    current: LayerContents,
-    text: string,
-    secretEdits: ReadonlyMap<SecretRef, string | null>,
-    request: SettingsMutationRequest,
-    attempt: number,
-  ): Promise<SemanticCommitResult> {
-    if (secretEdits.size > 0) {
-      return withSettingsSecretTransactionOwner(this.secretsPath, async () => {
-        recoverSettingsTransactionSync(this.settingsFilePaths, this.secretsPath)
-        const secrets = await this.secretStore.prepare(secretEdits)
-        if (!secrets.changed) {
-          return this.commitStagedSemanticSettings(destination, current, text, request, attempt)
-        }
-
-        const outcome = await this.commitSecretTransaction({
-          allowedSettingsPaths: this.settingsFilePaths,
-          expectedSecretsRevision: secrets.expectedRevision,
-          expectedSettingsRevision: current.revision,
-          id: request.mutationId,
-          secretsPath: this.secretsPath,
-          secretsText: secrets.text,
-          settingsPath: destination,
-          settingsText: text,
-        })
-        if (outcome.kind === 'revision-mismatch') {
-          return {
-            kind: 'revision-mismatch',
-            mismatch: {
-              source: outcome.source,
-              expectedRevision:
-                outcome.source === 'settings' ? current.revision : secrets.expectedRevision,
-              observedRevision: outcome.foundRevision,
-            },
-          }
-        }
-
-        return { kind: 'committed', revision: outcome.settingsRevision }
-      })
-    }
-
-    return this.commitStagedSemanticSettings(destination, current, text, request, attempt)
-  }
-
-  private async commitStagedSemanticSettings(
-    destination: string,
-    current: LayerContents,
-    text: string,
-    request: SettingsMutationRequest,
-    attempt: number,
-  ): Promise<SemanticCommitResult> {
-    const staged = await stageSettingsFile(destination, text, await fileMode(destination))
-    try {
-      await this.writeHooks.afterStage?.({
-        attempt,
-        id: request.mutationId,
-        kind: 'semantic',
-        staged,
-        target: request.target,
-      })
-      const outcome = await tryCommitStagedSettingsFile(staged, current.revision)
-      if (outcome.kind === 'committed') return outcome
-
-      await discardStagedSettingsFile(staged)
-      return {
-        kind: 'revision-mismatch',
-        mismatch: {
-          source: 'settings',
-          expectedRevision: current.revision,
-          observedRevision: outcome.foundRevision,
-        },
-      }
-    } catch (error) {
-      await discardStagedSettingsFile(staged)
-      throw error
-    }
-  }
-
-  private async applyRawWrite(
+  private async prepareAndApplyRawWrite(
     request: SettingsRawWriteRequest,
-    document: PreparedRawDocument,
     fingerprint: string,
   ): Promise<WriteExecution> {
+    const document = this.prepareRawDocument(request.target, request.text)
+    recordRequestContext({ settings: { settingIds: document.registeredSettingIds } })
     const layer = this.layerFor(request.target)
 
     return layer.coordinateWrite((context) =>
@@ -643,172 +719,93 @@ export class SettingsStore {
     context: LayerWriteContext,
   ): Promise<WriteExecution> {
     try {
-      this.assertOperational()
       this.acceptFreshIfNeeded(layer, context.current)
-      if (document.secretEdits.size > 0) {
-        return withSettingsSecretTransactionOwner(this.secretsPath, async () => {
-          recoverSettingsTransactionSync(this.settingsFilePaths, this.secretsPath)
-          const secrets = await this.secretStore.prepare(document.secretEdits)
-          return this.applyPreparedRawWrite(request, document, layer, context, secrets, fingerprint)
+      if (context.current.text === document.text) {
+        return this.acceptNoop(layer, context.current, 'raw', fingerprint, context, 0)
+      }
+
+      const expectedRevision = request.baseRevision || null
+      if (context.current.revision !== expectedRevision) {
+        throw rawRevisionStaleError({
+          coordinatorWaitMs: context.coordinatorWaitMs,
+          foundRevision: context.current.revision ?? '',
+          target: request.target,
         })
       }
 
-      return this.applyPreparedRawWrite(
-        request,
-        document,
+      const outcome = await this.commitStagedFile({
+        attempt: 1,
+        destination: context.destination,
+        expectedRevision: context.current.revision,
+        id: request.writeId,
+        kind: 'raw',
+        mode: await fileMode(context.destination),
+        target: request.target,
+        text: document.text,
+      })
+      if (outcome.kind === 'revision-mismatch') {
+        this.acceptFreshIfNeeded(layer, await layer.readFresh())
+        throw rawRevisionStaleError({
+          coordinatorWaitMs: context.coordinatorWaitMs,
+          foundRevision: outcome.foundRevision ?? '',
+          target: request.target,
+        })
+      }
+
+      return this.acceptCommittedWrite(
         layer,
-        context,
-        { changed: false, expectedRevision: null, text: '' },
+        document.text,
+        outcome.revision,
+        request.writeId,
+        'raw',
         fingerprint,
+        context.coordinatorWaitMs,
+        0,
       )
     } catch (error) {
       throw attachWriteMetrics(error, context.coordinatorWaitMs, 0)
     }
   }
 
-  private async applyPreparedRawWrite(
-    request: SettingsRawWriteRequest,
-    document: PreparedRawDocument,
-    layer: SettingsFileLayer,
-    context: LayerWriteContext,
-    secrets: {
-      readonly changed: boolean
-      readonly expectedRevision: string | null
-      readonly text: string
-    },
-    fingerprint: string,
-  ): Promise<WriteExecution> {
-    if (context.current.text === document.text && !secrets.changed) {
-      return this.acceptNoop(layer, context.current, 'raw', fingerprint, context, 0)
-    }
-
-    const expectedRevision = request.baseRevision || null
-    if (context.current.revision !== expectedRevision) {
-      throw rawRevisionStaleError({
-        coordinatorWaitMs: context.coordinatorWaitMs,
-        foundRevision: context.current.revision ?? '',
-        target: request.target,
-      })
-    }
-
-    const revision = await this.commitRawDocument(
-      layer,
-      context.current,
-      document,
-      secrets,
-      request,
-      context.destination,
-      context.coordinatorWaitMs,
-    )
-    return this.acceptCommittedWrite(
-      layer,
-      document.text,
-      revision,
-      request.writeId,
-      'raw',
-      fingerprint,
-      context.coordinatorWaitMs,
-      0,
-      secrets.changed ? [PROVIDER_INSTANCES] : [],
-    )
-  }
-
-  private async prepareAndApplyRawWrite(
-    request: SettingsRawWriteRequest,
-    fingerprint: string,
-  ): Promise<WriteExecution> {
-    const document = this.prepareRawDocument(request.target, request.text)
-    recordRequestContext({ settings: { settingIds: document.registeredSettingIds } })
-
-    return this.applyRawWrite(request, document, fingerprint)
-  }
-
-  private async commitRawDocument(
-    layer: SettingsFileLayer,
-    current: LayerContents,
-    document: PreparedRawDocument,
-    secrets: {
-      readonly changed: boolean
-      readonly expectedRevision: string | null
-      readonly text: string
-    },
-    request: SettingsRawWriteRequest,
-    destination: string,
-    coordinatorWaitMs: number,
-  ): Promise<string> {
-    const startedAt = performance.now()
-    if (secrets.changed) {
-      const outcome = await this.commitSecretTransaction({
-        allowedSettingsPaths: this.settingsFilePaths,
-        expectedSecretsRevision: secrets.expectedRevision,
-        expectedSettingsRevision: current.revision,
-        id: request.writeId,
-        secretsPath: this.secretsPath,
-        secretsText: secrets.text,
-        settingsPath: destination,
-        settingsText: document.text,
-      })
-      if (outcome.kind === 'committed') return outcome.settingsRevision
-      if (outcome.source === 'secrets') {
-        throw settingsWriteContendedError(1, coordinatorWaitMs, {
-          reason: 'revision-mismatch',
-          attemptLimit: 1,
-          budgetMs: null,
-          elapsedMs: performance.now() - startedAt,
-          lastRevisionMismatch: {
-            source: 'secrets',
-            expectedRevision: secrets.expectedRevision,
-            observedRevision: outcome.foundRevision,
-          },
-        })
-      }
-
-      await this.refreshAfterRawConflict(layer)
-      throw rawRevisionStaleError({
-        coordinatorWaitMs,
-        foundRevision: outcome.foundRevision ?? '',
-        target: request.target,
-      })
-    }
-
-    const staged = await stageSettingsFile(destination, document.text, await fileMode(destination))
+  private async commitStagedFile(input: {
+    readonly attempt: number
+    readonly destination: string
+    readonly expectedRevision: string | null
+    readonly id: string
+    readonly kind: 'raw' | 'secret' | 'semantic'
+    readonly mode: number | undefined
+    readonly target: SettingsWriteTarget | 'secrets'
+    readonly text: string
+  }): Promise<StagedCommitOutcome> {
+    const staged = await stageSettingsFile(input.destination, input.text, input.mode)
+    let outcome: StagedCommitOutcome
     try {
       await this.writeHooks.afterStage?.({
-        attempt: 1,
-        id: request.writeId,
-        kind: 'raw',
+        attempt: input.attempt,
+        id: input.id,
+        kind: input.kind,
         staged,
-        target: request.target,
+        target: input.target,
       })
-      const outcome = await tryCommitStagedSettingsFile(staged, current.revision)
-      if (outcome.kind === 'committed') return outcome.revision
-
-      await discardStagedSettingsFile(staged)
-      await this.refreshAfterRawConflict(layer)
-      throw rawRevisionStaleError({
-        coordinatorWaitMs,
-        foundRevision: outcome.foundRevision ?? '',
-        target: request.target,
-      })
+      outcome = await tryCommitStagedSettingsFile(staged, input.expectedRevision)
+      if (outcome.kind === 'revision-mismatch') {
+        await discardStagedSettingsFile(staged)
+        return outcome
+      }
     } catch (error) {
       await discardStagedSettingsFile(staged)
       throw error
     }
-  }
 
-  private async refreshAfterRawConflict(layer: SettingsFileLayer) {
-    this.acceptFreshIfNeeded(layer, await layer.readFresh())
-  }
-
-  private async commitSecretTransaction(
-    transaction: SettingsSecretTransaction,
-  ): Promise<SettingsSecretTransactionResult> {
-    try {
-      return await commitSettingsSecretTransactionOwned(transaction, this.transactionHooks)
-    } catch (error) {
-      this.blockIfRecoveryPending()
-      throw error
-    }
+    await this.writeHooks.afterCommit?.({
+      attempt: input.attempt,
+      destination: input.destination,
+      id: input.id,
+      kind: input.kind,
+      revision: outcome.revision,
+      target: input.target,
+    })
+    return outcome
   }
 
   private acceptNoop(
@@ -842,13 +839,9 @@ export class SettingsStore {
     fingerprint: string,
     coordinatorWaitMs: number,
     rebaseAttempts: number,
-    additionalChangedSettingIds: readonly SettingId[] = [],
   ): WriteExecution {
     const change = layer.acceptCommitted(text, revision)
-    const changedSettingIds = mergeSettingIds(
-      changedRegisteredSettingIds(change.previous.raw, change.next.raw),
-      additionalChangedSettingIds,
-    )
+    const changedSettingIds = changedRegisteredSettingIds(change.previous.raw, change.next.raw)
     const event = this.publish(changedSettingIds, originMutationId)
 
     return execution(
@@ -889,25 +882,13 @@ export class SettingsStore {
       })
     }
     const reduction = applySettingsOperations(current, operations)
-    let raw = reduction.raw
-    const secretEdits = new Map<SecretRef, string | null>()
-    if (reduction.touchedSettingIds.includes(PROVIDER_INSTANCES)) {
-      // Disk raw already stores existing credentials as ''. Treating that as an
-      // explicit clear would wipe every secret on an enabled toggle.
-      const split = extractRawProviderSecrets(raw[PROVIDER_INSTANCES])
-      for (const [ref, value] of split.secrets) secretEdits.set(ref, value)
-      if (split.instances !== raw[PROVIDER_INSTANCES]) {
-        raw = { ...raw, [PROVIDER_INSTANCES]: split.instances }
-      }
-    }
-
-    this.assertReductionValid(raw, reduction.touchedSettingIds)
+    this.assertReductionValid(reduction.raw, reduction.touchedSettingIds)
     const changedSettingIds = reduction.touchedSettingIds.filter((id) =>
-      settingChanged(current, raw, id),
+      settingChanged(current, reduction.raw, id),
     )
-    const edits = changedSettingIds.map((key) => documentEdit(raw, key))
+    const edits = changedSettingIds.map((key) => documentEdit(reduction.raw, key))
 
-    return { changedSettingIds, edits, secretEdits }
+    return { changedSettingIds, edits }
   }
 
   private prepareRawDocument(target: SettingsWriteTarget, text: string): PreparedRawDocument {
@@ -919,33 +900,21 @@ export class SettingsStore {
       })
     }
 
-    const registeredSettingIds = Object.keys(parsed.values).filter(isSettingId)
-    if (!Object.hasOwn(parsed.values, PROVIDER_INSTANCES)) {
-      return { raw: parsed.values, registeredSettingIds, secretEdits: new Map(), text }
+    if (Object.hasOwn(parsed.values, PROVIDER_INSTANCES)) {
+      const submitted = findSubmittedProviderCredential(parsed.values[PROVIDER_INSTANCES])
+      if (submitted) {
+        throw settingsErrors.CREDENTIAL_VALUE_NOT_ALLOWED({
+          internal: {
+            at: 'raw-write',
+            target,
+            providerInstanceId: submitted.providerInstanceId,
+            variableName: submitted.variableName,
+          },
+        })
+      }
     }
 
-    const split = extractRawProviderSecrets(parsed.values[PROVIDER_INSTANCES])
-    if (split.secrets.size === 0) {
-      return { raw: parsed.values, registeredSettingIds, secretEdits: split.secrets, text }
-    }
-    if (target !== 'user') {
-      throw settingsErrors.SCOPE_NOT_ALLOWED({
-        key: PROVIDER_INSTANCES,
-        scope: 'application',
-        target,
-        internal: { at: 'raw-write', secretCount: split.secrets.size },
-      })
-    }
-
-    const strippedText = editSettingsText(text, [
-      { key: PROVIDER_INSTANCES, value: split.instances },
-    ])
-    return {
-      raw: parseSettingsDocument(strippedText).values,
-      registeredSettingIds,
-      secretEdits: split.secrets,
-      text: strippedText,
-    }
+    return { registeredSettingIds: Object.keys(parsed.values).filter(isSettingId), text }
   }
 
   private assertCurrentDocumentValid(current: LayerContents) {
@@ -1123,9 +1092,11 @@ export class SettingsStore {
   private acceptSecretRefs() {
     const secrets = this.secretStore.readSync()
     this.secretRefs = new Set(secrets.keys())
-    this.nonEmptySecretRefs = new Set(
-      [...secrets].filter(([, value]) => value.trim()).map(([ref]) => ref),
-    )
+    const nonEmpty: SecretRef[] = []
+    for (const [ref, value] of secrets) {
+      if (value.trim()) nonEmpty.push(ref)
+    }
+    this.nonEmptySecretRefs = new Set(nonEmpty)
   }
 
   private loadSecretRefsAtStartup(filePath: string) {
@@ -1198,6 +1169,37 @@ export class SettingsStore {
   }
 }
 
+function assertNoSubmittedSeedCredentials(operations: readonly SettingsOperation[]) {
+  for (const operation of operations) {
+    if (operation.kind !== 'provider.setEnabled' || !operation.createIfMissing) continue
+    const submitted = findSubmittedSeedCredential(
+      operation.createIfMissing.environment,
+      operation.providerInstanceId,
+    )
+    if (!submitted) continue
+
+    throw settingsErrors.CREDENTIAL_VALUE_NOT_ALLOWED({
+      internal: {
+        at: 'semantic-write',
+        operationKind: operation.kind,
+        providerInstanceId: submitted.providerInstanceId,
+        variableName: submitted.variableName,
+      },
+    })
+  }
+}
+
+function hasDeclaredProviderVariable(
+  instances: readonly ProviderInstanceConfig[],
+  providerInstanceId: string,
+  variableName: string,
+): boolean {
+  const instance = instances.find((entry) => entry.providerInstanceId === providerInstanceId)
+  if (!instance) return false
+
+  return instance.environment.some((variable) => variable.name === variableName)
+}
+
 function execution(
   kind: WriteKind,
   fingerprint: string,
@@ -1211,24 +1213,6 @@ function execution(
     receipt: { appliedVersion: snapshot.serverVersion, changedSettingIds, fingerprint, kind },
     snapshot,
   }
-}
-
-function registerSettingsStore(secretsPath: string, store: SettingsStore) {
-  const stores = storesBySecretsPath.get(secretsPath)
-  if (stores) {
-    stores.add(store)
-    return
-  }
-
-  storesBySecretsPath.set(secretsPath, new Set([store]))
-}
-
-function unregisterSettingsStore(secretsPath: string, store: SettingsStore) {
-  const stores = storesBySecretsPath.get(secretsPath)
-  if (!stores) return
-
-  stores.delete(store)
-  if (stores.size === 0) storesBySecretsPath.delete(secretsPath)
 }
 
 function layerSnapshot(layer: SettingsFileLayer) {
@@ -1254,16 +1238,6 @@ function changedRegisteredSettingIds(
   return SETTING_IDS.filter((id) => settingChanged(previous, next, id))
 }
 
-function mergeSettingIds(
-  first: readonly SettingId[],
-  second: readonly SettingId[],
-): readonly SettingId[] {
-  if (second.length === 0) return first
-  const included = new Set(first.concat(second))
-
-  return SETTING_IDS.filter((id) => included.has(id))
-}
-
 function settingChanged(
   previous: Readonly<Record<string, unknown>>,
   next: Readonly<Record<string, unknown>>,
@@ -1282,31 +1256,6 @@ function documentEdit(raw: Readonly<Record<string, unknown>>, key: SettingId): D
 
 function sameLayerBytes(left: LayerContents, right: LayerContents) {
   return left.revision === right.revision && left.text === right.text
-}
-
-function jsonEqual(left: unknown, right: unknown): boolean {
-  if (Object.is(left, right)) return true
-  if (Array.isArray(left) || Array.isArray(right)) return arraysEqual(left, right)
-  if (!isRecord(left) || !isRecord(right)) return false
-
-  return recordsEqual(left, right)
-}
-
-function arraysEqual(left: unknown, right: unknown): boolean {
-  if (!Array.isArray(left) || !Array.isArray(right)) return false
-  if (left.length !== right.length) return false
-
-  return left.every((value, index) => jsonEqual(value, right[index]))
-}
-
-function recordsEqual(
-  left: Readonly<Record<string, unknown>>,
-  right: Readonly<Record<string, unknown>>,
-) {
-  const keys = Object.keys(left)
-  if (keys.length !== Object.keys(right).length) return false
-
-  return keys.every((key) => Object.hasOwn(right, key) && jsonEqual(left[key], right[key]))
 }
 
 function semanticFingerprint(request: SettingsMutationRequest): string {
@@ -1343,6 +1292,21 @@ function successLogContext(write: IdempotentWrite) {
       coordinatorWaitMs: write.metrics.coordinatorWaitMs,
       epoch: write.receipt.appliedVersion.epoch,
       outcome: write.duplicate ? 'duplicate-ack' : 'applied',
+      rebaseAttempts: write.metrics.rebaseAttempts,
+    },
+  }
+}
+
+function providerSecretSuccessContext(write: {
+  readonly metrics: WriteMetrics
+  readonly result: ProviderSecretMutationResult
+}) {
+  return {
+    settings: {
+      appliedSequence: write.result.appliedVersion.sequence,
+      coordinatorWaitMs: write.metrics.coordinatorWaitMs,
+      epoch: write.result.appliedVersion.epoch,
+      outcome: write.result.changed ? 'applied' : 'unchanged',
       rebaseAttempts: write.metrics.rebaseAttempts,
     },
   }

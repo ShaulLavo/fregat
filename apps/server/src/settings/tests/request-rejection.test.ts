@@ -1,7 +1,11 @@
-import { settingsMutationRequestSchema } from '@workspace/contracts'
+import {
+  providerSecretMutationRequestSchema,
+  REDACTED_SETTINGS_VALUE,
+  settingsMutationRequestSchema,
+} from '@workspace/contracts'
 import * as v from 'valibot'
 import { describe, expect, it } from 'vitest'
-import { requestRejection } from '../request-rejection'
+import { providerSecretRequestRejection, requestRejection } from '../request-rejection'
 
 const BASE = { mutationId: '11111111-1111-4111-8111-111111111111', target: 'user' }
 
@@ -107,5 +111,52 @@ describe('settings request rejection', () => {
       ]),
     ).message
     expect(message).toContain('editor.tabSize')
+  })
+
+  it('refuses a submitted credential in provider.setEnabled without echoing its value', () => {
+    const secret = 'sk-semantic-rejection-secret'
+    const rejected = reject(
+      write([
+        {
+          kind: 'provider.setEnabled',
+          providerInstanceId: 'codex-work',
+          enabled: true,
+          createIfMissing: {
+            driverKind: 'codex',
+            environment: [{ name: 'OPENAI_API_KEY', value: secret }],
+          },
+        },
+      ]),
+    )
+    expect(rejected.code).toBe('settings.CREDENTIAL_VALUE_NOT_ALLOWED')
+    expect(rejected.message).not.toContain(secret)
+  })
+
+  it('rejects malformed provider secret payloads without echoing submitted values', () => {
+    const rejectSecret = (body: unknown) => {
+      const parsed = v.safeParse(providerSecretMutationRequestSchema, body)
+      if (parsed.success) throw new Error('expected provider secret payload to be rejected')
+      const error = providerSecretRequestRejection(body, parsed.issues)
+      return { code: error.code, message: error.message }
+    }
+
+    expect(
+      rejectSecret({
+        action: 'set',
+        target: 'user',
+        providerInstanceId: 'codex-work',
+        variableName: 'OPENAI_API_KEY',
+        value: REDACTED_SETTINGS_VALUE,
+      }),
+    ).toMatchObject({ code: 'settings.WRITE_INVALID' })
+    expect(
+      rejectSecret({
+        action: 'set',
+        target: 'user',
+        providerInstanceId: 'codex-work',
+        variableName: '1_BAD',
+        value: 'sk-must-not-echo',
+      }).message,
+    ).not.toContain('sk-must-not-echo')
   })
 })

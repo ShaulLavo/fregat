@@ -10,12 +10,12 @@ import {
   type SettingsFileContents,
 } from './json-document'
 import { settingsErrors } from './structured-errors'
-import { SECRET_FILE_MODE } from './transaction'
+
+export const SECRET_FILE_MODE = 0o600
 
 /**
- * Identifies one provider secret. Deliberately the same pair `restoreRedactedSecrets`
- * already matches on — instance id and variable name, never position — so the
- * wire protocol needs no change; only its backing storage moves.
+ * Identifies one provider secret by instance id and variable name so reordering
+ * or removing rows never moves a secret onto another variable.
  */
 type ProviderSecretRef = `provider.${string}.env.${string}`
 
@@ -28,7 +28,10 @@ export type ServerSecretRef = typeof VAPID_PRIVATE_KEY_REF | typeof PROXY_USAGE_
 
 export type SecretRef = ProviderSecretRef | ServerSecretRef | CollaborationSecretRef
 
-export type SecretWriteOutcome = 'committed' | 'unchanged' | 'revision-mismatch'
+export type SubmittedProviderCredential = {
+  readonly providerInstanceId: string | null
+  readonly variableName: string | null
+}
 
 export function providerEnvSecretRef(instanceId: string, variableName: string): SecretRef {
   return `provider.${instanceId}.env.${variableName}`
@@ -110,21 +113,23 @@ export class SecretStore {
     }
   }
 
-  /**
-   * Writes edits with no settings change beside them. The caller holds the
-   * settings write coordinator for this file, so a revision mismatch here is
-   * another process writing the file.
-   */
-  async write(edits: ReadonlyMap<SecretRef, string | null>): Promise<SecretWriteOutcome> {
+  async write(
+    edits: ReadonlyMap<SecretRef, string | null>,
+  ): Promise<'committed' | 'unchanged' | 'revision-mismatch'> {
     const prepared = await this.prepare(edits)
     if (!prepared.changed) return 'unchanged'
 
     const staged = await stageSettingsFile(this.filePath, prepared.text, SECRET_FILE_MODE)
-    const outcome = await tryCommitStagedSettingsFile(staged, prepared.expectedRevision)
-    if (outcome.kind === 'committed') return 'committed'
+    try {
+      const outcome = await tryCommitStagedSettingsFile(staged, prepared.expectedRevision)
+      if (outcome.kind === 'committed') return 'committed'
 
-    await discardStagedSettingsFile(staged)
-    return 'revision-mismatch'
+      await discardStagedSettingsFile(staged)
+      return 'revision-mismatch'
+    } catch (error) {
+      await discardStagedSettingsFile(staged)
+      throw error
+    }
   }
 }
 
@@ -159,23 +164,51 @@ function mapEnvironment(
 }
 
 /**
- * Splits provider values typed into the raw JSON hatch.
- *
- * Non-empty literals move to the secret store; empty values and masks preserve
- * existing secrets. Semantic provider intent carries no credential values.
+ * Detects a literal credential submitted inside raw `providers.instances` JSON.
+ * Empty strings and the redaction placeholder are allowed so clean and masked
+ * round-trips preserve existing stored secrets.
  */
-export function extractRawProviderSecrets(instances: unknown): {
-  readonly instances: unknown
-  readonly secrets: Map<SecretRef, string>
-} {
-  const secrets = new Map<SecretRef, string>()
-  const stripped = mapEnvironment(instances, (ref, value) => {
-    if (value !== '' && value !== REDACTED_SETTINGS_VALUE) secrets.set(ref, value)
+export function findSubmittedProviderCredential(
+  instances: unknown,
+): SubmittedProviderCredential | null {
+  if (!Array.isArray(instances)) return null
 
-    return ''
-  })
+  for (const instance of instances) {
+    const found = findCredentialInEnvironment(instance, true)
+    if (found) return found
+  }
 
-  return { instances: stripped, secrets }
+  return null
+}
+
+/** Detects any non-empty environment value in a semantic provider seed. */
+export function findSubmittedSeedCredential(
+  environment: unknown,
+  providerInstanceId?: unknown,
+): SubmittedProviderCredential | null {
+  return findCredentialInEnvironment({ environment, providerInstanceId }, false)
+}
+
+function findCredentialInEnvironment(
+  instance: unknown,
+  allowRedactedPlaceholder: boolean,
+): SubmittedProviderCredential | null {
+  if (!isRecord(instance) || !Array.isArray(instance.environment)) return null
+  const providerInstanceId =
+    typeof instance.providerInstanceId === 'string' && instance.providerInstanceId.trim()
+      ? instance.providerInstanceId.trim()
+      : null
+
+  for (const variable of instance.environment) {
+    if (!isRecord(variable) || typeof variable.value !== 'string') continue
+    if (variable.value === '') continue
+    if (allowRedactedPlaceholder && variable.value === REDACTED_SETTINGS_VALUE) continue
+    const variableName =
+      typeof variable.name === 'string' && variable.name.trim() ? variable.name.trim() : null
+    return { providerInstanceId, variableName }
+  }
+
+  return null
 }
 
 /** Puts stored values back on their variables, for the spawn path only. */

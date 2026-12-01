@@ -299,7 +299,7 @@ describe('semantic write coordination', () => {
       code: 'settings.WRITE_CONTENDED',
       internal: {
         attempts: 0,
-        attemptLimit: 8,
+        attemptLimit: 2,
         budgetMs: 2_000,
         coordinatorWaitMs: expect.any(Number),
         elapsedMs: expect.any(Number),
@@ -324,7 +324,7 @@ describe('semantic write coordination', () => {
       code: 'settings.WRITE_CONTENDED',
       internal: {
         attempts: expect.any(Number),
-        attemptLimit: 8,
+        attemptLimit: 2,
         budgetMs: Number.MIN_VALUE,
         coordinatorWaitMs: expect.any(Number),
         elapsedMs: expect.any(Number),
@@ -665,5 +665,61 @@ describe('raw and semantic ordering', () => {
     await expect(semantic).resolves.toBeDefined()
     await expect(raw).rejects.toMatchObject({ code: 'settings.RAW_REVISION_STALE' })
     expect(store.snapshot().values['editor.fontSize']).toBe(25)
+  })
+})
+
+describe('concurrent provider secret writes', () => {
+  it('serializes concurrent provider secret writes and lets unrelated settings writes proceed independently', async () => {
+    const root = await tempRoot()
+    const store = createStore(root)
+    const providerId = v.parse(providerInstanceIdSchema, 'codex-work')
+    await store.writeRaw({
+      baseRevision: '',
+      target: 'user',
+      text: `${JSON.stringify({
+        'providers.instances': [
+          {
+            driverKind: 'codex',
+            environment: [
+              { name: 'FIRST_TOKEN', value: '' },
+              { name: 'SECOND_TOKEN', value: '' },
+            ],
+            providerInstanceId: providerId,
+          },
+        ],
+      })}\n`,
+      writeId: 'seed-concurrent-secrets',
+    })
+
+    await Promise.all([
+      store.writeProviderSecret({
+        action: 'set',
+        providerInstanceId: providerId,
+        target: 'user',
+        value: 'first-secret',
+        variableName: 'FIRST_TOKEN',
+      }),
+      store.writeProviderSecret({
+        action: 'set',
+        providerInstanceId: providerId,
+        target: 'user',
+        value: 'second-secret',
+        variableName: 'SECOND_TOKEN',
+      }),
+      store.write({
+        mutationId: 'independent-font-size',
+        operations: [{ key: 'editor.fontSize', kind: 'set', value: 21 }],
+        target: 'user',
+      }),
+    ])
+
+    const spawned = (await store.providerInstancesForSpawn()).find(
+      (instance) => instance.providerInstanceId === providerId,
+    )
+    expect(spawned?.environment).toEqual([
+      { name: 'FIRST_TOKEN', value: 'first-secret' },
+      { name: 'SECOND_TOKEN', value: 'second-secret' },
+    ])
+    expect(store.snapshot().values['editor.fontSize']).toBe(21)
   })
 })

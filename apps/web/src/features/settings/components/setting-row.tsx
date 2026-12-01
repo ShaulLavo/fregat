@@ -235,7 +235,7 @@ function SettingControl({
   // from the running snapshots, models from the provider catalogue — because
   // neither list lives in the settings document.
   if (control.widget === 'providers') {
-    return <ProviderSection saved={control.value} />
+    return <ProviderSection disabled={disabled} saved={control.value} />
   }
 
   if (control.widget === 'models') {

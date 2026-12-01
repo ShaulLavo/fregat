@@ -43,7 +43,6 @@ type SettingsDocumentStore = {
       confirmedText: string | null,
       revision: string | null,
     ) => boolean
-    readonly replaceUnsyncedEditorDocumentText: (key: DocumentKey, text: string) => boolean
   }
 }
 
@@ -225,15 +224,16 @@ export class SettingsSyncService {
     }
 
     const state = this.documentStore.getState()
-    const marked = state.markSettingsDocumentSaved({
+    if (written.text !== posted) {
+      state.markSettingsDocumentConflict(document.key, written.text, written.revision)
+      return false
+    }
+    return state.markSettingsDocumentSaved({
       documentKey: document.key,
       revision: written.revision,
       savedContentRevision,
       savedText: posted,
     })
-    if (!marked) return false
-    if (written.text === posted) return true
-    return state.replaceUnsyncedEditorDocumentText(document.key, written.text)
   }
 
   private async enterConflict(documentKey: DocumentKey, target: SettingsWriteTarget) {

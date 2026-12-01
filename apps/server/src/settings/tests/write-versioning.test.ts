@@ -1,7 +1,13 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import type { SettingsEvent, SettingsMutationRequest } from '@workspace/contracts'
+import {
+  providerInstanceIdSchema,
+  REDACTED_SETTINGS_VALUE,
+  type SettingsEvent,
+  type SettingsMutationRequest,
+} from '@workspace/contracts'
+import * as v from 'valibot'
 import { afterEach, describe, expect, it } from 'vitest'
 import { SettingsStore } from '../store'
 
@@ -195,5 +201,68 @@ describe('versioned settings acknowledgements', () => {
     expect(duplicate.duplicate).toBe(true)
     expect(duplicate.appliedVersion).toEqual(first.appliedVersion)
     expect(events).toHaveLength(1)
+  })
+
+  it('publishes one redacted version on provider secret changes and stays silent on idempotent repeats', async () => {
+    const store = await createStore()
+    const providerInstanceId = v.parse(providerInstanceIdSchema, 'codex-work')
+    await store.writeRaw({
+      baseRevision: '',
+      target: 'user',
+      text: `${JSON.stringify({
+        'providers.instances': [
+          {
+            driverKind: 'codex',
+            environment: [{ name: 'CODEX_TOKEN', value: '' }],
+            providerInstanceId,
+          },
+        ],
+      })}\n`,
+      writeId: 'declare-versioned-secret',
+    })
+    const events: SettingsEvent[] = []
+    store.onChange((event) => events.push(event))
+
+    const setOnce = await store.writeProviderSecret({
+      action: 'set',
+      providerInstanceId,
+      target: 'user',
+      value: 'sk-versioned-secret',
+      variableName: 'CODEX_TOKEN',
+    })
+    const setRepeat = await store.writeProviderSecret({
+      action: 'set',
+      providerInstanceId,
+      target: 'user',
+      value: 'sk-versioned-secret',
+      variableName: 'CODEX_TOKEN',
+    })
+    const cleared = await store.writeProviderSecret({
+      action: 'clear',
+      providerInstanceId,
+      target: 'user',
+      variableName: 'CODEX_TOKEN',
+    })
+    const clearRepeat = await store.writeProviderSecret({
+      action: 'clear',
+      providerInstanceId,
+      target: 'user',
+      variableName: 'CODEX_TOKEN',
+    })
+
+    expect(setOnce.changed).toBe(true)
+    expect(setOnce.snapshot.values['providers.instances'][0]?.environment[0]?.value).toBe(
+      REDACTED_SETTINGS_VALUE,
+    )
+    expect(setRepeat.changed).toBe(false)
+    expect(setRepeat.appliedVersion).toEqual(setOnce.appliedVersion)
+    expect(cleared.changed).toBe(true)
+    expect(cleared.snapshot.values['providers.instances'][0]?.environment[0]?.value).toBe('')
+    expect(clearRepeat.changed).toBe(false)
+    expect(clearRepeat.appliedVersion).toEqual(cleared.appliedVersion)
+    expect(events).toHaveLength(2)
+    expect(events.every((event) => !JSON.stringify(event).includes('sk-versioned-secret'))).toBe(
+      true,
+    )
   })
 })

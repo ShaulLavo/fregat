@@ -1,5 +1,6 @@
 import {
   applySettingsOperations,
+  type ProviderSecretMutationResult,
   type SettingId,
   type SettingsEvent,
   type SettingsMutationResult,
@@ -149,6 +150,16 @@ export function createSettingsSnapshotAdmission(host: SettingsAdmissionHost) {
   async function admitSettingsRawResult(
     queryClient: QueryClient,
     result: SettingsRawWriteResult,
+  ): Promise<AdmissionResult> {
+    return admitSettingsUpdate(queryClient, {
+      changedSettingIds: result.changedSettingIds,
+      snapshot: result.snapshot,
+    })
+  }
+
+  async function admitSettingsProviderSecretResult(
+    queryClient: QueryClient,
+    result: ProviderSecretMutationResult,
   ): Promise<AdmissionResult> {
     return admitSettingsUpdate(queryClient, {
       changedSettingIds: result.changedSettingIds,
@@ -480,6 +491,7 @@ export function createSettingsSnapshotAdmission(host: SettingsAdmissionHost) {
     admitSettingsMutationResult,
     admitSettingsEvent,
     admitSettingsRawResult,
+    admitSettingsProviderSecretResult,
     refreshConfirmedSettings,
     resetSettingsSnapshotAdmission,
   }

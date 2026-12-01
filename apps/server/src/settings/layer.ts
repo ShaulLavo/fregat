@@ -21,7 +21,6 @@ import {
   pruneSettingsText,
   type SettingsPruneResult,
 } from './prune'
-import { hasSettingsRecoveryArtifacts } from './transaction'
 import {
   canonicalSettingsPathSync,
   withSettingsWriteCoordinator,
@@ -107,11 +106,6 @@ export type SettingsLayerReader = (
   read: () => Promise<SettingsFileContents>,
 ) => Promise<SettingsFileContents>
 
-export type SettingsPruneProtection = {
-  readonly ownerPath: string
-  readonly eligible: () => boolean
-}
-
 const EMPTY: LayerContents = {
   raw: {},
   parseErrors: [],
@@ -136,7 +130,7 @@ export class SettingsFileLayer {
   private contents: LayerContents = EMPTY
   private readonly reader: SettingsLayerReader | null
   private readonly onPruned?: (keys: readonly string[]) => void
-  private readonly pruneProtection?: SettingsPruneProtection
+  private readonly canPrune?: () => boolean
   private watcher: FSWatcher | null = null
   private readonly directoryWatchers: FSWatcher[] = []
   private debounce: ReturnType<typeof setTimeout> | null = null
@@ -169,13 +163,13 @@ export class SettingsFileLayer {
     filePath: string,
     reader?: SettingsLayerReader,
     onPruned?: (keys: readonly string[]) => void,
-    pruneProtection?: SettingsPruneProtection,
+    canPrune?: () => boolean,
   ) {
     this.id = id
     this.filePath = filePath
     this.reader = reader ?? null
     this.onPruned = onPruned
-    this.pruneProtection = pruneProtection
+    this.canPrune = canPrune
   }
 
   snapshot(): LayerContents {
@@ -190,7 +184,7 @@ export class SettingsFileLayer {
     this.apply(this.toContents(readSettingsFileSync(this.filePath)))
   }
 
-  /** Application startup invokes cleanup separately from loading and transaction recovery. */
+  /** Application startup invokes cleanup separately from read-only loading. */
   pruneUnknownSettingsSync(): LayerChange | null {
     if (this.id !== 'user') return null
     let keys: readonly string[] = []
@@ -198,15 +192,13 @@ export class SettingsFileLayer {
       const candidate = pruneSettingsText(readSettingsFileSync(this.filePath).text)
       if (!candidate) return null
       keys = candidate.keys
-      return withSettingsWriteCoordinatorSync(this.filePath, (lease) =>
-        this.withPruneOwnerSync(() => {
-          const eligible = () => this.pruneEligible(lease.canonicalPath)
-          if (!eligible()) return null
-          const current = readSettingsFileSync(lease.canonicalPath)
-          const pruned = pruneSettingsFileSync(lease.canonicalPath, current, eligible)
-          return pruned ? this.acceptPruned(pruned) : null
-        }),
-      )
+      return withSettingsWriteCoordinatorSync(this.filePath, (lease) => {
+        const eligible = () => this.pruneEligible()
+        if (!eligible()) return null
+        const current = readSettingsFileSync(lease.canonicalPath)
+        const pruned = pruneSettingsFileSync(lease.canonicalPath, current, eligible)
+        return pruned ? this.acceptPruned(pruned) : null
+      })
     } catch (error) {
       recordProcessWarning('settings.layer.prune_failed', {
         area: 'settings',
@@ -223,28 +215,15 @@ export class SettingsFileLayer {
 
   async pruneUnknownSettings(): Promise<LayerChange | null> {
     if (this.id !== 'user') return null
-    return this.coordinateWrite((context) =>
-      this.withPruneOwner(async () => {
-        if (!this.pruneEligible(context.destination)) return null
-        const current = await this.read()
-        return this.pruneCurrent({ ...context, current })
-      }),
-    )
+    return this.coordinateWrite(async (context) => {
+      if (!this.pruneEligible()) return null
+      const current = await this.read()
+      return this.pruneCurrent({ ...context, current })
+    })
   }
 
-  private withPruneOwnerSync<T>(operation: () => T): T {
-    if (!this.pruneProtection) return operation()
-    return withSettingsWriteCoordinatorSync(this.pruneProtection.ownerPath, operation)
-  }
-
-  private async withPruneOwner<T>(operation: () => Promise<T>): Promise<T> {
-    if (!this.pruneProtection) return operation()
-    return withSettingsWriteCoordinator(this.pruneProtection.ownerPath, operation)
-  }
-
-  private pruneEligible(destination: string): boolean {
-    if (this.pruneProtection) return this.pruneProtection.eligible()
-    return !hasSettingsRecoveryArtifacts([destination])
+  private pruneEligible(): boolean {
+    return this.canPrune ? this.canPrune() : true
   }
 
   private async pruneCurrent(context: LayerWriteContext): Promise<LayerChange | null> {
@@ -252,7 +231,7 @@ export class SettingsFileLayer {
       context.destination,
       context.current,
       context.coordinatorWaitMs,
-      () => this.pruneEligible(context.destination),
+      () => this.pruneEligible(),
     )
     return pruned ? this.acceptPruned(pruned) : null
   }
@@ -593,22 +572,20 @@ export class SettingsFileLayer {
 
   private async reloadUser() {
     try {
-      await this.coordinateWrite((context) =>
-        this.withPruneOwner(async () => {
-          const current = await this.read()
-          if (this.reloadQueued) return
+      await this.coordinateWrite(async (context) => {
+        const current = await this.read()
+        if (this.reloadQueued) return
 
-          const change = this.pruneEligible(context.destination)
-            ? await this.pruneCurrent({ ...context, current })
-            : null
-          if (change) {
-            // Publish the committed cleanup before its rename event is suppressed.
-            this.onChange?.(change)
-            return
-          }
-          this.acceptReload(current)
-        }),
-      )
+        const change = this.pruneEligible()
+          ? await this.pruneCurrent({ ...context, current })
+          : null
+        if (change) {
+          // Publish the committed cleanup before its rename event is suppressed.
+          this.onChange?.(change)
+          return
+        }
+        this.acceptReload(current)
+      })
       this.clearReadFailure()
     } catch (error) {
       this.handleReadFailure(error)
