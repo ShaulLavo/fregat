@@ -119,13 +119,13 @@ test('Markdown CI runs single-engine conformance and runtime boundary checks', a
     VITEST_BROWSER_FILE_SERVER_PORT: '33497',
   })
   expect(JSON.parse(manifest).scripts['markdown:check']).toBe(
-    'bun run --cwd packages/markdown test qualification-candidate parser-contract session-edits definition-session markdown-lifecycle session-fuzz && bun run --cwd apps/web test:markdown',
+    'bun run --cwd packages/markdown test qualification-candidate parser-contract session-edits definition-session markdown-lifecycle session-fuzz emit-and-reconcile && bun run --cwd apps/web test:markdown && bun --cwd apps/web --bun vitest run --project dom src/features/chat/utils/tests/markdown-clipboard.test.tsx src/features/chat/utils/tests/inline-code-selection.test.tsx src/features/workbench/components/tests/markdown-preview.test.tsx && bun --cwd apps/web --bun vitest run --project node src/features/chat/utils/tests/plan-comment.test.ts',
   )
   expect(JSON.parse(manifest).scripts['markdown:bench']).toBe(
     'bun run --cwd apps/web test:markdown:bench',
   )
   expect(web.scripts['test:markdown']).toBe(
-    'vitest run --config vitest.markdown-qualification.config.ts qualification-semantics.browser.tsx qualification-production.browser.tsx qualification-state.browser.tsx qualification-stream.browser.tsx',
+    'vitest run --config vitest.markdown-qualification.config.ts qualification-semantics.browser.tsx qualification-production.browser.tsx qualification-state.browser.tsx qualification-stream.browser.tsx qualification-direct-dom.browser.tsx',
   )
   // Allowlist check: retired promotion scripts and paired-engine commands stay removed.
   expect(await readdir(new URL('scripts/markdown/', root))).toEqual(['workloads.ts'])

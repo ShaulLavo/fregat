@@ -1,0 +1,343 @@
+import { Markdown } from '@workspace/markdown/components/markdown'
+import { MarkdownSessionContext } from '@workspace/markdown/providers/session-context'
+import {
+  loadMarkdownExtension,
+  setMarkdownExtensionLoaders,
+} from '@workspace/markdown/state/extensions'
+import { createMarkdownSession } from '@workspace/markdown/utils/session'
+import { beforeAll, onTestFinished, vi } from 'vitest'
+import { page, userEvent } from 'vitest/browser'
+
+import { planCommentQuote, planSelectionLines } from '@/features/chat/utils/requests/plan-comment'
+import { PREVIEW_MARKDOWN_SLOTS } from '@/features/workbench/components/markdown/markdown-preview-pane'
+import { MarkdownPreviewContext } from '@/features/workbench/providers/markdown-preview-context'
+import { createClientInvariantError } from '@/lib/errors/structured-errors'
+import { readyDomExtensions } from '../../../../../../packages/markdown/test/qualification'
+import { createBrowserWorkspace } from '../../../../test/factories/browser-workspace'
+import {
+  createMarkdownBrowser,
+  ensureMarkdownBrowserRuntime,
+  paintedFrame,
+  requiredElement,
+} from '../../../../test/factories/markdown-browser'
+import { expect, test } from '../../../../test/fixtures'
+import { renderWithProviders } from '../../../../test/render'
+
+beforeAll(async () => {
+  await ensureMarkdownBrowserRuntime()
+  await Promise.all([loadMarkdownExtension('raw'), loadMarkdownExtension('math')])
+})
+
+test('mixed HTML5 details, nested details, adoption-agency links, and unclosed textarea render safely', async () => {
+  const proof = await createMarkdownBrowser()
+
+  await proof.update('<details><summary>More</summary>\n\nHidden **answer**.\n\n</details>')
+  expect(proof.message().querySelectorAll('details')).toHaveLength(1)
+  expect(proof.message().querySelector('summary')?.textContent).toBe('More')
+  expect(proof.message().querySelector('details strong')?.textContent).toBe('answer')
+
+  await proof.update(
+    [
+      '<details><summary>Outer</summary>',
+      '',
+      '<details><summary>Inner</summary>',
+      '',
+      '```ts',
+      'const nested = 1',
+      '```',
+      '',
+      '![alt](https://example.test/a.png)',
+      '',
+      '</details>',
+      '',
+      '</details>',
+    ].join('\n'),
+  )
+  expect(proof.message().querySelectorAll('details')).toHaveLength(2)
+  expect(
+    proof.message().querySelector('details details [data-markdown="code-block"]'),
+  ).not.toBeNull()
+  expect(proof.message().querySelector('details details img')?.getAttribute('alt')).toBe('alt')
+
+  await proof.update('<a href="https://a.test">[inner](https://b.test)</a>')
+  expect(proof.message().querySelector('a a')).toBeNull()
+  expect(
+    Array.from(proof.message().querySelectorAll('a'), (el) => el.getAttribute('href')),
+  ).toContain('https://b.test')
+
+  await proof.update('<textarea>hidden **secret**\n\nVisible paragraph.')
+  expect(proof.message().querySelector('textarea')).toBeNull()
+  expect(proof.message().textContent).not.toContain('hidden')
+  expect(proof.message().textContent).not.toContain('secret')
+})
+
+test('final DOM ancestry suppresses nested interactive slots inside Markdown and raw HTML anchors', async () => {
+  const workspace = await createBrowserWorkspace('repo')
+  const proof = await createMarkdownBrowser({
+    application: workspace.application,
+    queryClient: workspace.queryClient,
+  })
+
+  await proof.update(
+    [
+      '[![alt](https://example.test/img.png)](https://a.test)',
+      '',
+      '[`src/editor-tab-a.ts`](https://a.test)',
+      '',
+      '<a href="https://a.test">`src/editor-tab-a.ts`</a>',
+      '',
+      '<a href="https://a.test">![alt](https://example.test/img.png)</a>',
+    ].join('\n'),
+  )
+  expect(proof.message().querySelector('a a')).toBeNull()
+  expect(proof.message().querySelector('a button')).toBeNull()
+  expect(
+    proof.message().querySelectorAll('a[href="https://a.test"]').length,
+  ).toBeGreaterThanOrEqual(4)
+  expect(proof.message().querySelectorAll('a img[alt="alt"]')).toHaveLength(2)
+})
+
+test('whole-document mixed HTML with footnotes exceeding 32 root nodes preserves footnotes and raw HTML', async () => {
+  const proof = await createMarkdownBrowser()
+  const paragraphs = Array.from({ length: 36 }, (_, index) => `Paragraph ${index + 1}.`).join(
+    '\n\n',
+  )
+  const source = `<details><summary>Long</summary>\n\nRef[^a].\n\n${paragraphs}\n\n</details>\n\n[^a]: Footnote body.`
+  await proof.update(source)
+  expect(proof.message().querySelector('details summary')?.textContent).toBe('Long')
+  expect(proof.message().querySelector('section[data-footnotes]')).not.toBeNull()
+  expect(proof.message().querySelector('a[data-footnote-ref]')).not.toBeNull()
+  expect(proof.message().querySelector('a[data-footnote-backref]')).not.toBeNull()
+})
+
+test('sanitizer and URL policy enforce tag, attribute, protocol, IDREF, and KaTeX trust invariants', async () => {
+  const proof = await createMarkdownBrowser()
+  const source = [
+    '<input>',
+    '<input type="checkbox" checked>',
+    '',
+    '- [ ] open task',
+    '- [x] done task',
+    '',
+    '<img src="data:image/png;base64,AAAA" alt="blocked">',
+    '<picture><source srcset="data:image/png;base64,AAAA 1x, javascript:alert(1) 2x"><img src="https://example.test/ok.png" alt="ok"></picture>',
+    '',
+    '<a href="irc://irc.example/chan">irc</a>',
+    '<a href="ssh://host.example">ssh</a>',
+    '<a href="vscode://file/tmp/a.ts">vscode</a>',
+    '<a href="tel:+123456">tel</a>',
+    '<a href="javascript:alert(1)">js</a>',
+    '<a href="vbscript:msgbox(1)">vbs</a>',
+    '<a href="data:text/html,hi">data</a>',
+    '',
+    '<div id="box" name="boxName" aria-label="Safe box" aria-labelledby="box other" aria-describedby="user-content-already desc" data-incomplete="true" data-meta="forged" data-source-line="99" data-m-deadbeef="1"><span data-source-line="99" data-source-code-lines="[4,0,4,99,99]">body</span></div>',
+    '',
+    '$$\\href{javascript:alert(1)}{click}$$',
+  ].join('\n')
+
+  await proof.update(source)
+
+  const inputs = Array.from(proof.message().querySelectorAll('input'))
+  expect(inputs).toHaveLength(2)
+  for (const input of inputs) {
+    expect(input.getAttribute('type')).toBe('checkbox')
+    expect(input.hasAttribute('disabled')).toBe(true)
+  }
+
+  expect(proof.message().querySelector('img[src^="data:"]')).toBeNull()
+  expect(proof.message().querySelector('[role="img"][aria-label="blocked"]')).not.toBeNull()
+  const sourceEl = proof.message().querySelector('source')
+  expect(sourceEl?.getAttribute('srcset')).toBeNull()
+
+  const linksByText = new Map(
+    Array.from(proof.message().querySelectorAll('a'), (el) => [el.textContent ?? '', el]),
+  )
+  expect(linksByText.get('irc')?.getAttribute('href')).toBe('irc://irc.example/chan')
+  expect(linksByText.get('ssh')?.getAttribute('href')).toBe('ssh://host.example')
+  expect(linksByText.get('vscode')?.getAttribute('href')).toBe('vscode://file/tmp/a.ts')
+  expect(linksByText.get('tel')?.getAttribute('href')).toBe('tel:+123456')
+  expect(linksByText.get('js')?.getAttribute('href')).toBeNull()
+  expect(linksByText.get('vbs')?.getAttribute('href')).toBeNull()
+  expect(linksByText.get('data')?.getAttribute('href')).toBeNull()
+
+  const box = requiredElement(proof.message(), '#user-content-box')
+  expect(box.getAttribute('name')).toBe('user-content-boxName')
+  expect(box.getAttribute('aria-label')).toBe('Safe box')
+  expect(box.getAttribute('aria-labelledby')).toBe('user-content-box user-content-other')
+  expect(box.getAttribute('aria-describedby')).toBe('user-content-already user-content-desc')
+  expect(box.hasAttribute('data-incomplete')).toBe(false)
+  expect(box.hasAttribute('data-meta')).toBe(false)
+  expect(box.getAttribute('data-source-line')).not.toBe('99')
+  expect(box.hasAttribute('data-m-deadbeef')).toBe(false)
+  const innerSpan = box.querySelector('span')
+  expect(innerSpan?.getAttribute('data-source-line')).not.toBe('99')
+  expect(innerSpan?.hasAttribute('data-source-code-lines')).toBe(false)
+
+  expect(proof.message().querySelector('math a[href^="javascript:"]')).toBeNull()
+  expect(proof.message().querySelector('a[href^="javascript:"]')).toBeNull()
+})
+
+test('raw HTML source-line authority quotes unambiguous single-line code and withholds multi-line raw code', async () => {
+  const proof = await createMarkdownBrowser()
+
+  const singleLine = '<code>x</code>'
+  await proof.update(singleLine)
+  const singleCode = requiredElement(proof.message(), 'code')
+  selectContents(singleCode)
+  expect(planSelectionLines(proof.message())).toEqual({ start: 1, end: 1 })
+  expect(planCommentQuote(singleLine, { start: 1, end: 1 })).toBe(
+    'About the proposed plan, line 1:\n\n> <code>x</code>',
+  )
+
+  const multiLine = '<div>\n<code>alpha\nbeta</code>\n</div>'
+  await proof.update(multiLine)
+  const multiCode = requiredElement(proof.message(), 'code')
+  expect(multiCode.getAttribute('data-source-code-lines')).toBe('')
+  expect(proof.message().querySelector('[data-source-line="1"]')).not.toBeNull()
+  selectContents(multiCode)
+  expect(planSelectionLines(proof.message())).toBeNull()
+})
+
+test('preview slots rewrite <picture>, <source>, raw HTML <img>, and <picture> inside <a>', async () => {
+  const view = renderWithProviders(
+    <MarkdownSessionContext value={createMarkdownSession}>
+      <MarkdownPreviewContext
+        value={{
+          documentPath: 'repo/README.md',
+          rootPath: 'repo',
+          origin: 'http://example.com',
+          openFile: () => {},
+          colorMode: 'light',
+        }}
+      >
+        <Markdown
+          slots={PREVIEW_MARKDOWN_SLOTS}
+          text={[
+            '<picture>',
+            '  <source media="(prefers-color-scheme: light)" srcset="/docs/light.svg 1x, docs/light@2x.svg 2x">',
+            '  <img alt="logo" src="/docs/dark.svg">',
+            '</picture>',
+            '',
+            '<picture>',
+            '  <source srcset="./dark.png">',
+            '  <img alt="cors" src="https://cdn.example/logo.png">',
+            '</picture>',
+            '',
+            '<p align="center"><img alt="raw" src="docs/logo.png" width="200"></p>',
+            '',
+            '<a href="https://example.test"><picture><source srcset="docs/a.png 1x"><img alt="linked" src="docs/b.png"></picture></a>',
+          ].join('\n')}
+        />
+      </MarkdownPreviewContext>
+    </MarkdownSessionContext>,
+  )
+  onTestFinished(() => view.unmount())
+
+  await vi.waitFor(() => expect(view.container.querySelectorAll('picture')).toHaveLength(3))
+  const firstSource = view.container.querySelector('picture source')
+  expect(firstSource?.getAttribute('srcset')).toBe(
+    'http://example.com/fs/blob?path=repo%2Fdocs%2Flight.svg 1x, http://example.com/fs/blob?path=repo%2Fdocs%2Flight%402x.svg 2x',
+  )
+  expect(firstSource?.getAttribute('media')).toBe('all')
+
+  const corsImg = view.container.querySelector('img[alt="cors"]')
+  expect(corsImg?.getAttribute('crossorigin')).toBe('anonymous')
+
+  const rawImg = view.container.querySelector('img[alt="raw"]')
+  expect(rawImg?.getAttribute('src')).toBe('http://example.com/fs/blob?path=repo%2Fdocs%2Flogo.png')
+
+  const linkedPicture = view.container.querySelector(
+    'a[href="https://example.test"] picture img[alt="linked"]',
+  )
+  expect(linkedPicture?.getAttribute('src')).toBe(
+    'http://example.com/fs/blob?path=repo%2Fdocs%2Fb.png',
+  )
+})
+
+test('granular extension loads preserve unaffected sibling DOM and upgrade fenced math', async () => {
+  const rawGate = Promise.withResolvers<void>()
+  const mathGate = Promise.withResolvers<void>()
+  setMarkdownExtensionLoaders({
+    raw: async () => {
+      await rawGate.promise
+      const extensions = await readyDomExtensions()
+      if (!extensions.dompurify) throw createClientInvariantError('Missing DOMPurify')
+      return { default: extensions.dompurify }
+    },
+    math: async () => {
+      await mathGate.promise
+      const extensions = await readyDomExtensions()
+      if (!extensions.katex) throw createClientInvariantError('Missing KaTeX')
+      return { default: extensions.katex }
+    },
+  })
+  onTestFinished(() => {
+    rawGate.resolve()
+    mathGate.resolve()
+    setMarkdownExtensionLoaders(null)
+  })
+
+  const proof = await createMarkdownBrowser()
+  await proof.update('Unaffected sibling.\n\n<kbd>Ctrl</kbd>\n\n```math\nx^2\n```')
+  const sibling = requiredElement(proof.message(), 'p')
+  expect(sibling.textContent).toBe('Unaffected sibling.')
+  expect(proof.message().querySelector('kbd')).toBeNull()
+  expect(proof.message().querySelector('math')).toBeNull()
+
+  rawGate.resolve()
+  await loadMarkdownExtension('raw')
+  await vi.waitFor(() => expect(proof.message().querySelector('kbd')?.textContent).toBe('Ctrl'))
+  expect(sibling.isConnected).toBe(true)
+
+  mathGate.resolve()
+  await loadMarkdownExtension('math')
+  await vi.waitFor(() => expect(proof.message().querySelector('math')).not.toBeNull())
+  expect(sibling.isConnected).toBe(true)
+})
+
+test('repeated footnotes emit unique ref ids and working backlinks', async () => {
+  const proof = await createMarkdownBrowser()
+  await proof.update('One[^a] two[^a] three[^a].\n\n[^a]: Repeated note.')
+  const refs = Array.from(proof.message().querySelectorAll('a[data-footnote-ref]'))
+  expect(refs.map((ref) => ref.id)).toEqual([
+    'user-content-fnref-a',
+    'user-content-fnref-a-2',
+    'user-content-fnref-a-3',
+  ])
+  const backrefs = Array.from(proof.message().querySelectorAll('a[data-footnote-backref]'))
+  expect(backrefs.map((ref) => ref.getAttribute('href'))).toEqual([
+    '#user-content-fnref-a',
+    '#user-content-fnref-a-2',
+    '#user-content-fnref-a-3',
+  ])
+})
+
+test('focusing the wrap toggle inside a streaming fence keeps focus and state across appended tokens', async () => {
+  const proof = await createMarkdownBrowser()
+  await proof.update('```ts\nconst a = 1', true)
+  const block = requiredElement(proof.message(), '[data-markdown="code-block"]')
+  const wrapButton = page.getByRole('button', { name: 'Wrap lines' })
+  await userEvent.click(wrapButton)
+  expect(block.getAttribute('data-wrap')).toBe('true')
+  const stopWrap = requiredElement(proof.message(), 'button[aria-label="Stop wrapping lines"]')
+  stopWrap.focus()
+  expect(document.activeElement).toBe(stopWrap)
+
+  await proof.update('```ts\nconst a = 1\nconst b = 2', true)
+  await paintedFrame()
+  expect(document.activeElement).toBe(stopWrap)
+  expect(
+    requiredElement(proof.message(), '[data-markdown="code-block"]').getAttribute('data-wrap'),
+  ).toBe('true')
+  expect(
+    requiredElement(proof.message(), '[data-markdown="code-block-body"]').textContent,
+  ).toContain('const b = 2')
+})
+
+function selectContents(element: Element): void {
+  const range = document.createRange()
+  range.selectNodeContents(element)
+  const selection = window.getSelection()
+  selection?.removeAllRanges()
+  selection?.addRange(range)
+}

@@ -1,6 +1,10 @@
-import type { Root } from 'mdast'
+export type SourcePoint = {
+  readonly line: number
+  readonly column: number
+  readonly offset?: number | undefined
+}
 
-type Point = NonNullable<Root['position']>['start']
+type Point = SourcePoint
 
 declare const authoredOffset: unique symbol
 declare const preparedOffset: unique symbol

@@ -1,32 +1,27 @@
 import { createHash } from 'node:crypto'
 
-import type { Nodes, Root } from 'mdast'
-import { toHast } from 'mdast-util-to-hast'
 import { describe, expect, test } from 'vitest'
 
+import { observeBlocks } from '../../../test/qualification-node'
+import { projectRange, sourcePoint } from '../positions'
+import { childNodesOf, type MarkdownBlockNode, type MarkdownNode } from '../semantic-ir'
 import { createMarkdownSession, type MarkdownSession } from '../session'
-import { createTreeSitterProcessor } from '../tree-sitter-session'
+import { createTreeSitterDocument } from '../tree-sitter-session'
 
-function parse(source: string): Root {
-  const processor = createTreeSitterProcessor()
+function parse(source: string): readonly MarkdownBlockNode[] {
+  const document = createTreeSitterDocument()
   try {
-    return processor.runSync(processor.parse(source), source)
+    return document.transform(document.parse(source), source)
   } finally {
-    processor.dispose?.()
+    document.dispose?.()
   }
 }
 
-function topTags(tree: Root) {
-  const html = toHast(tree)
-  if (!('children' in html)) return []
-  return html.children.flatMap((node) => (node.type === 'element' ? [node.tagName] : []))
-}
-
-function kinds(node: Nodes): Nodes['type'][] {
-  if (!('children' in node)) return []
-  return node.children.flatMap((child) => {
-    const own: Nodes['type'][] = [child.type]
-    return own.concat(kinds(child))
+function kinds(nodes: readonly MarkdownNode[]): MarkdownNode['type'][] {
+  return nodes.flatMap((node) => {
+    const children = childNodesOf(node)
+    const own: MarkdownNode['type'][] = [node.type]
+    return children ? own.concat(kinds(children)) : own
   })
 }
 
@@ -41,14 +36,17 @@ describe('paragraph-scoped table rejection', () => {
     ['a\nb\n|---|', ['paragraph', 'table']],
     ['b|c\n|---|', ['paragraph']],
   ])('retains independent block kinds for %j', (source, expected) => {
-    expect(parse(source).children.map((node) => node.type)).toEqual(expected)
+    expect(parse(source).map((node) => node.type)).toEqual(expected)
   })
 
   test('rejection retains the whole original paragraph and its positions', () => {
     const source = 'a|b\n|---\nb\n|---|'
-    const [paragraph] = parse(source).children
+    const [paragraph] = parse(source)
     expect(paragraph?.type).toBe('paragraph')
-    expect(paragraph?.position).toEqual({
+    expect({
+      start: sourcePoint(source, paragraph!.range!.start),
+      end: sourcePoint(source, paragraph!.range!.end),
+    }).toEqual({
       start: { line: 1, column: 1, offset: 0 },
       end: { line: 4, column: 6, offset: 16 },
     })
@@ -57,8 +55,16 @@ describe('paragraph-scoped table rejection', () => {
     expect(
       paragraph.children.map((child) => (child.type === 'text' ? child.value : '')).join(''),
     ).toBe(source)
-    expect(paragraph.children[0]?.position?.start).toEqual({ line: 1, column: 1, offset: 0 })
-    expect(paragraph.children.at(-1)?.position?.end).toEqual({ line: 4, column: 6, offset: 16 })
+    expect(sourcePoint(source, paragraph.children[0]!.range!.start)).toEqual({
+      line: 1,
+      column: 1,
+      offset: 0,
+    })
+    expect(sourcePoint(source, paragraph.children.at(-1)!.range!.end)).toEqual({
+      line: 4,
+      column: 6,
+      offset: 16,
+    })
   })
 })
 
@@ -78,8 +84,8 @@ function sessionNodes(source: string, heal: boolean) {
   }
 }
 
-function tableKinds(node: Nodes) {
-  return kinds(node).filter((kind) => kind === 'table')
+function tableKinds(nodes: readonly MarkdownNode[]) {
+  return kinds(nodes).filter((kind) => kind === 'table')
 }
 
 describe('original seed219 sources and modes', () => {
@@ -94,17 +100,25 @@ describe('original seed219 sources and modes', () => {
     expect(createHash('sha256').update(JSON.stringify(original)).digest('hex')).toBe(
       'ebc0de05df6a0c792a2ed03050d8ecc7325c66c60204e9179068794c7cd4924b',
     )
-    const tree = parse(original)
-    const tags = topTags(tree)
-    expect(tags).toEqual(['p', 'blockquote'])
-    const nodes = sessionNodes(original, heal)
-    expect(nodes.map((node) => node.type)).toEqual(['paragraph', 'blockquote'])
-    expect(kinds({ type: 'root', children: nodes })).not.toContain('table')
-    expect(nodes[0]?.position?.end).toEqual({
-      line: 4,
-      column: 7,
-      offset: original.indexOf('\n\n'),
-    })
+    const session = createMarkdownSession()
+    try {
+      const blocks = session.update(original, { heal })
+      const observed = observeBlocks(blocks)
+      expect(
+        observed.elements.filter((el) => el.parents?.length === 0).map((el) => el.tag),
+      ).toEqual(['p', 'blockquote'])
+      const nodes = blocks.flatMap((block) => block.nodes)
+      expect(nodes.map((node) => node.type)).toEqual(['paragraph', 'quote'])
+      expect(kinds(nodes)).not.toContain('table')
+      const projected = projectRange(blocks[0]!.input, nodes[0]!.range!)
+      expect(sourcePoint(original, projected.end)).toEqual({
+        line: 4,
+        column: 7,
+        offset: original.indexOf('\n\n'),
+      })
+    } finally {
+      session.dispose()
+    }
   })
 })
 
@@ -126,13 +140,11 @@ describe('container and tokenizer boundaries', () => {
     expect(kinds(parse(source)).filter((kind) => kind === 'table')).toHaveLength(count)
   })
 
-  test('one processor keeps rejection local to each parse', () => {
-    const parser = createTreeSitterProcessor()
+  test('one document keeps rejection local to each parse', () => {
+    const parser = createTreeSitterDocument()
     try {
-      expect(parser.parse('a|b\n|---\nb\n|---|').children.map((node) => node.type)).toEqual([
-        'paragraph',
-      ])
-      expect(parser.parse('b\n|---|').children.map((node) => node.type)).toEqual(['table'])
+      expect(parser.parse('a|b\n|---\nb\n|---|').map((node) => node.type)).toEqual(['paragraph'])
+      expect(parser.parse('b\n|---|').map((node) => node.type)).toEqual(['table'])
     } finally {
       parser.dispose?.()
     }
@@ -187,7 +199,7 @@ describe('container and tokenizer boundaries', () => {
       for (const { source, count } of steps) {
         const actual = updateNodes(current, source, heal)
         expect(actual).toEqual(sessionNodes(source, heal))
-        const tables = tableKinds({ type: 'root', children: actual })
+        const tables = tableKinds(actual)
         expect(tables).toHaveLength(count)
       }
     } finally {

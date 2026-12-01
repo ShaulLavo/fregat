@@ -1,8 +1,10 @@
 import { act, cleanup, render, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, test } from 'vitest'
 
+import type { DomPurifySanitizer } from '../../dom/sanitize'
 import type { MarkdownCodeBlockProps } from '../../providers/render-context'
 import { setMarkdownExtensionLoaders } from '../../state/extensions'
+import { DomNodes } from '../dom-nodes'
 import { Markdown } from '../markdown'
 
 afterEach(() => {
@@ -16,6 +18,18 @@ function CodeBlock({ code, incomplete, language, meta }: MarkdownCodeBlockProps)
       {code}
     </div>
   )
+}
+
+function createTemplateSanitizerStub(): DomPurifySanitizer {
+  return {
+    addHook() {},
+    removeHook() {},
+    sanitize(dirty: string) {
+      const template = document.createElement('template')
+      template.innerHTML = dirty
+      return template.content
+    },
+  }
 }
 
 describe('Markdown', () => {
@@ -47,13 +61,13 @@ describe('Markdown', () => {
     )
   })
 
-  test('component overrides receive the pipeline class names', () => {
+  test('slot overrides receive the pipeline class names', () => {
     const { container } = render(
       <Markdown
-        components={{
-          a: ({ children, className, href }) => (
+        slots={{
+          link: ({ childNodes, className, href }) => (
             <a className={`${className} mine`} data-mine='yes' href={href}>
-              {children}
+              <DomNodes nodes={childNodes} />
             </a>
           ),
         }}
@@ -66,6 +80,7 @@ describe('Markdown', () => {
     expect(link?.className).toContain('text-primary')
     expect(link?.className).toContain('mine')
     expect(link?.getAttribute('href')).toBe('https://example.com')
+    expect(link?.textContent).toBe('docs')
   })
 
   test('settled DOM is reused as the stream appends', () => {
@@ -98,7 +113,7 @@ describe('Markdown', () => {
     setMarkdownExtensionLoaders({
       raw: () =>
         new Promise((done) => {
-          resolve = () => done(import('rehype-raw'))
+          resolve = () => done({ default: createTemplateSanitizerStub() })
         }),
     })
     const { container } = render(<Markdown text={'before <kbd>Ctrl</kbd> after'} />)
@@ -120,5 +135,5 @@ describe('Markdown', () => {
       timeout: 10_000,
     })
     expect(container.querySelector('[data-code-block="math"]')).toBeNull()
-  })
+  }, 15_000)
 })

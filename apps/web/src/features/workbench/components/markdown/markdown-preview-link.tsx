@@ -4,12 +4,7 @@ import { MarkdownPreviewContext } from '@/features/workbench/providers/markdown-
 import { markdownPreviewTarget } from '@/lib/content/markdown-mode/utils/paths'
 
 /** A link in rendered markdown: another workspace file opens in the editor, anything else outside. */
-export function MarkdownPreviewLink({
-  children,
-  href = '',
-  node: _node,
-  ...props
-}: ComponentProps<'a'> & { readonly node?: unknown }) {
+export function MarkdownPreviewLink({ children, href = '', ...props }: ComponentProps<'a'>) {
   const preview = use(MarkdownPreviewContext)
   const target =
     preview && href ? markdownPreviewTarget(href, preview.documentPath, preview.rootPath) : null

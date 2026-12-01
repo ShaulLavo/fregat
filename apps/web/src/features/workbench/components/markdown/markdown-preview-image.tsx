@@ -6,12 +6,7 @@ import { markdownPreviewImageSource } from '@/lib/content/markdown-mode/utils/pa
 import { fsBlobCrossOrigin } from '@/lib/files/fs-blob-image'
 
 /** An image in rendered markdown, at most as wide as the pane. */
-export function MarkdownPreviewImage({
-  alt = '',
-  node: _node,
-  src,
-  ...props
-}: ComponentProps<'img'> & { readonly node?: unknown }) {
+export function MarkdownPreviewImage({ alt = '', src, ...props }: ComponentProps<'img'>) {
   const preview = use(MarkdownPreviewContext)
   // A `<source>` the browser takes loads through this image's request mode, so it decides.
   const pictureSource = use(MarkdownPictureContext)

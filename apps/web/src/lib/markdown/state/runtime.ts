@@ -50,7 +50,8 @@ async function initializeMarkdownRuntime(): Promise<MarkdownRuntime> {
     await parser.initializeTreeSitterMarkdown({
       parser: { locateFile: () => assets.parser },
       grammar: assets.grammar,
-      chatGrammar: assets.chatGrammar,
+      math: true,
+      mathGrammar: assets.mathGrammar,
       resolver: assets.resolver,
     })
     return { createSession: session.createMarkdownSession }

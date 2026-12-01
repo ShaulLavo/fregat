@@ -1,18 +1,21 @@
 import type { EditorTextBuffer } from '@singapore-editor/core/document'
 import { useQueryClient } from '@tanstack/react-query'
-import { Markdown, type MarkdownComponents } from '@workspace/markdown/components/markdown'
+import { renderDomNodes } from '@workspace/markdown/components/dom-nodes'
+import { Markdown, type MarkdownSlots } from '@workspace/markdown/components/markdown'
+import type {
+  MarkdownCodeBlockSlotInput,
+  MarkdownImageSlotInput,
+  MarkdownLinkSlotInput,
+  MarkdownPictureSlotInput,
+} from '@workspace/markdown/dom/emit-nodes'
 import { CodeHighlighterContext } from '@workspace/markdown/providers/code-highlighter-context'
 import { useCallback, useDeferredValue, useEffect, useRef, useSyncExternalStore } from 'react'
 
 import { useEditorCommands } from '@/features/editor/hooks/use-editor-commands'
-import { MarkdownPreviewBlock } from '@/features/workbench/components/markdown/markdown-preview-block'
 import { MarkdownPreviewCodeBlock } from '@/features/workbench/components/markdown/markdown-preview-code-block'
 import { MarkdownPreviewImage } from '@/features/workbench/components/markdown/markdown-preview-image'
 import { MarkdownPreviewLink } from '@/features/workbench/components/markdown/markdown-preview-link'
-import {
-  MarkdownPreviewPicture,
-  MarkdownPreviewSource,
-} from '@/features/workbench/components/markdown/markdown-preview-source'
+import { MarkdownPreviewPicture } from '@/features/workbench/components/markdown/markdown-preview-source'
 import { MarkdownPreviewContext } from '@/features/workbench/providers/markdown-preview-context'
 import type { MarkdownScrollSync } from '@/features/workbench/state/markdown-scroll-sync'
 import {
@@ -20,31 +23,57 @@ import {
   renderedTopForLine,
   sourceAnchors,
 } from '@/features/workbench/utils/markdown-scroll-positions'
-import { serverEndpoint } from '@/lib/environments/client'
+import { useEditorColorTheme } from '@/lib/appearance/editor-theme/hooks/use-editor-color-theme'
 import { useCodeHighlighter } from '@/lib/content/code-highlight/hooks/use-code-highlighter'
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import { useEditorColorTheme } from '@/lib/appearance/editor-theme/hooks/use-editor-color-theme'
+import { serverEndpoint } from '@/lib/environments/client'
 import { originForQueryClient } from '@/lib/environments/state/query-clients'
 import { MarkdownRuntimeProvider } from '@/lib/markdown/providers/runtime-provider'
 
-const PREVIEW_COMPONENTS: MarkdownComponents = {
-  a: MarkdownPreviewLink,
-  img: MarkdownPreviewImage,
-  picture: MarkdownPreviewPicture,
-  source: MarkdownPreviewSource,
-  blockquote: MarkdownPreviewBlock,
-  h1: MarkdownPreviewBlock,
-  h2: MarkdownPreviewBlock,
-  h3: MarkdownPreviewBlock,
-  h4: MarkdownPreviewBlock,
-  h5: MarkdownPreviewBlock,
-  h6: MarkdownPreviewBlock,
-  hr: MarkdownPreviewBlock,
-  li: MarkdownPreviewBlock,
-  ol: MarkdownPreviewBlock,
-  p: MarkdownPreviewBlock,
-  table: MarkdownPreviewBlock,
-  ul: MarkdownPreviewBlock,
+function renderPreviewCodeBlock(input: MarkdownCodeBlockSlotInput) {
+  return <MarkdownPreviewCodeBlock {...input} />
+}
+
+function renderPreviewImage(input: MarkdownImageSlotInput) {
+  return (
+    <MarkdownPreviewImage
+      alt={input.alt}
+      height={input.height}
+      src={input.src}
+      title={input.title}
+      width={input.width}
+    />
+  )
+}
+
+function renderPreviewLink(input: MarkdownLinkSlotInput) {
+  return (
+    <MarkdownPreviewLink
+      aria-describedby={input.ariaDescribedBy}
+      aria-label={input.ariaLabel}
+      className={input.className}
+      data-footnote-backref={input.dataFootnoteBackref ? '' : undefined}
+      data-footnote-ref={input.dataFootnoteRef ? '' : undefined}
+      data-source-end-line={input.sourceLines?.end}
+      data-source-line={input.sourceLines?.start}
+      href={input.href}
+      id={input.id}
+      title={input.title}
+    >
+      {renderDomNodes(input.childNodes)}
+    </MarkdownPreviewLink>
+  )
+}
+
+function renderPreviewPicture(input: MarkdownPictureSlotInput) {
+  return <MarkdownPreviewPicture img={input.img} sources={input.sources} />
+}
+
+export const PREVIEW_MARKDOWN_SLOTS: MarkdownSlots = {
+  codeBlock: renderPreviewCodeBlock,
+  image: renderPreviewImage,
+  link: renderPreviewLink,
+  picture: renderPreviewPicture,
 }
 
 /**
@@ -171,11 +200,7 @@ export function MarkdownPreviewPane({
         >
           <MarkdownPreviewContext value={preview}>
             <CodeHighlighterContext value={highlighter}>
-              <Markdown
-                codeBlock={MarkdownPreviewCodeBlock}
-                components={PREVIEW_COMPONENTS}
-                text={text}
-              />
+              <Markdown slots={PREVIEW_MARKDOWN_SLOTS} text={text} />
             </CodeHighlighterContext>
           </MarkdownPreviewContext>
         </MarkdownRuntimeProvider>

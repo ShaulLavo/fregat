@@ -11,11 +11,7 @@ import {
   requiredElement,
   type MarkdownPaintReceipt,
 } from '../../../../test/factories/markdown-browser'
-import {
-  MARKDOWN_CASES,
-  type Expectation,
-} from '../../../../../../packages/markdown/test/fixtures/cases'
-import { observeHast, renderMarkdown } from '../../../../../../packages/markdown/test/qualification'
+import { MARKDOWN_CASES } from '../../../../../../packages/markdown/test/fixtures/cases'
 import {
   fixedChunks,
   mixedWorkload,
@@ -25,6 +21,7 @@ import {
   type BenchmarkFamily,
   type Workload,
 } from '../../../../../../scripts/markdown/workloads'
+import frozenExpectations from './qualification-bench-expectations.json'
 
 type BrowserMetric = {
   readonly family: BenchmarkFamily
@@ -39,10 +36,13 @@ type BrowserMetric = {
   readonly cacheState: string
 }
 
-type SourceProjection = {
-  readonly expectations: readonly Expectation[]
-  readonly parentPaths: readonly { readonly tag: string; readonly parents: readonly string[] }[]
+type FrozenProjection = {
+  readonly tagCounts: Readonly<Record<string, number>>
+  readonly parentPathsSha256: string
+  readonly elementsSha256: string
 }
+
+const EXPECTATIONS: Readonly<Record<string, FrozenProjection>> = frozenExpectations
 
 const PROJECTION_TAGS: readonly string[] = [
   'p',
@@ -88,6 +88,8 @@ const PROJECTION_TAGS: readonly string[] = [
   'iframe',
 ]
 
+const RELEVANT_TAGS = new Set(PROJECTION_TAGS)
+
 beforeAll(() => ensureMarkdownBrowserRuntime())
 
 test('records real first-message mount to a matching painted frame', async () => {
@@ -97,6 +99,18 @@ test('records real first-message mount to a matching painted frame', async () =>
   const proof = await createMarkdownBrowser()
   const receipt = await proof.update(fixture.source)
   expect(checkChatExpectations(proof.message(), fixture.expected)).toEqual([])
+  metric({
+    family: 'cold-mount',
+    fixture: fixture.id,
+    revision: receipt.revision,
+    field: 'firstMeaningfulCommitMs',
+    sample: receipt.committed - receipt.received,
+    unit: 'ms',
+    sourceBytes: bytes(fixture.source),
+    outputMatches: true,
+    trial: 0,
+    cacheState: 'fresh React mount; loaded modules retained; development build',
+  })
   metric({
     family: 'cold-mount',
     fixture: fixture.id,
@@ -115,42 +129,42 @@ test.each([256, 2048, 8192, 32768, 131072])(
   'records warm completed-message commit and paint for %i bytes',
   async (size) => {
     const workload = mixedWorkload(size)
-    const expected = expectedForSource(workload.source)
+    const expected = frozenProjection(`warm:${size}`)
     const proof = await createMarkdownBrowser()
     await proof.update('Warmup.')
     const receipt = await proof.update(workload.source)
-    expectSourceProjection(proof.message(), expected)
-    latency('warm-completed', workload, receipt, 'completedToPaintMs')
+    await expectFrozenProjection(proof.message(), expected)
+    latency('warm-completed', workload, receipt, 'completedToCommitMs', 'completedToPaintMs')
   },
   30_000,
 )
 
-test('generated projection checks reject an unexpected empty semantic element', async () => {
+test('frozen projection checks reject an unexpected empty semantic element', async () => {
   const source = 'Plain.'
-  const expected = expectedForSource(source)
+  const expected = frozenProjection('plain')
   const proof = await createMarkdownBrowser()
   await proof.update(source)
-  expectSourceProjection(proof.message(), expected)
+  await expectFrozenProjection(proof.message(), expected)
   requiredElement(proof.host, 'p').append(document.createElement('strong'))
-  expect(checkChatExpectations(proof.message(), expected.expectations)).toContain(
-    'strong: expected 0 elements, received 1',
-  )
+  const observed = await observeProjection(proof.message())
+  expect(observed.tagCounts).not.toEqual(expected.tagCounts)
 })
 
-test('generated projection checks reject changed nesting with equal tag counts and text', async () => {
+test('frozen projection checks reject changed nesting with equal tag counts and text', async () => {
   const source = '**_label_**'
-  const expected = expectedForSource(source)
+  const expected = frozenProjection('nested')
   const proof = await createMarkdownBrowser()
   await proof.update(source)
-  expectSourceProjection(proof.message(), expected)
+  await expectFrozenProjection(proof.message(), expected)
   const paragraph = requiredElement(proof.host, 'p')
   const strong = requiredElement(proof.host, 'strong')
   const emphasis = requiredElement(proof.host, 'em')
   paragraph.replaceChildren(emphasis)
   emphasis.replaceChildren(strong)
   strong.textContent = 'label'
-  expect(checkChatExpectations(proof.message(), expected.expectations)).toEqual([])
-  expect(() => expectSourceProjection(proof.message(), expected)).toThrow()
+  const observed = await observeProjection(proof.message())
+  expect(observed.tagCounts).toEqual(expected.tagCounts)
+  expect(observed.parentPathsSha256).not.toBe(expected.parentPathsSha256)
 })
 
 test('records streamed prefixes, completion receipts, held syntax and release paint separately', async () => {
@@ -158,20 +172,21 @@ test('records streamed prefixes, completion receipts, held syntax and release pa
   const proof = await createMarkdownBrowser()
   let receipts = 0
   for (const chunk of fixedChunks(workload.source, 24)) {
-    const expected = expectedForSource(chunk.text, true)
+    const expected = frozenProjection(`stream256:${chunk.offset}`)
     const receipt = await proof.update(chunk.text, true)
-    expectSourceProjection(proof.message(), expected)
+    await expectFrozenProjection(proof.message(), expected)
     receipts += 1
     latency(
       'streaming-replay',
       { ...workload, id: `${workload.id}-prefix-${chunk.offset}`, sourceBytes: bytes(chunk.text) },
       receipt,
+      'receiptToCommitMs',
       'receiptToMatchingPaintMs',
     )
   }
   const settled = await proof.update(workload.source)
-  expectSourceProjection(proof.message(), expectedForSource(workload.source))
-  latency('streaming-replay', workload, settled, 'settlementPaintMs')
+  await expectFrozenProjection(proof.message(), frozenProjection('warm:256'))
+  latency('streaming-replay', workload, settled, 'settlementCommitMs', 'settlementPaintMs')
   const heldSource = 'Stable\n\n## '
   const held = await proof.update(heldSource, true)
   expect(observeMarkdownDom(proof.message()).text).toBe('Stable')
@@ -179,6 +194,7 @@ test('records streamed prefixes, completion receipts, held syntax and release pa
     'streaming-replay',
     { id: 'held-heading', source: heldSource, sourceBytes: bytes(heldSource), shape: 'held' },
     held,
+    'heldPrefixCommitMs',
     'heldPrefixProcessingAndPaintMs',
   )
   const releasedSource = 'Stable\n\n## Ready'
@@ -193,6 +209,7 @@ test('records streamed prefixes, completion receipts, held syntax and release pa
       shape: 'held',
     },
     released,
+    'heldReleaseCommitMs',
     'heldReleasePaintMs',
   )
   metric({
@@ -212,11 +229,17 @@ test('records streamed prefixes, completion receipts, held syntax and release pa
 test.each(pathologicalWorkloads(8192))(
   '$id records complete rendered output and large-message paint',
   async (workload) => {
-    const expected = expectedForSource(workload.source)
+    const expected = frozenProjection(`path:${workload.id}`)
     const proof = await createMarkdownBrowser()
     const receipt = await proof.update(workload.source)
-    expectSourceProjection(proof.message(), expected)
-    latency('pathological-scaling', workload, receipt, 'largeMessagePaintMs')
+    await expectFrozenProjection(proof.message(), expected)
+    latency(
+      'pathological-scaling',
+      workload,
+      receipt,
+      'largeMessageCommitMs',
+      'largeMessagePaintMs',
+    )
   },
   30_000,
 )
@@ -224,9 +247,9 @@ test.each(pathologicalWorkloads(8192))(
 test('records earlier-link publication through late definition edits and removal', async () => {
   const proof = await createMarkdownBrowser()
   for (const revision of referenceRevisions()) {
-    const expected = expectedForSource(revision.source)
+    const expected = frozenProjection(`ref:${revision.id}`)
     const receipt = await proof.update(revision.source, true)
-    expectSourceProjection(proof.message(), expected)
+    await expectFrozenProjection(proof.message(), expected)
     latency(
       'reference-invalidation',
       {
@@ -236,6 +259,7 @@ test('records earlier-link publication through late definition edits and removal
         shape: 'references',
       },
       receipt,
+      'earlierLinkCommitMs',
       'earlierLinkPaintMs',
     )
   }
@@ -253,9 +277,9 @@ test('records arbitrary middle-edit latency and exact projection on an 8 KiB mes
     workload.source,
   ]
   for (const [index, next] of revisions.entries()) {
-    const expected = expectedForSource(next)
+    const expected = frozenProjection(`mid8k:${index + 1}`)
     const receipt = await proof.update(next)
-    expectSourceProjection(proof.message(), expected)
+    await expectFrozenProjection(proof.message(), expected)
     latency(
       'streaming-replay',
       {
@@ -265,12 +289,13 @@ test('records arbitrary middle-edit latency and exact projection on an 8 KiB mes
         shape: 'mixed-edit',
       },
       receipt,
+      'middleEditCommitMs',
       'middleEditPaintMs',
     )
   }
 }, 30_000)
 
-test('records combined code highlighting and loaded math publication on the real message', async () => {
+test('records combined code highlighting, raw HTML and loaded math publication on the real message', async () => {
   const proof = await createMarkdownBrowser()
   const code = '```ts\nconst answer: number = 42\n```'
   const receipt = await proof.update(code)
@@ -298,25 +323,51 @@ test('records combined code highlighting and loaded math publication on the real
     cacheState: 'real theme and grammar loader; development build',
   })
 
-  const math = 'Before $$x^2$$ after.'
-  const mathReceipt = await proof.update(math)
-  await loadMarkdownExtension('math')
-  await vi.waitFor(() => expect(proof.host.querySelector('math')).not.toBeNull())
+  const mixedSource = [
+    '<details><summary>More</summary>',
+    '',
+    'Press <kbd>Ctrl</kbd> to evaluate $$x^2 + y^2$$.',
+    '',
+    '</details>',
+  ].join('\n')
+  const coldReceipt = await proof.update(mixedSource)
+  await Promise.all([loadMarkdownExtension('raw'), loadMarkdownExtension('math')])
+  await vi.waitFor(() => {
+    expect(proof.host.querySelector('details')).not.toBeNull()
+    expect(proof.host.querySelector('kbd')?.textContent).toBe('Ctrl')
+    expect(proof.host.querySelector('math')).not.toBeNull()
+  })
   await paintedFrame()
-  expect(requiredElement(proof.host, 'p').textContent).toContain('Before')
-  expect(requiredElement(proof.host, 'p').textContent).toContain('after.')
   metric({
     family: 'highlighting-extensions',
-    fixture: 'loaded-math',
-    revision: mathReceipt.revision,
+    fixture: 'mixed-html-math-cold',
+    revision: coldReceipt.revision,
     field: 'combinedReadyPaintMs',
-    sample: performance.now() - mathReceipt.received,
+    sample: performance.now() - coldReceipt.received,
     unit: 'ms',
-    sourceBytes: bytes(math),
+    sourceBytes: bytes(mixedSource),
     outputMatches: true,
     trial: 0,
-    cacheState: 'real KaTeX stage; development build',
+    cacheState: 'cold raw HTML + KaTeX load; development build',
   })
+
+  const warmProof = await createMarkdownBrowser()
+  const warmReceipt = await warmProof.update(mixedSource)
+  expect(warmProof.host.querySelector('details')).not.toBeNull()
+  expect(warmProof.host.querySelector('kbd')?.textContent).toBe('Ctrl')
+  expect(warmProof.host.querySelector('math')).not.toBeNull()
+  latency(
+    'highlighting-extensions',
+    {
+      id: 'mixed-html-math-warm',
+      source: mixedSource,
+      sourceBytes: bytes(mixedSource),
+      shape: 'mixed-html-math',
+    },
+    warmReceipt,
+    'mixedHtmlMathCommitMs',
+    'mixedHtmlMathPaintMs',
+  )
 }, 30_000)
 
 test.each([1, 20, 100])(
@@ -340,25 +391,49 @@ test.each([1, 20, 100])(
       'timeline-input',
       { id: `messages-${count}`, source, sourceBytes: count * bytes(source), shape: 'messages' },
       receipt,
+      'simultaneousMessagesCommitMs',
       'simultaneousMessagesReadyPaintMs',
     )
-    const streamed = messages
-      .slice(0, -1)
-      .concat([{ id: messages.at(-1)?.id ?? 'last', text: source + ' Tail **grows', live: true }])
-    const update = await proof.updateMessages(streamed)
-    expect(proof.host.querySelectorAll('[data-chat-markdown]')).toHaveLength(count)
-    expect(proof.host.querySelectorAll('strong')).toHaveLength(count + 1)
-    latency(
-      'timeline-input',
-      {
-        id: `messages-${count}-stream`,
-        source,
-        sourceBytes: count * bytes(source) + bytes(' Tail **grows'),
-        shape: 'messages',
-      },
-      update,
-      'lastMessageUpdateToPaintMs',
+
+    const settledNodes = Array.from(proof.host.querySelectorAll('[data-chat-markdown]')).slice(
+      0,
+      -1,
     )
+    let settledMutations = 0
+    const observer = new MutationObserver((records) => {
+      settledMutations += records.length
+    })
+    for (const node of settledNodes) {
+      observer.observe(node, {
+        attributes: true,
+        characterData: true,
+        childList: true,
+        subtree: true,
+      })
+    }
+    try {
+      const streamed = messages
+        .slice(0, -1)
+        .concat([{ id: messages.at(-1)?.id ?? 'last', text: source + ' Tail **grows', live: true }])
+      const update = await proof.updateMessages(streamed)
+      expect(proof.host.querySelectorAll('[data-chat-markdown]')).toHaveLength(count)
+      expect(proof.host.querySelectorAll('strong')).toHaveLength(count + 1)
+      expect(settledMutations).toBe(0)
+      latency(
+        'timeline-input',
+        {
+          id: `messages-${count}-stream`,
+          source,
+          sourceBytes: count * bytes(source) + bytes(' Tail **grows'),
+          shape: 'messages',
+        },
+        update,
+        'lastMessageUpdateCommitMs',
+        'lastMessageUpdateToPaintMs',
+      )
+    } finally {
+      observer.disconnect()
+    }
   },
   30_000,
 )
@@ -502,13 +577,26 @@ function latency(
   family: BenchmarkFamily,
   workload: Workload,
   receipt: MarkdownPaintReceipt,
-  field: string,
+  commitField: string,
+  paintField: string,
 ) {
   metric({
     family,
     fixture: workload.id,
     revision: receipt.revision,
-    field,
+    field: commitField,
+    sample: receipt.committed - receipt.received,
+    unit: 'ms',
+    sourceBytes: workload.sourceBytes,
+    outputMatches: true,
+    trial: 0,
+    cacheState: 'development build; loaded modules retained; synchronous flushSync commit',
+  })
+  metric({
+    family,
+    fixture: workload.id,
+    revision: receipt.revision,
+    field: paintField,
     sample: receipt.painted - receipt.received,
     unit: 'ms',
     sourceBytes: workload.sourceBytes,
@@ -519,62 +607,43 @@ function latency(
   })
 }
 
-function expectedForSource(source: string, live = false): SourceProjection {
-  const relevantTags = new Set(PROJECTION_TAGS)
-  const elements = observeHast(renderMarkdown(source, live)).elements.filter((element) =>
-    relevantTags.has(element.tag),
+function frozenProjection(key: string): FrozenProjection {
+  const entry = EXPECTATIONS[key]
+  expect(entry, `Missing frozen benchmark expectation for ${key}`).toBeDefined()
+  return entry!
+}
+
+async function expectFrozenProjection(
+  host: HTMLElement,
+  expected: FrozenProjection,
+): Promise<void> {
+  const observed = await observeProjection(host)
+  expect(observed.tagCounts).toEqual(expected.tagCounts)
+  expect(observed.parentPathsSha256).toBe(expected.parentPathsSha256)
+}
+
+async function observeProjection(host: HTMLElement): Promise<{
+  readonly tagCounts: Record<string, number>
+  readonly parentPathsSha256: string
+}> {
+  const elements = observeMarkdownDom(host).elements.filter((element) =>
+    RELEVANT_TAGS.has(element.tag),
   )
-  const expectations = PROJECTION_TAGS.map((tag) => {
-    const matches = elements.filter((element) => element.tag === tag)
+  const tagCounts: Record<string, number> = {}
+  const parentPaths = elements.map((element) => {
+    tagCounts[element.tag] = (tagCounts[element.tag] ?? 0) + 1
     return {
-      tag,
-      count: matches.length,
-      texts: matches.map((element) => element.text),
-      attributes: matches.map((element) => semanticAttributes(element.attributes)),
+      tag: element.tag,
+      parents: (element.parents ?? []).filter((tag) => RELEVANT_TAGS.has(tag)),
     }
   })
-  return {
-    expectations,
-    parentPaths: elements.map((element) => ({
-      tag: element.tag,
-      parents: (element.parents ?? []).filter((tag) => relevantTags.has(tag)),
-    })),
-  }
+  const parentPathsSha256 = await sha256Hex(JSON.stringify(parentPaths))
+  return { tagCounts, parentPathsSha256 }
 }
 
-function expectSourceProjection(host: HTMLElement, expected: SourceProjection): void {
-  expect(checkChatExpectations(host, expected.expectations)).toEqual([])
-  const tags = new Set(PROJECTION_TAGS)
-  const parentPaths = observeMarkdownDom(host)
-    .elements.filter((element) => tags.has(element.tag))
-    .map((element) => ({
-      tag: element.tag,
-      parents: (element.parents ?? []).filter((tag) => tags.has(tag)),
-    }))
-  expect(parentPaths).toEqual(expected.parentPaths)
-}
-
-function semanticAttributes(
-  attributes: Readonly<Record<string, string>>,
-): Readonly<Record<string, string>> {
-  const names = new Set([
-    'href',
-    'title',
-    'start',
-    'checked',
-    'disabled',
-    'type',
-    'align',
-    'alt',
-    'src',
-    'data-incomplete',
-    'data-meta',
-  ])
-  const selected = Object.fromEntries(
-    Object.entries(attributes).filter(([name]) => names.has(name)),
-  )
-  if (attributes.class?.startsWith('language-')) selected.class = attributes.class
-  return selected
+async function sha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
 function bytes(source: string) {

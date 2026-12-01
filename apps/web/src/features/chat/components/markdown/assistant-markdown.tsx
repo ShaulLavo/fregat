@@ -1,44 +1,83 @@
-import {
-  Markdown,
-  type MarkdownComponents,
-  type MarkdownProps,
-} from '@workspace/markdown/components/markdown'
+import { renderDomNodes } from '@workspace/markdown/components/dom-nodes'
+import { Markdown, type MarkdownSlots } from '@workspace/markdown/components/markdown'
+import type {
+  MarkdownCodeBlockSlotInput,
+  MarkdownImageSlotInput,
+  MarkdownInlineCodeSlotInput,
+  MarkdownLinkSlotInput,
+} from '@workspace/markdown/dom/emit-nodes'
 import { CodeHighlighterContext } from '@workspace/markdown/providers/code-highlighter-context'
+import type { MarkdownTransform } from '@workspace/markdown/utils/semantic-ir'
 import { cn } from '@workspace/ui/lib/utils'
 import { useQueryClient } from '@tanstack/react-query'
-import { Fragment, type ClipboardEvent } from 'react'
+import { Fragment, useMemo, type ClipboardEvent } from 'react'
 
 import { serverEndpoint } from '@/lib/environments/client'
 import { useCodeHighlighter } from '@/lib/content/code-highlight/hooks/use-code-highlighter'
 import { originForQueryClient } from '@/lib/environments/state/query-clients'
 import { useEnvironmentsStore } from '@/lib/environments/store'
-
-import { useMermaid } from '../../hooks/timeline/use-mermaid'
 import { MarkdownRuntimeProvider } from '@/lib/markdown/providers/runtime-provider'
-import { useOpenFileReference } from '../../hooks/timeline/use-open-file-reference'
-import { MarkdownDiagramContext } from '../../providers/markdown-diagram-context'
-import { MarkdownFileLinkContext } from '../../providers/markdown-file-link-context'
-import { normalizeAgentMarkdown } from '@/features/chat/utils/markdown/agent-markdown'
-import { chatMarkdownClipboardPayload } from '@/features/chat/utils/markdown/markdown-clipboard'
-import { remarkFileLinkChips } from '@/features/chat/utils/markdown/markdown-file-link-chips'
-import { remarkWorkspaceImages } from '@/features/chat/utils/markdown/markdown-images'
-import { remarkNormalizeListItemIndentation } from '@/features/chat/utils/markdown/markdown-list-indentation'
-import { ArtifactTemplateCard } from '../artifact-template-card'
-import { AssistantMarkdownCodeBlock } from './assistant-markdown-code-block'
+
 import {
   splitArtifactTemplateMarkdown,
   type ArtifactTemplateSegment,
 } from '@/features/chat/utils/artifact-templates'
+import { normalizeAgentMarkdown } from '@/features/chat/utils/markdown/agent-markdown'
+import { chatMarkdownClipboardPayload } from '@/features/chat/utils/markdown/markdown-clipboard'
+import { fileLinkChips } from '@/features/chat/utils/markdown/markdown-file-link-chips'
+import { resolveInlineCodeFileReference } from '@/features/chat/utils/markdown/markdown-file-links'
+import { workspaceImages } from '@/features/chat/utils/markdown/markdown-images'
+import { normalizeListItemIndentation } from '@/features/chat/utils/markdown/markdown-list-indentation'
+import { useMermaid } from '../../hooks/timeline/use-mermaid'
+import { useOpenFileReference } from '../../hooks/timeline/use-open-file-reference'
+import { MarkdownDiagramContext } from '../../providers/markdown-diagram-context'
+import { MarkdownFileLinkContext } from '../../providers/markdown-file-link-context'
+import { ArtifactTemplateCard } from '../artifact-template-card'
+import { AssistantMarkdownCodeBlock } from './assistant-markdown-code-block'
+import { AssistantMarkdownFileLink } from './assistant-markdown-file-link'
 import { AssistantMarkdownImage } from './assistant-markdown-image'
-import { AssistantMarkdownInlineCode } from './assistant-markdown-inline-code'
 import { AssistantMarkdownLink } from './assistant-markdown-link'
-import { AssistantMarkdownStrong } from './assistant-markdown-strong'
 
-const markdownComponents: MarkdownComponents = {
-  a: AssistantMarkdownLink,
-  code: AssistantMarkdownInlineCode,
-  img: AssistantMarkdownImage,
-  strong: AssistantMarkdownStrong,
+function renderAssistantCodeBlock(input: MarkdownCodeBlockSlotInput) {
+  return <AssistantMarkdownCodeBlock {...input} />
+}
+
+function renderAssistantImage(input: MarkdownImageSlotInput) {
+  if (input.insideLink) return null
+  return <AssistantMarkdownImage alt={input.alt} src={input.src} title={input.title} />
+}
+
+function renderAssistantInlineCode(input: MarkdownInlineCodeSlotInput, rootPath: string | null) {
+  if (input.insideLink) return null
+  const reference = resolveInlineCodeFileReference(input.value, rootPath)
+  if (!reference) return null
+  return (
+    <AssistantMarkdownFileLink
+      copyMarkdown={`\`${input.value}\``}
+      label={reference.label}
+      reference={reference}
+    />
+  )
+}
+
+function renderAssistantLink(input: MarkdownLinkSlotInput) {
+  return (
+    <AssistantMarkdownLink
+      aria-describedby={input.ariaDescribedBy}
+      aria-label={input.ariaLabel}
+      className={input.className}
+      data-footnote-backref={input.dataFootnoteBackref ? '' : undefined}
+      data-footnote-ref={input.dataFootnoteRef ? '' : undefined}
+      data-incomplete={input.incomplete ? 'true' : undefined}
+      data-source-end-line={input.sourceLines?.end}
+      data-source-line={input.sourceLines?.start}
+      href={input.href}
+      id={input.id}
+      title={input.title}
+    >
+      {renderDomNodes(input.childNodes)}
+    </AssistantMarkdownLink>
+  )
 }
 
 export function AssistantMarkdown({
@@ -59,13 +98,26 @@ export function AssistantMarkdown({
   const renderedText = normalizeAgentMarkdown(text)
   const mermaid = useMermaid(renderedText, streaming)
   const fileLinkActions = { openFileReference, prepareFileReference, rootPath }
-  // The plugin list is the parser's identity: a new list is a new parser and
-  // an empty incremental cache, so it changes only with the workspace.
-  const remarkPlugins: MarkdownProps['remarkPlugins'] = [
-    remarkNormalizeListItemIndentation,
-    [remarkFileLinkChips, { rootPath }],
-    [remarkWorkspaceImages, { rootPath, workspacePath, origin }],
-  ]
+  // Manual memo: useMarkdownBlocks keys parser lifecycle on transforms identity and the DOM
+  // reconciler keys settled-block reuse on slots identity across dev and test builds.
+  const transforms: readonly MarkdownTransform[] = useMemo(
+    () => [
+      normalizeListItemIndentation,
+      fileLinkChips(rootPath),
+      workspaceImages({ rootPath, workspacePath, origin }),
+    ],
+    [origin, rootPath, workspacePath],
+  )
+  // Manual memo: keeps hostOptions identity stable across streaming renders.
+  const slots: MarkdownSlots = useMemo(
+    () => ({
+      codeBlock: renderAssistantCodeBlock,
+      image: renderAssistantImage,
+      inlineCode: (input) => renderAssistantInlineCode(input, rootPath),
+      link: renderAssistantLink,
+    }),
+    [rootPath],
+  )
 
   // Re-emit the rendered view as markdown so copying a selection keeps links,
   // emphasis, lists and fences instead of flattening to text.
@@ -86,15 +138,15 @@ export function AssistantMarkdown({
     segments.length === 1 && segments[0]?.kind === 'markdown' ? segments[0].markdown : null
   const renderMarkdown = (markdown: string, live: boolean, lineOffset = 0) => (
     <Markdown
+      allowImageDataUri
       caret={live}
       className={cn('max-w-full min-w-0 break-words whitespace-pre-wrap', className)}
-      codeBlock={AssistantMarkdownCodeBlock}
-      components={markdownComponents}
-      pureRemarkPlugins
-      remarkPlugins={remarkPlugins}
+      pureTransforms
+      slots={slots}
+      sourceLineOffset={lineOffset}
       streaming={live}
       text={markdown}
-      sourceLineOffset={lineOffset}
+      transforms={transforms}
     />
   )
 

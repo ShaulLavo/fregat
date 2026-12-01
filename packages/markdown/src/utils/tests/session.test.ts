@@ -1,7 +1,7 @@
-import type { RootContent } from 'mdast'
 import { describe, expect, test } from 'vitest'
 
 import type { MarkdownBlock } from '../blocks'
+import type { MarkdownBlockNode } from '../semantic-ir'
 import { createMarkdownSession } from '../session'
 
 const PREFIX = '# Before\n\n```ts\nconst values = [1, 2];\n```\n\n'
@@ -30,10 +30,15 @@ const CORPUS = [
 ]
 
 function fullParse(text: string) {
-  return nodesOf(createMarkdownSession().update(text, { heal: false }))
+  const session = createMarkdownSession()
+  try {
+    return nodesOf(session.update(text, { heal: false }))
+  } finally {
+    session.dispose()
+  }
 }
 
-function nodesOf(blocks: readonly MarkdownBlock[]): readonly RootContent[] {
+function nodesOf(blocks: readonly MarkdownBlock[]): readonly MarkdownBlockNode[] {
   return blocks.flatMap((block) => block.nodes)
 }
 
@@ -41,165 +46,233 @@ describe('incremental parsing', () => {
   test.each(CORPUS)('every prefix of %j matches a parse from scratch', (tail) => {
     const source = PREFIX + tail
     const session = createMarkdownSession()
-
-    for (let length = 1; length <= source.length; length += 1) {
-      const text = source.slice(0, length)
-      expect(nodesOf(session.update(text, { heal: false }))).toEqual(fullParse(text))
+    try {
+      for (let length = 1; length <= source.length; length += 1) {
+        const text = source.slice(0, length)
+        expect(nodesOf(session.update(text, { heal: false }))).toEqual(fullParse(text))
+      }
+    } finally {
+      session.dispose()
     }
   })
 
   test('settled blocks keep their identity while the stream appends', () => {
     const session = createMarkdownSession()
-    const first = session.update(PREFIX + 'one', { heal: false })
-    const second = session.update(PREFIX + 'one two', { heal: false })
+    try {
+      const first = session.update(PREFIX + 'one', { heal: false })
+      const second = session.update(PREFIX + 'one two', { heal: false })
 
-    expect(first.length).toBe(3)
-    expect(first[0]?.settled).toBe(true)
-    expect(first[1]?.settled).toBe(true)
-    expect(first[2]?.settled).toBe(false)
-    expect(second[0]).toBe(first[0])
-    expect(second[1]).toBe(first[1])
-    expect(second[2]).not.toBe(first[2])
-    expect(second[2]?.key).toBe(first[2]?.key)
+      expect(first.length).toBe(3)
+      expect(first[0]?.settled).toBe(true)
+      expect(first[1]?.settled).toBe(true)
+      expect(first[2]?.settled).toBe(false)
+      expect(second[0]).toBe(first[0])
+      expect(second[1]).toBe(first[1])
+      expect(second[2]).not.toBe(first[2])
+      expect(second[2]?.key).toBe(first[2]?.key)
+    } finally {
+      session.dispose()
+    }
   })
 
   test('a settled block is dropped once the text no longer starts with it', () => {
     const session = createMarkdownSession()
-    session.update('# A\n\ntext', { heal: false })
-    const blocks = session.update('# B\n\ntext', { heal: false })
+    try {
+      session.update('# A\n\ntext', { heal: false })
+      const blocks = session.update('# B\n\ntext', { heal: false })
 
-    expect(nodesOf(blocks)).toEqual(fullParse('# B\n\ntext'))
+      expect(nodesOf(blocks)).toEqual(fullParse('# B\n\ntext'))
+    } finally {
+      session.dispose()
+    }
   })
 
   test('the same text and mode returns the same blocks', () => {
     const session = createMarkdownSession()
-    const first = session.update('hello **world**', { heal: false })
+    try {
+      const first = session.update('hello **world**', { heal: false })
 
-    expect(session.update('hello **world**', { heal: false })).toBe(first)
+      expect(session.update('hello **world**', { heal: false })).toBe(first)
+    } finally {
+      session.dispose()
+    }
   })
 
   test('a definition anywhere keeps the whole document in one unsettled block', () => {
     const session = createMarkdownSession()
-    const blocks = session.update('[ref]\n\nmore\n\n[ref]: /later\n\ntail', { heal: false })
+    try {
+      const blocks = session.update('[ref]\n\nmore\n\n[ref]: /later\n\ntail', { heal: false })
 
-    expect(blocks.length).toBe(1)
-    expect(blocks[0]?.settled).toBe(false)
+      expect(blocks.length).toBe(1)
+      expect(blocks[0]?.settled).toBe(false)
+    } finally {
+      session.dispose()
+    }
   })
 
   test('raw HTML left open keeps the following blocks in the same group', () => {
     const session = createMarkdownSession()
-    const blocks = session.update('<details>\n\npara\n\n</details>\n\nafter\n\nlast', {
-      heal: false,
-    })
+    try {
+      const blocks = session.update('<details>\n\npara\n\n</details>\n\nafter\n\nlast', {
+        heal: false,
+      })
 
-    expect(blocks.map((block) => block.nodes.length)).toEqual([3, 1, 1])
+      expect(blocks.map((block) => block.nodes.length)).toEqual([3, 1, 1])
+    } finally {
+      session.dispose()
+    }
   })
 })
 
 describe('the streaming tail', () => {
   test('an open fence is flagged on the block', () => {
     const session = createMarkdownSession()
-    const [block] = session.update('```ts\nconst answer = 42\nconst other =', { heal: true })
+    try {
+      const [block] = session.update('```ts\nconst answer = 42\nconst other =', { heal: true })
 
-    expect(block?.openFence).toBe(true)
+      expect(block?.openFence).toBe(true)
+    } finally {
+      session.dispose()
+    }
   })
 
   test('a closed fence is not flagged', () => {
     const session = createMarkdownSession()
-    const [block] = session.update('```ts\nconst answer = 42\n```\n', { heal: true })
+    try {
+      const [block] = session.update('```ts\nconst answer = 42\n```\n', { heal: true })
 
-    expect(block?.openFence).toBe(false)
+      expect(block?.openFence).toBe(false)
+    } finally {
+      session.dispose()
+    }
   })
 
   test('a link without a destination yet is marked, not dropped', () => {
     const session = createMarkdownSession()
-    const [block] = session.update('Read the [docs](https://exa', { heal: true })
+    try {
+      const [block] = session.update('Read the [docs](https://exa', { heal: true })
 
-    expect(block?.nodes[0]).toMatchObject({
-      children: [
-        { type: 'text', value: 'Read the ' },
-        { data: { hProperties: { dataIncomplete: 'true' } }, type: 'link', url: '' },
-      ],
-      type: 'paragraph',
-    })
+      expect(block?.nodes[0]).toMatchObject({
+        children: [
+          { type: 'text', value: 'Read the ' },
+          { incomplete: true, type: 'link', url: '' },
+        ],
+        type: 'paragraph',
+      })
+    } finally {
+      session.dispose()
+    }
   })
 
   test('unfinished emphasis renders as emphasis', () => {
     const session = createMarkdownSession()
-    const [block] = session.update('Read **the docs', { heal: true })
+    try {
+      const [block] = session.update('Read **the docs', { heal: true })
 
-    expect(block?.nodes[0]).toMatchObject({
-      children: [{ type: 'text', value: 'Read ' }, { type: 'strong' }],
-      type: 'paragraph',
-    })
+      expect(block?.nodes[0]).toMatchObject({
+        children: [{ type: 'text', value: 'Read ' }, { type: 'strong' }],
+        type: 'paragraph',
+      })
+    } finally {
+      session.dispose()
+    }
   })
 
   test('text that stops inside a fence is not healed', () => {
     const session = createMarkdownSession()
-    const blocks = session.update('a **b\n\n```js\ncode', { heal: true })
+    try {
+      const blocks = session.update('a **b\n\n```js\ncode', { heal: true })
 
-    expect(blocks.at(-1)?.nodes[0]).toMatchObject({ type: 'code', value: 'code' })
+      expect(blocks.at(-1)?.nodes[0]).toMatchObject({ type: 'code', value: 'code' })
+    } finally {
+      session.dispose()
+    }
   })
 
   test('healing touches only the tail, so earlier blocks still settle', () => {
     const session = createMarkdownSession()
-    const streamed = session.update('range 20~25 here\n\nif a<b then swap\n\nand **bo', {
-      heal: true,
-    })
-    const settled = session.update('range 20~25 here\n\nif a<b then swap\n\nand **bold**', {
-      heal: false,
-    })
+    try {
+      const streamed = session.update('range 20~25 here\n\nif a<b then swap\n\nand **bo', {
+        heal: true,
+      })
+      const settled = session.update('range 20~25 here\n\nif a<b then swap\n\nand **bold**', {
+        heal: false,
+      })
 
-    expect(streamed.map((block) => block.settled)).toEqual([true, true, false])
-    expect(nodesOf(settled)).toEqual(
-      fullParse('range 20~25 here\n\nif a<b then swap\n\nand **bold**'),
-    )
-    expect(settled[0]).toBe(streamed[0])
-    expect(settled[1]).toBe(streamed[1])
+      expect(streamed.map((block) => block.settled)).toEqual([true, true, false])
+      expect(nodesOf(settled)).toEqual(
+        fullParse('range 20~25 here\n\nif a<b then swap\n\nand **bold**'),
+      )
+      expect(settled[0]).toBe(streamed[0])
+      expect(settled[1]).toBe(streamed[1])
+    } finally {
+      session.dispose()
+    }
   })
 
   test('a fence inside a blockquote or list item is not healed into', () => {
     const session = createMarkdownSession()
-    const quoted = session.update('> ~~~js\n> const label = obj.**name', { heal: true })
-    const listed = session.update('- a\n\n  ~~~ts\n  const x = obj.**name', { heal: true })
+    try {
+      const quoted = session.update('> ~~~js\n> const label = obj.**name', { heal: true })
+      const listed = session.update('- a\n\n  ~~~ts\n  const x = obj.**name', { heal: true })
 
-    expect(quoted.at(-1)?.openFence).toBe(true)
-    expect(listed.at(-1)?.openFence).toBe(true)
-    expect(JSON.stringify(nodesOf(quoted))).not.toContain('name**')
-    expect(JSON.stringify(nodesOf(listed))).not.toContain('name**')
+      expect(quoted.at(-1)?.openFence).toBe(true)
+      expect(listed.at(-1)?.openFence).toBe(true)
+      expect(JSON.stringify(nodesOf(quoted))).not.toContain('name**')
+      expect(JSON.stringify(nodesOf(listed))).not.toContain('name**')
+    } finally {
+      session.dispose()
+    }
   })
 
   test('a finished message ending in an open fence is not marked as streaming', () => {
     const session = createMarkdownSession()
-    const [block] = session.update('```ts\nconst truncated =', { heal: false })
+    try {
+      const [block] = session.update('```ts\nconst truncated =', { heal: false })
 
-    expect(block?.openFence).toBe(false)
+      expect(block?.openFence).toBe(false)
+    } finally {
+      session.dispose()
+    }
   })
 
   test('an HTML comment or a tag the parser closes itself does not pin later blocks', () => {
     const session = createMarkdownSession()
-    const commented = session.update('<!-- <div> -->\n\none\n\ntwo\n\nthree', { heal: false })
-    const paragraphTag = session.update('<p>see below\n\none\n\ntwo\n\nthree', { heal: false })
+    try {
+      const commented = session.update('<!-- <div> -->\n\none\n\ntwo\n\nthree', { heal: false })
+      const paragraphTag = session.update('<p>see below\n\none\n\ntwo\n\nthree', { heal: false })
 
-    expect(commented.map((block) => block.settled)).toEqual([true, true, true, false])
-    expect(paragraphTag.map((block) => block.settled)).toEqual([true, true, true, false])
+      expect(commented.map((block) => block.settled)).toEqual([true, true, true, false])
+      expect(paragraphTag.map((block) => block.settled)).toEqual([true, true, true, false])
+    } finally {
+      session.dispose()
+    }
   })
 
   test('turning healing off re-parses only the tail', () => {
     const session = createMarkdownSession()
-    const source = PREFIX + 'final **words**'
-    const streamed = session.update(source, { heal: true })
-    const settled = session.update(source, { heal: false })
+    try {
+      const source = PREFIX + 'final **words**'
+      const streamed = session.update(source, { heal: true })
+      const settled = session.update(source, { heal: false })
 
-    expect(settled[0]).toBe(streamed[0])
-    expect(settled[1]).toBe(streamed[1])
-    expect(nodesOf(settled)).toEqual(fullParse(source))
+      expect(settled[0]).toBe(streamed[0])
+      expect(settled[1]).toBe(streamed[1])
+      expect(nodesOf(settled)).toEqual(fullParse(source))
+    } finally {
+      session.dispose()
+    }
   })
 })
 
 describe('holding an ambiguous tail', () => {
   function streamed(text: string) {
-    return nodesOf(createMarkdownSession().update(text, { heal: true }))
+    const session = createMarkdownSession()
+    try {
+      return nodesOf(session.update(text, { heal: true }))
+    } finally {
+      session.dispose()
+    }
   }
 
   test.each([
@@ -221,7 +294,7 @@ describe('holding an ambiguous tail', () => {
 
   test('a backtick run that closes a code span is not held', () => {
     expect(streamed('Run `npm`')).toMatchObject([
-      { children: [{ type: 'text' }, { type: 'inlineCode', value: 'npm' }], type: 'paragraph' },
+      { children: [{ type: 'text' }, { type: 'code', value: 'npm' }], type: 'paragraph' },
     ])
   })
 
@@ -247,51 +320,74 @@ describe('holding an ambiguous tail', () => {
   test('a table renders once its separator row parses', () => {
     expect(streamed('| a | b |\n|---|---')).toMatchObject([{ type: 'table' }])
     expect(streamed('| a | b |\n|---|---|\n| 1 |')).toMatchObject([
-      { children: [{ type: 'tableRow' }, { type: 'tableRow' }], type: 'table' },
+      { rows: [{ cells: expect.any(Array) }, { cells: expect.any(Array) }], type: 'table' },
     ])
   })
 
   test('the next delta re-evaluates the tail', () => {
     const session = createMarkdownSession()
-    const held = session.update('Intro\n\n## ', { heal: true })
-    const released = session.update('Intro\n\n## Title', { heal: true })
+    try {
+      const held = session.update('Intro\n\n## ', { heal: true })
+      const released = session.update('Intro\n\n## Title', { heal: true })
 
-    expect(nodesOf(held)).toEqual(streamed('Intro\n\n'))
-    expect(released.at(-1)?.nodes[0]).toMatchObject({ depth: 2, type: 'heading' })
+      expect(nodesOf(held)).toEqual(streamed('Intro\n\n'))
+      expect(released.at(-1)?.nodes[0]).toMatchObject({ depth: 2, type: 'heading' })
+    } finally {
+      session.dispose()
+    }
   })
 
   test('settled text is never held', () => {
-    const blocks = createMarkdownSession().update('| a |\n\n#\n\n- \n\nmore', { heal: true })
+    const session = createMarkdownSession()
+    try {
+      const blocks = session.update('| a |\n\n#\n\n- \n\nmore', { heal: true })
 
-    expect(blocks.map((block) => block.settled)).toEqual([true, true, true, false])
-    expect(nodesOf(blocks).map((node) => node.type)).toEqual([
-      'paragraph',
-      'heading',
-      'list',
-      'paragraph',
-    ])
+      expect(blocks.map((block) => block.settled)).toEqual([true, true, true, false])
+      expect(nodesOf(blocks).map((node) => node.type)).toEqual([
+        'paragraph',
+        'heading',
+        'list',
+        'paragraph',
+      ])
+    } finally {
+      session.dispose()
+    }
   })
 
   test('nothing is held once the stream ends', () => {
     const session = createMarkdownSession()
-    session.update('Intro\n\n##', { heal: true })
+    try {
+      session.update('Intro\n\n##', { heal: true })
 
-    expect(nodesOf(session.update('Intro\n\n##', { heal: false }))).toEqual(
-      fullParse('Intro\n\n##'),
-    )
-    expect(fullParse('Intro\n\n##').at(-1)).toMatchObject({ type: 'heading' })
+      expect(nodesOf(session.update('Intro\n\n##', { heal: false }))).toEqual(
+        fullParse('Intro\n\n##'),
+      )
+      expect(fullParse('Intro\n\n##').at(-1)).toMatchObject({ type: 'heading' })
+    } finally {
+      session.dispose()
+    }
   })
 
   test('nothing is held inside an open fence', () => {
-    const blocks = createMarkdownSession().update('```md\n# title\n| a |\n-', { heal: true })
+    const session = createMarkdownSession()
+    try {
+      const blocks = session.update('```md\n# title\n| a |\n-', { heal: true })
 
-    expect(nodesOf(blocks)).toMatchObject([{ type: 'code', value: '# title\n| a |\n-' }])
+      expect(nodesOf(blocks)).toMatchObject([{ type: 'code', value: '# title\n| a |\n-' }])
+    } finally {
+      session.dispose()
+    }
   })
 
   test('nothing is held inside a math block', () => {
-    const blocks = createMarkdownSession().update('$$\nx\n#', { heal: true })
+    const session = createMarkdownSession()
+    try {
+      const blocks = session.update('$$\nx\n#', { heal: true })
 
-    expect(nodesOf(blocks)).toMatchObject([{ type: 'math' }])
-    expect(JSON.stringify(nodesOf(blocks))).toContain('x\\n#')
+      expect(nodesOf(blocks)).toMatchObject([{ type: 'math' }])
+      expect(JSON.stringify(nodesOf(blocks))).toContain('x\\n#')
+    } finally {
+      session.dispose()
+    }
   })
 })

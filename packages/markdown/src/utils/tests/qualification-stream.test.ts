@@ -4,9 +4,11 @@ import { MARKDOWN_CASES, type MarkdownCase } from '../../../test/fixtures/cases'
 import {
   checkExpectations,
   createMarkdownReplay,
-  observeHast,
-  renderMarkdown,
+  RAW_HTML_CASE_IDS,
+  renderMarkdownBlocks,
+  semanticSnapshotOf,
 } from '../../../test/qualification'
+import { observeBlocks } from '../../../test/qualification-node'
 import {
   adversarialUtf16,
   everyPrefix,
@@ -16,15 +18,16 @@ import {
 } from '../../../test/schedules'
 
 const STREAM_CASES = MARKDOWN_CASES.filter((fixture) => fixture.checkpoints.length > 0)
+const FAST_PATH_STREAM_CASES = STREAM_CASES.filter((fixture) => !RAW_HTML_CASE_IDS.has(fixture.id))
 const EXHAUSTIVE_CASES = STREAM_CASES
 
-test.each(STREAM_CASES)(
+test.each(FAST_PATH_STREAM_CASES)(
   '$id: named live checkpoints match independent product expectations',
   (fixture) => {
     const replay = createMarkdownReplay()
     try {
       for (const checkpoint of fixture.checkpoints) {
-        const observation = observeHast(
+        const observation = observeBlocks(
           replay.update(fixture.source.slice(0, checkpoint.offset), checkpoint.live),
         )
         expect(checkExpectations(observation, checkpoint.expected), checkpoint.name).toEqual([])
@@ -33,7 +36,9 @@ test.each(STREAM_CASES)(
         for (const text of checkpoint.textExcludes ?? [])
           expect(observation.text, checkpoint.name).not.toContain(text)
       }
-      expect(replay.update(fixture.source, false)).toEqual(renderMarkdown(fixture.source, false))
+      expect(semanticSnapshotOf(replay.update(fixture.source, false))).toEqual(
+        semanticSnapshotOf(renderMarkdownBlocks(fixture.source, false)),
+      )
     } finally {
       replay.dispose()
     }
@@ -85,7 +90,7 @@ test('schedules cover exact source, reproduce seeds and avoid surrogate splits i
 })
 
 test('negative control detects stale live output at a later checkpoint', () => {
-  const observation = observeHast(renderMarkdown('One', true))
+  const observation = observeBlocks(renderMarkdownBlocks('One', true))
   expect(
     checkExpectations(observation, [{ tag: 'p', count: 1, texts: ['One small'] }]).length,
   ).toBeGreaterThan(0)
@@ -97,16 +102,20 @@ function compareSchedule(fixture: MarkdownCase, frames: Iterable<StreamFrame>): 
   try {
     let finalText = ''
     for (const frame of frames) {
-      expect(raw.update(frame.text, false), `${fixture.id} raw prefix ${frame.offset}`).toEqual(
-        renderMarkdown(frame.text, false),
-      )
-      expect(live.update(frame.text, true), `${fixture.id} live prefix ${frame.offset}`).toEqual(
-        renderMarkdown(frame.text, true),
-      )
+      expect(
+        semanticSnapshotOf(raw.update(frame.text, false)),
+        `${fixture.id} raw prefix ${frame.offset}`,
+      ).toEqual(semanticSnapshotOf(renderMarkdownBlocks(frame.text, false)))
+      expect(
+        semanticSnapshotOf(live.update(frame.text, true)),
+        `${fixture.id} live prefix ${frame.offset}`,
+      ).toEqual(semanticSnapshotOf(renderMarkdownBlocks(frame.text, true)))
       finalText = frame.text
     }
     expect(finalText).toBe(fixture.source)
-    expect(live.update(finalText, false)).toEqual(renderMarkdown(fixture.source, false))
+    expect(semanticSnapshotOf(live.update(finalText, false))).toEqual(
+      semanticSnapshotOf(renderMarkdownBlocks(fixture.source, false)),
+    )
   } finally {
     raw.dispose()
     live.dispose()

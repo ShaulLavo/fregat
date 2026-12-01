@@ -14,7 +14,7 @@ import {
   requiredElement,
 } from '../../../../test/factories/markdown-browser'
 import { testTabContent } from '../../../../test/factories/document-targets'
-import { readyMarkdownExtensions } from '../../../../../../packages/markdown/test/qualification'
+import { readyDomExtensions } from '../../../../../../packages/markdown/test/qualification'
 import { createClientInvariantError } from '@/lib/errors/structured-errors'
 
 test('native keyboard copy preserves a selected settled paragraph during unrelated appends', async () => {
@@ -58,6 +58,8 @@ test('native keyboard copy preserves a selected settled paragraph during unrelat
   expect(rich.querySelector('a')?.getAttribute('href')).toBe('https://example.com/guide')
   expect(rich.querySelector('strong')?.textContent).toBe('detail')
   expect(rich.querySelector('button')).toBeNull()
+  expect(rich.querySelector('[data-md-children]')).toBeNull()
+  expect(rich.querySelector('[data-md-slot]')).toBeNull()
 })
 
 test('fragment activation scrolls to the heading in its own message', async () => {
@@ -142,9 +144,9 @@ test('late math loads the actual renderer after a commit and preserves the prose
   setMarkdownExtensionLoaders({
     math: async () => {
       await gate.promise
-      const extensions = await readyMarkdownExtensions()
-      if (!extensions.math) throw createClientInvariantError('Real math extension is unavailable')
-      return { default: extensions.math }
+      const extensions = await readyDomExtensions()
+      if (!extensions.katex) throw createClientInvariantError('Real math extension is unavailable')
+      return { default: extensions.katex }
     },
   })
   onTestFinished(() => setMarkdownExtensionLoaders(null))
@@ -196,9 +198,11 @@ function holdHtml(gate: Promise<void>) {
   setMarkdownExtensionLoaders({
     raw: async () => {
       await gate
-      const extensions = await readyMarkdownExtensions()
-      if (!extensions.raw) throw createClientInvariantError('Real HTML extension is unavailable')
-      return { default: extensions.raw }
+      const extensions = await readyDomExtensions()
+      if (!extensions.dompurify) {
+        throw createClientInvariantError('Real HTML extension is unavailable')
+      }
+      return { default: extensions.dompurify }
     },
   })
   onTestFinished(() => setMarkdownExtensionLoaders(null))

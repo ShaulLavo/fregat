@@ -1,45 +1,55 @@
-import { workspaceRelativePath } from '@/lib/files/workspace-relative-path'
+import {
+  mapBlockInlines,
+  type MarkdownInlineNode,
+  type MarkdownTransform,
+} from '@workspace/markdown/utils/semantic-ir'
+
 import {
   resolveMarkdownLinkFileReference,
   type MarkdownFileReference,
 } from '@/features/chat/utils/markdown/markdown-file-links'
-
-type MarkdownAstNode = {
-  readonly type: string
-  url?: unknown
-  value?: unknown
-  children?: MarkdownAstNode[]
-}
+import { workspaceRelativePath } from '@/lib/files/workspace-relative-path'
 
 /**
  * `[foo](src/foo.ts)` is rewritten to the inline-code form of the same
- * reference so both syntaxes render through one chip. It happens in remark so
- * the destination is still the author's text, before sanitization touches it.
+ * reference so both syntaxes render through one chip. It happens before
+ * rendering so the destination is still the author's text.
  */
-export function remarkFileLinkChips({ rootPath }: { rootPath: string | null }) {
-  return (tree: MarkdownAstNode) => {
-    rewriteFileLinks(tree, rootPath)
-  }
+export function fileLinkChips(rootPath: string | null): MarkdownTransform {
+  return (blocks) => mapBlockInlines(blocks, (inlines) => rewriteInlines(inlines, rootPath))
 }
 
-function rewriteFileLinks(node: MarkdownAstNode, rootPath: string | null) {
-  if (!node.children) return
-
-  node.children = node.children.map((child) => {
-    if (child.type !== 'link') {
-      rewriteFileLinks(child, rootPath)
-      return child
-    }
-
-    const reference =
-      typeof child.url === 'string' ? resolveMarkdownLinkFileReference(child.url, rootPath) : null
-    if (!reference) {
-      rewriteFileLinks(child, rootPath)
-      return child
-    }
-
-    return { type: 'inlineCode', value: fileReferenceCodeText(reference, rootPath) }
+function rewriteInlines(
+  nodes: readonly MarkdownInlineNode[],
+  rootPath: string | null,
+): readonly MarkdownInlineNode[] {
+  let changed = false
+  const next = nodes.map((node) => {
+    const updated = rewriteInline(node, rootPath)
+    if (updated !== node) changed = true
+    return updated
   })
+  return changed ? next : nodes
+}
+
+function rewriteInline(node: MarkdownInlineNode, rootPath: string | null): MarkdownInlineNode {
+  if (node.type === 'link') {
+    const reference = resolveMarkdownLinkFileReference(node.url, rootPath)
+    if (reference) {
+      return {
+        type: 'code',
+        value: fileReferenceCodeText(reference, rootPath),
+        sourceMap: null,
+        range: node.range,
+        sourceLines: node.sourceLines,
+      }
+    }
+    const children = rewriteInlines(node.children, rootPath)
+    return children === node.children ? node : { ...node, children }
+  }
+  if (node.type !== 'emphasis' && node.type !== 'strong' && node.type !== 'delete') return node
+  const children = rewriteInlines(node.children, rootPath)
+  return children === node.children ? node : { ...node, children }
 }
 
 /**

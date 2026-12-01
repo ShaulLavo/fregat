@@ -1,4 +1,3 @@
-import type { Root } from 'mdast'
 import { expect, test } from 'vitest'
 
 import { createMarkdownSession, type MarkdownParser } from '../session'
@@ -7,25 +6,19 @@ test('an injected parser supplies all syntax, receives authored full source, and
   const sources: string[] = []
   let disposed = 0
   let resets = 0
-  const processor: MarkdownParser = {
-    parse(text): Root {
-      return {
-        type: 'root',
-        children: [
-          {
-            type: 'paragraph',
-            position: {
-              start: { line: 1, column: 1, offset: 0 },
-              end: { line: 1, column: text.length + 1, offset: text.length },
-            },
-            children: [{ type: 'text', value: text }],
-          },
-        ],
-      }
+  const parser: MarkdownParser = {
+    parse(text) {
+      return [
+        {
+          type: 'paragraph',
+          range: { start: 0, end: text.length },
+          children: [{ type: 'text', value: text, range: { start: 0, end: text.length } }],
+        },
+      ]
     },
-    runSync(root, source) {
+    transform(blocks, source) {
       sources.push(source)
-      return root
+      return blocks
     },
     reset() {
       resets += 1
@@ -34,7 +27,7 @@ test('an injected parser supplies all syntax, receives authored full source, and
       disposed += 1
     },
   }
-  const session = createMarkdownSession({ processor })
+  const session = createMarkdownSession({ parser })
   const blocks = session.update('**authored**', { heal: false })
   expect(blocks[0]?.nodes).toMatchObject([
     { type: 'paragraph', children: [{ type: 'text', value: '**authored**' }] },

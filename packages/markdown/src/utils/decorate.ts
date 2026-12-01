@@ -1,12 +1,9 @@
-import type { Element, Root } from 'hast'
-import { visit } from 'unist-util-visit'
-
-import { MARKDOWN_ID_PREFIX } from './sanitize-schema'
+export { prefixFragmentHref } from './sanitize-schema'
 
 /**
- * Presentation the pipeline owns. Applied after sanitization, since the schema
- * strips classes, and before component overrides, which receive these as
- * `className` and may merge or replace them.
+ * Presentation the pipeline owns. Applied during DOM emission and after
+ * sanitization on surviving raw HTML elements; interactive slots receive
+ * these as `className` and may merge or replace them.
  */
 export const MARKDOWN_CLASS_NAMES: Readonly<Record<string, string>> = {
   a: 'wrap-anywhere font-medium text-primary underline',
@@ -34,42 +31,4 @@ export const MARKDOWN_CLASS_NAMES: Readonly<Record<string, string>> = {
   ul: 'list-inside list-disc whitespace-normal [li_&]:pl-6',
 }
 
-const TABLE_WRAPPER_CLASS_NAME = 'my-4 overflow-x-auto rounded-md bg-background'
-
-export function rehypeDecorate() {
-  return (tree: Root) => {
-    visit(tree, 'element', (node, index, parent) => {
-      if (node.position) {
-        node.properties.dataSourceLine = node.position.start.line
-        node.properties.dataSourceEndLine = node.position.end.line
-      }
-      if (node.tagName === 'a' && node.properties.dataIncomplete) delete node.properties.href
-      if (node.tagName === 'a') prefixFragmentHref(node)
-      if (node.tagName === 'code' && parent?.type === 'element' && parent.tagName === 'pre') return
-      if (node.tagName === 'table' && parent && typeof index === 'number') {
-        parent.children[index] = wrapTable(node)
-      }
-
-      const className = MARKDOWN_CLASS_NAMES[node.tagName]
-      if (className) node.properties.className = className.split(' ')
-    })
-  }
-}
-
-/** An in-document link follows its target's id through the sanitizer's prefix. */
-function prefixFragmentHref(link: Element) {
-  const href = link.properties.href
-  if (typeof href !== 'string' || !href.startsWith('#') || href.length === 1) return
-  if (href.startsWith(`#${MARKDOWN_ID_PREFIX}`)) return
-
-  link.properties.href = `#${MARKDOWN_ID_PREFIX}${href.slice(1)}`
-}
-
-function wrapTable(table: Element): Element {
-  return {
-    type: 'element',
-    tagName: 'div',
-    properties: { className: TABLE_WRAPPER_CLASS_NAME.split(' ') },
-    children: [table],
-  }
-}
+export const MARKDOWN_TABLE_WRAPPER_CLASS_NAME = 'my-4 overflow-x-auto rounded-md bg-background'

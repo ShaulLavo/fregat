@@ -1,9 +1,7 @@
 import { createHash } from 'node:crypto'
-import type { Root } from 'hast'
-import { beforeAll, describe, expect, test } from 'vitest'
+import { describe, expect, test } from 'vitest'
 
-import { readyMarkdownExtensions } from '../../../test/qualification'
-import { blockToHast, createHastProcessor, type HastProcessor } from '../hast'
+import { semanticSnapshotOf } from '../../../test/qualification'
 import { createMarkdownSession, type MarkdownSession } from '../session'
 
 const ATOMS: readonly string[] = [
@@ -60,25 +58,15 @@ function seededEdits(seed: number, count: number): Edit[] {
   return edits
 }
 
-function projectDigest(
-  session: MarkdownSession,
-  processor: HastProcessor,
-  source: string,
-  heal: boolean,
-): string {
-  const root: Root = {
-    type: 'root',
-    children: session
-      .update(source, { heal })
-      .flatMap((block) => blockToHast(block, processor).children),
-  }
-  return createHash('sha256').update(JSON.stringify(root)).digest('hex')
+function projectDigest(session: MarkdownSession, source: string, heal: boolean): string {
+  const snapshot = semanticSnapshotOf(session.update(source, { heal }))
+  return createHash('sha256').update(JSON.stringify(snapshot)).digest('hex')
 }
 
-function freshDigest(processor: HastProcessor, source: string, heal: boolean): string {
+function freshDigest(source: string, heal: boolean): string {
   const session = createMarkdownSession()
   try {
-    return projectDigest(session, processor, source, heal)
+    return projectDigest(session, source, heal)
   } finally {
     session.dispose()
   }
@@ -86,12 +74,6 @@ function freshDigest(processor: HastProcessor, source: string, heal: boolean): s
 
 const SEEDS = Array.from({ length: 64 }, (_, index) => index + 176)
 const OPERATIONS = 64
-
-let processor: HastProcessor
-
-beforeAll(async () => {
-  processor = createHastProcessor(await readyMarkdownExtensions())
-})
 
 describe('deterministic arbitrary-edit fuzz schedules (8,320 revisions)', () => {
   test('retains the full 64-seed x 65-revision x 2-mode denominator', () => {
@@ -109,8 +91,8 @@ describe('deterministic arbitrary-edit fuzz schedules (8,320 revisions)', () => 
         const retained = createMarkdownSession()
         try {
           for (const [revision, edit] of edits.entries()) {
-            const actual = projectDigest(retained, processor, edit.source, heal)
-            const expected = freshDigest(processor, edit.source, heal)
+            const actual = projectDigest(retained, edit.source, heal)
+            const expected = freshDigest(edit.source, heal)
             expect(actual, `seed=${seed} heal=${heal} rev=${revision} (${edit.operation})`).toBe(
               expected,
             )

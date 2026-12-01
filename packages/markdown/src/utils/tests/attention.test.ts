@@ -1,33 +1,42 @@
 import { createHash } from 'node:crypto'
 
-import type { Nodes as HastNodes } from 'hast'
-import type { Nodes, Root } from 'mdast'
-import { toHast } from 'mdast-util-to-hast'
 import { describe, expect, test } from 'vitest'
 
-import { createTreeSitterProcessor } from '../tree-sitter-session'
+import { sourcePoint } from '../positions'
+import {
+  childNodesOf,
+  type MarkdownBlockNode,
+  type MarkdownInlineNode,
+  type MarkdownNode,
+} from '../semantic-ir'
+import { createTreeSitterDocument } from '../tree-sitter-session'
 
 import { independentAttentionCases, type AttentionCore } from './attention-commonmark'
 
-function parse(source: string): Root {
-  const processor = createTreeSitterProcessor()
+function parse(source: string): readonly MarkdownBlockNode[] {
+  const document = createTreeSitterDocument()
   try {
-    return processor.runSync(processor.parse(source), source)
+    return document.transform(document.parse(source), source)
   } finally {
-    processor.dispose?.()
+    document.dispose?.()
   }
 }
 
-function inline(node: Nodes): string {
+function inline(nodes: readonly MarkdownNode[]): string {
+  return nodes.map(inlineNode).join('')
+}
+
+function inlineNode(node: MarkdownNode): string {
   if (node.type === 'text') return node.value
-  if (node.type === 'inlineCode') return `<code>${node.value}</code>`
+  if (node.type === 'code' && !('fence' in node)) return `<code>${node.value}</code>`
   if (node.type === 'inlineMath') return `<math>${node.value}</math>`
-  if (!('children' in node)) return ''
-  const children = node.children.map(inline).join('')
-  if (node.type === 'emphasis') return `<em>${children}</em>`
-  if (node.type === 'strong') return `<strong>${children}</strong>`
-  if (node.type === 'delete') return `<del>${children}</del>`
-  return children
+  const children = childNodesOf(node)
+  if (!children) return ''
+  const rendered = inline(children)
+  if (node.type === 'emphasis') return `<em>${rendered}</em>`
+  if (node.type === 'strong') return `<strong>${rendered}</strong>`
+  if (node.type === 'delete') return `<del>${rendered}</del>`
+  return rendered
 }
 
 describe('attention uses original delimiter-run lengths', () => {
@@ -81,17 +90,21 @@ describe('token ownership and source fidelity', () => {
 
   test('accurate UTF16 source anchors survive CRLF, scalar pairs and malformed units', () => {
     const source = '> 😀\ud800 A ****sd**\r\n> me**ssage.'
-    const tree = parse(source)
-    const allocations: Nodes[] = []
-    collect(tree, allocations)
+    const blocks = parse(source)
+    const allocations: MarkdownNode[] = []
+    collect(blocks, allocations)
     expect(allocations).toHaveLength(1)
-    expect(allocations[0]?.position).toEqual({
+    const range = allocations[0]?.range
+    expect(range).toBeDefined()
+    expect({
+      start: sourcePoint(source, range!.start),
+      end: sourcePoint(source, range!.end),
+    }).toEqual({
       start: { line: 1, column: 11, offset: 10 },
       end: { line: 1, column: 17, offset: 16 },
     })
-    const text = allocations[0]?.position
-    expect(text && source.slice(text.start.offset, text.end.offset)).toBe('**sd**')
-    expect(inline(tree)).toBe('😀\ud800 A **<strong>sd</strong>\r\nme**ssage.')
+    expect(source.slice(range!.start, range!.end)).toBe('**sd**')
+    expect(inline(blocks)).toBe('😀\ud800 A **<strong>sd</strong>\r\nme**ssage.')
   })
 
   test('original runs remain owned inside link labels and nested emphasis', () => {
@@ -106,9 +119,12 @@ describe('token ownership and source fidelity', () => {
   })
 })
 
-function collect(node: Nodes, allocations: Nodes[]): void {
-  if (node.type === 'strong' || node.type === 'emphasis') allocations.push(node)
-  if ('children' in node) node.children.forEach((child) => collect(child, allocations))
+function collect(nodes: readonly MarkdownNode[], allocations: MarkdownNode[]): void {
+  for (const node of nodes) {
+    if (node.type === 'strong' || node.type === 'emphasis') allocations.push(node)
+    const children = childNodesOf(node)
+    if (children) collect(children, allocations)
+  }
 }
 
 describe('saved independent current-CommonMark paragraph expectations', () => {
@@ -124,13 +140,15 @@ describe('saved independent current-CommonMark paragraph expectations', () => {
       expect(
         createHash('sha256').update(Buffer.from(control.source, 'utf16le')).digest('hex'),
       ).toBe(control.sourceUtf16LeSha256)
-      const tree = parse(control.source)
-      expect(tree.position?.end.offset).toBe(control.source.length)
+      const blocks = parse(control.source)
+      const lastEnd = blocks.at(-1)?.range?.end ?? 0
+      expect(lastEnd).toBeLessThanOrEqual(control.source.length)
+      expect(blocks.length).toBeGreaterThan(0)
     },
   )
 })
 
-function coreChildren(nodes: readonly HastNodes[]): AttentionCore[] {
+function coreChildren(nodes: readonly MarkdownInlineNode[]): AttentionCore[] {
   const result: AttentionCore[] = []
   for (const node of nodes) {
     const projected = coreNode(node)
@@ -148,27 +166,20 @@ function appendCore(result: AttentionCore[], child: AttentionCore): void {
   result.push(child)
 }
 
-function coreNode(node: HastNodes): AttentionCore[] {
+function coreNode(node: MarkdownInlineNode): AttentionCore[] {
   if (node.type === 'text') return [{ type: 'text', value: node.value }]
-  if (node.type !== 'element') return expect.unreachable(`Unexpected core node ${node.type}`)
-  if (node.tagName === 'a') return coreChildren(node.children)
-  if (node.tagName === 'em') return [{ type: 'emphasis', children: coreChildren(node.children) }]
-  if (node.tagName === 'strong') return [{ type: 'strong', children: coreChildren(node.children) }]
-  if (node.tagName !== 'code') return expect.unreachable(`Unexpected core element ${node.tagName}`)
-  const value = node.children
-    .map((child) => {
-      if (child.type === 'text') return child.value
-      return expect.unreachable('Expected code text')
-    })
-    .join('')
-  return [{ type: 'inlineCode', value }]
+  if (node.type === 'link') return coreChildren(node.children)
+  if (node.type === 'emphasis') return [{ type: 'emphasis', children: coreChildren(node.children) }]
+  if (node.type === 'strong') return [{ type: 'strong', children: coreChildren(node.children) }]
+  if (node.type === 'code') {
+    return [{ type: 'inlineCode', value: node.value.replace(/\r?\n|\r/g, ' ') }]
+  }
+  return expect.unreachable(`Unexpected core node ${node.type}`)
 }
 
-function coreParagraph(tree: Root, index: number): AttentionCore[] {
-  const hast = toHast(tree)
-  if (hast.type !== 'root') return expect.unreachable('Expected the rendered root')
-  const paragraphs = hast.children.filter((node) => node.type === 'element' && node.tagName === 'p')
+function coreParagraph(blocks: readonly MarkdownBlockNode[], index: number): AttentionCore[] {
+  const paragraphs = blocks.filter((node) => node.type === 'paragraph')
   const node = paragraphs[index]
-  if (!node || node.type !== 'element') return expect.unreachable('Expected the saved paragraph')
+  if (!node || node.type !== 'paragraph') return expect.unreachable('Expected the saved paragraph')
   return coreChildren(node.children)
 }

@@ -51,8 +51,10 @@ export function serializeRenderedMarkdownFragment(container: Node) {
 }
 
 function sanitizedHtml(container: Element) {
-  for (const imageButton of container.querySelectorAll('[data-markdown-image]')) {
-    imageButton.replaceWith(...imageButton.childNodes)
+  for (const wrapper of container.querySelectorAll(
+    '[data-markdown-image], [data-md-children], [data-md-slot]',
+  )) {
+    wrapper.replaceWith(...wrapper.childNodes)
   }
   for (const node of container.querySelectorAll(SANITIZED_HTML_SELECTOR)) {
     node.remove()

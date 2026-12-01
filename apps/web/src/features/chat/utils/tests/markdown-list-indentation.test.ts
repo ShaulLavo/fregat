@@ -1,9 +1,11 @@
+import { projectRange } from '@workspace/markdown/utils/positions'
+import { childNodesOf, type MarkdownNode } from '@workspace/markdown/utils/semantic-ir'
 import { createMarkdownSession } from '@workspace/markdown/utils/session'
 import { initializeTreeSitterMarkdown } from '@workspace/markdown/utils/tree-sitter-session'
 import { beforeAll } from 'vitest'
 
 import { expect, test } from '../../../../../test/fixtures'
-import { remarkNormalizeListItemIndentation } from '../markdown/markdown-list-indentation'
+import { normalizeListItemIndentation } from '../markdown/markdown-list-indentation'
 
 beforeAll(() => initializeTreeSitterMarkdown())
 
@@ -17,40 +19,37 @@ const sources = [
 
 test('recovered list prose keeps authored source coordinates', () => {
   for (const source of sources) {
-    const session = createMarkdownSession({ remarkPlugins: [remarkNormalizeListItemIndentation] })
+    const session = createMarkdownSession({ transforms: [normalizeListItemIndentation] })
     try {
       const blocks = session.update(source, { heal: false })
-      const elements = blocks.flatMap((block) => descendants(block.nodes))
-      const emphasis = elements.filter((node) => node.type === 'strong').at(-1)
-      expect(emphasis?.position?.start.offset).toBe(source.indexOf('**aligned**'))
-      expect(emphasis?.position?.end.offset).toBe(
-        source.indexOf('**aligned**') + '**aligned**'.length,
+      const entries = blocks.flatMap((block) =>
+        descendants(block.nodes).map((node) => ({ block, node })),
       )
-      expect(elements.some((node) => node.type === 'code')).toBe(false)
+      const emphasis = entries.filter(({ node }) => node.type === 'strong').at(-1)
+      const projected = emphasis?.node.range
+        ? projectRange(emphasis.block.input, emphasis.node.range)
+        : null
+      expect(projected?.start).toBe(source.indexOf('**aligned**'))
+      expect(projected?.end).toBe(source.indexOf('**aligned**') + '**aligned**'.length)
+      expect(entries.some(({ node }) => node.type === 'code' && 'fence' in node)).toBe(false)
       const appended = session.update(source + '\n\nTail', { heal: true })
-      expect(
-        appended
-          .flatMap((block) => descendants(block.nodes))
-          .filter((node) => node.type === 'strong')
-          .at(-1)?.position,
-      ).toEqual(emphasis?.position)
+      const appendedEmphasis = appended
+        .flatMap((block) => descendants(block.nodes).map((node) => ({ block, node })))
+        .filter(({ node }) => node.type === 'strong')
+        .at(-1)
+      const appendedProjected = appendedEmphasis?.node.range
+        ? projectRange(appendedEmphasis.block.input, appendedEmphasis.node.range)
+        : null
+      expect(appendedProjected).toEqual(projected)
     } finally {
       session.dispose()
     }
   }
 })
 
-type Position = NonNullable<
-  ReturnType<
-    ReturnType<typeof createMarkdownSession>['update']
-  >[number]['nodes'][number]['position']
->
-type Node = {
-  readonly type: string
-  readonly position?: Position
-  readonly children?: readonly Node[]
-}
-
-function descendants(nodes: readonly Node[]): Node[] {
-  return nodes.flatMap((node) => [node].concat(node.children ? descendants(node.children) : []))
+function descendants(nodes: readonly MarkdownNode[]): MarkdownNode[] {
+  return nodes.flatMap((node) => {
+    const children = childNodesOf(node)
+    return children ? [node as MarkdownNode].concat(descendants(children)) : [node]
+  })
 }

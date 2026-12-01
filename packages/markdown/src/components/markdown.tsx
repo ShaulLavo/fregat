@@ -1,28 +1,40 @@
-import type { Components } from 'hast-util-to-jsx-runtime'
-import { Fragment, useMemo, type ComponentType } from 'react'
-import type { PluggableList } from 'unified'
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentType,
+  type ReactNode,
+} from 'react'
+import { createPortal } from 'react-dom'
 
+import type {
+  MarkdownHostOptions,
+  MarkdownSlotEntry,
+  MarkdownSlotRenderers,
+} from '../dom/emit-nodes'
+import { createMarkdownDomReconciler } from '../dom/reconcile'
 import { useMarkdownBlocks } from '../hooks/use-markdown-blocks'
-import { useMarkdownElements, type MarkdownRenderOptions } from '../hooks/use-markdown-elements'
 import { useMarkdownExtensions } from '../hooks/use-markdown-extensions'
-import { MarkdownRenderContext, type MarkdownCodeBlockProps } from '../providers/render-context'
+import type { MarkdownCodeBlockProps } from '../providers/render-context'
 import type { MarkdownBlock } from '../utils/blocks'
-import { createHastProcessor } from '../utils/hast'
-import { MarkdownPre } from './markdown-pre'
+import type { MarkdownTransform } from '../utils/semantic-ir'
 
-/** Overrides per element. `pre` is owned by the pipeline; fences go through `codeBlock`. */
-export type MarkdownComponents = Omit<Partial<Components>, 'pre'>
+export type MarkdownSlots = MarkdownSlotRenderers<ReactNode>
 
 export type MarkdownProps = {
+  /** Allow `data:image/{png,jpeg,gif,webp};` URLs on non-raw Markdown images. */
+  readonly allowImageDataUri?: boolean
   /** Show a caret after the last block while streaming. */
   readonly caret?: boolean
   readonly className?: string
   readonly codeBlock?: ComponentType<MarkdownCodeBlockProps>
-  readonly components?: MarkdownComponents
-  /** Marks `remarkPlugins` as pure stateless transforms safe for inline render updates. */
-  readonly pureRemarkPlugins?: boolean
+  /** Marks `transforms` as pure stateless transforms safe for inline render updates. */
+  readonly pureTransforms?: boolean
+  /** Narrow React island renderers mounted via portals only where needed. */
+  readonly slots?: MarkdownSlots
   /** Transforms appended after GFM, math and CJK. Keep the identity stable: a new list is a new parser. */
-  readonly remarkPlugins?: PluggableList
+  readonly transforms?: readonly MarkdownTransform[]
   /** Heals unfinished syntax and marks the tail as still being written. */
   readonly streaming?: boolean
   readonly sourceLineOffset?: number
@@ -33,49 +45,69 @@ const ROOT_CLASS_NAME = 'space-y-4 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0'
 const CARET_CLASS_NAME =
   "[&>*:last-child]:after:inline [&>*:last-child]:after:align-baseline [&>*:last-child]:after:content-['_▋']"
 
-const NO_COMPONENTS: MarkdownComponents = {}
-
 export function Markdown({
+  allowImageDataUri = false,
   caret = false,
   className,
   codeBlock,
-  components = NO_COMPONENTS,
-  pureRemarkPlugins = false,
-  remarkPlugins,
+  pureTransforms = false,
+  slots,
   streaming = false,
   text,
+  transforms,
   sourceLineOffset = 0,
 }: MarkdownProps) {
-  const blocks = useMarkdownBlocks(text, { heal: streaming, pureRemarkPlugins, remarkPlugins })
+  const blocks = useMarkdownBlocks(text, { heal: streaming, pureTransforms, transforms })
   const extensions = useMarkdownExtensions(blocks)
-  // Identity is the block render cache key: rebuilt only when a stage loads or
-  // the consumer's overrides change.
-  // Manual memo: a hook keys on this value, and the compiler's cache is a cache, not an identity
-  // guarantee — a recompute hands it a cold value every render.
-  const options: MarkdownRenderOptions = useMemo(
-    () => ({
-      components: { ...components, pre: MarkdownPre },
-      processor: createHastProcessor(extensions),
-    }),
-    [components, extensions],
+  const containerRef = useRef<HTMLDivElement | null>(null)
+  const [reconciler] = useState(() => createMarkdownDomReconciler<ReactNode>())
+  const [portalSlots, setPortalSlots] = useState<readonly MarkdownSlotEntry<ReactNode>[]>([])
+
+  // Manual memo: the DOM reconciler keys block reuse on hostOptions identity.
+  const hostOptions: MarkdownHostOptions<ReactNode> = useMemo(
+    () => buildHostOptions(slots, codeBlock, allowImageDataUri),
+    [slots, codeBlock, allowImageDataUri],
   )
-  const elements = useMarkdownElements(blocks, options)
-  const renderState = { codeBlock: codeBlock ?? null }
   const showCaret = caret && streaming && caretFits(blocks.at(-1))
 
+  useLayoutEffect(() => {
+    const container = containerRef.current
+    if (!container) return
+    const result = reconciler.reconcile(container, blocks, extensions, hostOptions, showCaret)
+    if (result.slotsChanged) setPortalSlots(result.slots)
+  }, [reconciler, blocks, extensions, hostOptions, showCaret])
+
+  useLayoutEffect(() => {
+    return () => reconciler.dispose()
+  }, [reconciler])
+
   return (
-    <MarkdownRenderContext value={renderState}>
+    <>
       <div
+        ref={containerRef}
         data-source-line-offset={sourceLineOffset}
         className={joinClassNames(ROOT_CLASS_NAME, showCaret && CARET_CLASS_NAME, className)}
-      >
-        {blocks.length === 0 && showCaret ? <span /> : null}
-        {blocks.map((block, index) => (
-          <Fragment key={block.key}>{elements[index]}</Fragment>
-        ))}
-      </div>
-    </MarkdownRenderContext>
+      />
+      {portalSlots.map((slot) => createPortal(slot.island, slot.host, slot.key))}
+    </>
   )
+}
+
+function buildHostOptions(
+  slots: MarkdownSlots | undefined,
+  CodeBlock: ComponentType<MarkdownCodeBlockProps> | undefined,
+  allowImageDataUri: boolean,
+): MarkdownHostOptions<ReactNode> {
+  if (!CodeBlock || slots?.codeBlock) {
+    return { slots, allowImageDataUri }
+  }
+  return {
+    allowImageDataUri,
+    slots: {
+      ...slots,
+      codeBlock: (input) => <CodeBlock {...input} />,
+    },
+  }
 }
 
 /** A caret inside an open fence or a table row would land inside the code or the cell. */

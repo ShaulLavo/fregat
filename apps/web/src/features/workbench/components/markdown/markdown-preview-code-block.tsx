@@ -6,10 +6,10 @@ export function MarkdownPreviewCodeBlock({
   code,
   incomplete,
   language,
-  position,
+  sourceLines,
 }: MarkdownCodeBlockProps) {
   return (
-    <div data-source-line={position?.start.line} data-source-end-line={position?.end.line}>
+    <div data-source-line={sourceLines?.start} data-source-end-line={sourceLines?.end}>
       <HighlightedCode
         className='bg-content-well overflow-x-auto rounded-md p-3 font-mono text-xs leading-5'
         code={code}

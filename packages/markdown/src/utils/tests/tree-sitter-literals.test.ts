@@ -1,8 +1,13 @@
-import type { Nodes } from 'hast'
-import type { InlineCode, Link, Nodes as MdastNodes } from 'mdast'
 import { describe, expect, test } from 'vitest'
 
-import { blockToHast, createHastProcessor } from '../hast'
+import { observeBlocks } from '../../../test/qualification-node'
+import { sourcePoint } from '../positions'
+import {
+  childNodesOf,
+  type MarkdownInlineCodeNode,
+  type MarkdownLinkNode,
+  type MarkdownNode,
+} from '../semantic-ir'
 import { createMarkdownSession } from '../session'
 
 const cases = [
@@ -53,8 +58,6 @@ const containers = [
   ['list in quote', '> - a', '>     b'],
 ] satisfies readonly [string, string, string][]
 
-const processor = createHastProcessor({ raw: null, math: null })
-
 describe('tree-sitter literal source fidelity', () => {
   test.each(cases)(
     '$name preserves the exact code text painted by the renderer',
@@ -77,39 +80,21 @@ describe('tree-sitter literal source fidelity', () => {
 function renderText(source: string): string {
   const session = createMarkdownSession()
   try {
-    return session
-      .update(source, { heal: false })
-      .map((block) => textContent(blockToHast(block, processor)))
-      .join('')
+    return observeBlocks(session.update(source, { heal: false })).text
   } finally {
     session.dispose()
   }
-}
-
-function textContent(node: Nodes): string {
-  if (node.type === 'text') return node.value
-  if (!('children' in node)) return ''
-  return node.children.map(textContent).join('')
 }
 
 function renderCode(source: string): string[] {
   const session = createMarkdownSession()
   try {
-    return session
-      .update(source, { heal: false })
-      .flatMap((block) => blockToHast(block, processor).children)
-      .flatMap(codeText)
+    return observeBlocks(session.update(source, { heal: false }))
+      .elements.filter((element) => element.tag === 'code')
+      .map((element) => element.text)
   } finally {
     session.dispose()
   }
-}
-
-function codeText(node: Nodes): string[] {
-  if (node.type === 'element' && node.tagName === 'code') {
-    return [node.children.map((child) => (child.type === 'text' ? child.value : '')).join('')]
-  }
-  if (!('children' in node)) return []
-  return node.children.flatMap(codeText)
 }
 
 const inlineCodeCases = [
@@ -145,7 +130,10 @@ describe('tree-sitter inline source metadata', () => {
     const code = firstNode(source, isInlineCode)
 
     expect(code?.value).toBe('x|y')
-    expect(code?.position).toEqual({
+    expect({
+      start: sourcePoint(source, code!.range!.start),
+      end: sourcePoint(source, code!.range!.end),
+    }).toEqual({
       start: { offset: 14, line: 3, column: 3 },
       end: { offset: 20, line: 3, column: 9 },
     })
@@ -188,17 +176,20 @@ describe('tree-sitter inline source metadata', () => {
     const source = '[https://example.test/a]'
     const link = firstNode(source, isLink)
 
-    expect(link?.position).toEqual({
+    expect({
+      start: sourcePoint(source, link!.range!.start),
+      end: sourcePoint(source, link!.range!.end),
+    }).toEqual({
       start: { offset: 1, line: 1, column: 2 },
       end: { offset: 23, line: 1, column: 24 },
     })
-    expect(link?.children[0]?.position).toEqual(link?.position)
+    expect(link?.children[0]?.range).toEqual(link?.range)
   })
 })
 
-function firstNode<T extends MdastNodes>(
+function firstNode<T extends MarkdownNode>(
   source: string,
-  predicate: (node: MdastNodes) => node is T,
+  predicate: (node: MarkdownNode) => node is T,
 ): T | undefined {
   const session = createMarkdownSession()
   try {
@@ -209,24 +200,25 @@ function firstNode<T extends MdastNodes>(
   }
 }
 
-function findNode<T extends MdastNodes>(
-  nodes: readonly MdastNodes[],
-  predicate: (node: MdastNodes) => node is T,
+function findNode<T extends MarkdownNode>(
+  nodes: readonly MarkdownNode[],
+  predicate: (node: MarkdownNode) => node is T,
 ): T | undefined {
   for (const node of nodes) {
     if (predicate(node)) return node
-    if (!('children' in node)) continue
+    const children = childNodesOf(node)
+    if (!children) continue
 
-    const found = findNode(node.children, predicate)
+    const found = findNode(children, predicate)
     if (found) return found
   }
   return undefined
 }
 
-function isInlineCode(node: MdastNodes): node is InlineCode {
-  return node.type === 'inlineCode'
+function isInlineCode(node: MarkdownNode): node is MarkdownInlineCodeNode {
+  return node.type === 'code' && !('fence' in node)
 }
 
-function isLink(node: MdastNodes): node is Link {
+function isLink(node: MarkdownNode): node is MarkdownLinkNode {
   return node.type === 'link'
 }

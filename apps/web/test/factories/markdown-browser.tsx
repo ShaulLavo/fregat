@@ -7,7 +7,6 @@ import {
   type MarkdownSessionFactory,
 } from '@workspace/markdown/utils/session'
 import '@workspace/ui/globals.css'
-import { useLayoutEffect } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { onTestFinished, vi } from 'vitest'
@@ -99,30 +98,39 @@ export async function createMarkdownBrowser({
   )
   seedHtmlTheme(theme)
 
+  function renderTree(messages: readonly ReplayMessage[], current: number) {
+    root.render(
+      <MarkdownSessionContext value={factory}>
+        <AppProviders application={application} queryClient={queryClient}>
+          <TestEditorStateProvider>
+            <ChatWorkspaceRootContext value={null}>
+              <MarkdownReplay messages={messages} revision={current} />
+            </ChatWorkspaceRootContext>
+          </TestEditorStateProvider>
+        </AppProviders>
+      </MarkdownSessionContext>,
+    )
+  }
+
+  // Mount AppProviders once so its runtime effect settles before timed message updates begin.
+  flushSync(() => {
+    renderTree([], 0)
+  })
+  await vi.waitFor(() => {
+    if (!host.querySelector('[data-markdown-proof-revision="0"]')) {
+      throw createClientInvariantError('Markdown proof providers did not finish mounting')
+    }
+  })
+
   async function updateMessages(messages: readonly ReplayMessage[]): Promise<MarkdownPaintReceipt> {
     if (disposal) throw createClientInvariantError('Markdown proof was disposed')
     revision += 1
     const current = revision
-    const completion = Promise.withResolvers<number>()
     const received = performance.now()
     flushSync(() => {
-      root.render(
-        <MarkdownSessionContext value={factory}>
-          <AppProviders application={application} queryClient={queryClient}>
-            <TestEditorStateProvider>
-              <ChatWorkspaceRootContext value={null}>
-                <MarkdownReplay
-                  messages={messages}
-                  onCommitted={completion.resolve}
-                  revision={current}
-                />
-              </ChatWorkspaceRootContext>
-            </TestEditorStateProvider>
-          </AppProviders>
-        </MarkdownSessionContext>,
-      )
+      renderTree(messages, current)
     })
-    const committed = await completion.promise
+    const committed = performance.now()
     await paintedFrame()
     return {
       revision: current,
@@ -155,7 +163,8 @@ export async function ensureMarkdownBrowserRuntime(): Promise<void> {
       return session.initializeTreeSitterMarkdown({
         parser: { locateFile: () => assets.parser },
         grammar: assets.grammar,
-        chatGrammar: assets.chatGrammar,
+        math: true,
+        mathGrammar: assets.mathGrammar,
         resolver: assets.resolver,
       })
     })
@@ -170,14 +179,11 @@ async function qualificationSessionFactory(): Promise<MarkdownSessionFactory> {
 
 function MarkdownReplay({
   messages,
-  onCommitted,
   revision,
 }: {
   readonly messages: readonly ReplayMessage[]
-  readonly onCommitted: (timestamp: number) => void
   readonly revision: number
 }) {
-  useLayoutEffect(() => onCommitted(performance.now()), [onCommitted, revision])
   return (
     <section data-markdown-proof-revision={revision}>
       {messages.map((message) => (

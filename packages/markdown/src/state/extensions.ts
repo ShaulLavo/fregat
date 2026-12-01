@@ -1,30 +1,35 @@
 import { QueryClient } from '@tanstack/query-core'
-import type { Pluggable } from 'unified'
-import { loadRawHastExtension, type HastExtensions } from '../utils/hast'
+
+import type { MarkdownDomExtensions } from '../dom/emit-nodes'
+import type { KatexRenderer } from '../dom/math'
+import type { DomPurifySanitizer } from '../dom/sanitize'
 import { markdownResourceKeys } from './query-keys'
 
-export type MarkdownExtensionName = keyof HastExtensions
+export type MarkdownExtensionName = 'raw' | 'math'
 
-type ExtensionLoader = () => Promise<{ readonly default: Pluggable }>
-type ExtensionLoaders = Readonly<Record<MarkdownExtensionName, ExtensionLoader>>
-
-const defaultLoaders: ExtensionLoaders = {
-  math: () =>
-    import('rehype-katex').then((module) => ({ default: [module.default, { output: 'mathml' }] })),
-  raw: loadRawHastExtension,
+type ExtensionLoaders = {
+  readonly raw: () => Promise<{ readonly default: DomPurifySanitizer }>
+  readonly math: () => Promise<{ readonly default: KatexRenderer }>
 }
 
-const NONE: HastExtensions = Object.freeze({ math: null, raw: null })
+const defaultLoaders: ExtensionLoaders = {
+  raw: () => import('dompurify').then((module) => ({ default: module.default })),
+  math: () => import('katex').then((module) => ({ default: module.default })),
+}
+
+const NONE: MarkdownDomExtensions = Object.freeze({ dompurify: null, katex: null })
 const resources = new QueryClient()
 let loaders: ExtensionLoaders = defaultLoaders
-let snapshot: HastExtensions = NONE
+let snapshot: MarkdownDomExtensions = NONE
 
-// A stable derived snapshot keys the synchronous parser/render caches.
-export function loadedMarkdownExtensions(): HastExtensions {
-  const raw = resources.getQueryData<Pluggable>(markdownResourceKeys.extension('raw')) ?? null
-  const math = resources.getQueryData<Pluggable>(markdownResourceKeys.extension('math')) ?? null
-  if (snapshot.raw === raw && snapshot.math === math) return snapshot
-  snapshot = raw || math ? Object.freeze({ raw, math }) : NONE
+// A stable derived snapshot keys the synchronous DOM reconciler caches.
+export function loadedMarkdownExtensions(): MarkdownDomExtensions {
+  const dompurify =
+    resources.getQueryData<DomPurifySanitizer>(markdownResourceKeys.extension('raw')) ?? null
+  const katex =
+    resources.getQueryData<KatexRenderer>(markdownResourceKeys.extension('math')) ?? null
+  if (snapshot.dompurify === dompurify && snapshot.katex === katex) return snapshot
+  snapshot = dompurify || katex ? Object.freeze({ dompurify, katex }) : NONE
   return snapshot
 }
 
@@ -32,7 +37,7 @@ export function subscribeMarkdownExtensions(listener: () => void) {
   return resources.getQueryCache().subscribe(listener)
 }
 
-export function loadMarkdownExtension(name: MarkdownExtensionName): Promise<HastExtensions> {
+export function loadMarkdownExtension(name: MarkdownExtensionName): Promise<MarkdownDomExtensions> {
   return resources
     .query({
       queryKey: markdownResourceKeys.extension(name),

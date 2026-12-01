@@ -1,7 +1,10 @@
 import { transcriptMarkdown } from '@workspace/client-core/chat/transcript'
 import { proposedPlanIdSchema, turnIdSchema } from '@workspace/contracts'
 import * as v from 'valibot'
-import { fromMarkdown } from 'mdast-util-from-markdown'
+import {
+  initializeTreeSitterMarkdown,
+  parseTreeSitterMarkdown,
+} from '@workspace/markdown/utils/tree-sitter-session'
 import { appendTerminalContextsToPrompt } from '@workspace/client-core/chat/terminal-context'
 import { toast } from 'sonner'
 
@@ -163,14 +166,15 @@ test('markdown exports the displayed prompt and citation links while JSON keeps 
 test.each(['echo `pwd`', "printf '``%s``' hi"])(
   'keeps the command %s in one Markdown code span',
   async (command) => {
-    const nodes = fromMarkdown(transcriptMarkdown(await fixtureTranscript(command)))
-      .children.filter((node) => node.type === 'list')
-      .flatMap((list) => list.children)
+    await initializeTreeSitterMarkdown()
+    const nodes = parseTreeSitterMarkdown(transcriptMarkdown(await fixtureTranscript(command)))
+      .filter((node) => node.type === 'list')
+      .flatMap((list) => list.items)
       .flatMap((item) => item.children)
       .filter((node) => node.type === 'paragraph')
       .flatMap((paragraph) => paragraph.children)
 
-    expect(nodes).toContainEqual(expect.objectContaining({ type: 'inlineCode', value: command }))
+    expect(nodes).toContainEqual(expect.objectContaining({ type: 'code', value: command }))
   },
 )
 
