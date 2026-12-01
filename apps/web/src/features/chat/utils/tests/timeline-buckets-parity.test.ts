@@ -30,6 +30,7 @@ import {
   type ChatTimelineItem,
 } from '@/features/chat/utils/timeline/timeline-items'
 import { expect, test } from '../../../../../test/fixtures'
+import { chatAgentStatusPayload } from '../../../../../test/factories/chat-agents'
 import {
   chatProject,
   chatWorktree,
@@ -532,7 +533,7 @@ describe('per-turn timeline buckets derivation parity and incremental stability'
     expect(unboundLifecycle.incremental.items).toEqual(unboundLifecycle.freshFromArrays)
     expect(unboundLifecycle.incremental.items.map((item) => item.id)).toEqual([
       'activity-group:u-tool-start',
-      `agents:${SESSION_ID}:agent-unbound-thread`,
+      `agents:${SESSION_ID}:agent-unbound-sub`,
       'message:u-mid-prompt',
     ])
     const mergedToolGroup = itemById(
@@ -839,9 +840,7 @@ function projectCrossBoundaryUnboundLifecycles() {
   })
   const agentStart = makeActivity('u-agent-start', 11, null, {
     kind: 'task.started',
-    payload: {
-      agent: { threadId: 'agent-unbound-thread', status: 'running', updatedAt: ts(11) },
-    },
+    payload: chatAgentStatusPayload('agent-unbound-sub', 'running', ts(11)),
   })
   const midPrompt = makeMessage('u-mid-prompt', 20, 'user', null)
   const toolDone = makeActivity('u-tool-done', 30, null, {
@@ -850,9 +849,7 @@ function projectCrossBoundaryUnboundLifecycles() {
   })
   const agentDone = makeActivity('u-agent-done', 31, null, {
     kind: 'task.completed',
-    payload: {
-      agent: { threadId: 'agent-unbound-thread', status: 'closed', updatedAt: ts(31) },
-    },
+    payload: chatAgentStatusPayload('agent-unbound-sub', 'closed', ts(31)),
   })
   const state = loadFullSessionState({
     messages: [midPrompt],
@@ -869,11 +866,11 @@ function projectPrependedEarlierAgentOwner() {
   const t2 = turnId('turn-2')
   const newerTagged = makeActivity('agent-t2', 20, t2, {
     kind: 'task.started',
-    payload: { agent: { threadId: 'sub-prep', status: 'running', updatedAt: ts(20) } },
+    payload: chatAgentStatusPayload('sub-prep', 'running', ts(20)),
   })
   const unboundEvent = makeActivity('agent-unbound', 25, null, {
     kind: 'task.completed',
-    payload: { agent: { threadId: 'sub-prep', status: 'closed', updatedAt: ts(25) } },
+    payload: chatAgentStatusPayload('sub-prep', 'closed', ts(25)),
   })
   const shell = sessionShell({ id: SESSION_ID, latestTurn: null })
   let state = syncChatProjectionShellSnapshot(createInitialChatProjectionSlice(), {
@@ -894,7 +891,7 @@ function projectPrependedEarlierAgentOwner() {
   )
   const earlierTagged = makeActivity('agent-t1', 10, t1, {
     kind: 'task.started',
-    payload: { agent: { threadId: 'sub-prep', status: 'running', updatedAt: ts(10) } },
+    payload: chatAgentStatusPayload('sub-prep', 'running', ts(10)),
   })
   state = prependChatProjectionSessionDetailPage(state, {
     sessionId: SESSION_ID,
