@@ -1,6 +1,13 @@
 import { shouldRetainAfterRevert, type OrchestrationEvent } from '@workspace/contracts'
 import { and, asc, desc, eq, gt, inArray } from 'drizzle-orm'
 
+import {
+  deleteMessageSearchEntries,
+  deleteSessionMessagesFromSearchIndex,
+  insertMessageSearchEntry,
+  isSessionSearchEligible,
+  reindexSessionMessagesInSearchIndex,
+} from '../../db/message-search-index'
 import { parseActivityPayload, recomputeSessionRequestKeys } from '../../db/request-projection'
 import {
   projectionSessionActivities,
@@ -25,18 +32,89 @@ import {
   turnInsertRow,
 } from './rows'
 
+export function upsertSessionProjection(
+  database: OrchestrationDatabase,
+  event: Extract<OrchestrationEvent, { type: 'session.created' }>,
+) {
+  const existing = database
+    .select({ deletedAt: projectionSessions.deletedAt })
+    .from(projectionSessions)
+    .where(eq(projectionSessions.sessionId, event.payload.sessionId))
+    .get()
+  database
+    .insert(projectionSessions)
+    .values({
+      archivedAt: null,
+      createdAt: event.payload.createdAt,
+      deletedAt: null,
+      hasActionableProposedPlan: false,
+      interactionMode: event.payload.interactionMode,
+      latestTurnId: null,
+      latestTurnJson: null,
+      latestUserMessageAt: null,
+      modelSelectionJson: JSON.stringify(event.payload.modelSelection),
+      pendingApprovalCount: 0,
+      pendingUserInputCount: 0,
+      pendingMessageQuestionCount: 0,
+      historyGeneration: 0,
+      pinOrderKey: null,
+      planProgressJson: null,
+      forkedFromJson: event.payload.forkedFrom ? JSON.stringify(event.payload.forkedFrom) : null,
+      agent: event.payload.agent ?? null,
+      pinnedAt: null,
+      worktreeId: event.payload.worktreeId,
+      origin: event.payload.origin,
+      attentionState: 'settled',
+      attentionReason: null,
+      hasError: false,
+      runtimeMode: event.payload.runtimeMode,
+      settledAt: null,
+      activeOrderKey: null,
+      unsettledAt: null,
+      settledOverride: null,
+      snoozedAt: null,
+      snoozedUntil: null,
+      sessionId: event.payload.sessionId,
+      title: event.payload.title,
+      updatedAt: event.payload.updatedAt,
+    })
+    .onConflictDoUpdate({
+      target: projectionSessions.sessionId,
+      set: {
+        archivedAt: null,
+        deletedAt: null,
+        interactionMode: event.payload.interactionMode,
+        modelSelectionJson: JSON.stringify(event.payload.modelSelection),
+        worktreeId: event.payload.worktreeId,
+        origin: event.payload.origin,
+        attentionState: 'settled',
+        attentionReason: null,
+        hasError: false,
+        runtimeMode: event.payload.runtimeMode,
+        title: event.payload.title,
+        updatedAt: event.payload.updatedAt,
+      },
+    })
+    .run()
+  if (existing?.deletedAt) {
+    reindexSessionMessagesInSearchIndex(database, event.payload.sessionId)
+  }
+}
+
 export function replaceImportedSessionHistory(
   database: OrchestrationDatabase,
   event: Extract<OrchestrationEvent, { type: 'session.history-imported' }>,
   activeDelta: ProjectionCommitDelta | null,
 ) {
   const { sessionId, messages, sourceUpdatedAt } = event.payload
+  deleteSessionMessagesFromSearchIndex(database, sessionId)
   database
     .delete(projectionSessionMessages)
     .where(eq(projectionSessionMessages.sessionId, sessionId))
     .run()
+  const indexEligible = isSessionSearchEligible(database, sessionId)
   for (const message of messages) {
-    database
+    const inserted = database
       .insert(projectionSessionMessages)
       .values({
         messageId: message.id,
@@ -51,7 +129,11 @@ export function replaceImportedSessionHistory(
         lastChangeSequence: event.sequence,
         modelSelectionJson: message.modelSelection ? JSON.stringify(message.modelSelection) : null,
       })
-      .run()
+      .returning({ searchDocId: projectionSessionMessages.searchDocId })
+      .get()!
+    if (indexEligible) {
+      insertMessageSearchEntry(database, inserted.searchDocId, message.text)
+    }
   }
   updateSessionRow(database, sessionId, {
     historyGeneration: event.sequence,
@@ -126,12 +208,20 @@ export function pruneSessionProjectionAfterRevert(
       (row) => row.turnId,
     ),
   )
-  const messages = database
+  const allMessages = database
     .select()
     .from(projectionSessionMessages)
     .where(eq(projectionSessionMessages.sessionId, sessionId))
     .all()
-    .filter((message) => shouldRetainAfterRevert(message.turnId, retainedTurnIds))
+  const messages: typeof allMessages = []
+  const droppedMessageDocIds: number[] = []
+  for (const message of allMessages) {
+    if (shouldRetainAfterRevert(message.turnId, retainedTurnIds)) {
+      messages.push(message)
+      continue
+    }
+    droppedMessageDocIds.push(message.searchDocId)
+  }
   const allActivities = database
     .select()
     .from(projectionSessionActivities)
@@ -154,7 +244,7 @@ export function pruneSessionProjectionAfterRevert(
     .filter((turn) => retainedTurnIds.has(turn.turnId))
   const latestTurn = latestProjectionTurn(turns)
 
-  replaceSessionMessages(database, sessionId, messages)
+  deleteDroppedSessionMessages(database, droppedMessageDocIds)
   replaceSessionActivities(database, sessionId, activities)
   database.delete(projectionTurns).where(eq(projectionTurns.sessionId, sessionId)).run()
   if (turns.length > 0) {
@@ -222,18 +312,21 @@ function dropProposedPlansAfterRevert(
     .run()
 }
 
-function replaceSessionMessages(
-  database: OrchestrationDatabase,
-  sessionId: string,
-  rows: Array<typeof projectionSessionMessages.$inferSelect>,
-) {
-  database
-    .delete(projectionSessionMessages)
-    .where(eq(projectionSessionMessages.sessionId, sessionId))
-    .run()
-  if (rows.length === 0) return
+const DELETE_BATCH_SIZE = 500
 
-  database.insert(projectionSessionMessages).values(rows).run()
+function deleteDroppedSessionMessages(
+  database: OrchestrationDatabase,
+  droppedDocIds: readonly number[],
+) {
+  if (droppedDocIds.length === 0) return
+  deleteMessageSearchEntries(database, droppedDocIds)
+  for (let offset = 0; offset < droppedDocIds.length; offset += DELETE_BATCH_SIZE) {
+    const batch = droppedDocIds.slice(offset, offset + DELETE_BATCH_SIZE)
+    database
+      .delete(projectionSessionMessages)
+      .where(inArray(projectionSessionMessages.searchDocId, batch))
+      .run()
+  }
 }
 
 function replaceSessionActivities(

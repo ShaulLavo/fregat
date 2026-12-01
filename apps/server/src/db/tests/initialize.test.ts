@@ -8,6 +8,7 @@ import { DOMAIN_IDS } from '../../orchestration/tests/factories/session-domain'
 import { createMetadataDatabase, type MetadataDatabaseHandle } from '../client'
 import { readEnvironmentIdentity } from '../environment-identity'
 import { initializePlatformDatabase, SCHEMA_VERSION } from '../initialize'
+import { MESSAGE_SEARCH_FTS_TABLE } from '../message-search-index'
 import * as schema from '../schema'
 import { environmentIdentity } from '../schema'
 
@@ -29,9 +30,11 @@ describe('platform database schema', () => {
     initializePlatformDatabase(handle.db)
 
     expect(userVersion(handle)).toBe(SCHEMA_VERSION)
-    expect(tableNames(handle).filter((name) => name !== 'sqlite_sequence')).toEqual(
-      drizzleTables.map((config) => config.name).sort(),
+    const tables = tableNames(handle).filter(
+      (name) => name !== 'sqlite_sequence' && !isMessageSearchFtsObject(name),
     )
+    expect(tables).toEqual(drizzleTables.map((config) => config.name).sort())
+    expect(tableNames(handle)).toContain(MESSAGE_SEARCH_FTS_TABLE)
     for (const config of drizzleTables) {
       expect(columnNames(handle, config.name).sort()).toEqual(
         config.columns.map((column) => column.name).sort(),
@@ -43,6 +46,45 @@ describe('platform database schema', () => {
         config.foreignKeys.length,
       )
     }
+  })
+
+  it('proves packaged SQLite supports stored-content FTS5 case-sensitive trigram indexing and deletion', () => {
+    const handle = openTempDatabase()
+    initializePlatformDatabase(handle.db)
+
+    const ddl = rows<{ sql: string }>(
+      handle,
+      sql`SELECT sql FROM sqlite_master WHERE name = ${MESSAGE_SEARCH_FTS_TABLE}`,
+    )[0]?.sql
+    expect(ddl).toContain("tokenize='trigram case_sensitive 1'")
+    expect(ddl).not.toContain('contentless_delete')
+
+    handle.db.$client
+      .query(`INSERT INTO ${MESSAGE_SEARCH_FTS_TABLE} (rowid, folded_text) VALUES (?1, ?2)`)
+      .run(42, 'alpha_beta_gamma')
+    expect(
+      handle.db.$client
+        .query<{ rowid: number }, [string]>(
+          `SELECT rowid FROM ${MESSAGE_SEARCH_FTS_TABLE} WHERE ${MESSAGE_SEARCH_FTS_TABLE} MATCH ?1`,
+        )
+        .all('"alpha_beta"'),
+    ).toEqual([{ rowid: 42 }])
+    expect(
+      handle.db.$client
+        .query<{ rowid: number }, [string]>(
+          `SELECT rowid FROM ${MESSAGE_SEARCH_FTS_TABLE} WHERE ${MESSAGE_SEARCH_FTS_TABLE} MATCH ?1`,
+        )
+        .all('"ALPHA_BETA"'),
+    ).toEqual([])
+
+    handle.db.$client.query(`DELETE FROM ${MESSAGE_SEARCH_FTS_TABLE} WHERE rowid = ?1`).run(42)
+    expect(
+      handle.db.$client
+        .query<{ rowid: number }, [string]>(
+          `SELECT rowid FROM ${MESSAGE_SEARCH_FTS_TABLE} WHERE ${MESSAGE_SEARCH_FTS_TABLE} MATCH ?1`,
+        )
+        .all('"alpha_beta"'),
+    ).toEqual([])
   })
 
   it('creates one durable identity and leaves a current database as it is', () => {
@@ -154,6 +196,97 @@ describe('platform database schema', () => {
         restoreFiles: true,
         sequence: 11,
       }),
+    ])
+    const ftsHits = handle.db.$client
+      .query<{ rowid: number }, [string]>(
+        `SELECT rowid FROM ${MESSAGE_SEARCH_FTS_TABLE} WHERE ${MESSAGE_SEARCH_FTS_TABLE} MATCH ?1`,
+      )
+      .all('"hello"')
+    expect(ftsHits).toHaveLength(1)
+  })
+
+  it('upgrades v4 to v5 atomically, adding search_doc_id and backfilling only completed eligible messages', () => {
+    const handle = openTempDatabase()
+    initializePlatformDatabase(handle.db)
+    insertTopology(handle)
+    handle.db.run(
+      sql`INSERT INTO projection_sessions (session_id, worktree_id, origin, attention_state, title, runtime_mode, interaction_mode, model_selection_json, created_at, updated_at) VALUES ('session-live', 'worktree', 'platform', 'settled', 'Live Session', 'full-access', 'default', '{}', '2026-06-01T00:00:00.000Z', '2026-06-01T00:00:00.000Z')`,
+    )
+    handle.db.run(
+      sql`INSERT INTO projection_sessions (session_id, worktree_id, origin, attention_state, title, runtime_mode, interaction_mode, model_selection_json, created_at, updated_at, deleted_at) VALUES ('session-deleted', 'worktree', 'platform', 'settled', 'Deleted Session', 'full-access', 'default', '{}', '2026-06-01T00:00:00.000Z', '2026-06-01T00:00:00.000Z', '2026-06-01T00:05:00.000Z')`,
+    )
+    downgradeMessageSearchToV4(handle)
+    handle.db.run(
+      sql`INSERT INTO projection_session_messages (message_id, session_id, turn_id, role, text, attachments_json, streaming, created_at, updated_at, last_change_sequence) VALUES
+        ('msg-eligible-ascii', 'session-live', 'turn-1', 'assistant', 'Backfill QuartzMarker Über', '[]', 0, '2026-06-01T00:01:00.000Z', '2026-06-01T00:01:00.000Z', 1),
+        ('msg-streaming', 'session-live', 'turn-1', 'assistant', 'Streaming QuartzMarker live', '[]', 1, '2026-06-01T00:02:00.000Z', '2026-06-01T00:02:00.000Z', 2),
+        ('msg-system', 'session-live', 'turn-1', 'system', 'System QuartzMarker hidden', '[]', 0, '2026-06-01T00:03:00.000Z', '2026-06-01T00:03:00.000Z', 3),
+        ('msg-deleted', 'session-deleted', 'turn-1', 'user', 'Deleted QuartzMarker gone', '[]', 0, '2026-06-01T00:04:00.000Z', '2026-06-01T00:04:00.000Z', 4)`,
+    )
+    handle.db.run(sql`PRAGMA user_version = 4`)
+
+    initializePlatformDatabase(handle.db)
+
+    expect(userVersion(handle)).toBe(SCHEMA_VERSION)
+    expect(rows(handle, sql`PRAGMA foreign_key_check`)).toEqual([])
+    expect(columnNames(handle, 'projection_session_messages')).toContain('search_doc_id')
+    expect(indexNames(handle, 'projection_session_messages')).toEqual(
+      expect.arrayContaining([
+        'projection_session_messages_message_id_idx',
+        'projection_session_messages_session_created_idx',
+        'projection_session_messages_streaming_idx',
+      ]),
+    )
+
+    const migratedRows = handle.db.select().from(schema.projectionSessionMessages).all()
+    expect(migratedRows).toHaveLength(4)
+    const eligibleRow = migratedRows.find((row) => row.messageId === 'msg-eligible-ascii')
+    expect(eligibleRow?.searchDocId).toBeGreaterThan(0)
+
+    const ftsHits = handle.db.$client
+      .query<{ rowid: number }, [string]>(
+        `SELECT rowid FROM ${MESSAGE_SEARCH_FTS_TABLE} WHERE ${MESSAGE_SEARCH_FTS_TABLE} MATCH ?1`,
+      )
+      .all('"quartzmarker"')
+    expect(ftsHits).toEqual([{ rowid: eligibleRow?.searchDocId }])
+
+    // Non-ASCII case stays case-sensitive in FTS5 while ASCII is folded.
+    expect(
+      handle.db.$client
+        .query<{ rowid: number }, [string]>(
+          `SELECT rowid FROM ${MESSAGE_SEARCH_FTS_TABLE} WHERE ${MESSAGE_SEARCH_FTS_TABLE} MATCH ?1`,
+        )
+        .all('"Über"'),
+    ).toEqual([{ rowid: eligibleRow?.searchDocId }])
+    expect(
+      handle.db.$client
+        .query<{ rowid: number }, [string]>(
+          `SELECT rowid FROM ${MESSAGE_SEARCH_FTS_TABLE} WHERE ${MESSAGE_SEARCH_FTS_TABLE} MATCH ?1`,
+        )
+        .all('"über"'),
+    ).toEqual([])
+  })
+
+  it('rolls back v4 to v5 migration cleanly on failure', () => {
+    const handle = openTempDatabase()
+    initializePlatformDatabase(handle.db)
+    insertTopology(handle)
+    handle.db.run(
+      sql`INSERT INTO projection_sessions (session_id, worktree_id, origin, attention_state, title, runtime_mode, interaction_mode, model_selection_json, created_at, updated_at) VALUES ('session-1', 'worktree', 'platform', 'settled', 'Owner Session', 'full-access', 'default', '{}', '2026-06-01T00:00:00.000Z', '2026-06-01T00:00:00.000Z')`,
+    )
+    downgradeMessageSearchToV4(handle)
+    handle.db.run(
+      sql`INSERT INTO projection_session_messages (message_id, session_id, turn_id, role, text, attachments_json, streaming, created_at, updated_at, last_change_sequence) VALUES ('msg-1', 'session-1', 'turn-1', 'assistant', 'rollback test', '[]', 0, '2026-06-01T00:01:00.000Z', '2026-06-01T00:01:00.000Z', 1)`,
+    )
+    // Pre-create a conflicting table name so the v4->v5 upgrade aborts mid-transaction.
+    handle.db.run(sql`CREATE TABLE projection_session_messages_fts (id INTEGER)`)
+    handle.db.run(sql`PRAGMA user_version = 4`)
+
+    expect(() => initializePlatformDatabase(handle.db)).toThrow()
+    expect(userVersion(handle)).toBe(4)
+    expect(columnNames(handle, 'projection_session_messages')).not.toContain('search_doc_id')
+    expect(rows(handle, sql`SELECT message_id FROM projection_session_messages`)).toEqual([
+      { message_id: 'msg-1' },
     ])
   })
 
@@ -470,7 +603,44 @@ function explainPlan(handle: MetadataDatabaseHandle, query: string, params: read
     .map((row) => row.detail)
 }
 
+function isMessageSearchFtsObject(name: string) {
+  return name === MESSAGE_SEARCH_FTS_TABLE || name.startsWith(`${MESSAGE_SEARCH_FTS_TABLE}_`)
+}
+
+function downgradeMessageSearchToV4(handle: MetadataDatabaseHandle) {
+  handle.db.run(sql.raw(`DROP TABLE IF EXISTS ${MESSAGE_SEARCH_FTS_TABLE}`))
+  handle.db.run(
+    sql`ALTER TABLE projection_session_messages RENAME TO projection_session_messages_v5`,
+  )
+  handle.db.run(sql`CREATE TABLE "projection_session_messages" (
+    "message_id" text PRIMARY KEY NOT NULL,
+    "session_id" text NOT NULL,
+    "turn_id" text,
+    "role" text NOT NULL,
+    "text" text NOT NULL,
+    "attachments_json" text NOT NULL DEFAULT '[]',
+    "streaming" integer NOT NULL,
+    "created_at" text NOT NULL,
+    "updated_at" text NOT NULL,
+    model_selection_json TEXT,
+    last_change_sequence INTEGER NOT NULL DEFAULT 0,
+    FOREIGN KEY ("session_id") REFERENCES "projection_sessions" ("session_id")
+  )`)
+  handle.db.run(sql`INSERT INTO projection_session_messages (
+    message_id, session_id, turn_id, role, text, attachments_json, streaming, created_at, updated_at, model_selection_json, last_change_sequence
+  )
+  SELECT
+    message_id, session_id, turn_id, role, text, attachments_json, streaming, created_at, updated_at, model_selection_json, last_change_sequence
+  FROM projection_session_messages_v5
+  ORDER BY search_doc_id ASC`)
+  handle.db.run(sql`DROP TABLE projection_session_messages_v5`)
+  handle.db.run(
+    sql`CREATE INDEX projection_session_messages_session_created_idx ON projection_session_messages (session_id, created_at, message_id)`,
+  )
+}
+
 function downgradeChatToV3(handle: MetadataDatabaseHandle) {
+  downgradeMessageSearchToV4(handle)
   handle.db.run(sql`DROP TABLE projection_session_requests`)
   handle.db.run(sql`DROP TABLE projection_rewind_outcomes`)
   handle.db.run(sql`DROP INDEX projection_session_activities_session_created_id_idx`)

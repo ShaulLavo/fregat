@@ -1,5 +1,3 @@
-import { and, desc, eq, isNull, ne, sql } from 'drizzle-orm'
-import type { SQLiteColumn } from 'drizzle-orm/sqlite-core'
 import * as v from 'valibot'
 import {
   ORCHESTRATION_SESSION_SEARCH_SNIPPET_MAX_LENGTH,
@@ -8,13 +6,151 @@ import {
   type OrchestrationSearchSessionsInput,
   type OrchestrationSearchSessionsResult,
 } from '@workspace/contracts'
-import { projectionSessionMessages, projectionSessions, projectionWorktrees } from '../../db/schema'
+import {
+  canUseFtsTrigramQuery,
+  escapeLikePattern,
+  formatFtsTrigramPhrase,
+  MESSAGE_SEARCH_FTS_TABLE,
+} from '../../db/message-search-index'
 import type { OrchestrationDatabase } from '../event-store'
 
 const ELLIPSIS = '…'
 
 /** Characters kept before the match so the snippet reads as a sentence, not a fragment. */
 const SNIPPET_LEAD_CHARS = 40
+
+type SearchMatchRow = {
+  readonly messageCreatedAt: string
+  readonly projectId: string
+  readonly worktreeId: string
+  readonly role: 'user' | 'assistant'
+  readonly text: string
+  readonly sessionId: string
+}
+
+// Two-step aggregate: compute `MAX(created_at)` per session over the full candidate
+// set without per-row string concatenation or encoding, then break equal-timestamp
+// ties on `MAX(message_id)` over the <=1-per-session winning timestamps via
+// `projection_session_messages_session_created_idx` (exact binary order, including `\0`).
+export const INDEXED_SESSION_SEARCH_SQL = `
+WITH session_max_time AS (
+  SELECT
+    c.session_id AS sessionId,
+    MAX(c.created_at) AS maxCreatedAt
+  FROM (
+    SELECT m.session_id, m.created_at
+    FROM ${MESSAGE_SEARCH_FTS_TABLE}
+    INNER JOIN projection_session_messages m
+      ON m.search_doc_id = ${MESSAGE_SEARCH_FTS_TABLE}.rowid
+    WHERE ${MESSAGE_SEARCH_FTS_TABLE} MATCH ?1
+      AND m.streaming = 0
+      AND m.role != 'system'
+      AND m.text LIKE ?2 ESCAPE '\\'
+    UNION ALL
+    SELECT m.session_id, m.created_at
+    FROM projection_session_messages m
+    WHERE m.streaming = 1
+      AND m.role != 'system'
+      AND m.text LIKE ?2 ESCAPE '\\'
+  ) c
+  GROUP BY c.session_id
+),
+per_session AS (
+  SELECT
+    t.sessionId,
+    t.maxCreatedAt AS messageCreatedAt,
+    MAX(m.message_id) AS messageId,
+    m.search_doc_id AS searchDocId
+  FROM session_max_time t
+  INNER JOIN projection_session_messages m
+    ON m.session_id = t.sessionId
+    AND m.created_at = t.maxCreatedAt
+  WHERE m.role != 'system'
+    AND m.text LIKE ?2 ESCAPE '\\'
+  GROUP BY t.sessionId
+),
+winners AS (
+  SELECT
+    p.searchDocId,
+    p.messageCreatedAt,
+    p.messageId,
+    p.sessionId,
+    s.worktree_id AS worktreeId,
+    w.project_id AS projectId
+  FROM per_session p
+  INNER JOIN projection_sessions s ON s.session_id = p.sessionId
+  INNER JOIN projection_worktrees w ON w.worktree_id = s.worktree_id
+  WHERE s.deleted_at IS NULL
+  ORDER BY p.messageCreatedAt DESC, p.messageId DESC, p.sessionId DESC
+  LIMIT ?3
+)
+SELECT
+  win.messageCreatedAt,
+  win.projectId,
+  win.worktreeId,
+  m.role AS role,
+  m.text AS text,
+  win.sessionId
+FROM winners win
+INNER JOIN projection_session_messages m ON m.search_doc_id = win.searchDocId
+ORDER BY win.messageCreatedAt DESC, win.messageId DESC, win.sessionId DESC
+`
+
+/**
+ * Groups matching rows sequentially (`+m.session_id` avoids random table lookups
+ * through `session_created_idx`), resolves equal-timestamp ties on the winning
+ * timestamps only, and defers reading `m.text` for final results until after `LIMIT`.
+ */
+export const LITERAL_SESSION_SEARCH_SQL = `
+WITH session_max_time AS (
+  SELECT
+    m.session_id AS sessionId,
+    MAX(m.created_at) AS maxCreatedAt
+  FROM projection_session_messages m
+  WHERE m.role != 'system'
+    AND m.text LIKE ?1 ESCAPE '\\'
+  GROUP BY +m.session_id
+),
+per_session AS (
+  SELECT
+    t.sessionId,
+    t.maxCreatedAt AS messageCreatedAt,
+    MAX(m.message_id) AS messageId,
+    m.search_doc_id AS searchDocId
+  FROM session_max_time t
+  INNER JOIN projection_session_messages m
+    ON m.session_id = t.sessionId
+    AND m.created_at = t.maxCreatedAt
+  WHERE m.role != 'system'
+    AND m.text LIKE ?1 ESCAPE '\\'
+  GROUP BY t.sessionId
+),
+winners AS (
+  SELECT
+    p.searchDocId,
+    p.messageCreatedAt,
+    p.messageId,
+    p.sessionId,
+    s.worktree_id AS worktreeId,
+    w.project_id AS projectId
+  FROM per_session p
+  INNER JOIN projection_sessions s ON s.session_id = p.sessionId
+  INNER JOIN projection_worktrees w ON w.worktree_id = s.worktree_id
+  WHERE s.deleted_at IS NULL
+  ORDER BY p.messageCreatedAt DESC, p.messageId DESC, p.sessionId DESC
+  LIMIT ?2
+)
+SELECT
+  win.messageCreatedAt,
+  win.projectId,
+  win.worktreeId,
+  m.role AS role,
+  m.text AS text,
+  win.sessionId
+FROM winners win
+INNER JOIN projection_session_messages m ON m.search_doc_id = win.searchDocId
+ORDER BY win.messageCreatedAt DESC, win.messageId DESC, win.sessionId DESC
+`
 
 /**
  * Searches persisted message content, which is the only place an answer to
@@ -39,73 +175,38 @@ export class OrchestrationSessionSearchQuery {
     const query = v.parse(orchestrationSearchSessionsInputSchema, input)
     const rows = this.newestMatchPerSession(query.query, query.limit)
 
-    return v.parse(orchestrationSearchSessionsResultSchema, {
-      matches: rows.map((row) => ({
-        messageCreatedAt: row.messageCreatedAt,
-        projectId: row.projectId,
-        worktreeId: row.worktreeId,
-        snippet: buildSnippet(row.text, query.query),
-        source: row.role,
-        sessionId: row.sessionId,
-      })),
-    })
+    return formatSearchResult(rows, query.query)
   }
 
-  /**
-   * `max()` with bare columns is SQLite's documented "row of the extreme value"
-   * rule: with exactly one min/max aggregate, the non-aggregated columns come
-   * from the row that produced it. That is what collapses a session to its most
-   * recent hit in a single pass instead of a per-session follow-up query.
-   */
-  private newestMatchPerSession(query: string, limit: number) {
-    const newestMatchAt = sql<string>`max(${projectionSessionMessages.createdAt})`
+  private newestMatchPerSession(query: string, limit: number): SearchMatchRow[] {
+    const likePattern = `%${escapeLikePattern(query)}%`
+    if (!canUseFtsTrigramQuery(query)) {
+      return this.database.$client
+        .query<SearchMatchRow, [string, number]>(LITERAL_SESSION_SEARCH_SQL)
+        .all(likePattern, limit)
+    }
 
-    return this.database
-      .select({
-        messageCreatedAt: newestMatchAt,
-        projectId: projectionWorktrees.projectId,
-        worktreeId: projectionSessions.worktreeId,
-        role: projectionSessionMessages.role,
-        text: projectionSessionMessages.text,
-        sessionId: projectionSessionMessages.sessionId,
-      })
-      .from(projectionSessionMessages)
-      .innerJoin(
-        projectionSessions,
-        eq(projectionSessions.sessionId, projectionSessionMessages.sessionId),
-      )
-      .innerJoin(
-        projectionWorktrees,
-        eq(projectionWorktrees.worktreeId, projectionSessions.worktreeId),
-      )
-      .where(
-        and(
-          isNull(projectionSessions.deletedAt),
-          // `system` messages are plumbing the user never wrote or read, and
-          // the match contract only has a source for the two that they did.
-          ne(projectionSessionMessages.role, 'system'),
-          containsLiteral(projectionSessionMessages.text, query),
-        ),
-      )
-      .groupBy(projectionSessionMessages.sessionId)
-      .orderBy(desc(newestMatchAt))
-      .limit(limit)
-      .all()
+    const phrase = formatFtsTrigramPhrase(query)
+    return this.database.$client
+      .query<SearchMatchRow, [string, string, number]>(INDEXED_SESSION_SEARCH_SQL)
+      .all(phrase, likePattern, limit)
   }
 }
 
-/**
- * `LIKE` reads `%` and `_` as wildcards, so an unescaped query of two percent
- * signs would pass the length bound and still match every message ever stored.
- * Escaping keeps the pattern literal: the contract bounds the input, this
- * bounds what the input can ask the scan to do.
- */
-function containsLiteral(column: SQLiteColumn, query: string) {
-  return sql`${column} like ${`%${escapeLikePattern(query)}%`} escape '\\'`
-}
-
-function escapeLikePattern(query: string) {
-  return query.replace(/[\\%_]/g, (character) => `\\${character}`)
+function formatSearchResult(
+  rows: readonly SearchMatchRow[],
+  query: string,
+): OrchestrationSearchSessionsResult {
+  return v.parse(orchestrationSearchSessionsResultSchema, {
+    matches: rows.map((row) => ({
+      messageCreatedAt: row.messageCreatedAt,
+      projectId: row.projectId,
+      worktreeId: row.worktreeId,
+      snippet: buildSnippet(row.text, query),
+      source: row.role,
+      sessionId: row.sessionId,
+    })),
+  })
 }
 
 /**

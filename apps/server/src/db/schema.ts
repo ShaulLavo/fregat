@@ -484,7 +484,8 @@ export const projectionSessions = sqliteTable(
 export const projectionSessionMessages = sqliteTable(
   'projection_session_messages',
   {
-    messageId: text('message_id').primaryKey(),
+    searchDocId: integer('search_doc_id').primaryKey(),
+    messageId: text('message_id').notNull(),
     sessionId: text('session_id')
       .notNull()
       .references(() => projectionSessions.sessionId),
@@ -499,11 +500,15 @@ export const projectionSessionMessages = sqliteTable(
     lastChangeSequence: integer('last_change_sequence').notNull().default(0),
   },
   (table) => [
+    uniqueIndex('projection_session_messages_message_id_idx').on(table.messageId),
     index('projection_session_messages_session_created_idx').on(
       table.sessionId,
       table.createdAt,
       table.messageId,
     ),
+    index('projection_session_messages_streaming_idx')
+      .on(table.sessionId, table.createdAt, table.messageId)
+      .where(sql`${table.streaming} = 1`),
   ],
 )
 
