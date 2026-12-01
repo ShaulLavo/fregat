@@ -141,7 +141,8 @@ test('traversal preserves utility panels and filters while restoring document fo
     activeBottomTab: 'problems',
   })
   expect(editor.workspaceStore.getState().chatModePanels.activeToolTab).toBe('logs')
-  expect(readRouteRailView()).toBe('archived')
+  // Durable rail selection follows the reached URL while transient utility panels stay put.
+  expect(readRouteRailView()).toBe('active')
   expect(readRouteSidebarChat()).toEqual({ kind: 'auto' })
   expect(editor.searchBufferStore.getState().active).toMatchObject({
     query: 'hello',
