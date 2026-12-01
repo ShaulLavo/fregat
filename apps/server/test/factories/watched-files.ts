@@ -14,7 +14,6 @@ export async function watchedFiles(enabled = true) {
     workspaceRoot: root,
     watch: enabled,
     metadataDatabasePath: path.join(directory, 'metadata.sqlite'),
-    workspaceEditJournalRoot: path.join(directory, 'journal'),
   })
   const abort = new AbortController()
   const stream = service.events([''], abort.signal)[Symbol.asyncIterator]()

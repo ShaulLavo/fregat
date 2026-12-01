@@ -42,7 +42,6 @@ export async function worktreeLifecycleFixture(
   const build = () =>
     createTestApp({
       workspaceRoot: root,
-      workspaceEditJournalRoot: path.join(root, '.git', 'journal'),
       settings: { userFilePath: path.join(root, '.git', 'settings.json') },
       orchestration: {
         database: database.db,

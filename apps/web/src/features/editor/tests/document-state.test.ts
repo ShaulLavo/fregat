@@ -11,17 +11,7 @@ import { expect, test as it } from '../../../../test/fixtures'
 import { createEditorDocumentStore } from '@/features/editor/state/document/document-state'
 import { supportsTextFile } from '@/lib/files/file-snapshot'
 import type { FileResult } from '@/lib/files/file-system-types'
-import {
-  acquireDocumentMutationLease,
-  commitPreparedDocumentTransaction,
-  createEditorBufferSession,
-  getDocumentMutationLeaseState,
-  type EditorTextBuffer,
-  prepareDocumentTransaction,
-  releaseDocumentMutationLease,
-  reverseDocumentTransaction,
-  subscribeDocumentMutationLeaseState,
-} from '@singapore-editor/core/document'
+import { createEditorBufferSession } from '@singapore-editor/core/document'
 
 describe('editor document store state identity', () => {
   it('rejects ASCII-only PDF registration before constructing a text buffer', () => {
@@ -172,60 +162,6 @@ describe('editor document store state identity', () => {
     expect(replaced.buffer.canUndo()).toBe(false)
   })
 
-  it('records text committed inside an earlier logical publication', () => {
-    const store = createEditorDocumentStore()
-    const file = fileResult('/repo/nested.ts')
-    const { buffer } = store.getState().ensureEditorView(tabId('nested'), file)
-    const deleted = store.getState().prepareWorkspaceDocumentDelete(file.path)!
-    expect(store.getState().commitWorkspaceDocumentProjection(deleted)).toBe(true)
-    const session = createEditorBufferSession(buffer)
-    buffer.subscribe((event) => {
-      if (event.change.kind === 'synchronize') session.applyText('!')
-    })
-    // Rollback resubscribes the store after the listener above, so the listener runs first.
-    expect(store.getState().rollbackWorkspaceDocumentProjection(deleted)).toBe(true)
-    const before = store.getState().dirtyContentRevision
-    const result = commitPreparedDocumentTransaction(
-      { buffer, sourceView: null },
-      prepareDocumentTransaction(buffer, [], 2, null),
-      { history: { groupId: 'nested-logical', kind: 'external-barrier' } },
-    )
-    expect(result.status).toBe('logical-only')
-    const state = store.getState()
-    expect(state.dirtyContentRevision).toBe(before + 1)
-    expect(state.dirtyDocumentKeys.has(testDocumentKey(file.path))).toBe(true)
-    expect(state.getLiveEditorDocument(testDocumentKey(file.path))?.localRevision).toBe(2)
-    store.getState().deleteLiveEditorDocument(testDocumentKey(file.path))
-  })
-
-  it('records a logical synchronize revision without changing content dirty or sync state', () => {
-    const store = createEditorDocumentStore()
-    const document = store.getState().ensureLiveEditorDocument(fileResult('/repo/a.ts'))
-    const before = store.getState()
-    const result = commitPreparedDocumentTransaction(
-      { buffer: document.buffer, sourceView: null },
-      prepareDocumentTransaction(
-        document.buffer,
-        [{ from: 0, to: 1, text: document.buffer.getTextSnapshot().readRange(0, 1) }],
-        2,
-        null,
-      ),
-      { history: { groupId: 'logical', kind: 'external-barrier' } },
-    )
-
-    expect(result.status).toBe('logical-only')
-    const after = store.getState()
-    expect(after.liveDocumentsByKey[testDocumentKey('/repo/a.ts')]?.localRevision).toBe(
-      document.buffer.getRevision(),
-    )
-    expect(after.liveDocumentsByKey[testDocumentKey('/repo/a.ts')]?.contentRevision).toBe(
-      document.contentRevision,
-    )
-    expect(after.liveDocumentsByKey[testDocumentKey('/repo/a.ts')]?.sync).toBe(document.sync)
-    expect(after.dirtyContentRevision).toBe(before.dirtyContentRevision)
-    expect(after.dirtyDocumentKeys).toBe(before.dirtyDocumentKeys)
-  })
-
   it('commits two buffers synchronously with one final WDS publication', () => {
     const store = createEditorDocumentStore()
     const first = store.getState().ensureLiveEditorDocument(fileResult('/repo/a.ts'))
@@ -239,8 +175,8 @@ describe('editor document store state identity', () => {
     })
 
     store.getState().runWorkspaceDocumentBatch(() => {
-      commitExternal(first.buffer, 'A')
-      commitExternal(second.buffer, 'B')
+      createEditorBufferSession(first.buffer).applyText('A')
+      createEditorBufferSession(second.buffer).applyText('B')
     })
 
     expect(bufferEvents).toEqual(['a', 'b'])
@@ -274,16 +210,14 @@ describe('editor document store state identity', () => {
     expect(store.getState().isWorkspaceDocumentTargetCurrent(stamp!)).toBe(false)
   })
 
-  it('preserves a dirty buffer and views across exact-file rename and rollback', () => {
+  it('preserves a dirty buffer and views across exact-file rename', () => {
     const store = createEditorDocumentStore()
     const view = store.getState().ensureEditorView(tabId('tab-1'), fileResult('/repo/a.ts'))
     createEditorBufferSession(view.buffer, view.view).applyText('!')
-    const projection = store
-      .getState()
-      .prepareWorkspaceDocumentRename(filesystemPath('/repo/a.ts'), filesystemPath('/repo/b.ts'))
 
-    expect(projection).not.toBeNull()
-    expect(store.getState().commitWorkspaceDocumentProjection(projection!)).toBe(true)
+    store
+      .getState()
+      .renameLiveEditorDocumentPath(filesystemPath('/repo/a.ts'), filesystemPath('/repo/b.ts'))
     const renamed = store.getState().getLiveEditorDocument(testDocumentKey('/repo/b.ts'))!
     expect(renamed.buffer).toBe(view.buffer)
     expect(store.getState().getEditorView(tabId('tab-1'))?.view).toBe(view.view)
@@ -291,97 +225,14 @@ describe('editor document store state identity', () => {
       new Set(['/repo/b.ts'].map((path) => testDocumentKey(path))),
     )
 
-    expect(store.getState().rollbackWorkspaceDocumentProjection(projection!)).toBe(true)
+    store
+      .getState()
+      .renameLiveEditorDocumentPath(filesystemPath('/repo/b.ts'), filesystemPath('/repo/a.ts'))
     const restored = store.getState().getLiveEditorDocument(testDocumentKey('/repo/a.ts'))!
     expect(restored.buffer).toBe(view.buffer)
     expect(store.getState().getEditorView(tabId('tab-1'))?.view).toBe(view.view)
     expect(store.getState().dirtyDocumentKeys).toEqual(
       new Set(['/repo/a.ts'].map((path) => testDocumentKey(path))),
-    )
-  })
-
-  it('rejects a rename collision before changing either document', () => {
-    const store = createEditorDocumentStore()
-    const first = store.getState().ensureLiveEditorDocument(fileResult('/repo/a.ts'))
-    const second = store.getState().ensureLiveEditorDocument(fileResult('/repo/b.ts'))
-
-    expect(
-      store
-        .getState()
-        .prepareWorkspaceDocumentRename(filesystemPath('/repo/a.ts'), filesystemPath('/repo/b.ts')),
-    ).toBeNull()
-    expect(store.getState().getLiveEditorDocument(testDocumentKey('/repo/a.ts'))?.buffer).toBe(
-      first.buffer,
-    )
-    expect(store.getState().getLiveEditorDocument(testDocumentKey('/repo/b.ts'))?.buffer).toBe(
-      second.buffer,
-    )
-  })
-
-  it('prepares and commits a clean open delete then restores it from a receipt', () => {
-    const store = createEditorDocumentStore()
-    const view = store.getState().ensureEditorView(tabId('tab-1'), fileResult('/repo/a.ts'))
-    const projection = store.getState().prepareWorkspaceDocumentDelete(filesystemPath('/repo/a.ts'))
-
-    expect(projection).not.toBeNull()
-    expect(store.getState().commitWorkspaceDocumentProjection(projection!)).toBe(true)
-    expect(store.getState().getLiveEditorDocument(testDocumentKey('/repo/a.ts'))).toBeNull()
-    expect(store.getState().getEditorView(tabId('tab-1'))).toBeNull()
-
-    expect(store.getState().rollbackWorkspaceDocumentProjection(projection!)).toBe(true)
-    expect(store.getState().getLiveEditorDocument(testDocumentKey('/repo/a.ts'))?.buffer).toBe(
-      view.buffer,
-    )
-    expect(store.getState().getEditorView(tabId('tab-1'))?.view).toBe(view.view)
-  })
-
-  it('workspace undo returns an originally clean buffer to clean without changing sync metadata', () => {
-    const store = createEditorDocumentStore()
-    const document = store.getState().ensureLiveEditorDocument(fileResult('/repo/a.ts'))
-    const sync = document.sync
-    const committed = commitExternalWithReceipt(document.buffer, 'A')
-
-    const reversed = reverseDocumentTransaction(
-      { buffer: document.buffer, sourceView: null },
-      committed.receipt,
-    )
-
-    expect(reversed.status).toBe('reversed')
-    const after = store.getState().getLiveEditorDocument(document.key)!
-    expect(after.buffer.isDirty()).toBe(false)
-    expect(after.sync).toBe(sync)
-    expect(
-      store.getState().dirtyDocumentKeys.has(testDocumentKey(filesystemPath('/repo/a.ts'))),
-    ).toBe(false)
-    expect(after.localRevision).toBe(document.buffer.getRevision())
-  })
-
-  it('workspace undo restores an originally dirty buffer and redo reapplies the group', () => {
-    const store = createEditorDocumentStore()
-    const document = store.getState().ensureLiveEditorDocument(fileResult('/repo/a.ts'))
-    createEditorBufferSession(document.buffer).applyText('!')
-    const dirtyText = document.buffer.materializeFullText()
-    const committed = commitExternalWithReceipt(document.buffer, 'A')
-    const reversed = reverseDocumentTransaction(
-      { buffer: document.buffer, sourceView: null },
-      committed.receipt,
-    )
-    if (reversed.status !== 'reversed') throw new RangeError('expected workspace undo')
-
-    expect(document.buffer.materializeFullText()).toBe(dirtyText)
-    expect(document.buffer.isDirty()).toBe(true)
-    expect(
-      store.getState().dirtyDocumentKeys.has(testDocumentKey(filesystemPath('/repo/a.ts'))),
-    ).toBe(true)
-
-    const redone = reverseDocumentTransaction(
-      { buffer: document.buffer, sourceView: null },
-      reversed.receipt,
-    )
-    expect(redone.status).toBe('reversed')
-    expect(document.buffer.materializeFullText().startsWith('A')).toBe(true)
-    expect(store.getState().getLiveEditorDocument(document.key)?.localRevision).toBe(
-      document.buffer.getRevision(),
     )
   })
 
@@ -523,91 +374,7 @@ describe('editor document store state identity', () => {
     expect(store.getState().hasLiveEditorDocument(testDocumentKey('/repo/a.ts'))).toBe(false)
   })
 
-  it('acquires path reservations all-or-none in canonical order and unwinds a busy set', () => {
-    const store = createEditorDocumentStore()
-    const first = store
-      .getState()
-      .reserveWorkspaceDocumentPaths(
-        [
-          store.getState().prepareWorkspaceDocumentPathReservation(filesystemPath('/repo/b.ts')),
-          store.getState().prepareWorkspaceDocumentPathReservation(filesystemPath('/repo/b.ts')),
-        ],
-        'first',
-      )
-    expect(first).toMatchObject({
-      reservation: { ownerId: 'first' },
-      status: 'acquired',
-    })
-
-    expect(
-      store.getState().reserveWorkspaceDocumentPaths(
-        ['/repo/c.ts', '/repo/a.ts', '/repo/b.ts'].map((path) =>
-          store.getState().prepareWorkspaceDocumentPathReservation(filesystemPath(path)),
-        ),
-        'second',
-      ),
-    ).toEqual({ status: 'busy' })
-
-    const noPartialReservation = store.getState().reserveWorkspaceDocumentPaths(
-      ['/repo/a.ts', '/repo/c.ts'].map((path) =>
-        store.getState().prepareWorkspaceDocumentPathReservation(filesystemPath(path)),
-      ),
-      'third',
-    )
-    expect(noPartialReservation).toMatchObject({
-      status: 'acquired',
-    })
-    if (first.status === 'acquired') {
-      expect(store.getState().releaseWorkspaceDocumentPaths(first.reservation)).toEqual({
-        status: 'released',
-      })
-    }
-    if (noPartialReservation.status === 'acquired') {
-      expect(
-        store.getState().releaseWorkspaceDocumentPaths(noPartialReservation.reservation),
-      ).toEqual({ status: 'released' })
-    }
-  })
-
-  it('blocks another owner from open close and remap while the same owner projection succeeds', () => {
-    const store = createEditorDocumentStore()
-    store.getState().ensureLiveEditorDocument(fileResult('/repo/a.ts'))
-    const acquired = store.getState().reserveWorkspaceDocumentPaths(
-      ['/repo/a.ts', '/repo/b.ts'].map((path) =>
-        store.getState().prepareWorkspaceDocumentPathReservation(filesystemPath(path)),
-      ),
-      'workspace-edit',
-    )
-    if (acquired.status !== 'acquired') throw new RangeError('expected path reservation')
-
-    expect(() => store.getState().deleteLiveEditorDocument(testDocumentKey('/repo/a.ts'))).toThrow(
-      /reserved/,
-    )
-    expect(() => store.getState().ensureLiveEditorDocument(fileResult('/repo/b.ts'))).toThrow(
-      /reserved/,
-    )
-    expect(() =>
-      store
-        .getState()
-        .renameLiveEditorDocumentPath(filesystemPath('/repo/a.ts'), filesystemPath('/repo/b.ts')),
-    ).toThrow(/reserved/)
-
-    const projection = store
-      .getState()
-      .prepareWorkspaceDocumentRename(
-        filesystemPath('/repo/a.ts'),
-        filesystemPath('/repo/b.ts'),
-        acquired.reservation,
-      )
-    expect(projection).not.toBeNull()
-    expect(store.getState().commitWorkspaceDocumentProjection(projection!)).toBe(true)
-    expect(store.getState().getLiveEditorDocument(testDocumentKey('/repo/b.ts'))).not.toBeNull()
-    expect(store.getState().releaseWorkspaceDocumentPaths(acquired.reservation)).toEqual({
-      status: 'released',
-    })
-  })
-
-  it('advances path ownership once per gain loss or remap and never for reservations', () => {
+  it('advances path ownership once per gain loss or remap', () => {
     const store = createEditorDocumentStore()
     expect(store.getState().pathOwnershipRevision).toBe(0)
 
@@ -616,198 +383,12 @@ describe('editor document store state identity', () => {
     store.getState().ensureLiveEditorDocument(fileResult('/repo/a.ts'))
     expect(store.getState().pathOwnershipRevision).toBe(1)
 
-    const reservation = store
-      .getState()
-      .reserveWorkspaceDocumentPaths(
-        [
-          store
-            .getState()
-            .prepareWorkspaceDocumentPathReservation(filesystemPath('/repo/unused.ts')),
-        ],
-        'owner',
-      )
-    expect(store.getState().pathOwnershipRevision).toBe(1)
-    if (reservation.status !== 'acquired') throw new RangeError('expected path reservation')
-    store.getState().releaseWorkspaceDocumentPaths(reservation.reservation)
-    expect(store.getState().pathOwnershipRevision).toBe(1)
-
     store
       .getState()
       .renameLiveEditorDocumentPath(filesystemPath('/repo/a.ts'), filesystemPath('/repo/b.ts'))
     expect(store.getState().pathOwnershipRevision).toBe(2)
     store.getState().deleteLiveEditorDocument(testDocumentKey('/repo/b.ts'))
     expect(store.getState().pathOwnershipRevision).toBe(3)
-  })
-
-  it('rejects a stale path classification and releases an exact reservation idempotently', () => {
-    const store = createEditorDocumentStore()
-    const stale = store
-      .getState()
-      .prepareWorkspaceDocumentPathReservation(filesystemPath('/repo/a.ts'))
-    store.getState().ensureLiveEditorDocument(fileResult('/repo/a.ts'))
-
-    expect(store.getState().reserveWorkspaceDocumentPaths([stale], 'stale')).toEqual({
-      status: 'stale',
-    })
-
-    const current = store
-      .getState()
-      .prepareWorkspaceDocumentPathReservation(filesystemPath('/repo/a.ts'))
-    const acquired = store.getState().reserveWorkspaceDocumentPaths([current], 'workspace-edit')
-    if (acquired.status !== 'acquired') throw new RangeError('expected path reservation')
-    expect(store.getState().releaseWorkspaceDocumentPaths(acquired.reservation)).toEqual({
-      status: 'released',
-    })
-    expect(store.getState().releaseWorkspaceDocumentPaths(acquired.reservation)).toEqual({
-      status: 'already-released',
-    })
-  })
-
-  it('freezes every guarded buffer all-or-none and releases the lease set', () => {
-    const store = createEditorDocumentStore()
-    const first = store.getState().ensureLiveEditorDocument(fileResult('/repo/a.ts'))
-    const second = store.getState().ensureLiveEditorDocument(fileResult('/repo/b.ts'))
-    const stamps = ['/repo/b.ts', '/repo/a.ts'].map((path) =>
-      store.getState().prepareWorkspaceDocumentTarget(testDocumentKey(path))!,
-    )
-    const acquired = store
-      .getState()
-      .acquireWorkspaceDocumentMutationLeases(stamps, 'workspace-edit')
-    if (acquired.status !== 'acquired') throw new RangeError('expected mutation leases')
-
-    createEditorBufferSession(first.buffer).applyText('blocked')
-    createEditorBufferSession(second.buffer).applyText('blocked')
-    expect(first.buffer.materializeFullText()).toBe('contents of /repo/a.ts')
-    expect(second.buffer.materializeFullText()).toBe('contents of /repo/b.ts')
-    expect(acquired.leaseSet.entries.map((entry) => entry.path)).toEqual([
-      '/repo/a.ts',
-      '/repo/b.ts',
-    ])
-
-    expect(store.getState().releaseWorkspaceDocumentMutationLeases(acquired.leaseSet)).toBe(true)
-    createEditorBufferSession(first.buffer).applyText('!')
-    expect(first.buffer.materializeFullText()).toContain('!')
-  })
-
-  it('unwinds an earlier mutation lease when a later canonical target is busy', () => {
-    const store = createEditorDocumentStore()
-    const first = store.getState().ensureLiveEditorDocument(fileResult('/repo/a.ts'))
-    const second = store.getState().ensureLiveEditorDocument(fileResult('/repo/b.ts'))
-    const blocker = acquireDocumentMutationLease(
-      second.buffer,
-      second.buffer.getRevision(),
-      second.buffer.getSnapshot(),
-      'blocker',
-    )
-    if (blocker.status !== 'acquired') throw new RangeError('expected blocker lease')
-
-    const result = store
-      .getState()
-      .acquireWorkspaceDocumentMutationLeases(
-        [
-          store.getState().prepareWorkspaceDocumentTarget(testDocumentKey('/repo/a.ts'))!,
-          store.getState().prepareWorkspaceDocumentTarget(testDocumentKey('/repo/b.ts'))!,
-        ],
-        'workspace-edit',
-      )
-
-    expect(result).toEqual({ path: '/repo/b.ts', status: 'busy' })
-    expect(getDocumentMutationLeaseState(first.buffer)).toEqual({
-      isLeased: false,
-      ownerId: null,
-    })
-    releaseDocumentMutationLease(second.buffer, blocker.lease)
-  })
-
-  it('keeps acknowledged partial buffers recovery-conflicted without a sync base', () => {
-    const store = createEditorDocumentStore()
-    const document = store.getState().ensureLiveEditorDocument(fileResult('/repo/a.ts'))
-    createEditorBufferSession(document.buffer).applyText(' unsaved')
-    const beforeText = document.buffer.materializeFullText()
-    const beforeRevision = document.buffer.getRevision()
-
-    expect(
-      store
-        .getState()
-        .markWorkspaceDocumentRecoveryConflict(
-          [filesystemPath('/repo/b.ts'), filesystemPath('/repo/a.ts')],
-          'partial-operation',
-        ),
-    ).toEqual({ conflictedPaths: ['/repo/a.ts'], status: 'acquired' })
-
-    const conflicted = store.getState().getLiveEditorDocument(testDocumentKey('/repo/a.ts'))!
-    expect(conflicted.sync).toEqual({
-      affectedPaths: ['/repo/a.ts', '/repo/b.ts'],
-      kind: 'recovery-conflict',
-      operationId: 'partial-operation',
-    })
-    createEditorBufferSession(conflicted.buffer).applyText(' blocked')
-    conflicted.buffer.undo()
-    expect(conflicted.buffer.materializeFullText()).toBe(beforeText)
-    expect(conflicted.buffer.getRevision()).toBe(beforeRevision)
-    expect(conflicted.buffer.isDirty()).toBe(true)
-
-    expect(store.getState().clearWorkspaceDocumentRecoveryConflict('partial-operation')).toEqual([
-      '/repo/a.ts',
-    ])
-    const restored = store.getState().getLiveEditorDocument(testDocumentKey('/repo/a.ts'))!
-    expect(restored.sync.kind).toBe('file')
-    createEditorBufferSession(restored.buffer).applyText(' editable')
-    expect(restored.buffer.materializeFullText()).toBe(`${beforeText} editable`)
-  })
-
-  it('atomically transfers retained leases into recovery conflict without an editable event', () => {
-    const store = createEditorDocumentStore()
-    const affected = store.getState().ensureLiveEditorDocument(fileResult('/repo/a.ts'))
-    const unaffected = store.getState().ensureLiveEditorDocument(fileResult('/repo/b.ts'))
-    const affectedLeaseStates: boolean[] = []
-    const unaffectedLeaseStates: boolean[] = []
-    subscribeDocumentMutationLeaseState(affected.buffer, (state) =>
-      affectedLeaseStates.push(state.isLeased),
-    )
-    subscribeDocumentMutationLeaseState(unaffected.buffer, (state) =>
-      unaffectedLeaseStates.push(state.isLeased),
-    )
-    const acquired = store
-      .getState()
-      .acquireWorkspaceDocumentMutationLeases(
-        [
-          store.getState().prepareWorkspaceDocumentTarget(testDocumentKey('/repo/a.ts'))!,
-          store.getState().prepareWorkspaceDocumentTarget(testDocumentKey('/repo/b.ts'))!,
-        ],
-        'partial-operation',
-      )
-    if (acquired.status !== 'acquired') throw new RangeError('expected mutation leases')
-
-    const prepared = store
-      .getState()
-      .prepareWorkspaceDocumentRecoveryConflictTransfer(
-        acquired.leaseSet,
-        [filesystemPath('/repo/a.ts')],
-        'partial-operation',
-      )
-    expect(prepared.status).toBe('prepared')
-    if (prepared.status !== 'prepared') throw new RangeError('expected prepared transfer')
-
-    expect(
-      store.getState().commitWorkspaceDocumentRecoveryConflictTransfer(prepared.transfer),
-    ).toEqual(['/repo/a.ts'])
-
-    expect(affectedLeaseStates).toEqual([true])
-    expect(unaffectedLeaseStates).toEqual([true, false])
-    expect(getDocumentMutationLeaseState(affected.buffer).isLeased).toBe(true)
-    expect(getDocumentMutationLeaseState(unaffected.buffer).isLeased).toBe(false)
-    expect(store.getState().getLiveEditorDocument(testDocumentKey('/repo/a.ts'))?.sync.kind).toBe(
-      'recovery-conflict',
-    )
-    createEditorBufferSession(affected.buffer).applyText(' blocked')
-    expect(affected.buffer.materializeFullText()).toBe('contents of /repo/a.ts')
-
-    store.getState().clearWorkspaceDocumentRecoveryConflict('partial-operation')
-    expect(affectedLeaseStates).toEqual([true, false])
-    expect(store.getState().getLiveEditorDocument(testDocumentKey('/repo/a.ts'))?.sync.kind).toBe(
-      'file',
-    )
   })
 })
 
@@ -819,18 +400,4 @@ function fileResult(path: string): FileResult {
     size: 20,
     version: `test:${path}`,
   }
-}
-
-function commitExternal(buffer: EditorTextBuffer, text: string): void {
-  commitExternalWithReceipt(buffer, text)
-}
-
-function commitExternalWithReceipt(buffer: EditorTextBuffer, text: string) {
-  const result = commitPreparedDocumentTransaction(
-    { buffer, sourceView: null },
-    prepareDocumentTransaction(buffer, [{ from: 0, to: 1, text }], 1, null),
-    { history: { groupId: 'workspace', kind: 'external-barrier' } },
-  )
-  if (result.status !== 'committed') throw new RangeError('expected committed transaction')
-  return result
 }

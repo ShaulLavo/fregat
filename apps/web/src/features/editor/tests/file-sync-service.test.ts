@@ -16,14 +16,10 @@ import { watchFileAvailability } from '@/features/editor/state/document/file-ava
 import { createEditorWorkspaceStore } from '@/lib/workbench-layout/workspace-store'
 import {
   FileSyncService,
+  type FileSyncPorts,
   type FileSyncWriteFileContent,
-  type WorkspaceMutationTransport,
 } from '@/features/editor/state/document/file-sync-service'
-import type {
-  FileResult,
-  TreeEntry,
-  WorkspaceEditPrepareRequest,
-} from '@/lib/files/file-system-types'
+import type { BatchEditRequest, FileResult, TreeEntry } from '@/lib/files/file-system-types'
 import { fileSystemKeys, gitKeys } from '@/lib/requests/query-keys'
 import { treeModel } from '@/lib/files/tree-model'
 import { createEditorBufferSession } from '@singapore-editor/core/document'
@@ -32,7 +28,7 @@ import { describe, vi } from 'vitest'
 import { expect, test as it } from '../../../../test/fixtures'
 // Lazy fixture imports consume the first test's deadline on a cold worker.
 import '../../../../test/server'
-import type { WorkspaceEditResult, WorkspaceEditTransitionRequest } from '@workspace/contracts'
+import type { BatchEditResult } from '@workspace/contracts'
 
 describe('FileSyncService', () => {
   for (const dirty of [false, true]) {
@@ -230,14 +226,9 @@ describe('FileSyncService', () => {
     const queryClient = new QueryClient()
     queryClient.setQueryData(fileSystemKeys.fileSnapshot(from), binary)
     queryClient.setQueryData(fileSystemKeys.fileSnapshot(to), binary)
-    const committed = workspaceResultWithEntries('binary-rename', 2, 'committed', [
-      { exists: false, path: from },
-      resultEntry(to, binary.content, 20),
-    ])
-    new FileSyncService(store, queryClient, ports).projectWorkspaceMutation(committed, {
+    new FileSyncService(store, queryClient, ports).applyBatchResultToCache({
       afterContents: new Map(),
-      beforeContents: new Map(),
-      entries: committed.entries,
+      entries: [{ exists: false, path: from }, resultEntry(to, binary.content, 20)],
       renames: [{ from, to }],
       rootPath: filesystemPath(''),
     })
@@ -582,19 +573,26 @@ describe('FileSyncService', () => {
     expect(store.getState().hasLiveEditorDocument(testDocumentKey('src/unopened.ts'))).toBe(false)
   })
 
-  it('prepares an ordered workspace mutation with exact expected versions', async () => {
-    const requests: WorkspaceEditPrepareRequest[] = []
-    const service = workspaceService({
-      prepare: async (request) => {
-        requests.push(request)
-        return workspaceResult(request.operationId, 1, 'prepared')
-      },
+  it('applies an ordered batch edit in a single call with exact expected versions', async () => {
+    const requests: BatchEditRequest[] = []
+    const service = batchService(async (request) => {
+      requests.push(request)
+      return {
+        applied: [
+          {
+            entries: [resultEntry('src/a.ts', 'A', 20)],
+            ignored: false,
+            index: 1,
+            kind: 'write',
+            path: 'src/a.ts',
+          },
+        ],
+        entries: [resultEntry('src/a.ts', 'A', 20)],
+        status: 'applied',
+        writeId: request.writeId ?? 'test-write',
+      }
     })
-    const request: WorkspaceEditPrepareRequest = {
-      bodyDigest: `sha256:${'a'.repeat(64)}`,
-      category: 'workspace-edit',
-      label: 'Rename symbol',
-      operationId: '10000000-0000-4000-8000-000000000001',
+    const request: BatchEditRequest = {
       operations: [
         {
           expected: { kind: 'snapshot', mtimeMs: 10, version: 'v1' },
@@ -612,63 +610,17 @@ describe('FileSyncService', () => {
           path: filesystemPath('src/b.ts'),
         },
       ],
-      origin: 'workspace-edit',
       workspace: filesystemPath('/repo'),
+      writeId: service.issueWriteId(),
     }
 
     await expect(
-      service.prepareWorkspaceMutation(request, new AbortController().signal),
-    ).resolves.toMatchObject({ generation: 1, state: 'prepared' })
+      service.applyBatchEdit(request, new AbortController().signal),
+    ).resolves.toMatchObject({ status: 'applied' })
     expect(requests).toEqual([request])
   })
 
-  it('recovers a lost commit response through status without retrying the mutation', async () => {
-    let commits = 0
-    const committed = workspaceResult('10000000-0000-4000-8000-000000000002', 2, 'committed')
-    const service = workspaceService({
-      status: async () => ({ found: true, result: committed }),
-      transition: async () => {
-        commits += 1
-        throw new TypeError('response lost')
-      },
-    })
-
-    await expect(
-      service.commitWorkspaceMutation(
-        workspaceResult('10000000-0000-4000-8000-000000000002', 1, 'prepared'),
-      ),
-    ).resolves.toBe(committed)
-    expect(commits).toBe(1)
-  })
-
-  it('uses one retry id but fresh transition ids and generations for later undo redo', async () => {
-    const requests: WorkspaceEditTransitionRequest[] = []
-    let lost = true
-    let current = workspaceResult('10000000-0000-4000-8000-000000000003', 4, 'finalized')
-    const service = workspaceService({
-      status: async () => ({ found: true, result: current }),
-      transition: async (transition, request) => {
-        requests.push(request)
-        if (lost) {
-          lost = false
-          throw new TypeError('response lost before mutation')
-        }
-        const state = transition === 'undo' ? 'undo-committed' : 'redo-committed'
-        current = workspaceResult(current.operationId, current.generation + 1, state)
-        return current
-      },
-    })
-
-    const undone = await service.undoWorkspaceMutation(current)
-    const redone = await service.redoWorkspaceMutation(undone)
-
-    expect(requests[0]?.transitionId).toBe(requests[1]?.transitionId)
-    expect(requests[2]?.transitionId).not.toBe(requests[1]?.transitionId)
-    expect(requests.map((request) => request.expectedGeneration)).toEqual([4, 4, 5])
-    expect(redone).toMatchObject({ generation: 6, state: 'redo-committed' })
-  })
-
-  it('projects provisional file and tree results before finalize and restores them exactly', () => {
+  it('applies batch results directly to file, tree, and git caches', () => {
     const store = createEditorDocumentStore()
     const queryClient = new QueryClient()
     const path = '/repo/src/a.ts'
@@ -684,14 +636,10 @@ describe('FileSyncService', () => {
       readFileContent: async () => oldFile,
       writeFileContent: async (nextPath, content) => entry(nextPath, content, 20),
     })
-    const committed = workspaceResultWithEntries('projection', 2, 'committed', [
-      resultEntry(path, 'new', 20),
-    ])
 
-    const receipt = service.projectWorkspaceMutation(committed, {
+    service.applyBatchResultToCache({
       afterContents: new Map([[path, 'new']]),
-      beforeContents: new Map([[path, 'old']]),
-      entries: committed.entries,
+      entries: [resultEntry(path, 'new', 20)],
       renames: [],
       rootPath: filesystemPath('/repo'),
     })
@@ -704,79 +652,10 @@ describe('FileSyncService', () => {
         .getQueryData<ReturnType<typeof treeModel>>(fileSystemKeys.tree('/repo'))
         ?.entriesByTreePath.get('src/a.ts')?.version,
     ).toBe('test:20:3')
-    expect(queryClient.getQueryState(gitKeys.status('/repo'))?.isInvalidated).toBe(false)
-    const projectedFile = queryClient.getQueryData(fileSystemKeys.fileSnapshot(path))
-    expect(
-      service.sealWorkspaceMutationProjection(
-        receipt,
-        workspaceResultWithEntries('projection', 3, 'finalized', committed.entries),
-      ),
-    ).toBe(true)
-    expect(queryClient.getQueryData(fileSystemKeys.fileSnapshot(path))).toBe(projectedFile)
     expect(queryClient.getQueryState(gitKeys.status('/repo'))?.isInvalidated).toBe(true)
-
-    expect(service.rollbackWorkspaceMutationProjection(receipt)).toBe(true)
-    expect(queryClient.getQueryData(fileSystemKeys.fileSnapshot(path))).toEqual(oldFile)
-    expect(
-      queryClient
-        .getQueryData<ReturnType<typeof treeModel>>(fileSystemKeys.tree('/repo'))
-        ?.entriesByTreePath.get('src/a.ts')?.version,
-    ).toBe('test:10:3')
   })
 
-  it('projects each provisional undo and redo result once through reciprocal receipts', () => {
-    const queryClient = new QueryClient()
-    const path = '/repo/a.ts'
-    queryClient.setQueryData(fileSystemKeys.fileSnapshot(path), file(path, 'before', 10))
-    const service = new FileSyncService(createEditorDocumentStore(), queryClient, {
-      recreateFileContent: () => Promise.reject('Unexpected file recreation'),
-      readFileContent: async () => file(path, 'before', 10),
-      writeFileContent: async (nextPath, content) => entry(nextPath, content, 20),
-    })
-    const forward = workspaceResultWithEntries('history', 2, 'committed', [
-      resultEntry(path, 'after', 20),
-    ])
-    const forwardReceipt = service.projectWorkspaceMutation(forward, {
-      afterContents: new Map([[path, 'after']]),
-      beforeContents: new Map([[path, 'before']]),
-      entries: forward.entries,
-      renames: [],
-      rootPath: filesystemPath('/repo'),
-    })
-    expect(
-      service.sealWorkspaceMutationProjection(
-        forwardReceipt,
-        workspaceResultWithEntries('history', 3, 'finalized', forward.entries),
-      ),
-    ).toBe(true)
-
-    const undo = workspaceResultWithEntries('history', 4, 'undo-committed', [
-      resultEntry(path, 'before', 10),
-    ])
-    const undoReceipt = service.reverseWorkspaceMutationProjection(
-      forwardReceipt,
-      undo,
-      undo.entries,
-    )!
-    expect(queryClient.getQueryData(fileSystemKeys.fileSnapshot(path))).toEqual(
-      file(path, 'before', 10),
-    )
-    expect(
-      service.sealWorkspaceMutationProjection(
-        undoReceipt,
-        workspaceResultWithEntries('history', 5, 'undone', undo.entries),
-      ),
-    ).toBe(true)
-
-    const redo = workspaceResultWithEntries('history', 6, 'redo-committed', forward.entries)
-    const redoReceipt = service.reverseWorkspaceMutationProjection(undoReceipt, redo, redo.entries)!
-    expect(queryClient.getQueryData(fileSystemKeys.fileSnapshot(path))).toEqual(
-      file(path, 'after', 20),
-    )
-    expect(service.isWorkspaceMutationProjectionCurrent(redoReceipt)).toBe(true)
-  })
-
-  it('re-reads recovery file snapshots and removes inactive tree and git caches without fetchers', async () => {
+  it('re-reads affected file snapshots and removes inactive tree and git caches on reconcile', async () => {
     const queryClient = new QueryClient()
     const path = '/repo/a.ts'
     queryClient.setQueryData(fileSystemKeys.fileSnapshot(path), file(path, 'old', 10))
@@ -787,76 +666,39 @@ describe('FileSyncService', () => {
       recreateFileContent: () => Promise.reject('Unexpected file recreation'),
       readFileContent: async (nextPath) => {
         reads.push(nextPath)
-        return file(nextPath, 'recovered', 30)
+        return file(nextPath, 'reconciled', 30)
       },
       writeFileContent: async (nextPath, content) => entry(nextPath, content, 30),
     })
 
-    await service.reconcileWorkspaceMutationProjection(filesystemPath('/repo'), [
-      filesystemPath(path),
-    ])
+    await service.reconcileWorkspacePaths(filesystemPath('/repo'), [filesystemPath(path)])
 
     expect(reads).toEqual([path])
     expect(queryClient.getQueryData(fileSystemKeys.fileSnapshot(path))).toEqual(
-      file(path, 'recovered', 30),
+      file(path, 'reconciled', 30),
     )
     expect(queryClient.getQueryState(fileSystemKeys.tree('/repo'))).toBeUndefined()
     expect(queryClient.getQueryState(gitKeys.status('/repo'))).toBeUndefined()
   })
 })
 
-function workspaceService(overrides: Partial<WorkspaceMutationTransport>): FileSyncService {
-  const operationId = '10000000-0000-4000-8000-000000000099'
-  const base: WorkspaceMutationTransport = {
-    prepare: async (request) => workspaceResult(request.operationId, 1, 'prepared'),
-    transition: async (_transition, request) =>
-      workspaceResult(request.operationId, request.expectedGeneration + 1, 'committed'),
-    recover: async (request) =>
-      workspaceResult(request.operationId, request.expectedGeneration + 1, request.recoveryTarget),
-    release: async (request) =>
-      workspaceResult(request.operationId, request.expectedGeneration + 1, 'released'),
-    status: async () => ({ found: false, operationId, serverEpoch: SERVER_EPOCH }),
-    recovery: async () => ({ operations: [], serverEpoch: SERVER_EPOCH }),
-  }
+function batchService(
+  applyBatchEdit: NonNullable<FileSyncPorts['applyBatchEdit']>,
+): FileSyncService {
   const store = createEditorDocumentStore()
   return new FileSyncService(store, new QueryClient(), {
+    applyBatchEdit,
     recreateFileContent: () => Promise.reject('Unexpected file recreation'),
     readFileContent: async () => file('unused', '', 0),
     writeFileContent: async (path, content) => entry(path, content, 0),
-    workspaceMutations: { ...base, ...overrides },
   })
 }
 
-const SERVER_EPOCH = '20000000-0000-4000-8000-000000000001'
-
-function workspaceResult(
-  operationId: string,
-  generation: number,
-  state: WorkspaceEditResult['state'],
-): WorkspaceEditResult {
-  return {
-    affectedPaths: ['src/a.ts'],
-    entries: [],
-    eventPublication: 'pending',
-    generation,
-    operationId,
-    rolledBackPaths: [],
-    serverEpoch: SERVER_EPOCH,
-    state,
-    unrecoveredPaths: [],
-  }
-}
-
-function workspaceResultWithEntries(
-  operationId: string,
-  generation: number,
-  state: WorkspaceEditResult['state'],
-  entries: WorkspaceEditResult['entries'],
-): WorkspaceEditResult {
-  return { ...workspaceResult(operationId, generation, state), entries }
-}
-
-function resultEntry(path: string, content: string, mtimeMs: number) {
+function resultEntry(
+  path: string,
+  content: string,
+  mtimeMs: number,
+): BatchEditResult['entries'][number] {
   return {
     exists: true as const,
     mtimeMs,

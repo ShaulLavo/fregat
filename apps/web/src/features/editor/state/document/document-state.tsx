@@ -22,18 +22,7 @@ import type {
   LiveEditorDocument,
   LiveEditorViewDocument,
   UnsyncedLiveEditorDocumentInput,
-  WorkspaceDocumentDeleteProjection,
-  WorkspaceDocumentProjection,
-  WorkspaceDocumentMutationLeaseResult,
-  WorkspaceDocumentMutationLeaseSet,
-  WorkspaceDocumentRecoveryConflictResult,
-  WorkspaceDocumentRecoveryLeaseTransfer,
-  WorkspaceDocumentRecoveryLeaseTransferPreparationResult,
-  WorkspaceDocumentPathReservation,
-  WorkspaceDocumentPathReservationRequest,
-  WorkspaceDocumentPathReservationResult,
-  ReleaseWorkspaceDocumentPathReservationResult,
-  WorkspaceDocumentRenameProjection,
+  WorkspaceDocumentPathStamp,
   WorkspaceDocumentTargetStamp,
 } from '@/lib/editor-documents/types'
 
@@ -124,49 +113,7 @@ type EditorDocumentStoreActions = {
   reconcileSettingsDocument: (documentKey: DocumentKey, text: string, revision: string) => boolean
   prepareWorkspaceDocumentTarget: (documentKey: DocumentKey) => WorkspaceDocumentTargetStamp | null
   isWorkspaceDocumentTargetCurrent: (stamp: WorkspaceDocumentTargetStamp) => boolean
-  prepareWorkspaceDocumentDelete: (
-    path: FilesystemPath,
-    reservation?: WorkspaceDocumentPathReservation | null,
-  ) => WorkspaceDocumentDeleteProjection | null
-  prepareWorkspaceDocumentRename: (
-    from: FilesystemPath,
-    to: FilesystemPath,
-    reservation?: WorkspaceDocumentPathReservation | null,
-  ) => WorkspaceDocumentRenameProjection | null
-  prepareWorkspaceDocumentPathReservation: (
-    path: FilesystemPath,
-  ) => WorkspaceDocumentPathReservationRequest
-  reserveWorkspaceDocumentPaths: (
-    requests: readonly WorkspaceDocumentPathReservationRequest[],
-    ownerId: string,
-  ) => WorkspaceDocumentPathReservationResult
-  releaseWorkspaceDocumentPaths: (
-    reservation: WorkspaceDocumentPathReservation,
-  ) => ReleaseWorkspaceDocumentPathReservationResult
-  acquireWorkspaceDocumentMutationLeases: (
-    stamps: readonly WorkspaceDocumentTargetStamp[],
-    ownerId: string,
-  ) => WorkspaceDocumentMutationLeaseResult
-  releaseWorkspaceDocumentMutationLeases: (leaseSet: WorkspaceDocumentMutationLeaseSet) => boolean
-  retainWorkspaceDocumentMutationLeasesForPaths: (
-    leaseSet: WorkspaceDocumentMutationLeaseSet,
-    affectedPaths: readonly FilesystemPath[],
-  ) => WorkspaceDocumentMutationLeaseSet
-  markWorkspaceDocumentRecoveryConflict: (
-    affectedPaths: readonly FilesystemPath[],
-    operationId: string,
-  ) => WorkspaceDocumentRecoveryConflictResult
-  clearWorkspaceDocumentRecoveryConflict: (operationId: string) => readonly FilesystemPath[]
-  prepareWorkspaceDocumentRecoveryConflictTransfer: (
-    leaseSet: WorkspaceDocumentMutationLeaseSet,
-    affectedPaths: readonly FilesystemPath[],
-    operationId: string,
-  ) => WorkspaceDocumentRecoveryLeaseTransferPreparationResult
-  commitWorkspaceDocumentRecoveryConflictTransfer: (
-    transfer: WorkspaceDocumentRecoveryLeaseTransfer,
-  ) => readonly FilesystemPath[]
-  commitWorkspaceDocumentProjection: (projection: WorkspaceDocumentProjection) => boolean
-  rollbackWorkspaceDocumentProjection: (projection: WorkspaceDocumentProjection) => boolean
+  prepareWorkspaceDocumentPathStamp: (path: FilesystemPath) => WorkspaceDocumentPathStamp
   removeEditorView: (tabId: TabId) => boolean
   renameLiveEditorDocumentPath: (from: FilesystemPath, to: FilesystemPath) => { wasDirty: boolean }
   runWorkspaceDocumentBatch: <T>(run: () => T) => T
@@ -322,51 +269,7 @@ export function createEditorDocumentStore(options: CreateEditorDocumentStoreOpti
         },
         prepareWorkspaceDocumentTarget: (documentKey) => service.prepareTargetStamp(documentKey),
         isWorkspaceDocumentTargetCurrent: (stamp) => service.isTargetStampCurrent(stamp),
-        prepareWorkspaceDocumentDelete: (path, reservation) =>
-          service.projections.prepareDeleteProjection(path, reservation),
-        prepareWorkspaceDocumentRename: (from, to, reservation) =>
-          service.projections.prepareRenameProjection(from, to, reservation),
-        prepareWorkspaceDocumentPathReservation: (path) => service.preparePathReservation(path),
-        reserveWorkspaceDocumentPaths: (requests, ownerId) =>
-          service.reservePaths(requests, ownerId),
-        releaseWorkspaceDocumentPaths: (reservation) => service.releasePaths(reservation),
-        acquireWorkspaceDocumentMutationLeases: (stamps, ownerId) =>
-          service.acquireMutationLeases(stamps, ownerId),
-        releaseWorkspaceDocumentMutationLeases: (leaseSet) =>
-          service.releaseMutationLeases(leaseSet),
-        retainWorkspaceDocumentMutationLeasesForPaths: (leaseSet, affectedPaths) =>
-          service.retainMutationLeasesForPaths(leaseSet, affectedPaths),
-        markWorkspaceDocumentRecoveryConflict: (affectedPaths, operationId) => {
-          const result = service.markRecoveryConflict(affectedPaths, operationId)
-          if (result.status === 'acquired') publish()
-          return result
-        },
-        clearWorkspaceDocumentRecoveryConflict: (operationId) => {
-          const cleared = service.clearRecoveryConflict(operationId)
-          if (cleared.length > 0) publish()
-          return cleared
-        },
-        prepareWorkspaceDocumentRecoveryConflictTransfer: (leaseSet, affectedPaths, operationId) =>
-          service.prepareMutationLeaseRecoveryConflictTransfer(
-            leaseSet,
-            affectedPaths,
-            operationId,
-          ),
-        commitWorkspaceDocumentRecoveryConflictTransfer: (transfer) => {
-          const conflictedPaths = service.commitMutationLeaseRecoveryConflictTransfer(transfer)
-          publish()
-          return conflictedPaths
-        },
-        commitWorkspaceDocumentProjection: (projection) => {
-          const committed = service.projections.commitProjection(projection)
-          if (committed) publish()
-          return committed
-        },
-        rollbackWorkspaceDocumentProjection: (projection) => {
-          const rolledBack = service.projections.rollbackProjection(projection)
-          if (rolledBack) publish()
-          return rolledBack
-        },
+        prepareWorkspaceDocumentPathStamp: (path) => service.preparePathStamp(path),
         removeEditorView: (tabId) => {
           const removed = service.removeView(tabId)
           if (removed) publish()

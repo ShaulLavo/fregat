@@ -102,7 +102,6 @@ export function matchingDiffView(presentation: DiffPanePresentation, attachment:
 export type HistoryPresentation = {
   focusedId: HistoryNodeId | null
   selectedIds: readonly HistoryNodeId[]
-  barrierFocused: boolean
 }
 
 export class TabPresentation {
@@ -115,7 +114,6 @@ export class TabPresentation {
   readonly history: HistoryPresentation = {
     focusedId: null,
     selectedIds: [],
-    barrierFocused: false,
   }
   diffLayout: Record<string, number> | undefined
   diffFile: DiffFile | null = null
@@ -155,10 +153,6 @@ export class TabPresentation {
 
   setDiffLayout(layout: Record<string, number>): void {
     this.diffLayout = layout
-  }
-
-  setBarrierFocused(focused: boolean): void {
-    this.history.barrierFocused = focused
   }
 }
 

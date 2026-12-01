@@ -1,54 +1,45 @@
-import { fileDocumentKey } from '@/lib/documents/utils/identity'
+import { createClientError } from '@workspace/client-core/errors'
+import { filesystemPath } from '@/lib/documents/utils/identity'
 import type { TextChangeRequest } from '@/lib/workspace-edits/utils/types'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
 import type {
   ApplyWorkspaceEditRequest,
   ApplyWorkspaceEditResult,
 } from '@singapore-editor/lsp-plugin'
-import {
-  releaseDocumentTransactionReceipt,
-  type EditorTextBuffer,
-} from '@singapore-editor/core/document'
-import type { WorkspaceEditHistoryEntry, WorkspaceEditResult } from '@workspace/contracts'
-import type {
-  EditorDocumentStore,
-  EditorDocumentStoreApi,
-} from '@/features/editor/state/document/document-state'
-import type { WorkspaceDocumentRecoveryLeaseTransfer } from '@/lib/editor-documents/types'
+import type { BatchEditResult } from '@workspace/contracts'
+import type { EditorDocumentStore } from '@/features/editor/state/document/document-state'
 import {
   WorkspaceEditOperationEvent,
   type WorkspaceEditOperationCounts,
   type WorkspaceEditOperationEventOptions,
   type WorkspaceEditOperationSettlement,
 } from '@/features/editor/state/edit/workspace-edit-operation-event'
-import type { WorkspaceMutationProjectionReceipt } from '@/features/editor/state/document/file-sync-service'
-import { thrownErrorMessage } from '@/lib/errors/client-error-taxonomy'
-import { isProvisionalWorkspaceEditState } from '@workspace/contracts'
-import { log } from '@/lib/client-logging/client-logging'
 import { createClientInvariantError } from '@/lib/errors/structured-errors'
-import { secureOperationId } from '@/features/editor/utils/document/workspace-edit-request'
 import {
   commitFileOperation,
-  fileOperationDocumentPaths,
-  fileOperationHistoryLegs,
-  reverseFileOperation,
+  executeFileOperationReversal,
+  fileOperationAffectedPaths,
+  type FileOperationUndoGroup,
 } from '@/features/editor/state/edit/file-operations'
 import { workspaceDocumentPath, workspaceEditRequestPath } from '@/lib/workspace-edits/utils/paths'
 import type { SnapshotComparisonLease } from '@/lib/comparisons/snapshot-comparison'
 import type {
-  WorkspaceEditServicePhase,
+  AppliedFileOperation,
+  ReversedFileOperation,
+} from '@/lib/workspace-edits/providers/file-mutations'
+import type { WorkspaceWriteEventCandidate } from '@/lib/workspace-edits/providers/host-context'
+import type {
+  WorkspaceEditPartialOutcome,
   WorkspaceEditPreview,
-  HistoryBarrierGroup,
   WorkspaceEditServiceSnapshot,
   WorkspaceEditOperationEventPort,
   WorkspaceEditServiceOptions,
   WorkspaceEditApplicationRequest,
   PreparedWorkspaceEdit,
-  LocalCommit,
   WorkspaceEditGroup,
-  HeldWorkspaceLocks,
 } from '@/features/editor/state/edit/workspace-edit-types'
 import type {
+  DocumentMove,
   WorkspaceEditRoot,
   FileOperationLeg,
   FileOperationDocuments,
@@ -68,48 +59,38 @@ import {
   workspaceEditPreview,
 } from '@/features/editor/state/edit/workspace-edit-preview'
 import {
-  commitLocalWorkspaceEdit,
-  reverseLocalCommit,
-  sealLocalReceipts,
-  releaseLocalReceipts,
+  applyLocalWorkspaceEdit,
+  resolveCacheEntries,
 } from '@/features/editor/state/edit/workspace-edit-local'
 import {
-  groupHoldsBarrier,
-  groupLiveTargetStamps,
-  reverseGroupLocal,
-  pathSetsOverlap,
+  applyGroupLocalReversal,
+  buildNextRedoGroup,
+  buildNextUndoGroup,
+  buildWorkspaceEditGroup,
   changedFileDocumentPaths,
+  pathSetsOverlap,
+  verifyGroupLocalReady,
 } from '@/features/editor/state/edit/workspace-edit-history'
 import {
-  recoveryDocumentPaths,
-  workspaceEditPrepareRequest,
-  commitServer,
-  workspaceProjectionEntries,
-  finalizeServer,
-  assertWorkspaceServerState,
-  statusResult,
-  settleFailedServerMutation,
-  isStableRecoverySettlement,
-  workspaceMutationMayHaveChangedDisk,
-  sameStringSet,
-} from '@/features/editor/state/edit/workspace-edit-persistence'
-import {
   workspaceEditError,
-  recoveryResult,
   resultForPreparationError,
   failureResult,
   failedResult,
   isStaleWorkspaceEditCode,
 } from '@/features/editor/state/edit/workspace-edit-errors'
 
+type ClaimedBatchWrite = {
+  readonly deletedPaths: ReadonlySet<string>
+  readonly directoryPaths: ReadonlySet<string>
+  readonly renames: readonly { readonly from: string; readonly to: string }[]
+  readonly versionsByPath: ReadonlyMap<string, string>
+}
+
 const MAX_WORKSPACE_EDIT_UNDO_GROUPS = 20
+const MAX_OWN_WRITE_IDS = 256
 
 type WorkspaceEditSettlement = {
   readonly resolve: (result: ApplyWorkspaceEditResult) => void
-}
-
-type PreparedRecoveryConflictTransfer = {
-  readonly transfer: WorkspaceDocumentRecoveryLeaseTransfer | null
 }
 
 type ActiveWorkspaceEdit = {
@@ -123,46 +104,44 @@ type ActiveWorkspaceEdit = {
 
 const IDLE_SNAPSHOT: WorkspaceEditServiceSnapshot = {
   canCancel: false,
+  canFileRedo: false,
+  canFileUndo: false,
   canRedo: false,
   canUndo: false,
   code: null,
   message: null,
+  partial: null,
   phase: 'idle',
   preview: null,
-  recovery: null,
 }
 
 export class WorkspaceEditService {
   private active: ActiveWorkspaceEdit | null = null
   private previewComparisons: readonly SnapshotComparisonLease[] = []
-  private readonly cleanupPending = new Map<string, WorkspaceEditResult>()
   private readonly createOperationEvent: (
     options: WorkspaceEditOperationEventOptions,
   ) => WorkspaceEditOperationEventPort
   private readonly createOperationId: () => string
   private externalMutationReservation: WorkspaceMutationReservation | null = null
-  private externalMutationReservationKind: 'ordinary' | 'root-switch' | null = null
   private internalDocumentMutationDepth = 0
   private readonly inspectPath: NonNullable<WorkspaceEditServiceOptions['inspectPath']>
   private readonly listeners = new Set<() => void>()
-  private readonly ownOperationIds = new Set<string>()
+  private readonly claimedWrites = new Map<string, ClaimedBatchWrite>()
+  private readonly inFlightWrites = new Map<string, Promise<void>>()
+  private ownWriteScopeGeneration: number | null = null
   private preparingController: AbortController | null = null
   private preparingEvent: WorkspaceEditOperationEventPort | null = null
-  private recoveryGroup: WorkspaceEditGroup | null = null
-  private recoveryServer: WorkspaceEditResult | null = null
-  private recoveryLocks: HeldWorkspaceLocks | null = null
   private readonly redoStack: WorkspaceEditGroup[] = []
+  private readonly undoStack: WorkspaceEditGroup[] = []
+  private readonly fileUndoStack: FileOperationUndoGroup[] = []
+  private readonly fileRedoStack: FileOperationUndoGroup[] = []
   private readonly releasedExternalMutationReservations =
     new WeakSet<WorkspaceMutationReservation>()
   private snapshot: WorkspaceEditServiceSnapshot = IDLE_SNAPSHOT
-  private readonly undoStack: WorkspaceEditGroup[] = []
-  private readonly barrierGroups = new WeakMap<EditorTextBuffer, HistoryBarrierGroup>()
-  private serverEpoch: string | null
   private readonly unsubscribeDocumentContentRevisions: () => void
-  private readonly unsubscribeServerEpoch: () => void
 
   constructor(private readonly options: WorkspaceEditServiceOptions) {
-    this.createOperationId = options.createOperationId ?? secureOperationId
+    this.createOperationId = options.createOperationId ?? (() => crypto.randomUUID())
     this.createOperationEvent =
       options.createOperationEvent ??
       ((eventOptions) =>
@@ -171,26 +150,9 @@ export class WorkspaceEditService {
           ...(options.operationEventNow ? { now: options.operationEventNow } : {}),
         }))
     this.inspectPath = options.inspectPath ?? options.fileSync.inspectWorkspacePath
-    this.serverEpoch = options.fileSync.getWorkspaceMutationServerEpoch()
-    this.unsubscribeServerEpoch = options.fileSync.subscribeWorkspaceMutationServerEpoch(
-      this.handleServerEpoch,
-    )
     this.unsubscribeDocumentContentRevisions = options.documentStore.subscribe(
       this.handleDocumentContentRevisions,
     )
-  }
-
-  private readonly handleServerEpoch = (serverEpoch: string): void => {
-    const previous = this.serverEpoch
-    this.serverEpoch = serverEpoch
-    if (!previous) {
-      if (this.undoStack.length > 0 || this.redoStack.length > 0) this.clearHistory()
-      return
-    }
-    if (previous === serverEpoch) return
-    for (const operationId of this.cleanupPending.keys()) this.ownOperationIds.delete(operationId)
-    this.cleanupPending.clear()
-    this.clearHistory()
   }
 
   private readonly handleDocumentContentRevisions = (
@@ -201,7 +163,8 @@ export class WorkspaceEditService {
     if (current.documentContentRevisions === previous.documentContentRevisions) return
     const affectedPaths = changedFileDocumentPaths(previous, current)
     if (affectedPaths.length === 0) return
-    void this.invalidateHistoryForForward(affectedPaths)
+    // In-memory buffer edits invalidate multi-file text history, not file-tree rename/create history.
+    this.invalidateWorkspaceHistoryForPaths(affectedPaths)
   }
 
   readonly onApplyWorkspaceEdit = (
@@ -233,9 +196,9 @@ export class WorkspaceEditService {
       signal: AbortSignal,
     ) => Promise<WorkspaceEditApplicationRequest>,
   ): Promise<ApplyWorkspaceEditResult> {
-    void this.flushPendingWorkspaceMutationCleanup()
     const operationId = this.createOperationId()
     const capturedRoot = this.options.getRoot()
+    this.syncScopeGeneration(capturedRoot)
     const event = this.createOperationEvent({
       operationId,
       source,
@@ -262,22 +225,25 @@ export class WorkspaceEditService {
     const controller = linkedAbortController(signal)
     this.preparingController = controller
     this.preparingEvent = event
-    this.publish({ phase: 'preparing', preview: null, code: null, message: null })
+    this.publish({ phase: 'preparing', preview: null, partial: null, code: null, message: null })
+
     let prepared: PreparedWorkspaceEdit
     let preview: WorkspaceEditPreview
     try {
-      const currentRoot = capturedRoot
-      if (!currentRoot) throw workspaceEditError('workspace-missing', 'No workspace is open')
-      const root = Object.freeze({ ...currentRoot })
-      const request = await prepare(root, controller.signal)
+      if (!capturedRoot) throw workspaceEditError('workspace-missing', 'No workspace is open')
+      const root = Object.freeze({ ...capturedRoot })
+      const request = await raceWithAbort(prepare(root, controller.signal), controller.signal)
       assertCapturedRootCurrent(this.options, root, controller.signal)
-      prepared = await prepareWorkspaceEdit(
-        this.options,
-        this.inspectPath,
-        request,
+      prepared = await raceWithAbort(
+        prepareWorkspaceEdit(
+          this.options,
+          this.inspectPath,
+          request,
+          controller.signal,
+          operationId,
+          root,
+        ),
         controller.signal,
-        operationId,
-        root,
       )
       assertPreparedRequestCurrent(this.options, prepared)
       preview = this.retainPreviewComparisons(prepared)
@@ -294,6 +260,7 @@ export class WorkspaceEditService {
       }
       return result
     }
+
     if (this.preparingController !== controller) return { status: 'cancelled' }
     this.preparingController = null
     this.preparingEvent = null
@@ -318,20 +285,17 @@ export class WorkspaceEditService {
       controller.signal.addEventListener('abort', cancel, { once: true })
       if (!prepared.immediate) {
         event.transition('preview')
-        this.publish({ phase: 'awaiting-confirmation', preview })
+        this.publish({
+          phase: 'awaiting-confirmation',
+          preview,
+          partial: null,
+          code: null,
+          message: null,
+        })
         return
       }
-      void this.commitActive(active)
+      void this.executePrepared(active)
     })
-  }
-
-  readonly getSnapshot = (): WorkspaceEditServiceSnapshot => this.snapshot
-
-  readonly canMutateWorkspace = (): boolean => {
-    if (this.externalMutationReservation) return false
-    if (this.active || this.preparingController) return false
-    if (this.snapshot.recovery) return false
-    return !isBusyWorkspaceEditPhase(this.snapshot.phase)
   }
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -339,967 +303,564 @@ export class WorkspaceEditService {
     return () => this.listeners.delete(listener)
   }
 
-  isOwnEvent(writeId: string): boolean {
-    return this.ownOperationIds.has(writeId)
+  readonly getSnapshot = (): WorkspaceEditServiceSnapshot => this.snapshot
+
+  readonly canMutateWorkspace = (): boolean =>
+    !this.externalMutationReservation &&
+    !this.active?.commitStarted &&
+    this.snapshot.phase !== 'undoing' &&
+    this.snapshot.phase !== 'redoing'
+
+  readonly isOwnEvent = (event: WorkspaceWriteEventCandidate): boolean => {
+    this.syncScopeGeneration(this.options.getRoot())
+    if (!event.writeId) return false
+    const claimed = this.claimedWrites.get(event.writeId)
+    if (!claimed) return false
+    return matchesClaimedBatchWrite(claimed, event)
   }
 
-  canSwitchRoot(): boolean {
-    if (this.externalMutationReservation) {
-      return this.externalMutationReservationKind === 'root-switch'
-    }
-    if (this.active?.commitStarted || this.snapshot.recovery) return false
-    return this.snapshot.phase !== 'undoing' && this.snapshot.phase !== 'redoing'
-  }
-
-  acquireWorkspaceMutationReservation(): WorkspaceMutationReservation | null {
-    if (this.externalMutationReservation) return null
-    if (this.active || this.preparingController || this.snapshot.recovery) return null
-    if (isBusyWorkspaceEditPhase(this.snapshot.phase)) return null
-    const reservation = Object.freeze({}) as WorkspaceMutationReservation
-    this.externalMutationReservation = reservation
-    this.externalMutationReservationKind = 'ordinary'
-    this.publish({})
-    return reservation
-  }
-
-  releaseWorkspaceMutationReservation(reservation: WorkspaceMutationReservation): boolean {
-    if (this.releasedExternalMutationReservations.has(reservation)) return true
-    if (this.externalMutationReservation !== reservation) return false
-    this.externalMutationReservation = null
-    this.externalMutationReservationKind = null
-    this.releasedExternalMutationReservations.add(reservation)
-    this.publish({})
-    return true
-  }
-
-  async runWorkspaceMutation<T>(
-    affectedPaths: WorkspaceMutationAffectedPaths | 'reported',
-    operation: (reportAffectedPaths: WorkspaceMutationReporter) => Promise<T>,
-  ): Promise<T> {
-    void this.flushPendingWorkspaceMutationCleanup()
-    const reservation = this.acquireWorkspaceMutationReservation()
-    if (!reservation) {
-      throw workspaceEditError('workspace-edit-busy', 'Another file change is still running')
-    }
-
-    const reportedPaths = new Set<FilesystemPath>()
-    let reportedAll = false
-    let hasReport = false
-    const reportAffectedPaths: WorkspaceMutationReporter = (paths) => {
-      if (paths !== 'all' && paths.length === 0) return
-      hasReport = true
-      if (paths === 'all') {
-        reportedAll = true
-        reportedPaths.clear()
-        return
-      }
-      if (reportedAll) return
-      for (const path of paths) reportedPaths.add(path)
-    }
-
-    try {
-      let result: T
-      try {
-        result = await operation(reportAffectedPaths)
-      } catch (error) {
-        if (hasReport) {
-          await this.invalidateHistoryForForward(reportedAll ? 'all' : [...reportedPaths])
-        }
-        throw error
-      }
-
-      if (hasReport) {
-        await this.invalidateHistoryForForward(reportedAll ? 'all' : Array.from(reportedPaths))
-      } else if (affectedPaths !== 'reported') {
-        await this.invalidateHistoryForForward(affectedPaths)
-      }
-      return result
-    } finally {
-      this.releaseWorkspaceMutationReservation(reservation)
-    }
-  }
-
-  acquireRootSwitchReservation(): WorkspaceEditRootSwitchReservation | null {
-    if (this.externalMutationReservationKind === 'ordinary') return null
-    if (this.active?.commitStarted || this.snapshot.recovery) return null
-    if (this.snapshot.phase === 'undoing' || this.snapshot.phase === 'redoing') return null
-    const hadPreCommit = Boolean(this.active || this.preparingController)
-    this.cancelPreCommitActive()
-    if (hadPreCommit) {
-      this.publish({ code: null, message: null, phase: 'cancelled', preview: null })
-    }
-    const previous = this.externalMutationReservation
-    if (previous) this.releasedExternalMutationReservations.add(previous)
-    const reservation = Object.freeze({}) as WorkspaceEditRootSwitchReservation
-    this.externalMutationReservation = reservation
-    this.externalMutationReservationKind = 'root-switch'
-    this.publish({})
-    return reservation
-  }
-
-  releaseRootSwitchReservation(reservation: WorkspaceEditRootSwitchReservation): boolean {
-    return this.releaseWorkspaceMutationReservation(reservation)
-  }
-
-  /** Runs a journaled tree change as one undoable group in the file-operation history. */
-  applyFileOperation(
-    label: string,
-    legs: readonly FileOperationLeg[],
-    documents: FileOperationDocuments,
-  ): Promise<WorkspaceEditResult> {
-    const root = this.requireRoot()
-    const paths = fileOperationDocumentPaths(root, fileOperationHistoryLegs(root, legs))
-    return this.runWorkspaceMutation(paths, () =>
-      commitFileOperation(this.fileOperationPorts(root, documents), label, legs),
-    )
-  }
-
-  /** Undoes or redoes the head of the server's file-operation history. */
-  reverseFileOperation(
-    entry: WorkspaceEditHistoryEntry,
-    direction: 'redo' | 'undo',
-    documents: FileOperationDocuments,
-  ): Promise<WorkspaceEditResult> {
-    const root = this.requireRoot()
-    return this.runWorkspaceMutation(fileOperationDocumentPaths(root, entry.legs), () =>
-      reverseFileOperation(this.fileOperationPorts(root, documents), entry, direction),
-    )
-  }
-
-  private fileOperationPorts(root: WorkspaceEditRoot, documents: FileOperationDocuments) {
-    return {
-      claimEvents: (writeId: string) => this.ownOperationIds.add(writeId),
-      documents,
-      fileSync: this.options.fileSync,
-      root,
-    }
-  }
-
-  private requireRoot(): WorkspaceEditRoot {
-    const root = this.options.getRoot()
-    if (root) return root
-    throw workspaceEditError('workspace-missing', 'No workspace is open')
-  }
-
-  canUndoWorkspaceEdit(): boolean {
-    return this.undoStack.length > 0 && this.historyCommandsAvailable()
-  }
-
-  canRedoWorkspaceEdit(): boolean {
-    return this.redoStack.length > 0 && this.historyCommandsAvailable()
-  }
-
-  /** Whether an undoable workspace group still holds this buffer's earlier editor history. */
-  hasHistoryBarrier(buffer: EditorTextBuffer): boolean {
-    return this.undoStack.some((group) => groupHoldsBarrier(group, buffer))
-  }
-
-  // Memoized per buffer so a store snapshot read returns the same object while nothing moved.
-  historyBarrierGroup(buffer: EditorTextBuffer): HistoryBarrierGroup | null {
-    const index = this.undoStack.findLastIndex((group) => groupHoldsBarrier(group, buffer))
-    if (index === -1) {
-      this.barrierGroups.delete(buffer)
-      return null
-    }
-    const group = this.undoStack[index]!
-    const laterGroupCount = this.undoStack.length - 1 - index
-    const undoable = laterGroupCount === 0 && this.historyCommandsAvailable()
-    const cached = this.barrierGroups.get(buffer)
-    if (
-      cached &&
-      cached.operationId === group.operationId &&
-      cached.laterGroupCount === laterGroupCount &&
-      cached.undoable === undoable
-    ) {
-      return cached
-    }
-    const next: HistoryBarrierGroup = {
-      affectedPaths: group.affectedPaths,
-      laterGroupCount,
-      operationId: group.operationId,
-      undoable,
-    }
-    this.barrierGroups.set(buffer, next)
-    return next
-  }
-
-  resetForRoot(): void {
-    if (this.active?.commitStarted) return
-    this.cancelPreCommitActive()
-    this.clearHistory()
-    this.releaseRecoveryLocks()
-    this.recoveryGroup = null
-    this.serverEpoch = this.options.fileSync.getWorkspaceMutationServerEpoch()
-    this.recoveryServer = null
-    this.publish({
-      code: null,
-      message: null,
-      phase: 'idle',
-      preview: null,
-      recovery: null,
-    })
-  }
-
-  async discoverRecovery(): Promise<void> {
-    void this.flushPendingWorkspaceMutationCleanup()
-    if (this.externalMutationReservation) return
-    const root = this.options.getRoot()
-    if (!root) return
-    const discovered = await this.options.fileSync.discoverWorkspaceRecovery(
-      workspaceEditRequestPath(root),
-    )
-    const first = discovered.operations[0]
-    if (!first) return
-    const current = await statusResult(this.options.fileSync, first.operationId)
-    if (!current) return
-    if (!this.acquireRecoveryLocks(current)) {
-      throw workspaceEditError('workspace-edit-busy', 'Recovery paths cannot be locked')
-    }
-    this.recoveryServer = current
-    this.ownOperationIds.add(current.operationId)
-    await this.reconcileRecoveryProjection(current)
-    this.publish({
-      code: 'workspace-edit-recovery-required',
-      message: 'A multi-file edit stopped partway and some files need to be put back.',
-      phase: 'recovery-required',
-      preview: null,
-      recovery: recoveryResult(current, current.affectedPaths, current),
-    })
-  }
-
-  async retryRecovery(): Promise<boolean> {
-    void this.flushPendingWorkspaceMutationCleanup()
-    if (this.externalMutationReservation) return false
-    const current = await this.currentRecoveryResult()
-    if (!current) return false
-    this.publish({ phase: 'recovering' })
-    try {
-      const recovered = await this.advanceRecovery(current)
-      if (recovered.state === 'partial') {
-        await this.retainPublishedRecovery(recovered)
-        return false
-      }
-      return await this.completeStableRecovery(recovered)
-    } catch {
-      return this.settleRecoveryFailure(current)
-    }
-  }
-
-  async discardRecoveryData(unrecoveredPaths: readonly FilesystemPath[]): Promise<boolean> {
-    void this.flushPendingWorkspaceMutationCleanup()
-    if (this.externalMutationReservation) return false
-    const current = await this.currentRecoveryResult()
-    if (!current || current.state !== 'partial') return false
-    if (!sameStringSet(unrecoveredPaths, current.unrecoveredPaths)) return false
-    const root = this.options.getRoot()
-    if (!root) return false
-    const affectedPaths = current.affectedPaths.flatMap((path) => {
-      const documentPath = workspaceDocumentPath(root.path, path)
-      return documentPath ? [documentPath] : []
-    })
-    if (affectedPaths.length !== current.affectedPaths.length) return false
-    const transfer = this.prepareRecoveryConflictTransfer(affectedPaths, current.operationId)
-    if (!transfer) return false
-
-    this.publish({ phase: 'releasing-recovery' })
-    try {
-      await this.reconcileRecoveryProjection(current)
-      const released = await this.options.fileSync.releaseWorkspaceMutation(current, {
-        generation: current.generation,
-        unrecoveredPaths,
-      })
-      if (released.state !== 'released') {
-        throw workspaceEditError('workspace-edit-state', 'Recovery journal was not released')
-      }
-      await this.reconcileRecoveryProjection(current)
-      this.commitRecoveryConflictTransfer(transfer)
-      this.completeRecoveryDiscard(current)
-      return true
-    } catch {
-      return this.settleDiscardFailure(current, transfer)
-    }
+  readonly settleInFlightWrite = async (writeId: string): Promise<void> => {
+    const pending = this.inFlightWrites.get(writeId)
+    if (pending) await pending
   }
 
   confirmPreview(operationId: string): void {
     const active = this.active
     if (!active || active.commitStarted || active.prepared.operationId !== operationId) return
-    if (this.snapshot.phase !== 'awaiting-confirmation') return
-    void this.commitActive(active)
+    void this.executePrepared(active)
   }
 
   cancelPreview(operationId: string): void {
     const active = this.active
     if (!active || active.commitStarted || active.prepared.operationId !== operationId) return
-    this.active = null
-    active.controller.abort()
-    const result: ApplyWorkspaceEditResult = { status: 'cancelled' }
-    active.event.end(workspaceOperationSettlement(result))
-    this.publishResult(result)
-    active.settlement.resolve(result)
+    this.clearActive()
+    active.event.end({ outcome: 'cancelled' })
+    this.publish({ phase: 'cancelled', preview: null, partial: null, code: null, message: null })
+    active.settlement.resolve({ status: 'cancelled' })
   }
 
   dismissResult(): void {
-    if (this.active || this.snapshot.phase === 'recovery-required') return
-    this.publish({ code: null, message: null, phase: 'idle', preview: null, recovery: null })
+    if (
+      this.snapshot.phase !== 'stale' &&
+      this.snapshot.phase !== 'partial' &&
+      this.snapshot.phase !== 'failed' &&
+      this.snapshot.phase !== 'applied' &&
+      this.snapshot.phase !== 'cancelled'
+    ) {
+      return
+    }
+    this.releasePreviewComparisons()
+    this.publish({ phase: 'idle', preview: null, partial: null, code: null, message: null })
   }
 
   async undo(): Promise<boolean> {
-    void this.flushPendingWorkspaceMutationCleanup()
-    const group = this.undoStack.at(-1)
-    if (!group || !this.historyCommandsAvailable()) return false
-    return this.reverseGroup(group, 'undo')
+    return this.reverseWorkspaceEdit('undo')
   }
 
   async redo(): Promise<boolean> {
-    void this.flushPendingWorkspaceMutationCleanup()
-    const group = this.redoStack.at(-1)
-    if (!group || !this.historyCommandsAvailable()) return false
-    return this.reverseGroup(group, 'redo')
+    return this.reverseWorkspaceEdit('redo')
+  }
+
+  readonly applyFileOperation = async (
+    label: string,
+    legs: readonly FileOperationLeg[],
+    documents: FileOperationDocuments,
+  ): Promise<AppliedFileOperation> => {
+    const root = this.requireMutableRoot()
+    this.syncScopeGeneration(root)
+    const reservation = this.acquireReservation()
+    const operationId = this.createOperationId()
+    try {
+      const { result, undoGroup } = await commitFileOperation(
+        {
+          claimAppliedEvents: (writeId, batchResult, moves) =>
+            this.claimAppliedEvents(writeId, root, batchResult, moves),
+          documents,
+          fileSync: this.options.fileSync,
+          root,
+          trackInFlightWrite: (writeId) => this.trackInFlightWrite(writeId),
+        },
+        label,
+        legs,
+        operationId,
+      )
+      const affected = fileOperationAffectedPaths(legs)
+      this.invalidateWorkspaceHistoryForPaths(affected)
+      this.fileRedoStack.length = 0
+      if (undoGroup) {
+        this.fileUndoStack.push(undoGroup)
+        trimStack(this.fileUndoStack)
+      }
+      this.publish()
+      this.options.onHistorySettled?.(root.path)
+      return { label, operationId, result, reversible: undoGroup !== null }
+    } finally {
+      this.releaseReservation(reservation)
+    }
+  }
+
+  readonly reverseFileOperation = async (
+    direction: 'redo' | 'undo',
+    documents: FileOperationDocuments,
+    operationId?: string,
+  ): Promise<ReversedFileOperation | null> => {
+    const root = this.requireMutableRoot()
+    this.syncScopeGeneration(root)
+    const [source, destination] =
+      direction === 'undo'
+        ? [this.fileUndoStack, this.fileRedoStack]
+        : [this.fileRedoStack, this.fileUndoStack]
+    const head = source.at(-1)
+    if (operationId && head?.operationId !== operationId) {
+      if (destination.some((candidate) => candidate.operationId === operationId)) return null
+      throw staleFileToastError(source, operationId, direction)
+    }
+    if (!head) return null
+    if (head.root.generation !== root.generation || head.root.path !== root.path) {
+      this.clearFileHistory()
+      return null
+    }
+
+    const reservation = this.acquireReservation()
+    try {
+      source.pop()
+      const { nextGroup, result } = await executeFileOperationReversal(
+        {
+          claimAppliedEvents: (writeId, batchResult, moves) =>
+            this.claimAppliedEvents(writeId, root, batchResult, moves),
+          documents,
+          fileSync: this.options.fileSync,
+          root,
+          trackInFlightWrite: (writeId) => this.trackInFlightWrite(writeId),
+        },
+        head,
+        direction,
+      )
+      this.invalidateWorkspaceHistoryForPaths(head.affectedPaths)
+      if (nextGroup) {
+        destination.push(nextGroup)
+        trimStack(destination)
+      }
+      this.publish()
+      this.options.onHistorySettled?.(root.path)
+      return { label: head.label, operationId: head.operationId, result }
+    } catch (error) {
+      this.publish()
+      throw error
+    } finally {
+      this.releaseReservation(reservation)
+    }
+  }
+
+  readonly runWorkspaceMutation = async <T>(
+    affectedPaths: WorkspaceMutationAffectedPaths | 'reported',
+    operation: (report: WorkspaceMutationReporter) => Promise<T>,
+  ): Promise<T> => {
+    if (!this.canMutateWorkspace()) {
+      throw workspaceEditError('workspace-edit-busy', 'Another workspace mutation is in progress')
+    }
+    const reservation = this.acquireReservation()
+    const reported: FilesystemPath[] = []
+    let invalidateAll = affectedPaths === 'all'
+    const report: WorkspaceMutationReporter = (paths) => {
+      if (paths === 'all') {
+        invalidateAll = true
+        return
+      }
+      reported.push(...paths)
+    }
+    try {
+      return await operation(report)
+    } finally {
+      this.releaseReservation(reservation)
+      this.settleWorkspaceMutationHistory(invalidateAll, affectedPaths, reported)
+    }
+  }
+
+  private settleWorkspaceMutationHistory(
+    invalidateAll: boolean,
+    affectedPaths: readonly FilesystemPath[] | 'all' | 'reported',
+    reported: readonly FilesystemPath[],
+  ): void {
+    if (invalidateAll) {
+      this.clearAllHistory()
+      return
+    }
+    const paths = affectedPaths === 'reported' ? reported : affectedPaths
+    if (paths === 'all' || paths.length === 0) return
+    const hadRedo = this.redoStack.length > 0 || this.fileRedoStack.length > 0
+    this.redoStack.length = 0
+    this.fileRedoStack.length = 0
+    this.invalidateHistoryForForward(paths)
+    if (hadRedo) this.publish()
+  }
+
+  readonly acquireRootSwitchReservation = (): WorkspaceEditRootSwitchReservation | null => {
+    if (!this.canMutateWorkspace()) return null
+    return this.acquireReservation()
+  }
+
+  readonly releaseRootSwitchReservation = (
+    reservation: WorkspaceEditRootSwitchReservation,
+  ): boolean => this.releaseReservation(reservation)
+
+  resetForRoot(): void {
+    this.preparingController?.abort()
+    this.preparingController = null
+    this.preparingEvent?.end({ outcome: 'cancelled' })
+    this.preparingEvent = null
+    this.cancelPreCommitActive()
+    this.releasePreviewComparisons()
+    this.claimedWrites.clear()
+    this.ownWriteScopeGeneration = this.options.getRoot()?.generation ?? null
+    this.undoStack.length = 0
+    this.redoStack.length = 0
+    this.fileUndoStack.length = 0
+    this.fileRedoStack.length = 0
+    this.publish({ phase: 'idle', preview: null, partial: null, code: null, message: null })
   }
 
   dispose(): void {
+    this.unsubscribeDocumentContentRevisions()
+    this.preparingController?.abort()
+    this.preparingController = null
+    this.preparingEvent?.end({ outcome: 'cancelled' })
+    this.preparingEvent = null
     this.cancelPreCommitActive()
     this.releasePreviewComparisons()
-    this.publish({ preview: null })
-    this.clearHistory()
-    this.releaseRecoveryLocks()
-    this.recoveryGroup = null
-    if (this.externalMutationReservation) {
-      this.releasedExternalMutationReservations.add(this.externalMutationReservation)
-      this.externalMutationReservation = null
-      this.externalMutationReservationKind = null
-    }
-    this.unsubscribeServerEpoch()
-    this.unsubscribeDocumentContentRevisions()
+    this.claimedWrites.clear()
+    this.undoStack.length = 0
+    this.redoStack.length = 0
+    this.fileUndoStack.length = 0
+    this.fileRedoStack.length = 0
     this.listeners.clear()
-    void this.flushPendingWorkspaceMutationCleanup()
   }
 
-  async flushPendingWorkspaceMutationCleanup(): Promise<void> {
-    for (const result of Array.from(this.cleanupPending.values())) {
-      await this.releaseStableWorkspaceMutation(result)
-    }
-  }
-
-  private clearHistory(): void {
-    const groups = this.undoStack.splice(0).concat(this.redoStack.splice(0))
-    this.publish({})
-    void Promise.all(groups.map((group) => this.releaseGroup(group))).then(() =>
-      this.flushPendingWorkspaceMutationCleanup(),
-    )
-  }
-
-  private async currentRecoveryResult(): Promise<WorkspaceEditResult | null> {
-    if (this.recoveryServer) return this.recoveryServer
-    const operationId = this.snapshot.recovery?.operationId
-    if (!operationId) return null
-    const current = await statusResult(this.options.fileSync, operationId)
-    this.recoveryServer = current
-    return current
-  }
-
-  private async advanceRecovery(current: WorkspaceEditResult): Promise<WorkspaceEditResult> {
-    if (current.state !== 'partial') {
-      if (isStableRecoverySettlement(current.state)) return current
-      throw workspaceEditError('workspace-edit-state', 'Recovery is not in a recoverable state')
-    }
-    if (!current.recoveryTarget) {
-      throw workspaceEditError('workspace-edit-state', 'Recovery target is missing')
-    }
-    return this.options.fileSync.recoverWorkspaceMutation(current)
-  }
-
-  private async settleRecoveryFailure(current: WorkspaceEditResult): Promise<boolean> {
-    let status: WorkspaceEditResult | null = null
-    try {
-      status = await statusResult(this.options.fileSync, current.operationId)
-    } catch {
-      if (current.state === 'partial') await this.retainPublishedRecovery(current)
-      return false
-    }
-    if (status?.state === 'partial') {
-      await this.retainPublishedRecovery(status)
-      return false
-    }
-    if (status && isStableRecoverySettlement(status.state)) {
-      try {
-        return await this.completeStableRecovery(status)
-      } catch {
-        this.publishRecoveryCleanupFailure(status)
-        return false
-      }
-    }
-    if (current.state === 'partial') await this.retainPublishedRecovery(current)
-    return false
-  }
-
-  private async completeStableRecovery(recovered: WorkspaceEditResult): Promise<boolean> {
-    if (!isStableRecoverySettlement(recovered.state)) {
-      throw workspaceEditError('workspace-edit-state', 'Recovery did not reach a stable state')
-    }
-    this.recoveryServer = recovered
-    if (this.recoveryGroup) this.recoveryGroup.server = recovered
-    await this.reconcileRecoveryProjection(recovered)
-    if (recovered.state !== 'released') {
-      const released = await this.options.fileSync.releaseWorkspaceMutation(recovered)
-      if (released.state !== 'released') {
-        throw workspaceEditError('workspace-edit-state', 'Recovery journal was not released')
-      }
-    }
-
-    this.options.documentStore
-      .getState()
-      .clearWorkspaceDocumentRecoveryConflict(recovered.operationId)
-    this.releaseRecoveryHistoryGroup()
-    this.releaseRecoveryLocks()
-    this.recoveryServer = null
-    this.ownOperationIds.delete(recovered.operationId)
+  private async executePrepared(active: ActiveWorkspaceEdit): Promise<void> {
+    const { prepared, event } = active
+    active.commitStarted = true
+    event.transition('applying')
     this.publish({
+      phase: 'applying',
+      preview: active.preview,
+      partial: null,
       code: null,
       message: null,
-      phase: 'recovered',
-      preview: null,
-      recovery: null,
     })
-    return true
-  }
 
-  private publishRecoveryCleanupFailure(result: WorkspaceEditResult): void {
-    this.recoveryServer = result
-    this.publish({
-      code: 'workspace-edit-cleanup-failed',
-      message: 'The files were put back, but cleanup did not finish.',
-      phase: 'failed',
-      preview: null,
-    })
-  }
-
-  private async retainPublishedRecovery(result: WorkspaceEditResult): Promise<void> {
-    if (this.recoveryGroup) this.recoveryGroup.server = result
-    await this.publishRecoveryResult(result)
-  }
-
-  private async publishRecoveryResult(result: WorkspaceEditResult): Promise<void> {
-    this.recoveryServer = result
-    await this.reconcileRecoveryProjection(result)
-    const recovery = recoveryResult(result, result.affectedPaths, result)
-    this.publish({
-      code: 'workspace-edit-recovery-required',
-      message: 'Some files still need to be put back.',
-      phase: 'recovery-required',
-      preview: null,
-      recovery,
-    })
-  }
-
-  private prepareRecoveryConflictTransfer(
-    affectedPaths: readonly FilesystemPath[],
-    operationId: string,
-  ): PreparedRecoveryConflictTransfer | null {
-    const locks = this.recoveryLocks
-    if (!locks) return null
-    if (!locks.leases) return { transfer: null }
-    const prepared = this.options.documentStore
-      .getState()
-      .prepareWorkspaceDocumentRecoveryConflictTransfer(locks.leases, affectedPaths, operationId)
-    if (prepared.status !== 'prepared') return null
-    return { transfer: prepared.transfer }
-  }
-
-  private commitRecoveryConflictTransfer(prepared: PreparedRecoveryConflictTransfer): void {
-    const locks = this.recoveryLocks
-    if (!locks) {
-      throw createClientInvariantError('Recovery locks disappeared after discard preflight')
-    }
-    if (prepared.transfer) {
-      this.options.documentStore
-        .getState()
-        .commitWorkspaceDocumentRecoveryConflictTransfer(prepared.transfer)
-      locks.leases = null
-    }
-    this.options.documentStore.getState().releaseWorkspaceDocumentPaths(locks.reservation)
-    this.recoveryLocks = null
-  }
-
-  private async settleDiscardFailure(
-    current: WorkspaceEditResult,
-    transfer: PreparedRecoveryConflictTransfer,
-  ): Promise<boolean> {
-    let status: WorkspaceEditResult | null = null
+    let serverResult: BatchEditResult | null = null
+    let diskWriteId: string | null = null
+    let finishInFlight: (() => void) | null = null
     try {
-      status = await statusResult(this.options.fileSync, current.operationId)
-    } catch {
-      await this.retainPublishedRecovery(current)
-      return false
-    }
-    if (status?.state === 'released') {
-      await this.reconcileRecoveryProjection(current)
-      this.commitRecoveryConflictTransfer(transfer)
-      this.completeRecoveryDiscard(current)
-      return true
-    }
-    if (status?.state === 'partial') {
-      await this.retainPublishedRecovery(status)
-      return false
-    }
-    await this.retainPublishedRecovery(current)
-    return false
-  }
-
-  private completeRecoveryDiscard(current: WorkspaceEditResult): void {
-    this.releaseRecoveryHistoryGroup()
-    this.recoveryServer = null
-    this.ownOperationIds.delete(current.operationId)
-    this.publish({
-      code: null,
-      message: 'The saved copies were deleted. Open files the edit touched may not match the disk.',
-      phase: 'released',
-      preview: null,
-      recovery: recoveryResult(current, current.affectedPaths, current),
-    })
-  }
-
-  private releaseRecoveryHistoryGroup(): void {
-    const group = this.recoveryGroup
-    if (!group) return
-    this.removeGroupFromHistory(group)
-    this.releaseGroupReceipts(group)
-    group.server = null
-    this.recoveryGroup = null
-  }
-
-  private acquireRecoveryLocks(result: WorkspaceEditResult): boolean {
-    if (this.recoveryLocks) return this.recoveryServer?.operationId === result.operationId
-    const root = this.options.getRoot()
-    if (!root) return false
-    const paths = recoveryDocumentPaths(root, result.affectedPaths)
-    if (paths.length !== result.affectedPaths.length) return false
-    const state = this.options.documentStore.getState()
-    const requests = paths.map(state.prepareWorkspaceDocumentPathReservation)
-    const reserved = state.reserveWorkspaceDocumentPaths(requests, result.operationId)
-    if (reserved.status !== 'acquired') return false
-    const stamps = paths.flatMap((path) => {
-      const stamp = state.prepareWorkspaceDocumentTarget(fileDocumentKey(path))
-      return stamp ? [stamp] : []
-    })
-    if (stamps.length === 0) {
-      this.recoveryLocks = { leases: null, reservation: reserved.reservation }
-      return true
-    }
-    const acquired = state.acquireWorkspaceDocumentMutationLeases(stamps, result.operationId)
-    if (acquired.status === 'acquired') {
-      this.recoveryLocks = {
-        leases: acquired.leaseSet,
-        reservation: reserved.reservation,
+      assertPreparedRequestCurrent(this.options, prepared)
+      if (prepared.persistence.length > 0) {
+        diskWriteId = crypto.randomUUID()
+        finishInFlight = this.trackInFlightWrite(diskWriteId)
+        serverResult = await this.sendDiskBatch(prepared, diskWriteId, active.controller.signal)
       }
-      return true
-    }
-    state.releaseWorkspaceDocumentPaths(reserved.reservation)
-    return false
-  }
-
-  private retainRecoveryLocks(
-    locks: HeldWorkspaceLocks,
-    affectedPaths: readonly FilesystemPath[],
-    operationId: string,
-  ): void {
-    this.releaseRecoveryLocks()
-    const state = this.options.documentStore.getState()
-    if (locks.leases) {
-      locks.leases = state.retainWorkspaceDocumentMutationLeasesForPaths(
-        locks.leases,
-        affectedPaths,
-      )
-    }
-    const requests = affectedPaths.map(state.prepareWorkspaceDocumentPathReservation)
-    state.releaseWorkspaceDocumentPaths(locks.reservation)
-    const reserved = state.reserveWorkspaceDocumentPaths(requests, operationId)
-    if (reserved.status !== 'acquired') {
-      if (locks.leases) state.releaseWorkspaceDocumentMutationLeases(locks.leases)
-      throw workspaceEditError('workspace-edit-stale', 'Recovery paths could not remain reserved')
-    }
-    locks.reservation = reserved.reservation
-    this.recoveryLocks = locks
-  }
-
-  private releaseRecoveryLocks(): void {
-    const locks = this.recoveryLocks
-    if (!locks) return
-    this.recoveryLocks = null
-    releaseWorkspaceLocks(this.options.documentStore, locks)
-  }
-
-  private async reconcileRecoveryProjection(result: WorkspaceEditResult): Promise<void> {
-    const root = this.options.getRoot()
-    if (!root) return
-    const paths = recoveryDocumentPaths(root, result.affectedPaths)
-    await this.reconcileProjectionSafely(root.path, paths)
-  }
-
-  private async reconcileProjectionSafely(
-    rootPath: FilesystemPath,
-    paths: readonly FilesystemPath[],
-  ): Promise<void> {
-    try {
-      await this.options.fileSync.reconcileWorkspaceMutationProjection(rootPath, paths)
-    } catch {
-      this.options.fileSync.invalidateWorkspaceMutationProjection(rootPath, paths)
-    }
-  }
-
-  private async commitActive(active: ActiveWorkspaceEdit): Promise<void> {
-    if (this.active !== active) return
-    active.commitStarted = true
-    active.event.transition('committing')
-    this.publish({ phase: 'committing', preview: active.preview })
-    let result: ApplyWorkspaceEditResult
-    try {
-      result = await this.commitPrepared(active)
     } catch (error) {
-      result = failureResult(error)
+      finishInFlight?.()
+      const result = resultForPreparationError(error, active.controller.signal)
+      const keepPreview = result.status === 'failed' && isStaleWorkspaceEditCode(result.code)
+      if (keepPreview) {
+        this.active = null
+      } else {
+        this.clearActive()
+      }
+      event.end(workspaceOperationSettlement(result))
+      this.publishResult(result, keepPreview ? active.preview : null)
+      active.settlement.resolve(result)
+      return
     }
-    if (this.active === active) this.active = null
-    active.event.end(workspaceOperationSettlement(result))
-    this.publishResult(result)
-    active.settlement.resolve(result)
-  }
 
-  private async commitPrepared(active: ActiveWorkspaceEdit): Promise<ApplyWorkspaceEditResult> {
-    const { prepared, event, preview } = active
-    let server: WorkspaceEditResult | null = null
-    let locks: HeldWorkspaceLocks | null = null
-    let local: LocalCommit | null = null
+    let local: ReturnType<typeof applyLocalWorkspaceEdit>
     try {
-      assertPreparedRequestCurrent(this.options, prepared)
-      server = await this.prepareServer(prepared)
-      assertWorkspaceServerState(server, ['prepared'])
-      locks = acquireWorkspaceLocks(this.options.documentStore, prepared)
-      assertPreparedRequestCurrent(this.options, prepared)
-      server = await commitServer(this.options.fileSync, server)
-      assertWorkspaceServerState(server, ['committed'])
-      if (!server) assertPreparedRequestCurrent(this.options, prepared)
       local = this.runInternalDocumentMutation(() =>
-        commitLocalWorkspaceEdit(this.options, prepared, locks!, server),
+        applyLocalWorkspaceEdit(this.options, prepared, serverResult),
       )
-      event.transition('finalizing')
-      this.publish({ phase: 'finalizing', preview })
-      server = await finalizeServer(this.options.fileSync, server)
-      assertWorkspaceServerState(server, ['finalized'])
-      if (
-        local.projection &&
-        server &&
-        !this.options.fileSync.sealWorkspaceMutationProjection(local.projection, server)
-      ) {
-        // The server has finalized; a refetch merely superseded the projection. Reconcile, keep going.
-        local.projection = null
-        await this.reconcileProjectionSafely(prepared.root.path, prepared.affectedPaths)
+      if (diskWriteId && serverResult) {
+        this.claimAppliedEvents(diskWriteId, prepared.root, serverResult, local.localRenames)
       }
-      sealLocalReceipts(local, locks)
-      await this.recordHistory(prepared, local, server)
-      return { status: 'applied' }
-    } catch (error) {
-      event.transition('rolling-back')
-      const result = await this.compensateFailure(active, server, local, locks, error)
-      if (result.status === 'recovery-required' && locks) {
-        const affectedPaths = result.affectedPaths
-          ? recoveryDocumentPaths(prepared.root, result.affectedPaths)
-          : prepared.affectedPaths
-        this.retainRecoveryLocks(locks, affectedPaths, prepared.operationId)
-        locks = null
-      }
-      return result
     } finally {
-      if (locks) releaseWorkspaceLocks(this.options.documentStore, locks)
+      finishInFlight?.()
     }
+
+    if (serverResult?.status === 'partial') {
+      const partial = partialOutcomeFromDisk(prepared, serverResult, local.appliedPaths)
+      void this.options.fileSync.reconcileWorkspacePaths(prepared.root.path, prepared.affectedPaths)
+      this.invalidateHistoryForForward(prepared.affectedPaths)
+      this.clearActive()
+      const failed = failedResult(serverResult.failed.code, serverResult.failed.message)
+      event.end(workspaceOperationSettlement(failed))
+      this.publish({
+        phase: 'partial',
+        preview: null,
+        partial,
+        code: serverResult.failed.code,
+        message: serverResult.failed.message,
+      })
+      active.settlement.resolve(failed)
+      return
+    }
+
+    if (local.staleLocalFailure) {
+      const partial: WorkspaceEditPartialOutcome = {
+        appliedPaths: local.appliedPaths,
+        failed: {
+          code: local.staleLocalFailure.code,
+          message: local.staleLocalFailure.message,
+          path: local.staleLocalFailure.path,
+        },
+        label: prepared.request.label,
+        unattemptedCount: local.staleLocalFailure.unattemptedCount,
+      }
+      this.invalidateHistoryForForward(prepared.affectedPaths)
+      this.clearActive()
+      const failed = failedResult(local.staleLocalFailure.code, local.staleLocalFailure.message)
+      event.end(workspaceOperationSettlement(failed))
+      this.publish({
+        phase: 'partial',
+        preview: null,
+        partial,
+        code: local.staleLocalFailure.code,
+        message: local.staleLocalFailure.message,
+      })
+      active.settlement.resolve(failed)
+      return
+    }
+
+    if (!prepared.immediate) {
+      const group = buildWorkspaceEditGroup(
+        prepared,
+        serverResult,
+        local.localEdits,
+        local.localRenames,
+      )
+      this.redoStack.length = 0
+      if (group) {
+        this.undoStack.push(group)
+        trimStack(this.undoStack)
+      }
+      this.invalidateFileHistoryForPaths(prepared.affectedPaths)
+    }
+
+    this.clearActive()
+    const applied: ApplyWorkspaceEditResult = { status: 'applied' }
+    event.end(workspaceOperationSettlement(applied))
+    this.publish({ phase: 'applied', preview: null, partial: null, code: null, message: null })
+    active.settlement.resolve(applied)
   }
 
-  private async prepareServer(
+  private async sendDiskBatch(
     prepared: PreparedWorkspaceEdit,
-  ): Promise<WorkspaceEditResult | null> {
-    if (prepared.persistence.length === 0) return null
-    const request = await workspaceEditPrepareRequest(prepared)
-    this.ownOperationIds.add(request.operationId)
+    writeId: string,
+    signal: AbortSignal,
+  ): Promise<BatchEditResult> {
     try {
-      return await this.options.fileSync.prepareWorkspaceMutation(
-        request,
-        this.active!.controller.signal,
+      return await this.options.fileSync.applyBatchEdit(
+        {
+          operations: prepared.persistence,
+          workspace: workspaceEditRequestPath(prepared.root),
+          writeId,
+        },
+        signal,
       )
     } catch (error) {
-      if (!this.active?.controller.signal.aborted) throw error
-      await this.options.fileSync.abortWorkspaceMutation(request.operationId, 0)
+      if (!isClientUpfrontRejection(error)) {
+        void this.options.fileSync.reconcileWorkspacePaths(
+          prepared.root.path,
+          prepared.affectedPaths,
+        )
+      }
       throw error
     }
   }
 
-  private async compensateFailure(
-    active: ActiveWorkspaceEdit,
-    server: WorkspaceEditResult | null,
-    local: LocalCommit | null,
-    locks: HeldWorkspaceLocks | null,
-    error: unknown,
-  ): Promise<ApplyWorkspaceEditResult> {
-    const { prepared, preview } = active
-    if (!server && !local) return resultForPreparationError(error, prepared.request.signal)
-    if (server?.state === 'aborted' && !local) {
-      this.ownOperationIds.delete(prepared.operationId)
-      return { status: 'cancelled' }
-    }
-    this.publish({ phase: 'rolling-back', preview })
+  private async reverseWorkspaceEdit(direction: 'redo' | 'undo'): Promise<boolean> {
+    if (!this.canMutateWorkspace()) return false
+    const [source, destination] =
+      direction === 'undo' ? [this.undoStack, this.redoStack] : [this.redoStack, this.undoStack]
+    const group = source.at(-1)
+    if (!group) return false
 
-    let localRestored = true
-    if (local && locks) {
-      localRestored = this.runInternalDocumentMutation(() =>
-        reverseLocalCommit(this.options, local, locks!),
-      )
-    }
-    const settled = await settleFailedServerMutation(this.options.fileSync, server)
-    if (server && workspaceMutationMayHaveChangedDisk(server)) {
-      await this.reconcileProjectionSafely(prepared.root.path, prepared.affectedPaths)
-    }
-    if (server?.state === 'prepared' && localRestored && settled?.state === 'aborted') {
-      await this.releaseStableWorkspaceMutation(settled)
-      return failureResult(error)
-    }
-    if (localRestored && (!settled || settled.state === 'rolled-back')) {
-      if (settled) await this.releaseStableWorkspaceMutation(settled)
-      if (!settled) this.ownOperationIds.delete(prepared.operationId)
-      return {
-        code: 'workspace-edit-rolled-back',
-        message: thrownErrorMessage(error),
-        status: 'rolled-back',
-      }
-    }
+    const phase = direction === 'undo' ? 'undoing' : 'redoing'
+    this.publish({ phase, preview: null, partial: null, code: null, message: null })
 
-    this.recoveryServer = settled
-    const recovery = recoveryResult(settled, prepared.affectedPaths, error)
-    this.publish({ phase: 'recovery-required', preview: null, recovery })
-    return {
-      affectedPaths: recovery.affectedPaths,
-      code: 'workspace-edit-recovery-required',
-      message: thrownErrorMessage(error),
-      status: 'recovery-required',
-    }
-  }
-
-  private async recordHistory(
-    prepared: PreparedWorkspaceEdit,
-    local: LocalCommit,
-    server: WorkspaceEditResult | null,
-  ): Promise<void> {
-    await this.invalidateHistoryForForward(prepared.affectedPaths)
-    if (prepared.immediate) {
-      releaseLocalReceipts(local)
-      return
-    }
-    const group: WorkspaceEditGroup = {
-      affectedPaths: prepared.affectedPaths,
-      legs: local.legs,
-      paths: local.paths,
-      operationId: prepared.operationId,
-      projection: local.projection,
-      receipts: local.receipts,
-      root: prepared.root,
-      server,
-    }
-    this.undoStack.push(group)
-    if (this.undoStack.length <= MAX_WORKSPACE_EDIT_UNDO_GROUPS) return
-    const oldest = this.undoStack.shift()
-    if (oldest) await this.releaseGroup(oldest)
-  }
-
-  private async invalidateHistoryForForward(
-    paths: readonly FilesystemPath[] | 'all',
-  ): Promise<void> {
-    const discarded = this.redoStack.splice(0)
-    const retained: WorkspaceEditGroup[] = []
-    const invalidatedPaths = paths === 'all' ? null : new Set(paths)
-    for (const group of this.undoStack.splice(0)) {
-      if (!invalidatedPaths || pathSetsOverlap(group.affectedPaths, invalidatedPaths)) {
-        discarded.push(group)
-        for (const path of group.affectedPaths) invalidatedPaths?.add(path)
-        continue
-      }
-      retained.push(group)
-    }
-    this.undoStack.push(...retained)
-    this.publish({})
-    if (discarded.length > 0) {
-      log.info({
-        action: 'workspace_edit.history_evicted',
-        area: 'workspace-edit',
-        discardedOperationIds: discarded.map((group) => group.operationId),
-        invalidatedPaths: paths === 'all' ? 'all' : paths,
-        retainedCount: retained.length,
-      })
-    }
-    await Promise.all(discarded.map((group) => this.releaseGroup(group)))
-  }
-
-  private async reverseGroup(
-    group: WorkspaceEditGroup,
-    direction: 'redo' | 'undo',
-  ): Promise<boolean> {
-    const source = direction === 'undo' ? this.undoStack : this.redoStack
-    if (source.at(-1) !== group) return false
-    this.publish({ phase: direction === 'undo' ? 'undoing' : 'redoing' })
-
-    let locks: HeldWorkspaceLocks | null = null
-    let provisional = group.server
-    let localReversed = false
-    let projection: WorkspaceMutationProjectionReceipt | null = null
-    const rootPath = group.root.path
+    let finishInFlight: (() => void) | null = null
     try {
-      // A refetch since the edit landed replaced the projected cache entries with disk truth. That
-      // supersedes the projection, it does not conflict with it: the server's version guards
-      // decide conflicts. Reconcile from disk afterwards instead of reversing the projection.
-      if (
-        group.projection &&
-        !this.options.fileSync.isWorkspaceMutationProjectionCurrent(group.projection)
-      ) {
-        group.projection = null
-      }
-      locks = acquireGroupLocks(this.options.documentStore, group)
-      if (provisional) {
-        provisional =
-          direction === 'undo'
-            ? await this.options.fileSync.undoWorkspaceMutation(provisional)
-            : await this.options.fileSync.redoWorkspaceMutation(provisional)
-        assertWorkspaceServerState(provisional, [
-          direction === 'undo' ? 'undo-committed' : 'redo-committed',
-        ])
-        if (source.at(-1) !== group) {
-          throw workspaceEditError('workspace-edit-stale', 'Workspace server epoch changed')
-        }
-      }
-      const reversed = this.runInternalDocumentMutation(() =>
-        reverseGroupLocal(this.options, group, locks!, direction),
-      )
-      if (!reversed) throw workspaceEditError('workspace-edit-stale', 'Workspace history is stale')
-      group.receipts = reversed
-      localReversed = true
-      if (provisional && group.projection) {
-        projection = this.options.fileSync.reverseWorkspaceMutationProjection(
-          group.projection,
-          provisional,
-          workspaceProjectionEntries(group.projection.rootPath, provisional),
+      verifyGroupLocalReady(this.options.documentStore.getState(), group, direction)
+      const diskOps = direction === 'undo' ? group.diskInverseOps : group.diskForwardOps
+      let serverResult: BatchEditResult | null = null
+      let diskWriteId: string | null = null
+      if (diskOps.length > 0) {
+        diskWriteId = crypto.randomUUID()
+        finishInFlight = this.trackInFlightWrite(diskWriteId)
+        serverResult = await this.options.fileSync.applyBatchEdit(
+          {
+            operations: diskOps,
+            workspace: workspaceEditRequestPath(group.root),
+            writeId: diskWriteId,
+          },
+          new AbortController().signal,
         )
-        if (!projection) group.projection = null
       }
-      if (provisional) {
-        provisional = await this.options.fileSync.finalizeWorkspaceMutation(provisional)
-        assertWorkspaceServerState(provisional, [direction === 'undo' ? 'undone' : 'redone'])
-        if (
-          projection &&
-          !this.options.fileSync.sealWorkspaceMutationProjection(projection, provisional)
-        ) {
-          projection = null
-          group.projection = null
-        }
-      }
-      group.server = provisional
-      group.projection = projection ?? group.projection
-      // A persisted group with no projection left, discarded now or on an earlier transition,
-      // settles the cache from disk: nothing else will.
-      if (provisional && !group.projection) {
-        await this.reconcileProjectionSafely(rootPath, group.affectedPaths)
-      }
-      source.pop()
-      const destination = direction === 'undo' ? this.redoStack : this.undoStack
-      destination.push(group)
-      const settlementFailure = this.notifyHistorySettled(rootPath)
-      this.publish({ phase: direction === 'undo' ? 'applied' : 'applied' })
-      log[settlementFailure ? 'warn' : 'info']({
-        action: 'workspace_edit.reverse',
-        area: 'workspace-edit',
-        direction,
-        historySettlement: settlementFailure ? 'failed' : 'settled',
-        historySettlementError: settlementFailure?.error,
-        operationId: group.operationId,
-        outcome: 'applied',
-      })
-      return true
-    } catch (error) {
-      log.warn({
-        action: 'workspace_edit.reverse',
-        area: 'workspace-edit',
-        direction,
-        error,
-        localReversed,
-        operationId: group.operationId,
-        outcome: 'stale',
-        serverState: provisional?.state ?? null,
-      })
-      if (projection) this.options.fileSync.rollbackWorkspaceMutationProjection(projection)
-      if (localReversed && locks) {
-        const opposite = direction === 'undo' ? 'redo' : 'undo'
-        const restored = this.runInternalDocumentMutation(() =>
-          reverseGroupLocal(this.options, group, locks!, opposite),
-        )
-        if (restored) group.receipts = restored
-      }
-      if (provisional && isProvisionalWorkspaceEditState(provisional.state)) {
-        try {
-          provisional = await this.options.fileSync.rollbackWorkspaceMutation(provisional)
-        } catch {
-          provisional = await statusResult(this.options.fileSync, provisional.operationId)
-        }
-        group.server = provisional
-      }
-      if (provisional?.state === 'partial' && locks) {
-        await this.retainHistoryRecovery(group, provisional, locks)
-        locks = null
+
+      if (serverResult?.status === 'partial') {
+        if (diskWriteId) this.claimAppliedEvents(diskWriteId, group.root, serverResult, [])
+        finishInFlight?.()
+        finishInFlight = null
+        removeGroupByIdentity(source, group)
+        void this.options.fileSync.reconcileWorkspacePaths(group.root.path, group.affectedPaths)
+        const appliedPaths = appliedResultPaths(group.root.path, serverResult)
+        const failedPath =
+          workspaceDocumentPath(group.root.path, serverResult.failed.path) ??
+          filesystemPath(serverResult.failed.path)
+        this.publish({
+          phase: 'partial',
+          preview: null,
+          partial: {
+            appliedPaths,
+            failed: {
+              code: serverResult.failed.code,
+              message: serverResult.failed.message,
+              path: failedPath,
+            },
+            label: `${direction === 'undo' ? 'Undo' : 'Redo'} ${group.label}`,
+            unattemptedCount: serverResult.unattempted.length,
+          },
+          code: serverResult.failed.code,
+          message: serverResult.failed.message,
+        })
         return false
       }
-      if (group.projection || provisional) {
-        await this.reconcileProjectionSafely(rootPath, group.affectedPaths)
+
+      const renames =
+        direction === 'undo'
+          ? group.localRenames.toReversed().map(({ from, to }) => ({ from: to, to: from }))
+          : group.localRenames
+      if (serverResult) {
+        this.options.fileSync.applyBatchResultToCache({
+          afterContents: direction === 'undo' ? group.beforeContents : group.afterContents,
+          entries: resolveCacheEntries(group.root.path, serverResult.entries),
+          renames,
+          rootPath: group.root.path,
+        })
       }
-      await this.invalidateHistoryDependencyChain(source, group.affectedPaths)
-      this.publish({
-        code: 'workspace-edit-stale',
-        message: 'Workspace history is stale',
-        phase: 'stale',
-      })
-      return false
-    } finally {
-      if (locks) releaseWorkspaceLocks(this.options.documentStore, locks)
-    }
-  }
 
-  private notifyHistorySettled(rootPath: FilesystemPath): { readonly error: unknown } | null {
-    try {
-      this.options.onHistorySettled?.(rootPath)
-      return null
+      const localReversal = this.runInternalDocumentMutation(() =>
+        applyGroupLocalReversal(this.options, group, direction),
+      )
+      if (diskWriteId && serverResult) {
+        this.claimAppliedEvents(
+          diskWriteId,
+          group.root,
+          serverResult,
+          localReversal.staleLocalFailure ? [] : renames,
+        )
+      }
+      finishInFlight?.()
+      finishInFlight = null
+
+      if (localReversal.staleLocalFailure) {
+        removeGroupByIdentity(source, group)
+        const appliedPaths = serverResult ? appliedResultPaths(group.root.path, serverResult) : []
+        this.publish({
+          phase: 'partial',
+          preview: null,
+          partial: {
+            appliedPaths,
+            failed: {
+              code: localReversal.staleLocalFailure.code,
+              message: localReversal.staleLocalFailure.message,
+              path: localReversal.staleLocalFailure.path,
+            },
+            label: `${direction === 'undo' ? 'Undo' : 'Redo'} ${group.label}`,
+            unattemptedCount: localReversal.staleLocalFailure.unattemptedCount,
+          },
+          code: localReversal.staleLocalFailure.code,
+          message: localReversal.staleLocalFailure.message,
+        })
+        return false
+      }
+
+      removeGroupByIdentity(source, group)
+      const nextGroup =
+        direction === 'undo'
+          ? buildNextRedoGroup(group, serverResult)
+          : buildNextUndoGroup(group, serverResult)
+      if (nextGroup) {
+        destination.push(nextGroup)
+        trimStack(destination)
+      }
+      notifyHistorySettled(this.options.onHistorySettled, group.root.path)
+      this.publish({ phase: 'applied', preview: null, partial: null, code: null, message: null })
+      return true
     } catch (error) {
-      // Read invalidation cannot compensate a completed history transaction.
-      return { error }
+      finishInFlight?.()
+      if (!isClientUpfrontRejection(error)) {
+        void this.options.fileSync.reconcileWorkspacePaths(group.root.path, group.affectedPaths)
+      }
+      const result = failureResult(error)
+      if (result.status === 'failed' && isStaleWorkspaceEditCode(result.code)) {
+        removeGroupByIdentity(source, group)
+      }
+      this.publishResult(result)
+      return false
     }
   }
 
-  private async retainHistoryRecovery(
-    group: WorkspaceEditGroup,
-    result: WorkspaceEditResult,
-    locks: HeldWorkspaceLocks,
-  ): Promise<void> {
-    const root = this.options.getRoot()
-    if (!root) throw workspaceEditError('workspace-root-changed', 'Workspace root changed')
-    const affectedPaths = recoveryDocumentPaths(root, result.affectedPaths)
-    if (affectedPaths.length !== result.affectedPaths.length) {
-      throw workspaceEditError('outside-workspace', 'Recovery path is outside the workspace')
-    }
-    this.retainRecoveryLocks(locks, affectedPaths, result.operationId)
-    group.server = result
-    this.recoveryGroup = group
-    this.recoveryServer = result
-    await this.publishRecoveryResult(result)
+  private retainPreviewComparisons(prepared: PreparedWorkspaceEdit): WorkspaceEditPreview {
+    this.releasePreviewComparisons()
+    const base = workspaceEditPreview(
+      prepared.operationId,
+      prepared.request,
+      prepared.operations,
+      prepared.immediate ? 'editor' : 'workspace',
+    )
+    const environmentId = this.options.documentStore.getState().environmentId
+    if (!environmentId) return base
+    const leases: SnapshotComparisonLease[] = []
+    const rows = prepared.operations.map((resolved, rowIndex) => {
+      const row = base.rows[rowIndex]!
+      if (resolved.kind !== 'text') return row
+      const input = operationComparisonInput(prepared, resolved, environmentId)
+      if (!input) return row
+      const lease = this.options.documentStore.getState().acquireSnapshotComparison({
+        input,
+        signal: prepared.request.signal,
+      })
+      leases.push(lease)
+      return Object.freeze({ ...row, comparison: lease.read(), file: input.display })
+    })
+    this.previewComparisons = leases
+    return Object.freeze({ ...base, rows: Object.freeze(rows) })
   }
 
-  private async releaseGroup(group: WorkspaceEditGroup): Promise<void> {
-    this.releaseGroupReceipts(group)
-    if (group.server && group.server.state !== 'partial' && group.server.state !== 'released') {
-      await this.releaseStableWorkspaceMutation(group.server)
-      return
+  private releasePreviewComparisons(): void {
+    const leases = this.previewComparisons
+    this.previewComparisons = []
+    for (const lease of leases) lease.release()
+  }
+
+  private cancelPreCommitActive(): void {
+    if (this.preparingController) {
+      const controller = this.preparingController
+      const event = this.preparingEvent
+      this.preparingController = null
+      this.preparingEvent = null
+      controller.abort()
+      event?.end({ outcome: 'cancelled' })
     }
-    this.ownOperationIds.delete(group.operationId)
+    const active = this.active
+    if (!active || active.commitStarted) return
+    this.clearActive()
+    active.event.end({ outcome: 'cancelled' })
+    active.settlement.resolve({ status: 'cancelled' })
+  }
+
+  private clearActive(): void {
+    this.active = null
+    this.releasePreviewComparisons()
   }
 
   private runInternalDocumentMutation<T>(run: () => T): T {
@@ -1311,166 +872,200 @@ export class WorkspaceEditService {
     }
   }
 
-  private async releaseStableWorkspaceMutation(result: WorkspaceEditResult): Promise<boolean> {
-    try {
-      const released = await this.options.fileSync.releaseWorkspaceMutation(result)
-      if (released.state !== 'released') {
-        this.cleanupPending.set(result.operationId, result)
-        return false
-      }
-    } catch {
-      this.cleanupPending.set(result.operationId, result)
-      return false
+  private requireMutableRoot(): WorkspaceEditRoot {
+    if (!this.canMutateWorkspace()) {
+      throw workspaceEditError('workspace-edit-busy', 'Another file change is still running')
     }
-    this.cleanupPending.delete(result.operationId)
-    this.ownOperationIds.delete(result.operationId)
+    const root = this.options.getRoot()
+    if (!root) throw workspaceEditError('workspace-missing', 'No workspace is open')
+    return Object.freeze({ ...root })
+  }
+
+  private acquireReservation(): WorkspaceMutationReservation {
+    if (this.externalMutationReservation) {
+      throw createClientInvariantError('Workspace mutation reservation is already held')
+    }
+    const reservation = Object.freeze({}) as WorkspaceMutationReservation
+    this.externalMutationReservation = reservation
+    this.publish()
+    return reservation
+  }
+
+  private releaseReservation(reservation: WorkspaceMutationReservation): boolean {
+    if (this.externalMutationReservation !== reservation) {
+      return this.releasedExternalMutationReservations.has(reservation)
+    }
+    this.externalMutationReservation = null
+    this.releasedExternalMutationReservations.add(reservation)
+    this.publish()
     return true
   }
 
-  private async invalidateHistoryDependencyChain(
-    source: WorkspaceEditGroup[],
-    seedPaths: readonly FilesystemPath[],
-  ): Promise<void> {
-    const invalidatedPaths = new Set(seedPaths)
-    const discarded: WorkspaceEditGroup[] = []
-    const retained: WorkspaceEditGroup[] = []
-    for (let index = source.length - 1; index >= 0; index -= 1) {
-      const candidate = source[index]!
-      if (!pathSetsOverlap(candidate.affectedPaths, invalidatedPaths)) {
-        retained.push(candidate)
-        continue
-      }
-      discarded.push(candidate)
-      for (const path of candidate.affectedPaths) invalidatedPaths.add(path)
-    }
-    source.splice(0, source.length, ...retained.reverse())
-    this.publish({})
-    await Promise.all(discarded.map((candidate) => this.releaseGroup(candidate)))
-  }
-
-  private removeGroupFromHistory(group: WorkspaceEditGroup): void {
-    const undoIndex = this.undoStack.indexOf(group)
-    if (undoIndex >= 0) this.undoStack.splice(undoIndex, 1)
-    const redoIndex = this.redoStack.indexOf(group)
-    if (redoIndex >= 0) this.redoStack.splice(redoIndex, 1)
-  }
-
-  private releaseGroupReceipts(group: WorkspaceEditGroup): void {
-    for (const [target, receipt] of group.receipts) {
-      releaseDocumentTransactionReceipt({ buffer: target.buffer, sourceView: null }, receipt)
-    }
-    group.receipts.clear()
-  }
-
-  private cancelPreCommitActive(): void {
-    this.preparingController?.abort()
-    this.preparingController = null
-    this.preparingEvent?.end({ outcome: 'cancelled' })
-    this.preparingEvent = null
-    const active = this.active
-    if (!active || active.commitStarted) return
-    this.active = null
-    active.controller.abort()
-    active.event.end({ outcome: 'cancelled' })
-    active.settlement.resolve({ status: 'cancelled' })
-  }
-
-  private retainPreviewComparisons(prepared: PreparedWorkspaceEdit): WorkspaceEditPreview {
-    const preview = workspaceEditPreview(
-      prepared.operationId,
-      prepared.request,
-      prepared.operations,
-      prepared.immediate ? 'editor' : 'workspace',
-    )
-    if (!prepared.operations.some((operation) => operation.kind === 'text')) return preview
-    const state = this.options.documentStore.getState()
-    const environmentId = state.environmentId
-    if (!environmentId)
-      throw createClientInvariantError('Operation preview requires a captured document owner', {
-        ownerPresent: false,
-      })
-    const leases: SnapshotComparisonLease[] = []
-    try {
-      const rows = preview.rows.map((row, index) => {
-        const resolved = prepared.operations[index]
-        if (!resolved || resolved.kind !== 'text') return row
-        const input = operationComparisonInput(prepared, resolved, environmentId)
-        if (!input) return row
-        const lease = state.acquireSnapshotComparison({
-          input,
-          signal: new AbortController().signal,
-        })
-        leases.push(lease)
-        const comparison = lease.read()
-        if (comparison.kind === 'released')
-          throw createClientInvariantError('Operation comparison owner has ended', {
-            reason: comparison.reason,
-          })
-        return Object.freeze({ ...row, comparison, file: input.display })
-      })
-      this.previewComparisons = leases
-      return Object.freeze({ ...preview, rows: Object.freeze(rows) })
-    } catch (error) {
-      for (const lease of leases) lease.release()
-      throw error
+  private trackInFlightWrite(writeId: string): () => void {
+    const { promise, resolve } = Promise.withResolvers<void>()
+    this.inFlightWrites.set(writeId, promise)
+    let settled = false
+    return () => {
+      if (settled) return
+      settled = true
+      this.inFlightWrites.delete(writeId)
+      resolve()
     }
   }
 
-  private releasePreviewComparisons(): void {
-    for (const lease of this.previewComparisons) lease.release()
-    this.previewComparisons = []
-  }
-
-  private publish(next: Partial<WorkspaceEditServiceSnapshot>): void {
-    if (
-      this.snapshot.preview &&
-      next.preview !== undefined &&
-      next.preview !== this.snapshot.preview
-    )
-      this.releasePreviewComparisons()
-    const phase = next.phase ?? this.snapshot.phase
-    const historyAvailable =
-      !this.active &&
-      !this.preparingController &&
-      !this.externalMutationReservation &&
-      !isBusyWorkspaceEditPhase(phase)
-    this.snapshot = {
-      ...this.snapshot,
-      ...next,
-      canCancel: next.phase === 'awaiting-confirmation',
-      canRedo: historyAvailable && this.redoStack.length > 0,
-      canUndo: historyAvailable && this.undoStack.length > 0,
+  private claimAppliedEvents(
+    writeId: string,
+    root: WorkspaceEditRoot,
+    result: BatchEditResult,
+    localRenames: readonly DocumentMove[],
+  ): void {
+    this.syncScopeGeneration(root)
+    const claimed = buildClaimedBatchWrite(root.path, result, localRenames)
+    if (!claimed) return
+    this.claimedWrites.set(writeId, claimed)
+    if (this.claimedWrites.size > MAX_OWN_WRITE_IDS) {
+      const oldest = this.claimedWrites.keys().next().value
+      if (oldest) this.claimedWrites.delete(oldest)
     }
-    for (const listener of this.listeners) listener()
   }
 
-  private historyCommandsAvailable(): boolean {
-    if (this.externalMutationReservation) return false
-    if (this.active || this.preparingController) return false
-    if (this.snapshot.recovery) return false
-    return !isBusyWorkspaceEditPhase(this.snapshot.phase)
+  private syncScopeGeneration(root: WorkspaceEditRoot | null): void {
+    const generation = root?.generation ?? null
+    if (this.ownWriteScopeGeneration === generation) return
+    this.ownWriteScopeGeneration = generation
+    this.claimedWrites.clear()
+    this.clearAllHistory()
   }
 
-  private publishResult(result: ApplyWorkspaceEditResult): void {
-    if (result.status === 'applied') {
-      this.publish({ code: null, message: null, phase: 'applied', preview: null })
-      return
-    }
+  private invalidateHistoryForForward(paths: readonly FilesystemPath[]): void {
+    this.invalidateWorkspaceHistoryForPaths(paths)
+    this.invalidateFileHistoryForPaths(paths)
+  }
+
+  private invalidateWorkspaceHistoryForPaths(paths: readonly FilesystemPath[]): void {
+    if (paths.length === 0) return
+    const changed = new Set<string>(paths)
+    const before = this.undoStack.length + this.redoStack.length
+    pruneOverlappingGroups(this.undoStack, changed)
+    pruneOverlappingGroups(this.redoStack, changed)
+    if (this.undoStack.length + this.redoStack.length !== before) this.publish()
+  }
+
+  private invalidateFileHistoryForPaths(paths: readonly FilesystemPath[]): void {
+    if (paths.length === 0) return
+    const changed = new Set<string>(paths)
+    const before = this.fileUndoStack.length + this.fileRedoStack.length
+    pruneOverlappingGroups(this.fileUndoStack, changed)
+    pruneOverlappingGroups(this.fileRedoStack, changed)
+    if (this.fileUndoStack.length + this.fileRedoStack.length !== before) this.publish()
+  }
+
+  private clearFileHistory(): void {
+    if (this.fileUndoStack.length === 0 && this.fileRedoStack.length === 0) return
+    this.fileUndoStack.length = 0
+    this.fileRedoStack.length = 0
+    this.publish()
+  }
+
+  private clearAllHistory(): void {
+    this.undoStack.length = 0
+    this.redoStack.length = 0
+    this.fileUndoStack.length = 0
+    this.fileRedoStack.length = 0
+    this.publish()
+  }
+
+  private publishResult(
+    result: ApplyWorkspaceEditResult,
+    stalePreview: WorkspaceEditPreview | null = null,
+  ): void {
     if (result.status === 'cancelled') {
-      this.publish({ code: null, message: null, phase: 'cancelled', preview: null })
+      this.publish({ phase: 'cancelled', preview: null, partial: null, code: null, message: null })
       return
     }
-    if (result.status === 'failed' && isStaleWorkspaceEditCode(result.code)) {
-      this.publish({ code: result.code, message: result.message, phase: 'stale' })
+    if (result.status === 'applied') {
+      this.publish({ phase: 'applied', preview: null, partial: null, code: null, message: null })
       return
     }
+    const phase = isStaleWorkspaceEditCode(result.code) ? 'stale' : 'failed'
     this.publish({
+      phase,
+      preview: phase === 'stale' ? stalePreview : null,
+      partial: null,
       code: result.code,
       message: result.message,
-      phase: result.status,
-      preview: null,
     })
   }
+
+  private publish(
+    patch: Partial<
+      Pick<WorkspaceEditServiceSnapshot, 'code' | 'message' | 'partial' | 'phase' | 'preview'>
+    > = {},
+  ): void {
+    const nextPhase = patch.phase ?? this.snapshot.phase
+    const canMutate =
+      !this.externalMutationReservation &&
+      !this.active?.commitStarted &&
+      nextPhase !== 'undoing' &&
+      nextPhase !== 'redoing'
+    const next: WorkspaceEditServiceSnapshot = {
+      ...this.snapshot,
+      ...patch,
+      canCancel: this.active !== null && !this.active.commitStarted,
+      canFileRedo: this.fileRedoStack.length > 0 && canMutate,
+      canFileUndo: this.fileUndoStack.length > 0 && canMutate,
+      canRedo: this.redoStack.length > 0 && canMutate,
+      canUndo: this.undoStack.length > 0 && canMutate,
+    }
+    this.snapshot = next
+    for (const listener of this.listeners) listener()
+  }
+}
+
+function partialOutcomeFromDisk(
+  prepared: PreparedWorkspaceEdit,
+  result: Extract<BatchEditResult, { status: 'partial' }>,
+  appliedPaths: readonly FilesystemPath[],
+): WorkspaceEditPartialOutcome {
+  const failedPath =
+    workspaceDocumentPath(prepared.root.path, result.failed.path) ??
+    filesystemPath(result.failed.path)
+  return {
+    appliedPaths,
+    failed: {
+      code: result.failed.code,
+      message: result.failed.message,
+      path: failedPath,
+    },
+    label: prepared.request.label,
+    unattemptedCount: result.unattempted.length,
+  }
+}
+
+function workspaceOperationCounts(prepared: PreparedWorkspaceEdit): WorkspaceEditOperationCounts {
+  let dirtyTargetCount = 0
+  let openTargetCount = 0
+  let unopenedTargetCount = 0
+  for (const target of prepared.targets) {
+    if (target.kind === 'dirty') dirtyTargetCount += 1
+    else if (target.kind === 'open') openTargetCount += 1
+    else unopenedTargetCount += 1
+  }
+  return {
+    affectedPathCount: prepared.affectedPaths.length,
+    dirtyTargetCount,
+    openTargetCount,
+    operationCount: prepared.operations.length,
+    unopenedTargetCount,
+  }
+}
+
+function workspaceOperationSettlement(
+  result: ApplyWorkspaceEditResult,
+): WorkspaceEditOperationSettlement {
+  if (result.status === 'applied') return { outcome: 'applied' }
+  if (result.status === 'cancelled') return { outcome: 'cancelled' }
+  return { outcome: isStaleWorkspaceEditCode(result.code) ? 'stale' : 'failed' }
 }
 
 function linkedAbortController(signal: AbortSignal): AbortController {
@@ -1483,115 +1078,177 @@ function linkedAbortController(signal: AbortSignal): AbortController {
   return controller
 }
 
-function acquireWorkspaceLocks(
-  documentStore: EditorDocumentStoreApi,
-  prepared: PreparedWorkspaceEdit,
-): HeldWorkspaceLocks {
-  const state = documentStore.getState()
-  const reserved = state.reserveWorkspaceDocumentPaths(prepared.pathRequests, prepared.operationId)
-  if (reserved.status !== 'acquired') {
-    throw workspaceEditError(
-      `workspace-path-${reserved.status}`,
-      'Workspace paths cannot be locked',
-    )
-  }
-
-  const stamps = prepared.targets.flatMap((target) => (target.liveStamp ? [target.liveStamp] : []))
-  if (stamps.length === 0) return { leases: null, reservation: reserved.reservation }
-  const acquired = state.acquireWorkspaceDocumentMutationLeases(stamps, prepared.operationId)
-  if (acquired.status === 'acquired') {
-    return { leases: acquired.leaseSet, reservation: reserved.reservation }
-  }
-  state.releaseWorkspaceDocumentPaths(reserved.reservation)
-  throw workspaceEditError(
-    `workspace-buffer-${acquired.status}`,
-    'Workspace buffers cannot be locked',
-  )
+function isClientUpfrontRejection(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false
+  const status = 'status' in error && typeof error.status === 'number' ? error.status : null
+  return status !== null && status >= 400 && status < 500
 }
 
-function releaseWorkspaceLocks(
-  documentStore: EditorDocumentStoreApi,
-  locks: HeldWorkspaceLocks,
+function trimStack<T>(stack: T[]): void {
+  if (stack.length > MAX_WORKSPACE_EDIT_UNDO_GROUPS) {
+    stack.splice(0, stack.length - MAX_WORKSPACE_EDIT_UNDO_GROUPS)
+  }
+}
+
+function pruneOverlappingGroups<T extends { readonly affectedPaths: readonly string[] }>(
+  stack: T[],
+  changed: ReadonlySet<string>,
 ): void {
-  const state = documentStore.getState()
-  if (locks.leases) state.releaseWorkspaceDocumentMutationLeases(locks.leases)
-  state.releaseWorkspaceDocumentPaths(locks.reservation)
+  for (let i = stack.length - 1; i >= 0; i -= 1) {
+    if (pathSetsOverlap(stack[i]!.affectedPaths, changed)) {
+      stack.splice(i, 1)
+    }
+  }
 }
 
-function acquireGroupLocks(
-  documentStore: EditorDocumentStoreApi,
-  group: WorkspaceEditGroup,
-): HeldWorkspaceLocks {
-  const state = documentStore.getState()
-  const requests = group.affectedPaths.map((path) =>
-    state.prepareWorkspaceDocumentPathReservation(path),
-  )
-  const ownerId = `${group.operationId}:history`
-  const reserved = state.reserveWorkspaceDocumentPaths(requests, ownerId)
-  if (reserved.status !== 'acquired') {
-    throw workspaceEditError('workspace-edit-stale', 'Workspace history paths changed')
+function staleFileToastError(
+  source: readonly FileOperationUndoGroup[],
+  operationId: string,
+  direction: 'redo' | 'undo',
+) {
+  const head = source.at(-1)
+  const queued = source.some((candidate) => candidate.operationId === operationId)
+  if (head && queued) {
+    return createClientError({
+      code: 'file-operation-not-head',
+      fix: `Press ${direction === 'undo' ? 'Ctrl+Z' : 'Ctrl+Shift+Z'} in the file tree to ${direction} "${head.label}" first.`,
+      internal: { headOperationId: head.operationId },
+      message: `"${head.label}" is newer and has to be ${direction === 'undo' ? 'undone' : 'redone'} first`,
+      status: 409,
+      why: 'File changes are undone and redone newest first.',
+    })
   }
+  return createClientError({
+    code: 'file-operation-unavailable',
+    fix: 'The files stay as they are.',
+    internal: { direction, operationId },
+    message: `This file change can no longer be ${direction === 'undo' ? 'undone' : 'redone'}`,
+    status: 409,
+    why: 'A later change touched the same files, or the undo history cleared.',
+  })
+}
 
+function notifyHistorySettled(
+  callback: ((rootPath: FilesystemPath) => void) | undefined,
+  rootPath: FilesystemPath,
+): void {
+  if (!callback) return
   try {
-    const stamps = groupLiveTargetStamps(state, group)
-    if (stamps.length === 0) return { leases: null, reservation: reserved.reservation }
-    const acquired = state.acquireWorkspaceDocumentMutationLeases(stamps, ownerId)
-    if (acquired.status !== 'acquired') {
-      throw workspaceEditError('workspace-edit-stale', 'Workspace history buffers changed')
-    }
-    return { leases: acquired.leaseSet, reservation: reserved.reservation }
-  } catch (error) {
-    state.releaseWorkspaceDocumentPaths(reserved.reservation)
-    throw error
+    callback(rootPath)
+  } catch {
+    // History settlement hooks notify observers like Search; their failure never rolls back settled edits.
   }
 }
 
-function workspaceOperationCounts(prepared: PreparedWorkspaceEdit): WorkspaceEditOperationCounts {
-  let dirtyTargetCount = 0
-  let openTargetCount = 0
-  let unopenedTargetCount = 0
-  for (const target of prepared.targets) {
-    if (target.kind === 'dirty') dirtyTargetCount += 1
-    if (target.kind === 'open') openTargetCount += 1
-    if (target.kind === 'unopened') unopenedTargetCount += 1
+async function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    void promise.catch(() => undefined)
+    throw new DOMException('Operation aborted', 'AbortError')
   }
-  return {
-    affectedPathCount: new Set(prepared.affectedPaths).size,
-    dirtyTargetCount,
-    openTargetCount,
-    operationCount: prepared.operations.length,
-    unopenedTargetCount,
+  const aborted = Promise.withResolvers<never>()
+  const onAbort = () => aborted.reject(new DOMException('Operation aborted', 'AbortError'))
+  signal.addEventListener('abort', onAbort, { once: true })
+  try {
+    return await Promise.race([promise, aborted.promise])
+  } finally {
+    signal.removeEventListener('abort', onAbort)
+    void promise.catch(() => undefined)
   }
 }
 
-function workspaceOperationSettlement(
-  result: ApplyWorkspaceEditResult,
-): WorkspaceEditOperationSettlement {
-  if (result.status === 'failed') return { outcome: result.code }
-  if (result.status === 'recovery-required') {
-    return {
-      outcome: result.status,
-      recoveryPaths: result.affectedPaths,
-      rollbackOutcome: 'partial',
-    }
-  }
-  if (result.status === 'rolled-back') {
-    return { outcome: result.status, rollbackOutcome: 'rolled-back' }
-  }
-  return { outcome: result.status }
+function removeGroupByIdentity(stack: WorkspaceEditGroup[], target: WorkspaceEditGroup): void {
+  const index = stack.lastIndexOf(target)
+  if (index >= 0) stack.splice(index, 1)
 }
 
-function isBusyWorkspaceEditPhase(phase: WorkspaceEditServicePhase): boolean {
-  return (
-    phase === 'preparing' ||
-    phase === 'awaiting-confirmation' ||
-    phase === 'committing' ||
-    phase === 'finalizing' ||
-    phase === 'undoing' ||
-    phase === 'redoing' ||
-    phase === 'rolling-back' ||
-    phase === 'recovery-required' ||
-    phase === 'recovering' ||
-    phase === 'releasing-recovery'
+function appliedResultPaths(rootPath: FilesystemPath, result: BatchEditResult): FilesystemPath[] {
+  return result.applied.flatMap((item) => {
+    if (item.ignored) return []
+    const docPath = workspaceDocumentPath(rootPath, item.path)
+    return docPath ? [docPath] : []
+  })
+}
+
+function buildClaimedBatchWrite(
+  rootPath: FilesystemPath,
+  result: BatchEditResult,
+  localRenames: readonly DocumentMove[],
+): ClaimedBatchWrite | null {
+  const deletedPaths = new Set<string>()
+  const directoryPaths = new Set<string>()
+  const versionsByPath = new Map<string, string>()
+  const renames: { readonly from: string; readonly to: string }[] = Array.from(
+    localRenames,
+    (move) => ({ from: move.from, to: move.to }),
   )
+
+  for (const item of result.applied) {
+    if (item.ignored) continue
+    if (item.kind === 'rename' && !hasMatchingLocalRename(rootPath, item, renames)) continue
+    recordClaimedEntries(rootPath, item.entries, deletedPaths, directoryPaths, versionsByPath)
+  }
+
+  if (
+    deletedPaths.size === 0 &&
+    directoryPaths.size === 0 &&
+    versionsByPath.size === 0 &&
+    renames.length === 0
+  ) {
+    return null
+  }
+  return { deletedPaths, directoryPaths, renames, versionsByPath }
+}
+
+function hasMatchingLocalRename(
+  rootPath: FilesystemPath,
+  item: BatchEditResult['applied'][number],
+  renames: readonly { readonly from: string; readonly to: string }[],
+): boolean {
+  if (!item.oldPath || !item.newPath) return false
+  const from = workspaceDocumentPath(rootPath, item.oldPath)
+  const to = workspaceDocumentPath(rootPath, item.newPath)
+  if (!from || !to) return false
+  return renames.some((rename) => rename.from === from && rename.to === to)
+}
+
+function recordClaimedEntries(
+  rootPath: FilesystemPath,
+  entries: BatchEditResult['applied'][number]['entries'],
+  deletedPaths: Set<string>,
+  directoryPaths: Set<string>,
+  versionsByPath: Map<string, string>,
+): void {
+  for (const entry of entries) {
+    const fullPath = workspaceDocumentPath(rootPath, entry.path)
+    if (!fullPath) continue
+    if (!entry.exists) {
+      deletedPaths.add(fullPath)
+      continue
+    }
+    if (entry.type === 'directory') {
+      directoryPaths.add(fullPath)
+      continue
+    }
+    versionsByPath.set(fullPath, entry.version)
+  }
+}
+
+function matchesClaimedBatchWrite(
+  claimed: ClaimedBatchWrite,
+  event: WorkspaceWriteEventCandidate,
+): boolean {
+  if (event.type === 'deleted') return claimed.deletedPaths.has(event.path)
+  if (event.type === 'renamed') {
+    const matched = claimed.renames.some(
+      (rename) => rename.from === event.oldPath && rename.to === event.path,
+    )
+    if (!matched) return false
+    const expectedVersion = claimed.versionsByPath.get(event.path)
+    return !expectedVersion || !event.version || expectedVersion === event.version
+  }
+  const expectedVersion = claimed.versionsByPath.get(event.path)
+  if (expectedVersion !== undefined) {
+    return !event.version || event.version === expectedVersion
+  }
+  return claimed.directoryPaths.has(event.path)
 }

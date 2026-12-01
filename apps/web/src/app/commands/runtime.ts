@@ -2,8 +2,6 @@ import {
   createFocusRequestToken,
   type FocusTransitionOutcome,
 } from '@workspace/client-core/commands/focus'
-import type { WorkspaceEditHistoryResult } from '@workspace/contracts'
-import { fileSystemKeys } from '@/lib/requests/query-keys'
 import { isSavableEditorDocument } from '@/features/editor/utils/document/save'
 import { sessionUndoAvailable, sessionRedoAvailable } from '@/features/chat-mode/state/session-undo'
 import { settingsSelection } from '@/features/settings/state/selection'
@@ -33,11 +31,6 @@ export function captureCommandSnapshot(runtime: WorkspaceCommandRuntime): Worksp
     ? runtime.documents.store.getState().getLiveEditorDocument(documentKey(activeDocument))
     : null
   const workspaceMutable = runtime.workspaceEdits.canMutateWorkspace()
-  const fileHistory = state.rootFolder
-    ? runtime.documents.queryClient.getQueryData<WorkspaceEditHistoryResult>(
-        fileSystemKeys.fileOperationHistory(state.rootFolder.path),
-      )
-    : undefined
   return {
     activeDocumentSavable: liveDocument ? isSavableEditorDocument(liveDocument) : false,
     activeTabContent,
@@ -46,9 +39,8 @@ export function captureCommandSnapshot(runtime: WorkspaceCommandRuntime): Worksp
     chatMode: state.uiMode === 'chat',
     chatModePanels: state.chatModePanels,
     diffViewMode: settings.diffViewMode,
-    // Until the history has loaded the handler decides; it always reads the server's list first.
-    fileOperationRedoable: workspaceMutable && (fileHistory?.redo.length ?? 1) > 0,
-    fileOperationUndoable: workspaceMutable && (fileHistory?.undo.length ?? 1) > 0,
+    fileOperationRedoable: workspaceMutable && workspaceEdit.canFileRedo,
+    fileOperationUndoable: workspaceMutable && workspaceEdit.canFileUndo,
     rootPath: state.rootFolder?.path ?? null,
     sessionActionUndoable: sessionUndoAvailable(),
     sessionActionRedoable: sessionRedoAvailable(),

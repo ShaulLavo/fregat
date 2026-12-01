@@ -1,6 +1,6 @@
 import { createContext, use, useSyncExternalStore } from 'react'
 import { emptySubscription } from '@workspace/utils/subscriptions'
-import type { WorkspaceEditHistoryEntry, WorkspaceEditResult } from '@workspace/contracts'
+import type { BatchEditResult } from '@workspace/contracts'
 import type {
   FileOperationDocuments,
   FileOperationLeg,
@@ -8,6 +8,19 @@ import type {
   WorkspaceMutationAffectedPaths,
   WorkspaceMutationReporter,
 } from '@/lib/workspace-edits/utils/types'
+
+export type AppliedFileOperation = {
+  readonly label: string
+  readonly operationId: string
+  readonly result: BatchEditResult
+  readonly reversible: boolean
+}
+
+export type ReversedFileOperation = {
+  readonly label: string
+  readonly operationId: string
+  readonly result: BatchEditResult
+}
 
 type MutationAdmission = {
   readonly canMutateWorkspace: () => boolean
@@ -19,13 +32,12 @@ export type WorkspaceFileMutations = MutationAdmission & {
     label: string,
     legs: readonly FileOperationLeg[],
     documents: FileOperationDocuments,
-  ) => Promise<WorkspaceEditResult>
-  readonly discoverRecovery: () => Promise<void>
+  ) => Promise<AppliedFileOperation>
   readonly reverseFileOperation: (
-    entry: WorkspaceEditHistoryEntry,
     direction: 'redo' | 'undo',
     documents: FileOperationDocuments,
-  ) => Promise<WorkspaceEditResult>
+    operationId?: string,
+  ) => Promise<ReversedFileOperation | null>
   readonly runWorkspaceMutation: <T>(
     affectedPaths: WorkspaceMutationAffectedPaths | 'reported',
     operation: (report: WorkspaceMutationReporter) => Promise<T>,

@@ -81,7 +81,6 @@ export function EditorSurfaceTabBody({
     if (!selectedViewDocumentKey) return 'editable'
     const document = state.liveDocumentsByKey[selectedViewDocumentKey]
     if (document?.target.kind === 'git-ref') return 'readonly'
-    if (document?.sync.kind === 'recovery-conflict') return 'readonly'
     // The defaults document is generated from the registry; nothing could receive an edit.
     if (document?.target.kind === 'settings-json' && document.target.target === 'default') {
       return 'readonly'

@@ -20,25 +20,26 @@ import userEvent from '@testing-library/user-event'
 import { vi } from 'vitest'
 
 import { WorkspaceEditPreviewDialog } from '@/features/editor/components/workspace-edit-preview-dialog'
-import { WorkspaceEditRecoveryDialog } from '@/features/editor/components/workspace-edit-recovery-dialog'
 import { WorkspaceEditServiceContext } from '@/features/editor/state/edit/workspace-edit-context'
 import type { WorkspaceEditService } from '@/features/editor/state/edit/workspace-edit-service'
 import type {
+  WorkspaceEditPartialOutcome,
   WorkspaceEditPreview,
-  WorkspaceEditRecovery,
   WorkspaceEditServiceSnapshot,
 } from '@/features/editor/state/edit/workspace-edit-types'
 import { FocusService } from '@/lib/focus/state/service'
 import { expect, test } from '../../../../test/fixtures'
 import { renderWithProviders } from '../../../../test/render'
 
-const RECOVERY: WorkspaceEditRecovery = {
-  affectedPaths: ['src/already-restored.ts', 'src/remaining.ts', 'package.json'].map(
-    filesystemPath,
-  ),
-  generation: 7,
-  operationId: '10000000-0000-4000-8000-000000000063',
-  unrecoveredPaths: ['src/remaining.ts', 'package.json'].map(filesystemPath),
+const PARTIAL: WorkspaceEditPartialOutcome = {
+  appliedPaths: ['src/already-written.ts'].map(filesystemPath),
+  failed: {
+    code: 'WORKSPACE_EDIT_IO_ERROR',
+    message: 'Rename failed on target',
+    path: filesystemPath('src/failed.ts'),
+  },
+  label: 'Update project files',
+  unattemptedCount: 2,
 }
 
 test('shows ordered text and resource labels', () => {
@@ -76,9 +77,7 @@ test('shows ordered text and resource labels', () => {
   expect(dialog).toHaveTextContent(
     'Open files get the change as unsaved edits. Closed files, and files created, renamed or deleted, are saved to disk right away.',
   )
-  expect(dialog).toHaveTextContent(
-    "To undo it, use Undo multi-file edit or the file's History tab.",
-  )
+  expect(dialog).toHaveTextContent('To undo it, use Undo multi-file edit.')
 })
 
 test('groups and confirms needsConfirmation annotations', () => {
@@ -173,7 +172,7 @@ test('apply uses Spinner and disables cancel after commit begins', async ({ clie
     const apply = screen.getByRole('button', { name: 'Make these changes' })
     expect(apply).toBeEnabled()
     act(() => apply.click())
-    expect(fixture.service.getSnapshot().phase).toBe('committing')
+    expect(fixture.service.getSnapshot().phase).toBe('applying')
     expect(fixture.service.getSnapshot().preview?.operationId).toBe(fixture.operationId)
     expect(apply).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
@@ -200,92 +199,25 @@ test('a stale preview disables apply and explains rerun', () => {
   expect(screen.getByRole('button', { name: 'Make these changes' })).toBeDisabled()
 })
 
-test('partial recovery lists exact relative paths and no undo action', () => {
-  const harness = new DialogServiceHarness(recoverySnapshot())
-  renderDialogs(harness)
-
-  const dialog = screen.getByRole('dialog', { name: 'Some files could not be put back' })
-  const paths = within(dialog)
-    .getAllByRole('listitem')
-    .map((item) => item.textContent)
-
-  expect(paths).toEqual(['src/remaining.ts', 'package.json'])
-  expect(within(dialog).getByText('2 files not put back')).toHaveClass('tabular-nums')
-  expect(within(dialog).queryByRole('button', { name: /undo/i })).not.toBeInTheDocument()
-  expect(within(dialog).queryByText(/workspace undo/i)).not.toBeInTheDocument()
-})
-
-test('restores the recovery surface after reload and retries only remaining compensation', async () => {
+test('partial outcome lists changed paths, failed target, untouched count, and closes cleanly', async () => {
   const user = userEvent.setup()
-  const harness = new DialogServiceHarness(recoverySnapshot())
+  const harness = new DialogServiceHarness(partialSnapshot())
   renderDialogs(harness)
 
-  const dialog = screen.getByRole('dialog', { name: 'Some files could not be put back' })
-  expect(within(dialog).queryByText('src/already-restored.ts')).not.toBeInTheDocument()
-  expect(within(dialog).getByText('src/remaining.ts')).toBeInTheDocument()
-
-  await user.click(within(dialog).getByRole('button', { name: 'Try again' }))
-
-  expect(harness.retryRecovery).toHaveBeenCalledOnce()
-  expect(screen.getByText('Putting files back…')).toBeInTheDocument()
-})
-
-test('requires separate exact-path confirmation before discarding partial recovery data', async () => {
-  const user = userEvent.setup()
-  const harness = new DialogServiceHarness(recoverySnapshot())
-  renderDialogs(harness)
-
-  await user.click(screen.getByRole('button', { name: 'Delete saved copies' }))
-  expect(harness.discardRecoveryData).not.toHaveBeenCalled()
-
-  const confirmation = screen.getByRole('dialog', { name: 'Delete the saved copies?' })
-  expect(confirmation).toHaveTextContent(
-    'These files may still hold part of the failed edit. Once the copies are gone, they cannot be put back.',
-  )
+  const dialog = screen.getByRole('dialog', { name: 'Update project files' })
+  expect(dialog).toHaveTextContent('The edit stopped after a file error. Check the files below.')
+  expect(dialog).toHaveTextContent('src/failed.ts: Rename failed on target')
+  expect(within(dialog).getByText('Changed: 1')).toHaveClass('tabular-nums')
+  expect(within(dialog).getByText('Untouched: 2')).toHaveClass('tabular-nums')
   expect(
-    within(confirmation)
+    within(dialog)
       .getAllByRole('listitem')
       .map((item) => item.textContent),
-  ).toEqual(['src/remaining.ts', 'package.json'])
+  ).toEqual(['src/already-written.ts'])
 
-  await user.click(within(confirmation).getByRole('button', { name: 'Delete copies' }))
-  expect(harness.discardRecoveryData).toHaveBeenCalledWith(['src/remaining.ts', 'package.json'])
-})
-
-test('discard warns then leaves affected live buffers in recovery conflict with Save disabled', async () => {
-  const user = userEvent.setup()
-  const harness = new DialogServiceHarness(recoverySnapshot(), { retainRecoveryAfterDiscard: true })
-  renderDialogs(harness)
-
-  await user.click(screen.getByRole('button', { name: 'Delete saved copies' }))
-  const confirmation = screen.getByRole('dialog', { name: 'Delete the saved copies?' })
-  expect(confirmation).toHaveTextContent('These files may still hold part of the failed edit.')
-  await user.click(within(confirmation).getByRole('button', { name: 'Delete copies' }))
-
-  expect(await screen.findByText('Some files may be wrong')).toBeInTheDocument()
-  expect(screen.getByText('src/remaining.ts')).toBeInTheDocument()
-  expect(screen.getByText(/Saving is off for these files/)).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Save these files' })).toBeDisabled()
-
-  await user.click(screen.getByRole('button', { name: 'Close' }))
-
+  await user.click(within(dialog).getByRole('button', { name: 'Close' }))
   expect(harness.dismissResult).toHaveBeenCalledOnce()
-  expect(screen.queryByRole('dialog', { name: 'Some files may be wrong' })).not.toBeInTheDocument()
-})
-
-test('dismissal never releases a partial journal', async () => {
-  const user = userEvent.setup()
-  const harness = new DialogServiceHarness(recoverySnapshot())
-  renderDialogs(harness)
-
-  await user.keyboard('{Escape}')
-
-  expect(
-    screen.getByRole('dialog', { name: 'Some files could not be put back' }),
-  ).toBeInTheDocument()
-  expect(harness.discardRecoveryData).not.toHaveBeenCalled()
-  expect(harness.retryRecovery).not.toHaveBeenCalled()
-  expect(harness.getSnapshot().recovery).toEqual(RECOVERY)
+  expect(screen.queryByRole('dialog', { name: 'Update project files' })).not.toBeInTheDocument()
 })
 
 test('uses distinct loading and empty verdict states', () => {
@@ -306,10 +238,6 @@ test('uses distinct loading and empty verdict states', () => {
   expect(screen.getByText('Nothing to change')).toBeInTheDocument()
 })
 
-type DialogHarnessOptions = {
-  readonly retainRecoveryAfterDiscard?: boolean
-}
-
 class DialogServiceHarness {
   private readonly listeners = new Set<() => void>()
   private resolveProducer!: (result: { readonly status: 'cancelled' }) => void
@@ -325,17 +253,7 @@ class DialogServiceHarness {
   })
 
   readonly confirmPreview = vi.fn(() => {
-    this.setSnapshot(workspaceSnapshot({ phase: 'committing', preview: this.snapshot.preview }))
-  })
-
-  readonly discardRecoveryData = vi.fn(async (_paths: readonly string[]) => {
-    this.setSnapshot(
-      workspaceSnapshot({
-        phase: 'released',
-        recovery: this.options.retainRecoveryAfterDiscard ? this.snapshot.recovery : null,
-      }),
-    )
-    return true
+    this.setSnapshot(workspaceSnapshot({ phase: 'applying', preview: this.snapshot.preview }))
   })
 
   readonly getSnapshot = (): WorkspaceEditServiceSnapshot => this.snapshot
@@ -344,20 +262,12 @@ class DialogServiceHarness {
     this.setSnapshot(workspaceSnapshot({ phase: 'idle' }))
   })
 
-  readonly retryRecovery = vi.fn(async () => {
-    this.setSnapshot(workspaceSnapshot({ phase: 'recovering', recovery: this.snapshot.recovery }))
-    return true
-  })
-
   readonly subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener)
     return () => this.listeners.delete(listener)
   }
 
-  constructor(
-    snapshot: WorkspaceEditServiceSnapshot,
-    private readonly options: DialogHarnessOptions = {},
-  ) {
+  constructor(snapshot: WorkspaceEditServiceSnapshot) {
     this.snapshot = snapshot
   }
 
@@ -375,7 +285,6 @@ function renderDialogs(harness: DialogServiceHarness, focusService?: FocusServic
   renderWithProviders(
     <WorkspaceEditServiceContext value={harness.asService()}>
       <WorkspaceEditPreviewDialog />
-      <WorkspaceEditRecoveryDialog />
     </WorkspaceEditServiceContext>,
     { command: false, focusService },
   )
@@ -395,12 +304,12 @@ function awaitingSnapshot(
   })
 }
 
-function recoverySnapshot(): WorkspaceEditServiceSnapshot {
+function partialSnapshot(): WorkspaceEditServiceSnapshot {
   return workspaceSnapshot({
-    code: 'workspace-edit-recovery-required',
-    message: 'Some files still need to be put back.',
-    phase: 'recovery-required',
-    recovery: RECOVERY,
+    code: PARTIAL.failed.code,
+    message: PARTIAL.failed.message,
+    partial: PARTIAL,
+    phase: 'partial',
   })
 }
 
@@ -409,13 +318,15 @@ function workspaceSnapshot(
 ): WorkspaceEditServiceSnapshot {
   return {
     canCancel: false,
+    canFileRedo: false,
+    canFileUndo: false,
     canRedo: false,
     canUndo: false,
     code: null,
     message: null,
+    partial: null,
     phase: 'idle',
     preview: null,
-    recovery: null,
     ...overrides,
   }
 }

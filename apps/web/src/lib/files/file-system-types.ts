@@ -1,10 +1,10 @@
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
 import type {
+  BatchEditOperation,
+  BatchEditRequest as WireBatchEditRequest,
   FileResult as WireFileResult,
   FileSystemEntryMetadata,
-  WorkspacePersistenceOperation,
-  WorkspaceEditPrepareRequest as WirePrepareRequest,
 } from '@workspace/contracts'
 
 import {
@@ -29,15 +29,15 @@ export type StatResult = Omit<FileSystemEntryMetadata, 'path' | 'canonicalPath'>
 export type TreeEntry = StatResult & { name: string; children?: TreeEntry[] }
 export type TreeResult = { path: FilesystemPath; entries: readonly TreeEntry[] }
 
-type TypedPersistenceOperation<T> = T extends { readonly kind: 'copy' | 'rename' }
+type TypedBatchEditOperation<T> = T extends { readonly kind: 'copy' | 'rename' }
   ? Omit<T, 'oldPath' | 'newPath'> & {
       readonly oldPath: FilesystemPath
       readonly newPath: FilesystemPath
     }
   : Omit<T, 'path'> & { readonly path: FilesystemPath }
-export type WorkspaceEditPrepareRequest = Omit<WirePrepareRequest, 'workspace' | 'operations'> & {
+export type BatchEditRequest = Omit<WireBatchEditRequest, 'workspace' | 'operations'> & {
   readonly workspace: FilesystemPath
-  readonly operations: readonly TypedPersistenceOperation<WorkspacePersistenceOperation>[]
+  readonly operations: readonly TypedBatchEditOperation<BatchEditOperation>[]
 }
 
 export function fileResultFromResponse(value: WireFileResult): FileResult {

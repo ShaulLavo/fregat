@@ -35,7 +35,6 @@ export const test = baseTest.extend<{ workspace: WorkspaceAddressFixture }>({
         orchestration: { database: database.db },
         settings: testSettingsOptions(directory),
         watch: false,
-        workspaceEditJournalRoot: path.join(directory, 'journal'),
         workspaceRoot,
       })
     }

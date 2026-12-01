@@ -1,9 +1,6 @@
-import { filesystemPath } from '@/lib/documents/utils/identity'
 import type { ApplyWorkspaceEditResult } from '@singapore-editor/lsp-plugin'
-import type { WorkspaceEditResult } from '@workspace/contracts'
 import { thrownErrorMessage } from '@/lib/errors/client-error-taxonomy'
 import { createClientError } from '@workspace/client-core/errors'
-import type { WorkspaceEditRecovery } from '@/features/editor/state/edit/workspace-edit-types'
 
 export function workspaceEditError(code: string, message: string, cause?: unknown) {
   return createClientError({
@@ -12,28 +9,8 @@ export function workspaceEditError(code: string, message: string, cause?: unknow
     fix: 'Run the edit again.',
     message,
     status: 409,
-    why: 'The edit changes several files as one step, and one of them was busy or had changed.',
+    why: 'A target file was busy or changed before the edit could be applied.',
   })
-}
-
-export function recoveryResult(
-  server: WorkspaceEditResult | null,
-  fallbackPaths: readonly string[],
-  error: unknown,
-): WorkspaceEditRecovery {
-  const affectedPaths = server?.affectedPaths.length ? server.affectedPaths : fallbackPaths
-  const unrecoveredPaths = server?.unrecoveredPaths.length ? server.unrecoveredPaths : affectedPaths
-  return {
-    affectedPaths: affectedPaths.map(filesystemPath),
-    generation: server?.generation ?? 0,
-    operationId: server?.operationId ?? workspaceErrorOperationId(error),
-    unrecoveredPaths: unrecoveredPaths.map(filesystemPath),
-  }
-}
-
-function workspaceErrorOperationId(error: unknown): string {
-  if (!error || typeof error !== 'object' || !('operationId' in error)) return 'unknown'
-  return typeof error.operationId === 'string' ? error.operationId : 'unknown'
 }
 
 export function resultForPreparationError(
@@ -65,6 +42,7 @@ function isAbortFailure(error: unknown): boolean {
 
 export function isStaleWorkspaceEditCode(code: string): boolean {
   return (
+    code === 'WORKSPACE_EDIT_STALE' ||
     code === 'snapshot-drift' ||
     code === 'version-mismatch' ||
     code === 'workspace-buffer-stale' ||

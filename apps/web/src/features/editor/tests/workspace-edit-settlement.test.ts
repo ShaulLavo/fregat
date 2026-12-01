@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
-import { nodeWorkspaceEditFileSystemDriver } from 'server/testing'
+import { defaultBatchEditDriver } from 'server/testing'
 import { createEditorBufferSession } from '@singapore-editor/core/document'
 import { expect, test } from '../../../../test/fixtures'
 import {
@@ -43,7 +43,6 @@ test('notifies once after disk text and history settle, before Undo and Redo res
     rootPath: string
     text: string
     disk: string
-    barrier: boolean
     phase: WorkspaceEditServicePhase
     resolved: boolean
   }[] = []
@@ -57,7 +56,6 @@ test('notifies once after disk text and history settle, before Undo and Redo res
         rootPath,
         text: live.buffer.materializeFullText(),
         disk: readFileSync(join(server.root, 'disk.ts'), 'utf8'),
-        barrier: service.hasHistoryBarrier(live.buffer),
         phase: service.getSnapshot().phase,
         resolved,
       })
@@ -90,7 +88,6 @@ test('notifies once after disk text and history settle, before Undo and Redo res
       rootPath: '',
       text: 'before',
       disk: 'before',
-      barrier: false,
       phase: 'undoing',
       resolved: false,
     },
@@ -103,7 +100,6 @@ test('notifies once after disk text and history settle, before Undo and Redo res
     rootPath: '',
     text: 'after',
     disk: 'after',
-    barrier: true,
     phase: 'redoing',
     resolved: false,
   })
@@ -116,14 +112,15 @@ test('notifies once after disk text and history settle, before Undo and Redo res
   expect(observations).toHaveLength(2)
 })
 
-test('retains the prepared document root through a held transition and discarded projection', async ({
+test('retains the prepared document root through a held undo batch call', async ({
   server,
   onTestFinished,
 }) => {
   const held = Promise.withResolvers<void>()
   const release = Promise.withResolvers<void>()
+  let pauseBatch = false
   const observedClient = createObservedInProcessClient(server, async (request) => {
-    if (new URL(request.url).pathname !== '/fs/workspace-edit/undo') return
+    if (!pauseBatch || new URL(request.url).pathname !== '/fs/batch-edit') return
     held.resolve()
     await release.promise
   })
@@ -162,9 +159,7 @@ test('retains the prepared document root through a held transition and discarded
   })
   service.confirmPreview(await textChangePreview(service))
   expect(await pending).toEqual({ status: 'applied' })
-  await fixture.fileSync.reconcileWorkspaceMutationProjection(filesystemPath('repo'), [
-    filesystemPath('repo/disk.ts'),
-  ])
+  pauseBatch = true
   const firstUndo = service.undo()
   await held.promise
   try {
@@ -172,6 +167,7 @@ test('retains the prepared document root through a held transition and discarded
     expect(notifications).toEqual([])
     expect(await service.undo()).toBe(false)
   } finally {
+    pauseBatch = false
     release.resolve()
   }
   expect(await firstUndo).toBe(true)
@@ -244,16 +240,16 @@ test.for([false, true])(
   },
 )
 
-test('the captured runtime refreshes its Search owner after a held finalize and isolates a read error', async ({
+test('the captured runtime refreshes its Search owner after a held undo batch and isolates a read error', async ({
   client,
   server,
   onTestFinished,
 }) => {
   const held = Promise.withResolvers<void>()
   const release = Promise.withResolvers<void>()
-  let pauseFinalize = false
+  let pauseBatch = false
   const observedClient = createObservedInProcessClient(server, async (request) => {
-    if (!pauseFinalize || new URL(request.url).pathname !== '/fs/workspace-edit/finalize') return
+    if (!pauseBatch || new URL(request.url).pathname !== '/fs/batch-edit') return
     held.resolve()
     await release.promise
   })
@@ -326,12 +322,13 @@ test('the captured runtime refreshes its Search owner after a held finalize and 
     )
   })
   onTestFinished(unsubscribe)
-  pauseFinalize = true
+  pauseBatch = true
   const reversing = service.undo().then((result) => {
     resolved = true
     return result
   })
   await held.promise
+  pauseBatch = false
   const secondServer = await makeTestServer({ filesystemWatch: false })
   const restoreEnvironment = await installTestEnvironment(
     'http://localhost:38384',
@@ -376,23 +373,19 @@ test('the captured runtime refreshes its Search owner after a held finalize and 
   }
 })
 
-test('failed and partial recovery paths do not notify history settlement', async ({
+test('partial undo failures report bounded partial state without notifying history settlement', async ({
   onTestFinished,
 }) => {
   let reversing = false
-  let firstReversals = 0
   const server = await makeTestServer({
     filesystemWatch: false,
-    workspaceEditDriver: {
-      ...nodeWorkspaceEditFileSystemDriver,
+    batchEditDriver: {
+      ...defaultBatchEditDriver,
       rename(from, to) {
-        if (!reversing) return nodeWorkspaceEditFileSystemDriver.rename(from, to)
-        const name = basename(to)
-        if (name === 'b.ts') firstReversals += 1
-        if (name !== 'a.ts' && (name !== 'b.ts' || firstReversals === 1)) {
-          return nodeWorkspaceEditFileSystemDriver.rename(from, to)
+        if (reversing && basename(to) === 'a.ts') {
+          return defaultBatchEditDriver.rename(from, join(dirname(to), '.missing', basename(to)))
         }
-        return nodeWorkspaceEditFileSystemDriver.rename(from, join(dirname(to), '.missing', name))
+        return defaultBatchEditDriver.rename(from, to)
       },
     },
   })
@@ -429,13 +422,13 @@ test('failed and partial recovery paths do not notify history settlement', async
   expect(await pending).toEqual({ status: 'applied' })
   reversing = true
   expect(await service.undo()).toBe(false)
-  expect(service.getSnapshot().phase).toBe('recovery-required')
+  expect(service.getSnapshot().phase).toBe('partial')
+  expect(service.getSnapshot().partial).toMatchObject({
+    appliedPaths: [filesystemPath('b.ts')],
+    failed: { path: filesystemPath('a.ts') },
+    unattemptedCount: 0,
+  })
   expect(notifications).toEqual([])
   expect(await service.undo()).toBe(false)
   expect(await service.redo()).toBe(false)
-  expect(await service.retryRecovery()).toBe(false)
-  expect(notifications).toEqual([])
-  reversing = false
-  expect(await service.retryRecovery()).toBe(true)
-  expect(notifications).toEqual([])
 })

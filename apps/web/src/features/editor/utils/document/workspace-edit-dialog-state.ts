@@ -6,24 +6,9 @@ export function selectWorkspaceEditPreview(
   switch (snapshot.phase) {
     case 'preparing':
     case 'awaiting-confirmation':
-    case 'committing':
-    case 'finalizing':
+    case 'applying':
     case 'stale':
-      return snapshot
-    default:
-      return null
-  }
-}
-
-export function selectWorkspaceEditRecovery(
-  snapshot: WorkspaceEditServiceSnapshot,
-): WorkspaceEditServiceSnapshot | null {
-  if (!snapshot.recovery) return null
-  switch (snapshot.phase) {
-    case 'recovery-required':
-    case 'recovering':
-    case 'releasing-recovery':
-    case 'released':
+    case 'partial':
       return snapshot
     default:
       return null

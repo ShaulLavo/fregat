@@ -3,20 +3,18 @@ import { describe, expect, it } from 'vitest'
 import * as v from 'valibot'
 
 import {
+  batchEditBodySchema,
   booleanQueryValueSchema,
   searchQuerySchema,
   treeEntrySchema,
   treeQuerySchema,
-  workspaceEditPrepareBodySchema,
-  workspaceEditReleaseBodySchema,
-  workspaceEditResultSchema,
   workspaceSearchEventSchema,
   workspaceSearchMatchSchema,
 } from '../contracts'
 
 describe('filesystem contracts', () => {
-  it('accepts every ordered workspace edit operation and preserves option precedence', () => {
-    const body = workspaceEditPrepareBody([
+  it('accepts every ordered batch edit operation and preserves option precedence', () => {
+    const body = batchEditBody([
       {
         destination: { kind: 'missing' },
         ignoreIfExists: true,
@@ -26,7 +24,7 @@ describe('filesystem contracts', () => {
         path: 'src/a.ts',
       },
       {
-        expected: { afterOperation: 0, kind: 'transaction' },
+        expected: { kind: 'prior', operationIndex: 0 },
         index: 2,
         kind: 'write',
         path: 'src/a.ts',
@@ -40,10 +38,10 @@ describe('filesystem contracts', () => {
         newPath: 'src/b.ts',
         oldPath: 'src/a.ts',
         overwrite: true,
-        source: { afterOperation: 2, kind: 'transaction' },
+        source: { kind: 'prior', operationIndex: 2 },
       },
       {
-        expected: { afterOperation: 3, kind: 'transaction' },
+        expected: { kind: 'prior', operationIndex: 3 },
         ignoreIfNotExists: true,
         index: 4,
         kind: 'delete',
@@ -65,27 +63,25 @@ describe('filesystem contracts', () => {
         kind: 'copy',
         newPath: 'lib copy',
         oldPath: 'lib',
-        source: { afterOperation: 5, kind: 'transaction' },
+        source: { kind: 'prior', operationIndex: 5 },
       },
     ])
 
-    expect(v.parse(workspaceEditPrepareBodySchema, body)).toEqual(body)
+    expect(v.parse(batchEditBodySchema, body)).toEqual(body)
   })
 
   it('rejects a present precondition on a write and a copy onto itself', () => {
     const present = { kind: 'present', type: 'file' }
     expect(() =>
       v.parse(
-        workspaceEditPrepareBodySchema,
-        workspaceEditPrepareBody([
-          { expected: present, index: 0, kind: 'write', path: 'a.ts', text: '' },
-        ]),
+        batchEditBodySchema,
+        batchEditBody([{ expected: present, index: 0, kind: 'write', path: 'a.ts', text: '' }]),
       ),
     ).toThrow()
     expect(() =>
       v.parse(
-        workspaceEditPrepareBodySchema,
-        workspaceEditPrepareBody([
+        batchEditBodySchema,
+        batchEditBody([
           {
             destination: { kind: 'missing' },
             index: 0,
@@ -99,7 +95,7 @@ describe('filesystem contracts', () => {
     ).toThrow()
   })
 
-  it('rejects invalid workspace edit paths preconditions order and unknown fields', () => {
+  it('rejects invalid batch edit paths, preconditions, order, and unknown fields', () => {
     const validWrite = {
       expected: { kind: 'snapshot', mtimeMs: 1, version: 'sha256:before' },
       index: 0,
@@ -109,21 +105,16 @@ describe('filesystem contracts', () => {
     } as const
 
     expect(
-      v.safeParse(
-        workspaceEditPrepareBodySchema,
-        workspaceEditPrepareBody([validWrite], { extra: true }),
-      ).success,
+      v.safeParse(batchEditBodySchema, batchEditBody([validWrite], { extra: true })).success,
+    ).toBe(false)
+    expect(
+      v.safeParse(batchEditBodySchema, batchEditBody([{ ...validWrite, path: '../outside.ts' }]))
+        .success,
     ).toBe(false)
     expect(
       v.safeParse(
-        workspaceEditPrepareBodySchema,
-        workspaceEditPrepareBody([{ ...validWrite, path: '../outside.ts' }]),
-      ).success,
-    ).toBe(false)
-    expect(
-      v.safeParse(
-        workspaceEditPrepareBodySchema,
-        workspaceEditPrepareBody([
+        batchEditBodySchema,
+        batchEditBody([
           validWrite,
           { ...validWrite, expected: { kind: 'snapshot', mtimeMs: 1, version: 'stale' }, index: 1 },
         ]),
@@ -131,73 +122,9 @@ describe('filesystem contracts', () => {
     ).toBe(false)
     expect(
       v.safeParse(
-        workspaceEditPrepareBodySchema,
-        workspaceEditPrepareBody([
-          { ...validWrite, expected: { afterOperation: 1, kind: 'transaction' } },
-        ]),
+        batchEditBodySchema,
+        batchEditBody([{ ...validWrite, expected: { kind: 'prior', operationIndex: 1 } }]),
       ).success,
-    ).toBe(false)
-  })
-
-  it('requires exact sorted partial acknowledgement paths', () => {
-    const base = {
-      acknowledgePartial: {
-        generation: 2,
-        unrecoveredPaths: ['src/a.ts', 'src/b.ts'],
-      },
-      expectedGeneration: 2,
-      operationId: 'd96f733e-61f8-42c4-b043-f18dc8cce052',
-      transitionId: '070527de-f9d0-40de-94cd-9af95e3a0a3b',
-    }
-
-    expect(v.safeParse(workspaceEditReleaseBodySchema, base).success).toBe(true)
-    expect(
-      v.safeParse(workspaceEditReleaseBodySchema, {
-        ...base,
-        acknowledgePartial: {
-          ...base.acknowledgePartial,
-          unrecoveredPaths: ['src/b.ts', 'src/a.ts'],
-        },
-      }).success,
-    ).toBe(false)
-  })
-
-  it('accepts every result state and keeps response paths relative and content-free', () => {
-    const states = [
-      'preparing',
-      'prepared',
-      'committed',
-      'finalized',
-      'aborted',
-      'rolled-back',
-      'undo-committed',
-      'undone',
-      'redo-committed',
-      'redone',
-      'released',
-    ] as const
-
-    for (const state of states) {
-      expect(v.safeParse(workspaceEditResultSchema, workspaceEditResult(state)).success).toBe(true)
-    }
-    expect(
-      v.safeParse(workspaceEditResultSchema, {
-        ...workspaceEditResult('partial'),
-        recoveryTarget: 'rolled-back',
-        unrecoveredPaths: ['src/a.ts'],
-      }).success,
-    ).toBe(true)
-    expect(
-      v.safeParse(workspaceEditResultSchema, {
-        ...workspaceEditResult('finalized'),
-        entries: [{ content: 'secret', exists: false, path: 'src/a.ts' }],
-      }).success,
-    ).toBe(false)
-    expect(
-      v.safeParse(workspaceEditResultSchema, {
-        ...workspaceEditResult('finalized'),
-        affectedPaths: ['/private/workspace/src/a.ts'],
-      }).success,
     ).toBe(false)
   })
 
@@ -347,42 +274,15 @@ describe('filesystem contracts', () => {
   })
 })
 
-function workspaceEditPrepareBody(
+function batchEditBody(
   operations: readonly Record<string, unknown>[],
   extra: Record<string, unknown> = {},
 ) {
   return {
-    bodyDigest: `sha256:${'a'.repeat(64)}`,
-    category: 'workspace-edit',
-    label: 'Rename symbol',
-    operationId: 'd96f733e-61f8-42c4-b043-f18dc8cce052',
     operations,
-    origin: 'workspace-edit',
     workspace: 'project',
+    writeId: 'd96f733e-61f8-42c4-b043-f18dc8cce052',
     ...extra,
-  }
-}
-
-function workspaceEditResult(state: string) {
-  return {
-    affectedPaths: ['src/a.ts'],
-    entries: [
-      {
-        exists: true,
-        mtimeMs: 2,
-        path: 'src/a.ts',
-        size: 4,
-        type: 'file',
-        version: 'sha256:after',
-      },
-    ],
-    eventPublication: 'pending',
-    generation: 1,
-    operationId: 'd96f733e-61f8-42c4-b043-f18dc8cce052',
-    rolledBackPaths: [],
-    serverEpoch: '070527de-f9d0-40de-94cd-9af95e3a0a3b',
-    state,
-    unrecoveredPaths: [],
   }
 }
 

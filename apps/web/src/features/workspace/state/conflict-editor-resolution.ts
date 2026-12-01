@@ -24,7 +24,7 @@ import type {
 } from '@/features/editor/state/document/document-state'
 import type {
   WorkspaceDocumentTargetStamp,
-  WorkspaceDocumentPathReservationRequest,
+  WorkspaceDocumentPathStamp,
 } from '@/lib/editor-documents/types'
 import type { WorkspaceEditRoot } from '@/lib/workspace-edits/utils/types'
 import { textSnapshotEqualsText } from '@/lib/editor-documents/text-snapshot-equality'
@@ -63,7 +63,7 @@ type CapturedResolution = {
   readonly text: string
   readonly destination: WorkspaceDocumentTargetStamp | null
   readonly remoteDestination: WorkspaceDocumentTargetStamp | null
-  readonly paths: readonly WorkspaceDocumentPathReservationRequest[]
+  readonly paths: readonly WorkspaceDocumentPathStamp[]
 }
 type ResolutionOutcome = 'resolved' | 'retry' | 'stale' | 'unresolved'
 
@@ -134,7 +134,7 @@ export class ConflictEditorResolutionCoordinator {
         .getState()
         .prepareWorkspaceDocumentTarget(fileDocumentKey(conflict.remotePath)),
       paths: [conflict.localPath, conflict.remotePath].map((path) =>
-        documentStore.getState().prepareWorkspaceDocumentPathReservation(path),
+        documentStore.getState().prepareWorkspaceDocumentPathStamp(path),
       ),
     }
   }
@@ -307,10 +307,10 @@ export class ConflictEditorResolutionCoordinator {
     )
   }
 
-  private pathCurrent(captured: WorkspaceDocumentPathReservationRequest): boolean {
+  private pathCurrent(captured: WorkspaceDocumentPathStamp): boolean {
     const current = this.context.documentStore
       .getState()
-      .prepareWorkspaceDocumentPathReservation(captured.canonicalPath)
+      .prepareWorkspaceDocumentPathStamp(captured.canonicalPath)
     return (
       current.expectedDocumentKey === captured.expectedDocumentKey &&
       current.expectedPathOwnershipRevision === captured.expectedPathOwnershipRevision

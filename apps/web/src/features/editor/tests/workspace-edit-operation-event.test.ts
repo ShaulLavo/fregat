@@ -2,10 +2,10 @@ import type { WideEventScope } from '@workspace/observability/scope'
 import { WorkspaceEditOperationEvent } from '@/features/editor/state/edit/workspace-edit-operation-event'
 import { expect, test } from '../../../../test/fixtures'
 
-test('emits one content-free operation event with counts phase durations and recovery paths', () => {
+test('emits one content-free operation event with counts and phase durations', () => {
   const ended: Record<string, unknown>[] = []
   const context: Record<string, unknown> = {}
-  const times = [10, 14, 24, 30, 38]
+  const times = [10, 14, 24, 38]
   const event = new WorkspaceEditOperationEvent({
     owner: { environmentId: 'owner-a', machine: 'Machine A' },
     rootGeneration: 7,
@@ -24,13 +24,8 @@ test('emits one content-free operation event with counts phase durations and rec
     unopenedTargetCount: 2,
   })
   event.transition('preview')
-  event.transition('committing')
-  event.transition('rolling-back')
-  event.end({
-    outcome: 'recovery-required',
-    recoveryPaths: ['src/a.ts', 'src/b.ts'],
-    rollbackOutcome: 'partial',
-  })
+  event.transition('applying')
+  event.end({ outcome: 'partial' })
   event.end({ outcome: 'applied' })
 
   expect(ended).toEqual([
@@ -50,15 +45,12 @@ test('emits one content-free operation event with counts phase durations and rec
       },
       durationMs: 28,
       operationId: '10000000-0000-4000-8000-000000000063',
-      outcome: 'recovery-required',
+      outcome: 'partial',
       phaseDurationsMs: {
-        committing: 6,
+        applying: 14,
         preparing: 4,
         preview: 10,
-        'rolling-back': 8,
       },
-      recoveryPaths: ['src/a.ts', 'src/b.ts'],
-      rollbackOutcome: 'partial',
       source: 'code-action',
     },
   ])

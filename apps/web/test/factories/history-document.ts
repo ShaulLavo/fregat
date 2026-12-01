@@ -1,10 +1,4 @@
-import {
-  commitPreparedDocumentTransaction,
-  createEditorBufferSession,
-  prepareDocumentTransaction,
-  type EditorTextBuffer,
-  type TextEdit,
-} from '@singapore-editor/core'
+import { createEditorBufferSession } from '@singapore-editor/core'
 import {
   createEditorDocumentStore,
   type EditorDocumentStoreApi,
@@ -38,14 +32,6 @@ export function historyDocument({
     session.breakTypingRun()
   }
   return document
-}
-
-export function commitHistoryBarrier(buffer: EditorTextBuffer, edits: readonly TextEdit[]) {
-  return commitPreparedDocumentTransaction(
-    { buffer, sourceView: null },
-    prepareDocumentTransaction(buffer, edits, 2, null),
-    { history: { groupId: 'rename', kind: 'external-barrier' } },
-  )
 }
 
 export function historyComparisonFixture({

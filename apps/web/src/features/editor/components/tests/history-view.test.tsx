@@ -1,7 +1,7 @@
 import { Profiler, type ProfilerOnRenderCallback } from 'react'
 import { fileDocumentKey, filesystemPath, tabId } from '@/lib/documents/utils/identity'
 import { createEditorBufferSession, type EditorTextBuffer } from '@singapore-editor/core/document'
-import { screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import { HistoryView } from '@/features/editor/components/history-view'
@@ -15,10 +15,7 @@ import { stubEditorViewport } from '../../../../../test/env/editor-viewport'
 import { stubHighlightApi } from '../../../../../test/env/highlight-api'
 import { expect, test } from '../../../../../test/fixtures'
 import { renderWithProviders } from '../../../../../test/render'
-import {
-  commitHistoryBarrier,
-  historyDocument,
-} from '../../../../../test/factories/history-document'
+import { historyDocument } from '../../../../../test/factories/history-document'
 import { testScopedStorage } from '../../../../../test/factories/scoped-storage'
 import { holdToConfirm } from '../../../../../test/hold'
 
@@ -155,72 +152,6 @@ test('focuses the history graph or its diff without registering competing tab ta
     status: 'acknowledged',
     targetId: { surface: 'diff', tabId: 'tab-history' },
   })
-})
-
-test('the barrier before a workspace edit is a state of its own', async () => {
-  stubEditorViewport()
-  const user = userEvent.setup()
-  const rendered = await renderHistory({ edits: ['one'] })
-  const buffer = requireBuffer(rendered.buffer)
-  const committed = commitHistoryBarrier(buffer, [{ from: 0, to: 1, text: 'A' }])
-  expect(committed.status).toBe('committed')
-
-  const barrier = await screen.findByRole('option', { name: /Multi-file edit/ })
-  await user.click(barrier)
-  expect(await screen.findByText('A multi-file edit blocks earlier versions.')).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Use this version' })).toBeDisabled()
-  expect(screen.queryByRole('button', { name: 'Undo multi-file edit' })).not.toBeInTheDocument()
-})
-
-test('moving into a group with another history tab preserves the selected barrier', async () => {
-  stubEditorViewport()
-  stubHighlightApi()
-  const store = createEditorDocumentStore({ environmentId: testScopedStorage.environmentId })
-  const uiStore = createEditorUiStore()
-  const otherFile = filesystemPath('repo/b.ts')
-  for (const path of [FILE, otherFile]) {
-    const { buffer } = historyDocument({ store, path, content: SAVED })
-    expect(commitHistoryBarrier(buffer, [{ from: 0, to: 1, text: 'A' }]).status).toBe('committed')
-  }
-
-  function body(moved: boolean) {
-    return (
-      <EditorDocumentStateContext value={store}>
-        <EditorUiStateContext value={uiStore}>
-          <section aria-label='Source group'>
-            {moved ? (
-              <div>Another selected tab</div>
-            ) : (
-              <HistoryView rootPath={filesystemPath('repo')} path={FILE} tabId={tabId('a')} />
-            )}
-          </section>
-          <section aria-label='Destination group'>
-            <HistoryView
-              rootPath={filesystemPath('repo')}
-              path={moved ? FILE : otherFile}
-              tabId={tabId(moved ? 'a' : 'b')}
-            />
-          </section>
-        </EditorUiStateContext>
-      </EditorDocumentStateContext>
-    )
-  }
-
-  const rendered = renderWithProviders(body(false))
-  const user = userEvent.setup()
-  const source = within(await screen.findByRole('region', { name: 'Source group' }))
-  const destination = within(screen.getByRole('region', { name: 'Destination group' }))
-  await user.click(await source.findByRole('option', { name: /Multi-file edit/ }))
-  expect(source.getByText('A multi-file edit blocks earlier versions.')).toBeInTheDocument()
-
-  rendered.rerender(body(true))
-
-  expect(
-    await destination.findByText('A multi-file edit blocks earlier versions.'),
-  ).toBeInTheDocument()
-  rendered.rerender(body(false))
-  expect(await destination.findByText('This is the current version.')).toBeInTheDocument()
-  expect(await source.findByText('A multi-file edit blocks earlier versions.')).toBeInTheDocument()
 })
 
 test('replacing the actual live buffer clears the former logical history capture', async () => {

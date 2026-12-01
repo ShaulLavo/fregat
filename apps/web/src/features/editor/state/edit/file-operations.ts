@@ -1,16 +1,12 @@
-import type {
-  WorkspaceEditHistoryEntry,
-  WorkspaceEditHistoryLeg,
-  WorkspaceEditResult,
-  WorkspaceEditState,
-} from '@workspace/contracts'
-import { fileOperationWriteId, isProvisionalWorkspaceEditState } from '@workspace/contracts'
+import type { BatchEditResult, BatchEditResultEntry } from '@workspace/contracts'
 import { createClientError } from '@workspace/client-core/errors'
 
+import { filesystemPath } from '@/lib/documents/utils/identity'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
-import type { WorkspaceEditPrepareRequest } from '@/lib/files/file-system-types'
-import { log } from '@/lib/client-logging/client-logging'
-import type { WorkspaceEditPersistencePort } from '@/features/editor/state/edit/workspace-edit-types'
+import type {
+  BatchPersistenceOperation,
+  WorkspaceEditPersistencePort,
+} from '@/features/editor/state/edit/workspace-edit-types'
 import type {
   DocumentMove,
   FileOperationDocuments,
@@ -18,20 +14,30 @@ import type {
   WorkspaceEditRoot,
 } from '@/lib/workspace-edits/utils/types'
 import {
-  workspaceDocumentPath,
   workspaceEditRelativePath,
   workspaceEditRequestPath,
 } from '@/lib/workspace-edits/utils/paths'
-import {
-  secureOperationId,
-  workspaceEditPrepareBody,
-} from '@/features/editor/utils/document/workspace-edit-request'
+import { resolveCacheEntries } from '@/features/editor/state/edit/workspace-edit-local'
 
-type FileOperationPorts = {
-  /** This window moves its documents itself, so its own events must not move them again. */
-  readonly claimEvents: (writeId: string) => void
+export type FileOperationPorts = {
+  readonly claimAppliedEvents: (
+    writeId: string,
+    result: BatchEditResult,
+    renames: readonly DocumentMove[],
+  ) => void
   readonly documents: FileOperationDocuments
   readonly fileSync: WorkspaceEditPersistencePort
+  readonly root: WorkspaceEditRoot
+  readonly trackInFlightWrite: (writeId: string) => () => void
+}
+
+export type FileOperationUndoGroup = {
+  readonly affectedPaths: readonly FilesystemPath[]
+  readonly forwardOps: readonly BatchPersistenceOperation[]
+  readonly inverseOps: readonly BatchPersistenceOperation[]
+  readonly label: string
+  readonly legs: readonly FileOperationLeg[]
+  readonly operationId: string
   readonly root: WorkspaceEditRoot
 }
 
@@ -41,135 +47,326 @@ type LocalEffects = {
   readonly vanished: readonly FilesystemPath[]
 }
 
-type PersistenceOperation = WorkspaceEditPrepareRequest['operations'][number]
-
 const NEVER_ABORTED = new AbortController().signal
+
+async function sendFileBatchEdit(
+  ports: FileOperationPorts,
+  operations: readonly BatchPersistenceOperation[],
+  reconcilePaths: readonly FilesystemPath[],
+): Promise<{
+  readonly finishInFlight: () => void
+  readonly result: BatchEditResult
+  readonly writeId: string
+}> {
+  const writeId = crypto.randomUUID()
+  const finishInFlight = ports.trackInFlightWrite(writeId)
+  try {
+    const result = await ports.fileSync.applyBatchEdit(
+      {
+        operations,
+        workspace: workspaceEditRequestPath(ports.root),
+        writeId,
+      },
+      NEVER_ABORTED,
+    )
+    return { finishInFlight, result, writeId }
+  } catch (error) {
+    finishInFlight()
+    void ports.fileSync.reconcileWorkspacePaths(ports.root.path, reconcilePaths)
+    throw error
+  }
+}
 
 export async function commitFileOperation(
   ports: FileOperationPorts,
   label: string,
   legs: readonly FileOperationLeg[],
-): Promise<WorkspaceEditResult> {
-  const operations = legs.map((leg, index) => persistenceOperation(ports.root, leg, index))
-  const request: WorkspaceEditPrepareRequest = await workspaceEditPrepareBody({
-    category: 'file-operation',
-    label,
-    operationId: secureOperationId(),
-    operations,
-    origin: 'workspace-edit',
-    workspace: workspaceEditRequestPath(ports.root),
-  })
-  const prepared = await ports.fileSync.prepareWorkspaceMutation(request, NEVER_ABORTED)
-  expectState(prepared, 'prepared', label)
-  const committed = await commitPrepared(ports.fileSync, prepared, label)
-  const effects = localEffects(ports.root, operations.flatMap(historyLeg), 'forward')
-  return landLocally(ports, committed, effects, 'finalized', label)
-}
-
-export async function reverseFileOperation(
-  ports: FileOperationPorts,
-  entry: WorkspaceEditHistoryEntry,
-  direction: 'redo' | 'undo',
-): Promise<WorkspaceEditResult> {
-  const provisional =
-    direction === 'undo'
-      ? await ports.fileSync.undoWorkspaceMutation(entry)
-      : await ports.fileSync.redoWorkspaceMutation(entry)
-  expectState(provisional, direction === 'undo' ? 'undo-committed' : 'redo-committed', entry.label)
-  const effects = localEffects(ports.root, entry.legs, direction === 'undo' ? 'reverse' : 'forward')
-  return landLocally(
-    ports,
-    provisional,
-    effects,
-    direction === 'undo' ? 'undone' : 'redone',
-    entry.label,
-  )
-}
-
-/** The document paths an operation touches, for evicting language-server history over them. */
-export function fileOperationDocumentPaths(
-  root: WorkspaceEditRoot,
-  legs: readonly WorkspaceEditHistoryLeg[],
-): FilesystemPath[] {
-  return legs.flatMap(legPaths).flatMap((path) => {
-    const documentPath = workspaceDocumentPath(root.path, path)
-    return documentPath ? [documentPath] : []
-  })
-}
-
-export function fileOperationHistoryLegs(
-  root: WorkspaceEditRoot,
-  legs: readonly FileOperationLeg[],
-): WorkspaceEditHistoryLeg[] {
-  return legs.map((leg, index) => persistenceOperation(root, leg, index)).flatMap(historyLeg)
-}
-
-async function commitPrepared(
-  fileSync: WorkspaceEditPersistencePort,
-  prepared: WorkspaceEditResult,
-  label: string,
-): Promise<WorkspaceEditResult> {
-  try {
-    const committed = await fileSync.commitWorkspaceMutation(prepared)
-    expectState(committed, 'committed', label)
-    return committed
-  } catch (error) {
-    await settleAbandoned(fileSync, prepared.operationId)
-    throw error
-  }
-}
-
-/** The server has moved the files; this window moves its documents, then the server finalizes. */
-async function landLocally(
-  ports: FileOperationPorts,
-  provisional: WorkspaceEditResult,
-  effects: LocalEffects,
-  landed: WorkspaceEditState,
-  label: string,
-): Promise<WorkspaceEditResult> {
-  let moved = false
-  try {
-    ports.documents.move(effects.moves)
-    moved = true
-    // Finalize publishes the events, so claim them first; finalize always bumps the generation once.
-    ports.claimEvents(fileOperationWriteId(provisional.operationId, provisional.generation + 1))
-    const finalized = await ports.fileSync.finalizeWorkspaceMutation(provisional)
-    expectState(finalized, landed, label)
-    ports.documents.restore(effects.restored)
-    ports.documents.vanish(effects.vanished)
-    return finalized
-  } catch (error) {
-    if (moved) ports.documents.move(effects.moves.map(({ from, to }) => ({ from: to, to: from })))
-    await settleAbandoned(ports.fileSync, provisional.operationId)
-    throw error
-  }
-}
-
-/** Puts a half-done transition back where it started; the server keeps a partial one for recovery. */
-async function settleAbandoned(
-  fileSync: WorkspaceEditPersistencePort,
   operationId: string,
-): Promise<void> {
+): Promise<{
+  readonly result: BatchEditResult
+  readonly undoGroup: FileOperationUndoGroup | null
+}> {
+  const operations = legs.map((leg, index) => persistenceOperation(ports.root, leg, index))
+  const { finishInFlight, result, writeId } = await sendFileBatchEdit(
+    ports,
+    operations,
+    fileOperationAffectedPaths(legs),
+  )
+
   try {
-    const status = await fileSync.statusWorkspaceMutation(operationId)
-    if (!status.found) return
-    const current = status.result
-    if (current.state === 'prepared') {
-      await fileSync.abortWorkspaceMutation(operationId, current.generation)
-      return
-    }
-    if (!isProvisionalWorkspaceEditState(current.state)) return
-    await fileSync.rollbackWorkspaceMutation(current)
-  } catch (error) {
-    log.warn({ action: 'file-operation.settle', area: 'file-tree', error, operationId })
+    const appliedIndices = new Set(result.applied.map((item) => item.index))
+    const appliedLegs = legs.filter((_, index) => appliedIndices.has(index))
+    const moves = applyLocalEffects(ports, appliedLegs, 'forward', result)
+    ports.claimAppliedEvents(writeId, result, moves)
+  } finally {
+    finishInFlight()
   }
+
+  if (result.status === 'partial') {
+    void ports.fileSync.reconcileWorkspacePaths(ports.root.path, fileOperationAffectedPaths(legs))
+    throw partialFileOperationError(label, result)
+  }
+
+  const undoGroup = buildFileOperationUndoGroup(
+    ports.root,
+    label,
+    operationId,
+    legs,
+    operations,
+    result,
+  )
+  return { result, undoGroup }
+}
+
+export async function executeFileOperationReversal(
+  ports: FileOperationPorts,
+  group: FileOperationUndoGroup,
+  direction: 'redo' | 'undo',
+): Promise<{
+  readonly nextGroup: FileOperationUndoGroup | null
+  readonly result: BatchEditResult
+}> {
+  const operations = direction === 'undo' ? group.inverseOps : group.forwardOps
+  const { finishInFlight, result, writeId } = await sendFileBatchEdit(
+    ports,
+    operations,
+    group.affectedPaths,
+  )
+
+  try {
+    const appliedCount = result.applied.length
+    const orderedLegs = direction === 'undo' ? group.legs.toReversed() : group.legs
+    const appliedLegs = orderedLegs.slice(0, appliedCount)
+    const moves = applyLocalEffects(
+      ports,
+      appliedLegs,
+      direction === 'undo' ? 'reverse' : 'forward',
+      result,
+      true,
+    )
+    ports.claimAppliedEvents(writeId, result, moves)
+  } finally {
+    finishInFlight()
+  }
+
+  if (result.status === 'partial') {
+    void ports.fileSync.reconcileWorkspacePaths(ports.root.path, group.affectedPaths)
+    throw partialFileOperationError(
+      `${direction === 'undo' ? 'Undo' : 'Redo'} ${group.label}`,
+      result,
+    )
+  }
+
+  const nextGroup = refreshFileUndoGroup(group, direction, result)
+  return { nextGroup, result }
+}
+
+export function fileOperationAffectedPaths(legs: readonly FileOperationLeg[]): FilesystemPath[] {
+  const paths = new Set<FilesystemPath>()
+  for (const leg of legs) {
+    if (leg.kind === 'rename' || leg.kind === 'copy') {
+      paths.add(leg.from)
+      paths.add(leg.to)
+      continue
+    }
+    paths.add(leg.path)
+  }
+  return Array.from(paths)
+}
+
+function applyLocalEffects(
+  ports: FileOperationPorts,
+  legs: readonly FileOperationLeg[],
+  direction: 'forward' | 'reverse',
+  result: BatchEditResult,
+  alreadyOrdered = false,
+): readonly DocumentMove[] {
+  const effects = localEffects(legs, direction, alreadyOrdered)
+  ports.documents.move(effects.moves)
+  ports.documents.restore(effects.restored)
+  ports.documents.vanish(effects.vanished)
+  ports.fileSync.applyBatchResultToCache({
+    afterContents: new Map(),
+    entries: resolveCacheEntries(ports.root.path, result.entries),
+    renames: effects.moves,
+    rootPath: ports.root.path,
+  })
+  return effects.moves
+}
+
+function buildFileOperationUndoGroup(
+  root: WorkspaceEditRoot,
+  label: string,
+  operationId: string,
+  legs: readonly FileOperationLeg[],
+  forwardOps: readonly BatchPersistenceOperation[],
+  result: Extract<BatchEditResult, { status: 'applied' }>,
+): FileOperationUndoGroup | null {
+  if (!legs.every(isReversibleFileLeg)) return null
+  const entryByPath = new Map(result.entries.map((entry) => [entry.path, entry]))
+  const guardedForwardOps: BatchPersistenceOperation[] = []
+  for (const op of forwardOps) {
+    const guarded = captureForwardSourceGuard(op, entryByPath)
+    if (!guarded) return null
+    guardedForwardOps.push(guarded)
+  }
+
+  const inverseOps: BatchPersistenceOperation[] = []
+  for (const op of guardedForwardOps.toReversed()) {
+    const built = inverseFileOp(op, inverseOps.length, entryByPath)
+    if (!built) return null
+    inverseOps.push(built)
+  }
+
+  return {
+    affectedPaths: fileOperationAffectedPaths(legs),
+    forwardOps: guardedForwardOps,
+    inverseOps,
+    label,
+    legs,
+    operationId,
+    root,
+  }
+}
+
+function captureForwardSourceGuard(
+  op: BatchPersistenceOperation,
+  entryByPath: ReadonlyMap<string, BatchEditResultEntry>,
+): BatchPersistenceOperation | null {
+  if (op.kind !== 'copy') return op
+  const sourceEntry = entryByPath.get(op.oldPath)
+  if (!sourceEntry || !sourceEntry.exists || sourceEntry.type !== 'file') return null
+  return {
+    ...op,
+    source: { kind: 'snapshot', mtimeMs: sourceEntry.mtimeMs, version: sourceEntry.version },
+  }
+}
+
+function refreshFileUndoGroup(
+  group: FileOperationUndoGroup,
+  direction: 'redo' | 'undo',
+  result: Extract<BatchEditResult, { status: 'applied' }>,
+): FileOperationUndoGroup | null {
+  const entryByPath = new Map(result.entries.map((entry) => [entry.path, entry]))
+  if (direction === 'undo') {
+    const forwardOps: BatchPersistenceOperation[] = []
+    for (const op of group.forwardOps) {
+      const next = refreshOpPreconditions(op, entryByPath)
+      if (!next) return null
+      forwardOps.push(next)
+    }
+    return { ...group, forwardOps }
+  }
+  const inverseOps: BatchPersistenceOperation[] = []
+  for (const op of group.forwardOps.toReversed()) {
+    const built = inverseFileOp(op, inverseOps.length, entryByPath)
+    if (!built) return null
+    inverseOps.push(built)
+  }
+  return { ...group, inverseOps }
+}
+
+/**
+ * Only non-destructive, cleanly guarded operations enter the tree undo stack:
+ * rename, create file/folder, and single-file copy. Recursive folder copy and
+ * permanent delete are intentionally omitted.
+ */
+function isReversibleFileLeg(leg: FileOperationLeg): boolean {
+  if (leg.kind === 'delete') return false
+  if (leg.kind === 'copy') return leg.type === 'file'
+  return true
+}
+
+function inverseFileOp(
+  op: BatchPersistenceOperation,
+  index: number,
+  entryByPath: ReadonlyMap<string, BatchEditResultEntry>,
+): BatchPersistenceOperation | null {
+  if (op.kind === 'rename') {
+    const entry = entryByPath.get(op.newPath)
+    if (!entry || !entry.exists) return null
+    const source =
+      entry.type === 'file'
+        ? ({ kind: 'snapshot', mtimeMs: entry.mtimeMs, version: entry.version } as const)
+        : ({ kind: 'present', type: 'directory' } as const)
+    return {
+      destination: { kind: 'missing' },
+      ignoreIfExists: false,
+      index,
+      kind: 'rename',
+      newPath: op.oldPath,
+      oldPath: op.newPath,
+      overwrite: false,
+      source,
+    }
+  }
+  if (op.kind === 'create') {
+    if (op.folder) {
+      return {
+        expected: { empty: true, kind: 'present', type: 'directory' },
+        ignoreIfNotExists: false,
+        index,
+        kind: 'delete',
+        path: op.path,
+        recursive: false,
+      }
+    }
+    const entry = entryByPath.get(op.path)
+    if (!entry || !entry.exists || entry.type !== 'file') return null
+    return {
+      expected: { kind: 'snapshot', mtimeMs: entry.mtimeMs, version: entry.version },
+      ignoreIfNotExists: false,
+      index,
+      kind: 'delete',
+      path: op.path,
+      recursive: false,
+    }
+  }
+  if (op.kind === 'copy') {
+    const entry = entryByPath.get(op.newPath)
+    if (!entry || !entry.exists || entry.type !== 'file') return null
+    return {
+      expected: { kind: 'snapshot', mtimeMs: entry.mtimeMs, version: entry.version },
+      ignoreIfNotExists: false,
+      index,
+      kind: 'delete',
+      path: op.newPath,
+      recursive: false,
+    }
+  }
+  return null
+}
+
+function refreshOpPreconditions(
+  op: BatchPersistenceOperation,
+  entryByPath: ReadonlyMap<string, BatchEditResultEntry>,
+): BatchPersistenceOperation | null {
+  if (op.kind === 'rename') {
+    const entry = entryByPath.get(op.oldPath)
+    if (!entry || !entry.exists) return null
+    const source =
+      entry.type === 'file'
+        ? ({ kind: 'snapshot', mtimeMs: entry.mtimeMs, version: entry.version } as const)
+        : ({ kind: 'present', type: 'directory' } as const)
+    return { ...op, destination: { kind: 'missing' }, source }
+  }
+  if (op.kind === 'create') return { ...op, destination: { kind: 'missing' } }
+  if (op.kind === 'copy') {
+    const entry = entryByPath.get(op.oldPath)
+    const source =
+      entry && entry.exists && entry.type === 'file'
+        ? ({ kind: 'snapshot', mtimeMs: entry.mtimeMs, version: entry.version } as const)
+        : op.source
+    return { ...op, destination: { kind: 'missing' }, source }
+  }
+  return null
 }
 
 function persistenceOperation(
   root: WorkspaceEditRoot,
   leg: FileOperationLeg,
   index: number,
-): PersistenceOperation {
+): BatchPersistenceOperation {
   if (leg.kind === 'create') {
     return {
       destination: { kind: 'missing' },
@@ -198,6 +395,7 @@ function persistenceOperation(
       kind: 'copy',
       newPath: relativePath(root, leg.to),
       oldPath: relativePath(root, leg.from),
+      recursive: leg.type === 'directory',
       source: { kind: 'present', type: leg.type },
     }
   }
@@ -214,101 +412,55 @@ function persistenceOperation(
   }
 }
 
-function historyLeg(operation: PersistenceOperation): WorkspaceEditHistoryLeg[] {
-  if (operation.kind === 'create') {
-    return [{ folder: operation.folder ?? false, kind: 'create', path: operation.path }]
-  }
-  if (operation.kind === 'delete') return [{ kind: 'delete', path: operation.path }]
-  if (operation.kind === 'copy') {
-    return [{ kind: 'copy', newPath: operation.newPath, oldPath: operation.oldPath }]
-  }
-  if (operation.kind === 'rename') {
-    return [{ kind: 'rename', newPath: operation.newPath, oldPath: operation.oldPath }]
-  }
-
-  return [{ kind: 'write', path: operation.path }]
-}
-
-/**
- * Moves follow the files. What reappears on disk — a deleted folder undone, a create redone —
- * brings back any document the disappearance orphaned; what disappears orphans them.
- */
 function localEffects(
-  root: WorkspaceEditRoot,
-  legs: readonly WorkspaceEditHistoryLeg[],
+  legs: readonly FileOperationLeg[],
   direction: 'forward' | 'reverse',
+  alreadyOrdered: boolean,
 ): LocalEffects {
-  const ordered = direction === 'forward' ? legs : legs.toReversed()
+  const ordered = direction === 'reverse' && !alreadyOrdered ? legs.toReversed() : legs
   const moves: DocumentMove[] = []
   const restored: FilesystemPath[] = []
   const vanished: FilesystemPath[] = []
   for (const leg of ordered) {
     if (leg.kind === 'rename') {
-      const from = direction === 'forward' ? leg.oldPath : leg.newPath
-      const to = direction === 'forward' ? leg.newPath : leg.oldPath
-      moves.push({ from: documentPath(root, from), to: documentPath(root, to) })
+      const from = direction === 'forward' ? leg.from : leg.to
+      const to = direction === 'forward' ? leg.to : leg.from
+      moves.push({ from, to })
       continue
     }
-    const changed = changedPath(leg)
-    if (!changed) continue
+    const target = leg.kind === 'copy' ? leg.to : leg.path
     const appears = (leg.kind === 'delete') === (direction === 'reverse')
-    ;(appears ? restored : vanished).push(documentPath(root, changed))
+    ;(appears ? restored : vanished).push(target)
   }
-
   return { moves, restored, vanished }
-}
-
-/** The path a delete, create or copy makes vanish or appear; which one depends on the direction. */
-function changedPath(leg: WorkspaceEditHistoryLeg) {
-  if (leg.kind === 'delete' || leg.kind === 'create') return leg.path
-  if (leg.kind === 'copy') return leg.newPath
-
-  return null
-}
-
-function legPaths(leg: WorkspaceEditHistoryLeg): string[] {
-  if (leg.kind === 'rename' || leg.kind === 'copy') return [leg.oldPath, leg.newPath]
-  return [leg.path]
 }
 
 function relativePath(root: WorkspaceEditRoot, path: FilesystemPath): FilesystemPath {
   const relative = workspaceEditRelativePath(root.path, path)
-  if (relative && relative !== '.') return relative
-  throw fileOperationError('outside-workspace', `${path} is not inside the open workspace`)
-}
-
-function documentPath(root: WorkspaceEditRoot, relative: string): FilesystemPath {
-  const path = workspaceDocumentPath(root.path, relative)
-  if (path) return path
-  throw fileOperationError('outside-workspace', `${relative} is not inside the open workspace`)
-}
-
-function expectState(result: WorkspaceEditResult, expected: WorkspaceEditState, label: string) {
-  if (result.state === expected) return
-  if (result.state === 'partial') {
-    throw createClientError({
-      code: 'workspace-edit-recovery-required',
-      fix: 'Use the dialog that opened to put the files back, or to keep them as they are.',
-      internal: { expected, operationId: result.operationId, state: result.state },
-      message: `${label} was interrupted part way`,
-      status: 409,
-      why: 'The disk changed while the operation ran, so not every file could be put back.',
-    })
-  }
-  throw fileOperationError(
-    'workspace-edit-rolled-back',
-    `${label} could not be applied and nothing was changed`,
-    { expected, operationId: result.operationId, state: result.state },
-  )
-}
-
-function fileOperationError(code: string, message: string, internal?: Record<string, unknown>) {
-  return createClientError({
-    code,
+  if (relative && relative !== '.') return filesystemPath(relative)
+  throw createClientError({
+    code: 'outside-workspace',
     fix: 'Refresh the file tree and try again.',
-    internal,
-    message,
+    message: `${path} is not inside the open workspace`,
+    status: 400,
+    why: 'The target path is outside the active workspace.',
+  })
+}
+
+function partialFileOperationError(
+  label: string,
+  result: Extract<BatchEditResult, { status: 'partial' }>,
+) {
+  return createClientError({
+    code: result.failed.code,
+    fix: result.failed.fix ?? 'Refresh the file tree to check what changed.',
+    internal: {
+      appliedCount: result.applied.length,
+      failedPath: result.failed.path,
+      unattemptedCount: result.unattempted.length,
+    },
+    message: `${label} stopped at ${result.failed.path}: ${result.failed.message}`,
     status: 409,
-    why: 'The files changed on disk while the operation ran.',
+    why: `${result.applied.length} item(s) changed before the error; ${result.unattempted.length} were left untouched.`,
   })
 }

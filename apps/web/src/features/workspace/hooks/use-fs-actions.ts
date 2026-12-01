@@ -26,7 +26,6 @@ import {
 } from '@/features/workspace/utils/entry-paths'
 import {
   createLabel,
-  deleteLabel,
   duplicateLabel,
   moveLabel,
 } from '@/features/workspace/utils/file-operation-labels'
@@ -111,8 +110,6 @@ export function useFsActions({
   const { renameLiveEditorDocument } = useEditorCommands()
   const [deleteTargets, setDeleteTargets] = useState<readonly DeleteTarget[]>([])
   const [deleteError, setDeleteError] = useState<string | null>(null)
-  // Set once the journal has refused to keep this delete for undo.
-  const [deletePermanently, setDeletePermanently] = useState(false)
   const deleting =
     useIsMutating({ mutationKey: workspaceMutationKeys.tree('delete', rootPath) }) > 0
   // Set while a create is waiting on its target directory to finish loading.
@@ -241,38 +238,9 @@ export function useFsActions({
 
   function closeDeleteDialog() {
     setDeleteError(null)
-    setDeletePermanently(false)
     setDeleteTargets([])
   }
 
-  async function deleteJournaled(targets: readonly DeleteTarget[], runtime: FileOperationRuntime) {
-    const outcome = await runFileOperation(runtime, {
-      announce: true,
-      label: deleteLabel(targets.map((target) => target.path)),
-      legs: targets.map((target) => ({
-        kind: 'delete' as const,
-        path: target.path,
-        type: target.isDirectory ? ('directory' as const) : ('file' as const),
-      })),
-      patch: {
-        kind: 'delete',
-        rootPath,
-        treePaths: targets.map((target) => toTreePath(target.path, rootPath)),
-      },
-      rendersError: isQuotaError,
-    })
-    if (outcome.ok || outcome.reason !== 'transport') {
-      closeDeleteDialog()
-      return
-    }
-    if (isQuotaError(outcome.error)) {
-      setDeletePermanently(true)
-      return
-    }
-    setDeleteError(clientErrorMessage(outcome.error))
-  }
-
-  /** Only after the dialog has said so: the journal cannot hold this delete. */
   async function deleteForever(targets: readonly DeleteTarget[]) {
     let completedCount = 0
     const run = (report?: WorkspaceMutationReporter) =>
@@ -285,8 +253,15 @@ export function useFsActions({
         queryClient,
         perform: async (signal) => {
           const client = clientForQueryClient(queryClient)
+          const docs = fileOperationDocuments({
+            documentStore,
+            queryClient,
+            renameLiveEditorDocument,
+            workspaceStore,
+          })
           for (const target of targets) {
             await deletePermanentTarget(target, client, signal)
+            docs.vanish([target.path])
             report?.([target.path])
             completedCount += 1
           }
@@ -314,14 +289,8 @@ export function useFsActions({
 
   function confirmDelete() {
     const targets = deleteTargets
-    const runtime = fileOperations()
-    if (targets.length === 0 || !mutationsEnabled || !runtime) return
-
-    if (deletePermanently) {
-      void deleteForever(targets)
-      return
-    }
-    void deleteJournaled(targets, runtime)
+    if (targets.length === 0 || !mutationsEnabled) return
+    void deleteForever(targets)
   }
 
   const actions: TreeFsActions = {
@@ -343,13 +312,11 @@ export function useFsActions({
     requestDelete: (target) => {
       if (!mutationsEnabled) return
       setDeleteError(null)
-      setDeletePermanently(false)
       setDeleteTargets([target])
     },
     requestDeleteMany: (targets) => {
       if (!mutationsEnabled || targets.length === 0) return
       setDeleteError(null)
-      setDeletePermanently(false)
       setDeleteTargets(targets)
     },
   }
@@ -365,7 +332,6 @@ export function useFsActions({
       error: deleteError,
       onCancel: closeDeleteDialog,
       onConfirm: confirmDelete,
-      permanent: deletePermanently,
       targets: deleteTargets,
     },
   }
@@ -439,8 +405,4 @@ function moveLeg(
     to: workspacePathForTreePath(rootPath, move.toTreePath),
     type: entry && isDirectoryEntry(entry) ? 'directory' : 'file',
   }
-}
-
-function isQuotaError(error: unknown) {
-  return toClientError(error).code === 'WORKSPACE_EDIT_QUOTA'
 }

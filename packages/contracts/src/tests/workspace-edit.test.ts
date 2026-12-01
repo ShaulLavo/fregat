@@ -1,14 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
-import type {
-  WorkspaceEditPrepareRequest,
-  WorkspaceEditRecoveryListResult,
-  WorkspaceEditResult,
-  WorkspacePersistenceOperation,
-} from '../workspace-edit'
+import type { BatchEditOperation, BatchEditRequest, BatchEditResult } from '../workspace-edit'
 
-describe('workspace edit contracts', () => {
-  it('represents every readonly ordered persistence operation', () => {
+describe('batch edit contracts', () => {
+  it('represents every readonly ordered batch operation', () => {
     const operations = [
       {
         expected: { kind: 'snapshot', mtimeMs: 1, version: 'sha256:before' },
@@ -33,93 +28,90 @@ describe('workspace edit contracts', () => {
         newPath: 'src/c.ts',
         oldPath: 'src/b.ts',
         overwrite: true,
-        source: { afterOperation: 2, kind: 'transaction' },
+        source: { kind: 'prior', operationIndex: 2 },
       },
       {
-        expected: { afterOperation: 3, kind: 'transaction' },
-        ignoreIfNotExists: false,
+        destination: { kind: 'missing' },
         index: 4,
-        kind: 'delete',
-        path: 'src/c.ts',
-        recursive: true,
+        kind: 'copy',
+        newPath: 'src/d.ts',
+        oldPath: 'src/c.ts',
+        source: { kind: 'prior', operationIndex: 3 },
       },
-    ] as const satisfies readonly WorkspacePersistenceOperation[]
+      {
+        expected: { kind: 'prior', operationIndex: 4 },
+        ignoreIfNotExists: false,
+        index: 5,
+        kind: 'delete',
+        path: 'src/d.ts',
+        recursive: false,
+      },
+    ] as const satisfies readonly BatchEditOperation[]
     const request = {
-      bodyDigest: `sha256:${'a'.repeat(64)}`,
-      category: 'workspace-edit',
-      label: 'Workspace edit',
-      operationId: 'd96f733e-61f8-42c4-b043-f18dc8cce052',
       operations,
-      origin: 'workspace-edit',
       workspace: 'project',
-    } as const satisfies WorkspaceEditPrepareRequest
+      writeId: 'd96f733e-61f8-42c4-b043-f18dc8cce052',
+    } as const satisfies BatchEditRequest
 
     expect(request.operations.map((operation) => operation.kind)).toEqual([
       'write',
       'create',
       'rename',
+      'copy',
       'delete',
     ])
-    expect(request.operations[3].recursive).toBe(true)
   })
 
-  it('represents every durable result state without filesystem contents', () => {
-    const states = [
-      'preparing',
-      'prepared',
-      'committed',
-      'finalized',
-      'aborted',
-      'rolled-back',
-      'undo-committed',
-      'undone',
-      'redo-committed',
-      'redone',
-      'partial',
-      'released',
-    ] as const
-
-    for (const state of states) {
-      const result = {
-        affectedPaths: ['src/a.ts'],
-        entries: [
-          {
-            exists: true,
-            mtimeMs: 2,
-            path: 'src/a.ts',
-            size: 5,
-            type: 'file',
-            version: 'sha256:after',
-          },
-        ],
-        eventPublication: 'pending',
-        generation: 1,
-        operationId: 'operation',
-        rolledBackPaths: [],
-        serverEpoch: 'epoch',
-        state,
-        unrecoveredPaths: [],
-      } as const satisfies WorkspaceEditResult
-
-      expect(JSON.stringify(result)).not.toContain('content')
-      expect(JSON.stringify(result)).not.toContain('/private/')
-    }
-  })
-
-  it('keeps partial recovery summaries relative and content-free', () => {
-    const result = {
-      operations: [
+  it('represents applied and partial batch outcomes without file contents', () => {
+    const applied = {
+      applied: [
         {
-          generation: 3,
-          operationId: 'operation',
-          recoveryTarget: 'rolled-back',
-          unrecoveredPaths: ['src/a.ts'],
-          workspace: 'project',
+          entries: [
+            {
+              exists: true,
+              mtimeMs: 2,
+              path: 'src/a.ts',
+              size: 5,
+              type: 'file',
+              version: 'sha256:after',
+            },
+          ],
+          index: 0,
+          kind: 'write',
+          path: 'src/a.ts',
         },
       ],
-      serverEpoch: 'epoch',
-    } as const satisfies WorkspaceEditRecoveryListResult
+      entries: [
+        {
+          exists: true,
+          mtimeMs: 2,
+          path: 'src/a.ts',
+          size: 5,
+          type: 'file',
+          version: 'sha256:after',
+        },
+      ],
+      status: 'applied',
+      writeId: 'write-1',
+    } as const satisfies BatchEditResult
 
-    expect(result.operations[0].unrecoveredPaths).toEqual(['src/a.ts'])
+    const partial = {
+      applied: applied.applied,
+      entries: applied.entries,
+      failed: {
+        code: 'PERMISSION_DENIED',
+        index: 1,
+        kind: 'write',
+        message: 'Access denied',
+        path: 'src/b.ts',
+      },
+      status: 'partial',
+      unattempted: [2],
+      writeId: 'write-1',
+    } as const satisfies BatchEditResult
+
+    expect(applied.status).toBe('applied')
+    expect(partial.status).toBe('partial')
+    expect(partial.unattempted).toEqual([2])
   })
 })

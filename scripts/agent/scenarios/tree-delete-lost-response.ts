@@ -65,9 +65,8 @@ function batchDeleteScenario(fault: 'drop' | 'stall' | 'hold-reply'): Scenario {
         await row.click()
         await secondRow.click({ modifiers: ['Control'] })
         await page.keyboard.press('Delete')
-        const confirm = selectors.confirmTreeDelete(page)
-        await confirm.click()
-        await selectors.confirmPermanentTreeDelete(page).waitFor()
+        const confirm = selectors.confirmPermanentTreeDelete(page)
+        await confirm.waitFor()
         await step('permanent-delete-confirmation')
         await confirm.click()
 
@@ -108,7 +107,6 @@ export const treeDeleteConfirmationDeadline: Scenario = {
       await selectors.treeItem(page, 'large.bin').click()
       await selectors.treeItem(page, 'a.txt').click({ modifiers: ['Control'] })
       await page.keyboard.press('Delete')
-      await selectors.confirmTreeDelete(page).click()
       await selectors.confirmPermanentTreeDelete(page).click()
       await listing.promise
       await step('confirmation-in-flight')
@@ -125,8 +123,7 @@ export const treeDeleteConfirmationDeadline: Scenario = {
       const input = selectors.treeRenameInput(page)
       await input.fill('after-deadline.txt')
       const finalized = page.waitForResponse(
-        (response) =>
-          new URL(response.url()).pathname === '/fs/workspace-edit/finalize' && response.ok(),
+        (response) => new URL(response.url()).pathname === '/fs/batch-edit' && response.ok(),
       )
       await input.press('Enter')
       await finalized

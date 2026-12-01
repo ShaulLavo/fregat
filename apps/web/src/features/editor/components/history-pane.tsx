@@ -1,6 +1,5 @@
 import { useHeldUntilReady } from '@/hooks/use-held-until-ready'
 import { ToolPane } from '@workspace/ui/patterns/tool-pane'
-import { emptySubscription } from '@workspace/utils/subscriptions'
 import type { DocumentKey, FilesystemPath, TabId } from '@/lib/documents/utils/types'
 import { ArrowCounterClockwiseIcon } from '@phosphor-icons/react'
 import type {
@@ -16,17 +15,13 @@ import { EmptyState } from '@workspace/ui/components/empty-state'
 import { LoadingState } from '@workspace/ui/components/loading-state'
 import { PaneBar } from '@workspace/ui/components/pane-bar'
 import { Spinner } from '@workspace/ui/components/spinner'
-import { useEffect, useState, useSyncExternalStore, type KeyboardEvent } from 'react'
+import { useEffect, useState, type KeyboardEvent } from 'react'
 
 import { historyDiffAttachment, type DiffAttachment } from '@/lib/comparisons/diff-attachment'
 import { DiffEditor } from '@/features/editor/components/diff-editor'
 import { HistoryClearDialog } from '@/features/editor/components/history-clear-dialog'
 import { HistoryGraphStrip } from '@/features/editor/components/history-graph-strip'
 import { useHistoryViewer } from '@/features/editor/hooks/use-history-viewer'
-import { useTabPresentation } from '@/features/editor/hooks/use-tab-presentation'
-import { useOptionalWorkspaceEditService } from '@/features/editor/state/edit/workspace-edit-context'
-import type { HistoryBarrierGroup } from '@/features/editor/state/edit/workspace-edit-types'
-import { basename } from '@/lib/documents/utils/path-formatters'
 import {
   historyClearMutationOptions,
   historyRestoreMutationOptions,
@@ -44,7 +39,6 @@ import { useSettingValue } from '@/hooks/use-setting-value'
 import { useFocusTarget } from '@/lib/focus/hooks/use-target'
 
 const CLOCK_TICK_MS = 30_000
-const MAX_LISTED_FILES = 6
 
 export function HistoryPane({
   buffer,
@@ -64,7 +58,6 @@ export function HistoryPane({
 }) {
   const mode = useSettingValue('editor.diff.viewMode')
   const snapshot = useHistoryViewer(buffer, path, rootPath, tabId)
-  const presentation = useTabPresentation(tabId)
   const viewer = snapshot?.viewer ?? null
   const nextState = snapshot?.state ?? null
   const restore = useMutation(historyRestoreMutationOptions(documentKey, buffer))
@@ -72,22 +65,12 @@ export function HistoryPane({
   const restoring =
     useIsMutating({ mutationKey: editorMutationKeys.historyRestore(documentKey) }) > 0
   const [clearOpen, setClearOpen] = useState(false)
-  const [barrierFocused, setBarrierFocusedState] = useState(presentation.history.barrierFocused)
   const comparisonPending =
     nextState?.selectedIds.length === 2 &&
     (!nextState.comparison || nextState.comparison.status === 'pending')
-  const shown = useHeldUntilReady(snapshot, !comparisonPending || barrierFocused)
+  const shown = useHeldUntilReady(snapshot, !comparisonPending)
   const state = shown?.state ?? null
   const now = useClock()
-  const workspaceEdits = useOptionalWorkspaceEditService()
-  const barrierGroup = useSyncExternalStore(
-    workspaceEdits ? workspaceEdits.subscribe : emptySubscription,
-    () => workspaceEdits?.historyBarrierGroup(buffer) ?? null,
-  )
-  const undoingWorkspaceEdit = useSyncExternalStore(
-    workspaceEdits ? workspaceEdits.subscribe : emptySubscription,
-    () => workspaceEdits?.getSnapshot().phase === 'undoing',
-  )
 
   const graph = state?.graph ?? null
   const focused = graph?.nodes.find((node) => node.id === state?.focusedId) ?? null
@@ -103,10 +86,7 @@ export function HistoryPane({
     state?.selectedIds.length === 2 ? 'selected' : 'focused',
   )
   const hasDiffEditor =
-    !(barrierFocused && graph?.barrier) &&
-    displayedDiff !== null &&
-    displayedDiff !== 'too-large' &&
-    displayedDiff.hunks.length > 0
+    displayedDiff !== null && displayedDiff !== 'too-large' && displayedDiff.hunks.length > 0
   const { ref: focusRef } = useFocusTarget<HTMLDivElement>(
     {
       area: 'editor',
@@ -124,48 +104,20 @@ export function HistoryPane({
 
   if (!viewer || !state || !graph) return null
 
-  const barrier = graph.barrier
-  const barrierActive = barrierFocused && barrier !== null
-  const barrierLabel = barrierAriaLabel(barrierGroup)
-  const canRestore =
-    restoreTarget !== null && !restoreTarget.isCurrent && !restoring && !barrierActive
+  const canRestore = restoreTarget !== null && !restoreTarget.isCurrent && !restoring
   const twoSelected = state.selectedIds.length === 2
 
-  function setBarrierFocused(value: boolean) {
-    presentation.setBarrierFocused(value)
-    setBarrierFocusedState(value)
-  }
-
   function focusNode(id: HistoryNodeId) {
-    setBarrierFocused(false)
     viewer?.focus(id)
-  }
-
-  function undoBarrierGroup() {
-    if (!workspaceEdits || !barrierGroup?.undoable) return
-    void workspaceEdits.undo()
   }
 
   function handleKeyDown(event: KeyboardEvent<SVGSVGElement>) {
     if (!viewer || !state) return
-    if (
-      barrierActive &&
-      barrierKeyAction(event, undoBarrierGroup, () => setBarrierFocused(false))
-    ) {
-      event.preventDefault()
-      return
-    }
     const handled = historyKeyAction(event, viewer, {
       restore: () => {
         if (canRestore && restoreTarget) restore.mutate(restoreTarget.id)
       },
       leave: () => onLeave?.(),
-      // Left from the root reaches the barrier, the state before the workspace edit.
-      reachBarrier: () => {
-        if (!barrier) return false
-        setBarrierFocused(true)
-        return true
-      },
     })
     if (handled) event.preventDefault()
   }
@@ -182,32 +134,20 @@ export function HistoryPane({
         <>
           <div className='overflow-x-auto px-(--bar-padding-x) py-1'>
             <HistoryGraphStrip
-              barrierFocused={barrierActive}
-              barrierLabel={barrierLabel}
               focusedId={state.focusedId}
               graph={graph}
               now={now}
               selectedIds={state.selectedIds}
               onFocus={focusNode}
-              onFocusBarrier={() => setBarrierFocused(true)}
               onKeyDown={handleKeyDown}
               onToggleSelect={(id) => {
-                setBarrierFocused(false)
                 viewer.toggleSelection(id)
               }}
             />
           </div>
           <PaneBar className='justify-between gap-(--density-control-gap)'>
-            {barrierActive ? (
-              <div className='flex min-w-0 flex-1 items-center gap-(--density-control-gap) text-xs'>
-                <span className='shrink-0 font-medium'>Multi-file edit</span>
-                <span className='text-muted-foreground shrink-0 tabular-nums'>
-                  {affectedFilesLabel(barrierGroup)}
-                </span>
-              </div>
-            ) : null}
-            {!barrierActive && focused ? <HistoryStateRow node={focused} now={now} /> : null}
-            {!barrierActive && !focused ? (
+            {focused ? <HistoryStateRow node={focused} now={now} /> : null}
+            {!focused ? (
               <span className='text-muted-foreground text-xs'>No version selected</span>
             ) : null}
             <div className='flex shrink-0 items-center gap-(--density-control-gap)'>
@@ -237,23 +177,15 @@ export function HistoryPane({
       }
     >
       <div className='min-h-0 flex-1'>
-        {barrierActive ? (
-          <BarrierBody
-            group={barrierGroup}
-            undoing={undoingWorkspaceEdit}
-            onUndo={workspaceEdits ? undoBarrierGroup : null}
-          />
-        ) : (
-          <HistoryComparisonBody
-            attachment={attachment}
-            comparison={twoSelected ? state.comparison : undefined}
-            diff={focusedDiff}
-            focused={focused}
-            lostIds={state.lostIds}
-            mode={mode}
-            tabId={tabId}
-          />
-        )}
+        <HistoryComparisonBody
+          attachment={attachment}
+          comparison={twoSelected ? state.comparison : undefined}
+          diff={focusedDiff}
+          focused={focused}
+          lostIds={state.lostIds}
+          mode={mode}
+          tabId={tabId}
+        />
       </div>
       <HistoryClearDialog
         documentKey={documentKey}
@@ -282,72 +214,6 @@ function HistoryStateRow({ node, now }: { node: EditorHistoryGraphNode; now: num
       {excerpt ? <span className='text-muted-foreground truncate font-mono'>{excerpt}</span> : null}
     </div>
   )
-}
-
-function BarrierBody({
-  group,
-  undoing,
-  onUndo,
-}: {
-  group: HistoryBarrierGroup | null
-  undoing: boolean
-  onUndo: (() => void) | null
-}) {
-  const hint = barrierHint(group)
-  const action =
-    onUndo && group ? (
-      <Button disabled={!group.undoable || undoing} size='sm' type='button' onClick={onUndo}>
-        {undoing ? <Spinner /> : <ArrowCounterClockwiseIcon data-icon='inline-start' />}
-        Undo multi-file edit
-      </Button>
-    ) : null
-  return (
-    <EmptyState
-      action={action}
-      className='h-full'
-      hint={hint}
-      title='A multi-file edit blocks earlier versions.'
-    />
-  )
-}
-
-function barrierHint(group: HistoryBarrierGroup | null): string {
-  if (!group) return 'Undo that edit to reach them. The undo also changes its other files.'
-  const files = group.affectedPaths.slice(0, MAX_LISTED_FILES).map((path) => basename(path))
-  const more = group.affectedPaths.length - files.length
-  const listed = more > 0 ? `${files.join(', ')} and ${more} more` : files.join(', ')
-  if (group.laterGroupCount > 0) {
-    return `It changed ${listed}. Undo the ${group.laterGroupCount} later multi-file edits first.`
-  }
-  if (!group.undoable)
-    return `It changed ${listed}. Another undo is running. Try again in a moment.`
-  return `It changed ${listed}. Undoing it puts all of them back.`
-}
-
-function affectedFilesLabel(group: HistoryBarrierGroup | null): string {
-  if (!group) return ''
-  return group.affectedPaths.length === 1 ? '1 file' : `${group.affectedPaths.length} files`
-}
-
-function barrierAriaLabel(group: HistoryBarrierGroup | null): string {
-  const base = 'Multi-file edit, earlier versions behind it'
-  return group ? `${base}, ${affectedFilesLabel(group)}` : base
-}
-
-function barrierKeyAction(
-  event: KeyboardEvent<SVGSVGElement>,
-  undo: () => void,
-  leave: () => void,
-): boolean {
-  if (event.key === 'Enter') {
-    undo()
-    return true
-  }
-  if (event.key === 'ArrowRight' || event.key === 'Escape') {
-    leave()
-    return true
-  }
-  return event.key === 'ArrowLeft'
 }
 
 function HistoryComparisonBody({
@@ -452,7 +318,7 @@ function useClock(): number {
 function historyKeyAction(
   event: KeyboardEvent<SVGSVGElement>,
   viewer: HistoryViewer<HistoryComparisonResult>,
-  actions: { restore: () => void; leave: () => void; reachBarrier: () => boolean },
+  actions: { restore: () => void; leave: () => void },
 ): boolean {
   const before = viewer.getState().focusedId
   const extend = (moved: boolean) => {
@@ -465,7 +331,7 @@ function historyKeyAction(
   }
   switch (event.key) {
     case 'ArrowLeft':
-      return extend(viewer.focusPrevious()) || actions.reachBarrier()
+      return extend(viewer.focusPrevious())
     case 'ArrowRight':
       return extend(viewer.focusNext())
     case 'ArrowUp':

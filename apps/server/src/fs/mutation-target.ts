@@ -41,7 +41,10 @@ async function resolvePhysicalTarget(
   return target
 }
 
-async function resolvePhysicalPath(paths: WorkspacePaths, absolutePath: string): Promise<string> {
+export async function resolvePhysicalPath(
+  paths: WorkspacePaths,
+  absolutePath: string,
+): Promise<string> {
   try {
     const resolved = await realpath(absolutePath)
     paths.assertRealInside(resolved)
