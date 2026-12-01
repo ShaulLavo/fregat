@@ -3,9 +3,9 @@ import { readFilePreview } from '@workspace/client-core/files/read'
 import { commitWorkspaceEdits } from '@workspace/client-core/files/write'
 import { toWorkspaceRelative } from '@workspace/client-core/files/path'
 import type {
+  BatchEditOperation,
   WorkspaceSearchMatch,
   WorkspaceSearchQuery,
-  WorkspacePersistenceOperation,
 } from '@workspace/contracts'
 import { replacementText } from '@/search/utils/replacement'
 import { createTuiError } from '@/host/utils/structured-errors'
@@ -13,7 +13,7 @@ import { createTuiError } from '@/host/utils/structured-errors'
 const replacementPlanBrand = Symbol('ReplacementPlan')
 export type ReplacementPlan = {
   readonly [replacementPlanBrand]: true
-  readonly operations: readonly WorkspacePersistenceOperation[]
+  readonly operations: readonly BatchEditOperation[]
   readonly count: number
 }
 type ReplacementOwner = {
@@ -38,7 +38,7 @@ export async function prepareReplacement({
 }): Promise<ReplacementPlan> {
   const capturedQuery = { ...query }
   const owner = { client, rootPath: capturedQuery.path, signal }
-  const operations: WorkspacePersistenceOperation[] = []
+  const operations: BatchEditOperation[] = []
   let count = 0
   for (const path of new Set(
     matches.filter((match) => match.kind === 'content').map((match) => match.path),

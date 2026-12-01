@@ -23,7 +23,6 @@ import { MenuSurface } from '@/keymap/menus/components/surface'
 import { useContextMenu } from '@/keymap/menus/hooks/use-context-menu'
 import { actionItem, section } from '@/keymap/menus/utils/model'
 import { useCommand } from '@/keymap/hooks/use-command'
-import { createUndoBarrierPlugin } from '@/features/editor/state/edit/undo-barrier'
 import { useKeymapNode } from '@/keymap/hooks/use-keymap-node'
 import { CommandProvider } from '@/app/commands/command-provider'
 import type { CommandDispatchTicket } from '@/keymap/state/command-bus'
@@ -254,37 +253,6 @@ test('a real Find field owns select-all, deletion and undo while its close comma
   expect(target.editor.materializeFullText()).toBe(before)
   await commands.proofKeyPress({ key: 'Escape' })
   expect(target.editor.getKeymapContext().findVisible).toBe(false)
-  view.unmount()
-})
-
-test('hosted keyboard undo runs the existing barrier contribution before document history', async () => {
-  const view = renderHookWithProviders(() => ({ command: useCommand(), focus: useFocusService() }))
-  let notifications = 0
-  const target = createKeymapEditor(view.result.current.focus, view.result.current.command.keymap, {
-    key: 'undo-barrier',
-    plugins: [
-      createUndoBarrierPlugin(() => {
-        notifications++
-      }),
-    ],
-  })
-  nativeEditors.push(target)
-  target.editor.focus()
-  const before = target.editor.materializeFullText()
-  await commands.proofKeyPress({ key: 'ControlOrMeta+z' })
-  expect(notifications).toBe(1)
-  expect(target.editor.materializeFullText()).toBe(before)
-  expect(target.editor.dispatchCommand('insertNewlineAndIndent')).toBe(true)
-  expect(target.editor.materializeFullText()).not.toBe(before)
-  await commands.proofKeyPress({ key: 'ControlOrMeta+z' })
-  expect(notifications).toBe(2)
-  expect(target.editor.materializeFullText()).toBe(before)
-  await commands.proofKeyPress({ key: 'ControlOrMeta+Shift+z' })
-  expect(target.editor.materializeFullText()).not.toBe(before)
-  target.editor.setPlugins([])
-  await commands.proofKeyPress({ key: 'ControlOrMeta+z' })
-  expect(target.editor.materializeFullText()).toBe(before)
-  expect(notifications).toBe(2)
   view.unmount()
 })
 

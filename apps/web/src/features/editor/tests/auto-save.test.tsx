@@ -153,20 +153,16 @@ test('the setting exists with an off default, so nothing changes until asked', (
 })
 
 test.for(['afterDelay', 'onWindowChange'] as const)(
-  '%s writes dirty files while leaving settings, references, conflicts and recovery buffers dirty',
+  '%s writes dirty files while leaving settings, references, and conflict buffers dirty',
   async (mode, { client, server }) => {
     const path = filesystemPath('autosave.ts')
-    const recoveryPath = filesystemPath('recovery.ts')
     await writeFile(join(server.root, path), 'saved')
-    await writeFile(join(server.root, recoveryPath), 'recovering')
     const { documentStore, queryClient, runtime, wrapper } = harness({
       'files.autoSave': mode,
       'files.autoSaveDelay': 50,
     })
     const file = await fetchFile(path, new AbortController().signal, client)
-    const recoveryFile = await fetchFile(recoveryPath, new AbortController().signal, client)
     const document = documentStore.getState().ensureLiveEditorDocument(file)
-    const recovery = documentStore.getState().ensureLiveEditorDocument(recoveryFile)
     const unsyncedTargets: readonly UnsyncedDocumentRef[] = [
       { kind: 'git-ref', source: { path, ref: 'HEAD' } },
       { kind: 'conflict', conflictId: conflictId('autosave-conflict'), path },
@@ -188,8 +184,6 @@ test.for(['afterDelay', 'onWindowChange'] as const)(
       documentKey(settingsJsonDocument('user')),
       documentKey(settingsJsonDocument('workspace')),
     ].concat(unsyncedTargets.map(documentKey))
-    createEditorBufferSession(recovery.buffer).applyText(' dirty')
-    documentStore.getState().markWorkspaceDocumentRecoveryConflict([recoveryPath], 'partial')
     const hook = renderHook(() => useAutoSave(), { wrapper })
 
     try {
@@ -198,10 +192,7 @@ test.for(['afterDelay', 'onWindowChange'] as const)(
 
       await waitFor(() => expect(document.buffer.isDirty()).toBe(false))
       expect(await readFile(join(server.root, path), 'utf8')).toBe('saved edited')
-      expect(await readFile(join(server.root, recoveryPath), 'utf8')).toBe('recovering')
-      expect(documentStore.getState().dirtyDocumentKeys).toEqual(
-        new Set(excludedIds.concat([testDocumentKey(recoveryPath)])),
-      )
+      expect(documentStore.getState().dirtyDocumentKeys).toEqual(new Set(excludedIds))
     } finally {
       hook.unmount()
       runtime.dispose()

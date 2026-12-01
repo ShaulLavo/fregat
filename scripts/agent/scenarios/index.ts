@@ -443,7 +443,6 @@ import { markdownLinks } from './markdown-links'
 import { editorTypeBurst } from './editor-type-burst'
 import { editorMarkdownEditAnimation } from './editor-markdown-edit-animation'
 import { editorTouchSelection } from './editor-touch-selection'
-import { editorUndoBarrier } from './editor-undo-barrier'
 import { editorUndoBranch } from './editor-undo-branch'
 import { editorTitleDiffToggle } from './editor-title-diff-toggle'
 import { editorUndoReopen } from './editor-undo-reopen'
@@ -888,7 +887,6 @@ export const scenarios: readonly Scenario[] = [
   markdownSourceEditing,
   markdownLoadStability,
   markdownLinks,
-  editorUndoBarrier,
   editorUndoBranch,
   editorTitleDiffToggle,
   gitDiffHoverTokens,

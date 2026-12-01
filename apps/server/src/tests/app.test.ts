@@ -22,10 +22,7 @@ import { closeTestApps, createTestApp } from '../../test/server'
 import { testSettingsOptions } from '../settings/testing'
 import { textFileVersion } from '../fs/io/version'
 import { FsError } from '../fs/errors'
-import {
-  nodeWorkspaceEditFileSystemDriver,
-  type WorkspaceEditFileSystemDriver,
-} from '../fs/workspace-edit-journal'
+import { defaultBatchEditDriver, type BatchEditDriver } from '../fs/batch-edit'
 import { runGit } from '../testing/git'
 
 const TRUSTED_ORIGIN = 'http://localhost:5173'
@@ -771,17 +768,15 @@ describe('fs rpc filesystem limits', () => {
   })
 })
 
-describe('fs workspace edit rpc', () => {
-  it('returns the shared route shape for a successful ordered transaction', async () => {
+describe('fs batch edit rpc', () => {
+  it('applies an ordered batch in a single request and keeps responses content-free', async () => {
     const root = await fixtureRoot()
     const target = path.join(root, 'route.txt')
     await writeFile(target, 'before')
     const stats = await lstat(target)
     const app = testApp(root)
-    const operationId = randomUUID()
-    const prepared = await postWorkspaceEdit(app, 'prepare', {
-      bodyDigest: `sha256:${'a'.repeat(64)}`,
-      operationId,
+    const writeId = randomUUID()
+    const response = await postBatchEdit(app, {
       operations: [
         {
           expected: {
@@ -795,145 +790,82 @@ describe('fs workspace edit rpc', () => {
           text: 'after',
         },
       ],
-      category: 'workspace-edit',
-      label: 'Route edit',
-      origin: 'workspace-edit',
       workspace: '',
-    })
-    const committed = await postWorkspaceEdit(app, 'commit', {
-      expectedGeneration: 1,
-      operationId,
-      transitionId: randomUUID(),
-    })
-    const finalized = await postWorkspaceEdit(app, 'finalize', {
-      expectedGeneration: 2,
-      operationId,
-      transitionId: randomUUID(),
+      writeId,
     })
 
-    expect(prepared.status).toBe(200)
-    expect(await prepared.json()).toMatchObject({
-      affectedPaths: ['route.txt'],
-      eventPublication: 'pending',
-      generation: 1,
-      operationId,
-      state: 'prepared',
-    })
-    expect(committed.status).toBe(200)
-    expect(await committed.json()).toMatchObject({ generation: 2, state: 'committed' })
-    expect(finalized.status).toBe(200)
-    const result = await finalized.json()
+    expect(response.status).toBe(200)
+    const result = await response.json()
     expect(result).toMatchObject({
-      entries: [expect.objectContaining({ exists: true, path: 'route.txt' })],
-      eventPublication: 'published',
-      generation: 3,
-      state: 'finalized',
+      applied: [expect.objectContaining({ index: 0, kind: 'write', path: 'route.txt' })],
+      entries: [expect.objectContaining({ exists: true, path: 'route.txt', type: 'file' })],
+      status: 'applied',
+      writeId,
     })
+    expect(await readFile(target, 'utf8')).toBe('after')
     expect(JSON.stringify(result)).not.toMatch(/before|after|stage|\/private\//u)
   })
 
-  it('returns a structured partial recovery payload instead of an rpc exception', async () => {
+  it('rejects a stale upfront batch with zero writes', async () => {
     const root = await fixtureRoot()
     const firstPath = path.join(root, 'first.txt')
     const secondPath = path.join(root, 'second.txt')
     await writeFile(firstPath, 'first-before')
     await writeFile(secondPath, 'second-before')
     const [firstStats, secondStats] = await Promise.all([lstat(firstPath), lstat(secondPath)])
-    const driver = partialWriteFailureDriver(firstPath, secondPath)
-    const app = testApp(root, { workspaceEditDriver: driver })
-    const operationId = randomUUID()
-    const prepared = await postWorkspaceEdit(app, 'prepare', {
-      bodyDigest: `sha256:${'b'.repeat(64)}`,
-      operationId,
+    const app = testApp(root)
+
+    const response = await postBatchEdit(app, {
       operations: [
-        workspaceWriteOperation(0, 'first.txt', 'first-before', 'first-after', firstStats.mtimeMs),
-        workspaceWriteOperation(
-          1,
-          'second.txt',
-          'second-before',
-          'second-after',
-          secondStats.mtimeMs,
-        ),
+        batchWriteOperation(0, 'first.txt', 'first-before', 'first-after', firstStats.mtimeMs),
+        batchWriteOperation(1, 'second.txt', 'wrong-version', 'second-after', secondStats.mtimeMs),
       ],
-      category: 'workspace-edit',
-      label: 'Route edit',
-      origin: 'workspace-edit',
       workspace: '',
+      writeId: randomUUID(),
     })
-    expect(prepared.status).toBe(200)
 
-    const committed = await postWorkspaceEdit(app, 'commit', {
-      expectedGeneration: 1,
-      operationId,
-      transitionId: randomUUID(),
-    })
-    const result = await committed.json()
-
-    expect(committed.status).toBe(200)
-    expect(result).toMatchObject({
-      generation: 2,
-      operationId,
-      recoveryTarget: 'rolled-back',
-      state: 'partial',
-      unrecoveredPaths: ['first.txt'],
-    })
-    expect(JSON.stringify(result)).not.toMatch(/first-before|first-after|stage|\/private\//u)
+    expect(response.status).toBe(409)
+    expect(await response.json()).toMatchObject({ error: { code: 'WORKSPACE_EDIT_STALE' } })
+    expect(await readFile(firstPath, 'utf8')).toBe('first-before')
+    expect(await readFile(secondPath, 'utf8')).toBe('second-before')
   })
 
-  it('cancels an in-flight prepare through the real route after paused staging resumes', async () => {
+  it('returns a structured partial payload when a later atomic rename fails', async () => {
     const root = await fixtureRoot()
-    const journalRoot = await fixtureRoot()
-    const target = path.join(root, 'paused.txt')
-    await writeFile(target, 'before')
-    const stats = await lstat(target)
-    const entered = deferred<void>()
-    const resume = deferred<void>()
-    const app = testApp(root, {
-      workspaceEditDriver: pausingWorkspaceEditPrepareDriver(entered, resume),
-      workspaceEditJournalRoot: journalRoot,
-    })
-    const operationId = randomUUID()
-    const prepare = postWorkspaceEdit(app, 'prepare', {
-      bodyDigest: `sha256:${'c'.repeat(64)}`,
-      operationId,
-      operations: [workspaceWriteOperation(0, 'paused.txt', 'before', 'after', stats.mtimeMs)],
-      category: 'workspace-edit',
-      label: 'Route edit',
-      origin: 'workspace-edit',
+    const firstPath = path.join(root, 'first.txt')
+    const secondPath = path.join(root, 'second.txt')
+    await writeFile(firstPath, 'first-before')
+    await writeFile(secondPath, 'second-before')
+    const [firstStats, secondStats] = await Promise.all([lstat(firstPath), lstat(secondPath)])
+    const app = testApp(root, { batchEditDriver: failingCommitDriver(secondPath) })
+    const writeId = randomUUID()
+
+    const response = await postBatchEdit(app, {
+      operations: [
+        batchWriteOperation(0, 'first.txt', 'first-before', 'first-after', firstStats.mtimeMs),
+        batchWriteOperation(1, 'second.txt', 'second-before', 'second-after', secondStats.mtimeMs),
+      ],
       workspace: '',
-    })
-    await entered.promise
-
-    const abort = postWorkspaceEdit(app, 'abort', {
-      expectedGeneration: 0,
-      operationId,
-      transitionId: randomUUID(),
-    })
-    resume.resolve()
-    const [prepareResponse, abortResponse] = await Promise.all([prepare, abort])
-    const [prepareResult, abortResult] = await Promise.all([
-      prepareResponse.json(),
-      abortResponse.json(),
-    ])
-
-    expect(prepareResponse.status).toBe(200)
-    expect(abortResponse.status).toBe(200)
-    expect(prepareResult).toMatchObject({ generation: 1, operationId, state: 'aborted' })
-    expect(abortResult).toEqual(prepareResult)
-    expect(await readFile(target, 'utf8')).toBe('before')
-    await expect(lstat(path.join(journalRoot, operationId))).rejects.toMatchObject({
-      code: 'ENOENT',
+      writeId,
     })
 
-    const legacyWrite = await app.handle(
-      textWriteRequest('http://local/fs/write', {
-        body: { content: 'after abort', path: 'paused.txt' },
-        headers: trustedOriginHeaders({ 'content-type': 'application/json' }),
-        method: 'POST',
+    expect(response.status).toBe(200)
+    const result = await response.json()
+    expect(result).toMatchObject({
+      applied: [expect.objectContaining({ index: 0, kind: 'write', path: 'first.txt' })],
+      failed: expect.objectContaining({
+        code: 'OPERATION_FAILED',
+        index: 1,
+        kind: 'write',
+        path: 'second.txt',
       }),
-    )
-    expect(legacyWrite.status).toBe(200)
-    expect(await readFile(target, 'utf8')).toBe('after abort')
+      status: 'partial',
+      unattempted: [],
+      writeId,
+    })
+    expect(await readFile(firstPath, 'utf8')).toBe('first-after')
+    expect(await readFile(secondPath, 'utf8')).toBe('second-before')
+    expect(JSON.stringify(result)).not.toMatch(/first-before|first-after|stage|\/private\//u)
   })
 })
 
@@ -1708,8 +1640,7 @@ function testApp(
     allowedOrigins?: readonly string[]
     treeConcurrency?: number
     watch?: boolean
-    workspaceEditDriver?: WorkspaceEditFileSystemDriver
-    workspaceEditJournalRoot?: string
+    batchEditDriver?: BatchEditDriver
   } = {},
 ) {
   const app = createTestApp({
@@ -1721,20 +1652,15 @@ function testApp(
     settings: testSettingsOptions(root),
     treeConcurrency: options.treeConcurrency,
     watch: options.watch,
-    workspaceEditDriver: options.workspaceEditDriver,
-    workspaceEditJournalRoot: options.workspaceEditJournalRoot,
+    batchEditDriver: options.batchEditDriver,
     workspaceRoot: root,
   })
   return app
 }
 
-function postWorkspaceEdit(
-  app: ReturnType<typeof createTestApp>,
-  route: 'abort' | 'commit' | 'finalize' | 'prepare',
-  body: object,
-) {
+function postBatchEdit(app: ReturnType<typeof createTestApp>, body: object) {
   return app.handle(
-    new Request(`http://local/fs/workspace-edit/${route}`, {
+    new Request('http://local/fs/batch-edit', {
       body: JSON.stringify(body),
       headers: trustedOriginHeaders({ 'content-type': 'application/json' }),
       method: 'POST',
@@ -1742,35 +1668,7 @@ function postWorkspaceEdit(
   )
 }
 
-function pausingWorkspaceEditPrepareDriver(
-  entered: ReturnType<typeof deferred<void>>,
-  resume: ReturnType<typeof deferred<void>>,
-): WorkspaceEditFileSystemDriver {
-  let shouldPause = true
-  return {
-    ...nodeWorkspaceEditFileSystemDriver,
-    async writeFile(target, data, options) {
-      if (!shouldPause || !target.endsWith('write-0-before')) {
-        return nodeWorkspaceEditFileSystemDriver.writeFile(target, data, options)
-      }
-
-      shouldPause = false
-      entered.resolve()
-      await resume.promise
-      return nodeWorkspaceEditFileSystemDriver.writeFile(target, data, options)
-    },
-  }
-}
-
-function deferred<T>() {
-  let resolve!: (value: T | PromiseLike<T>) => void
-  const promise = new Promise<T>((resolver) => {
-    resolve = resolver
-  })
-  return { promise, resolve }
-}
-
-function workspaceWriteOperation(
+function batchWriteOperation(
   index: number,
   relativePath: string,
   before: string,
@@ -1786,22 +1684,14 @@ function workspaceWriteOperation(
   }
 }
 
-function partialWriteFailureDriver(
-  firstPath: string,
-  secondPath: string,
-): WorkspaceEditFileSystemDriver {
-  let firstReplacementCount = 0
+function failingCommitDriver(failingTargetPath: string): BatchEditDriver {
   return {
-    ...nodeWorkspaceEditFileSystemDriver,
+    ...defaultBatchEditDriver,
     async rename(from, to) {
-      if (path.basename(to) === path.basename(secondPath)) throw new FsError('OPERATION_FAILED')
-      if (path.basename(to) !== path.basename(firstPath)) {
-        return nodeWorkspaceEditFileSystemDriver.rename(from, to)
+      if (path.basename(String(to)) === path.basename(failingTargetPath)) {
+        throw new FsError('OPERATION_FAILED')
       }
-
-      firstReplacementCount += 1
-      if (firstReplacementCount > 1) throw new FsError('OPERATION_FAILED')
-      return nodeWorkspaceEditFileSystemDriver.rename(from, to)
+      return defaultBatchEditDriver.rename(from, to)
     },
   }
 }

@@ -26,15 +26,10 @@ test('invalidates Search before WorkspaceEdit Undo resolves and retains restored
   server,
   client,
 }) => {
-  const finalizationRequested = Promise.withResolvers<void>()
-  const releaseFinalization = Promise.withResolvers<void>()
-  let held = false
+  let batchEditCalls = 0
   const restoreClient = installTestClient(
-    createObservedInProcessClient(server, async (request) => {
-      if (held || new URL(request.url).pathname !== '/fs/workspace-edit/finalize') return
-      held = true
-      finalizationRequested.resolve()
-      await releaseFinalization.promise
+    createObservedInProcessClient(server, (request) => {
+      if (new URL(request.url).pathname === '/fs/batch-edit') batchEditCalls += 1
     }),
   )
   await Promise.all(paths.map((path) => writeFile(join(server.root, path), initial)))
@@ -71,10 +66,9 @@ test('invalidates Search before WorkspaceEdit Undo resolves and retains restored
     act(() => replace.click())
     const operationId = await textChangePreview(editor.workspaceEditService)
     act(() => editor.workspaceEditService.confirmPreview(operationId))
-    await finalizationRequested.promise
     await waitFor(() => expect(search.getState().active?.runId).toBeGreaterThan(replacementRun))
-    releaseFinalization.resolve()
     await waitFor(() => expect(search.getState().active?.replaceStatus).toBe('success'))
+    expect(batchEditCalls).toBe(1)
     await waitForMatches(search, 0)
     const replacedRevision = search.getState().active?.searchRevision ?? 0
 
@@ -119,7 +113,6 @@ test('invalidates Search before WorkspaceEdit Undo resolves and retains restored
     await act(async () => expect(await editor.workspaceEditService.undo()).toBe(false))
     expect(search.getState().active?.searchRevision).toBe(noOpRevision)
   } finally {
-    releaseFinalization.resolve()
     view.unmount()
     restoreClient()
   }

@@ -7,7 +7,6 @@ import {
   planWorkspaceFilesystemEvents,
   planWorkspaceReady,
 } from '@/features/workspace/utils/event-model'
-import { planWorkspaceEditAwareEventBatch } from '@/features/workspace/utils/workspace-edit-events'
 
 describe('affectedOpenFileRefreshPaths', () => {
   const root = 'repo'
@@ -60,7 +59,6 @@ describe('planWorkspaceFilesystemEvents', () => {
 
     expect(plan).toEqual({
       openFileOperations: [{ path: 'repo/a.ts', reason: 'changed', type: 'refresh-open-file' }],
-      shouldInvalidateFileHistory: false,
       shouldInvalidateGitState: true,
       treeOperations: [{ entries: [entry], type: 'patch-changed-tree-entries' }],
     })
@@ -132,96 +130,56 @@ describe('workspace transaction event reconciliation', () => {
   const openFiles = [{ hasLiveDocument: true, isDirty: true, path: 'repo/a.ts' }]
   const isOwnEvent = (writeId: string) => writeId === 'operation-1'
 
-  it('treats matching finalized transaction events as idempotent invalidation hints', () => {
+  it('treats matching own batch-edit events as idempotent invalidation hints', () => {
     const entry = treeEntry('repo/a.ts')
-    const plan = planWorkspaceEditAwareEventBatch(
-      [
-        {
-          entry,
-          origin: 'workspace-edit',
-          path: 'repo/a.ts',
-          type: 'changed',
-          writeId: 'operation-1',
-        },
-      ],
-      openFiles,
-      'repo',
+    const plan = planWorkspaceFilesystemEvents({
+      events: [{ entry, path: 'repo/a.ts', type: 'changed', writeId: 'operation-1' }],
       isOwnEvent,
-    )
+      openFiles,
+      rootPath: 'repo',
+    })
 
     expect(plan).toEqual({
       openFileOperations: [],
-      shouldInvalidateFileHistory: true,
       shouldInvalidateGitState: true,
       treeOperations: [{ entries: [entry], type: 'patch-changed-tree-entries' }],
     })
   })
 
-  it('refreshes the file history when another window lands a journaled operation', () => {
-    const renamed = {
-      oldPath: 'repo/src',
-      origin: 'workspace-edit',
-      path: 'repo/lib',
-      type: 'renamed' as const,
-      writeId: 'another-window',
-    }
-    const external = planWorkspaceEditAwareEventBatch([renamed], openFiles, 'repo', isOwnEvent)
-    const ordinary = planWorkspaceEditAwareEventBatch(
-      [{ path: 'repo/a.ts', type: 'changed', writeId: 'other' }],
-      openFiles,
-      'repo',
-      isOwnEvent,
-    )
-
-    expect(external.shouldInvalidateFileHistory).toBe(true)
-    expect(ordinary.shouldInvalidateFileHistory).toBe(false)
-  })
-
   it('does not conflict or remap a dirty buffer on its own delete and rename replay', () => {
-    const plan = planWorkspaceEditAwareEventBatch(
-      [
-        {
-          oldPath: 'repo/a.ts',
-          origin: 'workspace-edit',
-          path: 'repo/b.ts',
-          type: 'renamed',
-          writeId: 'operation-1',
-        },
-        {
-          origin: 'workspace-edit',
-          path: 'repo/a.ts',
-          type: 'deleted',
-          writeId: 'operation-1',
-        },
+    const plan = planWorkspaceFilesystemEvents({
+      events: [
+        { oldPath: 'repo/a.ts', path: 'repo/b.ts', type: 'renamed', writeId: 'operation-1' },
+        { path: 'repo/a.ts', type: 'deleted', writeId: 'operation-1' },
       ],
-      openFiles,
-      'repo',
       isOwnEvent,
-    )
+      openFiles,
+      rootPath: 'repo',
+    })
 
     expect(plan.openFileOperations).toEqual([])
     expect(plan.treeOperations).toEqual([{ path: 'repo', type: 'refresh-tree-directory' }])
   })
 
-  it('treats the editor save echo as own regardless of origin', () => {
-    const plan = planWorkspaceEditAwareEventBatch(
-      [{ origin: 'editor', path: 'repo/a.ts', type: 'changed', writeId: 'operation-1' }],
-      openFiles,
-      'repo',
+  it('treats the editor save echo as own', () => {
+    const plan = planWorkspaceFilesystemEvents({
+      events: [{ path: 'repo/a.ts', type: 'changed', writeId: 'operation-1' }],
       isOwnEvent,
-    )
+      openFiles,
+      rootPath: 'repo',
+    })
 
     expect(plan.openFileOperations).toEqual([])
     expect(plan.shouldInvalidateGitState).toBe(true)
   })
 
   it('carries the reported disk version into an external change refresh', () => {
-    const plan = planWorkspaceEditAwareEventBatch(
-      [{ path: 'repo/a.ts', type: 'changed', version: 'sha256:v2', writeId: 'other' }],
-      openFiles,
-      'repo',
+    const plan = planWorkspaceFilesystemEvents({
+      events: [{ path: 'repo/a.ts', type: 'changed', version: 'sha256:v2', writeId: 'other' }],
       isOwnEvent,
-    )
+      openFiles,
+      rootPath: 'repo',
+    })
 
     expect(plan.openFileOperations).toEqual([
       { path: 'repo/a.ts', reason: 'changed', type: 'refresh-open-file', version: 'sha256:v2' },
@@ -229,19 +187,12 @@ describe('workspace transaction event reconciliation', () => {
   })
 
   it('reconciles a later genuine external event by identity rather than timing', () => {
-    const plan = planWorkspaceEditAwareEventBatch(
-      [
-        {
-          origin: 'workspace-edit',
-          path: 'repo/a.ts',
-          type: 'changed',
-          writeId: 'other-operation',
-        },
-      ],
-      openFiles,
-      'repo',
+    const plan = planWorkspaceFilesystemEvents({
+      events: [{ path: 'repo/a.ts', type: 'changed', writeId: 'other-operation' }],
       isOwnEvent,
-    )
+      openFiles,
+      rootPath: 'repo',
+    })
 
     expect(plan.openFileOperations).toEqual([
       { path: 'repo/a.ts', reason: 'changed', type: 'refresh-open-file' },
@@ -291,7 +242,6 @@ describe('planWorkspaceReady', () => {
         { path: 'repo/a.ts', reason: 'ready', type: 'refresh-open-file' },
         { path: 'repo/b.ts', reason: 'ready', type: 'refresh-open-file' },
       ],
-      shouldInvalidateFileHistory: true,
       shouldInvalidateGitState: true,
       treeOperations: [{ path: 'repo', type: 'refresh-ready-tree' }],
     })
@@ -407,7 +357,12 @@ describe('conflict resolution event reconciliation', () => {
         origin: 'conflict-editor-resolution',
         writeId: 'resolution-1',
       }
-      const plan = planWorkspaceEditAwareEventBatch([event], openFiles, 'repo', isOwnEvent)
+      const plan = planWorkspaceFilesystemEvents({
+        events: [event],
+        isOwnEvent,
+        openFiles,
+        rootPath: 'repo',
+      })
       expect(plan.openFileOperations).toEqual([])
       expect(plan.treeOperations.length).toBeGreaterThan(0)
       expect(plan.shouldInvalidateGitState).toBe(true)
@@ -415,32 +370,27 @@ describe('conflict resolution event reconciliation', () => {
   )
 
   it.each([undefined, 'another-resolution'])('keeps external writes with ID %s', (writeId) => {
-    const plan = planWorkspaceEditAwareEventBatch(
-      [{ type: 'changed', path: 'repo/a.ts', origin: 'conflict-editor-resolution', writeId }],
-      openFiles,
-      'repo',
+    const plan = planWorkspaceFilesystemEvents({
+      events: [{ type: 'changed', path: 'repo/a.ts', writeId }],
       isOwnEvent,
-    )
+      openFiles,
+      rootPath: 'repo',
+    })
     expect(plan.openFileOperations).toEqual([
       { path: 'repo/a.ts', reason: 'changed', type: 'refresh-open-file' },
     ])
   })
 
   it('preserves an external change batched with an owned resolution event', () => {
-    const plan = planWorkspaceEditAwareEventBatch(
-      [
-        {
-          type: 'changed',
-          path: 'repo/a.ts',
-          origin: 'conflict-editor-resolution',
-          writeId: 'resolution-1',
-        },
+    const plan = planWorkspaceFilesystemEvents({
+      events: [
+        { type: 'changed', path: 'repo/a.ts', writeId: 'resolution-1' },
         { type: 'deleted', path: 'repo/a.ts' },
       ],
-      openFiles,
-      'repo',
       isOwnEvent,
-    )
+      openFiles,
+      rootPath: 'repo',
+    })
     expect(plan.openFileOperations).toEqual([
       { type: 'refresh-open-file', reason: 'deleted', path: 'repo/a.ts' },
     ])

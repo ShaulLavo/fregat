@@ -4,6 +4,7 @@ import { fileDocument, fileResource, settingsJsonDocument } from '@/lib/document
 import { documentTab } from '@/lib/documents/utils/tabs'
 import type { DocumentKey, FilesystemPath, TabId } from '@/lib/documents/utils/types'
 import {
+  applyBatchEditMutation,
   copyPath,
   createFileContent,
   createFolderPath,
@@ -12,9 +13,7 @@ import {
   fetchFile,
   fetchQuickOpenFiles,
   fetchTree,
-  fetchWorkspaceEditRecovery,
   openWorkspaceRootPath,
-  prepareWorkspaceEditMutation,
   recordRecentEntry,
   renamePath,
   statPath,
@@ -68,25 +67,19 @@ export function checkIdentityBoundaries(
   copyPath(tab, path, client)
   // @ts-expect-error Copy destination paths cannot be document keys.
   copyPath(path, key, client)
-  // @ts-expect-error Recovery discovery requires a filesystem workspace root.
-  fetchWorkspaceEditRecovery(key, signal, client)
-  prepareWorkspaceEditMutation(
+  applyBatchEditMutation(
     {
-      bodyDigest: 'digest',
-      operationId: 'operation',
       operations: [],
-      origin: 'workspace-edit',
-      // @ts-expect-error Prepared workspace field cannot be a document identity.
+      writeId: 'write-1',
+      // @ts-expect-error Batch workspace field cannot be a document identity.
       workspace: key,
     },
     signal,
     client,
   )
-  prepareWorkspaceEditMutation(
+  applyBatchEditMutation(
     {
-      bodyDigest: 'digest',
-      operationId: 'operation',
-      origin: 'workspace-edit',
+      writeId: 'write-1',
       workspace: path,
       operations: [
         {
@@ -94,7 +87,7 @@ export function checkIdentityBoundaries(
           index: 0,
           text: '',
           expected: { kind: 'snapshot', mtimeMs: 1, version: 'version' },
-          // @ts-expect-error Prepared operation paths cannot be tab identities.
+          // @ts-expect-error Batch operation paths cannot be tab identities.
           path: tab,
         },
       ],
@@ -102,11 +95,9 @@ export function checkIdentityBoundaries(
     signal,
     client,
   )
-  prepareWorkspaceEditMutation(
+  applyBatchEditMutation(
     {
-      bodyDigest: 'digest',
-      operationId: 'operation',
-      origin: 'workspace-edit',
+      writeId: 'write-1',
       workspace: path,
       operations: [
         {

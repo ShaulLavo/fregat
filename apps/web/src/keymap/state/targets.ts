@@ -84,7 +84,6 @@ export function dispatchEditor(
   entry: EditorCommandDefinition<PlatformCommandId>,
   target: PlatformCommandTarget,
   invocation: CommandInvocation,
-  beforeUndo: (target: FocusTargetSnapshot['id']) => void,
 ) {
   if (target.kind !== 'editor') return false
 
@@ -94,7 +93,6 @@ export function dispatchEditor(
   const capability = target.focusTarget.capabilities.editor
   if (!capability) return false
 
-  if (editorId === 'undo') beforeUndo(target.focusTarget.id)
   return capability.dispatch(editorId, {
     event: invocation.event as KeyboardEvent | undefined,
   })

@@ -12,7 +12,7 @@ export const test = base.extend<{
     await provide(createWorkspaceEditFaults())
   },
   server: async ({ editFaults }, provide) => {
-    const server = await makeTestServer({ workspaceEditDriver: editFaults.driver })
+    const server = await makeTestServer({ batchEditDriver: editFaults.driver })
     try {
       await provide(server)
     } finally {

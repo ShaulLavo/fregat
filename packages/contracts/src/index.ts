@@ -169,28 +169,15 @@ export {
 export type { ErrorCategory } from './error-category'
 export { errorNumberField, errorStringField, type ErrorStringFieldOptions } from './error-fields'
 export type {
-  WorkspaceEditCategory,
-  WorkspaceEditEventPublication,
-  WorkspaceEditHistoryEntry,
-  WorkspaceEditHistoryLeg,
-  WorkspaceEditHistoryResult,
-  WorkspaceEditPartialAcknowledgement,
-  WorkspaceEditPrepareRequest,
-  WorkspaceEditRecoverRequest,
-  WorkspaceEditRecoveryListResult,
-  WorkspaceEditRecoverySummary,
-  WorkspaceEditRecoveryTarget,
-  WorkspaceEditReleaseRequest,
-  WorkspaceEditResult,
-  WorkspaceEditResultEntry,
-  WorkspaceEditState,
-  WorkspaceEditStatusResult,
-  WorkspaceEditTransitionRequest,
-  WorkspacePersistenceOperation,
+  BatchEditAppliedOperation,
+  BatchEditFailureDetail,
+  BatchEditOperation,
+  BatchEditRequest,
+  BatchEditResult,
+  BatchEditResultEntry,
   WorkspaceResourcePrecondition,
   WorkspaceResourceType,
 } from './workspace-edit'
-export { fileOperationWriteId, isProvisionalWorkspaceEditState } from './workspace-edit'
 export {
   approvalRequestIdSchema,
   commandIdSchema,

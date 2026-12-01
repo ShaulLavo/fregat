@@ -1,6 +1,7 @@
 import { createFileResponse } from '@workspace/contracts/file-response'
 import { Elysia } from 'elysia'
 import {
+  batchEditBodySchema,
   copyBodySchema,
   createFileBodySchema,
   createFolderBodySchema,
@@ -22,13 +23,6 @@ import {
   searchQuerySchema,
   treeQuerySchema,
   writeQuerySchema,
-  workspaceEditPrepareBodySchema,
-  workspaceEditRecoverBodySchema,
-  workspaceEditHistoryQuerySchema,
-  workspaceEditRecoveryQuerySchema,
-  workspaceEditReleaseBodySchema,
-  workspaceEditStatusQuerySchema,
-  workspaceEditTransitionBodySchema,
   workspaceAddressParamsSchema,
 } from './contracts'
 import { errorPayload, FsError, isFsError } from './errors'
@@ -185,45 +179,9 @@ export function fsRoutes(fs: FileSystemService) {
       .post('/delete', ({ body }) => fs.delete(body), {
         body: deleteBodySchema,
       })
-      .group('/workspace-edit', (workspaceEdit) =>
-        workspaceEdit
-          .post('/prepare', ({ body }) => fs.workspaceEditPrepare(body), {
-            body: workspaceEditPrepareBodySchema,
-          })
-          .post('/commit', ({ body }) => fs.workspaceEditCommit(body), {
-            body: workspaceEditTransitionBodySchema,
-          })
-          .post('/finalize', ({ body }) => fs.workspaceEditFinalize(body), {
-            body: workspaceEditTransitionBodySchema,
-          })
-          .get('/status', ({ query }) => fs.workspaceEditStatus(query.operationId), {
-            query: workspaceEditStatusQuerySchema,
-          })
-          .post('/abort', ({ body }) => fs.workspaceEditAbort(body), {
-            body: workspaceEditTransitionBodySchema,
-          })
-          .post('/rollback', ({ body }) => fs.workspaceEditRollback(body), {
-            body: workspaceEditTransitionBodySchema,
-          })
-          .post('/undo', ({ body }) => fs.workspaceEditUndo(body), {
-            body: workspaceEditTransitionBodySchema,
-          })
-          .post('/redo', ({ body }) => fs.workspaceEditRedo(body), {
-            body: workspaceEditTransitionBodySchema,
-          })
-          .post('/recover', ({ body }) => fs.workspaceEditRecover(body), {
-            body: workspaceEditRecoverBodySchema,
-          })
-          .post('/release', ({ body }) => fs.workspaceEditRelease(body), {
-            body: workspaceEditReleaseBodySchema,
-          })
-          .get('/recovery', ({ query }) => fs.workspaceEditRecovery(query.workspace), {
-            query: workspaceEditRecoveryQuerySchema,
-          })
-          .get('/history', ({ query }) => fs.workspaceEditHistory(query), {
-            query: workspaceEditHistoryQuerySchema,
-          }),
-      ),
+      .post('/batch-edit', ({ body }) => fs.batchEdit(body), {
+        body: batchEditBodySchema,
+      }),
   )
 }
 

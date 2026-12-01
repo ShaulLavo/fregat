@@ -8,14 +8,13 @@ import type { Page } from 'playwright'
 import { openFileFromTree, runPaletteCommand, selectors, waitForApp } from '../selectors'
 import type { Scenario } from './index'
 
-const barrierText = 'A multi-file edit blocks earlier versions.'
 const currentText = 'This is the current version.'
 const observations = new WeakMap<Page, { phases: string[]; movedTabId: string | null }>()
 
 export const editorSplitHistoryState: Scenario = {
   name: 'editor-split-history-state',
   description:
-    'Move a selected history barrier into a group showing another history tab, preserving each tab’s selection.',
+    'Move a selected history entry into a group showing another history tab, preserving each tab’s selection.',
   async run(page, { step }) {
     const originalUrl = page.url()
     const fixture = await mkdtemp(scratchPath('fregat-split-history-'))
@@ -49,11 +48,8 @@ export const editorSplitHistoryState: Scenario = {
         .filter({ hasText: /^a\.ts$/ })
         .click()
       await runPaletteCommand(page, 'Show history')
-      await selectors
-        .editorGroupHistoryStates(page, 0)
-        .getByRole('option', { name: /Multi-file edit/ })
-        .click()
-      await selectors.editorGroupEmptyText(page, 0, barrierText).waitFor()
+      await selectors.editorGroupHistoryStates(page, 0).getByRole('option').first().click()
+      await selectors.editorGroupEmptyText(page, 0, currentText).waitFor({ state: 'hidden' })
       await selectors.editorGroupEmptyText(page, 1, currentText).waitFor()
       result.movedTabId = await selectedTabId(page, 0)
       result.phases.push('independent-history-selections')
@@ -68,14 +64,16 @@ export const editorSplitHistoryState: Scenario = {
       await selectors.editorGroupDialog(page).waitFor({ state: 'hidden' })
       strictEqual(await selectors.editorGroups(page).count(), 2, 'source group survives the move')
       strictEqual(await selectedTabId(page, 1), result.movedTabId, 'moved history keeps its tab ID')
-      await selectors.editorGroupEmptyText(page, 1, barrierText).waitFor({ timeout: 5000 })
-      result.phases.push('moved-history-retains-barrier')
-      await step('moved-history-retains-barrier')
+      await selectors
+        .editorGroupEmptyText(page, 1, currentText)
+        .waitFor({ state: 'hidden', timeout: 5000 })
+      result.phases.push('moved-history-retains-selection')
+      await step('moved-history-retains-selection')
 
       await selectors.editorGroupTabs(page, 1).filter({ hasText: 'b.ts (history)' }).click()
       await selectors.editorGroupEmptyText(page, 1, currentText).waitFor()
       await selectors.editorGroupTabs(page, 1).filter({ hasText: 'a.ts (history)' }).click()
-      await selectors.editorGroupEmptyText(page, 1, barrierText).waitFor()
+      await selectors.editorGroupEmptyText(page, 1, currentText).waitFor({ state: 'hidden' })
       result.phases.push('switching-history-tabs-retains-each-selection')
       await step('switching-history-tabs-retains-each-selection')
       strictEqual(

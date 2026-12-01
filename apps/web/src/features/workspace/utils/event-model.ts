@@ -3,10 +3,17 @@ import { parentPath } from '@/lib/documents/utils/path-formatters'
 import type { TreeEntry } from '@workspace/contracts'
 
 export type WorkspaceFilesystemEvent =
-  | { type: 'created'; path: string; entry?: TreeEntry; version?: string }
-  | { type: 'changed'; path: string; entry?: TreeEntry; version?: string }
-  | { type: 'deleted'; path: string }
-  | { type: 'renamed'; path: string; oldPath: string; entry?: TreeEntry; version?: string }
+  | { type: 'created'; path: string; entry?: TreeEntry; version?: string; writeId?: string }
+  | { type: 'changed'; path: string; entry?: TreeEntry; version?: string; writeId?: string }
+  | { type: 'deleted'; path: string; writeId?: string }
+  | {
+      type: 'renamed'
+      path: string
+      oldPath: string
+      entry?: TreeEntry
+      version?: string
+      writeId?: string
+    }
 
 export type WorkspaceOpenFileSnapshot = {
   // Open tabs without live documents should not trigger content reads.
@@ -39,26 +46,28 @@ export type WorkspaceFetchedOpenFileOperation =
 
 export type WorkspaceEventPlan = {
   openFileOperations: WorkspaceOpenFileOperation[]
-  /** A journaled operation landed, possibly in another window: the undo history moved. */
-  shouldInvalidateFileHistory: boolean
   shouldInvalidateGitState: boolean
   treeOperations: WorkspaceTreeOperation[]
 }
 
 export function planWorkspaceFilesystemEvents({
   events,
+  isOwnEvent,
   openFiles,
   rootPath,
 }: {
   events: readonly WorkspaceFilesystemEvent[]
+  isOwnEvent?: (writeId: string) => boolean
   openFiles: readonly WorkspaceOpenFileSnapshot[]
   rootPath: string
 }): WorkspaceEventPlan {
-  const recreatedPaths = recreatedOpenFilePaths(events)
+  const externalEvents = isOwnEvent
+    ? events.filter((event) => !event.writeId || !isOwnEvent(event.writeId))
+    : events
+  const recreatedPaths = recreatedOpenFilePaths(externalEvents)
 
   return {
-    openFileOperations: planOpenFileOperations(events, openFiles, recreatedPaths, rootPath),
-    shouldInvalidateFileHistory: false,
+    openFileOperations: planOpenFileOperations(externalEvents, openFiles, recreatedPaths, rootPath),
     shouldInvalidateGitState: events.length > 0,
     treeOperations: planTreeOperations(events, rootPath),
   }
@@ -75,8 +84,6 @@ export function planWorkspaceReady({
     openFileOperations: openFiles.flatMap((file) =>
       shouldRefreshReadyOpenFile(file) ? [readyOpenFileRefresh(file.path)] : [],
     ),
-    // A reconnect may have missed another window's operation.
-    shouldInvalidateFileHistory: true,
     shouldInvalidateGitState: true,
     treeOperations: [{ type: 'refresh-ready-tree', path: rootPath }],
   }

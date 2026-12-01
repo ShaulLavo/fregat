@@ -28,7 +28,6 @@ import { useSessionActions } from '@/features/chat-mode/hooks/use-session-action
 import { reorderRailSession } from '@/features/chat-mode/state/rail-order-commands'
 import { railMarkerId } from '@workspace/client-core/chat/rail/drop'
 import { scopedSessionKey } from '@workspace/contracts'
-import { fileOperationHistoryQuery } from '@/features/workspace/state/file-operations'
 import { useKeymapNode } from '@/keymap/hooks/use-keymap-node'
 import { useFocusTarget } from '@/lib/focus/hooks/use-target'
 import { FocusService } from '@/lib/focus/state/service'
@@ -145,10 +144,9 @@ test('VSCode Mod+Z leaves text fields, editors, terminals and the file tree thei
 }) => {
   const h = await createRailHarness(client, server)
   const first = h.sessionIds[0]!
-  const queryClient = h.application.getSnapshot().queryClient
-  const root = h.application.getSnapshot().editor.workspaceStore.getState().rootFolder!
-  const fileHistory = await queryClient.query(fileOperationHistoryQuery(queryClient, root.path))
-  expect(fileHistory.undo).toHaveLength(0)
+  expect(h.application.getSnapshot().editor.workspaceEditService.getSnapshot().canFileUndo).toBe(
+    false,
+  )
   const focus = new FocusService()
   let editorUndos = 0
   renderRailHarness(

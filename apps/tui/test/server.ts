@@ -24,7 +24,7 @@ const TEST_CLIENT_ORIGIN = TUI_CLIENT_ORIGIN
 export type TestServer = Awaited<ReturnType<typeof makeTestServer>>
 type TestTerminalHost = Awaited<ReturnType<typeof createTestTerminalHost>>
 
-type TestServerOptions = Pick<AppOptions, 'terminal' | 'lsp' | 'workspaceEditDriver'> & {
+type TestServerOptions = Pick<AppOptions, 'terminal' | 'lsp' | 'batchEditDriver'> & {
   providerAdapter?: MockProviderAdapter
   providerRuntime?: boolean
 }
@@ -72,7 +72,6 @@ function createServerWithDatabase(
     providerRuntime = false,
     ...appOptions
   } = options
-  const workspaceEditJournalRoot = path.join(root, '.platform-test', 'workspace-edit-journals')
   const buildApp = () =>
     createApp({
       ...appOptions,
@@ -98,7 +97,6 @@ function createServerWithDatabase(
       },
       settings: testSettingsOptions(root),
       watch: false,
-      workspaceEditJournalRoot,
       workspaceRoot: root,
     })
 
@@ -110,7 +108,6 @@ function createServerWithDatabase(
     database,
     providerAdapter,
     root,
-    workspaceEditJournalRoot,
     origin: TEST_SERVER_ORIGIN,
     clientOrigin: TEST_CLIENT_ORIGIN,
     async restart() {

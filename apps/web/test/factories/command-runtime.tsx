@@ -3,7 +3,7 @@ import { testWorkspaceAddress } from './workspace-address'
 import { allEditorTabs } from '@/lib/documents/utils/groups'
 import { createTestGroupCommands } from './editor-group-commands'
 import { workspaceRoot } from '@/lib/documents/utils/identity'
-import type { FilesystemPath, TabId } from '@/lib/documents/utils/types'
+import type { TabId } from '@/lib/documents/utils/types'
 import { FileSyncService } from '@/features/editor/state/document/file-sync-service'
 import { EditorSaveService } from '@/features/editor/state/document/save-service'
 import { SettingsSyncService } from '@/features/settings/state/sync-service'
@@ -23,7 +23,10 @@ import {
   type EditorDocumentStoreApi,
 } from '@/features/editor/state/document/document-state'
 import { createEditorUiStore } from '@/features/editor/state/ui-state'
-import type { WorkspaceMutationReporter } from '@/lib/workspace-edits/utils/types'
+import type {
+  WorkspaceMutationAffectedPaths,
+  WorkspaceMutationReporter,
+} from '@/lib/workspace-edits/utils/types'
 import {
   createEditorWorkspaceStore,
   type EditorWorkspaceStoreApi,
@@ -375,14 +378,13 @@ function createRuntime(
   const workspaceEdits: WorkspaceCommandRuntime['workspaceEdits'] = overrides?.workspaceEdits ?? {
     ...unusedFileOperations,
     canMutateWorkspace: () => true,
-    hasHistoryBarrier: () => false,
     getSnapshot: () =>
-      ({ canRedo: false, canUndo: false }) as ReturnType<
+      ({ canFileRedo: false, canFileUndo: false, canRedo: false, canUndo: false }) as ReturnType<
         WorkspaceCommandRuntime['workspaceEdits']['getSnapshot']
       >,
     redo: async () => false,
     runWorkspaceMutation: async <T,>(
-      _affectedPaths: readonly FilesystemPath[] | 'all',
+      _affectedPaths: WorkspaceMutationAffectedPaths | 'reported',
       operation: (reportAffectedPaths: WorkspaceMutationReporter) => Promise<T>,
     ) => operation(() => undefined),
     undo: async () => false,
@@ -408,13 +410,12 @@ function createRuntime(
   }
 }
 
-/** File operations need the real journal; command tests that run one override these. */
+/** File operations need the real batch service; command tests that run one override these. */
 export const unusedFileOperations: Pick<
   WorkspaceCommandRuntime['workspaceEdits'],
-  'applyFileOperation' | 'discoverRecovery' | 'reverseFileOperation'
+  'applyFileOperation' | 'reverseFileOperation'
 > = {
   applyFileOperation: () => Promise.reject(new Error('No file operation expected')),
-  discoverRecovery: async () => undefined,
   reverseFileOperation: () => Promise.reject(new Error('No file operation expected')),
 }
 

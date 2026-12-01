@@ -32,7 +32,6 @@ import type { TreeGitStatusEntry } from '@/features/git/utils/status-entries-for
 import { DeleteEntryDialog } from '@/features/workspace/components/delete-entry-dialog'
 import { TreeRowMenu } from '@/features/workspace/components/row-menu'
 import { TreeLoading } from '@/features/workspace/components/tree-loading'
-import { useFileOperationHistory } from '@/features/workspace/hooks/use-file-operation-history'
 import { useFileTreeActions } from '@/features/workspace/hooks/use-file-tree-actions'
 import { useFileTreeIntentPrefetch } from '@/features/workspace/hooks/use-file-tree-intent-prefetch'
 import { useFsActions } from '@/features/workspace/hooks/use-fs-actions'
@@ -155,7 +154,6 @@ function ReadyTreePane({
     return observation?.record.activeFile === selectedFilePath ? observation : null
   })
   const scrollTopRef = useRef(restored?.record.scrollTop ?? 0)
-  useFileOperationHistory(rootPath)
   const expandedDirectoryPathsRef = useRef<ReadonlySet<string> | undefined>(undefined)
   const modelRef = useRef(model)
   const confirmedRef = useRef(confirmed)

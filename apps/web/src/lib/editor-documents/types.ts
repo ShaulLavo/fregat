@@ -8,7 +8,6 @@ import type {
 } from '@/lib/documents/utils/types'
 
 import type {
-  DocumentMutationLease,
   EditorTextBuffer,
   EditorViewSession,
   PieceTableSnapshot,
@@ -43,11 +42,6 @@ export type LiveDocumentSync =
       state: LiveDocumentSyncState
     }
   | SettingsDocumentSync
-  | {
-      affectedPaths: readonly FilesystemPath[]
-      kind: 'recovery-conflict'
-      operationId: string
-    }
   | {
       kind: 'none'
     }
@@ -91,94 +85,10 @@ export type WorkspaceDocumentTargetStamp = {
   readonly sync: LiveEditorDocument['sync']
 }
 
-export type WorkspaceDocumentRenameProjection = {
-  readonly from: FilesystemPath
-  readonly kind: 'rename'
-  readonly reservation: WorkspaceDocumentPathReservation | null
-  readonly source: WorkspaceDocumentTargetStamp | null
-  readonly to: FilesystemPath
-}
-
-export type WorkspaceDocumentDeleteProjection = {
-  readonly contentRevision: string | undefined
-  readonly dirty: boolean
-  readonly document: LiveEditorDocument
-  readonly kind: 'delete'
-  readonly reservation: WorkspaceDocumentPathReservation | null
-  readonly stamp: WorkspaceDocumentTargetStamp
-  readonly views: readonly EditorDocumentView[]
-}
-
-export type WorkspaceDocumentProjection =
-  | WorkspaceDocumentDeleteProjection
-  | WorkspaceDocumentRenameProjection
-
-declare const workspaceDocumentPathReservationBrand: unique symbol
-
-export type WorkspaceDocumentPathReservation = {
-  readonly [workspaceDocumentPathReservationBrand]: true
-  readonly ownerId: string
-}
-
-export type WorkspaceDocumentPathReservationRequest = {
+export type WorkspaceDocumentPathStamp = {
   readonly canonicalPath: FilesystemPath
   readonly expectedDocumentKey: DocumentKey | null
   readonly expectedPathOwnershipRevision: number
-}
-
-export type WorkspaceDocumentPathReservationResult =
-  | { readonly reservation: WorkspaceDocumentPathReservation; readonly status: 'acquired' }
-  | { readonly status: 'busy' | 'stale' }
-
-export type ReleaseWorkspaceDocumentPathReservationResult = {
-  readonly status: 'already-released' | 'released'
-}
-
-export type WorkspaceDocumentMutationLeaseEntry = {
-  readonly buffer: EditorTextBuffer
-  readonly lease: DocumentMutationLease
-  readonly path: FilesystemPath
-}
-
-export type WorkspaceDocumentMutationLeaseSet = {
-  readonly entries: readonly WorkspaceDocumentMutationLeaseEntry[]
-  readonly ownerId: string
-}
-
-export type WorkspaceDocumentMutationLeaseResult =
-  | { readonly leaseSet: WorkspaceDocumentMutationLeaseSet; readonly status: 'acquired' }
-  | { readonly path: FilesystemPath; readonly status: 'busy' | 'stale' }
-
-export type WorkspaceDocumentRecoveryConflictResult =
-  | { readonly conflictedPaths: readonly FilesystemPath[]; readonly status: 'acquired' }
-  | { readonly path: FilesystemPath; readonly status: 'busy' | 'stale' }
-
-export type WorkspaceDocumentRecoveryLeaseTransfer = {
-  readonly operationId: string
-}
-
-export type WorkspaceDocumentRecoveryLeaseTransferPreparationResult =
-  | {
-      readonly status: 'prepared'
-      readonly transfer: WorkspaceDocumentRecoveryLeaseTransfer
-    }
-  | { readonly path: FilesystemPath; readonly status: 'busy' | 'stale' }
-
-export type WorkspaceDocumentRecoveryConflictEntry = {
-  readonly lease: DocumentMutationLease
-  readonly operationId: string
-  readonly previousSync: LiveDocumentSync
-}
-
-export type WorkspaceDocumentRecoveryLeaseTransferData = {
-  readonly affectedPaths: readonly FilesystemPath[]
-  readonly leaseSet: WorkspaceDocumentMutationLeaseSet
-  readonly operationId: string
-  readonly retained: readonly {
-    readonly document: LiveEditorDocument
-    readonly entry: WorkspaceDocumentMutationLeaseEntry
-    readonly path: FilesystemPath
-  }[]
 }
 
 export type UnsyncedLiveEditorDocumentInput = {

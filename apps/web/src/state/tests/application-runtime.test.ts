@@ -15,8 +15,6 @@ import { initialServerConnection } from '@workspace/client-core/environments/uti
 import { readEnvironmentDescriptor } from '@/lib/environments/state/descriptor'
 import { createApplicationRuntime } from '@/state/application-runtime'
 import { createInProcessClient } from '../../../test/client'
-import { vi } from 'vitest'
-import { WorkspaceEditService } from '@/features/editor/state/edit/workspace-edit-service'
 import { expect, test } from '../../../test/fixtures'
 import { makeTestServer } from '../../../test/server'
 import { writeFile } from 'node:fs/promises'
@@ -226,7 +224,6 @@ test('a machine refused before its first handshake keeps its editor suspended un
     },
   })
   const census = languageCensusQueryOptions(root).queryKey
-  const discovery = vi.spyOn(WorkspaceEditService.prototype, 'discoverRecovery')
 
   try {
     application.start()
@@ -273,9 +270,7 @@ test('a machine refused before its first handshake keeps its editor suspended un
     }))
     application.activateEnvironment(originB)
     refuse()
-    discovery.mockClear()
     openRepo()
-    expect(discovery).not.toHaveBeenCalled()
     expect(workspacePreloadLanguages()).toBeNull()
 
     useEnvironmentsStore.setState((state) => ({
@@ -284,10 +279,8 @@ test('a machine refused before its first handshake keeps its editor suspended un
         [originB]: { ...initialServerConnection, phase: 'connected', generation: 1 },
       },
     }))
-    expect(discovery).toHaveBeenCalled()
     expect(workspacePreloadLanguages()).toEqual(['python'])
   } finally {
-    discovery.mockRestore()
     application.dispose()
     queryClientFor(originA).clear()
     queryClientFor(originB).clear()

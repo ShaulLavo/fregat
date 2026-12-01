@@ -27,7 +27,6 @@ import { transportFor, closeChatTransports } from '@/lib/chat-session/state/acti
 import { writeBootMirror } from '@/lib/application/settings-boot-mirror'
 import { createBootRuntime } from '@/state/bootstrap-runtime'
 import { createBootstrap } from '@/state/bootstrap'
-import { WorkspaceEditService } from '@/features/editor/state/edit/workspace-edit-service'
 import { vi } from 'vitest'
 import { createTestNavigation } from '../../../../test/factories/navigation'
 import { currentRailEnvironments } from '@/features/chat-mode/state/rail-environments'
@@ -47,16 +46,18 @@ test('warm bootstrap exists before mount and effect replay retains the same runt
     descriptor,
   })
   const navigation = createTestNavigation()
-  const discovery = vi.spyOn(WorkspaceEditService.prototype, 'discoverRecovery')
   const boot = createBootstrap(navigation)
   const application = boot.getState().application
+  const connectSpy = application
+    ? vi.spyOn(application.getSnapshot().editor.fileOpenIntentOwner, 'connect')
+    : null
   try {
     expect(application).not.toBeNull()
     expect(() => assertEnvironmentWritable(origin)).toThrow()
     // main.tsx claims a pairing link between these two calls, so nothing may reach the machine yet.
-    expect(discovery).not.toHaveBeenCalled()
+    expect(connectSpy).not.toHaveBeenCalled()
     boot.start()
-    expect(discovery).toHaveBeenCalledTimes(1)
+    expect(connectSpy).toHaveBeenCalledTimes(1)
     boot.start()
     boot.stop()
     boot.start()
@@ -67,7 +68,7 @@ test('warm bootstrap exists before mount and effect replay retains the same runt
     await Promise.resolve()
     expect(application?.getEnvironment(descriptor.environmentId)).toBeUndefined()
   } finally {
-    discovery.mockRestore()
+    connectSpy?.mockRestore()
     boot.dispose()
     navigation.dispose()
     useEnvironmentsStore.setState(previous, true)

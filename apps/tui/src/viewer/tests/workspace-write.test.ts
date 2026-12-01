@@ -1,16 +1,13 @@
 import { readFilePreview } from '@workspace/client-core/files/read'
-import { readFile, readdir, writeFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { createEnvironmentClient } from '@workspace/client-core/transport/client'
 import { commitWorkspaceEdits } from '@workspace/client-core/files/write'
 import { createViewerDocument } from '@/viewer/state/document'
 import { test, expect } from '../../../test/workspace-edit-fixtures'
 import { createTestSettingsSession } from '../../../test/factories/session'
-import {
-  loseNextWorkspaceEditResponse,
-  rollbackBeforeFinalize,
-} from '../../../test/factories/workspace-edit'
+import { loseNextBatchEditResponse } from '../../../test/factories/workspace-edit'
 
-test('a rolled-back external edit retains its durable draft and releases the failed transaction', async ({
+test('a failed external edit retains its durable draft and retries cleanly', async ({
   server,
   editFaults,
 }) => {
@@ -30,12 +27,11 @@ test('a rolled-back external edit retains its durable draft and releases the fai
     expect(await readFile(`${server.root}/sample.ts`, 'utf8')).toBe('original')
     expect(document.getSnapshot()).toMatchObject({
       draft: { text: 'edited' },
-      error: expect.stringContaining('rolled-back'),
+      error: expect.stringContaining('Draft kept'),
     })
     const ready = session.getSnapshot()
     if (ready.kind !== 'ready') return expect.unreachable('Expected connected storage')
     expect(ready.storage.keys('viewer:draft:')).toHaveLength(1)
-    expect(await readdir(server.workspaceEditJournalRoot)).toEqual([])
     await document.edit()
     expect(await readFile(`${server.root}/sample.ts`, 'utf8')).toBe('edited')
     expect(document.getSnapshot()).toMatchObject({ draft: null, error: null })
@@ -45,20 +41,21 @@ test('a rolled-back external edit retains its durable draft and releases the fai
   }
 })
 
-for (const transition of ['commit', 'release'])
-  test(`a lost ${transition} response recovers a successful save`, async ({ server }) => {
-    await writeFile(`${server.root}/sample.ts`, 'original')
-    const client = createEnvironmentClient({
-      origin: server.origin,
-      headers: () => ({ origin: server.clientOrigin }),
-      fetcher: loseNextWorkspaceEditResponse(server, `/fs/workspace-edit/${transition}`),
-    })
-    const read = await readFilePreview({
-      client: client,
-      path: 'sample.ts',
-      signal: new AbortController().signal,
-    })
-    const result = await commitWorkspaceEdits({
+test('a lost batch-edit response fails once without silent retry', async ({ server }) => {
+  await writeFile(`${server.root}/sample.ts`, 'original')
+  const fetcher = loseNextBatchEditResponse(server)
+  const client = createEnvironmentClient({
+    origin: server.origin,
+    headers: () => ({ origin: server.clientOrigin }),
+    fetcher,
+  })
+  const read = await readFilePreview({
+    client,
+    path: 'sample.ts',
+    signal: new AbortController().signal,
+  })
+  await expect(
+    commitWorkspaceEdits({
       client,
       rootPath: '',
       operations: [
@@ -71,108 +68,62 @@ for (const transition of ['commit', 'release'])
         },
       ],
       signal: new AbortController().signal,
-    })
-    expect(result).toMatchObject({ state: 'released', rolledBackPaths: [] })
-    expect(await readFile(`${server.root}/sample.ts`, 'utf8')).toBe('edited')
-    expect(await readdir(server.workspaceEditJournalRoot)).toEqual([])
-  })
+    }),
+  ).rejects.toThrow()
+  expect(fetcher.requestCount()).toBe(1)
+})
 
-test('a lost rolled-back commit response cannot turn failure into a successful save', async ({
+test('a later atomic rename failure returns an accurate typed partial result', async ({
   server,
+  client,
   editFaults,
 }) => {
-  await writeFile(`${server.root}/sample.ts`, 'original')
-  const client = createEnvironmentClient({
-    origin: server.origin,
-    headers: () => ({ origin: server.clientOrigin }),
-    fetcher: loseNextWorkspaceEditResponse(server, '/fs/workspace-edit/commit'),
-  })
-  const read = await readFilePreview({
-    client: client,
-    path: 'sample.ts',
-    signal: new AbortController().signal,
-  })
-  editFaults.failNextWrite('sample.ts')
-  await expect(
-    commitWorkspaceEdits({
-      client,
-      rootPath: '',
-      operations: [
-        {
-          kind: 'write',
-          index: 0,
-          path: 'sample.ts',
-          text: 'edited',
-          expected: { kind: 'snapshot', mtimeMs: read.mtimeMs, version: read.version },
-        },
-      ],
-      signal: new AbortController().signal,
-    }),
-  ).rejects.toThrow()
-  expect(await readFile(`${server.root}/sample.ts`, 'utf8')).toBe('original')
-  expect(await readdir(server.workspaceEditJournalRoot)).toEqual([])
-})
+  await writeFile(`${server.root}/first.ts`, 'first-before')
+  await writeFile(`${server.root}/second.ts`, 'second-before')
+  await writeFile(`${server.root}/third.ts`, 'third-before')
+  const signal = new AbortController().signal
+  const [first, second, third] = await Promise.all([
+    readFilePreview({ client, path: 'first.ts', signal }),
+    readFilePreview({ client, path: 'second.ts', signal }),
+    readFilePreview({ client, path: 'third.ts', signal }),
+  ])
+  editFaults.failNextWrite('second.ts')
 
-test('a lost prepare response aborts and releases the pending transaction', async ({ server }) => {
-  await writeFile(`${server.root}/sample.ts`, 'original')
-  const client = createEnvironmentClient({
-    origin: server.origin,
-    headers: () => ({ origin: server.clientOrigin }),
-    fetcher: loseNextWorkspaceEditResponse(server, '/fs/workspace-edit/prepare'),
-  })
-  const read = await readFilePreview({
-    client: client,
-    path: 'sample.ts',
-    signal: new AbortController().signal,
-  })
-  await expect(
-    commitWorkspaceEdits({
-      client,
-      rootPath: '',
-      operations: [
-        {
-          kind: 'write',
-          index: 0,
-          path: 'sample.ts',
-          text: 'edited',
-          expected: { kind: 'snapshot', mtimeMs: read.mtimeMs, version: read.version },
-        },
-      ],
-      signal: new AbortController().signal,
-    }),
-  ).rejects.toThrow()
-  expect(await readFile(`${server.root}/sample.ts`, 'utf8')).toBe('original')
-  expect(await readdir(server.workspaceEditJournalRoot)).toEqual([])
-})
-
-test('a released rollback overrides an earlier commit acknowledgement and preserves the draft', async ({
-  server,
-}) => {
-  await writeFile(`${server.root}/sample.ts`, 'original')
-  const client = createEnvironmentClient({
-    origin: server.origin,
-    headers: () => ({ origin: server.clientOrigin }),
-    fetcher: rollbackBeforeFinalize(server),
-  })
-  const session = createTestSettingsSession(server, { client })
-  await session.refresh()
-  const document = createViewerDocument({
-    session,
+  const result = await commitWorkspaceEdits({
+    client,
     rootPath: '',
-    path: 'sample.ts',
-    editText: async () => 'edited',
+    operations: [
+      {
+        kind: 'write',
+        index: 0,
+        path: 'first.ts',
+        text: 'first-after',
+        expected: { kind: 'snapshot', mtimeMs: first.mtimeMs, version: first.version },
+      },
+      {
+        kind: 'write',
+        index: 1,
+        path: 'second.ts',
+        text: 'second-after',
+        expected: { kind: 'snapshot', mtimeMs: second.mtimeMs, version: second.version },
+      },
+      {
+        kind: 'write',
+        index: 2,
+        path: 'third.ts',
+        text: 'third-after',
+        expected: { kind: 'snapshot', mtimeMs: third.mtimeMs, version: third.version },
+      },
+    ],
+    signal,
   })
-  try {
-    await document.open()
-    await document.edit()
-    expect(await readFile(`${server.root}/sample.ts`, 'utf8')).toBe('original')
-    expect(document.getSnapshot()).toMatchObject({
-      draft: { text: 'edited' },
-      error: expect.stringContaining('Draft kept'),
-    })
-    expect(await readdir(server.workspaceEditJournalRoot)).toEqual([])
-  } finally {
-    document.dispose()
-    session.dispose()
-  }
+
+  expect(result.status).toBe('partial')
+  if (result.status !== 'partial') return
+  expect(result.applied.map((item) => item.path)).toEqual(['first.ts'])
+  expect(result.failed).toMatchObject({ index: 1, kind: 'write', path: 'second.ts' })
+  expect(result.unattempted).toEqual([2])
+  expect(await readFile(`${server.root}/first.ts`, 'utf8')).toBe('first-after')
+  expect(await readFile(`${server.root}/second.ts`, 'utf8')).toBe('second-before')
+  expect(await readFile(`${server.root}/third.ts`, 'utf8')).toBe('third-before')
 })

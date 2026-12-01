@@ -17,49 +17,35 @@ export function HistoryGraphStrip({
   graph,
   focusedId,
   selectedIds,
-  barrierFocused,
-  barrierLabel,
   now,
   onFocus,
-  onFocusBarrier,
   onKeyDown,
   onToggleSelect,
 }: {
   graph: EditorHistoryGraph
   focusedId: HistoryNodeId | null
   selectedIds: readonly HistoryNodeId[]
-  barrierFocused: boolean
-  barrierLabel: string
   now: number
   onFocus: (id: HistoryNodeId) => void
-  onFocusBarrier: () => void
   onKeyDown: (event: KeyboardEvent<SVGSVGElement>) => void
   onToggleSelect: (id: HistoryNodeId) => void
 }) {
   // Two panes over two files must not share option ids.
   const idPrefix = useId()
   const layout = layoutHistoryGraph(graph)
-  // A barrier sits one column before the root: the states behind a workspace edit.
-  const offset = graph.barrier ? 1 : 0
-  const width = EDGE_PADDING * 2 + (layout.columns + offset) * COLUMN_WIDTH
+  const width = EDGE_PADDING * 2 + layout.columns * COLUMN_WIDTH
   const height = Math.max(1, layout.lanes) * LANE_HEIGHT
   const positions = new Map(
     layout.nodes.map((node) => [
       node.id,
       {
-        x: EDGE_PADDING + (node.column + offset) * COLUMN_WIDTH,
+        x: EDGE_PADDING + node.column * COLUMN_WIDTH,
         y: node.lane * LANE_HEIGHT + LANE_HEIGHT / 2,
         lane: node.lane,
       },
     ]),
   )
-  const barrierDom = `${idPrefix}history-barrier`
-  let focusedDom: string | undefined
-  if (barrierFocused) {
-    focusedDom = barrierDom
-  } else if (focusedId !== null) {
-    focusedDom = nodeDomId(idPrefix, focusedId)
-  }
+  const focusedDom = focusedId !== null ? nodeDomId(idPrefix, focusedId) : undefined
 
   return (
     <svg
@@ -72,48 +58,6 @@ export function HistoryGraphStrip({
       width={width}
       onKeyDown={onKeyDown}
     >
-      {graph.barrier ? (
-        <g
-          aria-label={barrierLabel}
-          aria-selected={false}
-          className='cursor-pointer'
-          id={barrierDom}
-          role='option'
-          onClick={onFocusBarrier}
-        >
-          <title>{barrierLabel}</title>
-          <circle cx={EDGE_PADDING} cy={LANE_HEIGHT / 2} fill='transparent' r={HIT_RADIUS} />
-          {barrierFocused ? (
-            <circle
-              className='text-foreground'
-              cx={EDGE_PADDING}
-              cy={LANE_HEIGHT / 2}
-              fill='none'
-              r={6.5}
-              stroke='currentColor'
-              strokeWidth='1.5'
-            />
-          ) : null}
-          <circle
-            className='text-muted-foreground'
-            cx={EDGE_PADDING}
-            cy={LANE_HEIGHT / 2}
-            fill='none'
-            r={3.5}
-            stroke='currentColor'
-            strokeWidth='1.5'
-          />
-        </g>
-      ) : null}
-      {graph.barrier && positions.size > 0 ? (
-        <path
-          className='text-muted-foreground'
-          d={`M ${EDGE_PADDING + 3.5} ${LANE_HEIGHT / 2} L ${EDGE_PADDING + COLUMN_WIDTH - 5} ${LANE_HEIGHT / 2}`}
-          stroke='currentColor'
-          strokeDasharray='2 2'
-          strokeWidth='1.5'
-        />
-      ) : null}
       {layout.edges.map((edge) => {
         const from = positions.get(edge.fromId)
         const to = positions.get(edge.toId)

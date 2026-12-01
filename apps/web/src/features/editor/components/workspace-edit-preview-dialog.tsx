@@ -77,8 +77,9 @@ export function WorkspaceEditPreviewDialog() {
   const wasOpen = useRef(false)
   const preparing = state?.phase === 'preparing'
   const awaiting = state?.phase === 'awaiting-confirmation'
-  const processing = state?.phase === 'committing' || state?.phase === 'finalizing'
+  const processing = state?.phase === 'applying'
   const stale = state?.phase === 'stale'
+  const partial = state?.phase === 'partial' ? state.partial : null
   const open = state !== null
   const preview = state?.preview
   const mode: EditorDiffViewMode = 'stacked'
@@ -136,7 +137,14 @@ export function WorkspaceEditPreviewDialog() {
       service.cancelPreview(preview.operationId)
       return
     }
-    if (stale) service.dismissResult()
+    if (stale || partial) service.dismissResult()
+  }
+
+  let title = preview?.label ?? 'Preparing changes'
+  let description = 'Review every file this edit changes before applying.'
+  if (partial) {
+    title = partial.label
+    description = 'The edit stopped after a file error. Check the files below.'
   }
 
   return (
@@ -147,13 +155,39 @@ export function WorkspaceEditPreviewDialog() {
         showCloseButton={false}
       >
         <DialogHeader>
-          <DialogTitle>{preview?.label ?? 'Preparing changes'}</DialogTitle>
-          <DialogDescription>
-            Review every file this edit changes. It changes all of them together, or none.
-          </DialogDescription>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
 
         {preparing ? <WorkspaceEditPreviewLoading /> : null}
+
+        {partial ? (
+          <div className='min-h-0 flex-1 space-y-3 overflow-y-auto pr-1'>
+            <Alert variant='warning'>
+              <WarningCircleIcon />
+              <AlertDescription>
+                <span className='font-mono'>{partial.failed.path}</span>: {partial.failed.message}
+              </AlertDescription>
+            </Alert>
+            <div className='text-muted-foreground flex items-center justify-between text-xs'>
+              <span className='tabular-nums'>Changed: {partial.appliedPaths.length}</span>
+              <span className='tabular-nums'>Untouched: {partial.unattemptedCount}</span>
+            </div>
+            {partial.appliedPaths.length > 0 ? (
+              <ul className='grid gap-1 text-xs'>
+                {partial.appliedPaths.map((path) => (
+                  <li
+                    className='bg-card truncate rounded-lg px-3 py-1.5 font-mono'
+                    key={path}
+                    title={path}
+                  >
+                    {path}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        ) : null}
 
         {preview ? (
           <div className='min-h-0 flex-1 overflow-y-auto pr-1'>
@@ -238,7 +272,7 @@ export function WorkspaceEditPreviewDialog() {
                 or deleted, are saved to disk right away.
               </p>
               {preview.undoCategory === 'workspace' ? (
-                <p>To undo it, use Undo multi-file edit or the file's History tab.</p>
+                <p>To undo it, use Undo multi-file edit.</p>
               ) : null}
             </div>
           </div>
@@ -257,28 +291,33 @@ export function WorkspaceEditPreviewDialog() {
         {processing ? (
           <div className='text-muted-foreground flex items-center gap-2 text-xs' role='status'>
             <Spinner size='sm' aria-hidden='true' />
-            {state.phase === 'finalizing' ? 'Finishing…' : 'Changing files…'}
+            Changing files…
           </div>
         ) : null}
 
         <DialogFooter>
           <Button disabled={processing} onClick={close} type='button' variant='outline'>
-            {stale ? 'Close' : 'Cancel'}
+            {stale || partial ? 'Close' : 'Cancel'}
           </Button>
-          <Button
-            disabled={!awaiting || processing || !previewPresented}
-            onClick={() =>
-              awaiting && preview && previewPresented && service.confirmPreview(preview.operationId)
-            }
-            type='button'
-          >
-            {processing ? (
-              <Spinner aria-hidden='true' data-icon='inline-start' role='presentation' />
-            ) : (
-              <ArrowsClockwiseIcon data-icon='inline-start' />
-            )}
-            Make these changes
-          </Button>
+          {partial ? null : (
+            <Button
+              disabled={!awaiting || processing || !previewPresented}
+              onClick={() =>
+                awaiting &&
+                preview &&
+                previewPresented &&
+                service.confirmPreview(preview.operationId)
+              }
+              type='button'
+            >
+              {processing ? (
+                <Spinner aria-hidden='true' data-icon='inline-start' role='presentation' />
+              ) : (
+                <ArrowsClockwiseIcon data-icon='inline-start' />
+              )}
+              Make these changes
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -60,6 +60,7 @@ import type { WideEventScope } from '@workspace/observability/scope'
 import {
   mayTrustCachedSnapshot,
   planFetchedOpenFileRefresh,
+  planWorkspaceFilesystemEvents,
   planWorkspaceReady,
   type WorkspaceEventPlan,
   type WorkspaceFetchedOpenFileOperation,
@@ -90,7 +91,6 @@ import {
 import { use, useEffect, useEffectEvent } from 'react'
 import type { TreeEntry, WatchServerMessage } from '@workspace/contracts'
 import { useWorkspaceEditEventClassifier } from '@/lib/workspace-edits/providers/host-context'
-import { planWorkspaceEditAwareEventBatch } from '@/features/workspace/utils/workspace-edit-events'
 
 export type FilesystemEvent = Extract<
   WatchServerMessage,
@@ -374,12 +374,16 @@ export async function applyWorkspaceEvents({
       exact: true,
     })
   }
-  const plan = planWorkspaceEditAwareEventBatch(
+  const plan = planWorkspaceFilesystemEvents({
     events,
-    openFileSnapshots(openFilePaths, context.dirtyDocumentKeys, context.getLiveEditorDocument),
-    context.rootPath,
-    isOwnWorkspaceEditEvent,
-  )
+    isOwnEvent: isOwnWorkspaceEditEvent,
+    openFiles: openFileSnapshots(
+      openFilePaths,
+      context.dirtyDocumentKeys,
+      context.getLiveEditorDocument,
+    ),
+    rootPath: context.rootPath,
+  })
   logWorkspaceEventBatch(scope, events)
   logWorkspaceEventPlan(scope, 'workspace.events.plan', plan)
   await applyWorkspaceEventPlan({ ...context, conflictSources, plan })
@@ -543,9 +547,6 @@ async function applyWorkspaceEventPlan({
   }
 
   if (plan.shouldInvalidateGitState) scheduleGitInvalidation()
-  if (plan.shouldInvalidateFileHistory) {
-    void queryClient.invalidateQueries({ queryKey: fileSystemKeys.fileOperationHistory(rootPath) })
-  }
 
   await applyTreeOperations(queryClient, rootPath, plan.treeOperations, signal)
   await applyOpenFileOperations({

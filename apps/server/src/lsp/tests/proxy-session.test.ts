@@ -2510,7 +2510,6 @@ function lspTestApp(root: string, pool: LspSessionPool) {
     orchestration: { database: database.db, pullRequestLookup: null },
     settings: testSettingsOptions(root),
     watch: false,
-    workspaceEditJournalRoot: path.join(root, '.workspace-edit-journals'),
     workspaceRoot: root,
   })
 }

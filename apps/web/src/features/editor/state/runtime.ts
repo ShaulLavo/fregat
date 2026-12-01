@@ -46,7 +46,6 @@ import {
   createPlatformFileOpenPreparer,
   type EditorPreparedEnvironment,
 } from '@/features/editor/state/document/prepared-document'
-import { log } from '@/lib/client-logging/client-logging'
 import { HistoryPersistenceService } from '@/features/editor/state/history/history-persistence'
 import { createFileOpenIntentServiceOwner } from '@/lib/file-open-intent/state/service'
 import { bindLanguageCensus } from '@/features/editor/state/language/language-census'
@@ -198,13 +197,10 @@ export function createEditorRuntime<SearchStore extends SearchWorkspace>({
   let active = false
   let stopActive: readonly (() => void)[] = []
   let disposed = false
-  let recoveryDiscovery: { readonly generation: number; readonly promise: Promise<void> } | null =
-    null
   const getOperationRoot = () => workspaceRoot(workspaceStore, rootGeneration)
   const workspaceEditService = new WorkspaceEditService({
     owner: clientLogContext(clientForQueryClient(queryClient)),
     documentStore,
-    documentSyncController,
     fileSync,
     getRoot: getOperationRoot,
     onHistorySettled,
@@ -234,17 +230,6 @@ export function createEditorRuntime<SearchStore extends SearchWorkspace>({
     uiStore,
     workspaceStore,
   })
-  const discoverRecovery = () => {
-    const generation = rootGeneration
-    if (recoveryDiscovery?.generation === generation) return
-    const promise = workspaceEditService
-      .discoverRecovery()
-      .catch(reportRecoveryFailure)
-      .finally(() => {
-        if (recoveryDiscovery?.generation === generation) recoveryDiscovery = null
-      })
-    recoveryDiscovery = { generation, promise }
-  }
   const subscriptions = [
     workspaceStore.subscribe((state, previous) => {
       if (
@@ -279,7 +264,6 @@ export function createEditorRuntime<SearchStore extends SearchWorkspace>({
         fileOpenIntentOwner.setRoot(rootPath)
         documentStore.getState().setPreviewScope(rootPath, originForQueryClient(queryClient))
         workspaceEditService.resetForRoot()
-        if (active) discoverRecovery()
       },
     ),
     workspaceStore.subscribe(
@@ -365,7 +349,6 @@ export function createEditorRuntime<SearchStore extends SearchWorkspace>({
         }),
       ]
       fileOpenIntentOwner.connect()
-      discoverRecovery()
     },
     suspend,
     dispose() {
@@ -438,10 +421,6 @@ function workspaceRoot(store: EditorWorkspaceStoreApi, generation: number) {
     uriPath: filesystemPath(normalized ? `/${normalized}` : '/'),
     workspacePath: root.path,
   }
-}
-
-function reportRecoveryFailure(error: unknown): void {
-  log.warn({ action: 'workspace_edit.recovery_discovery_failed', area: 'workspace-edit', error })
 }
 
 function commitMessageDraft(storage: ScopedStorage, locationId: string): CommitMessageDraft {

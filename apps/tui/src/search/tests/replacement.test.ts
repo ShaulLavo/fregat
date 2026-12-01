@@ -17,7 +17,7 @@ const query = searchQuery('', {
   wholeWord: true,
 })
 
-test('replacement applies one transaction across files and snapshot checks reject a changed preview', async ({
+test('replacement applies in one batch-edit request and rejects stale previews with zero writes', async ({
   server,
   client,
 }) => {
@@ -33,8 +33,10 @@ test('replacement applies one transaction across files and snapshot checks rejec
     await writeFile(`${server.root}/b.txt`, 'needle newer\n')
     await expect(applyReplacement(stale)).rejects.toThrow()
     expect(await readFile(`${server.root}/a.txt`, 'utf8')).toBe('needle needlework\r\nneedle\r\n')
+    expect(await readFile(`${server.root}/b.txt`, 'utf8')).toBe('needle newer\n')
     const fresh = await prepareReplacement({ client, query, matches, replacement: 'pin', signal })
-    await applyReplacement(fresh)
+    const result = await applyReplacement(fresh)
+    expect(result.status).toBe('applied')
     expect(await readFile(`${server.root}/a.txt`, 'utf8')).toBe('pin needlework\r\npin\r\n')
     expect(await readFile(`${server.root}/b.txt`, 'utf8')).toBe('pin newer\n')
   } finally {
@@ -112,7 +114,7 @@ test.for([
   },
 )
 
-test('cancellation after disk commit still finalizes and releases the transaction', async ({
+test('cancellation while awaiting batch-edit response aborts the caller without silent retry', async ({
   server,
 }) => {
   await writeFile(`${server.root}/a.txt`, 'needle\n')
@@ -140,23 +142,18 @@ test('cancellation after disk commit still finalizes and releases the transactio
     replacement: 'pin',
     signal: controller.signal,
   })
-  const gate = transport.pauseNextResponse('/fs/workspace-edit/commit')
+  const gate = transport.pauseNextResponse('/fs/batch-edit')
   try {
     const applying = applyReplacement(plan)
     await gate.reached
     controller.abort()
     gate.release()
     const result = await applying
-    expect(result.state).toBe('released')
+    expect(result.status).toBe('applied')
     expect(await readFile(`${server.root}/a.txt`, 'utf8')).toBe('pin\n')
-    const next = await prepareReplacement({
-      client,
-      query: { ...query, query: 'pin' },
-      matches: [{ path: 'a.txt', kind: 'content', source: 'disk', type: 'file' }],
-      replacement: 'done',
-      signal: new AbortController().signal,
-    })
-    await expect(applyReplacement(next)).resolves.toMatchObject({ state: 'released' })
+    expect(
+      transport.requests.filter((request) => new URL(request.url).pathname === '/fs/batch-edit'),
+    ).toHaveLength(1)
   } finally {
     gate.release()
   }
@@ -198,9 +195,7 @@ test('prepared replacement retains its owner and inputs and submits only once', 
     expect(await readFile(`${server.root}/a.txt`, 'utf8')).toBe('pin\n')
     expect(await readFile(`${other.root}/a.txt`, 'utf8')).toBe('needle on other server\n')
     expect(
-      transport.requests.filter(
-        (request) => new URL(request.url).pathname === '/fs/workspace-edit/commit',
-      ),
+      transport.requests.filter((request) => new URL(request.url).pathname === '/fs/batch-edit'),
     ).toHaveLength(1)
   } finally {
     read.release()

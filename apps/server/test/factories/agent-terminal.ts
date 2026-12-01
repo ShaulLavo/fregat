@@ -84,7 +84,6 @@ export async function createAgentTerminalFixture(
       auth: { allowedOrigins: ['platform-tui://local'] },
       metadataDatabase: handle,
       settings: testSettingsOptions(root),
-      workspaceEditJournalRoot: path.join(root, 'journals'),
       system: { peer: testLoopbackPeer },
       devices: { filePath: path.join(root, 'devices.json') },
       terminal: {

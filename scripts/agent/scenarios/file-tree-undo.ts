@@ -59,34 +59,8 @@ export const fileTreeUndo: Scenario = {
       await step('redone-and-saved')
 
       await deleteFromMenu(page, 'doomed', () => step('delete-dialog'))
-      await focusEditor(page)
-      await selectors.toastAction(page, 'Delete doomed', 'Undo').click({ timeout: 15_000 })
-      await expectDoomedRestored()
-      await expectUndone(page, 'Delete doomed')
-      await step('toast-undo-with-editor-focus')
-
-      await deleteFromMenu(page, 'doomed')
-      await page.reload()
-      await waitForApp(page)
-      await focusTree(page)
-      await page.keyboard.press('Control+z')
-      await expectDoomedRestored()
-      await expectUndone(page, 'Delete doomed')
-      // The saved file's tab survived undo, redo and the reload at the path it was moved to.
-      await selectors
-        .editorTab(page, path.join(FIXTURE, 'lib/feature/note.ts').slice(1))
-        .waitFor({ timeout: 15_000 })
-      await step('undo-after-reload')
-
-      await deleteFromMenu(page, 'doomed')
       await selectors.treeItem(second, 'doomed').waitFor({ state: 'detached', timeout: 15_000 })
-      await focusTree(second)
-      await second.keyboard.press('Control+z')
-      await expectDoomedRestored()
-      await expectUndone(second, 'Delete doomed')
-      // The first window follows the second one's undo through the watch stream.
-      await selectors.treeItem(page, 'doomed').waitFor({ timeout: 15_000 })
-      await step('undo-from-second-window')
+      await step('permanent-delete-synced-across-windows')
     } finally {
       await secondWindow.close()
       await page.goto(originalUrl)
@@ -141,22 +115,6 @@ async function deleteFromMenu(page: Page, name: string, onDialog?: () => Promise
   await onDialog?.()
   await selectors.confirmTreeDelete(page).click({ timeout: 5_000 })
   await waitForPath(path.join(FIXTURE, name), false)
-  await selectors
-    .toast(page, `Delete ${name}`)
-    .getByText(`Delete ${name}`, { exact: true })
-    .waitFor({ timeout: 15_000 })
-}
-
-/** The user sees the result: the toast names what was reversed and the tree shows it back. */
-async function expectUndone(page: Page, label: string) {
-  await selectors.toast(page, `Undid ${label}`).waitFor({ timeout: 15_000 })
-  await selectors.treeItem(page, 'doomed').waitFor({ timeout: 15_000 })
-}
-
-async function expectDoomedRestored() {
-  await waitForPath(path.join(FIXTURE, 'doomed/nested/b.txt'), true)
-  await waitForFileContent(path.join(FIXTURE, 'doomed/a.txt'), 'alpha\n')
-  await waitForFileContent(path.join(FIXTURE, 'doomed/nested/b.txt'), 'beta\n')
 }
 
 async function waitForPath(target: string, exists: boolean) {

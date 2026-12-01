@@ -1,5 +1,5 @@
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import type { WorkspaceEditResultEntry } from '@workspace/contracts'
+import type { BatchEditResultEntry } from '@workspace/contracts'
 
 import type { TreeEntry } from '@/lib/files/file-system-types'
 import { basename, canonicalTreePath, toTreePath } from '@/lib/documents/utils/path-formatters'
@@ -13,7 +13,7 @@ export type WorkspaceEditTreeRename = {
 export function projectWorkspaceEditTree(
   model: TreeModel,
   rootPath: string,
-  entries: readonly WorkspaceEditResultEntry[],
+  entries: readonly BatchEditResultEntry[],
   renames: readonly WorkspaceEditTreeRename[],
 ): TreeModel {
   const moved = moveTreeModelPaths(
@@ -40,7 +40,7 @@ export function projectWorkspaceEditTree(
 function installTreeEntry(
   model: TreeModel,
   rootPath: string,
-  entry: Extract<WorkspaceEditResultEntry, { readonly exists: true }>,
+  entry: Extract<BatchEditResultEntry, { readonly exists: true }>,
 ): void {
   const treePath = canonicalTreePath(toTreePath(entry.path, rootPath))
   if (!treePath) return
@@ -50,7 +50,7 @@ function installTreeEntry(
 }
 
 function treeEntry(
-  entry: Extract<WorkspaceEditResultEntry, { readonly exists: true }>,
+  entry: Extract<BatchEditResultEntry, { readonly exists: true }>,
   current: TreeEntry | undefined,
 ): TreeEntry {
   const contents =

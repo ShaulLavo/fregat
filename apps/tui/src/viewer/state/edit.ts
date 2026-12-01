@@ -1,7 +1,7 @@
 import type { Client } from '@workspace/client-core/transport/client'
 import { commitWorkspaceEdits } from '@workspace/client-core/files/write'
 import { toWorkspaceRelative } from '@workspace/client-core/files/path'
-import type { WorkspacePersistenceOperation } from '@workspace/contracts'
+import type { BatchEditOperation } from '@workspace/contracts'
 import { createTuiError } from '@/host/utils/structured-errors'
 
 export async function commitFileEdit({
@@ -25,7 +25,7 @@ export async function commitFileEdit({
       'The file is outside the current workspace.',
       'Open the file’s folder as a workbench before saving it.',
     )
-  const operations: WorkspacePersistenceOperation[] = [
+  const operations: BatchEditOperation[] = [
     {
       kind: 'write',
       index: 0,
@@ -34,5 +34,12 @@ export async function commitFileEdit({
       expected: { kind: 'snapshot', mtimeMs: snapshot.mtimeMs, version: snapshot.version },
     },
   ]
-  return commitWorkspaceEdits({ client, rootPath, operations, signal })
+  const result = await commitWorkspaceEdits({ client, rootPath, operations, signal })
+  if (result.status === 'partial') {
+    throw createTuiError(
+      result.failed.message,
+      result.failed.fix ?? 'Check the file on disk and try again.',
+    )
+  }
+  return result
 }

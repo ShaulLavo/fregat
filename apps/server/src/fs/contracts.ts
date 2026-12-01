@@ -246,232 +246,122 @@ export const deleteBodySchema = v.object({
   recursive: v.optional(v.boolean()),
 })
 
-const workspaceEditIdSchema = v.pipe(v.string(), v.uuid())
-const workspaceEditDigestSchema = v.pipe(v.string(), v.regex(/^sha256:[a-f0-9]{64}$/u))
-const workspaceEditIndexSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(0))
-const workspaceEditGenerationSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(0))
-const workspaceEditRelativePathSchema = v.pipe(
+const MAX_BATCH_EDIT_OPERATIONS = 512
+
+const batchEditWriteIdSchema = v.pipe(v.string(), v.nonEmpty(), v.maxLength(128))
+const batchEditIndexSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(0))
+const batchEditRelativePathSchema = v.pipe(
   pathSchema,
   v.nonEmpty(),
-  v.check(isWorkspaceEditRelativePath, 'WorkspaceEdit paths must be normalized relative paths'),
+  v.check(isBatchEditRelativePath, 'Batch edit paths must be normalized relative paths'),
 )
-const workspaceEditWorkspaceSchema = v.pipe(
+const batchEditWorkspaceSchema = v.pipe(
   pathSchema,
-  v.check(isWorkspaceEditWorkspace, 'WorkspaceEdit workspace must be a normalized relative path'),
+  v.check(isBatchEditWorkspace, 'Batch edit workspace must be a normalized relative path'),
 )
-const workspaceEditSnapshotPreconditionSchema = v.strictObject({
+const batchEditSnapshotPreconditionSchema = v.strictObject({
   kind: v.literal('snapshot'),
-  mtimeMs: v.pipe(v.number(), v.finite(), v.minValue(0)),
+  mtimeMs: v.optional(v.pipe(v.number(), v.finite(), v.minValue(0))),
   version: v.pipe(v.string(), v.nonEmpty()),
 })
-const workspaceEditMissingPreconditionSchema = v.strictObject({
+const batchEditMissingPreconditionSchema = v.strictObject({
   kind: v.literal('missing'),
 })
-const workspaceEditPresentPreconditionSchema = v.strictObject({
+const batchEditPresentPreconditionSchema = v.strictObject({
+  empty: v.optional(v.boolean()),
   kind: v.literal('present'),
   type: v.union([v.literal('directory'), v.literal('file')]),
 })
-const workspaceEditTransactionPreconditionSchema = v.strictObject({
-  afterOperation: workspaceEditIndexSchema,
-  kind: v.literal('transaction'),
+const batchEditPriorPreconditionSchema = v.strictObject({
+  kind: v.literal('prior'),
+  operationIndex: batchEditIndexSchema,
 })
-const workspaceEditContentPreconditionSchema = v.union([
-  workspaceEditSnapshotPreconditionSchema,
-  workspaceEditTransactionPreconditionSchema,
+const batchEditContentPreconditionSchema = v.union([
+  batchEditSnapshotPreconditionSchema,
+  batchEditPriorPreconditionSchema,
 ])
-const workspaceEditExistingPreconditionSchema = v.union([
-  workspaceEditPresentPreconditionSchema,
-  workspaceEditSnapshotPreconditionSchema,
-  workspaceEditTransactionPreconditionSchema,
+const batchEditExistingPreconditionSchema = v.union([
+  batchEditPresentPreconditionSchema,
+  batchEditSnapshotPreconditionSchema,
+  batchEditPriorPreconditionSchema,
 ])
-const workspaceEditPreconditionSchema = v.union([
-  workspaceEditMissingPreconditionSchema,
-  workspaceEditPresentPreconditionSchema,
-  workspaceEditSnapshotPreconditionSchema,
-  workspaceEditTransactionPreconditionSchema,
+const batchEditPreconditionSchema = v.union([
+  batchEditMissingPreconditionSchema,
+  batchEditPresentPreconditionSchema,
+  batchEditSnapshotPreconditionSchema,
+  batchEditPriorPreconditionSchema,
 ])
-const workspaceEditWriteOperationSchema = v.strictObject({
-  expected: workspaceEditContentPreconditionSchema,
-  index: workspaceEditIndexSchema,
+const batchEditCopyDestinationSchema = v.union([
+  batchEditMissingPreconditionSchema,
+  batchEditPriorPreconditionSchema,
+])
+const batchEditWriteOperationSchema = v.strictObject({
+  expected: batchEditContentPreconditionSchema,
+  index: batchEditIndexSchema,
   kind: v.literal('write'),
-  path: workspaceEditRelativePathSchema,
+  path: batchEditRelativePathSchema,
   text: v.string(),
 })
-const workspaceEditCreateOperationSchema = v.strictObject({
-  destination: workspaceEditPreconditionSchema,
+const batchEditCreateOperationSchema = v.strictObject({
+  content: v.optional(v.string()),
+  destination: batchEditPreconditionSchema,
   folder: v.optional(v.boolean()),
   ignoreIfExists: v.boolean(),
-  index: workspaceEditIndexSchema,
+  index: batchEditIndexSchema,
   kind: v.literal('create'),
   overwrite: v.boolean(),
-  path: workspaceEditRelativePathSchema,
+  path: batchEditRelativePathSchema,
 })
-const workspaceEditRenameOperationSchema = v.strictObject({
-  destination: workspaceEditPreconditionSchema,
+const batchEditRenameOperationSchema = v.strictObject({
+  destination: batchEditPreconditionSchema,
   ignoreIfExists: v.boolean(),
-  index: workspaceEditIndexSchema,
+  index: batchEditIndexSchema,
   kind: v.literal('rename'),
-  newPath: workspaceEditRelativePathSchema,
-  oldPath: workspaceEditRelativePathSchema,
+  newPath: batchEditRelativePathSchema,
+  oldPath: batchEditRelativePathSchema,
   overwrite: v.boolean(),
-  source: workspaceEditExistingPreconditionSchema,
+  source: batchEditExistingPreconditionSchema,
 })
-const workspaceEditCopyOperationSchema = v.strictObject({
-  destination: workspaceEditMissingPreconditionSchema,
-  index: workspaceEditIndexSchema,
+const batchEditCopyOperationSchema = v.strictObject({
+  destination: batchEditCopyDestinationSchema,
+  index: batchEditIndexSchema,
   kind: v.literal('copy'),
-  newPath: workspaceEditRelativePathSchema,
-  oldPath: workspaceEditRelativePathSchema,
-  source: workspaceEditExistingPreconditionSchema,
+  newPath: batchEditRelativePathSchema,
+  oldPath: batchEditRelativePathSchema,
+  recursive: v.optional(v.boolean()),
+  source: batchEditExistingPreconditionSchema,
 })
-const workspaceEditDeleteOperationSchema = v.strictObject({
-  expected: workspaceEditPreconditionSchema,
+const batchEditDeleteOperationSchema = v.strictObject({
+  expected: batchEditPreconditionSchema,
   ignoreIfNotExists: v.boolean(),
-  index: workspaceEditIndexSchema,
+  index: batchEditIndexSchema,
   kind: v.literal('delete'),
-  path: workspaceEditRelativePathSchema,
+  path: batchEditRelativePathSchema,
   recursive: v.boolean(),
 })
 
-export const workspacePersistenceOperationSchema = v.variant('kind', [
-  workspaceEditWriteOperationSchema,
-  workspaceEditCreateOperationSchema,
-  workspaceEditRenameOperationSchema,
-  workspaceEditCopyOperationSchema,
-  workspaceEditDeleteOperationSchema,
+export const batchEditOperationSchema = v.variant('kind', [
+  batchEditWriteOperationSchema,
+  batchEditCreateOperationSchema,
+  batchEditRenameOperationSchema,
+  batchEditCopyOperationSchema,
+  batchEditDeleteOperationSchema,
 ])
 
-const workspaceEditCategorySchema = v.union([
-  v.literal('file-operation'),
-  v.literal('workspace-edit'),
-])
-
-export const workspaceEditPrepareBodySchema = v.strictObject({
-  bodyDigest: workspaceEditDigestSchema,
-  category: workspaceEditCategorySchema,
-  label: v.pipe(v.string(), v.nonEmpty(), v.maxLength(512)),
-  operationId: workspaceEditIdSchema,
+export const batchEditBodySchema = v.strictObject({
   operations: v.pipe(
-    v.array(workspacePersistenceOperationSchema),
+    v.array(batchEditOperationSchema),
     v.minLength(1),
+    v.maxLength(MAX_BATCH_EDIT_OPERATIONS),
     v.check(
-      (operations) => hasValidWorkspaceEditOperationOrder(operations),
-      'WorkspaceEdit operation order is invalid',
+      (operations) => hasValidBatchEditOperationOrder(operations),
+      'Batch edit operation order is invalid',
     ),
     v.readonly(),
   ),
-  origin: v.literal('workspace-edit'),
-  workspace: workspaceEditWorkspaceSchema,
+  workspace: batchEditWorkspaceSchema,
+  writeId: batchEditWriteIdSchema,
 })
-
-export const workspaceEditTransitionBodySchema = v.strictObject({
-  expectedGeneration: workspaceEditGenerationSchema,
-  operationId: workspaceEditIdSchema,
-  transitionId: workspaceEditIdSchema,
-})
-
-const workspaceEditRecoveryTargetSchema = v.union([
-  v.literal('rolled-back'),
-  v.literal('finalized'),
-  v.literal('undone'),
-  v.literal('redone'),
-])
-
-export const workspaceEditRecoverBodySchema = v.strictObject({
-  ...workspaceEditTransitionBodySchema.entries,
-  recoveryTarget: workspaceEditRecoveryTargetSchema,
-})
-
-const workspaceEditUnrecoveredPathsSchema = v.pipe(
-  v.array(workspaceEditRelativePathSchema),
-  v.check(
-    (paths) => isCanonicalPathSet(paths),
-    'WorkspaceEdit recovery paths must be sorted and unique',
-  ),
-  v.readonly(),
-)
-
-export const workspaceEditReleaseBodySchema = v.strictObject({
-  ...workspaceEditTransitionBodySchema.entries,
-  acknowledgePartial: v.optional(
-    v.strictObject({
-      generation: workspaceEditGenerationSchema,
-      unrecoveredPaths: workspaceEditUnrecoveredPathsSchema,
-    }),
-  ),
-})
-
-export const workspaceEditStatusQuerySchema = v.strictObject({
-  operationId: workspaceEditIdSchema,
-})
-
-export const workspaceEditRecoveryQuerySchema = v.strictObject({
-  workspace: workspaceEditWorkspaceSchema,
-})
-
-export const workspaceEditHistoryQuerySchema = v.strictObject({
-  category: workspaceEditCategorySchema,
-  workspace: workspaceEditWorkspaceSchema,
-})
-
-const workspaceEditResultEntrySchema = v.union([
-  v.strictObject({
-    exists: v.literal(false),
-    path: workspaceEditRelativePathSchema,
-  }),
-  v.strictObject({
-    exists: v.literal(true),
-    mtimeMs: v.pipe(v.number(), v.finite(), v.minValue(0)),
-    path: workspaceEditRelativePathSchema,
-    size: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
-    type: v.literal('file'),
-    version: v.pipe(v.string(), v.nonEmpty()),
-  }),
-  v.strictObject({
-    exists: v.literal(true),
-    mtimeMs: v.pipe(v.number(), v.finite(), v.minValue(0)),
-    path: workspaceEditRelativePathSchema,
-    type: v.literal('directory'),
-  }),
-])
-
-const workspaceEditStateSchema = v.union([
-  v.literal('preparing'),
-  v.literal('prepared'),
-  v.literal('committed'),
-  v.literal('finalized'),
-  v.literal('aborted'),
-  v.literal('rolled-back'),
-  v.literal('undo-committed'),
-  v.literal('undone'),
-  v.literal('redo-committed'),
-  v.literal('redone'),
-  v.literal('partial'),
-  v.literal('released'),
-])
-
-export const workspaceEditResultSchema = v.pipe(
-  v.strictObject({
-    affectedPaths: v.pipe(v.array(workspaceEditRelativePathSchema), v.readonly()),
-    entries: v.pipe(v.array(workspaceEditResultEntrySchema), v.readonly()),
-    eventPublication: v.union([
-      v.literal('pending'),
-      v.literal('published'),
-      v.literal('suppressed'),
-    ]),
-    generation: workspaceEditGenerationSchema,
-    operationId: workspaceEditIdSchema,
-    recoveryTarget: v.optional(workspaceEditRecoveryTargetSchema),
-    rolledBackPaths: v.pipe(v.array(workspaceEditRelativePathSchema), v.readonly()),
-    serverEpoch: workspaceEditIdSchema,
-    state: workspaceEditStateSchema,
-    unrecoveredPaths: workspaceEditUnrecoveredPathsSchema,
-  }),
-  v.check(
-    (result) => hasValidWorkspaceEditRecoveryResult(result),
-    'WorkspaceEdit recovery result is invalid',
-  ),
-)
 
 export type WriteBody = v.InferOutput<typeof writeQuerySchema> & { content: string | Uint8Array }
 export type OpenWorkspaceRootBody = v.InferOutput<typeof openWorkspaceRootBodySchema>
@@ -481,11 +371,7 @@ export type RenameBody = v.InferOutput<typeof renameBodySchema>
 export type CopyBody = v.InferOutput<typeof copyBodySchema>
 export type DeleteBody = v.InferOutput<typeof deleteBodySchema>
 export type RecentsQuery = v.InferOutput<typeof recentsQuerySchema>
-export type WorkspaceEditPrepareBody = v.InferOutput<typeof workspaceEditPrepareBodySchema>
-export type WorkspaceEditTransitionBody = v.InferOutput<typeof workspaceEditTransitionBodySchema>
-export type WorkspaceEditRecoverBody = v.InferOutput<typeof workspaceEditRecoverBodySchema>
-export type WorkspaceEditReleaseBody = v.InferOutput<typeof workspaceEditReleaseBodySchema>
-export type WorkspaceEditHistoryQuery = v.InferOutput<typeof workspaceEditHistoryQuerySchema>
+export type BatchEditBody = v.InferOutput<typeof batchEditBodySchema>
 
 export type { EntryTypeFilter, TreeEntry, WatchServerMessage } from '@workspace/contracts'
 
@@ -500,7 +386,7 @@ function integerQueryValueSchema(defaultValue: string, max: number) {
   )
 }
 
-function isWorkspaceEditRelativePath(input: string) {
+function isBatchEditRelativePath(input: string) {
   if (input.includes('\\')) return false
   if (input.includes('\0')) return false
   if (input.startsWith('/')) return false
@@ -513,14 +399,14 @@ function isWorkspaceEditRelativePath(input: string) {
     .every((segment) => segment.length > 0 && segment !== '.' && segment !== '..')
 }
 
-function isWorkspaceEditWorkspace(input: string) {
+function isBatchEditWorkspace(input: string) {
   if (input === '') return true
 
-  return isWorkspaceEditRelativePath(input)
+  return isBatchEditRelativePath(input)
 }
 
-function hasValidWorkspaceEditOperationOrder(
-  operations: readonly v.InferOutput<typeof workspacePersistenceOperationSchema>[],
+function hasValidBatchEditOperationOrder(
+  operations: readonly v.InferOutput<typeof batchEditOperationSchema>[],
 ) {
   const currentGeneration = new Map<string, number>()
   let previousIndex = -1
@@ -537,7 +423,7 @@ function hasValidWorkspaceEditOperationOrder(
 }
 
 function operationPreconditionsAreValid(
-  operation: v.InferOutput<typeof workspacePersistenceOperationSchema>,
+  operation: v.InferOutput<typeof batchEditOperationSchema>,
   currentGeneration: ReadonlyMap<string, number>,
 ) {
   if (operation.kind === 'write') {
@@ -587,14 +473,14 @@ function preconditionIsValid(
   currentGeneration: ReadonlyMap<string, number>,
 ) {
   const generation = currentGeneration.get(path)
-  if (precondition.kind !== 'transaction') return generation === undefined
-  if (precondition.afterOperation >= operationIndex) return false
+  if (precondition.kind !== 'prior') return generation === undefined
+  if (precondition.operationIndex >= operationIndex) return false
 
-  return generation === precondition.afterOperation
+  return generation === precondition.operationIndex
 }
 
 function recordOperationGeneration(
-  operation: v.InferOutput<typeof workspacePersistenceOperationSchema>,
+  operation: v.InferOutput<typeof batchEditOperationSchema>,
   currentGeneration: Map<string, number>,
 ) {
   if (operation.kind === 'rename' || operation.kind === 'copy') {
@@ -604,26 +490,4 @@ function recordOperationGeneration(
   }
 
   currentGeneration.set(operation.path, operation.index)
-}
-
-function isCanonicalPathSet(paths: readonly string[]) {
-  for (let index = 1; index < paths.length; index += 1) {
-    if (paths[index - 1]! >= paths[index]!) return false
-  }
-
-  return true
-}
-
-function hasValidWorkspaceEditRecoveryResult(result: {
-  recoveryTarget?: string
-  state: string
-  unrecoveredPaths: readonly string[]
-}) {
-  if (result.state === 'partial') {
-    if (!result.recoveryTarget) return false
-    return result.unrecoveredPaths.length > 0
-  }
-  if (result.recoveryTarget !== undefined) return false
-
-  return result.unrecoveredPaths.length === 0
 }

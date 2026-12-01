@@ -38,7 +38,7 @@ export const inlineRenameTree: Scenario = {
       await input.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
       strictEqual(await input.isVisible(), true)
       const committed = page.waitForResponse(
-        (response) => new URL(response.url()).pathname === '/fs/workspace-edit/commit',
+        (response) => new URL(response.url()).pathname === '/fs/batch-edit',
       )
       await selectors.folderTree(page).click({ position: { x: 8, y: 250 } })
       strictEqual((await committed).status(), 200)

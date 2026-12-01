@@ -209,7 +209,6 @@ export function diffAttachmentRevision(attachment: DiffAttachment): string {
       const segment = attachment.read.input.segment
       return JSON.stringify([
         segment.segmentIndex,
-        segment.sequenceSegmentIndex,
         segment.logicalRevisionCount,
         segment.simulatedVersionBefore,
         segment.simulatedVersionAfter,
