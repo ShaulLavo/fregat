@@ -38,25 +38,22 @@ let fallbackRawWriteSequence = 0
 
 /** Saves raw JSON with compare-and-swap through the shared settings owner. */
 export class SettingsSyncService {
-  private readonly owner: SettingsOwner
-
   constructor(
     private readonly documentStore: SettingsDocumentStore,
     private readonly queryClient: QueryClient,
-  ) {
-    this.owner = settingsOwnerFor(queryClient)
-  }
+  ) {}
 
   save(document: LiveEditorDocument): Promise<boolean> {
     if (!isWritableSettingsDocument(document)) {
       throw createClientInvariantError(`Cannot save ${document.key} as settings text`)
     }
-    return this.owner.runRawSave(document.target.target, document.key, () =>
-      this.observedSave(document),
+    const owner = settingsOwnerFor(this.queryClient)
+    return owner.runRawSave(document.target.target, document.key, () =>
+      this.observedSave(owner, document),
     )
   }
 
-  private observedSave(captured: LiveEditorDocument): Promise<boolean> {
+  private observedSave(owner: SettingsOwner, captured: LiveEditorDocument): Promise<boolean> {
     const document = this.documentStore.getState().getLiveEditorDocument(captured.key) ?? captured
     if (!isWritableSettingsDocument(document)) return Promise.resolve(false)
     const priorSyncState = document.sync.state
@@ -69,7 +66,8 @@ export class SettingsSyncService {
         priorSyncState,
         target: document.target.target,
       },
-      () => (priorSyncState === 'conflict' ? Promise.resolve(false) : this.write(document, false)),
+      () =>
+        priorSyncState === 'conflict' ? Promise.resolve(false) : this.write(owner, document, false),
       (acknowledged) => this.summarizeSave(document.key, priorSyncState, acknowledged),
     )
   }
@@ -96,10 +94,12 @@ export class SettingsSyncService {
     if (document.sync.state !== 'conflict') return
     if (document.sync.revision === null) return
 
-    await this.write(document, true)
+    const owner = settingsOwnerFor(this.queryClient)
+    await this.write(owner, document, true)
   }
 
   private async write(
+    owner: SettingsOwner,
     document: LiveEditorDocument,
     allowMatchingConflictCompletion: boolean,
   ): Promise<boolean> {
@@ -114,7 +114,7 @@ export class SettingsSyncService {
     const savedContentRevision = document.contentRevision
     let outcome: Awaited<ReturnType<SettingsOwner['commitRawWrite']>>
     try {
-      outcome = await this.owner.commitRawWrite({
+      outcome = await owner.commitRawWrite({
         baseRevision,
         target,
         text: posted,
@@ -123,7 +123,7 @@ export class SettingsSyncService {
     } catch (error) {
       if (errorStringField(error, 'code') !== 'settings.RAW_REVISION_STALE') throw error
 
-      await this.enterConflict(document.key, target)
+      await this.enterConflict(owner, document.key, target)
       return false
     }
 
@@ -201,17 +201,21 @@ export class SettingsSyncService {
     })
   }
 
-  private async enterConflict(documentKey: DocumentKey, target: SettingsWriteTarget) {
-    const cached = this.owner.getSnapshot().snapshot
+  private async enterConflict(
+    owner: SettingsOwner,
+    documentKey: DocumentKey,
+    target: SettingsWriteTarget,
+  ) {
+    const cached = owner.getSnapshot().snapshot
     let snapshot: SettingsSnapshot | undefined
     try {
-      snapshot = await this.owner.refresh()
+      snapshot = await owner.refresh()
     } catch {
       const cachedFile = cached?.layers.find((layer) => layer.id === target)?.file
       this.documentStore
         .getState()
         .markSettingsDocumentConflict(documentKey, cachedFile?.text ?? null, null)
-      this.scheduleConflictRefresh(documentKey, target)
+      this.scheduleConflictRefresh(owner, documentKey, target)
       return
     }
     const file = snapshot.layers.find((layer) => layer.id === target)?.file
@@ -225,9 +229,13 @@ export class SettingsSyncService {
       .markSettingsDocumentConflict(documentKey, file.text, file.revision)
   }
 
-  private scheduleConflictRefresh(documentKey: DocumentKey, target: SettingsWriteTarget) {
-    void this.queryClient.invalidateQueries({ queryKey: this.owner.documentKey })
-    void this.owner
+  private scheduleConflictRefresh(
+    owner: SettingsOwner,
+    documentKey: DocumentKey,
+    target: SettingsWriteTarget,
+  ) {
+    void this.queryClient.invalidateQueries({ queryKey: owner.documentKey })
+    void owner
       .refresh()
       .then((snapshot) => {
         const file = snapshot.layers.find((layer) => layer.id === target)?.file

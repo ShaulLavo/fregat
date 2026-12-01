@@ -296,9 +296,13 @@ test.for(['resolve', 'reject'] as const)(
     const editing = createEditorBufferSession(document.buffer)
     editing.setSelection(0, 'export const oldLoan = 10\n'.length)
     editing.applyText('export const currentLoan = 20\n')
+    const key = settingsDocumentKey(app.queryClient)
+    const cachedSettings = app.queryClient.getQueryData<SettingsSnapshot>(key)
     app.queryClient.setQueryData(
-      settingsDocumentKey(app.queryClient),
+      key,
       settingsSnapshot({
+        epoch: cachedSettings?.serverVersion.epoch,
+        sequence: (cachedSettings?.serverVersion.sequence ?? 0) + 1,
         values: {
           'editor.syntaxHighlighting.enabled': true,
           'editor.codeTheme.dark': 'tree-sitter-dark',

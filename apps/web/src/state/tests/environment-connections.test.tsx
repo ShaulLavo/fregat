@@ -11,9 +11,14 @@ import { renderHook, waitFor } from '@testing-library/react'
 import { QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { SettingsOwnerProvider } from '@/features/settings/providers/owner-provider'
+import { SettingsSyncService } from '@/features/settings/state/sync-service'
+import { createEditorDocumentStore } from '@/features/editor/state/document/document-state'
+import { documentKey, settingsJsonDocument } from '@/lib/documents/utils/identity'
+import { fetchSettings } from '@/lib/settings-owner/state/transport'
 import { useSharedSettingsOwner } from '@/lib/settings-owner/hooks/use-settings-owner'
 import { settingsDocumentKey, settingsOwnerFor } from '@/lib/settings-owner/state/owner-registry'
 import { registerEnvironmentQueryClient } from '@/lib/environments/state/query-clients'
+import { makeTestServer } from '../../../test/server'
 import { expect, test } from '../../../test/fixtures'
 import {
   createFederationHarness,
@@ -387,5 +392,118 @@ test('trustMachine disposes the old settings owner, rebinds consumers, blocks de
     delayedRead.resolve()
     delayedWrite.resolve()
     consumer.unmount()
+  }
+})
+
+test('retained SettingsSyncService fences pre-trustMachine queued raw saves and completes fresh saves on the replacement server', async ({
+  server,
+}) => {
+  const h = await createFederationHarness(server)
+  const replacementServer = await makeTestServer({ filesystemWatch: false })
+  onTestFinished(() => replacementServer.cleanup())
+
+  const queryClientB = queryClientFor(h.originB)
+  const documentStore = createEditorDocumentStore()
+  const settingsDocId = documentKey(settingsJsonDocument('user'))
+  const syncService = new SettingsSyncService(documentStore, queryClientB)
+
+  const delayedRawWrite = Promise.withResolvers<void>()
+  const rawWriteReached = Promise.withResolvers<void>()
+  let oldRawWriteCount = 0
+  let replacementRawWriteCount = 0
+
+  const oldObservedClient = createObservedInProcessClient(h.serverB, async (request) => {
+    if (new URL(request.url).pathname !== '/settings/raw') return
+    oldRawWriteCount += 1
+    if (oldRawWriteCount === 2) {
+      rawWriteReached.resolve()
+      await delayedRawWrite.promise
+    }
+  })
+  const replacementObservedClient = createObservedInProcessClient(
+    replacementServer,
+    async (request) => {
+      if (new URL(request.url).pathname !== '/settings/raw') return
+      replacementRawWriteCount += 1
+    },
+  )
+
+  registerEnvironmentQueryClient(queryClientB, h.originB, oldObservedClient)
+  const previousOrigin = activeServerOrigin()
+  const previousClient = getClient()
+  setActiveServerOrigin(h.originB)
+  setClient(oldObservedClient)
+  setActiveServerOrigin(previousOrigin)
+  setClient(previousClient)
+
+  const ensureDoc = (content: string, revision: string) => {
+    documentStore.getState().deleteLiveEditorDocument(settingsDocId)
+    documentStore.getState().ensureSettingsDocument(settingsJsonDocument('user'), {
+      content,
+      revision,
+    })
+    return documentStore.getState().getLiveEditorDocument(settingsDocId)!
+  }
+
+  try {
+    await waitFor(() =>
+      expect(useEnvironmentsStore.getState().entries[h.originB]?.phase).toBe('live'),
+    )
+    // (a) Pre-replacement raw save succeeds against the original remote server.
+    const beforeOld = await fetchSettings(undefined, oldObservedClient)
+    const oldRev0 = beforeOld.layers.find((layer) => layer.id === 'user')?.file?.revision ?? ''
+    const savedBefore = await syncService.save(ensureDoc('{ "editor.fontSize": 21 }\n', oldRev0))
+    expect(savedBefore).toBe(true)
+    expect(oldRawWriteCount).toBe(1)
+    expect((await fetchSettings(undefined, oldObservedClient)).values['editor.fontSize']).toBe(21)
+
+    // (b) Start one in-flight raw save and queue a second raw save behind it before trustMachine.
+    const oldRev1 =
+      (await fetchSettings(undefined, oldObservedClient)).layers.find(
+        (layer) => layer.id === 'user',
+      )?.file?.revision ?? ''
+    const inFlightSave = syncService
+      .save(ensureDoc('{ "editor.fontSize": 22 }\n', oldRev1))
+      .catch((error: unknown) => ({ error }))
+    const queuedSave = syncService
+      .save(ensureDoc('{ "editor.fontSize": 23 }\n', oldRev1))
+      .catch((error: unknown) => ({ error }))
+    await rawWriteReached.promise
+
+    // Point the remote origin (both HTTP and WebSocket) at the replacement server and trust it.
+    h.replaceRemoteServer(replacementServer)
+    registerEnvironmentQueryClient(queryClientB, h.originB, replacementObservedClient)
+    setActiveServerOrigin(h.originB)
+    setClient(replacementObservedClient)
+    setActiveServerOrigin(previousOrigin)
+    setClient(previousClient)
+
+    await h.connections.trustMachine('remote')
+    delayedRawWrite.resolve()
+    const [inFlightOutcome, queuedOutcome] = await Promise.all([inFlightSave, queuedSave])
+    expect(inFlightOutcome).toMatchObject({ error: expect.anything() })
+    expect(queuedOutcome).toMatchObject({ error: expect.anything() })
+    await waitFor(() =>
+      expect(useEnvironmentsStore.getState().entries[h.originB]?.phase).toBe('live'),
+    )
+
+    // Queued save #2 stayed fenced on the disposed owner: never hit old or replacement transport.
+    expect(oldRawWriteCount).toBe(2)
+    expect(replacementRawWriteCount).toBe(0)
+
+    // (c) A fresh raw save through the SAME retained SettingsSyncService succeeds on the replacement server.
+    const beforeReplacement = await fetchSettings(undefined, replacementObservedClient)
+    const replacementRev =
+      beforeReplacement.layers.find((layer) => layer.id === 'user')?.file?.revision ?? ''
+    const savedAfter = await syncService.save(
+      ensureDoc('{ "editor.fontSize": 29 }\n', replacementRev),
+    )
+    expect(savedAfter).toBe(true)
+    expect(replacementRawWriteCount).toBe(1)
+    expect(
+      (await fetchSettings(undefined, replacementObservedClient)).values['editor.fontSize'],
+    ).toBe(29)
+  } finally {
+    delayedRawWrite.resolve()
   }
 })

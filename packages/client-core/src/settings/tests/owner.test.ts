@@ -280,16 +280,7 @@ test('retries semantic write when admission recovers a newer epoch and enforces 
 
 test('a GET passing admission before cache commit never overwrites a newer snapshot in the cache', async () => {
   const queryClient = makeQueryClient()
-  const fetch = vi.fn(async () => {
-    // Advance cache to seq 3 before TanStack Query commits the seq 2 GET result.
-    queueMicrotask(() => {
-      queryClient.setQueryData(
-        settingsKeys.document('env-get-race'),
-        makeSnapshot('epoch-a', 3, 24),
-      )
-    })
-    return makeSnapshot('epoch-a', 2, 16)
-  })
+  const fetch = vi.fn(async () => makeSnapshot('epoch-a', 2, 16))
   const owner = trackOwner(
     createSettingsOwner({
       queryClient,
@@ -298,7 +289,17 @@ test('a GET passing admission before cache commit never overwrites a newer snaps
     }),
   )
 
-  await queryClient.query(owner.documentQueryOptions())
+  const options = owner.documentQueryOptions()
+  await queryClient.query({
+    ...options,
+    queryFn: async (context) => {
+      const admitted = await options.queryFn(context)
+      // readDocument + observeInitial already returned seq 2 before TanStack Query commits it.
+      expect(admitted.serverVersion).toEqual({ epoch: 'epoch-a', sequence: 2 })
+      queryClient.setQueryData(owner.documentKey, makeSnapshot('epoch-a', 3, 24))
+      return admitted
+    },
+  })
   expect(
     queryClient.getQueryData<SettingsSnapshot>(settingsKeys.document('env-get-race'))
       ?.serverVersion,

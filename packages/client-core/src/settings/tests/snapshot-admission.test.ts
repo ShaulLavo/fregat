@@ -241,20 +241,47 @@ test('two environments sharing one QueryClient isolate documents, recovery, and 
 test('a recovered update never moves the confirmed cache backward when a newer update lands first', async () => {
   const gate = deferredSnapshot()
   const fetch = vi.fn<SettingsAdmissionHost['fetch']>().mockImplementationOnce(() => gate.promise)
-  const { client, documentKey, admission } = fixture(fetch)
+  let advancedAfterRecovery = false
+  let queryClient: QueryClient | undefined
+  let docKey: ReturnType<typeof settingsKeys.document> | undefined
+  const { client, documentKey, admission } = fixture(fetch, (publish) => {
+    publish()
+    if (advancedAfterRecovery || !queryClient || !docKey) return
+    const committed = queryClient.getQueryData<SettingsSnapshot>(docKey)
+    if (committed?.serverVersion.epoch !== 'second' || committed.serverVersion.sequence !== 1)
+      return
+    // Recovery has already committed seq 1 and returned it; advance live cache to seq 3
+    // before the waiting seq 2 update resumes from await recoverUnexpectedEpoch().
+    advancedAfterRecovery = true
+    queryClient.setQueryData(docKey, snapshot('second', 3))
+  })
+  queryClient = client
+  docKey = documentKey
 
   const olderUpdate = admission.admitEvent(event(snapshot('second', 2)))
-  const newerUpdate = admission.admitEvent(event(snapshot('second', 3)))
-
-  // Recovery returns seq 1, and seq 3 advances the live cache before olderUpdate (seq 2) finishes applying.
   gate.resolve(snapshot('second', 1))
-  client.setQueryData(documentKey, snapshot('second', 3))
 
-  const [olderResult, newerResult] = await Promise.all([olderUpdate, newerUpdate])
+  const olderResult = await olderUpdate
+  expect(advancedAfterRecovery).toBe(true)
   expect(olderResult.admitted).toBe(false)
-  expect(newerResult.admitted).toBe(false)
   expect(client.getQueryData<SettingsSnapshot>(documentKey)?.serverVersion).toEqual({
     epoch: 'second',
     sequence: 3,
   })
+})
+
+test('rejecting a stale update or unchanged refresh preserves query invalidation', async () => {
+  const fetch = vi.fn<SettingsAdmissionHost['fetch']>().mockResolvedValue(snapshot('initial', 2))
+  const { client, documentKey, admission } = fixture(fetch)
+  client.setQueryData(documentKey, snapshot('initial', 3))
+  await client.invalidateQueries({ queryKey: documentKey, refetchType: 'none' })
+  expect(client.getQueryState(documentKey)?.isInvalidated).toBe(true)
+
+  const staleEvent = await admission.admitEvent(event(snapshot('initial', 2)))
+  expect(staleEvent.admitted).toBe(false)
+  expect(client.getQueryState(documentKey)?.isInvalidated).toBe(true)
+
+  const staleRefresh = await admission.refreshConfirmed()
+  expect(staleRefresh.serverVersion).toEqual({ epoch: 'initial', sequence: 3 })
+  expect(client.getQueryState(documentKey)?.isInvalidated).toBe(true)
 })

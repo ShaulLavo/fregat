@@ -131,13 +131,19 @@ export async function configureRetentionAcceptanceSyntax(
   app: RetentionAcceptanceApp,
   enabled: boolean,
 ) {
+  const key = settingsDocumentKey(app.queryClient)
   await app.queryClient.cancelQueries({
-    queryKey: settingsDocumentKey(app.queryClient),
+    queryKey: key,
     exact: true,
   })
+  const current = app.queryClient.getQueryData<SettingsSnapshot>(key)
   app.queryClient.setQueryData(
-    settingsDocumentKey(app.queryClient),
-    settingsSnapshot({ values: { 'editor.syntaxHighlighting.enabled': enabled } }),
+    key,
+    settingsSnapshot({
+      epoch: current?.serverVersion.epoch,
+      sequence: (current?.serverVersion.sequence ?? 0) + 1,
+      values: { 'editor.syntaxHighlighting.enabled': enabled },
+    }),
   )
   await expect
     .poll(() => {

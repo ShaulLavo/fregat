@@ -226,17 +226,17 @@ export function createSettingsSnapshotAdmission(host: SettingsAdmissionHost) {
         const live = cached ?? state.lastConfirmed
         if (state.disposed) {
           committed = live ?? snapshot
-          return cached
+          return undefined
         }
         previous = live
         if (token.generation < state.latestCompletedReadGeneration) {
           committed = live ?? snapshot
-          return live
+          return undefined
         }
         state.latestCompletedReadGeneration = token.generation
         committed = selectAcceptedInitial(snapshot, live)
         state.lastConfirmed = committed
-        return committed
+        return cached !== undefined && committed === cached ? undefined : committed
       })
     })
     if (!state.disposed) scheduleDeferredAdmissions()
@@ -360,7 +360,7 @@ export function createSettingsSnapshotAdmission(host: SettingsAdmissionHost) {
         const live = cached ?? state.lastConfirmed
         if (state.disposed) {
           committed = live
-          return cached
+          return undefined
         }
         if (shouldAdmit(live, update.snapshot)) {
           admitted = true
@@ -371,7 +371,7 @@ export function createSettingsSnapshotAdmission(host: SettingsAdmissionHost) {
         }
         committed = live
         if (live) state.activeEpoch = live.serverVersion.epoch
-        return cached
+        return undefined
       })
       if (
         !state.disposed &&
