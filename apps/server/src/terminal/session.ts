@@ -79,6 +79,7 @@ export class TerminalSession {
   private outputBytes = 0
   private outputMessageCount = 0
   private pty: Pty | null = null
+  private hostBacked = false
   // Output that lands while the spawn is awaited waits until `ready` and the replay are sent.
   private startupOutput: { data: Uint8Array; offset?: number; epoch?: string }[] | null = null
   private liveThrough = 0
@@ -219,6 +220,7 @@ export class TerminalSession {
     }
 
     this.pty = spawnResult.pty
+    this.hostBacked = this.pty instanceof HostPty
     this.completion = this.watchExit(this.pty)
     try {
       this.startHistory(this.pty instanceof HostPty ? this.pty.epoch : crypto.randomUUID())
@@ -254,6 +256,7 @@ export class TerminalSession {
 
   /** Resumes a shell the host kept running while the server was down; nobody is connected yet. */
   async reattach(host: TerminalHostClient, info: HostSessionInfo) {
+    this.hostBacked = true
     this.startHistory(info.epoch)
     const pty = await host
       .attach({
@@ -288,6 +291,7 @@ export class TerminalSession {
 
   attach(connection: TerminalConnection) {
     if (this.leaseEnd.kind === 'retryable') {
+      this.historyRetries = 0
       this.setConnection(connection)
       void this.dispose({ kill: false })
       return
@@ -313,6 +317,13 @@ export class TerminalSession {
     if (this.processName !== null)
       this.send(connection, { type: 'process', name: this.processName })
     if (this.pty instanceof HostPty) this.pty.redraw(this.modes.inBandResize)
+    if (
+      this.historyRetries >= HISTORY_RETRIES &&
+      (this.historyFailed || (this.pty instanceof HostPty && this.needsReplay(this.pty)))
+    ) {
+      this.historyRetries = 0
+      this.scheduleHistory()
+    }
     this.scheduleProcessPoll()
   }
 
@@ -414,6 +425,7 @@ export class TerminalSession {
     const state = this.leaseEnd
     if (state.kind === 'ending') return state.completion
     if (state.kind === 'ended') return Promise.resolve(state.confirmedExit)
+    if (state.kind === 'retryable') this.historyRetries = 0
     const completion = Promise.resolve()
       .then(() => this.finishHistory())
       .then(() => this.lease.end())
@@ -570,7 +582,7 @@ export class TerminalSession {
       this.bufferOutput(data, offset, currentEpoch)
     } catch (error) {
       this.reportHistoryFailure(error)
-      if (!(this.pty instanceof HostPty)) this.keepLocalSuffix(currentEpoch, offset, data)
+      if (!this.hostBacked) this.keepLocalSuffix(currentEpoch, offset, data)
     }
     this.scheduleHistory()
   }
@@ -591,8 +603,7 @@ export class TerminalSession {
       return
     }
     const consumed = this.history.append(epoch, offset, data)
-    if (consumed < data.byteLength && !(this.pty instanceof HostPty))
-      this.keepLocalSuffix(epoch, offset, data)
+    if (consumed < data.byteLength && !this.hostBacked) this.keepLocalSuffix(epoch, offset, data)
   }
 
   private keepLocalSuffix(epoch: string, offset: number, data: Uint8Array) {
@@ -628,18 +639,20 @@ export class TerminalSession {
     const pty = this.pty
     try {
       const beforeOffset = this.history.offset
+      const hadPending = this.history.hasPending
       const recovered = this.historyFailed
       this.history.flush(pty instanceof HostPty ? pty.finalOffset : undefined)
-      this.historyFailed = false
-      if (recovered || this.history.offset > beforeOffset) this.historyRetries = 0
-      if (recovered)
+      const needsReplay = pty instanceof HostPty && this.needsReplay(pty)
+      if (hadPending || !needsReplay) this.historyFailed = false
+      if (this.history.offset > beforeOffset || (recovered && hadPending)) this.historyRetries = 0
+      if (recovered && (hadPending || !needsReplay))
         recordProcessInfo('terminal.session.history_saved', {
           area: 'terminal',
           worktreeId: this.worktreeId,
           sessionId: this.sessionId,
           offset: this.history.offset,
         })
-      if (pty instanceof HostPty && this.needsReplay(pty)) {
+      if (needsReplay) {
         this.requestHistoryReplay(pty)
         return
       }
@@ -660,18 +673,26 @@ export class TerminalSession {
   private requestHistoryReplay(pty: HostPty) {
     if (this.replaying) return
     this.replaying = true
+    let scheduleFlush = false
     void pty
       .replay()
       .then((retained) => {
-        if (retained || this.historyStopped) return
+        if (this.historyStopped) return
+        if (retained) {
+          scheduleFlush = true
+          return
+        }
         this.hostHistoryUnavailable = true
         if (pty.finalOffset === null) this.history.interrupt()
         else this.history.gap(pty.epoch, this.history.pendingOffset, pty.finalOffset)
+        this.historyRetries = 0
+        scheduleFlush = true
       })
       .catch((error: unknown) => this.reportHistoryFailure(error))
       .finally(() => {
         this.replaying = false
-        this.retryHistory()
+        if (scheduleFlush) this.scheduleHistory()
+        else this.retryHistory()
       })
   }
 

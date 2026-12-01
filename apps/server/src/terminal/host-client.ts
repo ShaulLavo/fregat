@@ -317,6 +317,7 @@ export class TerminalHostClient {
     sessions: readonly HostSessionInfo[],
     detaches: number,
   ): Promise<Resumed> {
+    if (pty.isDetached) return 'gone'
     const listed = sessions.some((info) => info.epoch === pty.epoch && info.key === pty.key)
     if (!listed) {
       pty.markGone()
@@ -501,9 +502,13 @@ class HostConnection {
     )
   }
 
+  detach(pty: HostPty) {
+    if (this.ptys.get(pty.session) === pty) this.ptys.delete(pty.session)
+  }
+
   acknowledgeDrain(pty: HostPty, offset: number) {
     this.send({ type: 'drained', session: pty.session, epoch: pty.epoch, offset })
-    this.ptys.delete(pty.session)
+    this.detach(pty)
   }
 
   private recordAttach(reply: Extract<HostControl, { type: 'attached' }>) {
@@ -655,7 +660,7 @@ class HostConnection {
     if (this.ended) return
     this.ended = true
     if (this.closedByUs) return this.onClose([])
-    const orphans = [...this.ptys.values()]
+    const orphans = Array.from(this.ptys.values()).filter((pty) => !pty.isDetached)
     const error = terminalHostErrors.HOST_UNREACHABLE({
       internal: {
         reason: 'connection-closed',
@@ -687,6 +692,7 @@ export class HostPty implements Pty {
   private readonly completion = Promise.withResolvers<PtyExit>()
   private done = false
   private gone = false
+  private detached = false
   // Resent after a reconnect: a kill sent while the connection was down never arrived.
   private killSignal: NodeJS.Signals | null = null
 
@@ -721,12 +727,22 @@ export class HostPty implements Pty {
     }
   }
 
+  get isDetached() {
+    return this.detached
+  }
+
   markGone() {
     this.gone = true
   }
 
+  detach() {
+    this.detached = true
+    this.connection.detach(this)
+  }
+
   acknowledgeDrain(offset: number) {
     if (this.finalOffset === null || offset < this.finalOffset) return
+    this.detached = true
     this.connection.acknowledgeDrain(this, offset)
   }
 
@@ -763,11 +779,13 @@ export class HostPty implements Pty {
   }
 
   receive(offset: number, bytes: Uint8Array) {
+    if (this.detached) return
     this.offset = Math.max(this.offset, offset + bytes.byteLength)
     this.handlers.onData(bytes, offset, this.epoch)
   }
 
   gap(from: number, to: number) {
+    if (this.detached) return
     this.offset = Math.max(this.offset, to)
     this.handlers.onGap?.(from, to, this.epoch)
   }

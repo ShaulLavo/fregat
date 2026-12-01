@@ -109,11 +109,16 @@ export class TerminalHistory {
 
   beginEpoch(epoch: string) {
     if (epoch === this.cursor.epoch) return
-    this.flush()
-    const cursor = { ...this.cursor, epoch, offset: 0, clearedThrough: null, finalOffset: null }
-    this.writeCursor(this.database, cursor)
-    this.cursor = cursor
-    this.bufferedOffset = 0
+    const head = this.trimmedHead()
+    const cursor: HistoryCursor = {
+      offset: 0,
+      epoch,
+      retainedBytes: head.bytes,
+      retainedLineBreaks: head.lineBreaks,
+      clearedThrough: null,
+      finalOffset: null,
+    }
+    this.commit(cursor, head)
   }
 
   values(): readonly Uint8Array[] {
@@ -176,13 +181,17 @@ export class TerminalHistory {
   flush(finalOffset = this.cursor.finalOffset) {
     if (!this.hasPending && finalOffset === this.cursor.finalOffset) return
     const head = this.trimmedHead()
-    const cursor = {
+    const cursor: HistoryCursor = {
       ...this.cursor,
       offset: this.bufferedOffset,
       finalOffset,
       retainedBytes: head.bytes,
       retainedLineBreaks: head.lineBreaks,
     }
+    this.commit(cursor, head)
+  }
+
+  private commit(cursor: HistoryCursor, head: HistoryHead) {
     const writes = new Map(this.dirty)
     if (head.chunk && head.chunk !== this.chunk(head.sequence))
       writes.set(head.sequence, head.chunk)

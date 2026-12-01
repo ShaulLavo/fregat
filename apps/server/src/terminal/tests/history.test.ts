@@ -224,3 +224,41 @@ it('bounds SQLite commits, chunk writes, and blob bytes rewritten under a full s
   expect(counters.chunkDeletes).toBeGreaterThan(0)
   expect(new TerminalHistory(db, 'bounded-work').offset).toBe(offset)
 })
+
+it('rolls back pending history and gap writes with a failed epoch transition and commits both on retry', () => {
+  const { db } = createTestDatabase()
+  initializePlatformDatabase(db)
+  const history = new TerminalHistory(db, 'atomic-epoch')
+  history.beginEpoch('host:1')
+  history.append('host:1', 0, Buffer.from('saved'))
+  history.flush()
+
+  history.append('host:1', 5, Buffer.from('pending'))
+  expect(history.gap('host:1', 12, 20)).toBe(true)
+  db.run(sql`CREATE TRIGGER refuse_epoch_cursor BEFORE UPDATE ON terminal_session_offsets
+    BEGIN SELECT RAISE(ABORT, 'epoch cursor write failed'); END`)
+  try {
+    expect(() => history.beginEpoch('host:2')).toThrow('epoch cursor write failed')
+  } finally {
+    db.run(sql`DROP TRIGGER refuse_epoch_cursor`)
+  }
+
+  const afterFailure = new TerminalHistory(db, 'atomic-epoch')
+  expect(afterFailure.epoch).toBe('host:1')
+  expect(afterFailure.offset).toBe(5)
+  expect(Buffer.concat(afterFailure.values()).toString()).toBe('saved')
+  expect(db.select().from(terminalHistoryChunks).all()).toHaveLength(1)
+  expect(history.epoch).toBe('host:1')
+
+  history.beginEpoch('host:2')
+  const afterRetry = new TerminalHistory(db, 'atomic-epoch')
+  expect(afterRetry.epoch).toBe('host:2')
+  expect(afterRetry.offset).toBe(0)
+  expect(Buffer.concat(afterRetry.values())).toEqual(
+    Buffer.concat([Buffer.from('savedpending'), GAP_MESSAGE]),
+  )
+  expect(db.select().from(terminalHistoryChunks).all()).toMatchObject([
+    { kind: 'bytes', epoch: 'host:1', startOffset: 0, endOffset: 12 },
+    { kind: 'gap', epoch: 'host:1', startOffset: 12, endOffset: 20 },
+  ])
+})

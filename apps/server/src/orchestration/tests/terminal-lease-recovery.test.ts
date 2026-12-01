@@ -1,6 +1,17 @@
 import { afterEach, expect, it } from 'vitest'
+import * as v from 'valibot'
+import {
+  providerInstanceIdSchema,
+  sessionIdSchema,
+  terminalLeaseIdSchema,
+} from '@workspace/contracts'
 import { createOrchestrationFixture } from '../../../test/factories/orchestration'
+import { agentTerminalHandoffs } from '../../db/schema'
+import { terminalSessionKey } from '../../terminal/session-key'
+import type { HostSessionInfo } from '../../terminal-host/protocol'
 import { requireWorktree } from '../read-model'
+import { AgentTerminalHistory } from '../session-lifecycle/terminal-history'
+import { TerminalHandoffs } from '../terminal-handoffs'
 import { TerminalLeaseController } from '../terminal-lease-controller'
 import { WorktreeExecutionGate } from '../worktrees/worktree-execution-gate'
 
@@ -359,5 +370,103 @@ it.each(['alive', 'gone', 'unreachable'] as const)(
     await recovery.recover()
     const expected = { alive: 'active', gone: 'ended', unreachable: 'ownership-unknown' }
     expect(model.terminalLeases.get(shared.terminalLeaseId)?.state).toBe(expected[host])
+  },
+)
+
+it.each(['live-then-exited', 'exited-then-live', 'exited-only'] as const)(
+  'prefers a live host entry over a retained exit for the same agent key (%s)',
+  async (listing) => {
+    const fixture = await createOrchestrationFixture()
+    fixtures.push(fixture)
+    const { worktreeId } = (await fixture.register()).result!
+    const sessionId = v.parse(sessionIdSchema, '00000000-0000-4000-8000-000000000091')
+    const key = terminalSessionKey(worktreeId, sessionId, sessionId)
+    const terminalLeaseId = v.parse(terminalLeaseIdSchema, '30000000-0000-4000-8000-000000000091')
+    const shared = { worktreeId, terminalLeaseId, runtimeEpoch: 'old' }
+    await fixture.command({ ...shared, type: 'terminal.lease.request', commandId: 'req-91', key })
+    await fixture.command({ ...shared, type: 'terminal.lease.claim', commandId: 'claim-91' })
+    await fixture.command({ ...shared, type: 'terminal.lease.activate', commandId: 'act-91' })
+    new TerminalHandoffs(fixture.database).begin({
+      sessionId,
+      providerInstanceId: v.parse(providerInstanceIdSchema, 'codex-default'),
+      worktreeId,
+      terminalLeaseId,
+      runtimeEpoch: 'old',
+      cwd: fixture.checkout,
+      startedAt: new Date().toISOString(),
+      baseline: [],
+      phase: 'active',
+    })
+    let model = await fixture.engine.readModelSnapshot()
+    const liveEntry: HostSessionInfo = {
+      key,
+      session: 2,
+      epoch: 'host:2',
+      pid: 202,
+      startedAt: new Date().toISOString(),
+      offset: 12,
+      exited: false,
+    }
+    const exitedEntry: HostSessionInfo = {
+      key,
+      session: 1,
+      epoch: 'host:1',
+      pid: 101,
+      startedAt: new Date().toISOString(),
+      offset: 10,
+      exited: true,
+    }
+    const sessionsByOrder: Record<typeof listing, HostSessionInfo[]> = {
+      'live-then-exited': [liveEntry, exitedEntry],
+      'exited-then-live': [exitedEntry, liveEntry],
+      'exited-only': [exitedEntry],
+    }
+    const sessions = sessionsByOrder[listing]
+    const restored: string[] = []
+    const released: string[] = []
+    const leases = new TerminalLeaseController({
+      gate: new WorktreeExecutionGate(),
+      getReadModel: () => model,
+      queryHostSessions: async () => sessions,
+      dispatch: async (command) => {
+        await fixture.command(command)
+        model = await fixture.engine.readModelSnapshot()
+      },
+    })
+    const history = new AgentTerminalHistory(fixture.database, {
+      provider: () => ({
+        reserveTerminalRuntime: async () => {
+          throw new TypeError('not used')
+        },
+        readSessionHistory: async () => [],
+        markTerminalHistoryPending: () => {},
+        restoreTerminalOwnership: (_id, state) => restored.push(state),
+        releaseTerminalOwnership: (id) => released.push(id),
+      }),
+      leases,
+      readModel: () => model,
+      hostSessions: async () => sessions,
+      dispatch: async (command) => {
+        await fixture.command(command)
+        model = await fixture.engine.readModelSnapshot()
+      },
+    })
+
+    await history.recover()
+
+    if (listing === 'exited-only') {
+      expect(restored).toEqual(['history'])
+      expect(released).toEqual([sessionId])
+      expect(model.terminalLeases.get(terminalLeaseId)?.state).toBe('ended')
+      expect(fixture.database.select().from(agentTerminalHandoffs).all()).toEqual([])
+      return
+    }
+    expect(restored).toEqual(['terminal'])
+    expect(released).toEqual([])
+    expect(model.terminalLeases.get(terminalLeaseId)?.state).toBe('active')
+    expect(model.terminalLeases.get(terminalLeaseId)?.runtimeEpoch).toBe(leases.runtimeEpoch)
+    expect(fixture.database.select().from(agentTerminalHandoffs).all()).toMatchObject([
+      { sessionId, phase: 'active' },
+    ])
   },
 )

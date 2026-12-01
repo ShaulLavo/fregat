@@ -214,15 +214,15 @@ export class TerminalService {
       .then((path) => this.resolveRoot(path))
       .catch(() => null)
     if (!root) return this.orphan(info, 'worktree-missing')
-    const lease =
-      (await this.resolveAdoptedLease?.(info.key).catch(async (error: unknown) => {
-        if (!info.exited) await this.host?.killSession(info.session).catch(() => {})
-        throw error
-      })) ?? null
     if (info.exited) {
-      if (await this.drainExited(info)) await lease?.end()
+      await this.drainExited(info)
       return
     }
+    const lease =
+      (await this.resolveAdoptedLease?.(info.key).catch(async (error: unknown) => {
+        await this.host?.killSession(info.session).catch(() => {})
+        throw error
+      })) ?? null
     if (!lease) return this.orphan(info, 'lease-missing')
     try {
       if (await this.resumeSession(info, decoded, root, lease)) return
@@ -301,13 +301,17 @@ export class TerminalService {
         if (!isMissingHostSession(error)) throw error
         return null
       })
-    if (pty) await pty.exited
-    if (!pty) history.gap(info.epoch, history.offset, info.offset)
-    if (attempt.failure) throw attempt.failure.error
-    history.flush(pty?.finalOffset ?? info.offset)
-    if (history.offset < (pty?.finalOffset ?? info.offset)) return false
-    pty?.acknowledgeDrain(history.offset)
-    return true
+    try {
+      if (pty) await pty.exited
+      if (!pty) history.gap(info.epoch, history.offset, info.offset)
+      if (attempt.failure) throw attempt.failure.error
+      history.flush(pty?.finalOffset ?? info.offset)
+      if (history.offset < (pty?.finalOffset ?? info.offset)) return false
+      pty?.acknowledgeDrain(history.offset)
+      return true
+    } finally {
+      pty?.detach()
+    }
   }
 
   private async historyForOpen(key: string) {
@@ -684,12 +688,20 @@ export class TerminalService {
     })
     this.persistentSessions.set(sessionKey, session)
     socketSessions.set(socket.key, session)
-    if (await session.start(connection)) {
-      await session.activate()
-      return
+    try {
+      if (await session.start(connection)) {
+        await session.activate()
+        return
+      }
+      await session.dispose({ kill: false })
+    } catch (error) {
+      session.detach(socket.key)
+      socketSessions.delete(socket.key)
+      await session.dispose({ kill: true }).catch(() => {})
+      if (this.persistentSessions.get(sessionKey) === session)
+        this.persistentSessions.delete(sessionKey)
+      throw error
     }
-
-    await session.dispose({ kill: false })
     socketSessions.delete(socket.key)
     socket.close()
   }

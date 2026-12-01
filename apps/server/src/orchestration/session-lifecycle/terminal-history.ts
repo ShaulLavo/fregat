@@ -232,7 +232,7 @@ export class AgentTerminalHistory {
     if (!provider) return
     const pending = this.handoffs.pending()
     const sessions = await this.options.hostSessions()
-    const byKey = sessions ? new Map(sessions.map((session) => [session.key, session])) : null
+    const byKey = sessions ? hostSessionsByKey(sessions) : null
     for (const handoff of pending) {
       await this.recoverTerminalHandoff(handoff, provider, byKey)
     }
@@ -292,4 +292,13 @@ export class AgentTerminalHistory {
     this.handoffs.complete(handoff.sessionId)
     provider.releaseTerminalOwnership(handoff.sessionId)
   }
+}
+
+function hostSessionsByKey(sessions: readonly HostSessionInfo[]) {
+  const byKey = new Map<string, HostSessionInfo>()
+  for (const session of sessions) {
+    const existing = byKey.get(session.key)
+    if (!existing || (existing.exited && !session.exited)) byKey.set(session.key, session)
+  }
+  return byKey
 }
