@@ -103,18 +103,25 @@ function runMirrorSetup({
     })
     const confDir = path.join(apt, 'apt.conf.d')
     const parts = readdirSync(confDir).sort()
+    const aptConfigBootstrap = path.join(root, 'apt-bootstrap.conf')
+    writeFileSync(
+      aptConfigBootstrap,
+      `Dir::Etc "${apt}";\nDir::Etc::main "/dev/null";\nDir::Etc::parts "apt.conf.d";\n`,
+    )
     const effectiveConfig =
       Bun.which('apt-config') !== null
         ? Bun.spawnSync(
             [
               'apt-config',
-              '-o',
-              `Dir::Etc::parts=${confDir}`,
-              '-o',
-              'Dir::Etc::main=/dev/null',
-              'dump',
+              'shell',
+              'HTTP',
+              'Acquire::http::Timeout',
+              'HTTPS',
+              'Acquire::https::Timeout',
+              'RETRIES',
+              'Acquire::Retries',
             ],
-            { timeout: 5_000 },
+            { env: { ...process.env, APT_CONFIG: aptConfigBootstrap }, timeout: 5_000 },
           ).stdout.toString()
         : null
     return {
@@ -156,9 +163,9 @@ for (const cached of [false, true]) {
       expect(result.timeoutsConf).toContain('Acquire::https::Timeout "5";')
       expect(result.timeoutsConf).toContain('Acquire::Retries "1";')
       if (result.effectiveConfig !== null) {
-        expect(result.effectiveConfig).toContain('Acquire::http::Timeout "5";')
-        expect(result.effectiveConfig).toContain('Acquire::https::Timeout "5";')
-        expect(result.effectiveConfig).toContain('Acquire::Retries "1";')
+        expect(result.effectiveConfig).toContain("HTTP='5'")
+        expect(result.effectiveConfig).toContain("HTTPS='5'")
+        expect(result.effectiveConfig).toContain("RETRIES='1'")
       }
       if (cached) expect(result.cachedPresent).toBe('cached dependency')
     },
