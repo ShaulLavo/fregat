@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { textFileVersion } from '../io/version'
 import { createWorkspacePaths } from '../path'
-import { captureCandidateFiles } from '../search/capture'
+import { captureCandidateFiles, captureFileMatches, type CaptureBudget } from '../search/capture'
 import { searchWithFallback } from '../search/fallback'
 import {
   contentCaptureRgArgs,
@@ -525,10 +525,10 @@ describe.skipIf(!rgExecutable)('ripgrep content events (requires rg)', () => {
     const firstPath = path.join(root, 'vanishing-1.txt')
     const secondPath = path.join(root, 'vanishing-2.txt')
     const intactPath = path.join(root, 'intact.txt')
-    const intactBytes = Buffer.from(`${'x'.repeat(200_000)}\nneedle needle\n`, 'utf8')
+    const intactBytes = Buffer.from(`${'x'.repeat(400_000)}\nneedle needle\n`, 'utf8')
     await Promise.all([
       writeFile(firstPath, 'needle needle needle first\n'),
-      writeFile(secondPath, `${'x'.repeat(80_000)}\nneedle needle needle second\n`),
+      writeFile(secondPath, 'needle needle needle second\n'),
       writeFile(intactPath, intactBytes),
     ])
 
@@ -547,8 +547,36 @@ describe.skipIf(!rgExecutable)('ripgrep content events (requires rg)', () => {
     const secondReserved = Promise.withResolvers<void>()
     const firstStatGate = Promise.withResolvers<null>()
     const secondStatGate = Promise.withResolvers<null>()
+    const bothSiblingsWaiting = Promise.withResolvers<void>()
+    const intactRequeued = Promise.withResolvers<void>()
     context.statCache.set('vanishing-1.txt', firstStatGate.promise)
     context.statCache.set('vanishing-2.txt', secondStatGate.promise)
+
+    let sawBothSiblings = false
+    let intactWaitedAfterSecondReserve = false
+    const waiters = new Set<() => void>()
+    const addWaiter = waiters.add.bind(waiters)
+    waiters.add = (wake) => {
+      const result = addWaiter(wake)
+      if (!sawBothSiblings && waiters.size === 2) {
+        sawBothSiblings = true
+        bothSiblingsWaiting.resolve()
+      } else if (sawBothSiblings && waiters.size === 1) {
+        intactWaitedAfterSecondReserve = true
+        intactRequeued.resolve()
+      }
+      return result
+    }
+    const budget: CaptureBudget = {
+      committedFiles: 0,
+      committedMatches: 0,
+      maxFiles: 100,
+      maxMatches: 2,
+      pendingReservations: 0,
+      remainingFiles: 100,
+      remainingMatches: 2,
+      waiters,
+    }
 
     const originalLineMatches = context.matcher.lineMatches
     context.matcher = {
@@ -561,29 +589,45 @@ describe.skipIf(!rgExecutable)('ripgrep content events (requires rg)', () => {
       },
     }
 
-    const releaseController = (async () => {
-      await firstReserved.promise
-      await new Promise((resolve) => setTimeout(resolve, 30))
-      firstStatGate.resolve(null)
-      await secondReserved.promise
-      await new Promise((resolve) => setTimeout(resolve, 20))
-      secondStatGate.resolve(null)
-    })()
+    const firstPromise = captureFileMatches({
+      budget,
+      context,
+      maxMatches: 2,
+      paths,
+      relativePath: 'vanishing-1.txt',
+    })
+    await firstReserved.promise
 
-    const yielded = await Array.fromAsync(
-      captureCandidateFiles({
-        candidates: async function* () {
-          yield 'vanishing-1.txt'
-          yield 'vanishing-2.txt'
-          yield 'intact.txt'
-        },
-        context,
-        paths,
-      }),
-    )
-    await releaseController
+    const secondPromise = captureFileMatches({
+      budget,
+      context,
+      maxMatches: 2,
+      paths,
+      relativePath: 'vanishing-2.txt',
+    })
+    const intactPromise = captureFileMatches({
+      budget,
+      context,
+      maxMatches: 2,
+      paths,
+      relativePath: 'intact.txt',
+    })
+    await bothSiblingsWaiting.promise
 
-    expect(yielded).toEqual([
+    firstStatGate.resolve(null)
+    await secondReserved.promise
+    await Promise.race([intactRequeued.promise, intactPromise])
+    secondStatGate.resolve(null)
+
+    const [firstMatches, secondMatches, intactMatches] = await Promise.all([
+      firstPromise,
+      secondPromise,
+      intactPromise,
+    ])
+    expect(firstMatches).toEqual([])
+    expect(secondMatches).toEqual([])
+    expect(intactWaitedAfterSecondReserve).toBe(true)
+    expect(intactMatches).toEqual([
       expect.objectContaining({
         column: 1,
         endColumn: 7,

@@ -90,10 +90,10 @@ describe('search tool runner', () => {
     ])
   })
 
-  test('classifies a regex parse error header even when long stderr pushes it before the 500-char tail', async () => {
+  test('classifies a regex parse error header even when long stderr pushes it before the 4000-char decoder tail', async () => {
     const warnings: SearchToolWarning[] = []
     const script =
-      'console.error("rg: regex parse error:\\n" + "(".repeat(800) + "x" + ")".repeat(800)); process.exit(2)'
+      'console.error("rg: regex parse error:\\n" + "(".repeat(2500) + "x" + ")".repeat(2500)); process.exit(2)'
 
     await collect(
       runToolLines(process.execPath, ['-e', script], undefined, [0], [2], {
