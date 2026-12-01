@@ -1,6 +1,6 @@
 import { createSessionArchiveCommand } from '@workspace/client-core/chat/commands'
 import { sessionRailModel } from '@workspace/client-core/chat/rail/model'
-import { currentRailEnvironments } from '@/features/chat-mode/state/rail-environments'
+import { currentRailEnvironments } from '@/lib/chat-session/state/rail-environments'
 import { act, waitFor } from '@testing-library/react'
 import { environmentIdSchema, scopedSessionKey } from '@workspace/contracts'
 import { useSessionSearch } from '@/features/chat-mode/hooks/use-session-search'

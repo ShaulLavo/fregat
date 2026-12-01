@@ -8,7 +8,7 @@ import { createSessionPlaceCommand } from '@workspace/client-core/chat/commands'
 import { EditorStateProvider } from '@/features/editor/providers/state-provider'
 import { ChatModeSessionController } from '@/features/chat-mode/components/session-controller'
 import { ChatModeSessionContext } from '@/features/chat-mode/providers/session-context'
-import { useSessionSelectionStore } from '@/features/chat-mode/state/session-selection-store'
+import { clearRouteMainChat } from '@/lib/navigation/route-selection'
 import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
 import { sessionDeletion } from '@/features/chat-mode/state/removal'
 import { activeProjectSession } from '@/features/chat-mode/utils/active-session'
@@ -36,7 +36,7 @@ test('project auto-pick, mounted stage and removal successor use pin priority an
   await harness.dispatch(createSessionPlaceCommand({ sessionId: first!, orderKey: 'b' }))
   await harness.dispatch(createSessionPlaceCommand({ sessionId: second!, orderKey: 'b' }))
   await harness.refresh()
-  useSessionSelectionStore.setState({ selection: { kind: 'auto' }, restored: false })
+  clearRouteMainChat()
   const slice = useChatProjectionStore.getState().slices[harness.environmentId]!
   expect(
     activeProjectSession({

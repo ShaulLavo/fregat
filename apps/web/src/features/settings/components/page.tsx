@@ -43,7 +43,7 @@ import { useSettingsOwner } from '@/lib/settings-owner/hooks/use-settings-owner'
 import { SettingsOwnerProvider } from '@/features/settings/providers/owner-provider'
 import { writableSettingsScope } from '@/features/settings/state/scope-store'
 import type { EditorRenderDocument } from '@/lib/editor-documents/render-document'
-import { useSettingsCategory } from '@/features/settings/state/category-store'
+import { useRouteSettingsCategory } from '@/lib/navigation/route-selection'
 import { ProjectSection } from '@/features/settings/components/machines/project-section'
 import { selectSettingsProject, useSettingsProject } from '@/lib/project-settings/state/selection'
 import { useFocusTarget } from '@/lib/focus/hooks/use-target'
@@ -93,7 +93,7 @@ export function SettingsPage({
   const setQuery = selectSettingsSearch
   const searchRef = useRef<HTMLInputElement>(null)
   const rootRef = useRef<HTMLDivElement | null>(null)
-  const selectedCategory = useSettingsCategory()
+  const selectedCategory = useRouteSettingsCategory()
   const project = useSettingsProject()
   const shortcuts = useShortcutRows()
 

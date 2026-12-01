@@ -6,9 +6,9 @@ import { dispatchChatCommand } from '@/lib/chat-session/utils/command-dispatch'
 import { dispatchCommandForEnvironment } from '@/lib/chat-session/state/active-transports'
 import { useSessionActions } from '@/features/chat-mode/hooks/use-session-actions'
 import {
-  useProjectDeleteRequestStore,
+  useChatLifecycleDialogStore,
   type ProjectDeleteRequest,
-} from '@/features/chat-mode/state/project-delete-request-store'
+} from '@/features/chat-mode/state/lifecycle-dialog-store'
 import { clearSessionMultiSelect } from '@/features/chat-mode/state/session-commands'
 import { chatModeMutationKeys } from '@/features/chat-mode/utils/mutation-keys'
 import { useNavigation } from '@/hooks/use-navigation'
@@ -17,9 +17,11 @@ export function useProjectActions() {
   const sessionActions = useSessionActions()
   const navigation = useNavigation()
   const application = useApplicationRuntime()
-  const requestDelete = useProjectDeleteRequestStore((state) => state.requestDelete)
-  const dismissDelete = useProjectDeleteRequestStore((state) => state.dismissDelete)
-  const failDelete = useProjectDeleteRequestStore((state) => state.failDelete)
+  const requestDelete = useChatLifecycleDialogStore((state) => state.requestProjectDelete)
+  const dismiss = useChatLifecycleDialogStore((state) => state.dismiss)
+  const failDelete = useChatLifecycleDialogStore((state) => state.failProjectDelete)
+  const removeMember = useChatLifecycleDialogStore((state) => state.removeProjectDeleteMember)
+  const dismissDelete = () => dismiss('project-delete')
   const remove = useMutation({
     mutationFn: async (request: ProjectDeleteRequest) => {
       for (const member of request.members) {
@@ -35,19 +37,7 @@ export function useProjectActions() {
         })
         if (!outcome.ok) throw outcome.error
         await navigation.removeProject({ ...member.ref, rootPath })
-        useProjectDeleteRequestStore.setState((state) => {
-          if (!state.request) return {}
-          const members = state.request.members.filter(
-            (pending) => pending.physicalKey !== member.physicalKey,
-          )
-          return {
-            request: {
-              ...state.request,
-              members,
-              sessionCount: members.reduce((sum, pending) => sum + pending.sessionCount, 0),
-            },
-          }
-        })
+        removeMember(member.physicalKey)
       }
     },
     mutationKey: chatModeMutationKeys.projectDelete(),

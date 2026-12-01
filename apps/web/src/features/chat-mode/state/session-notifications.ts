@@ -3,7 +3,7 @@ import type { SessionRailEnvironment } from '@workspace/client-core/chat/rail/mo
 import { createNotificationHost } from '@/features/chat-mode/state/notification-host'
 import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
 import { useEnvironmentsStore } from '@/lib/environments/store'
-import { createRailEnvironmentsSelector } from '@/features/chat-mode/state/rail-environments'
+import { createRailEnvironmentsSelector } from '@/lib/chat-session/state/rail-environments'
 
 type NotificationHost = ReturnType<typeof createNotificationHost>
 

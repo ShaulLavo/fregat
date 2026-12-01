@@ -2,7 +2,6 @@ import {
   selectChatProjectionSlice,
   useChatProjectionStore,
 } from '@/lib/chat-session/state/chat-projection-store'
-import { useWorktreeManagerStore } from '@/features/chat-mode/state/worktree-manager-store'
 import { Button } from '@workspace/ui/components/button'
 import {
   Dialog,
@@ -14,7 +13,7 @@ import {
 
 import { useIsMutating } from '@tanstack/react-query'
 import { useProjectActions } from '@/features/chat-mode/hooks/use-project-actions'
-import { useProjectDeleteRequestStore } from '@/features/chat-mode/state/project-delete-request-store'
+import { useChatLifecycleDialogStore } from '@/features/chat-mode/state/lifecycle-dialog-store'
 import { chatModeMutationKeys } from '@/features/chat-mode/utils/mutation-keys'
 import { projectDeletePrompt } from '@/features/chat-mode/utils/project-delete-prompt'
 import { DeleteDialogFooter } from '@workspace/ui/patterns/delete-dialog-footer'
@@ -25,9 +24,12 @@ import { InlineError } from '@/components/feedback/inline-error'
  * so it never runs straight off a menu click.
  */
 export function ProjectDeleteDialog() {
-  const request = useProjectDeleteRequestStore((state) => state.request)
+  const dialog = useChatLifecycleDialogStore((state) =>
+    state.dialog?.kind === 'project-delete' ? state.dialog : null,
+  )
+  const request = dialog?.request ?? null
   const pending = useIsMutating({ mutationKey: chatModeMutationKeys.projectDelete() }) > 0
-  const error = useProjectDeleteRequestStore((state) => state.error)
+  const error = dialog?.error ?? null
   const actions = useProjectActions()
   const managedCount = useChatProjectionStore((state) => {
     if (!request) return 0
@@ -99,8 +101,7 @@ export function ProjectDeleteDialog() {
                   key={member.physicalKey}
                   variant='outline'
                   onClick={() => {
-                    useWorktreeManagerStore.getState().openManager(member.ref)
-                    actions.cancelDelete()
+                    useChatLifecycleDialogStore.getState().openWorktreeManager(member.ref)
                   }}
                 >
                   {request.members.length > 1

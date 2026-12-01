@@ -5,9 +5,11 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { worktreeIdSchema } from '@workspace/contracts'
 import * as v from 'valibot'
-import { useSessionSelectionStore } from '@/features/chat-mode/state/session-selection-store'
-import { useSessionRailStore } from '@/features/chat-mode/state/session-rail-store'
-import { useSidebarSelectionStore } from '@/features/chat/state/sidebar-selection-store'
+import {
+  readRouteMainChat,
+  readRouteRailView,
+  readRouteSidebarChat,
+} from '@/lib/navigation/route-selection'
 import {
   selectChatProjectionSlice,
   useChatProjectionStore,
@@ -19,7 +21,7 @@ import {
   DOMAIN_MODEL,
   DOMAIN_SESSION,
 } from '../../../../test/factories/session-domain'
-import { pressBack, waitForNavigation } from '../../../../test/address'
+import { pressBack, recordHistoryWrites, waitForNavigation } from '../../../../test/address'
 
 test.for(['workspace', 'chat'] as const)(
   'opening the first project through %s replaces the no-project history entry',
@@ -78,7 +80,7 @@ test('file history in chat mode reveals the editor while main chat history prese
   })
   await navigation.setToolPanel('logs')
   await pressBack(navigation)
-  expect(useSessionSelectionStore.getState().selection).toMatchObject({ sessionId: DOMAIN_SESSION })
+  expect(readRouteMainChat().selection).toMatchObject({ sessionId: DOMAIN_SESSION })
   expect(editor.workspaceStore.getState().chatModePanels.activeToolTab).toBe('logs')
 })
 
@@ -107,12 +109,12 @@ test('sidebar conversation history reveals its destination after utility changes
     sidebarOpen: true,
     activeBottomTab: 'problems',
   })
-  expect(useSidebarSelectionStore.getState().selection).toMatchObject({
+  expect(readRouteSidebarChat()).toMatchObject({
     sessionId: DOMAIN_SESSION,
   })
   navigation.forward()
   await waitForNavigation(navigation)
-  expect(useSidebarSelectionStore.getState().selection).toMatchObject({
+  expect(readRouteSidebarChat()).toMatchObject({
     sessionId: AMBIGUOUS_SESSION,
   })
   expect(editor.workspaceStore.getState().workbenchPanels.activeSidebarTab).toBe('chat')
@@ -123,7 +125,7 @@ test('sidebar conversation history reveals its destination after utility changes
     testNullableTabContent('main/keep.txt'),
   )
   expect(editor.workspaceStore.getState().workbenchPanels.activeSidebarTab).toBe('logs')
-  expect(useSidebarSelectionStore.getState().selection).toMatchObject({
+  expect(readRouteSidebarChat()).toMatchObject({
     sessionId: DOMAIN_SESSION,
   })
 })
@@ -157,7 +159,7 @@ test('file history ignores incidental sidebar conversations even after they are 
     testNullableTabContent('main/other.txt'),
   )
   expect(editor.workspaceStore.getState().workbenchPanels.activeSidebarTab).toBe('logs')
-  expect(useSidebarSelectionStore.getState().selection).toMatchObject({
+  expect(readRouteSidebarChat()).toMatchObject({
     sessionId: AMBIGUOUS_SESSION,
   })
 })
@@ -173,26 +175,26 @@ test('starting a draft in another worktree of the same project updates its execu
     status: 'applied',
   })
   const firstDraftAddress = navigation.currentAddress().document
-  expect(useSessionSelectionStore.getState().draftWorktreeId).toBe(registration.worktreeId)
+  expect(readRouteMainChat().draftWorktreeId).toBe(registration.worktreeId)
   expect(linked.projectId).toBe(registration.projectId)
   expect(await navigation.startDraft(project, linked.worktreeId)).toEqual({ status: 'applied' })
   expect(editor.workspaceStore.getState().rootFolder?.path).toBe('linked')
-  expect(useSessionSelectionStore.getState().draftWorktreeId).toBe(linked.worktreeId)
+  expect(readRouteMainChat().draftWorktreeId).toBe(linked.worktreeId)
   expect(navigation.currentAddress().document).not.toBe(firstDraftAddress)
   await pressBack(navigation)
   expect(navigation.currentAddress().document).toBe(firstDraftAddress)
   expect(editor.workspaceStore.getState().rootFolder?.path).toBe('main')
-  expect(useSessionSelectionStore.getState().draftWorktreeId).toBe(registration.worktreeId)
-  const generation = useSessionSelectionStore.getState().draftGeneration
+  expect(readRouteMainChat().draftWorktreeId).toBe(registration.worktreeId)
+  const generation = readRouteMainChat().draftGeneration
   expect(await navigation.startDraft(project, registration.worktreeId)).toEqual({
     status: 'applied',
   })
-  expect(useSessionSelectionStore.getState().draftGeneration).toBe(generation + 1)
+  expect(readRouteMainChat().draftGeneration).toBe(generation + 1)
   expect(await navigation.openWorkspace({ environmentId, path: 'linked' })).toEqual({
     status: 'applied',
   })
   expect(editor.workspaceStore.getState().rootFolder?.path).toBe('linked')
-  expect(useSessionSelectionStore.getState().draftWorktreeId).toBe(linked.worktreeId)
+  expect(readRouteMainChat().draftWorktreeId).toBe(linked.worktreeId)
 })
 
 test('opening an archived session preserves the archived rail', async () => {
@@ -210,17 +212,17 @@ test('opening an archived session preserves the archived rail', async () => {
     await navigation.openChat({ environmentId, sessionId: DOMAIN_SESSION, surface: 'main' }),
   ).toEqual({ status: 'applied' })
   expect(await navigation.setRail('archived')).toEqual({ status: 'applied' })
-  expect(useSessionRailStore.getState().view).toBe('archived')
+  expect(readRouteRailView()).toBe('archived')
   expect(
     await navigation.openChat({ environmentId, sessionId: AMBIGUOUS_SESSION, surface: 'main' }),
   ).toEqual({ status: 'applied' })
-  expect(useSessionRailStore.getState().view).toBe('archived')
+  expect(readRouteRailView()).toBe('archived')
   expect(navigation.currentAddress().rail).toBe('archived')
   await navigation.startDraft(
     { environmentId, projectId: registration.projectId },
     registration.worktreeId,
   )
-  expect(useSessionRailStore.getState().view).toBe('active')
+  expect(readRouteRailView()).toBe('active')
 })
 
 test('an acknowledged session promotes its draft before local shell catchup', async () => {
@@ -244,7 +246,7 @@ test('an acknowledged session promotes its draft before local shell catchup', as
       replace: true,
     }),
   ).toEqual({ status: 'applied' })
-  expect(useSessionSelectionStore.getState().selection).toMatchObject({
+  expect(readRouteMainChat().selection).toMatchObject({
     kind: 'session',
     sessionId: DOMAIN_SESSION,
   })
@@ -297,7 +299,7 @@ test('a failed managed checkout leaves its conversation accessible from the proj
   ).toEqual({ status: 'applied' })
   expect(editor.workspaceStore.getState().rootFolder?.path).toBe('main')
   expect(navigation.router.history.location.pathname).toContain(`/chat/t/${DOMAIN_SESSION}`)
-  expect(useSessionSelectionStore.getState().selection).toMatchObject({
+  expect(readRouteMainChat().selection).toMatchObject({
     kind: 'session',
     sessionId: DOMAIN_SESSION,
   })
@@ -380,4 +382,138 @@ test('recovering a draft refuses a missing exact worktree without changing the a
   })
   expect(result).toMatchObject({ status: 'unavailable' })
   expect(navigation.currentAddress()).toEqual(before)
+})
+
+test('opening a primary-machine chat publishes one local history entry without rewriting', async () => {
+  const { domain, environmentId, navigation, registration, refresh } =
+    await createChatNavigationFixture()
+  await domain.createSession(registration.worktreeId, DOMAIN_SESSION)
+  await domain.createSession(registration.worktreeId, AMBIGUOUS_SESSION)
+  await refresh()
+  expect(await navigation.openWorkspace({ environmentId, path: 'main' })).toEqual({
+    status: 'applied',
+  })
+
+  const writes = recordHistoryWrites(navigation)
+  try {
+    expect(
+      await navigation.openChat({
+        environmentId,
+        projectId: registration.projectId,
+        sessionId: DOMAIN_SESSION,
+        surface: 'main',
+      }),
+    ).toEqual({ status: 'applied' })
+    expect(writes.pushes).toHaveLength(1)
+    expect(writes.replaces).toEqual([])
+    expect(writes.pushes[0]).not.toContain('/@')
+    expect(writes.pushes[0]).toContain(`/chat/t/${DOMAIN_SESSION}`)
+    expect(navigation.router.history.location.href).toBe(writes.pushes[0])
+
+    writes.pushes.length = 0
+    writes.replaces.length = 0
+    expect(
+      await navigation.openChat({
+        environmentId,
+        projectId: registration.projectId,
+        sessionId: AMBIGUOUS_SESSION,
+        surface: 'main',
+      }),
+    ).toEqual({ status: 'applied' })
+    expect(writes.pushes).toHaveLength(1)
+    expect(writes.replaces).toEqual([])
+    expect(writes.pushes[0]).not.toContain('/@')
+    expect(writes.pushes[0]).toContain(`/chat/t/${AMBIGUOUS_SESSION}`)
+  } finally {
+    writes.restore()
+  }
+})
+
+test('reconcileSessions lands on the successor session, falls back to a draft on the last session, and ignores unrelated removals', async () => {
+  const { domain, environmentId, navigation, registration, refresh } =
+    await createChatNavigationFixture()
+  await domain.createSession(registration.worktreeId, DOMAIN_SESSION)
+  await domain.createSession(registration.worktreeId, AMBIGUOUS_SESSION)
+  await refresh()
+  expect(
+    await navigation.openChat({
+      environmentId,
+      projectId: registration.projectId,
+      sessionId: DOMAIN_SESSION,
+      surface: 'main',
+    }),
+  ).toEqual({ status: 'applied' })
+
+  // Removing a session not on stage leaves the current pick alone.
+  expect(
+    await navigation.reconcileSessions({
+      environmentId,
+      projectId: registration.projectId,
+      removedSessionIds: [AMBIGUOUS_SESSION],
+      successorSessionId: DOMAIN_SESSION,
+    }),
+  ).toEqual({ status: 'superseded' })
+  expect(readRouteMainChat().selection).toMatchObject({
+    kind: 'session',
+    environmentId,
+    projectId: registration.projectId,
+    sessionId: DOMAIN_SESSION,
+  })
+
+  // Removing the active session moves to the provided successor session.
+  expect(
+    await navigation.reconcileSessions({
+      environmentId,
+      projectId: registration.projectId,
+      removedSessionIds: [DOMAIN_SESSION],
+      successorSessionId: AMBIGUOUS_SESSION,
+    }),
+  ).toEqual({ status: 'applied' })
+  expect(readRouteMainChat().selection).toMatchObject({
+    kind: 'session',
+    environmentId,
+    projectId: registration.projectId,
+    sessionId: AMBIGUOUS_SESSION,
+  })
+  expect(navigation.router.history.location.pathname).toContain(`/chat/t/${AMBIGUOUS_SESSION}`)
+
+  // Removing the last session with no successor opens a new draft in the same project.
+  expect(
+    await navigation.reconcileSessions({
+      environmentId,
+      projectId: registration.projectId,
+      removedSessionIds: [AMBIGUOUS_SESSION],
+      successorSessionId: null,
+    }),
+  ).toEqual({ status: 'applied' })
+  expect(readRouteMainChat().selection).toMatchObject({
+    kind: 'draft',
+    environmentId,
+    projectId: registration.projectId,
+  })
+  expect(navigation.router.history.location.pathname).toContain('/chat/t/draft-')
+})
+
+test('Back to a main chat entry with null history target does not reopen incidental editor tool or sidebar chat', async () => {
+  const { domain, editor, environmentId, navigation, registration, refresh } =
+    await createChatNavigationFixture()
+  await domain.createSession(registration.worktreeId, DOMAIN_SESSION)
+  await domain.createSession(registration.worktreeId, AMBIGUOUS_SESSION)
+  await refresh()
+
+  await navigation.openWorkspace({ environmentId, path: 'main' })
+  await navigation.openFile({ owner: editor.workspaceStore, path: filesystemPath('main/keep.txt') })
+  await navigation.openChat({ environmentId, sessionId: DOMAIN_SESSION, surface: 'sidebar' })
+  await navigation.setToolPanel('editor')
+  await navigation.openChat({ environmentId, sessionId: DOMAIN_SESSION, surface: 'main' })
+  expect(navigation.router.history.location.state.platformNavigationTarget).toBeNull()
+
+  await navigation.openChat({ environmentId, sessionId: AMBIGUOUS_SESSION, surface: 'main' })
+  await navigation.setToolPanel('logs')
+  await navigation.setSidePanel('git')
+
+  await pressBack(navigation)
+  expect(readRouteMainChat().selection).toMatchObject({ sessionId: DOMAIN_SESSION })
+  expect(editor.workspaceStore.getState().chatModePanels.activeToolTab).toBe('logs')
+  expect(editor.workspaceStore.getState().workbenchPanels.activeSidebarTab).toBe('git')
 })

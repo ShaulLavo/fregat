@@ -16,7 +16,7 @@ import { renderWithProviders } from '../../../../test/render'
 import { expect, test } from '../../../../test/fixtures'
 import { fetchSettings, saveSettings } from '@/lib/settings-owner/state/transport'
 import { settingsMutationKeys } from '@workspace/client-core/settings/mutation-keys'
-import { selectSettingsCategory } from '@/features/settings/state/category-store'
+import { setRouteSettingsCategory } from '@/lib/navigation/route-selection'
 import { selectSettingsScope } from '@/features/settings/state/scope-store'
 import { selectSettingsSearch } from '@/features/settings/state/search-store'
 import { selectSettingsView } from '@/features/settings/state/view-store'
@@ -42,7 +42,7 @@ test.beforeEach(() => {
   selectSettingsScope('user')
   selectSettingsView('form')
   selectSettingsSearch('content')
-  selectSettingsCategory(null)
+  setRouteSettingsCategory(null)
 })
 
 async function seed(operations: readonly SettingsOperation[]) {

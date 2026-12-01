@@ -8,15 +8,17 @@ import { fileResultFromResponse } from '@/lib/files/file-system-types'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { readFilePreview } from '@workspace/client-core/files/read'
 import { readAddressCache, selectInitialAddress } from '@/features/address/state/storage'
-import { readLogsFilters } from '@/features/logs/state/filter-store'
+import { readRouteLogsFilters, readRouteRailView } from '@/lib/navigation/route-selection'
 import { defaultLogsFilterState } from '@/features/logs/utils/filter-params'
-import { useSessionRailStore } from '@/features/chat-mode/state/session-rail-store'
 import { navigateAddress } from '@/features/address/utils/route-options'
 import { parseAddress } from '@workspace/client-core/address/grammar'
 import { expect, test } from '../../../../test/fixtures'
+import { unlink } from 'node:fs/promises'
+import path from 'node:path'
 import {
   editorTabContents,
   pressBack,
+  recordHistoryWrites,
   renderAddressHarness,
   renderPendingNavigation,
   seedWorkspaceCache,
@@ -97,13 +99,13 @@ test('paused text edits replace one destination and Back preserves sidebar filte
     ).toBe('applied')
   }
   expect(application.getSnapshot().editor.searchBufferStore.getState().active?.query).toBe('hello')
-  expect(readLogsFilters().search).toBe('hello')
+  expect(readRouteLogsFilters(defaultLogsFilterState()).search).toBe('hello')
   await pressBack(navigation)
   expect(harness.workspace.getState().selectedTabContent).toEqual(
     testNullableTabContent('repo/a.ts'),
   )
   expect(application.getSnapshot().editor.searchBufferStore.getState().active?.query).toBe('hello')
-  expect(readLogsFilters().search).toBe('hello')
+  expect(readRouteLogsFilters(defaultLogsFilterState()).search).toBe('')
 })
 
 test('successive oversized queries apply even when their wire href is identical', async ({
@@ -216,7 +218,7 @@ test('transient conflict selection survives panel edits and a current addressed 
   expect(editorTabContents(harness.workspace)).toContainEqual(testTabContent(conflict))
 })
 
-test('Back and Forward preserve current tools, rail and panels without adding entries', async ({
+test('Back and Forward preserve transient panels while restoring durable rail from the URL', async ({
   client,
   server,
 }) => {
@@ -241,7 +243,7 @@ test('Back and Forward preserve current tools, rail and panels without adding en
     activeBottomTab: 'problems',
   })
   expect(harness.workspace.getState().chatModePanels.activeToolTab).toBe('logs')
-  expect(useSessionRailStore.getState().view).toBe('archived')
+  expect(readRouteRailView()).toBe('active')
   await navigation.setSidePanel('git')
   navigation.forward()
   await waitForNavigation(navigation)
@@ -249,6 +251,7 @@ test('Back and Forward preserve current tools, rail and panels without adding en
     testNullableTabContent('repo/b.ts'),
   )
   expect(harness.workspace.getState().workbenchPanels.activeSidebarTab).toBe('git')
+  expect(readRouteRailView()).toBe('archived')
 })
 
 test('Back persists the reached address and immediate copying captures current edits', async ({
@@ -521,4 +524,147 @@ test('disposed navigation rejects an unaddressable editor command without mutati
   )
   expect(editorTabContents(harness.workspace)).toEqual(testTabContents(['settings:']))
   expect(navigation.router.history.location.href).toBe(href)
+})
+
+test('explicit intent publishes once and Back/Forward with dirty and missing files consumes traversal without republishing', async ({
+  client,
+  server,
+}) => {
+  const workspace = await navigationWorkspace(client, server)
+  seedWorkspaceCache({ ...workspace, tabPaths: ['repo/a.ts'] })
+  const { harness, navigation } = await renderAddressHarness({
+    initialEntries: [`${workspace.base}/f/a.ts`],
+  })
+  const initial = await waitForNavigation(navigation)
+  expect(initial.resolution.kind).toBe('available')
+
+  // Load and dirty repo/a.ts so back/forward must preserve the unsaved buffer.
+  const loadedA = await readFilePreview({
+    client,
+    path: filesystemPath('repo/a.ts'),
+    signal: new AbortController().signal,
+  })
+  harness.documents.getState().ensureLiveEditorDocument(fileResultFromResponse(loadedA))
+  harness.documents.getState().setLiveEditorDocumentDirty(testDocumentKey(loadedA.path), true)
+
+  const writes = recordHistoryWrites(navigation)
+  try {
+    expect(
+      await navigation.openFile({ owner: harness.workspace, path: filesystemPath('repo/b.ts') }),
+    ).toEqual({ status: 'applied' })
+    const afterOpen = navigation.getSnapshot()
+    expect(afterOpen.resolution.kind).toBe('available')
+    expect(afterOpen.generation).toBeGreaterThan(initial.generation)
+    expect(writes.pushes).toHaveLength(1)
+    expect(writes.replaces).toHaveLength(0)
+
+    // Remove repo/b.ts on disk before traversing Back and Forward.
+    await unlink(path.join(server.root, 'repo/b.ts'))
+    writes.pushes.length = 0
+    writes.replaces.length = 0
+
+    const back = await pressBack(navigation)
+    expect(back.resolution.kind).toBe('available')
+    expect(back.generation).toBeGreaterThan(afterOpen.generation)
+    expect(writes.pushes).toEqual([])
+    expect(writes.replaces).toEqual([])
+    expect(harness.workspace.getState().selectedTabContent).toEqual(
+      testNullableTabContent('repo/a.ts'),
+    )
+    expect(harness.documents.getState().dirtyDocumentKeys.has(testDocumentKey('repo/a.ts'))).toBe(
+      true,
+    )
+
+    navigation.forward()
+    const forward = await waitForNavigation(navigation)
+    expect(forward.resolution.kind).toBe('available')
+    expect(forward.generation).toBeGreaterThan(back.generation)
+    expect(writes.pushes).toEqual([])
+    expect(writes.replaces).toEqual([])
+    expect(harness.workspace.getState().selectedTabContent).toEqual(
+      testNullableTabContent('repo/b.ts'),
+    )
+    expect(harness.documents.getState().dirtyDocumentKeys.has(testDocumentKey('repo/a.ts'))).toBe(
+      true,
+    )
+  } finally {
+    writes.restore()
+  }
+})
+
+test('unknown destinations expose typed unavailable resolution and monotonic generation', async ({
+  client,
+  server,
+}) => {
+  const workspace = await navigationWorkspace(client, server)
+  seedWorkspaceCache({ ...workspace, tabPaths: ['repo/a.ts'] })
+  const { navigation } = await renderAddressHarness({
+    initialEntries: [`${workspace.base}/f/a.ts`],
+  })
+  const settled = await waitForNavigation(navigation)
+  expect(settled.resolution.kind).toBe('available')
+  navigation.router.history.push(`${workspace.base}/unknown-route`)
+  const unavailable = await waitForNavigation(navigation)
+  expect(unavailable.status).toBe('unavailable')
+  expect(unavailable.resolution).toMatchObject({
+    kind: 'unavailable',
+    generation: unavailable.generation,
+    reason: expect.stringMatching(/\S/),
+  })
+  expect(unavailable.generation).toBeGreaterThan(settled.generation)
+})
+
+test('Back and Forward keep durable logs filters and rail view in sync with the URL without republishing', async ({
+  client,
+  server,
+}) => {
+  const workspace = await navigationWorkspace(client, server)
+  seedWorkspaceCache({ ...workspace, tabPaths: ['repo/a.ts'] })
+  const { harness, navigation } = await renderAddressHarness({
+    initialEntries: [`${workspace.base}/f/a.ts?log.find=first&rail=archived`],
+  })
+  await waitForNavigation(navigation)
+  expect(readRouteLogsFilters(defaultLogsFilterState()).search).toBe('first')
+  expect(readRouteRailView()).toBe('archived')
+
+  await navigation.openFile({ owner: harness.workspace, path: filesystemPath('repo/b.ts') })
+  await navigation.setRail('active')
+  await navigation.setLogsFilters({ ...defaultLogsFilterState(), search: 'second' })
+  await waitFor(() =>
+    expect(parseAddress(navigation.router.history.location.href).logs?.find).toBe('second'),
+  )
+  expect(readRouteLogsFilters(defaultLogsFilterState()).search).toBe('second')
+  expect(readRouteRailView()).toBe('active')
+
+  const writes = recordHistoryWrites(navigation)
+  try {
+    await pressBack(navigation)
+    expect(writes.pushes).toEqual([])
+    expect(writes.replaces).toEqual([])
+    expect(parseAddress(navigation.router.history.location.href)).toMatchObject({
+      document: 'f/a.ts',
+      logs: { find: 'first' },
+      rail: 'archived',
+    })
+    expect(readRouteLogsFilters(defaultLogsFilterState()).search).toBe('first')
+    expect(readRouteRailView()).toBe('archived')
+    expect(parseAddress(navigation.copyAddress().href)).toMatchObject({
+      logs: { find: 'first' },
+      rail: 'archived',
+    })
+
+    navigation.forward()
+    await waitForNavigation(navigation)
+    expect(writes.pushes).toEqual([])
+    expect(writes.replaces).toEqual([])
+    expect(parseAddress(navigation.router.history.location.href)).toMatchObject({
+      document: 'f/b.ts',
+      logs: { find: 'second' },
+      rail: null,
+    })
+    expect(readRouteLogsFilters(defaultLogsFilterState()).search).toBe('second')
+    expect(readRouteRailView()).toBe('active')
+  } finally {
+    writes.restore()
+  }
 })

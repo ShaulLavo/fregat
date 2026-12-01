@@ -11,9 +11,9 @@ import { createAddressTestRuntime } from '../../../../test/factories/address-run
 import { applyAddressView } from '@/features/address/state/apply-view'
 import { parseAddressIntent } from '@/features/address/utils/intent'
 import {
-  readSettingsCategory,
-  selectSettingsCategory,
-} from '@/features/settings/state/category-store'
+  readRouteSettingsCategory,
+  setRouteSettingsCategory,
+} from '@/lib/navigation/route-selection'
 
 // A token minted by a database this server no longer has.
 const DEAD_ADDRESS = 'RjKnJca3LpfzgX1Y'
@@ -61,7 +61,7 @@ test.for(['navigate', 'traverse'] as const)(
   '%s to an unknown workspace clears the discarded Settings category',
   async (reason, { client }) => {
     const { application } = await createAddressTestRuntime(client)
-    selectSettingsCategory('Appearance')
+    setRouteSettingsCategory('Appearance')
     const result = await applyAddressView({
       application,
       address: parseAddressIntent(
@@ -71,7 +71,7 @@ test.for(['navigate', 'traverse'] as const)(
       isCurrent: () => true,
     })
     expect(result.status).toBe('applied')
-    expect(readSettingsCategory()).toBeNull()
+    expect(readRouteSettingsCategory()).toBeNull()
   },
 )
 
@@ -79,7 +79,7 @@ test.for(['navigate', 'traverse'] as const)(
   '%s to folderless Settings retains the addressed category',
   async (reason, { client }) => {
     const { application } = await createAddressTestRuntime(client)
-    selectSettingsCategory(null)
+    setRouteSettingsCategory(null)
     const result = await applyAddressView({
       application,
       address: parseAddressIntent('/~-/workbench/settings?settings=Providers'),
@@ -87,7 +87,7 @@ test.for(['navigate', 'traverse'] as const)(
       isCurrent: () => true,
     })
     expect(result.status).toBe('applied')
-    expect(readSettingsCategory()).toBe('Providers')
+    expect(readRouteSettingsCategory()).toBe('Providers')
   },
 )
 
@@ -95,7 +95,7 @@ test('boot to an unknown workspace preserves the previous Settings category', as
   client,
 }) => {
   const { application } = await createAddressTestRuntime(client)
-  selectSettingsCategory('Appearance')
+  setRouteSettingsCategory('Appearance')
   const result = await applyAddressView({
     application,
     address: parseAddressIntent(`/~reports.${DEAD_ADDRESS}/workbench/settings?settings=Providers`),
@@ -103,5 +103,5 @@ test('boot to an unknown workspace preserves the previous Settings category', as
     isCurrent: () => true,
   })
   expect(result.status).toBe('applied')
-  expect(readSettingsCategory()).toBe('Appearance')
+  expect(readRouteSettingsCategory()).toBe('Appearance')
 })

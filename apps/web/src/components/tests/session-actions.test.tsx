@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
-import { useWorktreeManagerStore } from '@/features/chat-mode/state/worktree-manager-store'
+import { useChatLifecycleDialogStore } from '@/features/chat-mode/state/lifecycle-dialog-store'
 import { createRailHarness, renderSessionHeaders } from '../../../test/factories/rail-harness'
 import { expect, test } from '../../../test/fixtures'
 
@@ -88,9 +88,12 @@ test('Manage worktrees from the sidebar delete opens the session project', async
   await userEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
   await userEvent.click(await screen.findByRole('button', { name: 'Manage worktrees' }))
 
-  expect(useWorktreeManagerStore.getState().project).toMatchObject({
-    environmentId: h.environmentId,
-    projectId: h.projectId,
+  expect(useChatLifecycleDialogStore.getState().dialog).toMatchObject({
+    kind: 'worktree-manager',
+    project: {
+      environmentId: h.environmentId,
+      projectId: h.projectId,
+    },
   })
   expect(await screen.findByRole('list', { name: 'Project worktrees' })).toBeInTheDocument()
   expect((await h.refresh()).sessions).toHaveLength(2)

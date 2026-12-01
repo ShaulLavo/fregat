@@ -57,6 +57,7 @@ export function createRailEnvironmentsSelector(entries: EnvironmentsState['entri
     return next
   }
 }
+
 export function currentRailEnvironments() {
   return railEnvironments(useChatProjectionStore.getState(), useEnvironmentsStore.getState())
 }

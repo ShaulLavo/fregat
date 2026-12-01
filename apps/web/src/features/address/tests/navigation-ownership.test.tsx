@@ -7,7 +7,7 @@ import {
   testDocumentRef,
 } from '../../../../test/factories/document-targets'
 import { filesystemPath, tabId as testTabId } from '@/lib/documents/utils/identity'
-import { mkdir, rename, unlink } from 'node:fs/promises'
+import { mkdir, rename, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { test, expect } from '../../../../test/fixtures'
 import {
@@ -16,17 +16,27 @@ import {
 } from '../../../../test/factories/navigation-workspace'
 import {
   editorTabContents,
+  pressBack,
+  recordHistoryWrites,
   renderAddressHarness,
   seedWorkspaceCache,
   waitForNavigation,
 } from '../../../../test/address'
 import { confirmedEnvironmentId } from '@/lib/environments/state/domain'
+import {
+  activeWorkspaceRootForEnvironment,
+  readRouteWorkspace,
+} from '@/lib/navigation/route-selection'
 import { DOMAIN_SESSION } from '../../../../test/factories/session-domain'
 import { registerTestWorkspaceAddress } from '../../../../test/factories/workspace-address'
 import { TEST_PROJECT_ID } from '../../../../test/factories/chat'
 import { createObservedInProcessClient } from '../../../../test/client'
+import { createFederationHarness } from '../../../../test/factories/federation'
+import { createTestNavigation } from '../../../../test/factories/navigation'
+import { deferredWorkspaceClient } from '../../../../test/factories/deferred-workspace-client'
+import { renderApplication } from '../../../../test/render'
 import { registerEnvironmentQueryClient } from '@/lib/environments/state/query-clients'
-import { gitKeys } from '@/lib/requests/query-keys'
+import { fileSystemKeys, gitKeys } from '@/lib/requests/query-keys'
 test('a delayed Git diff cannot replace a newer file destination', async ({ client, server }) => {
   const workspace = await navigationWorkspace(client, server)
   await initializeNavigationGitWorkspace(server)
@@ -225,4 +235,90 @@ test('switching workspaces restores the retained ordered tabs and search options
     matchMode: 'regex',
     caseSensitive: true,
   })
+})
+
+test('two environments sharing the same local path isolate route workspace claims and block stale activation', async ({
+  server,
+}) => {
+  const federation = await createFederationHarness(server)
+  await navigationWorkspace(federation.clientA, federation.serverA)
+  await navigationWorkspace(federation.clientB, federation.serverB)
+  await writeFile(path.join(federation.serverA.root, 'repo/only-a.ts'), 'export const a = 1\n')
+  await writeFile(path.join(federation.serverB.root, 'repo/only-b.ts'), 'export const b = 2\n')
+  const envA = federation.descriptorA.environmentId
+  const envB = federation.descriptorB.environmentId
+  const navigation = createTestNavigation({ application: federation.application })
+  const rendered = renderApplication(null, federation.application, { navigation })
+  const delayedA = deferredWorkspaceClient(federation.serverA)
+  let ownerA: ReturnType<typeof federation.application.getSnapshot> | null = null
+  try {
+    await waitForNavigation(navigation)
+    expect(await navigation.openWorkspace({ environmentId: envA, path: 'repo' })).toEqual({
+      status: 'applied',
+    })
+    ownerA = federation.application.getSnapshot()
+    const editorA = ownerA.editor.workspaceStore
+    expect(
+      await navigation.openFile({ owner: editorA, path: filesystemPath('repo/only-a.ts') }),
+    ).toEqual({ status: 'applied' })
+    expect(activeWorkspaceRootForEnvironment(readRouteWorkspace(), envA)).toBe('repo')
+    expect(activeWorkspaceRootForEnvironment(readRouteWorkspace(), envB)).toBeNull()
+
+    expect(await navigation.openWorkspace({ environmentId: envB, path: 'repo' })).toEqual({
+      status: 'applied',
+    })
+    const editorB = federation.application.getSnapshot().editor.workspaceStore
+    expect(editorB).not.toBe(editorA)
+    expect(
+      await navigation.openFile({ owner: editorB, path: filesystemPath('repo/only-b.ts') }),
+    ).toEqual({ status: 'applied' })
+    expect(activeWorkspaceRootForEnvironment(readRouteWorkspace(), envA)).toBeNull()
+    expect(activeWorkspaceRootForEnvironment(readRouteWorkspace(), envB)).toBe('repo')
+
+    // Start a slow switch back to env A's 'repo', then supersede it with a file on env B.
+    registerEnvironmentQueryClient(ownerA.queryClient, federation.originA, delayedA.client)
+    ownerA.queryClient.removeQueries({ queryKey: fileSystemKeys.workspaceAddress('repo') })
+    const pendingReturn = navigation.openWorkspace({ environmentId: envA, path: 'repo' })
+    await delayedA.started
+    expect(navigation.getSnapshot().resolution.kind).toBe('unresolved')
+    const supersededGeneration = navigation.getSnapshot().generation
+
+    expect(await navigation.openWorkspace({ environmentId: envB, path: 'repo' })).toEqual({
+      status: 'applied',
+    })
+    expect(
+      await navigation.openFile({ owner: editorB, path: filesystemPath('repo/b.ts') }),
+    ).toEqual({ status: 'applied' })
+    expect(await pendingReturn).toEqual({ status: 'superseded' })
+    delayedA.release()
+    await Promise.resolve()
+
+    const settled = navigation.getSnapshot()
+    expect(settled.resolution.kind).toBe('available')
+    expect(settled.generation).toBeGreaterThan(supersededGeneration)
+    expect(federation.application.getSnapshot().origin).toBe(federation.originB)
+    expect(activeWorkspaceRootForEnvironment(readRouteWorkspace(), envB)).toBe('repo')
+    expect(editorB.getState().selectedTabContent).toEqual(testNullableTabContent('repo/b.ts'))
+
+    // Restoring clientA and traversing back consumes history without republishing.
+    registerEnvironmentQueryClient(ownerA.queryClient, federation.originA, federation.clientA)
+    const writes = recordHistoryWrites(navigation)
+    try {
+      await pressBack(navigation)
+      expect(writes.pushes).toEqual([])
+      expect(writes.replaces).toEqual([])
+      expect(editorB.getState().selectedTabContent).toEqual(
+        testNullableTabContent('repo/only-b.ts'),
+      )
+    } finally {
+      writes.restore()
+    }
+  } finally {
+    delayedA.release()
+    if (ownerA) {
+      registerEnvironmentQueryClient(ownerA.queryClient, federation.originA, federation.clientA)
+    }
+    rendered.unmount()
+    navigation.dispose()
+  }
 })

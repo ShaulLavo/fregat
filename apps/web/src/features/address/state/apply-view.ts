@@ -19,7 +19,7 @@ import type { AddressIntent } from '@/features/address/utils/intent'
 import { readChatShell } from '@workspace/client-core/chat/snapshots'
 import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
 import { createEditorApplyActions } from '@/features/editor/state/apply-actions'
-import { activateWorkspaceRoot } from '@/features/workspace/state/active-project'
+import { activateRouteWorkspace } from '@/lib/navigation/route-selection'
 import type { Client } from '@/lib/environments/client'
 import { log } from '@/lib/client-logging/client-logging'
 import { environmentActivitySignal } from '@/lib/environments/state/activity'
@@ -34,7 +34,11 @@ import { toast } from 'sonner'
 
 export type AddressApplyReason = 'boot' | 'traverse' | 'navigate'
 export type AddressApplyResult =
-  | { readonly status: 'applied'; readonly reason: AddressApplyReason }
+  | {
+      readonly status: 'applied'
+      readonly reason: AddressApplyReason
+      readonly redirected?: boolean
+    }
   | { readonly status: 'unavailable' | 'superseded'; readonly reason: string }
 
 type ApplyOptions = {
@@ -214,7 +218,7 @@ function landOnStart(
   toast.info('Workspace link not found', {
     description: 'This server has no workspace for that link. Open a folder to continue.',
   })
-  return result
+  return { ...result, redirected: true }
 }
 
 function openRoot(
@@ -260,7 +264,7 @@ function applyFolderless(
       uiStore: editor.uiStore,
       workspaceStore: editor.workspaceStore,
     }).clearRootFolder()
-    activateWorkspaceRoot(null)
+    activateRouteWorkspace(confirmedEnvironmentId(owner.origin), null)
   }
   if (!applyOwnedView(options, owner, null, trace)) return superseded()
   applyAddressChat(options.address, null, options.reason)

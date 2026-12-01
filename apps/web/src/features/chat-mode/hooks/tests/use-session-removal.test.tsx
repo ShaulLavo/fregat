@@ -6,7 +6,7 @@ import {
 import { Toaster } from '@workspace/ui/components/sonner'
 import { createSessionDeleteCommand } from '@workspace/client-core/chat/commands'
 import { useSettingValue } from '@/hooks/use-setting-value'
-import { useSessionDeleteRequestStore } from '@/features/chat-mode/state/session-delete-request-store'
+import { useChatLifecycleDialogStore } from '@/features/chat-mode/state/lifecycle-dialog-store'
 import { createTestNavigation } from '../../../../../test/factories/navigation'
 import { waitForNavigation } from '../../../../../test/address'
 import { act, waitFor, screen } from '@testing-library/react'
@@ -14,7 +14,7 @@ import { createClientError } from '@workspace/client-core/errors'
 import type { SessionId } from '@workspace/contracts'
 import { useSessionActions } from '@/features/chat-mode/hooks/use-session-actions'
 import { useSessionMultiSelectStore } from '@/features/chat-mode/state/session-multi-select-store'
-import { useSessionSelectionStore } from '@/features/chat-mode/state/session-selection-store'
+import { readRouteMainChat, selectRouteMainSession } from '@/lib/navigation/route-selection'
 import { createRailHarness } from '../../../../../test/factories/rail-harness'
 import { createObservedInProcessClient } from '../../../../../test/client'
 import { renderHookWithProviders, renderWithProviders } from '../../../../../test/render'
@@ -61,9 +61,7 @@ test('archiving a background row leaves the current selection unchanged', async 
   const harness = await createRailHarness(client, server)
   const first = harness.sessionIds[0]!
   const second = harness.sessionIds[1]!
-  useSessionSelectionStore
-    .getState()
-    .selectSession(harness.environmentId, harness.projectId, second)
+  selectRouteMainSession(harness.environmentId, harness.projectId, second)
   const hook = renderHookWithProviders(() => useSessionActions(), {
     application: harness.application,
     queryClient: harness.application.getSnapshot().queryClient,
@@ -78,7 +76,7 @@ test('archiving a background row leaves the current selection unchanged', async 
       (await harness.refresh()).sessions.find((session) => session.id === first)?.archivedAt,
     ).not.toBeNull(),
   )
-  expect(useSessionSelectionStore.getState().selection).toMatchObject({
+  expect(readRouteMainChat().selection).toMatchObject({
     kind: 'session',
     environmentId: harness.environmentId,
     sessionId: second,
@@ -123,7 +121,7 @@ test('archive completion does not overwrite a route chosen while its real reques
       release.resolve()
       expect(await pending).toBe(true)
     })
-    expect(useSessionSelectionStore.getState().selection).toMatchObject({
+    expect(readRouteMainChat().selection).toMatchObject({
       kind: 'session',
       ...second,
     })
@@ -165,7 +163,7 @@ test('disabling delete confirmation consumes the registry setting and deletes di
       harness.sessionIds[1],
     ]),
   )
-  expect(useSessionDeleteRequestStore.getState().request).toBeNull()
+  expect(useChatLifecycleDialogStore.getState().dialog).toBeNull()
 })
 
 test('successful deletion remains successful when its chosen destination disappears before navigation', async ({
@@ -240,9 +238,7 @@ test('archive and delete route to the real owner when two servers share a sessio
     queryClient: h.application.getSnapshot().queryClient,
   })
   await waitFor(() => expect(sessionSummary(remote)).toBeDefined())
-  useSessionSelectionStore
-    .getState()
-    .selectSession(local.environmentId, first.projectId, first.sessionId)
+  selectRouteMainSession(local.environmentId, first.projectId, first.sessionId)
   await act(async () => {
     expect(await hook.result.current.archive(remote)).toBe(true)
   })
@@ -252,7 +248,7 @@ test('archive and delete route to the real owner when two servers share a sessio
   expect(
     (await h.clientB.orchestration['shell-snapshot'].get()).data!.sessions[0]!.archivedAt,
   ).not.toBeNull()
-  expect(useSessionSelectionStore.getState().selection).toMatchObject({ kind: 'session', ...local })
+  expect(readRouteMainChat().selection).toMatchObject({ kind: 'session', ...local })
   useSessionMultiSelectStore.setState({ refs: [local, remote], anchor: local })
   await act(async () => {
     await hook.result.current.confirmDelete({ refs: [remote], title: 'Remote' })
@@ -302,7 +298,7 @@ test('a transport-failed current deletion keeps its row, route and selection', a
   expect((await harness.refresh()).sessions.map((session) => session.id)).toEqual(
     harness.sessionIds,
   )
-  expect(useSessionSelectionStore.getState().selection).toMatchObject({ kind: 'session', ...ref })
+  expect(readRouteMainChat().selection).toMatchObject({ kind: 'session', ...ref })
   expect(useSessionMultiSelectStore.getState().refs).toEqual([ref])
   expect(navigation.router.state.location.href).toEqual(before)
 })
@@ -350,7 +346,7 @@ test('pending deletion preserves a route chosen before its real command finishes
     await act(async () => {
       await pending
     })
-    expect(useSessionSelectionStore.getState().selection).toMatchObject({
+    expect(readRouteMainChat().selection).toMatchObject({
       kind: 'session',
       ...chosen,
     })

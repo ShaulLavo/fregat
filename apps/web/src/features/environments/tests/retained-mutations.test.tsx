@@ -13,7 +13,7 @@ import { useStagePathsMutation } from '@/features/git/hooks/use-stage-paths-muta
 import { useStatus } from '@/features/git/hooks/use-status'
 import { mutationKeys } from '@/features/git/utils/mutation-keys'
 import { readWorkspaceCache } from '@/features/workspace/state/cache'
-import { useActiveProjectStore } from '@/features/workspace/state/active-project'
+import { readRouteWorkspace, restoreRouteWorkspace } from '@/lib/navigation/route-selection'
 import {
   activeServerOrigin,
   getClient,
@@ -48,7 +48,7 @@ test('an offline Git mutation resumes on A while its provider is unmounted and B
 
   const previousOrigin = activeServerOrigin()
   const previousEnvironments = useEnvironmentsStore.getState()
-  const previousProject = useActiveProjectStore.getState()
+  const previousProject = readRouteWorkspace()
   const wasOnline = onlineManager.isOnline()
   setActiveServerOrigin(originA)
   const previousClientA = getClient()
@@ -133,7 +133,7 @@ test('an offline Git mutation resumes on A while its provider is unmounted and B
     setActiveServerOrigin(originB)
     setClient(previousClientB)
     useEnvironmentsStore.setState(previousEnvironments, true)
-    useActiveProjectStore.setState(previousProject, true)
+    restoreRouteWorkspace(previousProject)
     setActiveServerOrigin(previousOrigin)
     await secondServer.cleanup()
   }

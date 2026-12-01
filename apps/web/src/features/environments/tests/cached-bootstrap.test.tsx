@@ -1,4 +1,8 @@
-import { useSessionSelectionStore } from '@/features/chat-mode/state/session-selection-store'
+import {
+  readRouteMainChat,
+  restoreRouteMainChat,
+  selectRouteMainSession,
+} from '@/lib/navigation/route-selection'
 import {
   readSessionSelectionCache,
   writeSessionSelectionCache,
@@ -29,7 +33,7 @@ import { createBootRuntime } from '@/state/bootstrap-runtime'
 import { createBootstrap } from '@/state/bootstrap'
 import { vi } from 'vitest'
 import { createTestNavigation } from '../../../../test/factories/navigation'
-import { currentRailEnvironments } from '@/features/chat-mode/state/rail-environments'
+import { currentRailEnvironments } from '@/lib/chat-session/state/rail-environments'
 import { createInProcessClient } from '../../../../test/client'
 import { expect, test } from '../../../../test/fixtures'
 import { makeTestServer } from '../../../../test/server'
@@ -155,7 +159,7 @@ for (const initialSession of ['restore', 'list'] as const) {
     const descriptor = v.parse(healthDescriptorSchema, (await client.health.get()).data)
     const storage = environmentScopedStorage(descriptor.environmentId)
     const previous = useEnvironmentsStore.getState()
-    const previousSelection = useSessionSelectionStore.getState()
+    const previousSelection = readRouteMainChat()
     const selection = {
       kind: 'session' as const,
       environmentId: descriptor.environmentId,
@@ -166,12 +170,12 @@ for (const initialSession of ['restore', 'list'] as const) {
     const application = createBootRuntime(descriptor, parseAddressIntent('/'), { initialSession })
     try {
       const expected = initialSession === 'list' ? { kind: 'auto' } : selection
-      expect(useSessionSelectionStore.getState().selection).toEqual(expected)
+      expect(readRouteMainChat().selection).toEqual(expected)
       expect(readSessionSelectionCache(storage)).toEqual(expected)
     } finally {
       application.dispose()
       useEnvironmentsStore.setState(previous, true)
-      useSessionSelectionStore.setState(previousSelection, true)
+      restoreRouteMainChat(previousSelection)
       localStorage.clear()
     }
   })
@@ -188,7 +192,7 @@ test('phone root clears unresolved remote selection once and preserves primary s
   )
   const remote = 'http://localhost:37933'
   const previous = useEnvironmentsStore.getState()
-  const previousSelection = useSessionSelectionStore.getState()
+  const previousSelection = readRouteMainChat()
   const previousOrigin = activeServerOrigin()
   const primaryStorage = environmentScopedStorage(descriptor.environmentId)
   const remoteStorage = environmentScopedStorage(remoteDescriptor.environmentId)
@@ -207,21 +211,19 @@ test('phone root clears unresolved remote selection once and preserves primary s
   expect(intent.address.rejectedEnvironment).toBe(remoteDescriptor.environmentId)
   const application = createBootRuntime(descriptor, intent, { initialSession: 'list' })
   try {
-    expect(useSessionSelectionStore.getState().selection).toEqual(selection)
+    expect(readRouteMainChat().selection).toEqual(selection)
     expect(readSessionSelectionCache(remoteStorage)).toEqual(remoteSelection)
     application.activateEnvironment(remote)
-    expect(useSessionSelectionStore.getState().selection).toEqual({ kind: 'auto' })
+    expect(readRouteMainChat().selection).toEqual({ kind: 'auto' })
     expect(readSessionSelectionCache(primaryStorage)).toEqual(selection)
-    useSessionSelectionStore
-      .getState()
-      .selectSession(remoteDescriptor.environmentId, TEST_PROJECT_ID, TEST_SESSION_ID)
+    selectRouteMainSession(remoteDescriptor.environmentId, TEST_PROJECT_ID, TEST_SESSION_ID)
     application.activateEnvironment(primaryServerOrigin())
     application.activateEnvironment(remote)
-    expect(useSessionSelectionStore.getState().selection).toEqual(remoteSelection)
+    expect(readRouteMainChat().selection).toEqual(remoteSelection)
   } finally {
     application.dispose()
     useEnvironmentsStore.setState(previous, true)
-    useSessionSelectionStore.setState(previousSelection, true)
+    restoreRouteMainChat(previousSelection)
     setActiveServerOrigin(previousOrigin)
     localStorage.clear()
     await second.cleanup()
@@ -231,7 +233,7 @@ test('phone root clears unresolved remote selection once and preserves primary s
 test('malformed remote phone root does not clear primary selection', async ({ client }) => {
   const descriptor = v.parse(healthDescriptorSchema, (await client.health.get()).data)
   const previous = useEnvironmentsStore.getState()
-  const previousSelection = useSessionSelectionStore.getState()
+  const previousSelection = readRouteMainChat()
   const storage = environmentScopedStorage(descriptor.environmentId)
   const selection = {
     kind: 'session' as const,
@@ -244,12 +246,12 @@ test('malformed remote phone root does not clear primary selection', async ({ cl
     initialSession: 'list',
   })
   try {
-    expect(useSessionSelectionStore.getState().selection).toEqual(selection)
+    expect(readRouteMainChat().selection).toEqual(selection)
     expect(readSessionSelectionCache(storage)).toEqual(selection)
   } finally {
     application.dispose()
     useEnvironmentsStore.setState(previous, true)
-    useSessionSelectionStore.setState(previousSelection, true)
+    restoreRouteMainChat(previousSelection)
     localStorage.clear()
   }
 })

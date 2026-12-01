@@ -3,7 +3,7 @@ import { testNullableTabContent } from '../../../../test/factories/document-targ
 import { writeFileSync } from 'node:fs'
 import path from 'node:path'
 
-import { useSidebarSelectionStore } from '@/features/chat/state/sidebar-selection-store'
+import { readRouteSidebarChat } from '@/lib/navigation/route-selection'
 import { expect, test } from '../../../../test/fixtures'
 import { createChatNavigationFixture } from '../../../../test/factories/chat-navigation'
 import { AMBIGUOUS_SESSION, DOMAIN_SESSION } from '../../../../test/factories/session-domain'
@@ -40,7 +40,7 @@ test('deleting a hidden sidebar destination replaces its history target with the
   await pressBack(navigation)
   expect(navigation.getSnapshot().status).toBe('applied')
   expect(editor.workspaceStore.getState().workbenchPanels.activeSidebarTab).toBe('chat')
-  expect(useSidebarSelectionStore.getState().selection).toMatchObject({
+  expect(readRouteSidebarChat()).toMatchObject({
     sessionId: AMBIGUOUS_SESSION,
   })
 })

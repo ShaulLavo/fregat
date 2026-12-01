@@ -1,24 +1,6 @@
 [
   {
     "from": "address",
-    "to": "chat",
-    "module": "features/chat/state/sidebar-selection-store.ts",
-    "reason": "owner: URL restoration coordinates feature state; this module supplies useSidebarSelectionStore, type SidebarSelection."
-  },
-  {
-    "from": "address",
-    "to": "chat-mode",
-    "module": "features/chat-mode/state/session-rail-store.ts",
-    "reason": "owner: URL restoration coordinates feature state; this module supplies useSessionRailStore."
-  },
-  {
-    "from": "address",
-    "to": "chat-mode",
-    "module": "features/chat-mode/state/session-selection-store.ts",
-    "reason": "owner: URL restoration coordinates feature state; this module supplies useSessionSelectionStore."
-  },
-  {
-    "from": "address",
     "to": "chat-mode",
     "module": "features/chat-mode/utils/panels.ts",
     "reason": "owner: URL restoration coordinates feature state; this module supplies createDefaultChatModePanels, isChatModeToolTab, showChatModeToolTab."
@@ -50,12 +32,6 @@
   {
     "from": "address",
     "to": "logs",
-    "module": "features/logs/state/filter-store.ts",
-    "reason": "owner: URL restoration coordinates feature state; this module supplies resetLogsFilters, setLogsFilters."
-  },
-  {
-    "from": "address",
-    "to": "logs",
     "module": "features/logs/utils/filter-params.ts",
     "reason": "owner: URL restoration coordinates feature state; this module supplies defaultLogsFilterState."
   },
@@ -64,18 +40,6 @@
     "to": "search",
     "module": "features/search/state/buffer-state.tsx",
     "reason": "owner: URL restoration coordinates feature state; this module supplies SearchBufferStoreApi."
-  },
-  {
-    "from": "address",
-    "to": "settings",
-    "module": "features/settings/state/category-store.ts",
-    "reason": "owner: URL restoration coordinates feature state; this module supplies selectSettingsCategory."
-  },
-  {
-    "from": "address",
-    "to": "workspace",
-    "module": "features/workspace/state/active-project.ts",
-    "reason": "owner: URL restoration coordinates feature state; this module supplies activateWorkspaceRoot."
   },
   {
     "from": "address",
@@ -168,18 +132,6 @@
     "reason": "owner: The chat mode tool area composes this pane through SearchPane."
   },
   {
-    "from": "chat-mode",
-    "to": "workspace",
-    "module": "features/workspace/state/active-project.ts",
-    "reason": "couple: chat-mode and workspace coordinate the same document or session state through useActiveProjectStore; separate that ownership before draining this edge."
-  },
-  {
-    "from": "chat-mode",
-    "to": "workspace",
-    "module": "features/workspace/state/cache.ts",
-    "reason": "couple: chat-mode and workspace coordinate the same document or session state through readSessionSelectionCache, writeSessionSelectionCache; separate that ownership before draining this edge."
-  },
-  {
     "from": "command-palette",
     "to": "chat-mode",
     "module": "features/chat-mode/components/rail/session-attention-indicator.tsx",
@@ -190,12 +142,6 @@
     "to": "chat-mode",
     "module": "features/chat-mode/hooks/use-import-project-scripts.ts",
     "reason": "owner: The palette assembles commands and search results across features; this module supplies useImportProjectScripts."
-  },
-  {
-    "from": "command-palette",
-    "to": "chat-mode",
-    "module": "features/chat-mode/hooks/use-rail-environments.ts",
-    "reason": "owner: The palette assembles commands and search results across features; this module supplies useRailEnvironments."
   },
   {
     "from": "command-palette",
@@ -399,12 +345,6 @@
     "from": "phone",
     "to": "chat-mode",
     "module": "features/chat-mode/hooks/use-session-tool-root.ts",
-    "reason": "owner: the phone shell composes its screens from the real chat, git and editor features, not copies of them."
-  },
-  {
-    "from": "phone",
-    "to": "chat-mode",
-    "module": "features/chat-mode/state/session-selection-store.ts",
     "reason": "owner: the phone shell composes its screens from the real chat, git and editor features, not copies of them."
   },
   {

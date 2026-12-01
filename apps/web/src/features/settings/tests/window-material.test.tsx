@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach } from 'vitest'
 
 import { SettingsPage } from '@/features/settings/components/page'
-import { selectSettingsCategory } from '@/features/settings/state/category-store'
+import { setRouteSettingsCategory } from '@/lib/navigation/route-selection'
 import { selectSettingsScope } from '@/features/settings/state/scope-store'
 import { selectSettingsSearch } from '@/features/settings/state/search-store'
 import { selectSettingsView } from '@/features/settings/state/view-store'
@@ -20,7 +20,7 @@ test.beforeEach(() => {
   selectSettingsScope('user')
   selectSettingsView('form')
   selectSettingsSearch('window material')
-  selectSettingsCategory(null)
+  setRouteSettingsCategory(null)
 })
 
 afterEach(() => {
@@ -83,7 +83,7 @@ test('switching native material updates opacity applicability and restores its s
   }
   applyBackdrop('transparent')
   selectSettingsSearch('')
-  selectSettingsCategory('Appearance')
+  setRouteSettingsCategory('Appearance')
   renderWithProviders(<SettingsPage />)
 
   // Whole categories mount in transitions; the form owns their readiness signal.

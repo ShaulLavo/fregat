@@ -15,9 +15,9 @@ import { SessionListContext } from '@/features/chat-mode/providers/list-context'
 import { ITEM_POSITIONS } from '@workspace/client-core/commands/item-position'
 import { activateSessionRow } from '@/features/chat-mode/state/session-commands'
 import { useNavigation } from '@/hooks/use-navigation'
-import { useWorktreeManagerStore } from '@/features/chat-mode/state/worktree-manager-store'
+import { useChatLifecycleDialogStore } from '@/features/chat-mode/state/lifecycle-dialog-store'
 import { scopedSessionKey } from '@workspace/contracts'
-import { useRailEnvironments } from '@/features/chat-mode/hooks/use-rail-environments'
+import { useRailEnvironments } from '@/lib/chat-session/hooks/use-rail-environments'
 import { DndContext, DragOverlay, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core'
 import { restrictToVerticalAxis } from '@dnd-kit/modifiers'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
@@ -54,6 +54,7 @@ import {
   useSessionMultiSelectStore,
 } from '@/features/chat-mode/state/session-multi-select-store'
 import { useSessionRailStore } from '@/features/chat-mode/state/session-rail-store'
+import { useRouteRailView } from '@/lib/navigation/route-selection'
 import { useSessionReadStore } from '@/lib/session-history/state/read-store'
 import { useSessionSearchStore } from '@/features/chat-mode/state/session-search-store'
 import { sessionRailModel } from '@workspace/client-core/chat/rail/model'
@@ -108,7 +109,7 @@ export function SessionRail({
   const query = useSessionRailStore((state) => state.query)
   const scope = useSessionRailStore((state) => state.scope)
   const machineFilter = useSessionRailStore((state) => state.machineFilter)
-  const view = useSessionRailStore((state) => state.view)
+  const view = useRouteRailView()
   const setQuery = useSessionRailStore((state) => state.setQuery)
   const setScope = useSessionRailStore((state) => state.setScope)
   const navigation = useNavigation()
@@ -301,7 +302,7 @@ export function SessionRail({
                 onClick={() => {
                   const target =
                     model.projects.find((item) => item.id === project?.id) ?? model.projects[0]
-                  if (target) useWorktreeManagerStore.getState().openManager(target.ref)
+                  if (target) useChatLifecycleDialogStore.getState().openWorktreeManager(target.ref)
                 }}
               >
                 <GitForkIcon className='size-(--icon-size)' />

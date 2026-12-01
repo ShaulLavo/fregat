@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-import { ChatDraftRail } from '@/app/chat-draft-rail'
+import { ChatDraftRail } from '@/features/chat/components/draft/chat-draft-rail'
 import { useSessionMenuActions } from '@/app/use-session-menu-actions'
 import { SessionSlotsContext, type SessionMenuOutletProps } from '@/components/session-slots'
 import { SessionRename } from '@/features/chat-mode/components/lifecycle/session-rename'

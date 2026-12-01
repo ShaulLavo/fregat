@@ -5,7 +5,7 @@ import { queryOptions } from '@tanstack/react-query'
 import { DeferredOverlay } from '@/components/deferred-overlay'
 import { DeferredSessionDialogs } from '@/features/chat-mode/components/lifecycle/deferred-session-dialogs'
 import { sessionDialogsModuleQueryOptions } from '@/features/chat-mode/utils/session-dialogs-query'
-import { useSessionSnoozeRequestStore } from '@/features/chat-mode/state/session-snooze-request-store'
+import { useChatLifecycleDialogStore } from '@/features/chat-mode/state/lifecycle-dialog-store'
 import { resourceQueryClient } from '@/lib/requests/resources/state/query-client'
 import { expect, test } from '../../../test/fixtures'
 import { holdDeferredDialog, renderWithProviders } from '../../../test/render'
@@ -19,7 +19,9 @@ test('an overlay opened before its code arrives shows a loading dialog, then the
   expect(screen.queryByRole('dialog')).toBeNull()
 
   act(() =>
-    useSessionSnoozeRequestStore.getState().requestSnooze({ refs: [], title: 'First session' }),
+    useChatLifecycleDialogStore
+      .getState()
+      .requestSessionSnooze({ refs: [], title: 'First session' }),
   )
   expect(await screen.findByRole('dialog', { name: 'session dialog' })).toBeVisible()
   expect(screen.getByRole('status', { name: 'Loading session dialog' })).toBeVisible()
@@ -27,7 +29,7 @@ test('an overlay opened before its code arrives shows a loading dialog, then the
   release()
   expect(await screen.findByRole('button', { name: /In 1 hour/ })).toBeVisible()
   expect(screen.queryByRole('status', { name: 'Loading session dialog' })).toBeNull()
-  act(() => useSessionSnoozeRequestStore.getState().dismiss())
+  act(() => useChatLifecycleDialogStore.getState().dismiss())
 })
 
 test('a failed download offers Try again, and closing the dialog closes the overlay', async () => {

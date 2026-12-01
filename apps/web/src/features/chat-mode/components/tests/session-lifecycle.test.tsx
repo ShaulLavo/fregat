@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useSessionMultiSelectStore } from '@/features/chat-mode/state/session-multi-select-store'
-import { useSessionSnoozeRequestStore } from '@/features/chat-mode/state/session-snooze-request-store'
+import { useChatLifecycleDialogStore } from '@/features/chat-mode/state/lifecycle-dialog-store'
 import { useEnvironmentsStore } from '@/lib/environments/store'
 import { createRailHarness, renderRailHarness } from '../../../../../test/factories/rail-harness'
 import { expect, test } from '../../../../../test/fixtures'
@@ -65,7 +65,7 @@ test('bulk snooze reports skipped archived sessions, clears selection and Undo c
     ).not.toBeNull(),
   )
   useSessionMultiSelectStore.setState({ refs, anchor: refs[0]! })
-  useSessionSnoozeRequestStore.getState().requestSnooze({ refs, title: 'Selected sessions' })
+  useChatLifecycleDialogStore.getState().requestSessionSnooze({ refs, title: 'Selected sessions' })
   await userEvent.click(await screen.findByRole('button', { name: /In 1 hour/ }))
   await waitFor(() => expect(useSessionMultiSelectStore.getState().refs).toEqual([]))
   const notification = await screen.findByText('1 snoozed, 1 skipped')

@@ -9,7 +9,11 @@ import { rm } from 'node:fs/promises'
 
 import { useEditorWorkspaceState } from '@/lib/workbench-layout/workspace-store'
 import { useValidateRootFolder } from '@/features/workspace/hooks/use-validate-root-folder'
-import { useActiveProjectStore } from '@/features/workspace/state/active-project'
+import {
+  readRouteWorkspace,
+  restoreRouteWorkspace,
+  useRouteWorkspace,
+} from '@/lib/navigation/route-selection'
 import { readWorkspaceCache, writeRootFolderCache } from '@/features/workspace/state/cache'
 import {
   activeServerOrigin,
@@ -56,7 +60,7 @@ test.for([
   }
   const previousOrigin = activeServerOrigin()
   const previousEnvironments = useEnvironmentsStore.getState()
-  const previousProject = useActiveProjectStore.getState()
+  const previousProject = readRouteWorkspace()
   setActiveServerOrigin(originA)
   const previousClientA = getClient()
   setClient(client)
@@ -100,7 +104,7 @@ test.for([
       expect(application.getSnapshot().editor.workspaceStore.getState().rootFolder?.path).toBe(
         rootB,
       )
-      expect(useActiveProjectStore.getState().workspaceRoot).toBe(rootB)
+      expect(readRouteWorkspace().workspaceRoot).toBe(rootB)
     })
     await waitFor(() => expect(screen.getByTestId('active-origin').textContent).toBe(originB))
     const editorB = application.getSnapshot().editor
@@ -112,14 +116,14 @@ test.for([
     expect(screen.getByTestId('bf451e7b-070d-5d48-b2e4-227226449bc9').textContent).toBe(
       expectedRootB ?? 'none',
     )
-    expect(useActiveProjectStore.getState().workspaceRoot).toBe(expectedRootB)
+    expect(readRouteWorkspace().workspaceRoot).toBe(expectedRootB)
 
     act(() => application.activateEnvironment(originA))
     await waitFor(() => expect(screen.getByTestId('active-origin').textContent).toBe(originA))
     expect(application.getSnapshot().editor).toBe(editorA)
     expect(screen.getByTestId('editor-root').textContent).toBe('a')
     expect(screen.getByTestId('bf451e7b-070d-5d48-b2e4-227226449bc9').textContent).toBe('a')
-    expect(useActiveProjectStore.getState().workspaceRoot).toBe('a')
+    expect(readRouteWorkspace().workspaceRoot).toBe('a')
     expect(editorB.workspaceStore.getState().rootFolder?.path ?? null).toBe(expectedRootB)
   } finally {
     view.unmount()
@@ -131,7 +135,7 @@ test.for([
     setActiveServerOrigin(originB)
     setClient(previousClientB)
     useEnvironmentsStore.setState(previousEnvironments, true)
-    useActiveProjectStore.setState(previousProject, true)
+    restoreRouteWorkspace(previousProject)
     setActiveServerOrigin(previousOrigin)
     await secondServer.cleanup()
   }
@@ -141,7 +145,7 @@ function ProjectRoots() {
   useValidateRootFolder()
   const queryClient = useQueryClient()
   const root = useEditorWorkspaceState((state) => state.rootFolder?.path ?? null)
-  const project = useActiveProjectStore((state) => state.workspaceRoot)
+  const project = useRouteWorkspace().workspaceRoot
   return (
     <>
       <output data-testid='active-origin'>{originForQueryClient(queryClient)}</output>

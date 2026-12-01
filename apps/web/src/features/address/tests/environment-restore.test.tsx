@@ -22,10 +22,7 @@ import {
 import * as v from 'valibot'
 import { readChatShell } from '@workspace/client-core/chat/snapshots'
 import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
-import {
-  useSessionSelectionStore,
-  resetSessionSelectionStore,
-} from '@/features/chat-mode/state/session-selection-store'
+import { readRouteMainChat, resetRouteMainChat } from '@/lib/navigation/route-selection'
 import {
   activeServerOrigin,
   getClient,
@@ -68,7 +65,7 @@ test('identity drift during a pending shell read cannot publish address state', 
   const origin = 'http://localhost:37763'
   const restoreEnvironment = scopeAddressEnvironment(origin, descriptor.environmentId, gated)
   useChatProjectionStore.getState().resetChatProjection()
-  resetSessionSelectionStore()
+  resetRouteMainChat()
   seedWorkspaceCache({ rootPath: 'target', workspaceAddress: registration.workspaceAddress })
   startAt(`/~${workspaceToken(registration.workspaceAddress)}/chat/t/${sessionId}`)
   const rendered = await renderAddressHarness()
@@ -82,13 +79,13 @@ test('identity drift during a pending shell read cannot publish address state', 
     ).toThrow()
     release.resolve()
     await waitFor(() => expect(rendered.navigation.getSnapshot().status).not.toBe('pending'))
-    expect(useSessionSelectionStore.getState().selection).toEqual({ kind: 'auto' })
+    expect(readRouteMainChat().selection).toEqual({ kind: 'auto' })
     expect(useChatProjectionStore.getState().slices[descriptor.environmentId]).toBeUndefined()
   } finally {
     release.resolve()
     rendered.unmount()
     restoreEnvironment()
-    resetSessionSelectionStore()
+    resetRouteMainChat()
     useChatProjectionStore.setState(previousProjection, true)
   }
 })
@@ -113,7 +110,7 @@ test.for(['d7b4079f-a895-42df-b472-ed1785c7cc54', ''])(
       descriptor.environmentId,
       gated,
     )
-    resetSessionSelectionStore()
+    resetRouteMainChat()
     seedWorkspaceCache({ rootPath: 'source' })
     startAt(`/~${workspaceToken(registration.workspaceAddress)}/chat/t/${sessionId}`)
     const rejectedAddress = `/@${rejectedEnvironment}/~${workspaceToken(registration.workspaceAddress)}/chat/t/${sessionId}`
@@ -131,13 +128,13 @@ test.for(['d7b4079f-a895-42df-b472-ed1785c7cc54', ''])(
       expect(
         rendered.application.getSnapshot().editor.workspaceStore.getState().rootFolder?.path,
       ).toBe('source')
-      expect(useSessionSelectionStore.getState().selection).toEqual({ kind: 'auto' })
+      expect(readRouteMainChat().selection).toEqual({ kind: 'auto' })
       expect(rendered.navigation.router.history.location.pathname).toBe(rejectedAddress)
     } finally {
       release.resolve()
       rendered.unmount()
       restoreEnvironment()
-      resetSessionSelectionStore()
+      resetRouteMainChat()
       useChatProjectionStore.setState(previousProjection, true)
     }
   },
@@ -168,7 +165,7 @@ test('an older restore cannot settle a newer pending application', async ({ clie
     descriptor.environmentId,
     gated,
   )
-  resetSessionSelectionStore()
+  resetRouteMainChat()
   seedWorkspaceCache({ rootPath: 'source' })
   const target = `/~${workspaceToken(registration.workspaceAddress)}/chat/t/${sessionId}`
   startAt(target)
@@ -184,7 +181,7 @@ test('an older restore cannot settle a newer pending application', async ({ clie
     expect(rendered.navigation.getSnapshot().status).toBe('pending')
     secondRelease.resolve()
     await waitFor(() =>
-      expect(useSessionSelectionStore.getState().selection).toMatchObject({
+      expect(readRouteMainChat().selection).toMatchObject({
         kind: 'session',
         sessionId,
       }),
@@ -195,7 +192,7 @@ test('an older restore cannot settle a newer pending application', async ({ clie
     secondRelease.resolve()
     rendered.unmount()
     restoreEnvironment()
-    resetSessionSelectionStore()
+    resetRouteMainChat()
   }
 })
 
@@ -245,7 +242,7 @@ test('A to B to A retains dirty documents, isolates shared session IDs and super
   const previousClientB = getClient()
   setClient(clientB)
   useEnvironmentsStore.getState().activate(originA)
-  resetSessionSelectionStore()
+  resetRouteMainChat()
   seedWorkspaceCache({ rootPath: 'source' })
   startAt(`/~${workspaceToken(registrationA.workspaceAddress)}/chat/t/${sessionId}`)
   const rendered = await renderAddressHarness()
@@ -281,7 +278,7 @@ test('A to B to A retains dirty documents, isolates shared session IDs and super
       }),
     ).toEqual({ status: 'applied' })
     await waitFor(() =>
-      expect(useSessionSelectionStore.getState().selection).toMatchObject({
+      expect(readRouteMainChat().selection).toMatchObject({
         kind: 'session',
         environmentId: descriptorB.environmentId,
         projectId: registrationB.projectId,
@@ -336,7 +333,7 @@ test('A to B to A retains dirty documents, isolates shared session IDs and super
     setActiveServerOrigin(originB)
     setClient(previousClientB)
     setActiveServerOrigin(previousOrigin)
-    resetSessionSelectionStore()
+    resetRouteMainChat()
     await second.cleanup()
   }
 })

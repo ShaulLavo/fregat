@@ -8,7 +8,7 @@ import {
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { testWorkspaceToken } from '../../../../test/factories/workspace-address'
 import { MAX_APPLIED_TABS } from '@workspace/client-core/address/grammar'
-import { readSettingsCategory } from '@/features/settings/state/category-store'
+import { readRouteSettingsCategory } from '@/lib/navigation/route-selection'
 import { expect, test } from '../../../../test/fixtures'
 import {
   editorTabContents,
@@ -79,12 +79,12 @@ test('walking back out of settings retains its tab and clears its active categor
   await waitForNavigation(navigation)
   await navigation.openContent({ owner: harness.workspace, content: testTabContent('settings:') })
   await navigation.setSettingsCategory('Providers')
-  expect(readSettingsCategory()).toBe('Providers')
+  expect(readRouteSettingsCategory()).toBe('Providers')
   await pressBack(navigation)
   expect(editorTabContents(harness.workspace)).toEqual(
     testTabContents([`${ROOT}/a.ts`, 'settings:']),
   )
-  expect(readSettingsCategory()).toBeNull()
+  expect(readRouteSettingsCategory()).toBeNull()
 })
 
 test('a category alone does not open settings', async () => {
@@ -114,7 +114,7 @@ test('folderless settings keeps its tab and category', async () => {
   })
   await waitForNavigation(navigation)
   expect(editorTabContents(harness.workspace)).toEqual(testTabContents(['settings:']))
-  expect(readSettingsCategory()).toBe('Providers')
+  expect(readRouteSettingsCategory()).toBe('Providers')
   expect(navigation.router.history.location.pathname).toBe('/~-/workbench/settings')
 })
 
@@ -154,7 +154,7 @@ test.each([
       initialEntries: [`/~-/workbench/settings?tabs=@&settings=${slug}`],
     })
     await waitForNavigation(navigation)
-    expect(readSettingsCategory()).toBe(category)
+    expect(readRouteSettingsCategory()).toBe(category)
     expect(
       application.getSnapshot().queryClient.getQueryData(addressQueryKeys.settingsCategories),
     ).toContain('Providers')

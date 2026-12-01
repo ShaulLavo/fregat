@@ -4,14 +4,18 @@ import {
   createEnvironmentIdentityDriftError,
   createEnvironmentProtocolMismatchError,
 } from '@workspace/client-core/environments/utils/structured-errors'
-import { selectServerConnection } from '@workspace/client-core/environments/state/store'
+import {
+  selectEnvironmentById,
+  selectEnvironmentEntry,
+  selectServerConnection,
+} from '@workspace/client-core/environments/state/store'
 import { useEnvironmentsStore } from '@/lib/environments/store'
 import { createClientInvariantError } from '@/lib/errors/structured-errors'
 
 export function confirmedEnvironmentId(origin: string): EnvironmentId {
   origin = canonicalServerOrigin(origin)
   assertAcceptedOrigin(origin)
-  const id = useEnvironmentsStore.getState().entries[origin]?.environmentId
+  const id = selectEnvironmentEntry(useEnvironmentsStore.getState(), origin)?.environmentId
   if (id) return id
   throw createClientInvariantError('The machine identity has not been confirmed.')
 }
@@ -21,9 +25,7 @@ export function activeEnvironmentId(): EnvironmentId {
 }
 
 export function confirmedEnvironmentOrigin(environmentId: EnvironmentId): string {
-  const entry = Object.values(useEnvironmentsStore.getState().entries).find(
-    (entry) => entry.environmentId === environmentId,
-  )
+  const entry = selectEnvironmentById(useEnvironmentsStore.getState(), environmentId)
   if (entry) {
     assertAcceptedOrigin(entry.origin)
     return entry.origin

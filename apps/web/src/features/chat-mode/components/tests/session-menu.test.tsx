@@ -3,7 +3,7 @@ import * as v from 'valibot'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { vi } from 'vitest'
-import { useSessionSelectionStore } from '@/features/chat-mode/state/session-selection-store'
+import { readRouteMainChat, selectRouteMainSession } from '@/lib/navigation/route-selection'
 import { createRailHarness, renderRailHarness } from '../../../../../test/factories/rail-harness'
 import { expect, test } from '../../../../../test/fixtures'
 import { holdToConfirm } from '../../../../../test/hold'
@@ -40,7 +40,7 @@ test('archive persists and releases only the selected scoped session', async ({
 }) => {
   const h = await createRailHarness(client, server)
   renderRailHarness(h)
-  useSessionSelectionStore.getState().selectSession(h.environmentId, h.projectId, h.sessionIds[0]!)
+  selectRouteMainSession(h.environmentId, h.projectId, h.sessionIds[0]!)
   await userEvent.pointer({ keys: '[MouseRight]', target: screen.getByTitle('First') })
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Archive' }))
   await waitFor(async () =>
@@ -48,7 +48,7 @@ test('archive persists and releases only the selected scoped session', async ({
       (await h.refresh()).sessions.find((session) => session.id === h.sessionIds[0])?.archivedAt,
     ).not.toBeNull(),
   )
-  expect(useSessionSelectionStore.getState().selection).toMatchObject({
+  expect(readRouteMainChat().selection).toMatchObject({
     environmentId: h.environmentId,
     kind: 'draft',
     projectId: h.projectId,

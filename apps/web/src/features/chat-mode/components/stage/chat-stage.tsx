@@ -16,7 +16,7 @@ import type { StageHeaderProps } from '@/features/chat-mode/components/stage/sta
 import type { ComponentType } from 'react'
 import { useMarkSessionSeen } from '@/features/chat-mode/hooks/use-mark-session-seen'
 import type { ChatModeSession } from '@/features/chat-mode/providers/session-context'
-import { useSessionSelectionStore } from '@/features/chat-mode/state/session-selection-store'
+import { readRouteMainChat, useRouteMainChat } from '@/lib/navigation/route-selection'
 import { isDraftFor } from '@/features/chat-mode/utils/active-session'
 import { sessionVisitAt } from '@workspace/client-core/chat/rail/unread'
 
@@ -31,7 +31,7 @@ export function ChatStage({
 }) {
   const navigation = useNavigation()
   const application = useApplicationRuntime()
-  const draftGeneration = useSessionSelectionStore((state) => state.draftGeneration)
+  const draftGeneration = useRouteMainChat((state) => state.draftGeneration)
   const sessionReady = useSessionReady(selected.transport, selected.activeSession.sessionId)
   const held = useHeldUntilReady(selected, sessionReady)
   const shown =
@@ -60,7 +60,7 @@ export function ChatStage({
 
   function handleSessionCreated(sessionId: SessionId) {
     if (!project) return
-    const current = useSessionSelectionStore.getState()
+    const current = readRouteMainChat()
     if (current.draftGeneration !== draftGeneration) return
     const draft = isDraftFor(current.selection, transport.environmentId, project.id)
     const empty =

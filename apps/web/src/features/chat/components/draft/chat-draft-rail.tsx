@@ -9,7 +9,7 @@ import type { RecoverableDraftsProps } from '@/components/session-slots'
 import { useNavigation } from '@/hooks/use-navigation'
 import { errorMessage } from '@/lib/errors/error-message'
 import { createClientInvariantError } from '@/lib/errors/structured-errors'
-import { useSessionSelectionStore } from '@/features/chat-mode/state/session-selection-store'
+import { readRouteMainChat, useRouteMainChat } from '@/lib/navigation/route-selection'
 import {
   useChatInputDraftStore,
   discardRecoverableDraft,
@@ -31,7 +31,7 @@ export function ChatDraftRail({
 }: RecoverableDraftsProps) {
   const navigation = useNavigation()
   const drafts = useChatInputDraftStore((state) => state.draftsByKey)
-  const selection = useSessionSelectionStore((state) => state.selection)
+  const selection = useRouteMainChat((state) => state.selection)
   const selected =
     selection.kind === 'draft' && selection.draftId
       ? `${selection.environmentId}:${selection.draftId}`
@@ -108,7 +108,7 @@ export function ChatDraftRail({
       if (!attachments)
         throw createClientInvariantError('Could not save draft removal. The draft was kept.')
       await releaseUnusedDraftAttachments(row.target.environmentId, attachments)
-      const current = useSessionSelectionStore.getState().selection
+      const current = readRouteMainChat().selection
       if (
         current.kind === 'draft' &&
         current.environmentId === row.target.environmentId &&
