@@ -1,7 +1,21 @@
-import { eventIdSchema, messageIdSchema, turnIdSchema } from '@workspace/contracts'
+import { eventIdSchema, messageIdSchema, turnIdSchema, type ChatAgent } from '@workspace/contracts'
 import * as v from 'valibot'
 
 import { chatMessage, session, sessionActivity } from './chat'
+
+export function chatAgentStatusPayload(
+  agentId: string,
+  status: ChatAgent['status'],
+  updatedAt: string,
+) {
+  return {
+    agent: {
+      threadId: agentId,
+      status,
+      updatedAt,
+    },
+  }
+}
 
 export function agentConversation(running = true) {
   const turnId = v.parse(turnIdSchema, 'agent-proof-turn')

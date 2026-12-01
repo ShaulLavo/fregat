@@ -38,6 +38,10 @@ type AgentSnapshot = Pick<
   'agent' | 'updatedAt' | 'description' | 'summary' | 'totalTokens'
 >
 
+export function chatAgentId(agent: ChatAgent) {
+  return agent.threadId
+}
+
 export function chatAgentGroups(
   activities: readonly OrchestrationSessionActivity[],
 ): ChatAgentGroup[] {
@@ -47,8 +51,9 @@ export function chatAgentGroups(
     const payload = chatAgentActivity(activity.payload)
     if (!payload) continue
 
-    const turnId = activity.turnId ?? owners.get(payload.agent.threadId) ?? null
-    const id = `agents:${activity.sessionId}:${turnId ?? payload.agent.threadId}`
+    const agentId = chatAgentId(payload.agent)
+    const turnId = activity.turnId ?? owners.get(agentId) ?? null
+    const id = `agents:${activity.sessionId}:${turnId ?? agentId}`
     const group = groups.get(id) ?? {
       id,
       turnId,
@@ -73,8 +78,10 @@ function agentOwners(activities: readonly OrchestrationSessionActivity[]) {
   for (const activity of activities) {
     if (!activity.turnId) continue
     const payload = chatAgentActivity(activity.payload)
-    if (!payload || owners.has(payload.agent.threadId)) continue
-    owners.set(payload.agent.threadId, activity.turnId)
+    if (!payload) continue
+    const agentId = chatAgentId(payload.agent)
+    if (owners.has(agentId)) continue
+    owners.set(agentId, activity.turnId)
   }
   return owners
 }
@@ -84,7 +91,8 @@ function updateAgent(
   activity: OrchestrationSessionActivity,
   payload: NonNullable<ReturnType<typeof chatAgentActivity>>,
 ) {
-  const previous = group.agents.get(payload.agent.threadId)
+  const agentId = chatAgentId(payload.agent)
+  const previous = group.agents.get(agentId)
   const incoming: AgentSnapshot = {
     agent: payload.agent,
     updatedAt: payload.agent.updatedAt ?? activity.createdAt,
@@ -109,7 +117,7 @@ function updateAgent(
     const { agent: _agent, ...detail } = payload
     next.tools.push({ ...activity, payload: detail })
   }
-  group.agents.set(payload.agent.threadId, next)
+  group.agents.set(agentId, next)
 }
 
 function isNewerAgentSnapshot(incoming: AgentSnapshot, previous: AgentSnapshot) {
@@ -149,7 +157,7 @@ export function chatAgentIsWorking(agent: ChatAgent) {
 }
 
 export function chatAgentName(agent: ChatAgent) {
-  return agent.nickname ?? agent.path ?? agent.role ?? `Agent ${agent.threadId.slice(0, 8)}`
+  return agent.nickname ?? agent.path ?? agent.role ?? `Agent ${chatAgentId(agent).slice(0, 8)}`
 }
 
 export function chatAgentStatus(agent: ChatAgent) {
@@ -184,12 +192,12 @@ export type ChatAgentNode = { children: readonly ChatAgentNode[]; entry: ChatAge
 
 /** Agents nested under the agent that spawned them; an unknown parent makes a root. */
 export function chatAgentTree(agents: readonly ChatAgentEntry[]): ChatAgentNode[] {
-  const agentsById = new Map(agents.map((entry) => [entry.agent.threadId, entry]))
+  const agentsById = new Map(agents.map((entry) => [chatAgentId(entry.agent), entry]))
   const childrenOf = new Map<string, ChatAgentEntry[]>()
   const roots: ChatAgentEntry[] = []
   for (const entry of agents) {
     const parent = entry.agent.parentThreadId
-    if (!parent || parent === entry.agent.threadId || !agentsById.has(parent)) {
+    if (!parent || parent === chatAgentId(entry.agent) || !agentsById.has(parent)) {
       roots.push(entry)
       continue
     }
@@ -198,15 +206,16 @@ export function chatAgentTree(agents: readonly ChatAgentEntry[]): ChatAgentNode[
 
   const placed = new Set<string>()
   const node = (entry: ChatAgentEntry): ChatAgentNode => {
-    placed.add(entry.agent.threadId)
-    const children = (childrenOf.get(entry.agent.threadId) ?? []).filter(
-      (child) => !placed.has(child.agent.threadId),
+    const agentId = chatAgentId(entry.agent)
+    placed.add(agentId)
+    const children = (childrenOf.get(agentId) ?? []).filter(
+      (child) => !placed.has(chatAgentId(child.agent)),
     )
     return { children: children.map(node), entry }
   }
   const tree = roots.map(node)
   // A parent cycle has no root; its members still show, flat.
-  const orphans = agents.filter((entry) => !placed.has(entry.agent.threadId))
+  const orphans = agents.filter((entry) => !placed.has(chatAgentId(entry.agent)))
 
   return tree.concat(orphans.map(node))
 }
