@@ -7,6 +7,7 @@ export default defineConfig({
         test: {
           name: 'node',
           environment: 'node',
+          setupFiles: ['./test/setup.ts'],
           include: ['src/**/*.test.ts'],
         },
       },
@@ -15,6 +16,7 @@ export default defineConfig({
         test: {
           name: 'dom',
           environment: 'happy-dom',
+          setupFiles: ['./test/setup.ts'],
           server: { deps: { inline: [/@singapore-editor\//] } },
           include: ['src/**/*.test.tsx'],
         },

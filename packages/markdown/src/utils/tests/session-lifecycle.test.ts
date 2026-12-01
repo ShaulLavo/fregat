@@ -1,24 +1,16 @@
 import { setImmediate } from 'node:timers/promises'
-import { assert, beforeAll, expect, test } from 'vitest'
+import type { Root as HastRoot } from 'hast'
+import type { Root as MdastRoot } from 'mdast'
+import { MarkdownDocument, memoryBytes } from 'tree-sitter-md'
+import { visit } from 'unist-util-visit'
+import { assert, expect, test, vi } from 'vitest'
 
 import { MARKDOWN_CASES } from '../../../test/fixtures/cases'
-import { createMarkdownSession, type MarkdownSessionFactory } from '../session'
-import {
-  createTreeSitterMarkdownSession,
-  initializeTreeSitterMarkdown,
-} from '../tree-sitter-session'
+import { blockToHast, createHastProcessor } from '../hast'
+import { createMarkdownSession } from '../session'
 
 const ROOT = Symbol('markdown-session-lifecycle')
-const engines = [
-  { engine: 'remark', factory: createMarkdownSession },
-  { engine: 'tree-sitter', factory: createTreeSitterMarkdownSession },
-] satisfies readonly { engine: string; factory: MarkdownSessionFactory }[]
-const modes = engines.flatMap((engine) => [
-  { ...engine, heal: false },
-  { ...engine, heal: true },
-])
-
-beforeAll(() => initializeTreeSitterMarkdown())
+const modes = [{ heal: false }, { heal: true }] as const
 
 function source() {
   const fixture = MARKDOWN_CASES.find((entry) => entry.id === 'two-paragraphs')
@@ -32,8 +24,8 @@ function rootObjects() {
   return objects.map((object) => new WeakRef(object))
 }
 
-function rootClearedSession(factory: MarkdownSessionFactory, heal: boolean) {
-  const session = factory()
+function rootClearedSession(heal: boolean) {
+  const session = createMarkdownSession()
   Reflect.defineProperty(globalThis, ROOT, { configurable: true, value: session })
   const blocks = session.update(source(), { heal })
   expect(blocks).toHaveLength(2)
@@ -53,10 +45,10 @@ async function collectAfterUnwind(collect: () => void) {
   collect()
 }
 
-test.for(modes)(
-  '$engine empty update preserves reset behavior with heal=$heal',
-  ({ factory, heal }) => {
-    const session = factory()
+test.for(modes)('empty update preserves reset behavior with heal=$heal', ({ heal }) => {
+  const session = createMarkdownSession()
+  const fresh = createMarkdownSession()
+  try {
     const first = session.update(source(), { heal })
     const appended = session.update(source() + ' More.', { heal })
     expect(appended[0]).toBe(first[0])
@@ -66,14 +58,17 @@ test.for(modes)(
     expect(session.update('', { heal })).toBe(empty)
     expect(session.update('', { heal: !heal })).toEqual([])
     const restarted = session.update(source(), { heal })
-    expect(restarted).toEqual(factory().update(source(), { heal }))
+    expect(restarted).toEqual(fresh.update(source(), { heal }))
     expect(restarted[0]).not.toBe(first[0])
-  },
-)
+  } finally {
+    session.dispose()
+    fresh.dispose()
+  }
+})
 
 test.for(modes)(
-  '$engine empty update releases old blocks with heal=$heal while alive',
-  async ({ factory, heal }, context) => {
+  'empty update releases old blocks with heal=$heal while alive',
+  async ({ heal }, context) => {
     const collect = globalThis.gc
     if (!collect) {
       context.skip('GC is unavailable; run Node with --expose-gc to check reachability')
@@ -87,15 +82,80 @@ test.for(modes)(
       await collectAfterUnwind(collect)
       expect(alive(controls)).toBe(0)
 
-      const blocks = rootClearedSession(factory, heal)
+      const blocks = rootClearedSession(heal)
       await collectAfterUnwind(collect)
-      expect(typeof Reflect.get(globalThis, ROOT)?.update).toBe('function')
+      const retained = Reflect.get(globalThis, ROOT)
+      expect(typeof retained?.update).toBe('function')
       expect(alive(blocks)).toBe(0)
+      retained?.dispose?.()
       Reflect.deleteProperty(globalThis, ROOT)
       await collectAfterUnwind(collect)
       expect(alive(blocks)).toBe(0)
     } finally {
+      Reflect.get(globalThis, ROOT)?.dispose?.()
       Reflect.deleteProperty(globalThis, ROOT)
     }
   },
 )
+
+test('a throwing remark plugin initializer allocates zero native documents', () => {
+  const dispose = vi.spyOn(MarkdownDocument.prototype, 'dispose')
+  const initThrowingPlugin = () => {
+    throw { name: 'PluginInitFailure', message: 'plugin failed during freeze' }
+  }
+  const bytesBefore = memoryBytes()
+  try {
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      expect(() => createMarkdownSession({ remarkPlugins: [initThrowingPlugin] })).toThrow()
+    }
+    expect(memoryBytes()).toBe(bytesBefore)
+    expect(dispose).not.toHaveBeenCalled()
+  } finally {
+    dispose.mockRestore()
+  }
+})
+
+test('independently created sessions with caller-supplied stateful remark plugins keep isolated closure state', () => {
+  const statefulRemarkPlugin = () => {
+    let seen = 0
+    return (tree: MdastRoot) => {
+      seen += 1
+      visit(tree, 'text', (node) => {
+        node.value = `${seen}:${node.value}`
+      })
+    }
+  }
+  const sharedList = [statefulRemarkPlugin]
+  const first = createMarkdownSession({ remarkPlugins: sharedList })
+  const second = createMarkdownSession({ remarkPlugins: sharedList })
+  try {
+    const firstBlock = first.update('alpha', { heal: false })[0]
+    const secondBlock = second.update('beta', { heal: false })[0]
+    expect(JSON.stringify(firstBlock?.nodes)).toContain('1:alpha')
+    expect(JSON.stringify(secondBlock?.nodes)).toContain('1:beta')
+  } finally {
+    first.dispose()
+    second.dispose()
+  }
+})
+
+test('independently created HAST processors with caller-supplied stateful plugins keep isolated closure state', () => {
+  const statefulRehypePlugin = () => {
+    let calls = 0
+    return (tree: HastRoot) => {
+      calls += 1
+      tree.children.push({ type: 'text', value: `:${calls}` })
+    }
+  }
+  const session = createMarkdownSession()
+  try {
+    const [block] = session.update('hello', { heal: false })
+    assert(block)
+    const first = createHastProcessor({ raw: null, math: statefulRehypePlugin })
+    const second = createHastProcessor({ raw: null, math: statefulRehypePlugin })
+    expect(JSON.stringify(blockToHast(block, first))).toContain(':1')
+    expect(JSON.stringify(blockToHast(block, second))).toContain(':1')
+  } finally {
+    session.dispose()
+  }
+})

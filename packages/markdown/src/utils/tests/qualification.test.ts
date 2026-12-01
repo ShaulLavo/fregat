@@ -3,13 +3,13 @@ import { createHash } from 'node:crypto'
 import { expect, test } from 'vitest'
 
 import { MARKDOWN_CASES, type MarkdownCase } from '../../../test/fixtures/cases'
+import { CASE_SOURCE_HASHES } from '../../../test/fixtures/hashes'
 import {
   checkExpectations,
-  createRemarkReplay,
+  createMarkdownReplay,
   observeHast,
-  renderRemark,
+  renderMarkdown,
 } from '../../../test/qualification'
-import { CASE_SOURCE_HASHES } from '../../../test/fixtures/hashes'
 
 test('the owned corpus has frozen sources and independently authored coverage', () => {
   expect(MARKDOWN_CASES.length).toBeGreaterThanOrEqual(80)
@@ -30,18 +30,18 @@ test('the owned corpus has frozen sources and independently authored coverage', 
 test.each(MARKDOWN_CASES)(
   '$id: completed safe output matches its owned expectations',
   (fixture) => {
-    const observation = observeHast(renderRemark(fixture.source, false))
+    const observation = observeHast(renderMarkdown(fixture.source, false))
     expect(checkExpectations(observation, fixture.expected)).toEqual([])
   },
 )
 
 test('nested emphasis remains inside strong and quoted lists remain inside quotes', () => {
-  const emphasis = observeHast(renderRemark(findCase('nested-emphasis').source, false))
+  const emphasis = observeHast(renderMarkdown(findCase('nested-emphasis').source, false))
   expect(emphasis.elements.find((element) => element.tag === 'em')?.parents).toEqual([
     'p',
     'strong',
   ])
-  const quote = observeHast(renderRemark(findCase('quote-list').source, false))
+  const quote = observeHast(renderMarkdown(findCase('quote-list').source, false))
   expect(quote.elements.find((element) => element.tag === 'li')?.parents).toEqual([
     'blockquote',
     'ul',
@@ -49,38 +49,51 @@ test('nested emphasis remains inside strong and quoted lists remain inside quote
 })
 
 test('late reference additions, edits and removals update earlier destinations', () => {
-  const replay = createRemarkReplay()
-  const before = 'Early [guide][docs].\n\nLater paragraph.'
-  assertLink(replay, before, null)
-  assertLink(replay, `${before}\n\n[docs]: /first "First"`, '/first', 'First')
-  assertLink(replay, `${before}\n\n[docs]: /edited "Edited"`, '/edited', 'Edited')
-  assertLink(replay, before, null)
-  assertLink(replay, `[docs]: /before\n\n${before}`, '/before')
+  const replay = createMarkdownReplay()
+  try {
+    const before = 'Early [guide][docs].\n\nLater paragraph.'
+    assertLink(replay, before, null)
+    assertLink(replay, `${before}\n\n[docs]: /first "First"`, '/first', 'First')
+    assertLink(replay, `${before}\n\n[docs]: /edited "Edited"`, '/edited', 'Edited')
+    assertLink(replay, before, null)
+    assertLink(replay, `[docs]: /before\n\n${before}`, '/before')
+  } finally {
+    replay.dispose()
+  }
 })
 
 test('duplicate definitions, replacements and undo follow authored semantics', () => {
-  const replay = createRemarkReplay()
-  assertLink(replay, '[guide][docs]\n\n[docs]: /first\n[docs]: /second', '/first')
-  assertLink(replay, '[guide][docs]\n\n[docs]: /second', '/second')
-  const replacement = replay.update('# Replacement\n\nCompletely new source.', false)
-  expect(
-    checkExpectations(observeHast(replacement), [
-      { tag: 'h1', count: 1, texts: ['Replacement'] },
-      { tag: 'p', count: 1, texts: ['Completely new source.'] },
-      { tag: 'a', count: 0 },
-    ]),
-  ).toEqual([])
-  assertLink(replay, '[guide][docs]\n\n[docs]: /first\n[docs]: /second', '/first')
+  const replay = createMarkdownReplay()
+  try {
+    assertLink(replay, '[guide][docs]\n\n[docs]: /first\n[docs]: /second', '/first')
+    assertLink(replay, '[guide][docs]\n\n[docs]: /second', '/second')
+    const replacement = replay.update('# Replacement\n\nCompletely new source.', false)
+    expect(
+      checkExpectations(observeHast(replacement), [
+        { tag: 'h1', count: 1, texts: ['Replacement'] },
+        { tag: 'p', count: 1, texts: ['Completely new source.'] },
+        { tag: 'a', count: 0 },
+      ]),
+    ).toEqual([])
+    assertLink(replay, '[guide][docs]\n\n[docs]: /first\n[docs]: /second', '/first')
+  } finally {
+    replay.dispose()
+  }
 })
 
 test('independent simultaneous sessions and repeated replacement cycles preserve their own source', () => {
-  const left = createRemarkReplay()
-  const right = createRemarkReplay()
-  for (let cycle = 0; cycle < 20; cycle += 1) {
-    assertLink(left, `[guide][docs]\n\n[docs]: /left-${cycle}`, `/left-${cycle}`)
-    assertLink(right, `[guide][docs]\n\n[docs]: /right-${cycle}`, `/right-${cycle}`)
-    expect(left.update('left **open', true)).toEqual(renderRemark('left **open', true))
-    expect(right.update('right `open', true)).toEqual(renderRemark('right `open', true))
+  const left = createMarkdownReplay()
+  const right = createMarkdownReplay()
+  try {
+    for (let cycle = 0; cycle < 20; cycle += 1) {
+      assertLink(left, `[guide][docs]\n\n[docs]: /left-${cycle}`, `/left-${cycle}`)
+      assertLink(right, `[guide][docs]\n\n[docs]: /right-${cycle}`, `/right-${cycle}`)
+      expect(left.update('left **open', true)).toEqual(renderMarkdown('left **open', true))
+      expect(right.update('right `open', true)).toEqual(renderMarkdown('right `open', true))
+    }
+  } finally {
+    left.dispose()
+    right.dispose()
   }
 })
 
@@ -93,7 +106,7 @@ test.each([
 ])('negative control rejects changed output for %s', (id, alteredSource) => {
   const fixture = findCase(id)
   expect(
-    checkExpectations(observeHast(renderRemark(alteredSource, false)), fixture.expected).length,
+    checkExpectations(observeHast(renderMarkdown(alteredSource, false)), fixture.expected).length,
   ).toBeGreaterThan(0)
 })
 
@@ -104,7 +117,7 @@ test('negative control rejects an empty rendering and preserves significant code
   ).toBeGreaterThan(0)
   const trimmed = fixture.source.replace('  a', 'a').replace('\tb  ', 'b')
   expect(
-    checkExpectations(observeHast(renderRemark(trimmed, false)), fixture.expected).length,
+    checkExpectations(observeHast(renderMarkdown(trimmed, false)), fixture.expected).length,
   ).toBeGreaterThan(0)
 })
 
@@ -126,7 +139,7 @@ function findCase(id: string): MarkdownCase {
 }
 
 function assertLink(
-  replay: ReturnType<typeof createRemarkReplay>,
+  replay: ReturnType<typeof createMarkdownReplay>,
   source: string,
   destination: string | null,
   title: string | null = null,

@@ -1,17 +1,12 @@
 import type { Element, Nodes as HastNode, Root as HastRoot } from 'hast'
 import type { InlineCode, Nodes as MdastNode } from 'mdast'
-import type { CompileContext, Extension, Handle } from 'mdast-util-from-markdown'
-import type {} from 'remark-gfm'
-import type {} from 'remark-parse'
 import type { SemanticInline } from 'tree-sitter-md'
-import type { Processor } from 'unified'
 
 import { cloneTree, sourcePoint } from './positions'
 import type { TrackedText } from './repair-origin'
 
 type CodeMap = Extract<SemanticInline, { type: 'code' }>['sourceMap']
 type CodeRun = CodeMap['runs'][number]
-type Token = Parameters<Handle>[0]
 const literalSource = Symbol('inline code source')
 declare module 'mdast' {
   interface Data {
@@ -30,7 +25,6 @@ type Occurrence = Readonly<
   { value: string } & ({ kind: 'literal'; lines: CodeLines | null } | { kind: 'authored' })
 >
 export type CodeOccurrences = Map<string, Occurrence | null>
-type Capture = { start: number; runs: CodeRun[]; value: string }
 type ValueCursor = { readonly runs: readonly CodeRun[]; index: number }
 
 function valueLength(run: CodeRun): number {
@@ -94,139 +88,6 @@ function validRun(run: CodeRun, cursor: number, sourceEnd: number, tokenLength: 
   )
 }
 
-export function remarkInlineCodeSource(this: Processor): void {
-  const captures = new WeakMap<CompileContext['config'], Capture>()
-  const extension: Extension = { enter: { codeTextSequence: begin } }
-  const data = this.data()
-  data.fromMarkdownExtensions = (data.fromMarkdownExtensions ?? []).concat([extension])
-
-  function begin(this: CompileContext): void {
-    if (captures.has(this.config)) return
-    const token = this.tokenStack.at(-1)?.[0]
-    if (!token || token.type !== 'codeText') return
-    installRecorder(this, token, captures)
-  }
-}
-
-function installRecorder(
-  context: CompileContext,
-  token: Token,
-  captures: WeakMap<CompileContext['config'], Capture>,
-): void {
-  const capture: Capture = { start: token.start.offset, runs: [], value: '' }
-  captures.set(context.config, capture)
-  const data = context.config.exit.codeTextData
-  const eol = context.config.exit.lineEnding
-  const code = context.config.exit.codeText
-  context.config.exit.codeTextData = function (part) {
-    recordToken(this, part, capture)
-    return data?.call(this, part)
-  }
-  context.config.exit.lineEnding = function (part) {
-    const node = this.stack.at(-1)
-    if (
-      node &&
-      !this.data.atHardBreak &&
-      !this.data.setextHeadingSlurpLineEnding &&
-      this.config.canContainEols.includes(node.type)
-    )
-      recordToken(this, part, capture)
-    return eol?.call(this, part)
-  }
-  context.config.exit.codeText = function (part) {
-    this.config.exit.codeTextData = data
-    this.config.exit.lineEnding = eol
-    this.config.exit.codeText = code
-    captures.delete(this.config)
-    const node = this.stack.at(-2)
-    const inTable = this.data.inTable
-    const result = code?.call(this, part)
-    if (node?.type === 'inlineCode') finishCapture(node, capture, part.end.offset, Boolean(inTable))
-    return result
-  }
-}
-
-function recordToken(context: CompileContext, token: Token, capture: Capture): void {
-  const value = context.sliceSerialize(token)
-  const length = token.end.offset - token.start.offset
-  const extra = value.length - length
-  const virtual = extra > 0 && token.start._bufferIndex === -1 && /^ +$/.test(value.slice(0, extra))
-  if (virtual)
-    appendCaptured(capture, value.slice(0, extra), token.start.offset - capture.start - 1, 1, true)
-  const prefix = virtual ? extra : 0
-  recordCopiedToken(capture, value.slice(prefix), token.start.offset - capture.start)
-}
-
-function recordCopiedToken(capture: Capture, value: string, offset: number): void {
-  let cursor = 0
-  for (const match of value.matchAll(/\uFFFD/g)) {
-    appendCaptured(
-      capture,
-      value.slice(cursor, match.index),
-      offset + cursor,
-      match.index - cursor,
-      false,
-    )
-    appendCaptured(capture, match[0], offset + match.index, 1, true)
-    cursor = match.index + 1
-  }
-  appendCaptured(capture, value.slice(cursor), offset + cursor, value.length - cursor, false)
-}
-
-function appendCaptured(
-  capture: Capture,
-  value: string,
-  tokenOffset: number,
-  length: number,
-  atom: boolean,
-): void {
-  if (!value.length) return
-  const base = { valueStart: capture.value.length, tokenOffset }
-  const run: CodeRun = atom
-    ? { kind: 'atom', ...base, valueLength: value.length, sourceLength: length }
-    : { kind: 'copy', ...base, length }
-  capture.runs.push(run)
-  capture.value += value
-}
-
-function finishCapture(node: InlineCode, capture: Capture, end: number, table: boolean): void {
-  const runs = table ? unescapePipes(capture) : capture.runs
-  attachInlineCodeSource(node, { value: node.value, tokenLength: end - capture.start, runs })
-  if (
-    (table
-      ? capture.value.replace(/\\([\\|])/g, (all, escaped: string) => (escaped === '|' ? '|' : all))
-      : capture.value) !== node.value
-  )
-    delete node.data?.[literalSource]
-}
-
-function unescapePipes(capture: Capture): CodeRun[] {
-  const runs: CodeRun[] = []
-  const cursor: ValueCursor = { runs: capture.runs, index: 0 }
-  let start = 0
-  let output = 0
-  for (const match of capture.value.matchAll(/\\([\\|])/g)) {
-    if (match[1] !== '|') continue
-    appendValueSlice(runs, cursor, start, match.index, output)
-    output += match.index - start
-    const pieces = sliceValue(cursor, match.index, match.index + 2)
-    const first = pieces[0]
-    const last = pieces.at(-1)
-    if (!first || !last) return []
-    runs.push({
-      kind: 'atom',
-      valueStart: output,
-      valueLength: 1,
-      tokenOffset: first.tokenOffset,
-      sourceLength: last.tokenOffset + sourceLength(last) - first.tokenOffset,
-    })
-    output += 1
-    start = match.index + 2
-  }
-  appendValueSlice(runs, cursor, start, capture.value.length, output)
-  return runs
-}
-
 function sliceValue(cursor: ValueCursor, from: number, to: number): CodeRun[] {
   const result: CodeRun[] = []
   if (from >= to) return result
@@ -252,17 +113,6 @@ function sliceRun(run: CodeRun, start: number, end: number): CodeRun {
         tokenOffset: run.tokenOffset + start - run.valueStart,
       }
     : { ...run, valueStart: start, valueLength: end - start }
-}
-
-function appendValueSlice(
-  output: CodeRun[],
-  cursor: ValueCursor,
-  from: number,
-  to: number,
-  at: number,
-): void {
-  for (const run of sliceValue(cursor, from, to))
-    output.push({ ...run, valueStart: at + run.valueStart - from })
 }
 
 function occurrenceKey(node: HastNode | MdastNode): string | null {

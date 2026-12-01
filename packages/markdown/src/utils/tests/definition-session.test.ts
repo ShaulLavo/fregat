@@ -1,19 +1,10 @@
 import type { Nodes } from 'hast'
-import { beforeAll, describe, expect, test } from 'vitest'
+import { describe, expect, test } from 'vitest'
 
-import { referenceOutput } from '../../../test/reference/oracle'
 import { blockToHast, createHastProcessor } from '../hast'
-import { createMarkdownSession, type MarkdownSessionFactory } from '../session'
-import {
-  createTreeSitterMarkdownSession,
-  initializeTreeSitterMarkdown,
-} from '../tree-sitter-session'
+import { createMarkdownSession, type MarkdownSession } from '../session'
 
 const processor = createHastProcessor({ raw: null, math: null })
-const factories = [
-  ['remark', createMarkdownSession],
-  ['tree-sitter', createTreeSitterMarkdownSession],
-] satisfies readonly [string, MarkdownSessionFactory][]
 
 const DEFINITION_SCHEDULES = [
   {
@@ -38,53 +29,58 @@ const DEFINITION_SCHEDULES = [
   },
 ] as const
 
-beforeAll(() => initializeTreeSitterMarkdown())
-
 describe('link definitions and incremental sessions', () => {
-  test.each(factories)('%s matches a fresh session and the whole-document oracle', (_, factory) => {
+  test('matches a fresh session across early and late container definitions', () => {
     for (const { name, prefix, suffix } of DEFINITION_SCHEDULES) {
       const source = prefix + suffix
-      const session = factory()
-      session.update(prefix, { heal: true })
-
-      expect(renderLinks(session, source, false), name).toEqual(['/guide'])
-      expect(renderLinks(factory(), source, false), `${name} fresh`).toEqual(['/guide'])
-      expect(JSON.stringify(referenceOutput(source, 'gfm')), `${name} oracle`).toContain(
-        '"href":"/guide"',
-      )
+      const session = createMarkdownSession()
+      const fresh = createMarkdownSession()
+      try {
+        session.update(prefix, { heal: true })
+        expect(renderLinks(session, source, false), name).toEqual(['/guide'])
+        expect(renderLinks(fresh, source, false), `${name} fresh`).toEqual(['/guide'])
+      } finally {
+        session.dispose()
+        fresh.dispose()
+      }
     }
   })
 
-  test.each(factories)(
-    '%s rebuilds after definition removal and source replacement',
-    (_, factory) => {
-      const session = factory()
+  test('rebuilds after definition removal and source replacement', () => {
+    const session = createMarkdownSession()
+    const freshPrefix = createMarkdownSession()
+    const freshReplacement = createMarkdownSession()
+    try {
       const prefix = '[guide][docs].\n\nLater paragraph.\n\n'
       const resolved = prefix + '> [docs]: /guide\n'
 
       session.update(prefix, { heal: true })
       expect(renderLinks(session, resolved, false)).toEqual(['/guide'])
-      expect(renderLinks(session, prefix, false)).toEqual(renderLinks(factory(), prefix, false))
+      expect(renderLinks(session, prefix, false)).toEqual(renderLinks(freshPrefix, prefix, false))
       expect(renderLinks(session, '# Replacement', false)).toEqual(
-        renderLinks(factory(), '# Replacement', false),
+        renderLinks(freshReplacement, '# Replacement', false),
       )
-    },
-  )
+    } finally {
+      session.dispose()
+      freshPrefix.dispose()
+      freshReplacement.dispose()
+    }
+  })
 
-  test.each(factories)('%s keeps settled identity without a reference dependency', (_, factory) => {
-    const session = factory()
-    const first = session.update('First paragraph.\n\nLive tail', { heal: true })
-    const second = session.update('First paragraph.\n\nLive tail grows', { heal: true })
+  test('keeps settled identity without a reference dependency', () => {
+    const session = createMarkdownSession()
+    try {
+      const first = session.update('First paragraph.\n\nLive tail', { heal: true })
+      const second = session.update('First paragraph.\n\nLive tail grows', { heal: true })
 
-    expect(second[0]).toBe(first[0])
+      expect(second[0]).toBe(first[0])
+    } finally {
+      session.dispose()
+    }
   })
 })
 
-function renderLinks(
-  session: ReturnType<MarkdownSessionFactory>,
-  source: string,
-  heal: boolean,
-): string[] {
+function renderLinks(session: MarkdownSession, source: string, heal: boolean): string[] {
   return session
     .update(source, { heal })
     .flatMap((block) => blockToHast(block, processor).children)

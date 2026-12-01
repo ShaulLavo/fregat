@@ -3,18 +3,19 @@ import { createHash } from 'node:crypto'
 import type { Nodes as HastNodes } from 'hast'
 import type { Nodes, Root } from 'mdast'
 import { toHast } from 'mdast-util-to-hast'
-import remarkCjkFriendly from 'remark-cjk-friendly'
-import remarkParse from 'remark-parse'
-import { unified } from 'unified'
 import { describe, expect, test } from 'vitest'
 
-import { createRemarkProcessor } from '../processor'
+import { createTreeSitterProcessor } from '../tree-sitter-session'
 
 import { independentAttentionCases, type AttentionCore } from './attention-commonmark'
 
 function parse(source: string): Root {
-  const processor = createRemarkProcessor()
-  return processor.runSync(processor.parse(source))
+  const processor = createTreeSitterProcessor()
+  try {
+    return processor.runSync(processor.parse(source), source)
+  } finally {
+    processor.dispose?.()
+  }
 }
 
 function inline(node: Nodes): string {
@@ -29,7 +30,6 @@ function inline(node: Nodes): string {
   return children
 }
 
-// Exact independent current-CommonMark receipts: r74 new-10 through new-13 and new-01.
 describe('attention uses original delimiter-run lengths', () => {
   test.each([
     ['A ****sd** me**ssage.\n\n', 'A **<strong>sd</strong> me**ssage.'],
@@ -92,6 +92,17 @@ describe('token ownership and source fidelity', () => {
     const text = allocations[0]?.position
     expect(text && source.slice(text.start.offset, text.end.offset)).toBe('**sd**')
     expect(inline(tree)).toBe('😀\ud800 A **<strong>sd</strong>\r\nme**ssage.')
+  })
+
+  test('original runs remain owned inside link labels and nested emphasis', () => {
+    expect(inline(parse('[A ****sd** me**ssage.](https://example.test)'))).toBe(
+      'A **<strong>sd</strong> me**ssage.',
+    )
+    expect(inline(parse('a***b***c'))).toBe('a<em><strong>b</strong></em>c')
+  })
+
+  test('the rendered-core observation handles ordinary multiline code', () => {
+    expect(coreParagraph(parse('`a\nb`'), 0)).toEqual([{ type: 'inlineCode', value: 'a b' }])
   })
 })
 
@@ -161,37 +172,3 @@ function coreParagraph(tree: Root, index: number): AttentionCore[] {
   if (!node || node.type !== 'element') return expect.unreachable('Expected the saved paragraph')
   return coreChildren(node.children)
 }
-
-describe('processor-local attention ownership', () => {
-  test('retains installed constructs and independent processors unchanged', () => {
-    const original = unified().use(remarkParse).use(remarkCjkFriendly).freeze()
-    const originalAttention = original.data().micromarkExtensions?.[0]?.text?.[42]
-    if (!originalAttention || Array.isArray(originalAttention))
-      return expect.unreachable('Expected the installed attention construct')
-    const tokenize = originalAttention.tokenize
-    const resolveAll = originalAttention.resolveAll
-    const source = 'A ****sd** me**ssage.'
-    const before = original.parse(source)
-    const processor = createRemarkProcessor()
-    for (let index = 0; index < 3; index++) {
-      expect(inline(processor.parse(source))).toBe('A **<strong>sd</strong> me**ssage.')
-      expect(inline(processor.parse('日本語**強調。**続き'))).toBe(
-        '日本語<strong>強調。</strong>続き',
-      )
-    }
-    expect(originalAttention.tokenize).toBe(tokenize)
-    expect(originalAttention.resolveAll).toBe(resolveAll)
-    expect(original.parse(source)).toEqual(before)
-  })
-
-  test('original runs remain owned inside link labels and nested emphasis', () => {
-    expect(inline(parse('[A ****sd** me**ssage.](https://example.test)'))).toBe(
-      'A **<strong>sd</strong> me**ssage.',
-    )
-    expect(inline(parse('a***b***c'))).toBe('a<em><strong>b</strong></em>c')
-  })
-
-  test('the rendered-core observation handles ordinary multiline code', () => {
-    expect(coreParagraph(parse('`a\nb`'), 0)).toEqual([{ type: 'inlineCode', value: 'a b' }])
-  })
-})

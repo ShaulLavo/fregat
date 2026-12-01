@@ -23,23 +23,12 @@ export type ReplayOptions = {
 
 const LOADED_HTML: HastExtensions = { raw: rehypeRaw, math: null }
 
-export const REMARK_BASELINE_PROFILE = {
-  id: 'fregat-gfm-math-cjk',
-  html: 'loaded',
-  math: 'fallback',
-  chatHostPolicy: 'app-browser-only',
-} satisfies Record<string, string>
-
-export async function readyRemarkExtensions(): Promise<HastExtensions> {
+export async function readyMarkdownExtensions(): Promise<HastExtensions> {
   const { default: math } = await import('rehype-katex')
   return { raw: rehypeRaw, math }
 }
 
-export function canonicalHast(root: Root): string {
-  return JSON.stringify(root)
-}
-
-export function createRemarkReplay(options: ReplayOptions = {}) {
+export function createMarkdownReplay(options: ReplayOptions = {}) {
   const session = createMarkdownSession({ remarkPlugins: options.remarkPlugins })
   const processor = createHastProcessor(options.extensions ?? LOADED_HTML)
   return {
@@ -51,11 +40,19 @@ export function createRemarkReplay(options: ReplayOptions = {}) {
           .flatMap((block) => blockToHast(block, processor).children),
       }
     },
+    dispose(): void {
+      session.dispose()
+    },
   }
 }
 
-export function renderRemark(text: string, live: boolean): Root {
-  return createRemarkReplay().update(text, live)
+export function renderMarkdown(text: string, live: boolean, options: ReplayOptions = {}): Root {
+  const replay = createMarkdownReplay(options)
+  try {
+    return replay.update(text, live)
+  } finally {
+    replay.dispose()
+  }
 }
 
 export function observeHast(root: Root): Observation {

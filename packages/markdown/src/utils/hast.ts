@@ -31,15 +31,23 @@ export type HastExtensions = {
 
 export type HastProcessor = Processor<undefined, HastRoot, HastRoot, undefined, undefined>
 
+const BARE_HAST_PROCESSOR: HastProcessor = unified()
+  .use(rehypeRetainPrepared)
+  .use(rehypeSanitize, MARKDOWN_SANITIZE_SCHEMA)
+  .use(rehypeProjectPrepared)
+  .use(rehypeDecorate)
+  .freeze() as unknown as HastProcessor
+
 export function createHastProcessor(extensions: HastExtensions): HastProcessor {
+  if (extensions.raw === null && extensions.math === null) return BARE_HAST_PROCESSOR
+
   const processor = unified().use(rehypeRetainPrepared)
   if (extensions.raw) processor.use([extensions.raw])
   processor.use(rehypeSanitize, MARKDOWN_SANITIZE_SCHEMA)
   if (extensions.math) processor.use([extensions.math])
   processor.use(rehypeProjectPrepared)
   processor.use(rehypeDecorate)
-
-  return processor as unknown as HastProcessor
+  return processor.freeze() as unknown as HastProcessor
 }
 
 /** mdast → hast for one block. Sanitization is not a caller choice. */

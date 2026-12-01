@@ -1,6 +1,6 @@
 import { createContext } from 'react'
 
-import type { MarkdownSessionFactory } from '../utils/session'
+import type { MarkdownSessionAcquirer } from '../utils/session'
 
-/** A host may select its parser; unscoped Markdown keeps the remark default. */
-export const MarkdownSessionContext = createContext<MarkdownSessionFactory | null>(null)
+/** A host supplies its initialized Markdown session acquirer; unscoped mounts use the default Tree-sitter session. */
+export const MarkdownSessionContext = createContext<MarkdownSessionAcquirer | null>(null)

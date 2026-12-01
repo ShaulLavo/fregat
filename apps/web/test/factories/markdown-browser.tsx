@@ -10,7 +10,7 @@ import '@workspace/ui/globals.css'
 import { useLayoutEffect } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
-import { inject, onTestFinished, vi } from 'vitest'
+import { onTestFinished, vi } from 'vitest'
 import { page } from 'vitest/browser'
 
 import { AssistantMarkdown } from '@/features/chat/components/markdown/assistant-markdown'
@@ -24,12 +24,6 @@ import { AppProviders, createTestQueryClient, seedHtmlTheme } from '../providers
 import { highlightingService } from '@/lib/content/highlighting/state/service'
 import { TestEditorStateProvider } from './editor-state-provider'
 import { settingsSnapshot } from './settings'
-
-declare module 'vitest' {
-  interface ProvidedContext {
-    markdownEngine?: 'remark' | 'tree-sitter'
-  }
-}
 
 type ReplayMessage = {
   readonly id: string
@@ -149,20 +143,29 @@ export async function createMarkdownBrowser({
   }
 }
 
+let runtimeReady: Promise<void> | null = null
+
+export async function ensureMarkdownBrowserRuntime(): Promise<void> {
+  if (!runtimeReady) {
+    runtimeReady = Promise.all([
+      import('@workspace/markdown/utils/tree-sitter-session'),
+      import('@workspace/markdown/utils/tree-sitter-runtime'),
+    ]).then(([session, runtime]) => {
+      const { treeSitterMarkdownAssets: assets } = runtime
+      return session.initializeTreeSitterMarkdown({
+        parser: { locateFile: () => assets.parser },
+        grammar: assets.grammar,
+        chatGrammar: assets.chatGrammar,
+        resolver: assets.resolver,
+      })
+    })
+  }
+  await runtimeReady
+}
+
 async function qualificationSessionFactory(): Promise<MarkdownSessionFactory> {
-  if (inject('markdownEngine') !== 'tree-sitter') return createMarkdownSession
-  const [candidate, runtime] = await Promise.all([
-    import('@workspace/markdown/utils/tree-sitter-session'),
-    import('@workspace/markdown/utils/tree-sitter-runtime'),
-  ])
-  const { treeSitterMarkdownAssets: assets } = runtime
-  await candidate.initializeTreeSitterMarkdown({
-    parser: { locateFile: () => assets.parser },
-    grammar: assets.grammar,
-    chatGrammar: assets.chatGrammar,
-    resolver: assets.resolver,
-  })
-  return candidate.createTreeSitterMarkdownSession
+  await ensureMarkdownBrowserRuntime()
+  return createMarkdownSession
 }
 
 function MarkdownReplay({

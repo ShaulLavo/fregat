@@ -1,4 +1,4 @@
-import { describe, inject, vi } from 'vitest'
+import { describe, vi } from 'vitest'
 import { page, server } from 'vitest/browser'
 
 import { expect, test } from '../../../../test/fixtures'
@@ -15,7 +15,7 @@ import {
 
 const stories = MARKDOWN_CASES.filter((fixture) => VISUAL_STORY_IDS.includes(fixture.id))
 const critical = MARKDOWN_CASES.filter((fixture) => WEBKIT_CRITICAL_IDS.includes(fixture.id))
-const engine = inject('markdownEngine') ?? 'remark'
+const engine = 'tree-sitter'
 const profiles = [
   { width: 390, theme: 'light' },
   { width: 390, theme: 'dark' },
