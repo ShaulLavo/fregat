@@ -37,9 +37,17 @@ test('native roster liveness reaches real shell routes and stays inside its runt
       sessionId: DOMAIN_SESSION,
       runtimeEpoch: session.runtime!.runtimeEpoch,
     }
-    const live = fixture.engine.shellStream({ signal: AbortSignal.timeout(3_000) })
-    expect((await live.next()).value?.kind).toBe('snapshot')
-    expect((await live.next()).value?.kind).toBe('synchronized')
+    const live = await fixture.engine.openMultiplexedStream({ signal: AbortSignal.timeout(3_000) })
+    const nextFrame = async () => {
+      while (!live.isClosed) {
+        const ready = live.pollNextReady()
+        if (ready) return ready.frame
+        await live.waitForReady()
+      }
+      return undefined
+    }
+    expect((await nextFrame())?.kind).toBe('snapshot')
+    expect((await nextFrame())?.kind).toBe('synchronized')
     const watch = { taskId: 'watch', taskType: 'monitor', description: 'Watch logs' }
     const agent = { taskId: 'agent', taskType: 'local_agent', description: 'Work' }
     for (const [tasks, expected] of [
@@ -54,9 +62,14 @@ test('native roster liveness reaches real shell routes and stays inside its runt
         payload: { tasks },
       })
       await fixture.engine.providerRuntimeIdle()
-      expect((await live.next()).value).toMatchObject({
-        kind: 'session-upserted',
-        session: { id: DOMAIN_SESSION, backgroundLiveness: expected },
+      expect(await nextFrame()).toMatchObject({
+        scope: { kind: 'shell' },
+        kind: 'delta',
+        delta: {
+          upsertedSessions: [
+            expect.objectContaining({ id: DOMAIN_SESSION, backgroundLiveness: expected }),
+          ],
+        },
       })
       const shell = await fixture.snapshot()
       expect(
@@ -77,7 +90,7 @@ test('native roster liveness reaches real shell routes and stays inside its runt
         (await fixture.session()).activities.filter((row) => row.kind === 'tasks.roster'),
       ).toHaveLength(1)
     }
-    await live.return(undefined)
+    live.close()
     stream.publish({ ...common, eventId: 'late-start', type: 'task.started', payload: watch })
     await fixture.engine.providerRuntimeIdle()
     expect(

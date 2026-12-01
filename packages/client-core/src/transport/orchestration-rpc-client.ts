@@ -543,6 +543,11 @@ export class OrchestrationRpcClient {
 
     const { origin, resolveEndpoint } = this.options
     const url = orchestrationRpcUrl(resolveEndpoint?.(origin) ?? origin)
+    if (this.socket && this.socket.readyState === 3) {
+      const error = this.socketError ?? createOrchestrationRpcSocketError()
+      this.rejectPendingRequests(error)
+      this.failSubscriptions(error)
+    }
     const socket = this.options.createSocket(url)
     this.socket = socket
     this.socketError = null

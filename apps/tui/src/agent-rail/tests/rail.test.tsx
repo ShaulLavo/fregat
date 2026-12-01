@@ -30,8 +30,12 @@ test('native session rail filters, marks, renames, archives, restores and delete
   const harness = await renderAgentStage(server)
   const { frame, chat, worktreeId } = harness
   try {
-    const alpha = await createRailSession(chat, worktreeId, 'Alpha')
-    const beta = await createRailSession(chat, worktreeId, 'Beta')
+    let alpha!: SessionId
+    let beta!: SessionId
+    await act(async () => {
+      alpha = await createRailSession(chat, worktreeId, 'Alpha')
+      beta = await createRailSession(chat, worktreeId, 'Beta')
+    })
     await runPaletteCommand(frame, 'Filter sessions')
     await expect.poll(() => frame.renderer.currentFocusedRenderable?.id).toBe('agent-rail-filter')
     await act(async () => {
@@ -56,22 +60,29 @@ test('native session rail filters, marks, renames, archives, restores and delete
       frame.mockInput.pressKey('END')
       await frame.mockInput.typeText(' revised')
       frame.mockInput.pressEnter()
+      await expect
+        .poll(() => chat.getSnapshot().projection.sessionById[alpha]?.title)
+        .toBe('Alpha revised')
+      await expect.poll(() => chat.getSnapshot().pendingCommands).toBe(0)
     })
-    await expect
-      .poll(() => chat.getSnapshot().projection.sessionById[alpha]?.title)
-      .toBe('Alpha revised')
-    await runPaletteCommand(frame, 'Archive selected sessions')
-    await expect
-      .poll(() => chat.getSnapshot().projection.sessionById[alpha]?.archivedAt)
-      .not.toBeNull()
+    await runPaletteCommand(frame, 'Archive selected sessions', async () => {
+      await expect
+        .poll(() => chat.getSnapshot().projection.sessionById[alpha]?.archivedAt)
+        .not.toBeNull()
+      await expect.poll(() => chat.getSnapshot().pendingCommands).toBe(0)
+    })
     expect(chat.getSnapshot().projection.sessionById[beta]?.archivedAt).toBeNull()
     await runPaletteCommand(frame, 'Show archived sessions')
     await act(async () => {
       await frame.renderOnce()
       frame.mockInput.pressArrow('down')
     })
-    await runPaletteCommand(frame, 'Archive selected sessions')
-    await expect.poll(() => chat.getSnapshot().projection.sessionById[alpha]?.archivedAt).toBeNull()
+    await runPaletteCommand(frame, 'Archive selected sessions', async () => {
+      await expect
+        .poll(() => chat.getSnapshot().projection.sessionById[alpha]?.archivedAt)
+        .toBeNull()
+      await expect.poll(() => chat.getSnapshot().pendingCommands).toBe(0)
+    })
     await runPaletteCommand(frame, 'Show archived sessions')
     await act(async () => {
       await frame.renderOnce()
@@ -82,8 +93,9 @@ test('native session rail filters, marks, renames, archives, restores and delete
     await act(async () => {
       await frame.mockInput.typeText('delete')
       frame.mockInput.pressEnter()
+      await expect.poll(() => chat.getSnapshot().projection.sessionById[alpha]).toBeUndefined()
+      await expect.poll(() => chat.getSnapshot().pendingCommands).toBe(0)
     })
-    await expect.poll(() => chat.getSnapshot().projection.sessionById[alpha]).toBeUndefined()
     expect(chat.getSnapshot().projection.sessionById[beta]?.title).toBe('Beta')
     expect(unwrappedUpdates(warnings.mock.calls)).toEqual([])
   } finally {
@@ -325,7 +337,9 @@ test('native active reorder materializes visible keyless neighbors without pinni
     await expect
       .poll(() => h.chat.getSnapshot().projection.sessionById[first]?.activeOrderKey)
       .toBeTruthy()
-    expect(h.chat.getSnapshot().projection.sessionById[second]?.activeOrderKey).toBeTruthy()
+    await expect
+      .poll(() => h.chat.getSnapshot().projection.sessionById[second]?.activeOrderKey)
+      .toBeTruthy()
     expect(h.chat.getSnapshot().projection.sessionById[first]?.pinOrderKey).toBeNull()
     expect(h.chat.getSnapshot().projection.sessionById[second]?.pinOrderKey).toBeNull()
   } finally {

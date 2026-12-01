@@ -46,6 +46,7 @@ export function createChatSessionRuntime(
     queryClient: queryClientFor(canonicalOrigin),
     rpc,
     initialProjection,
+    awaitDispatchFence: false,
     detailIdleGraceMs: options.detailIdleGraceMs,
     maxRetainedDetails: options.maxRetainedDetails,
     isOnline: isBrowserOnline,

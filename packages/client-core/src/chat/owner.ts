@@ -92,6 +92,7 @@ export type ChatOwnerOptions = {
   readonly queryClient: QueryClient
   readonly rpc: OrchestrationRpcClient
   readonly initialProjection?: ChatProjectionSlice
+  readonly awaitDispatchFence?: boolean
   readonly detailIdleGraceMs?: number
   readonly maxRetainedDetails?: number
   readonly isOnline?: () => boolean
@@ -204,6 +205,10 @@ class ChatOwnerImpl implements ChatOwner {
   private readonly interests = new Map<SessionId, ActiveSessionInterest>()
   private readonly fenceWaiters = new Set<FenceWaiter>()
   private readonly reconnectListeners = new Set<() => void>()
+  private readonly refreshWaiters = new Set<{
+    readonly owner: AbortController
+    readonly resolve: () => void
+  }>()
   private wakeSource: ChatWakeSource | null = null
   private supervisorAbort: AbortController | null = null
   private streamHandle: OrchestrationMultiplexedStreamHandle | null = null
@@ -280,8 +285,11 @@ class ChatOwnerImpl implements ChatOwner {
     this.earlier.reset()
     this.stopSupervisor()
     this.started = true
-    this.publish({ error: null })
-    this.startSupervisor()
+    this.publish({ status: 'loading', error: null })
+    const owner = this.startSupervisor()
+    await new Promise<void>((resolve) => {
+      this.refreshWaiters.add({ owner, resolve })
+    })
   }
 
   retainSessionDetail = (sessionId: SessionId): (() => void) => {
@@ -373,8 +381,10 @@ class ChatOwnerImpl implements ChatOwner {
       throw error
     }
 
-    // Acceptance is durable; wait for subscribed scopes to observe result.sequence via live frames.
-    await this.waitForPublicationFence(result.sequence, commandSessions(command))
+    if (this.options.awaitDispatchFence !== false) {
+      // Acceptance is durable; wait for subscribed scopes to observe result.sequence via live frames.
+      await this.waitForPublicationFence(result.sequence, commandSessions(command))
+    }
     this.publish({ pendingCommands: Math.max(0, this.state.pendingCommands - 1) })
     this.options.record?.({
       ...chatCommandSummary(command),
@@ -544,6 +554,7 @@ class ChatOwnerImpl implements ChatOwner {
       this.fenceWaiters.delete(waiter)
       waiter.resolve()
     }
+    this.resolveRefreshWaiters()
     this.reconnectListeners.clear()
     this.options.onDispose?.()
   }
@@ -554,25 +565,29 @@ class ChatOwnerImpl implements ChatOwner {
     const wake = this.options.createWakeSource?.() ?? createNoopWakeSource()
     this.wakeSource = wake
     const signal = AbortSignal.any([abort.signal, this.lifetime.signal])
-    void this.superviseStream(signal, wake)
+    void this.superviseStream(abort, signal, wake)
+    return abort
   }
 
   private stopSupervisor() {
+    const previous = this.supervisorAbort
     this.supervisorAbort?.abort()
     this.supervisorAbort = null
     this.streamHandle?.close()
     this.streamHandle = null
     this.wakeSource?.stop()
     this.wakeSource = null
+    if (previous) this.resolveRefreshWaiters(previous)
   }
 
-  private async superviseStream(signal: AbortSignal, wake: ChatWakeSource) {
+  private async superviseStream(owner: AbortController, signal: AbortSignal, wake: ChatWakeSource) {
     let failureCount = 0
     let lastError: ConnectionError | null = null
 
     while (!signal.aborted) {
       if (!(this.options.isOnline?.() ?? true)) {
         this.publishPhase({ attempt: failureCount, error: lastError, phase: 'offline' })
+        this.resolveRefreshWaiters(owner)
         await wake.wait(null)
         failureCount = 0
         continue
@@ -584,7 +599,7 @@ class ChatOwnerImpl implements ChatOwner {
         phase: failureCount === 0 ? 'connecting' : 'reconnecting',
       })
 
-      const outcome = await this.runStreamAttempt(signal)
+      const outcome = await this.runStreamAttempt(owner, signal)
       if (signal.aborted) return
 
       if (outcome.reconnectNow) {
@@ -609,7 +624,10 @@ class ChatOwnerImpl implements ChatOwner {
     }
   }
 
-  private async runStreamAttempt(signal: AbortSignal): Promise<{
+  private async runStreamAttempt(
+    owner: AbortController,
+    signal: AbortSignal,
+  ): Promise<{
     readonly blocked: boolean
     readonly error: ConnectionError | null
     readonly established: boolean
@@ -647,6 +665,7 @@ class ChatOwnerImpl implements ChatOwner {
         if (frame.scope.kind === 'shell' && frame.kind === 'synchronized' && !established) {
           established = true
           this.handleStreamFrame(frame, { establish: true })
+          this.resolveRefreshWaiters(owner)
           continue
         }
         this.handleStreamFrame(frame)
@@ -668,6 +687,7 @@ class ChatOwnerImpl implements ChatOwner {
     } finally {
       if (this.streamHandle === handle) this.streamHandle = null
       handle.close()
+      this.resolveRefreshWaiters(owner)
     }
   }
 
@@ -753,6 +773,15 @@ class ChatOwnerImpl implements ChatOwner {
       for (const listener of Array.from(this.reconnectListeners)) listener()
     }
     this.resolveSatisfiedFences()
+  }
+
+  private resolveRefreshWaiters(owner?: AbortController) {
+    if (this.refreshWaiters.size === 0) return
+    for (const waiter of Array.from(this.refreshWaiters)) {
+      if (owner && waiter.owner !== owner) continue
+      this.refreshWaiters.delete(waiter)
+      waiter.resolve()
+    }
   }
 
   private resyncSessionFromStart(sessionId: SessionId) {

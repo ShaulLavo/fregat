@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { act } from 'react'
-import { approvalRequestIdSchema } from '@workspace/contracts'
+import { approvalRequestIdSchema, turnIdSchema } from '@workspace/contracts'
 import * as v from 'valibot'
 import { test, expect } from '../../../test/fixtures'
 import { makeTestServer } from '../../../test/server'
@@ -17,7 +17,7 @@ test('a risky approval takes no digit shortcut', async () => {
     await act(async () => {
       await appendAgentRequest(server, {
         sessionId: submission.command.sessionId,
-        turnId: submission.command.turnId,
+        turnId: v.parse(turnIdSchema, 'approval-risky-turn'),
         kind: 'approval.requested',
         payload: {
           requestId: v.parse(approvalRequestIdSchema, 'approval-risky'),
@@ -49,11 +49,12 @@ test('an approval waits for typing to stop, preserves the draft, and sends only 
   try {
     await expectFocus(frame, 'agent-composer')
     const requestId = v.parse(approvalRequestIdSchema, 'approval-native')
+    const approvalTurnId = v.parse(turnIdSchema, 'approval-native-turn')
     await act(async () => {
       await frame.mockInput.typeText('Keep typing ')
       await appendAgentRequest(server, {
         sessionId: submission.command.sessionId,
-        turnId: submission.command.turnId,
+        turnId: approvalTurnId,
         kind: 'approval.requested',
         payload: { requestId, requestKind: 'command', detail: 'Run pwd?' },
       })
@@ -83,7 +84,7 @@ test('an approval waits for typing to stop, preserves the draft, and sends only 
     await act(async () => {
       await appendAgentRequest(server, {
         sessionId: submission.command.sessionId,
-        turnId: submission.command.turnId,
+        turnId: approvalTurnId,
         kind: 'approval.resolved',
         payload: { requestId },
       })
