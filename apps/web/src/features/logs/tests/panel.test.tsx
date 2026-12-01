@@ -16,32 +16,18 @@ function renderLogsPanel() {
   )
 }
 
-test.each(['summary', 'events', 'both'])(
-  'renders one logs error banner when %s queries fail',
-  async (failedQuery) => {
-    const { queryClient } = renderLogsPanel()
-    const queries = queryClient.getQueryCache().findAll({ queryKey: logsKeys.all })
-    expect(queries.some((query) => query.queryKey[1] === 'events')).toBe(true)
-    expect(queries.some((query) => query.queryKey[1] === 'summary')).toBe(true)
+test('renders one error banner when log history fails', async () => {
+  const { queryClient } = renderLogsPanel()
+  const queries = queryClient.getQueryCache().findAll({ queryKey: logsKeys.all })
+  expect(queries.map((query) => query.queryKey[1])).toEqual(['history'])
+  act(() => {
+    queries[0]?.setState({ error: createError('Logs unavailable'), status: 'error' })
+  })
 
-    act(() => {
-      if (failedQuery === 'summary') {
-        queryClient.setQueriesData(
-          { queryKey: [...logsKeys.all, 'events'] as const },
-          { detailsById: {}, events: [], nextCursor: null, total: 0 },
-        )
-      }
-      for (const query of queries) {
-        if (failedQuery !== 'both' && query.queryKey[1] !== failedQuery) continue
-        query.setState({ error: createError('Logs unavailable'), status: 'error' })
-      }
-    })
-
-    await waitFor(() => {
-      expect(screen.getAllByText('Could not read local logs.')).toHaveLength(1)
-    })
-  },
-)
+  await waitFor(() => {
+    expect(screen.getAllByText('Could not read local logs.')).toHaveLength(1)
+  })
+})
 
 test('shows loading before declaring an empty log result', async () => {
   const { queryClient } = renderLogsPanel()
@@ -50,7 +36,7 @@ test('shows loading before declaring an empty log result', async () => {
 
   act(() => {
     queryClient.setQueriesData(
-      { queryKey: [...logsKeys.all, 'events'] as const },
+      { queryKey: [...logsKeys.all, 'history'] as const },
       { detailsById: {}, events: [], nextCursor: null, total: 0 },
     )
   })

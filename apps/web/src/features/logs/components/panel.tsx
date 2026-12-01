@@ -5,13 +5,11 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Button } from '@workspace/ui/components/button'
 import { useState } from 'react'
 
-import { logsKeys } from '@/features/logs/utils/query-keys'
 import { FocusablePanel } from '@/components/panes/focusable-panel'
 import { logsFilterIdentity } from '@/features/logs/utils/filter-params'
 import { logDashboardFilters } from '@workspace/client-core/logs/filters'
-import { logFilterQuery, logToolbarOptionFilters } from '@workspace/client-core/logs/filters'
-import { useLogEvents } from '@/features/logs/hooks/use-events'
-import { useLogSummary } from '@/features/logs/hooks/use-summary'
+import { logHistoryKey } from '@workspace/client-core/logs/history'
+import { useLogHistory } from '@/features/logs/hooks/use-history'
 import { LogsEventList } from '@/features/logs/components/event-list'
 import { useLogsViewReload } from '@/features/logs/hooks/use-view-reload'
 import { savedLogsWindow, savedLogsView } from '@/features/logs/state/view-reload'
@@ -43,26 +41,22 @@ export function LogsPanel({ active }: LogsPanelProps) {
   )
   const [now, setNow] = useState(() => savedLogsWindow(queryClient)?.windowTime ?? Date.now())
   const filters = logDashboardFilters(filtersState, now)
-  const queryFilters = logFilterQuery(filters)
   const filterKey = displayKey
   const inspectedEventId = inspection?.filters === filterKey ? inspection.id : null
-  const optionFilters = logToolbarOptionFilters(filters)
-  const optionQueryFilters = logFilterQuery(optionFilters)
-  useLogLive(filters, active)
-  const events = useLogEvents(filters, active)
-  const summary = useLogSummary(filters, active)
-  const optionSummary = useLogSummary(optionFilters, active)
+  const history = useLogHistory(filters, active)
+  useLogLive(filters, active && !history.isPlaceholderData ? history.data?.token : undefined)
 
-  const displayEvents = events.data
-  const displaySummary = summary.data
-  const displayOptions = optionSummary.data
+  const displayEvents = history.data
+  const displaySummary = displayEvents?.summary
+  const displayOptions = displayEvents?.facets
   const reload = useLogsViewReload(displayKey, now, inspectedEventId)
 
   function handleRefresh() {
-    setNow(Date.now())
-    void queryClient.invalidateQueries({ queryKey: logsKeys.events(queryFilters) })
-    void queryClient.invalidateQueries({ queryKey: logsKeys.summary(queryFilters) })
-    void queryClient.invalidateQueries({ queryKey: logsKeys.summary(optionQueryFilters) })
+    if (filters.since !== undefined) {
+      setNow(Math.max(Date.now(), now + 1))
+      return
+    }
+    void queryClient.invalidateQueries({ queryKey: logHistoryKey(filters), exact: true })
   }
 
   return (
@@ -75,8 +69,8 @@ export function LogsPanel({ active }: LogsPanelProps) {
         bodyClassName='flex flex-col'
         scroll={false}
         state={{
-          pending: events.isPending,
-          error: events.isError || summary.isError,
+          pending: history.isPending,
+          error: history.isError,
           empty: displayEvents?.events.length === 0,
         }}
         loading={<LogsListLoading />}
@@ -94,7 +88,7 @@ export function LogsPanel({ active }: LogsPanelProps) {
                       <Button
                         aria-label='Refresh logs'
                         className='text-muted-foreground'
-                        disabled={summary.isFetching || optionSummary.isFetching}
+                        disabled={history.isFetching}
                         focusableWhenDisabled
                         size='icon-sm'
                         type='button'

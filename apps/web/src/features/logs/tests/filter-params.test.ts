@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { defaultLogsFilterState } from '@/features/logs/utils/filter-params'
-import {
-  logDashboardFilters,
-  logFilterQuery,
-  logToolbarOptionFilters,
-} from '@workspace/client-core/logs/filters'
+import { logDashboardFilters, logFilterQuery } from '@workspace/client-core/logs/filters'
 
 describe('logDashboardFilters', () => {
   it('serializes selected filters and relative time ranges', () => {
@@ -60,28 +56,6 @@ describe('logFilterQuery', () => {
       since: '2026-05-25T09:00:00.000Z',
       slowMs: undefined,
       sources: ['fe'],
-      until: '2026-05-25T10:00:00.000Z',
-    })
-  })
-})
-
-describe('logToolbarOptionFilters', () => {
-  it('keeps option counts independent from selected source and area filters', () => {
-    expect(
-      logToolbarOptionFilters({
-        areas: ['editor'],
-        levels: ['error'],
-        search: 'failed',
-        since: '2026-05-25T09:00:00.000Z',
-        slowMs: 500,
-        sources: ['client'],
-        until: '2026-05-25T10:00:00.000Z',
-      }),
-    ).toEqual({
-      levels: ['error'],
-      search: 'failed',
-      since: '2026-05-25T09:00:00.000Z',
-      slowMs: 500,
       until: '2026-05-25T10:00:00.000Z',
     })
   })

@@ -60,7 +60,7 @@ const logDashboardTimelineBucketSchema = v.object({
   warn: nonNegativeIntegerSchema,
 })
 
-export const logDashboardSummarySchema = v.object({
+const logDashboardSummarySchema = v.object({
   actions: v.array(logDashboardBreakdownItemSchema),
   areas: v.array(logDashboardBreakdownItemSchema),
   durationP95Ms: v.nullable(v.number()),
@@ -76,12 +76,28 @@ export const logDashboardSummarySchema = v.object({
   warnCount: nonNegativeIntegerSchema,
 })
 
-export const logEventsResultSchema = v.object({
-  detailsById: logEventDetailsByIdSchema,
-  events: v.array(logEventSummarySchema),
-  nextCursor: v.nullable(v.string()),
-  total: nonNegativeIntegerSchema,
+const logHistoryFacetsSchema = v.object({
+  areas: v.array(logDashboardBreakdownItemSchema),
+  sources: v.array(logDashboardBreakdownItemSchema),
 })
+
+const logHistoryResetSchema = v.object({
+  kind: v.literal('reset'),
+  reason: v.picklist(['expired', 'history-changed']),
+})
+
+export const logHistoryResultSchema = v.variant('kind', [
+  v.object({
+    kind: v.literal('history'),
+    token: v.string(),
+    nextCursor: v.nullable(v.string()),
+    events: v.array(logEventSummarySchema),
+    detailsById: logEventDetailsByIdSchema,
+    summary: logDashboardSummarySchema,
+    facets: logHistoryFacetsSchema,
+  }),
+  logHistoryResetSchema,
+])
 
 export const logLiveStreamItemSchema = v.variant('kind', [
   v.object({
@@ -89,6 +105,8 @@ export const logLiveStreamItemSchema = v.variant('kind', [
     event: logEventSummarySchema,
     kind: v.literal('event'),
   }),
+  v.object({ kind: v.literal('position'), token: v.string() }),
+  logHistoryResetSchema,
 ])
 
 // The server always fills this many buckets, so the client can size its skeleton.
@@ -102,5 +120,12 @@ export type LogEventDetailsById = v.InferOutput<typeof logEventDetailsByIdSchema
 export type LogDashboardBreakdownItem = v.InferOutput<typeof logDashboardBreakdownItemSchema>
 export type LogDashboardTimelineBucket = v.InferOutput<typeof logDashboardTimelineBucketSchema>
 export type LogDashboardSummary = v.InferOutput<typeof logDashboardSummarySchema>
-export type LogEventsResult = v.InferOutput<typeof logEventsResultSchema>
+export type LogEventsResult = {
+  detailsById: LogEventDetailsById
+  events: LogEventSummary[]
+  nextCursor: string | null
+  total: number
+}
+export type LogHistoryFacets = v.InferOutput<typeof logHistoryFacetsSchema>
+export type LogHistoryResult = v.InferOutput<typeof logHistoryResultSchema>
 export type LogLiveStreamItem = v.InferOutput<typeof logLiveStreamItemSchema>

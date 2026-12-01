@@ -1,48 +1,338 @@
-import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import {
+  appendFile,
+  mkdir,
+  mkdtemp,
+  readdir,
+  rename,
+  rm,
+  truncate,
+  writeFile,
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import {
+  flushObservability,
+  initializeObservabilityRuntime,
+  logFileRevision,
+  recordObservabilityInfo,
+  resetObservabilityForTests,
+} from '@workspace/observability'
 
-import { identify, LogReaderService, normalizeLogEvent } from '../log-reader'
+import { captureLogFiles, coversLogPosition, readLogFile } from '../log-files'
+import type { LogHistoryResult } from '@workspace/contracts'
+import { LogReaderService, normalizeLogEvent } from '../log-reader'
 
 const roots: string[] = []
 
 afterEach(async () => {
+  await resetObservabilityForTests()
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })))
 })
 
-describe('log reader', () => {
-  it('normalizes wide events and generates stable ids', () => {
-    const first = identify(
-      normalizeLogEvent({
-        action: 'fs.read',
-        area: 'fs',
-        duration: '1.25s',
-        environment: 'test',
-        level: 'warn',
-        path: '/fs/read',
-        requestId: 'request-1',
-        service: 'platform',
-        source: 'be',
-        timestamp: '2026-05-25T10:00:00.000Z',
-      }),
-    )
-    const second = identify(
-      normalizeLogEvent({
-        requestId: 'request-1',
-        timestamp: '2026-05-25T10:00:00.000Z',
-        source: 'be',
-        path: '/fs/read',
-        level: 'warn',
-        duration: '1.25s',
-        environment: 'test',
-        area: 'fs',
-        action: 'fs.read',
-        service: 'platform',
-      }),
-    )
+describe('log file positions', () => {
+  it('captures complete lines and resumes at byte offsets through a split UTF-8 record', async () => {
+    const dir = await fixtureLogDir()
+    const file = path.join(dir, '2026-05-25.jsonl')
+    const first = JSON.stringify({ value: 'é' }) + '\n'
+    const second = JSON.stringify({ value: 'x'.repeat(64 * 1024) + '😀' }) + '\n'
+    const encoded = Buffer.from(second)
+    await writeFile(file, Buffer.concat([Buffer.from(first), encoded.subarray(0, -5)]))
+    const [before] = await captureLogFiles(dir, {})
+    expect(before.end).toBe(Buffer.byteLength(first))
+    expect(await Array.fromAsync(readLogFile(dir, before, 0))).toEqual([
+      {
+        generation: before.generation,
+        start: 0,
+        end: Buffer.byteLength(first),
+        text: first.trimEnd(),
+      },
+    ])
 
-    expect(first.summary).toMatchObject({
+    await appendFile(file, encoded.subarray(-5))
+    const [after] = await captureLogFiles(dir, {}, { previous: [before] })
+    expect(coversLogPosition(after, before)).toBe(true)
+    expect(await Array.fromAsync(readLogFile(dir, after, before.end))).toEqual([
+      {
+        generation: before.generation,
+        start: before.end,
+        end: before.end + encoded.length,
+        text: second.trimEnd(),
+      },
+    ])
+  })
+
+  it('detects replacement at the same pathname and retains the identity of a rotated file', async () => {
+    const dir = await fixtureLogDir()
+    const file = path.join(dir, '2026-05-25.jsonl')
+    await writeFile(file, '{"value":1}\n')
+    const [initial] = await captureLogFiles(dir, {})
+    await rename(file, path.join(dir, '2026-05-25.1.jsonl'))
+    await writeFile(file, '{"value":2}\n')
+    const [current, rotated] = await captureLogFiles(dir, {})
+    expect(coversLogPosition(current, initial)).toBe(false)
+    expect(coversLogPosition(rotated, initial)).toBe(true)
+    await expect(Array.fromAsync(readLogFile(dir, initial, 0))).rejects.toMatchObject({
+      code: 'logs.FILE_POSITION_CHANGED',
+    })
+
+    await truncate(path.join(dir, rotated.name), 0)
+    await expect(Array.fromAsync(readLogFile(dir, rotated, 0))).rejects.toMatchObject({
+      code: 'logs.FILE_POSITION_CHANGED',
+    })
+  })
+
+  it('observes cancellation between records', async () => {
+    const dir = await fixtureLogDir()
+    await writeFile(path.join(dir, '2026-05-25.jsonl'), '{}\n{}\n')
+    const [position] = await captureLogFiles(dir, {})
+    const stop = new AbortController()
+    const records = readLogFile(dir, position, 0, stop.signal)
+    expect((await records.next()).done).toBe(false)
+    stop.abort()
+    await expect(records.next()).rejects.toMatchObject({ name: 'AbortError' })
+  })
+})
+
+describe('log history', () => {
+  it('freezes tied records for pagination and admits backdated live writes at the file frontier', async () => {
+    const dir = await fixtureLogDir()
+    const timestamp = '2026-05-25T10:00:00.000Z'
+    const initial = { level: 'info', area: 'chat', source: 'be', timestamp, durationMs: 20 }
+    const filters = { areas: ['chat'], sources: ['be'] }
+    const file = path.join(dir, '2026-05-25.jsonl')
+    await writeLogEvents(dir, [
+      initial,
+      initial,
+      { ...initial, area: 'fs', source: 'client', durationMs: 40 },
+    ])
+    const logs = new LogReaderService({ dir })
+    const first = await logs.history({ ...filters, limit: 1 })
+    expect(first.kind).toBe('history')
+    if (first.kind !== 'history' || !first.nextCursor) throw new TypeError('Expected a second page')
+    expect(first.summary).toMatchObject({ total: 2, durationP95Ms: 20 })
+    expect(first.facets).toEqual({
+      areas: [
+        { value: 'chat', count: 2 },
+        { value: 'fs', count: 1 },
+      ],
+      sources: [
+        { value: 'be', count: 2 },
+        { value: 'client', count: 1 },
+      ],
+    })
+
+    const appended = { ...initial, timestamp: '2026-05-25T09:00:00.000Z', action: 'append' }
+    await appendFile(file, JSON.stringify(appended) + '\n')
+    await writeFile(
+      path.join(dir, '2026-05-25.1.jsonl'),
+      JSON.stringify({ ...initial, action: 'rotate' }) + '\n',
+    )
+    const second = await logs.history({
+      ...filters,
+      token: first.token,
+      cursor: first.nextCursor,
+      limit: 1,
+    })
+    expect(second.kind).toBe('history')
+    if (second.kind !== 'history') throw new TypeError('Expected an intact history view')
+    expect(second.summary).toEqual(first.summary)
+    expect(second.events[0]?.id).not.toBe(first.events[0]?.id)
+    expect(second.nextCursor).toBeNull()
+
+    const stop = new AbortController()
+    const stream = logs.live({ ...filters, token: first.token, signal: stop.signal })
+    try {
+      const items = await Promise.all([stream.next(), stream.next(), stream.next()])
+      expect(items[0]?.value).toMatchObject({ kind: 'event', event: { action: 'append' } })
+      expect(items[1]?.value).toMatchObject({ kind: 'event', event: { action: 'rotate' } })
+      const position = items[2]?.value
+      expect(position).toMatchObject({ kind: 'position' })
+      if (position?.kind !== 'position') throw new TypeError('Expected a live position')
+      await appendFile(file, JSON.stringify({ ...initial, action: 'after-drop' }) + '\n')
+      const resumed = logs.live({ ...filters, token: position.token, signal: stop.signal })
+      try {
+        expect((await resumed.next()).value).toMatchObject({
+          kind: 'event',
+          event: { action: 'after-drop' },
+        })
+      } finally {
+        await resumed.return(undefined)
+      }
+    } finally {
+      stop.abort()
+      await stream.return(undefined)
+    }
+  })
+
+  it('resets live after a file drain loses a rotation between polls', async () => {
+    const dir = await fixtureLogDir()
+    let revision = 'owner:0'
+    const logs = new LogReaderService({ dir, revision: () => revision })
+    await writeLogEvents(dir, [{ timestamp: '2026-05-25T10:00:00.000Z', level: 'info' }])
+    const page = await logs.history()
+    if (page.kind !== 'history') throw new TypeError('Expected the log baseline')
+    revision = 'owner:1'
+    const stream = logs.live({ token: page.token })
+    try {
+      expect((await stream.next()).value).toEqual({ kind: 'reset', reason: 'history-changed' })
+    } finally {
+      await stream.return(undefined)
+    }
+    await expect(logs.history({ token: page.token })).resolves.toEqual({
+      kind: 'reset',
+      reason: 'history-changed',
+    })
+  })
+
+  it('checkpoints large live batches and resumes cleanly across a mid-batch disconnect and rotation', async () => {
+    const dir = await fixtureLogDir()
+    const baseMs = Date.parse('2026-05-25T10:00:00.000Z')
+    const file = logFilePath(dir)
+    await writeLogEvents(dir, [
+      {
+        action: 'seed',
+        area: 'chat',
+        level: 'info',
+        source: 'be',
+        timestamp: new Date(baseMs).toISOString(),
+      },
+    ])
+    const logs = new LogReaderService({ dir })
+    const initial = requireHistory(await logs.history({ areas: ['chat'] }))
+
+    // Rotate the initial file and burst 140 events across the new file so multiple live checkpoints emit.
+    await rename(file, path.join(dir, '2026-05-25.1.jsonl'))
+    const burst = Array.from({ length: 140 }, (_, index) => ({
+      action: `burst.${index}`,
+      area: 'chat',
+      level: 'info',
+      source: 'be',
+      timestamp: new Date(baseMs + (index + 1) * 100).toISOString(),
+    }))
+    await writeFile(file, burst.map((event) => JSON.stringify(event) + '\n').join(''))
+
+    const firstStop = new AbortController()
+    const firstStream = logs.live({
+      areas: ['chat'],
+      pollIntervalMs: 25,
+      signal: firstStop.signal,
+      token: initial.token,
+    })
+    const firstPass = await readLiveUntilDrop(firstStream, firstStop, 75)
+
+    expect(firstPass.checkpointToken).toBeTruthy()
+    expect(firstPass.received.slice(0, 64)).toEqual(burst.slice(0, 64).map((event) => event.action))
+
+    // Keep only the committed prefix (first 64) as a real client does, then resume from checkpointToken.
+    const committed = firstPass.received.slice(0, 64)
+    const resumeStop = new AbortController()
+    const resumed = logs.live({
+      areas: ['chat'],
+      pollIntervalMs: 25,
+      signal: resumeStop.signal,
+      token: firstPass.checkpointToken!,
+    })
+    await readLiveUntilCount(resumed, resumeStop, committed, burst.length)
+
+    expect(committed).toEqual(burst.map((event) => event.action))
+  })
+
+  it('signals history-changed through the real writer maxFiles cap retention', async () => {
+    const dir = await fixtureLogDir()
+    initializeObservabilityRuntime({
+      env: {
+        NODE_ENV: 'production',
+        OBSERVABILITY_BATCH_SIZE: '1',
+        OBSERVABILITY_CONSOLE: 'false',
+        OBSERVABILITY_DIR: dir,
+        OBSERVABILITY_ENABLED: 'true',
+        OBSERVABILITY_MAX_FILES: '2',
+        OBSERVABILITY_MAX_SIZE_BYTES: '1',
+      },
+      source: 'be',
+    })
+    recordObservabilityInfo('writer.first')
+    await flushObservability()
+
+    const logs = new LogReaderService({ dir })
+    const initialRevision = logFileRevision(dir)
+    const baseline = requireHistory(await logs.history())
+    expect(baseline.events.some((event) => event.action === 'writer.first')).toBe(true)
+
+    for (let index = 0; index < 3; index += 1) {
+      recordObservabilityInfo(`writer.rotate.${index}`)
+      await flushObservability()
+    }
+
+    expect((await readdir(dir)).filter((name) => name.endsWith('.jsonl'))).toHaveLength(2)
+    expect(logFileRevision(dir)).not.toBe(initialRevision)
+    await expect(logs.history({ token: baseline.token })).resolves.toEqual({
+      kind: 'reset',
+      reason: 'history-changed',
+    })
+    const stream = logs.live({ token: baseline.token })
+    try {
+      expect((await stream.next()).value).toEqual({ kind: 'reset', reason: 'history-changed' })
+    } finally {
+      await stream.return(undefined)
+    }
+  })
+
+  it('resets on truncation, deleted files, and mismatched filter scopes, and checks filters on detail reads', async () => {
+    const dir = await fixtureLogDir()
+    await writeLogEvents(dir, [
+      {
+        action: 'detail.visible',
+        area: 'chat',
+        level: 'info',
+        source: 'be',
+        timestamp: '2026-05-25T10:00:00.000Z',
+      },
+    ])
+    const logs = new LogReaderService({ dir })
+    const baseline = requireHistory(await logs.history({ areas: ['chat'] }))
+    const id = baseline.events[0]!.id
+
+    await expect(logs.history({ token: baseline.token, areas: ['fs'] })).resolves.toEqual({
+      kind: 'reset',
+      reason: 'expired',
+    })
+    const mismatchedLive = logs.live({ token: baseline.token, areas: ['fs'] })
+    try {
+      expect((await mismatchedLive.next()).value).toEqual({ kind: 'reset', reason: 'expired' })
+    } finally {
+      await mismatchedLive.return(undefined)
+    }
+
+    // Fresh reader proves uncached physical lookup and filter enforcement.
+    const coldReader = new LogReaderService({ dir })
+    expect((await coldReader.event(id, { areas: ['chat'] }))?.event.action).toBe('detail.visible')
+    expect(await coldReader.event(id, { areas: ['fs'] })).toBeNull()
+
+    await truncate(logFilePath(dir), 0)
+    await expect(logs.history({ token: baseline.token, areas: ['chat'] })).resolves.toEqual({
+      kind: 'reset',
+      reason: 'history-changed',
+    })
+  })
+})
+
+describe('log reader', () => {
+  it('normalizes wide event fields', () => {
+    const event = normalizeLogEvent({
+      action: 'fs.read',
+      area: 'fs',
+      duration: '1.25s',
+      environment: 'test',
+      level: 'warn',
+      path: '/fs/read',
+      requestId: 'request-1',
+      service: 'platform',
+      source: 'be',
+      timestamp: '2026-05-25T10:00:00.000Z',
+    })
+    expect(event.fields).toMatchObject({
       action: 'fs.read',
       area: 'fs',
       durationMs: 1_250,
@@ -50,7 +340,6 @@ describe('log reader', () => {
       requestId: 'request-1',
       source: 'be',
     })
-    expect(first.summary.id).toBe(second.summary.id)
   })
 
   it('summarizes and pages retained log events with filters', async () => {
@@ -83,20 +372,23 @@ describe('log reader', () => {
     ])
     const logs = new LogReaderService({ dir })
 
-    const summary = await logs.summary({
-      search: 'git',
-      since: '2026-05-25T09:59:00.000Z',
-      slowMs: 500,
-    })
-    const page = await logs.events({ levels: ['warn'], limit: 1 })
+    const page = requireHistory(
+      await logs.history({
+        search: 'git',
+        levels: ['warn'],
+        since: '2026-05-25T09:59:00.000Z',
+        slowMs: 500,
+        limit: 1,
+      }),
+    )
 
-    expect(summary).toMatchObject({
+    expect(page.summary).toMatchObject({
       errorCount: 0,
       slowCount: 1,
       total: 1,
       warnCount: 1,
     })
-    expect(summary.areas).toContainEqual({ count: 1, value: 'git' })
+    expect(page.summary.areas).toContainEqual({ count: 1, value: 'git' })
     expect(page.events).toHaveLength(1)
     expect(page.events[0]).toMatchObject({ action: 'git.status', level: 'warn' })
     expect(page.detailsById[page.events[0].id]?.rawJson).toMatchObject({ area: 'git' })
@@ -115,7 +407,7 @@ describe('log reader', () => {
       },
     ])
     const logs = new LogReaderService({ dir })
-    const page = await logs.events()
+    const page = requireHistory(await logs.history())
     const detail = await logs.event(page.events[0].id)
 
     expect(detail?.event.sessionId).toBe('00000000-0000-4000-8000-000000000001')
@@ -137,7 +429,7 @@ describe('log reader', () => {
       },
     ])
     const logs = new LogReaderService({ dir })
-    const page = await logs.events()
+    const page = requireHistory(await logs.history())
 
     await rm(logFilePath(dir))
 
@@ -169,68 +461,56 @@ describe('log reader', () => {
     )
     const logs = new LogReaderService({ dir })
 
-    const result = await logs.events()
+    const partial = requireHistory(await logs.history())
+    expect(partial.events.map((event) => event.action)).toEqual(['valid.first'])
+    await appendFile(logFilePath(dir), '\n')
+    const result = requireHistory(await logs.history())
 
-    expect(result.total).toBe(2)
+    expect(result.summary.total).toBe(2)
     expect(result.events.map((event) => event.action)).toEqual(['valid.second', 'valid.first'])
-  })
-
-  it('tails future filesystem drain events', async () => {
-    const dir = await fixtureLogDir()
-    const logs = new LogReaderService({ dir })
-    const abort = new AbortController()
-    const iterator = logs.live({ pollIntervalMs: 50, signal: abort.signal })[Symbol.asyncIterator]()
-    try {
-      await waitForLogTail(dir, iterator)
-      const nextEvent = nextLogEvent(iterator, 'app.bootstrap')
-      await appendLogEvent(dir, {
-        action: 'app.bootstrap',
-        area: 'app',
-        level: 'info',
-        source: 'fe',
-        timestamp: new Date().toISOString(),
-      })
-
-      expect(await withTimeout(nextEvent, 15_000)).toMatchObject({
-        event: { action: 'app.bootstrap', area: 'app' },
-        detail: { rawJson: { action: 'app.bootstrap', area: 'app' } },
-        kind: 'event',
-      })
-    } finally {
-      abort.abort()
-      await iterator.return(undefined)
-    }
   })
 })
 
-async function waitForLogTail(dir: string, iterator: ReturnType<LogReaderService['live']>) {
-  const stop = new AbortController()
-  // evlog exposes no ready signal; receiving a marker proves its startup snapshot is complete.
-  const writes = writeTailReadiness(dir, stop.signal)
+function requireHistory(result: LogHistoryResult) {
+  if (result.kind === 'reset') throw new TypeError('Expected a log history page')
+  return result
+}
+
+async function readLiveUntilDrop(
+  stream: AsyncGenerator<{ kind: string; event?: { action: string | null }; token?: string }>,
+  stop: AbortController,
+  dropAfter: number,
+) {
+  const received: string[] = []
+  let checkpointToken: string | null = null
   try {
-    await withTimeout(Promise.race([nextLogEvent(iterator, 'tail.ready'), writes]), 15_000)
+    for await (const item of stream) {
+      if (item.kind === 'position') checkpointToken ??= item.token ?? null
+      if (item.kind !== 'event') continue
+      received.push(item.event?.action ?? '')
+      if (checkpointToken && received.length === dropAfter) break
+    }
   } finally {
     stop.abort()
-    await writes
+    await stream.return(undefined)
   }
+  return { checkpointToken, received }
 }
 
-async function writeTailReadiness(dir: string, signal: AbortSignal) {
-  while (!signal.aborted) {
-    await appendLogEvent(dir, {
-      action: 'tail.ready',
-      level: 'debug',
-      timestamp: new Date().toISOString(),
-    })
-    await new Promise((resolve) => setTimeout(resolve, 50))
-  }
-}
-
-async function nextLogEvent(iterator: ReturnType<LogReaderService['live']>, action: string) {
-  while (true) {
-    const result = await iterator.next()
-    if (result.done) throw new TypeError('expected live event')
-    if (result.value.event.action === action) return result.value
+async function readLiveUntilCount(
+  stream: AsyncGenerator<{ kind: string; event?: { action: string | null } }>,
+  stop: AbortController,
+  actions: string[],
+  expectedCount: number,
+) {
+  try {
+    for await (const item of stream) {
+      if (item.kind === 'event') actions.push(item.event?.action ?? '')
+      if (item.kind === 'position' && actions.length === expectedCount) break
+    }
+  } finally {
+    stop.abort()
+    await stream.return(undefined)
   }
 }
 
@@ -244,27 +524,9 @@ async function fixtureLogDir() {
 }
 
 async function writeLogEvents(dir: string, events: readonly Record<string, unknown>[]) {
-  await writeFile(logFilePath(dir), events.map((event) => JSON.stringify(event)).join('\n'))
-}
-
-async function appendLogEvent(dir: string, event: Record<string, unknown>) {
-  await appendFile(logFilePath(dir), `${JSON.stringify(event)}\n`)
+  await writeFile(logFilePath(dir), events.map((event) => JSON.stringify(event) + '\n').join(''))
 }
 
 function logFilePath(dir: string) {
   return path.join(dir, '2026-05-25.jsonl')
-}
-
-async function withTimeout<T>(promise: Promise<T>, ms: number) {
-  let timeout: ReturnType<typeof setTimeout> | undefined
-  try {
-    return await Promise.race([
-      promise,
-      new Promise<T>((_, reject) => {
-        timeout = setTimeout(() => reject(new Error('timed out waiting for log event')), ms)
-      }),
-    ])
-  } finally {
-    if (timeout !== undefined) clearTimeout(timeout)
-  }
 }

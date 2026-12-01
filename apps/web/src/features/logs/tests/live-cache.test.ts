@@ -25,7 +25,7 @@ describe('mergeLiveLogEvent', () => {
     const current = result([event({ id: 'a' }), event({ id: 'b' })])
     const next = mergeLiveLogEvent(current, event({ id: 'c' }), { maxEvents: 2 })
 
-    expect(next?.events.map((candidate) => candidate.id)).toEqual(['c', 'a'])
+    expect(next?.events.map((candidate) => candidate.id)).toEqual(['c', 'b'])
     expect(next?.nextCursor).toBe('cursor-1')
     expect(next?.total).toBe(3)
   })
@@ -47,21 +47,19 @@ describe('mergeLiveLogEvents', () => {
     expect(next?.total).toBe(2)
   })
 
-  it('prepends a live batch in newest-first arrival order', () => {
+  it('orders tied timestamps by stable physical identity', () => {
     const current = result([event({ id: 'old' })])
     const next = mergeLiveLogEvents(current, [event({ id: 'a' }), event({ id: 'b' })])
 
-    expect(next?.events.map((candidate) => candidate.id)).toEqual(['b', 'a', 'old'])
+    expect(next?.events.map((candidate) => candidate.id)).toEqual(['old', 'b', 'a'])
     expect(next?.total).toBe(3)
   })
 
   it('deduplicates events across the existing cache and current batch', () => {
-    const current = result([event({ id: 'old' })])
-    const next = mergeLiveLogEvents(current, [
-      event({ id: 'old' }),
-      event({ id: 'new' }),
-      event({ id: 'new' }),
-    ])
+    const oldEvent = event({ id: 'old', timestamp: '2026-05-25T09:59:00.000Z' })
+    const newEvent = event({ id: 'new', timestamp: '2026-05-25T10:00:00.000Z' })
+    const current = result([oldEvent])
+    const next = mergeLiveLogEvents(current, [oldEvent, newEvent, newEvent])
 
     expect(next?.events.map((candidate) => candidate.id)).toEqual(['new', 'old'])
     expect(next?.total).toBe(2)
@@ -78,9 +76,9 @@ describe('mergeLiveLogEvents', () => {
       maxEvents: 2,
     })
 
-    expect(Object.keys(next?.detailsById ?? {}).sort()).toEqual(['a', 'c'])
+    expect(Object.keys(next?.detailsById ?? {}).sort()).toEqual(['b', 'c'])
     expect(next?.detailsById.c?.rawJson).toEqual({ live: true })
-    expect(next?.detailsById.b).toBeUndefined()
+    expect(next?.detailsById.a).toBeUndefined()
   })
 })
 

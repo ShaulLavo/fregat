@@ -85,3 +85,32 @@ it('never throws, and reports only the first failure of a series', async () => {
   broken = false
   expect(await retention(NOW)).toBe(1)
 })
+
+it('prunes oldest files past maxFiles and signals loss only when files are removed', async () => {
+  const dir = await logDir([
+    '2026-09-25.jsonl',
+    '2026-09-25.1.jsonl',
+    '2026-09-26.jsonl',
+    '2026-09-26.1.jsonl',
+  ])
+  let losses = 0
+  const retention = createLogRetention(
+    dir,
+    () => 0,
+    () => {},
+    '',
+    {
+      maxFiles: 2,
+      onLoss: () => {
+        losses += 1
+      },
+    },
+  )
+
+  expect(await retention(NOW)).toBe(0)
+  expect(losses).toBe(1)
+  expect((await readdir(dir)).sort()).toEqual(['2026-09-26.1.jsonl', '2026-09-26.jsonl'])
+
+  expect(await retention(NOW)).toBe(0)
+  expect(losses).toBe(1)
+})

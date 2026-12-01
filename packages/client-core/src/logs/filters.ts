@@ -31,7 +31,7 @@ export function logFilterQuery(filters: LogDashboardFilters) {
   return {
     areas: nonEmptyArray(filters.areas),
     levels: nonEmptyArray(filters.levels),
-    search: trimmedValue(filters.search),
+    search: trimmedValue(filters.search)?.toLowerCase(),
     since: filters.since,
     slowMs: filters.slowMs,
     sources: nonEmptyArray(filters.sources),
@@ -39,18 +39,12 @@ export function logFilterQuery(filters: LogDashboardFilters) {
   }
 }
 
-export function logToolbarOptionFilters(filters: LogDashboardFilters): LogDashboardFilters {
-  const { areas: _areas, sources: _sources, ...optionFilters } = filters
-
-  return optionFilters
-}
-
 function compactFilters(filters: LogDashboardFilters): LogDashboardFilters {
   return Object.fromEntries(Object.entries(filters).filter(([, value]) => value !== undefined))
 }
 
-function nonEmptyArray<T>(value: readonly T[] | undefined) {
-  return value && value.length > 0 ? Array.from(value) : undefined
+function nonEmptyArray<T extends string>(value: readonly T[] | undefined) {
+  return value && value.length > 0 ? Array.from(new Set(value)).sort() : undefined
 }
 
 function trimmedValue(value: string | undefined) {

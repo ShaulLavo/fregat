@@ -7,6 +7,7 @@ import {
   flushObservability,
   initializeObservabilityRuntime,
   isObservabilityActive,
+  logFileRevision,
   recordObservabilityInfo,
   resetObservabilityForTests,
   setLogRetentionDays,
@@ -130,6 +131,38 @@ describe('observability runtime', () => {
       expect(text.match(/test\.retention_throws/gu)).toHaveLength(1)
     } finally {
       setLogRetentionDays(() => 0)
+      await rm(logDir, { force: true, recursive: true })
+    }
+  })
+
+  it('advances logFileRevision when the file cap prunes rotated logs', async () => {
+    const logDir = await mkdtemp(path.join(tmpdir(), 'platform-observability-cap-'))
+    try {
+      initializeObservabilityRuntime({
+        env: {
+          NODE_ENV: 'production',
+          OBSERVABILITY_BATCH_SIZE: '1',
+          OBSERVABILITY_CONSOLE: 'false',
+          OBSERVABILITY_DIR: logDir,
+          OBSERVABILITY_ENABLED: 'true',
+          OBSERVABILITY_MAX_FILES: '2',
+          OBSERVABILITY_MAX_SIZE_BYTES: '1',
+        },
+        source: 'test',
+      })
+      const initial = logFileRevision(`${logDir}${path.sep}`)
+      expect(initial).toMatch(/^.+:0$/u)
+
+      for (let index = 0; index < 4; index += 1) {
+        recordObservabilityInfo('test.cap_rotate', { index })
+        await flushObservability()
+      }
+
+      const jsonl = (await readdir(logDir)).filter((name) => name.endsWith('.jsonl'))
+      expect(jsonl).toHaveLength(2)
+      expect(logFileRevision(logDir)).not.toBe(initial)
+      expect(Number(logFileRevision(logDir)?.split(':')[1])).toBeGreaterThanOrEqual(2)
+    } finally {
       await rm(logDir, { force: true, recursive: true })
     }
   })

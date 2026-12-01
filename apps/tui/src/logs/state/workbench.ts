@@ -1,11 +1,7 @@
 import { createObservableStore } from '@/host/state/observable-store'
 import type { Client } from '@workspace/client-core/transport/client'
-import {
-  fetchLogEvents,
-  fetchLogSummary,
-  subscribeLogEvents,
-} from '@workspace/client-core/logs/api'
-import { mergeLiveLogItems, mergeLiveLogEvents } from '@workspace/client-core/logs/live-cache'
+import { QueryClient } from '@tanstack/query-core'
+import { followLogHistory, logHistoryQueryOptions } from '@workspace/client-core/logs/history'
 import type {
   LogDashboardSummary,
   LogEventsResult,
@@ -22,6 +18,7 @@ type State = {
   live: boolean
 }
 export function createLogsWorkbench(client: Client) {
+  const queryClient = new QueryClient()
   let controller = new AbortController()
 
   const store = createObservableStore<State>({
@@ -32,34 +29,10 @@ export function createLogsWorkbench(client: Client) {
     live: false,
   })
   const publish = store.replace
-  async function tail(filters: LogDashboardFilters, signal: AbortSignal) {
-    try {
-      for await (const item of subscribeLogEvents(filters, signal, client, () => {
-        if (!signal.aborted) publish({ ...store.value, live: true })
-      })) {
-        if (signal.aborted) return
-        const result = mergeLiveLogItems(store.value.result, [item])
-        const duplicate = result === store.value.result
-        const summary =
-          store.value.summary && !duplicate
-            ? addLogSummary(store.value.summary, item.event, filters.slowMs ?? 500)
-            : store.value.summary
-        publish({ ...store.value, result, summary, live: true })
-      }
-      if (!signal.aborted)
-        publish({
-          ...store.value,
-          live: false,
-          message: 'Live connection ended. Refresh to reconnect.',
-        })
-    } catch (error) {
-      if (!signal.aborted)
-        publish({ ...store.value, live: false, message: connectionFailure(error).message })
-    }
-  }
   async function refresh(filters: LogDashboardFilters = {}, paused = false) {
     if (store.disposed) return
     controller.abort()
+    queryClient.clear()
     controller = new AbortController()
     const signal = controller.signal
     publish({
@@ -69,28 +42,36 @@ export function createLogsWorkbench(client: Client) {
       message: '',
       live: false,
     })
-    if (!paused) void tail(filters, signal)
     try {
-      const [result, snapshotSummary] = await Promise.all([
-        fetchLogEvents(filters, signal, client),
-        fetchLogSummary(filters, signal, client),
-      ])
+      const result = await queryClient.query(logHistoryQueryOptions(filters, () => client))
       if (signal.aborted) return
-      let summary = snapshotSummary
-      const snapshotIds = new Set(result.events.map((event) => event.id))
-      for (const event of store.value.result.events) {
-        if (!snapshotIds.has(event.id))
-          summary = addLogSummary(summary, event, filters.slowMs ?? 500)
-      }
-      if (!signal.aborted)
-        publish({
-          ...store.value,
-          kind: 'ready',
-          result: mergeLiveLogEvents(result, store.value.result.events, {
-            detailsById: store.value.result.detailsById,
-          }),
-          summary,
-        })
+      publish({ ...store.value, kind: 'ready', result, summary: result.summary })
+      if (paused) return
+      void followLogHistory({
+        filters,
+        signal,
+        client,
+        queryClient,
+        token: result.token,
+        onConnected: () => {
+          if (!signal.aborted) publish({ ...store.value, live: true })
+        },
+        onEvents(snapshot, events) {
+          const initial = store.value.summary ?? snapshot.summary
+          const summary = events.reduce(
+            (current, event) => addLogSummary(current, event, filters.slowMs ?? 500),
+            initial,
+          )
+          publish({ ...store.value, result: snapshot, summary, live: true })
+        },
+        onReset: () => void refresh(filters, paused),
+        onDisconnected(error) {
+          const message = error
+            ? connectionFailure(error).message
+            : 'Live connection ended. Refresh to reconnect.'
+          publish({ ...store.value, live: false, message })
+        },
+      })
     } catch (error) {
       if (!signal.aborted)
         publish({ ...store.value, kind: 'failed', message: connectionFailure(error).message })
@@ -104,6 +85,7 @@ export function createLogsWorkbench(client: Client) {
     dispose() {
       store.dispose()
       controller.abort()
+      queryClient.clear()
     },
   }
 }

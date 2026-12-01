@@ -1,10 +1,8 @@
 import {
-  logEventsResultSchema,
-  logDashboardSummarySchema,
+  logHistoryResultSchema,
   logLiveStreamItemSchema,
   type LogDashboardFilters,
-  type LogEventsResult,
-  type LogDashboardSummary,
+  type LogHistoryResult,
   type LogLiveStreamItem,
 } from '@workspace/contracts'
 import * as v from 'valibot'
@@ -16,44 +14,30 @@ import { transportErrors } from '../transport/structured-errors'
 import { createRpcError } from '../transport/rpc-error'
 import { logFilterQuery } from './filters'
 
-export async function fetchLogSummary(
+export async function fetchLogHistory(
   filters: LogDashboardFilters,
   signal: AbortSignal | undefined,
   client: Client,
-): Promise<LogDashboardSummary> {
-  const response = await client._log.dashboard.summary.get({
+  page: { token: string; cursor: string } | undefined = undefined,
+): Promise<LogHistoryResult> {
+  const response = await client._log.dashboard.history.get({
     fetch: { signal },
-    query: logFilterQuery(filters),
+    query: { ...logFilterQuery(filters), limit: 300, ...page },
   })
-
-  return v.parse(logDashboardSummarySchema, normalizeEdenDates(requireEdenData(response)))
-}
-
-export async function fetchLogEvents(
-  filters: LogDashboardFilters,
-  signal: AbortSignal | undefined,
-  client: Client,
-): Promise<LogEventsResult> {
-  const response = await client._log.dashboard.events.get({
-    fetch: { signal },
-    query: {
-      ...logFilterQuery(filters),
-      limit: 300,
-    },
-  })
-
-  return v.parse(logEventsResultSchema, normalizeEdenDates(requireEdenData(response)))
+  signal?.throwIfAborted()
+  return v.parse(logHistoryResultSchema, normalizeEdenDates(requireEdenData(response)))
 }
 
 export async function* subscribeLogEvents(
   filters: LogDashboardFilters,
+  token: string,
   signal: AbortSignal | undefined,
   client: Client,
   onConnected?: () => void,
 ): AsyncGenerator<LogLiveStreamItem> {
   const response = await client._log.dashboard.live.get({
     fetch: { signal },
-    query: logFilterQuery(filters),
+    query: { ...logFilterQuery(filters), token },
   })
   if (response.error) throw createRpcError(response.error)
   if (!response.data)
