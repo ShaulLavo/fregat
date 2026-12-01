@@ -149,7 +149,37 @@ type MapAnyRoutes = {
 // @ts-expect-error -- nested `any` inside Map value must fail even with `unknown` key
 const sharedMapAny: AssertRouteTreesMatch<MapAnyRoutes, MapAnyRoutes> = true
 
-// Negative: tuple with `unknown` sibling, Error-shaped object, and >8-level nested `any` must fail.
+// Positive: wide clean readonly tuple (60 elements) matches without hitting recursion limits.
+type WideTuple10 = readonly [
+  string,
+  number,
+  boolean,
+  { id: string },
+  null,
+  string,
+  number,
+  boolean,
+  { count: number },
+  undefined,
+]
+type WideTuple60 = readonly [
+  ...WideTuple10,
+  ...WideTuple10,
+  ...WideTuple10,
+  ...WideTuple10,
+  ...WideTuple10,
+  ...WideTuple10,
+]
+type WideTupleRoutes = {
+  items: {
+    get: RouteEndpoint<{
+      response: { 200: WideTuple60 }
+    }>
+  }
+}
+const wideTupleProof: AssertRouteTreesMatch<WideTupleRoutes, WideTupleRoutes> = true
+
+// Negative: tuple with `unknown` sibling, variadic/optional tuple, Error-shaped object, and >8-level nested `any` must fail.
 type TupleWithUnknownAnyRoutes = {
   items: {
     get: RouteEndpoint<{
@@ -160,6 +190,18 @@ type TupleWithUnknownAnyRoutes = {
 }
 // @ts-expect-error -- tuple with `unknown` sibling must not hide nested `any`
 const sharedTupleAny: AssertRouteTreesMatch<TupleWithUnknownAnyRoutes, TupleWithUnknownAnyRoutes> =
+  true
+
+type WideTupleWithAnyRoutes = {
+  items: {
+    get: RouteEndpoint<{
+      // oxlint-disable-next-line typescript/no-explicit-any -- negative test verifying wide tuple `any` is still rejected
+      response: { 200: readonly [...WideTuple60, unknown, { id: any }] }
+    }>
+  }
+}
+// @ts-expect-error -- wide tuple containing nested `any` beside `unknown` must fail
+const sharedWideTupleAny: AssertRouteTreesMatch<WideTupleWithAnyRoutes, WideTupleWithAnyRoutes> =
   true
 
 type ErrorShapedAnyRoutes = {
@@ -245,7 +287,9 @@ void [
   sharedDeepContainerAny,
   sharedGeneratorAny,
   sharedMapAny,
+  wideTupleProof,
   sharedTupleAny,
+  sharedWideTupleAny,
   sharedErrorShapedAny,
   sharedDeepNestedAny,
   extraRoute,

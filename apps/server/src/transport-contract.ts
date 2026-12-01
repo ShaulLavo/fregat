@@ -35,22 +35,9 @@ type Atomic =
   | Set<unknown>
   | Promise<unknown>
 
-type TupleContainsAny<
-  T extends readonly unknown[],
-  Depth extends readonly unknown[],
-> = T extends readonly []
-  ? false
-  : T extends readonly [infer Head, ...infer Tail]
-    ? ContainsAny<Head, readonly [...Depth, unknown]> | TupleContainsAny<Tail, Depth>
-    : T extends readonly [...infer Init, infer Last]
-      ? TupleContainsAny<Init, Depth> | ContainsAny<Last, readonly [...Depth, unknown]>
-      : number extends T['length']
-        ? T extends readonly (infer Item)[]
-          ? ContainsAny<Item, readonly [...Depth, unknown]>
-          : false
-        : T extends readonly [(infer Head)?, ...infer Tail]
-          ? ContainsAny<Head, readonly [...Depth, unknown]> | TupleContainsAny<Tail, Depth>
-          : false
+type TupleContainsAny<T extends readonly unknown[], Depth extends readonly unknown[]> = {
+  [K in keyof T]-?: ContainsAny<T[K], readonly [...Depth, unknown]>
+}[number]
 
 type ContainsAny<T, Depth extends readonly unknown[] = []> =
   IsAny<T> extends true
