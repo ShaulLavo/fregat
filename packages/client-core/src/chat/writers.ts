@@ -231,7 +231,7 @@ export function syncChatProjectionSessionDetailSnapshot(
     snapshot.head.latestRewindOutcome ? [snapshot.head.latestRewindOutcome] : [],
   )
 
-  const committed = commitSessionBucketMaps(state, sessionId, bucket, true)
+  const committed = commitSessionBucketMaps(state, sessionId, bucket, true, ALL_BUCKET_KINDS)
 
   return {
     ...state,
@@ -268,27 +268,29 @@ export function applyChatProjectionSessionDelta(
   const previousSequence = state.sessionDetailSequenceById[sessionId] ?? 0
   if (delta.sequence <= previousSequence) return state
 
-  const bucket = cloneSessionBucket(state, sessionId)
-  let turnsTouched = false
+  const touched = touchedKindsForDelta(delta)
+  const bucket = cloneSessionBucket(state, sessionId, touched)
   for (const deletion of delta.deletedRows) {
-    if (deletion.kind === 'turn') turnsTouched = true
     deleteRowFromBucket(bucket, deletion)
   }
   for (const row of delta.upsertedRows) {
-    if (row.kind === 'turn') turnsTouched = true
     upsertRowIntoBucket(bucket, sessionId, row)
   }
 
   let sessionById = state.sessionById
   let sessionIds = state.sessionIds
   const existingSession = state.sessionById[sessionId]
-  if (delta.head || (turnsTouched && existingSession)) {
+  if (delta.head || (touched.turn && existingSession)) {
     const baseSession = delta.head
       ? mergeHeadSession(existingSession, delta.head)
       : { ...existingSession! }
-    baseSession.turns = Object.keys(bucket.turns).length > 0 ? bucket.turns : undefined
-    sessionById = { ...state.sessionById, [sessionId]: baseSession }
-    if (!existingSession) sessionIds = state.sessionIds.concat([sessionId])
+    if (touched.turn) {
+      baseSession.turns = Object.keys(bucket.turns).length > 0 ? bucket.turns : undefined
+    }
+    if (baseSession !== existingSession || touched.turn) {
+      sessionById = { ...state.sessionById, [sessionId]: baseSession }
+      if (!existingSession) sessionIds = state.sessionIds.concat([sessionId])
+    }
   }
 
   const incomingOutcomes = delta.head?.latestRewindOutcome
@@ -299,7 +301,7 @@ export function applyChatProjectionSessionDelta(
     incomingOutcomes,
   )
 
-  const committed = commitSessionBucketMaps(state, sessionId, bucket, true)
+  const committed = commitSessionBucketMaps(state, sessionId, bucket, true, touched)
   const sessionHasEarlierById = committed.trimmed
     ? { ...state.sessionHasEarlierById, [sessionId]: true }
     : state.sessionHasEarlierById
@@ -351,23 +353,25 @@ export function prependChatProjectionSessionDetailPage(
     return state
   }
 
-  const bucket = cloneSessionBucket(state, sessionId)
   const incoming = page.rows.concat(page.companions)
+  const touched = touchedKindsForRows(incoming)
+  const bucket = cloneSessionBucket(state, sessionId, touched)
   for (const row of incoming) {
     upsertRowIntoBucket(bucket, sessionId, row)
   }
 
   const existingSession = state.sessionById[sessionId]
-  const sessionById = existingSession
-    ? {
-        ...state.sessionById,
-        [sessionId]: {
-          ...existingSession,
-          turns: Object.keys(bucket.turns).length > 0 ? bucket.turns : undefined,
-        },
-      }
-    : state.sessionById
-  const committed = commitSessionBucketMaps(state, sessionId, bucket, false)
+  const sessionById =
+    touched.turn && existingSession
+      ? {
+          ...state.sessionById,
+          [sessionId]: {
+            ...existingSession,
+            turns: Object.keys(bucket.turns).length > 0 ? bucket.turns : undefined,
+          },
+        }
+      : state.sessionById
+  const committed = commitSessionBucketMaps(state, sessionId, bucket, false, touched)
 
   return {
     ...state,
@@ -384,48 +388,135 @@ export function prependChatProjectionSessionDetailPage(
   }
 }
 
+type TouchedBucketKinds = {
+  readonly message: boolean
+  readonly activity: boolean
+  readonly proposedPlan: boolean
+  readonly checkpoint: boolean
+  readonly turn: boolean
+}
+
+const ALL_BUCKET_KINDS: TouchedBucketKinds = {
+  message: true,
+  activity: true,
+  proposedPlan: true,
+  checkpoint: true,
+  turn: true,
+}
+
+function markTouchedRows(
+  touched: {
+    message: boolean
+    activity: boolean
+    proposedPlan: boolean
+    checkpoint: boolean
+    turn: boolean
+  },
+  rows: readonly { readonly kind: OrchestrationTimelineRow['kind'] }[],
+) {
+  for (const row of rows) {
+    if (row.kind === 'message') touched.message = true
+    else if (row.kind === 'activity') touched.activity = true
+    else if (row.kind === 'proposed-plan') touched.proposedPlan = true
+    else if (row.kind === 'checkpoint') touched.checkpoint = true
+    else if (row.kind === 'turn') touched.turn = true
+  }
+}
+
+function touchedKindsForRows(
+  rows: readonly { readonly kind: OrchestrationTimelineRow['kind'] }[],
+): TouchedBucketKinds {
+  const touched = {
+    message: false,
+    activity: false,
+    proposedPlan: false,
+    checkpoint: false,
+    turn: false,
+  }
+  markTouchedRows(touched, rows)
+  return touched
+}
+
+function touchedKindsForDelta(delta: OrchestrationSessionDelta): TouchedBucketKinds {
+  const touched = {
+    message: false,
+    activity: false,
+    proposedPlan: false,
+    checkpoint: false,
+    turn: false,
+  }
+  markTouchedRows(touched, delta.upsertedRows)
+  markTouchedRows(touched, delta.deletedRows)
+  return touched
+}
+
 function commitSessionBucketMaps(
   state: ChatProjectionSlice,
   sessionId: SessionId,
   bucket: SessionRowBucket,
   trimToLimit: boolean,
+  touched: TouchedBucketKinds,
 ) {
-  const messageIds = sortedTimelineRecordIds(bucket.messagesById)
-  const activityIds = sortedTimelineRecordIds(bucket.activitiesById)
-  const messages = trimToLimit
-    ? trimRecordToLimit(bucket.messagesById, messageIds, CHAT_MESSAGE_CACHE_LIMIT)
-    : { byId: bucket.messagesById, ids: messageIds, trimmed: false }
-  const activities = trimToLimit
-    ? trimRecordToLimit(bucket.activitiesById, activityIds, CHAT_ACTIVITY_CACHE_LIMIT)
-    : { byId: bucket.activitiesById, ids: activityIds, trimmed: false }
+  let trimmed = false
+  let messageBySessionId = state.messageBySessionId
+  let messageIdsBySessionId = state.messageIdsBySessionId
+  if (touched.message) {
+    const messageIds = sortedTimelineRecordIds(bucket.messagesById)
+    const messages = trimToLimit
+      ? trimRecordToLimit(bucket.messagesById, messageIds, CHAT_MESSAGE_CACHE_LIMIT)
+      : { byId: bucket.messagesById, ids: messageIds, trimmed: false }
+    trimmed ||= messages.trimmed
+    messageBySessionId = { ...state.messageBySessionId, [sessionId]: messages.byId }
+    messageIdsBySessionId = { ...state.messageIdsBySessionId, [sessionId]: messages.ids }
+  }
+
+  let activityBySessionId = state.activityBySessionId
+  let activityIdsBySessionId = state.activityIdsBySessionId
+  if (touched.activity) {
+    const activityIds = sortedTimelineRecordIds(bucket.activitiesById)
+    const activities = trimToLimit
+      ? trimRecordToLimit(bucket.activitiesById, activityIds, CHAT_ACTIVITY_CACHE_LIMIT)
+      : { byId: bucket.activitiesById, ids: activityIds, trimmed: false }
+    trimmed ||= activities.trimmed
+    activityBySessionId = { ...state.activityBySessionId, [sessionId]: activities.byId }
+    activityIdsBySessionId = { ...state.activityIdsBySessionId, [sessionId]: activities.ids }
+  }
+
+  const anyRowTouched =
+    touched.message ||
+    touched.activity ||
+    touched.proposedPlan ||
+    touched.checkpoint ||
+    touched.turn
 
   return {
-    trimmed: messages.trimmed || activities.trimmed,
+    trimmed,
     maps: {
-      sessionRowChangeSequenceById: {
-        ...state.sessionRowChangeSequenceById,
-        [sessionId]: bucket.rowChangeSequence,
-      },
-      messageBySessionId: { ...state.messageBySessionId, [sessionId]: messages.byId },
-      messageIdsBySessionId: { ...state.messageIdsBySessionId, [sessionId]: messages.ids },
-      activityBySessionId: { ...state.activityBySessionId, [sessionId]: activities.byId },
-      activityIdsBySessionId: { ...state.activityIdsBySessionId, [sessionId]: activities.ids },
-      proposedPlanBySessionId: {
-        ...state.proposedPlanBySessionId,
-        [sessionId]: bucket.proposedPlansById,
-      },
-      proposedPlanIdsBySessionId: {
-        ...state.proposedPlanIdsBySessionId,
-        [sessionId]: sortedTimelineRecordIds(bucket.proposedPlansById),
-      },
-      turnDiffSummaryBySessionId: {
-        ...state.turnDiffSummaryBySessionId,
-        [sessionId]: bucket.turnDiffsById,
-      },
-      turnDiffIdsBySessionId: {
-        ...state.turnDiffIdsBySessionId,
-        [sessionId]: sortedTurnDiffIds(bucket.turnDiffsById),
-      },
+      sessionRowChangeSequenceById: anyRowTouched
+        ? { ...state.sessionRowChangeSequenceById, [sessionId]: bucket.rowChangeSequence }
+        : state.sessionRowChangeSequenceById,
+      messageBySessionId,
+      messageIdsBySessionId,
+      activityBySessionId,
+      activityIdsBySessionId,
+      proposedPlanBySessionId: touched.proposedPlan
+        ? { ...state.proposedPlanBySessionId, [sessionId]: bucket.proposedPlansById }
+        : state.proposedPlanBySessionId,
+      proposedPlanIdsBySessionId: touched.proposedPlan
+        ? {
+            ...state.proposedPlanIdsBySessionId,
+            [sessionId]: sortedTimelineRecordIds(bucket.proposedPlansById),
+          }
+        : state.proposedPlanIdsBySessionId,
+      turnDiffSummaryBySessionId: touched.checkpoint
+        ? { ...state.turnDiffSummaryBySessionId, [sessionId]: bucket.turnDiffsById }
+        : state.turnDiffSummaryBySessionId,
+      turnDiffIdsBySessionId: touched.checkpoint
+        ? {
+            ...state.turnDiffIdsBySessionId,
+            [sessionId]: sortedTurnDiffIds(bucket.turnDiffsById),
+          }
+        : state.turnDiffIdsBySessionId,
     },
   }
 }
@@ -450,14 +541,24 @@ function buildEmptySessionBucket(): SessionRowBucket {
   }
 }
 
-function cloneSessionBucket(state: ChatProjectionSlice, sessionId: SessionId): SessionRowBucket {
+function cloneSessionBucket(
+  state: ChatProjectionSlice,
+  sessionId: SessionId,
+  touched: TouchedBucketKinds,
+): SessionRowBucket {
+  const anyRowTouched =
+    touched.message ||
+    touched.activity ||
+    touched.proposedPlan ||
+    touched.checkpoint ||
+    touched.turn
   return {
-    messagesById: { ...state.messageBySessionId[sessionId] },
-    activitiesById: { ...state.activityBySessionId[sessionId] },
-    proposedPlansById: { ...state.proposedPlanBySessionId[sessionId] },
-    turnDiffsById: { ...state.turnDiffSummaryBySessionId[sessionId] },
-    turns: { ...state.sessionById[sessionId]?.turns },
-    rowChangeSequence: { ...state.sessionRowChangeSequenceById[sessionId] },
+    messagesById: touched.message ? { ...state.messageBySessionId[sessionId] } : {},
+    activitiesById: touched.activity ? { ...state.activityBySessionId[sessionId] } : {},
+    proposedPlansById: touched.proposedPlan ? { ...state.proposedPlanBySessionId[sessionId] } : {},
+    turnDiffsById: touched.checkpoint ? { ...state.turnDiffSummaryBySessionId[sessionId] } : {},
+    turns: touched.turn ? { ...state.sessionById[sessionId]?.turns } : {},
+    rowChangeSequence: anyRowTouched ? { ...state.sessionRowChangeSequenceById[sessionId] } : {},
   }
 }
 

@@ -36,7 +36,7 @@ import { adaptWebSocket, isAbnormalWebSocketClose } from '../utils/websocket'
 import type { ClientPresence } from './client-presence'
 import type { OrchestrationEngine } from './engine'
 import { isLiveStreamAckTimeout, LiveStreamBudget } from './live-stream-budget'
-import type { MultiplexedOrchestrationStream } from './streams'
+import { SHELL_COALESCE_WINDOW_MS, type MultiplexedOrchestrationStream } from './streams'
 
 /**
  * Identity of this server process. `serverInstanceId` changes on every restart,
@@ -441,6 +441,7 @@ async function pumpOrchestrationRpcSubscription(
     const stream = await engine.openMultiplexedStream({
       shellAfterSequence: message.shellAfterSequence,
       sessions: message.sessions,
+      shellCoalesceWindowMs: SHELL_COALESCE_WINDOW_MS,
       signal: subscription.abortController.signal,
     })
     if (subscription.abortController.signal.aborted) {

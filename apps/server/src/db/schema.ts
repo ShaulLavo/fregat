@@ -695,12 +695,13 @@ export const projectionSessionRequests = sqliteTable(
     payloadJson: text('payload_json').notNull(),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
+    openingSequence: integer('opening_sequence').notNull().default(0),
     lastSequence: integer('last_sequence').notNull().default(0),
   },
   (table) => [
     primaryKey({ columns: [table.sessionId, table.requestId] }),
     index('projection_session_requests_active_idx')
-      .on(table.sessionId, table.kind, table.createdAt, table.requestId)
+      .on(table.sessionId, table.kind, table.createdAt, table.openingSequence, table.requestId)
       .where(sql`${table.state} IN ('open', 'answering')`),
   ],
 )

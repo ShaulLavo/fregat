@@ -37,10 +37,17 @@ import {
 } from './projection/shell-row-reader'
 import type { OrchestrationSnapshotQuery } from './snapshot-query'
 
+/**
+ * Shell deltas are coalesced over this window on live WebSocket streams so a
+ * streaming turn's burst collapses into one sidebar update per window.
+ */
+export const SHELL_COALESCE_WINDOW_MS = 25
+
 export type OrchestrationStreamOptions = {
   readonly shellAfterSequence?: number
   readonly sessions?: readonly OrchestrationSessionInterest[]
   readonly limits?: LiveStreamLimits
+  readonly shellCoalesceWindowMs?: number
   readonly signal?: AbortSignal
 }
 
@@ -226,6 +233,7 @@ type ScopeQueue = {
   overflowedAtSequence: number | null
   overflowEmitted: boolean
   inFlightDeliveryId: number | null
+  coalesceTimer: ReturnType<typeof setTimeout> | null
   readonly initialFrames: OrchestrationStreamFrame[]
   readonly liveDeltas: RetainedLiveItem<OrchestrationStreamFrame>[]
 }
@@ -240,6 +248,7 @@ export class MultiplexedOrchestrationStream {
   private readonly snapshots: OrchestrationSnapshotQuery
   private readonly hub: OrchestrationStreamHub
   private readonly limits: LiveStreamLimits | undefined
+  private readonly shellCoalesceWindowMs: number
   private readonly unsubscribeHub: () => void
   private readonly signal: AbortSignal | undefined
   private readonly onAbort: () => void
@@ -255,6 +264,7 @@ export class MultiplexedOrchestrationStream {
     this.hub = hub
     this.snapshots = snapshots
     this.limits = options.limits
+    this.shellCoalesceWindowMs = options.shellCoalesceWindowMs ?? 0
     this.signal = options.signal
     this.onAbort = () => this.close()
 
@@ -346,6 +356,10 @@ export class MultiplexedOrchestrationStream {
     this.signal?.removeEventListener('abort', this.onAbort)
     this.unsubscribeHub()
     for (const queue of this.scopes.values()) {
+      if (queue.coalesceTimer !== null) {
+        clearTimeout(queue.coalesceTimer)
+        queue.coalesceTimer = null
+      }
       queue.budget.dispose()
       queue.liveDeltas.length = 0
       queue.initialFrames.length = 0
@@ -537,6 +551,18 @@ export class MultiplexedOrchestrationStream {
     }
     const frame: OrchestrationStreamFrame = { scope: { kind: 'shell' }, kind: 'delta', delta }
     this.chargeAndPushLiveFrame(queue, frame, delta.sequence)
+    if (
+      this.shellCoalesceWindowMs > 0 &&
+      queue.coalesceTimer === null &&
+      queue.overflowedAtSequence === null
+    ) {
+      queue.coalesceTimer = setTimeout(() => {
+        queue.coalesceTimer = null
+        if (!this.closed && queue.inFlightDeliveryId === null && this.scopeHasWork(queue)) {
+          this.wake()
+        }
+      }, this.shellCoalesceWindowMs)
+    }
   }
 
   private routeToSessionScope(
@@ -629,14 +655,16 @@ export class MultiplexedOrchestrationStream {
         snapshot,
       }
     }
-    const live = queue.liveDeltas.shift()
-    if (live) {
-      queue.budget.release([live])
-      const seq = orchestrationStreamFrameSequence(live.value)
-      if (seq > queue.deliveredSequence) queue.deliveredSequence = seq
-      return live.value
+    if (queue.coalesceTimer === null) {
+      const live = queue.liveDeltas.shift()
+      if (live) {
+        queue.budget.release([live])
+        const seq = orchestrationStreamFrameSequence(live.value)
+        if (seq > queue.deliveredSequence) queue.deliveredSequence = seq
+        return live.value
+      }
     }
-    if (queue.pendingProgressSequence > queue.deliveredSequence) {
+    if (queue.coalesceTimer === null && queue.pendingProgressSequence > queue.deliveredSequence) {
       const sequence = queue.pendingProgressSequence
       queue.deliveredSequence = sequence
       if (queue.scope.kind === 'shell') {
@@ -667,6 +695,7 @@ export class MultiplexedOrchestrationStream {
     if (queue.initialFrames.length > 0) return true
     if (queue.overflowedAtSequence !== null && !queue.overflowEmitted) return true
     if (queue.pendingSnapshotReset) return true
+    if (queue.coalesceTimer !== null) return false
     if (queue.liveDeltas.length > 0) return true
     return queue.pendingProgressSequence > queue.deliveredSequence
   }
@@ -691,6 +720,7 @@ export class MultiplexedOrchestrationStream {
       overflowedAtSequence: null,
       overflowEmitted: false,
       inFlightDeliveryId: null,
+      coalesceTimer: null,
       initialFrames: [],
       liveDeltas: [],
     }
@@ -699,6 +729,10 @@ export class MultiplexedOrchestrationStream {
   private removeScope(key: string) {
     const existing = this.scopes.get(key)
     if (!existing) return
+    if (existing.coalesceTimer !== null) {
+      clearTimeout(existing.coalesceTimer)
+      existing.coalesceTimer = null
+    }
     existing.budget.dispose()
     existing.liveDeltas.length = 0
     existing.initialFrames.length = 0

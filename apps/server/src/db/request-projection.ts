@@ -368,7 +368,11 @@ export function readActiveSessionRequestsForAllSessions(
     .select()
     .from(projectionSessionRequests)
     .where(sql`${projectionSessionRequests.state} IN ('open', 'answering')`)
-    .orderBy(asc(projectionSessionRequests.createdAt), asc(projectionSessionRequests.requestId))
+    .orderBy(
+      asc(projectionSessionRequests.createdAt),
+      asc(projectionSessionRequests.openingSequence),
+      asc(projectionSessionRequests.requestId),
+    )
     .all()
 
   const bySession = new Map<string, ActiveSessionRequests>()
@@ -414,7 +418,11 @@ function selectActiveRequestRows(database: PlatformDatabase, sessionId: string) 
         sql`${projectionSessionRequests.state} IN ('open', 'answering')`,
       ),
     )
-    .orderBy(asc(projectionSessionRequests.createdAt), asc(projectionSessionRequests.requestId))
+    .orderBy(
+      asc(projectionSessionRequests.createdAt),
+      asc(projectionSessionRequests.openingSequence),
+      asc(projectionSessionRequests.requestId),
+    )
     .all()
 }
 
@@ -482,6 +490,7 @@ function upsertRequestRow(database: PlatformDatabase, row: ProjectionSessionRequ
         payloadJson: row.payloadJson,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
+        openingSequence: row.openingSequence,
         lastSequence: row.lastSequence,
       },
     })
@@ -581,6 +590,7 @@ function computeApprovalRequestRow(
     payloadJson: displayPayload ? JSON.stringify(displayPayload) : '{}',
     createdAt: openingRow?.createdAt ?? latestState.createdAt,
     updatedAt: stateInfo.updatedAt,
+    openingSequence: openingRow?.sequence ?? latestState.sequence ?? 0,
     lastSequence: stateInfo.lastSequence,
   }
 }
@@ -684,6 +694,7 @@ function computeUserInputRequestRow(
     payloadJson: JSON.stringify(displayPayload),
     createdAt: openingRow?.createdAt ?? latestState.createdAt,
     updatedAt: latestState.createdAt,
+    openingSequence: openingRow?.sequence ?? latestState.sequence ?? 0,
     lastSequence: latestState.sequence ?? 0,
   }
 }

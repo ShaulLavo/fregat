@@ -2,6 +2,7 @@ import type { QueryClient } from '@tanstack/query-core'
 import {
   chatCommandSummary,
   errorStringField,
+  isOrchestrationShellScopeFrame,
   type ClientOrchestrationCommand,
   type ConnectionError,
   type EnvironmentId,
@@ -621,7 +622,10 @@ class ChatOwnerImpl implements ChatOwner {
     const sessions: OrchestrationSessionInterest[] = []
     for (const entry of this.interests.values()) {
       entry.interestGeneration = this.nextInterestGeneration++
-      this.setDetailSync(entry.sessionId, { attempt: 0, error: null, status: 'connecting' })
+      const currentSync = this.state.detailSyncBySessionId[entry.sessionId]
+      if (!currentSync || currentSync.status === 'idle') {
+        this.setDetailSync(entry.sessionId, { attempt: 0, error: null, status: 'connecting' })
+      }
       sessions.push(this.toWireInterest(entry))
     }
 
@@ -642,7 +646,8 @@ class ChatOwnerImpl implements ChatOwner {
         }
         if (frame.scope.kind === 'shell' && frame.kind === 'synchronized' && !established) {
           established = true
-          this.markStreamEstablished()
+          this.handleStreamFrame(frame, { establish: true })
+          continue
         }
         this.handleStreamFrame(frame)
       }
@@ -666,47 +671,86 @@ class ChatOwnerImpl implements ChatOwner {
     }
   }
 
-  private markStreamEstablished() {
-    this.publish({ status: 'ready', error: null })
-    this.publishPhase({ attempt: 0, error: null, phase: 'live' })
-    for (const listener of Array.from(this.reconnectListeners)) listener()
+  private handleStreamFrame(
+    frame: OrchestrationStreamFrame,
+    options: { readonly establish?: boolean } = {},
+  ) {
+    if (isOrchestrationShellScopeFrame(frame)) {
+      this.handleShellStreamFrame(frame, options.establish === true)
+      return
+    }
+    this.handleSessionStreamFrame(frame)
   }
 
-  private handleStreamFrame(frame: OrchestrationStreamFrame) {
-    if (frame.scope.kind === 'session') {
-      const entry = this.interests.get(frame.scope.sessionId)
-      // Drop frames from superseded or removed session interest generations.
-      if (!entry || entry.interestGeneration !== frame.scope.interestGeneration) return
+  private handleSessionStreamFrame(
+    frame: Exclude<OrchestrationStreamFrame, { scope: { kind: 'shell' } }>,
+  ) {
+    const entry = this.interests.get(frame.scope.sessionId)
+    // Drop frames from superseded or removed session interest generations.
+    if (!entry || entry.interestGeneration !== frame.scope.interestGeneration) return
 
-      if (frame.kind === 'overflow') {
-        this.resyncSessionFromStart(frame.scope.sessionId)
-        return
-      }
-
-      if (frame.kind === 'snapshot' && frame.reset) {
-        this.earlier.resetSession(frame.scope.sessionId)
-        this.options.onResetSessions?.([frame.scope.sessionId])
-      }
-
-      this.project(applyChatProjectionStreamFrame(this.state.projection, frame))
-
-      if (frame.kind === 'snapshot' || frame.kind === 'synchronized') {
-        this.setDetailSync(frame.scope.sessionId, { attempt: 0, error: null, status: 'live' })
-        if (this.state.selectedSessionId === frame.scope.sessionId) {
-          this.publish({ detailLoading: false })
-        }
-      }
-      this.resolveSatisfiedFences()
+    if (frame.kind === 'overflow') {
+      this.resyncSessionFromStart(frame.scope.sessionId)
       return
     }
 
-    // Shell scope frame
+    if (frame.kind === 'snapshot' && frame.reset) {
+      this.earlier.resetSession(frame.scope.sessionId)
+      this.options.onResetSessions?.([frame.scope.sessionId])
+    }
+
+    const nextProjection = applyChatProjectionStreamFrame(this.state.projection, frame)
+    const patch: { -readonly [K in keyof ChatOwnerSnapshot]?: ChatOwnerSnapshot[K] } = {}
+    if (nextProjection !== this.state.projection) patch.projection = nextProjection
+
+    if (frame.kind === 'snapshot' || frame.kind === 'synchronized') {
+      const nextSync = this.nextDetailSyncMap(frame.scope.sessionId, {
+        attempt: 0,
+        error: null,
+        status: 'live',
+      })
+      if (nextSync) patch.detailSyncBySessionId = nextSync
+      if (this.state.selectedSessionId === frame.scope.sessionId && this.state.detailLoading) {
+        patch.detailLoading = false
+      }
+    }
+
+    this.publish(patch)
+    if (patch.projection) {
+      this.options.onProjectionChange?.(nextProjection)
+    }
+    this.resolveSatisfiedFences()
+  }
+
+  private handleShellStreamFrame(
+    frame: Extract<OrchestrationStreamFrame, { scope: { kind: 'shell' } }>,
+    establish: boolean,
+  ) {
     if (frame.kind === 'snapshot' && frame.reset) {
       this.earlier.reset()
     }
-    this.project(applyChatProjectionStreamFrame(this.state.projection, frame))
+
+    const nextProjection = applyChatProjectionStreamFrame(this.state.projection, frame)
+    const patch: { -readonly [K in keyof ChatOwnerSnapshot]?: ChatOwnerSnapshot[K] } = {}
+    if (nextProjection !== this.state.projection) patch.projection = nextProjection
     if (frame.kind === 'snapshot' && this.state.status === 'loading') {
-      this.publish({ status: 'ready' })
+      patch.status = 'ready'
+    }
+    if (establish) {
+      patch.status = 'ready'
+      patch.error = null
+      patch.phase = 'live'
+      patch.attempt = 0
+      patch.connectionError = null
+    }
+
+    this.publish(patch)
+    if (patch.projection) {
+      this.options.onProjectionChange?.(nextProjection)
+    }
+    if (establish) {
+      this.options.onPhaseChange?.({ attempt: 0, error: null, phase: 'live' })
+      for (const listener of Array.from(this.reconnectListeners)) listener()
     }
     this.resolveSatisfiedFences()
   }
@@ -844,6 +888,15 @@ class ChatOwnerImpl implements ChatOwner {
 
   private publish(patch: Partial<ChatOwnerSnapshot>) {
     if (this.closed) return
+    const current = this.state
+    let changed = false
+    for (const key of Object.keys(patch) as Array<keyof ChatOwnerSnapshot>) {
+      if (!Object.is(current[key], patch[key])) {
+        changed = true
+        break
+      }
+    }
+    if (!changed) return
     this.store.setState(patch)
   }
 
@@ -859,8 +912,7 @@ class ChatOwnerImpl implements ChatOwner {
     this.options.onProjectionChange?.(projection)
   }
 
-  private setDetailSync(sessionId: SessionId, sync: SessionDetailSyncState) {
-    if (this.closed) return
+  private nextDetailSyncMap(sessionId: SessionId, sync: SessionDetailSyncState) {
     const current = this.state.detailSyncBySessionId[sessionId]
     if (
       current &&
@@ -868,14 +920,19 @@ class ChatOwnerImpl implements ChatOwner {
       current.error === sync.error &&
       current.status === sync.status
     ) {
-      return
+      return null
     }
-    this.publish({
-      detailSyncBySessionId: {
-        ...this.state.detailSyncBySessionId,
-        [sessionId]: sync,
-      },
-    })
+    return {
+      ...this.state.detailSyncBySessionId,
+      [sessionId]: sync,
+    }
+  }
+
+  private setDetailSync(sessionId: SessionId, sync: SessionDetailSyncState) {
+    if (this.closed) return
+    const next = this.nextDetailSyncMap(sessionId, sync)
+    if (!next) return
+    this.publish({ detailSyncBySessionId: next })
   }
 
   private clearDetailSync(sessionId: SessionId) {

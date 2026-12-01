@@ -402,6 +402,48 @@ describe('pending request counters', () => {
     }
     expect(executedSql.some((text) => text.includes('projection_session_requests'))).toBe(false)
   })
+  it('preserves opening sequence order when multiple user-input questions share the same timestamp', () => {
+    const fixture = createProjectionFixture()
+    fixtures.push(fixture)
+
+    const question = (prompt: string) => [
+      { id: 'q1', prompt, answerKind: 'text', options: [], allowOther: true, secret: false },
+    ]
+    applyIncrementally(
+      fixture,
+      sessionBootstrapEvents().concat([
+        turnStartEvent('turn-1', requestedAt),
+        requestActivity(
+          'user-input.requested',
+          'act-q-running',
+          'req-running',
+          { responseMode: 'message', questions: question('Running question') },
+          'turn-1',
+        ),
+        requestActivity(
+          'user-input.requested',
+          'act-q-idle',
+          'req-idle',
+          { responseMode: 'message', questions: question('Idle question') },
+          'turn-1',
+        ),
+        requestActivity(
+          'user-input.requested',
+          'act-q-dismiss',
+          'req-dismiss',
+          { responseMode: 'message', questions: question('Dismiss question') },
+          'turn-1',
+        ),
+      ]),
+    )
+
+    const outstanding = fixture.snapshots.outstandingRequests(SESSION_ID)
+    expect(outstanding.userInputs.map((item) => item.requestId)).toEqual([
+      'req-running',
+      'req-idle',
+      'req-dismiss',
+    ])
+  })
 })
 
 function project(events: PendingOrchestrationEvent[]) {

@@ -304,7 +304,7 @@ describe('platform database schema', () => {
       handle,
       `SELECT * FROM projection_session_requests
        WHERE session_id = ? AND kind = ? AND state IN ('open', 'answering')
-       ORDER BY created_at ASC, request_id ASC`,
+       ORDER BY created_at ASC, opening_sequence ASC, request_id ASC`,
       [DOMAIN_IDS.session, 'approval'],
     )
     expect(activeRequestsPlan).toEqual(

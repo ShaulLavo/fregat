@@ -295,6 +295,7 @@ const CHAT_PROJECTION_UPGRADE_STATEMENTS = [
   payload_json TEXT NOT NULL,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
+  opening_sequence INTEGER NOT NULL DEFAULT 0,
   last_sequence INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (session_id, request_id),
   FOREIGN KEY (session_id) REFERENCES projection_sessions (session_id)
@@ -316,7 +317,7 @@ const CHAT_PROJECTION_UPGRADE_STATEMENTS = [
   `CREATE INDEX projection_turns_session_requested_turn_idx ON projection_turns (session_id, requested_at, turn_id)`,
   `CREATE INDEX projection_session_proposed_plans_session_created_id_idx ON projection_session_proposed_plans (session_id, created_at, plan_id)`,
   `CREATE INDEX projection_session_checkpoints_session_row_time_idx ON projection_session_checkpoints (session_id, row_time, turn_id)`,
-  `CREATE INDEX projection_session_requests_active_idx ON projection_session_requests (session_id, kind, created_at, request_id) WHERE state IN ('open', 'answering')`,
+  `CREATE INDEX projection_session_requests_active_idx ON projection_session_requests (session_id, kind, created_at, opening_sequence, request_id) WHERE state IN ('open', 'answering')`,
   `CREATE INDEX projection_rewind_outcomes_session_latest_idx ON projection_rewind_outcomes (session_id, sequence, command_id)`,
 ] as const
 
@@ -593,6 +594,7 @@ const SCHEMA = [
   payload_json TEXT NOT NULL,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
+  opening_sequence INTEGER NOT NULL DEFAULT 0,
   last_sequence INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (session_id, request_id),
   FOREIGN KEY (session_id) REFERENCES projection_sessions (session_id)
@@ -760,7 +762,7 @@ const SCHEMA = [
   `CREATE INDEX "projection_turns_session_requested_idx" ON "projection_turns" ("session_id", "requested_at")`,
   `CREATE INDEX projection_turns_session_requested_turn_idx ON projection_turns (session_id, requested_at, turn_id)`,
   `CREATE INDEX "projection_turns_provider_start_idx" ON "projection_turns" ("provider_start_state", "session_id")`,
-  `CREATE INDEX projection_session_requests_active_idx ON projection_session_requests (session_id, kind, created_at, request_id) WHERE state IN ('open', 'answering')`,
+  `CREATE INDEX projection_session_requests_active_idx ON projection_session_requests (session_id, kind, created_at, opening_sequence, request_id) WHERE state IN ('open', 'answering')`,
   `CREATE INDEX projection_rewind_outcomes_session_latest_idx ON projection_rewind_outcomes (session_id, sequence, command_id)`,
   `CREATE INDEX "provider_session_runtime_provider_instance_idx" ON "provider_session_runtime" ("provider_instance_id")`,
   `CREATE INDEX "provider_session_runtime_binding_handle_idx" ON "provider_session_runtime" ("provider_binding_handle")`,
