@@ -507,6 +507,47 @@ test.describe('workspace search replacement runner', () => {
     expect(current.buffer.materializeFullText()).toBe(newContent)
   })
 
+  test('keeps disk capture valid after editing a clean buffer and undoing back to saved text', async () => {
+    const harness = createHarness()
+    const path = `${ROOT}/undo-clean.ts`
+    const file = addFile(harness, path, 'needle\n')
+    const live = harness.store.getState().ensureLiveEditorDocument(file)
+    const session = createEditorBufferSession(live.buffer)
+
+    // Edit makes the buffer dirty: disk capture must skip.
+    session.applyText('!')
+    expect(live.buffer.isDirty()).toBe(true)
+    expect(live.buffer.getRevision()).toBe(1)
+    await expect(
+      runReplace(harness, [match(path, 1, 7, { kind: 'disk', version: file.version })]),
+    ).resolves.toEqual({
+      changedFiles: 0,
+      replacedMatches: 0,
+      skippedMatches: 1,
+      status: 'applied',
+      unchangedMatches: 0,
+    })
+
+    // Undoing restores clean saved text on the same buffer incarnation at a higher revision.
+    session.undo()
+    expect(live.buffer.isDirty()).toBe(false)
+    expect(live.buffer.getRevision()).toBeGreaterThan(0)
+
+    const pending = runReplace(harness, [
+      match(path, 1, 7, { kind: 'disk', version: file.version }),
+    ])
+    await waitForPhase(harness.service, 'awaiting-confirmation')
+    harness.service.confirmPreview(harness.service.getSnapshot().preview!.operationId)
+    await expect(pending).resolves.toEqual({
+      changedFiles: 1,
+      replacedMatches: 1,
+      skippedMatches: 0,
+      status: 'applied',
+      unchangedMatches: 0,
+    })
+    expect(live.buffer.materializeFullText()).toBe('pin\n')
+  })
+
   test('skips deleted, newly binary, and lone-CR siblings during preview while editing intact siblings', async ({
     server,
     client,

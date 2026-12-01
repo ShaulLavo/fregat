@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process'
+import { rmSync } from 'node:fs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -312,7 +313,14 @@ describe.skipIf(!rgExecutable)('ripgrep content events (requires rg)', () => {
       matchMode: 'regex',
     } as const
 
-    for (const query of ['[a&&b]', '[]|foo', '[a~~b]', '[!--]', 'a{100000}']) {
+    for (const query of [
+      '[a&&b]',
+      '[]|foo',
+      '[a~~b]',
+      '[!--]',
+      'a{100000}',
+      'foo|(?:\\w{99}){99}',
+    ]) {
       const args = contentCaptureRgArgs({ options: { ...base, query }, query, rootSearchPath: '.' })
       expect(args).toContain('--files')
       expect(args).toContain('--null')
@@ -323,7 +331,7 @@ describe.skipIf(!rgExecutable)('ripgrep content events (requires rg)', () => {
     const bytes = Buffer.from('a & b foo\n', 'utf8')
     await writeFile(path.join(root, 'sample.txt'), bytes)
 
-    for (const query of ['[a&&b]', '[]|foo']) {
+    for (const query of ['[a&&b]', '[]|foo', 'foo|(?:\\w{99}){99}']) {
       const rgEvents = await captureSearch(root, { matchMode: 'regex', query })
       expect(rgEvents.filter((event) => event.type === 'warning')).toEqual([])
       const rgMatches = contentMatches(rgEvents)
@@ -450,6 +458,66 @@ describe.skipIf(!rgExecutable)('ripgrep content events (requires rg)', () => {
 
     expect(yielded).toHaveLength(limit + 1)
     expect(totalCollectedSpans).toBeLessThanOrEqual(limit + 1)
+  })
+
+  it('captures intact siblings after a vanished candidate refunds its reserved budget', async () => {
+    for (const delaySibling of [false, true]) {
+      const root = await fixtureRoot()
+      const vanishingPath = path.join(root, 'vanishing.txt')
+      const intactBytes = Buffer.from('needle\n', 'utf8')
+      await writeFile(vanishingPath, 'needle needle\n')
+      await writeFile(path.join(root, 'intact.txt'), intactBytes)
+
+      const paths = createWorkspacePaths(root)
+      const context = await createFindContext(paths, {
+        capture: true,
+        includeContent: true,
+        includeNames: false,
+        limit: 1,
+        matchMode: 'literal',
+        maxContentBytes: 1_000_000,
+        path: '',
+        query: 'needle',
+      })
+
+      let deletedVanishing = false
+      const originalLineMatches = context.matcher.lineMatches
+      context.matcher = {
+        ...context.matcher,
+        lineMatches(line, maxMatches) {
+          const matches = originalLineMatches(line, maxMatches)
+          if (!deletedVanishing && line === 'needle needle') {
+            deletedVanishing = true
+            // Remove after bytes are read and spans are collected, before `captureEntryKind` stats it.
+            rmSync(vanishingPath)
+          }
+          return matches
+        },
+      }
+
+      const yielded = await Array.fromAsync(
+        captureCandidateFiles({
+          candidates: async function* () {
+            yield 'vanishing.txt'
+            if (delaySibling) await new Promise((resolve) => setTimeout(resolve, 10))
+            yield 'intact.txt'
+          },
+          context,
+          paths,
+        }),
+      )
+
+      expect(deletedVanishing).toBe(true)
+      expect(yielded).toEqual([
+        expect.objectContaining({
+          column: 1,
+          endColumn: 7,
+          line: 1,
+          path: 'intact.txt',
+          provenance: { kind: 'disk', version: textFileVersion(intactBytes) },
+        }),
+      ])
+    }
   })
 })
 

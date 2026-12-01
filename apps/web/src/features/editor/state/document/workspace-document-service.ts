@@ -668,18 +668,25 @@ export class WorkspaceDocumentService {
   ): boolean {
     // The write already landed on disk, so the sync metadata advances even
     // when in-flight edits make the content checks below fail.
-    const synced: LiveEditorDocument = { ...document, sync }
+    const racedSync: LiveDocumentSync =
+      sync.kind === 'file' ? { ...sync, cleanPointMatchesDisk: false } : sync
+    const synced: LiveEditorDocument = { ...document, sync: racedSync }
     this.setLiveDocument(synced)
     if (document.contentRevision !== savedContentRevision) return false
     if (!textSnapshotEqualsText(document.buffer.getTextSnapshot(), savedText)) return false
 
     document.buffer.markClean()
+    const cleanSync: LiveDocumentSync =
+      sync.kind === 'file' ? { ...sync, cleanPointMatchesDisk: true } : sync
     const cleanContentRevision =
-      sync.kind === 'file' ? fileContentRevision(sync.fileVersion) : synced.contentRevision
+      cleanSync.kind === 'file'
+        ? fileContentRevision(cleanSync.fileVersion)
+        : synced.contentRevision
     this.setLiveDocument({
       ...synced,
       contentRevision: cleanContentRevision,
       localRevision: document.buffer.getRevision(),
+      sync: cleanSync,
     })
     this.setContentRevision(document.key, cleanContentRevision)
     this.deleteDirtyKey(document.key)
@@ -878,6 +885,7 @@ export class WorkspaceDocumentService {
       contentRevision: fileContentRevision(file.version),
       localRevision: existing.buffer.getRevision(),
       sync: {
+        cleanPointMatchesDisk: true,
         fileVersion: file.version,
         kind: 'file',
         orphaned: false,

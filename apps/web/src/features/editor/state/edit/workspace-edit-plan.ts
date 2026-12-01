@@ -552,8 +552,7 @@ class TextChangeSources implements TextChangePreparation {
         !stamp.dirty &&
         live.sync.kind === 'file' &&
         !live.sync.orphaned &&
-        (live.sync.savedBufferRevision === undefined ||
-          live.sync.savedBufferRevision === stamp.bufferRevision)
+        live.sync.cleanPointMatchesDisk !== false
           ? live.sync.fileVersion
           : undefined
       const source = issueTextSource(path, live.buffer, {

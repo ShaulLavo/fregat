@@ -15,7 +15,8 @@ import {
   type FindOptions,
 } from './shared'
 
-const BOUNDED_QUANTIFIER = /^\{\d{1,2}(?:,\d{0,2})?\}/u
+const BOUNDED_QUANTIFIER = /^\{(\d{1,2})(?:,(\d{0,2}))?\}/u
+const MAX_REGEX_REPETITION_PRODUCT = 100
 const SAFE_OUTSIDE_ESCAPES = new Set([
   'w',
   'd',
@@ -41,8 +42,14 @@ const SAFE_CLASS_ESCAPES = new Set(['w', 'd', 't', '\\', '-', ']', '[', '^', '/'
 const MAX_CAPTURE_CONCURRENCY = 8
 
 export type CaptureBudget = {
+  committedFiles: number
+  committedMatches: number
+  readonly maxFiles: number
+  readonly maxMatches: number
+  pendingReservations: number
   remainingFiles: number
   remainingMatches: number
+  readonly waiters: Set<() => void>
 }
 
 export function isEligibleCaptureQuery(options: FindOptions): boolean {
@@ -81,41 +88,40 @@ export async function captureFileMatches({
   relativePath: string
   signal?: AbortSignal
 }): Promise<FindMatch[]> {
-  if (signal?.aborted || availableMatchBudget(maxMatches, budget) <= 0 || !hasFileBudget(budget)) {
-    return []
-  }
+  if (signal?.aborted || maxMatches <= 0) return []
   if (!isEligibleCaptureQuery(context.options)) return []
+  if (!(await waitForUnreservedBudget(maxMatches, budget, signal))) return []
 
   const captured = await readCaptureTextFile(paths, relativePath, context.options.maxContentBytes)
   if (!captured) return []
+  if (!(await waitForUnreservedBudget(maxMatches, budget, signal))) return []
 
   const remaining = availableMatchBudget(maxMatches, budget)
-  if (signal?.aborted || remaining <= 0 || !hasFileBudget(budget)) return []
+  if (remaining <= 0) return []
 
   const spans = collectCapturedSpans(captured.content, context, remaining)
   if (spans.length === 0) return []
 
-  if (budget) {
-    budget.remainingMatches -= spans.length
-    budget.remainingFiles -= 1
-  }
-
-  const entryKind = await captureEntryKind(paths, context, relativePath, entry)
-  if (!entryKind) {
-    if (budget) {
-      budget.remainingMatches += spans.length
-      budget.remainingFiles += 1
+  reserveCaptureBudget(budget, spans.length)
+  try {
+    const entryKind = await captureEntryKind(paths, context, relativePath, entry)
+    if (!entryKind) {
+      refundCaptureBudget(budget, spans.length)
+      return []
     }
-    return []
-  }
 
-  const provenance: WorkspaceSearchDiskProvenance = {
-    kind: 'disk',
-    version: captured.version,
+    commitCaptureBudget(budget, spans.length)
+    const provenance: WorkspaceSearchDiskProvenance = {
+      kind: 'disk',
+      version: captured.version,
+    }
+    return spans.map((span) =>
+      buildCapturedMatch(captured, entryKind, relativePath, span, provenance),
+    )
+  } catch (error) {
+    refundCaptureBudget(budget, spans.length)
+    throw error
   }
-  return spans.map((span) =>
-    buildCapturedMatch(captured, entryKind, relativePath, span, provenance),
-  )
 }
 
 function availableMatchBudget(maxMatches: number, budget?: CaptureBudget) {
@@ -124,6 +130,72 @@ function availableMatchBudget(maxMatches: number, budget?: CaptureBudget) {
 
 function hasFileBudget(budget?: CaptureBudget) {
   return !budget || budget.remainingFiles > 0
+}
+
+function budgetCommittedExhausted(budget?: CaptureBudget) {
+  return (
+    budget !== undefined &&
+    (budget.committedMatches >= budget.maxMatches || budget.committedFiles >= budget.maxFiles)
+  )
+}
+
+function hasUnreservedCapacity(maxMatches: number, budget?: CaptureBudget) {
+  return availableMatchBudget(maxMatches, budget) > 0 && hasFileBudget(budget)
+}
+
+async function waitForUnreservedBudget(
+  maxMatches: number,
+  budget: CaptureBudget | undefined,
+  signal: AbortSignal | undefined,
+): Promise<boolean> {
+  while (!signal?.aborted) {
+    if (budgetCommittedExhausted(budget)) return false
+    if (hasUnreservedCapacity(maxMatches, budget)) return true
+    if (!budget || budget.pendingReservations <= 0) return false
+    await waitForBudgetChange(budget, signal)
+  }
+  return false
+}
+
+function waitForBudgetChange(budget: CaptureBudget, signal: AbortSignal | undefined) {
+  return new Promise<void>((resolve) => {
+    const finish = () => {
+      budget.waiters.delete(finish)
+      signal?.removeEventListener('abort', finish)
+      resolve()
+    }
+    budget.waiters.add(finish)
+    signal?.addEventListener('abort', finish, { once: true })
+  })
+}
+
+function notifyBudgetChange(budget: CaptureBudget) {
+  const waiters = Array.from(budget.waiters)
+  budget.waiters.clear()
+  for (const wake of waiters) wake()
+}
+
+function reserveCaptureBudget(budget: CaptureBudget | undefined, matchCount: number) {
+  if (!budget) return
+  budget.remainingMatches -= matchCount
+  budget.remainingFiles -= 1
+  budget.pendingReservations += 1
+}
+
+function commitCaptureBudget(budget: CaptureBudget | undefined, matchCount: number) {
+  if (!budget) return
+  budget.committedMatches += matchCount
+  budget.committedFiles += 1
+  budget.pendingReservations -= 1
+  notifyBudgetChange(budget)
+}
+
+function refundCaptureBudget(budget: CaptureBudget | undefined, matchCount: number) {
+  if (!budget) return
+  budget.remainingMatches += matchCount
+  budget.remainingFiles += 1
+  budget.pendingReservations -= 1
+  notifyBudgetChange(budget)
 }
 
 export async function* captureCandidateFiles({
@@ -199,8 +271,14 @@ function createCapturePool(
   const maxMatches = context.options.limit + 1
   const pool: CapturePool = {
     budget: {
+      committedFiles: 0,
+      committedMatches: 0,
+      maxFiles,
+      maxMatches,
+      pendingReservations: 0,
       remainingFiles: maxFiles,
       remainingMatches: maxMatches,
+      waiters: new Set(),
     },
     bufferedCount: 0,
     error: null,
@@ -244,11 +322,11 @@ async function driveCapturePool(
   const concurrency = Math.max(1, Math.min(MAX_CAPTURE_CONCURRENCY, pool.maxMatches))
   try {
     for await (const relativePath of candidates) {
-      if (producerController.signal.aborted || captureBudgetExhausted(pool)) break
-      while (pool.inFlight >= concurrency && !producerController.signal.aborted) {
+      if (producerController.signal.aborted || committedBudgetExhausted(pool)) break
+      while (shouldPauseCandidateIntake(pool, concurrency, tasks, producerController.signal)) {
         await Promise.race(tasks)
       }
-      if (producerController.signal.aborted || captureBudgetExhausted(pool)) break
+      if (producerController.signal.aborted || committedBudgetExhausted(pool)) break
       launchCaptureWorker(
         pool,
         tasks,
@@ -268,6 +346,17 @@ async function driveCapturePool(
   }
 }
 
+function shouldPauseCandidateIntake(
+  pool: CapturePool,
+  concurrency: number,
+  tasks: ReadonlySet<Promise<void>>,
+  signal: AbortSignal,
+) {
+  if (signal.aborted || committedBudgetExhausted(pool) || tasks.size === 0) return false
+  if (pool.inFlight >= concurrency) return true
+  return !hasUnreservedCapacity(pool.maxMatches, pool.budget)
+}
+
 function launchCaptureWorker(
   pool: CapturePool,
   tasks: Set<Promise<void>>,
@@ -277,7 +366,7 @@ function launchCaptureWorker(
   producerController: AbortController,
   callerSignal: AbortSignal | undefined,
 ) {
-  if (captureBudgetExhausted(pool)) return
+  if (committedBudgetExhausted(pool)) return
 
   pool.inFlight += 1
   const task = captureFileMatches({
@@ -323,13 +412,12 @@ function admitCapturedBatch(
   pool.ready.push(batch)
   pool.bufferedCount += batch.length
   pool.fileCount += 1
-  if (captureBudgetExhausted(pool)) producerController.abort()
+  if (committedBudgetExhausted(pool)) producerController.abort()
 }
 
-function captureBudgetExhausted(pool: CapturePool) {
+function committedBudgetExhausted(pool: CapturePool) {
   return (
-    pool.budget.remainingMatches <= 0 ||
-    pool.budget.remainingFiles <= 0 ||
+    budgetCommittedExhausted(pool.budget) ||
     pool.bufferedCount >= pool.maxMatches ||
     pool.fileCount >= pool.maxFiles
   )
@@ -482,10 +570,12 @@ function isPrintableAscii(text: string): boolean {
 
 function isConservativeRgRegex(pattern: string): boolean {
   let inClass = false
+  let repetitionProduct = 1
   for (let index = 0; index < pattern.length; index += 1) {
-    const step = inspectRgRegexToken(pattern, index, inClass)
+    const step = inspectRgRegexToken(pattern, index, inClass, repetitionProduct)
     if (!step.ok) return false
     inClass = step.inClass
+    repetitionProduct = step.repetitionProduct
     index = step.nextIndex
   }
   return !inClass
@@ -495,21 +585,31 @@ function inspectRgRegexToken(
   pattern: string,
   index: number,
   inClass: boolean,
-): { readonly inClass: boolean; readonly nextIndex: number; readonly ok: boolean } {
+  repetitionProduct: number,
+): {
+  readonly inClass: boolean
+  readonly nextIndex: number
+  readonly ok: boolean
+  readonly repetitionProduct: number
+} {
   const character = pattern[index]!
-  if (inClass) return inspectClassToken(pattern, index, character)
-  if (character === '\\') return inspectEscape(pattern, index, SAFE_OUTSIDE_ESCAPES, false)
+  if (inClass) return { ...inspectClassToken(pattern, index, character), repetitionProduct }
+  if (character === '\\') {
+    return { ...inspectEscape(pattern, index, SAFE_OUTSIDE_ESCAPES, false), repetitionProduct }
+  }
   if (character === '[') {
     const next = pattern[index + 1]
     // Empty `[]` is valid in JS but invalid in Rust regex; `[^...]` can diverge on Unicode/newlines.
     if (next === '^' || next === ']' || next === undefined) {
-      return { inClass: true, nextIndex: index, ok: false }
+      return { inClass: true, nextIndex: index, ok: false, repetitionProduct }
     }
-    return { inClass: true, nextIndex: index, ok: true }
+    return { inClass: true, nextIndex: index, ok: true, repetitionProduct }
   }
-  if (character === '(' && pattern[index + 1] === '?') return inspectGroupPrefix(pattern, index)
-  if (character === '{') return inspectQuantifier(pattern, index)
-  return { inClass: false, nextIndex: index, ok: true }
+  if (character === '(' && pattern[index + 1] === '?') {
+    return { ...inspectGroupPrefix(pattern, index), repetitionProduct }
+  }
+  if (character === '{') return inspectQuantifier(pattern, index, repetitionProduct)
+  return { inClass: false, nextIndex: index, ok: true, repetitionProduct }
 }
 
 function inspectClassToken(pattern: string, index: number, character: string) {
@@ -541,10 +641,21 @@ function inspectGroupPrefix(pattern: string, index: number) {
   return { inClass: false, nextIndex: index, ok: false }
 }
 
-function inspectQuantifier(pattern: string, index: number) {
+function inspectQuantifier(pattern: string, index: number, repetitionProduct: number) {
   const match = BOUNDED_QUANTIFIER.exec(pattern.slice(index))
-  if (!match) return { inClass: false, nextIndex: index, ok: false }
-  return { inClass: false, nextIndex: index + match[0].length - 1, ok: true }
+  if (!match) return { inClass: false, nextIndex: index, ok: false, repetitionProduct }
+  const minCount = Number(match[1])
+  const maxCount = match[2] ? Number(match[2]) : minCount
+  const nextProduct = repetitionProduct * Math.max(1, minCount, maxCount)
+  if (nextProduct > MAX_REGEX_REPETITION_PRODUCT) {
+    return { inClass: false, nextIndex: index, ok: false, repetitionProduct: nextProduct }
+  }
+  return {
+    inClass: false,
+    nextIndex: index + match[0].length - 1,
+    ok: true,
+    repetitionProduct: nextProduct,
+  }
 }
 
 function linkAbortSignal(parent: AbortSignal | undefined, child: AbortController) {

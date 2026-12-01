@@ -877,20 +877,48 @@ async function* searchCapturedContentWithRg(
 ): AsyncGenerator<FindMatch> {
   if (!isEligibleCaptureQuery(context.options)) return
 
-  const args = contentCaptureRgArgs({
+  const input: ContentSearchRgArgsInput = {
     contentExcludeGlobs: contentIndexFilter?.rgExcludeGlobs(context),
     options: context.options,
     query: context.query,
     rootSearchPath: '.',
-  })
+  }
+  const usePrefilter = canUseRgCapturePrefilter(context.options)
+  const args = contentCaptureRgArgs(input)
 
+  let emittedCandidate = false
+  let prefilterWarning: SearchToolWarning | null = null
   yield* captureCandidateFiles({
     candidates: (producerSignal) =>
-      rgCandidatePaths(paths, context, args, producerSignal, contentIndexFilter),
+      rgCandidatePaths(paths, context, args, producerSignal, contentIndexFilter, {
+        onCandidate: () => {
+          emittedCandidate = true
+        },
+        onWarning: usePrefilter
+          ? (warning) => {
+              prefilterWarning = warning
+            }
+          : undefined,
+      }),
     context,
     paths,
     signal,
   })
+
+  if (!usePrefilter || !prefilterWarning) return
+  if (!emittedCandidate && isRgRegexCompileFailure(prefilterWarning)) {
+    const filesArgs = contentCaptureFilesRgArgs(input)
+    yield* captureCandidateFiles({
+      candidates: (producerSignal) =>
+        rgCandidatePaths(paths, context, filesArgs, producerSignal, contentIndexFilter),
+      context,
+      paths,
+      signal,
+    })
+    return
+  }
+
+  context.warnings.push(contentToolWarning(prefilterWarning))
 }
 
 async function* rgCandidatePaths(
@@ -899,12 +927,22 @@ async function* rgCandidatePaths(
   args: readonly string[],
   signal: AbortSignal | undefined,
   contentIndexFilter?: ContentIndexFilter | null,
+  hooks?: {
+    readonly onCandidate?: () => void
+    readonly onWarning?: (warning: SearchToolWarning) => void
+  },
 ): AsyncGenerator<string> {
   const seen = new Set<string>()
   for await (const line of runToolLines('rg', args, signal, [0, 1], [2], {
     cwd: context.root.absolutePath,
     delimiter: 'null',
-    onWarning: (warning) => context.warnings.push(contentToolWarning(warning)),
+    onWarning: (warning) => {
+      if (hooks?.onWarning) {
+        hooks.onWarning(warning)
+        return
+      }
+      context.warnings.push(contentToolWarning(warning))
+    },
   })) {
     if (!line) continue
     const relativePath = safeRgRelativePath(paths, context, line)
@@ -913,8 +951,15 @@ async function* rgCandidatePaths(
     if (isIgnoredSearchPath(context, relativePath)) continue
     if (!context.matcher.pathMatches(globMatchPath(context, relativePath))) continue
     if (contentIndexFilter && !contentIndexFilter.canSearchContent(relativePath)) continue
+    hooks?.onCandidate?.()
     yield relativePath
   }
+}
+
+function isRgRegexCompileFailure(warning: SearchToolWarning): boolean {
+  return /regex parse error|compiled regex exceeds size limit|error parsing regex/i.test(
+    warning.stderrTail,
+  )
 }
 
 function fdArgs(context: FindContext, searchPaths: readonly string[] = []) {
@@ -980,11 +1025,7 @@ export function contentSearchRgArgs(input: ContentSearchRgArgsInput) {
 
 export function contentCaptureRgArgs(input: ContentSearchRgArgsInput) {
   if (!canUseRgCapturePrefilter(input.options)) {
-    const args = rgBaseDiscoveryArgs(input, '--files')
-    args.push('--null')
-    appendRgFilterArgs(args, input)
-    args.push(input.rootSearchPath)
-    return args
+    return contentCaptureFilesRgArgs(input)
   }
 
   // Omit `--word-regexp` so ripgrep stays a conservative superset of JS whole-word matching.
@@ -996,6 +1037,14 @@ export function contentCaptureRgArgs(input: ContentSearchRgArgsInput) {
   if (!input.options.caseSensitive) args.push('--ignore-case')
   appendRgFilterArgs(args, input)
   args.push('--regexp', input.query, input.rootSearchPath)
+  return args
+}
+
+function contentCaptureFilesRgArgs(input: ContentSearchRgArgsInput) {
+  const args = rgBaseDiscoveryArgs(input, '--files')
+  args.push('--null')
+  appendRgFilterArgs(args, input)
+  args.push(input.rootSearchPath)
   return args
 }
 
