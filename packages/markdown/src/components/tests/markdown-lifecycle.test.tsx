@@ -1,0 +1,264 @@
+import { act, cleanup, render } from '@testing-library/react'
+import type { Root } from 'mdast'
+import { Component, StrictMode, type ReactNode } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { visit } from 'unist-util-visit'
+import { afterEach, expect, test } from 'vitest'
+
+import { MarkdownSessionContext } from '../../providers/session-context'
+import {
+  createMarkdownSession,
+  type MarkdownSession,
+  type MarkdownSessionAcquirer,
+  type MarkdownSessionFactory,
+  type MarkdownSessionOptions,
+} from '../../utils/session'
+import { Markdown } from '../markdown'
+
+afterEach(cleanup)
+
+interface TrackedHandle {
+  readonly id: number
+  readonly session: MarkdownSession
+  disposed: number
+  updates: number
+}
+
+function createTracker() {
+  const handles: TrackedHandle[] = []
+  const acquire: MarkdownSessionFactory = (options?: MarkdownSessionOptions) => {
+    const inner = createMarkdownSession(options)
+    const entry: TrackedHandle = {
+      id: handles.length + 1,
+      disposed: 0,
+      updates: 0,
+      session: {
+        update(text, updateOptions) {
+          entry.updates += 1
+          return inner.update(text, updateOptions)
+        },
+        dispose() {
+          entry.disposed += 1
+          inner.dispose()
+        },
+      },
+    }
+    handles.push(entry)
+    return entry.session
+  }
+  return { acquire, handles }
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+class ThrowBoundary extends Component<
+  { readonly children: ReactNode },
+  { readonly failed: boolean }
+> {
+  state = { failed: false }
+
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+
+  render() {
+    return this.state.failed ? <span data-testid='caught'>caught</span> : this.props.children
+  }
+}
+
+function ThrowAfterMarkdown(): never {
+  throw { name: 'SpeculativeAbort', message: 'aborted sibling render' }
+}
+
+test('speculative or aborted renders and SSR allocate zero session handles', () => {
+  const tracker = createTracker()
+
+  renderToStaticMarkup(
+    <MarkdownSessionContext value={tracker.acquire}>
+      <Markdown text='**server**' />
+    </MarkdownSessionContext>,
+  )
+  expect(tracker.handles).toHaveLength(0)
+
+  const originalError = console.error
+  console.error = () => {}
+  try {
+    const view = render(
+      <ThrowBoundary>
+        <MarkdownSessionContext value={tracker.acquire}>
+          <Markdown text='**speculative**' />
+          <ThrowAfterMarkdown />
+        </MarkdownSessionContext>
+      </ThrowBoundary>,
+    )
+    expect(view.getByTestId('caught').textContent).toBe('caught')
+  } finally {
+    console.error = originalError
+  }
+
+  expect(tracker.handles).toHaveLength(0)
+})
+
+test('Strict Mode double-mount disposes the discarded handle and keeps zero leaked handles on unmount', () => {
+  const tracker = createTracker()
+  const view = render(
+    <StrictMode>
+      <MarkdownSessionContext value={tracker.acquire}>
+        <Markdown text='**strict**' />
+      </MarkdownSessionContext>
+    </StrictMode>,
+  )
+
+  expect(view.container.querySelector('strong')?.textContent).toBe('strict')
+  expect(tracker.handles).toHaveLength(2)
+  expect(tracker.handles[0]?.disposed).toBe(1)
+  expect(tracker.handles[1]?.disposed).toBe(0)
+
+  view.unmount()
+  expect(tracker.handles[1]?.disposed).toBe(1)
+})
+
+test('streaming appends and arbitrary edits reuse one retained handle until unmount', () => {
+  const tracker = createTracker()
+  const view = render(
+    <MarkdownSessionContext value={tracker.acquire}>
+      <Markdown text='Hello' streaming />
+    </MarkdownSessionContext>,
+  )
+
+  view.rerender(
+    <MarkdownSessionContext value={tracker.acquire}>
+      <Markdown text='Hello **world' streaming />
+    </MarkdownSessionContext>,
+  )
+  view.rerender(
+    <MarkdownSessionContext value={tracker.acquire}>
+      <Markdown text='Edited **world**' streaming={false} />
+    </MarkdownSessionContext>,
+  )
+
+  expect(view.container.querySelector('strong')?.textContent).toBe('world')
+  expect(tracker.handles).toHaveLength(1)
+  expect(tracker.handles[0]?.disposed).toBe(0)
+  expect(tracker.handles[0]?.updates).toBe(3)
+
+  view.unmount()
+  expect(tracker.handles[0]?.disposed).toBe(1)
+})
+
+test('replacing the factory or remarkPlugins disposes the previous handle before mounting the next', () => {
+  const first = createTracker()
+  const second = createTracker()
+  const prefixPlugin = (label: string) => () => (tree: Root) => {
+    visit(tree, 'text', (node) => {
+      node.value = `${label}:${node.value}`
+    })
+  }
+  const pluginsA = [prefixPlugin('A')]
+  const pluginsB = [prefixPlugin('B')]
+
+  const view = render(
+    <MarkdownSessionContext value={first.acquire}>
+      <Markdown text='**item**' remarkPlugins={pluginsA} />
+    </MarkdownSessionContext>,
+  )
+  expect(view.container.querySelector('strong')?.textContent).toBe('A:item')
+  expect(first.handles).toHaveLength(1)
+  expect(first.handles[0]?.disposed).toBe(0)
+
+  view.rerender(
+    <MarkdownSessionContext value={first.acquire}>
+      <Markdown text='**item**' remarkPlugins={pluginsB} />
+    </MarkdownSessionContext>,
+  )
+  expect(view.container.querySelector('strong')?.textContent).toBe('B:item')
+  expect(first.handles).toHaveLength(2)
+  expect(first.handles[0]?.disposed).toBe(1)
+  expect(first.handles[1]?.disposed).toBe(0)
+
+  view.rerender(
+    <MarkdownSessionContext value={second.acquire}>
+      <Markdown text='**item**' remarkPlugins={pluginsB} />
+    </MarkdownSessionContext>,
+  )
+  expect(first.handles[1]?.disposed).toBe(1)
+  expect(second.handles).toHaveLength(1)
+  expect(second.handles[0]?.disposed).toBe(0)
+
+  view.unmount()
+  expect(second.handles[0]?.disposed).toBe(1)
+})
+
+test('cancelled async acquisition disposes the late handle without publishing blocks', async () => {
+  const gate = deferred<MarkdownSession>()
+  const tracker = createTracker()
+  const asyncAcquire: MarkdownSessionAcquirer = () => gate.promise
+
+  const view = render(
+    <MarkdownSessionContext value={asyncAcquire}>
+      <Markdown text='**pending**' />
+    </MarkdownSessionContext>,
+  )
+  expect(view.container.querySelector('strong')).toBeNull()
+
+  view.unmount()
+
+  const lateHandle = tracker.acquire()
+  await act(async () => {
+    gate.resolve(lateHandle)
+    await Promise.resolve()
+  })
+
+  expect(tracker.handles).toHaveLength(1)
+  expect(tracker.handles[0]?.disposed).toBe(1)
+  expect(tracker.handles[0]?.updates).toBe(0)
+})
+
+test('superseded async acquisition disposes the slower handle and publishes the active one', async () => {
+  const firstGate = deferred<MarkdownSession>()
+  const secondGate = deferred<MarkdownSession>()
+  const tracker = createTracker()
+  const firstAcquire: MarkdownSessionAcquirer = () => firstGate.promise
+  const secondAcquire: MarkdownSessionAcquirer = () => secondGate.promise
+
+  const view = render(
+    <MarkdownSessionContext value={firstAcquire}>
+      <Markdown text='**fresh**' />
+    </MarkdownSessionContext>,
+  )
+
+  view.rerender(
+    <MarkdownSessionContext value={secondAcquire}>
+      <Markdown text='**fresh**' />
+    </MarkdownSessionContext>,
+  )
+
+  const staleHandle = tracker.acquire()
+  const liveHandle = tracker.acquire()
+
+  await act(async () => {
+    secondGate.resolve(liveHandle)
+    await Promise.resolve()
+  })
+  expect(view.container.querySelector('strong')?.textContent).toBe('fresh')
+
+  await act(async () => {
+    firstGate.resolve(staleHandle)
+    await Promise.resolve()
+  })
+
+  expect(tracker.handles[0]?.disposed).toBe(1)
+  expect(tracker.handles[0]?.updates).toBe(0)
+  expect(tracker.handles[1]?.disposed).toBe(0)
+
+  view.unmount()
+  expect(tracker.handles[1]?.disposed).toBe(1)
+})

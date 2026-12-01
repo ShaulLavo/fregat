@@ -3,8 +3,6 @@ import assert from 'node:assert/strict'
 import { toHast } from 'mdast-util-to-hast'
 import type { Root as MarkdownRoot } from 'mdast'
 import rehypeRaw from 'rehype-raw'
-import remarkGfm from 'remark-gfm'
-import remarkParse from 'remark-parse'
 import { unified } from 'unified'
 
 type CanonicalNode = {
@@ -16,14 +14,6 @@ type CanonicalNode = {
 }
 
 const htmlProcessor = unified().use(rehypeRaw)
-const commonmark = unified().use(remarkParse)
-const gfm = unified().use(remarkParse).use(remarkGfm)
-
-export function referenceOutput(source: string, profile: 'commonmark' | 'gfm') {
-  const processor = profile === 'gfm' ? gfm : commonmark
-  const markdown = processor.runSync(processor.parse(source)) as MarkdownRoot
-  return canonicalMarkdownOutput(markdown)
-}
 
 export function canonicalMarkdownOutput(markdown: MarkdownRoot) {
   const tree = toHast(markdown, { allowDangerousHtml: true, clobberPrefix: '' })

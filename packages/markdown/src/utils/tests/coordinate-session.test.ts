@@ -1,33 +1,13 @@
 import type { Nodes, Root } from 'mdast'
-import { unified, type Plugin } from 'unified'
-import remarkParse from 'remark-parse'
-import remarkGfm from 'remark-gfm'
-import remarkMath from 'remark-math'
-import remarkCjkFriendly from 'remark-cjk-friendly'
-import remarkCjkStrikethrough from 'remark-cjk-friendly-gfm-strikethrough'
-import { remarkCjkAutolinkBoundaries } from '../cjk-autolinks'
-import { remarkCodeMeta } from '../code-meta'
-import { remarkPositionedAutolinks } from '../positioned-autolinks'
-import { beforeAll, expect, test } from 'vitest'
+import type { Plugin } from 'unified'
+import { expect, test } from 'vitest'
 
 import { blockRenderInput, type MarkdownBlock } from '../blocks'
 import { blockToHast, createHastProcessor } from '../hast'
 import { sourcePoint } from '../positions'
-import {
-  createMarkdownSession,
-  type MarkdownSessionFactory,
-  type MarkdownSessionOptions,
-} from '../session'
-import {
-  createTreeSitterMarkdownSession,
-  initializeTreeSitterMarkdown,
-  parseTreeSitterMarkdown,
-} from '../tree-sitter-session'
+import { createMarkdownSession } from '../session'
+import { parseTreeSitterMarkdown } from '../tree-sitter-session'
 
-const engines: readonly [string, MarkdownSessionFactory][] = [
-  ['remark', createReferenceRemarkSession],
-  ['native', createTreeSitterMarkdownSession],
-]
 const exactRows = [
   {
     id: '193/live/25',
@@ -109,8 +89,6 @@ const exactRows = [
   },
 ]
 
-beforeAll(() => initializeTreeSitterMarkdown())
-
 function prepared(blocks: readonly MarkdownBlock[]): string {
   return blocks.map(preparedSource).join('')
 }
@@ -121,30 +99,27 @@ function preparedSource(block: MarkdownBlock): string {
   return input.kind === 'prepared' ? input.input.text : ''
 }
 
-function acceptedSource(id: string, source: string, engine: string): string {
-  if (id.startsWith('193/')) {
-    if (engine === 'remark') return source
-    return source.slice(0, -4) + '**' + source.slice(-4)
-  }
+function acceptedSource(id: string, source: string): string {
+  if (id.startsWith('193/')) return source.slice(0, -4) + '**' + source.slice(-4)
   if (id.startsWith('194/')) return source.slice(0, -1) + '***'
-  if (id.startsWith('210/'))
-    return source + '](streamdown:incomplete-link)' + (engine === 'native' ? '**' : '')
-  if (id.startsWith('226/')) return engine === 'remark' ? source : source.slice(0, -1) + '**\n'
+  if (id.startsWith('210/')) return source + '](streamdown:incomplete-link)**'
+  if (id.startsWith('226/')) return source.slice(0, -1) + '**\n'
   if (id === '227/live/61') return source + '*'
-  return source + (engine === 'remark' ? '*' : '')
+  return source
 }
 
-function checkExactRow(
-  engine: string,
-  factory: MarkdownSessionFactory,
-  row: (typeof exactRows)[number],
-): void {
-  const blocks = factory().update(row.source, { heal: true })
-  expect(blocks.map((block) => block.source).join(''), row.id).toBe(row.source)
-  expect(blocks.at(-1)?.end, row.id).toBe(row.source.length)
-  expect(blocks.at(-1)?.endLine, row.id).toBe(0)
-  expect(prepared(blocks), row.id).toBe(acceptedSource(row.id, row.source, engine))
-  for (const block of blocks) checkBlockDomain(block, row.source)
+function checkExactRow(row: (typeof exactRows)[number]): void {
+  const session = createMarkdownSession()
+  try {
+    const blocks = session.update(row.source, { heal: true })
+    expect(blocks.map((block) => block.source).join(''), row.id).toBe(row.source)
+    expect(blocks.at(-1)?.end, row.id).toBe(row.source.length)
+    expect(blocks.at(-1)?.endLine, row.id).toBe(0)
+    expect(prepared(blocks), row.id).toBe(acceptedSource(row.id, row.source))
+    for (const block of blocks) checkBlockDomain(block, row.source)
+  } finally {
+    session.dispose()
+  }
 }
 
 function checkBlockDomain(block: MarkdownBlock, source: string): void {
@@ -167,72 +142,75 @@ function flattenNode(node: Nodes): Nodes[] {
   return 'children' in node ? own.concat(flatten(node.children)) : own
 }
 
-function checkEngineRows([engine, factory]: readonly [string, MarkdownSessionFactory]): void {
-  for (const row of exactRows) checkExactRow(engine, factory, row)
-}
+test('keeps all sixteen exact authored inputs and branch choices', () => {
+  for (const row of exactRows) checkExactRow(row)
+})
 
-test.each(engines)(
-  '%s keeps all sixteen exact authored inputs and branch choices',
-  (engine, factory) => {
-    checkEngineRows([engine, factory])
-  },
-)
-
-test('the native non-EOF strong range excludes inserted closers and keeps four authored LFs', () => {
+test('the non-EOF strong range excludes inserted closers and keeps four authored LFs', () => {
   const row = exactRows[0]!
-  const blocks = createTreeSitterMarkdownSession().update(row.source, { heal: true })
-  const input = blockRenderInput(blocks[0]!)
-  if (input.kind !== 'prepared') throw new TypeError('Expected prepared input')
-  const strong = flatten(input.nodes).find(
-    (node) => node.type === 'strong' && node.position?.start.offset === 36,
-  )
-  expect(strong?.position?.end.offset).toBe(113)
-  const authored = flatten(blocks[0]!.nodes).find(
-    (node) => node.type === 'strong' && node.position?.start.offset === 36,
-  )
-  expect(authored?.position?.end.offset).toBe(111)
-  expect(input.input.runs).toEqual([
-    { kind: 'copy', source: { start: 0, length: 111 } },
-    { kind: 'insert', text: '**', owner: 'nestedStrongRepair', gap: { left: 111, right: 111 } },
-    { kind: 'copy', source: { start: 111, length: 4 } },
-  ])
+  const session = createMarkdownSession()
+  try {
+    const blocks = session.update(row.source, { heal: true })
+    const input = blockRenderInput(blocks[0]!)
+    if (input.kind !== 'prepared') throw new TypeError('Expected prepared input')
+    const strong = flatten(input.nodes).find(
+      (node) => node.type === 'strong' && node.position?.start.offset === 36,
+    )
+    expect(strong?.position?.end.offset).toBe(113)
+    const authored = flatten(blocks[0]!.nodes).find(
+      (node) => node.type === 'strong' && node.position?.start.offset === 36,
+    )
+    expect(authored?.position?.end.offset).toBe(111)
+    expect(input.input.runs).toEqual([
+      { kind: 'copy', source: { start: 0, length: 111 } },
+      { kind: 'insert', text: '**', owner: 'nestedStrongRepair', gap: { left: 111, right: 111 } },
+      { kind: 'copy', source: { start: 111, length: 4 } },
+    ])
+  } finally {
+    session.dispose()
+  }
 })
 
 test('held EOF and inserted triple markers stay separate from the original suffix', () => {
   const row = exactRows.find((entry) => entry.id === '194/live/47')!
-  const [block] = createMarkdownSession().update(row.source, { heal: true })
-  const input = blockRenderInput(block!)
-  if (input.kind !== 'prepared') throw new TypeError('Expected prepared input')
-  expect(input.input.text.length).toBe(81)
-  expect(input.input.runs).toEqual([
-    { kind: 'copy', source: { start: 0, length: 78 } },
-    { kind: 'insert', text: '***', owner: 'remend', gap: { left: 78, right: 78 } },
-  ])
-  expect(input.input.project(81, 0)).toMatchObject({ kind: 'boundary', at: 78 })
-  expect(block?.source.charCodeAt(14)).toBe(row.source.charCodeAt(14))
+  const session = createMarkdownSession()
+  try {
+    const [block] = session.update(row.source, { heal: true })
+    const input = blockRenderInput(block!)
+    if (input.kind !== 'prepared') throw new TypeError('Expected prepared input')
+    expect(input.input.text.length).toBe(81)
+    expect(input.input.runs).toEqual([
+      { kind: 'copy', source: { start: 0, length: 78 } },
+      { kind: 'insert', text: '***', owner: 'remend', gap: { left: 78, right: 78 } },
+    ])
+    expect(input.input.project(81, 0)).toMatchObject({ kind: 'boundary', at: 78 })
+    expect(block?.source.charCodeAt(14)).toBe(row.source.charCodeAt(14))
+  } finally {
+    session.dispose()
+  }
 })
 
-test('native sentinel emphasis and remark rejection retain their own candidates', () => {
+test('sentinel emphasis retains its authored ranges without leaking sentinel URLs', () => {
   const row = exactRows.find((entry) => entry.id === '210/live/20')!
-  const [native] = createTreeSitterMarkdownSession().update(row.source, { heal: true })
-  const [remark] = createReferenceRemarkSession().update(row.source, { heal: true })
-  const input = blockRenderInput(native!)
-  const rejected = blockRenderInput(remark!)
-  if (input.kind !== 'prepared' || rejected.kind !== 'prepared')
-    throw new TypeError('Expected prepared input')
-  expect(input.input.text.length).toBe(63)
-  expect(rejected.input.text.length).toBe(61)
-  expect(rejected.input.receipts.some((receipt) => receipt.owner === 'nestedStrongRepair')).toBe(
-    false,
-  )
-  expect(input.input.runs[0]).toEqual({ kind: 'copy', source: { start: 0, length: 32 } })
-  const emphasis = flatten(native!.nodes).filter((node) => node.type === 'emphasis')
-  expect(emphasis.map((node) => [node.position?.start.offset, node.position?.end.offset])).toEqual([
-    [16, 32],
-    [28, 32],
-  ])
-  const tree = blockToHast(native!, createHastProcessor({ math: null, raw: null }))
-  expect(JSON.stringify(tree)).not.toContain('streamdown:incomplete-link')
+  const session = createMarkdownSession()
+  try {
+    const [native] = session.update(row.source, { heal: true })
+    const input = blockRenderInput(native!)
+    if (input.kind !== 'prepared') throw new TypeError('Expected prepared input')
+    expect(input.input.text.length).toBe(63)
+    expect(input.input.runs[0]).toEqual({ kind: 'copy', source: { start: 0, length: 32 } })
+    const emphasis = flatten(native!.nodes).filter((node) => node.type === 'emphasis')
+    expect(
+      emphasis.map((node) => [node.position?.start.offset, node.position?.end.offset]),
+    ).toEqual([
+      [16, 32],
+      [28, 32],
+    ])
+    const tree = blockToHast(native!, createHastProcessor({ math: null, raw: null }))
+    expect(JSON.stringify(tree)).not.toContain('streamdown:incomplete-link')
+  } finally {
+    session.dispose()
+  }
 })
 
 const revisions = [
@@ -252,50 +230,41 @@ const revisions = [
   { text: 'a\rb **c**', heal: false },
 ]
 
-function checkRevisions(factory: MarkdownSessionFactory): void {
-  const session = factory()
-  for (const revision of revisions) {
-    const incremental = session.update(revision.text, { heal: revision.heal })
-    const fresh = factory().update(revision.text, { heal: revision.heal })
-    expect(incremental).toEqual(fresh)
-    expect(prepared(incremental)).toBe(prepared(fresh))
+test('starts each revision from fresh authored UTF16 provenance', () => {
+  const session = createMarkdownSession()
+  try {
+    for (const revision of revisions) {
+      const incremental = session.update(revision.text, { heal: revision.heal })
+      const freshSession = createMarkdownSession()
+      try {
+        const fresh = freshSession.update(revision.text, { heal: revision.heal })
+        expect(incremental).toEqual(fresh)
+        expect(prepared(incremental)).toBe(prepared(fresh))
+      } finally {
+        freshSession.dispose()
+      }
+    }
+  } finally {
+    session.dispose()
   }
-}
-
-test.each(engines.concat([['remark-current', createMarkdownSession]]))(
-  '%s starts each revision from fresh authored UTF16 provenance',
-  (_engine, factory) => {
-    checkRevisions(factory)
-  },
-)
+})
 
 test('a real plugin slices the exact full prepared file at nonzero prefix offsets', () => {
   const calls: { file: string; slices: string[] }[] = []
   const inspect = captureSources(calls)
   const source = '# Prefix\n\nRead **tail'
-  const blocks = createMarkdownSession({ remarkPlugins: [inspect] }).update(source, { heal: true })
-  expect(calls.map((call) => call.file)).toEqual([source, source + '**'])
-  expect(calls[1]?.slices).toEqual(['Read **tail**'])
-  expect(blocks.at(-1)?.start).toBe(10)
-  expect(blocks.at(-1)?.source).toBe('Read **tail')
-  expect(prepared(blocks)).toBe(source + '**')
+  const session = createMarkdownSession({ remarkPlugins: [inspect] })
+  try {
+    const blocks = session.update(source, { heal: true })
+    expect(calls.map((call) => call.file)).toEqual([source, source + '**'])
+    expect(calls[1]?.slices).toEqual(['Read **tail**'])
+    expect(blocks.at(-1)?.start).toBe(10)
+    expect(blocks.at(-1)?.source).toBe('Read **tail')
+    expect(prepared(blocks)).toBe(source + '**')
+  } finally {
+    session.dispose()
+  }
 })
-
-function createReferenceRemarkSession(
-  options: MarkdownSessionOptions = {},
-): ReturnType<MarkdownSessionFactory> {
-  const processor = unified()
-    .use(remarkParse)
-    .use(remarkCjkFriendly)
-    .use(remarkGfm)
-    .use(remarkPositionedAutolinks)
-    .use(remarkMath, { singleDollarTextMath: false })
-    .use(remarkCjkStrikethrough)
-    .use(remarkCjkAutolinkBoundaries)
-    .use(remarkCodeMeta)
-    .use(options.remarkPlugins ?? [])
-  return createMarkdownSession({ processor })
-}
 
 function sourceSlice(source: string, node: Nodes): string {
   return source.slice(node.position?.start.offset, node.position?.end.offset)
@@ -310,9 +279,8 @@ function captureSources(calls: SourceCall[]): Plugin<[], Root> {
   }
 }
 
-function expectedCalls(id: string, source: string, engine: string): string[] {
-  if (id.startsWith('193/'))
-    return engine === 'remark' ? [source] : [source, acceptedSource(id, source, engine)]
+function expectedCalls(id: string, source: string): string[] {
+  if (id.startsWith('193/')) return [source, acceptedSource(id, source)]
   if (id.startsWith('194/')) return [source, source.slice(0, -1) + '***']
   if (id.startsWith('210/'))
     return [
@@ -322,33 +290,27 @@ function expectedCalls(id: string, source: string, engine: string): string[] {
     ]
   if (id.startsWith('226/')) return [source, source.slice(0, -1) + '**\n']
   if (id === '227/live/61') return [source, source + '*']
-  return engine === 'remark' ? [source, source + '*'] : [source, source + '*', source]
+  return [source, source + '*', source]
 }
 
-function checkPluginSources(engine: string, factory: MarkdownSessionFactory): void {
-  for (const row of exactRows) checkRowSources(row, engine, factory)
-}
-
-function checkRowSources(
-  row: (typeof exactRows)[number],
-  engine: string,
-  factory: MarkdownSessionFactory,
-): void {
+function checkRowSources(row: (typeof exactRows)[number]): void {
   const calls: SourceCall[] = []
-  factory({ remarkPlugins: [captureSources(calls)] }).update(row.source, { heal: true })
-  expect(
-    calls.map((call) => call.file),
-    row.id,
-  ).toEqual(expectedCalls(row.id, row.source, engine))
-  expect(calls.every(validSourceSlices), row.id).toBe(true)
+  const session = createMarkdownSession({ remarkPlugins: [captureSources(calls)] })
+  try {
+    session.update(row.source, { heal: true })
+    expect(
+      calls.map((call) => call.file),
+      row.id,
+    ).toEqual(expectedCalls(row.id, row.source))
+    expect(calls.every(validSourceSlices), row.id).toBe(true)
+  } finally {
+    session.dispose()
+  }
 }
 
-test.each(engines)(
-  '%s plugins receive each exact speculative full prepared file',
-  (engine, factory) => {
-    checkPluginSources(engine, factory)
-  },
-)
+test('plugins receive each exact speculative full prepared file', () => {
+  for (const row of exactRows) checkRowSources(row)
+})
 
 function validSourceSlices(call: SourceCall): boolean {
   return call.slices.every((slice) => call.file.includes(slice))
@@ -358,26 +320,36 @@ function sourceCall(root: Root, source: string): SourceCall {
   return { file: source, slices: root.children.map((node) => sourceSlice(source, node)) }
 }
 
-test('native identity points retain the installed parser exact coordinates', () => {
+test('identity points retain the installed parser exact coordinates', () => {
   for (const revision of revisions) checkNativeIdentity(revision.text)
 })
 
 function checkNativeIdentity(source: string): void {
   const parsed = parseTreeSitterMarkdown(source, { cjk: true, math: true })
-  const published = createTreeSitterMarkdownSession().update(source, { heal: false })
-  expect(
-    flatten(published.flatMap((block) => Array.from(block.nodes))).map((node) => node.position),
-  ).toEqual(flatten(parsed.children).map((node) => node.position))
+  const session = createMarkdownSession()
+  try {
+    const published = session.update(source, { heal: false })
+    expect(
+      flatten(published.flatMap((block) => Array.from(block.nodes))).map((node) => node.position),
+    ).toEqual(flatten(parsed.children).map((node) => node.position))
+  } finally {
+    session.dispose()
+  }
 }
 
-test('native visible rejection restores the local identity pair at tail offset 39', () => {
+test('visible rejection restores the local identity pair at tail offset 39', () => {
   const row = exactRows.find((entry) => entry.id === '227/live/43')!
-  const block = createTreeSitterMarkdownSession().update(row.source, { heal: true }).at(-1)!
-  const prepared = blockRenderInput(block)
-  if (prepared.kind !== 'prepared') throw new TypeError('Expected prepared input')
-  expect(block.start).toBe(39)
-  expect(block.end).toBe(92)
-  expect(prepared.input.text).toBe(row.source.slice(39))
-  expect(prepared.input.runs).toEqual([{ kind: 'copy', source: { start: 39, length: 53 } }])
-  expect(prepared.input.receipts).toEqual([])
+  const session = createMarkdownSession()
+  try {
+    const block = session.update(row.source, { heal: true }).at(-1)!
+    const preparedInput = blockRenderInput(block)
+    if (preparedInput.kind !== 'prepared') throw new TypeError('Expected prepared input')
+    expect(block.start).toBe(39)
+    expect(block.end).toBe(92)
+    expect(preparedInput.input.text).toBe(row.source.slice(39))
+    expect(preparedInput.input.runs).toEqual([{ kind: 'copy', source: { start: 39, length: 53 } }])
+    expect(preparedInput.input.receipts).toEqual([])
+  } finally {
+    session.dispose()
+  }
 })

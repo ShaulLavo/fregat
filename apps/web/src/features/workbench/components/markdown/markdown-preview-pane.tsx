@@ -25,6 +25,7 @@ import { useCodeHighlighter } from '@/lib/content/code-highlight/hooks/use-code-
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { useEditorColorTheme } from '@/lib/appearance/editor-theme/hooks/use-editor-color-theme'
 import { originForQueryClient } from '@/lib/environments/state/query-clients'
+import { MarkdownRuntimeProvider } from '@/lib/markdown/providers/runtime-provider'
 
 const PREVIEW_COMPONENTS: MarkdownComponents = {
   a: MarkdownPreviewLink,
@@ -110,15 +111,27 @@ export function MarkdownPreviewPane({
         ref={scrollRef}
         onScroll={followSource}
       >
-        <MarkdownPreviewContext value={preview}>
-          <CodeHighlighterContext value={highlighter}>
-            <Markdown
-              codeBlock={MarkdownPreviewCodeBlock}
-              components={PREVIEW_COMPONENTS}
-              text={text}
-            />
-          </CodeHighlighterContext>
-        </MarkdownPreviewContext>
+        <MarkdownRuntimeProvider
+          fallback={
+            <div
+              className='max-w-full min-w-0 break-words whitespace-pre-wrap'
+              data-markdown-preview-raw='true'
+            >
+              {text}
+            </div>
+          }
+          label='Markdown preview'
+        >
+          <MarkdownPreviewContext value={preview}>
+            <CodeHighlighterContext value={highlighter}>
+              <Markdown
+                codeBlock={MarkdownPreviewCodeBlock}
+                components={PREVIEW_COMPONENTS}
+                text={text}
+              />
+            </CodeHighlighterContext>
+          </MarkdownPreviewContext>
+        </MarkdownRuntimeProvider>
       </div>
     </section>
   )

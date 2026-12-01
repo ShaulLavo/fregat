@@ -9,19 +9,6 @@ export type BenchmarkFamily =
   | 'resources'
   | 'payload'
 
-export const BENCHMARK_FAMILIES: readonly BenchmarkFamily[] = [
-  'cold-mount',
-  'warm-completed',
-  'streaming-replay',
-  'pathological-scaling',
-  'reference-invalidation',
-  'highlighting-extensions',
-  'timeline-input',
-  'resources',
-  'payload',
-]
-
-export type BenchmarkMode = 'quick' | 'promotion'
 export type Workload = {
   readonly id: string
   readonly source: string
@@ -29,46 +16,13 @@ export type Workload = {
   readonly sourceBytes: number
 }
 
-export const BENCHMARK_PROFILES = {
-  quick: {
-    trials: 3,
-    warmups: 1,
-    completedBytes: [256, 2048, 8192],
-    streamBytes: [256, 2048],
-    pathologicalBytes: [1024, 8192],
-    cycleCounts: [20],
-    timelineCounts: [1, 20],
-  },
-  promotion: {
-    trials: 20,
-    warmups: 3,
-    completedBytes: [256, 2048, 8192, 32768, 131072],
-    streamBytes: [256, 2048, 8192, 32768, 131072],
-    pathologicalBytes: [1024, 16384, 262144, 1048576],
-    cycleCounts: [20, 100, 500],
-    timelineCounts: [1, 20, 100, 500],
-  },
-} satisfies Record<
-  BenchmarkMode,
-  {
-    trials: number
-    warmups: number
-    completedBytes: readonly number[]
-    streamBytes: readonly number[]
-    pathologicalBytes: readonly number[]
-    cycleCounts: readonly number[]
-    timelineCounts: readonly number[]
-  }
->
-
-export const STREAM_UNITS: readonly number[] = [1, 8, 24, 64, 256]
 const MIXED =
   '# Heading\n\nA **bold** answer and [a link](https://example.test/docs).\n\n' +
   '- First item\n- Second item with `inline code`\n\n' +
   '| Name | Value |\n| --- | ---: |\n| alpha | 12 |\n\n' +
   '```typescript\nconst count = 42\n```\n\n> Quoted answer.\n\n'
 
-export function workload(id: string, source: string, shape: string): Workload {
+function workload(id: string, source: string, shape: string): Workload {
   return { id, source, shape, sourceBytes: new TextEncoder().encode(source).byteLength }
 }
 

@@ -14,7 +14,7 @@ import {
   requiredElement,
 } from '../../../../test/factories/markdown-browser'
 import { testTabContent } from '../../../../test/factories/document-targets'
-import { readyRemarkExtensions } from '../../../../../../packages/markdown/test/qualification'
+import { readyMarkdownExtensions } from '../../../../../../packages/markdown/test/qualification'
 import { createClientInvariantError } from '@/lib/errors/structured-errors'
 
 test('native keyboard copy preserves a selected settled paragraph during unrelated appends', async () => {
@@ -142,7 +142,7 @@ test('late math loads the actual renderer after a commit and preserves the prose
   setMarkdownExtensionLoaders({
     math: async () => {
       await gate.promise
-      const extensions = await readyRemarkExtensions()
+      const extensions = await readyMarkdownExtensions()
       if (!extensions.math) throw createClientInvariantError('Real math extension is unavailable')
       return { default: extensions.math }
     },
@@ -196,7 +196,7 @@ function holdHtml(gate: Promise<void>) {
   setMarkdownExtensionLoaders({
     raw: async () => {
       await gate
-      const extensions = await readyRemarkExtensions()
+      const extensions = await readyMarkdownExtensions()
       if (!extensions.raw) throw createClientInvariantError('Real HTML extension is unavailable')
       return { default: extensions.raw }
     },

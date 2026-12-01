@@ -11,10 +11,6 @@ import { blockToHast, createHastProcessor, type HastProcessor } from '../hast'
 import { cloneTree } from '../positions'
 import { blockRenderInput, type MarkdownBlock } from '../blocks'
 import { createMarkdownSession } from '../session'
-import {
-  createTreeSitterMarkdownSession,
-  initializeTreeSitterMarkdown,
-} from '../tree-sitter-session'
 
 let defaultRaw: Pluggable
 beforeAll(async () => {
@@ -22,7 +18,6 @@ beforeAll(async () => {
   const loaded = await loadMarkdownExtension('raw')
   if (!loaded.raw) throw new TypeError('Expected default raw loader')
   defaultRaw = loaded.raw
-  await initializeTreeSitterMarkdown()
 })
 afterAll(() => setMarkdownExtensionLoaders(null))
 
@@ -34,23 +29,27 @@ function elements(node: Nodes, tag: string): Element[] {
 
 function render(source: string, raw: Pluggable = defaultRaw, math: Plugin<[], Root> | null = null) {
   const processor = createHastProcessor({ raw, math })
-  return createMarkdownSession()
-    .update(source, { heal: false })
-    .map((block) => blockToHast(block, processor))
+  const session = createMarkdownSession()
+  try {
+    return session.update(source, { heal: false }).map((block) => blockToHast(block, processor))
+  } finally {
+    session.dispose()
+  }
 }
 
-test.each([createMarkdownSession, createTreeSitterMarkdownSession])(
-  'html-inline renders every live UTF16 prefix through the real session',
-  (makeSession) => {
-    const source = 'A <kbd>Ctrl</kbd> key.'
-    const session = makeSession()
+test('html-inline renders every live UTF16 prefix through the real session', () => {
+  const source = 'A <kbd>Ctrl</kbd> key.'
+  const session = createMarkdownSession()
+  try {
     const processor = createHastProcessor({ raw: defaultRaw, math: null })
     for (let offset = 0; offset <= source.length; offset += 1) {
       const blocks = session.update(source.slice(0, offset), { heal: true })
       for (const block of blocks) blockToHast(block, processor)
     }
-  },
-)
+  } finally {
+    session.dispose()
+  }
+})
 
 test('terminal opener uses the exact structural closing event while preserving raw snapshots', () => {
   const snapshots = rawSnapshots('A <kbd>')

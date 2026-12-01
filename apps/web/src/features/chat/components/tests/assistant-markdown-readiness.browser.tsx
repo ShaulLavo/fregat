@@ -1,11 +1,12 @@
+import { createMarkdownSession } from '@workspace/markdown/utils/session'
 import { treeSitterMarkdownAssets } from '@workspace/markdown/utils/tree-sitter-runtime'
 import { onTestFinished, vi } from 'vitest'
 import { page } from 'vitest/browser'
 
-import { chatMarkdownQueryOptions } from '@/features/chat/state/markdown-session'
+import { markdownRuntimeQueryOptions } from '@/lib/markdown/state/runtime'
 import { resourceQueryClient } from '@/lib/requests/resources/state/query-client'
-import { expect, test } from '../../../../../test/fixtures'
 import { createMarkdownBrowser } from '../../../../../test/factories/markdown-browser'
+import { expect, test } from '../../../../../test/fixtures'
 
 const source = '  # Authored heading\n\nA **formatted** answer with `code` and 😀.\n\n'
 
@@ -29,7 +30,7 @@ test('authored text stays selectable through a failed grammar fetch and a succes
     release.resolve()
     boundary.mockRestore()
     resourceQueryClient.removeQueries({
-      queryKey: chatMarkdownQueryOptions().queryKey,
+      queryKey: markdownRuntimeQueryOptions().queryKey,
       exact: true,
     })
   })
@@ -69,10 +70,9 @@ test('authored text stays selectable through a failed grammar fetch and a succes
   expect(clipboardData.getData('text/plain')).toBe('**formatted**')
   expect(clipboardData.getData('text/html')).toMatch(/<strong\b[^>]*>formatted<\/strong>/u)
   selection?.removeAllRanges()
-  const candidate = await import('@workspace/markdown/utils/tree-sitter-session')
-  expect(resourceQueryClient.getQueryData(chatMarkdownQueryOptions().queryKey)?.createSession).toBe(
-    candidate.createTreeSitterMarkdownSession,
-  )
+  expect(
+    resourceQueryClient.getQueryData(markdownRuntimeQueryOptions().queryKey)?.createSession,
+  ).toBe(createMarkdownSession)
 })
 
 function expectRawSelection(message: Element) {

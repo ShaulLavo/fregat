@@ -3,31 +3,34 @@ import {
   createMarkdownSession,
   type MarkdownSessionFactory,
 } from '@workspace/markdown/utils/session'
+import { treeSitterMarkdownAssets as assets } from '@workspace/markdown/utils/tree-sitter-runtime'
 import { onTestFinished } from 'vitest'
 import { commands, page } from 'vitest/browser'
-import { treeSitterMarkdownAssets as assets } from '@workspace/markdown/utils/tree-sitter-runtime'
 
 import { MarkdownPreviewPane } from '@/features/workbench/components/markdown/markdown-preview-pane'
 import { createMarkdownScrollSync } from '@/features/workbench/state/markdown-scroll-sync'
-import { chatMarkdownQueryOptions } from '@/features/chat/state/markdown-session'
-import { chatMarkdownQueryKeys } from '@/features/chat/utils/query-keys'
-import { chatMutationKeys } from '@/features/chat/utils/mutation-keys'
+import { markdownRuntimeQueryOptions } from '@/lib/markdown/state/runtime'
+import { markdownMutationKeys } from '@/lib/markdown/utils/mutation-keys'
+import { markdownQueryKeys } from '@/lib/markdown/utils/query-keys'
 import { resourceQueryClient } from '@/lib/requests/resources/state/query-client'
-import { expect, test } from '../../../../test/fixtures'
+import { TestEditorStateProvider } from '../../../../test/factories/editor-state-provider'
 import {
   createMarkdownBrowser,
   readyForScreenshot,
 } from '../../../../test/factories/markdown-browser'
-import { TestEditorStateProvider } from '../../../../test/factories/editor-state-provider'
-import { renderWithProviders } from '../../../../test/render'
 import { observeMarkdownSemantics } from '../../../../test/factories/markdown-observation'
+import { expect, test } from '../../../../test/fixtures'
+import { renderWithProviders } from '../../../../test/render'
 
-test('split preview stays on remark while cold production chat preserves pending source and settles exactly', async () => {
-  expect(resourceQueryClient.getQueryData(chatMarkdownQueryKeys.runtime)).toBeUndefined()
+test('cold production chat and workbench preview share one runtime initialization and settle cleanly', async () => {
+  expect(resourceQueryClient.getQueryData(markdownQueryKeys.runtime)).toBeUndefined()
+  const grammar = new URL(assets.grammar, location.href)
+  await commands.delayRequest({ ms: 750, path: `${grammar.pathname}${grammar.search}` })
+
   const preview = renderWithProviders(
     <TestEditorStateProvider>
       <MarkdownPreviewPane
-        buffer={createEditorTextBuffer('## Preview before WASM\n\n**preview**')}
+        buffer={createEditorTextBuffer('## Preview via WASM\n\n**preview**')}
         documentPath='preview.md'
         rootPath=''
         sync={createMarkdownScrollSync()}
@@ -38,11 +41,7 @@ test('split preview stays on remark while cold production chat preserves pending
     preview.unmount()
     preview.queryClient.clear()
   })
-  await expect.poll(() => preview.container.querySelector('strong')?.textContent).toBe('preview')
-  expect(resourceQueryClient.getQueryData(chatMarkdownQueryKeys.runtime)).toBeUndefined()
 
-  const grammar = new URL(assets.grammar, location.href)
-  await commands.delayRequest({ ms: 750, path: `${grammar.pathname}${grammar.search}` })
   const proof = await createMarkdownBrowser({ sessionFactory: null })
   const source = '**production**\n\n-       aligned bullet\n\n[docs](https://example.com)'
   const observations: {
@@ -66,18 +65,20 @@ test('split preview stays on remark while cold production chat preserves pending
   expect(proof.message().querySelector('[data-chat-markdown-raw]')?.textContent).toBe(source)
   expect(proof.message().querySelector('strong')).toBeNull()
   expect(proof.message().querySelector('[role="status"]')).not.toBeNull()
-  await resourceQueryClient.query(chatMarkdownQueryOptions())
-  await expect.poll(() => proof.message().querySelector('strong')?.textContent).toBe('production')
+  expect(preview.container.querySelector('[role="status"]')).not.toBeNull()
 
-  const candidate = await import('@workspace/markdown/utils/tree-sitter-session')
-  const runtime = resourceQueryClient.getQueryData(chatMarkdownQueryOptions().queryKey)
-  expect(runtime?.createSession).toBe(candidate.createTreeSitterMarkdownSession)
+  await resourceQueryClient.query(markdownRuntimeQueryOptions())
+  await expect.poll(() => proof.message().querySelector('strong')?.textContent).toBe('production')
+  await expect.poll(() => preview.container.querySelector('strong')?.textContent).toBe('preview')
+
+  const runtime = resourceQueryClient.getQueryData(markdownRuntimeQueryOptions().queryKey)
+  expect(runtime?.createSession).toBe(createMarkdownSession)
   expect(proof.message().querySelector('li')?.textContent).toBe('aligned bullet')
   expect(proof.message().querySelector('a')?.getAttribute('href')).toBe('https://example.com')
   expect(observations.length).toBeGreaterThan(0)
-  const remark = await createMarkdownBrowser({ sessionFactory: createMarkdownSession })
-  await remark.update(source, false)
-  const settled = observeMarkdownSemantics(remark.message())
+  const fresh = await createMarkdownBrowser({ sessionFactory: createMarkdownSession })
+  await fresh.update(source, false)
+  const settled = observeMarkdownSemantics(fresh.message())
   expect(observeMarkdownSemantics(proof.message())).toEqual(settled)
   expect(proof.message().querySelector('[data-chat-markdown-raw]')).toBeNull()
   expect(proof.message().querySelector('[role="status"]')).toBeNull()
@@ -98,42 +99,30 @@ test('split preview stays on remark while cold production chat preserves pending
     expect(entry.observation).toEqual(settled)
   }
   expect(
-    resourceQueryClient
-      .getMutationCache()
-      .findAll({ mutationKey: chatMutationKeys.markdownRuntime }),
+    resourceQueryClient.getMutationCache().findAll({ mutationKey: markdownMutationKeys.runtime }),
   ).toHaveLength(1)
-  expect(preview.container.querySelector('strong')?.textContent).toBe('preview')
   await readyForScreenshot(proof.host)
   await page.screenshot({ path: 'markdown-production-boundary.png' })
 }, 30_000)
 
-test('qualification can still select independent explicit remark and candidate factories', async () => {
-  const candidate = await resourceQueryClient.query(chatMarkdownQueryOptions())
+test('explicit session factories bypass shared runtime mutations while sharing the same engine', async () => {
+  const runtime = await resourceQueryClient.query(markdownRuntimeQueryOptions())
   const mutationsBefore = resourceQueryClient
     .getMutationCache()
-    .findAll({ mutationKey: chatMutationKeys.markdownRuntime }).length
-  let remarkCalls = 0
-  let candidateCalls = 0
-  const remarkFactory: MarkdownSessionFactory = (options) => {
-    remarkCalls += 1
-    return createMarkdownSession(options)
+    .findAll({ mutationKey: markdownMutationKeys.runtime }).length
+  let customCalls = 0
+  const customFactory: MarkdownSessionFactory = (options) => {
+    customCalls += 1
+    return runtime.createSession(options)
   }
-  const candidateFactory: MarkdownSessionFactory = (options) => {
-    candidateCalls += 1
-    return candidate.createSession(options)
-  }
-  const remark = await createMarkdownBrowser({ sessionFactory: remarkFactory })
-  const target = await createMarkdownBrowser({ sessionFactory: candidateFactory })
+  const target = await createMarkdownBrowser({ sessionFactory: customFactory })
   const source = '## Same source\n\n~~gone~~ and **kept**'
-  await remark.update(source)
   await target.update(source)
-  expect(remarkCalls).toBeGreaterThan(0)
-  expect(candidateCalls).toBeGreaterThan(0)
-  expect(remark.message().textContent).toBe(target.message().textContent)
+  expect(customCalls).toBe(1)
+  expect(target.message().querySelector('del')?.textContent).toBe('gone')
+  expect(target.message().querySelector('strong')?.textContent).toBe('kept')
   expect(
-    resourceQueryClient
-      .getMutationCache()
-      .findAll({ mutationKey: chatMutationKeys.markdownRuntime }),
+    resourceQueryClient.getMutationCache().findAll({ mutationKey: markdownMutationKeys.runtime }),
   ).toHaveLength(mutationsBefore)
 })
 

@@ -1,11 +1,12 @@
 import { loadMarkdownExtension } from '@workspace/markdown/state/extensions'
-import { inject, vi } from 'vitest'
+import { beforeAll, vi } from 'vitest'
 
 import { expect, test } from '../../../../test/fixtures'
 import { observeMarkdownDom } from '../../../../test/factories/markdown-observation'
 import {
   checkChatExpectations,
   createMarkdownBrowser,
+  ensureMarkdownBrowserRuntime,
   paintedFrame,
   requiredElement,
   type MarkdownPaintReceipt,
@@ -14,7 +15,7 @@ import {
   MARKDOWN_CASES,
   type Expectation,
 } from '../../../../../../packages/markdown/test/fixtures/cases'
-import { observeHast, renderRemark } from '../../../../../../packages/markdown/test/qualification'
+import { observeHast, renderMarkdown } from '../../../../../../packages/markdown/test/qualification'
 import {
   fixedChunks,
   mixedWorkload,
@@ -86,6 +87,8 @@ const PROJECTION_TAGS: readonly string[] = [
   'script',
   'iframe',
 ]
+
+beforeAll(() => ensureMarkdownBrowserRuntime())
 
 test('records real first-message mount to a matching painted frame', async () => {
   const fixture = MARKDOWN_CASES.find((entry) => entry.id === 'plain-paragraph')
@@ -237,6 +240,35 @@ test('records earlier-link publication through late definition edits and removal
     )
   }
 })
+
+test('records arbitrary middle-edit latency and exact projection on an 8 KiB message', async () => {
+  const workload = mixedWorkload(8192)
+  const proof = await createMarkdownBrowser()
+  await proof.update(workload.source)
+  const anchor = workload.source.indexOf('\n\n', Math.floor(workload.source.length / 2))
+  const split = anchor === -1 ? Math.floor(workload.source.length / 2) : anchor + 2
+  const revisions = [
+    `${workload.source.slice(0, split)}**Edited middle** paragraph.\n\n${workload.source.slice(split)}`,
+    `${workload.source.slice(0, split)}*Updated middle* paragraph.\n\n${workload.source.slice(split)}`,
+    workload.source,
+  ]
+  for (const [index, next] of revisions.entries()) {
+    const expected = expectedForSource(next)
+    const receipt = await proof.update(next)
+    expectSourceProjection(proof.message(), expected)
+    latency(
+      'streaming-replay',
+      {
+        id: `${workload.id}-middle-edit-${index + 1}`,
+        source: next,
+        sourceBytes: bytes(next),
+        shape: 'mixed-edit',
+      },
+      receipt,
+      'middleEditPaintMs',
+    )
+  }
+}, 30_000)
 
 test('records combined code highlighting and loaded math publication on the real message', async () => {
   const proof = await createMarkdownBrowser()
@@ -461,7 +493,7 @@ function metric(record: BrowserMetric) {
       JSON.stringify({
         ...record,
         build: 'development',
-        engine: inject('markdownEngine') ?? 'remark',
+        engine: 'tree-sitter',
       }),
   )
 }
@@ -489,7 +521,7 @@ function latency(
 
 function expectedForSource(source: string, live = false): SourceProjection {
   const relevantTags = new Set(PROJECTION_TAGS)
-  const elements = observeHast(renderRemark(source, live)).elements.filter((element) =>
+  const elements = observeHast(renderMarkdown(source, live)).elements.filter((element) =>
     relevantTags.has(element.tag),
   )
   const expectations = PROJECTION_TAGS.map((tag) => {

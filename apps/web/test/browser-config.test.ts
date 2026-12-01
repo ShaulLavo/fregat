@@ -27,7 +27,7 @@ test('Markdown qualification files stay in the dedicated browser project', async
     root,
   )
   const qualification = await loadConfigFromFile(
-    { command: 'serve', mode: 'candidate' },
+    { command: 'serve', mode: 'test' },
     path.join(root, 'vitest.markdown-qualification.config.ts'),
     root,
   )

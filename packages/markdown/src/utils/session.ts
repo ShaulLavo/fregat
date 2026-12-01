@@ -27,7 +27,7 @@ import {
 } from './positions'
 import { beginRepair, toAuthoredOffset, type TrackedText } from './repair-origin'
 import { remendWithOrigins } from './remend-origin'
-import { createRemarkProcessor } from './processor'
+import { createTreeSitterProcessor } from './tree-sitter-session'
 import { captureCodeSources } from './inline-code-source'
 
 export type MarkdownSessionOptions = {
@@ -38,6 +38,8 @@ export type MarkdownSessionOptions = {
 export type MarkdownParser = {
   parse(text: string): Root
   runSync(root: Root, fileValue: string): Root
+  reset?: () => void
+  dispose?: () => void
 }
 
 export type MarkdownUpdateOptions = {
@@ -47,9 +49,16 @@ export type MarkdownUpdateOptions = {
 
 export type MarkdownSession = {
   update(text: string, options: MarkdownUpdateOptions): readonly MarkdownBlock[]
+  dispose(): void
 }
 
 export type MarkdownSessionFactory = (options?: MarkdownSessionOptions) => MarkdownSession
+
+export type MarkdownSessionAcquirer = (
+  options?: MarkdownSessionOptions,
+) => MarkdownSession | Promise<MarkdownSession>
+
+const EMPTY_BLOCKS: readonly MarkdownBlock[] = []
 
 type LastUpdate = {
   readonly blocks: readonly MarkdownBlock[]
@@ -68,29 +77,43 @@ type Tail = {
 const FOOTNOTE = /\[\^[^\]\n]+\]/u
 
 /**
- * One session per rendered document. Every update parses only the text after
- * the last settled block, shifts the new nodes to absolute positions, and
- * settles everything but the final block. Settled blocks keep their nodes for
- * as long as the text still starts with their source.
+ * One retained Tree-sitter session per rendered document. Every update parses
+ * only the text after the last settled block, shifts the new nodes to absolute
+ * positions, and settles everything but the final block. Settled blocks keep
+ * their nodes for as long as the text still starts with their source.
  *
  * Healing happens after settling and only to the final block: the settled
  * text is always the author's, so a block never goes stale when the stream
- * ends and healing stops.
+ * ends and healing stops. Call `dispose()` when the owning consumer unmounts.
  */
 export function createMarkdownSession(options: MarkdownSessionOptions = {}): MarkdownSession {
-  const processor = options.processor ?? createRemarkProcessor(options.remarkPlugins)
+  const processor = options.processor ?? createTreeSitterProcessor(options.remarkPlugins)
   let settled: MarkdownBlock[] = []
   let last: LastUpdate | null = null
+  let disposed = false
 
   return {
     update(text, { heal }) {
+      if (disposed) throw disposedSessionError()
       if (last && last.text === text && last.heal === heal) return last.blocks
 
-      if (text.length === 0) settled = []
-      const blocks = text.length === 0 ? [] : parse(text, heal)
+      if (text.length === 0) {
+        settled = []
+        processor.reset?.()
+        last = { blocks: EMPTY_BLOCKS, heal, text }
+        return EMPTY_BLOCKS
+      }
+      const blocks = parse(text, heal)
       last = { blocks, heal, text }
 
       return blocks
+    },
+    dispose() {
+      if (disposed) return
+      disposed = true
+      settled = []
+      last = null
+      processor.dispose?.()
     },
   }
 
@@ -314,5 +337,15 @@ function identityInput(fileValue: string, start: number, end = fileValue.length)
     text: fileValue.slice(start, end),
     start: toAuthoredOffset(start),
     point: sourcePoint(fileValue, start),
+  })
+}
+
+function disposedSessionError(): TypeError {
+  return Object.assign(new TypeError('Markdown session is disposed'), {
+    code: 'MARKDOWN_SESSION_DISPOSED',
+    status: 500,
+    why: 'A Markdown session received an update after it was disposed.',
+    fix: 'Stop calling update after disposing the session.',
+    internal: { state: 'disposed' },
   })
 }

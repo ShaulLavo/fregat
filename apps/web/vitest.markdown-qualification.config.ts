@@ -1,9 +1,10 @@
-import { defineConfig } from 'vitest/config'
 import { existsSync, realpathSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
-import { createScriptError } from '../../scripts/structured-errors'
-import base from './vitest.browser.config'
+import { defineConfig } from 'vitest/config'
+
+import { createScriptError } from '../../scripts/structured-errors.ts'
+import base from './vitest.browser.config.ts'
 
 const require = createRequire(import.meta.url)
 const markdownRequire = createRequire(
@@ -25,8 +26,7 @@ function parserPackageRoot(name: string): string {
 }
 
 export default defineConfig(({ mode }) => {
-  const engine = mode === 'candidate' || mode === 'candidate-webkit' ? 'tree-sitter' : 'remark'
-  const browser = mode.endsWith('-webkit') ? 'webkit' : 'chromium'
+  const browser = mode === 'webkit' ? 'webkit' : 'chromium'
   return {
     ...base,
     root: import.meta.dirname,
@@ -40,10 +40,9 @@ export default defineConfig(({ mode }) => {
     },
     test: {
       ...base.test,
-      name: `markdown-${engine}-${browser}`,
+      name: `markdown-${browser}`,
       include: ['src/features/chat/tests/qualification*.browser.tsx'],
       exclude: [],
-      provide: { markdownEngine: engine },
       browser: {
         ...base.test?.browser,
         instances: [{ browser, viewport: { height: 700, width: 900 } }],

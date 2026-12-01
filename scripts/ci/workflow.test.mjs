@@ -98,90 +98,80 @@ test('bundle size does not block CI or repository verification', async () => {
   }
 })
 
-test('chat Markdown CI runs bounded candidate checks without promotion receipts or evaluation', async () => {
+test('Markdown CI runs single-engine conformance and runtime boundary checks', async () => {
   const markdown = YAML.parse(
     await readFile(new URL('.github/workflows/markdown-chat.yml', root), 'utf8'),
   )
   const web = JSON.parse(await readFile(new URL('apps/web/package.json', root), 'utf8'))
   expect(markdown.on.pull_request.paths).toEqual(markdown.on.push.paths)
   expect(markdown.on.pull_request.paths).toContain('packages/markdown/**')
+  expect(markdown.on.pull_request.paths).toContain('apps/web/src/lib/markdown/**')
   expect(markdown.on.pull_request.paths).toContain('apps/web/src/features/chat/**')
+  expect(markdown.on.pull_request.paths).toContain(
+    'apps/web/src/features/workbench/components/markdown/**',
+  )
   expect(markdown.on.pull_request.paths).not.toContain('apps/web/**')
   expect(markdown.on.schedule).toEqual([{ cron: '23 2 * * *' }])
-  const step = markdown.jobs['candidate-check'].steps.find((entry) => entry.run)
+  const step = markdown.jobs['conformance-check'].steps.find((entry) => entry.run)
   expect(step.run).toBe('bun run markdown:check')
   expect(step.env).toMatchObject({
     VITEST_BROWSER_PORT: '5397',
     VITEST_BROWSER_FILE_SERVER_PORT: '33497',
   })
   expect(JSON.parse(manifest).scripts['markdown:check']).toBe(
-    'bun run --cwd packages/markdown test qualification-candidate && bun run --cwd apps/web test:markdown',
+    'bun run --cwd packages/markdown test qualification-candidate parser-contract session-edits definition-session markdown-lifecycle && bun run --cwd apps/web test:markdown',
+  )
+  expect(JSON.parse(manifest).scripts['markdown:bench']).toBe(
+    'bun run --cwd apps/web test:markdown:bench',
   )
   expect(web.scripts['test:markdown']).toBe(
-    'vitest run --config vitest.markdown-qualification.config.ts --mode candidate qualification-semantics.browser.tsx qualification-production.browser.tsx',
+    'vitest run --config vitest.markdown-qualification.config.ts qualification-semantics.browser.tsx qualification-production.browser.tsx qualification-state.browser.tsx qualification-stream.browser.tsx',
   )
 })
 
-test('nightly Markdown checks pair development engines and keep diagnostic performance failures visible', async () => {
+test('nightly Markdown checks run surviving single-engine suites across chromium and webkit', async () => {
   const markdown = YAML.parse(
     await readFile(new URL('.github/workflows/markdown-chat.yml', root), 'utf8'),
   )
-  const scripts = JSON.parse(manifest).scripts
   expect(markdown.on).toHaveProperty('workflow_dispatch')
-  expect(scripts['markdown:nightly']).toBe('bun scripts/markdown/qualify.ts --checks-only')
-  expect(scripts['markdown:production:smoke']).toBe(
-    'bun scripts/markdown/production-browser.ts --smoke --trials 2 --warmups 1 --negative-controls',
-  )
-  const checks = markdown.jobs['nightly-checks']
+  const checks = markdown.jobs['nightly-conformance']
   expect(checks.strategy.matrix.include.map(({ suite, browser }) => `${suite}/${browser}`)).toEqual(
-    ['parity/chromium', 'stream/chromium', 'fuzz/chromium', 'visual/chromium', 'visual/webkit'],
+    ['corpus/chromium', 'corpus/webkit', 'bench/chromium'],
   )
   expect(checks.strategy['max-parallel']).toBe(2)
-  const diagnostic = markdown.jobs['nightly-benchmark-smoke']
-  expect(diagnostic.strategy.matrix.runner).toEqual(['native', 'production'])
-  for (const job of [checks, diagnostic]) {
-    expect(job.if).toBe(
-      "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'",
-    )
-    expect(job['timeout-minutes']).toBeLessThanOrEqual(55)
-    expect(job.strategy['fail-fast']).toBe(false)
-    expect(job).not.toHaveProperty('continue-on-error')
-    const run = job.steps.find((step) => step.run)
-    expect(run.env).toMatchObject({
-      VITEST_BROWSER_PORT: '5397',
-      VITEST_BROWSER_FILE_SERVER_PORT: '33497',
-    })
-    expect(run.run).toContain('set -euo pipefail')
-    expect(run.run).toContain('trap cleanup EXIT')
-    expect(run.run).toContain('rm -rf "$scratch"')
-    expect(run.run).toContain('test ! -e "$scratch"')
-    expect(run.run).toContain('timeout --signal=TERM --kill-after=30s')
-    expect(run.run).not.toMatch(/--baseline|--promotion-receipts|--evaluation|\|\| true|20.*trials/)
-    expect(run).not.toHaveProperty('continue-on-error')
-    const artifact = job.steps.find((step) => step.uses === 'actions/upload-artifact@v4')
-    expect(artifact.if).toBe('always()')
-    expect(artifact.with['if-no-files-found']).toBe('error')
-  }
-  const smoke = diagnostic.steps.find((step) => step.run).run
-  expect(smoke).toContain('"scope":"diagnostic-smoke"')
-  expect(smoke).toContain('"promotion":"NOT VERIFIED"')
-  expect(smoke).toContain('markdown:nightly bench')
-  expect(smoke).toContain('markdown:production:smoke')
-  expect(smoke).toContain('--port 5399')
+  expect(checks.if).toBe(
+    "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'",
+  )
+  expect(checks['timeout-minutes']).toBeLessThanOrEqual(40)
+  expect(checks.strategy['fail-fast']).toBe(false)
+  expect(checks).not.toHaveProperty('continue-on-error')
+  const run = checks.steps.find((step) => step.run)
+  expect(run.env).toMatchObject({
+    VITEST_BROWSER_PORT: '5397',
+    VITEST_BROWSER_FILE_SERVER_PORT: '33497',
+  })
+  expect(run.run).toContain('set -euo pipefail')
+  expect(run.run).toContain('trap cleanup EXIT')
+  expect(run.run).toContain('rm -rf "$scratch"')
+  expect(run.run).toContain('test ! -e "$scratch"')
+  expect(run.run).toContain('timeout --signal=TERM --kill-after=30s')
+  expect(run.run).not.toMatch(/--baseline|--promotion-receipts|--evaluation|\|\| true/)
+  const artifact = checks.steps.find((step) => step.uses === 'actions/upload-artifact@v4')
+  expect(artifact.if).toBe('always()')
+  expect(artifact.with['if-no-files-found']).toBe('error')
 })
 
 test.each([
-  ['nightly-checks', 'visual', 'chromium', 0],
-  ['nightly-checks', 'fuzz', 'chromium', 1],
-  ['nightly-benchmark-smoke', 'native', 'chromium', 1],
-  ['nightly-benchmark-smoke', 'production', 'chromium', 1],
+  ['corpus', 'chromium', 0],
+  ['corpus', 'webkit', 1],
+  ['bench', 'chromium', 1],
 ])(
   'nightly shell %s/%s preserves exit status and removes only its owned scratch',
-  async (jobId, suite, browser, status) => {
+  async (suite, browser, status) => {
     const markdown = YAML.parse(
       await readFile(new URL('.github/workflows/markdown-chat.yml', root), 'utf8'),
     )
-    const run = markdown.jobs[jobId].steps.find((step) => step.run).run
+    const run = markdown.jobs['nightly-conformance'].steps.find((step) => step.run).run
     const directory = await mkdtemp(join(tmpdir(), 'markdown-workflow-'))
     try {
       await writeFile(
@@ -197,7 +187,7 @@ test.each([
           RUNNER_TEMP: directory,
           SUITE: suite,
           BROWSER: browser,
-          SMOKE_RUNNER: suite,
+          RUN_COMMAND: 'bun run markdown:bench',
           TEST_EXIT: String(status),
         },
         encoding: 'utf8',
@@ -205,13 +195,13 @@ test.each([
       expect(result.status, result.stdout + result.stderr).toBe(status)
       const scratch = await readFile(join(directory, 'owned-scratch'), 'utf8')
       await expect(stat(scratch)).rejects.toMatchObject({ code: 'ENOENT' })
-      const evidence = jobId === 'nightly-checks' ? `${suite}-${browser}` : suite
       expect(
-        await readFile(join(directory, 'markdown-nightly', evidence, 'execution.log'), 'utf8'),
+        await readFile(
+          join(directory, 'markdown-nightly', `${suite}-${browser}`, 'execution.log'),
+          'utf8',
+        ),
       ).toContain('diagnostic-output')
-      expect(await readFile(join(directory, 'command'), 'utf8')).toContain(
-        suite === 'production' ? '--port 5399' : 'markdown:nightly',
-      )
+      expect(await readFile(join(directory, 'command'), 'utf8')).toContain('markdown:bench')
     } finally {
       await rm(directory, { recursive: true, force: true })
     }
@@ -220,23 +210,17 @@ test.each([
 
 test('script test partition discovers every file once and reuses built outputs', async () => {
   const original = workflow.jobs['test-scripts']
-  const isolated = workflow.jobs['test-promotion-evidence']
-  expect(isolated).toBeDefined()
-  // Promotion evidence starts beside the other suites instead of after typechecking.
-  for (const job of [original, isolated]) {
-    expect(job.needs).toEqual(['changes', 'workspace-builds'])
-    expect(job.if).toBe("${{ needs.changes.outputs.tooling == 'true' }}")
-    expect(job['timeout-minutes']).toBe(20)
-    const imported = job.steps.find((step) => step.uses === './.github/actions/workspace-builds')
-    expect(imported.id).toBe('builds')
-    expect(imported.with).toEqual({ operation: 'consume', targets: 'all' })
-  }
+  expect(workflow.jobs).not.toHaveProperty('test-promotion-evidence')
+  expect(original.needs).toEqual(['changes', 'workspace-builds'])
+  expect(original.if).toBe("${{ needs.changes.outputs.tooling == 'true' }}")
+  expect(original['timeout-minutes']).toBe(20)
+  const imported = original.steps.find((step) => step.uses === './.github/actions/workspace-builds')
+  expect(imported.id).toBe('builds')
+  expect(imported.with).toEqual({ operation: 'consume', targets: 'all' })
   expect(workflow.jobs.verdict.needs).toContain('test-scripts')
-  expect(workflow.jobs.verdict.needs).toContain('test-promotion-evidence')
+  expect(workflow.jobs.verdict.needs).not.toContain('test-promotion-evidence')
   expect(workflow.jobs.verdict.if).toBe('${{ always() }}')
-  const commands = [original, isolated].map(
-    (job) => job.steps.find((step) => step.name === 'Script tests').run,
-  )
+  const generalCommand = original.steps.find((step) => step.name === 'Script tests').run
   const discover = (command) => {
     const run = command
       .replace('bun run test:scripts', 'bun --bun vitest run --config vitest.scripts.config.mjs')
@@ -253,11 +237,7 @@ test('script test partition discovers every file once and reuses built outputs',
       .sort()
   }
   const all = discover('bun run test:scripts')
-  const general = discover(commands[0])
-  const promotion = discover(commands[1])
-  expect(promotion).toEqual([
-    fileURLToPath(new URL('scripts/markdown/promotion-evidence.test.ts', root)),
-  ])
+  const general = discover(generalCommand)
   const browserJob = workflow.jobs.browser
   expect(browserJob.if).toBe(
     "${{ needs.changes.outputs.web == 'true' || needs.changes.outputs.tooling == 'true' }}",
@@ -284,7 +264,7 @@ test('script test partition discovers every file once and reuses built outputs',
     expect(files).toEqual([fileURLToPath(new URL(file, root))])
     return files
   })
-  const partition = general.concat(promotion, browser).sort()
+  const partition = general.concat(browser).sort()
   expect(partition).toEqual(all)
   expect(new Set(partition).size).toBe(all.length)
   const packages = workflow.jobs['test-packages']
@@ -292,7 +272,6 @@ test('script test partition discovers every file once and reuses built outputs',
     'bun scripts/ci/packages.mjs tests "$CI_PACKAGES"',
   )
   expect(workflow.jobs.verdict.needs).toContain('test-packages')
-  expect(isolated.steps.find((step) => step.name === 'Setup').with['build-packages']).toBe('[]')
   for (const job of Object.values(workflow.jobs)) {
     expect(
       job.steps?.some(
@@ -322,7 +301,6 @@ test('setup builds have a single early producer and required fail-closed imports
     'typecheck',
     'test-scripts',
     'test-packages',
-    'test-promotion-evidence',
     'test-web',
     'test-server',
     'test-tui',
@@ -437,7 +415,6 @@ test('retired standalone producer jobs leave every Fregat consumer gate blocking
     'typecheck',
     'test-scripts',
     'test-packages',
-    'test-promotion-evidence',
     'test-web',
     'test-server',
     'test-tui',

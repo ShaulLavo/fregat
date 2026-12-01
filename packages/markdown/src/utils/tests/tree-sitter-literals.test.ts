@@ -1,13 +1,9 @@
 import type { Nodes } from 'hast'
 import type { InlineCode, Link, Nodes as MdastNodes } from 'mdast'
-import { beforeAll, describe, expect, test } from 'vitest'
+import { describe, expect, test } from 'vitest'
 
 import { blockToHast, createHastProcessor } from '../hast'
-import { createMarkdownSession, type MarkdownSessionFactory } from '../session'
-import {
-  createTreeSitterMarkdownSession,
-  initializeTreeSitterMarkdown,
-} from '../tree-sitter-session'
+import { createMarkdownSession } from '../session'
 
 const cases = [
   { name: 'open fence', source: '```\na\r\nb\n', value: 'a\r\nb\n' },
@@ -59,14 +55,11 @@ const containers = [
 
 const processor = createHastProcessor({ raw: null, math: null })
 
-beforeAll(() => initializeTreeSitterMarkdown())
-
 describe('tree-sitter literal source fidelity', () => {
   test.each(cases)(
     '$name preserves the exact code text painted by the renderer',
     ({ source, value }) => {
-      expect(renderCode(createMarkdownSession, source)).toEqual([value])
-      expect(renderCode(createTreeSitterMarkdownSession, source)).toEqual([value])
+      expect(renderCode(source)).toEqual([value])
     },
   )
 
@@ -75,19 +68,22 @@ describe('tree-sitter literal source fidelity', () => {
     (ending) => {
       for (const [name, first, second] of containers) {
         const source = first + ending + second
-        const expected = renderText(createMarkdownSession, source)
-        expect(expected, name).toContain('a' + ending + 'b')
-        expect(renderText(createTreeSitterMarkdownSession, source), name).toBe(expected)
+        expect(renderText(source), name).toContain('a' + ending + 'b')
       }
     },
   )
 })
 
-function renderText(factory: MarkdownSessionFactory, source: string): string {
-  return factory()
-    .update(source, { heal: false })
-    .map((block) => textContent(blockToHast(block, processor)))
-    .join('')
+function renderText(source: string): string {
+  const session = createMarkdownSession()
+  try {
+    return session
+      .update(source, { heal: false })
+      .map((block) => textContent(blockToHast(block, processor)))
+      .join('')
+  } finally {
+    session.dispose()
+  }
 }
 
 function textContent(node: Nodes): string {
@@ -96,11 +92,16 @@ function textContent(node: Nodes): string {
   return node.children.map(textContent).join('')
 }
 
-function renderCode(factory: MarkdownSessionFactory, source: string): string[] {
-  return factory()
-    .update(source, { heal: false })
-    .flatMap((block) => blockToHast(block, processor).children)
-    .flatMap(codeText)
+function renderCode(source: string): string[] {
+  const session = createMarkdownSession()
+  try {
+    return session
+      .update(source, { heal: false })
+      .flatMap((block) => blockToHast(block, processor).children)
+      .flatMap(codeText)
+  } finally {
+    session.dispose()
+  }
 }
 
 function codeText(node: Nodes): string[] {
@@ -124,7 +125,7 @@ describe('tree-sitter inline source metadata', () => {
   test.each(inlineCodeCases)(
     '%s preserves inline code source spelling across line endings and containers',
     (_, source, sourceValue, canonicalValue) => {
-      const code = firstNode(createTreeSitterMarkdownSession, source, isInlineCode)
+      const code = firstNode(source, isInlineCode)
       expect(code?.value).toBe(sourceValue)
       expect(code?.value).not.toBe(canonicalValue)
     },
@@ -135,13 +136,13 @@ describe('tree-sitter inline source metadata', () => {
     ['CRLF', '[^x]: `a\r\n b`', 'a\r\n b'],
     ['CR', '[^x]: `a\r b`', 'a\r b'],
   ] as const)('%s preserves inline code source spelling in footnotes', (_, source, sourceValue) => {
-    const code = firstNode(createTreeSitterMarkdownSession, source, isInlineCode)
+    const code = firstNode(source, isInlineCode)
     expect(code?.value).toBe(sourceValue)
   })
 
   test('preserves the escaped pipe in an inline code table cell', () => {
     const source = '| a |\n|---|\n| `x\\|y` |'
-    const code = firstNode(createTreeSitterMarkdownSession, source, isInlineCode)
+    const code = firstNode(source, isInlineCode)
 
     expect(code?.value).toBe('x|y')
     expect(code?.position).toEqual({
@@ -163,7 +164,7 @@ describe('tree-sitter inline source metadata', () => {
     ],
     ['person@example.test', 'mailto:person@example.test', 'person@example.test'],
   ] as const)('uses literal GFM link source text and URL for %s', (source, url, text) => {
-    const link = firstNode(createTreeSitterMarkdownSession, source, isLink)
+    const link = firstNode(source, isLink)
 
     expect(link?.url).toBe(url)
     expect(link?.children[0]).toMatchObject({ type: 'text', value: text })
@@ -177,7 +178,7 @@ describe('tree-sitter inline source metadata', () => {
       'https://example.test/a?a=1&b=2',
     ],
   ] as const)('keeps canonical URL and text for %s', (source, url, text) => {
-    const link = firstNode(createTreeSitterMarkdownSession, source, isLink)
+    const link = firstNode(source, isLink)
 
     expect(link?.url).toBe(url)
     expect(link?.children[0]).toMatchObject({ type: 'text', value: text })
@@ -185,7 +186,7 @@ describe('tree-sitter inline source metadata', () => {
 
   test('keeps authored positions for a GFM link inside unmatched brackets', () => {
     const source = '[https://example.test/a]'
-    const link = firstNode(createTreeSitterMarkdownSession, source, isLink)
+    const link = firstNode(source, isLink)
 
     expect(link?.position).toEqual({
       start: { offset: 1, line: 1, column: 2 },
@@ -196,14 +197,16 @@ describe('tree-sitter inline source metadata', () => {
 })
 
 function firstNode<T extends MdastNodes>(
-  factory: MarkdownSessionFactory,
   source: string,
   predicate: (node: MdastNodes) => node is T,
 ): T | undefined {
-  const nodes = factory()
-    .update(source, { heal: false })
-    .flatMap((block) => block.nodes)
-  return findNode(nodes, predicate)
+  const session = createMarkdownSession()
+  try {
+    const nodes = session.update(source, { heal: false }).flatMap((block) => block.nodes)
+    return findNode(nodes, predicate)
+  } finally {
+    session.dispose()
+  }
 }
 
 function findNode<T extends MdastNodes>(

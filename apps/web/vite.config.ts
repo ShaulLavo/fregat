@@ -25,7 +25,7 @@ import { shellChunkGroups } from './scripts/shell-chunk-groups.ts'
 
 const workspaceRoot = path.resolve(import.meta.dirname, '../..')
 const markdownRequire = createRequire(path.join(workspaceRoot, 'packages/markdown/package.json'))
-const sharedMarkdown = ['unified', 'remark-parse', 'remark-gfm', 'unist-util-visit']
+const sharedMarkdown = ['unified', 'unist-util-visit']
 const appAliases: readonly Alias[] = [
   { find: '@', replacement: path.resolve(import.meta.dirname, './src') },
 ]

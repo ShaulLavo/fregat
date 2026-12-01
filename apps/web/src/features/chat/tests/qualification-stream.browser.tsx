@@ -1,4 +1,4 @@
-import { describe, inject, vi } from 'vitest'
+import { describe, vi } from 'vitest'
 import { loadMarkdownExtension } from '@workspace/markdown/state/extensions'
 import { page } from 'vitest/browser'
 
@@ -105,7 +105,7 @@ describe('real chat prefix projection', () => {
         'MARKDOWN_BROWSER_FRAMES ' +
           JSON.stringify({
             fixture: fixture.id,
-            engine: inject('markdownEngine') ?? 'remark',
+            engine: 'tree-sitter',
             observedFrames: frames.length,
             requiredRevisions: checkpoints.size,
             observedRevisions: Array.from(observedRevisions),

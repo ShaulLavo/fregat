@@ -1,18 +1,7 @@
-import { beforeAll, inject, onTestFinished, vi } from 'vitest'
-import { commands, page, userEvent } from 'vitest/browser'
 import { loadMarkdownExtension } from '@workspace/markdown/state/extensions'
-import { createMarkdownSession } from '@workspace/markdown/utils/session'
+import { beforeAll, onTestFinished, vi } from 'vitest'
+import { commands, page, userEvent } from 'vitest/browser'
 
-import { expect, test } from '../../../../test/fixtures'
-import {
-  checkChatExpectations,
-  createMarkdownBrowser,
-  paintedFrame,
-  readyForScreenshot,
-  requiredElement,
-} from '../../../../test/factories/markdown-browser'
-import { observeMarkdownSemantics } from '../../../../test/factories/markdown-observation'
-import type { ImageHttpMock } from '../../../../test/factories/qualification-image-command'
 import {
   MARKDOWN_CASES,
   type MarkdownCase,
@@ -20,8 +9,17 @@ import {
 import {
   checkExpectations,
   observeHast,
-  renderRemark,
+  renderMarkdown,
 } from '../../../../../../packages/markdown/test/qualification'
+import {
+  checkChatExpectations,
+  createMarkdownBrowser,
+  paintedFrame,
+  readyForScreenshot,
+  requiredElement,
+} from '../../../../test/factories/markdown-browser'
+import type { ImageHttpMock } from '../../../../test/factories/qualification-image-command'
+import { expect, test } from '../../../../test/fixtures'
 
 declare module 'vitest/browser' {
   interface BrowserCommands {
@@ -70,33 +68,26 @@ test('completed chat semantics retain all 102 original source and native expecta
 })
 
 test.each(MARKDOWN_CASES)(
-  '$id preserves native meaning, host behavior and ordered DOM against real remark',
+  '$id preserves native meaning, host behavior and ordered DOM',
   async (fixture) => {
-    expect(
-      checkExpectations(observeHast(renderRemark(fixture.source, false)), fixture.expected),
-    ).toEqual([])
     const image = HOST_IMAGES.find((entry) => entry.id === fixture.id)
     if (image) await installImageHttp(image, 'image')
     const getSelection = window.getSelection
-    const baseline = await createMarkdownBrowser({ sessionFactory: createMarkdownSession })
-    await baseline.update(fixture.source, false)
-    await assertHostMessage(baseline, fixture, image)
-    const expected = observeMarkdownSemantics(baseline.message())
-    baseline.dispose()
     const target = await createMarkdownBrowser()
+    expect(
+      checkExpectations(observeHast(renderMarkdown(fixture.source, false)), fixture.expected),
+    ).toEqual([])
     await target.update(fixture.source, false)
     await assertHostMessage(target, fixture, image)
-    expect(observeMarkdownSemantics(target.message())).toEqual(expected)
     expect(window.getSelection).toBe(getSelection)
     console.info(
       'MARKDOWN_BROWSER_COMPLETED ' +
         JSON.stringify({
           fixture: fixture.id,
           sha256: fixture.sha256,
-          engine: inject('markdownEngine') ?? 'remark',
+          engine: 'tree-sitter',
           nativeMatches: true,
           hostMatches: true,
-          orderedDomMatchesRemark: true,
         }),
     )
   },
@@ -104,21 +95,15 @@ test.each(MARKDOWN_CASES)(
 )
 
 test.each(imageCases)(
-  '$id renders accessible image failure identically to real remark',
+  '$id renders accessible image failure safely',
   async (fixture) => {
     const image = HOST_IMAGES.find((entry) => entry.id === fixture.id)
     expect(image).toBeDefined()
     if (!image) return
     await installImageHttp(image, 'missing')
-    const baseline = await createMarkdownBrowser({ sessionFactory: createMarkdownSession })
-    await baseline.update(fixture.source)
-    await assertImageFailure(baseline, image)
-    const expected = observeMarkdownSemantics(baseline.message())
-    baseline.dispose()
     const target = await createMarkdownBrowser()
     await target.update(fixture.source)
     await assertImageFailure(target, image)
-    expect(observeMarkdownSemantics(target.message())).toEqual(expected)
   },
   30_000,
 )

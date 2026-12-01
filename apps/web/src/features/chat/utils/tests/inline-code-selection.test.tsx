@@ -3,15 +3,12 @@ import {
   createHastProcessor,
   loadRawHastExtension,
 } from '@workspace/markdown/utils/hast'
-import { createMarkdownSession, type MarkdownParser } from '@workspace/markdown/utils/session'
-import {
-  createTreeSitterMarkdownSession,
-  initializeTreeSitterMarkdown,
-} from '@workspace/markdown/utils/tree-sitter-session'
 import { decodeCodeLines } from '@workspace/markdown/utils/inline-code-source'
-import { chatMarkdownClipboardPayload } from '../markdown/markdown-clipboard'
+import { createMarkdownSession, type MarkdownParser } from '@workspace/markdown/utils/session'
+
 import { expect, test } from '../../../../../test/fixtures'
-import { planSelectionLines, planCommentQuote } from '../requests/plan-comment'
+import { chatMarkdownClipboardPayload } from '../markdown/markdown-clipboard'
+import { planCommentQuote, planSelectionLines } from '../requests/plan-comment'
 
 type HastNode = ReturnType<typeof blockToHast> | ReturnType<typeof blockToHast>['children'][number]
 
@@ -35,15 +32,18 @@ function append(parent: Node, node: HastNode): void {
   if (node.type === 'root') for (const child of node.children) append(parent, child)
 }
 
-async function rendered(source: string, native: boolean, heal: boolean) {
-  if (native) await initializeTreeSitterMarkdown()
-  const session = native ? createTreeSitterMarkdownSession() : createMarkdownSession()
-  const container = document.createElement('div')
-  const processor = createHastProcessor({ raw: null, math: null })
-  for (const block of session.update(source, { heal }))
-    append(container, blockToHast(block, processor))
-  document.body.appendChild(container)
-  return container
+function rendered(source: string, heal: boolean) {
+  const session = createMarkdownSession()
+  try {
+    const container = document.createElement('div')
+    const processor = createHastProcessor({ raw: null, math: null })
+    for (const block of session.update(source, { heal }))
+      append(container, blockToHast(block, processor))
+    document.body.appendChild(container)
+    return container
+  } finally {
+    session.dispose()
+  }
 }
 
 function select(container: HTMLElement, start: number, end: number) {
@@ -58,30 +58,27 @@ function select(container: HTMLElement, start: number, end: number) {
   return selection
 }
 
-const pairCases = [false, true].flatMap((native) =>
-  [false, true].flatMap((heal) => ['\n', '\r\n', '\r'].map((eol) => ({ native, heal, eol }))),
+const pairCases = [false, true].flatMap((heal) =>
+  ['\n', '\r\n', '\r'].map((eol) => ({ heal, eol })),
 )
-test.each(pairCases)(
-  'distinguishes equal code DOM $native $heal $eol',
-  async ({ native, heal, eol }) => {
-    for (const [source, line, quote] of [
-      [`\`one${eol}two three\``, 2, '> two three`'],
-      [`\`one two${eol}three\``, 1, '> `one two'],
-    ] as const) {
-      const container = await rendered(source, native, heal)
-      try {
-        expect(select(container, 4, 7).toString()).toBe('two')
-        expect(planSelectionLines(container)).toEqual({ start: line, end: line })
-        expect(planCommentQuote(source, { start: line, end: line })).toBe(
-          `About the proposed plan, line ${line}:\n\n${quote}`,
-        )
-      } finally {
-        document.getSelection()?.removeAllRanges()
-        container.remove()
-      }
+test.each(pairCases)('distinguishes equal code DOM $heal $eol', ({ heal, eol }) => {
+  for (const [source, line, quote] of [
+    [`\`one${eol}two three\``, 2, '> two three`'],
+    [`\`one two${eol}three\``, 1, '> `one two'],
+  ] as const) {
+    const container = rendered(source, heal)
+    try {
+      expect(select(container, 4, 7).toString()).toBe('two')
+      expect(planSelectionLines(container)).toEqual({ start: line, end: line })
+      expect(planCommentQuote(source, { start: line, end: line })).toBe(
+        `About the proposed plan, line ${line}:\n\n${quote}`,
+      )
+    } finally {
+      document.getSelection()?.removeAllRanges()
+      container.remove()
     }
-  },
-)
+  }
+})
 
 const literalCases = [
   {
@@ -166,57 +163,49 @@ const literalCases = [
     quote: '> two`',
   },
 ]
-const engineCases = [false, true].flatMap((native) =>
-  [false, true].map((heal) => ({ native, heal })),
-)
-test.each(engineCases)(
-  'quotes independent literal witnesses $native $heal',
-  async ({ native, heal }) => {
-    for (const fixture of literalCases) {
-      const container = await rendered(fixture.source, native, heal)
-      try {
-        expect(container.querySelector('code'), fixture.source).not.toBeNull()
-        expect(select(container, fixture.from, fixture.to).toString(), fixture.source).toBe(
-          fixture.text,
-        )
-        const lines = planSelectionLines(container)
-        expect(lines, fixture.source).toEqual({ start: fixture.start, end: fixture.end })
-        expect(planCommentQuote(fixture.source, lines!), fixture.source).toBe(
-          `About the proposed plan, ${fixture.start === fixture.end ? `line ${fixture.start}` : `lines ${fixture.start}–${fixture.end}`}:\n\n${fixture.quote}`,
-        )
-      } finally {
-        document.getSelection()?.removeAllRanges()
-        container.remove()
-      }
-    }
-  },
-)
 
-test.each([false, true])(
-  'selects repeated code occurrences and applies only the nearest offset %j',
-  async (native) => {
-    const source = '`one\ntwo`\n\n`one two\nthree`'
-    const container = await rendered(source, native, false)
+test.each([false, true])('quotes independent literal witnesses heal=%s', (heal) => {
+  for (const fixture of literalCases) {
+    const container = rendered(fixture.source, heal)
     try {
-      const code = container.querySelectorAll('code')[1]!
-      const inner = document.createElement('div')
-      inner.dataset.sourceLineOffset = '2'
-      code.replaceWith(inner)
-      inner.appendChild(code)
-      container.dataset.sourceLineOffset = '17'
-      const range = document.createRange()
-      range.setStart(code.firstChild!, 4)
-      range.setEnd(code.firstChild!, 7)
-      document.getSelection()!.removeAllRanges()
-      document.getSelection()!.addRange(range)
-      expect(planSelectionLines(container, 4)).toEqual({ start: 10, end: 10 })
-      expect(planSelectionLines(inner)).toEqual({ start: 6, end: 6 })
+      expect(container.querySelector('code'), fixture.source).not.toBeNull()
+      expect(select(container, fixture.from, fixture.to).toString(), fixture.source).toBe(
+        fixture.text,
+      )
+      const lines = planSelectionLines(container)
+      expect(lines, fixture.source).toEqual({ start: fixture.start, end: fixture.end })
+      expect(planCommentQuote(fixture.source, lines!), fixture.source).toBe(
+        `About the proposed plan, ${fixture.start === fixture.end ? `line ${fixture.start}` : `lines ${fixture.start}–${fixture.end}`}:\n\n${fixture.quote}`,
+      )
     } finally {
       document.getSelection()?.removeAllRanges()
       container.remove()
     }
-  },
-)
+  }
+})
+
+test('selects repeated code occurrences and applies only the nearest offset', () => {
+  const source = '`one\ntwo`\n\n`one two\nthree`'
+  const container = rendered(source, false)
+  try {
+    const code = container.querySelectorAll('code')[1]!
+    const inner = document.createElement('div')
+    inner.dataset.sourceLineOffset = '2'
+    code.replaceWith(inner)
+    inner.appendChild(code)
+    container.dataset.sourceLineOffset = '17'
+    const range = document.createRange()
+    range.setStart(code.firstChild!, 4)
+    range.setEnd(code.firstChild!, 7)
+    document.getSelection()!.removeAllRanges()
+    document.getSelection()!.addRange(range)
+    expect(planSelectionLines(container, 4)).toEqual({ start: 10, end: 10 })
+    expect(planSelectionLines(inner)).toEqual({ start: 6, end: 6 })
+  } finally {
+    document.getSelection()?.removeAllRanges()
+    container.remove()
+  }
+})
 
 function installRange(start: Node, from: number, end: Node, to: number): void {
   const range = document.createRange()
@@ -226,60 +215,54 @@ function installRange(start: Node, from: number, end: Node, to: number): void {
   document.getSelection()!.addRange(range)
 }
 
-test.each([false, true])(
-  'resolves actual cross-node, element, exclusive and backwards endpoints %j',
-  async (native) => {
-    const container = await rendered('`one\ntwo`\n*three* and `red\nblue`', native, false)
-    try {
-      const codes = container.querySelectorAll('code')
-      const emphasis = container.querySelector('em')!
-      const paragraph = container.querySelector('p')!
-      installRange(codes[0]!.firstChild!, 4, emphasis.firstChild!, 5)
-      expect(planSelectionLines(container)).toEqual({ start: 2, end: 3 })
-      installRange(codes[0]!.firstChild!, 4, codes[1]!.firstChild!, 8)
-      expect(planSelectionLines(container)).toEqual({ start: 2, end: 4 })
-      installRange(paragraph, 0, paragraph, 1)
-      expect(planSelectionLines(container)).toEqual({ start: 1, end: 2 })
-      installRange(paragraph, 2, paragraph, 3)
-      expect(planSelectionLines(container)).toEqual({ start: 3, end: 3 })
-      document.getSelection()!.setBaseAndExtent(emphasis.firstChild!, 5, codes[0]!.firstChild!, 4)
-      expect(planSelectionLines(container)).toEqual({ start: 2, end: 3 })
-    } finally {
-      document.getSelection()?.removeAllRanges()
-      container.remove()
-    }
-  },
-)
+test('resolves actual cross-node, element, exclusive and backwards endpoints', () => {
+  const container = rendered('`one\ntwo`\n*three* and `red\nblue`', false)
+  try {
+    const codes = container.querySelectorAll('code')
+    const emphasis = container.querySelector('em')!
+    const paragraph = container.querySelector('p')!
+    installRange(codes[0]!.firstChild!, 4, emphasis.firstChild!, 5)
+    expect(planSelectionLines(container)).toEqual({ start: 2, end: 3 })
+    installRange(codes[0]!.firstChild!, 4, codes[1]!.firstChild!, 8)
+    expect(planSelectionLines(container)).toEqual({ start: 2, end: 4 })
+    installRange(paragraph, 0, paragraph, 1)
+    expect(planSelectionLines(container)).toEqual({ start: 1, end: 2 })
+    installRange(paragraph, 2, paragraph, 3)
+    expect(planSelectionLines(container)).toEqual({ start: 3, end: 3 })
+    document.getSelection()!.setBaseAndExtent(emphasis.firstChild!, 5, codes[0]!.firstChild!, 4)
+    expect(planSelectionLines(container)).toEqual({ start: 2, end: 3 })
+  } finally {
+    document.getSelection()?.removeAllRanges()
+    container.remove()
+  }
+})
 
-test.each([false, true])(
-  'rejects collapsed, whitespace-only, outside and unmapped selections %j',
-  async (native) => {
-    const container = await rendered('`one\ntwo`', native, false)
-    const outside = document.createTextNode('outside')
-    document.body.appendChild(outside)
-    try {
-      select(container, 4, 4)
-      expect(planSelectionLines(container)).toBeNull()
-      select(container, 3, 4)
-      expect(planSelectionLines(container)).toBeNull()
-      installRange(outside, 0, outside, 3)
-      expect(planSelectionLines(container)).toBeNull()
-      const code = container.querySelector('code')!
-      code.dataset.sourceCodeLines = '[7]'
-      select(container, 4, 7)
-      expect(planSelectionLines(container)).toBeNull()
-      code.dataset.sourceCodeLines = '[7,0,3,1,1,6,7,2,2]'
-      select(container, 4, 6)
-      expect(planSelectionLines(container)).toBeNull()
-      select(container, 4, 7)
-      expect(planSelectionLines(container)).toEqual({ start: 2, end: 2 })
-    } finally {
-      document.getSelection()?.removeAllRanges()
-      container.remove()
-      outside.remove()
-    }
-  },
-)
+test('rejects collapsed, whitespace-only, outside and unmapped selections', () => {
+  const container = rendered('`one\ntwo`', false)
+  const outside = document.createTextNode('outside')
+  document.body.appendChild(outside)
+  try {
+    select(container, 4, 4)
+    expect(planSelectionLines(container)).toBeNull()
+    select(container, 3, 4)
+    expect(planSelectionLines(container)).toBeNull()
+    installRange(outside, 0, outside, 3)
+    expect(planSelectionLines(container)).toBeNull()
+    const code = container.querySelector('code')!
+    code.dataset.sourceCodeLines = '[7]'
+    select(container, 4, 7)
+    expect(planSelectionLines(container)).toBeNull()
+    code.dataset.sourceCodeLines = '[7,0,3,1,1,6,7,2,2]'
+    select(container, 4, 6)
+    expect(planSelectionLines(container)).toBeNull()
+    select(container, 4, 7)
+    expect(planSelectionLines(container)).toEqual({ start: 2, end: 2 })
+  } finally {
+    document.getSelection()?.removeAllRanges()
+    container.remove()
+    outside.remove()
+  }
+})
 
 function appendBlocks(
   container: HTMLElement,
@@ -289,11 +272,9 @@ function appendBlocks(
     append(container, blockToHast(block, createHastProcessor({ raw: null, math: null })))
 }
 
-test.each([false, true])(
-  'healed closers and repeated updates preserve original quotes %j',
-  async (native) => {
-    if (native) await initializeTreeSitterMarkdown()
-    const session = native ? createTreeSitterMarkdownSession() : createMarkdownSession()
+test('healed closers and repeated updates preserve original quotes', () => {
+  const session = createMarkdownSession()
+  try {
     for (const source of ['`one\ntwo', '`one\ntwo`', '`one\nnew`', '`one\nnew']) {
       const container = document.createElement('div')
       document.body.appendChild(container)
@@ -309,8 +290,10 @@ test.each([false, true])(
         container.remove()
       }
     }
-  },
-)
+  } finally {
+    session.dispose()
+  }
+})
 
 const anchorCases = [
   {
@@ -338,14 +321,8 @@ const anchorCases = [
   },
 ]
 
-async function checkAnchor(
-  source: string,
-  native: boolean,
-  heal: boolean,
-  expected: number[],
-  quote?: string,
-): Promise<void> {
-  const container = await rendered(source, native, heal)
+function checkAnchor(source: string, heal: boolean, expected: number[], quote?: string): void {
+  const container = rendered(source, heal)
   try {
     const links = container.querySelectorAll('a')
     expect(links.length).toBe(expected.length)
@@ -358,41 +335,33 @@ async function checkAnchor(
   }
 }
 
-test.each([false, true])(
-  'retains saved 186/210 anchors and repeated URL occurrences %j',
-  async (native) => {
-    for (const fixture of anchorCases)
-      await checkAnchor(fixture.source, native, fixture.heal, [fixture.line], fixture.quote)
-    await checkAnchor('https://example.test/a\n\nhttps://example.test/a', native, false, [1, 3])
-  },
-)
+test('retains saved 186/210 anchors and repeated URL occurrences', () => {
+  for (const fixture of anchorCases)
+    checkAnchor(fixture.source, fixture.heal, [fixture.line], fixture.quote)
+  checkAnchor('https://example.test/a\n\nhttps://example.test/a', false, [1, 3])
+})
 
-test.each([false, true])(
-  'copy text stays rendered Markdown and partial rich fragments reject inherited maps %j',
-  async (native) => {
-    const container = await rendered('`one\ntwo`', native, false)
-    try {
-      const code = container.querySelector('code')!
-      const paragraph = code.parentNode!
-      installRange(paragraph, 0, code.firstChild!, 7)
-      expect(chatMarkdownClipboardPayload(document.getSelection()!)?.text).toBe('`one two`')
-      installRange(code.firstChild!, 4, paragraph, 1)
-      const mapped = chatMarkdownClipboardPayload(document.getSelection()!)!
-      expect(mapped.text).toBe('`two`')
-      const fragment = document.createElement('div')
-      fragment.innerHTML = mapped.html
-      const copied = fragment.querySelector('code')!
-      expect(
-        decodeCodeLines(copied.dataset.sourceCodeLines!, copied.textContent!.length),
-      ).toBeNull()
-      delete code.dataset.sourceCodeLines
-      expect(chatMarkdownClipboardPayload(document.getSelection()!)?.text).toBe(mapped.text)
-    } finally {
-      document.getSelection()?.removeAllRanges()
-      container.remove()
-    }
-  },
-)
+test('copy text stays rendered Markdown and partial rich fragments reject inherited maps', () => {
+  const container = rendered('`one\ntwo`', false)
+  try {
+    const code = container.querySelector('code')!
+    const paragraph = code.parentNode!
+    installRange(paragraph, 0, code.firstChild!, 7)
+    expect(chatMarkdownClipboardPayload(document.getSelection()!)?.text).toBe('`one two`')
+    installRange(code.firstChild!, 4, paragraph, 1)
+    const mapped = chatMarkdownClipboardPayload(document.getSelection()!)!
+    expect(mapped.text).toBe('`two`')
+    const fragment = document.createElement('div')
+    fragment.innerHTML = mapped.html
+    const copied = fragment.querySelector('code')!
+    expect(decodeCodeLines(copied.dataset.sourceCodeLines!, copied.textContent!.length)).toBeNull()
+    delete code.dataset.sourceCodeLines
+    expect(chatMarkdownClipboardPayload(document.getSelection()!)?.text).toBe(mapped.text)
+  } finally {
+    document.getSelection()?.removeAllRanges()
+    container.remove()
+  }
+})
 
 function checkSelectedLink(
   container: HTMLElement,
@@ -409,24 +378,21 @@ function checkSelectedLink(
     )
 }
 
-test.each([false, true])(
-  'intersects code maps across split text and element endpoints %j',
-  async (native) => {
-    const container = await rendered('`one\ntwo`', native, false)
-    try {
-      const code = container.querySelector('code')!
-      const span = document.createElement('span')
-      span.textContent = 'tw'
-      code.replaceChildren(document.createTextNode('one '), span, document.createTextNode('o'))
-      installRange(span, 0, code, 3)
-      expect(document.getSelection()!.toString()).toBe('two')
-      expect(planSelectionLines(container)).toEqual({ start: 2, end: 2 })
-    } finally {
-      document.getSelection()?.removeAllRanges()
-      container.remove()
-    }
-  },
-)
+test('intersects code maps across split text and element endpoints', () => {
+  const container = rendered('`one\ntwo`', false)
+  try {
+    const code = container.querySelector('code')!
+    const span = document.createElement('span')
+    span.textContent = 'tw'
+    code.replaceChildren(document.createTextNode('one '), span, document.createTextNode('o'))
+    installRange(span, 0, code, 3)
+    expect(document.getSelection()!.toString()).toBe('two')
+    expect(planSelectionLines(container)).toEqual({ start: 2, end: 2 })
+  } finally {
+    document.getSelection()?.removeAllRanges()
+    container.remove()
+  }
+})
 
 type HastTree = ReturnType<typeof blockToHast>
 
@@ -456,10 +422,8 @@ function inspectCodeSelection(source: string, tree: HastTree, index = 0) {
   }
 }
 
-const authorityCases = [false, true].flatMap((native) =>
-  [false, true].flatMap((withRaw) =>
-    ['repositioned', 'appended'].map((kind) => ({ native, withRaw, kind })),
-  ),
+const authorityCases = [false, true].flatMap((withRaw) =>
+  ['repositioned', 'appended'].map((kind) => ({ withRaw, kind })),
 )
 
 function injectUnknownCode(tree: HastTree, kind: string): void {
@@ -480,39 +444,42 @@ function injectUnknownCode(tree: HastTree, kind: string): void {
 }
 
 test.each(authorityCases)(
-  'unknown positioned code has no quote authority $native $withRaw $kind',
-  async ({ native, withRaw, kind }) => {
-    if (native) await initializeTreeSitterMarkdown()
+  'unknown positioned code has no quote authority $withRaw $kind',
+  async ({ withRaw, kind }) => {
     const raw = withRaw ? (await loadRawHastExtension()).default : null
     const source = 'prefix\n`one\ntwo` suffix'
-    const session = native ? createTreeSitterMarkdownSession() : createMarkdownSession()
-    const block = session.update(source, { heal: false })[0]!
-    const math = () => (tree: HastTree) => injectUnknownCode(tree, kind)
-    const tree = blockToHast(block, createHastProcessor({ raw, math }))
-    expect(inspectCodeSelection(source, tree, kind === 'appended' ? 1 : 0)).toEqual({
-      selected: 'replacement',
-      lines: null,
-      quote: null,
-    })
-    expect(hastElements(tree, 'code')[kind === 'appended' ? 1 : 0]?.properties.dataSourceLine).toBe(
-      1,
-    )
+    const session = createMarkdownSession()
+    try {
+      const block = session.update(source, { heal: false })[0]!
+      const math = () => (tree: HastTree) => injectUnknownCode(tree, kind)
+      const tree = blockToHast(block, createHastProcessor({ raw, math }))
+      expect(inspectCodeSelection(source, tree, kind === 'appended' ? 1 : 0)).toEqual({
+        selected: 'replacement',
+        lines: null,
+        quote: null,
+      })
+      expect(
+        hastElements(tree, 'code')[kind === 'appended' ? 1 : 0]?.properties.dataSourceLine,
+      ).toBe(1)
+    } finally {
+      session.dispose()
+    }
   },
 )
 
-test.each([false, true])(
-  'retains genuine raw authority and rejects an identical foreign clone %j',
-  async (native) => {
-    if (native) await initializeTreeSitterMarkdown()
-    const raw = (await loadRawHastExtension()).default
-    const session = () => (native ? createTreeSitterMarkdownSession() : createMarkdownSession())
-    const source = '<code>x</code>'
-    let captured: HastTree | undefined
-    const capture = () => (tree: HastTree) => {
-      captured = structuredClone(tree)
-    }
+test('retains genuine raw authority and rejects an identical foreign clone', async () => {
+  const raw = (await loadRawHastExtension()).default
+  const source = '<code>x</code>'
+  let captured: HastTree | undefined
+  const capture = () => (tree: HastTree) => {
+    captured = structuredClone(tree)
+  }
+  const genuineSession = createMarkdownSession()
+  const injectedSession = createMarkdownSession()
+  const unchangedSession = createMarkdownSession()
+  try {
     const genuine = blockToHast(
-      session().update(source, { heal: false })[0]!,
+      genuineSession.update(source, { heal: false })[0]!,
       createHastProcessor({ raw, math: capture }),
     )
     if (!captured) throw new TypeError('Expected sanitized raw tree')
@@ -520,7 +487,7 @@ test.each([false, true])(
     const clone = () => () => structuredClone(saved)
     const injectedSource = 'zzzzzzzzzzzzzz'
     const injected = blockToHast(
-      session().update(injectedSource, { heal: false })[0]!,
+      injectedSession.update(injectedSource, { heal: false })[0]!,
       createHastProcessor({ raw, math: clone }),
     )
     expect(inspectCodeSelection(source, genuine)).toEqual({
@@ -535,20 +502,22 @@ test.each([false, true])(
     })
     expect(hastElements(injected, 'code')[0]?.properties.dataSourceLine).toBe(1)
     const unchangedClone = blockToHast(
-      session().update(source, { heal: false })[0]!,
+      unchangedSession.update(source, { heal: false })[0]!,
       createHastProcessor({ raw, math: clone }),
     )
     expect(inspectCodeSelection(source, unchangedClone)).toEqual(
       inspectCodeSelection(source, genuine),
     )
-  },
-)
+  } finally {
+    genuineSession.dispose()
+    injectedSession.dispose()
+    unchangedSession.dispose()
+  }
+})
 
-test.each([false, true])(
-  'preserves fenced, structural and direct HAST code selection %j',
-  async (native) => {
-    if (native) await initializeTreeSitterMarkdown()
-    const session = native ? createTreeSitterMarkdownSession() : createMarkdownSession()
+test('preserves fenced, structural and direct HAST code selection', () => {
+  const session = createMarkdownSession()
+  try {
     const source = '```\nx\n```'
     const block = session.update(source, { heal: false })[0]!
     const processor = createHastProcessor({ raw: null, math: null })
@@ -581,12 +550,11 @@ test.each([false, true])(
       lines: { start: 1, end: 1 },
       quote: 'About the proposed plan, line 1:\n\n> x',
     })
-  },
-)
+  } finally {
+    session.dispose()
+  }
+})
 
-const preCaptureCases = [false, true].flatMap((native) =>
-  ['remark', 'raw preset'].map((route) => ({ native, route })),
-)
 const injectRemarkRaw = () => (tree: ReturnType<MarkdownParser['parse']>) => {
   const paragraph = tree.children[0]
   if (paragraph?.type !== 'paragraph') return
@@ -605,24 +573,29 @@ const injectPreRawCode = () => (tree: HastTree) => {
   ]
 }
 
-test.each(preCaptureCases)(
-  'pre-capture synthetic code cannot quote authored plan text $native $route',
-  async ({ native, route }) => {
-    if (native) await initializeTreeSitterMarkdown()
+test.each(['remark', 'raw preset'] as const)(
+  'pre-capture synthetic code cannot quote authored plan text %s',
+  async (route) => {
     const genuine = (await loadRawHastExtension()).default
     const source = 'zzzzzzzzzzzzzz'
     const options = { remarkPlugins: route === 'remark' ? [injectRemarkRaw] : [] }
-    const session = native
-      ? createTreeSitterMarkdownSession(options)
-      : createMarkdownSession(options)
-    const raw = route === 'raw preset' ? { plugins: [injectPreRawCode, genuine] } : genuine
-    const tree = blockToHast(
-      session.update(source, { heal: false })[0]!,
-      createHastProcessor({ raw, math: null }),
-    )
-    expect(inspectCodeSelection(source, tree)).toEqual({ selected: 'x', lines: null, quote: null })
-    expect(hastElements(tree, 'code')[0]?.properties.dataSourceCodeLines).toBe('0')
-    expect(hastElements(tree, 'code')[0]?.properties.dataSourceLine).toBe(1)
+    const session = createMarkdownSession(options)
+    try {
+      const raw = route === 'raw preset' ? { plugins: [injectPreRawCode, genuine] } : genuine
+      const tree = blockToHast(
+        session.update(source, { heal: false })[0]!,
+        createHastProcessor({ raw, math: null }),
+      )
+      expect(inspectCodeSelection(source, tree)).toEqual({
+        selected: 'x',
+        lines: null,
+        quote: null,
+      })
+      expect(hastElements(tree, 'code')[0]?.properties.dataSourceCodeLines).toBe('0')
+      expect(hastElements(tree, 'code')[0]?.properties.dataSourceLine).toBe(1)
+    } finally {
+      session.dispose()
+    }
   },
 )
 
@@ -638,15 +611,14 @@ const injectInsideAuthoredRaw = () => (tree: HastTree) => {
   })
 }
 
-test.each([false, true])(
-  'raw input clones retain source authority while preexisting code inside source bounds stays unknown %j',
-  async (native) => {
-    if (native) await initializeTreeSitterMarkdown()
-    const genuine = (await loadRawHastExtension()).default
-    const session = () => (native ? createTreeSitterMarkdownSession() : createMarkdownSession())
+test('raw input clones retain source authority while preexisting code inside source bounds stays unknown', async () => {
+  const genuine = (await loadRawHastExtension()).default
+  const clonedSession = createMarkdownSession()
+  const injectedSession = createMarkdownSession()
+  try {
     const source = '<code>x</code>'
     const cloned = blockToHast(
-      session().update(source, { heal: false })[0]!,
+      clonedSession.update(source, { heal: false })[0]!,
       createHastProcessor({ raw: { plugins: [cloneRawInput, genuine] }, math: null }),
     )
     expect(inspectCodeSelection(source, cloned)).toEqual({
@@ -656,7 +628,7 @@ test.each([false, true])(
     })
     const blockSource = '<div><code>x</code></div>'
     const injected = blockToHast(
-      session().update(blockSource, { heal: false })[0]!,
+      injectedSession.update(blockSource, { heal: false })[0]!,
       createHastProcessor({ raw: { plugins: [injectInsideAuthoredRaw, genuine] }, math: null }),
     )
     expect(inspectCodeSelection(blockSource, injected)).toEqual({
@@ -666,5 +638,8 @@ test.each([false, true])(
     })
     expect(hastElements(injected, 'code')[0]?.properties.dataSourceCodeLines).toBe('0')
     expect(hastElements(injected, 'code')[0]?.properties.dataSourceLine).toBe(1)
-  },
-)
+  } finally {
+    clonedSession.dispose()
+    injectedSession.dispose()
+  }
+})
