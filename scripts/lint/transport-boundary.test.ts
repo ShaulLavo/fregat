@@ -240,6 +240,31 @@ describe('transport-boundary', () => {
     )
   })
 
+  it('expands $TURBO_EXTENDS$ in workspace turbo.json overrides so inherited edges stay checked', () => {
+    const root = createCleanFixtureRepo()
+    writeJson(root, 'packages/client-core/turbo.json', {
+      extends: ['//'],
+      tasks: {
+        build: { dependsOn: ['$TURBO_EXTENDS$'] },
+      },
+    })
+    writeJson(root, 'packages/contracts/turbo.json', {
+      extends: ['//'],
+      tasks: {
+        build: { dependsOn: ['$TURBO_EXTENDS$', 'server#build'] },
+      },
+    })
+
+    const findings = findTransportBoundaryViolations(root)
+    expect(findings).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining(
+          'turbo.json: "web#build" must not depend on "server#build" (via web#build -> @workspace/client-core#build -> @workspace/contracts#build -> server#build)',
+        ),
+      ]),
+    )
+  })
+
   it('flags production tsconfigs that pull apps/server files into the TypeScript program', () => {
     const root = createCleanFixtureRepo()
     writeFile(root, 'apps/server/src/testing.ts', 'export const marker = 1\n')

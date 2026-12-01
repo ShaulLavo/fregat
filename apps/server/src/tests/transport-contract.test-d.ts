@@ -149,6 +149,63 @@ type MapAnyRoutes = {
 // @ts-expect-error -- nested `any` inside Map value must fail even with `unknown` key
 const sharedMapAny: AssertRouteTreesMatch<MapAnyRoutes, MapAnyRoutes> = true
 
+// Negative: tuple with `unknown` sibling, Error-shaped object, and >8-level nested `any` must fail.
+type TupleWithUnknownAnyRoutes = {
+  items: {
+    get: RouteEndpoint<{
+      // oxlint-disable-next-line typescript/no-explicit-any -- negative test verifying tuple `any` is rejected despite `unknown` sibling
+      response: { 200: readonly [unknown, { id: any }] }
+    }>
+  }
+}
+// @ts-expect-error -- tuple with `unknown` sibling must not hide nested `any`
+const sharedTupleAny: AssertRouteTreesMatch<TupleWithUnknownAnyRoutes, TupleWithUnknownAnyRoutes> =
+  true
+
+type ErrorShapedAnyRoutes = {
+  items: {
+    get: RouteEndpoint<{
+      // oxlint-disable-next-line typescript/no-explicit-any -- negative test verifying Error-shaped object `any` is rejected
+      response: { 200: { name: string; message: string; id: any } }
+    }>
+  }
+}
+// @ts-expect-error -- Error-shaped object with `any` field must fail
+const sharedErrorShapedAny: AssertRouteTreesMatch<ErrorShapedAnyRoutes, ErrorShapedAnyRoutes> = true
+
+type DeepNestedAnyRoutes = {
+  items: {
+    get: RouteEndpoint<{
+      response: {
+        200: {
+          l1: {
+            l2: {
+              l3: {
+                l4: {
+                  l5: {
+                    l6: {
+                      l7: {
+                        l8: {
+                          l9: {
+                            // oxlint-disable-next-line typescript/no-explicit-any -- negative test verifying >8-level nested `any` is rejected
+                            l10: { id: any }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }>
+  }
+}
+// @ts-expect-error -- nested `any` below 8 levels must still fail
+const sharedDeepNestedAny: AssertRouteTreesMatch<DeepNestedAnyRoutes, DeepNestedAnyRoutes> = true
+
 // Negative: missing/extra route must fail.
 type ExtraRouteTree = BaseRoutes & {
   extra: {
@@ -188,6 +245,9 @@ void [
   sharedDeepContainerAny,
   sharedGeneratorAny,
   sharedMapAny,
+  sharedTupleAny,
+  sharedErrorShapedAny,
+  sharedDeepNestedAny,
   extraRoute,
   missingRoute,
   extraStatus,

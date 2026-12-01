@@ -16,7 +16,6 @@ type AnyFreeLeaf =
   | ((...args: never[]) => unknown)
   | Date
   | RegExp
-  | Error
   | Response
   | Request
   | Headers
@@ -26,24 +25,42 @@ type AnyFreeLeaf =
   | ArrayBufferView
   | URL
   | URLSearchParams
-  | WritableStream<unknown>
 
 type Atomic =
   | AnyFreeLeaf
+  | Error
   | ReadableStream<unknown>
+  | WritableStream<unknown>
   | Map<unknown, unknown>
   | Set<unknown>
   | Promise<unknown>
 
+type TupleContainsAny<
+  T extends readonly unknown[],
+  Depth extends readonly unknown[],
+> = T extends readonly []
+  ? false
+  : T extends readonly [infer Head, ...infer Tail]
+    ? ContainsAny<Head, readonly [...Depth, unknown]> | TupleContainsAny<Tail, Depth>
+    : T extends readonly [...infer Init, infer Last]
+      ? TupleContainsAny<Init, Depth> | ContainsAny<Last, readonly [...Depth, unknown]>
+      : number extends T['length']
+        ? T extends readonly (infer Item)[]
+          ? ContainsAny<Item, readonly [...Depth, unknown]>
+          : false
+        : T extends readonly [(infer Head)?, ...infer Tail]
+          ? ContainsAny<Head, readonly [...Depth, unknown]> | TupleContainsAny<Tail, Depth>
+          : false
+
 type ContainsAny<T, Depth extends readonly unknown[] = []> =
   IsAny<T> extends true
     ? true
-    : Depth['length'] extends 8
+    : Depth['length'] extends 16
       ? false
       : T extends AnyFreeLeaf
         ? false
-        : T extends readonly (infer Item)[]
-          ? ContainsAny<Item, readonly [...Depth, unknown]>
+        : T extends readonly unknown[]
+          ? TupleContainsAny<T, Depth>
           : T extends ReadonlyMap<infer Key, infer Value>
             ?
                 | ContainsAny<Key, readonly [...Depth, unknown]>
@@ -52,30 +69,32 @@ type ContainsAny<T, Depth extends readonly unknown[] = []> =
               ? ContainsAny<Item, readonly [...Depth, unknown]>
               : T extends ReadableStream<infer Chunk>
                 ? ContainsAny<Chunk, readonly [...Depth, unknown]>
-                : T extends AsyncGenerator<infer Yield, infer Return, infer Next>
-                  ?
-                      | ContainsAny<Yield, readonly [...Depth, unknown]>
-                      | ContainsAny<Return, readonly [...Depth, unknown]>
-                      | ContainsAny<Next, readonly [...Depth, unknown]>
-                  : T extends Generator<infer Yield, infer Return, infer Next>
+                : T extends WritableStream<infer Chunk>
+                  ? ContainsAny<Chunk, readonly [...Depth, unknown]>
+                  : T extends AsyncGenerator<infer Yield, infer Return, infer Next>
                     ?
                         | ContainsAny<Yield, readonly [...Depth, unknown]>
                         | ContainsAny<Return, readonly [...Depth, unknown]>
                         | ContainsAny<Next, readonly [...Depth, unknown]>
-                    : T extends Promise<infer Resolved>
-                      ? ContainsAny<Resolved, readonly [...Depth, unknown]>
-                      : T extends object
-                        ? {
-                            [K in keyof T]-?: ContainsAny<T[K], readonly [...Depth, unknown]>
-                          }[keyof T]
-                        : false
+                    : T extends Generator<infer Yield, infer Return, infer Next>
+                      ?
+                          | ContainsAny<Yield, readonly [...Depth, unknown]>
+                          | ContainsAny<Return, readonly [...Depth, unknown]>
+                          | ContainsAny<Next, readonly [...Depth, unknown]>
+                      : T extends Promise<infer Resolved>
+                        ? ContainsAny<Resolved, readonly [...Depth, unknown]>
+                        : T extends object
+                          ? {
+                              [K in keyof T]-?: ContainsAny<T[K], readonly [...Depth, unknown]>
+                            }[keyof T]
+                          : false
 
 type HasAny<T> = true extends ContainsAny<T> ? true : false
 
 type DeepNormalize<T, Depth extends readonly unknown[] = []> =
   IsAny<T> extends true
     ? T
-    : Depth['length'] extends 8
+    : Depth['length'] extends 16
       ? T
       : T extends Atomic
         ? T

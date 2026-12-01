@@ -257,11 +257,12 @@ function loadMergedTurboTasks(
   workspaces: ReadonlyMap<string, WorkspaceRecord>,
 ): Record<string, { readonly dependsOn?: readonly string[] }> {
   const rootTurbo = readJson<TurboConfig>(path.join(root, 'turbo.json'))
+  const rootTasks = rootTurbo.tasks ?? {}
   const merged: Record<string, { readonly dependsOn?: readonly string[] }> = {
-    ...rootTurbo.tasks,
+    ...rootTasks,
   }
   for (const workspace of workspaces.values()) {
-    mergeWorkspaceTurboConfig(root, workspace, merged)
+    mergeWorkspaceTurboConfig(root, workspace, rootTasks, merged)
   }
   return merged
 }
@@ -269,6 +270,7 @@ function loadMergedTurboTasks(
 function mergeWorkspaceTurboConfig(
   root: string,
   workspace: WorkspaceRecord,
+  rootTasks: Readonly<Record<string, { readonly dependsOn?: readonly string[] }>>,
   merged: Record<string, { readonly dependsOn?: readonly string[] }>,
 ) {
   const configPath = path.join(root, workspace.directory, 'turbo.json')
@@ -277,7 +279,11 @@ function mergeWorkspaceTurboConfig(
   for (const [taskKey, taskConfig] of Object.entries(localTurbo.tasks ?? {})) {
     if (!Array.isArray(taskConfig.dependsOn)) continue
     const qualifiedKey = taskKey.includes('#') ? taskKey : `${workspace.name}#${taskKey}`
-    merged[qualifiedKey] = { dependsOn: taskConfig.dependsOn }
+    const inherited = rootTasks[qualifiedKey]?.dependsOn ?? rootTasks[taskKey]?.dependsOn ?? []
+    const expanded = taskConfig.dependsOn.flatMap((entry) =>
+      entry === '$TURBO_EXTENDS$' ? inherited : [entry],
+    )
+    merged[qualifiedKey] = { dependsOn: expanded }
   }
 }
 

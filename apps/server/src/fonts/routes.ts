@@ -75,11 +75,12 @@ export function fontRoutes(fonts = new FontCatalogService()) {
       )
       .get(
         '/local/:id/:face',
-        async ({ params, request }) => {
+        async ({ params, request, set }) => {
           const file = await fonts.installed.file(params.id, Number(params.face))
           if (!file) return fontNotFound()
           if (request.headers.get('if-none-match') === file.etag) {
-            return new Response(null, { status: 304, headers: { etag: file.etag } })
+            set.headers.etag = file.etag
+            return status(304, undefined)
           }
 
           const response = fontResponse(file.data, file.contentType, 'no-cache')

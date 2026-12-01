@@ -232,7 +232,7 @@ export type FontsTransportRoutes = {
         ':face': {
           get: RouteEndpoint<{
             params: v.InferOutput<typeof localFileParamsSchema>
-            response: FontAssetResponse
+            response: FontAssetResponse & { 304: undefined }
           }>
         }
       }
