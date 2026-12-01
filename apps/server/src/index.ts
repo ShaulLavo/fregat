@@ -56,6 +56,8 @@ const allowedOrigins = unique(origins.concat(loopbackOrigins(hostname, port)))
 const maxTextFileBytes = numberFromEnv(Bun.env.FS_DEV_MAX_TEXT_FILE_BYTES)
 const treeConcurrency = numberFromEnv(Bun.env.FS_TREE_CONCURRENCY)
 let serverShutdown: Promise<void> | null = null
+let listenerShutdown: Promise<void> | null = null
+let cachedStopGraceMs = 0
 // Module scope: a SIGTERM during a Restart must not start a second exit path.
 let stopping = false
 
@@ -129,6 +131,7 @@ async function bootServer(): Promise<ServerHandle> {
       workspaceRoot: configuredWorkspaceRoot,
     })
     activeServer = handle
+    cachedStopGraceMs = readStopGraceMs(handle)
     if (stopping) {
       await shutdownServer()
       return handle
@@ -170,22 +173,27 @@ async function listen(handle: ServerHandle) {
   relay = startedRelay
 }
 
-async function stopListener(handle: ServerHandle | null, graceMs = readStopGraceMs(handle)) {
-  const activeRelay = relay
-  relay = null
-  await activeRelay?.close(graceMs).catch(() => {})
-  if (handle?.app.server) await handle.app.stop(true).catch(() => {})
-  const activeUpstream = upstreamSocket
-  upstreamSocket = null
-  if (activeUpstream) removePrivateSocket(activeUpstream)
+function stopListener(handle: ServerHandle | null, graceMs = readStopGraceMs(handle)) {
+  if (listenerShutdown) return listenerShutdown
+  listenerShutdown = (async () => {
+    const activeRelay = relay
+    relay = null
+    await activeRelay?.close(graceMs).catch(() => {})
+    if (handle?.app.server) await handle.app.stop(true).catch(() => {})
+    const activeUpstream = upstreamSocket
+    upstreamSocket = null
+    if (activeUpstream) removePrivateSocket(activeUpstream)
+  })()
+  return listenerShutdown
 }
 
 function readStopGraceMs(handle: ServerHandle | null): number {
-  if (!handle) return 0
+  if (!handle) return cachedStopGraceMs
   try {
-    return handle.services.system.stopGraceMs()
+    cachedStopGraceMs = handle.services.system.stopGraceMs()
+    return cachedStopGraceMs
   } catch {
-    return 0
+    return cachedStopGraceMs
   }
 }
 
