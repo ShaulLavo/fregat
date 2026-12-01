@@ -1,21 +1,15 @@
+import {
+  tailnetDiscoverySchema,
+  type TailnetDiscovery,
+  type TailnetHost,
+} from '@workspace/contracts'
 import { execFile } from 'node:child_process'
 import { isIP } from 'node:net'
 import { promisify } from 'node:util'
 import * as v from 'valibot'
 import { operatorErrorSummary, recordRequestContext } from '../observability'
 
-const hostSchema = v.object({ target: v.string(), label: v.string(), online: v.boolean() })
-
-export const tailnetDiscoverySchema = v.variant('status', [
-  v.object({ status: v.literal('available'), hosts: v.array(hostSchema) }),
-  v.object({
-    status: v.literal('unavailable'),
-    hosts: v.tuple([]),
-    reason: v.picklist(['not-installed', 'not-running', 'failed']),
-  }),
-])
-
-export type TailnetDiscovery = v.InferOutput<typeof tailnetDiscoverySchema>
+export { tailnetDiscoverySchema, type TailnetDiscovery }
 export type TailnetStatusCommand = () => Promise<string>
 
 const identitySchema = v.object({
@@ -50,7 +44,7 @@ const peerSchema = v.object({
 
 type Status = v.InferOutput<typeof statusSchema>
 type Peer = v.InferOutput<typeof peerSchema>
-type Host = v.InferOutput<typeof hostSchema>
+type Host = TailnetHost
 type UnavailableReason = Extract<TailnetDiscovery, { status: 'unavailable' }>['reason']
 
 const execFileAsync = promisify(execFile)

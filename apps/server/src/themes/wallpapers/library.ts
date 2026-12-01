@@ -12,6 +12,7 @@ import {
   type BundledWallpaper,
   type WallpaperAsset,
   type WallpaperCatalogEntry,
+  type WallpaperSkippedFile,
 } from '@workspace/contracts'
 import * as v from 'valibot'
 import type { SettingsStore } from '../../settings/store'
@@ -29,7 +30,7 @@ import { OMARCHY_CATALOG, wallpaperStem } from './omarchy-catalog'
 
 export const OMARCHY_THEMES_DIRECTORY = '/usr/share/omarchy/themes'
 type Provenance = WallpaperAsset['provenance'][number]
-type SkippedFile = { readonly path: string; readonly code: string }
+type SkippedFile = WallpaperSkippedFile
 type Background = { readonly theme: string; readonly source: string }
 type WallpaperHeader = Awaited<ReturnType<typeof readWallpaperHeader>>
 const SKIPPABLE_CODES: ReadonlySet<string> = new Set(['wallpapers.INVALID', 'wallpapers.TOO_LARGE'])

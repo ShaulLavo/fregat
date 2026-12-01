@@ -1,5 +1,5 @@
 import type { FileSystemEntryMetadata } from '@workspace/contracts'
-import type { TreeEntry } from './contracts'
+import type { TreeEntry } from '@workspace/contracts'
 
 /**
  * The one projection from a stat result to the `TreeEntry` clients receive.

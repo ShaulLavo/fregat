@@ -1,6 +1,5 @@
-import { treaty } from '@elysia/eden'
 import type { QueryClient } from '@tanstack/react-query'
-import type { App } from 'server/client-contract'
+import { createEnvironmentClient } from '@workspace/client-core/transport/client'
 
 import { activeServerOrigin, getClient, setClient } from '@/lib/environments/client'
 import { registerEnvironmentQueryClient } from '@/lib/environments/state/query-clients'
@@ -36,7 +35,8 @@ export function installDelayedFileReadClient(
     },
     { preconnect: fetch.preconnect },
   )
-  const gatedClient = treaty<App>(activeServerOrigin(), {
+  const gatedClient = createEnvironmentClient({
+    origin: activeServerOrigin(),
     fetcher,
     headers: () => ({ [instanceHeaderName]: clientInstanceId() }),
   })

@@ -73,6 +73,54 @@
       "outputs": ["src/lib/generated/cn-tables.ts"],
       "inputs": ["$TURBO_DEFAULT$", "!src/lib/generated/cn-tables.ts"]
     },
+    "@workspace/client-core#build": {
+      "dependsOn": ["@workspace/contracts#build", "@workspace/utils#build"],
+      "inputs": ["$TURBO_DEFAULT$", ".env*"],
+      "outputs": ["dist/**"]
+    },
+    "@workspace/client-core#typecheck": {
+      "dependsOn": ["@workspace/contracts#typecheck", "@workspace/utils#typecheck"]
+    },
+    "web#build": {
+      "dependsOn": [
+        "@workspace/client-core#build",
+        "@workspace/contracts#build",
+        "@workspace/markdown#build",
+        "@workspace/observability#build",
+        "@workspace/ui#build",
+        "@workspace/utils#build"
+      ],
+      "inputs": ["$TURBO_DEFAULT$", ".env*"],
+      "outputs": ["dist/**"]
+    },
+    "web#typecheck": {
+      "dependsOn": [
+        "@workspace/client-core#typecheck",
+        "@workspace/contracts#typecheck",
+        "@workspace/markdown#typecheck",
+        "@workspace/observability#typecheck",
+        "@workspace/ui#typecheck",
+        "@workspace/utils#typecheck"
+      ]
+    },
+    "tui#build": {
+      "dependsOn": [
+        "@workspace/client-core#build",
+        "@workspace/contracts#build",
+        "@workspace/observability#build",
+        "@workspace/utils#build"
+      ],
+      "inputs": ["$TURBO_DEFAULT$", ".env*"],
+      "outputs": ["dist/**"]
+    },
+    "tui#typecheck": {
+      "dependsOn": [
+        "@workspace/client-core#typecheck",
+        "@workspace/contracts#typecheck",
+        "@workspace/observability#typecheck",
+        "@workspace/utils#typecheck"
+      ]
+    },
     "@workspace/contracts#test": {
       "dependsOn": ["^build"],
       "inputs": [

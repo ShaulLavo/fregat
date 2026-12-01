@@ -6,7 +6,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
 import { fontOperationFailed, readBinaryFile, readJsonFile } from './cache-files'
-import { isValidFontName } from './contracts'
+import { isValidFontName } from '@workspace/contracts/transport'
 import type { Fetcher, FontSubsetter } from './fetcher'
 import { Inflight } from './inflight'
 import { fontErrors } from './structured-errors'

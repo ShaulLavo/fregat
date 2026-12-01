@@ -1,12 +1,10 @@
 import { Elysia } from 'elysia'
 import {
-  providerInstanceIdSchema,
   providerInstanceMcpQuerySchema,
   providerInstanceMcpSchema,
   providerMcpAddBodySchema,
   providerMcpCopyBodySchema,
   providerMcpRemoveBodySchema,
-  providerMcpServerNameSchema,
   providerMcpSignInAttemptSchema,
   providerMcpSignInBodySchema,
   providerMcpSignInFinishBodySchema,
@@ -14,7 +12,11 @@ import {
   type ProviderInstanceId,
   type ProviderMcpScope,
 } from '@workspace/contracts'
-import * as v from 'valibot'
+import {
+  providerInstanceParamsSchema,
+  providerMcpAttemptParamsSchema,
+  providerMcpServerParamsSchema,
+} from '@workspace/contracts/transport'
 
 import type { WorkspacePaths } from '../fs/path'
 import { recordChatPipelineInfo } from '../observability/chat-pipeline'
@@ -22,13 +24,6 @@ import { providerErrors } from '../observability/structured-errors'
 import type { McpSignInAttempts } from './mcp-sign-in'
 import type { ProviderAdapterRegistry } from './provider-adapter-registry'
 import { mcpConfigErrors } from './structured-errors'
-
-const instanceParamsSchema = v.object({ providerInstanceId: providerInstanceIdSchema })
-const attemptParamsSchema = v.object({ attemptId: v.pipe(v.string(), v.uuid()) })
-const serverParamsSchema = v.object({
-  providerInstanceId: providerInstanceIdSchema,
-  name: providerMcpServerNameSchema,
-})
 
 /**
  * Settings › MCP servers: each instance's servers as its harness keeps them. Writes go through the
@@ -71,7 +66,7 @@ export function mcpConfigRoutes(
         return { folder, scopes: [...config.scopes], servers: await config.list({ folder }) }
       },
       {
-        params: instanceParamsSchema,
+        params: providerInstanceParamsSchema,
         query: providerInstanceMcpQuerySchema,
         response: providerInstanceMcpSchema,
       },
@@ -94,7 +89,7 @@ export function mcpConfigRoutes(
           scope: body.scope,
         })
       },
-      { body: providerMcpAddBodySchema, params: instanceParamsSchema },
+      { body: providerMcpAddBodySchema, params: providerInstanceParamsSchema },
     )
     .delete(
       '/providers/:providerInstanceId/mcp/:name',
@@ -108,7 +103,7 @@ export function mcpConfigRoutes(
         })
         await config.remove({ folder, name: params.name, scope: body.scope })
       },
-      { body: providerMcpRemoveBodySchema, params: serverParamsSchema },
+      { body: providerMcpRemoveBodySchema, params: providerMcpServerParamsSchema },
     )
     .post(
       '/providers/:providerInstanceId/mcp/:name/sign-in',
@@ -123,12 +118,12 @@ export function mcpConfigRoutes(
       },
       {
         body: providerMcpSignInBodySchema,
-        params: serverParamsSchema,
+        params: providerMcpServerParamsSchema,
         response: providerMcpSignInSchema,
       },
     )
     .get('/providers/mcp-sign-in/:attemptId', ({ params }) => signIns.read(params.attemptId), {
-      params: attemptParamsSchema,
+      params: providerMcpAttemptParamsSchema,
       response: providerMcpSignInAttemptSchema,
     })
     .post(
@@ -136,7 +131,7 @@ export function mcpConfigRoutes(
       ({ body, params }) => signIns.finish(params.attemptId, body.callbackUrl),
       {
         body: providerMcpSignInFinishBodySchema,
-        params: attemptParamsSchema,
+        params: providerMcpAttemptParamsSchema,
         response: providerMcpSignInAttemptSchema,
       },
     )
@@ -164,6 +159,6 @@ export function mcpConfigRoutes(
           scope: targetScope,
         })
       },
-      { body: providerMcpCopyBodySchema, params: serverParamsSchema },
+      { body: providerMcpCopyBodySchema, params: providerMcpServerParamsSchema },
     )
 }

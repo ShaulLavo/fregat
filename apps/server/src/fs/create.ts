@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { FsError, mapNodeError } from './errors'
 import type { MutationTarget } from './mutation-target'
-import type { CreateFileBody, CreateFolderBody } from './contracts'
+import type { CreateFileBody, CreateFolderBody } from '@workspace/contracts/transport'
 import { writeTextFile } from './write'
 
 export async function createFile(

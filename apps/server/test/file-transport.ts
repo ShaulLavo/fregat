@@ -1,5 +1,5 @@
 import { decodeFileResponse } from '@workspace/contracts/file-response'
-import type { WriteBody } from '../src/fs/contracts'
+import type { WriteBody } from '@workspace/contracts/transport'
 
 export async function readTextResponse(response: Response) {
   return decodeFileResponse(await response.arrayBuffer(), response.headers)

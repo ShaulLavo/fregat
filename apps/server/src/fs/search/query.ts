@@ -41,7 +41,7 @@ import {
 import { canUseSearchTools, runToolLines, type SearchToolWarning } from './tool-runner'
 import { assertDirectory } from '../stat'
 import { recordRequestContext } from '../../observability'
-import type { EntryTypeFilter } from '../contracts'
+import type { EntryTypeFilter } from '@workspace/contracts'
 import type { WorkspaceIndex, WorkspaceIndexEntry } from '../workspace-index'
 
 export type { FindOptions } from './shared'

@@ -2,7 +2,7 @@ import { parseFontRef, type FontCatalogEntry } from '@workspace/contracts'
 import { createHash } from 'node:crypto'
 
 import { platformCachePath } from '../home'
-import { defaultPreviewText } from './contracts'
+import { defaultPreviewText } from '@workspace/contracts/transport'
 import { subsetFont, type Fetcher, type FontSubsetter } from './fetcher'
 import { FontsourceProvider, type FontsourceFont } from './fontsource'
 import { InstalledFontProvider, type FontLister, type InstalledFont } from './installed'

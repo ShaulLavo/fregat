@@ -3,7 +3,11 @@ import { open, stat, type FileHandle } from 'node:fs/promises'
 import { FsError, mapNodeError } from './errors'
 import { resolveExistingPath, type WorkspacePaths } from './path'
 import { assertFile } from './stat'
-import { hasLoneCarriageReturn } from '@workspace/contracts'
+import {
+  hasLoneCarriageReturn,
+  type TextHeadCoverage,
+  type TextHeadResult,
+} from '@workspace/contracts'
 import {
   detectTextEncoding,
   decodeText,
@@ -181,35 +185,7 @@ function assertReadSize(size: number, maxBytes: number) {
     throw new FsError('FILE_TOO_LARGE', undefined, undefined, { internal: { size, maxBytes } })
 }
 
-export type TextHeadResult = {
-  path: string
-  content: string
-  size: number
-  /** The file goes on past `content`. */
-  truncated: boolean
-  /** File identity and metadata checked on the descriptor and named path across this read. */
-  capture: {
-    device: string
-    inode: string
-    size: number
-    mtimeNs: string
-    ctimeNs: string
-  }
-  coverage: TextHeadCoverage
-}
-
-type TextHeadCoverage = {
-  /** Byte and UTF-16 coverage both start at zero. */
-  bytesRead: number
-  /** Bytes supplied to decoding after line trimming. */
-  decodedBytes: number
-  /** UTF-16 code units in `content`. */
-  utf16Length: number
-} & (
-  | { kind: 'complete'; version: string; encoding: 'utf8'; lossy: false; lineTrimmed: false }
-  | (Pick<DecodedText, 'encoding' | 'lossy'> & { kind: 'partial'; lineTrimmed: boolean })
-  | { kind: 'lossy'; encoding: TextEncodingLabel; lossy: true; lineTrimmed: false }
-)
+export type { TextHeadResult }
 
 export type TextHeadFileSystem = {
   open: (path: string) => Promise<{

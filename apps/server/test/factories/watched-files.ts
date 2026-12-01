@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { onTestFinished } from 'vitest'
 import { FileSystemService } from '../../src/fs/service'
-import type { WatchServerMessage } from '../../src/fs/contracts'
+import type { WatchServerMessage } from '@workspace/contracts'
 
 export async function watchedFiles(enabled = true) {
   const directory = await mkdtemp(path.join(scratchRoot(), 'platform-write-events-'))

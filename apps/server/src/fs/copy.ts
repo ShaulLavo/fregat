@@ -6,7 +6,7 @@ import {
   removeDestinationIfAllowed,
   type MutationTarget,
 } from './mutation-target'
-import type { CopyBody } from './contracts'
+import type { CopyBody } from '@workspace/contracts/transport'
 
 export async function copyPath(
   { from, to }: { from: MutationTarget<'entry'>; to: MutationTarget<'entry'> },

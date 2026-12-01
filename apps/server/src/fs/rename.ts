@@ -6,7 +6,7 @@ import {
   removeDestinationIfAllowed,
   type MutationTarget,
 } from './mutation-target'
-import type { RenameBody } from './contracts'
+import type { RenameBody } from '@workspace/contracts/transport'
 
 export async function renamePath(
   { from, to }: { from: MutationTarget<'entry'>; to: MutationTarget<'entry'> },

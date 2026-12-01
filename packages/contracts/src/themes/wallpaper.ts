@@ -66,3 +66,8 @@ export const wallpaperColorsSchema = v.object({
   ),
 })
 export type WallpaperColors = v.InferOutput<typeof wallpaperColorsSchema>
+
+export type WallpaperSkippedFile = {
+  readonly path: string
+  readonly code: string
+}

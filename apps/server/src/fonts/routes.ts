@@ -9,7 +9,7 @@ import {
   localFileParamsSchema,
   localStylesheetParamsSchema,
   nerdFontParamsSchema,
-} from './contracts'
+} from '@workspace/contracts/transport'
 
 const IMMUTABLE = 'public, max-age=31536000, immutable'
 

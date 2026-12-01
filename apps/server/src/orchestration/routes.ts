@@ -1,16 +1,21 @@
 import { Elysia } from 'elysia'
-import * as v from 'valibot'
 import {
   ORCHESTRATION_SESSION_DETAIL_PAGE_SIZE,
-  worktreeIdSchema,
-  providerInstanceIdSchema,
   orchestrationSearchSessionsInputSchema,
   clientOrchestrationCommandSchema,
   orchestrationRevertCheckpointHunkInputSchema,
-  sessionIdSchema,
-  modelSelectionSchema,
-  commandIdSchema,
 } from '@workspace/contracts'
+import {
+  orchestrationCheckpointHunksQuerySchema,
+  orchestrationFullSessionDiffQuerySchema,
+  orchestrationPullRequestSessionBodySchema,
+  orchestrationRewindOutcomeQuerySchema,
+  orchestrationSessionCheckpointsQuerySchema,
+  orchestrationSessionDetailQuerySchema,
+  orchestrationSessionImportBodySchema,
+  orchestrationTurnDiffQuerySchema,
+  orchestrationWorktreePreviewQuerySchema,
+} from '@workspace/contracts/transport'
 
 import type { OrchestrationEngine } from './engine'
 import type { OrchestrationCheckpointDiffQuery } from './checkpoints/checkpoint-diff-query'
@@ -18,47 +23,6 @@ import type { OrchestrationCheckpointHunks } from './checkpoints/checkpoint-hunk
 import type { OrchestrationSessionSearchQuery } from './session-lifecycle/session-search-query'
 import { observeRequestOperation } from '../observability'
 import { chatOperationContext } from '../observability/chat-pipeline'
-
-const sessionDetailQuerySchema = v.object({
-  sessionId: sessionIdSchema,
-})
-
-const turnCountQueryValueSchema = v.pipe(v.string(), v.toNumber(), v.integer(), v.minValue(0))
-
-/** Query strings arrive as text; only the exact "true" opts in. */
-const booleanQueryValueSchema = v.pipe(
-  v.string(),
-  v.transform((value) => value === 'true'),
-)
-
-const turnDiffQuerySchema = v.object({
-  fromTurnCount: turnCountQueryValueSchema,
-  ignoreWhitespace: v.optional(booleanQueryValueSchema),
-  sessionId: sessionIdSchema,
-  toTurnCount: turnCountQueryValueSchema,
-})
-
-const checkpointHunksQuerySchema = v.object({
-  sessionId: sessionIdSchema,
-  turnCount: turnCountQueryValueSchema,
-})
-
-const fullSessionDiffQuerySchema = v.object({
-  ignoreWhitespace: v.optional(booleanQueryValueSchema),
-  sessionId: sessionIdSchema,
-  toTurnCount: turnCountQueryValueSchema,
-})
-
-const sessionCheckpointsQuerySchema = v.object({
-  sessionId: sessionIdSchema,
-  beforeTurnCount: v.optional(turnCountQueryValueSchema),
-  limit: v.optional(v.pipe(v.string(), v.toNumber(), v.integer(), v.minValue(1), v.maxValue(1000))),
-})
-
-const rewindOutcomeQuerySchema = v.object({
-  sessionId: sessionIdSchema,
-  commandId: commandIdSchema,
-})
 
 export function orchestrationRoutes(
   engine: OrchestrationEngine,
@@ -77,13 +41,7 @@ export function orchestrationRoutes(
           return engine.startPullRequestSession(input, { signal: request.signal, waitForCheckout })
         },
         {
-          body: v.object({
-            commandId: commandIdSchema,
-            worktreeId: worktreeIdSchema,
-            reference: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(2048)),
-            modelSelection: modelSelectionSchema,
-            waitForCheckout: v.optional(v.boolean()),
-          }),
+          body: orchestrationPullRequestSessionBodySchema,
         },
       )
       .post(
@@ -106,7 +64,7 @@ export function orchestrationRoutes(
             }),
           )
         },
-        { body: v.object({ providerInstanceId: providerInstanceIdSchema }) },
+        { body: orchestrationSessionImportBodySchema },
       )
       .post(
         '/commands',
@@ -130,14 +88,14 @@ export function orchestrationRoutes(
         '/worktree-cleanup-preview',
         ({ query }) => engine.worktreeCleanupPreview(query.worktreeId),
         {
-          query: v.object({ worktreeId: worktreeIdSchema }),
+          query: orchestrationWorktreePreviewQuerySchema,
         },
       )
       .get(
         '/worktree-missing-preview',
         ({ query }) => engine.worktreeMissingPreview(query.worktreeId),
         {
-          query: v.object({ worktreeId: worktreeIdSchema }),
+          query: orchestrationWorktreePreviewQuerySchema,
         },
       )
       .get('/shell-snapshot', () =>
@@ -169,7 +127,7 @@ export function orchestrationRoutes(
             }),
           ),
         {
-          query: sessionDetailQuerySchema,
+          query: orchestrationSessionDetailQuerySchema,
         },
       )
       .get(
@@ -191,7 +149,7 @@ export function orchestrationRoutes(
               historyGeneration: result.historyGeneration,
             }),
           ),
-        { query: sessionCheckpointsQuerySchema },
+        { query: orchestrationSessionCheckpointsQuerySchema },
       )
       .get(
         '/rewind-outcome',
@@ -207,7 +165,7 @@ export function orchestrationRoutes(
               snapshotSequence: result.snapshotSequence,
             }),
           ),
-        { query: rewindOutcomeQuerySchema },
+        { query: orchestrationRewindOutcomeQuerySchema },
       )
       .get(
         '/session-transcript',
@@ -224,7 +182,7 @@ export function orchestrationRoutes(
             }),
           ),
         {
-          query: sessionDetailQuerySchema,
+          query: orchestrationSessionDetailQuerySchema,
         },
       )
       .post(
@@ -264,7 +222,7 @@ export function orchestrationRoutes(
             (diffs) => ({ diffCount: diffs.length }),
           ),
         {
-          query: turnDiffQuerySchema,
+          query: orchestrationTurnDiffQuerySchema,
         },
       )
       .get(
@@ -285,7 +243,7 @@ export function orchestrationRoutes(
               changedCount: hunks.filter((hunk) => hunk.state === 'changed').length,
             }),
           ),
-        { query: checkpointHunksQuerySchema },
+        { query: orchestrationCheckpointHunksQuerySchema },
       )
       .post(
         '/checkpoint-hunks/revert',
@@ -321,7 +279,7 @@ export function orchestrationRoutes(
             (diffs) => ({ diffCount: diffs.length }),
           ),
         {
-          query: fullSessionDiffQuerySchema,
+          query: orchestrationFullSessionDiffQuerySchema,
         },
       ),
   )

@@ -2,6 +2,7 @@ import { realpath } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 
+import type { DesktopWallpaperInfo } from '@workspace/contracts'
 import { recordRequestContext } from '../observability'
 import { createWallpaperSourceUnavailableError } from './structured-errors'
 
@@ -19,20 +20,7 @@ const VIDEO_EXTENSIONS = [
   { contentType: 'video/quicktime', extension: '.mov' },
 ] as const
 
-type DesktopWallpaperKind = 'image' | 'video'
-type DesktopWallpaperSource =
-  | 'animated-gif'
-  | 'animated-png'
-  | 'animated-video'
-  | 'animated-webp'
-  | 'converted-jpeg'
-  | 'still-image'
-
-export type DesktopWallpaperInfo = {
-  readonly contentType: string
-  readonly kind: DesktopWallpaperKind
-  readonly source: DesktopWallpaperSource
-}
+export type { DesktopWallpaperInfo }
 
 export type DesktopWallpaperMedia = DesktopWallpaperInfo & {
   readonly buffer: ArrayBuffer

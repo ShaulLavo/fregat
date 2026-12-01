@@ -12,6 +12,11 @@ import {
 } from '@workspace/contracts'
 import * as v from 'valibot'
 import { GitWorktreeService } from '../../git/worktrees'
+import type {
+  DiscoveryFailureContext,
+  DiscoveryResponseError,
+  DiscoveryScanResult,
+} from '@workspace/contracts'
 import type { ProviderDiscoveryPort } from './provider-port'
 import type { ProviderDiscoveredSession, ProviderHistoryMessage } from '../../provider/types'
 import { operatorErrorSummary } from '../../observability/logging'
@@ -27,15 +32,6 @@ import { internalCommandKey, repositoryKey, worktreeIdForCheckout } from '../uti
 const DISCOVERY_INTERVAL_MS = 60_000
 const DISCOVERY_FAILURE_EXAMPLE_LIMIT = 10
 
-type DiscoveryFailureContext = { providerInstanceId: ProviderInstanceId } & (
-  | { stage: 'provider-scan'; rootCount: number }
-  | {
-      stage: 'reconciliation'
-      cwd: string | null
-      sessionId: ProviderDiscoveredSession['sessionId']
-    }
-)
-
 type DiscoveryFailure = DiscoveryFailureContext & {
   error: unknown
 }
@@ -49,9 +45,7 @@ type DiscoveryScanDiagnostics = {
   failures: DiscoveryFailure[]
 }
 
-export type DiscoveryScanResult = Omit<DiscoveryScanDiagnostics, 'failures'> & {
-  failures: (DiscoveryFailureContext & { error: ReturnType<typeof discoveryResponseError> })[]
-}
+export type { DiscoveryScanResult }
 
 type DiscoveryOptions = {
   providerService: ProviderDiscoveryPort
@@ -494,7 +488,7 @@ function discoveryErrorDetails(error: unknown) {
   }
 }
 
-function discoveryResponseError(error: unknown) {
+function discoveryResponseError(error: unknown): DiscoveryResponseError {
   const cause = readDiagnosticField(error, 'cause')
   return {
     ...errorSummary(error, { guidance: true }),

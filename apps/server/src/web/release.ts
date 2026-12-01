@@ -1,11 +1,8 @@
+import type { ReleaseInfo } from '@workspace/contracts'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
-export type ReleaseInfo = {
-  release: string | null
-  commit: string | null
-  dirtyFiles: number | null
-}
+export type { ReleaseInfo }
 
 type BuildConfig = {
   release?: unknown

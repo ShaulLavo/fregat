@@ -7,7 +7,7 @@ import { promisify } from 'node:util'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { createWorkspacePaths } from '../path'
-import type { WatchServerMessage } from '../contracts'
+import type { WatchServerMessage } from '@workspace/contracts'
 import { FileSystemService, type FileSystemServiceOptions } from '../service'
 import { textFileVersion } from '../io/version'
 import { WorkspaceIndex, buildWorkspaceIndex, watchWorkspaceIndex } from '../workspace-index'

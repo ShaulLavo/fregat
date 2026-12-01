@@ -8,7 +8,7 @@ import {
 } from '../observability'
 import type { ProviderAdapterRegistry } from '../provider/provider-adapter-registry'
 import type { ProviderService } from '../provider/provider-service'
-import type { GitCommitMessageResult, GitCommitMessageSource } from './contracts'
+import type { GitCommitMessageResult, GitCommitMessageSource } from '@workspace/contracts/transport'
 import type { GitService } from './service'
 import { gitCommitMessageErrors } from './utils/commit-message-errors'
 import { budgetCommitMessagePatch } from './utils/commit-message-patch'
