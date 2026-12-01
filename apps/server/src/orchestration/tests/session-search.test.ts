@@ -176,9 +176,28 @@ describe('orchestration session search FTS5 trigram index', () => {
 
     expect(plan).toEqual(
       expect.arrayContaining([
-        expect.stringContaining(`VIRTUAL TABLE INDEX`),
+        expect.stringContaining('VIRTUAL TABLE INDEX'),
         expect.stringContaining('USING INTEGER PRIMARY KEY'),
         expect.stringContaining('USING INDEX projection_session_messages_streaming_idx'),
+      ]),
+    )
+
+    const literalPlan = local.database.$client
+      .query<{ detail: string }, [string, number]>(
+        `EXPLAIN QUERY PLAN ${LITERAL_SESSION_SEARCH_SQL}`,
+      )
+      .all('%th%', 20)
+      .map((row) => row.detail)
+
+    expect(literalPlan).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('SCAN m'),
+        expect.stringContaining('USING INTEGER PRIMARY KEY'),
+      ]),
+    )
+    expect(literalPlan).not.toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('USING INDEX projection_session_messages_session_created_idx'),
       ]),
     )
   })
@@ -340,6 +359,7 @@ describe('orchestration session search FTS5 trigram index', () => {
       )
       // Zero FTS writes during streaming deltas.
       expect(countFtsDataBytes(local.database)).toBe(ftsBefore)
+      expect(countFtsRows(local.database)).toBe(0)
       expect(ftsRowIdsFor(local.database, 'StreamPartOne')).toEqual([])
       // Still searchable immediately via the streaming partial index.
       expectParityWithLiteral(local.database, localSearch, 'StreamPartOne', 20)
@@ -366,6 +386,7 @@ describe('orchestration session search FTS5 trigram index', () => {
       .where(eq(projectionSessionMessages.messageId, streamMsgId))
       .get()
     expect(saved?.streaming).toBe(false)
+    expect(countFtsRows(local.database)).toBe(1)
     expect(ftsRowIdsFor(local.database, 'StreamPartOne')).toEqual([saved?.searchDocId])
     expect(ftsRowIdsFor(local.database, 'StreamPartThree')).toEqual([saved?.searchDocId])
     expectParityWithLiteral(local.database, localSearch, 'StreamPartOne', 20)
@@ -762,6 +783,13 @@ function countFtsDataBytes(database: OrchestrationDatabase): number {
     .query<{ total: number | null }, []>(
       `SELECT sum(length(block)) AS total FROM ${MESSAGE_SEARCH_FTS_TABLE}_data`,
     )
+    .get()
+  return row?.total ?? 0
+}
+
+function countFtsRows(database: OrchestrationDatabase): number {
+  const row = database.$client
+    .query<{ total: number }, []>(`SELECT count(*) AS total FROM ${MESSAGE_SEARCH_FTS_TABLE}`)
     .get()
   return row?.total ?? 0
 }

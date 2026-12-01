@@ -48,12 +48,19 @@ describe('platform database schema', () => {
     }
   })
 
-  it('proves packaged SQLite supports contentless FTS5 case-sensitive trigram indexing and deletion', () => {
+  it('proves packaged SQLite supports stored-content FTS5 case-sensitive trigram indexing and deletion', () => {
     const handle = openTempDatabase()
     initializePlatformDatabase(handle.db)
 
+    const ddl = rows<{ sql: string }>(
+      handle,
+      sql`SELECT sql FROM sqlite_master WHERE name = ${MESSAGE_SEARCH_FTS_TABLE}`,
+    )[0]?.sql
+    expect(ddl).toContain("tokenize='trigram case_sensitive 1'")
+    expect(ddl).not.toContain('contentless_delete')
+
     handle.db.$client
-      .query(`INSERT INTO ${MESSAGE_SEARCH_FTS_TABLE} (rowid, text) VALUES (?1, ?2)`)
+      .query(`INSERT INTO ${MESSAGE_SEARCH_FTS_TABLE} (rowid, folded_text) VALUES (?1, ?2)`)
       .run(42, 'alpha_beta_gamma')
     expect(
       handle.db.$client

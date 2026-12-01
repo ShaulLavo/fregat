@@ -29,71 +29,100 @@ type SearchMatchRow = {
 }
 
 export const INDEXED_SESSION_SEARCH_SQL = `
-WITH candidates AS (
-  SELECT m.search_doc_id, m.message_id, m.session_id, m.role, m.text, m.created_at
-  FROM ${MESSAGE_SEARCH_FTS_TABLE}
-  INNER JOIN projection_session_messages m
-    ON m.search_doc_id = ${MESSAGE_SEARCH_FTS_TABLE}.rowid
-  WHERE ${MESSAGE_SEARCH_FTS_TABLE} MATCH ?1
-    AND m.streaming = 0
-  UNION ALL
-  SELECT m.search_doc_id, m.message_id, m.session_id, m.role, m.text, m.created_at
-  FROM projection_session_messages m
-  WHERE m.streaming = 1
-),
-ranked AS (
+WITH per_session AS (
   SELECT
+    c.session_id AS sessionId,
+    c.search_doc_id AS searchDocId,
     c.created_at AS messageCreatedAt,
     c.message_id AS messageId,
-    w.project_id AS projectId,
+    MAX(c.created_at || char(0) || c.message_id) AS sortKey
+  FROM (
+    SELECT m.search_doc_id, m.message_id, m.session_id, m.created_at
+    FROM ${MESSAGE_SEARCH_FTS_TABLE}
+    INNER JOIN projection_session_messages m
+      ON m.search_doc_id = ${MESSAGE_SEARCH_FTS_TABLE}.rowid
+    WHERE ${MESSAGE_SEARCH_FTS_TABLE} MATCH ?1
+      AND m.streaming = 0
+      AND m.role != 'system'
+      AND m.text LIKE ?2 ESCAPE '\\'
+    UNION ALL
+    SELECT m.search_doc_id, m.message_id, m.session_id, m.created_at
+    FROM projection_session_messages m
+    WHERE m.streaming = 1
+      AND m.role != 'system'
+      AND m.text LIKE ?2 ESCAPE '\\'
+  ) c
+  GROUP BY c.session_id
+),
+winners AS (
+  SELECT
+    p.searchDocId,
+    p.messageCreatedAt,
+    p.messageId,
+    p.sessionId,
     s.worktree_id AS worktreeId,
-    c.role AS role,
-    c.text AS text,
-    c.session_id AS sessionId,
-    ROW_NUMBER() OVER (
-      PARTITION BY c.session_id
-      ORDER BY c.created_at DESC, c.message_id DESC
-    ) AS sessionRank
-  FROM candidates c
-  INNER JOIN projection_sessions s ON s.session_id = c.session_id
+    w.project_id AS projectId
+  FROM per_session p
+  INNER JOIN projection_sessions s ON s.session_id = p.sessionId
   INNER JOIN projection_worktrees w ON w.worktree_id = s.worktree_id
   WHERE s.deleted_at IS NULL
-    AND c.role != 'system'
-    AND c.text LIKE ?2 ESCAPE '\\'
+  ORDER BY p.messageCreatedAt DESC, p.messageId DESC, p.sessionId DESC
+  LIMIT ?3
 )
-SELECT messageCreatedAt, projectId, worktreeId, role, text, sessionId
-FROM ranked
-WHERE sessionRank = 1
-ORDER BY messageCreatedAt DESC, messageId DESC, sessionId DESC
-LIMIT ?3
+SELECT
+  win.messageCreatedAt,
+  win.projectId,
+  win.worktreeId,
+  m.role AS role,
+  m.text AS text,
+  win.sessionId
+FROM winners win
+INNER JOIN projection_session_messages m ON m.search_doc_id = win.searchDocId
+ORDER BY win.messageCreatedAt DESC, win.messageId DESC, win.sessionId DESC
 `
 
+/**
+ * Groups matching rows sequentially (`+m.session_id` avoids random table lookups
+ * through `session_created_idx`) and defers reading `m.text` until after `LIMIT`.
+ */
 export const LITERAL_SESSION_SEARCH_SQL = `
-WITH ranked AS (
+WITH per_session AS (
   SELECT
+    m.session_id AS sessionId,
+    m.search_doc_id AS searchDocId,
     m.created_at AS messageCreatedAt,
     m.message_id AS messageId,
-    w.project_id AS projectId,
-    s.worktree_id AS worktreeId,
-    m.role AS role,
-    m.text AS text,
-    m.session_id AS sessionId,
-    ROW_NUMBER() OVER (
-      PARTITION BY m.session_id
-      ORDER BY m.created_at DESC, m.message_id DESC
-    ) AS sessionRank
+    MAX(m.created_at || char(0) || m.message_id) AS sortKey
   FROM projection_session_messages m
-  INNER JOIN projection_sessions s ON s.session_id = m.session_id
+  WHERE m.role != 'system'
+    AND m.text LIKE ?1 ESCAPE '\\'
+  GROUP BY +m.session_id
+),
+winners AS (
+  SELECT
+    p.searchDocId,
+    p.messageCreatedAt,
+    p.messageId,
+    p.sessionId,
+    s.worktree_id AS worktreeId,
+    w.project_id AS projectId
+  FROM per_session p
+  INNER JOIN projection_sessions s ON s.session_id = p.sessionId
   INNER JOIN projection_worktrees w ON w.worktree_id = s.worktree_id
   WHERE s.deleted_at IS NULL
-    AND m.role != 'system'
-    AND m.text LIKE ?1 ESCAPE '\\'
+  ORDER BY p.messageCreatedAt DESC, p.messageId DESC, p.sessionId DESC
+  LIMIT ?2
 )
-SELECT messageCreatedAt, projectId, worktreeId, role, text, sessionId
-FROM ranked
-WHERE sessionRank = 1
-ORDER BY messageCreatedAt DESC, messageId DESC, sessionId DESC
-LIMIT ?2
+SELECT
+  win.messageCreatedAt,
+  win.projectId,
+  win.worktreeId,
+  m.role AS role,
+  m.text AS text,
+  win.sessionId
+FROM winners win
+INNER JOIN projection_session_messages m ON m.search_doc_id = win.searchDocId
+ORDER BY win.messageCreatedAt DESC, win.messageId DESC, win.sessionId DESC
 `
 
 /**

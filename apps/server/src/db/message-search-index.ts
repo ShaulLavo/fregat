@@ -4,9 +4,7 @@ import type { PlatformDatabase } from './client'
 export const MESSAGE_SEARCH_FTS_TABLE = 'projection_session_messages_fts'
 
 export const CREATE_MESSAGE_SEARCH_FTS_SQL = `CREATE VIRTUAL TABLE ${MESSAGE_SEARCH_FTS_TABLE} USING fts5(
-  text,
-  content='',
-  contentless_delete=1,
+  folded_text,
   tokenize='trigram case_sensitive 1'
 )`
 
@@ -167,7 +165,7 @@ function insertFoldedMessageSearchEntry(
   foldedText: string,
 ) {
   database.run(
-    sql`INSERT INTO projection_session_messages_fts (rowid, text) VALUES (${searchDocId}, ${foldedText})`,
+    sql`INSERT INTO projection_session_messages_fts (rowid, folded_text) VALUES (${searchDocId}, ${foldedText})`,
   )
 }
 
