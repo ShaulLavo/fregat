@@ -13,7 +13,7 @@ import type {
   OrchestrationSessionDetailSnapshot,
 } from '@workspace/contracts'
 import { createClientError } from '@workspace/client-core/errors'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 import { expect, test } from '../../../../../test/fixtures'
 import { createTestQueryClient } from '../../../../../test/providers'
 import { renderHookWithProviders } from '../../../../../test/render'
@@ -312,7 +312,7 @@ function composerFixture(provider = providerSnapshot()) {
     modelSelection: running.modelSelection,
   }
   const queryClient = createTestQueryClient()
-  queryClient.setQueryData(settingsKeys.document(), settingsSnapshot())
+  queryClient.setQueryData(settingsDocumentKey(queryClient), settingsSnapshot())
   queryClient.setQueryData(providerListQueryOptions().queryKey, { providers: [provider] })
   let snapshot: OrchestrationSessionDetailSnapshot = {
     snapshotSequence: 1,

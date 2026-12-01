@@ -1,13 +1,10 @@
 import { elapsedMs, nowMs } from '@workspace/utils/timing'
 import { errorNumberField, errorStringField, settingsEventSchema } from '@workspace/contracts'
-import { type QueryClient } from '@tanstack/query-core'
-
 import * as v from 'valibot'
 
 import type { Client } from '../transport/client'
-
 import { parseSettingsStream } from './write'
-import type { createSettingsSnapshotAdmission } from './snapshot-admission'
+import type { SettingsSnapshotAdmission } from './snapshot-admission'
 import { SETTINGS_SNAPSHOT_UNREADABLE, settingsSnapshotUnreadableError } from './structured-errors'
 
 export type SettingsStreamDependencies = {
@@ -29,12 +26,13 @@ export type SettingsStreamStop = {
 
 export type SettingsStreamHost = {
   readonly client: Client
-  readonly admission: ReturnType<typeof createSettingsSnapshotAdmission>
+  readonly admission: SettingsSnapshotAdmission
   readonly record: (
     event: Readonly<Record<string, unknown>> & { readonly level: SettingsStreamLogLevel },
   ) => void
   /** Called once when the stream stops retrying; the page tells the person settings stopped syncing. */
   readonly stopped?: (stop: SettingsStreamStop) => void
+  readonly getClient?: () => Client
 }
 
 // About five minutes of failures at the 5 s backoff cap.
@@ -42,14 +40,13 @@ export const SETTINGS_STREAM_MAX_FAILURES = 60
 
 // Streaming transport owns reconnects; snapshot admission settles the query cache.
 export async function superviseSettingsStream(
-  queryClient: QueryClient,
   signal: AbortSignal,
   host: SettingsStreamHost,
   overrides: Partial<SettingsStreamDependencies> = {},
 ) {
-  const client = host.client
+  const resolveClient = () => (host.getClient ? host.getClient() : host.client)
   const dependencies: SettingsStreamDependencies = {
-    connect: (signal) => connectSettingsStream(signal, client),
+    connect: (attemptSignal) => connectSettingsStream(attemptSignal, resolveClient()),
     wait: waitForReconnect,
     ...overrides,
   }
@@ -74,13 +71,7 @@ export async function superviseSettingsStream(
   }
   while (!signal.aborted) {
     attempt += 1
-    const result = await runStreamAttempt(
-      queryClient,
-      signal,
-      dependencies.connect,
-      host,
-      connected,
-    )
+    const result = await runStreamAttempt(signal, dependencies.connect, host, connected)
     const event = {
       action: 'settings.stream',
       admittedEventCount: result.admittedEventCount,
@@ -153,7 +144,6 @@ function errorFields(error: unknown) {
 }
 
 async function runStreamAttempt(
-  queryClient: QueryClient,
   signal: AbortSignal,
   connect: SettingsStreamDependencies['connect'],
   host: SettingsStreamHost,
@@ -171,7 +161,7 @@ async function runStreamAttempt(
 
   try {
     const connection = settleConnection(connect(attemptController.signal))
-    const refetch = await recoverConfirmedDocument(queryClient, attemptController.signal, host)
+    const refetch = await recoverConfirmedDocument(attemptController.signal, host)
     refetchOutcome = refetch.outcome
     if (refetch.outcome !== 'ok') {
       abortAttempt()
@@ -201,7 +191,7 @@ async function runStreamAttempt(
         throw settingsSnapshotUnreadableError(parsed.issues)
       }
 
-      const admission = await host.admission.admitSettingsEvent(queryClient, parsed.output)
+      const admission = await host.admission.admitEvent(parsed.output)
       if (admission.admitted) admittedEventCount += 1
       connected()
     }
@@ -259,14 +249,10 @@ function settleConnection(connection: Promise<unknown>) {
   )
 }
 
-async function recoverConfirmedDocument(
-  queryClient: QueryClient,
-  signal: AbortSignal,
-  host: SettingsStreamHost,
-) {
+async function recoverConfirmedDocument(signal: AbortSignal, host: SettingsStreamHost) {
   try {
     // The stream logs the failure series itself, so each read's own failure stays at debug.
-    await host.admission.refreshConfirmedSettings(queryClient, signal, { quiet: true })
+    await host.admission.refreshConfirmed(signal, { quiet: true })
     return { outcome: 'ok' as const }
   } catch (error) {
     return { error, outcome: signal.aborted ? ('aborted' as const) : ('error' as const) }

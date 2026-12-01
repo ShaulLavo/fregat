@@ -8,7 +8,7 @@ import {
   readLiveSettingsProjection,
   watchSettingValue,
 } from '@/features/settings/state/live-projection'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 import { fetchFile } from '@/lib/files/file-server'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { preparationDocuments } from '../../../../../test/factories/file-preparation'
@@ -26,7 +26,7 @@ test('global retention settles membership, live settings and actual core lease r
   const file = await fetchFile(path, new AbortController().signal, client)
   const owners = [preparationDocuments(), preparationDocuments()]
   const queries = new QueryClient()
-  queries.setQueryData(settingsKeys.document(), settingsSnapshot())
+  queries.setQueryData(settingsDocumentKey(queries), settingsSnapshot())
   const enumerate = function* () {
     for (const owner of owners) yield* owner.enumerateEditorAnalyses()
   }
@@ -72,7 +72,7 @@ test('global retention settles membership, live settings and actual core lease r
     configurationTag: ['active'],
   })!
   queries.setQueryData(
-    settingsKeys.document(),
+    settingsDocumentKey(queries),
     settingsSnapshot({ values: { 'editor.inactiveAnalysisEntryLimit': 0 } }),
   )
   await expect.poll(count).toBe(1)

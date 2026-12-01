@@ -1,7 +1,6 @@
 import { environmentLogContext } from '@/lib/environments/log-context'
 import { originForQueryClient } from '@/lib/environments/state/query-clients'
 import { modelRefKey, type SettingId, type SettingsOperation } from '@workspace/contracts'
-
 import type { ActiveSettingsIntent } from '@workspace/client-core/settings/intent-store'
 
 export function settingsMutationLogContext(entry: ActiveSettingsIntent) {

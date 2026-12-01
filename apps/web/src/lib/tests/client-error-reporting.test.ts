@@ -8,7 +8,7 @@ import { toClientError } from '@/lib/errors/client-error-taxonomy'
 import { reportError } from '@/lib/error-feedback/client-error-feedback'
 import { log, observeClientOperation } from '@/lib/client-logging/client-logging'
 import { notifyMutationError } from '@/features/git/utils/notify-mutation-error'
-import { notifySaveError } from '@/features/settings/utils/notify-save-error'
+import { notifySaveError } from '@/lib/settings-owner/utils/notify-save-error'
 
 const { emittedEvents, toastError } = vi.hoisted(() => ({
   emittedEvents: [] as EmittedClientEvent[],

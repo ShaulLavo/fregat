@@ -21,13 +21,13 @@ import { EditorDocumentStateContext } from '@/features/editor/state/document/doc
 import { EditorRuntimeContext } from '@/features/editor/state/runtime-context'
 import { createTestEditorRuntime } from '../../../../test/factories/editor-runtime'
 import { useAutoSave } from '@/features/editor/hooks/use-auto-save'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 import type { FileResult } from '@/lib/files/file-system-types'
 import { fetchFile } from '@/lib/files/file-server'
 
 function harness(overrides: Partial<SettingsValues>) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  queryClient.setQueryData(settingsKeys.document(), {
+  queryClient.setQueryData(settingsDocumentKey(queryClient), {
     diagnostics: [],
     layers: [],
     revision: '',

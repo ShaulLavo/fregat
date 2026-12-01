@@ -29,12 +29,20 @@ export type SettingsNoop = { readonly kind: 'noop' }
 export type SettingsSubmission = SettingsIntentHandle | SettingsNoop
 
 /**
- * One settings write as the queue carries it. The owner is the query client
- * whose confirmed document the write projects over; several environments can
- * share the queue and each reads only its own.
+ * Identity of one settings owner lifetime in the shared intent queue.
+ * Scopes active intents, failures, and supersession by query client, environment, and generation.
  */
-export type SettingsIntentPatch = {
+export type SettingsIntentScope = {
   readonly owner: QueryClient
+  readonly environmentId: string
+  readonly ownerGeneration: number
+}
+
+/**
+ * One settings write as the queue carries it. Several environments and owner
+ * generations can share the queue and each reads only its own scope.
+ */
+export type SettingsIntentPatch = SettingsIntentScope & {
   readonly request: SettingsMutationRequest
   readonly initiator?: string
 }
@@ -50,22 +58,22 @@ type SubmitSettingsIntentResult = {
   readonly supersededMutationIds: readonly string[]
 }
 
-// Supersession is per owner: a newer write on another environment's document
-// says nothing about this one. The owner id prefixes every resource key.
+// Supersession is scoped to one owner lifetime: a write on another environment
+// or owner generation never supersedes this one.
 const ownerIds = new WeakMap<QueryClient, string>()
 let nextOwnerId = 0
 
 export const settingsIntentStore = createIntentQueue<SettingsIntentPatch>({
   resourcesIntersect: (left, right) => {
-    const [leftOwner, leftResource] = splitOwnedResource(left)
-    const [rightOwner, rightResource] = splitOwnedResource(right)
-    if (leftOwner !== rightOwner) return false
+    const [leftScope, leftResource] = splitOwnedResource(left)
+    const [rightScope, rightResource] = splitOwnedResource(right)
+    if (leftScope !== rightScope) return false
     return targetedResourceIntersects(leftResource, rightResource)
   },
 })
 
 export function submitSettingsIntent(
-  owner: QueryClient,
+  scope: SettingsIntentScope,
   target: SettingsWriteTarget,
   operations: readonly SettingsOperation[],
   initiator?: string,
@@ -75,26 +83,48 @@ export function submitSettingsIntent(
     operations,
     target,
   }
+  const scopeKey = intentScopeKey(scope)
   const { intent, supersededIntentIds } = settingsIntentStore.submit(
-    { owner, request, initiator },
+    {
+      owner: scope.owner,
+      environmentId: scope.environmentId,
+      ownerGeneration: scope.ownerGeneration,
+      request,
+      initiator,
+    },
     {
       intentId: request.mutationId,
-      resources: targetedResources(target, operations).map(
-        (resource) => `${ownerIdFor(owner)}|${resource}`,
-      ),
+      resources: targetedResources(target, operations).map((resource) => `${scopeKey}|${resource}`),
     },
   )
 
   return { entry: intent, supersededMutationIds: supersededIntentIds }
 }
 
-/** Returns a fresh array owned by the caller. */
-export function activeSettingsIntentsFor(owner: QueryClient): ActiveSettingsIntent[] {
-  return settingsIntentStore.getState().active.filter((entry) => entry.patch.owner === owner)
+export function matchesSettingsIntentScope(
+  patch: SettingsIntentPatch,
+  scope: SettingsIntentScope,
+): boolean {
+  return (
+    patch.owner === scope.owner &&
+    patch.environmentId === scope.environmentId &&
+    patch.ownerGeneration === scope.ownerGeneration
+  )
 }
 
-export function failedSettingsIntentsFor(owner: QueryClient): readonly FailedSettingsIntent[] {
-  return settingsIntentStore.getState().failed.filter((entry) => entry.patch.owner === owner)
+/** Returns a fresh array owned by the caller. */
+export function activeSettingsIntentsFor(scope: SettingsIntentScope): ActiveSettingsIntent[] {
+  return settingsIntentStore
+    .getState()
+    .active.filter((entry) => matchesSettingsIntentScope(entry.patch, scope))
+}
+
+export function failedSettingsIntentsFor(
+  scope: SettingsIntentScope,
+): readonly FailedSettingsIntent[] {
+  return settingsIntentStore
+    .getState()
+    .failed.filter((entry) => matchesSettingsIntentScope(entry.patch, scope))
 }
 
 export function acknowledgeSettingsIntent(mutationId: string): ActiveSettingsIntent | null {
@@ -162,6 +192,10 @@ function targetedResources(
   return settingsMutationResourceKeys(operations).map(
     (resource): TargetedResourceKey => `${target}/${resource}`,
   )
+}
+
+function intentScopeKey(scope: SettingsIntentScope) {
+  return `${ownerIdFor(scope.owner)}#${scope.ownerGeneration}#${encodeURIComponent(scope.environmentId)}`
 }
 
 function ownerIdFor(owner: QueryClient) {

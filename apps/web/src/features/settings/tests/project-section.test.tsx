@@ -4,14 +4,13 @@ import {
   createFederationHarness,
   registerFederatedProject,
 } from '../../../../test/factories/federation'
-import { saveSettings } from '@/features/settings/utils/api'
+import { saveSettings, fetchSettings } from '@/lib/settings-owner/state/transport'
 import { deriveProjectGroupKey } from '@workspace/client-core/chat/rail/project-grouping'
 import { providerInstanceIdSchema, type ProjectId } from '@workspace/contracts'
 import * as v from 'valibot'
 
 import { getClient } from '@/lib/environments/client'
 import { activeEnvironmentId } from '@/lib/environments/state/domain'
-import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
 import { ProjectSection } from '@/features/settings/components/machines/project-section'
 import { renderWithProviders } from '../../../../test/render'
 import { expect, test } from '../../../../test/fixtures'

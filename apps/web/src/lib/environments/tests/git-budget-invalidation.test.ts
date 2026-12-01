@@ -1,5 +1,5 @@
 import { QueryObserver } from '@tanstack/react-query'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 import { expect, test } from '../../../../test/fixtures'
 import { createTestQueryClient } from '../../../../test/providers'
 import { settingsSnapshot } from '../../../../test/factories/settings'
@@ -10,7 +10,7 @@ test('budget changes discard inactive diff text and refetch an observed blob pai
   const client = createTestQueryClient()
   const stop = installGitBudgetInvalidation(client)
   const key = gitKeys.blobDiff({ path: 'file.txt', oldObjectId: 'old', newObjectId: 'new' })
-  client.setQueryData(settingsKeys.document(), settingsSnapshot())
+  client.setQueryData(settingsDocumentKey(client), settingsSnapshot())
   client.setQueryData(key, { content: 'old policy' })
   client.setQueryData(gitKeys.diff('inactive.txt', false), { content: 'retained' })
   let reads = 0
@@ -25,14 +25,14 @@ test('budget changes discard inactive diff text and refetch an observed blob pai
   const unsubscribe = observer.subscribe(() => {})
   try {
     client.setQueryData(
-      settingsKeys.document(),
+      settingsDocumentKey(client),
       settingsSnapshot({ values: { 'git.maxDiffFileSizeMiB': 1 } }),
     )
     await expect.poll(() => reads).toBe(1)
     await expect.poll(() => client.getQueryData(key)).toEqual({ content: 'new policy' })
     expect(client.getQueryData(gitKeys.diff('inactive.txt', false))).toBeUndefined()
     client.setQueryData(
-      settingsKeys.document(),
+      settingsDocumentKey(client),
       settingsSnapshot({ sequence: 2, values: { 'git.maxDiffFileSizeMiB': 1 } }),
     )
     expect(reads).toBe(1)

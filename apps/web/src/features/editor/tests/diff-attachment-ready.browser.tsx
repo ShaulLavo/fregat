@@ -4,7 +4,7 @@ import { fileDocumentKey, fileResource, filesystemPath } from '@/lib/documents/u
 import { documentTab } from '@/lib/documents/utils/tabs'
 import { activeEnvironmentId } from '@/lib/environments/state/domain'
 import { readSettingsMirror } from '@/lib/application/settings-boot-mirror'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 import { projectSettings } from '@workspace/client-core/settings/projection'
 import { settingsIntentStore } from '@workspace/client-core/settings/intent-store'
 import type { SettingsSnapshot } from '@workspace/contracts'
@@ -36,7 +36,9 @@ const path = filesystemPath('repo/src/editor-tab-a.ts')
 
 function liveReadinessObservation(app: RetentionAcceptanceApp) {
   const subject = retentionAcceptanceSubject(app, path)
-  const settings = app.queryClient.getQueryData<SettingsSnapshot>(settingsKeys.document())
+  const settings = app.queryClient.getQueryData<SettingsSnapshot>(
+    settingsDocumentKey(app.queryClient),
+  )
   const projection = settings
     ? projectSettings(
         settings,
@@ -295,7 +297,7 @@ test.for(['resolve', 'reject'] as const)(
     editing.setSelection(0, 'export const oldLoan = 10\n'.length)
     editing.applyText('export const currentLoan = 20\n')
     app.queryClient.setQueryData(
-      settingsKeys.document(),
+      settingsDocumentKey(app.queryClient),
       settingsSnapshot({
         values: {
           'editor.syntaxHighlighting.enabled': true,

@@ -2,7 +2,7 @@ import {
   discardSettingsIntent,
   submitSettingsIntent,
 } from '@workspace/client-core/settings/intent-store'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { settingsDocumentKey, settingsOwnerFor } from '@/lib/settings-owner/state/owner-registry'
 
 import { readWorkspaceCache } from '@/features/workspace/state/cache'
 import { primaryQueryClient } from '@/lib/environments/state/query-clients'
@@ -29,11 +29,14 @@ test('settings reach the latency dial, machines and spellcheck without a React t
   const machineNames = () => application.connections.store.getState().machines.map((m) => m.name)
   const intents: string[] = []
   const set = (operation: Parameters<typeof submitSettingsIntent>[2][number]) =>
-    intents.push(submitSettingsIntent(settings, 'user', [operation]).entry.intentId)
+    intents.push(
+      submitSettingsIntent(settingsOwnerFor(settings).intentScope, 'user', [operation]).entry
+        .intentId,
+    )
 
   try {
     settings.setQueryData(
-      settingsKeys.document(),
+      settingsDocumentKey(settings),
       settingsSnapshot({
         values: {
           'developer.simulatedLatencyMs': 40,
@@ -60,6 +63,6 @@ test('settings reach the latency dial, machines and spellcheck without a React t
   } finally {
     for (const intentId of intents) discardSettingsIntent(intentId)
     application.dispose()
-    settings.removeQueries({ queryKey: settingsKeys.document() })
+    settings.removeQueries({ queryKey: settingsDocumentKey(settings) })
   }
 })

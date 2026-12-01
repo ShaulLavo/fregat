@@ -1,4 +1,4 @@
 import { createContext } from 'react'
-import type { QueryClient } from '@tanstack/react-query'
+import type { SettingsOwner } from '@workspace/client-core/settings/owner'
 
-export const SettingsOwnerContext = createContext<QueryClient | null>(null)
+export const SettingsOwnerContext = createContext<SettingsOwner | null>(null)

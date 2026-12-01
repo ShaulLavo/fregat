@@ -3,16 +3,12 @@ import type { DocumentKey } from '@/lib/documents/utils/types'
 
 export const settingsMutationKeys = {
   shortcutMetadata: ['settings', 'shortcut-metadata', 'load'] as const,
-  keybindings: ['settings', 'mutation', 'keybindings'] as const,
   notificationPermission: () => ['settings', 'notification-permission'] as const,
   importSessions: (providerInstanceId: ProviderInstanceId) =>
     ['settings', 'session-import', providerInstanceId] as const,
   providerUpdate: (providerInstanceId: ProviderInstanceId) =>
     ['settings', 'provider-update', providerInstanceId] as const,
-  providerSecret: (providerInstanceId: ProviderInstanceId) =>
-    ['settings', 'provider-secret', providerInstanceId] as const,
   comparisonView: (key: DocumentKey) => ['settings', 'comparison-view', key] as const,
-  rawSave: (key: DocumentKey) => ['settings', 'raw-save', key] as const,
   mcp: {
     add: (providerInstanceId: ProviderInstanceId) =>
       ['settings', 'mcp', 'add', providerInstanceId] as const,
@@ -33,7 +29,3 @@ export const settingsMutationKeys = {
     remove: (deviceId: string) => ['push', 'remove', deviceId] as const,
   },
 }
-
-export const SETTINGS_RAW_SAVE_SCOPE = 'settings.raw-save'
-
-export const SETTINGS_MUTATION_KEY = ['settings', 'mutation'] as const

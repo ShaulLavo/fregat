@@ -11,10 +11,10 @@ import { createError } from 'evlog'
 
 import { expect, test } from '../../../test/fixtures'
 import type { ActiveSettingsIntent } from '@workspace/client-core/settings/intent-store'
-import { settingsMutationLogContext } from '@/features/settings/utils/mutation-observability'
+import { settingsMutationLogContext } from '@/lib/settings-owner/utils/mutation-observability'
 import { log, observeClientOperation } from '@/lib/client-logging/client-logging'
 import { superviseSettingsStream } from '@/features/settings/hooks/use-settings-stream'
-import { resetSettingsSnapshotAdmission } from '@/lib/settings-owner/state/snapshot-admission'
+import { disposeSettingsOwner, settingsOwnerFor } from '@/lib/settings-owner/state/owner-registry'
 import { originForQueryClient } from '@/lib/environments/state/query-clients'
 import { createWideEventScope } from '@/lib/client-logging/wide-event-scope'
 
@@ -178,10 +178,11 @@ function settingsIntentWithPrivateValues(): ActiveSettingsIntent {
     ],
     target: 'user',
   }
+  const owner = settingsOwnerFor(createTestQueryClient())
   return {
     intentId: request.mutationId,
     sequence: 7,
-    patch: { owner: createTestQueryClient(), request, initiator: 'settings.ui' },
+    patch: { ...owner.intentScope, request, initiator: 'settings.ui' },
     enqueuedAt: 1,
     resources: [],
     settled: Promise.resolve('failed'),
@@ -288,7 +289,7 @@ test('a settings stream keeps its primary owner when it finishes under a remote 
   } finally {
     abort.abort()
     await supervisor
-    resetSettingsSnapshotAdmission(queryClient)
+    disposeSettingsOwner(queryClient)
     queryClient.clear()
     useEnvironmentsStore.setState(previous, true)
     setActiveServerOrigin(previousOrigin)

@@ -1,13 +1,15 @@
 import { vi } from 'vitest'
-import { saveSettings } from '@/features/settings/utils/api'
+import { saveSettings } from '@/lib/settings-owner/state/transport'
 import { getClient } from '@/lib/environments/client'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import {
+  disposeSettingsOwner,
+  settingsDocumentKey,
+} from '@/lib/settings-owner/state/owner-registry'
 import { setTimeout as delay } from 'node:timers/promises'
 import { expect, test } from '../../../../test/fixtures'
 import { createTestQueryClient } from '../../../../test/providers'
 import { recordClientLog } from '../../../../test/factories/client-log'
 import { superviseSettingsStream } from '@/features/settings/hooks/use-settings-stream'
-import { resetSettingsSnapshotAdmission } from '@/lib/settings-owner/state/snapshot-admission'
 import {
   SETTINGS_STREAM_MAX_FAILURES,
   type SettingsStreamStop,
@@ -26,7 +28,9 @@ test('real server heartbeats keep settings open beyond the entire give-up window
   )
   try {
     await controller.waitForSettingsStreamRequest(1)
-    await vi.waitFor(() => expect(queryClient.getQueryData(settingsKeys.document())).toBeDefined())
+    await vi.waitFor(() =>
+      expect(queryClient.getQueryData(settingsDocumentKey(queryClient))).toBeDefined(),
+    )
     for (let heartbeat = 0; heartbeat < 24; heartbeat += 1) {
       await vi.advanceTimersByTimeAsync(15_000)
       await delay(5)
@@ -44,7 +48,7 @@ test('real server heartbeats keep settings open beyond the entire give-up window
       getClient(),
     )
     await vi.waitFor(() =>
-      expect(queryClient.getQueryData(settingsKeys.document())).toMatchObject({
+      expect(queryClient.getQueryData(settingsDocumentKey(queryClient))).toMatchObject({
         values: { 'editor.fontSize': 29 },
       }),
     )
@@ -52,7 +56,7 @@ test('real server heartbeats keep settings open beyond the entire give-up window
     abort.abort()
     await supervisor
     vi.useRealTimers()
-    resetSettingsSnapshotAdmission(queryClient)
+    disposeSettingsOwner(queryClient)
     queryClient.clear()
   }
 })
@@ -110,7 +114,7 @@ for (const mode of ['delayed failure', 'empty stream', 'failed read'] as const) 
       abort.abort()
       await supervisor
       vi.useRealTimers()
-      resetSettingsSnapshotAdmission(queryClient)
+      disposeSettingsOwner(queryClient)
       queryClient.clear()
     }
   })

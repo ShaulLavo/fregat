@@ -1,7 +1,7 @@
 import { useStore } from 'zustand'
 import { applySettingsOperations, keybindingOverridesSchema } from '@workspace/contracts'
 import * as v from 'valibot'
-import type { SettingsOwner } from '@workspace/client-core/settings/owner'
+import type { ReadySettingsOwner as SettingsOwner } from '@workspace/client-core/settings/owner'
 import { useTerminalDimensions } from '@opentui/react'
 import { useLayoutEffect, useState } from 'react'
 

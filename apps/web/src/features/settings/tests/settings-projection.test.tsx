@@ -23,28 +23,23 @@ import {
   submitSettingsIntent,
 } from '@workspace/client-core/settings/intent-store'
 import {
-  admitSettingsEvent,
-  admitSettingsMutationResult,
-  beginSettingsSnapshotRead,
-  observeInitialSettingsSnapshot,
-  refreshConfirmedSettings,
-  resetSettingsSnapshotAdmission,
-} from '@/lib/settings-owner/state/snapshot-admission'
-import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
-import { saveSettings } from '@/features/settings/utils/api'
+  disposeSettingsOwner,
+  settingsDocumentKey,
+  settingsOwnerFor,
+} from '@/lib/settings-owner/state/owner-registry'
+import { fetchSettings, saveSettings } from '@/lib/settings-owner/state/transport'
 import { projectSettings } from '@workspace/client-core/settings/projection'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
 
 test('replays pending intents in one strict process-wide order', () => {
   resetSettingsIntentStore()
   const queryClient = createTestQueryClient()
-  const first = submitSettingsIntent(queryClient, 'user', [
+  const first = submitSettingsIntent(settingsOwnerFor(queryClient).intentScope, 'user', [
     { key: 'workbench.colorTheme', kind: 'set', value: 'dark' },
   ]).entry
-  const second = submitSettingsIntent(queryClient, 'user', [
+  const second = submitSettingsIntent(settingsOwnerFor(queryClient).intentScope, 'user', [
     { key: 'workbench.colorTheme', kind: 'set', value: 'light' },
   ]).entry
-  const third = submitSettingsIntent(queryClient, 'user', [
+  const third = submitSettingsIntent(settingsOwnerFor(queryClient).intentScope, 'user', [
     { key: 'workbench.colorTheme', kind: 'set', value: 'system' },
   ]).entry
 
@@ -67,7 +62,7 @@ test('never exposes confirmed file text or revisions through projected layers', 
 test('rebases pending semantic intent over a newer confirmed snapshot', () => {
   resetSettingsIntentStore()
   const queryClient = createTestQueryClient()
-  const pending = submitSettingsIntent(queryClient, 'user', [
+  const pending = submitSettingsIntent(settingsOwnerFor(queryClient).intentScope, 'user', [
     { key: 'workbench.colorTheme', kind: 'set', value: 'light' },
   ]).entry
   const confirmed = settingsSnapshot({
@@ -87,10 +82,10 @@ test('rebases pending semantic intent over a newer confirmed snapshot', () => {
 test('acknowledgement removes only its matching optimistic projection', () => {
   resetSettingsIntentStore()
   const queryClient = createTestQueryClient()
-  const first = submitSettingsIntent(queryClient, 'user', [
+  const first = submitSettingsIntent(settingsOwnerFor(queryClient).intentScope, 'user', [
     { key: 'workbench.colorTheme', kind: 'set', value: 'dark' },
   ]).entry
-  const second = submitSettingsIntent(queryClient, 'user', [
+  const second = submitSettingsIntent(settingsOwnerFor(queryClient).intentScope, 'user', [
     { key: 'editor.fontSize', kind: 'set', value: 18 },
   ]).entry
 
@@ -124,7 +119,7 @@ test('provider projection preserves confirmed masks without writing them into ra
     environment: [{ name: 'CODEX_TOKEN', value: REDACTED_SETTINGS_VALUE }],
     providerInstanceId,
   }
-  submitSettingsIntent(queryClient, 'user', [
+  submitSettingsIntent(settingsOwnerFor(queryClient).intentScope, 'user', [
     {
       enabled: false,
       kind: 'provider.setEnabled',
@@ -153,16 +148,16 @@ test('provider projection preserves confirmed masks without writing them into ra
 test('failure removes only its intent and later same-resource intent supersedes stale Retry', () => {
   resetSettingsIntentStore()
   const queryClient = createTestQueryClient()
-  const failedTheme = submitSettingsIntent(queryClient, 'user', [
+  const failedTheme = submitSettingsIntent(settingsOwnerFor(queryClient).intentScope, 'user', [
     { key: 'workbench.colorTheme', kind: 'set', value: 'dark' },
   ]).entry
-  const failedFont = submitSettingsIntent(queryClient, 'user', [
+  const failedFont = submitSettingsIntent(settingsOwnerFor(queryClient).intentScope, 'user', [
     { key: 'editor.fontSize', kind: 'set', value: 18 },
   ]).entry
 
   failSettingsIntent(failedTheme.intentId, { code: 'settings.WRITE_CONTENDED' })
   failSettingsIntent(failedFont.intentId, { code: 'transport.closed' })
-  const winner = submitSettingsIntent(queryClient, 'user', [
+  const winner = submitSettingsIntent(settingsOwnerFor(queryClient).intentScope, 'user', [
     { key: 'workbench.colorTheme', kind: 'set', value: 'light' },
   ]).entry
 
@@ -201,7 +196,7 @@ test('replays each intent only into its target layer across confirmed roots', ()
     values: { 'workbench.colorTheme': 'light' },
     workspaceRaw: { 'workbench.colorTheme': 'light' },
   })
-  submitSettingsIntent(queryClient, 'user', [
+  submitSettingsIntent(settingsOwnerFor(queryClient).intentScope, 'user', [
     { key: 'workbench.colorTheme', kind: 'set', value: 'system' },
   ])
 
@@ -213,7 +208,7 @@ test('replays each intent only into its target layer across confirmed roots', ()
     'workbench.colorTheme': 'light',
   })
 
-  submitSettingsIntent(queryClient, 'workspace', [
+  submitSettingsIntent(settingsOwnerFor(queryClient).intentScope, 'workspace', [
     { key: 'workbench.colorTheme', kind: 'set', value: 'dark' },
   ])
   const both = projectSettings(confirmed, useSettingsIntentStore.getState().active)
@@ -227,8 +222,8 @@ test('SSE acknowledgement filters its intent before newer SSE and late HTTP deli
   resetSettingsIntentStore()
   const queryClient = createTestQueryClient()
   const initial = settingsSnapshot({ epoch: 'ordered-epoch', sequence: 0 })
-  queryClient.setQueryData(settingsKeys.document(), initial)
-  const intent = submitSettingsIntent(queryClient, 'user', [
+  queryClient.setQueryData(settingsDocumentKey(queryClient), initial)
+  const intent = submitSettingsIntent(settingsOwnerFor(queryClient).intentScope, 'user', [
     { key: 'workbench.colorTheme', kind: 'set', value: 'dark' },
   ]).entry
   const acknowledged = settingsSnapshot({
@@ -238,7 +233,7 @@ test('SSE acknowledgement filters its intent before newer SSE and late HTTP deli
     values: { 'workbench.colorTheme': 'dark' },
   })
 
-  await admitSettingsEvent(queryClient, {
+  await settingsOwnerFor(queryClient).admitEvent({
     changedSettingIds: ['workbench.colorTheme'],
     originMutationId: intent.intentId,
     snapshot: acknowledged,
@@ -254,11 +249,11 @@ test('SSE acknowledgement filters its intent before newer SSE and late HTTP deli
     userRaw: { 'workbench.colorTheme': 'light' },
     values: { 'workbench.colorTheme': 'light' },
   })
-  await admitSettingsEvent(queryClient, {
+  await settingsOwnerFor(queryClient).admitEvent({
     changedSettingIds: ['workbench.colorTheme'],
     snapshot: external,
   })
-  const late = await admitSettingsMutationResult(queryClient, {
+  const late = await settingsOwnerFor(queryClient).admitMutationResult({
     appliedVersion: acknowledged.serverVersion,
     changedSettingIds: ['workbench.colorTheme'],
     duplicate: false,
@@ -267,13 +262,13 @@ test('SSE acknowledgement filters its intent before newer SSE and late HTTP deli
   })
 
   expect(late.admitted).toBe(false)
-  expect(queryClient.getQueryData(settingsKeys.document())).toEqual(external)
+  expect(queryClient.getQueryData(settingsDocumentKey(queryClient))).toEqual(external)
   expect(
     projectSettings(external, useSettingsIntentStore.getState().active).values[
       'workbench.colorTheme'
     ],
   ).toBe('light')
-  resetSettingsSnapshotAdmission(queryClient)
+  disposeSettingsOwner(queryClient)
   resetSettingsIntentStore()
   queryClient.clear()
 })
@@ -287,7 +282,7 @@ test('equal-version HTTP and SSE are no-ops and older same-epoch delivery is ref
     userRaw: { 'workbench.colorTheme': 'dark' },
     values: { 'workbench.colorTheme': 'dark' },
   })
-  queryClient.setQueryData(settingsKeys.document(), current)
+  queryClient.setQueryData(settingsDocumentKey(queryClient), current)
   const equal = settingsSnapshot({
     epoch: 'monotonic-epoch',
     sequence: 5,
@@ -295,15 +290,15 @@ test('equal-version HTTP and SSE are no-ops and older same-epoch delivery is ref
     values: { 'workbench.colorTheme': 'light' },
   })
 
-  const equalSse = await admitSettingsEvent(queryClient, {
+  const equalSse = await settingsOwnerFor(queryClient).admitEvent({
     changedSettingIds: ['workbench.colorTheme'],
     snapshot: equal,
   })
   expect(equalSse.admitted).toBe(false)
   expect(equalSse.acknowledgedIntent).toBeNull()
-  expect(queryClient.getQueryData(settingsKeys.document())).toBe(current)
+  expect(queryClient.getQueryData(settingsDocumentKey(queryClient))).toBe(current)
 
-  const equalHttp = await admitSettingsMutationResult(queryClient, {
+  const equalHttp = await settingsOwnerFor(queryClient).admitMutationResult({
     appliedVersion: equal.serverVersion,
     changedSettingIds: ['workbench.colorTheme'],
     duplicate: false,
@@ -312,7 +307,7 @@ test('equal-version HTTP and SSE are no-ops and older same-epoch delivery is ref
   })
   expect(equalHttp.admitted).toBe(false)
   expect(equalHttp.acknowledgedIntent).toBeNull()
-  expect(queryClient.getQueryData(settingsKeys.document())).toBe(current)
+  expect(queryClient.getQueryData(settingsDocumentKey(queryClient))).toBe(current)
 
   const older = settingsSnapshot({
     epoch: 'monotonic-epoch',
@@ -320,7 +315,7 @@ test('equal-version HTTP and SSE are no-ops and older same-epoch delivery is ref
     userRaw: { 'workbench.colorTheme': 'system' },
     values: { 'workbench.colorTheme': 'system' },
   })
-  const olderHttp = await admitSettingsMutationResult(queryClient, {
+  const olderHttp = await settingsOwnerFor(queryClient).admitMutationResult({
     appliedVersion: older.serverVersion,
     changedSettingIds: ['workbench.colorTheme'],
     duplicate: false,
@@ -329,9 +324,9 @@ test('equal-version HTTP and SSE are no-ops and older same-epoch delivery is ref
   })
   expect(olderHttp.admitted).toBe(false)
   expect(olderHttp.acknowledgedIntent).toBeNull()
-  expect(queryClient.getQueryData(settingsKeys.document())).toBe(current)
+  expect(queryClient.getQueryData(settingsDocumentKey(queryClient))).toBe(current)
 
-  resetSettingsSnapshotAdmission(queryClient)
+  disposeSettingsOwner(queryClient)
   resetSettingsIntentStore()
   queryClient.clear()
 })
@@ -340,10 +335,10 @@ test('provider invalidation waits for relevant acknowledgement and is not repeat
   resetSettingsIntentStore()
   const queryClient = createTestQueryClient()
   const initial = settingsSnapshot({ epoch: 'provider-admission-epoch', sequence: 0 })
-  queryClient.setQueryData(settingsKeys.document(), initial)
+  queryClient.setQueryData(settingsDocumentKey(queryClient), initial)
   resetProviderQuery(queryClient)
   const providerInstanceId = v.parse(providerInstanceIdSchema, 'codex-work')
-  const intent = submitSettingsIntent(queryClient, 'user', [
+  const intent = submitSettingsIntent(settingsOwnerFor(queryClient).intentScope, 'user', [
     {
       enabled: false,
       kind: 'provider.setEnabled',
@@ -352,7 +347,7 @@ test('provider invalidation waits for relevant acknowledgement and is not repeat
   ]).entry
 
   expect(providerQueryIsInvalidated(queryClient)).toBe(false)
-  await admitSettingsEvent(queryClient, {
+  await settingsOwnerFor(queryClient).admitEvent({
     changedSettingIds: ['editor.fontSize'],
     snapshot: settingsSnapshot({ epoch: 'provider-admission-epoch', sequence: 1 }),
   })
@@ -362,7 +357,7 @@ test('provider invalidation waits for relevant acknowledgement and is not repeat
     epoch: 'provider-admission-epoch',
     sequence: 2,
   })
-  const sse = await admitSettingsEvent(queryClient, {
+  const sse = await settingsOwnerFor(queryClient).admitEvent({
     changedSettingIds: ['providers.instances'],
     originMutationId: intent.intentId,
     snapshot: acknowledged,
@@ -371,7 +366,7 @@ test('provider invalidation waits for relevant acknowledgement and is not repeat
   expect(providerQueryIsInvalidated(queryClient)).toBe(true)
 
   resetProviderQuery(queryClient)
-  const equalHttp = await admitSettingsMutationResult(queryClient, {
+  const equalHttp = await settingsOwnerFor(queryClient).admitMutationResult({
     appliedVersion: acknowledged.serverVersion,
     changedSettingIds: ['providers.instances'],
     duplicate: false,
@@ -384,7 +379,7 @@ test('provider invalidation waits for relevant acknowledgement and is not repeat
 
   resetProviderQuery(queryClient)
   const older = settingsSnapshot({ epoch: 'provider-admission-epoch', sequence: 1 })
-  const olderHttp = await admitSettingsMutationResult(queryClient, {
+  const olderHttp = await settingsOwnerFor(queryClient).admitMutationResult({
     appliedVersion: older.serverVersion,
     changedSettingIds: ['providers.instances'],
     duplicate: false,
@@ -395,7 +390,7 @@ test('provider invalidation waits for relevant acknowledgement and is not repeat
   expect(olderHttp.acknowledgedIntent?.intentId).toBe(intent.intentId)
   expect(providerQueryIsInvalidated(queryClient)).toBe(false)
 
-  resetSettingsSnapshotAdmission(queryClient)
+  disposeSettingsOwner(queryClient)
   resetSettingsIntentStore()
   queryClient.clear()
 })
@@ -407,13 +402,13 @@ test('unexpected-epoch provider recovery invalidates once after intent acknowled
   resetSettingsIntentStore()
   const queryClient = createTestQueryClient()
   queryClient.setQueryData(
-    settingsKeys.document(),
+    settingsDocumentKey(queryClient),
     settingsSnapshot({ epoch: 'stale-provider-client-epoch', sequence: 7 }),
   )
   resetProviderQuery(queryClient)
   const providerInstanceId = v.parse(providerInstanceIdSchema, 'recovered-provider')
   const driverKind = v.parse(providerDriverKindSchema, 'codex')
-  const intent = submitSettingsIntent(queryClient, 'user', [
+  const intent = submitSettingsIntent(settingsOwnerFor(queryClient).intentScope, 'user', [
     {
       createIfMissing: { driverKind },
       enabled: true,
@@ -435,7 +430,7 @@ test('unexpected-epoch provider recovery invalidates once after intent acknowled
     providerWasInvalidated = invalidated
   })
 
-  const admission = await admitSettingsMutationResult(queryClient, result)
+  const admission = await settingsOwnerFor(queryClient).admitMutationResult(result)
   const providerInvalidations = invalidateQueries.mock.calls.filter(
     ([filters]) => filters?.queryKey?.[0] === providerQueryKeys.all[0],
   )
@@ -448,7 +443,7 @@ test('unexpected-epoch provider recovery invalidates once after intent acknowled
 
   unsubscribe()
   invalidateQueries.mockRestore()
-  resetSettingsSnapshotAdmission(queryClient)
+  disposeSettingsOwner(queryClient)
   resetSettingsIntentStore()
   queryClient.clear()
 })
@@ -456,16 +451,16 @@ test('unexpected-epoch provider recovery invalidates once after intent acknowled
 test('a late earlier-started GET cannot retire the epoch established by a later read', async () => {
   resetSettingsIntentStore()
   const queryClient = createTestQueryClient()
-  const earlierRead = beginSettingsSnapshotRead(queryClient)
-  const laterRead = beginSettingsSnapshotRead(queryClient)
+  const earlierRead = settingsOwnerFor(queryClient).beginRead()
+  const laterRead = settingsOwnerFor(queryClient).beginRead()
   const epochB = settingsSnapshot({
     epoch: 'confirmed-later-read-epoch',
     sequence: 1,
     userRaw: { 'workbench.colorTheme': 'dark' },
     values: { 'workbench.colorTheme': 'dark' },
   })
-  const acceptedB = observeInitialSettingsSnapshot(queryClient, epochB, laterRead)
-  queryClient.setQueryData(settingsKeys.document(), acceptedB)
+  const acceptedB = settingsOwnerFor(queryClient).observeInitial(epochB, laterRead)
+  queryClient.setQueryData(settingsDocumentKey(queryClient), acceptedB)
 
   const lateEpochA = settingsSnapshot({
     epoch: 'stale-earlier-read-epoch',
@@ -473,10 +468,10 @@ test('a late earlier-started GET cannot retire the epoch established by a later 
     userRaw: { 'workbench.colorTheme': 'light' },
     values: { 'workbench.colorTheme': 'light' },
   })
-  const acceptedLateA = observeInitialSettingsSnapshot(queryClient, lateEpochA, earlierRead)
-  queryClient.setQueryData(settingsKeys.document(), acceptedLateA)
+  const acceptedLateA = settingsOwnerFor(queryClient).observeInitial(lateEpochA, earlierRead)
+  queryClient.setQueryData(settingsDocumentKey(queryClient), acceptedLateA)
   expect(acceptedLateA).toBe(epochB)
-  expect(queryClient.getQueryData(settingsKeys.document())).toBe(epochB)
+  expect(queryClient.getQueryData(settingsDocumentKey(queryClient))).toBe(epochB)
 
   const nextB = settingsSnapshot({
     epoch: 'confirmed-later-read-epoch',
@@ -484,14 +479,14 @@ test('a late earlier-started GET cannot retire the epoch established by a later 
     userRaw: { 'workbench.colorTheme': 'system' },
     values: { 'workbench.colorTheme': 'system' },
   })
-  const event = await admitSettingsEvent(queryClient, {
+  const event = await settingsOwnerFor(queryClient).admitEvent({
     changedSettingIds: ['workbench.colorTheme'],
     snapshot: nextB,
   })
   expect(event.admitted).toBe(true)
-  expect(queryClient.getQueryData(settingsKeys.document())).toEqual(nextB)
+  expect(queryClient.getQueryData(settingsDocumentKey(queryClient))).toEqual(nextB)
 
-  resetSettingsSnapshotAdmission(queryClient)
+  disposeSettingsOwner(queryClient)
   resetSettingsIntentStore()
   queryClient.clear()
 })
@@ -508,8 +503,8 @@ test('unexpected epoch refetches confirmed state and keeps pending intent projec
     userRaw: { 'editor.fontSize': 15 },
     values: { 'editor.fontSize': 15 },
   })
-  queryClient.setQueryData(settingsKeys.document(), retired)
-  const pending = submitSettingsIntent(queryClient, 'user', [
+  queryClient.setQueryData(settingsDocumentKey(queryClient), retired)
+  const pending = submitSettingsIntent(settingsOwnerFor(queryClient).intentScope, 'user', [
     { key: 'editor.fontSize', kind: 'set', value: 18 },
   ]).entry
   const surprising = settingsSnapshot({
@@ -519,12 +514,13 @@ test('unexpected epoch refetches confirmed state and keeps pending intent projec
     values: { 'editor.fontSize': 72 },
   })
 
-  const admission = await admitSettingsEvent(queryClient, {
+  const admission = await settingsOwnerFor(queryClient).admitEvent({
     changedSettingIds: ['editor.fontSize'],
     snapshot: surprising,
   })
   const fetched = await fetchSettings(undefined, getClient())
-  const confirmed = queryClient.getQueryData<SettingsSnapshot>(settingsKeys.document()) ?? fetched
+  const confirmed =
+    queryClient.getQueryData<SettingsSnapshot>(settingsDocumentKey(queryClient)) ?? fetched
 
   expect(admission.admitted).toBe(false)
   expect(confirmed.serverVersion.epoch).toBe(fetched.serverVersion.epoch)
@@ -533,7 +529,7 @@ test('unexpected epoch refetches confirmed state and keeps pending intent projec
     projectSettings(confirmed, useSettingsIntentStore.getState().active).values['editor.fontSize'],
   ).toBe(18)
 
-  const retiredDelivery = await admitSettingsEvent(queryClient, {
+  const retiredDelivery = await settingsOwnerFor(queryClient).admitEvent({
     changedSettingIds: ['editor.fontSize'],
     originMutationId: pending.intentId,
     snapshot: retired,
@@ -541,7 +537,7 @@ test('unexpected epoch refetches confirmed state and keeps pending intent projec
   expect(retiredDelivery.acknowledgedIntent).toBeNull()
   expect(useSettingsIntentStore.getState().active[0]?.status).toBe('pending')
 
-  resetSettingsSnapshotAdmission(queryClient)
+  disposeSettingsOwner(queryClient)
   resetSettingsIntentStore()
   queryClient.clear()
 })
@@ -560,10 +556,10 @@ test('failed epoch recovery keeps intent pending until active confirmed evidence
   resetSettingsIntentStore()
   const queryClient = createTestQueryClient()
   queryClient.setQueryData(
-    settingsKeys.document(),
+    settingsDocumentKey(queryClient),
     settingsSnapshot({ epoch: 'superseded-client-epoch', sequence: 4 }),
   )
-  const intent = submitSettingsIntent(queryClient, 'user', [
+  const intent = submitSettingsIntent(settingsOwnerFor(queryClient).intentScope, 'user', [
     { key: 'workbench.colorTheme', kind: 'set', value: 'dark' },
   ]).entry
   const result = await saveSettings(intent.patch.request, getClient())
@@ -573,19 +569,19 @@ test('failed epoch recovery keeps intent pending until active confirmed evidence
     status: 503,
   })
 
-  const deferred = await admitSettingsMutationResult(queryClient, result)
+  const deferred = await settingsOwnerFor(queryClient).admitMutationResult(result)
   expect(deferred.recoveryPending).toBe(true)
   expect(deferred.confirmation).toBeDefined()
   expect(useSettingsIntentStore.getState().active[0]?.status).toBe('pending')
   if (!deferred.confirmation) return
 
-  await refreshConfirmedSettings(queryClient)
+  await settingsOwnerFor(queryClient).refresh()
   const settled = await deferred.confirmation
   expect(settled.snapshot?.serverVersion.epoch).toBe(result.snapshot.serverVersion.epoch)
   expect(settled.acknowledgedIntent?.intentId).toBe(intent.intentId)
   expect(useSettingsIntentStore.getState().active[0]?.status).toBe('acknowledged')
 
-  resetSettingsSnapshotAdmission(queryClient)
+  disposeSettingsOwner(queryClient)
   resetSettingsIntentStore()
   queryClient.clear()
 })

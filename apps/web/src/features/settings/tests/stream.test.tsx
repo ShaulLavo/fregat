@@ -19,12 +19,11 @@ import {
   submitSettingsIntent,
 } from '@workspace/client-core/settings/intent-store'
 import {
-  refreshConfirmedSettings,
-  resetSettingsSnapshotAdmission,
-} from '@/lib/settings-owner/state/snapshot-admission'
-import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
-import { saveSettings } from '@/features/settings/utils/api'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+  disposeSettingsOwner,
+  settingsDocumentKey,
+  settingsOwnerFor,
+} from '@/lib/settings-owner/state/owner-registry'
+import { fetchSettings, saveSettings } from '@/lib/settings-owner/state/transport'
 import {
   SETTINGS_STREAM_MAX_FAILURES,
   type SettingsStreamStop,
@@ -53,12 +52,12 @@ test('lands a change made by another writer in this tab’s cache', async ({ cli
   )
 
   await waitFor(() => {
-    const cached = queryClient.getQueryData(settingsKeys.document())
+    const cached = queryClient.getQueryData(settingsDocumentKey(queryClient))
     expect(cached).toMatchObject({ values: { 'workbench.colorTheme': 'dark' } })
   })
 
   stream.unmount()
-  resetSettingsSnapshotAdmission(queryClient)
+  disposeSettingsOwner(queryClient)
   queryClient.clear()
 })
 
@@ -67,7 +66,10 @@ test('first connection refetch closes the gap after the initial document GET', a
 }) => {
   const { controller } = controlledClient
   const queryClient = createTestQueryClient()
-  queryClient.setQueryData(settingsKeys.document(), await fetchSettings(undefined, getClient()))
+  queryClient.setQueryData(
+    settingsDocumentKey(queryClient),
+    await fetchSettings(undefined, getClient()),
+  )
   await saveSettings(
     {
       mutationId: 'controlled-stream-before-first-connect',
@@ -82,14 +84,14 @@ test('first connection refetch closes the gap after the initial document GET', a
   await controller.waitForSettingsStreamRequest(1)
   await waitFor(() => expect(controller.settingsReadCount).toBeGreaterThanOrEqual(2))
   await waitFor(() => {
-    expect(queryClient.getQueryData(settingsKeys.document())).toMatchObject({
+    expect(queryClient.getQueryData(settingsDocumentKey(queryClient))).toMatchObject({
       values: { 'editor.fontSize': 23 },
     })
   })
 
   abort.abort()
   await supervisor
-  resetSettingsSnapshotAdmission(queryClient)
+  disposeSettingsOwner(queryClient)
   queryClient.clear()
 })
 
@@ -98,7 +100,10 @@ test('a failed confirming refetch aborts the attempt and retries recovery', asyn
 }) => {
   const { controller } = controlledClient
   const queryClient = createTestQueryClient()
-  queryClient.setQueryData(settingsKeys.document(), await fetchSettings(undefined, getClient()))
+  queryClient.setQueryData(
+    settingsDocumentKey(queryClient),
+    await fetchSettings(undefined, getClient()),
+  )
   await saveSettings(
     {
       mutationId: 'controlled-stream-before-failed-refetch',
@@ -124,7 +129,7 @@ test('a failed confirming refetch aborts the attempt and retries recovery', asyn
   await controller.waitForSettingsStreamRequest(2)
   await waitFor(() => expect(controller.settingsReadCount).toBeGreaterThanOrEqual(3))
   await waitFor(() => {
-    expect(queryClient.getQueryData(settingsKeys.document())).toMatchObject({
+    expect(queryClient.getQueryData(settingsDocumentKey(queryClient))).toMatchObject({
       values: { 'editor.fontSize': 24 },
     })
   })
@@ -132,7 +137,7 @@ test('a failed confirming refetch aborts the attempt and retries recovery', asyn
 
   abort.abort()
   await supervisor
-  resetSettingsSnapshotAdmission(queryClient)
+  disposeSettingsOwner(queryClient)
   queryClient.clear()
 })
 
@@ -142,9 +147,9 @@ test('refetches and reconnects a real SSE response without dropping projection',
   const { controller } = controlledClient
   const queryClient = createTestQueryClient()
   const confirmed = await fetchSettings(undefined, getClient())
-  queryClient.setQueryData(settingsKeys.document(), confirmed)
+  queryClient.setQueryData(settingsDocumentKey(queryClient), confirmed)
   resetSettingsIntentStore()
-  const pending = submitSettingsIntent(queryClient, 'user', [
+  const pending = submitSettingsIntent(settingsOwnerFor(queryClient).intentScope, 'user', [
     { key: 'workbench.colorTheme', kind: 'set', value: 'dark' },
   ]).entry
   const stream = renderHook(
@@ -179,7 +184,7 @@ test('refetches and reconnects a real SSE response without dropping projection',
   )
   await controller.waitForSettingsStreamAttempt(2)
   await waitFor(() => {
-    expect(queryClient.getQueryData(settingsKeys.document())).toMatchObject({
+    expect(queryClient.getQueryData(settingsDocumentKey(queryClient))).toMatchObject({
       values: { 'editor.fontSize': 15 },
     })
   })
@@ -187,7 +192,7 @@ test('refetches and reconnects a real SSE response without dropping projection',
   expect(stream.result.current?.pendingMutationIds).toEqual([pending.intentId])
 
   stream.unmount()
-  resetSettingsSnapshotAdmission(queryClient)
+  disposeSettingsOwner(queryClient)
   resetSettingsIntentStore()
   queryClient.clear()
 })
@@ -197,7 +202,10 @@ test('recovers a write made during reconnect backoff after opening the replaceme
 }) => {
   const { controller } = controlledClient
   const queryClient = createTestQueryClient()
-  queryClient.setQueryData(settingsKeys.document(), await fetchSettings(undefined, getClient()))
+  queryClient.setQueryData(
+    settingsDocumentKey(queryClient),
+    await fetchSettings(undefined, getClient()),
+  )
   const abort = new AbortController()
   const backoffStarted = deferred<void>()
   const resumeBackoff = deferred<void>()
@@ -232,14 +240,14 @@ test('recovers a write made during reconnect backoff after opening the replaceme
 
   await controller.waitForSettingsStreamRequest(2)
   await waitFor(() => {
-    expect(queryClient.getQueryData(settingsKeys.document())).toMatchObject({
+    expect(queryClient.getQueryData(settingsDocumentKey(queryClient))).toMatchObject({
       values: { 'editor.fontSize': 21 },
     })
   })
 
   abort.abort()
   await supervisor
-  resetSettingsSnapshotAdmission(queryClient)
+  disposeSettingsOwner(queryClient)
   queryClient.clear()
 })
 
@@ -277,7 +285,7 @@ test('aborting reconnect backoff prevents another real SSE attempt', async ({
   await supervisor
   expect(controller.settingsStreamRequestCount).toBe(1)
 
-  resetSettingsSnapshotAdmission(queryClient)
+  disposeSettingsOwner(queryClient)
   queryClient.clear()
 })
 
@@ -287,7 +295,7 @@ test('same-epoch recovery invalidates providers only when provider settings chan
   expect(client).toBeDefined()
   const queryClient = createTestQueryClient()
   const initial = await fetchSettings(undefined, getClient())
-  queryClient.setQueryData(settingsKeys.document(), initial)
+  queryClient.setQueryData(settingsDocumentKey(queryClient), initial)
   queryClient.setQueryData(providerQueryKeys.list(), { providers: [] })
 
   await saveSettings(
@@ -298,7 +306,7 @@ test('same-epoch recovery invalidates providers only when provider settings chan
     },
     getClient(),
   )
-  const unrelated = await refreshConfirmedSettings(queryClient)
+  const unrelated = await settingsOwnerFor(queryClient).refresh()
   expect(unrelated.serverVersion.epoch).toBe(initial.serverVersion.epoch)
   expect(queryClient.getQueryState(providerQueryKeys.list())?.isInvalidated).toBe(false)
 
@@ -320,11 +328,11 @@ test('same-epoch recovery invalidates providers only when provider settings chan
     },
     getClient(),
   )
-  const providerUpdate = await refreshConfirmedSettings(queryClient)
+  const providerUpdate = await settingsOwnerFor(queryClient).refresh()
   expect(providerUpdate.serverVersion.epoch).toBe(initial.serverVersion.epoch)
   expect(queryClient.getQueryState(providerQueryKeys.list())?.isInvalidated).toBe(true)
 
-  resetSettingsSnapshotAdmission(queryClient)
+  disposeSettingsOwner(queryClient)
   queryClient.clear()
 })
 
@@ -342,7 +350,10 @@ test('restoring a suspended page reconnects settings and catches up with writes 
 }) => {
   const { controller } = controlledClient
   const queryClient = createTestQueryClient()
-  queryClient.setQueryData(settingsKeys.document(), await fetchSettings(undefined, getClient()))
+  queryClient.setQueryData(
+    settingsDocumentKey(queryClient),
+    await fetchSettings(undefined, getClient()),
+  )
   const stream = renderHook(() => useSettingsStream(), { wrapper: wrapper(queryClient) })
   try {
     await controller.waitForSettingsStreamRequest(1)
@@ -359,13 +370,13 @@ test('restoring a suspended page reconnects settings and catches up with writes 
     window.dispatchEvent(new Event('pageshow'))
     await controller.waitForSettingsStreamRequest(2)
     await waitFor(() =>
-      expect(queryClient.getQueryData(settingsKeys.document())).toMatchObject({
+      expect(queryClient.getQueryData(settingsDocumentKey(queryClient))).toMatchObject({
         values: { 'editor.fontSize': 22 },
       }),
     )
   } finally {
     stream.unmount()
-    resetSettingsSnapshotAdmission(queryClient)
+    disposeSettingsOwner(queryClient)
     queryClient.clear()
   }
 })
@@ -376,7 +387,10 @@ test('a snapshot from a newer server stops the stream at once and says to reload
   const { controller } = controlledClient
   const warn = recordClientLog('warn')
   const queryClient = createTestQueryClient()
-  queryClient.setQueryData(settingsKeys.document(), await fetchSettings(undefined, getClient()))
+  queryClient.setQueryData(
+    settingsDocumentKey(queryClient),
+    await fetchSettings(undefined, getClient()),
+  )
   controller.answerSettingsReadsAsNewerServer()
   const stops: SettingsStreamStop[] = []
   let backoffCount = 0
@@ -412,7 +426,7 @@ test('a snapshot from a newer server stops the stream at once and says to reload
       reason: 'unreadable',
     }),
   ])
-  resetSettingsSnapshotAdmission(queryClient)
+  disposeSettingsOwner(queryClient)
   queryClient.clear()
 })
 
@@ -423,7 +437,10 @@ test('a failing server logs one warn, then one info with the count when it recov
   const warn = recordClientLog('warn')
   const info = recordClientLog('info')
   const queryClient = createTestQueryClient()
-  queryClient.setQueryData(settingsKeys.document(), await fetchSettings(undefined, getClient()))
+  queryClient.setQueryData(
+    settingsDocumentKey(queryClient),
+    await fetchSettings(undefined, getClient()),
+  )
   controller.failSettingsReads({ code: 'settings.READ_FAILED', message: 'Down', status: 503 })
   const abort = new AbortController()
   let backoffCount = 0
@@ -454,7 +471,7 @@ test('a failing server logs one warn, then one info with the count when it recov
 
   abort.abort()
   await supervisor
-  resetSettingsSnapshotAdmission(queryClient)
+  disposeSettingsOwner(queryClient)
   queryClient.clear()
 })
 
@@ -464,7 +481,10 @@ test('a server that never answers stops the stream after the retry budget', asyn
   const { controller } = controlledClient
   const warn = recordClientLog('warn')
   const queryClient = createTestQueryClient()
-  queryClient.setQueryData(settingsKeys.document(), await fetchSettings(undefined, getClient()))
+  queryClient.setQueryData(
+    settingsDocumentKey(queryClient),
+    await fetchSettings(undefined, getClient()),
+  )
   controller.failSettingsReads({ code: 'settings.READ_FAILED', message: 'Down', status: 503 })
   const stops: SettingsStreamStop[] = []
   await superviseSettingsStream(
@@ -478,6 +498,6 @@ test('a server that never answers stops the stream after the retry budget', asyn
     expect.objectContaining({ failureCount: SETTINGS_STREAM_MAX_FAILURES, reason: 'unreachable' }),
   ])
   expect(warn.events('settings.stream').map((event) => event.outcome)).toEqual(['error', 'gave-up'])
-  resetSettingsSnapshotAdmission(queryClient)
+  disposeSettingsOwner(queryClient)
   queryClient.clear()
 })

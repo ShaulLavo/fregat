@@ -7,7 +7,7 @@ import { createTestQueryClient } from '../../../test/providers'
 import { renderWithProviders } from '../../../test/render'
 import { Wallpaper } from '@/app/wallpaper'
 import { LibraryWallpaper } from '@/components/library-wallpaper'
-import { refreshConfirmedSettings } from '@/lib/settings-owner/state/snapshot-admission'
+import { settingsOwnerFor } from '@/lib/settings-owner/state/owner-registry'
 
 test.afterEach(() => {
   vi.restoreAllMocks()
@@ -32,10 +32,10 @@ test.for(['app', 'compositor', 'transparent'] as const)(
       ],
     })
     const queryClient = createTestQueryClient()
-    await refreshConfirmedSettings(queryClient)
+    await settingsOwnerFor(queryClient).refresh()
     document.documentElement.setAttribute('data-backdrop', backdrop)
     const view = renderWithProviders(<Wallpaper />, { command: false, queryClient })
-    await act(() => refreshConfirmedSettings(view.queryClient))
+    await act(() => settingsOwnerFor(view.queryClient).refresh())
     await waitFor(() =>
       expect(view.container.querySelectorAll('img')).toHaveLength(
         backdrop === 'transparent' ? 0 : 2,
@@ -67,9 +67,9 @@ test('color mode preserves the image and disabling hides it without losing the s
     ],
   })
   const queryClient = createTestQueryClient()
-  await refreshConfirmedSettings(queryClient)
+  await settingsOwnerFor(queryClient).refresh()
   const view = renderWithProviders(<Wallpaper />, { command: false, queryClient })
-  await act(() => refreshConfirmedSettings(view.queryClient))
+  await act(() => settingsOwnerFor(view.queryClient).refresh())
   await waitFor(() => expect(view.container.querySelectorAll('img')).toHaveLength(2))
   const original = view.container.querySelector('img')
   await act(async () => {
@@ -78,7 +78,7 @@ test('color mode preserves the image and disabling hides it without losing the s
       target: 'user',
       operations: [{ kind: 'set', key: 'workbench.colorTheme', value: 'dark' }],
     })
-    await refreshConfirmedSettings(view.queryClient)
+    await settingsOwnerFor(view.queryClient).refresh()
   })
   expect(view.container.querySelector('img')).toBe(original)
   await act(async () => {
@@ -93,7 +93,7 @@ test('color mode preserves the image and disabling hides it without losing the s
         },
       ],
     })
-    await refreshConfirmedSettings(view.queryClient)
+    await settingsOwnerFor(view.queryClient).refresh()
   })
   await waitFor(() => expect(view.container.querySelector('img')).toBeNull())
   await waitFor(() => expect(document.documentElement).toHaveAttribute('data-wallpaper-hidden'))
@@ -129,10 +129,10 @@ test.for(['bundled', 'uploaded'] as const)(
     })
     expect(initial.error).toBeFalsy()
     const queryClient = createTestQueryClient()
-    await refreshConfirmedSettings(queryClient)
+    await settingsOwnerFor(queryClient).refresh()
     document.documentElement.setAttribute('data-backdrop', 'app')
     const view = renderWithProviders(<Wallpaper />, { command: false, queryClient })
-    await act(() => refreshConfirmedSettings(view.queryClient))
+    await act(() => settingsOwnerFor(view.queryClient).refresh())
     const original = view.container.querySelector<HTMLImageElement>(
       '[data-workbench-wallpaper-layer="pending-still"]',
     )!
@@ -155,7 +155,7 @@ test.for(['bundled', 'uploaded'] as const)(
         ],
       })
       expect(changed.error).toBeFalsy()
-      await refreshConfirmedSettings(queryClient)
+      await settingsOwnerFor(queryClient).refresh()
     })
     await waitFor(() =>
       expect(

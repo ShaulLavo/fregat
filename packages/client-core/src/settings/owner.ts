@@ -1,10 +1,25 @@
-import { QueryClient, QueryObserver, notifyManager } from '@tanstack/query-core'
-import { createStore } from 'zustand/vanilla'
 import {
+  hashKey,
+  notifyManager,
+  type QueryClient,
+  type MutationOptions,
+} from '@tanstack/query-core'
+import { createStore, type StoreApi } from 'zustand/vanilla'
+import { elapsedMs, nowMs } from '@workspace/utils/timing'
+import {
+  DEFAULT_SETTING_VALUES,
   errorNumberField,
   errorStringField,
+  type ProviderSecretMutationRequest,
+  type ProviderSecretMutationResult,
+  type SettingsEvent,
+  type SettingsMutationRequest,
+  type SettingsMutationResult,
   type SettingsOperation,
+  type SettingsRawWriteRequest,
+  type SettingsRawWriteResult,
   type SettingsSnapshot,
+  type SettingsValues,
   type SettingsWriteTarget,
 } from '@workspace/contracts'
 
@@ -14,11 +29,17 @@ import {
   discardFailedSettingsIntent,
   discardSettingsIntent,
   failSettingsIntent,
+  failedSettingsIntentsFor,
+  markSettingsIntentTransportStarted,
   retrySettingsIntent,
+  settingsIntentStatus,
   settingsIntentStore,
+  settingsIntentTransportStartedAt,
   settleSettingsIntentTransport,
   submitSettingsIntent,
   type ActiveSettingsIntent,
+  type FailedSettingsIntent,
+  type SettingsIntentScope,
   type SettingsSubmission,
 } from './intent-store'
 import {
@@ -26,102 +47,288 @@ import {
   settingsRetryDelay,
   shouldRetrySettingsTransport,
 } from './mutation-policy'
-import { projectSettings } from './projection'
-import { settingsKeys } from './query-keys'
 import { settingsMutationKeys } from './mutation-keys'
+import { projectSettings, type SettingsProjection } from './projection'
+import { settingsKeys } from './query-keys'
 import { readSettings } from './read'
-import { createSettingsSnapshotAdmission } from './snapshot-admission'
-import { superviseSettingsStream, type SettingsStreamStop } from './stream'
+import {
+  createSettingsSnapshotAdmission,
+  type SettingsAdmissionResult,
+  type SettingsReadOptions,
+  type SettingsSnapshotReadToken,
+} from './snapshot-admission'
+import {
+  superviseSettingsStream,
+  type SettingsStreamDependencies,
+  type SettingsStreamLogLevel,
+  type SettingsStreamStop,
+} from './stream'
 import { settingsInvariantError } from './structured-errors'
-import { writeSettings, writeSettingsText } from './write'
+import { writeProviderSecret, writeSettings, writeSettingsText } from './write'
 
-export type SettingsOwnerOptions = {
-  readonly client: Client
-  readonly initialSnapshot: SettingsSnapshot
-  readonly instanceId: string
-  readonly record?: (event: Readonly<Record<string, unknown>>) => void
+let nextOwnerGeneration = 0
+
+export type SettingsWriteSuccessInfo = {
+  readonly admission: SettingsAdmissionResult
+  readonly entry: ActiveSettingsIntent
+  readonly result: SettingsMutationResult
+  readonly startedAt: number
 }
 
+export type SettingsWriteErrorInfo = {
+  readonly acknowledged: boolean
+  readonly entry: ActiveSettingsIntent
+  readonly error: unknown
+  readonly failed: FailedSettingsIntent | null
+  readonly startedAt: number
+}
+
+export type SettingsRawWriteOutcome = {
+  readonly admission: SettingsAdmissionResult
+  readonly result: SettingsRawWriteResult
+}
+
+export type SettingsOwnerState<
+  TSnapshot extends SettingsSnapshot | undefined = SettingsSnapshot | undefined,
+> = {
+  readonly snapshot: TSnapshot
+  readonly streamStop: SettingsStreamStop | null
+  readonly projection: TSnapshot extends SettingsSnapshot
+    ? SettingsProjection
+    : SettingsProjection | undefined
+  readonly pendingCount: number
+  readonly failures: readonly FailedSettingsIntent[]
+}
+
+export type SettingsOwnerOptions = {
+  readonly queryClient: QueryClient
+  readonly environmentId: string
+  readonly client?: Client
+  readonly getClient?: () => Client
+  readonly initialSnapshot?: SettingsSnapshot
+  readonly instanceId?: string
+  readonly batch?: (operation: () => void) => void
+  readonly fetch?: (
+    signal?: AbortSignal,
+    options?: SettingsReadOptions,
+  ) => Promise<SettingsSnapshot>
+  readonly writeSemantic?: (
+    request: SettingsMutationRequest,
+    signal?: AbortSignal,
+  ) => Promise<SettingsMutationResult>
+  readonly writeRawText?: (
+    request: SettingsRawWriteRequest,
+    signal?: AbortSignal,
+  ) => Promise<SettingsRawWriteResult>
+  readonly writeSecret?: (
+    request: ProviderSecretMutationRequest,
+    signal?: AbortSignal,
+  ) => Promise<ProviderSecretMutationResult>
+  readonly assertWritable?: () => void
+  readonly invalidateProviders?: () => void
+  readonly onSnapshotObserved?: (snapshot: SettingsSnapshot) => void
+  readonly onSuperseded?: (mutationIds: readonly string[]) => void
+  readonly onWriteTransportError?: (
+    entry: ActiveSettingsIntent,
+    startedAt: number,
+    error: unknown,
+  ) => void
+  readonly onWriteSuccess?: (info: SettingsWriteSuccessInfo) => void
+  readonly onWriteError?: (info: SettingsWriteErrorInfo) => void
+  readonly onStreamStopped?: (stop: SettingsStreamStop) => void
+  readonly record?: (
+    event: Readonly<Record<string, unknown>> & { readonly level?: SettingsStreamLogLevel },
+  ) => void
+}
+
+export type ReadySettingsOwner = SettingsOwner<SettingsSnapshot>
+
+export function createSettingsOwner(
+  options: SettingsOwnerOptions & { readonly initialSnapshot: SettingsSnapshot },
+): SettingsOwner<SettingsSnapshot>
+export function createSettingsOwner(
+  options: SettingsOwnerOptions,
+): SettingsOwner<SettingsSnapshot | undefined>
 export function createSettingsOwner(options: SettingsOwnerOptions) {
   return new SettingsOwner(options)
 }
 
-export class SettingsOwner {
-  private readonly queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false, gcTime: Infinity } },
-  })
+export class SettingsOwner<
+  TSnapshot extends SettingsSnapshot | undefined = SettingsSnapshot | undefined,
+> {
+  readonly queryClient: QueryClient
+  readonly environmentId: string
+  readonly generation: number
+  readonly documentKey: ReturnType<typeof settingsKeys.document>
+  readonly intentScope: SettingsIntentScope
+  /** What the owner publishes; components select from it with `useStore`. */
+  readonly store: StoreApi<SettingsOwnerState<TSnapshot>>
+
+  private readonly documentHash: string
   private readonly controller = new AbortController()
   private readonly admission
-  private readonly observer
-  private readonly unsubscribeQuery
-  private readonly unsubscribeIntents
-  private readonly options
-  private confirmed: SettingsSnapshot
-  /** What the owner publishes; components select from it with `useStore`. */
-  readonly store
+  private readonly options: SettingsOwnerOptions
+  private readonly innerStore: StoreApi<SettingsOwnerState<TSnapshot>>
+  private streamController: AbortController | null = null
   private streamStop: SettingsStreamStop | null = null
-  private started = false
+  private frozenConfirmed: SettingsSnapshot | undefined = undefined
+  private lastConfirmed: SettingsSnapshot | undefined = undefined
+  private lastActive: readonly ActiveSettingsIntent[] = []
+  private lastFailed: readonly FailedSettingsIntent[] = []
+  private lastStreamStop: SettingsStreamStop | null = null
+  private lastProjection: SettingsProjection | undefined = undefined
+  private cachedState: SettingsOwnerState<TSnapshot>
+  private listenerCount = 0
+  private unsubscribeQuery: (() => void) | null = null
+  private unsubscribeIntents: (() => void) | null = null
+  private paused = false
   private disposed = false
 
   constructor(options: SettingsOwnerOptions) {
     this.options = options
-    this.confirmed = options.initialSnapshot
+    this.queryClient = options.queryClient
+    this.environmentId = options.environmentId
+    nextOwnerGeneration += 1
+    this.generation = nextOwnerGeneration
+    this.documentKey = settingsKeys.document(options.environmentId)
+    this.documentHash = hashKey(this.documentKey)
+    this.intentScope = {
+      owner: options.queryClient,
+      environmentId: options.environmentId,
+      ownerGeneration: this.generation,
+    }
+
     this.admission = createSettingsSnapshotAdmission({
-      batch: notifyManager.batch,
-      fetch: (_owner, signal) => readSettings({ client: options.client, signal }),
-      invalidateProviders: () => undefined,
+      queryClient: options.queryClient,
+      environmentId: options.environmentId,
+      ownerGeneration: this.generation,
+      batch: options.batch ?? notifyManager.batch,
+      fetch: (signal, readOptions) => this.executeFetch(signal, readOptions),
+      invalidateProviders: () => this.options.invalidateProviders?.(),
+      onSnapshotObserved: (snapshot) => this.options.onSnapshotObserved?.(snapshot),
     })
-    const accepted = this.admission.observeInitialSettingsSnapshot(
-      this.queryClient,
-      options.initialSnapshot,
+
+    if (options.initialSnapshot) {
+      const accepted = this.admission.observeInitial(options.initialSnapshot)
+      this.queryClient.setQueryData(this.documentKey, accepted)
+      this.frozenConfirmed = accepted
+    }
+
+    this.cachedState = this.buildState(
+      this.readConfirmed(),
+      activeSettingsIntentsFor(this.intentScope),
+      failedSettingsIntentsFor(this.intentScope),
     )
-    this.queryClient.setQueryData(settingsKeys.document(), accepted)
-    this.store = createStore(() => this.project())
-    this.observer = new QueryObserver<SettingsSnapshot>(this.queryClient, {
-      queryKey: settingsKeys.document(),
-      staleTime: Infinity,
-      queryFn: ({ signal }) => this.admission.refreshConfirmedSettings(this.queryClient, signal),
-    })
-    this.unsubscribeQuery = this.observer.subscribe((result) => {
-      if (result.data) this.confirmed = result.data
-      this.publish()
-    })
-    this.unsubscribeIntents = settingsIntentStore.subscribe(() => this.publish())
+    this.innerStore = createStore<SettingsOwnerState<TSnapshot>>(() => this.cachedState)
+    this.store = this.createLazyStore()
   }
 
-  getSnapshot = () => this.store.getState()
+  get isDisposed() {
+    return this.disposed
+  }
 
-  readSettingsMirror = () => this.confirmed.values
+  getSnapshot = (): SettingsOwnerState<TSnapshot> => this.store.getState()
+
+  readSettingsMirror = (): SettingsValues => {
+    const confirmed = this.readConfirmed()
+    return confirmed ? confirmed.values : DEFAULT_SETTING_VALUES
+  }
 
   subscribe = (listener: () => void) => this.store.subscribe(() => listener())
 
-  start() {
-    if (this.started || this.controller.signal.aborted) return
-    this.started = true
+  documentQueryOptions() {
+    return {
+      queryKey: this.documentKey,
+      staleTime: Number.POSITIVE_INFINITY,
+      queryFn: ({ signal }: { readonly signal?: AbortSignal }) => this.readDocument(signal),
+    } as const
+  }
+
+  async readDocument(signal?: AbortSignal): Promise<SettingsSnapshot> {
+    const requestSignal = this.linkSignal(signal)
+    requestSignal.throwIfAborted()
+    const token = this.admission.beginRead()
+    const snapshot = await this.executeFetch(requestSignal)
+    requestSignal.throwIfAborted()
+    return this.admission.observeInitial(snapshot, token)
+  }
+
+  beginRead = (): SettingsSnapshotReadToken => this.admission.beginRead()
+
+  observeInitial = (snapshot: SettingsSnapshot, token?: SettingsSnapshotReadToken) =>
+    this.admission.observeInitial(snapshot, token)
+
+  admitEvent = (event: SettingsEvent) => this.admission.admitEvent(event)
+
+  admitMutationResult = (result: SettingsMutationResult) =>
+    this.admission.admitMutationResult(result)
+
+  admitRawResult = (result: SettingsRawWriteResult) => this.admission.admitRawResult(result)
+
+  admitProviderSecretResult = (result: ProviderSecretMutationResult) =>
+    this.admission.admitProviderSecretResult(result)
+
+  start(
+    overrides: Partial<SettingsStreamDependencies> = {},
+    stopped?: (stop: SettingsStreamStop) => void,
+  ): () => void {
+    if (this.controller.signal.aborted) return () => undefined
+    if (this.streamController && !this.streamController.signal.aborted) {
+      const active = this.streamController
+      return () => this.stopStreamController(active)
+    }
+    const streamController = new AbortController()
+    this.streamController = streamController
     if (this.streamStop) {
       this.streamStop = null
       this.publish()
     }
-    void superviseSettingsStream(this.queryClient, this.controller.signal, {
-      client: this.options.client,
-      admission: this.admission,
-      record: (event) => this.options.record?.({ ...event, instanceId: this.options.instanceId }),
-      stopped: (stop) => {
-        this.started = false
-        this.streamStop = stop
-        this.publish()
-      },
+    void this.superviseStream(streamController.signal, overrides, (stop) => {
+      if (this.streamController === streamController) this.streamController = null
+      stopped?.(stop)
     })
+    return () => this.stopStreamController(streamController)
   }
 
-  refresh = async (signal?: AbortSignal) => {
-    const signals = [this.controller.signal]
-    if (signal) signals.push(signal)
-    const snapshot = await this.admission.refreshConfirmedSettings(
-      this.queryClient,
-      AbortSignal.any(signals),
+  stopStream() {
+    const active = this.streamController
+    this.streamController = null
+    active?.abort()
+  }
+
+  superviseStream(
+    signal: AbortSignal,
+    overrides: Partial<SettingsStreamDependencies> = {},
+    stopped?: (stop: SettingsStreamStop) => void,
+  ): Promise<void> {
+    if (this.controller.signal.aborted || signal.aborted) return Promise.resolve()
+    const linked = this.linkSignal(signal)
+    return superviseSettingsStream(
+      linked,
+      {
+        client: this.resolveClient(),
+        getClient: this.options.getClient,
+        admission: this.admission,
+        record: (event) =>
+          this.options.record?.(
+            this.options.instanceId ? { ...event, instanceId: this.options.instanceId } : event,
+          ),
+        stopped: (stop) => {
+          this.streamStop = stop
+          this.publish()
+          stopped?.(stop)
+          this.options.onStreamStopped?.(stop)
+        },
+      },
+      overrides,
     )
-    if (this.streamStop) this.start()
+  }
+
+  refresh = async (signal?: AbortSignal, options?: SettingsReadOptions) => {
+    const requestSignal = this.linkSignal(signal)
+    requestSignal.throwIfAborted()
+    const snapshot = await this.admission.refreshConfirmed(requestSignal, options)
+    if (this.streamStop && !this.controller.signal.aborted) this.start()
     return snapshot
   }
 
@@ -131,144 +338,360 @@ export class SettingsOwner {
     initiator?: string,
   ): SettingsSubmission => {
     if (this.controller.signal.aborted) return { kind: 'noop' }
-    const { entry } = submitSettingsIntent(this.queryClient, target, operations, initiator)
+    this.options.assertWritable?.()
+    const { entry, supersededMutationIds } = submitSettingsIntent(
+      this.intentScope,
+      target,
+      operations,
+      initiator,
+    )
+    if (supersededMutationIds.length > 0) this.options.onSuperseded?.(supersededMutationIds)
     this.enqueue(entry)
     return { kind: 'submitted', mutationId: entry.intentId, settled: entry.settled }
   }
 
-  writeRaw = async (
+  runRawSave<T>(
+    target: SettingsWriteTarget,
+    documentKey: string | undefined,
+    run: () => Promise<T>,
+  ): Promise<T> {
+    this.controller.signal.throwIfAborted()
+    return this.executeMutation(
+      {
+        mutationKey: settingsMutationKeys.rawSave(this.environmentId, target, documentKey),
+        scope: { id: settingsMutationKeys.rawSaveScope(this.environmentId) },
+        mutationFn: run,
+      },
+      undefined,
+    )
+  }
+
+  async commitRawWrite(input: {
+    readonly target: SettingsWriteTarget
+    readonly text: string
+    readonly baseRevision: string
+    readonly writeId?: string
+    readonly signal?: AbortSignal
+  }): Promise<SettingsRawWriteOutcome> {
+    const requestSignal = this.linkSignal(input.signal)
+    requestSignal.throwIfAborted()
+    this.options.assertWritable?.()
+    const result = await this.executeWriteRawText(
+      {
+        writeId: input.writeId ?? globalThis.crypto.randomUUID(),
+        target: input.target,
+        text: input.text,
+        baseRevision: input.baseRevision,
+      },
+      requestSignal,
+    )
+    requestSignal.throwIfAborted()
+    const initial = await this.admission.admitRawResult(result)
+    const admission =
+      initial.recoveryPending && initial.confirmation ? await initial.confirmation : initial
+    return { result, admission }
+  }
+
+  writeRaw = (
     target: SettingsWriteTarget,
     text: string,
     baseRevision: string,
     signal?: AbortSignal,
-  ) => {
-    const requestSignal = signal
-      ? AbortSignal.any([this.controller.signal, signal])
-      : this.controller.signal
-    requestSignal.throwIfAborted()
-    const result = await writeSettingsText({
-      client: this.options.client,
-      signal: requestSignal,
-      request: {
-        writeId: globalThis.crypto.randomUUID(),
+    options?: { readonly writeId?: string; readonly documentKey?: string },
+  ): Promise<SettingsRawWriteOutcome> => {
+    return this.runRawSave(target, options?.documentKey, () =>
+      this.commitRawWrite({
         target,
         text,
         baseRevision,
+        writeId: options?.writeId,
+        signal,
+      }),
+    )
+  }
+
+  writeProviderSecret = (
+    request: ProviderSecretMutationRequest,
+    signal?: AbortSignal,
+  ): Promise<ProviderSecretMutationResult> => {
+    this.controller.signal.throwIfAborted()
+    const mutationKey = settingsMutationKeys.providerSecret(
+      this.environmentId,
+      request.target,
+      request.providerInstanceId,
+    )
+    // Keep any credential value out of TanStack Query mutation variables and cache state.
+    const variables = {
+      action: request.action,
+      providerInstanceId: request.providerInstanceId,
+      target: request.target,
+      variableName: request.variableName,
+    }
+    return this.executeMutation(
+      {
+        mutationKey,
+        scope: {
+          id: settingsMutationKeys.providerSecretScope(
+            this.environmentId,
+            request.target,
+            request.providerInstanceId,
+          ),
+        },
+        mutationFn: async () => {
+          const requestSignal = this.linkSignal(signal)
+          requestSignal.throwIfAborted()
+          this.options.assertWritable?.()
+          const result = await this.executeWriteProviderSecret(request, requestSignal)
+          requestSignal.throwIfAborted()
+          const initial = await this.admission.admitProviderSecretResult(result)
+          if (initial.recoveryPending && initial.confirmation) await initial.confirmation
+          return result
+        },
       },
-    })
-    requestSignal.throwIfAborted()
-    await this.admission.admitSettingsRawResult(this.queryClient, result)
+      variables,
+    )
   }
 
   retry = (mutationId: string) => {
     if (
       this.controller.signal.aborted ||
-      !this.getSnapshot().failures.some((entry) => entry.intentId === mutationId)
-    )
+      !failedSettingsIntentsFor(this.intentScope).some((entry) => entry.intentId === mutationId)
+    ) {
       return
+    }
     const entry = retrySettingsIntent(mutationId)
     if (entry) this.enqueue(entry)
   }
 
   discard = (mutationId: string) => {
-    if (!this.getSnapshot().failures.some((entry) => entry.intentId === mutationId)) return
+    if (
+      !failedSettingsIntentsFor(this.intentScope).some((entry) => entry.intentId === mutationId)
+    ) {
+      return
+    }
     discardFailedSettingsIntent(mutationId)
-    if (this.controller.signal.aborted) this.publish()
+    if (this.paused) this.publishForced()
   }
 
   pause() {
-    if (this.controller.signal.aborted) return
+    if (this.paused) return
+    this.frozenConfirmed = this.readConfirmed()
+    this.paused = true
+    this.stopStream()
     this.controller.abort()
-    this.unsubscribeQuery()
-    this.unsubscribeIntents()
-    this.observer.destroy()
-    for (const entry of activeSettingsIntentsFor(this.queryClient)) {
+    this.detachListeners()
+    for (const entry of activeSettingsIntentsFor(this.intentScope)) {
       discardSettingsIntent(entry.intentId)
     }
-    this.store.setState(this.project(), true)
+    this.publishForced()
   }
 
   dispose() {
     if (this.disposed) return
     this.disposed = true
     this.pause()
-    this.admission.resetSettingsSnapshotAdmission(this.queryClient)
-    for (const entry of this.getSnapshot().failures) discardFailedSettingsIntent(entry.intentId)
-    this.queryClient.clear()
+    this.admission.reset()
+    for (const entry of failedSettingsIntentsFor(this.intentScope)) {
+      discardFailedSettingsIntent(entry.intentId)
+    }
+    this.cachedState = this.buildState(this.frozenConfirmed, [], [])
   }
 
-  private project() {
+  private createLazyStore(): StoreApi<SettingsOwnerState<TSnapshot>> {
     return {
-      snapshot: this.confirmed,
+      getState: () => {
+        if (this.listenerCount > 0 || this.paused) return this.innerStore.getState()
+        return this.syncCachedState()
+      },
+      getInitialState: () => this.innerStore.getInitialState(),
+      setState: this.innerStore.setState,
+      subscribe: (listener) => {
+        if (this.listenerCount === 0 && !this.paused && !this.disposed) {
+          this.innerStore.setState(this.syncCachedState(), true)
+          this.attachListeners()
+        }
+        this.listenerCount += 1
+        const unsubscribe = this.innerStore.subscribe(listener)
+        let active = true
+        return () => {
+          if (!active) return
+          active = false
+          unsubscribe()
+          this.listenerCount -= 1
+          if (this.listenerCount === 0) this.detachListeners()
+        }
+      },
+    }
+  }
+
+  private attachListeners() {
+    if (this.unsubscribeQuery || this.paused || this.disposed) return
+    this.unsubscribeQuery = this.queryClient.getQueryCache().subscribe((event) => {
+      if (event.query.queryHash !== this.documentHash) return
+      this.publish()
+    })
+    this.unsubscribeIntents = settingsIntentStore.subscribe(() => this.publish())
+  }
+
+  private detachListeners() {
+    this.unsubscribeQuery?.()
+    this.unsubscribeQuery = null
+    this.unsubscribeIntents?.()
+    this.unsubscribeIntents = null
+  }
+
+  private stopStreamController(controller: AbortController) {
+    if (this.streamController === controller) this.streamController = null
+    controller.abort()
+  }
+
+  private readConfirmed(): SettingsSnapshot | undefined {
+    if (this.paused) return this.frozenConfirmed
+    const cached = this.queryClient.getQueryData<SettingsSnapshot>(this.documentKey)
+    if (cached !== undefined) this.frozenConfirmed = cached
+    return cached
+  }
+
+  private syncCachedState(): SettingsOwnerState<TSnapshot> {
+    const confirmed = this.readConfirmed()
+    const active = activeSettingsIntentsFor(this.intentScope)
+    const failed = failedSettingsIntentsFor(this.intentScope)
+    if (
+      confirmed === this.lastConfirmed &&
+      this.streamStop === this.lastStreamStop &&
+      sameIntentList(active, this.lastActive) &&
+      sameIntentList(failed, this.lastFailed)
+    ) {
+      return this.cachedState
+    }
+    this.cachedState = this.buildState(confirmed, active, failed)
+    return this.cachedState
+  }
+
+  private buildState(
+    confirmed: SettingsSnapshot | undefined,
+    active: readonly ActiveSettingsIntent[],
+    failed: readonly FailedSettingsIntent[],
+  ): SettingsOwnerState<TSnapshot> {
+    const projectionChanged =
+      confirmed !== this.lastConfirmed || !sameIntentList(active, this.lastActive)
+    if (projectionChanged) {
+      this.lastProjection = confirmed ? projectSettings(confirmed, active) : undefined
+    }
+    this.lastConfirmed = confirmed
+    this.lastActive = active
+    this.lastFailed = failed
+    this.lastStreamStop = this.streamStop
+    return {
+      snapshot: confirmed as TSnapshot,
       streamStop: this.streamStop,
-      projection: projectSettings(this.confirmed, activeSettingsIntentsFor(this.queryClient)),
-      pendingCount: activeSettingsIntentsFor(this.queryClient).filter(
-        (entry) => entry.status === 'pending',
-      ).length,
-      failures: settingsIntentStore
-        .getState()
-        .failed.filter((entry) => entry.patch.owner === this.queryClient),
+      projection: this.lastProjection as SettingsOwnerState<TSnapshot>['projection'],
+      pendingCount: active.filter((entry) => entry.status === 'pending').length,
+      failures: failed,
     }
   }
 
   private publish() {
+    if (this.disposed || this.paused) return
+    const previous = this.cachedState
+    const next = this.syncCachedState()
+    if (next === previous) return
+    this.innerStore.setState(next, true)
+  }
+
+  private publishForced() {
     if (this.disposed) return
-    this.store.setState(this.project(), true)
+    const failed = failedSettingsIntentsFor(this.intentScope)
+    this.cachedState = this.buildState(this.frozenConfirmed, [], failed)
+    this.innerStore.setState(this.cachedState, true)
   }
 
   private enqueue(entry: ActiveSettingsIntent) {
-    void this.transport(entry)
+    if (this.controller.signal.aborted) return
+    void this.executeMutation(
+      {
+        mutationKey: settingsMutationKeys.write(
+          this.environmentId,
+          entry.patch.request.target,
+          entry.patch.request.operations,
+        ),
+        scope: { id: settingsMutationKeys.writeScope(this.environmentId) },
+        mutationFn: (active: ActiveSettingsIntent) => this.applySemantic(active),
+        onSuccess: ({ admission, result, startedAt }, active) => {
+          this.handleWriteSuccess(active, result, admission, startedAt)
+        },
+        onError: (error, active) => {
+          this.handleWriteError(active, error)
+        },
+        onSettled: (_result, _error, active) => {
+          settleSettingsIntentTransport(active.intentId)
+        },
+        retry: shouldRetrySettingsTransport,
+        retryDelay: settingsRetryDelay,
+      },
+      entry,
+    ).catch(() => undefined)
   }
 
-  private async transport(entry: ActiveSettingsIntent) {
-    if (this.controller.signal.aborted) return
-    const startedAt = performance.now()
+  private async applySemantic(entry: ActiveSettingsIntent) {
+    const startedAt = markSettingsIntentTransportStarted(entry.intentId, nowMs())
     try {
-      await this.queryClient
-        .getMutationCache()
-        .build(this.queryClient, {
-          mutationKey: settingsMutationKeys.write(entry.patch.request.operations),
-          scope: { id: 'settings-document' },
-          mutationFn: () => this.apply(entry),
-          retry: shouldRetrySettingsTransport,
-          retryDelay: settingsRetryDelay,
-        })
-        .execute(undefined)
-      this.recordWrite(entry, startedAt, 'acknowledged')
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const result = await this.executeWriteSemantic(entry.patch.request, this.controller.signal)
+        this.controller.signal.throwIfAborted()
+        const initial = await this.admission.admitMutationResult(result)
+        const admission =
+          initial.recoveryPending && initial.confirmation ? await initial.confirmation : initial
+        if (!settingsResultRequiresActiveEpochRetry(result, admission)) {
+          return { admission, result, startedAt }
+        }
+      }
+      throw settingsInvariantError('Settings mutation could not establish an active epoch')
     } catch (error) {
       try {
         if (
           !this.controller.signal.aborted &&
           errorStringField(error, 'code') === 'settings.KEYBINDINGS_STALE'
-        )
+        ) {
           await this.refresh()
+        }
       } finally {
-        if (!this.controller.signal.aborted) failSettingsIntent(entry.intentId, error)
-        this.recordWrite(
-          entry,
-          startedAt,
-          this.controller.signal.aborted ? 'cancelled' : 'failed',
-          error,
-        )
+        this.options.onWriteTransportError?.(entry, startedAt, error)
       }
-    } finally {
-      settleSettingsIntentTransport(entry.intentId)
+      throw error
     }
   }
 
-  private async apply(entry: ActiveSettingsIntent) {
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      const result = await writeSettings({
-        client: this.options.client,
-        request: entry.patch.request,
-        signal: this.controller.signal,
-      })
-      this.controller.signal.throwIfAborted()
-      const initial = await this.admission.admitSettingsMutationResult(this.queryClient, result)
-      const admission = initial.confirmation ? await initial.confirmation : initial
-      if (!settingsResultRequiresActiveEpochRetry(result, admission)) return
+  private handleWriteSuccess(
+    entry: ActiveSettingsIntent,
+    result: SettingsMutationResult,
+    admission: SettingsAdmissionResult,
+    startedAt: number,
+  ) {
+    if (this.options.onWriteSuccess) {
+      this.options.onWriteSuccess({ admission, entry, result, startedAt })
+      return
     }
-    throw settingsInvariantError('Settings mutation could not establish an active epoch')
+    this.recordWrite(entry, startedAt, 'acknowledged')
+  }
+
+  private handleWriteError(entry: ActiveSettingsIntent, error: unknown) {
+    const startedAt = settingsIntentTransportStartedAt(entry.intentId) ?? entry.enqueuedAt
+    const acknowledged = settingsIntentStatus(entry.intentId) === 'acknowledged'
+    const failed =
+      acknowledged || this.controller.signal.aborted
+        ? null
+        : failSettingsIntent(entry.intentId, error)
+    if (this.options.onWriteError) {
+      this.options.onWriteError({ acknowledged, entry, error, failed, startedAt })
+      return
+    }
+    this.recordWrite(
+      entry,
+      startedAt,
+      this.controller.signal.aborted ? 'cancelled' : 'failed',
+      error,
+    )
   }
 
   private recordWrite(
@@ -280,14 +703,59 @@ export class SettingsOwner {
     this.options.record?.({
       action: 'settings.write',
       area: 'settings',
-      instanceId: this.options.instanceId,
+      ...(this.options.instanceId ? { instanceId: this.options.instanceId } : {}),
       mutationId: entry.intentId,
       target: entry.patch.request.target,
       operationCount: entry.patch.request.operations.length,
-      durationMs: performance.now() - startedAt,
+      durationMs: elapsedMs(startedAt),
       outcome,
       errorCode: errorStringField(error, 'code'),
       errorStatus: errorNumberField(error, 'status') ?? errorNumberField(error, 'statusCode'),
     })
   }
+
+  private executeMutation<TData, TVariables>(
+    options: MutationOptions<TData, unknown, TVariables, unknown>,
+    variables: TVariables,
+  ): Promise<TData> {
+    return this.queryClient.getMutationCache().build(this.queryClient, options).execute(variables)
+  }
+
+  private resolveClient(): Client {
+    if (this.options.getClient) return this.options.getClient()
+    if (this.options.client) return this.options.client
+    throw settingsInvariantError('Settings owner requires a client')
+  }
+
+  private executeFetch(signal?: AbortSignal, options?: SettingsReadOptions) {
+    if (this.options.fetch) return this.options.fetch(signal, options)
+    return readSettings({ client: this.resolveClient(), signal })
+  }
+
+  private executeWriteSemantic(request: SettingsMutationRequest, signal?: AbortSignal) {
+    if (this.options.writeSemantic) return this.options.writeSemantic(request, signal)
+    return writeSettings({ client: this.resolveClient(), request, signal })
+  }
+
+  private executeWriteRawText(request: SettingsRawWriteRequest, signal?: AbortSignal) {
+    if (this.options.writeRawText) return this.options.writeRawText(request, signal)
+    return writeSettingsText({ client: this.resolveClient(), request, signal })
+  }
+
+  private executeWriteProviderSecret(request: ProviderSecretMutationRequest, signal?: AbortSignal) {
+    if (this.options.writeSecret) return this.options.writeSecret(request, signal)
+    return writeProviderSecret({ client: this.resolveClient(), request, signal })
+  }
+
+  private linkSignal(signal?: AbortSignal): AbortSignal {
+    return signal ? AbortSignal.any([this.controller.signal, signal]) : this.controller.signal
+  }
+}
+
+function sameIntentList<T>(left: readonly T[], right: readonly T[]): boolean {
+  if (left.length !== right.length) return false
+  for (let index = 0; index < left.length; index += 1) {
+    if (left[index] !== right[index]) return false
+  }
+  return true
 }

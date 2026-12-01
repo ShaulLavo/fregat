@@ -1,91 +1,46 @@
-import { assertEnvironmentWritable } from '@/lib/environments/state/availability'
-import { originForQueryClient } from '@/lib/environments/state/query-clients'
-import {
-  SETTINGS_MUTATION_KEY,
-  settingsMutationKeys,
-} from '@/features/settings/utils/mutation-keys'
-import { nowMs } from '@workspace/utils/timing'
-import { shownColorMode, type ThemeBundle, type ThemeId } from '@workspace/contracts'
-import { systemColorMode } from '@/lib/settings-owner/state/system-color-mode'
 import {
   SETTING_IDS,
   deriveWriteTarget,
   descriptorFor,
-  errorNumberField,
-  errorStringField,
   layerAllowsScope,
+  shownColorMode,
+  type ColorMode,
   type KeybindingOverride,
-  type ModelRef,
   type MachineDefinition,
+  type ModelRef,
   type ProviderInstanceConfig,
   type ScalarSettingId,
   type SettingId,
+  type SetProjectOverrideOperation,
   type SettingsOperation,
   type SettingsValues,
   type SettingsWriteTarget,
-  type SetProjectOverrideOperation,
-  type ColorMode,
+  type ThemeBundle,
+  type ThemeId,
   type ThemeVariantPatch,
 } from '@workspace/contracts'
-import { mutationOptions, type QueryClient } from '@tanstack/react-query'
-import { runMutation } from '@/lib/requests/mutations/run'
-import { useSettingsOwner } from '@/lib/settings-owner/hooks/use-settings-owner'
-
-import {
-  discardFailedSettingsIntent,
-  failSettingsIntent,
-  markSettingsIntentTransportStarted,
-  retrySettingsIntent,
-  settingsIntentTransportStartedAt,
-  settingsIntentStatus,
-  settleSettingsIntentTransport,
-  submitSettingsIntent,
-  type ActiveSettingsIntent,
-  type SettingsSubmission,
-} from '@workspace/client-core/settings/intent-store'
-import {
-  readLiveColorTheme,
-  readLiveSettingsProjection,
-} from '@/features/settings/state/live-projection'
-import { saveSettings } from '@/features/settings/utils/api'
-import { settingsMutationLogContext } from '@/features/settings/utils/mutation-observability'
-import {
-  settingsMutationFailureOutcome,
-  settingsMutationSuccessOutcome,
-  settingsResultRequiresActiveEpochRetry,
-  settingsRetryDelay,
-  shouldRetrySettingsTransport,
-} from '@workspace/client-core/settings/mutation-policy'
-import { elapsedMs } from '@workspace/utils/timing'
-import { durationBetweenMs } from '@workspace/utils/timing'
-import { dismissSaveError, notifySaveError } from '@/features/settings/utils/notify-save-error'
+import type { QueryClient } from '@tanstack/react-query'
+import type { SettingsSubmission } from '@workspace/client-core/settings/intent-store'
 import {
   providerEnabledOperation,
   resetSettingOperations,
   themeCustomization,
   themePartWriteOperation,
 } from '@workspace/client-core/settings/operations'
+
+import { useSharedSettingsOwner } from '@/lib/settings-owner/hooks/use-settings-owner'
+import { systemColorMode } from '@/lib/settings-owner/state/system-color-mode'
 import {
-  admitSettingsMutationResult,
-  refreshConfirmedSettings,
-} from '@/lib/settings-owner/state/snapshot-admission'
-import { annotateClientError, clientErrorMetadata } from '@/lib/errors/client-error-context'
-import { log } from '@/lib/client-logging/client-logging'
-import { clientInstanceId } from '@/lib/environments/instance-id'
-import { createClientInvariantError } from '@/lib/errors/structured-errors'
-import type { Client } from '@/lib/environments/client'
-import { clientForQueryClient } from '@/lib/environments/state/query-clients'
-
+  readLiveColorTheme,
+  readLiveSettingsProjection,
+} from '@/features/settings/state/live-projection'
 import { withMovedModel } from '@/features/settings/utils/patch'
-
-const SETTINGS_MUTATION_SCOPE = 'settings-document'
 
 /** Semantic settings actions shared by commands and settings controls. */
 /** `owner` writes another machine's settings, such as the one a file picker browses. */
 export function useSettingsActions(owner?: QueryClient) {
-  const settingsOwner = useSettingsOwner()
-  const queryClient = owner ?? settingsOwner
-  const client = clientForQueryClient(queryClient)
+  const settingsOwner = useSharedSettingsOwner(owner)
+  const queryClient = settingsOwner.queryClient
   // Read at call time: a subscription here would re-render every settings row on every write.
   const projection = () => readLiveSettingsProjection(queryClient)
 
@@ -93,23 +48,7 @@ export function useSettingsActions(owner?: QueryClient) {
     target: SettingsWriteTarget,
     operations: readonly SettingsOperation[],
     initiator?: string,
-  ): SettingsSubmission => {
-    assertEnvironmentWritable(originForQueryClient(queryClient))
-    const { entry, supersededMutationIds } = submitSettingsIntent(
-      queryClient,
-      target,
-      operations,
-      initiator,
-    )
-    for (const mutationId of supersededMutationIds) dismissSaveError(mutationId)
-    sendSettingsIntent(queryClient, client, entry)
-
-    return {
-      kind: 'submitted',
-      mutationId: entry.intentId,
-      settled: entry.settled,
-    }
-  }
+  ): SettingsSubmission => settingsOwner.submit(target, operations, initiator)
 
   const targetFor = (key: SettingId) => deriveWriteTarget(key, projection()?.layers ?? [])
 
@@ -220,155 +159,4 @@ export function useSettingsActions(owner?: QueryClient) {
       submit(targetFor('providers.instances'), [providerEnabledOperation(instance, enabled)]),
     setSetting,
   }
-}
-
-// Module scope, run through runMutation: one mutation per write, with no observer per caller.
-function sendSettingsIntent(queryClient: QueryClient, client: Client, entry: ActiveSettingsIntent) {
-  // Failures are handled in onError; the rejected promise has no other reader.
-  runMutation(queryClient, settingsTransportOptions(queryClient, client, entry), entry).catch(
-    () => undefined,
-  )
-}
-
-function settingsTransportOptions(
-  queryClient: QueryClient,
-  client: Client,
-  active: ActiveSettingsIntent,
-) {
-  return mutationOptions({
-    mutationFn: (entry: ActiveSettingsIntent) =>
-      transportAndAdmitSettingsIntent(queryClient, entry, client),
-    mutationKey: active.patch.request.operations.some((operation) =>
-      operation.kind.startsWith('keybinding.'),
-    )
-      ? settingsMutationKeys.keybindings
-      : SETTINGS_MUTATION_KEY,
-    onError: (error, entry) => {
-      logSettingsMutationFailure(entry, error)
-      if (settingsIntentStatus(entry.intentId) === 'acknowledged') return
-
-      const failed = failSettingsIntent(entry.intentId, error)
-      if (!failed) return
-      if (failed.superseded) return
-
-      notifySaveError({
-        discard: () => discardFailedMutation(failed.intentId),
-        error,
-        mutationId: failed.intentId,
-        retry: () => retryFailedIntent(queryClient, client, failed.intentId),
-      })
-    },
-    onSettled: (_result, _error, entry) => {
-      settleSettingsIntentTransport(entry.intentId)
-    },
-    onSuccess: ({ admission, result, startedAt }, entry) => {
-      log.info({
-        action: 'settings.write',
-        appliedEpoch: result.appliedVersion.epoch,
-        appliedSequence: result.appliedVersion.sequence,
-        area: 'settings',
-        clientInstanceId: clientInstanceId(),
-        durationMs: elapsedMs(startedAt),
-        duplicate: result.duplicate,
-        ...settingsMutationLogContext(entry),
-        outcome: settingsMutationSuccessOutcome(result, admission.snapshot),
-        queueWaitMs: durationBetweenMs(entry.enqueuedAt, startedAt),
-        snapshotEpoch: admission.snapshot?.serverVersion.epoch,
-        snapshotSequence: admission.snapshot?.serverVersion.sequence,
-      })
-    },
-    retry: shouldRetrySettingsTransport,
-    retryDelay: settingsRetryDelay,
-    scope: { id: SETTINGS_MUTATION_SCOPE },
-  })
-}
-
-function retryFailedIntent(queryClient: QueryClient, client: Client, mutationId: string) {
-  const entry = retrySettingsIntent(mutationId)
-  if (!entry) return
-
-  dismissSaveError(mutationId)
-  sendSettingsIntent(queryClient, client, entry)
-}
-
-function discardFailedMutation(mutationId: string) {
-  discardFailedSettingsIntent(mutationId)
-  dismissSaveError(mutationId)
-}
-
-async function transportAndAdmitSettingsIntent(
-  queryClient: QueryClient,
-  entry: ActiveSettingsIntent,
-  client: Client,
-) {
-  const startedAt = markSettingsIntentTransportStarted(entry.intentId, nowMs())
-  try {
-    let result = await saveSettings(entry.patch.request, client)
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      const admission = await awaitSettingsAdmission(queryClient, result)
-      if (!settingsResultRequiresActiveEpochRetry(result, admission)) {
-        return { admission, result, startedAt }
-      }
-      result = await saveSettings(entry.patch.request, client)
-    }
-    throw createClientInvariantError('Settings mutation could not establish an active epoch')
-  } catch (error) {
-    try {
-      if (errorStringField(error, 'code') === 'settings.KEYBINDINGS_STALE')
-        await refreshConfirmedSettings(queryClient)
-    } finally {
-      annotateSettingsTransportError(entry, startedAt, error)
-      throw error
-    }
-  }
-}
-
-async function awaitSettingsAdmission(
-  queryClient: QueryClient,
-  result: Awaited<ReturnType<typeof saveSettings>>,
-) {
-  const admission = await admitSettingsMutationResult(queryClient, result)
-  if (!admission.recoveryPending || !admission.confirmation) return admission
-
-  return admission.confirmation
-}
-
-function annotateSettingsTransportError(
-  entry: ActiveSettingsIntent,
-  startedAt: number,
-  error: unknown,
-) {
-  annotateClientError(error, {
-    context: {
-      ...settingsMutationLogContext(entry),
-      clientInstanceId: clientInstanceId(),
-      queueWaitMs: durationBetweenMs(entry.enqueuedAt, startedAt),
-    },
-    operation: 'settings.write',
-  })
-}
-
-function logSettingsMutationFailure(entry: ActiveSettingsIntent, error: unknown) {
-  const acknowledged = settingsIntentStatus(entry.intentId) === 'acknowledged'
-  const startedAt = settingsIntentTransportStartedAt(entry.intentId) ?? entry.enqueuedAt
-  const metadata = clientErrorMetadata(error)
-  const event = {
-    action: 'settings.write',
-    area: 'settings',
-    clientInstanceId: clientInstanceId(),
-    durationMs: elapsedMs(startedAt),
-    errorCode: errorStringField(error, 'code'),
-    errorStatus: errorNumberField(error, 'status') ?? errorNumberField(error, 'statusCode'),
-    ...settingsMutationLogContext(entry),
-    ...metadata?.context,
-    outcome: acknowledged
-      ? 'acknowledged-after-newer-confirmed'
-      : settingsMutationFailureOutcome(error),
-  }
-  if (acknowledged) {
-    log.info(event)
-    return
-  }
-
-  log.warn(event)
 }

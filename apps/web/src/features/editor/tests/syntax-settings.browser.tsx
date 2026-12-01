@@ -11,7 +11,7 @@ import { previewEditorTheme } from '@/features/editor/state/color-theme-store'
 import { awaitEditorSyntaxWorkerIdleFences } from '@/features/editor/state/language/syntax-highlighting'
 import { installEditorPerformanceTraceFromUrl } from '@/features/editor/state/performance-recording'
 import { editorPreparedDocumentTags } from '@/features/editor/state/document/prepared-document'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 import { projectSettings } from '@workspace/client-core/settings/projection'
 import { settingsIntentStore } from '@workspace/client-core/settings/intent-store'
 import type { SettingsSnapshot } from '@workspace/contracts'
@@ -65,7 +65,7 @@ function initialSyntaxObservation(
   gate?: ReturnType<typeof holdSyntaxWorkerReply>,
 ) {
   const confirmed = initialSyntaxRead(() =>
-    app.queryClient.getQueryData<SettingsSnapshot>(settingsKeys.document()),
+    app.queryClient.getQueryData<SettingsSnapshot>(settingsDocumentKey(app.queryClient)),
   )
   const intents = initialSyntaxRead(() =>
     settingsIntentStore.getState().active.filter((entry) => entry.patch.owner === app.queryClient),
@@ -125,7 +125,7 @@ function initialSyntaxObservation(
       ),
       mirror: initialSyntaxRead(() => readSettingsMirror()['editor.syntaxHighlighting.enabled']),
       queryStatus: initialSyntaxRead(
-        () => app.queryClient.getQueryState(settingsKeys.document())?.status,
+        () => app.queryClient.getQueryState(settingsDocumentKey(app.queryClient))?.status,
       ),
       ownerIntents: initialSyntaxRead(() =>
         intents.kind === 'observed' ? intents.value.map((entry) => entry.intentId) : undefined,

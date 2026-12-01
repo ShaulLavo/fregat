@@ -1,9 +1,10 @@
+import { QueryClient } from '@tanstack/query-core'
 import { createObservableStore } from '@/host/state/observable-store'
 import { createChatOwner, type ChatOwner } from '@workspace/client-core/chat/owner'
 import { readEnvironmentDescriptor } from '@workspace/client-core/environments/descriptor'
 import { createEnvironmentsStore } from '@workspace/client-core/environments/state/store'
 import { readSettings } from '@workspace/client-core/settings/read'
-import { createSettingsOwner, type SettingsOwner } from '@workspace/client-core/settings/owner'
+import { createSettingsOwner, type ReadySettingsOwner } from '@workspace/client-core/settings/owner'
 import { canonicalServerOrigin, type Client } from '@workspace/client-core/transport/client'
 import {
   OrchestrationRpcClient,
@@ -25,7 +26,7 @@ export type SessionState =
       readonly client: Client
       readonly descriptor: HealthDescriptor
       readonly settings: SettingsSnapshot
-      readonly owner: SettingsOwner
+      readonly owner: ReadySettingsOwner
       readonly chat: ChatOwner
       readonly storage: Awaited<ReturnType<typeof openFileStorage>>
       readonly connection:
@@ -46,6 +47,9 @@ export type SettingsSession = ReturnType<typeof createSettingsSession>
 export function createSettingsSession(options: SessionOptions) {
   const origin = canonicalServerOrigin(options.origin)
   const environments = createEnvironmentsStore({ primaryOrigin: origin })
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: Number.POSITIVE_INFINITY } },
+  })
 
   const lifetime = new AbortController()
   const store = createObservableStore<SessionState>(
@@ -54,7 +58,7 @@ export function createSettingsSession(options: SessionOptions) {
   )
   let current: AbortController | null = null
   let currentRpc: OrchestrationRpcClient | null = null
-  let currentOwner: SettingsOwner | null = null
+  let currentOwner: ReadySettingsOwner | null = null
   let currentChat: ChatOwner | null = null
   let storage: ReturnType<typeof openFileStorage> | null = null
   let savedStorage: FileStorage | null = null
@@ -111,6 +115,8 @@ export function createSettingsSession(options: SessionOptions) {
       controller.signal.throwIfAborted()
       if (connectionError) throw connectionError
       const owner = createSettingsOwner({
+        queryClient,
+        environmentId: descriptor.environmentId,
         client: options.client,
         initialSnapshot: settings,
         instanceId: `tui-settings-${crypto.randomUUID()}`,
@@ -210,6 +216,7 @@ export function createSettingsSession(options: SessionOptions) {
       currentChat?.dispose()
       currentRpc?.close()
       currentOwner?.dispose()
+      queryClient.clear()
       store.dispose()
       savedStorage?.close()
     },

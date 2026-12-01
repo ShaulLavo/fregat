@@ -1,6 +1,6 @@
 import { commands, page } from 'vitest/browser'
 import type { QueryClient } from '@tanstack/react-query'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 import '@workspace/ui/globals.css'
 import { flushSync } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
@@ -31,7 +31,7 @@ beforeEach(() => {
   queryClient = createTestQueryClient()
   // A settings document fetched mid-test makes AppearanceProvider rewrite the `--font-ui` these
   // tests set, so the diagram reverts to the default face.
-  queryClient.setQueryData(settingsKeys.document(), settingsSnapshot())
+  queryClient.setQueryData(settingsDocumentKey(queryClient), settingsSnapshot())
   seedHtmlTheme('dark')
   const container = document.createElement('main')
   container.style.width = '720px'
@@ -195,7 +195,7 @@ describe('mermaid fences', () => {
   it('paints every diagram within one font wait while the face stalls', async () => {
     const fontWaitMs = 1000
     queryClient.setQueryData(
-      settingsKeys.document(),
+      settingsDocumentKey(queryClient),
       settingsSnapshot({ values: { 'chat.diagramFontWaitMs': fontWaitMs } }),
     )
     const chart = ['A', 'B', 'C']

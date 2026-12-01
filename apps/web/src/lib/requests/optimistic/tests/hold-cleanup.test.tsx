@@ -11,6 +11,7 @@ import { expect, test } from '../../../../../test/fixtures'
 import { renderWithProviders } from '../../../../../test/render'
 import { log } from '@/lib/client-logging/client-logging'
 import { LONG_HOLD_MS } from '@/lib/requests/optimistic/hold-diagnostics'
+import { settingsOwnerFor } from '@/lib/settings-owner/state/owner-registry'
 
 let pendingSettingsIntent: ActiveSettingsIntent | undefined
 
@@ -41,9 +42,11 @@ test('shared DOM teardown discards pending settings intents and clears their hol
   vi.useFakeTimers()
   vi.spyOn(log, 'warn').mockImplementation(() => undefined)
   act(() => {
-    pendingSettingsIntent = submitSettingsIntent(queryClient, 'user', [
-      { kind: 'set', key: 'editor.fontSize', value: 20 },
-    ]).entry
+    pendingSettingsIntent = submitSettingsIntent(
+      settingsOwnerFor(queryClient).intentScope,
+      'user',
+      [{ kind: 'set', key: 'editor.fontSize', value: 20 }],
+    ).entry
   })
 
   expect(settingsIntentStatus(pendingSettingsIntent!.intentId)).toBe('pending')

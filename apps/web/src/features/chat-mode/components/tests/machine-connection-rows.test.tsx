@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { onTestFinished } from 'vitest'
 import { createClientError } from '@workspace/client-core/errors'
 import { ORCHESTRATION_WS_PROTOCOL_VERSION } from '@workspace/contracts'
-import { saveSettings } from '@/features/settings/utils/api'
+import { saveSettings } from '@/lib/settings-owner/state/transport'
 import { expect, test } from '../../../../../test/fixtures'
 import { renderWithProviders } from '../../../../../test/render'
 import {

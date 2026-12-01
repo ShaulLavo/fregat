@@ -5,16 +5,15 @@ import {
   type ProviderInstanceConfig,
   type SettingsSnapshot,
 } from '@workspace/contracts'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 
 import { ProviderRow } from '@/features/settings/components/providers/provider-row'
 import { ProviderValues } from '@/features/settings/components/providers/provider-values'
 import { useSettingsDocument } from '@/lib/settings-owner/hooks/use-settings-document'
 import { useSettingsOwner } from '@/lib/settings-owner/hooks/use-settings-owner'
 import { selectSettingsScope } from '@/features/settings/state/scope-store'
-import { saveSettingsText } from '@/features/settings/utils/api'
+import { saveSettingsText, fetchSettings } from '@/lib/settings-owner/state/transport'
 import { getClient } from '@/lib/environments/client'
-import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
 import { expect, test } from '../../../../test/fixtures'
 import { createTestQueryClient } from '../../../../test/providers'
 import { renderWithProviders } from '../../../../test/render'
@@ -103,7 +102,7 @@ test('provider row sets, replaces, clears, and retries failed credentials throug
     },
     getClient(),
   )
-  queryClient.setQueryData<SettingsSnapshot>(settingsKeys.document(), declared.snapshot)
+  queryClient.setQueryData<SettingsSnapshot>(settingsDocumentKey(queryClient), declared.snapshot)
 
   renderWithProviders(<LiveProviderRow providerInstanceId='codex-work' />, { queryClient })
   const user = userEvent.setup()

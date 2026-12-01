@@ -14,9 +14,8 @@ import { activeServerOrigin, getClient } from '@/lib/environments/client'
 import { createTestQueryClient } from '../../../../test/providers'
 import { renderWithProviders } from '../../../../test/render'
 import { expect, test } from '../../../../test/fixtures'
-import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
-import { saveSettings } from '@/features/settings/utils/api'
-import { SETTINGS_MUTATION_KEY } from '@/features/settings/utils/mutation-keys'
+import { fetchSettings, saveSettings } from '@/lib/settings-owner/state/transport'
+import { settingsMutationKeys } from '@workspace/client-core/settings/mutation-keys'
 import { selectSettingsCategory } from '@/features/settings/state/category-store'
 import { selectSettingsScope } from '@/features/settings/state/scope-store'
 import { selectSettingsSearch } from '@/features/settings/state/search-store'
@@ -29,7 +28,7 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { parse } from 'valibot'
 import type { SettingsSubmission } from '@workspace/client-core/settings/intent-store'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 import { createObservedInProcessClient } from '../../../../test/client'
 import { createRequestGate } from '../../../../test/factories/request-gate'
 import { registerEnvironmentQueryClient } from '@/lib/environments/state/query-clients'
@@ -116,7 +115,7 @@ test(
     ])
     const { queryClient } = renderWithProviders(<SettingsPage />)
     const settingsWrites = () =>
-      queryClient.getMutationCache().findAll({ mutationKey: SETTINGS_MUTATION_KEY, exact: true })
+      queryClient.getMutationCache().findAll({ mutationKey: settingsMutationKeys.all })
     const before = settingsWrites().length
     const themed = THEME.variants.dark.material.contentOpacity
 
@@ -325,8 +324,9 @@ test(
     )
     expect(await contentSlider()).toHaveAttribute('aria-valuenow', '20')
     expect(
-      queryClient.getQueryData<SettingsSnapshot>(settingsKeys.document())?.values['workbench.theme']
-        ?.id,
+      queryClient.getQueryData<SettingsSnapshot>(settingsDocumentKey(queryClient))?.values[
+        'workbench.theme'
+      ]?.id,
     ).toBe(THEME.id)
 
     await userEvent.click(screen.getByRole('button', { name: 'Reset two' }))
@@ -338,8 +338,7 @@ test(
       expect(resets.map((reset) => reset.kind)).toEqual(['submitted', 'submitted'])
       await secondReset.entered
       const writes = queryClient.getMutationCache().findAll({
-        mutationKey: SETTINGS_MUTATION_KEY,
-        exact: true,
+        mutationKey: settingsMutationKeys.all,
       })
       expect(writes.map((write) => write.state.status)).toEqual(['success', 'pending'])
       expect(requests.map((request) => request.target)).toEqual(['user', 'user'])
@@ -372,7 +371,7 @@ test(
     }
     expect((await userLayer()).halves).toEqual(expected)
     expect(
-      queryClient.getQueryData<SettingsSnapshot>(settingsKeys.document())?.values[
+      queryClient.getQueryData<SettingsSnapshot>(settingsDocumentKey(queryClient))?.values[
         'workbench.theme.customizations'
       ][THEME.id],
     ).toEqual(expected)
@@ -484,8 +483,7 @@ test(
     selectSettingsSearch('code theme in dark')
     const { queryClient } = renderWithProviders(<SettingsPage />)
     const writes = () =>
-      queryClient.getMutationCache().findAll({ mutationKey: SETTINGS_MUTATION_KEY, exact: true })
-        .length
+      queryClient.getMutationCache().findAll({ mutationKey: settingsMutationKeys.all }).length
 
     const list = await screen.findByRole('listbox', { name: 'Code theme in dark mode' })
     list.focus()

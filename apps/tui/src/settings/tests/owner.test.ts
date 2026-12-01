@@ -1,3 +1,5 @@
+import { QueryClient } from '@tanstack/query-core'
+import { createSettingsOwner } from '@workspace/client-core/settings/owner'
 import { failingSettingsStream } from '../../../test/factories/settings-stream'
 import { BUNDLED_THEMES } from '@workspace/contracts'
 import { settingDraft } from '@/settings/utils/edit'
@@ -418,5 +420,91 @@ test('contextual writes settle the owner mirror before acknowledgement and prese
     ])
   } finally {
     owner.dispose()
+  }
+})
+
+function requestUrl(input: string | URL | Request): string {
+  if (typeof input === 'string') return input
+  if (input instanceof URL) return input.href
+  return input.url
+}
+
+test('concurrent lazy and preloaded shared owners converge monotonically with minimal requests and zero parked refetches', async ({
+  server,
+}) => {
+  const counts = { documentGets: 0, streamOpens: 0, writes: 0 }
+  const transport = createControlledInProcessTransport(server)
+  const countedFetcher = Object.assign(
+    async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const pathname = new URL(requestUrl(input)).pathname
+      const method = init?.method ?? (input instanceof Request ? input.method : 'GET')
+      if (pathname === '/settings' && method === 'GET') counts.documentGets += 1
+      if (pathname === '/settings/events') counts.streamOpens += 1
+      if (pathname === '/settings/write') counts.writes += 1
+      return transport.fetcher(input, init)
+    },
+    { preconnect: () => undefined },
+  )
+  const countedClient = createEnvironmentClient({
+    origin: server.origin,
+    fetcher: countedFetcher,
+    headers: () => ({ origin: server.clientOrigin }),
+  })
+
+  const sharedQueryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+  const webStyleOwner = createSettingsOwner({
+    queryClient: sharedQueryClient,
+    environmentId: 'web-env',
+    client: countedClient,
+  })
+  const parkedFetchCount = { reads: 0 }
+  const parkedOwner = createSettingsOwner({
+    queryClient: sharedQueryClient,
+    environmentId: 'parked-env',
+    client: countedClient,
+    fetch: async () => {
+      parkedFetchCount.reads += 1
+      return webStyleOwner.readDocument()
+    },
+  })
+  const tuiStyleOwner = await makeSettingsOwner(countedClient)
+
+  try {
+    await sharedQueryClient.query(webStyleOwner.documentQueryOptions())
+    webStyleOwner.start()
+    tuiStyleOwner.start()
+
+    // Active refetch must never wake the parked environment owner.
+    await sharedQueryClient.refetchQueries({ type: 'active' })
+    expect(parkedFetchCount.reads).toBe(0)
+
+    const webWrite = webStyleOwner.submit('user', [
+      { kind: 'set', key: 'editor.fontSize', value: 24 },
+    ])
+    const tuiWrite = tuiStyleOwner.submit('user', [
+      { kind: 'set', key: 'editor.tabSize', value: 4 },
+    ])
+
+    expect(webWrite.kind).toBe('submitted')
+    expect(tuiWrite.kind).toBe('submitted')
+    if (webWrite.kind === 'submitted') expect(await webWrite.settled).toBe('acknowledged')
+    if (tuiWrite.kind === 'submitted') expect(await tuiWrite.settled).toBe('acknowledged')
+
+    await expect.poll(() => webStyleOwner.readSettingsMirror()['editor.tabSize']).toBe(4)
+    await expect.poll(() => tuiStyleOwner.readSettingsMirror()['editor.fontSize']).toBe(24)
+    expect(webStyleOwner.getSnapshot().snapshot?.serverVersion).toEqual(
+      tuiStyleOwner.getSnapshot().snapshot.serverVersion,
+    )
+    expect(counts.writes).toBe(2)
+    expect(counts.streamOpens).toBe(2)
+    // Per active owner: 1 initial GET + 1 stream-open catch-up GET; 0 for parked owner.
+    expect(counts.documentGets).toBe(4)
+  } finally {
+    webStyleOwner.dispose()
+    parkedOwner.dispose()
+    tuiStyleOwner.dispose()
+    sharedQueryClient.clear()
   }
 })

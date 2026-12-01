@@ -25,9 +25,11 @@ import { EditorTabActionsProvider } from '@/features/editor/providers/tab-action
 import { TestEditorStateProvider as EditorStateProvider } from '../../../test/factories/editor-state-provider'
 import { useSettingsIntentStore } from '@/features/settings/state/intent-store'
 import { resetSettingsIntentStore } from '@workspace/client-core/settings/intent-store'
-import { resetSettingsSnapshotAdmission } from '@/lib/settings-owner/state/snapshot-admission'
-import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { fetchSettings } from '@/lib/settings-owner/state/transport'
+import {
+  disposeSettingsOwner,
+  settingsDocumentKey,
+} from '@/lib/settings-owner/state/owner-registry'
 import { writeRootFolderCache } from '@/features/workspace/state/cache'
 import { useCommand } from '@/keymap/hooks/use-command'
 import { CommandProvider } from '@/app/commands/command-provider'
@@ -79,7 +81,10 @@ test.each([
 ] as const)('%s opens the settings controls matching its search', async (command, query) => {
   await primaryQueryClient().query(settingsPageQueryOptions)
   const queryClient = createTestQueryClient()
-  queryClient.setQueryData(settingsKeys.document(), await fetchSettings(undefined, getClient()))
+  queryClient.setQueryData(
+    settingsDocumentKey(queryClient),
+    await fetchSettings(undefined, getClient()),
+  )
   selectSettingsCategory('Machines')
   selectSettingsView('json')
   const view = renderCommandProvider(queryClient)
@@ -94,7 +99,7 @@ test.each([
   )
   expect(screen.queryByText('Clear category filter')).toBeNull()
   view.unmount()
-  resetSettingsSnapshotAdmission(queryClient)
+  disposeSettingsOwner(queryClient)
   queryClient.clear()
 })
 
@@ -103,7 +108,7 @@ test('consecutive toggles project landed settings intents before React renders',
 }) => {
   const queryClient = createTestQueryClient()
   const before = await fetchSettings(undefined, getClient())
-  queryClient.setQueryData(settingsKeys.document(), before)
+  queryClient.setQueryData(settingsDocumentKey(queryClient), before)
   const view = renderWithProviders(
     <EditorStateProvider>
       <EditorTabActionsProvider requestCloseTab={rejectCloseTab} requestCloseTabs={rejectCloseTabs}>
@@ -168,7 +173,7 @@ test('consecutive toggles project landed settings intents before React renders',
   await expect(second.completion).resolves.toEqual({ status: 'handled' })
 
   view.unmount()
-  resetSettingsSnapshotAdmission(queryClient)
+  disposeSettingsOwner(queryClient)
   queryClient.clear()
 })
 
@@ -182,8 +187,8 @@ test('consecutive toggles replay intents before the confirmed settings query lan
   const queryClient = createTestQueryClient()
   const view = renderCommandProvider(queryClient)
   await waitFor(() => expect(capturedBus).not.toBeNull())
-  queryClient.removeQueries({ queryKey: settingsKeys.document() })
-  expect(queryClient.getQueryData(settingsKeys.document())).toBeUndefined()
+  queryClient.removeQueries({ queryKey: settingsDocumentKey(queryClient) })
+  expect(queryClient.getQueryData(settingsDocumentKey(queryClient))).toBeUndefined()
   if (!capturedBus) return
 
   let first!: ReturnType<PlatformCommandBus['dispatch']>
@@ -216,7 +221,7 @@ test('consecutive toggles replay intents before the confirmed settings query lan
   await expect(second.completion).resolves.toEqual({ status: 'handled' })
 
   view.unmount()
-  resetSettingsSnapshotAdmission(queryClient)
+  disposeSettingsOwner(queryClient)
   queryClient.clear()
 })
 
@@ -225,7 +230,7 @@ test('consecutive color-mode commands read intents before React renders', async 
 }) => {
   const queryClient = createTestQueryClient()
   const confirmed = await fetchSettings(undefined, getClient())
-  queryClient.setQueryData(settingsKeys.document(), confirmed)
+  queryClient.setQueryData(settingsDocumentKey(queryClient), confirmed)
   const view = renderCommandProvider(queryClient)
   await waitFor(() => expect(capturedBus).not.toBeNull())
   if (!capturedBus) return
@@ -253,7 +258,7 @@ test('consecutive color-mode commands read intents before React renders', async 
   await expect(second.completion).resolves.toEqual({ status: 'handled' })
 
   view.unmount()
-  resetSettingsSnapshotAdmission(queryClient)
+  disposeSettingsOwner(queryClient)
   queryClient.clear()
 })
 
@@ -273,7 +278,7 @@ test.for([
   async ({ command, key, toggled }, { client }) => {
     const primary = createTestQueryClient()
     const primaryBefore = await fetchSettings(undefined, client)
-    primary.setQueryData(settingsKeys.document(), primaryBefore)
+    primary.setQueryData(settingsDocumentKey(primary), primaryBefore)
     const remoteServer = await makeTestServer({ filesystemWatch: false })
     const remoteClient = createInProcessClient(remoteServer)
     const restoreEnvironment = await installTestEnvironment('http://localhost:3521', remoteClient)
@@ -282,7 +287,7 @@ test.for([
 
     try {
       const remoteBefore = await fetchSettings(undefined, remoteClient)
-      editor.setQueryData(settingsKeys.document(), remoteBefore)
+      editor.setQueryData(settingsDocumentKey(editor), remoteBefore)
       const root = await createFolderPath(filesystemPath('remote-project'), remoteClient)
       const application = createTestApplicationRuntime()
       await application.openEnvironmentWorkspaceRoot(activeEnvironmentId(), root.path)
@@ -305,8 +310,8 @@ test.for([
       expect((await fetchSettings(undefined, remoteClient)).values).toEqual(remoteBefore.values)
     } finally {
       view?.unmount()
-      resetSettingsSnapshotAdmission(primary)
-      resetSettingsSnapshotAdmission(editor)
+      disposeSettingsOwner(primary)
+      disposeSettingsOwner(editor)
       primary.clear()
       editor.clear()
       restoreEnvironment()
@@ -378,7 +383,10 @@ test('wallpaper toggles preserve the chosen image across color modes and remount
     operations: [{ kind: 'set', key: 'workbench.wallpaper', value: { enabled: true, source } }],
   })
   const queryClient = createTestQueryClient()
-  queryClient.setQueryData(settingsKeys.document(), await fetchSettings(undefined, getClient()))
+  queryClient.setQueryData(
+    settingsDocumentKey(queryClient),
+    await fetchSettings(undefined, getClient()),
+  )
   const view = renderCommandProvider(queryClient)
   await waitFor(() => expect(capturedBus).not.toBeNull())
   for (const command of [
@@ -395,9 +403,12 @@ test('wallpaper toggles preserve the chosen image across color modes and remount
     })
   }
   view.unmount()
-  resetSettingsSnapshotAdmission(queryClient)
+  disposeSettingsOwner(queryClient)
   queryClient.clear()
-  queryClient.setQueryData(settingsKeys.document(), await fetchSettings(undefined, getClient()))
+  queryClient.setQueryData(
+    settingsDocumentKey(queryClient),
+    await fetchSettings(undefined, getClient()),
+  )
   const remounted = renderCommandProvider(queryClient)
   await act(async () => {
     await capturedBus!.dispatch('workspace.toggleWallpaper', invocation()).completion
@@ -431,7 +442,10 @@ test('bundle wallpaper toggle retains the active variant image', async ({ client
     ],
   })
   const queryClient = createTestQueryClient()
-  queryClient.setQueryData(settingsKeys.document(), await fetchSettings(undefined, getClient()))
+  queryClient.setQueryData(
+    settingsDocumentKey(queryClient),
+    await fetchSettings(undefined, getClient()),
+  )
   const view = renderCommandProvider(queryClient)
   await waitFor(() => expect(capturedBus).not.toBeNull())
   for (const enabled of [false, true]) {
@@ -466,7 +480,10 @@ test.for(['json', 'default'] as const)(
     const application = createTestApplicationRuntime()
     await application.openEnvironmentWorkspaceRoot(activeEnvironmentId(), root.path)
     const queryClient = application.getSnapshot().queryClient
-    queryClient.setQueryData(settingsKeys.document(), await fetchSettings(undefined, client))
+    queryClient.setQueryData(
+      settingsDocumentKey(queryClient),
+      await fetchSettings(undefined, client),
+    )
     const view = renderCommandProvider(
       queryClient,
       queryClient,
@@ -505,7 +522,10 @@ test.for([
   'project navigation permits %s to replace the project controls',
   async ([command, heading], { client }) => {
     const queryClient = createTestQueryClient()
-    queryClient.setQueryData(settingsKeys.document(), await fetchSettings(undefined, client))
+    queryClient.setQueryData(
+      settingsDocumentKey(queryClient),
+      await fetchSettings(undefined, client),
+    )
     const view = renderCommandProvider(queryClient)
     try {
       await waitFor(() => expect(openProjectSettings).not.toBeNull())

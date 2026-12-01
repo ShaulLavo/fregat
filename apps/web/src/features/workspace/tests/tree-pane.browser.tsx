@@ -37,7 +37,7 @@ import {
   type EditorWorkspaceStore,
   type EditorWorkspaceStoreApi,
 } from '@/lib/workbench-layout/workspace-store'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 import { fileSystemKeys } from '@/lib/requests/query-keys'
 import { EditorSurfaceTabBody } from '@/features/workbench/components/editor/editor-surface-tab-body'
 import { TreePane } from '@/features/workspace/components/tree-pane'
@@ -744,7 +744,7 @@ function setWorkbenchDensity(
   density: SettingsValues['workbench.density'],
 ) {
   document.documentElement.dataset.density = density
-  queryClient.setQueryData(settingsKeys.document(), settingsSnapshot(density))
+  queryClient.setQueryData(settingsDocumentKey(queryClient), settingsSnapshot(density))
 }
 
 function settingsSnapshot(density: SettingsValues['workbench.density']): SettingsSnapshot {

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
 
 import { PickerDialog } from '@/features/environments/components/picker-dialog'
-import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
+import { fetchSettings } from '@/lib/settings-owner/state/transport'
 import { createTestEnvironmentConnections } from '../../../../test/factories/environment-connections'
 import { createFederationHarness } from '../../../../test/factories/federation'
 import { createSshEnvironmentFixture } from '../../../../test/factories/ssh-environment'

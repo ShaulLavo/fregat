@@ -3,14 +3,14 @@ import { createTestQueryClient } from '../../test/providers'
 import { renderWithProviders } from '../../test/render'
 import { TestEditorStateProvider } from '../../test/factories/editor-state-provider'
 import { settingsSnapshot } from '../../test/factories/settings'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 import { AppShell } from '@/app/app-shell'
 
 test('app shell clears busy state when workspace restoration settles', async ({ client }) => {
   expect(client).toBeDefined()
   const queryClient = createTestQueryClient()
   queryClient.setQueryData(
-    settingsKeys.document(),
+    settingsDocumentKey(queryClient),
     settingsSnapshot({
       userRaw: { 'workbench.wallpaper': { enabled: false, source: { kind: 'desktop' } } },
       values: { 'workbench.wallpaper': { enabled: false, source: { kind: 'desktop' } } },

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { onTestFinished } from 'vitest'
 
 import { MachineForm } from '@/components/machine-form'
-import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
+import { fetchSettings } from '@/lib/settings-owner/state/transport'
 import { tailnetPeer, tailnetStatusCommand } from '../../../../../server/test/factories/tailnet'
 import { createFederationHarness } from '../../../../test/factories/federation'
 import { writeSshConfig } from '../../../../test/factories/ssh-config'
