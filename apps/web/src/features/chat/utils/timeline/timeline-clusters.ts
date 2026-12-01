@@ -1,5 +1,4 @@
 import type {
-  EventId,
   MessageId,
   ModelSelection,
   OrchestrationLatestTurn,
@@ -16,17 +15,17 @@ import {
   type ChatTimelineSegment,
   type ChatTurnTimelineBucket,
 } from '@workspace/client-core/chat/timeline-buckets'
-import { chatAgentActivity } from '@workspace/client-core/chat/agent-activity'
 import type { ChatTurnDiffSummary } from '@workspace/client-core/chat/types'
-import { chatWorkLogEntries, type ChatWorkLogEntry } from '@workspace/client-core/chat/work-log'
+import type { ChatWorkLogEntry } from '@workspace/client-core/chat/work-log'
 
 import type { OptimisticChatMessage } from '@/features/chat/state/chat-message-intents'
-import { chatAgentGroups, type ChatAgentGroup } from '@/features/chat/utils/agents'
+import type { ChatAgentGroup } from '@/features/chat/utils/agents'
 import {
   compareMessagesByCreatedAt,
   formatCompletionSummary,
   type ChatTimelineMessage,
 } from '@/features/chat/utils/timeline/message-metadata'
+import type { SegmentActivityOverride } from '@/features/chat/utils/timeline/timeline-interleaved-activities'
 import {
   cachedAgentGroups,
   cachedWorkLogEntries,
@@ -38,7 +37,6 @@ import {
 
 type TurnSegmentSlice = {
   readonly source: ChatTurnTimelineBucket
-  readonly sliceIndex: number
   readonly sliceKey: string
   readonly messages: readonly OrchestrationMessage[]
   readonly optimisticMessages: readonly OptimisticChatMessage[]
@@ -83,9 +81,9 @@ export type TailResolution = {
   readonly originalLatestTurnUserTimestamp: string | null
 }
 
-export type UnboundClusterActivityOverride = {
-  readonly workLog: readonly ChatWorkLogEntry[]
-  readonly agentGroups: readonly ChatAgentGroup[]
+type GroupEndpoint = {
+  readonly time: string
+  readonly pieceIndex: number
 }
 
 type ClusterPiece = {
@@ -153,6 +151,7 @@ export function filterVisibleOptimistic(
 export function buildTimelineClusters(
   buckets: ChatSessionTimelineBuckets,
   optimisticMessages: readonly OptimisticChatMessage[],
+  activityOverrides: ReadonlyMap<string, SegmentActivityOverride> | null = null,
 ): {
   readonly clusters: TimelineCluster[]
   readonly splitTurnIds: ReadonlySet<TurnId>
@@ -176,12 +175,13 @@ export function buildTimelineClusters(
     return { clusters, splitTurnIds: EMPTY_TURN_IDS }
   }
 
-  return buildMergedTimelineClusters(buckets, optimisticMessages)
+  return buildMergedTimelineClusters(buckets, optimisticMessages, activityOverrides)
 }
 
 function buildMergedTimelineClusters(
   buckets: ChatSessionTimelineBuckets,
   optimisticMessages: readonly OptimisticChatMessage[],
+  activityOverrides: ReadonlyMap<string, SegmentActivityOverride> | null,
 ): {
   readonly clusters: TimelineCluster[]
   readonly splitTurnIds: ReadonlySet<TurnId>
@@ -208,7 +208,7 @@ function buildMergedTimelineClusters(
       continue
     }
 
-    const expanded = expandStraddlingTurnPieces(group, splitTurnIds)
+    const expanded = expandStraddlingTurnPieces(group, splitTurnIds, activityOverrides)
     expanded.sort(compareClusterPieces)
     for (const cluster of mergeOverlappingPieces(expanded)) {
       clusters.push(cluster)
@@ -298,7 +298,9 @@ function groupOverlappingPieces(pieces: readonly ClusterPiece[]): ClusterPiece[]
 function expandStraddlingTurnPieces(
   group: readonly ClusterPiece[],
   splitTurnIds: Set<TurnId>,
+  activityOverrides: ReadonlyMap<string, SegmentActivityOverride> | null,
 ): ClusterPiece[] {
+  const endpoints = collectSortedGroupEndpoints(group)
   const expanded: ClusterPiece[] = []
 
   for (let index = 0; index < group.length; index += 1) {
@@ -307,9 +309,18 @@ function expandStraddlingTurnPieces(
       expanded.push(piece)
       continue
     }
+    if (!mayPieceStraddleOrShrink(piece, piece.segment, endpoints, index)) {
+      expanded.push(piece)
+      continue
+    }
 
-    const otherBounds = collectOtherPieceBounds(group, index)
-    const slices = splitTurnPieceIfStraddling(piece, piece.segment, otherBounds)
+    const slices = splitTurnPieceIfStraddling(
+      piece,
+      piece.segment,
+      endpoints,
+      index,
+      activityOverrides,
+    )
     if (!slices) {
       expanded.push(piece)
       continue
@@ -345,32 +356,106 @@ function expandStraddlingTurnPieces(
   return expanded
 }
 
-function collectOtherPieceBounds(
-  group: readonly ClusterPiece[],
-  excludeIndex: number,
-): readonly { readonly first: string; readonly last: string }[] {
-  const bounds: { readonly first: string; readonly last: string }[] = []
-  for (let index = 0; index < group.length; index += 1) {
-    if (index === excludeIndex) continue
-    const other = group[index]!
-    bounds.push({ first: other.firstRowTime, last: other.lastRowTime })
+function collectSortedGroupEndpoints(group: readonly ClusterPiece[]): GroupEndpoint[] {
+  const endpoints: GroupEndpoint[] = []
+  for (let pieceIndex = 0; pieceIndex < group.length; pieceIndex += 1) {
+    const piece = group[pieceIndex]!
+    endpoints.push({ time: piece.firstRowTime, pieceIndex })
+    if (piece.lastRowTime !== piece.firstRowTime) {
+      endpoints.push({ time: piece.lastRowTime, pieceIndex })
+    }
   }
-  return bounds
+  endpoints.sort((left, right) => left.time.localeCompare(right.time))
+  return endpoints
+}
+
+function mayPieceStraddleOrShrink(
+  piece: ClusterPiece,
+  bucket: ChatTurnTimelineBucket,
+  endpoints: readonly GroupEndpoint[],
+  pieceIndex: number,
+): boolean {
+  if (
+    hasOtherEndpointStrictlyBetween(endpoints, pieceIndex, piece.firstRowTime, piece.lastRowTime)
+  ) {
+    return true
+  }
+  // A folded late tool completion can shrink lastRowTime only when an activity sits at lastRowTime.
+  if (bucket.lastActivityTime !== piece.lastRowTime) return false
+  return hasOtherEndpointAt(endpoints, pieceIndex, piece.lastRowTime)
+}
+
+function lowerBoundEndpoint(endpoints: readonly GroupEndpoint[], target: string): number {
+  let low = 0
+  let high = endpoints.length
+  while (low < high) {
+    const mid = (low + high) >>> 1
+    if (endpoints[mid]!.time.localeCompare(target) < 0) {
+      low = mid + 1
+    } else {
+      high = mid
+    }
+  }
+  return low
+}
+
+function upperBoundEndpoint(endpoints: readonly GroupEndpoint[], target: string): number {
+  let low = 0
+  let high = endpoints.length
+  while (low < high) {
+    const mid = (low + high) >>> 1
+    if (endpoints[mid]!.time.localeCompare(target) <= 0) {
+      low = mid + 1
+    } else {
+      high = mid
+    }
+  }
+  return low
+}
+
+function hasOtherEndpointStrictlyBetween(
+  endpoints: readonly GroupEndpoint[],
+  pieceIndex: number,
+  prevTime: string,
+  nextTime: string,
+): boolean {
+  if (prevTime.localeCompare(nextTime) >= 0) return false
+  let cursor = upperBoundEndpoint(endpoints, prevTime)
+  while (cursor < endpoints.length && endpoints[cursor]!.time.localeCompare(nextTime) < 0) {
+    if (endpoints[cursor]!.pieceIndex !== pieceIndex) return true
+    cursor += 1
+  }
+  return false
+}
+
+function hasOtherEndpointAt(
+  endpoints: readonly GroupEndpoint[],
+  pieceIndex: number,
+  targetTime: string,
+): boolean {
+  let cursor = lowerBoundEndpoint(endpoints, targetTime)
+  while (cursor < endpoints.length && endpoints[cursor]!.time === targetTime) {
+    if (endpoints[cursor]!.pieceIndex !== pieceIndex) return true
+    cursor += 1
+  }
+  return false
 }
 
 function splitTurnPieceIfStraddling(
   piece: ClusterPiece,
   bucket: ChatTurnTimelineBucket,
-  otherBounds: readonly { readonly first: string; readonly last: string }[],
+  endpoints: readonly GroupEndpoint[],
+  pieceIndex: number,
+  activityOverrides: ReadonlyMap<string, SegmentActivityOverride> | null,
 ): TurnSegmentSlice[] | null {
-  const items = collectSliceableTurnItems(bucket, piece.optimistic)
+  const items = collectSliceableTurnItems(bucket, piece.optimistic, activityOverrides)
   if (items.length === 0) return null
 
   const firstItemTime = items[0]!.time
   const lastItemTime = items.at(-1)!.time
   const boundsShrank = firstItemTime !== piece.firstRowTime || lastItemTime !== piece.lastRowTime
 
-  const runs = partitionItemsAcrossOtherBounds(items, otherBounds)
+  const runs = partitionItemsAcrossEndpoints(items, endpoints, pieceIndex)
   if (runs.length <= 1 && !boundsShrank) return null
 
   return runs.map((run, sliceIndex) => buildTurnSegmentSlice(bucket, sliceIndex, run))
@@ -379,7 +464,11 @@ function splitTurnPieceIfStraddling(
 function collectSliceableTurnItems(
   bucket: ChatTurnTimelineBucket,
   optimistic: readonly OptimisticChatMessage[],
+  activityOverrides: ReadonlyMap<string, SegmentActivityOverride> | null,
 ): SliceableTurnItem[] {
+  const override = activityOverrides?.get(bucket.key)
+  const workLog = override ? override.workLog : cachedWorkLogEntries(bucket.activities)
+  const agentGroups = override?.agentGroups ?? cachedAgentGroups(bucket.activities)
   const items: SliceableTurnItem[] = []
   let order = 0
   for (const message of bucket.messages) {
@@ -391,11 +480,11 @@ function collectSliceableTurnItems(
   for (const plan of bucket.proposedPlans) {
     items.push({ kind: 'plan', time: plan.createdAt, order: order++, value: plan })
   }
-  for (const entry of cachedWorkLogEntries(bucket.activities)) {
+  for (const entry of workLog) {
     if (entry.plan) continue
     items.push({ kind: 'work', time: entry.createdAt, order: order++, value: entry })
   }
-  for (const group of cachedAgentGroups(bucket.activities)) {
+  for (const group of agentGroups) {
     items.push({ kind: 'agent', time: group.createdAt, order: order++, value: group })
   }
   for (const activity of bucket.activities) {
@@ -406,16 +495,20 @@ function collectSliceableTurnItems(
   return items
 }
 
-function partitionItemsAcrossOtherBounds(
+function partitionItemsAcrossEndpoints(
   items: readonly SliceableTurnItem[],
-  otherBounds: readonly { readonly first: string; readonly last: string }[],
+  endpoints: readonly GroupEndpoint[],
+  pieceIndex: number,
 ): SliceableTurnItem[][] {
   const runs: SliceableTurnItem[][] = []
   let current: SliceableTurnItem[] = []
   let prevTime = ''
 
   for (const item of items) {
-    if (current.length > 0 && hasOtherPieceBetween(prevTime, item.time, otherBounds)) {
+    if (
+      current.length > 0 &&
+      hasOtherEndpointStrictlyBetween(endpoints, pieceIndex, prevTime, item.time)
+    ) {
       runs.push(current)
       current = []
     }
@@ -424,23 +517,6 @@ function partitionItemsAcrossOtherBounds(
   }
   if (current.length > 0) runs.push(current)
   return runs
-}
-
-function hasOtherPieceBetween(
-  prevTime: string,
-  nextTime: string,
-  otherBounds: readonly { readonly first: string; readonly last: string }[],
-): boolean {
-  if (prevTime === nextTime) return false
-  for (const bound of otherBounds) {
-    if (bound.first.localeCompare(prevTime) > 0 && bound.first.localeCompare(nextTime) < 0) {
-      return true
-    }
-    if (bound.last.localeCompare(prevTime) > 0 && bound.last.localeCompare(nextTime) < 0) {
-      return true
-    }
-  }
-  return false
 }
 
 function buildTurnSegmentSlice(
@@ -468,7 +544,6 @@ function buildTurnSegmentSlice(
   const lastRowTime = run.at(-1)!.time
   return {
     source,
-    sliceIndex,
     sliceKey: `${source.key}:slice:${sliceIndex}:${firstRowTime}:${lastRowTime}:${run.length}`,
     messages,
     optimisticMessages,
@@ -571,154 +646,22 @@ function finalizeCluster(
   }
 }
 
-export function resolveCrossSegmentUnboundActivities(
-  buckets: ChatSessionTimelineBuckets,
-  clusters: readonly TimelineCluster[],
-): ReadonlyMap<number, UnboundClusterActivityOverride> | null {
-  const unboundActivityClusters = collectUnboundActivityClusters(clusters)
-  if (unboundActivityClusters.length <= 1) return null
-
-  const unboundActivities: OrchestrationSessionActivity[] = []
-  const clusterByActivityId = new Map<EventId, number>()
-  const firstPlanActivityIdByCluster = new Map<EventId, number>()
-
-  for (const { clusterIndex, segment } of unboundActivityClusters) {
-    for (const activity of segment.activities) {
-      unboundActivities.push(activity)
-      clusterByActivityId.set(activity.id, clusterIndex)
-      if (activity.kind === 'turn.plan.updated') {
-        firstPlanActivityIdByCluster.set(activity.id, clusterIndex)
-      }
-    }
-  }
-  unboundActivities.sort(compareCreatedThenId)
-
-  const combined = combineUnboundWithTurnBarriers(buckets, unboundActivities)
-  const allUnboundWorkLog = chatWorkLogEntries({ activities: combined }).filter(
-    (entry) => entry.turnId === null,
-  )
-  const allUnboundAgentGroups = chatAgentGroups(unboundActivities)
-
-  const workLogByCluster = new Map<number, ChatWorkLogEntry[]>()
-  const agentGroupsByCluster = new Map<number, ChatAgentGroup[]>()
-  for (const { clusterIndex } of unboundActivityClusters) {
-    workLogByCluster.set(clusterIndex, [])
-    agentGroupsByCluster.set(clusterIndex, [])
-  }
-
-  const firstUnboundPlanCluster = findFirstUnboundPlanCluster(
-    unboundActivities,
-    firstPlanActivityIdByCluster,
-  )
-  for (const entry of allUnboundWorkLog) {
-    const ownerCluster =
-      entry.id === 'turn-plan:no-turn'
-        ? firstUnboundPlanCluster
-        : (clusterByActivityId.get(entry.id as EventId) ?? null)
-    if (ownerCluster === null) continue
-    workLogByCluster.get(ownerCluster)?.push(entry)
-  }
-
-  const agentClusterByThread = buildUnboundAgentAnchorCluster(
-    unboundActivities,
-    clusterByActivityId,
-  )
-  for (const group of allUnboundAgentGroups) {
-    const firstAgent = group.agents[0]?.agent.threadId
-    const ownerCluster = firstAgent ? (agentClusterByThread.get(firstAgent) ?? null) : null
-    if (ownerCluster === null) continue
-    agentGroupsByCluster.get(ownerCluster)?.push(group)
-  }
-
-  const overrides = new Map<number, UnboundClusterActivityOverride>()
-  for (const { clusterIndex } of unboundActivityClusters) {
-    overrides.set(clusterIndex, {
-      workLog: workLogByCluster.get(clusterIndex) ?? [],
-      agentGroups: agentGroupsByCluster.get(clusterIndex) ?? [],
-    })
-  }
-  return overrides
-}
-
-function collectUnboundActivityClusters(
-  clusters: readonly TimelineCluster[],
-): { readonly clusterIndex: number; readonly segment: ChatTimelineSegment }[] {
-  const found: { readonly clusterIndex: number; readonly segment: ChatTimelineSegment }[] = []
-  for (let clusterIndex = 0; clusterIndex < clusters.length; clusterIndex += 1) {
-    for (const segment of clusters[clusterIndex]!.segments) {
-      if (segment.kind === 'unbound' && segment.activities.length > 0) {
-        found.push({ clusterIndex, segment })
-      }
-    }
-  }
-  return found
-}
-
-function combineUnboundWithTurnBarriers(
-  buckets: ChatSessionTimelineBuckets,
-  unboundActivities: readonly OrchestrationSessionActivity[],
-): OrchestrationSessionActivity[] {
-  const firstTime = unboundActivities[0]?.createdAt
-  const lastTime = unboundActivities.at(-1)?.createdAt
-  if (!firstTime || !lastTime) return unboundActivities.slice()
-
-  const barriers: OrchestrationSessionActivity[] = []
-  for (const bucket of Object.values(buckets.turnBuckets)) {
-    if (bucket.activities.length === 0) continue
-    collectTurnBarrierActivities(bucket.activities, firstTime, lastTime, barriers)
-  }
-  if (barriers.length === 0) return unboundActivities.slice()
-  return unboundActivities.concat(barriers).sort(compareCreatedThenId)
-}
-
-function collectTurnBarrierActivities(
-  activities: readonly OrchestrationSessionActivity[],
-  firstTime: string,
-  lastTime: string,
-  target: OrchestrationSessionActivity[],
-) {
-  for (const activity of activities) {
-    if (activity.createdAt.localeCompare(firstTime) < 0) continue
-    if (activity.createdAt.localeCompare(lastTime) > 0) break
-    target.push(activity)
-  }
-}
-
-function findFirstUnboundPlanCluster(
-  unboundActivities: readonly OrchestrationSessionActivity[],
-  planClusters: ReadonlyMap<EventId, number>,
-): number | null {
-  for (const activity of unboundActivities) {
-    if (activity.kind !== 'turn.plan.updated') continue
-    return planClusters.get(activity.id) ?? null
-  }
-  return null
-}
-
-function buildUnboundAgentAnchorCluster(
-  unboundActivities: readonly OrchestrationSessionActivity[],
-  clusterByActivityId: ReadonlyMap<EventId, number>,
-): Map<string, number> {
-  const byThread = new Map<string, number>()
-  for (const activity of unboundActivities) {
-    const payload = chatAgentActivity(activity.payload)
-    if (!payload || byThread.has(payload.agent.threadId)) continue
-    const clusterIndex = clusterByActivityId.get(activity.id)
-    if (clusterIndex !== undefined) byThread.set(payload.agent.threadId, clusterIndex)
-  }
-  return byThread
-}
-
 export function clusterSummary(
   cluster: TimelineCluster,
   buckets: ChatSessionTimelineBuckets,
+  activityOverrides: ReadonlyMap<string, SegmentActivityOverride> | null = null,
 ): SegmentSummary {
-  if (cluster.singleSegment) return getSegmentSummary(cluster.singleSegment)
+  if (cluster.singleSegment && !activityOverrides?.has(cluster.singleSegment.key)) {
+    return getSegmentSummary(cluster.singleSegment)
+  }
   const messages = collectClusterMessages(cluster)
   const activities = collectClusterActivities(cluster)
   const proposedPlans = collectClusterPlans(cluster)
-  const workLogOverride = cluster.slices.length > 0 ? collectClusterWorkLogEntries(cluster) : null
-  const agentGroupsOverride = cluster.slices.length > 0 ? collectClusterAgentGroups(cluster) : null
+  const resolved = resolveClusterActivityOverride(cluster, activityOverrides)
+  const workLogOverride =
+    resolved.workLog ?? (cluster.slices.length > 0 ? collectClusterWorkLogEntries(cluster) : null)
+  const agentGroupsOverride =
+    resolved.agentGroups ?? (cluster.slices.length > 0 ? collectClusterAgentGroups(cluster) : null)
   const localDiffs = collectClusterLocalTurnDiffs(cluster, messages, null, buckets)
 
   return summarizeTimelineRows({
@@ -727,9 +670,15 @@ export function clusterSummary(
     workLogOverride,
     agentGroupsOverride,
     planCount: proposedPlans.length,
-    turnId: cluster.singleSlice ? cluster.singleSlice.source.turnId : null,
+    turnId: clusterSingleTurnId(cluster),
     checkpointTurnCountForMessage: (id) => localDiffs.get(id)?.checkpointTurnCount ?? null,
   })
+}
+
+function clusterSingleTurnId(cluster: TimelineCluster): TurnId | null {
+  if (cluster.singleSlice) return cluster.singleSlice.source.turnId
+  if (cluster.singleSegment?.kind === 'turn') return cluster.singleSegment.turnId
+  return null
 }
 
 export function computeClusterPrefixes(summaries: readonly SegmentSummary[]): {
@@ -1144,7 +1093,7 @@ export function buildClusterBoundaryContext({
   latestTurn,
   turns,
   foreignTurnDiffs,
-  unboundActivityOverride,
+  activityOverrides,
 }: {
   readonly cluster: TimelineCluster
   readonly clusterIndex: number
@@ -1155,7 +1104,7 @@ export function buildClusterBoundaryContext({
   readonly latestTurn: OrchestrationLatestTurn | null
   readonly turns: Readonly<Record<string, OrchestrationLatestTurn>>
   readonly foreignTurnDiffs: ReadonlyMap<MessageId, ChatTurnDiffSummary> | null
-  readonly unboundActivityOverride: UnboundClusterActivityOverride | null
+  readonly activityOverrides: ReadonlyMap<string, SegmentActivityOverride> | null
 }): SegmentBoundaryContext {
   const ownsLatestTurn = latestTurn !== null && cluster.turnIds.has(latestTurn.turnId)
   const ownsDividerMessage =
@@ -1179,6 +1128,7 @@ export function buildClusterBoundaryContext({
   const needsUnboundRerouteSelection = cluster.singleSegment
     ? getSegmentSummary(cluster.singleSegment).hasUnboundRerouteActivity
     : true
+  const resolvedOverrides = resolveClusterActivityOverride(cluster, activityOverrides)
 
   return {
     incomingDurationBoundary: prefix.incomingDurationBoundary,
@@ -1198,10 +1148,68 @@ export function buildClusterBoundaryContext({
     turnsOverride,
     foreignTurnDiffs,
     optimisticMessages: collectClusterOptimisticMessages(cluster),
-    unboundWorkLogOverride: unboundActivityOverride?.workLog ?? null,
-    unboundAgentGroupsOverride: unboundActivityOverride?.agentGroups ?? null,
+    workLogOverride: resolvedOverrides.workLog,
+    agentGroupsOverride: resolvedOverrides.agentGroups,
     alreadySeenTurnIds: prefix.alreadySeenTurnIds,
   }
+}
+
+function resolveClusterActivityOverride(
+  cluster: TimelineCluster,
+  activityOverrides: ReadonlyMap<string, SegmentActivityOverride> | null,
+): {
+  readonly workLog: readonly ChatWorkLogEntry[] | null
+  readonly agentGroups: readonly ChatAgentGroup[] | null
+} {
+  if (!activityOverrides || cluster.segments.length === 0) {
+    return { workLog: null, agentGroups: null }
+  }
+  if (cluster.singleSegment) {
+    const found = activityOverrides.get(cluster.singleSegment.key)
+    return { workLog: found?.workLog ?? null, agentGroups: found?.agentGroups ?? null }
+  }
+  const hasWorkOverride = cluster.segments.some((segment) => activityOverrides.has(segment.key))
+  const hasAgentOverride = cluster.segments.some(
+    (segment) => activityOverrides.get(segment.key)?.agentGroups != null,
+  )
+  return {
+    workLog: hasWorkOverride ? collectMergedWorkLog(cluster, activityOverrides) : null,
+    agentGroups: hasAgentOverride ? collectMergedAgentGroups(cluster, activityOverrides) : null,
+  }
+}
+
+function collectMergedWorkLog(
+  cluster: TimelineCluster,
+  activityOverrides: ReadonlyMap<string, SegmentActivityOverride>,
+): ChatWorkLogEntry[] {
+  const all: ChatWorkLogEntry[] = []
+  for (const segment of cluster.segments) {
+    const entries =
+      activityOverrides.get(segment.key)?.workLog ?? cachedWorkLogEntries(segment.activities)
+    for (const entry of entries) all.push(entry)
+  }
+  for (const slice of cluster.slices) {
+    for (const entry of slice.workLogEntries) all.push(entry)
+  }
+  all.sort(compareCreatedThenId)
+  return all
+}
+
+function collectMergedAgentGroups(
+  cluster: TimelineCluster,
+  activityOverrides: ReadonlyMap<string, SegmentActivityOverride>,
+): ChatAgentGroup[] {
+  const all: ChatAgentGroup[] = []
+  for (const segment of cluster.segments) {
+    const groups =
+      activityOverrides.get(segment.key)?.agentGroups ?? cachedAgentGroups(segment.activities)
+    for (const group of groups) all.push(group)
+  }
+  for (const slice of cluster.slices) {
+    for (const group of slice.agentGroups) all.push(group)
+  }
+  all.sort(compareCreatedThenId)
+  return all
 }
 
 function clusterContainsMessageId(cluster: TimelineCluster, messageId: MessageId): boolean {
@@ -1303,23 +1311,15 @@ export function collectClusterRawSourceActivities(
 
 export function collectClusterWorkLogEntries(
   cluster: TimelineCluster,
-  unboundWorkLogOverride: readonly ChatWorkLogEntry[] | null = null,
+  workLogOverride: readonly ChatWorkLogEntry[] | null = null,
 ): readonly ChatWorkLogEntry[] {
-  if (cluster.singleSegment) {
-    if (cluster.singleSegment.kind === 'unbound' && unboundWorkLogOverride !== null) {
-      return unboundWorkLogOverride
-    }
-    return cachedWorkLogEntries(cluster.singleSegment.activities)
-  }
+  if (workLogOverride !== null) return workLogOverride
+  if (cluster.singleSegment) return cachedWorkLogEntries(cluster.singleSegment.activities)
   if (cluster.singleSlice) return cluster.singleSlice.workLogEntries
 
   const all: ChatWorkLogEntry[] = []
   for (const segment of cluster.segments) {
-    if (segment.kind === 'unbound' && unboundWorkLogOverride !== null) continue
     for (const entry of cachedWorkLogEntries(segment.activities)) all.push(entry)
-  }
-  if (unboundWorkLogOverride) {
-    for (const entry of unboundWorkLogOverride) all.push(entry)
   }
   for (const slice of cluster.slices) {
     for (const entry of slice.workLogEntries) all.push(entry)
@@ -1330,23 +1330,15 @@ export function collectClusterWorkLogEntries(
 
 export function collectClusterAgentGroups(
   cluster: TimelineCluster,
-  unboundAgentGroupsOverride: readonly ChatAgentGroup[] | null = null,
+  agentGroupsOverride: readonly ChatAgentGroup[] | null = null,
 ): readonly ChatAgentGroup[] {
-  if (cluster.singleSegment) {
-    if (cluster.singleSegment.kind === 'unbound' && unboundAgentGroupsOverride !== null) {
-      return unboundAgentGroupsOverride
-    }
-    return cachedAgentGroups(cluster.singleSegment.activities)
-  }
+  if (agentGroupsOverride !== null) return agentGroupsOverride
+  if (cluster.singleSegment) return cachedAgentGroups(cluster.singleSegment.activities)
   if (cluster.singleSlice) return cluster.singleSlice.agentGroups
 
   const all: ChatAgentGroup[] = []
   for (const segment of cluster.segments) {
-    if (segment.kind === 'unbound' && unboundAgentGroupsOverride !== null) continue
     for (const group of cachedAgentGroups(segment.activities)) all.push(group)
-  }
-  if (unboundAgentGroupsOverride) {
-    for (const group of unboundAgentGroupsOverride) all.push(group)
   }
   for (const slice of cluster.slices) {
     for (const group of slice.agentGroups) all.push(group)

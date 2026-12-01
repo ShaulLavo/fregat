@@ -571,12 +571,52 @@ describe('per-turn timeline buckets derivation parity and incremental stability'
     const turn2Fold = itemById(lateDurationProjected.incremental.items, 'turn-fold:turn-2')
     expect(turn2Fold?.type === 'turn-fold' ? turn2Fold.label : null).toBe('Worked for 6.0s')
 
-    // 7. Reused turn spanning 250 retained turns keeps streaming appends incremental (only 2 rows visited).
+    // 6a. Two unbound tool updates separated by a tagged tool stay separate (origin/main parity).
+    const unboundSplitByTagged = projectUnboundToolsSeparatedByTaggedTool()
+    expect(unboundSplitByTagged.incremental.items).toEqual(unboundSplitByTagged.freshFromArrays)
+    expect(unboundSplitByTagged.incremental.items.map((item) => item.id)).toEqual([
+      'activity-group:u-tool-1',
+      'turn-fold:turn-1',
+      'activity-group:u-tool-2',
+    ])
+    const unboundFirstGroup = itemById(
+      unboundSplitByTagged.incremental.items,
+      'activity-group:u-tool-1',
+    )
+    const unboundSecondGroup = itemById(
+      unboundSplitByTagged.incremental.items,
+      'activity-group:u-tool-2',
+    )
+    expect(
+      unboundFirstGroup?.type === 'activity-group'
+        ? unboundFirstGroup.activities.map((entry) => entry.id)
+        : [],
+    ).toEqual(['u-tool-1'])
+    expect(
+      unboundSecondGroup?.type === 'activity-group'
+        ? unboundSecondGroup.activities.map((entry) => entry.id)
+        : [],
+    ).toEqual(['u-tool-2'])
+
+    // 6b. Two tagged tool updates separated by an unbound plan stay separate (origin/main parity).
+    const taggedSplitByPlan = projectTaggedToolsSeparatedByUnboundPlan()
+    expect(taggedSplitByPlan.incremental.items).toEqual(taggedSplitByPlan.freshFromArrays)
+    const taggedPlanFold = itemById(taggedSplitByPlan.incremental.items, 'turn-fold:turn-1')
+    const taggedFoldGroup =
+      taggedPlanFold?.type === 'turn-fold' ? taggedPlanFold.items[0] : undefined
+    expect(
+      taggedFoldGroup?.type === 'activity-group'
+        ? taggedFoldGroup.activities.map((entry) => entry.id)
+        : [],
+    ).toEqual(['t-tool-1', 't-tool-2'])
+
+    // 7. Reused turn spanning 250 retained turns keeps streaming appends incremental with 0 clean-turn row reads.
     const overlap = runHistoricalOverlapStreamingCheck()
     expect(overlap.after.incremental.items).toEqual(overlap.after.freshFromArrays)
     expect(overlap.after.incremental.metrics.dirtySegments).toBe(1)
     expect(overlap.after.incremental.metrics.rowsVisited).toBe(2)
     expect(overlap.after.incremental.metrics.cleanSegments).toBeGreaterThanOrEqual(250)
+    expect(overlap.historicalRowReads).toBe(0)
   })
 })
 
@@ -917,6 +957,96 @@ function projectLateAssistantPreservesNextTurnDuration() {
   return projectBoth(state)
 }
 
+function projectUnboundToolsSeparatedByTaggedTool() {
+  const t1 = turnId('turn-1')
+  const uTool1 = makeActivity('u-tool-1', 10, null, {
+    kind: 'tool.updated',
+    payload: { itemType: 'command_execution', detail: 'bun test', status: 'inProgress' },
+    summary: 'bun test',
+  })
+  const taggedMid = makeActivity('t-tool-mid', 20, t1, {
+    kind: 'tool.completed',
+    payload: { toolCallId: 'call-mid', itemType: 'command_execution', status: 'completed' },
+    summary: 'mid tool',
+  })
+  const uTool2 = makeActivity('u-tool-2', 30, null, {
+    kind: 'tool.completed',
+    payload: { itemType: 'command_execution', detail: 'bun test', status: 'completed' },
+    summary: 'bun test',
+  })
+  const state = loadFullSessionState({
+    messages: [],
+    activities: [uTool1, taggedMid, uTool2],
+    turns: [],
+    latestTurn: null,
+    updatedAtSec: 35,
+  })
+  return projectBoth(state)
+}
+
+function projectTaggedToolsSeparatedByUnboundPlan() {
+  const t1 = turnId('turn-1')
+  const tTool1 = makeActivity('t-tool-1', 10, t1, {
+    kind: 'tool.updated',
+    payload: { itemType: 'command_execution', detail: 'bun test', status: 'inProgress' },
+    summary: 'bun test',
+  })
+  const unboundPlan = makeActivity('u-plan-mid', 20, null, {
+    kind: 'turn.plan.updated',
+    payload: { plan: [{ step: 'Run tests', status: 'inProgress' }] },
+    summary: 'Plan updated',
+    tone: 'info',
+  })
+  const tTool2 = makeActivity('t-tool-2', 30, t1, {
+    kind: 'tool.completed',
+    payload: { itemType: 'command_execution', detail: 'bun test', status: 'completed' },
+    summary: 'bun test',
+  })
+  const state = loadFullSessionState({
+    messages: [],
+    activities: [tTool1, unboundPlan, tTool2],
+    turns: [],
+    latestTurn: null,
+    updatedAtSec: 35,
+  })
+  return projectBoth(state)
+}
+
+function instrumentCleanTurnBuckets(
+  state: ReturnType<typeof createInitialChatProjectionSlice>,
+  onRowRead: () => void,
+) {
+  const rawBuckets = state.timelineBucketsBySessionId[SESSION_ID]!
+  const turnBuckets = { ...rawBuckets.turnBuckets }
+  for (let index = 2; index <= 250; index += 1) {
+    const id = turnId(`t-${index}`)
+    const original = turnBuckets[id]
+    if (!original) continue
+    turnBuckets[id] = wrapBucketWithRowReadCounter(original, onRowRead)
+  }
+  return {
+    ...state,
+    timelineBucketsBySessionId: {
+      ...state.timelineBucketsBySessionId,
+      [SESSION_ID]: { ...rawBuckets, turnBuckets },
+    },
+  }
+}
+
+function wrapBucketWithRowReadCounter<TBucket extends object>(
+  bucket: TBucket,
+  onRowRead: () => void,
+): TBucket {
+  return new Proxy(bucket, {
+    get(target, prop, receiver) {
+      if (prop === 'messages' || prop === 'activities' || prop === 'proposedPlans') {
+        onRowRead()
+      }
+      return Reflect.get(target, prop, receiver)
+    },
+  })
+}
+
 function runHistoricalOverlapStreamingCheck() {
   const built = buildLargeHistoryState(250)
   const lateTurn1 = makeMessage('a-1-late-overlap', built.nextSec + 10, 'assistant', turnId('t-1'))
@@ -937,10 +1067,17 @@ function runHistoricalOverlapStreamingCheck() {
     rewindOutcomes: [],
   })
 
-  // Warm the projection with the spanning turn present.
-  projectBoth(state)
+  let historicalRowReads = 0
+  state = instrumentCleanTurnBuckets(state, () => {
+    historicalRowReads += 1
+  })
 
-  // Now stream a text append into the active turn (t-251): only t-251's 2 rows should be visited.
+  // Warm the projection with the spanning turn and instrumented clean buckets present.
+  projectBoth(state)
+  historicalRowReads = 0
+
+  // Stream a text append into the active turn (t-251): none of the 249 unchanged historical
+  // turn buckets (t-2..t-250) may have their rows read during cluster construction or derivation.
   state = applyChatProjectionSessionDelta(state, {
     sessionId: SESSION_ID,
     sequence: 10,
@@ -958,5 +1095,7 @@ function runHistoricalOverlapStreamingCheck() {
       },
     ],
   })
-  return { after: projectBoth(state) }
+
+  const after = projectBoth(state)
+  return { after, historicalRowReads }
 }

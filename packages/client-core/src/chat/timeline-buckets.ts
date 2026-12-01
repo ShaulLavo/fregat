@@ -31,6 +31,8 @@ export type ChatTurnTimelineBucket = {
   readonly turnDiffSummary: ChatTurnDiffSummary | null
   readonly firstRowTime: string | null
   readonly lastRowTime: string | null
+  readonly firstActivityTime: string | null
+  readonly lastActivityTime: string | null
   readonly firstKindRank: number
   readonly firstRowId: string
   readonly rowCount: number
@@ -45,6 +47,8 @@ export type ChatUnboundTimelineSegment = {
   readonly proposedPlans: readonly OrchestrationProposedPlan[]
   readonly firstRowTime: string
   readonly lastRowTime: string
+  readonly firstActivityTime: string | null
+  readonly lastActivityTime: string | null
   readonly firstKindRank: number
   readonly firstRowId: string
   readonly rowCount: number
@@ -523,6 +527,7 @@ function upsertActivity(draft: MutableSessionState, activity: OrchestrationSessi
   const oldBucketKey = draft.rowBucketByKey[rowKey]
   const agentPayload = chatAgentActivity(activity.payload)
 
+  markAgentAnchorRescanIfReplaced(draft, activity.id, agentPayload?.agent.threadId ?? null)
   if (agentPayload) {
     updateTaggedAgentOwner(draft, agentPayload.agent.threadId, activity)
   }
@@ -631,7 +636,7 @@ function deleteRow(
   }
   if (rowKind === 'activity') {
     const activityId = rowId as EventId
-    markAgentAnchorRescanIfDeleted(draft, activityId)
+    markAgentAnchorRescanIfReplaced(draft, activityId, null)
     if (draft.unboundActivities.delete(activityId)) draft.unboundDirty = true
     if (oldBucketKey) removeActivityFromOldBucket(draft, oldBucketKey, activityId)
     return
@@ -641,9 +646,13 @@ function deleteRow(
   if (oldBucketKey) removePlanFromOldBucket(draft, oldBucketKey, planId)
 }
 
-function markAgentAnchorRescanIfDeleted(draft: MutableSessionState, activityId: EventId) {
+function markAgentAnchorRescanIfReplaced(
+  draft: MutableSessionState,
+  activityId: EventId,
+  nextThreadId: string | null,
+) {
   for (const [threadId, anchor] of Object.entries(draft.agentOwnerAnchorByThreadId)) {
-    if (anchor.activityId === activityId) {
+    if (anchor.activityId === activityId && threadId !== nextThreadId) {
       draft.rescanAgentThreads.add(threadId)
     }
   }
@@ -905,6 +914,8 @@ function finalizeTurnBucket(
     turnDiffSummary: mutable.turnDiffSummary,
     firstRowTime: bounds.firstRowTime,
     lastRowTime: bounds.lastRowTime,
+    firstActivityTime: mutable.activities[0]?.createdAt ?? null,
+    lastActivityTime: mutable.activities.at(-1)?.createdAt ?? null,
     firstKindRank: bounds.firstKindRank,
     firstRowId: bounds.firstRowId,
     rowCount: mutable.messages.length + mutable.activities.length + mutable.proposedPlans.length,
@@ -1070,6 +1081,8 @@ function buildUnboundSegment(
     proposedPlans,
     firstRowTime: anchor.createdAt,
     lastRowTime: last.createdAt,
+    firstActivityTime: activities[0]?.createdAt ?? null,
+    lastActivityTime: activities.at(-1)?.createdAt ?? null,
     firstKindRank: anchor.kindRank,
     firstRowId: anchor.id,
     rowCount: group.length,

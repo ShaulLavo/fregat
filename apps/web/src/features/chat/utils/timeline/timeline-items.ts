@@ -69,10 +69,10 @@ import {
   filterVisibleOptimistic,
   hasTurnIntersection,
   lastAssistantMessageIdInTurnBucket,
-  resolveCrossSegmentUnboundActivities,
   resolveTailState,
   type TimelineCluster,
 } from '@/features/chat/utils/timeline/timeline-clusters'
+import { resolveInterleavedSegmentActivities } from '@/features/chat/utils/timeline/timeline-interleaved-activities'
 import {
   getCachedAssembledTimeline,
   getCachedFallbackTimeline,
@@ -247,9 +247,13 @@ export function chatTimelineItemsWithMetrics(input: ChatTimelineInput): {
     }
   }
 
-  const { clusters, splitTurnIds } = buildTimelineClusters(buckets, visibleOptimistic)
-  const unboundOverrides = resolveCrossSegmentUnboundActivities(buckets, clusters)
-  const summaries = clusters.map((cluster) => clusterSummary(cluster, buckets))
+  const activityOverrides = resolveInterleavedSegmentActivities(buckets)
+  const { clusters, splitTurnIds } = buildTimelineClusters(
+    buckets,
+    visibleOptimistic,
+    activityOverrides,
+  )
+  const summaries = clusters.map((cluster) => clusterSummary(cluster, buckets, activityOverrides))
   const { prefixes, firstUnboundUserModelSelection } = computeClusterPrefixes(summaries)
   const suffixes = computeClusterSuffixes(clusters, summaries, buckets)
   const tail = resolveTailState(buckets, clusters, summaries, latestTurn)
@@ -266,7 +270,7 @@ export function chatTimelineItemsWithMetrics(input: ChatTimelineInput): {
       latestTurn,
       turns,
       foreignTurnDiffs: foreignByCluster.get(index) ?? null,
-      unboundActivityOverride: unboundOverrides?.get(index) ?? null,
+      activityOverrides,
     }),
   )
 
@@ -724,8 +728,8 @@ function buildSortedClusterChronological({
   const activities = collectClusterActivities(cluster)
   const rawSourceActivities = collectClusterRawSourceActivities(cluster)
   const proposedPlans = collectClusterPlans(cluster)
-  const workLogEntries = collectClusterWorkLogEntries(cluster, context.unboundWorkLogOverride)
-  const agentGroups = collectClusterAgentGroups(cluster, context.unboundAgentGroupsOverride)
+  const workLogEntries = collectClusterWorkLogEntries(cluster, context.workLogOverride)
+  const agentGroups = collectClusterAgentGroups(cluster, context.agentGroupsOverride)
 
   const messageMetadata = deriveClusterMessageMetadata({
     messages: timelineMessages,

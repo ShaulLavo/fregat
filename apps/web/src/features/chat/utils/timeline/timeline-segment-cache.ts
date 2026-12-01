@@ -81,8 +81,8 @@ export type SegmentBoundaryContext = {
   readonly turnsOverride: OrchestrationLatestTurn | null
   readonly foreignTurnDiffs: ReadonlyMap<MessageId, ChatTurnDiffSummary> | null
   readonly optimisticMessages: readonly OptimisticChatMessage[]
-  readonly unboundWorkLogOverride: readonly ChatWorkLogEntry[] | null
-  readonly unboundAgentGroupsOverride: readonly ChatAgentGroup[] | null
+  readonly workLogOverride: readonly ChatWorkLogEntry[] | null
+  readonly agentGroupsOverride: readonly ChatAgentGroup[] | null
   readonly alreadySeenTurnIds: ReadonlySet<TurnId> | null
 }
 
@@ -715,12 +715,10 @@ function boundaryContextEquals(
   if (left.turnsOverride !== right.turnsOverride) return false
   if (!sameMapValues(left.foreignTurnDiffs, right.foreignTurnDiffs)) return false
   if (!sameItems(left.optimisticMessages, right.optimisticMessages)) return false
-  if (!nullableActivityListsEqual(left.unboundWorkLogOverride, right.unboundWorkLogOverride)) {
+  if (!nullableActivityListsEqual(left.workLogOverride, right.workLogOverride)) {
     return false
   }
-  if (
-    !nullableAgentGroupsEqual(left.unboundAgentGroupsOverride, right.unboundAgentGroupsOverride)
-  ) {
+  if (!nullableAgentGroupsEqual(left.agentGroupsOverride, right.agentGroupsOverride)) {
     return false
   }
   return sameSetValues(left.alreadySeenTurnIds, right.alreadySeenTurnIds)

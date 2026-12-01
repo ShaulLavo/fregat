@@ -566,4 +566,76 @@ describe('per-turn timeline input buckets', () => {
       'agent-unbound',
     ])
   })
+
+  test('recomputes old agent thread owner when an anchor activity ID is replaced with a different thread or non-agent payload', () => {
+    const t1 = makeTurnId('turn-1')
+    const t2 = makeTurnId('turn-2')
+    const anchorT1 = makeActivity('agent-anchor', 10, t1, {
+      kind: 'task.started',
+      payload: { agent: { threadId: 'thread-a', status: 'running', updatedAt: ts(10) } },
+    })
+    const taggedT2 = makeActivity('agent-t2', 20, t2, {
+      kind: 'task.started',
+      payload: { agent: { threadId: 'thread-a', status: 'running', updatedAt: ts(20) } },
+    })
+    const unboundFollowup = makeActivity('agent-unbound', 25, null, {
+      kind: 'task.progress',
+      payload: { agent: { threadId: 'thread-a', status: 'running', updatedAt: ts(25) } },
+    })
+
+    let buckets = buildChatSessionTimelineBuckets({
+      sessionId: SESSION_ID,
+      historyGeneration: 1,
+      messages: [],
+      activities: [anchorT1, taggedT2, unboundFollowup],
+      proposedPlans: [],
+    })
+    expect(buckets.agentOwnerTurnByThreadId['thread-a']).toBe(t1)
+    expect(buckets.turnBuckets[t1]?.activities.map((a) => a.id)).toEqual([
+      'agent-anchor',
+      'agent-unbound',
+    ])
+
+    // Reusing anchorT1's ID for a different agent thread must shift thread-a to turn-2.
+    const reassignedToThreadB = makeActivity('agent-anchor', 10, t1, {
+      kind: 'task.started',
+      payload: { agent: { threadId: 'thread-b', status: 'running', updatedAt: ts(10) } },
+    })
+    buckets = applyTimelineBucketMutations(buckets, [
+      { kind: 'upsert-activity', activity: reassignedToThreadB },
+    ])
+    expect(buckets.agentOwnerTurnByThreadId['thread-a']).toBe(t2)
+    expect(buckets.agentOwnerTurnByThreadId['thread-b']).toBe(t1)
+    expect(buckets.turnBuckets[t1]?.activities.map((a) => a.id)).toEqual(['agent-anchor'])
+    expect(buckets.turnBuckets[t2]?.activities.map((a) => a.id)).toEqual([
+      'agent-t2',
+      'agent-unbound',
+    ])
+
+    // Reusing anchorT1's ID with a non-agent payload must clear thread-b ownership cleanly.
+    const nonAgent = makeActivity('agent-anchor', 10, t1, {
+      kind: 'tool.completed',
+      payload: { toolCallId: 'call-plain', itemType: 'command_execution', status: 'completed' },
+    })
+    buckets = applyTimelineBucketMutations(buckets, [
+      { kind: 'upsert-activity', activity: nonAgent },
+    ])
+    expect(buckets.agentOwnerTurnByThreadId['thread-b']).toBeUndefined()
+    expect(buckets.agentOwnerTurnByThreadId['thread-a']).toBe(t2)
+
+    const coldRebuild = buildChatSessionTimelineBuckets({
+      sessionId: SESSION_ID,
+      historyGeneration: 1,
+      messages: [],
+      activities: [nonAgent, taggedT2, unboundFollowup],
+      proposedPlans: [],
+    })
+    expect(buckets.agentOwnerTurnByThreadId).toEqual(coldRebuild.agentOwnerTurnByThreadId)
+    expect(buckets.turnBuckets[t1]?.activities.map((a) => a.id)).toEqual(
+      coldRebuild.turnBuckets[t1]?.activities.map((a) => a.id),
+    )
+    expect(buckets.turnBuckets[t2]?.activities.map((a) => a.id)).toEqual(
+      coldRebuild.turnBuckets[t2]?.activities.map((a) => a.id),
+    )
+  })
 })
