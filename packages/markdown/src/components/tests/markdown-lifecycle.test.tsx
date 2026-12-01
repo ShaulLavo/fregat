@@ -511,3 +511,34 @@ test('streaming updates with pureRemarkPlugins commit in a single render pass', 
   view.unmount()
   expect(tracker.handles[0]?.disposed).toBe(1)
 })
+
+test('replacing a session with an async acquirer clears stale rendered markdown until it resolves', async () => {
+  const firstTracker = createTracker()
+  const secondTracker = createTracker()
+  const gate = deferred<MarkdownSession>()
+  const asyncAcquire: MarkdownSessionAcquirer = () => gate.promise
+
+  const view = render(
+    <MarkdownSessionContext value={firstTracker.acquire}>
+      <Markdown text='**stale**' />
+    </MarkdownSessionContext>,
+  )
+  expect(view.container.querySelector('strong')?.textContent).toBe('stale')
+
+  view.rerender(
+    <MarkdownSessionContext value={asyncAcquire}>
+      <Markdown text='**fresh**' />
+    </MarkdownSessionContext>,
+  )
+  expect(firstTracker.handles[0]?.disposed).toBe(1)
+  expect(view.container.textContent).toBe('')
+
+  await act(async () => {
+    gate.resolve(secondTracker.acquire())
+    await Promise.resolve()
+  })
+  expect(view.container.querySelector('strong')?.textContent).toBe('fresh')
+
+  view.unmount()
+  expect(secondTracker.handles[0]?.disposed).toBe(1)
+})

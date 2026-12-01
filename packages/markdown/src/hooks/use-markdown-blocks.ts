@@ -179,7 +179,6 @@ function createMarkdownBlockOwner(): MarkdownBlockOwner {
       session = null
       activeFactory = null
       activeRemarkPlugins = undefined
-      committedBlocks = EMPTY_BLOCKS
       cachedBlocks = EMPTY_BLOCKS
       hasCache = false
       current?.dispose()
