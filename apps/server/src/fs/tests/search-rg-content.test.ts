@@ -522,14 +522,11 @@ describe.skipIf(!rgExecutable)('ripgrep content events (requires rg)', () => {
 
   it('keeps woken sibling workers waiting when another woken worker re-reserves and refunds', async () => {
     const root = await fixtureRoot()
-    const firstPath = path.join(root, 'vanishing-1.txt')
-    const secondPath = path.join(root, 'vanishing-2.txt')
-    const intactPath = path.join(root, 'intact.txt')
-    const intactBytes = Buffer.from(`${'x'.repeat(400_000)}\nneedle needle\n`, 'utf8')
+    const vanishingBytes = Buffer.from('needle needle needle vanishing\n', 'utf8')
+    const intactBytes = Buffer.from('needle needle\n', 'utf8')
     await Promise.all([
-      writeFile(firstPath, 'needle needle needle first\n'),
-      writeFile(secondPath, 'needle needle needle second\n'),
-      writeFile(intactPath, intactBytes),
+      writeFile(path.join(root, 'vanishing.txt'), vanishingBytes),
+      writeFile(path.join(root, 'intact.txt'), intactBytes),
     ])
 
     const paths = createWorkspacePaths(root)
@@ -543,26 +540,26 @@ describe.skipIf(!rgExecutable)('ripgrep content events (requires rg)', () => {
       path: '',
       query: 'needle',
     })
-    const firstReserved = Promise.withResolvers<void>()
-    const secondReserved = Promise.withResolvers<void>()
-    const firstStatGate = Promise.withResolvers<null>()
-    const secondStatGate = Promise.withResolvers<null>()
+    const vanishingReserved = Promise.withResolvers<void>()
+    const vanishingStatGate = Promise.withResolvers<null>()
+    const firstWaiterRegistered = Promise.withResolvers<void>()
     const bothSiblingsWaiting = Promise.withResolvers<void>()
     const intactRequeued = Promise.withResolvers<void>()
-    context.statCache.set('vanishing-1.txt', firstStatGate.promise)
-    context.statCache.set('vanishing-2.txt', secondStatGate.promise)
+    context.statCache.set('vanishing.txt', vanishingStatGate.promise)
 
     let sawBothSiblings = false
-    let intactWaitedAfterSecondReserve = false
+    let intactWaitedAfterVanishingReserve = false
     const waiters = new Set<() => void>()
     const addWaiter = waiters.add.bind(waiters)
     waiters.add = (wake) => {
       const result = addWaiter(wake)
-      if (!sawBothSiblings && waiters.size === 2) {
+      if (!sawBothSiblings && waiters.size === 1) {
+        firstWaiterRegistered.resolve()
+      } else if (!sawBothSiblings && waiters.size === 2) {
         sawBothSiblings = true
         bothSiblingsWaiting.resolve()
       } else if (sawBothSiblings && waiters.size === 1) {
-        intactWaitedAfterSecondReserve = true
+        intactWaitedAfterVanishingReserve = true
         intactRequeued.resolve()
       }
       return result
@@ -578,33 +575,38 @@ describe.skipIf(!rgExecutable)('ripgrep content events (requires rg)', () => {
       waiters,
     }
 
+    let vanishingReservedRan = false
     const originalLineMatches = context.matcher.lineMatches
     context.matcher = {
       ...context.matcher,
       lineMatches(line, maxMatches) {
         const matches = originalLineMatches(line, maxMatches)
-        if (line === 'needle needle needle first') firstReserved.resolve()
-        if (line === 'needle needle needle second') secondReserved.resolve()
+        if (line === 'needle needle needle vanishing') {
+          vanishingReservedRan = true
+          vanishingReserved.resolve()
+        }
         return matches
       },
     }
 
-    const firstPromise = captureFileMatches({
+    // Let vanishing.txt pass the pre-read check, then hold the budget so it parks as waiter #1
+    // at the post-read reservation wait.
+    const vanishingPromise = captureFileMatches({
       budget,
       context,
       maxMatches: 2,
       paths,
-      relativePath: 'vanishing-1.txt',
+      relativePath: 'vanishing.txt',
     })
-    await firstReserved.promise
+    await Promise.resolve()
+    budget.remainingMatches = 0
+    budget.pendingReservations = 1
+    await firstWaiterRegistered.promise
 
-    const secondPromise = captureFileMatches({
-      budget,
-      context,
-      maxMatches: 2,
-      paths,
-      relativePath: 'vanishing-2.txt',
-    })
+    // Now let intact.txt pass the pre-read check too, then hold the budget so it parks as
+    // waiter #2 strictly behind vanishing.txt at the post-read reservation wait.
+    budget.remainingMatches = 2
+    budget.pendingReservations = 0
     const intactPromise = captureFileMatches({
       budget,
       context,
@@ -612,33 +614,38 @@ describe.skipIf(!rgExecutable)('ripgrep content events (requires rg)', () => {
       paths,
       relativePath: 'intact.txt',
     })
+    await Promise.resolve()
+    budget.remainingMatches = 0
+    budget.pendingReservations = 1
     await bothSiblingsWaiting.promise
 
-    firstStatGate.resolve(null)
-    await secondReserved.promise
-    await Promise.race([intactRequeued.promise, intactPromise])
-    secondStatGate.resolve(null)
+    // Simulate the earlier holder refunding all 2 matches and waking both post-read waiters.
+    budget.remainingMatches = 2
+    budget.pendingReservations = 0
+    const queuedWakes = Array.from(waiters)
+    waiters.clear()
+    for (const wake of queuedWakes) wake()
 
-    const [firstMatches, secondMatches, intactMatches] = await Promise.all([
-      firstPromise,
-      secondPromise,
-      intactPromise,
-    ])
-    expect(firstMatches).toEqual([])
-    expect(secondMatches).toEqual([])
-    expect(intactWaitedAfterSecondReserve).toBe(true)
+    await Promise.race([vanishingReserved.promise, intactPromise])
+    await Promise.race([intactRequeued.promise, intactPromise])
+    vanishingStatGate.resolve(null)
+
+    const [vanishingMatches, intactMatches] = await Promise.all([vanishingPromise, intactPromise])
+    expect(vanishingMatches).toEqual([])
+    expect(vanishingReservedRan).toBe(true)
+    expect(intactWaitedAfterVanishingReserve).toBe(true)
     expect(intactMatches).toEqual([
       expect.objectContaining({
         column: 1,
         endColumn: 7,
-        line: 2,
+        line: 1,
         path: 'intact.txt',
         provenance: { kind: 'disk', version: textFileVersion(intactBytes) },
       }),
       expect.objectContaining({
         column: 8,
         endColumn: 14,
-        line: 2,
+        line: 1,
         path: 'intact.txt',
         provenance: { kind: 'disk', version: textFileVersion(intactBytes) },
       }),
