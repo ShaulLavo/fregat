@@ -23,6 +23,7 @@ export type WorkspaceSearchIndexFallbackReason =
   | 'stale'
 
 export type WorkspaceSearchQuery = {
+  capture?: boolean
   caseSensitive?: boolean
   entryType?: EntryTypeFilter
   excludeGlobs?: readonly string[]
@@ -47,6 +48,30 @@ export const entryTypeSchema = v.union([
   v.literal('other'),
 ])
 
+export const workspaceSearchDiskProvenanceSchema = v.object({
+  kind: v.literal('disk'),
+  version: v.pipe(v.string(), v.nonEmpty()),
+})
+
+export const workspaceSearchOpenBufferProvenanceSchema = v.object({
+  documentIncarnation: v.pipe(v.string(), v.nonEmpty()),
+  kind: v.literal('open-buffer'),
+  revision: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
+})
+
+export const workspaceSearchProvenanceSchema = v.variant('kind', [
+  workspaceSearchDiskProvenanceSchema,
+  workspaceSearchOpenBufferProvenanceSchema,
+])
+
+export type WorkspaceSearchDiskProvenance = v.InferOutput<
+  typeof workspaceSearchDiskProvenanceSchema
+>
+export type WorkspaceSearchOpenBufferProvenance = v.InferOutput<
+  typeof workspaceSearchOpenBufferProvenanceSchema
+>
+export type WorkspaceSearchProvenance = v.InferOutput<typeof workspaceSearchProvenanceSchema>
+
 export const workspaceSearchMatchSchema = v.object({
   birthtimeMs: v.optional(v.number()),
   column: v.optional(v.number()),
@@ -57,6 +82,7 @@ export const workspaceSearchMatchSchema = v.object({
   path: v.string(),
   preview: v.optional(v.string()),
   previewStartColumn: v.optional(v.number()),
+  provenance: v.optional(workspaceSearchProvenanceSchema),
   size: v.optional(v.number()),
   source: v.union([v.literal('disk'), v.literal('open-buffer')]),
   targetType: v.optional(entryTypeSchema),

@@ -3,6 +3,7 @@ import type { Client } from '@/lib/environments/client'
 import type {
   WorkspaceSearchEvent,
   WorkspaceSearchMatch,
+  WorkspaceSearchOpenBufferProvenance,
   WorkspaceSearchQuery,
 } from '@workspace/contracts'
 
@@ -244,17 +245,23 @@ export function workspaceSearchProvider(
   })
 }
 
+export type ResolveSavedDiskVersion = (
+  path: string,
+  provenance: WorkspaceSearchOpenBufferProvenance,
+) => string | null
+
 export function clientOnlyWorkspaceSearchProvider(
   snapshot: SearchBufferSnapshot | null,
   documents: readonly OpenBufferSearchDocument[],
   query: WorkspaceSearchQuery,
+  resolveSavedDiskVersion?: ResolveSavedDiskVersion,
 ): SearchProvider | null {
   if (!snapshot) return null
   if (snapshot.status !== 'ready') return null
   if (!sameWorkspaceSearchQuery(snapshot.resultsSearchQuery, query)) return null
   if (documents.length === 0 && !hasOpenBufferMatch(snapshot.matches)) return null
 
-  return new ClientOnlyWorkspaceSearchProvider(snapshot.matches, documents)
+  return new ClientOnlyWorkspaceSearchProvider(snapshot.matches, documents, resolveSavedDiskVersion)
 }
 
 function hasOpenBufferMatch(matches: readonly WorkspaceSearchMatch[]) {
@@ -264,23 +271,48 @@ function hasOpenBufferMatch(matches: readonly WorkspaceSearchMatch[]) {
 // A buffer that was overlaid and then saved keeps its overlay matches: they are
 // what was written to disk. Re-running ripgrep for it would replace every
 // truncated result set with a different one, which read as the search changing
-// on every save. Only the `unsaved` provenance is dropped.
-function settledMatch(match: WorkspaceSearchMatch): WorkspaceSearchMatch {
+// on every save. Capture proof survives only when the exact saved buffer
+// revision maps to the resulting disk digest.
+function settledMatch(
+  match: WorkspaceSearchMatch,
+  capture: boolean,
+  resolveSavedDiskVersion?: ResolveSavedDiskVersion,
+): WorkspaceSearchMatch {
   if (match.source !== 'open-buffer') return match
+  if (!capture) {
+    const { provenance: _provenance, ...rest } = match
+    return { ...rest, source: 'disk' }
+  }
 
-  return { ...match, source: 'disk' }
+  const diskVersion =
+    match.provenance?.kind === 'open-buffer'
+      ? (resolveSavedDiskVersion?.(match.path, match.provenance) ?? null)
+      : null
+  if (diskVersion !== null) {
+    return {
+      ...match,
+      provenance: { kind: 'disk', version: diskVersion },
+      source: 'disk',
+    }
+  }
+
+  const { provenance: _provenance, ...rest } = match
+  return { ...rest, source: 'disk' }
 }
 
 class ClientOnlyWorkspaceSearchProvider implements SearchProvider {
   private baseMatches: readonly WorkspaceSearchMatch[]
   private documents: readonly OpenBufferSearchDocument[]
+  private resolveSavedDiskVersion?: ResolveSavedDiskVersion
 
   constructor(
     baseMatches: readonly WorkspaceSearchMatch[],
     documents: readonly OpenBufferSearchDocument[],
+    resolveSavedDiskVersion?: ResolveSavedDiskVersion,
   ) {
     this.baseMatches = baseMatches
     this.documents = documents
+    this.resolveSavedDiskVersion = resolveSavedDiskVersion
   }
 
   async *search(
@@ -301,7 +333,10 @@ class ClientOnlyWorkspaceSearchProvider implements SearchProvider {
       }
 
       count += 1
-      yield { match: settledMatch(match), type: 'match' }
+      yield {
+        match: settledMatch(match, query.capture === true, this.resolveSavedDiskVersion),
+        type: 'match',
+      }
     }
 
     if (!truncated) {

@@ -25,6 +25,9 @@ export function useSearchBufferRuntime(rootPath: string, enabled = true) {
   const query = useSearchBufferState((state) =>
     enabled && state.active?.rootPath === rootPath ? state.active.query : '',
   )
+  const replaceVisible = useSearchBufferState((state) =>
+    enabled && state.active?.rootPath === rootPath ? state.active.replaceVisible : false,
+  )
   const searchRevision = useSearchBufferState((state) =>
     enabled && state.active?.rootPath === rootPath ? state.active.searchRevision : 0,
   )
@@ -41,6 +44,7 @@ export function useSearchBufferRuntime(rootPath: string, enabled = true) {
 
   usePrepareSearchBuffer(rootPath, enabled)
   useRunSearchBuffer(rootPath, enabled ? debouncedQuery : '', searchRevision, {
+    capture: replaceVisible,
     caseSensitive,
     excludeGlobText: debouncedExcludeGlobText,
     filtersVisible,

@@ -12,6 +12,7 @@ export function searchQuery(rootPath: string, options: SearchOptions): Workspace
   return {
     path: rootPath,
     query: options.query,
+    capture: true,
     includeContent: true,
     includeNames: false,
     entryType: 'file',

@@ -9,6 +9,7 @@ import { scrollPositionsEqual } from '@/lib/ui/scroll-positions'
 import { createHistoryBuffer } from '@/features/editor/state/history/history-buffer'
 import { createBinaryFileError, createClientInvariantError } from '@/lib/errors/structured-errors'
 
+import { editorBufferIncarnation } from '@/lib/editor-documents/buffer-incarnation'
 import { contentRevisionForText, fileContentRevision } from '@/lib/editor-documents/text-snapshot'
 import { textSnapshotEqualsText } from '@/lib/editor-documents/text-snapshot-equality'
 import { documentKey, fileDocument, fileDocumentKey } from '@/lib/documents/utils/identity'
@@ -418,22 +419,39 @@ export class WorkspaceDocumentService {
     fileVersion,
     documentKey,
     mtimeMs,
+    savedBufferIncarnation,
+    savedBufferRevision,
     savedContentRevision,
     savedText,
   }: {
     fileVersion: string
     documentKey: DocumentKey
     mtimeMs: number
+    savedBufferIncarnation?: string
+    savedBufferRevision?: number
     savedContentRevision: string
     savedText: string
   }): boolean {
     const document = this.liveDocumentsByKey.get(documentKey)
     if (!document) return false
     if (document.sync.kind !== 'file') return false
+    if (
+      savedBufferIncarnation !== undefined &&
+      editorBufferIncarnation(document.buffer) !== savedBufferIncarnation
+    ) {
+      return false
+    }
 
     return this.applySaved(
       document,
-      { ...document.sync, fileVersion, mtimeMs, orphaned: false, state: 'idle' },
+      {
+        ...document.sync,
+        fileVersion,
+        mtimeMs,
+        orphaned: false,
+        savedBufferRevision: savedBufferRevision ?? document.buffer.getRevision(),
+        state: 'idle',
+      },
       savedContentRevision,
       savedText,
     )
@@ -576,18 +594,25 @@ export class WorkspaceDocumentService {
   ): boolean {
     // The write already landed on disk, so the sync metadata advances even
     // when in-flight edits make the content checks below fail.
-    const synced: LiveEditorDocument = { ...document, sync }
+    const racedSync: LiveDocumentSync =
+      sync.kind === 'file' ? { ...sync, cleanPointMatchesDisk: false } : sync
+    const synced: LiveEditorDocument = { ...document, sync: racedSync }
     this.setLiveDocument(synced)
     if (document.contentRevision !== savedContentRevision) return false
     if (!textSnapshotEqualsText(document.buffer.getTextSnapshot(), savedText)) return false
 
     document.buffer.markClean()
+    const cleanSync: LiveDocumentSync =
+      sync.kind === 'file' ? { ...sync, cleanPointMatchesDisk: true } : sync
     const cleanContentRevision =
-      sync.kind === 'file' ? fileContentRevision(sync.fileVersion) : synced.contentRevision
+      cleanSync.kind === 'file'
+        ? fileContentRevision(cleanSync.fileVersion)
+        : synced.contentRevision
     this.setLiveDocument({
       ...synced,
       contentRevision: cleanContentRevision,
       localRevision: document.buffer.getRevision(),
+      sync: cleanSync,
     })
     this.setContentRevision(document.key, cleanContentRevision)
     this.deleteDirtyKey(document.key)
@@ -745,6 +770,7 @@ export class WorkspaceDocumentService {
         kind: 'file',
         orphaned: false,
         mtimeMs: file.mtimeMs,
+        savedBufferRevision: buffer.getRevision(),
         state: 'idle',
       },
     }
@@ -782,10 +808,12 @@ export class WorkspaceDocumentService {
       contentRevision: fileContentRevision(file.version),
       localRevision: existing.buffer.getRevision(),
       sync: {
+        cleanPointMatchesDisk: true,
         fileVersion: file.version,
         kind: 'file',
         orphaned: false,
         mtimeMs: file.mtimeMs,
+        savedBufferRevision: existing.buffer.getRevision(),
         state: 'idle',
       },
     }

@@ -1,3 +1,4 @@
+import type { SearchReplaceSourceProvenance } from '@workspace/client-core/files/search-replace'
 import type { WorkspaceResourceType } from '@workspace/contracts'
 import type { DocumentTextSnapshot, TextEdit } from '@singapore-editor/core/document'
 import type { ApplyWorkspaceEditResult } from '@singapore-editor/lsp-plugin'
@@ -5,9 +6,12 @@ import type { FilesystemPath } from '@/lib/documents/utils/types'
 
 declare const textChangeSourceBrand: unique symbol
 
+export type TextChangeSourceProvenance = SearchReplaceSourceProvenance
+
 export interface TextChangeSource {
   readonly [textChangeSourceBrand]: true
   readonly path: FilesystemPath
+  readonly provenance: TextChangeSourceProvenance
   readonly textSnapshot: DocumentTextSnapshot
 }
 

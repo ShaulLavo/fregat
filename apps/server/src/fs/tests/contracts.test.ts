@@ -139,6 +139,7 @@ describe('filesystem contracts', () => {
 
   it('parses search queries with defaults', () => {
     expect(v.parse(searchQuerySchema, { query: 'button' })).toEqual({
+      capture: false,
       caseSensitive: false,
       includeContent: false,
       includeNames: true,

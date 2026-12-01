@@ -4,6 +4,7 @@ import { describe } from 'vitest'
 
 import { expect, test as it } from '../../../../test/fixtures'
 
+import { editorBufferIncarnation } from '@/lib/editor-documents/buffer-incarnation'
 import { createEditorDocumentStore } from '@/features/editor/state/document/document-state'
 import { supportsTextFile } from '@/lib/files/file-snapshot'
 import type { FileResult } from '@/lib/files/file-system-types'
@@ -337,6 +338,35 @@ describe('editor document store state identity', () => {
     const raced = store.getState().getLiveEditorDocument(document.key)!
     expect(raced.contentRevision).toMatch(/^e:/)
     expect(raced.sync).toMatchObject({ fileVersion: 'opaque-next' })
+  })
+
+  it('ignores a delayed save acknowledgement after the live buffer was replaced', () => {
+    const store = createEditorDocumentStore()
+    const first = store.getState().ensureLiveEditorDocument(fileResult('/repo/a.ts'))
+    const firstIncarnation = editorBufferIncarnation(first.buffer)
+
+    store.getState().disposeEditorDocuments()
+    const replacement = store.getState().ensureLiveEditorDocument({
+      ...fileResult('/repo/a.ts'),
+      content: 'foo new\n',
+      mtimeMs: 300,
+      version: 'digest-new',
+    })
+
+    expect(
+      store.getState().markLiveEditorDocumentSaved({
+        documentKey: replacement.key,
+        fileVersion: 'digest-old',
+        mtimeMs: 200,
+        savedBufferIncarnation: firstIncarnation,
+        savedBufferRevision: 0,
+        savedContentRevision: first.contentRevision,
+        savedText: 'foo old\n',
+      }),
+    ).toBe(false)
+
+    const current = store.getState().getLiveEditorDocument(replacement.key)!
+    expect(current.sync).toMatchObject({ fileVersion: 'digest-new', mtimeMs: 300 })
   })
 
   it('exposes one document object at the new path after a rename', () => {

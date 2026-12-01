@@ -1,3 +1,4 @@
+import { editorBufferIncarnation } from '@/lib/editor-documents/buffer-incarnation'
 import { materializeFileSnapshotText, type FileSnapshot } from '@/lib/files/file-snapshot'
 import { createBinaryFileError, createClientInvariantError } from '@/lib/errors/structured-errors'
 import {
@@ -159,6 +160,8 @@ export class FileSyncService {
     const sync = document.sync
     const path = document.target.resource.path
     const textSnapshot = document.buffer.getTextSnapshot()
+    const savedBufferIncarnation = editorBufferIncarnation(document.buffer)
+    const savedBufferRevision = document.buffer.getRevision()
     const text = textSnapshot.materializeFullText()
     const diskText = pieceTableDocumentText(document.buffer.getSnapshot())
     const savedContentRevision = document.contentRevision
@@ -180,15 +183,29 @@ export class FileSyncService {
       size: entry.size,
       version: entry.version,
     }
+    const currentLive = this.documentStore.getState().getLiveEditorDocument(document.key)
+    if (currentLive && editorBufferIncarnation(currentLive.buffer) !== savedBufferIncarnation) {
+      return
+    }
     await this.queryClient.cancelQueries({
       exact: true,
       queryKey: fileSystemKeys.fileSnapshot(path),
     })
 
+    const liveAfterCancel = this.documentStore.getState().getLiveEditorDocument(document.key)
+    if (
+      liveAfterCancel &&
+      editorBufferIncarnation(liveAfterCancel.buffer) !== savedBufferIncarnation
+    ) {
+      return
+    }
+
     this.documentStore.getState().markLiveEditorDocumentSaved({
       documentKey: document.key,
       fileVersion: entry.version,
       mtimeMs: entry.mtimeMs,
+      savedBufferIncarnation,
+      savedBufferRevision,
       savedContentRevision,
       savedText: text,
     })

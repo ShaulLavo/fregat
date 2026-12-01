@@ -133,6 +133,7 @@ export {
   type TerminalServerMessage,
 } from './terminal'
 export type {
+  WorkspaceSearchDiskProvenance,
   WorkspaceSearchDoneEvent,
   WorkspaceSearchEvent,
   WorkspaceSearchIndexFallbackReason,
@@ -140,6 +141,8 @@ export type {
   WorkspaceSearchMeasurement,
   WorkspaceSearchMatchMode,
   WorkspaceSearchMatch,
+  WorkspaceSearchOpenBufferProvenance,
+  WorkspaceSearchProvenance,
   WorkspaceSearchProviderMeasurement,
   WorkspaceSearchProviderSource,
   WorkspaceSearchQuery,
@@ -152,7 +155,9 @@ export {
   type WorkspaceSearchPreviewOptions,
 } from './workspace-search-preview'
 export {
+  advancePastEmptyMatch,
   createWorkspaceSearchMatcher,
+  hasLoneCarriageReturn,
   isWholeWordMatch,
   workspaceSearchGlobPath,
   workspaceSearchGlobPatterns,
@@ -1095,7 +1100,10 @@ export { chatCommandSummary } from './command-summary'
 export {
   WORKSPACE_SEARCH_LIMIT_MAX,
   entryTypeSchema,
+  workspaceSearchDiskProvenanceSchema,
   workspaceSearchMatchSchema,
+  workspaceSearchOpenBufferProvenanceSchema,
+  workspaceSearchProvenanceSchema,
 } from './workspace-search'
 
 export {

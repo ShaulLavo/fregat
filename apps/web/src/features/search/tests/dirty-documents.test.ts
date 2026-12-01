@@ -34,7 +34,15 @@ test('empty-root filesystem search includes dirty files and excludes settings an
   const before = store.getState()
   expect(before.dirtyDocumentKeys.size).toBe(3)
   expect(dirtySearchDocuments(before.liveDocumentsByKey, before.dirtyDocumentKeys, '')).toEqual([
-    { path: 'src/file.ts', text: 'file edited' },
+    {
+      path: 'src/file.ts',
+      provenance: {
+        documentIncarnation: expect.any(String),
+        kind: 'open-buffer',
+        revision: file.buffer.getRevision(),
+      },
+      text: 'file edited',
+    },
   ])
   const revision = dirtySearchRevisionKey(
     before.liveDocumentsByKey,

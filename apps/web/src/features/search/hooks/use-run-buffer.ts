@@ -21,8 +21,15 @@ export function useRunSearchBuffer(
   searchRevision: number,
   searchOptions: WorkspaceSearchQueryOptions,
 ) {
-  const { caseSensitive, excludeGlobText, filtersVisible, includeGlobText, matchMode, wholeWord } =
-    searchOptions
+  const {
+    capture,
+    caseSensitive,
+    excludeGlobText,
+    filtersVisible,
+    includeGlobText,
+    matchMode,
+    wholeWord,
+  } = searchOptions
   const store = useSearchBufferStoreApi()
   const currentQuery = useSearchBufferState((state) =>
     state.active?.rootPath === rootPath ? state.active.query : '',
@@ -35,6 +42,7 @@ export function useRunSearchBuffer(
 
     const controller = new AbortController()
     const searchQuery = workspaceSearchQuery(rootPath, query, {
+      capture,
       caseSensitive,
       excludeGlobText,
       filtersVisible,
@@ -64,6 +72,7 @@ export function useRunSearchBuffer(
 
     return () => controller.abort()
   }, [
+    capture,
     client,
     currentQuery,
     documentStore,

@@ -17,7 +17,18 @@ type LineByteState = {
 const LINE_FEED = 0x0a
 const CARRIAGE_RETURN = 0x0d
 
-export async function* readLines(stream: NodeJS.ReadableStream | null): AsyncGenerator<string> {
+export function readLines(stream: NodeJS.ReadableStream | null): AsyncGenerator<string> {
+  return readDelimited(stream, /\r?\n/u)
+}
+
+export function readNullDelimited(stream: NodeJS.ReadableStream | null): AsyncGenerator<string> {
+  return readDelimited(stream, '\0')
+}
+
+async function* readDelimited(
+  stream: NodeJS.ReadableStream | null,
+  separator: RegExp | string,
+): AsyncGenerator<string> {
   if (!stream) return
 
   const decoder = new StringDecoder('utf8')
@@ -25,10 +36,10 @@ export async function* readLines(stream: NodeJS.ReadableStream | null): AsyncGen
 
   for await (const chunk of stream) {
     buffered += decodeChunk(decoder, chunk)
-    const lines = buffered.split(/\r?\n/u)
-    buffered = lines.pop() ?? ''
+    const records = buffered.split(separator)
+    buffered = records.pop() ?? ''
 
-    for (const line of lines) yield line
+    for (const record of records) yield record
   }
 
   buffered += decoder.end()
@@ -54,29 +65,40 @@ export async function* streamLines(
   if (state.byteLength > 0) yield consumeLine(state, Buffer.alloc(0), false)
 }
 
-export function collectDecodedStreamTail(
+export function collectDecodedStreamBounds(
   stream: NodeJS.ReadableStream | null | undefined,
-  maxLength = 4_000,
+  maxTailLength = 4_000,
+  maxHeadLength = 1_024,
 ) {
   const decoder = new StringDecoder('utf8')
+  let head = ''
   let tail = ''
   let ended = false
+
+  const append = (text: string) => {
+    if (!text) return
+    if (head.length < maxHeadLength) head = `${head}${text}`.slice(0, maxHeadLength)
+    tail = appendTail(tail, text, maxTailLength)
+  }
 
   const finish = () => {
     if (ended) return
     ended = true
-    tail = appendTail(tail, decoder.end(), maxLength)
+    append(decoder.end())
   }
 
   stream?.on('data', (chunk) => {
-    tail = appendTail(tail, decodeChunk(decoder, chunk), maxLength)
+    append(decodeChunk(decoder, chunk))
   })
   stream?.once('end', finish)
   stream?.once('close', finish)
 
   return () => {
     finish()
-    return tail.trim()
+    return {
+      head: head.trim(),
+      tail: tail.trim(),
+    }
   }
 }
 

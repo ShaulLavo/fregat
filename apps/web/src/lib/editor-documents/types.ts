@@ -30,10 +30,12 @@ type SettingsDocumentSync =
 
 export type LiveDocumentSync =
   | {
+      cleanPointMatchesDisk?: boolean
       fileVersion: string
       kind: 'file'
       orphaned: boolean
       mtimeMs: number
+      savedBufferRevision?: number
       state: LiveDocumentSyncState
     }
   | SettingsDocumentSync

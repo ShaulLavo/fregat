@@ -81,7 +81,33 @@ describe('search tool runner', () => {
 
     expect(lines).toEqual(['found'])
     expect(warnings).toEqual([
-      { code: 2, command: process.execPath, stderrTail: expect.stringContaining('denied') },
+      {
+        code: 2,
+        command: process.execPath,
+        regexCompileFailure: false,
+        stderrTail: expect.stringContaining('denied'),
+      },
+    ])
+  })
+
+  test('classifies a regex parse error header even when long stderr pushes it before the 4000-char decoder tail', async () => {
+    const warnings: SearchToolWarning[] = []
+    const script =
+      'console.error("rg: regex parse error:\\n" + "(".repeat(2500) + "x" + ")".repeat(2500)); process.exit(2)'
+
+    await collect(
+      runToolLines(process.execPath, ['-e', script], undefined, [0], [2], {
+        onWarning: (warning) => warnings.push(warning),
+      }),
+    )
+
+    expect(warnings).toEqual([
+      {
+        code: 2,
+        command: process.execPath,
+        regexCompileFailure: true,
+        stderrTail: expect.stringContaining(')'),
+      },
     ])
   })
 

@@ -2,6 +2,7 @@ import type { WorkspaceIndex } from '../workspace-index'
 import path from 'node:path'
 
 import type {
+  WorkspaceSearchDiskProvenance,
   WorkspaceSearchMatcher,
   WorkspaceSearchMatch,
   WorkspaceSearchQuery,
@@ -106,6 +107,7 @@ export function contentMatch({
   entry,
   line,
   lineNumber,
+  provenance,
   relativePath,
 }: {
   columnIndex: number
@@ -113,6 +115,7 @@ export function contentMatch({
   entry: FsEntryStats
   line: string
   lineNumber: number
+  provenance?: WorkspaceSearchDiskProvenance
   relativePath: string
 }): FindMatch {
   const preview = workspaceSearchPreview(searchContentLineText(line), columnIndex, endColumnIndex)
@@ -126,6 +129,7 @@ export function contentMatch({
     path: relativePath,
     preview: preview.text,
     previewStartColumn: preview.startColumn,
+    ...(provenance ? { provenance } : {}),
     source: 'disk',
     targetType: entry.targetType,
     type: entry.type,

@@ -10,6 +10,7 @@ type State = {
   kind: 'empty' | 'loading' | 'ready' | 'failed'
   matches: readonly WorkspaceSearchMatch[]
   message: string
+  query: WorkspaceSearchQuery | null
   truncated: boolean
 }
 
@@ -23,6 +24,7 @@ export function createSearchWorkbench(client: Client) {
     kind: 'empty',
     matches: [],
     message: '',
+    query: null,
     truncated: false,
   })
   const publish = store.replace
@@ -32,7 +34,14 @@ export function createSearchWorkbench(client: Client) {
     const controller = new AbortController()
     current = controller
     if (!query.query) {
-      publish({ key: '', kind: 'empty', matches: [], message: '', truncated: false })
+      publish({
+        key: '',
+        kind: 'empty',
+        matches: [],
+        message: '',
+        query: null,
+        truncated: false,
+      })
       return
     }
 
@@ -43,6 +52,7 @@ export function createSearchWorkbench(client: Client) {
       kind: 'loading',
       matches: [],
       message: '',
+      query: { ...query },
       truncated: false,
     }
     publish(run)
