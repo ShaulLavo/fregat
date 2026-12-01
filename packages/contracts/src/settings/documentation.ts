@@ -827,8 +827,8 @@ export const SETTINGS_DOCUMENTATION = {
   'prefetch.files': {
     title: 'Prefetch files',
     description:
-      'Read a file and colour its syntax while the pointer heads for its tree row, tab or definition link.',
-    keywords: ['prefetch', 'preload', 'files', 'tree', 'tabs', 'hover', 'syntax'],
+      'Read a file snapshot ahead of a click while the pointer heads for its tree row, tab, definition link or chat file link.',
+    keywords: ['prefetch', 'preload', 'files', 'tree', 'tabs', 'hover'],
   },
   'prefetch.diffs': {
     title: 'Prefetch diffs',

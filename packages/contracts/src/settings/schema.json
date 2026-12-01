@@ -1223,8 +1223,8 @@
     },
     "prefetch.files": {
       "default": true,
-      "description": "Read a file and colour its syntax while the pointer heads for its tree row, tab or definition link.",
-      "markdownDescription": "Read a file and colour its syntax while the pointer heads for its tree row, tab or definition link.\n\nApplies while `prefetch.enabled` is on.",
+      "description": "Read a file snapshot ahead of a click while the pointer heads for its tree row, tab, definition link or chat file link.",
+      "markdownDescription": "Read a file snapshot ahead of a click while the pointer heads for its tree row, tab, definition link or chat file link.\n\nApplies while `prefetch.enabled` is on.",
       "type": "boolean"
     },
     "providers.acpOperationTimeoutMs": {

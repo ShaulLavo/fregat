@@ -12,7 +12,9 @@ import {
 import { createEditorDocumentStore } from '@/features/editor/state/document/document-state'
 import { createEditorUiStore } from '@/features/editor/state/ui-state'
 import { createSearchBufferStore } from '@/features/search/state/buffer-state'
+import { applyWorkspaceEvents } from '@/features/workspace/hooks/use-events'
 import { readWorkspaceCache } from '@/features/workspace/state/cache'
+import { createWideEventScope } from '@/lib/client-logging/wide-event-scope'
 import { activeEditorTab } from '@/lib/documents/utils/groups'
 import {
   fileDocument,
@@ -22,23 +24,26 @@ import {
 } from '@/lib/documents/utils/identity'
 import { documentTab } from '@/lib/documents/utils/tabs'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
+import { pruneFileSnapshotQueryCache } from '@/lib/environments/state/file-snapshot-cache-policy'
 import { registerEnvironmentQueryClient } from '@/lib/environments/state/query-clients'
 import {
   createFileOpenIntentServiceOwner,
   type FileOpenIntent,
   type FileOpenIntentServiceOwner,
 } from '@/lib/file-open-intent/state/service'
-import type { FileSnapshot } from '@/lib/files/file-snapshot'
+import { materializeFileSnapshotText, type FileSnapshot } from '@/lib/files/file-snapshot'
 import {
   ensureFileSnapshotQuery,
   FILE_SNAPSHOT_STALE_MS,
   fileSnapshotQueryOptions,
+  freshCachedFileSnapshot,
   moveFileSnapshotQueryData,
   setFileSnapshotQueryData,
 } from '@/lib/files/file-snapshot-query-cache'
 import { SPECULATIVE_PREFETCH_LIMIT } from '@/lib/intent-prefetch/state/scheduler'
 import { createEditorWorkspaceStore } from '@/lib/workbench-layout/workspace-store'
 import { createObservedInProcessClient } from '../../../test/client'
+import { createAddressTestRuntime } from '../../../test/factories/address-runtime'
 import { createGatedMutationClient } from '../../../test/factories/gated-mutation-client'
 import { testScopedStorage } from '../../../test/factories/scoped-storage'
 import { expect, test as it } from '../../../test/fixtures'
@@ -592,7 +597,270 @@ describe('file open intent service', () => {
     owner.service.prepare(intent(path))
     await vi.waitFor(() => expect(reads).toBe(2))
   })
+
+  it('prevents a held hover read from reopening a file deleted via workspace events', async ({
+    server,
+    onTestFinished,
+  }) => {
+    await mkdir(join(server.root, 'repo'), { recursive: true })
+    const path = filesystemPath('repo/deleted-while-reading.ts')
+    await writeFile(join(server.root, path), 'export const doomed = 1\n')
+
+    const readStarted = Promise.withResolvers<void>()
+    const readGate = Promise.withResolvers<void>()
+    const client = createObservedInProcessClient(server, async (request) => {
+      if (new URL(request.url).pathname !== '/fs/read') return
+      readStarted.resolve()
+      await readGate.promise
+    })
+    const { application, editor } = await createAddressTestRuntime(client)
+    const queryClient = application.getSnapshot().queryClient
+    const documents = editor.documentStore
+    const conflictStore = editor.conflictStore
+    const owner = editor.fileOpenIntentOwner
+    const activation = createEditorActivation(queryClient, documents, owner, () => false)
+    onTestFinished(() => {
+      readGate.resolve()
+    })
+    owner.setRoot(filesystemPath('repo'))
+    owner.connect()
+
+    owner.service.prepare(intent(path))
+    await readStarted.promise
+
+    await rm(join(server.root, path))
+    const documentState = documents.getState()
+    await applyWorkspaceEvents({
+      acquireSnapshotComparison: documentState.acquireSnapshotComparison,
+      conflictStore,
+      dirtyDocumentKeys: documentState.dirtyDocumentKeys,
+      discardLiveEditorDocument: () => ({ wasDirty: false }),
+      ensureUnsyncedEditorDocument: documentState.ensureUnsyncedEditorDocument,
+      events: [{ path, type: 'deleted' }],
+      forceReplaceLiveEditorDocument: documentState.forceReplaceLiveEditorDocument,
+      getLiveEditorDocument: documentState.getLiveEditorDocument,
+      isOwnWorkspaceEditEvent: () => false,
+      openFilePaths: [],
+      queryClient,
+      renameLiveEditorDocument: () => ({ wasDirty: false }),
+      rootPath: 'repo',
+      scheduleGitInvalidation: () => undefined,
+      scope: createWideEventScope({ action: 'test.events', area: 'test', path: 'repo' }),
+      selectContent: () => undefined,
+      setFileOrphaned: documentState.setFileOrphaned,
+      signal: new AbortController().signal,
+    })
+
+    readGate.resolve()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+
+    expect(freshCachedFileSnapshot(queryClient, path)).toBeNull()
+    expect(queryClient.getQueryData(fileSnapshotQueryOptions(path).queryKey)).toBeUndefined()
+    expect(activation.activate(documentTab(fileDocument({ path })), tabId('tab-deleted'))).toBe(
+      'miss',
+    )
+    expect(documents.getState().hasLiveEditorDocument(fileDocumentKey(path))).toBe(false)
+  })
+
+  it('prevents an in-flight read invalidated mid-flight from clearing isInvalidated or caching stale bytes', async ({
+    server,
+    onTestFinished,
+  }) => {
+    await mkdir(join(server.root, 'repo'), { recursive: true })
+    const path = filesystemPath('repo/invalidated-midflight.ts')
+    await writeFile(join(server.root, path), 'export const version = 1\n')
+
+    const readStarted = Promise.withResolvers<void>()
+    const readGate = Promise.withResolvers<void>()
+    const client = createObservedInProcessClient(server, async (request) => {
+      if (new URL(request.url).pathname !== '/fs/read') return
+      readStarted.resolve()
+      await readGate.promise
+    })
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    registerEnvironmentQueryClient(queryClient, server.origin, client)
+    const documents = createEditorDocumentStore()
+    const owner = createOwner(queryClient, documents)
+    const activation = createEditorActivation(queryClient, documents, owner, () => false)
+    onTestFinished(() => {
+      readGate.resolve()
+      owner.disposeNow()
+      documents.getState().disposeEditorDocuments()
+      queryClient.clear()
+    })
+    owner.setRoot(filesystemPath('repo'))
+    owner.connect()
+
+    owner.service.prepare(intent(path))
+    await readStarted.promise
+
+    const queryKey = fileSnapshotQueryOptions(path).queryKey
+    await queryClient.invalidateQueries({ exact: true, queryKey, refetchType: 'none' })
+    await writeFile(join(server.root, path), 'export const version = 2\n')
+    readGate.resolve()
+
+    await vi.waitFor(() => expect(queryClient.getQueryState(queryKey)?.fetchStatus).toBe('idle'))
+    expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryData(queryKey)).toBeUndefined()
+    expect(freshCachedFileSnapshot(queryClient, path)).toBeNull()
+    expect(activation.activate(documentTab(fileDocument({ path })), tabId('tab-stale'))).toBe(
+      'miss',
+    )
+  })
+
+  it('protects in-flight foreground ensureFileSnapshotQuery reads from cache pruning', async ({
+    server,
+    onTestFinished,
+  }) => {
+    await mkdir(join(server.root, 'repo'), { recursive: true })
+    const targetPath = filesystemPath('repo/foreground-target.ts')
+    await writeFile(join(server.root, targetPath), 'export const fresh = 2\n')
+
+    const readStarted = Promise.withResolvers<void>()
+    const readGate = Promise.withResolvers<void>()
+    let aborted = false
+    const client = createObservedInProcessClient(server, async (request) => {
+      if (new URL(request.url).pathname !== '/fs/read') return
+      request.signal.addEventListener('abort', () => {
+        aborted = true
+      })
+      readStarted.resolve()
+      await readGate.promise
+    })
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    registerEnvironmentQueryClient(queryClient, server.origin, client)
+    onTestFinished(() => {
+      readGate.resolve()
+      queryClient.clear()
+    })
+
+    // Seed target as the oldest entry plus several newer idle entries so target is first in LRU order.
+    setFileSnapshotQueryData(queryClient, stubSnapshot(targetPath, 'export const old = 1\n'), {
+      updatedAt: 100,
+    })
+    for (let index = 0; index < 8; index += 1) {
+      const filler = filesystemPath(`repo/filler-${index}.ts`)
+      setFileSnapshotQueryData(queryClient, stubSnapshot(filler, `export const f = ${index}\n`), {
+        updatedAt: 1_000 + index,
+      })
+    }
+
+    const foregroundRead = ensureFileSnapshotQuery(queryClient, targetPath, { staleTime: 0 })
+    await readStarted.promise
+
+    pruneFileSnapshotQueryCache(queryClient, 2)
+    expect(aborted).toBe(false)
+    expect(
+      queryClient.getQueryState(fileSnapshotQueryOptions(targetPath).queryKey)?.fetchStatus,
+    ).toBe('fetching')
+
+    readGate.resolve()
+    const snapshot = await foregroundRead
+    expect(snapshot.path).toBe(targetPath)
+    expect(aborted).toBe(false)
+  })
+
+  it('clears dead hover entries on removeQueries so a recreated path reads fresh', async ({
+    server,
+    onTestFinished,
+  }) => {
+    await mkdir(join(server.root, 'repo'), { recursive: true })
+    const path = filesystemPath('repo/recreated.ts')
+    await writeFile(join(server.root, path), 'export const gen = 1\n')
+
+    const firstStarted = Promise.withResolvers<void>()
+    const firstGate = Promise.withResolvers<void>()
+    let reads = 0
+    const client = createObservedInProcessClient(server, async (request) => {
+      if (new URL(request.url).pathname !== '/fs/read') return
+      reads += 1
+      if (reads === 1) {
+        firstStarted.resolve()
+        await firstGate.promise
+      }
+    })
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    registerEnvironmentQueryClient(queryClient, server.origin, client)
+    const documents = createEditorDocumentStore()
+    const owner = createOwner(queryClient, documents)
+    onTestFinished(() => {
+      firstGate.resolve()
+      owner.disposeNow()
+      documents.getState().disposeEditorDocuments()
+      queryClient.clear()
+    })
+    owner.setRoot(filesystemPath('repo'))
+    owner.connect()
+
+    const heldInterest = owner.service.prepare(intent(path))
+    await firstStarted.promise
+
+    const queryKey = fileSnapshotQueryOptions(path).queryKey
+    queryClient.removeQueries({ exact: true, queryKey })
+    firstGate.resolve()
+    await writeFile(join(server.root, path), 'export const gen = 2\n')
+
+    // Even while the original interest is still held, a new hover must issue a fresh read.
+    const secondInterest = owner.service.prepare(intent(path))
+    await vi.waitFor(() => expect(reads).toBe(2))
+    await vi.waitFor(() => expect(queryClient.getQueryData(queryKey)).toBeDefined())
+    expect(
+      materializeFileSnapshotText(queryClient.getQueryData<FileSnapshot>(queryKey)!),
+    ).toContain('gen = 2')
+
+    secondInterest.release()
+    heldInterest.release()
+  })
+
+  it('enforces the 1 MiB speculative cap for unknown-size intents without blocking foreground opens', async ({
+    server,
+    onTestFinished,
+  }) => {
+    await mkdir(join(server.root, 'repo'), { recursive: true })
+    const hugePath = filesystemPath('repo/huge-link.ts')
+    await writeFile(join(server.root, hugePath), 'x'.repeat(1024 * 1024 + 64))
+
+    let statCalls = 0
+    let readCalls = 0
+    const client = createObservedInProcessClient(server, (request) => {
+      const pathname = new URL(request.url).pathname
+      if (pathname === '/fs/stat') statCalls += 1
+      if (pathname === '/fs/read') readCalls += 1
+    })
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    registerEnvironmentQueryClient(queryClient, server.origin, client)
+    const documents = createEditorDocumentStore()
+    const owner = createOwner(queryClient, documents)
+    onTestFinished(() => {
+      owner.disposeNow()
+      documents.getState().disposeEditorDocuments()
+      queryClient.clear()
+    })
+    owner.setRoot(filesystemPath('repo'))
+    owner.connect()
+
+    owner.service.prepare({ path: hugePath, source: 'chat-link', trigger: 'hover' })
+    await vi.waitFor(() => expect(statCalls).toBe(1))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(readCalls).toBe(0)
+    expect(queryClient.getQueryData(fileSnapshotQueryOptions(hugePath).queryKey)).toBeUndefined()
+
+    // Normal foreground open of the same >1 MiB file succeeds cleanly.
+    const foreground = await ensureFileSnapshotQuery(queryClient, hugePath)
+    expect(readCalls).toBe(1)
+    expect(foreground.size).toBe(1024 * 1024 + 64)
+  })
 })
+
+function stubSnapshot(path: FilesystemPath, text: string): FileSnapshot {
+  return {
+    content: text,
+    mtimeMs: 1,
+    path,
+    size: text.length,
+    version: `stub:${path}:${text.length}`,
+  }
+}
 
 function createOwner(
   queryClient: QueryClient,
@@ -608,8 +876,9 @@ function createOwner(
   })
 }
 
-function intent(path: string): FileOpenIntent {
+function intent(path: string, knownSize = 64): FileOpenIntent {
   return {
+    knownSize,
     path: filesystemPath(path),
     source: 'file-tree',
     trigger: 'hover',

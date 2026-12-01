@@ -3,19 +3,28 @@ import type { EnvironmentId } from '@workspace/contracts'
 
 import { isPdfFile } from '@/lib/content/pdf-format'
 import { filesystemPath } from '@/lib/documents/utils/identity'
+import { toTreePath } from '@/lib/documents/utils/path-formatters'
 import type { FilesystemPath, TabId } from '@/lib/documents/utils/types'
+import { clientForQueryClient } from '@/lib/environments/state/query-clients'
 import { createClientInvariantError } from '@/lib/errors/structured-errors'
+import { statPath } from '@/lib/files/file-server'
 import type { FileSnapshot } from '@/lib/files/file-snapshot'
 import {
   fileSnapshotQueryOptions,
   freshCachedFileSnapshot,
 } from '@/lib/files/file-snapshot-query-cache'
+import type { StatResult } from '@/lib/files/file-system-types'
+import type { TreeModel } from '@/lib/files/tree-model'
 import {
   hasPrefetchRoom,
   prefetchSurfaceEnabled,
   SPECULATIVE_PREFETCH_LIMIT,
 } from '@/lib/intent-prefetch/state/scheduler'
-import { fileSnapshotReads } from '@/lib/requests/query-keys'
+import {
+  fileSnapshotReads,
+  fileSystemKeys,
+  isFileSnapshotQueryKey,
+} from '@/lib/requests/query-keys'
 
 const MAX_SPECULATIVE_FILE_BYTES = 1024 * 1024
 
@@ -82,8 +91,9 @@ const inertInterest: FileOpenIntentInterest = { release: () => undefined }
 
 type SpeculativeReadEntry = {
   readonly key: string
-  readonly observer: QueryObserver<FileSnapshot>
+  observer: QueryObserver<FileSnapshot> | null
   readonly path: FilesystemPath
+  statController: AbortController | null
   readonly tokens: Set<object>
   unsubscribe: () => void
 }
@@ -108,6 +118,7 @@ class FileOpenIntentOwner implements FileOpenIntentServiceOwner {
   private connectionGeneration = 0
   private disposed = false
   private rootPath: FilesystemPath | null = null
+  private unsubscribeQueryCache: (() => void) | null = null
 
   constructor(private readonly dependencies: FileOpenIntentServiceOwnerDependencies) {
     this.ownerId = dependencies.ownerId ?? `file-open-intent:${++nextOwnerSequence}`
@@ -124,6 +135,14 @@ class FileOpenIntentOwner implements FileOpenIntentServiceOwner {
     this.assertUsable('connect')
     this.connectionGeneration += 1
     this.connected = true
+    if (this.unsubscribeQueryCache) return
+    this.unsubscribeQueryCache = this.dependencies.queryClient
+      .getQueryCache()
+      .subscribe((event) => {
+        if (event.type !== 'removed') return
+        if (!isFileSnapshotQueryKey(event.query.queryKey)) return
+        this.dropEntriesForRemovedPath(event.query.queryKey[2])
+      })
   }
 
   scheduleDisconnect(): void {
@@ -171,31 +190,125 @@ class FileOpenIntentOwner implements FileOpenIntentServiceOwner {
     const canonical = canonicalPath(intent.path)
     if (!pathBelongsToRoot(canonical, canonicalRoot)) return inertInterest
     if (isPdfFile(canonical)) return inertInterest
-    if (intent.knownSize !== undefined && intent.knownSize > MAX_SPECULATIVE_FILE_BYTES) {
+
+    const knownSize =
+      intent.knownSize ??
+      cachedKnownFileSize(this.dependencies.queryClient, canonicalRoot, canonical)
+    if (knownSize !== undefined && knownSize > MAX_SPECULATIVE_FILE_BYTES) {
       return inertInterest
     }
-    if (this.dependencies.isActive(canonical)) return inertInterest
-    if (this.dependencies.isMounted(canonical)) return inertInterest
-    if (this.dependencies.hasLiveDocument(canonical)) return inertInterest
+    if (!this.isPathEligibleForSpeculation(canonical)) return inertInterest
 
     const key = this.entryKey(canonicalRoot, canonical)
     const existing = this.entries.get(key)
-    if (existing) return this.attachToken(existing)
+    if (existing && this.isEntryAlive(existing)) return this.attachToken(existing)
+    if (existing) this.dropEntry(existing)
 
     this.runRelatedPrefetch(canonicalRoot, canonical)
     if (freshCachedFileSnapshot(this.dependencies.queryClient, canonical, this.now())) {
       return inertInterest
     }
 
-    return this.startSpeculativeRead(key, canonical)
-  }
-
-  private startSpeculativeRead(key: string, canonical: FilesystemPath): FileOpenIntentInterest {
-    const queryOptions = fileSnapshotQueryOptions(canonical)
     const queryState = this.dependencies.queryClient.getQueryState<FileSnapshot>(
-      queryOptions.queryKey,
+      fileSystemKeys.fileSnapshot(canonical),
     )
     const alreadyFetching = queryState?.fetchStatus === 'fetching'
+    if (knownSize === undefined && !alreadyFetching) {
+      return this.startStatGatedSpeculativeRead(key, canonical)
+    }
+    return this.startSpeculativeRead(key, canonical, alreadyFetching)
+  }
+
+  private isPathEligibleForSpeculation(canonical: FilesystemPath): boolean {
+    if (this.dependencies.isActive(canonical)) return false
+    if (this.dependencies.isMounted(canonical)) return false
+    return !this.dependencies.hasLiveDocument(canonical)
+  }
+
+  private isEntryAlive(entry: SpeculativeReadEntry): boolean {
+    if (entry.statController) return true
+    if (!entry.observer) return false
+    const query = this.dependencies.queryClient
+      .getQueryCache()
+      .find({ exact: true, queryKey: fileSystemKeys.fileSnapshot(entry.path) })
+    return query !== undefined && query.state.fetchStatus === 'fetching'
+  }
+
+  private startStatGatedSpeculativeRead(
+    key: string,
+    canonical: FilesystemPath,
+  ): FileOpenIntentInterest {
+    this.evictToMakeRoom()
+    if (!hasPrefetchRoom('files', this.dependencies.queryClient, fileSnapshotReads, true)) {
+      return inertInterest
+    }
+
+    const token = {}
+    const statController = new AbortController()
+    const entry: SpeculativeReadEntry = {
+      key,
+      observer: null,
+      path: canonical,
+      statController,
+      tokens: new Set([token]),
+      unsubscribe: () => undefined,
+    }
+    this.entries.set(key, entry)
+    void this.resolveStatAndAttachObserver(entry, statController)
+    return { release: () => this.releaseToken(entry, token) }
+  }
+
+  private async resolveStatAndAttachObserver(
+    entry: SpeculativeReadEntry,
+    statController: AbortController,
+  ): Promise<void> {
+    let stat: StatResult
+    try {
+      stat = await statPath(
+        entry.path,
+        statController.signal,
+        clientForQueryClient(this.dependencies.queryClient),
+      )
+    } catch {
+      this.dropEntry(entry)
+      return
+    }
+    if (statController.signal.aborted || !this.connected || this.disposed) return
+    if (this.entries.get(entry.key) !== entry) return
+    entry.statController = null
+
+    if (stat.type !== 'file' || stat.size > MAX_SPECULATIVE_FILE_BYTES) {
+      this.dropEntry(entry)
+      return
+    }
+    if (!this.isPathEligibleForSpeculation(entry.path)) {
+      this.dropEntry(entry)
+      return
+    }
+    if (freshCachedFileSnapshot(this.dependencies.queryClient, entry.path, this.now())) {
+      this.dropEntry(entry)
+      return
+    }
+
+    const queryState = this.dependencies.queryClient.getQueryState<FileSnapshot>(
+      fileSystemKeys.fileSnapshot(entry.path),
+    )
+    const alreadyFetching = queryState?.fetchStatus === 'fetching'
+    if (!alreadyFetching) {
+      this.evictFetchingForRoom(entry.key)
+      if (!hasPrefetchRoom('files', this.dependencies.queryClient, fileSnapshotReads, true)) {
+        this.dropEntry(entry)
+        return
+      }
+    }
+    this.attachSnapshotObserver(entry)
+  }
+
+  private startSpeculativeRead(
+    key: string,
+    canonical: FilesystemPath,
+    alreadyFetching: boolean,
+  ): FileOpenIntentInterest {
     if (!alreadyFetching) {
       this.evictToMakeRoom()
       if (!hasPrefetchRoom('files', this.dependencies.queryClient, fileSnapshotReads, true)) {
@@ -204,21 +317,28 @@ class FileOpenIntentOwner implements FileOpenIntentServiceOwner {
     }
 
     const token = {}
+    const entry: SpeculativeReadEntry = {
+      key,
+      observer: null,
+      path: canonical,
+      statController: null,
+      tokens: new Set([token]),
+      unsubscribe: () => undefined,
+    }
+    this.entries.set(key, entry)
+    if (!this.attachSnapshotObserver(entry)) return inertInterest
+    return { release: () => this.releaseToken(entry, token) }
+  }
+
+  private attachSnapshotObserver(entry: SpeculativeReadEntry): boolean {
     const observer = new QueryObserver<FileSnapshot>(this.dependencies.queryClient, {
-      ...queryOptions,
+      ...fileSnapshotQueryOptions(entry.path),
       refetchOnMount: true,
       refetchOnReconnect: false,
       refetchOnWindowFocus: false,
       retry: false,
     })
-    const entry: SpeculativeReadEntry = {
-      key,
-      observer,
-      path: canonical,
-      tokens: new Set([token]),
-      unsubscribe: () => undefined,
-    }
-    this.entries.set(key, entry)
+    entry.observer = observer
 
     let attached = false
     entry.unsubscribe = observer.subscribe((result) => {
@@ -229,10 +349,9 @@ class FileOpenIntentOwner implements FileOpenIntentServiceOwner {
 
     if (observer.getCurrentResult().fetchStatus === 'idle') {
       this.dropEntry(entry)
-      return inertInterest
+      return false
     }
-
-    return { release: () => this.releaseToken(entry, token) }
+    return true
   }
 
   private attachToken(entry: SpeculativeReadEntry): FileOpenIntentInterest {
@@ -262,12 +381,40 @@ class FileOpenIntentOwner implements FileOpenIntentServiceOwner {
     }
   }
 
+  private evictFetchingForRoom(preserveKey: string): void {
+    while (
+      this.dependencies.queryClient.isFetching(fileSnapshotReads) >= SPECULATIVE_PREFETCH_LIMIT
+    ) {
+      const victim = this.oldestEntryExcept(preserveKey)
+      if (!victim) return
+      this.dropEntry(victim)
+    }
+  }
+
+  private oldestEntryExcept(preserveKey: string): SpeculativeReadEntry | undefined {
+    for (const entry of this.entries.values()) {
+      if (entry.key !== preserveKey) return entry
+    }
+    return undefined
+  }
+
+  private dropEntriesForRemovedPath(path: string): void {
+    for (const entry of Array.from(this.entries.values())) {
+      if (entry.path !== path || !entry.observer) continue
+      this.dropEntry(entry)
+    }
+  }
+
   private dropEntry(entry: SpeculativeReadEntry): void {
     if (this.entries.get(entry.key) !== entry) return
     this.entries.delete(entry.key)
     entry.tokens.clear()
+    entry.statController?.abort()
+    entry.statController = null
     entry.unsubscribe()
-    entry.observer.destroy()
+    entry.unsubscribe = () => undefined
+    entry.observer?.destroy()
+    entry.observer = null
   }
 
   private clearEntries(): void {
@@ -278,6 +425,8 @@ class FileOpenIntentOwner implements FileOpenIntentServiceOwner {
 
   private disconnect(): void {
     this.connected = false
+    this.unsubscribeQueryCache?.()
+    this.unsubscribeQueryCache = null
     this.clearEntries()
   }
 
@@ -298,6 +447,21 @@ class FileOpenIntentOwner implements FileOpenIntentServiceOwner {
     if (!this.disposed) return
     throw createClientInvariantError(`Cannot ${operation} a disposed file-open intent owner`)
   }
+}
+
+function cachedKnownFileSize(
+  queryClient: QueryClient,
+  rootPath: FilesystemPath,
+  path: FilesystemPath,
+): number | undefined {
+  const metadata = queryClient.getQueryData<StatResult>(fileSystemKeys.fileMetadata(path))
+  if (metadata && metadata.type === 'file') return metadata.size
+  const tree = queryClient.getQueryData<TreeModel>(fileSystemKeys.tree(rootPath))
+  if (!tree) return undefined
+  const treePath = toTreePath(path, rootPath)
+  const entry = treePath ? tree.entriesByTreePath.get(treePath) : undefined
+  if (entry && entry.type === 'file') return entry.size
+  return undefined
 }
 
 function canonicalPath(value: FilesystemPath): FilesystemPath {

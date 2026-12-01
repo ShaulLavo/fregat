@@ -120,7 +120,6 @@ test(
         name: 'file-tree:src/editor-tab-a.ts',
       })
 
-    performance.clearMarks('editor.file_open.file_read')
     performance.clearMarks('editor.worker.request')
     performance.clearResourceTimings()
     holdWallClock()

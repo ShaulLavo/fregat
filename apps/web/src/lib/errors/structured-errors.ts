@@ -120,6 +120,12 @@ export const clientErrors = defineErrorCatalog('client', {
     why: 'The browser could not play the captured screen.',
     fix: 'Try the capture again and allow screen sharing when the browser asks.',
   },
+  STALE_FILE_SNAPSHOT_READ: {
+    status: 409,
+    message: 'The file changed while it was being read.',
+    why: 'A change, rename or deletion arrived after this file read started.',
+    fix: 'Open the file again to read its latest contents.',
+  },
   WATCH_FAILED: {
     status: 502,
     message: ({ status }: { status: number | string | undefined }) =>
@@ -199,4 +205,24 @@ export function createBinaryFileError(size: number) {
     fix: clientErrors.BINARY_TEXT_UNAVAILABLE.fix,
     internal: { size, seemsBinary: true },
   })
+}
+
+export function createStaleFileSnapshotReadError(
+  path: string,
+  startedGeneration: number,
+  currentGeneration: number,
+) {
+  return createClientError({
+    code: clientErrors.STALE_FILE_SNAPSHOT_READ.code,
+    status: clientErrors.STALE_FILE_SNAPSHOT_READ.status,
+    message: clientErrors.STALE_FILE_SNAPSHOT_READ.message,
+    why: clientErrors.STALE_FILE_SNAPSHOT_READ.why,
+    fix: clientErrors.STALE_FILE_SNAPSHOT_READ.fix,
+    internal: { currentGeneration, path, startedGeneration },
+  })
+}
+
+export function isStaleFileSnapshotReadError(error: unknown): boolean {
+  if (!error || typeof error !== 'object' || !('code' in error)) return false
+  return error.code === clientErrors.STALE_FILE_SNAPSHOT_READ.code
 }

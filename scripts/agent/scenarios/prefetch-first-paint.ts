@@ -20,20 +20,98 @@ import {
 } from '../selectors'
 import type { Scenario } from './index'
 
-const REPOSITORY = path.resolve(import.meta.dirname, '../../..')
-// Real files, so parse cost matches the app's own sources; code.ts is the ~2,000-line diff.
-const SOURCES: Readonly<Record<string, string>> = {
-  'doc.md': 'AGENTS.md',
-  'doc2.md': 'README.md',
-  'doc3.md': 'AGENTS.md',
-  'doc4.md': 'README.md',
-  'notes.md': 'AGENTS.md',
-  'code.ts': 'apps/web/src/lib/file-open-intent/state/service.ts',
-  'code2.ts': 'apps/web/src/state/navigation.ts',
-  'code3.ts': 'apps/web/src/features/editor/state/apply-actions.ts',
-  'code4.ts': 'apps/web/src/features/editor/components/diff-pane.tsx',
+// Deterministic synthetic sources, so before/after traces always parse identical bytes;
+// code.ts is ~2,000 lines for the large-diff open path.
+const FIXTURE_SPECS: Readonly<
+  Record<string, { readonly kind: 'md' | 'ts'; readonly sections: number }>
+> = {
+  'doc.md': { kind: 'md', sections: 16 },
+  'doc2.md': { kind: 'md', sections: 10 },
+  'doc3.md': { kind: 'md', sections: 16 },
+  'doc4.md': { kind: 'md', sections: 10 },
+  'notes.md': { kind: 'md', sections: 16 },
+  'code.ts': { kind: 'ts', sections: 90 },
+  'code2.ts': { kind: 'ts', sections: 22 },
+  'code3.ts': { kind: 'ts', sections: 30 },
+  'code4.ts': { kind: 'ts', sections: 26 },
 }
 const CHANGED = ['doc.md', 'code.ts', 'doc2.md', 'code2.ts']
+
+function buildFixedFixtureSource(
+  name: string,
+  spec: { readonly kind: 'md' | 'ts'; readonly sections: number },
+): string {
+  if (spec.kind === 'md') return buildFixedMarkdownSource(name, spec.sections)
+  return buildFixedTypeScriptSource(name, spec.sections)
+}
+
+function buildFixedMarkdownSource(name: string, sections: number): string {
+  const blocks: string[] = [
+    `# Fixture ${name}`,
+    '',
+    'This fixed benchmark document keeps parser and preview measurements stable across branches.',
+    '',
+  ]
+  for (let index = 1; index <= sections; index += 1) {
+    blocks.push(
+      `## Section ${index}`,
+      '',
+      `Paragraph ${index} references \`symbol_${index}\`, **emphasis**, and [docs](https://example.com/${index}).`,
+      '',
+      `- Item ${index}.1 with inline \`code_${index}\``,
+      `- Item ${index}.2 describing workspace behavior`,
+      '',
+      '```ts',
+      `export function section${index}(value: number): number {`,
+      `  return value * ${index} + 1`,
+      '}',
+      '```',
+      '',
+    )
+  }
+  return blocks.join('\n')
+}
+
+function buildFixedTypeScriptSource(name: string, sections: number): string {
+  const lines: string[] = [
+    `// Fixed TypeScript benchmark fixture for ${name}`,
+    'export type BenchmarkRecord = {',
+    '  readonly id: string',
+    '  readonly index: number',
+    '  readonly labels: readonly string[]',
+    '  readonly score: number',
+    '}',
+    '',
+  ]
+  for (let index = 1; index <= sections; index += 1) {
+    lines.push(
+      `/** Computes deterministic metrics for batch ${index}. */`,
+      `export function computeBatch${index}(items: readonly BenchmarkRecord[]): Map<string, number> {`,
+      '  const totals = new Map<string, number>()',
+      '  for (const item of items) {',
+      `    const weight = item.index === ${index} ? 2 : 1`,
+      '    const previous = totals.get(item.id) ?? 0',
+      '    const labelBonus = item.labels.length > 0 ? item.labels.length * 3 : 0',
+      `    if (item.score < 0) continue`,
+      '    totals.set(item.id, previous + item.score * weight + labelBonus)',
+      '  }',
+      '  return totals',
+      '}',
+      '',
+      `export const BATCH_META_${index} = {`,
+      `  key: 'batch-${index}',`,
+      `  threshold: ${index * 17},`,
+      `  tags: ['alpha', 'beta', 'section-${index}'] as const,`,
+      '} as const',
+      '',
+      `export function formatBatch${index}(record: BenchmarkRecord): string {`,
+      `  return \`[\${BATCH_META_${index}.key}] \${record.id}=\${record.score}\``,
+      '}',
+      '',
+    )
+  }
+  return lines.join('\n')
+}
 
 const results = new WeakMap<Page, PressTiming[]>()
 
@@ -170,8 +248,8 @@ async function createFixture() {
     await fixtureGit(fixture, ['init', '--quiet'])
     await fixtureGit(fixture, ['config', 'user.email', 'fregat@example.com'])
     await fixtureGit(fixture, ['config', 'user.name', 'Fregat'])
-    for (const [name, source] of Object.entries(SOURCES)) {
-      const lines = (await readFile(path.join(REPOSITORY, source), 'utf8')).split('\n')
+    for (const [name, spec] of Object.entries(FIXTURE_SPECS)) {
+      const lines = buildFixedFixtureSource(name, spec).split('\n')
       lines.splice(2, 0, name.endsWith('.md') ? `MARKFILE${name}` : `// MARKFILE${name}`)
       const text = lines.join('\n')
       await writeFile(
