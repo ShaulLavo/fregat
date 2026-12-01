@@ -308,7 +308,7 @@ export class OrchestrationSnapshotQuery {
   }
 
   sessionTranscript(sessionId: string): OrchestrationSessionTranscript {
-    const transcript = this.database.transaction(() => {
+    const { row, messages, activities, plans, runtime } = this.database.transaction(() => {
       const row = this.database
         .select()
         .from(projectionSessions)
@@ -333,11 +333,17 @@ export class OrchestrationSnapshotQuery {
         .all()
 
       return {
-        proposedPlans: this.sessionProposedPlans(sessionId).map(proposedPlanFromRow),
-        session: sessionFromRow(row, messages, activities, this.sessionRuntime(sessionId)),
+        row,
+        messages,
+        activities,
+        plans: this.sessionProposedPlans(sessionId),
+        runtime: this.sessionRuntime(sessionId),
       }
     })
-    return v.parse(orchestrationSessionTranscriptSchema, transcript)
+    return v.parse(orchestrationSessionTranscriptSchema, {
+      proposedPlans: plans.map(proposedPlanFromRow),
+      session: sessionFromRow(row, messages, activities, runtime),
+    })
   }
 
   private messagesBefore(

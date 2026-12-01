@@ -1,4 +1,4 @@
-import { queryOptions } from '@tanstack/react-query'
+import { isCancelledError, queryOptions } from '@tanstack/react-query'
 import type { ScopedSessionRef } from '@workspace/contracts'
 
 import { readSessionTranscript, transcriptMarkdown } from '@workspace/client-core/chat/transcript'
@@ -16,6 +16,7 @@ import { confirmedEnvironmentOrigin } from '@/lib/environments/state/domain'
 import { clientForQueryClient, queryClientFor } from '@/lib/environments/state/query-clients'
 import { errorMessage } from '@/lib/errors/error-message'
 import { toastError } from '@/lib/error-feedback/toast-error'
+import { isAbortError } from '@/lib/utils/abort-error'
 
 const MIME_TYPES: Record<TranscriptFormat, string> = {
   json: 'application/json',
@@ -45,6 +46,7 @@ function observeTranscriptRead(
       action: 'chat.session_transcript.http',
       area: 'chat',
       sessionId: ref.sessionId,
+      signal,
     },
     () => readSessionTranscript(client, ref.sessionId, signal),
     (transcript) => ({
@@ -74,6 +76,7 @@ async function readTranscript(ref: ScopedSessionRef) {
     const queryClient = queryClientFor(confirmedEnvironmentOrigin(ref.environmentId))
     return await queryClient.query(sessionTranscriptQueryOptions(ref))
   } catch (error) {
+    if (isCancelledError(error) || isAbortError(error)) return null
     toastError('Could not read the conversation', {
       description: errorMessage(error, 'The session transcript could not be loaded.'),
     })

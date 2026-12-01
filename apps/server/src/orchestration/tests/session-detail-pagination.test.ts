@@ -27,6 +27,13 @@ import {
 const MESSAGE_COUNT = 5_000
 const ACTIVITY_COUNT = 320
 const SEED_TIMEOUT_MS = 60_000
+const attachment = {
+  id: 'transcript-notes',
+  type: 'file',
+  mimeType: 'text/plain',
+  name: 'notes.txt',
+  sizeBytes: 16,
+}
 
 /**
  * Seeded once: every test here is a read, and re-projecting five thousand events
@@ -47,6 +54,8 @@ beforeAll(() => {
         messageSentEvent({
           createdAt: messageCreatedAt(index),
           messageId: messageId(index),
+          role: index === 0 ? 'system' : 'assistant',
+          attachments: index === 1 ? [attachment] : [],
           streaming: false,
           text: `message ${index}`,
         }),
@@ -59,6 +68,12 @@ beforeAll(() => {
         activityAppendedEvent({ createdAt: activityCreatedAt(index), id: activityId(index) }),
       ),
     ),
+  )
+  fixture.pipeline.applyEvents(
+    fixture.append([
+      proposedPlanUpsertedEvent({ planId: 'plan-1', planMarkdown: 'Prepare' }),
+      proposedPlanUpsertedEvent({ planId: 'plan-2', planMarkdown: 'Review' }),
+    ]),
   )
 }, SEED_TIMEOUT_MS)
 
@@ -226,9 +241,12 @@ describe('session detail pagination', () => {
 
     expect(transcript.session.messages).toHaveLength(MESSAGE_COUNT)
     expect(transcript.session.messages[0]?.id).toBe(messageId(0))
+    expect(transcript.session.messages[0]?.role).toBe('system')
+    expect(transcript.session.messages[1]?.attachments).toEqual([attachment])
     expect(transcript.session.messages.at(-1)?.id).toBe(messageId(MESSAGE_COUNT - 1))
     expect(transcript.session.activities).toHaveLength(ACTIVITY_COUNT)
     expect(transcript.session.activities[0]?.id).toBe(activityId(0))
+    expect(transcript.proposedPlans.map((plan) => plan.planMarkdown)).toEqual(['Prepare', 'Review'])
     expect(() => snapshots.sessionTranscript('missing-session')).toThrow()
   })
 

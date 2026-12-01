@@ -3,7 +3,11 @@ import { proposedPlanIdSchema, turnIdSchema } from '@workspace/contracts'
 import * as v from 'valibot'
 import { fromMarkdown } from 'mdast-util-from-markdown'
 import { appendTerminalContextsToPrompt } from '@workspace/client-core/chat/terminal-context'
+import { toast } from 'sonner'
 
+import { downloadSessionTranscript } from '@/features/chat/state/transcript-export'
+import { sessionTranscriptKeys } from '@/features/chat/utils/query-keys'
+import { queryClientFor } from '@/lib/environments/state/query-clients'
 import {
   transcriptFilename,
   transcriptJson,
@@ -11,8 +15,11 @@ import {
 import {
   chatMessage,
   orchestrationSession,
+  TEST_ENVIRONMENT_ID,
   TEST_SESSION_ID,
 } from '../../../../../test/factories/chat'
+import { scopeAddressEnvironment } from '../../../../../test/factories/address-environment'
+import { createObservedInProcessClient } from '../../../../../test/client'
 import { ingestProviderActivities } from '../../../../../test/factories/provider-activities'
 import { expect, test } from '../../../../../test/fixtures'
 
@@ -172,4 +179,32 @@ test.each([
   ['???', 'json', 'session.json'],
 ] as const)('names %j as a %s file', (title, format, filename) => {
   expect(transcriptFilename(title, format)).toBe(filename)
+})
+
+test('cancelling a pending Web export aborts the request without showing an error', async ({
+  server,
+}) => {
+  const started = Promise.withResolvers<Request>()
+  const release = Promise.withResolvers<void>()
+  const client = createObservedInProcessClient(server, async (request) => {
+    if (new URL(request.url).pathname !== '/orchestration/session-transcript') return
+    started.resolve(request)
+    await release.promise
+  })
+  const restore = scopeAddressEnvironment(server.origin, TEST_ENVIRONMENT_ID, client)
+  const ref = { environmentId: TEST_ENVIRONMENT_ID, sessionId: TEST_SESSION_ID }
+  const history = toast.getHistory().length
+  try {
+    const download = downloadSessionTranscript(ref, 'markdown')
+    const request = await started.promise
+    await queryClientFor(server.origin).cancelQueries({
+      queryKey: sessionTranscriptKeys.transcript(ref.environmentId, ref.sessionId),
+    })
+    expect(request.signal.aborted).toBe(true)
+    await download
+    expect(toast.getHistory()).toHaveLength(history)
+  } finally {
+    release.resolve()
+    restore()
+  }
 })

@@ -6,6 +6,7 @@ import {
   commandIdSchema,
   eventIdSchema,
   proposedPlanIdSchema,
+  sessionIdSchema,
   ORCHESTRATION_SESSION_DETAIL_PAGE_SIZE,
   type OrchestrationSessionActivity,
 } from '@workspace/contracts'
@@ -243,6 +244,9 @@ test('exports every message in one request without moving the selected session',
     expect(
       selectChatSessionById(chat.getSnapshot().projection, source.command.sessionId)?.messages,
     ).toHaveLength(1)
+    await expect(
+      chat.readTranscriptMarkdown(v.parse(sessionIdSchema, crypto.randomUUID())),
+    ).rejects.toMatchObject({ status: 404 })
   } finally {
     session.dispose()
   }
