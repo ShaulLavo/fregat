@@ -30,9 +30,7 @@ export type PendingFootnoteDefinition = {
 export type FootnoteCollector = {
   readonly hasDefinition: (identifier: string) => boolean
   readonly registerReference: (identifier: string) => FootnoteReferenceRegistration
-  readonly nextPendingDefinition: (
-    rendered: ReadonlySet<string>,
-  ) => PendingFootnoteDefinition | null
+  readonly nextPendingDefinition: () => PendingFootnoteDefinition | null
   readonly footerItems: () => readonly FootnoteItemSpec[]
 }
 
@@ -56,7 +54,9 @@ export function createFootnoteCollector(nodes: readonly MarkdownBlockNode[]): Fo
   const definitions = collectDefinitions(nodes, null)
   if (!definitions) return EMPTY_FOOTNOTE_COLLECTOR
   const order: string[] = []
+  const orderIndex = new Map<string, number>()
   const counts = new Map<string, number>()
+  let pendingCursor = 0
 
   return {
     hasDefinition(identifier) {
@@ -71,8 +71,9 @@ export function createFootnoteCollector(nodes: readonly MarkdownBlockNode[]): Fo
         count = 0
         order.push(id)
         counter = order.length
+        orderIndex.set(id, counter)
       } else {
-        counter = order.indexOf(id) + 1
+        counter = orderIndex.get(id) ?? order.length
       }
       count += 1
       counts.set(id, count)
@@ -84,9 +85,10 @@ export function createFootnoteCollector(nodes: readonly MarkdownBlockNode[]): Fo
         describedBy: FOOTNOTE_LABEL_ID,
       }
     },
-    nextPendingDefinition(rendered) {
-      for (const id of order) {
-        if (rendered.has(id)) continue
+    nextPendingDefinition() {
+      while (pendingCursor < order.length) {
+        const id = order[pendingCursor]!
+        pendingCursor += 1
         const definition = definitions.get(id)
         if (definition) return { key: id, definition }
       }

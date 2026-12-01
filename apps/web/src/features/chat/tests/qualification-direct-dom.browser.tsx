@@ -338,45 +338,7 @@ test('focusing the wrap toggle inside a streaming fence keeps focus and state ac
 })
 
 test('streaming a fence inside a blockquote preserves host identity, focus, selection, and wrap state', async () => {
-  const proof = await createMarkdownBrowser()
-  await proof.update('> Quoted intro\n>\n> ```ts\n> const a = 1', true)
-  const quote = requiredElement(proof.message(), 'blockquote')
-  const intro = requiredElement(quote, 'p')
-  const slotHost = requiredElement(quote, '[data-md-slot="code-block"]')
-  const block = requiredElement(quote, '[data-markdown="code-block"]')
-
-  await userEvent.click(page.getByRole('button', { name: 'Wrap lines' }))
-  expect(block.getAttribute('data-wrap')).toBe('true')
-
-  selectContents(intro)
-  expect(window.getSelection()?.toString()).toBe('Quoted intro')
-
-  await proof.update('> Quoted intro\n>\n> ```ts\n> const a = 1 line', true)
-  await paintedFrame()
-
-  expect(requiredElement(proof.message(), 'blockquote')).toBe(quote)
-  expect(requiredElement(quote, '[data-md-slot="code-block"]')).toBe(slotHost)
-  expect(requiredElement(quote, '[data-markdown="code-block"]')).toBe(block)
-  expect(block.getAttribute('data-wrap')).toBe('true')
-  expect(window.getSelection()?.toString()).toBe('Quoted intro')
-  expect(requiredElement(quote, '[data-markdown="code-block-body"]').textContent).toContain(
-    'const a = 1 line',
-  )
-
-  const stopWrap = requiredElement(quote, 'button[aria-label="Stop wrapping lines"]')
-  stopWrap.focus()
-  expect(document.activeElement).toBe(stopWrap)
-
-  await proof.update('> Quoted intro\n>\n> ```ts\n> const a = 1 line\n> const b = 2', true)
-  await paintedFrame()
-
-  expect(requiredElement(proof.message(), 'blockquote')).toBe(quote)
-  expect(requiredElement(quote, '[data-md-slot="code-block"]')).toBe(slotHost)
-  expect(document.activeElement).toBe(stopWrap)
-  expect(block.getAttribute('data-wrap')).toBe('true')
-  expect(requiredElement(quote, '[data-markdown="code-block-body"]').textContent).toContain(
-    'const b = 2',
-  )
+  await verifyStreamingBlockquoteFence('> Quoted intro', 'Quoted intro')
 })
 
 test('transitive and cyclic footnote definitions render with live links and complete backlinks', async () => {
@@ -423,6 +385,81 @@ test('raw HTML link portals preserve sanitized name, aria-labelledby, and multil
 
   const source = proof.message().querySelector('picture source')
   expect(source?.getAttribute('srcset')).toBe('/review-a.png 1x, /review-b.png 2x')
+})
+
+test('streaming a fence below inline HTML inside a blockquote preserves host, focus, selection, and wrap state', async () => {
+  await verifyStreamingBlockquoteFence('> Intro <kbd>x</kbd>', 'Intro x', 'kbd')
+})
+
+async function verifyStreamingBlockquoteFence(
+  introLine: string,
+  expectedSelection: string,
+  retainedSelector?: string,
+): Promise<void> {
+  const proof = await createMarkdownBrowser()
+  await proof.update(`${introLine}\n>\n> \`\`\`ts\n> const a = 1`, true)
+  const quote = requiredElement(proof.message(), 'blockquote')
+  const intro = requiredElement(quote, 'p')
+  const retained = retainedSelector ? requiredElement(intro, retainedSelector) : null
+  const slotHost = requiredElement(quote, '[data-md-slot="code-block"]')
+  const block = requiredElement(quote, '[data-markdown="code-block"]')
+
+  await userEvent.click(page.getByRole('button', { name: 'Wrap lines' }))
+  expect(block.getAttribute('data-wrap')).toBe('true')
+
+  selectContents(intro)
+  expect(window.getSelection()?.toString()).toBe(expectedSelection)
+
+  await proof.update(`${introLine}\n>\n> \`\`\`ts\n> const a = 1 line`, true)
+  await paintedFrame()
+
+  expect(requiredElement(proof.message(), 'blockquote')).toBe(quote)
+  if (retainedSelector && retained) expect(requiredElement(quote, retainedSelector)).toBe(retained)
+  expect(requiredElement(quote, '[data-md-slot="code-block"]')).toBe(slotHost)
+  expect(requiredElement(quote, '[data-markdown="code-block"]')).toBe(block)
+  expect(block.getAttribute('data-wrap')).toBe('true')
+  expect(window.getSelection()?.toString()).toBe(expectedSelection)
+  expect(requiredElement(quote, '[data-markdown="code-block-body"]').textContent).toContain(
+    'const a = 1 line',
+  )
+
+  const stopWrap = requiredElement(quote, 'button[aria-label="Stop wrapping lines"]')
+  stopWrap.focus()
+  expect(document.activeElement).toBe(stopWrap)
+
+  await proof.update(`${introLine}\n>\n> \`\`\`ts\n> const a = 1 line\n> const b = 2`, true)
+  await paintedFrame()
+
+  expect(requiredElement(proof.message(), 'blockquote')).toBe(quote)
+  if (retainedSelector && retained) expect(requiredElement(quote, retainedSelector)).toBe(retained)
+  expect(requiredElement(quote, '[data-md-slot="code-block"]')).toBe(slotHost)
+  expect(document.activeElement).toBe(stopWrap)
+  expect(block.getAttribute('data-wrap')).toBe('true')
+  expect(requiredElement(quote, '[data-markdown="code-block-body"]').textContent).toContain(
+    'const b = 2',
+  )
+}
+
+test('tight list updates nested blockquote data-source-end-line in place while streaming a fence', async () => {
+  const proof = await createMarkdownBrowser()
+  const fiveLines =
+    '- Intro paragraph\n  > ```ts\n  > const a = 1\n  > const b = 2\n  > const c = 3'
+  const sixLines = `${fiveLines}\n  > const d = 4`
+  await proof.update(fiveLines, true)
+  const quote = requiredElement(proof.message(), 'blockquote')
+  const list = requiredElement(proof.message(), 'ul')
+  const item = requiredElement(proof.message(), 'li')
+  const slotHost = requiredElement(quote, '[data-md-slot="code-block"]')
+  expect(quote.getAttribute('data-source-end-line')).toBe('5')
+
+  await proof.update(sixLines, true)
+  await paintedFrame()
+
+  expect(requiredElement(proof.message(), 'blockquote')).toBe(quote)
+  expect(requiredElement(quote, '[data-md-slot="code-block"]')).toBe(slotHost)
+  expect(quote.getAttribute('data-source-end-line')).toBe('6')
+  expect(item.getAttribute('data-source-end-line')).toBe('6')
+  expect(list.getAttribute('data-source-end-line')).toBe('6')
 })
 
 function selectContents(element: Element): void {

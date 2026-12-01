@@ -223,8 +223,7 @@ function tryInPlaceCodeBlockUpdate<TIsland>(
   hostOptions: MarkdownHostOptions<TIsland>,
 ): BlockRecord<TIsland> | null {
   if (
-    existing.block.hasHtml ||
-    nextBlock.hasHtml ||
+    existing.block.hasHtml !== nextBlock.hasHtml ||
     existing.renderedHtml !== hasDomPurify ||
     existing.renderedMath !== hasKatex ||
     existing.hostOptions !== hostOptions
@@ -401,12 +400,42 @@ function syncContainerSourceLines(
   const elements = domNodes.filter((node): node is HTMLElement => node.nodeType === 1)
   let elementIndex = 0
   for (const node of semanticNodes) {
-    if (node.type === 'definition' || node.type === 'footnoteDefinition') continue
-    const el = elements[elementIndex]
-    elementIndex += 1
-    if (!el) break
-    syncElementSourceLines(el, node, block)
+    const expectedTag = containerTagForNode(node)
+    if (!expectedTag) continue
+    const expectedStart = node.range
+      ? String(projectRangeLines(block.input, node.range).start)
+      : null
+    const matchedIndex = findContainerElementIndex(
+      elements,
+      elementIndex,
+      expectedTag,
+      expectedStart,
+    )
+    if (matchedIndex === -1) continue
+    elementIndex = matchedIndex + 1
+    syncElementSourceLines(elements[matchedIndex]!, node, block)
   }
+}
+
+function containerTagForNode(node: MarkdownBlockNode): string | null {
+  if (node.type === 'quote') return 'BLOCKQUOTE'
+  if (node.type === 'list') return node.ordered ? 'OL' : 'UL'
+  return null
+}
+
+function findContainerElementIndex(
+  elements: readonly HTMLElement[],
+  fromIndex: number,
+  expectedTag: string,
+  expectedStart: string | null,
+): number {
+  for (let index = fromIndex; index < elements.length; index += 1) {
+    const el = elements[index]!
+    if (el.tagName !== expectedTag) continue
+    if (expectedStart !== null && el.getAttribute('data-source-line') !== expectedStart) continue
+    return index
+  }
+  return -1
 }
 
 function syncElementSourceLines(
@@ -422,7 +451,7 @@ function syncElementSourceLines(
   if (node.type !== 'list') return
   updateSourceLineAttributes(el, node.range, block)
   const items = Array.from(el.children).filter(
-    (child): child is HTMLElement => child.nodeType === 1,
+    (child): child is HTMLElement => child.nodeType === 1 && child.tagName === 'LI',
   )
   for (let index = 0; index < node.items.length; index += 1) {
     const li = items[index]

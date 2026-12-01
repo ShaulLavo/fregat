@@ -953,15 +953,13 @@ function emitFootnoteReference<TIsland>(
 
 function buildFootnotesSection<TIsland>(state: EmitState<TIsland>): HTMLElement | null {
   // Pass 1: expand every transitively reachable footnote definition body once
-  // (cycle-safe) so nested and cyclic references register before backlinks snapshot.
+  // via monotonic cursor (O(N), cycle-safe) before snapshotting final backlinks.
   const renderedBodies = new Map<string, readonly Node[]>()
-  const visited = new Set<string>()
   for (
-    let pending = state.footnotes.nextPendingDefinition(visited);
+    let pending = state.footnotes.nextPendingDefinition();
     pending !== null;
-    pending = state.footnotes.nextPendingDefinition(visited)
+    pending = state.footnotes.nextPendingDefinition()
   ) {
-    visited.add(pending.key)
     renderedBodies.set(pending.key, collectBlockChildren(state, pending.definition.children, false))
   }
 

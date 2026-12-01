@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from 'vitest'
 
 import { emitBlock, type MarkdownDomExtensions, type MarkdownHostOptions } from '../emit-nodes'
+import { createFootnoteCollector } from '../footnotes'
 import { createMarkdownDomReconciler } from '../reconcile'
 import { validateMarkdownUrl } from '../../utils/sanitize-schema'
 import { createMarkdownSession } from '../../utils/session'
@@ -326,5 +327,80 @@ describe('DOM reconciler reuse and focus-safe streaming fence updates', () => {
       ),
     ).toBe('https://example.test/a.png 1x, /b.png 3x')
     expect(validateMarkdownUrl('/a.png\u0000 1x', 'srcset')).toBeNull()
+  })
+
+  test('updates nested blockquote data-source-end-line inside a tight list while preserving host', () => {
+    const session = createMarkdownSession()
+    const reconciler = createMarkdownDomReconciler<string>()
+    const container = document.createElement('div')
+    document.body.append(container)
+    const hostOptions: MarkdownHostOptions<string> = {
+      slots: {
+        codeBlock: (input) => `${input.language}:${input.code}:${input.incomplete}`,
+      },
+    }
+    const fiveLines =
+      '- Intro paragraph\n  > ```ts\n  > const a = 1\n  > const b = 2\n  > const c = 3'
+    const sixLines = `${fiveLines}\n  > const d = 4`
+    try {
+      const first = reconciler.reconcile(
+        container,
+        session.update(fiveLines, { heal: true }),
+        BARE,
+        hostOptions,
+        false,
+      )
+      const quote = container.querySelector('blockquote')
+      const list = container.querySelector('ul')
+      const item = container.querySelector('li')
+      const codeHost = first.slots[0]?.host
+      expect(quote?.getAttribute('data-source-end-line')).toBe('5')
+
+      const second = reconciler.reconcile(
+        container,
+        session.update(sixLines, { heal: true }),
+        BARE,
+        hostOptions,
+        false,
+      )
+      expect(container.querySelector('blockquote')).toBe(quote)
+      expect(second.slots[0]?.host).toBe(codeHost)
+      expect(quote?.getAttribute('data-source-end-line')).toBe('6')
+      expect(item?.getAttribute('data-source-end-line')).toBe('6')
+      expect(list?.getAttribute('data-source-end-line')).toBe('6')
+    } finally {
+      reconciler.dispose()
+      session.dispose()
+    }
+  })
+
+  test('expands a deep footnote chain once per definition with a monotonic O(N) cursor', () => {
+    const count = 512
+    const definitions = Array.from({ length: count }, (_, index) => ({
+      type: 'footnoteDefinition' as const,
+      identifier: `n${index}`,
+      label: `n${index}`,
+      range: null,
+      children: [],
+    }))
+    const collector = createFootnoteCollector(definitions)
+    collector.registerReference('n0')
+    const visited: string[] = []
+    let iterations = 0
+    for (
+      let pending = collector.nextPendingDefinition();
+      pending !== null;
+      pending = collector.nextPendingDefinition()
+    ) {
+      iterations += 1
+      visited.push(pending.key)
+      const next = Number(pending.key.slice(1)) + 1
+      if (next < count) collector.registerReference(`n${next}`)
+    }
+    expect(iterations).toBe(count)
+    expect(visited).toHaveLength(count)
+    expect(visited[0]).toBe('N0')
+    expect(visited.at(-1)).toBe(`N${count - 1}`)
+    expect(collector.nextPendingDefinition()).toBeNull()
   })
 })
