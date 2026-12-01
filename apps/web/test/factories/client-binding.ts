@@ -10,6 +10,7 @@ import {
   queryClientFor,
   registerEnvironmentQueryClient,
 } from '@/lib/environments/state/query-clients'
+import { disposeSettingsOwner } from '@/lib/settings-owner/state/owner-registry'
 import { healthDescriptorSchema } from '@workspace/contracts'
 import * as v from 'valibot'
 import { scopeAddressEnvironment } from './address-environment'
@@ -25,10 +26,12 @@ export function installTestClient(client: Client) {
   const queryClient = queryClientFor(origin)
   const previousBoundClient = clientForQueryClient(queryClient)
   // Each temporary server owns different files, even when tests reuse one environment ID.
+  disposeSettingsOwner(queryClient)
   queryClient.clear()
   setClient(client)
   registerEnvironmentQueryClient(queryClient, origin, client)
   return () => {
+    disposeSettingsOwner(queryClient)
     queryClient.clear()
     registerEnvironmentQueryClient(queryClient, origin, previousBoundClient)
     const activeOrigin = activeServerOrigin()

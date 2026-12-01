@@ -3,11 +3,10 @@ import path from 'node:path'
 import { act, screen, waitFor } from '@testing-library/react'
 import { toast } from 'sonner'
 import { Toaster } from '@workspace/ui/components/sonner'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { settingsDocumentKey, settingsOwnerFor } from '@/lib/settings-owner/state/owner-registry'
 import { DiagnosticsBanner } from '@/features/settings/components/documents/diagnostics-banner'
-import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
+import { fetchSettings } from '@/lib/settings-owner/state/transport'
 import { notifyPrunedSettings } from '@/lib/settings-owner/utils/notify-pruned-settings'
-import { admitSettingsEvent } from '@/lib/settings-owner/state/snapshot-admission'
 import { expect, test } from '../../../../test/fixtures'
 import { createTestQueryClient } from '../../../../test/providers'
 import { renderWithProviders } from '../../../../test/render'
@@ -29,7 +28,7 @@ test('shows one transient info notice with every pruned setting detail and ignor
   expect(details).toHaveLength(2)
   const message = details.join(' ')
   const owner = createTestQueryClient()
-  owner.setQueryData(settingsKeys.document(), snapshot)
+  owner.setQueryData(settingsDocumentKey(owner), snapshot)
   const content = (
     <>
       <Toaster />
@@ -51,11 +50,11 @@ test('shows one transient info notice with every pruned setting detail and ignor
     const clean = await fetchSettings(undefined, client)
     expect(clean.diagnostics.some((diagnostic) => diagnostic.kind === 'removed-key')).toBe(false)
     await act(async () => {
-      owner.setQueryData(settingsKeys.document(), clean)
+      owner.setQueryData(settingsDocumentKey(owner), clean)
     })
     // A changed cache object with the same server version is still the same event.
     await act(async () => {
-      owner.setQueryData(settingsKeys.document(), structuredClone(snapshot))
+      owner.setQueryData(settingsDocumentKey(owner), structuredClone(snapshot))
     })
     expect(notices()).toHaveLength(1)
 
@@ -94,7 +93,7 @@ test('notifies once for equal and stale event deliveries rejected by snapshot ad
 }) => {
   const clean = await fetchSettings(undefined, client)
   const owner = createTestQueryClient()
-  owner.setQueryData(settingsKeys.document(), clean)
+  owner.setQueryData(settingsDocumentKey(owner), clean)
   const snapshot = {
     ...clean,
     diagnostics: [
@@ -109,25 +108,42 @@ test('notifies once for equal and stale event deliveries rejected by snapshot ad
   const previous = toast.getHistory().length
   const notices = () => toast.getHistory().slice(previous)
   try {
-    const equal = await admitSettingsEvent(owner, { changedSettingIds: [], snapshot })
-    expect(equal.admitted).toBe(false)
-    expect(owner.getQueryData(settingsKeys.document())).toBe(clean)
-    expect(notices()).toHaveLength(1)
-    await admitSettingsEvent(owner, { changedSettingIds: [], snapshot })
+    const abort = new AbortController()
+    await settingsOwnerFor(owner).superviseStream(abort.signal, {
+      connect: async () =>
+        (async function* () {
+          yield { event: 'settings', data: { changedSettingIds: [], snapshot } }
+          yield { event: 'settings', data: { changedSettingIds: [], snapshot } }
+          abort.abort()
+        })(),
+    })
+    expect(owner.getQueryData(settingsDocumentKey(owner))).toEqual(clean)
     expect(notices()).toHaveLength(1)
 
-    owner.setQueryData(settingsKeys.document(), {
-      ...clean,
-      serverVersion: { ...clean.serverVersion, sequence: clean.serverVersion.sequence + 2 },
+    const staleAbort = new AbortController()
+    await settingsOwnerFor(owner).superviseStream(staleAbort.signal, {
+      connect: async () =>
+        (async function* () {
+          owner.setQueryData(settingsDocumentKey(owner), {
+            ...clean,
+            serverVersion: { ...clean.serverVersion, sequence: clean.serverVersion.sequence + 2 },
+          })
+          yield {
+            event: 'settings',
+            data: {
+              changedSettingIds: [],
+              snapshot: {
+                ...snapshot,
+                serverVersion: {
+                  ...snapshot.serverVersion,
+                  sequence: snapshot.serverVersion.sequence + 1,
+                },
+              },
+            },
+          }
+          staleAbort.abort()
+        })(),
     })
-    const stale = await admitSettingsEvent(owner, {
-      changedSettingIds: [],
-      snapshot: {
-        ...snapshot,
-        serverVersion: { ...snapshot.serverVersion, sequence: snapshot.serverVersion.sequence + 1 },
-      },
-    })
-    expect(stale.admitted).toBe(false)
     expect(notices()).toHaveLength(2)
     expect(notices()[1]).toMatchObject({ type: 'info', title: snapshot.diagnostics[0]!.detail })
   } finally {

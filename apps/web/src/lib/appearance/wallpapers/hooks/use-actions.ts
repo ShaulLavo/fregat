@@ -2,7 +2,7 @@ import { wallpaperMutationKeys } from '@/lib/appearance/wallpapers/utils/mutatio
 import { useMutation } from '@tanstack/react-query'
 import type { AssetId } from '@workspace/contracts'
 import { useSettingsOwner } from '@/lib/settings-owner/hooks/use-settings-owner'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
 import { createRpcError } from '@/lib/errors/structured-errors'
 import { wallpaperLibraryKey } from '@/lib/appearance/wallpapers/state/queries'
@@ -34,7 +34,7 @@ export function useWallpaperActions() {
       mutationFn: async (id: AssetId) => {
         const response = await client.themes.wallpapers({ id }).delete.post()
         if (response.error) throw createRpcError(response.error)
-        await owner.invalidateQueries({ queryKey: settingsKeys.document() })
+        await owner.invalidateQueries({ queryKey: settingsDocumentKey(owner) })
         return response.data
       },
     },

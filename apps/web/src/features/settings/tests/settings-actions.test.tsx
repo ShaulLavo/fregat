@@ -22,13 +22,13 @@ import {
   type SettingsSubmission,
 } from '@workspace/client-core/settings/intent-store'
 import {
-  admitSettingsEvent,
-  resetSettingsSnapshotAdmission,
-} from '@/lib/settings-owner/state/snapshot-admission'
-import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
-import { saveSettings } from '@/features/settings/utils/api'
+  disposeSettingsOwner,
+  settingsDocumentKey,
+  settingsOwnerFor,
+} from '@/lib/settings-owner/state/owner-registry'
+import { fetchSettings, saveSettings } from '@/lib/settings-owner/state/transport'
 import { projectSettings } from '@workspace/client-core/settings/projection'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { settingsMutationKeys } from '@workspace/client-core/settings/mutation-keys'
 
 test('publishes semantic intent before three scoped transports can settle', async ({
   controlledClient,
@@ -36,7 +36,7 @@ test('publishes semantic intent before three scoped transports can settle', asyn
   resetSettingsIntentStore()
   const queryClient = createTestQueryClient()
   const confirmed = await fetchSettings(undefined, getClient())
-  queryClient.setQueryData(settingsKeys.document(), confirmed)
+  queryClient.setQueryData(settingsDocumentKey(queryClient), confirmed)
   const first = renderHook(() => ({ ...useSettingsActions(), isSaving: useSettingsSaving() }), {
     wrapper: wrapper(queryClient),
   })
@@ -73,10 +73,11 @@ test('publishes semantic intent before three scoped transports can settle', asyn
 
   const mutations = queryClient.getMutationCache().getAll()
   expect(mutations).toHaveLength(3)
+  const expectedScope = settingsMutationKeys.writeScope(settingsOwnerFor(queryClient).environmentId)
   expect(mutations.map((mutation) => mutation.options.scope?.id)).toEqual([
-    'settings-document',
-    'settings-document',
-    'settings-document',
+    expectedScope,
+    expectedScope,
+    expectedScope,
   ])
   // Each mutation carries its intent as submitted. The queue's private `overtaken`
   // mark changes on the active entries afterwards, so compare the public fields.
@@ -124,7 +125,7 @@ test('automatic transport retries retain one projected intent and one mutation i
   const controller = controlledClient.controller
   const queryClient = createTestQueryClient()
   const confirmed = await fetchSettings(undefined, getClient())
-  queryClient.setQueryData(settingsKeys.document(), confirmed)
+  queryClient.setQueryData(settingsDocumentKey(queryClient), confirmed)
   controller.rejectNextSettingsWrite(temporaryWriteFailure('first'))
   const actions = renderHook(() => ({ ...useSettingsActions(), isSaving: useSettingsSaving() }), {
     wrapper: wrapper(queryClient),
@@ -171,7 +172,7 @@ test('exhausted retries remove only their intent and Retry reuses its mutation i
   const controller = controlledClient.controller
   const queryClient = createTestQueryClient()
   const confirmed = await fetchSettings(undefined, getClient())
-  queryClient.setQueryData(settingsKeys.document(), confirmed)
+  queryClient.setQueryData(settingsDocumentKey(queryClient), confirmed)
   controller.rejectNextSettingsWrite(temporaryWriteFailure('first'))
   const actions = renderHook(() => ({ ...useSettingsActions(), isSaving: useSettingsSaving() }), {
     wrapper: wrapper(queryClient, true),
@@ -181,7 +182,7 @@ test('exhausted retries remove only their intent and Retry reuses its mutation i
 
   act(() => {
     captured.current = actions.result.current.setSetting('workbench.colorTheme', 'dark')
-    unrelatedMutationId = submitSettingsIntent(queryClient, 'user', [
+    unrelatedMutationId = submitSettingsIntent(settingsOwnerFor(queryClient).intentScope, 'user', [
       { key: 'editor.fontSize', kind: 'set', value: 18 },
     ]).entry.intentId
   })
@@ -235,7 +236,7 @@ test('WRITE_CONTENDED does not retry and leaves unrelated projection active', as
   const controller = controlledClient.controller
   const queryClient = createTestQueryClient()
   const confirmed = await fetchSettings(undefined, getClient())
-  queryClient.setQueryData(settingsKeys.document(), confirmed)
+  queryClient.setQueryData(settingsDocumentKey(queryClient), confirmed)
   controller.rejectNextSettingsWrite({
     code: 'settings.WRITE_CONTENDED',
     message: 'Injected coordinator contention',
@@ -249,7 +250,7 @@ test('WRITE_CONTENDED does not retry and leaves unrelated projection active', as
 
   act(() => {
     captured.current = actions.result.current.setSetting('workbench.colorTheme', 'dark')
-    unrelatedMutationId = submitSettingsIntent(queryClient, 'user', [
+    unrelatedMutationId = submitSettingsIntent(settingsOwnerFor(queryClient).intentScope, 'user', [
       { key: 'editor.fontSize', kind: 'set', value: 18 },
     ]).entry.intentId
   })
@@ -286,7 +287,7 @@ test('an admitted SSE acknowledgement survives a later HTTP failure without Retr
   const controller = controlledClient.controller
   const queryClient = createTestQueryClient()
   const confirmed = await fetchSettings(undefined, getClient())
-  queryClient.setQueryData(settingsKeys.document(), confirmed)
+  queryClient.setQueryData(settingsDocumentKey(queryClient), confirmed)
   const deferred = controller.deferNextSettingsWrite()
   const actions = renderHook(() => ({ ...useSettingsActions(), isSaving: useSettingsSaving() }), {
     wrapper: wrapper(queryClient, true),
@@ -315,10 +316,20 @@ test('an admitted SSE acknowledgement survives a later HTTP failure without Retr
   const result = bypassResponse.data
   if (!result) return
 
-  await admitSettingsEvent(queryClient, {
-    changedSettingIds: result.changedSettingIds,
-    originMutationId: submission.mutationId,
-    snapshot: result.snapshot,
+  const streamAbort = new AbortController()
+  await settingsOwnerFor(queryClient).superviseStream(streamAbort.signal, {
+    connect: async () =>
+      (async function* () {
+        yield {
+          event: 'settings',
+          data: {
+            changedSettingIds: result.changedSettingIds,
+            originMutationId: submission.mutationId,
+            snapshot: result.snapshot,
+          },
+        }
+        streamAbort.abort()
+      })(),
   })
   expect(useSettingsIntentStore.getState().active).toEqual([
     expect.objectContaining({
@@ -340,8 +351,9 @@ test('an admitted SSE acknowledgement survives a later HTTP failure without Retr
   })
   expect(useSettingsIntentStore.getState().failed).toEqual([])
   expect(
-    queryClient.getQueryData<Awaited<ReturnType<typeof fetchSettings>>>(settingsKeys.document())
-      ?.values['workbench.colorTheme'],
+    queryClient.getQueryData<Awaited<ReturnType<typeof fetchSettings>>>(
+      settingsDocumentKey(queryClient),
+    )?.values['workbench.colorTheme'],
   ).toBe('dark')
   expect(screen.queryByText('Could not save settings')).toBeNull()
   expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
@@ -364,7 +376,7 @@ test('derives targets from the projected layers without crossing application sco
   )
   const confirmed = await fetchSettings(undefined, getClient())
   const queryClient = createTestQueryClient()
-  queryClient.setQueryData(settingsKeys.document(), confirmed)
+  queryClient.setQueryData(settingsDocumentKey(queryClient), confirmed)
   resetSettingsIntentStore()
   const actions = renderHook(() => ({ ...useSettingsActions(), isSaving: useSettingsSaving() }), {
     wrapper: wrapper(queryClient),
@@ -404,7 +416,10 @@ test('a deterministic rejection exposes same-id Retry and explicit Undo change',
   expect(client).toBeDefined()
   resetSettingsIntentStore()
   const queryClient = createTestQueryClient()
-  queryClient.setQueryData(settingsKeys.document(), await fetchSettings(undefined, getClient()))
+  queryClient.setQueryData(
+    settingsDocumentKey(queryClient),
+    await fetchSettings(undefined, getClient()),
+  )
   const actions = renderHook(() => ({ ...useSettingsActions(), isSaving: useSettingsSaving() }), {
     wrapper: wrapper(queryClient),
   })
@@ -485,7 +500,7 @@ function temporaryWriteFailure(attempt: string) {
 
 function cleanup(queryClient: ReturnType<typeof createTestQueryClient>) {
   toast.dismiss()
-  resetSettingsSnapshotAdmission(queryClient)
+  disposeSettingsOwner(queryClient)
   resetSettingsIntentStore()
   queryClient.clear()
 }

@@ -1,6 +1,6 @@
 import { observeMarkdownDom } from './markdown-observation'
 import type { QueryClient } from '@tanstack/react-query'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 import { MarkdownSessionContext } from '@workspace/markdown/providers/session-context'
 import {
   createMarkdownSession,
@@ -100,7 +100,7 @@ export async function createMarkdownBrowser({
   await page.viewport(width, width === 390 ? 844 : 900)
   document.body.append(host)
   queryClient.setQueryData(
-    settingsKeys.document(),
+    settingsDocumentKey(queryClient),
     settingsSnapshot({ values: { 'workbench.colorTheme': theme } }),
   )
   seedHtmlTheme(theme)

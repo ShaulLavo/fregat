@@ -32,8 +32,8 @@ import { filesystemPath } from '@/lib/documents/utils/identity'
 import { mutationOptions } from '@tanstack/react-query'
 import { useSettingsOwner } from '@/lib/settings-owner/hooks/use-settings-owner'
 import { getClient } from '@/lib/environments/client'
-import { saveSettings } from '@/features/settings/utils/api'
-import { SETTINGS_MUTATION_KEY } from '@/features/settings/utils/mutation-keys'
+import { saveSettings } from '@/lib/settings-owner/state/transport'
+import { settingsMutationKeys } from '@workspace/client-core/settings/mutation-keys'
 import { settingsKeys } from '@workspace/client-core/settings/query-keys'
 import { runMutation } from '@/lib/requests/mutations/run'
 import { createClientInvariantError } from '@/lib/errors/structured-errors'
@@ -110,7 +110,7 @@ function RetentionAcceptanceEntryObserver() {
         runMutation(
           settingsOwner,
           mutationOptions({
-            mutationKey: SETTINGS_MUTATION_KEY,
+            mutationKey: settingsMutationKeys.all,
             scope: { id: 'retention-acceptance-setting' },
             mutationFn: () =>
               saveSettings(

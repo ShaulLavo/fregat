@@ -11,11 +11,13 @@ import {
   submitSettingsIntent,
 } from '@workspace/client-core/settings/intent-store'
 import { readLiveSettingsProjection } from '@/features/settings/state/live-projection'
-import { admitSettingsMutationResult } from '@/lib/settings-owner/state/snapshot-admission'
+import {
+  disposeSettingsOwner,
+  settingsDocumentKey,
+  settingsOwnerFor,
+} from '@/lib/settings-owner/state/owner-registry'
 import { SettingsSyncService } from '@/features/settings/state/sync-service'
-import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
-import { saveSettings } from '@/features/settings/utils/api'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { fetchSettings, saveSettings } from '@/lib/settings-owner/state/transport'
 import {
   activeServerOrigin,
   getClient,
@@ -45,9 +47,9 @@ test('pending settings, acknowledgements and supersession belong to one query cl
       fetchSettings(undefined, client),
       fetchSettings(undefined, secondClient),
     ])
-    first.setQueryData(settingsKeys.document(), snapshotA)
-    second.setQueryData(settingsKeys.document(), snapshotB)
-    const { entry } = submitSettingsIntent(first, 'user', [
+    first.setQueryData(settingsDocumentKey(first), snapshotA)
+    second.setQueryData(settingsDocumentKey(second), snapshotB)
+    const { entry } = submitSettingsIntent(settingsOwnerFor(first).intentScope, 'user', [
       { kind: 'set', key: 'editor.fontSize', value: 19 },
     ])
 
@@ -57,11 +59,27 @@ test('pending settings, acknowledgements and supersession belong to one query cl
     )
 
     const resultB = await saveSettings(entry.patch.request, secondClient)
-    await admitSettingsMutationResult(second, resultB)
+    const streamAbortB = new AbortController()
+    await settingsOwnerFor(second).superviseStream(streamAbortB.signal, {
+      connect: async () =>
+        (async function* () {
+          yield {
+            event: 'settings',
+            data: {
+              changedSettingIds: resultB.changedSettingIds,
+              originMutationId: resultB.mutationId,
+              snapshot: resultB.snapshot,
+            },
+          }
+          streamAbortB.abort()
+        })(),
+    })
     expect(settingsIntentStatus(entry.intentId)).toBe('pending')
 
     failSettingsIntent(entry.intentId, 'request failed on A')
-    submitSettingsIntent(second, 'user', [{ kind: 'set', key: 'editor.fontSize', value: 20 }])
+    submitSettingsIntent(settingsOwnerFor(second).intentScope, 'user', [
+      { kind: 'set', key: 'editor.fontSize', value: 20 },
+    ])
     expect(useSettingsIntentStore.getState().failed[0]).toMatchObject({
       patch: { owner: first },
       superseded: false,
@@ -116,4 +134,72 @@ test('an unfinished raw save retries on its original server after a switch', asy
     queryClient.clear()
     await secondServer.cleanup()
   }
+})
+
+test('disposing a web settings owner advances generation and parked owners keep zero query observers', async ({
+  client,
+}) => {
+  const queryClient = createTestQueryClient()
+  const confirmed = await fetchSettings(undefined, client)
+  queryClient.setQueryData(settingsDocumentKey(queryClient), confirmed)
+
+  const firstOwner = settingsOwnerFor(queryClient)
+  const documentQuery = queryClient.getQueryCache().find({
+    queryKey: settingsDocumentKey(queryClient),
+    exact: true,
+  })
+  expect(documentQuery?.getObserversCount()).toBe(0)
+
+  const firstAbort = new AbortController()
+  await firstOwner.superviseStream(firstAbort.signal, {
+    connect: async () =>
+      (async function* () {
+        yield {
+          event: 'settings',
+          data: {
+            changedSettingIds: ['editor.fontSize'],
+            snapshot: {
+              ...confirmed,
+              serverVersion: {
+                epoch: confirmed.serverVersion.epoch,
+                sequence: confirmed.serverVersion.sequence + 10,
+              },
+              values: { ...confirmed.values, 'editor.fontSize': 27 },
+            },
+          },
+        }
+        firstAbort.abort()
+      })(),
+  })
+  expect(firstOwner.readSettingsMirror()['editor.fontSize']).toBe(27)
+
+  disposeSettingsOwner(queryClient)
+  const replacement = settingsOwnerFor(queryClient)
+  expect(replacement).not.toBe(firstOwner)
+  expect(replacement.generation).toBeGreaterThan(firstOwner.generation)
+
+  const afterDisposeAbort = new AbortController()
+  await firstOwner.superviseStream(afterDisposeAbort.signal, {
+    connect: async () =>
+      (async function* () {
+        yield {
+          event: 'settings',
+          data: {
+            changedSettingIds: ['editor.fontSize'],
+            snapshot: {
+              ...confirmed,
+              serverVersion: {
+                epoch: confirmed.serverVersion.epoch,
+                sequence: confirmed.serverVersion.sequence + 20,
+              },
+              values: { ...confirmed.values, 'editor.fontSize': 31 },
+            },
+          },
+        }
+        afterDisposeAbort.abort()
+      })(),
+  })
+  expect(replacement.readSettingsMirror()['editor.fontSize']).toBe(27)
+  disposeSettingsOwner(queryClient)
+  queryClient.clear()
 })

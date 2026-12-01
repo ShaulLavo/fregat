@@ -9,9 +9,9 @@ import { createTestApplicationRuntime } from '../../../../test/factories/applica
 import { TestEditorStateProvider } from '../../../../test/factories/editor-state-provider'
 import { wallpaperPng } from '../../../../test/factories/wallpaper'
 import { CommandPalette } from '@/features/command-palette/components/dialog'
-import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
+import { fetchSettings } from '@/lib/settings-owner/state/transport'
 import { useWallpaperPreviewStore } from '@/lib/appearance/wallpapers/state/preview-store'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 
 test('the highlighted wallpaper previews, Escape drops it unsaved, and a pick is written', async ({
   client,
@@ -21,7 +21,7 @@ test('the highlighted wallpaper previews, Escape drops it unsaved, and a pick is
     .data!
   const before = await fetchSettings(undefined, getClient())
   const queryClient = createTestQueryClient()
-  queryClient.setQueryData(settingsKeys.document(), before)
+  queryClient.setQueryData(settingsDocumentKey(queryClient), before)
   const options = {
     application: createTestApplicationRuntime(),
     command: { paletteOpen: true, paletteSearch: 'wallpaper x' },

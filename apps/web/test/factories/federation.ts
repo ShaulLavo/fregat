@@ -57,6 +57,7 @@ function preserveEnvironmentCache(environmentId: EnvironmentId) {
 export async function createFederationHarness(serverA: TestServer, remote?: TestServer) {
   const serverB =
     remote ?? (await makeTestServer({ filesystemWatch: false, persistentDatabase: true }))
+  let activeServerB = serverB
   const previousState = useEnvironmentsStore.getState()
   const previousProjection = useChatProjectionStore.getState()
   const previousTransports = activeTransports.getState()
@@ -100,7 +101,7 @@ export async function createFederationHarness(serverA: TestServer, remote?: Test
     createTransport: (origin) =>
       createChatSessionRuntime(origin, {
         createSocket: (url) => {
-          const owner = origin === originA ? serverA : serverB
+          const owner = origin === originA ? serverA : activeServerB
           const socket = unavailable.has(origin)
             ? new FakeOrchestrationSocket()
             : inProcessOrchestrationSocketFactory({ app: owner.app, clientOrigin: owner.origin })(
@@ -158,6 +159,9 @@ export async function createFederationHarness(serverA: TestServer, remote?: Test
       unavailable.add(origin)
       for (const socket of sockets.get(origin) ?? [])
         socket.serverClose({ code: 1006, wasClean: false })
+    },
+    replaceRemoteServer(next: TestServer) {
+      activeServerB = next
     },
     holdEvents(origin: string) {
       held.set(origin, held.get(origin) ?? [])

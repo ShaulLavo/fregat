@@ -1,5 +1,7 @@
 export const settingsKeys = {
   all: ['settings'] as const,
-  document: () => [...settingsKeys.all, 'document'] as const,
-  recovery: (lifetime: string) => [...settingsKeys.all, 'recovery', lifetime] as const,
+  documents: () => ['settings', 'document'] as const,
+  document: (environmentId: string) => ['settings', 'document', environmentId] as const,
+  recovery: (environmentId: string, generation: string) =>
+    ['settings', 'recovery', environmentId, generation] as const,
 }

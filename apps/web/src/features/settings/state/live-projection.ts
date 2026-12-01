@@ -1,24 +1,23 @@
-import { resolveThemeSettings } from '@workspace/contracts'
-import { systemColorMode } from '@/lib/settings-owner/state/system-color-mode'
-import { hashKey, type QueryClient } from '@tanstack/react-query'
+import type { QueryClient } from '@tanstack/react-query'
 import type {
   SettingId,
   SettingsOperation,
   SettingsSnapshot,
   SettingsValues,
 } from '@workspace/contracts'
-
 import {
   activeSettingsIntentsFor,
-  settingsIntentStore,
   type ActiveSettingsIntent,
 } from '@workspace/client-core/settings/intent-store'
-import { readSettingBootValue } from '@/lib/application/settings-boot-mirror'
 import {
   projectSettings,
   type SettingsProjection,
 } from '@workspace/client-core/settings/projection'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+
+import { readSettingBootValue } from '@/lib/application/settings-boot-mirror'
+import { settingsOwnerFor } from '@/lib/settings-owner/state/owner-registry'
+import { systemColorMode } from '@/lib/settings-owner/state/system-color-mode'
+import { resolveProjectedTheme } from '@/lib/settings-owner/utils/resolve-projected-theme'
 
 type ColorTheme = SettingsValues['workbench.colorTheme']
 
@@ -34,16 +33,14 @@ export function readLiveSettingsProjection(
   queryClient: QueryClient,
   fallback?: SettingsSnapshot,
 ): SettingsProjection | undefined {
-  const confirmed = queryClient.getQueryData<SettingsSnapshot>(settingsKeys.document()) ?? fallback
-  if (!confirmed) return undefined
-
-  const projected = projectSettings(confirmed, activeSettingsIntentsFor(queryClient))
+  const owner = settingsOwnerFor(queryClient)
+  const projected =
+    owner.getSnapshot().projection ??
+    (fallback ? projectSettings(fallback, activeSettingsIntentsFor(owner.intentScope)) : undefined)
+  if (!projected) return undefined
   if (!projected.values['workbench.theme']) return projected
 
-  return {
-    ...projected,
-    values: resolveThemeSettings(projected.values, systemColorMode(), projected.layers),
-  }
+  return resolveProjectedTheme(projected, systemColorMode())
 }
 
 type LiveSettings = ReturnType<typeof readLiveSettingsProjection>
@@ -56,23 +53,20 @@ export function subscribeLiveSettings(
   queryClient: QueryClient,
   listener: (settings: LiveSettings) => void,
 ): () => void {
-  const documentHash = hashKey(settingsKeys.document())
-  const notify = () => listener(readLiveSettingsProjection(queryClient))
-  // The cache also reports observer and fetch-state events; only a new document changes the values.
-  let document = queryClient.getQueryData(settingsKeys.document())
-  const stopDocument = queryClient.getQueryCache().subscribe((event) => {
-    if (event.query.queryHash !== documentHash) return
-    const next = queryClient.getQueryData(settingsKeys.document())
-    if (next === document) return
-    document = next
-    notify()
+  const owner = settingsOwnerFor(queryClient)
+  let previous = owner.getSnapshot().projection
+  const notify = (projection: SettingsProjection | undefined) =>
+    listener(
+      projection && projection.values['workbench.theme']
+        ? resolveProjectedTheme(projection, systemColorMode())
+        : projection,
+    )
+  notify(previous)
+  return owner.store.subscribe((state) => {
+    if (state.projection === previous) return
+    previous = state.projection
+    notify(previous)
   })
-  const stopIntents = settingsIntentStore.subscribe(notify)
-  notify()
-  return () => {
-    stopDocument()
-    stopIntents()
-  }
 }
 
 /** Applies one setting now and whenever it changes, with its boot value until the document lands. */
@@ -94,7 +88,8 @@ export function readLiveColorTheme(queryClient: QueryClient, fallback?: ColorThe
   const projection = readLiveSettingsProjection(queryClient)
   if (projection) return projection.values['workbench.colorTheme']
 
-  return replayActiveColorTheme(activeSettingsIntentsFor(queryClient), fallback)
+  const owner = settingsOwnerFor(queryClient)
+  return replayActiveColorTheme(activeSettingsIntentsFor(owner.intentScope), fallback)
 }
 
 function replayActiveColorTheme(

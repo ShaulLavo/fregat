@@ -11,14 +11,14 @@ import { createTestQueryClient } from '../../../../test/providers'
 import { expect, test } from '../../../../test/fixtures'
 import { useSettingsProjection } from '@/lib/settings-owner/hooks/use-settings-projection'
 import { AppearanceProvider } from '../providers/appearance-provider'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 
 test('applies a live density change before descendant layout effects run', async () => {
   const previousDensity = document.documentElement.getAttribute('data-density')
   const queryClient = createTestQueryClient()
   const observations: string[] = []
   document.documentElement.setAttribute('data-density', 'compact')
-  queryClient.setQueryData(settingsKeys.document(), settingsSnapshot('compact'))
+  queryClient.setQueryData(settingsDocumentKey(queryClient), settingsSnapshot('compact'))
 
   const result = render(
     <QueryClientProvider client={queryClient}>
@@ -32,7 +32,7 @@ test('applies a live density change before descendant layout effects run', async
     expect(observations.at(-1)).toBe('compact:compact')
 
     await act(async () => {
-      queryClient.setQueryData(settingsKeys.document(), settingsSnapshot('cozy'))
+      queryClient.setQueryData(settingsDocumentKey(queryClient), settingsSnapshot('cozy'))
     })
     await waitFor(() => expect(screen.getByTestId('density-observer')).toHaveTextContent('cozy'))
 

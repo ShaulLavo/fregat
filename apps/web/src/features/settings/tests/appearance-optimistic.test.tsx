@@ -9,10 +9,10 @@ import {
   resetSettingsIntentStore,
   type SettingsSubmission,
 } from '@workspace/client-core/settings/intent-store'
-import { resetSettingsSnapshotAdmission } from '@/lib/settings-owner/state/snapshot-admission'
+import { disposeSettingsOwner } from '@/lib/settings-owner/state/owner-registry'
 import { readSettingsMirror } from '@/lib/application/settings-boot-mirror'
-import { dismissSaveError } from '@/features/settings/utils/notify-save-error'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { dismissSaveError } from '@/lib/settings-owner/utils/notify-save-error'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 
 test('submitted theme intent hands preview to projection and updates boot mirror only after ack', async ({
   client,
@@ -43,7 +43,7 @@ test('submitted theme intent hands preview to projection and updates boot mirror
   })
 
   theme.unmount()
-  resetSettingsSnapshotAdmission(queryClient)
+  disposeSettingsOwner(queryClient)
   resetSettingsIntentStore()
   queryClient.clear()
 })
@@ -80,7 +80,7 @@ test('final rejection removes the matching handoff without an intermediate theme
 
   dismissSaveError(submission.mutationId)
   theme.unmount()
-  resetSettingsSnapshotAdmission(queryClient)
+  disposeSettingsOwner(queryClient)
   resetSettingsIntentStore()
   queryClient.clear()
 })
@@ -88,7 +88,7 @@ test('final rejection removes the matching handoff without an intermediate theme
 function confirmedLightQueryClient() {
   const queryClient = createTestQueryClient()
   queryClient.setQueryData(
-    settingsKeys.document(),
+    settingsDocumentKey(queryClient),
     settingsSnapshot({
       userRaw: { 'workbench.colorTheme': 'light' },
       values: { 'workbench.colorTheme': 'light' },

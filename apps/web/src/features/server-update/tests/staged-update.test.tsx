@@ -14,9 +14,8 @@ import { installTestClient } from '../../../../test/factories/client-binding'
 import { expect, test } from '../../../../test/fixtures'
 import { createTestQueryClient } from '../../../../test/providers'
 import { renderWithProviders } from '../../../../test/render'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
-import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
-import { saveSettings } from '@/features/settings/utils/api'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
+import { fetchSettings, saveSettings } from '@/lib/settings-owner/state/transport'
 import { makeTestServer } from '../../../../test/server'
 import { ServerUpdateStatus } from '@/features/server-update/components/status'
 import { updateIntentStore } from '@/features/server-update/state/intent'
@@ -132,7 +131,10 @@ async function busyServer() {
         client,
       )
       const queryClient = createTestQueryClient()
-      queryClient.setQueryData(settingsKeys.document(), await fetchSettings(undefined, client))
+      queryClient.setQueryData(
+        settingsDocumentKey(queryClient),
+        await fetchSettings(undefined, client),
+      )
       onTestFinished(() => queryClient.clear())
       return queryClient
     },
@@ -319,7 +321,7 @@ test('a dropped restart reaches bounded exact-target retry when the same server 
     client,
   )
   const queryClient = createTestQueryClient()
-  queryClient.setQueryData(settingsKeys.document(), await fetchSettings(undefined, client))
+  queryClient.setQueryData(settingsDocumentKey(queryClient), await fetchSettings(undefined, client))
   onTestFinished(() => queryClient.clear())
   const user = userEvent.setup()
   renderWithProviders(<ServerUpdateStatus />, { queryClient })

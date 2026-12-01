@@ -1,6 +1,6 @@
 import { finalize } from '@/utils/finalize'
 import { presentationFor } from '@workspace/contracts/settings/presentation'
-import type { SettingsOwner } from '@workspace/client-core/settings/owner'
+import type { ReadySettingsOwner as SettingsOwner } from '@workspace/client-core/settings/owner'
 import { useTerminalDimensions } from '@opentui/react'
 import {
   errorStringField,

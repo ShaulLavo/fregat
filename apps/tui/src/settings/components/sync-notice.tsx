@@ -1,5 +1,5 @@
 import { useStore } from 'zustand'
-import type { SettingsOwner } from '@workspace/client-core/settings/owner'
+import type { ReadySettingsOwner as SettingsOwner } from '@workspace/client-core/settings/owner'
 import { useCommands } from '@/commands/hooks/use-commands'
 import type { Theme } from '@/theme/utils/theme'
 

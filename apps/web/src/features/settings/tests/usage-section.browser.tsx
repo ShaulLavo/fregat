@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import { page } from 'vitest/browser'
 import '@workspace/ui/globals.css'
@@ -7,6 +7,7 @@ import type { ProviderUsageHistory } from '@workspace/contracts'
 import { UsageSection } from '@/features/settings/components/providers/usage-section'
 import { settingsQueryKeys } from '@/features/settings/utils/query-keys'
 import { afterEach, expect, test } from 'vitest'
+import { createTestQueryClient } from '../../../../test/providers'
 
 afterEach(cleanup)
 
@@ -38,7 +39,7 @@ const key = (days: 7 | 30) => settingsQueryKeys.usageHistory(days, -new Date().g
 test.each(['range', 'refetch'] as const)(
   'keeps a model visible after a %s removes the only visible model',
   async (change) => {
-    const client = new QueryClient()
+    const client = createTestQueryClient()
     client.setQueryData(['providers', 'usage'], { accounts: [] })
     client.setQueryData(key(30), history(['A', 'B', 'C']))
     client.setQueryData(key(7), history(['A', 'B'], 7))

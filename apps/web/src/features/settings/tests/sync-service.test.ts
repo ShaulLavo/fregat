@@ -1,10 +1,9 @@
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 import { getClient } from '@/lib/environments/client'
 import { documentKey, settingsJsonDocument } from '@/lib/documents/utils/identity'
 import { createEditorDocumentStore } from '@/features/editor/state/document/document-state'
 import { SettingsSyncService } from '@/features/settings/state/sync-service'
-import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
-import { saveSettingsText } from '@/features/settings/utils/api'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { fetchSettings, saveSettingsText } from '@/lib/settings-owner/state/transport'
 
 import { createTestQueryClient } from '../../../../test/providers'
 import { expect, test } from '../../../../test/fixtures'
@@ -166,7 +165,7 @@ test('an overwrite completes when its cache reconciliation reaches the conflict 
   const posted = '{ "editor.fontSize": 22 }\n'
   const before = await fetchSettings(undefined, getClient())
   const beforeRevision = rawRevision(before)
-  queryClient.setQueryData(settingsKeys.document(), before)
+  queryClient.setQueryData(settingsDocumentKey(queryClient), before)
   store.getState().ensureSettingsDocument(settingsJsonDocument('user'), {
     content: posted,
     revision: beforeRevision,
@@ -180,7 +179,7 @@ test('an overwrite completes when its cache reconciliation reaches the conflict 
   let reconciledBeforeFinish = false
   const unsubscribe = queryClient.getQueryCache().subscribe(() => {
     const snapshot = queryClient.getQueryData<Awaited<ReturnType<typeof fetchSettings>>>(
-      settingsKeys.document(),
+      settingsDocumentKey(queryClient),
     )
     const file = snapshot?.layers.find((layer) => layer.id === 'user')?.file
     if (!file || file.revision === beforeRevision) return

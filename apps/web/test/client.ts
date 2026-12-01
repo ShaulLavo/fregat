@@ -211,8 +211,8 @@ class SettingsStreamFetchController {
   }
 
   /** Reads carry a diagnostic kind this build does not know, as a newer server's would. */
-  answerSettingsReadsAsNewerServer() {
-    this.readsFromNewerServer = true
+  answerSettingsReadsAsNewerServer(enabled = true) {
+    this.readsFromNewerServer = enabled
   }
 
   async reshapeRead(response: Response): Promise<Response> {

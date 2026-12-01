@@ -10,13 +10,13 @@ import { renderWithProviders } from '../../../../test/render'
 import { useTheme } from '@/features/settings/hooks/appearance/use-theme'
 import { useSettingsIntentStore } from '@/features/settings/state/intent-store'
 import { resetSettingsIntentStore } from '@workspace/client-core/settings/intent-store'
-import { resetSettingsSnapshotAdmission } from '@/lib/settings-owner/state/snapshot-admission'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { disposeSettingsOwner } from '@/lib/settings-owner/state/owner-registry'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 
 test('theme preview is transient and writes no settings intent', () => {
   const queryClient = createTestQueryClient()
   queryClient.setQueryData(
-    settingsKeys.document(),
+    settingsDocumentKey(queryClient),
     settingsSnapshot({
       userRaw: { 'workbench.colorTheme': 'light' },
       values: { 'workbench.colorTheme': 'light' },
@@ -35,7 +35,7 @@ test('theme preview is transient and writes no settings intent', () => {
   expect(useSettingsIntentStore.getState().active).toEqual([])
 
   theme.unmount()
-  resetSettingsSnapshotAdmission(queryClient)
+  disposeSettingsOwner(queryClient)
   resetSettingsIntentStore()
   queryClient.clear()
 })
@@ -43,7 +43,7 @@ test('theme preview is transient and writes no settings intent', () => {
 test('committing the effective theme is a noop that clears hover preview', () => {
   const queryClient = createTestQueryClient()
   queryClient.setQueryData(
-    settingsKeys.document(),
+    settingsDocumentKey(queryClient),
     settingsSnapshot({
       userRaw: { 'workbench.colorTheme': 'light' },
       values: { 'workbench.colorTheme': 'light' },
@@ -63,7 +63,7 @@ test('committing the effective theme is a noop that clears hover preview', () =>
   expect(useSettingsIntentStore.getState().active).toEqual([])
 
   theme.unmount()
-  resetSettingsSnapshotAdmission(queryClient)
+  disposeSettingsOwner(queryClient)
   resetSettingsIntentStore()
   queryClient.clear()
 })
@@ -78,7 +78,7 @@ test('before confirmed settings arrive, the provider keeps the document boot the
   expect(document.documentElement.classList.contains('dark')).toBe(true)
 
   theme.unmount()
-  resetSettingsSnapshotAdmission(queryClient)
+  disposeSettingsOwner(queryClient)
   queryClient.clear()
 })
 
@@ -92,7 +92,7 @@ test('appearance stays busy until confirmed settings and fonts settle', async ({
 
   await waitFor(() => expect(appearance?.getAttribute('aria-busy')).toBe('false'))
   rendered.unmount()
-  resetSettingsSnapshotAdmission(rendered.queryClient)
+  disposeSettingsOwner(rendered.queryClient)
   rendered.queryClient.clear()
 })
 
@@ -116,7 +116,7 @@ test('optional symbols can stay pending while the appearance becomes ready', asy
     held.resolve(null)
     await pending
     rendered.unmount()
-    resetSettingsSnapshotAdmission(queryClient)
+    disposeSettingsOwner(queryClient)
     queryClient.clear()
   }
 })

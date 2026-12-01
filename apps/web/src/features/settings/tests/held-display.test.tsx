@@ -4,8 +4,8 @@ import { useHeldDisplay } from '@/features/settings/hooks/use-held-display'
 import { selectSettingsScope } from '@/features/settings/state/scope-store'
 import { selectSettingsView } from '@/features/settings/state/view-store'
 import { SettingsOwnerProvider } from '@/features/settings/providers/owner-provider'
-import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { fetchSettings } from '@/lib/settings-owner/state/transport'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 import { tabId, documentKey, settingsJsonDocument } from '@/lib/documents/utils/identity'
 import { createEditorTextBuffer, createEditorViewSession } from '@singapore-editor/core/document'
 import type { EditorRenderDocument } from '@/lib/editor-documents/render-document'
@@ -19,7 +19,7 @@ test('holds the view, scope, owner and document until the next JSON buffer is re
   const editorOwner = createTestQueryClient()
   editorOwner.setDefaultOptions({ queries: { enabled: false } })
   const snapshot = await fetchSettings(undefined, client)
-  formOwner.setQueryData(settingsKeys.document(), snapshot)
+  formOwner.setQueryData(settingsDocumentKey(formOwner), snapshot)
   selectSettingsScope('user')
   selectSettingsView('form')
   const initialProps: { document: EditorRenderDocument | null } = { document: null }
@@ -45,8 +45,10 @@ test('holds the view, scope, owner and document until the next JSON buffer is re
     expect(result.current.showJson).toBe(false)
     expect(result.current.scope).toBe('user')
     expect(result.current.owner).toBe(formOwner)
-    act(() => editorOwner.setQueryData(settingsKeys.document(), snapshot))
-    await waitFor(() => expect(editorOwner.getQueryData(settingsKeys.document())).toBeDefined())
+    act(() => editorOwner.setQueryData(settingsDocumentKey(editorOwner), snapshot))
+    await waitFor(() =>
+      expect(editorOwner.getQueryData(settingsDocumentKey(editorOwner))).toBeDefined(),
+    )
     expect(result.current.showJson).toBe(false)
     const buffer = createEditorTextBuffer('{}')
     const target = settingsJsonDocument('default')

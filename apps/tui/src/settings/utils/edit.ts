@@ -19,7 +19,7 @@ import {
 import * as v from 'valibot'
 import { createClientError } from '@workspace/client-core/errors'
 import { settingDependencyNote } from '@workspace/client-core/settings/humanize'
-import type { SettingsOwner } from '@workspace/client-core/settings/owner'
+import type { ReadySettingsOwner as SettingsOwner } from '@workspace/client-core/settings/owner'
 
 export function settingEditDisabledReason(
   id: SettingId | undefined,

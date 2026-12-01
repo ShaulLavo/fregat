@@ -9,8 +9,8 @@ import { renderWithLoadedDialogs } from '../../../../test/render'
 import { createTestApplicationRuntime } from '../../../../test/factories/application-runtime'
 import { TestEditorStateProvider } from '../../../../test/factories/editor-state-provider'
 import { CommandPalette } from '@/features/command-palette/components/dialog'
-import { fetchSettings } from '@/lib/settings-owner/state/fetch-settings'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { fetchSettings } from '@/lib/settings-owner/state/transport'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 import { loadCodeThemePreview } from '@/lib/appearance/code-theme/state/preview'
 import { colorThemeIdFromItemValue } from '@/features/command-palette/utils/query'
 
@@ -19,7 +19,7 @@ test('code theme sample follows highlighted rows and labels a retained sample af
 }) => {
   const before = await fetchSettings(undefined, getClient())
   const queryClient = createTestQueryClient()
-  queryClient.setQueryData(settingsKeys.document(), before)
+  queryClient.setQueryData(settingsDocumentKey(queryClient), before)
   await renderWithLoadedDialogs(
     <TestEditorStateProvider>
       <CommandPalette />

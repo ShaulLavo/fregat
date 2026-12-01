@@ -32,7 +32,7 @@ import { activeServerOrigin } from '@/lib/environments/client'
 import { useEnvironmentsStore } from '@/lib/environments/store'
 import { createEnvironmentEntry } from '@workspace/client-core/environments/utils/connection'
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 import { DEFAULT_SETTING_VALUES } from '@workspace/contracts'
 import { editorMutationKeys } from '@/features/editor/utils/mutation-keys'
 import { settingsSnapshot } from './settings'
@@ -336,13 +336,13 @@ function observeRetentionWork() {
 export async function retentionCountHost(fixture: RetentionFixture, signal: AbortSignal) {
   const themeRegistration = await loadVscodeThemeRegistration('github-dark')
   const queries = primaryQueryClient()
-  const previousSettings = queries.getQueryData(settingsKeys.document())
+  const previousSettings = queries.getQueryData(settingsDocumentKey(queries))
   const initialOrigin = activeServerOrigin()
   const previousEnvironments = useEnvironmentsStore.getState()
   let sequence = 0
   function setLimit(limit: number) {
     queries.setQueryData(
-      settingsKeys.document(),
+      settingsDocumentKey(queries),
       settingsSnapshot({
         sequence: sequence++,
         values: { 'editor.inactiveAnalysisEntryLimit': limit },
@@ -964,8 +964,8 @@ export async function retentionCountHost(fixture: RetentionFixture, signal: Abor
       await Promise.all([tree.dispose(), highlighterOwner.dispose()])
       useEnvironmentsStore.setState(previousEnvironments, true)
       if (previousSettings === undefined)
-        queries.removeQueries({ queryKey: settingsKeys.document(), exact: true })
-      else queries.setQueryData(settingsKeys.document(), previousSettings)
+        queries.removeQueries({ queryKey: settingsDocumentKey(queries), exact: true })
+      else queries.setQueryData(settingsDocumentKey(queries), previousSettings)
       observation.restore()
     }
   }

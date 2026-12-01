@@ -6,7 +6,7 @@ import {
   readSettingsMirror,
   writeBootMirror,
 } from '@/lib/application/settings-boot-mirror'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 import { afterEach } from 'vitest'
 
 import { expect, test } from '../../../../test/fixtures'
@@ -36,12 +36,12 @@ test('disabled guides use the mirror on first render, then confirmed settings ta
     },
   )
 
-  expect(queryClient.getQueryData(settingsKeys.document())).toBeUndefined()
+  expect(queryClient.getQueryData(settingsDocumentKey(queryClient))).toBeUndefined()
   expect(renderedValues[0]).toBe(false)
   expect(hook.result.current).toBe(false)
 
   await waitFor(() => expect(hook.result.current).toBe(true))
-  expect(queryClient.getQueryData(settingsKeys.document())).toBeDefined()
+  expect(queryClient.getQueryData(settingsDocumentKey(queryClient))).toBeDefined()
   hook.unmount()
   queryClient.clear()
 })

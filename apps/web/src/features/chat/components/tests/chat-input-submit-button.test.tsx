@@ -1,6 +1,6 @@
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
-import { saveSettings } from '@/features/settings/utils/api'
-import { resetSettingsSnapshotAdmission } from '@/lib/settings-owner/state/snapshot-admission'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
+import { saveSettings } from '@/lib/settings-owner/state/transport'
+import { disposeSettingsOwner } from '@/lib/settings-owner/state/owner-registry'
 import { Profiler } from 'react'
 import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -174,7 +174,7 @@ test('the steer preference labels the running send as a correction', async ({ cl
     client,
   )
   const queryClient = createTestQueryClient()
-  queryClient.setQueryData(settingsKeys.document(), result.snapshot)
+  queryClient.setQueryData(settingsDocumentKey(queryClient), result.snapshot)
   const view = renderWithProviders(
     <ChatInputSubmitButton
       draftTarget={draftTarget}
@@ -193,6 +193,6 @@ test('the steer preference labels the running send as a correction', async ({ cl
     'true',
   )
   view.unmount()
-  resetSettingsSnapshotAdmission(queryClient)
+  disposeSettingsOwner(queryClient)
   queryClient.clear()
 })

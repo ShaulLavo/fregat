@@ -6,8 +6,8 @@ import { bundleMutationKeys } from '@/features/theme-studio/utils/mutation-keys'
 import { wallpaperLibraryKey } from '@/lib/appearance/wallpapers/state/queries'
 import { useMutation } from '@tanstack/react-query'
 import type { ThemeDocument, ThemeId } from '@workspace/contracts'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
 import { useSettingsOwner } from '@/lib/settings-owner/hooks/use-settings-owner'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
 import { createRpcError } from '@/lib/errors/structured-errors'
 
@@ -53,7 +53,7 @@ export function useBundleActions() {
       mutationFn: async (id: ThemeId) => {
         const response = await client.themes.bundles({ id }).delete.post()
         if (response.error) throw createRpcError(response.error)
-        await owner.invalidateQueries({ queryKey: settingsKeys.document() })
+        await owner.invalidateQueries({ queryKey: settingsDocumentKey(owner) })
         return response.data
       },
       onSuccess: settle,

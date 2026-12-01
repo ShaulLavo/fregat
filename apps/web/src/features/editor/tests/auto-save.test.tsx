@@ -7,7 +7,7 @@ import {
 import type { UnsyncedDocumentRef } from '@/lib/documents/utils/types'
 import { testDocumentKey } from '../../../../test/factories/document-targets'
 import { renderHook, waitFor } from '@testing-library/react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { createElement, type ReactNode } from 'react'
 import { vi } from 'vitest'
 import { createEditorBufferSession } from '@singapore-editor/core/document'
@@ -17,22 +17,22 @@ import { join } from 'node:path'
 import { DEFAULT_SETTING_VALUES, type SettingId, type SettingsValues } from '@workspace/contracts'
 
 import { expect, test } from '../../../../test/fixtures'
+import { settingsSnapshot } from '../../../../test/factories/settings'
+import { createTestQueryClient } from '../../../../test/providers'
 import { EditorDocumentStateContext } from '@/features/editor/state/document/document-state'
 import { EditorRuntimeContext } from '@/features/editor/state/runtime-context'
 import { createTestEditorRuntime } from '../../../../test/factories/editor-runtime'
 import { useAutoSave } from '@/features/editor/hooks/use-auto-save'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 import type { FileResult } from '@/lib/files/file-system-types'
 import { fetchFile } from '@/lib/files/file-server'
 
 function harness(overrides: Partial<SettingsValues>) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  queryClient.setQueryData(settingsKeys.document(), {
-    diagnostics: [],
-    layers: [],
-    revision: '',
-    values: { ...DEFAULT_SETTING_VALUES, ...overrides },
-  })
+  const queryClient = createTestQueryClient()
+  queryClient.setQueryData(
+    settingsDocumentKey(queryClient),
+    settingsSnapshot({ values: overrides }),
+  )
   const runtime = createTestEditorRuntime(queryClient)
   const { documentStore } = runtime
 

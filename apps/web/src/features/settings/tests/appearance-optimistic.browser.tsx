@@ -13,8 +13,8 @@ import {
   resetSettingsIntentStore,
   type SettingsSubmission,
 } from '@workspace/client-core/settings/intent-store'
-import { resetSettingsSnapshotAdmission } from '@/lib/settings-owner/state/snapshot-admission'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { disposeSettingsOwner } from '@/lib/settings-owner/state/owner-registry'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 
 let root: Root | null = null
 let restoreClient: Client | null = null
@@ -38,7 +38,7 @@ test('preview-to-pending handoff has no paint gap before final rejection', async
   resetSettingsIntentStore()
   const queryClient = createTestQueryClient()
   queryClient.setQueryData(
-    settingsKeys.document(),
+    settingsDocumentKey(queryClient),
     settingsSnapshot({
       userRaw: { 'workbench.colorTheme': 'light' },
       values: { 'workbench.colorTheme': 'light' },
@@ -83,7 +83,7 @@ test('preview-to-pending handoff has no paint gap before final rejection', async
   await recordUntilTheme(transitions, 'light')
   expect(transitions).toEqual(['dark', 'light'])
 
-  resetSettingsSnapshotAdmission(queryClient)
+  disposeSettingsOwner(queryClient)
   queryClient.clear()
 })
 

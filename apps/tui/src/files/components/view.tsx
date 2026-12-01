@@ -3,7 +3,7 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { isDirectoryEntry } from '@workspace/contracts'
 import { useKeyboard, useTerminalDimensions } from '@opentui/react'
 import type { KeyValueStorage } from '@workspace/client-core/storage'
-import type { SettingsOwner } from '@workspace/client-core/settings/owner'
+import type { ReadySettingsOwner as SettingsOwner } from '@workspace/client-core/settings/owner'
 import { absolutePickerPath } from '@workspace/client-core/files/path-input'
 
 import { useCommands } from '@/commands/hooks/use-commands'

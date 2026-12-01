@@ -1,5 +1,5 @@
 import { act } from 'react'
-import type { SettingsOwner } from '@workspace/client-core/settings/owner'
+import type { ReadySettingsOwner as SettingsOwner } from '@workspace/client-core/settings/owner'
 
 import { useSettingValue } from '@/settings/hooks/use-setting-value'
 import { test, expect } from '../../../test/fixtures'

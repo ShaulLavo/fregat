@@ -6,7 +6,7 @@ import path from 'node:path'
 import { useLanguageServerMatches } from '@/features/editor/hooks/use-language-server-matches'
 import { useLanguageServerMatchConfiguration } from '@/features/editor/state/language/language-server-match-context'
 import { languageServerMatchQueryOptions } from '@/features/editor/utils/language/language-server-match-query'
-import { settingsKeys } from '@workspace/client-core/settings/query-keys'
+import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 import { expect, test } from '../../../../../test/fixtures'
 import { createTestQueryClient } from '../../../../../test/providers'
 import { renderHookWithProviders } from '../../../../../test/render'
@@ -89,16 +89,20 @@ test('advances configuration generation and synchronously removes prior matches'
   void client
   const rendered = renderHookWithProviders(() => useLanguageServerMatchConfiguration())
   await waitFor(() =>
-    expect(rendered.queryClient.getQueryData(settingsKeys.document())).toBeDefined(),
+    expect(
+      rendered.queryClient.getQueryData(settingsDocumentKey(rendered.queryClient)),
+    ).toBeDefined(),
   )
   const first = rendered.result.current
   const firstOptions = languageServerMatchQueryOptions('', 'src/file.py', first)
   rendered.queryClient.setQueryData(firstOptions.queryKey, [])
-  const settings = rendered.queryClient.getQueryData<SettingsSnapshot>(settingsKeys.document())
+  const settings = rendered.queryClient.getQueryData<SettingsSnapshot>(
+    settingsDocumentKey(rendered.queryClient),
+  )
   if (!settings) throw new TypeError('missing settings snapshot')
 
   await act(async () => {
-    rendered.queryClient.setQueryData<SettingsSnapshot>(settingsKeys.document(), {
+    rendered.queryClient.setQueryData<SettingsSnapshot>(settingsDocumentKey(rendered.queryClient), {
       ...settings,
       values: {
         ...settings.values,
