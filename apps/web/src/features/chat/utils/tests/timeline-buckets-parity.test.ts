@@ -617,6 +617,21 @@ describe('per-turn timeline buckets derivation parity and incremental stability'
     expect(overlap.after.incremental.metrics.rowsVisited).toBe(2)
     expect(overlap.after.incremental.metrics.cleanSegments).toBeGreaterThanOrEqual(250)
     expect(overlap.historicalRowReads).toBe(0)
+
+    // 8. Hidden leading activity at previous turn's final timestamp shrinks active turn start without dirtying previous turn.
+    const hiddenStart = runHiddenLeadingActivityOverlapCheck()
+    expect(hiddenStart.after.incremental.items).toEqual(hiddenStart.after.freshFromArrays)
+    expect(hiddenStart.after.incremental.metrics.cleanSegments).toBe(1)
+    expect(hiddenStart.after.incremental.metrics.dirtySegments).toBe(1)
+    expect(hiddenStart.after.incremental.metrics.rowsVisited).toBe(3)
+    expect(hiddenStart.previousTurnRowReads).toBe(0)
+
+    // 9. Contained historical turn between two unbound activities stays cached with 0 row reads on streaming append.
+    const interleaved = runInterleavedUnboundCleanTurnCheck()
+    expect(interleaved.after.incremental.items).toEqual(interleaved.after.freshFromArrays)
+    expect(interleaved.after.incremental.metrics.dirtySegments).toBe(1)
+    expect(interleaved.after.incremental.metrics.rowsVisited).toBe(2)
+    expect(interleaved.containedTurnRowReads).toBe(0)
   })
 })
 
@@ -1012,14 +1027,14 @@ function projectTaggedToolsSeparatedByUnboundPlan() {
   return projectBoth(state)
 }
 
-function instrumentCleanTurnBuckets(
+function instrumentTurnBucketsByIds(
   state: ReturnType<typeof createInitialChatProjectionSlice>,
+  turnIds: readonly TurnId[],
   onRowRead: () => void,
 ) {
   const rawBuckets = state.timelineBucketsBySessionId[SESSION_ID]!
   const turnBuckets = { ...rawBuckets.turnBuckets }
-  for (let index = 2; index <= 250; index += 1) {
-    const id = turnId(`t-${index}`)
+  for (const id of turnIds) {
     const original = turnBuckets[id]
     if (!original) continue
     turnBuckets[id] = wrapBucketWithRowReadCounter(original, onRowRead)
@@ -1068,7 +1083,8 @@ function runHistoricalOverlapStreamingCheck() {
   })
 
   let historicalRowReads = 0
-  state = instrumentCleanTurnBuckets(state, () => {
+  const cleanTurnIds = Array.from({ length: 249 }, (_, index) => turnId(`t-${index + 2}`))
+  state = instrumentTurnBucketsByIds(state, cleanTurnIds, () => {
     historicalRowReads += 1
   })
 
@@ -1098,4 +1114,117 @@ function runHistoricalOverlapStreamingCheck() {
 
   const after = projectBoth(state)
   return { after, historicalRowReads }
+}
+
+function runHiddenLeadingActivityOverlapCheck() {
+  const t1 = turnId('turn-1')
+  const t2 = turnId('turn-2')
+  const u1 = makeMessage('u-1', 1, 'user', t1)
+  const a1 = makeMessage('a-1', 10, 'assistant', t1)
+  const hiddenCtx = makeActivity('ctx-1', 10, t2, {
+    kind: 'context-window.updated',
+    payload: { usedTokens: 1000, maxTokens: 200000 },
+    summary: 'Context window updated',
+    tone: 'info',
+  })
+  const u2 = makeMessage('u-2', 11, 'user', t2)
+  const a2 = makeMessage('a-2', 12, 'assistant', t2, { streaming: true, text: 'Init' })
+  const latestTurn = makeTurn(t2, 11, null, a2.id, 'running')
+
+  let state = loadFullSessionState({
+    messages: [u1, a1, u2, a2],
+    activities: [hiddenCtx],
+    turns: [makeTurn(t1, 1, 10, a1.id), latestTurn],
+    latestTurn,
+    updatedAtSec: 12,
+  })
+
+  let previousTurnRowReads = 0
+  state = instrumentTurnBucketsByIds(state, [t1], () => {
+    previousTurnRowReads += 1
+  })
+  projectBoth(state)
+  previousTurnRowReads = 0
+
+  state = applyChatProjectionSessionDelta(state, {
+    sessionId: SESSION_ID,
+    sequence: 10,
+    historyGeneration: 1,
+    upsertedRows: [],
+    deletedRows: [],
+    rewindOutcomes: [],
+    messageAppends: [
+      {
+        messageId: a2.id,
+        delta: ' more',
+        streaming: true,
+        updatedAt: ts(13),
+        changeSequence: 10,
+      },
+    ],
+  })
+
+  return { after: projectBoth(state), previousTurnRowReads }
+}
+
+function runInterleavedUnboundCleanTurnCheck() {
+  const tMid = turnId('turn-mid')
+  const tLive = turnId('turn-live')
+  const uAct1 = makeActivity('u-act-1', 1, null, {
+    kind: 'tool.started',
+    payload: {
+      toolCallId: 'unbound-span-call',
+      itemType: 'command_execution',
+      status: 'inProgress',
+    },
+  })
+  const uMid = makeMessage('u-mid', 10, 'user', tMid)
+  const midAct = makeActivity('mid-act', 11, tMid)
+  const aMid = makeMessage('a-mid', 12, 'assistant', tMid)
+  const uAct2 = makeActivity('u-act-2', 20, null, {
+    kind: 'tool.completed',
+    payload: {
+      toolCallId: 'unbound-span-call',
+      itemType: 'command_execution',
+      status: 'completed',
+    },
+  })
+  const uLive = makeMessage('u-live', 30, 'user', tLive)
+  const aLive = makeMessage('a-live', 31, 'assistant', tLive, { streaming: true, text: 'Init' })
+  const latestTurn = makeTurn(tLive, 30, null, aLive.id, 'running')
+
+  let state = loadFullSessionState({
+    messages: [uMid, aMid, uLive, aLive],
+    activities: [uAct1, midAct, uAct2],
+    turns: [makeTurn(tMid, 10, 12, aMid.id), latestTurn],
+    latestTurn,
+    updatedAtSec: 31,
+  })
+
+  let containedTurnRowReads = 0
+  state = instrumentTurnBucketsByIds(state, [tMid], () => {
+    containedTurnRowReads += 1
+  })
+  projectBoth(state)
+  containedTurnRowReads = 0
+
+  state = applyChatProjectionSessionDelta(state, {
+    sessionId: SESSION_ID,
+    sequence: 10,
+    historyGeneration: 1,
+    upsertedRows: [],
+    deletedRows: [],
+    rewindOutcomes: [],
+    messageAppends: [
+      {
+        messageId: aLive.id,
+        delta: ' chunk',
+        streaming: true,
+        updatedAt: ts(32),
+        changeSequence: 10,
+      },
+    ],
+  })
+
+  return { after: projectBoth(state), containedTurnRowReads }
 }

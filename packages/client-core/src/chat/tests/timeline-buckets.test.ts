@@ -1,5 +1,5 @@
 import * as v from 'valibot'
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import {
   DEFAULT_INTERACTION_MODE,
   DEFAULT_PROVIDER_INSTANCE_ID,
@@ -637,5 +637,34 @@ describe('per-turn timeline input buckets', () => {
     expect(buckets.turnBuckets[t2]?.activities.map((a) => a.id)).toEqual(
       coldRebuild.turnBuckets[t2]?.activities.map((a) => a.id),
     )
+  })
+
+  test('builds 500 distinct tagged agent anchors in O(N) without per-upsert anchor enumeration', () => {
+    const t1 = makeTurnId('turn-1')
+    const activities = Array.from({ length: 500 }, (_, index) =>
+      makeActivity(`agent-bulk-${index}`, index + 1, t1, {
+        kind: 'task.started',
+        payload: {
+          agent: { threadId: `thread-bulk-${index}`, status: 'running', updatedAt: ts(index + 1) },
+        },
+      }),
+    )
+
+    const entriesSpy = vi.spyOn(Object, 'entries')
+    try {
+      const buckets = buildChatSessionTimelineBuckets({
+        sessionId: SESSION_ID,
+        historyGeneration: 1,
+        messages: [],
+        activities,
+        proposedPlans: [],
+      })
+      expect(entriesSpy.mock.calls.length).toBeLessThanOrEqual(2)
+      expect(Object.keys(buckets.agentOwnerAnchorByThreadId)).toHaveLength(500)
+      expect(Object.keys(buckets.agentAnchorThreadByActivityId)).toHaveLength(500)
+      expect(buckets.agentAnchorThreadByActivityId[activities[250]!.id]).toBe('thread-bulk-250')
+    } finally {
+      entriesSpy.mockRestore()
+    }
   })
 })

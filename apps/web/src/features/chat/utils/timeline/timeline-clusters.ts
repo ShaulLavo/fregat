@@ -30,6 +30,7 @@ import {
   cachedAgentGroups,
   cachedWorkLogEntries,
   getSegmentSummary,
+  getSegmentSummaryWithOverride,
   summarizeTimelineRows,
   type SegmentBoundaryContext,
   type SegmentSummary,
@@ -380,7 +381,14 @@ function mayPieceStraddleOrShrink(
   ) {
     return true
   }
-  // A folded late tool completion can shrink lastRowTime only when an activity sits at lastRowTime.
+  // A hidden leading activity can shrink firstRowTime when an activity sits at firstRowTime.
+  if (
+    bucket.firstActivityTime === piece.firstRowTime &&
+    hasOtherEndpointAt(endpoints, pieceIndex, piece.firstRowTime)
+  ) {
+    return true
+  }
+  // A folded late tool completion or hidden trailing activity can shrink lastRowTime.
   if (bucket.lastActivityTime !== piece.lastRowTime) return false
   return hasOtherEndpointAt(endpoints, pieceIndex, piece.lastRowTime)
 }
@@ -651,8 +659,13 @@ export function clusterSummary(
   buckets: ChatSessionTimelineBuckets,
   activityOverrides: ReadonlyMap<string, SegmentActivityOverride> | null = null,
 ): SegmentSummary {
-  if (cluster.singleSegment && !activityOverrides?.has(cluster.singleSegment.key)) {
-    return getSegmentSummary(cluster.singleSegment)
+  if (cluster.singleSegment) {
+    const override = activityOverrides?.get(cluster.singleSegment.key)
+    return getSegmentSummaryWithOverride(
+      cluster.singleSegment,
+      override?.workLog ?? null,
+      override?.agentGroups ?? null,
+    )
   }
   const messages = collectClusterMessages(cluster)
   const activities = collectClusterActivities(cluster)

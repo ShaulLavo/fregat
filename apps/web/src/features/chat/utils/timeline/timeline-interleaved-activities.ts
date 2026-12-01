@@ -21,6 +21,13 @@ type ActivityRange = {
   readonly lastTime: string
 }
 
+type CachedComponentOverrides = {
+  readonly segments: readonly ChatTimelineSegment[]
+  readonly overrides: ReadonlyMap<string, SegmentActivityOverride>
+}
+
+const cachedComponentBySegment = new WeakMap<ChatTimelineSegment, CachedComponentOverrides>()
+
 export function resolveInterleavedSegmentActivities(
   buckets: ChatSessionTimelineBuckets,
 ): ReadonlyMap<string, SegmentActivityOverride> | null {
@@ -33,10 +40,64 @@ export function resolveInterleavedSegmentActivities(
 
   for (const component of components) {
     if (component.length <= 1) continue
-    deriveComponentActivityOverrides(component, overrides)
+    applyComponentActivityOverrides(component, overrides)
   }
 
   return overrides.size > 0 ? overrides : null
+}
+
+function applyComponentActivityOverrides(
+  component: readonly ActivityRange[],
+  target: Map<string, SegmentActivityOverride>,
+) {
+  const segments = component.map((range) => range.segment)
+  const cached = findCachedComponentOverrides(segments)
+  if (cached) {
+    for (const [key, value] of cached.overrides) target.set(key, value)
+    return
+  }
+
+  const componentOverrides = new Map<string, SegmentActivityOverride>()
+  deriveComponentActivityOverrides(component, componentOverrides)
+  cacheComponentForSegments(segments, { segments, overrides: componentOverrides })
+  for (const [key, value] of componentOverrides) target.set(key, value)
+}
+
+function findCachedComponentOverrides(
+  segments: readonly ChatTimelineSegment[],
+): CachedComponentOverrides | null {
+  for (const segment of segments) {
+    const cached = cachedComponentBySegment.get(segment)
+    if (!cached || !componentSegmentsMatch(segments, cached.segments)) continue
+    cacheComponentForSegments(segments, cached)
+    return cached
+  }
+  return null
+}
+
+function cacheComponentForSegments(
+  segments: readonly ChatTimelineSegment[],
+  entry: CachedComponentOverrides,
+) {
+  for (const segment of segments) {
+    if (cachedComponentBySegment.get(segment) !== entry) {
+      cachedComponentBySegment.set(segment, entry)
+    }
+  }
+}
+
+function componentSegmentsMatch(
+  left: readonly ChatTimelineSegment[],
+  right: readonly ChatTimelineSegment[],
+): boolean {
+  if (left.length !== right.length) return false
+  for (let index = 0; index < left.length; index += 1) {
+    const a = left[index]!
+    const b = right[index]!
+    if (a === b) continue
+    if (a.key !== b.key || a.activitiesRevision !== b.activitiesRevision) return false
+  }
+  return true
 }
 
 function collectActivityRanges(buckets: ChatSessionTimelineBuckets): {

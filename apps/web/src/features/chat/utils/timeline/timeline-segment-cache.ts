@@ -134,6 +134,14 @@ const agentGroupsByActivities = new WeakMap<
   readonly ChatAgentGroup[]
 >()
 const summaryBySegment = new WeakMap<ChatTimelineSegment, SegmentSummary>()
+const summaryBySegmentOverride = new WeakMap<
+  ChatTimelineSegment,
+  {
+    readonly workLog: readonly ChatWorkLogEntry[] | null
+    readonly agentGroups: readonly ChatAgentGroup[] | null
+    readonly summary: SegmentSummary
+  }
+>()
 const presentationBySegment = new WeakMap<ChatTimelineSegment, CachedSegmentPresentation>()
 const splitTurnPresentationByBucket = new WeakMap<
   ChatTurnTimelineBucket,
@@ -207,6 +215,27 @@ export function getSegmentSummary(segment: ChatTimelineSegment): SegmentSummary 
   if (cached) return cached
   const summary = computeSegmentSummary(segment)
   summaryBySegment.set(segment, summary)
+  return summary
+}
+
+export function getSegmentSummaryWithOverride(
+  segment: ChatTimelineSegment,
+  workLogOverride: readonly ChatWorkLogEntry[] | null,
+  agentGroupsOverride: readonly ChatAgentGroup[] | null,
+): SegmentSummary {
+  if (workLogOverride === null && agentGroupsOverride === null) {
+    return getSegmentSummary(segment)
+  }
+  const cached = summaryBySegmentOverride.get(segment)
+  if (cached && cached.workLog === workLogOverride && cached.agentGroups === agentGroupsOverride) {
+    return cached.summary
+  }
+  const summary = computeSegmentSummary(segment, workLogOverride, agentGroupsOverride)
+  summaryBySegmentOverride.set(segment, {
+    workLog: workLogOverride,
+    agentGroups: agentGroupsOverride,
+    summary,
+  })
   return summary
 }
 
@@ -600,13 +629,19 @@ export function summarizeTimelineRows({
   }
 }
 
-function computeSegmentSummary(segment: ChatTimelineSegment): SegmentSummary {
+function computeSegmentSummary(
+  segment: ChatTimelineSegment,
+  workLogOverride: readonly ChatWorkLogEntry[] | null = null,
+  agentGroupsOverride: readonly ChatAgentGroup[] | null = null,
+): SegmentSummary {
   const localTargetAssistantId = localCheckpointAssistantMessageId(segment)
   const localCheckpointTurnCount =
     segment.kind === 'turn' ? (segment.turnDiffSummary?.checkpointTurnCount ?? null) : null
   return summarizeTimelineRows({
     messages: segment.messages,
     activities: segment.activities,
+    workLogOverride,
+    agentGroupsOverride,
     planCount: segment.proposedPlans.length,
     turnId: segment.kind === 'turn' ? segment.turnId : null,
     checkpointTurnCountForMessage: (id) =>
