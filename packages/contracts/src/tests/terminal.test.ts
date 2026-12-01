@@ -243,30 +243,46 @@ describe('Ecma48SequenceTracker', () => {
 
   it('resynchronizes when ESC interrupts OSC, DCS, or APC in one chunk or split across reads', () => {
     for (const [label, chunks, expected] of [
-      ['osc single', ['\x1b]0;Title\x1b[31mHELLO'], ['\x1b]0;Title\x07', '\x1b[31m', 'HELLO']],
-      ['osc split', ['\x1b]0;Title\x1b', '[31mHELLO'], ['\x1b]0;Title\x07', '\x1b[31m', 'HELLO']],
-      ['dcs single', ['\x1bPfoo\x1b[31mHELLO'], ['\x1b[31m', 'HELLO']],
-      ['dcs split', ['\x1bPfoo\x1b', '[31mHELLO'], ['\x1b[31m', 'HELLO']],
-      ['apc single', ['\x1b_foo\x1b[31mHELLO'], ['\x1b[31m', 'HELLO']],
-      ['apc split', ['\x1b_foo\x1b', '[31mHELLO'], ['\x1b[31m', 'HELLO']],
-      ['osc esc7', ['\x1b]0;Title\x1b', '7HELLO'], ['\x1b]0;Title\x07', '\x1b7', 'HELLO']],
-      [
-        'osc double esc',
-        ['\x1b]0;Title\x1b\x1b[31mHELLO'],
-        ['\x1b]0;Title\x07', '\x1b[31m', 'HELLO'],
-      ],
+      ['osc single', ['\x1b]0;Title\x1b[31mHELLO'], ['\x1b]0;Title\x1b[31m', 'HELLO']],
+      ['osc split', ['\x1b]0;Title\x1b', '[31mHELLO'], ['\x1b]0;Title\x1b[31m', 'HELLO']],
+      ['dcs single', ['\x1bPfoo\x1b[31mHELLO'], ['\x1bPfoo\x1b[31m', 'HELLO']],
+      ['dcs split', ['\x1bPfoo\x1b', '[31mHELLO'], ['\x1bPfoo\x1b[31m', 'HELLO']],
+      ['apc single', ['\x1b_foo\x1b[31mHELLO'], ['\x1b_foo\x1b[31m', 'HELLO']],
+      ['apc split', ['\x1b_foo\x1b', '[31mHELLO'], ['\x1b_foo\x1b[31m', 'HELLO']],
+      ['osc esc7', ['\x1b]0;Title\x1b', '7HELLO'], ['\x1b]0;Title\x1b7', 'HELLO']],
+      ['osc double esc', ['\x1b]0;Title\x1b\x1b[31mHELLO'], ['\x1b]0;Title\x1b\x1b[31m', 'HELLO']],
     ] as const) {
       const tracker = new Ecma48SequenceTracker()
-      const records: GroundRecord[] = []
+      const records: Array<{ start: number; end: number; text: string }> = []
+      let base = 0
       for (const chunk of chunks) {
-        tracker.write(encoder.encode(chunk), (rec) => records.push(rec))
+        const encoded = encoder.encode(chunk)
+        tracker.write(encoded, (rec) => {
+          const end = base + rec.endIndex
+          const start = end - rec.bytes.byteLength
+          records.push({ start, end, text: decoder.decode(rec.bytes) })
+        })
+        base += encoded.byteLength
       }
       expect(tracker.isGround, label).toBe(true)
       expect(
-        records.map((rec) => decoder.decode(rec.bytes)),
+        records.map((rec) => rec.text),
         label,
       ).toEqual([...expected])
+      // Retained records must be contiguous and non-overlapping across the entire input span.
+      expect(records[0]?.start, label).toBe(0)
+      expect(records.at(-1)?.end, label).toBe(base)
+      for (let i = 1; i < records.length; i += 1) {
+        expect(records[i]!.start, label).toBe(records[i - 1]!.end)
+      }
     }
+
+    // ?2048h following an ESC-interrupted OSC updates inBandResize accurately.
+    const modeTracker = new Ecma48SequenceTracker()
+    modeTracker.write(encoder.encode('\x1b]0;Title\x1b'))
+    modeTracker.write(encoder.encode('[?2048h'))
+    expect(modeTracker.isGround).toBe(true)
+    expect(modeTracker.inBandResize).toBe(true)
 
     // splitAtGround matches ESC-interrupted string boundaries across reads.
     const splitTracker = new Ecma48SequenceTracker()

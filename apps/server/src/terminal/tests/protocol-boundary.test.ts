@@ -3,6 +3,7 @@ import path from 'node:path'
 import * as v from 'valibot'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  createRawAttachOutputFilter,
   encodeTerminalClientMessage,
   MAX_SEQUENCE_BUFFER_BYTES,
   parsePersistedParserState,
@@ -328,7 +329,8 @@ describe('terminal protocol boundaries & reply ownership (§3B)', () => {
     // Now test host gap interrupting a mid-sequence clearHistory before Ground!
     pty.ptys[0]!.emit(encoder.encode('\x1b[6'))
     await service.clear({ worktreeId: wid, terminalId: 'mid-clear' })
-    const clearedBeforeGap = owner.messages.filter((m) => m.type === 'cleared').length
+    const ownerClearedBeforeGap = owner.messages.filter((m) => m.type === 'cleared').length
+    const timedClearedBeforeGap = timedOut.messages.filter((m) => m.type === 'cleared').length
     const spawnOpts = pty.spawns[0] as {
       onGap?: (from: number, to: number, epoch: string) => void
     }
@@ -336,16 +338,21 @@ describe('terminal protocol boundaries & reply ownership (§3B)', () => {
     const historyEpoch = new TerminalHistory(fixtures.get(root)!.database, key).epoch!
     spawnOpts.onGap?.(10, 500, historyEpoch)
 
-    expect(owner.messages.filter((m) => m.type === 'cleared')).toHaveLength(clearedBeforeGap + 1)
-    const gapClearedIdx = owner.messages.findLastIndex((m) => m.type === 'cleared')
-    const afterGapClear = owner.messages[gapClearedIdx + 1] as Extract<
-      TerminalServerMessage,
-      { type: 'output' }
-    >
-    expect(afterGapClear.type).toBe('output')
-    expect(afterGapClear.replyEligible).toBe(false)
-    expect(afterGapClear.data[0]).toBe(0x18) // CAN prefix before GAP_MESSAGE
-    expect(decoder.decode(afterGapClear.data.subarray(1))).toBe(decoder.decode(GAP_MESSAGE))
+    for (const [viewer, beforeCount] of [
+      [owner, ownerClearedBeforeGap],
+      [timedOut, timedClearedBeforeGap],
+    ] as const) {
+      expect(viewer.messages.filter((m) => m.type === 'cleared')).toHaveLength(beforeCount + 1)
+      const gapClearedIdx = viewer.messages.findLastIndex((m) => m.type === 'cleared')
+      const afterGapClear = viewer.messages[gapClearedIdx + 1] as Extract<
+        TerminalServerMessage,
+        { type: 'output' }
+      >
+      expect(afterGapClear.type).toBe('output')
+      expect(afterGapClear.replyEligible).toBe(false)
+      expect(afterGapClear.data[0]).toBe(0x18) // CAN prefix before GAP_MESSAGE
+      expect(decoder.decode(afterGapClear.data.subarray(1))).toBe(decoder.decode(GAP_MESSAGE))
+    }
   })
 
   it('implements raw TUI claimReply lifecycle across Ground, <50ms, >50ms timeout, restart, disconnect, staggered claimants, BEL OSC, and detach', async () => {
@@ -658,6 +665,94 @@ describe('terminal protocol boundaries & reply ownership (§3B)', () => {
     expect(viewerB.messages.filter((msg) => msg.type === 'exit')).toEqual([
       { type: 'exit', exitCode: 23 },
     ])
+    await service.dispose()
+  })
+
+  it('replays ESC-interrupted OSC followed by CSI contiguously in both normal and Ground-required HostSession attach modes', async () => {
+    const { root } = await createRoot()
+    const hostSession = new HostSession({
+      id: 10,
+      key: 'osc-interrupt-contiguous',
+      epoch: 'ep:10',
+      command: ['/bin/sh', '-c', 'sleep 30'],
+      cwd: root,
+      env: {},
+      cols: 80,
+      rows: 24,
+      onExit: () => {},
+    })
+    try {
+      hostSession.append(encoder.encode('\x1b]0;title\x1b'))
+      hostSession.append(encoder.encode('[?2004hHELLO'))
+
+      for (const requireGround of [false, true]) {
+        const events: string[] = []
+        const sub: SessionSubscriber = {
+          output: (_s, offset, bytes) => events.push(`data:${offset}:${decoder.decode(bytes)}`),
+          gap: (_s, from, to) => events.push(`gap:${from}:${to}`),
+          exited: () => events.push('exited'),
+        }
+        const summary = hostSession.attach(sub, 0, { requireGround })
+        expect(summary.atGround).toBe(true)
+        expect(summary.gapBytes).toBe(0)
+        expect(events).toEqual(['data:0:\x1b]0;title\x1b[?2004h', 'data:17:HELLO'])
+      }
+
+      const midEvents: string[] = []
+      const midSub: SessionSubscriber = {
+        output: (_s, offset, bytes) => midEvents.push(`data:${offset}:${decoder.decode(bytes)}`),
+        gap: (_s, from, to) => midEvents.push(`gap:${from}:${to}`),
+        exited: () => midEvents.push('exited'),
+      }
+      const midSummary = hostSession.attach(midSub, 5, { requireGround: true })
+      expect(midSummary.atGround).toBe(true)
+      expect(midEvents).toEqual(['gap:5:17', 'data:17:HELLO'])
+    } finally {
+      hostSession.pty.kill('SIGKILL')
+    }
+  })
+
+  it('delays reply-owner handoff until Ground when disconnecting mid-sequence so raw observers finish in-flight sequences intact', async () => {
+    const { root } = await createRoot()
+    const pty = createFakePtyFactory()
+    const service = createService(root, { ptyFactory: pty.factory })
+    const routes = service.routes(auth())
+
+    const raw1 = createSocket(root, 'handoff-mid-seq', true)
+    await routes.open(raw1)
+    const raw2 = createSocket(root, 'handoff-mid-seq', true)
+    await routes.open(raw2)
+
+    // raw2 claimed reply at Ground; reconnect raw1 so raw1 is replyOwner and raw2 is an admitted observer.
+    routes.close(raw1)
+    const rawOwner = createSocket(root, 'handoff-mid-seq', true)
+    await routes.open(rawOwner)
+
+    // Emit split bracketed-paste prefix while rawOwner owns replies and raw2 observes.
+    pty.ptys[0]!.emit(encoder.encode('\x1b[?2004'))
+    // Disconnect replyOwner mid-sequence before the terminating 'h' arrives.
+    routes.close(rawOwner)
+    // Finish the sequence and emit post-boundary output.
+    pty.ptys[0]!.emit(encoder.encode('hHELLO'))
+
+    const raw2Frames = liveOutputs(raw2.messages)
+    expect(raw2Frames.map((m) => [decoder.decode(m.data), m.replyEligible])).toEqual([
+      ['\x1b[?2004', false],
+      ['h', false],
+      ['HELLO', true],
+    ])
+
+    const filter = createRawAttachOutputFilter()
+    const rendered = raw2Frames
+      .map((frame) =>
+        decoder.decode(
+          frame.replyEligible
+            ? filter.filterReplyOwner(frame.data)
+            : filter.filterObserver(frame.data),
+        ),
+      )
+      .join('')
+    expect(rendered).toBe('\x1b[?2004hHELLO')
     await service.dispose()
   })
 })

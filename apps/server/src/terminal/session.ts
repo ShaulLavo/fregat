@@ -456,7 +456,11 @@ export class TerminalSession {
     this.awaitingSequenceGround.delete(connection)
     this.pendingClearViewers.delete(connection)
     if (this.pendingReplyOwner === connection) this.pendingReplyOwner = null
-    if (this.replyOwner === connection) this.replyOwner = this.firstEligibleReplyOwner()
+    if (this.replyOwner === connection) {
+      // Delay reply-owner promotion until Ground when disconnecting mid-sequence so an admitted
+      // observer finishes the in-flight sequence through its observer filter before taking ownership.
+      this.replyOwner = this.modes.atGround ? this.firstEligibleReplyOwner() : null
+    }
     if (this.connections.size === 0 && this.deferredAdmissions.size === 0) this.cancelProcessPoll()
   }
 

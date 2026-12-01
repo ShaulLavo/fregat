@@ -11,6 +11,7 @@ import { initializePlatformDatabase, SCHEMA_VERSION } from '../initialize'
 import { MESSAGE_SEARCH_FTS_TABLE } from '../message-search-index'
 import * as schema from '../schema'
 import { environmentIdentity } from '../schema'
+import { TerminalHistory } from '../../terminal/history'
 
 const openHandles: MetadataDatabaseHandle[] = []
 const tempDirs: string[] = []
@@ -299,7 +300,7 @@ describe('platform database schema', () => {
     }
   })
 
-  it('retains legacy terminal bytes with an interruption and no inferred cursor', () => {
+  it('clears legacy v2 terminal history chunks and offsets when upgrading through v6', () => {
     const handle = openTempDatabase()
     initializePlatformDatabase(handle.db)
     downgradeToV2(handle)
@@ -311,13 +312,8 @@ describe('platform database schema', () => {
     initializePlatformDatabase(handle.db)
 
     expect(userVersion(handle)).toBe(SCHEMA_VERSION)
-    expect(handle.db.select().from(schema.terminalHistoryChunks).all()).toMatchObject([
-      { kind: 'bytes', sequence: 7, data, startOffset: null, endOffset: null, lineBreaks: 2 },
-      { kind: 'interruption', sequence: 8, startOffset: null, endOffset: null, lineBreaks: 2 },
-    ])
-    expect(handle.db.select().from(schema.terminalSessionOffsets).all()).toMatchObject([
-      { owner: 'old', epoch: null, offset: 0, retainedBytes: data.length, retainedLineBreaks: 4 },
-    ])
+    expect(handle.db.select().from(schema.terminalHistoryChunks).all()).toEqual([])
+    expect(handle.db.select().from(schema.terminalSessionOffsets).all()).toEqual([])
   })
 
   it('rolls back the terminal backfill if it cannot record the interruption', () => {
@@ -513,17 +509,18 @@ describe('platform database schema', () => {
     expect(handle.db.select().from(environmentIdentity).all()).toEqual([])
   })
 
-  it('migrates schema v5 to v6 preserving terminal history chunks and offsets with null parser state', () => {
+  it('migrates schema v5 to v6 invalidating pre-cutover terminal history chunks and offsets', () => {
     const handle = openTempDatabase()
     initializePlatformDatabase(handle.db)
     downgradeTerminalToV5(handle)
+    // Seed a pre-cutover chunk ending mid-OSC (`\x1b]0;unfinished`).
     handle.db.run(
       sql`INSERT INTO terminal_history_chunks (owner, sequence, data, kind, epoch, start_offset, end_offset, line_breaks)
-          VALUES ('legacy-owner', 1, X'68656c6c6f', 'bytes', 'ep:1', 0, 5, 0)`,
+          VALUES ('legacy-owner', 1, X'1b5d303b756e66696e6973686564', 'bytes', 'ep:1', 0, 14, 0)`,
     )
     handle.db.run(
       sql`INSERT INTO terminal_session_offsets (owner, offset, epoch, retained_bytes, retained_line_breaks)
-          VALUES ('legacy-owner', 5, 'ep:1', 5, 0)`,
+          VALUES ('legacy-owner', 14, 'ep:1', 14, 0)`,
     )
     handle.db.run(sql`PRAGMA user_version = 5`)
 
@@ -535,7 +532,7 @@ describe('platform database schema', () => {
         handle,
         sql`SELECT owner, sequence FROM terminal_history_chunks WHERE owner = 'legacy-owner'`,
       ),
-    ).toEqual([{ owner: 'legacy-owner', sequence: 1 }])
+    ).toEqual([])
     expect(
       rows<{
         owner: string
@@ -546,7 +543,11 @@ describe('platform database schema', () => {
         handle,
         sql`SELECT owner, offset, host_session, parser_state_json FROM terminal_session_offsets WHERE owner = 'legacy-owner'`,
       ),
-    ).toEqual([{ owner: 'legacy-owner', offset: 5, host_session: null, parser_state_json: null }])
+    ).toEqual([])
+    expect(columnNames(handle, 'terminal_session_offsets')).toEqual(
+      expect.arrayContaining(['host_session', 'parser_state_json']),
+    )
+    expect(new TerminalHistory(handle.db, 'legacy-owner').values()).toEqual([])
   })
 
   it('refuses an ambiguous database identity', () => {

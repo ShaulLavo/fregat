@@ -123,7 +123,10 @@ function upgradeMessageSearchIndex(database: PlatformDatabase) {
 }
 
 function upgradeTerminalParserState(database: PlatformDatabase) {
-  // Preserve all existing terminal history rows; NULL parser_state_json triggers Ground-safe resume.
+  // Pre-cutover v5 terminal history chunks were byte-trimmed without Ground boundaries and can end
+  // mid-sequence; drop legacy chunks and offsets so v6 sessions resume from a clean Ground boundary.
+  database.run(sql`DELETE FROM terminal_history_chunks`)
+  database.run(sql`DELETE FROM terminal_session_offsets`)
   database.run(sql`ALTER TABLE terminal_session_offsets ADD COLUMN host_session INTEGER`)
   database.run(sql`ALTER TABLE terminal_session_offsets ADD COLUMN parser_state_json TEXT`)
 }

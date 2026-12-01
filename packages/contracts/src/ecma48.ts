@@ -104,21 +104,18 @@ function stepTerminatorEscape(byte: number): Ecma48State {
 }
 
 function applyModeUpdate(sequence: Uint8Array, currentInBandResize: boolean): boolean {
-  if (sequence.byteLength === 2 && sequence[0] === ESC && sequence[1] === 0x63) return false
-  if (
-    sequence.byteLength < 5 ||
-    sequence[0] !== ESC ||
-    sequence[1] !== 0x5b ||
-    sequence[2] !== 0x3f
-  ) {
+  const escIndex = sequence.lastIndexOf(ESC)
+  const active = escIndex > 0 ? sequence.subarray(escIndex) : sequence
+  if (active.byteLength === 2 && active[0] === ESC && active[1] === 0x63) return false
+  if (active.byteLength < 5 || active[0] !== ESC || active[1] !== 0x5b || active[2] !== 0x3f) {
     return currentInBandResize
   }
-  const finalByte = sequence[sequence.byteLength - 1]
+  const finalByte = active[active.byteLength - 1]
   if (finalByte !== 0x68 && finalByte !== 0x6c) return currentInBandResize
   let param = 0
   let hasDigits = false
-  for (let i = 3; i < sequence.byteLength - 1; i += 1) {
-    const b = sequence[i]!
+  for (let i = 3; i < active.byteLength - 1; i += 1) {
+    const b = active[i]!
     if (b >= 0x30 && b <= 0x39) {
       param = Math.min(100_000, param * 10 + (b - 0x30))
       hasDigits = true
@@ -315,9 +312,14 @@ export class Ecma48SequenceTracker {
     while (i < bytes.byteLength) {
       const byte = bytes[i]!
       const prev = this._state
-      // A bare ESC inside escape/csi starts a fresh sequence, dropping the aborted prefix cleanly.
+      // A bare ESC inside escape/csi starts a fresh sequence while keeping retained ranges atomic.
       if (byte === ESC && (prev === 'escape' || prev === 'escape-intermediate' || prev === 'csi')) {
-        this.restartSequence(bytes.subarray(i, i + 1), 'escape')
+        if (this._overflowed) {
+          this.restartSequence(bytes.subarray(i, i + 1), 'escape')
+          return i + 1
+        }
+        this.appendSequenceSlice(bytes.subarray(start, i + 1))
+        this._state = 'escape'
         return i + 1
       }
       if (
@@ -326,7 +328,7 @@ export class Ecma48SequenceTracker {
         byte !== CAN &&
         byte !== SUB
       ) {
-        return this.interruptStringWithEscape(bytes, start, i, prev === 'osc-escape', onRecord)
+        return this.interruptStringWithEscape(bytes, start, i, onRecord)
       }
       const next = stepState(prev, byte)
       this._state = next
@@ -351,25 +353,25 @@ export class Ecma48SequenceTracker {
     bytes: Uint8Array,
     start: number,
     index: number,
-    emitInterruptedOsc: boolean,
     onRecord?: (record: GroundRecord) => void,
   ): number {
     const byte = bytes[index]!
-    this.appendSequenceSlice(bytes.subarray(start, index))
-    if (emitInterruptedOsc && !this._overflowed && this.seqBytes >= 2) {
-      // Ghostty executes an OSC interrupted by ESC before starting the new sequence; normalize the
-      // trailing ESC to BEL so the retained record keeps its exact length and ends in Ground.
-      const sequence = concatBytes(this.seqParts, this.seqBytes)
-      sequence[sequence.byteLength - 1] = BEL
-      onRecord?.({
-        bytes: sequence,
-        isSequence: true,
-        endIndex: index,
-        inBandResize: this.inBandResize,
-      })
+    if (this._overflowed) {
+      if (byte === ESC) {
+        this.restartSequence(bytes.subarray(index, index + 1), 'escape')
+        return index + 1
+      }
+      this.restartSequence(ESC_BYTE, 'escape')
+    } else {
+      // Keep the interrupted string and interrupting ESC in one atomic record so host/history
+      // offsets remain exact and contiguous without synthetic byte-length inflation.
+      this.appendSequenceSlice(bytes.subarray(start, index))
     }
-    this.restartSequence(ESC_BYTE, 'escape')
-    if (byte === ESC) return index + 1
+    if (byte === ESC) {
+      this.appendSequenceSlice(bytes.subarray(index, index + 1))
+      this._state = 'escape'
+      return index + 1
+    }
     const next = stepEscape(byte)
     this._state = next
     this.appendSequenceSlice(bytes.subarray(index, index + 1))
@@ -556,13 +558,55 @@ function allowObserverOsc(sequence: Uint8Array): Uint8Array | null {
   return sequence
 }
 
-function allowObserverSequence(sequence: Uint8Array): Uint8Array | null {
+const BEL_BYTE = new Uint8Array([BEL])
+
+function allowSingleObserverSequence(sequence: Uint8Array): Uint8Array | null {
   if (sequence.byteLength < 2 || sequence[0] !== ESC) return null
   const second = sequence[1]!
   if (second === 0x5b) return allowObserverCsi(sequence)
   if (second === 0x5d) return allowObserverOsc(sequence)
   if (second === 0x50 || second === 0x58 || second === 0x5e || second === 0x5f) return null
   return allowObserverEsc(sequence)
+}
+
+function allowInterruptedObserverPrefix(prefix: Uint8Array): Uint8Array | null {
+  // Ghostty executes only an interrupted OSC before starting the interrupting sequence;
+  // normalize it with BEL so allowObserverOsc validates it independently and drops unsafe queries.
+  if (prefix.byteLength < 3 || prefix[0] !== ESC || prefix[1] !== 0x5d) return null
+  return allowObserverOsc(concatBytes([prefix, BEL_BYTE], prefix.byteLength + 1))
+}
+
+function allowObserverSequence(sequence: Uint8Array): Uint8Array | null {
+  if (sequence.byteLength < 2 || sequence[0] !== ESC) return null
+  const firstInnerEsc = sequence.indexOf(ESC, 1)
+  if (firstInnerEsc === -1) return allowSingleObserverSequence(sequence)
+  if (firstInnerEsc + 2 === sequence.byteLength && sequence[firstInnerEsc + 1] === BACKSLASH) {
+    return allowSingleObserverSequence(sequence)
+  }
+  const kept: Uint8Array[] = []
+  let total = 0
+  let pos = 0
+  while (pos < sequence.byteLength && sequence[pos] === ESC) {
+    const nextEsc = sequence.indexOf(ESC, pos + 1)
+    const isFinalSt =
+      nextEsc !== -1 && nextEsc + 2 === sequence.byteLength && sequence[nextEsc + 1] === BACKSLASH
+    if (nextEsc === -1 || isFinalSt) {
+      const allowed = allowSingleObserverSequence(sequence.subarray(pos))
+      if (allowed && allowed.byteLength > 0) {
+        kept.push(allowed)
+        total += allowed.byteLength
+      }
+      break
+    }
+    const allowed = allowInterruptedObserverPrefix(sequence.subarray(pos, nextEsc))
+    if (allowed && allowed.byteLength > 0) {
+      kept.push(allowed)
+      total += allowed.byteLength
+    }
+    pos = nextEsc
+  }
+  if (total === 0) return null
+  return concatBytes(kept, total)
 }
 
 function stripOnlyMode2048(sequence: Uint8Array): Uint8Array | null {
