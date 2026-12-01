@@ -191,13 +191,18 @@ describe('orchestration session search FTS5 trigram index', () => {
 
     expect(literalPlan).toEqual(
       expect.arrayContaining([
-        expect.stringContaining('SCAN m'),
+        'SCAN m',
+        expect.stringContaining(
+          'SEARCH m USING INDEX projection_session_messages_session_created_idx (session_id=? AND created_at=?)',
+        ),
         expect.stringContaining('USING INTEGER PRIMARY KEY'),
       ]),
     )
     expect(literalPlan).not.toEqual(
       expect.arrayContaining([
-        expect.stringContaining('USING INDEX projection_session_messages_session_created_idx'),
+        expect.stringContaining(
+          'SCAN m USING INDEX projection_session_messages_session_created_idx',
+        ),
       ]),
     )
   })

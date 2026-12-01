@@ -28,20 +28,17 @@ type SearchMatchRow = {
   readonly sessionId: string
 }
 
-// Order-preserving hex-delimited tuple key: `hex(CAST(created_at AS BLOB))`
-// emits uppercase ASCII `[0-9A-F]` (`>= 0x30`) in exact byte order, so `' '`
-// (`0x20`) cleanly separates arbitrary `created_at` strings (including embedded
-// NULs) from `message_id` inside one `GROUP BY` aggregate without `ROW_NUMBER()` sorting.
+// Two-step aggregate: compute `MAX(created_at)` per session over the full candidate
+// set without per-row string concatenation or encoding, then break equal-timestamp
+// ties on `MAX(message_id)` over the <=1-per-session winning timestamps via
+// `projection_session_messages_session_created_idx` (exact binary order, including `\0`).
 export const INDEXED_SESSION_SEARCH_SQL = `
-WITH per_session AS (
+WITH session_max_time AS (
   SELECT
     c.session_id AS sessionId,
-    c.search_doc_id AS searchDocId,
-    c.created_at AS messageCreatedAt,
-    c.message_id AS messageId,
-    MAX(hex(CAST(c.created_at AS BLOB)) || ' ' || c.message_id) AS sortKey
+    MAX(c.created_at) AS maxCreatedAt
   FROM (
-    SELECT m.search_doc_id, m.message_id, m.session_id, m.created_at
+    SELECT m.session_id, m.created_at
     FROM ${MESSAGE_SEARCH_FTS_TABLE}
     INNER JOIN projection_session_messages m
       ON m.search_doc_id = ${MESSAGE_SEARCH_FTS_TABLE}.rowid
@@ -50,13 +47,27 @@ WITH per_session AS (
       AND m.role != 'system'
       AND m.text LIKE ?2 ESCAPE '\\'
     UNION ALL
-    SELECT m.search_doc_id, m.message_id, m.session_id, m.created_at
+    SELECT m.session_id, m.created_at
     FROM projection_session_messages m
     WHERE m.streaming = 1
       AND m.role != 'system'
       AND m.text LIKE ?2 ESCAPE '\\'
   ) c
   GROUP BY c.session_id
+),
+per_session AS (
+  SELECT
+    t.sessionId,
+    t.maxCreatedAt AS messageCreatedAt,
+    MAX(m.message_id) AS messageId,
+    m.search_doc_id AS searchDocId
+  FROM session_max_time t
+  INNER JOIN projection_session_messages m
+    ON m.session_id = t.sessionId
+    AND m.created_at = t.maxCreatedAt
+  WHERE m.role != 'system'
+    AND m.text LIKE ?2 ESCAPE '\\'
+  GROUP BY t.sessionId
 ),
 winners AS (
   SELECT
@@ -87,21 +98,32 @@ ORDER BY win.messageCreatedAt DESC, win.messageId DESC, win.sessionId DESC
 
 /**
  * Groups matching rows sequentially (`+m.session_id` avoids random table lookups
- * through `session_created_idx`) using the same hex-delimited tuple key and defers
- * reading `m.text` until after `LIMIT`.
+ * through `session_created_idx`), resolves equal-timestamp ties on the winning
+ * timestamps only, and defers reading `m.text` for final results until after `LIMIT`.
  */
 export const LITERAL_SESSION_SEARCH_SQL = `
-WITH per_session AS (
+WITH session_max_time AS (
   SELECT
     m.session_id AS sessionId,
-    m.search_doc_id AS searchDocId,
-    m.created_at AS messageCreatedAt,
-    m.message_id AS messageId,
-    MAX(hex(CAST(m.created_at AS BLOB)) || ' ' || m.message_id) AS sortKey
+    MAX(m.created_at) AS maxCreatedAt
   FROM projection_session_messages m
   WHERE m.role != 'system'
     AND m.text LIKE ?1 ESCAPE '\\'
   GROUP BY +m.session_id
+),
+per_session AS (
+  SELECT
+    t.sessionId,
+    t.maxCreatedAt AS messageCreatedAt,
+    MAX(m.message_id) AS messageId,
+    m.search_doc_id AS searchDocId
+  FROM session_max_time t
+  INNER JOIN projection_session_messages m
+    ON m.session_id = t.sessionId
+    AND m.created_at = t.maxCreatedAt
+  WHERE m.role != 'system'
+    AND m.text LIKE ?1 ESCAPE '\\'
+  GROUP BY t.sessionId
 ),
 winners AS (
   SELECT
