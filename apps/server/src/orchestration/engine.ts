@@ -63,6 +63,7 @@ import { CheckpointReactor } from './checkpoints/checkpoint-reactor'
 import { isDurableCommandRejection, OrchestrationCommandReceipts } from './command-receipts'
 import { decideOrchestrationCommand } from './decider'
 import {
+  CommittedPublicationQueue,
   executeCommandTransaction,
   isStagedHistoryImportCurrent,
   stageSessionHistoryImport,
@@ -190,11 +191,6 @@ export class OrchestrationEngine {
   readonly ready: Promise<void>
   private readonly database: OrchestrationDatabase
   private readonly domainEvents = new OrchestrationDomainEventBus()
-  private readonly pendingPublications: Array<{
-    events: OrchestrationEvent[]
-    record?: ProjectedCommitRecord
-  }> = []
-  private publishingCommitted = false
   private readonly receipts: OrchestrationCommandReceipts
   private readonly eventStore: OrchestrationEventStore
   private readonly worktreeCreationWait: WorktreeCreationWait
@@ -203,6 +199,7 @@ export class OrchestrationEngine {
   private readonly reactors = new ReactorScheduler()
   private readonly snapshotQuery: OrchestrationSnapshotQuery
   private readonly streams: OrchestrationStreams
+  private readonly publications: CommittedPublicationQueue
   private readModel: OrchestrationReadModel = createEmptyReadModel()
 
   constructor(database: OrchestrationDatabase, options: OrchestrationEngineOptions = {}) {
@@ -242,6 +239,7 @@ export class OrchestrationEngine {
       (sessionId) => this.providerService?.sleepingUntil(sessionId) ?? null,
     )
     this.streams = new OrchestrationStreams(this.snapshotQuery, { database })
+    this.publications = new CommittedPublicationQueue(this.streams, this.domainEvents)
     this.ready = bootstrapOrchestration({
       initialize: () => {
         initializePlatformDatabase(database)
@@ -741,20 +739,26 @@ export class OrchestrationEngine {
     this.requireStartsOpen(command)
 
     this.requireWorkspaceCommandAvailable(command)
-    const outcome = this.commitNewCommand(command, summary, fingerprint, guard)
+    const outcome = this.commitNewCommand(
+      command,
+      summary,
+      fingerprint,
+      guard,
+      (committed, published) => {
+        recordChatPipelineInfo('chat.pipeline.command.complete', {
+          ...summary,
+          ...orchestrationEventBatchSummary(committed.events),
+          durationMs: elapsedMs(startedAt),
+          reactorCount: published.reactorCount,
+          reactorFailures: published.failures,
+          sequence: committed.sequence,
+          ...receiptResult(committed.receipt.result),
+        })
+      },
+    )
     if (outcome.kind === 'skipped') return undefined
     if (outcome.kind === 'deduped')
       return this.dispatchFromReceipt(outcome.receipt, command.type, fingerprint)
-
-    recordChatPipelineInfo('chat.pipeline.command.complete', {
-      ...summary,
-      ...orchestrationEventBatchSummary(outcome.events),
-      durationMs: elapsedMs(startedAt),
-      reactorCount: outcome.published.reactorCount,
-      reactorFailures: outcome.published.failures,
-      sequence: outcome.sequence,
-      ...receiptResult(outcome.receipt.result),
-    })
 
     return {
       deduped: false,
@@ -808,6 +812,14 @@ export class OrchestrationEngine {
     summary: OrchestrationCommandSummary,
     fingerprint: string,
     guard?: CommitTransactionGuard,
+    onPublished?: (
+      outcome: {
+        events: OrchestrationEvent[]
+        receipt: OrchestrationCommandReceipt
+        sequence: number
+      },
+      published: OrchestrationDomainPublishResult,
+    ) => void,
   ) {
     try {
       const outcome = executeCommandTransaction({
@@ -822,11 +834,11 @@ export class OrchestrationEngine {
       })
       if (outcome.kind !== 'committed') return outcome
       this.readModel = this.snapshotQuery.refreshReadModel(this.readModel, outcome.events)
+      this.publishCommitted(outcome.events, outcome.record, (published) =>
+        onPublished?.(outcome, published),
+      )
 
-      return {
-        ...outcome,
-        published: this.publishCommitted(outcome.events, outcome.record),
-      }
+      return outcome
     } catch (error) {
       this.recordDispatchFailure(command, summary, error, fingerprint)
       throw error
@@ -972,36 +984,12 @@ export class OrchestrationEngine {
     }
   }
 
-  // Trampoline nested commits triggered during subscriber fan-out so every subscriber sees SQLite commit order.
   private publishCommitted(
     events: OrchestrationEvent[],
     record?: ProjectedCommitRecord,
-  ): OrchestrationDomainPublishResult {
-    this.pendingPublications.push({ events, record })
-    if (this.publishingCommitted) return { failures: [], reactorCount: 0 }
-
-    this.publishingCommitted = true
-    let firstResult: OrchestrationDomainPublishResult | null = null
-    try {
-      while (this.pendingPublications.length > 0) {
-        const next = this.pendingPublications.shift()!
-        const result = this.publishCommittedBatch(next.events, next.record)
-        firstResult ??= result
-      }
-    } finally {
-      this.publishingCommitted = false
-    }
-    return firstResult ?? { failures: [], reactorCount: 0 }
-  }
-
-  private publishCommittedBatch(events: OrchestrationEvent[], record?: ProjectedCommitRecord) {
-    if (record) {
-      this.streams.publishRecord(record)
-    } else {
-      this.streams.publish(events)
-    }
-
-    return this.domainEvents.publish(events)
+    onPublished?: (result: OrchestrationDomainPublishResult) => void,
+  ) {
+    return this.publications.publish(events, record, onPublished)
   }
 
   // Provider side effects consume the same committed event bus as other reactors.

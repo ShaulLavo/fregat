@@ -26,8 +26,64 @@ import { createShellRowReader } from './projection/shell-row-reader'
 import type { OrchestrationProjectedSession, OrchestrationReadModel } from './read-model'
 import { registrationResult } from './session-lifecycle/registration-decider'
 import { OrchestrationSnapshotQuery } from './snapshot-query'
+import type {
+  OrchestrationDomainEventBus,
+  OrchestrationDomainPublishResult,
+  OrchestrationStreams,
+} from './streams'
 import { historyRevision, importedHistoryMessages } from './utils/import-history'
 import { internalCommandKey } from './utils/repository-ids'
+
+/**
+ * Trampolines nested commits triggered during subscriber fan-out so every
+ * stream and domain-event subscriber observes batches in SQLite commit order,
+ * and attributes each batch's real fan-out result to its own callback.
+ */
+export class CommittedPublicationQueue {
+  private readonly pending: Array<{
+    events: OrchestrationEvent[]
+    onPublished?: (result: OrchestrationDomainPublishResult) => void
+    record?: ProjectedCommitRecord
+  }> = []
+  private publishing = false
+  private readonly streams: OrchestrationStreams
+  private readonly domainEvents: OrchestrationDomainEventBus
+
+  constructor(streams: OrchestrationStreams, domainEvents: OrchestrationDomainEventBus) {
+    this.streams = streams
+    this.domainEvents = domainEvents
+  }
+
+  publish(
+    events: OrchestrationEvent[],
+    record?: ProjectedCommitRecord,
+    onPublished?: (result: OrchestrationDomainPublishResult) => void,
+  ): OrchestrationDomainPublishResult {
+    this.pending.push({ events, onPublished, record })
+    if (this.publishing) return { failures: [], reactorCount: 0 }
+
+    this.publishing = true
+    let firstResult: OrchestrationDomainPublishResult | null = null
+    try {
+      while (this.pending.length > 0) {
+        const next = this.pending.shift()!
+        const result = this.publishBatch(next.events, next.record)
+        next.onPublished?.(result)
+        firstResult ??= result
+      }
+    } finally {
+      this.publishing = false
+    }
+    return firstResult ?? { failures: [], reactorCount: 0 }
+  }
+
+  private publishBatch(events: OrchestrationEvent[], record?: ProjectedCommitRecord) {
+    if (record) this.streams.publishRecord(record)
+    else this.streams.publish(events)
+
+    return this.domainEvents.publish(events)
+  }
+}
 
 type CommitTransactionContext = {
   eventStore: OrchestrationEventStore
@@ -60,11 +116,12 @@ function isSourceRevisionSuperseded(
   source: ReturnType<OrchestrationEventStore['discoverySourceState']>,
   sourceUpdatedAt: string,
 ) {
-  return (
-    source.eventType === 'session.discovery-metadata-updated' &&
-    source.sourceUpdatedAt !== null &&
-    source.sourceUpdatedAt !== sourceUpdatedAt
-  )
+  if (source.eventType !== 'session.discovery-metadata-updated' || source.sourceUpdatedAt === null)
+    return false
+  const observedMs = Date.parse(source.sourceUpdatedAt)
+  const candidateMs = Date.parse(sourceUpdatedAt)
+  if (!Number.isNaN(observedMs) && !Number.isNaN(candidateMs)) return observedMs > candidateMs
+  return source.sourceUpdatedAt > sourceUpdatedAt
 }
 
 export function stageSessionHistoryImport(

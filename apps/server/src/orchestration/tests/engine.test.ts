@@ -3,6 +3,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { Database } from 'bun:sqlite'
+import { readFsLogs } from 'evlog/fs'
+import type { WideEvent } from 'evlog'
 import { afterEach, describe, expect, it } from 'vitest'
 import { drizzle } from 'drizzle-orm/bun-sqlite'
 import * as v from 'valibot'
@@ -38,6 +40,12 @@ import { attachmentFilePath } from '../../attachments/store'
 
 import { testSettingsOptions } from '../../settings/testing'
 import { runGit } from '../../testing/git'
+import {
+  flushObservability,
+  initializeObservability,
+  resetObservabilityForTests,
+} from '../../observability/runtime'
+import { createInternalError } from '../../observability/structured-errors'
 
 const now = '2026-05-24T00:00:00.000Z'
 const later = '2026-05-24T00:01:00.000Z'
@@ -1474,6 +1482,78 @@ describe('orchestration engine', () => {
     }
   })
 
+  it('allows a newer same-title transcript refresh after an older discovery rename without import', async () => {
+    const fixture = createFixture()
+    const engine = new OrchestrationEngine(fixture.database)
+    const discoveredId = v.parse(sessionIdSchema, '00000000-0000-4000-8000-000000000012')
+    const nov28 = '2026-11-28T00:00:00.000Z'
+    const nov29 = '2026-11-29T00:00:00.000Z'
+    const nov30 = '2026-11-30T00:00:00.000Z'
+    try {
+      await engine.dispatch(projectCreateCommand())
+      await engine.dispatch(
+        command({
+          type: 'session.discover',
+          commandId: 'cmd-discover-nov28',
+          sessionId: discoveredId,
+          worktreeId: '20000000-0000-4000-8000-000000000001',
+          title: 'Initial title',
+          modelSelection,
+          runtimeMode: 'full-access',
+          interactionMode: 'default',
+          sourceUpdatedAt: nov28,
+        }),
+      )
+      expect(
+        await engine.importSessionHistory(
+          discoveredId,
+          [{ sourceId: 'm-nov28', role: 'user', text: 'Nov 28 transcript', createdAt: nov28 }],
+          nov28,
+        ),
+      ).toBe(true)
+
+      // Nov 29 rename commits metadata, while its transcript import never runs.
+      await engine.dispatch(
+        command({
+          type: 'session.discovery-metadata.update',
+          commandId: 'cmd-rename-nov29',
+          sessionId: discoveredId,
+          worktreeId: '20000000-0000-4000-8000-000000000001',
+          modelSelection,
+          title: 'Renamed Nov 29',
+          sourceUpdatedAt: nov29,
+        }),
+      )
+
+      // Nov 30 arrives with the same title (metadata update emits no event) and a newer transcript.
+      await engine.dispatch(
+        command({
+          type: 'session.discovery-metadata.update',
+          commandId: 'cmd-same-title-nov30',
+          sessionId: discoveredId,
+          worktreeId: '20000000-0000-4000-8000-000000000001',
+          modelSelection,
+          title: 'Renamed Nov 29',
+          sourceUpdatedAt: nov30,
+        }),
+      )
+      expect(
+        await engine.importSessionHistory(
+          discoveredId,
+          [{ sourceId: 'm-nov30', role: 'user', text: 'Nov 30 transcript', createdAt: nov30 }],
+          nov30,
+        ),
+      ).toBe(true)
+      expect(
+        (await engine.sessionTranscript(discoveredId)).session.messages.map((m) => m.text),
+      ).toEqual(['Nov 30 transcript'])
+      expect(engine.sessionWorkers.workerCount()).toBe(0)
+    } finally {
+      await engine.close()
+      fixture.close()
+    }
+  })
+
   it('publishes inline reactor-triggered auto-settlement in SQLite commit order', async () => {
     const fixture = createFixture()
     const engine = new OrchestrationEngine(fixture.database, {
@@ -1565,6 +1645,134 @@ describe('orchestration engine', () => {
     } finally {
       await engine.close()
       fixture.close()
+    }
+  })
+
+  it('attributes real reactorCount and reactorFailures to nested commits drained from the publication queue', async () => {
+    const logDir = await fixtureRoot()
+    initializeObservability({
+      OBSERVABILITY_CONSOLE: 'false',
+      OBSERVABILITY_DIR: logDir,
+      OBSERVABILITY_ENABLED: 'true',
+      OBSERVABILITY_INFO_SAMPLE_RATE: '100',
+      NODE_ENV: 'production',
+    })
+    const fixture = createFixture()
+    const engine = new OrchestrationEngine(fixture.database, {
+      autoSettleRules: () => ({ afterDays: 0, onMerge: true }),
+    })
+    const worktreeId = '20000000-0000-4000-8000-000000000001'
+    const sessionId = '00000000-0000-4000-8000-000000000001'
+    try {
+      await engine.ready
+      await engine.dispatch(projectCreateCommand({ branch: 'main' }))
+      await engine.dispatch(sessionCreateCommand())
+      await engine.dispatch(
+        command({
+          type: 'session.turn.start',
+          commandId: 'cmd-turn-before-nested-failure',
+          sessionId,
+          turnId: 'turn-before-nested-failure',
+          message: {
+            messageId: 'msg-before-nested-failure',
+            role: 'user',
+            text: 'Finish PR',
+            attachments: [],
+          },
+          createdAt: now,
+        }),
+      )
+      await engine.dispatch(
+        command({
+          type: 'session.runtime.set',
+          commandId: 'cmd-runtime-before-nested-failure',
+          sessionId,
+          createdAt: later,
+          runtime: {
+            sessionId,
+            providerInstanceId: 'codex',
+            providerName: 'Codex',
+            providerDriverKind: 'codex',
+            providerBindingHandle: null,
+            providerResumeCursor: null,
+            providerConversationMarker: null,
+            runtimeEpoch: 'epoch-nested-failure',
+            status: 'ready',
+            runtimeMode: 'full-access',
+            activeTurnId: null,
+            lastError: null,
+            updatedAt: later,
+          },
+        }),
+      )
+
+      engine.subscribeDomainEvents({
+        name: 'nested-failure-observer',
+        handleEvents: (events) => {
+          const settled = events.find((event) => event.type === 'session.settled')
+          if (settled) {
+            throw createInternalError(
+              `Nested settle reactor failed at sequence ${settled.sequence}.`,
+            )
+          }
+        },
+      })
+
+      const mergedAt = new Date(Date.now() + 60_000).toISOString()
+      await engine.dispatch(
+        command({
+          type: 'worktree.pull-request.sync',
+          commandId: 'cmd-pr-merged-nested-failure',
+          worktreeId,
+          branch: 'main',
+          pullRequest: {
+            status: 'found',
+            number: 43,
+            title: 'Merged PR with failing nested reactor',
+            url: 'https://github.com/acme/repo/pull/43',
+            state: 'merged',
+            draft: false,
+            closedAt: mergedAt,
+          },
+        }),
+      )
+      await engine.settleSessions()
+      await flushObservability()
+
+      const settledEvent = (await engine.replay({ afterSequence: 0 })).events.find(
+        (event) => event.type === 'session.settled',
+      )
+      const logged: WideEvent[] = []
+      for await (const event of readFsLogs({ dir: logDir })) logged.push(event)
+      const completeEvents = logged.filter(
+        (event) => event.action === 'chat.pipeline.command.complete',
+      )
+      const outerComplete = completeEvents.find(
+        (event) => event.commandType === 'worktree.pull-request.sync',
+      )
+      const nestedComplete = completeEvents.find(
+        (event) => event.commandType === 'session.auto-settle',
+      )
+
+      expect(outerComplete).toMatchObject({
+        commandId: 'cmd-pr-merged-nested-failure',
+        reactorFailures: [],
+      })
+      expect(Number(outerComplete?.reactorCount)).toBeGreaterThanOrEqual(2)
+      expect(nestedComplete).toMatchObject({
+        commandType: 'session.auto-settle',
+        reactorFailures: [
+          expect.objectContaining({
+            reactor: 'nested-failure-observer',
+            message: `Nested settle reactor failed at sequence ${settledEvent?.sequence}.`,
+          }),
+        ],
+      })
+      expect(Number(nestedComplete?.reactorCount)).toBeGreaterThanOrEqual(2)
+    } finally {
+      await engine.close()
+      fixture.close()
+      await resetObservabilityForTests()
     }
   })
 
