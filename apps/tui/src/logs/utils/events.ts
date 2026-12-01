@@ -1,18 +1,18 @@
 import { formatLogPrimary } from '@workspace/client-core/logs/formatters'
-import type { LogDashboardSummary, LogEventsResult } from '@workspace/contracts'
+import type { LogDashboardSummary, LogEventSummary } from '@workspace/contracts'
 
 export function logHistogram(summary: LogDashboardSummary) {
   const maximum = Math.max(1, ...summary.timeline.map((bucket) => bucket.total))
   const bars = ' ▁▂▃▄▅▆▇█'
   return summary.timeline.map((bucket) => bars[Math.ceil((bucket.total / maximum) * 8)]).join('')
 }
-export function logRow(event: LogEventsResult['events'][number]) {
+export function logRow(event: LogEventSummary) {
   return `${event.timestamp.slice(11, 23)} ${event.level.padEnd(5)} ${(event.source ?? '').padEnd(7)} ${formatLogPrimary(event)}`
 }
 
 export function addLogSummary(
   summary: LogDashboardSummary,
-  event: LogEventsResult['events'][number],
+  event: LogEventSummary,
   slowMs: number,
 ): LogDashboardSummary {
   const error = Number(event.level === 'error')

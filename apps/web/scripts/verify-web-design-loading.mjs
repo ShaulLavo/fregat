@@ -82,7 +82,7 @@ export async function verifyDesignLoading(options) {
     {
       name: 'logs',
       url: address('f/alpha.ts', 'logs'),
-      paths: ['/_log/dashboard/events', '/_log/dashboard/summary'],
+      paths: ['/_log/dashboard/history'],
       pending: () => status('Loading logs'),
       headers: [retained('Logs controls', () => sectionToolbar('Search logs'), false)],
       owner: 'logs/components/panel.tsx:89; event-list.tsx:57; toolbar.tsx:58',

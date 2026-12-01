@@ -41,7 +41,8 @@ export function LogsPane({
   const [search, setSearch] = useState('')
   const [paused, setPaused] = useState(false)
   const [detail, setDetail] = useState<LogEventDetail | null>(null)
-  const options = state.result.events.map((event) => ({
+  const events = state.result?.events ?? []
+  const options = events.map((event) => ({
     name: logRow(event),
     description: event.errorMessage ?? '',
     value: event.id,
@@ -83,7 +84,7 @@ export function LogsPane({
   function open(index?: number) {
     const id =
       index === undefined ? (latestSelectedId.current ?? options[0]?.value) : options[index]?.value
-    setDetail(id ? (state.result.detailsById[id] ?? null) : null)
+    setDetail(id ? (state.result?.detailsById[id] ?? null) : null)
   }
   useCommandHandlers(
     {
@@ -113,7 +114,7 @@ export function LogsPane({
         <text
           fg={theme.mutedForeground}
           height={2}
-        >{`${logHistogram(state.summary)}\n${state.result.total} events · ${state.summary.errorCount} errors · ${state.summary.warnCount} warnings`}</text>
+        >{`${logHistogram(state.summary)}\n${state.summary.total} events · ${state.summary.errorCount} errors · ${state.summary.warnCount} warnings`}</text>
       )}
       {state.kind === 'loading' && <LoadingState theme={theme} label='Reading logs…' />}
       {state.kind === 'failed' && <text fg={theme.destructive}>{state.message}</text>}

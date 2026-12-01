@@ -22,11 +22,10 @@ const logDashboardQueryEntries = {
   until: v.optional(v.string()),
 }
 
-const logDashboardQuerySchema = v.object(logDashboardQueryEntries)
-
-const logEventsQuerySchema = v.object({
+const logHistoryQuerySchema = v.object({
   ...logDashboardQueryEntries,
   cursor: v.optional(v.string()),
+  token: v.optional(v.string()),
   limit: v.optional(integerQueryValueSchema('200', 1_000)),
 })
 
@@ -38,6 +37,7 @@ const logEventQuerySchema = v.object({
 const logLiveQuerySchema = v.object({
   ...logDashboardQueryEntries,
   pollIntervalMs: v.optional(integerQueryValueSchema('500', 5_000)),
+  token: v.string(),
 })
 
 export function observabilityRoutes(options: { logs?: LogReaderService } = {}) {
@@ -57,12 +57,13 @@ export function observabilityRoutes(options: { logs?: LogReaderService } = {}) {
       })
       .group('/dashboard', (dashboard) =>
         dashboard
-          .get('/summary', ({ query }) => logs.summary(query), {
-            query: logDashboardQuerySchema,
-          })
-          .get('/events', ({ query }) => logs.events(query), {
-            query: logEventsQuerySchema,
-          })
+          .get(
+            '/history',
+            ({ query, request }) => logs.history({ ...query, signal: request.signal }),
+            {
+              query: logHistoryQuerySchema,
+            },
+          )
           .get(
             '/event',
             async ({ query, set }) => {

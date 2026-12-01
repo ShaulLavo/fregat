@@ -15,9 +15,12 @@ import { createLogRetention } from './retention'
 
 export type ObservabilityDrain = PipelineDrainFn<DrainContext>
 
+type LogFileState = { readonly incarnation: string; losses: number; pruning: number }
+
 export type ObservabilityRuntime = {
   config: ObservabilityConfig
   drain: ObservabilityDrain | null
+  files: LogFileState | null
 }
 
 export type InitializeObservabilityOptions = {
@@ -43,6 +46,7 @@ const disabledConfig = observabilityConfigFromEnv({
 let runtime: ObservabilityRuntime = {
   config: disabledConfig,
   drain: null,
+  files: null,
 }
 
 // The server's `logs.retentionDays`; the settings store starts after the logger.
@@ -57,8 +61,9 @@ export function initializeObservabilityRuntime(options: InitializeObservabilityO
   const rawConfig = observabilityConfigFromEnv(options.env ?? process.env)
   const config = { ...rawConfig, logDir: resolveLogDir(rawConfig.logDir) }
   const shouldPersistEvent = options.shouldPersistEvent ?? persistEveryEvent
-  const drain = config.enabled
-    ? createObservabilityDrain(config, shouldPersistEvent, options.filePrefix)
+  const files = config.enabled ? { incarnation: crypto.randomUUID(), losses: 0, pruning: 0 } : null
+  const drain = files
+    ? createObservabilityDrain(config, shouldPersistEvent, options.filePrefix, files)
     : null
 
   initLogger({
@@ -88,7 +93,7 @@ export function initializeObservabilityRuntime(options: InitializeObservabilityO
     plugins: [sourcePlugin(options.source)],
   })
 
-  runtime = { config, drain }
+  runtime = { config, drain, files }
   return runtime
 }
 
@@ -98,6 +103,12 @@ export function isObservabilityActive() {
 
 export function observabilityConfig() {
   return runtime.config
+}
+
+export function logFileRevision(dir: string) {
+  const files = runtime.files
+  if (!files || path.resolve(dir) !== path.resolve(runtime.config.logDir)) return null
+  return `${files.incarnation}:${files.losses}:${files.pruning}`
 }
 
 export async function flushObservability() {
@@ -114,7 +125,7 @@ export async function resetObservabilityForTests() {
     },
     silent: false,
   })
-  runtime = { config: disabledConfig, drain: null }
+  runtime = { config: disabledConfig, drain: null, files: null }
 }
 
 export function recordObservabilityInfo(action: string, context: Record<string, unknown> = {}) {
@@ -139,9 +150,10 @@ function createObservabilityDrain(
   config: ObservabilityConfig,
   shouldPersistEvent: ShouldPersistObservabilityEvent,
   filePrefix: InitializeObservabilityOptions['filePrefix'],
+  files: LogFileState,
 ) {
   const adapters = [
-    createFileDrainAdapter(config, filePrefix),
+    createFileDrainAdapter(config, filePrefix, files),
     createPostHogDrainAdapter(config),
   ].filter(isDrainAdapter)
 
@@ -151,11 +163,12 @@ function createObservabilityDrain(
 function createFileDrainAdapter(
   config: ObservabilityConfig,
   filePrefix: InitializeObservabilityOptions['filePrefix'],
+  files: LogFileState,
 ): DrainAdapter {
   const fsDrain = createFsDrain({
     dir: config.logDir,
     filePrefix,
-    maxFiles: config.maxFiles,
+    maxFiles: 0,
     maxSizePerFile: config.maxSizePerFile,
     pretty: config.filePretty,
   })
@@ -170,6 +183,16 @@ function createFileDrainAdapter(
         message: error instanceof Error ? error.message : 'unknown retention failure',
       }),
     filePrefix,
+    {
+      maxFiles: config.maxFiles,
+      onBeforeDelete: () => {
+        files.losses += 1
+        files.pruning += 1
+      },
+      onAfterDelete: () => {
+        files.pruning = Math.max(0, files.pruning - 1)
+      },
+    },
   )
 
   return {

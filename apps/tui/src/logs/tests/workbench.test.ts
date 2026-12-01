@@ -23,7 +23,7 @@ test('reads real JSONL history and tails new events without duplicating the snap
   try {
     await store.refresh()
     expect(store.getSnapshot().kind).toBe('ready')
-    expect(store.getSnapshot().result.events.map((event) => event.action)).toEqual([
+    expect(store.getSnapshot().result?.events.map((event) => event.action)).toEqual([
       'fixture.initial',
     ])
     await appendFile(
@@ -37,14 +37,19 @@ test('reads real JSONL history and tails new events without duplicating the snap
       }) + '\n',
     )
     await expect
-      .poll(() => store.getSnapshot().result.events.map((event) => event.action), { timeout: 5000 })
+      .poll(() => store.getSnapshot().result?.events.map((event) => event.action) ?? [], {
+        timeout: 5000,
+      })
       .toContain('fixture.live')
-    expect(store.getSnapshot().result.events).toHaveLength(2)
+    expect(store.getSnapshot().result?.events).toHaveLength(2)
+    expect(store.getSnapshot().summary?.total).toBe(2)
     expect(store.getSnapshot().summary?.errorCount).toBe(1)
-    const event = store.getSnapshot().result.events.find((event) => event.action === 'fixture.live')
+    const event = store
+      .getSnapshot()
+      .result?.events.find((event) => event.action === 'fixture.live')
     expect(event).toBeDefined()
     if (event)
-      expect(store.getSnapshot().result.detailsById[event.id]?.rawJson.requestId).toBe('live')
+      expect(store.getSnapshot().result?.detailsById[event.id]?.rawJson.requestId).toBe('live')
     await store.refresh({ search: 'no-such-event' }, true)
     expect(store.getSnapshot()).toMatchObject({
       kind: 'ready',

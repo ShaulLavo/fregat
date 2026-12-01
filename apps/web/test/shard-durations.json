@@ -449,7 +449,6 @@
   "src/features/git/utils/tests/repository.test.ts": 0,
   "src/features/logs/tests/api.test.ts": 0,
   "src/features/logs/tests/filter-params.test.ts": 0,
-  "src/features/logs/tests/live-batcher.test.ts": 0,
   "src/features/logs/tests/live-cache.test.ts": 0,
   "src/features/logs/tests/panel.test.tsx": 1,
   "src/features/logs/tests/row-interactions.test.ts": 0,

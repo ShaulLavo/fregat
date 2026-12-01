@@ -870,7 +870,7 @@ describe('observability runtime', () => {
     const app = testApp(root)
 
     const response = await app.handle(
-      new Request('http://local/_log/dashboard/events', {
+      new Request('http://local/_log/dashboard/history', {
         headers: trustedOriginHeaders(),
       }),
     )
@@ -879,7 +879,7 @@ describe('observability runtime', () => {
     await response.text()
     const events = await flushedEvents(logDir)
 
-    expect(events.map((event) => event.path)).not.toContain('/_log/dashboard/events')
+    expect(events.map((event) => event.path)).not.toContain('/_log/dashboard/history')
   })
 
   it('accepts batched client drain payloads', async () => {
