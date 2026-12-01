@@ -632,6 +632,17 @@ describe('per-turn timeline buckets derivation parity and incremental stability'
     expect(interleaved.after.incremental.metrics.dirtySegments).toBe(1)
     expect(interleaved.after.incremental.metrics.rowsVisited).toBe(2)
     expect(interleaved.containedTurnRowReads).toBe(0)
+
+    // 10. Two forked updates from the same snapshot with distinct activity payloads never reuse stale overrides.
+    const forked = runForkedInterleavedOverrideCheck()
+    expect(forked.branchA.incremental.items).toEqual(forked.branchA.freshFromArrays)
+    expect(forked.branchB.incremental.items).toEqual(forked.branchB.freshFromArrays)
+    expect(forked.branchA.incremental.items).not.toEqual(forked.branchB.incremental.items)
+
+    // 11. Updating one segment in a large interleaved component deduplicates candidate cache checks in O(N).
+    const deduped = runLargeInterleavedCacheMissCheck()
+    expect(deduped.after.incremental.items).toEqual(deduped.after.freshFromArrays)
+    expect(deduped.revisionReads).toBeLessThan(deduped.segmentCount * 4)
   })
 })
 
@@ -1227,4 +1238,153 @@ function runInterleavedUnboundCleanTurnCheck() {
   })
 
   return { after: projectBoth(state), containedTurnRowReads }
+}
+
+function runForkedInterleavedOverrideCheck() {
+  const t1 = turnId('turn-fork-1')
+  const u1 = makeMessage('u-fork-1', 10, 'user', t1)
+  const actStart = makeActivity('act-fork-start', 11, t1, {
+    kind: 'tool.started',
+    payload: { toolCallId: 'fork-call', itemType: 'command_execution', status: 'inProgress' },
+  })
+  const uSpanStart = makeActivity('u-fork-span-start', 1, null, {
+    kind: 'tool.started',
+    payload: { toolCallId: 'fork-outer', itemType: 'command_execution', status: 'inProgress' },
+  })
+  const uSpanEnd = makeActivity('u-fork-span-end', 30, null, {
+    kind: 'tool.completed',
+    payload: { toolCallId: 'fork-outer', itemType: 'command_execution', status: 'completed' },
+  })
+  const base = loadFullSessionState({
+    messages: [u1],
+    activities: [uSpanStart, actStart, uSpanEnd],
+    turns: [makeTurn(t1, 10, null, null, 'running')],
+    latestTurn: makeTurn(t1, 10, null, null, 'running'),
+    updatedAtSec: 30,
+  })
+  projectBoth(base)
+
+  const failedUpdate = makeActivity('act-fork-end', 12, t1, {
+    kind: 'tool.completed',
+    payload: { toolCallId: 'fork-call', itemType: 'command_execution', status: 'failed' },
+  })
+  const progressUpdate = makeActivity('act-fork-end', 12, t1, {
+    kind: 'tool.updated',
+    payload: { toolCallId: 'fork-call', itemType: 'command_execution', status: 'inProgress' },
+  })
+  const stateA = applyChatProjectionSessionDelta(base, {
+    sessionId: SESSION_ID,
+    sequence: 10,
+    historyGeneration: 1,
+    upsertedRows: [
+      {
+        kind: 'activity',
+        rowId: failedUpdate.id,
+        rowTime: failedUpdate.createdAt,
+        changeSequence: 10,
+        activity: failedUpdate,
+      },
+    ],
+    deletedRows: [],
+    rewindOutcomes: [],
+  })
+  const stateB = applyChatProjectionSessionDelta(base, {
+    sessionId: SESSION_ID,
+    sequence: 10,
+    historyGeneration: 1,
+    upsertedRows: [
+      {
+        kind: 'activity',
+        rowId: progressUpdate.id,
+        rowTime: progressUpdate.createdAt,
+        changeSequence: 10,
+        activity: progressUpdate,
+      },
+    ],
+    deletedRows: [],
+    rewindOutcomes: [],
+  })
+
+  return { branchA: projectBoth(stateA), branchB: projectBoth(stateB) }
+}
+
+function runLargeInterleavedCacheMissCheck() {
+  const turnCount = 50
+  const messages: OrchestrationMessage[] = []
+  const activities: OrchestrationSessionActivity[] = [
+    makeActivity('u-large-span-start', 1, null, {
+      kind: 'tool.started',
+      payload: { toolCallId: 'large-outer', itemType: 'command_execution', status: 'inProgress' },
+    }),
+  ]
+  const turns: OrchestrationLatestTurn[] = []
+  for (let index = 1; index <= turnCount; index += 1) {
+    const id = turnId(`turn-large-${index}`)
+    const baseSec = index * 10
+    const user = makeMessage(`u-large-${index}`, baseSec, 'user', id)
+    const act = makeActivity(`a-large-${index}`, baseSec + 1, id)
+    const assistant = makeMessage(`m-large-${index}`, baseSec + 2, 'assistant', id)
+    messages.push(user, assistant)
+    activities.push(act)
+    turns.push(makeTurn(id, baseSec, baseSec + 2, assistant.id))
+  }
+  const endSec = (turnCount + 2) * 10
+  activities.push(
+    makeActivity('u-large-span-end', endSec, null, {
+      kind: 'tool.completed',
+      payload: { toolCallId: 'large-outer', itemType: 'command_execution', status: 'completed' },
+    }),
+  )
+  let state = loadFullSessionState({
+    messages,
+    activities,
+    turns,
+    latestTurn: turns.at(-1) ?? null,
+    updatedAtSec: endSec,
+  })
+  projectBoth(state)
+
+  const lastTurnId = turnId(`turn-large-${turnCount}`)
+  const updatedAct = makeActivity(`a-large-${turnCount}-extra`, turnCount * 10 + 3, lastTurnId)
+  state = applyChatProjectionSessionDelta(state, {
+    sessionId: SESSION_ID,
+    sequence: 10,
+    historyGeneration: 1,
+    upsertedRows: [
+      {
+        kind: 'activity',
+        rowId: updatedAct.id,
+        rowTime: updatedAct.createdAt,
+        changeSequence: 10,
+        activity: updatedAct,
+      },
+    ],
+    deletedRows: [],
+    rewindOutcomes: [],
+  })
+
+  let revisionReads = 0
+  const buckets = state.timelineBucketsBySessionId[SESSION_ID]!
+  const proxiedTurnBuckets: Record<TurnId, (typeof buckets.turnBuckets)[TurnId]> = {}
+  for (const [id, bucket] of Object.entries(buckets.turnBuckets)) {
+    proxiedTurnBuckets[id as TurnId] = new Proxy(bucket, {
+      get(target, property, receiver) {
+        if (property === 'activitiesRevision') revisionReads += 1
+        return Reflect.get(target, property, receiver)
+      },
+    })
+  }
+  const proxiedState: typeof state = {
+    ...state,
+    timelineBucketsBySessionId: {
+      ...state.timelineBucketsBySessionId,
+      [SESSION_ID]: { ...buckets, turnBuckets: proxiedTurnBuckets },
+    },
+  }
+
+  return {
+    after: projectBoth(proxiedState),
+    revisionReads,
+    segmentCount: buckets.segmentKeys.length,
+  }
 }

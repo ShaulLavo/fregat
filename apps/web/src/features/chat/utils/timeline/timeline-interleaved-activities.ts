@@ -66,9 +66,12 @@ function applyComponentActivityOverrides(
 function findCachedComponentOverrides(
   segments: readonly ChatTimelineSegment[],
 ): CachedComponentOverrides | null {
+  const checked = new Set<CachedComponentOverrides>()
   for (const segment of segments) {
     const cached = cachedComponentBySegment.get(segment)
-    if (!cached || !componentSegmentsMatch(segments, cached.segments)) continue
+    if (!cached || checked.has(cached)) continue
+    checked.add(cached)
+    if (!componentSegmentsMatch(segments, cached.segments)) continue
     cacheComponentForSegments(segments, cached)
     return cached
   }

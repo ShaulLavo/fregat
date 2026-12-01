@@ -184,9 +184,9 @@ export function createEmptySessionTimelineBuckets(
     segmentKeys: [],
     segmentsDisjoint: true,
     rowBucketByKey: {},
-    agentOwnerTurnByThreadId: {},
-    agentOwnerAnchorByThreadId: {},
-    agentAnchorThreadByActivityId: {},
+    agentOwnerTurnByThreadId: createNullRecord(),
+    agentOwnerAnchorByThreadId: createNullRecord(),
+    agentAnchorThreadByActivityId: createNullRecord(),
     checkpointTurnByAssistantMessageId: {},
     foreignCheckpointByMessageId: {},
   }
@@ -362,9 +362,9 @@ function beginMutableState(previous: ChatSessionTimelineBuckets): MutableSession
     unboundActivities,
     unboundPlans,
     rowBucketByKey: { ...previous.rowBucketByKey },
-    agentOwnerTurnByThreadId: { ...previous.agentOwnerTurnByThreadId },
-    agentOwnerAnchorByThreadId: { ...previous.agentOwnerAnchorByThreadId },
-    agentAnchorThreadByActivityId: { ...previous.agentAnchorThreadByActivityId },
+    agentOwnerTurnByThreadId: createNullRecord(previous.agentOwnerTurnByThreadId),
+    agentOwnerAnchorByThreadId: createNullRecord(previous.agentOwnerAnchorByThreadId),
+    agentAnchorThreadByActivityId: createNullRecord(previous.agentAnchorThreadByActivityId),
     changedAgentOwners: new Map(),
     rescanAgentThreads: new Set(),
     checkpointTurnByAssistantMessageId: { ...previous.checkpointTurnByAssistantMessageId },
@@ -928,7 +928,7 @@ function finalizeTurnBucket(
   const bounds = computeBucketBounds(mutable.messages, mutable.activities, mutable.proposedPlans)
   const activitiesChanged = !previous || !sameItems(previous.activities, mutable.activities)
   const activitiesRevision = activitiesChanged
-    ? (previous?.activitiesRevision ?? mutable.revision) + 1
+    ? allocateActivitiesRevision()
     : previous.activitiesRevision
   return {
     kind: 'turn',
@@ -1103,7 +1103,7 @@ function buildUnboundSegment(
   const last = group.at(-1)!
   const activitiesChanged = !previous || !sameItems(previous.activities, activities)
   const activitiesRevision = activitiesChanged
-    ? (previous?.activitiesRevision ?? fallbackRevision) + 1
+    ? allocateActivitiesRevision()
     : previous.activitiesRevision
   return {
     kind: 'unbound',
@@ -1299,4 +1299,17 @@ function compareSegments(left: ChatTimelineSegment, right: ChatTimelineSegment) 
   if (leftTime !== rightTime) return leftTime.localeCompare(rightTime)
   if (left.firstKindRank !== right.firstKindRank) return left.firstKindRank - right.firstKindRank
   return left.firstRowId.localeCompare(right.firstRowId)
+}
+
+let nextActivitiesRevision = 0
+
+function allocateActivitiesRevision(): number {
+  nextActivitiesRevision += 1
+  return nextActivitiesRevision
+}
+
+function createNullRecord<K extends string, V>(source?: Readonly<Record<K, V>>): Record<K, V> {
+  const record = Object.create(null) as Record<K, V>
+  if (source) Object.assign(record, source)
+  return record
 }

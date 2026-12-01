@@ -667,4 +667,41 @@ describe('per-turn timeline input buckets', () => {
       entriesSpy.mockRestore()
     }
   })
+
+  test('tracks and clears an agent anchor whose activity ID is __proto__', () => {
+    const t1 = makeTurnId('turn-1')
+    const t2 = makeTurnId('turn-2')
+    const protoAnchor = makeActivity('__proto__', 1, t1, {
+      kind: 'task.started',
+      payload: { agent: { threadId: 'thread-proto', status: 'running', updatedAt: ts(1) } },
+    })
+    const secondAnchor = makeActivity('agent-t2', 2, t2, {
+      kind: 'task.started',
+      payload: { agent: { threadId: 'thread-proto', status: 'running', updatedAt: ts(2) } },
+    })
+    const unboundFollowup = makeActivity('agent-followup', 3, null, {
+      kind: 'task.completed',
+      payload: { agent: { threadId: 'thread-proto', status: 'closed', updatedAt: ts(3) } },
+    })
+
+    let buckets = buildChatSessionTimelineBuckets({
+      sessionId: SESSION_ID,
+      historyGeneration: 1,
+      messages: [],
+      activities: [protoAnchor, secondAnchor, unboundFollowup],
+      proposedPlans: [],
+    })
+    expect(buckets.agentOwnerTurnByThreadId['thread-proto']).toBe(t1)
+    expect(buckets.agentAnchorThreadByActivityId[protoAnchor.id]).toBe('thread-proto')
+
+    buckets = applyTimelineBucketMutations(buckets, [
+      { kind: 'delete', rowKind: 'activity', rowId: protoAnchor.id },
+    ])
+    expect(buckets.agentOwnerTurnByThreadId['thread-proto']).toBe(t2)
+    expect(buckets.turnBuckets[t1]).toBeUndefined()
+    expect(buckets.turnBuckets[t2]?.activities.map((a) => a.id)).toEqual([
+      secondAnchor.id,
+      unboundFollowup.id,
+    ])
+  })
 })
