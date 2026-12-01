@@ -493,3 +493,27 @@ test('reconcileSessions lands on the successor session, falls back to a draft on
   })
   expect(navigation.router.history.location.pathname).toContain('/chat/t/draft-')
 })
+
+test('Back to a main chat entry with null history target does not reopen incidental editor tool or sidebar chat', async () => {
+  const { domain, editor, environmentId, navigation, registration, refresh } =
+    await createChatNavigationFixture()
+  await domain.createSession(registration.worktreeId, DOMAIN_SESSION)
+  await domain.createSession(registration.worktreeId, AMBIGUOUS_SESSION)
+  await refresh()
+
+  await navigation.openWorkspace({ environmentId, path: 'main' })
+  await navigation.openFile({ owner: editor.workspaceStore, path: filesystemPath('main/keep.txt') })
+  await navigation.openChat({ environmentId, sessionId: DOMAIN_SESSION, surface: 'sidebar' })
+  await navigation.setToolPanel('editor')
+  await navigation.openChat({ environmentId, sessionId: DOMAIN_SESSION, surface: 'main' })
+  expect(navigation.router.history.location.state.platformNavigationTarget).toBeNull()
+
+  await navigation.openChat({ environmentId, sessionId: AMBIGUOUS_SESSION, surface: 'main' })
+  await navigation.setToolPanel('logs')
+  await navigation.setSidePanel('git')
+
+  await pressBack(navigation)
+  expect(readRouteMainChat().selection).toMatchObject({ sessionId: DOMAIN_SESSION })
+  expect(editor.workspaceStore.getState().chatModePanels.activeToolTab).toBe('logs')
+  expect(editor.workspaceStore.getState().workbenchPanels.activeSidebarTab).toBe('git')
+})

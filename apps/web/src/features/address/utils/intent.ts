@@ -1,7 +1,4 @@
-import {
-  addressForHistoryTraversal,
-  type NavigationHistoryTarget,
-} from '@/features/address/utils/history'
+import { addressForHistoryTraversal } from '@/features/address/utils/history'
 import {
   editorDocumentToken,
   parseAddress,
@@ -40,10 +37,10 @@ export type AddressIntent = {
 export function parseAddressIntent(
   href: string,
   environments?: AddressEnvironments,
-  historyTarget?: NavigationHistoryTarget | null,
+  traversal?: { readonly target: unknown },
 ) {
   const parsed = parseAddress(href, environments)
-  const address = historyTarget ? addressForHistoryTraversal(parsed, historyTarget) : parsed
+  const address = traversal ? addressForHistoryTraversal(parsed, traversal.target) : parsed
   return intentForAddress(address)
 }
 

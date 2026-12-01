@@ -12,10 +12,11 @@ const sessionId = v.parse(sessionIdSchema, '33333333-3333-4333-8333-333333333333
 const repoSegment = workspaceToken(testWorkspaceAddress('repo'))
 
 test('parseAddressIntent applies traversal history targets in a single decode/normalize pass', () => {
+  const environments = { primaryEnvironmentId: primaryId, knownEnvironmentIds: [primaryId] }
   const intent = parseAddressIntent(
     `/~${repoSegment}/workbench/f/a.ts?tabs=@~f/b.ts&log.find=needle`,
-    { primaryEnvironmentId: primaryId, knownEnvironmentIds: [primaryId] },
-    { kind: 'sidebar-chat', chat: { kind: 'session', sessionId } },
+    environments,
+    { target: { kind: 'sidebar-chat', chat: { kind: 'session', sessionId } } },
   )
 
   expect(intent.address.side).toBe('chat')
@@ -23,6 +24,16 @@ test('parseAddressIntent applies traversal history targets in a single decode/no
   expect(intent.sidebarChat).toEqual({ kind: 'session', sessionId })
   expect(intent.address.logs).toEqual({ find: 'needle' })
   expect(intent.editor).toEqual({ kind: 'file', path: 'a.ts' })
+
+  const nullTarget = parseAddressIntent(
+    `/~${repoSegment}/chat/t/${sessionId}?ed=f/a.ts&tool=editor&side=chat&chat=t/${sessionId}&log.find=first`,
+    environments,
+    { target: null },
+  )
+  expect(nullTarget.address.tool).toBeNull()
+  expect(nullTarget.address.chat).toBeNull()
+  expect(nullTarget.sidebarChat).toBeNull()
+  expect(nullTarget.address.logs).toEqual({ find: 'first' })
 })
 
 test('resolveIntentEnvironment resolves environment identity without re-normalizing document, tabs, search, or logs', () => {

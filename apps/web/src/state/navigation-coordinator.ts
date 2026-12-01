@@ -383,12 +383,14 @@ export function createNavigationCoordinator(router: ApplicationRouter, initial: 
       op.intentEnvironments = entries
       return op.intent
     }
-    const historyTarget =
-      op.reason === 'traverse' ? router.history.location.state.platformNavigationTarget : undefined
+    const traversal =
+      op.reason === 'traverse'
+        ? { target: router.history.location.state.platformNavigationTarget }
+        : undefined
     op.intent = parseAddressIntent(
       addressHrefFromBrowser(router.history.location.href),
       addressEnvironments(entries),
-      historyTarget,
+      traversal,
     )
     op.intentEnvironments = entries
     return op.intent
