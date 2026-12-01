@@ -3,6 +3,7 @@ import type {
   EnvironmentId,
   OrchestrationSessionDetailPageResult,
   OrchestrationSessionTimelinePage,
+  OrchestrationTimelineCursor,
   OrchestrationWsSessionDetailPageInput,
   SessionId,
 } from '@workspace/contracts'
@@ -28,7 +29,10 @@ type EarlierPageHost = {
   readonly read: (
     input: OrchestrationWsSessionDetailPageInput,
   ) => Promise<OrchestrationSessionDetailPageResult>
-  readonly prepend: (page: OrchestrationSessionTimelinePage) => void
+  readonly prepend: (
+    page: OrchestrationSessionTimelinePage,
+    requestedBefore: OrchestrationTimelineCursor | null,
+  ) => void
   readonly onHistoryChanged?: (sessionId: SessionId, nextGeneration: number) => void
   readonly onError?: (error: unknown, sessionId: SessionId) => void
 }
@@ -99,7 +103,7 @@ export function createSessionEarlierPages(host: EarlierPageHost) {
         host.onHistoryChanged?.(identity.input.sessionId, result.historyGeneration)
         return result
       }
-      host.prepend(result.page)
+      host.prepend(result.page, identity.input.before ?? null)
       return result
     } catch (error) {
       if (current(identity)) host.onError?.(error, identity.input.sessionId)

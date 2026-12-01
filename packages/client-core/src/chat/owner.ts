@@ -204,6 +204,7 @@ class ChatOwnerImpl implements ChatOwner {
   private readonly options: ChatOwnerOptions
   private readonly earlier: SessionEarlierPages
   private readonly interests = new Map<SessionId, ActiveSessionInterest>()
+  private readonly sessionResetGeneration = new Map<SessionId, number>()
   private readonly fenceWaiters = new Set<FenceWaiter>()
   private readonly reconnectListeners = new Set<() => void>()
   private readonly refreshWaiters = new Set<{
@@ -214,6 +215,7 @@ class ChatOwnerImpl implements ChatOwner {
   private supervisorAbort: AbortController | null = null
   private streamHandle: OrchestrationMultiplexedStreamHandle | null = null
   private connectionIncarnation = 0
+  private globalResetGeneration = 0
   private nextInterestGeneration = 1
   private started = false
   private disposed = false
@@ -246,8 +248,10 @@ class ChatOwnerImpl implements ChatOwner {
       projection: () => this.state.projection,
       connectionIncarnation: () => this.connectionIncarnation,
       read: (input) => options.rpc.sessionDetailPage(input),
-      prepend: (page) =>
-        this.project(prependChatProjectionSessionDetailPage(this.state.projection, page)),
+      prepend: (page, requestedBefore) =>
+        this.project(
+          prependChatProjectionSessionDetailPage(this.state.projection, page, requestedBefore),
+        ),
       onHistoryChanged: (sessionId) => this.resyncSessionFromStart(sessionId),
       onError: (error, sessionId) =>
         this.fail(error, 'Earlier messages could not be loaded.', {
@@ -463,6 +467,7 @@ class ChatOwnerImpl implements ChatOwner {
     return new Promise<OrchestrationRewindOutcome | null>((resolve) => {
       let settled = false
       let observedOutcome: OrchestrationRewindOutcome | null = existing
+      let observedResetEpoch = this.resetEpochFor(sessionId)
       const finish = (outcome: OrchestrationRewindOutcome | null) => {
         if (settled) return
         settled = true
@@ -475,16 +480,24 @@ class ChatOwnerImpl implements ChatOwner {
       }
       const onAbort = () => finish(null)
       const checkStore = () => {
+        const currentEpoch = this.resetEpochFor(sessionId)
+        if (observedOutcome && currentEpoch !== observedResetEpoch) {
+          observedOutcome = null
+          observedResetEpoch = currentEpoch
+        }
         const outcome = this.readTerminalRewindOutcome(sessionId, commandId) ?? observedOutcome
         if (outcome && this.isRewindOutcomeApplied(sessionId, outcome)) finish(outcome)
       }
       const checkRpc = () => {
         if (settled || signal.aborted) return
+        const requestEpoch = this.resetEpochFor(sessionId)
         void this.options.rpc
           .rewindOutcome({ sessionId, commandId })
           .then((result) => {
+            if (this.resetEpochFor(sessionId) !== requestEpoch) return
             if (!result.outcome || !isTerminalRewindOutcome(result.outcome)) return
             observedOutcome = result.outcome
+            observedResetEpoch = requestEpoch
             checkStore()
           })
           .catch(() => {})
@@ -553,6 +566,7 @@ class ChatOwnerImpl implements ChatOwner {
       if (interest.evictionTimer !== null) clearTimeout(interest.evictionTimer)
     }
     this.interests.clear()
+    this.sessionResetGeneration.clear()
     this.earlier.dispose()
     for (const waiter of Array.from(this.fenceWaiters)) {
       this.fenceWaiters.delete(waiter)
@@ -726,6 +740,16 @@ class ChatOwnerImpl implements ChatOwner {
     }
 
     if (frame.kind === 'snapshot' && frame.reset) {
+      const previousSequence =
+        this.state.projection.sessionDetailSequenceById[frame.scope.sessionId] ?? 0
+      const previousGeneration =
+        this.state.projection.sessionHistoryGenerationById[frame.scope.sessionId] ?? 0
+      if (
+        frame.snapshot.snapshotSequence < previousSequence ||
+        frame.snapshot.historyGeneration < previousGeneration
+      ) {
+        this.bumpSessionResetGeneration(frame.scope.sessionId)
+      }
       this.earlier.resetSession(frame.scope.sessionId)
       this.options.onResetSessions?.([frame.scope.sessionId])
     }
@@ -735,6 +759,7 @@ class ChatOwnerImpl implements ChatOwner {
     if (nextProjection !== this.state.projection) patch.projection = nextProjection
 
     if (frame.kind === 'removed') {
+      this.bumpSessionResetGeneration(frame.scope.sessionId)
       this.earlier.resetSession(frame.scope.sessionId)
       const nextSync = this.nextDetailSyncMap(frame.scope.sessionId, IDLE_SESSION_DETAIL_SYNC)
       if (nextSync) patch.detailSyncBySessionId = nextSync
@@ -767,6 +792,7 @@ class ChatOwnerImpl implements ChatOwner {
     establish: boolean,
   ) {
     if (frame.kind === 'snapshot' && frame.reset) {
+      this.globalResetGeneration += 1
       this.earlier.reset()
     }
 
@@ -887,6 +913,17 @@ class ChatOwnerImpl implements ChatOwner {
     if (!this.interests.has(sessionId)) return true
     const appliedSequence = this.state.projection.sessionDetailSequenceById[sessionId] ?? 0
     return appliedSequence >= outcome.sequence
+  }
+
+  private bumpSessionResetGeneration(sessionId: SessionId) {
+    this.sessionResetGeneration.set(
+      sessionId,
+      (this.sessionResetGeneration.get(sessionId) ?? 0) + 1,
+    )
+  }
+
+  private resetEpochFor(sessionId: SessionId) {
+    return `${this.globalResetGeneration}:${this.sessionResetGeneration.get(sessionId) ?? 0}`
   }
 
   private waitForPublicationFence(targetSequence: number, sessionIds: readonly SessionId[]) {

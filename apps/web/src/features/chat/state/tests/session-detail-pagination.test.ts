@@ -120,14 +120,28 @@ test('a live append that trims the front re-arms hasEarlier so trimmed rows stay
   )
   expect(selectChatSessionHasEarlier(state, SESSION_ID)).toBe(false)
 
-  // Fill to the cache ceiling, then let one more live message trim the front.
-  state = prependChatProjectionSessionDetailPage(
-    state,
-    page(
-      Array.from({ length: CHAT_MESSAGE_CACHE_LIMIT }, (_, index) => message(1_000 + index)),
-      false,
-    ),
+  // Fill an unpaged session to the cache ceiling via live deltas, then trim the front.
+  const fillRows: OrchestrationTimelineRow[] = Array.from(
+    { length: CHAT_MESSAGE_CACHE_LIMIT - 3 },
+    (_, index) => {
+      const item = message(1_000 + index)
+      return {
+        kind: 'message',
+        rowId: item.id,
+        rowTime: item.createdAt,
+        changeSequence: 10,
+        message: item,
+      }
+    },
   )
+  state = applyChatProjectionSessionDelta(state, {
+    sessionId: SESSION_ID,
+    sequence: 10,
+    historyGeneration: 0,
+    upsertedRows: fillRows,
+    deletedRows: [],
+    rewindOutcomes: [],
+  })
   expect(selectChatSessionHasEarlier(state, SESSION_ID)).toBe(false)
 
   const live = message(9_999)
@@ -148,11 +162,15 @@ test('a live append that trims the front re-arms hasEarlier so trimmed rows stay
     rewindOutcomes: [],
   })
 
-  expect(state.messageIdsBySessionId[SESSION_ID]?.length).toBeLessThanOrEqual(
-    CHAT_MESSAGE_CACHE_LIMIT + 3,
-  )
+  expect(state.messageIdsBySessionId[SESSION_ID]?.length).toBe(CHAT_MESSAGE_CACHE_LIMIT)
+  expect(state.messageIdsBySessionId[SESSION_ID]?.[0]).toBe('message-1')
   expect(state.messageIdsBySessionId[SESSION_ID]?.at(-1)).toBe('message-9999')
   expect(selectChatSessionHasEarlier(state, SESSION_ID)).toBe(true)
+  expect(state.sessionNextCursorById[SESSION_ID]).toEqual({
+    kind: 'message',
+    rowTime: createdAt(1),
+    rowId: 'message-1',
+  })
 })
 
 test('an authoritative snapshot resets older pages and restores the server window', () => {

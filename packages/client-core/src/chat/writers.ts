@@ -1,5 +1,6 @@
 import {
   isOrchestrationShellScopeFrame,
+  TIMELINE_ROW_KIND_RANK,
   type CommandId,
   type EventId,
   type MessageId,
@@ -459,6 +460,7 @@ export function advanceChatProjectionSessionSequence(
 export function prependChatProjectionSessionDetailPage(
   state: ChatProjectionSlice,
   page: OrchestrationSessionTimelinePage,
+  requestedBefore: OrchestrationTimelineCursor | null = null,
 ): ChatProjectionSlice {
   const sessionId = page.sessionId
   const currentGeneration = state.sessionHistoryGenerationById[sessionId]
@@ -486,13 +488,24 @@ export function prependChatProjectionSessionDetailPage(
       : state.sessionById
   const committed = commitSessionBucketMaps(state, sessionId, bucket, false, touched)
 
+  // If live-head trimming advanced the cursor past `requestedBefore` while this page was
+  // in flight, rows between `requestedBefore` and `currentCursor` were evicted; keep the
+  // newer cursor and `hasEarlier: true` so the next page recovers them with no gap.
+  const currentCursor = state.sessionNextCursorById[sessionId] ?? null
+  const trimmedWhileInFlight =
+    currentCursor !== null &&
+    requestedBefore !== null &&
+    compareTimelineCursor(currentCursor, requestedBefore) > 0
+  const nextHasEarlier = trimmedWhileInFlight ? true : page.hasEarlier
+  const nextCursor = trimmedWhileInFlight ? currentCursor : page.nextCursor
+
   return {
     ...state,
     ...committed.maps,
     sessionById,
     sessionHasEarlierById: {
       ...state.sessionHasEarlierById,
-      [sessionId]: page.hasEarlier,
+      [sessionId]: nextHasEarlier,
     },
     sessionLoadedEarlierById: {
       ...state.sessionLoadedEarlierById,
@@ -500,7 +513,7 @@ export function prependChatProjectionSessionDetailPage(
     },
     sessionNextCursorById: {
       ...state.sessionNextCursorById,
-      [sessionId]: page.nextCursor,
+      [sessionId]: nextCursor,
     },
   }
 }
@@ -931,9 +944,11 @@ function compareTimelineCursor(
   left: OrchestrationTimelineCursor,
   right: OrchestrationTimelineCursor,
 ): number {
-  if (left.rowTime !== right.rowTime) return left.rowTime.localeCompare(right.rowTime)
-  if (left.kind !== right.kind) return left.kind.localeCompare(right.kind)
-  return left.rowId.localeCompare(right.rowId)
+  if (left.rowTime !== right.rowTime) return left.rowTime < right.rowTime ? -1 : 1
+  const rankDiff = TIMELINE_ROW_KIND_RANK[left.kind] - TIMELINE_ROW_KIND_RANK[right.kind]
+  if (rankDiff !== 0) return rankDiff
+  if (left.rowId === right.rowId) return 0
+  return left.rowId < right.rowId ? -1 : 1
 }
 
 function omitKey<TKey extends string, TValue>(
