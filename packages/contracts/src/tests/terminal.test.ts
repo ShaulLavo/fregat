@@ -1,29 +1,103 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  createRawAttachOutputFilter,
+  Ecma48SequenceTracker,
+  MAX_SEQUENCE_BUFFER_BYTES,
+  parsePersistedParserState,
+  type GroundRecord,
+} from '../ecma48'
+import {
+  encodeTerminalClientMessage,
+  encodeTerminalServerMessage,
   parseTerminalClientMessage,
   parseTerminalServerMessage,
+  TERMINAL_CLIENT_TAG_INPUT,
+  TERMINAL_CLIENT_TAG_REPLY,
   TERMINAL_MAX_COLS,
   TERMINAL_MAX_ROWS,
   TERMINAL_MIN_COLS,
   TERMINAL_MIN_ROWS,
+  TERMINAL_SERVER_TAG_OUTPUT_OBSERVER,
+  TERMINAL_SERVER_TAG_OUTPUT_REPLY,
+  TERMINAL_SERVER_TAG_REPLAY,
 } from '../terminal'
 
+const encoder = new TextEncoder()
+const decoder = new TextDecoder()
+
 describe('terminal protocol', () => {
-  it('preserves binary input and output including invalid UTF-8 and view boundaries', () => {
+  it('preserves tagged binary input, reply, replay, and output including invalid UTF-8 and view boundaries', () => {
     const buffer = new Uint8Array([42, 0, 255, 192, 128, 27, 42])
     const data = buffer.subarray(1, -1)
-    expect(parseTerminalClientMessage(data)).toEqual({ type: 'input', data })
-    expect(parseTerminalServerMessage(data)).toEqual({ type: 'output', data })
-    const binaryFrame = data.slice().buffer
-    expect(parseTerminalClientMessage(binaryFrame)).toEqual({ type: 'input', data })
-    expect(parseTerminalServerMessage(binaryFrame)).toEqual({ type: 'output', data })
+
+    const inputFrame = encodeTerminalClientMessage({ type: 'input', data }) as Uint8Array
+    expect(inputFrame[0]).toBe(TERMINAL_CLIENT_TAG_INPUT)
+    expect(parseTerminalClientMessage(inputFrame)).toEqual({ type: 'input', data })
+    expect(parseTerminalClientMessage(inputFrame.slice().buffer)).toEqual({ type: 'input', data })
+
+    const replyFrame = encodeTerminalClientMessage({
+      type: 'reply',
+      generation: 0x01020304,
+      data,
+    }) as Uint8Array
+    expect(replyFrame[0]).toBe(TERMINAL_CLIENT_TAG_REPLY)
+    expect(parseTerminalClientMessage(replyFrame)).toEqual({
+      type: 'reply',
+      generation: 0x01020304,
+      data,
+    })
+
+    const observerFrame = encodeTerminalServerMessage({
+      type: 'output',
+      data,
+      replyEligible: false,
+    }) as Uint8Array
+    expect(observerFrame[0]).toBe(TERMINAL_SERVER_TAG_OUTPUT_OBSERVER)
+    expect(parseTerminalServerMessage(observerFrame)).toEqual({
+      type: 'output',
+      data,
+      replyEligible: false,
+    })
+
+    const replayFrame = encodeTerminalServerMessage({ type: 'replay', data }) as Uint8Array
+    expect(replayFrame[0]).toBe(TERMINAL_SERVER_TAG_REPLAY)
+    expect(parseTerminalServerMessage(replayFrame)).toEqual({ type: 'replay', data })
+    expect(parseTerminalServerMessage(replayFrame.slice().buffer)).toEqual({ type: 'replay', data })
+
+    const ownerFrame = encodeTerminalServerMessage({
+      type: 'output',
+      data,
+      replyEligible: true,
+    }) as Uint8Array
+    expect(ownerFrame[0]).toBe(TERMINAL_SERVER_TAG_OUTPUT_REPLY)
+    expect(parseTerminalServerMessage(ownerFrame)).toEqual({
+      type: 'output',
+      data,
+      replyEligible: true,
+    })
   })
 
-  it('does not interpret binary JSON-looking bytes as controls', () => {
-    const data = new TextEncoder().encode('{"type":"dispose"}')
-    expect(parseTerminalClientMessage(data)).toEqual({ type: 'input', data })
-    expect(parseTerminalServerMessage(data)).toEqual({ type: 'output', data })
+  it('does not interpret tagged binary JSON-looking bytes as controls', () => {
+    const data = encoder.encode('{"type":"dispose"}')
+    const clientFrame = encodeTerminalClientMessage({ type: 'input', data })
+    const serverFrame = encodeTerminalServerMessage({ type: 'output', data, replyEligible: false })
+    expect(parseTerminalClientMessage(clientFrame)).toEqual({ type: 'input', data })
+    expect(parseTerminalServerMessage(serverFrame)).toEqual({
+      type: 'output',
+      data,
+      replyEligible: false,
+    })
+  })
+
+  it('rejects empty, truncated, or unknown binary frame tags', () => {
+    expect(parseTerminalClientMessage(new Uint8Array([]))).toBeNull()
+    expect(parseTerminalClientMessage(new Uint8Array([0x02, 1, 2]))).toBeNull()
+    expect(
+      parseTerminalClientMessage(new Uint8Array([TERMINAL_CLIENT_TAG_REPLY, 0, 0, 1])),
+    ).toBeNull()
+    expect(parseTerminalServerMessage(new Uint8Array([]))).toBeNull()
+    expect(parseTerminalServerMessage(new Uint8Array([0x03, 1, 2]))).toBeNull()
   })
 
   it('rejects text envelopes for terminal bytes', () => {
@@ -70,7 +144,22 @@ describe('terminal protocol', () => {
     expect(parseTerminalClientMessage({ type: 'unknown' })).toBeNull()
   })
 
-  it('parses server messages and rejects malformed payloads', () => {
+  it('parses server messages including ready generation and rejects malformed payloads', () => {
+    expect(
+      parseTerminalServerMessage({
+        cwd: '/workspace',
+        generation: 7,
+        shell: '/bin/zsh',
+        type: 'ready',
+        restoredHistory: false,
+      }),
+    ).toEqual({
+      cwd: '/workspace',
+      generation: 7,
+      shell: '/bin/zsh',
+      type: 'ready',
+      restoredHistory: false,
+    })
     expect(
       parseTerminalServerMessage({
         cwd: '/workspace',
@@ -78,12 +167,7 @@ describe('terminal protocol', () => {
         type: 'ready',
         restoredHistory: false,
       }),
-    ).toEqual({
-      cwd: '/workspace',
-      shell: '/bin/zsh',
-      type: 'ready',
-      restoredHistory: false,
-    })
+    ).toBeNull()
     expect(parseTerminalServerMessage({ type: 'process', name: 'nvim' })).toEqual({
       name: 'nvim',
       type: 'process',
@@ -105,5 +189,78 @@ describe('terminal protocol', () => {
     })
     expect(parseTerminalServerMessage({ type: 'warning', message: null })).toBeNull()
     expect(parseTerminalServerMessage({ type: 'exit', exitCode: Number.NaN })).toBeNull()
+  })
+})
+
+describe('Ecma48SequenceTracker', () => {
+  it('tracks CSI, OSC (BEL and ST), and ?2048 across split chunks while treating 0x9b as UTF-8 ground', () => {
+    const tracker = new Ecma48SequenceTracker()
+    const records: GroundRecord[] = []
+    tracker.write(new Uint8Array([0x9b, 0x36, 0x6e]), (rec) => records.push(rec))
+    expect(tracker.isGround).toBe(true)
+    expect(records).toHaveLength(1)
+    expect(records[0]!.isSequence).toBe(false)
+
+    tracker.write(encoder.encode('\x1b[?2048'), (rec) => records.push(rec))
+    expect(tracker.isGround).toBe(false)
+    expect(tracker.inBandResize).toBe(false)
+    const split = tracker.splitAtGround(encoder.encode('hHELLO'))
+    expect(split).not.toBeNull()
+    expect(decoder.decode(split!.suffix)).toBe('h')
+    expect(decoder.decode(split!.postBoundary)).toBe('HELLO')
+
+    tracker.write(split!.suffix, (rec) => records.push(rec))
+    expect(tracker.isGround).toBe(true)
+    expect(tracker.inBandResize).toBe(true)
+    expect(decoder.decode(records.at(-1)!.bytes)).toBe('\x1b[?2048h')
+    expect(records.at(-1)!.inBandResize).toBe(true)
+
+    const saved = JSON.stringify(tracker.serialize())
+    const restored = new Ecma48SequenceTracker()
+    restored.restore(parsePersistedParserState(saved)!)
+    expect(restored.inBandResize).toBe(true)
+    expect(restored.isGround).toBe(true)
+  })
+
+  it('releases sequenceBuffer on > 64 KiB overflow and commits 0 bytes when terminated', () => {
+    const tracker = new Ecma48SequenceTracker()
+    const records: GroundRecord[] = []
+    tracker.write(encoder.encode('\x1b]0;'), (rec) => records.push(rec))
+    tracker.write(new Uint8Array(MAX_SEQUENCE_BUFFER_BYTES + 100).fill(0x61), (rec) =>
+      records.push(rec),
+    )
+    expect(tracker.isGround).toBe(false)
+    expect(tracker.overflowed).toBe(true)
+    expect(tracker.sequenceByteLength).toBe(0)
+    expect(tracker.snapshotSequenceBytes().byteLength).toBe(0)
+
+    tracker.write(encoder.encode('\x07HELLO'), (rec) => records.push(rec))
+    expect(tracker.isGround).toBe(true)
+    expect(tracker.overflowed).toBe(false)
+    expect(records).toHaveLength(1)
+    expect(decoder.decode(records[0]!.bytes)).toBe('HELLO')
+  })
+})
+
+describe('createRawAttachOutputFilter', () => {
+  it('enforces a fail-closed allowlist in observer mode while preserving rendering and input modes', () => {
+    const filter = createRawAttachOutputFilter()
+    const input = encoder.encode(
+      'A\x05\x1b[c\x1b[>c\x1b[6n\x1b[18t\x1b]10;?\x07\x1b[?2048h\x1b[?1004h\x1b[?2031h' +
+        '\x1b[?2004h\x1b[?1000;1006h\x1b[>1u\x1b[31mhi\x1b[0m\x1b]0;Title\x07',
+    )
+    const out = decoder.decode(filter.filterObserver(input))
+    expect(out).toBe('A\x1b[?2004h\x1b[?1000;1006h\x1b[>1u\x1b[31mhi\x1b[0m\x1b]0;Title\x07')
+  })
+
+  it('passes live 0x02 owner traffic through untouched (including large OSC) while stripping only ?2048', () => {
+    const filter = createRawAttachOutputFilter()
+    const largeOsc = `\x1b]52;c;${'A'.repeat(100_000)}\x07`
+    const chunk1 = encoder.encode(`\x1b[c\x1b[?2048`)
+    const chunk2 = encoder.encode(`h\x1b[?2004;2048h\x1b[18t${largeOsc}`)
+    const out =
+      decoder.decode(filter.filterReplyOwner(chunk1)) +
+      decoder.decode(filter.filterReplyOwner(chunk2))
+    expect(out).toBe(`\x1b[c\x1b[?2004h\x1b[18t${largeOsc}`)
   })
 })

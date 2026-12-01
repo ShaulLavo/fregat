@@ -8,7 +8,11 @@ import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { platform, release, tmpdir } from 'node:os'
 import path from 'node:path'
 import { createError } from 'evlog'
-import { parseTerminalServerMessage, terminalLeaseIdSchema } from '@workspace/contracts'
+import {
+  encodeTerminalClientMessage,
+  parseTerminalServerMessage,
+  terminalLeaseIdSchema,
+} from '@workspace/contracts'
 import * as v from 'valibot'
 import { createAuthConfig } from '../src/auth'
 import { createWorkspacePaths } from '../src/fs/path'
@@ -22,27 +26,36 @@ class TerminalCapture {
   readonly chunks: Uint8Array[] = []
   readonly decoder = new TextDecoder()
   pendingQueries = ''
+  generation = 0
   exitCode: number | null | undefined
   error: string | null = null
-  respond: ((value: string) => void) | null = null
+  respond: ((generation: number, value: string) => void) | null = null
 
   send(value: string | Uint8Array) {
     const message = parseTerminalServerMessage(value)
     if (!message) throw smokeError('The service emitted an invalid terminal frame.')
+    if (message.type === 'ready') {
+      this.generation = message.generation
+      return
+    }
     if (message.type === 'error') this.error = message.message
     if (message.type === 'exit') this.exitCode = message.exitCode
+    if (message.type === 'replay') {
+      this.chunks.push(Buffer.from(message.data))
+      return
+    }
     if (message.type !== 'output') return
     this.chunks.push(Buffer.from(message.data))
-    if (!this.respond) return
+    if (!this.respond || !message.replyEligible) return
     this.pendingQueries += this.decoder.decode(message.data, { stream: true })
-    this.answerQueries()
+    this.answerQueries(this.generation)
   }
 
   get output() {
     return Buffer.concat(this.chunks)
   }
 
-  private answerQueries() {
+  private answerQueries(generation: number) {
     const responses = [
       ['\x1b[c', '\x1b[?1;2c'],
       ['\x1b[5n', '\x1b[0n'],
@@ -51,7 +64,7 @@ class TerminalCapture {
     ] as const
     for (const [query, response] of responses) {
       if (!this.pendingQueries.includes(query)) continue
-      this.respond?.(response)
+      this.respond?.(generation, response)
       this.pendingQueries = this.pendingQueries.replaceAll(query, '')
     }
     this.pendingQueries = this.pendingQueries.slice(-256)
@@ -95,14 +108,29 @@ async function openShell(service: TerminalService, root: string, id: string) {
   const socket = socketFor(id, capture)
   await routes.open(socket)
   const input = (value: string | Uint8Array) =>
-    routes.message(socket, typeof value === 'string' ? Buffer.from(value) : value)
+    routes.message(
+      socket,
+      encodeTerminalClientMessage({
+        type: 'input',
+        data: typeof value === 'string' ? Buffer.from(value) : value,
+      }),
+    )
+  const reply = (generation: number, value: string | Uint8Array) =>
+    routes.message(
+      socket,
+      encodeTerminalClientMessage({
+        type: 'reply',
+        generation,
+        data: typeof value === 'string' ? Buffer.from(value) : value,
+      }),
+    )
   const pidFile = path.join(root, `${id}.pid`)
   input(`stty -echo; printf '%s %s\\n' "$$" "$PPID" > ${shellQuote(pidFile)}\n`)
   await waitUntil('shell PID', () => Bun.file(pidFile).exists())
   const [pid, parentPid] = (await readFile(pidFile, 'utf8')).trim().split(' ').map(Number)
   assert.ok(Number.isInteger(pid) && pid > 1)
   assert.equal(parentPid, process.pid, 'The shell must be a direct child of the Bun service.')
-  return { id, routes, socket, capture, input, pid }
+  return { id, routes, socket, capture, input, reply, pid }
 }
 
 type Shell = Awaited<ReturnType<typeof openShell>>
@@ -161,7 +189,7 @@ async function verifyNeovim(shell: Shell, root: string) {
     `autocmd VimResized * call writefile([string(&columns), string(&lines)], ${JSON.stringify(sizeFile)})`,
     editedFile,
   ]
-  shell.capture.respond = shell.input
+  shell.capture.respond = shell.reply
   shell.input(`exec ${args.map(shellQuote).join(' ')}\n`)
   await waitUntil('Neovim startup', () => Bun.file(readyFile).exists())
   shell.routes.message(shell.socket, JSON.stringify({ type: 'resize', cols: 117, rows: 37 }))

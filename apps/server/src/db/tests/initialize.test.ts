@@ -513,6 +513,42 @@ describe('platform database schema', () => {
     expect(handle.db.select().from(environmentIdentity).all()).toEqual([])
   })
 
+  it('migrates schema v5 to v6 preserving terminal history chunks and offsets with null parser state', () => {
+    const handle = openTempDatabase()
+    initializePlatformDatabase(handle.db)
+    downgradeTerminalToV5(handle)
+    handle.db.run(
+      sql`INSERT INTO terminal_history_chunks (owner, sequence, data, kind, epoch, start_offset, end_offset, line_breaks)
+          VALUES ('legacy-owner', 1, X'68656c6c6f', 'bytes', 'ep:1', 0, 5, 0)`,
+    )
+    handle.db.run(
+      sql`INSERT INTO terminal_session_offsets (owner, offset, epoch, retained_bytes, retained_line_breaks)
+          VALUES ('legacy-owner', 5, 'ep:1', 5, 0)`,
+    )
+    handle.db.run(sql`PRAGMA user_version = 5`)
+
+    initializePlatformDatabase(handle.db)
+
+    expect(userVersion(handle)).toBe(SCHEMA_VERSION)
+    expect(
+      rows<{ owner: string; sequence: number }>(
+        handle,
+        sql`SELECT owner, sequence FROM terminal_history_chunks WHERE owner = 'legacy-owner'`,
+      ),
+    ).toEqual([{ owner: 'legacy-owner', sequence: 1 }])
+    expect(
+      rows<{
+        owner: string
+        offset: number
+        host_session: number | null
+        parser_state_json: string | null
+      }>(
+        handle,
+        sql`SELECT owner, offset, host_session, parser_state_json FROM terminal_session_offsets WHERE owner = 'legacy-owner'`,
+      ),
+    ).toEqual([{ owner: 'legacy-owner', offset: 5, host_session: null, parser_state_json: null }])
+  })
+
   it('refuses an ambiguous database identity', () => {
     const handle = openTempDatabase()
     initializePlatformDatabase(handle.db)
@@ -607,7 +643,21 @@ function isMessageSearchFtsObject(name: string) {
   return name === MESSAGE_SEARCH_FTS_TABLE || name.startsWith(`${MESSAGE_SEARCH_FTS_TABLE}_`)
 }
 
+function downgradeTerminalToV5(handle: MetadataDatabaseHandle) {
+  handle.db.run(sql`DROP TABLE terminal_session_offsets`)
+  handle.db.run(sql`CREATE TABLE terminal_session_offsets (
+    owner TEXT PRIMARY KEY NOT NULL,
+    offset INTEGER NOT NULL,
+    epoch TEXT,
+    retained_bytes INTEGER NOT NULL DEFAULT 0,
+    retained_line_breaks INTEGER NOT NULL DEFAULT 0,
+    cleared_through INTEGER,
+    final_offset INTEGER
+  )`)
+}
+
 function downgradeMessageSearchToV4(handle: MetadataDatabaseHandle) {
+  downgradeTerminalToV5(handle)
   handle.db.run(sql.raw(`DROP TABLE IF EXISTS ${MESSAGE_SEARCH_FTS_TABLE}`))
   handle.db.run(
     sql`ALTER TABLE projection_session_messages RENAME TO projection_session_messages_v5`,

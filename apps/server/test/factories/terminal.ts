@@ -28,7 +28,9 @@ export function createFakePtyFactory({
 }
 
 export function terminalOutputBytes(messages: readonly TerminalServerMessage[]) {
-  const chunks = messages.filter((message) => message.type === 'output')
+  const chunks = messages.filter(
+    (message) => message.type === 'output' || message.type === 'replay',
+  )
   const bytes = new Uint8Array(chunks.reduce((length, chunk) => length + chunk.data.length, 0))
   let offset = 0
   for (const chunk of chunks) {

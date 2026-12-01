@@ -17,6 +17,7 @@ export const terminalOpenInputSchema = v.object({
   rows: v.optional(
     v.pipe(v.number(), v.integer(), v.minValue(TERMINAL_MIN_ROWS), v.maxValue(TERMINAL_MAX_ROWS)),
   ),
+  claimReply: v.optional(v.boolean()),
 })
 
 export type TerminalOpenInput = v.InferOutput<typeof terminalOpenInputSchema>
@@ -39,24 +40,81 @@ export type TerminalClearInput = v.InferOutput<typeof terminalClearInputSchema>
 
 export type TerminalKillInput = v.InferOutput<typeof terminalKillInputSchema>
 
+export const TERMINAL_SERVER_TAG_OUTPUT_OBSERVER = 0x00
+export const TERMINAL_SERVER_TAG_REPLAY = 0x01
+export const TERMINAL_SERVER_TAG_OUTPUT_REPLY = 0x02
+
+export const TERMINAL_CLIENT_TAG_INPUT = 0x00
+export const TERMINAL_CLIENT_TAG_REPLY = 0x01
+
 export type TerminalClientMessage =
   | { type: 'input'; data: Uint8Array }
+  | { type: 'reply'; generation: number; data: Uint8Array }
   | { type: 'resize'; cols: number; rows: number }
   | { type: 'dispose' }
 
 export type TerminalServerMessage =
-  | { type: 'ready'; shell: string; cwd: string; restoredHistory: boolean }
+  | { type: 'ready'; generation: number; shell: string; cwd: string; restoredHistory: boolean }
   | { type: 'cleared' }
   | { type: 'replay-complete' }
-  | { type: 'output'; data: Uint8Array }
+  | { type: 'replay'; data: Uint8Array }
+  | { type: 'output'; data: Uint8Array; replyEligible: boolean }
   | { type: 'exit'; exitCode: number | null }
   | { type: 'error'; message: string }
   | { type: 'warning'; message: string }
   | { type: 'process'; name: string | null }
 
+export function encodeTerminalClientMessage(message: TerminalClientMessage): string | Uint8Array {
+  if (message.type === 'input') {
+    const frame = new Uint8Array(1 + message.data.byteLength)
+    frame[0] = TERMINAL_CLIENT_TAG_INPUT
+    frame.set(message.data, 1)
+    return frame
+  }
+  if (message.type === 'reply') {
+    const frame = new Uint8Array(5 + message.data.byteLength)
+    frame[0] = TERMINAL_CLIENT_TAG_REPLY
+    new DataView(frame.buffer, frame.byteOffset, frame.byteLength).setUint32(
+      1,
+      message.generation >>> 0,
+    )
+    frame.set(message.data, 5)
+    return frame
+  }
+  return JSON.stringify(message)
+}
+
+export function encodeTerminalServerMessage(message: TerminalServerMessage): string | Uint8Array {
+  if (message.type === 'replay') {
+    const frame = new Uint8Array(1 + message.data.byteLength)
+    frame[0] = TERMINAL_SERVER_TAG_REPLAY
+    frame.set(message.data, 1)
+    return frame
+  }
+  if (message.type === 'output') {
+    const frame = new Uint8Array(1 + message.data.byteLength)
+    frame[0] = message.replyEligible
+      ? TERMINAL_SERVER_TAG_OUTPUT_REPLY
+      : TERMINAL_SERVER_TAG_OUTPUT_OBSERVER
+    frame.set(message.data, 1)
+    return frame
+  }
+  return JSON.stringify(message)
+}
+
 export function parseTerminalClientMessage(value: unknown): TerminalClientMessage | null {
   const bytes = terminalBytes(value)
-  if (bytes) return { type: 'input', data: bytes }
+  if (bytes) {
+    if (bytes.byteLength < 1) return null
+    const tag = bytes[0]
+    if (tag === TERMINAL_CLIENT_TAG_INPUT) return { type: 'input', data: bytes.subarray(1) }
+    if (tag === TERMINAL_CLIENT_TAG_REPLY) {
+      if (bytes.byteLength < 5) return null
+      const generation = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(1)
+      return { type: 'reply', generation, data: bytes.subarray(5) }
+    }
+    return null
+  }
   const parsed = parseJsonValue(value)
   if (!isRecord(parsed)) return null
   if (parsed.type === 'resize') return terminalResizeMessage(parsed)
@@ -67,7 +125,18 @@ export function parseTerminalClientMessage(value: unknown): TerminalClientMessag
 
 export function parseTerminalServerMessage(value: unknown): TerminalServerMessage | null {
   const bytes = terminalBytes(value)
-  if (bytes) return { type: 'output', data: bytes }
+  if (bytes) {
+    if (bytes.byteLength < 1) return null
+    const tag = bytes[0]
+    if (tag === TERMINAL_SERVER_TAG_OUTPUT_OBSERVER) {
+      return { type: 'output', data: bytes.subarray(1), replyEligible: false }
+    }
+    if (tag === TERMINAL_SERVER_TAG_REPLAY) return { type: 'replay', data: bytes.subarray(1) }
+    if (tag === TERMINAL_SERVER_TAG_OUTPUT_REPLY) {
+      return { type: 'output', data: bytes.subarray(1), replyEligible: true }
+    }
+    return null
+  }
   const parsed = parseJsonValue(value)
   if (!isRecord(parsed)) return null
   if (parsed.type === 'replay-complete') return { type: 'replay-complete' }
@@ -104,12 +173,20 @@ function terminalResizeMessage(value: Record<string, unknown>): TerminalClientMe
 }
 
 function terminalReadyMessage(value: Record<string, unknown>): TerminalServerMessage | null {
+  if (
+    typeof value.generation !== 'number' ||
+    !Number.isInteger(value.generation) ||
+    value.generation < 0 ||
+    value.generation > 0xffff_ffff
+  ) {
+    return null
+  }
   if (typeof value.shell !== 'string') return null
   if (typeof value.cwd !== 'string') return null
-
   if (typeof value.restoredHistory !== 'boolean') return null
   return {
     type: 'ready',
+    generation: value.generation,
     shell: value.shell,
     cwd: value.cwd,
     restoredHistory: value.restoredHistory,

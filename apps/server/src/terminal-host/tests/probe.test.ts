@@ -142,6 +142,7 @@ test.each(['hello-version', 'probe-reply'])('rejects a protocol mismatch in %s',
                   pid: process.pid,
                   replayedBytes: 0,
                   gapBytes: 0,
+                  atGround: true,
                 },
           ),
         )

@@ -115,3 +115,95 @@ test('detach prefix handles chunk boundaries and allows a quoted Control+]', () 
   expect(detached).toBe(true)
   expect(bytes).toEqual([65, 29, 66, 29, 120])
 })
+
+test('raw attach suppresses queries on replay and observer streams while passing live owner queries and stripping ?2048', async ({
+  socketServer,
+  pty,
+}) => {
+  const { worktreeId } = await createSocketProject(socketServer)
+  const Socket = inProcessServerSocketConstructor(socketServer)
+  const encoder = new TextEncoder()
+  const decoder = new TextDecoder()
+
+  // Seed history with queries via an initial embedded viewer.
+  const embedded = new Socket(
+    `ws://platform-tui.test/terminal?worktreeId=${worktreeId}&terminalId=filter-test`,
+  )
+  await embedded.opening
+  pty.processes[0]?.emit(encoder.encode('HIST\x1b[c\x1b[6n\x1b[18t\x1b]10;?\x07\x1b[?2004h'))
+
+  // Open raw attach as observer (claimReply: false) -> replay and live observer both drop queries!
+  const observerHost = recordingAttachHost()
+  const observerSignal = new AbortController()
+  const observerTask = runTerminalAttach(
+    {
+      signal: observerSignal.signal,
+      open: (output) =>
+        openTerminalConnection(
+          {
+            origin: socketServer.origin,
+            createServiceSocket: (url) => new Socket(url),
+            record: () => {},
+          },
+          { worktreeId, terminalId: 'filter-test', claimReply: false },
+          output,
+        ),
+    },
+    observerHost.host,
+  )
+  await expect
+    .poll(() => decoder.decode(Buffer.concat(observerHost.writes)))
+    .toContain('HIST\x1b[?2004h')
+  pty.processes[0]?.emit(encoder.encode('OBS\x1b[c\x1b[6n\x1b[18t\x1b]10;?\x07'))
+  await expect.poll(() => decoder.decode(Buffer.concat(observerHost.writes))).toContain('OBS')
+  const observerScreen = decoder.decode(Buffer.concat(observerHost.writes))
+  expect(observerScreen).not.toContain('\x1b[c')
+  expect(observerScreen).not.toContain('\x1b[6n')
+  expect(observerScreen).not.toContain('\x1b[18t')
+  expect(observerScreen).not.toContain('\x1b]10;?')
+  observerSignal.abort()
+  await observerTask.catch(() => {})
+
+  // Now open raw attach WITH claimReply: true -> replay strips queries, live 0x02 passes queries through while stripping ?2048!
+  const ownerHost = recordingAttachHost()
+  const ownerSignal = new AbortController()
+  const ownerTask = runTerminalAttach(
+    {
+      signal: ownerSignal.signal,
+      open: (output) =>
+        openTerminalConnection(
+          {
+            origin: socketServer.origin,
+            createServiceSocket: (url) => new Socket(url),
+            record: () => {},
+          },
+          { worktreeId, terminalId: 'filter-test', claimReply: true },
+          output,
+        ),
+    },
+    ownerHost.host,
+  )
+  await expect.poll(() => decoder.decode(Buffer.concat(ownerHost.writes))).toContain('OBS')
+  const beforeLive = decoder.decode(Buffer.concat(ownerHost.writes))
+  expect(beforeLive).not.toContain('\x1b[18t')
+  expect(beforeLive).not.toContain('\x1b[6n')
+
+  const writesBeforeLive = ownerHost.writes.length
+  pty.processes[0]?.emit(
+    encoder.encode('LIVE\x1b[c\x1b[6n\x1b[18t\x1b]10;?\x07\x1b[?2048h\x1b[?2004;2048h'),
+  )
+  await expect
+    .poll(() => decoder.decode(Buffer.concat(ownerHost.writes.slice(writesBeforeLive))))
+    .toContain('LIVE')
+  const liveOut = decoder.decode(Buffer.concat(ownerHost.writes.slice(writesBeforeLive)))
+  expect(liveOut).toContain('\x1b[c')
+  expect(liveOut).toContain('\x1b[6n')
+  expect(liveOut).toContain('\x1b[18t')
+  expect(liveOut).toContain('\x1b]10;?')
+  expect(liveOut).not.toContain('2048')
+  expect(liveOut).toContain('\x1b[?2004h')
+
+  ownerSignal.abort()
+  await ownerTask.catch(() => {})
+  embedded.close()
+})

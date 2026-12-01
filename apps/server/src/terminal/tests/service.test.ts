@@ -7,6 +7,7 @@ import { ElysiaWS } from 'elysia/ws'
 import type { WideEvent } from 'evlog'
 import { readFsLogs } from 'evlog/fs'
 import {
+  encodeTerminalClientMessage,
   TERMINAL_MAX_COLS,
   TERMINAL_MIN_ROWS,
   terminalLeaseIdSchema,
@@ -42,6 +43,11 @@ const TRUSTED_ORIGIN = 'http://localhost:5173'
 const fixtures = new Map<string, Awaited<ReturnType<typeof createOrchestrationFixture>>>()
 const registrations = new Map<string, string>()
 const services: TerminalService[] = []
+
+function encodeInput(data: string | Uint8Array): Uint8Array {
+  const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data
+  return encodeTerminalClientMessage({ type: 'input', data: bytes }) as Uint8Array
+}
 
 const hosts: Awaited<ReturnType<typeof createTestTerminalHost>>[] = []
 const fakeHosts: Awaited<ReturnType<typeof createFakeTerminalHost>>[] = []
@@ -90,6 +96,7 @@ describe('terminal service', () => {
     ])
     expect(ws.messages[0]).toEqual({
       cwd: path.join(root, 'project'),
+      generation: 1,
       shell: '/bin/zsh',
       type: 'ready',
       restoredHistory: false,
@@ -158,7 +165,7 @@ describe('terminal service', () => {
 
     await routes.open(ws)
     const input = new Uint8Array([0x70, 0x77, 0x64, 0x0d, 0xff, 0x80, 0x00])
-    routes.message(ws, input.buffer)
+    routes.message(ws, encodeInput(input).buffer)
     routes.message(ws, { type: 'input', data: 'legacy input' })
     routes.message(ws, { type: 'input', data: 1 })
     routes.message(ws, '{')
@@ -230,9 +237,9 @@ describe('terminal service', () => {
     expect(second.messages[0]).toMatchObject({ type: 'ready' })
     expect(terminalOutputText(second.messages)).toContain('streamed-output')
     const marker = second.messages.findIndex((message) => message.type === 'replay-complete')
-    const output = second.messages.findIndex((message) => message.type === 'output')
-    expect(marker).toBeGreaterThan(output)
-    expect(output).toBeGreaterThan(0)
+    const replay = second.messages.findIndex((message) => message.type === 'replay')
+    expect(marker).toBeGreaterThan(replay)
+    expect(replay).toBeGreaterThan(0)
 
     await service.dispose()
   })
@@ -275,7 +282,7 @@ describe('terminal service', () => {
     expect(parseTerminalServerMessage(frames[0])).toMatchObject({ type: 'ready' })
     expect(parseTerminalServerMessage(frames[1])).toEqual({ type: 'replay-complete' })
     expect(Buffer.isBuffer(frames[2])).toBe(true)
-    expect(frames[2]).toEqual(Buffer.from([0xff, 0x00, 0x80]))
+    expect(frames[2]).toEqual(Buffer.from([0x02, 0xff, 0x00, 0x80]))
   })
 
   it('keeps exactly the latest 8 MiB for replay even after one oversized chunk', async () => {
@@ -345,7 +352,7 @@ describe('terminal service', () => {
     routes.close(first)
     await Bun.sleep(10)
     expect(pty.ptys[0]?.killed).toBe(false)
-    routes.message(second, new TextEncoder().encode('input'))
+    routes.message(second, encodeInput('input'))
     expect(pty.ptys[0]?.writes).toEqual([new TextEncoder().encode('input')])
     routes.close(second)
     expect(pty.ptys[0]?.killed).toBe(false)
@@ -399,8 +406,8 @@ describe('terminal service', () => {
 
     await routes.open(first)
     await routes.open(second)
-    routes.message(first, new TextEncoder().encode('echo first\r'))
-    routes.message(second, new TextEncoder().encode('echo second\r'))
+    routes.message(first, encodeInput('echo first\r'))
+    routes.message(second, encodeInput('echo second\r'))
 
     expect(pty.ptys).toHaveLength(2)
     expect(pty.ptys[0]?.writes).toEqual([new TextEncoder().encode('echo first\r')])
@@ -736,7 +743,7 @@ describe('terminal service', () => {
     const routes = service.routes(auth())
     const first = fakeSocket(root, '', 'native-retained-job')
     await routes.open(first)
-    routes.message(first, new TextEncoder().encode('RETAINED_JOB=survived; echo READY_TO_DETACH\n'))
+    routes.message(first, encodeInput('RETAINED_JOB=survived; echo READY_TO_DETACH\n'))
     await waitForTerminalOutput(first.messages, 'READY_TO_DETACH\r\n')
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {
@@ -747,7 +754,7 @@ describe('terminal service', () => {
     }
     const second = fakeSocket(root, '', 'native-retained-job')
     await routes.open(second)
-    routes.message(second, new TextEncoder().encode('printf "retained:%s\\n" "$RETAINED_JOB"\n'))
+    routes.message(second, encodeInput('printf "retained:%s\\n" "$RETAINED_JOB"\n'))
     await waitForTerminalOutput(second.messages, 'retained:survived')
     await service.dispose()
   })
@@ -1074,7 +1081,7 @@ describe('terminal service', () => {
         replacement.findIndex((message) => message.type === 'replay-complete'),
       )
     }
-    routes.message(second, Buffer.from('replacement input'))
+    routes.message(second, encodeInput('replacement input'))
     expect(pty.ptys[2]?.writes).toContainEqual(Buffer.from('replacement input'))
     pty.ptys[2]?.emit(Buffer.from('replacement output'))
     const third = fakeSocket(root, '', 'restart-target')
@@ -1114,14 +1121,14 @@ describe('terminal service', () => {
     await routes.open(socket)
     routes.message(
       socket,
-      Buffer.from('RESTART_TOKEN=old; printf "before:%s\\n" "$RESTART_TOKEN"\n'),
+      encodeInput('RESTART_TOKEN=old; printf "before:%s\\n" "$RESTART_TOKEN"\n'),
     )
     await waitForTerminalOutput(socket.messages, 'before:old')
     const worktreeId = v.parse(worktreeIdSchema, registrations.get(root))
     await service.restart({ worktreeId, terminalId: 'native-restart' })
     expect(socket.closed).toBe(false)
     expect(socket.messages.filter((message) => message.type === 'ready')).toHaveLength(2)
-    routes.message(socket, Buffer.from('printf "after:%s\\n" "${RESTART_TOKEN-unset}"\n'))
+    routes.message(socket, encodeInput('printf "after:%s\\n" "${RESTART_TOKEN-unset}"\n'))
     await waitForTerminalOutput(socket.messages, 'after:unset')
     await service.dispose()
   })
@@ -1149,7 +1156,7 @@ describe('terminal service', () => {
     await routes.open(socket)
     routes.message(
       socket,
-      Buffer.from('RESTART_TOKEN=original; printf "before:%s\\n" "$RESTART_TOKEN"\n'),
+      encodeInput('RESTART_TOKEN=original; printf "before:%s\\n" "$RESTART_TOKEN"\n'),
     )
     await waitForTerminalOutput(socket.messages, 'before:original')
     await expect(service.restart({ worktreeId, terminalId })).rejects.toMatchObject({
@@ -1160,7 +1167,7 @@ describe('terminal service', () => {
       message: 'Termination refused by the fixture',
     })
     expect(socket.closed).toBe(false)
-    routes.message(socket, Buffer.from('printf "after:%s\\n" "$RESTART_TOKEN"; exit 7\n'))
+    routes.message(socket, encodeInput('printf "after:%s\\n" "$RESTART_TOKEN"; exit 7\n'))
     await waitForTerminalOutput(socket.messages, 'after:original')
     await expect.poll(() => service.hasWorktreeRuntime(worktreeId)).toBe(false)
     expect(socket.messages.at(-1)).toEqual({ type: 'exit', exitCode: 7 })
@@ -1304,7 +1311,7 @@ describe('terminal service', () => {
     expect(pty.ptys).toHaveLength(2)
     const reopened = fakeSocket(root, '', terminalId)
     await routes.open(reopened)
-    routes.message(reopened, Buffer.from('replacement input'))
+    routes.message(reopened, encodeInput('replacement input'))
     expect(pty.ptys[1]?.writes).toContainEqual(Buffer.from('replacement input'))
   })
 
@@ -1375,11 +1382,11 @@ describe('terminal service', () => {
         expect(frames.map((frame) => frame.type)).toEqual([
           'cleared',
           'ready',
-          'output',
+          'replay-complete',
           'warning',
           'output',
           'output',
-          'replay-complete',
+          'output',
           'output',
         ])
         expect(terminalOutputText(frames)).toBe(
@@ -1410,7 +1417,7 @@ describe('terminal service', () => {
     await routes.open(ws)
     routes.message(
       ws,
-      new TextEncoder().encode('printf \'\\137\\137PTY_PARENT:%s\\137\\137\\n\' "$PPID"; exit\n'),
+      encodeInput('printf \'\\137\\137PTY_PARENT:%s\\137\\137\\n\' "$PPID"; exit\n'),
     )
 
     const hostPid = (await host.client.host()).pid
@@ -1431,7 +1438,7 @@ describe('terminal service', () => {
     const routes = service.routes(auth())
     const socket = fakeSocket(root, '', 'detach-term')
     await routes.open(socket)
-    routes.message(socket, Buffer.from('printf "PID:%s\\n" "$$"\n'))
+    routes.message(socket, encodeInput('printf "PID:%s\\n" "$$"\n'))
     await waitForTerminalOutput(socket.messages, /PID:\d+/)
 
     await service.dispose()
@@ -1450,7 +1457,7 @@ describe('terminal service', () => {
       const routesA = serviceA.routes(auth())
       const socketA = fakeSocket(root, '', 'reattach-term')
       await routesA.open(socketA)
-      routesA.message(socketA, Buffer.from('printf "PID:%s\\n" "$$"\n'))
+      routesA.message(socketA, encodeInput('printf "PID:%s\\n" "$$"\n'))
       await waitForTerminalOutput(socketA.messages, /PID:\d+/)
       const pid = terminalOutputText(socketA.messages).match(/PID:(\d+)/)?.[1]
       if (!pid) throw new TypeError('Missing pid marker in the first shell output')
@@ -1472,7 +1479,7 @@ describe('terminal service', () => {
       // Replayed from the persisted history, not from a fresh spawn.
       if (timing !== 'after clearing history')
         await waitForTerminalOutput(socketB.messages, `PID:${pid}`)
-      routesB.message(socketB, Buffer.from('printf "PID2:%s\\n" "$$"\n'))
+      routesB.message(socketB, encodeInput('printf "PID2:%s\\n" "$$"\n'))
       await waitForTerminalOutput(socketB.messages, `PID2:${pid}`)
       if (timing === 'after clearing history')
         expect(terminalOutputText(socketB.messages)).not.toContain(`PID:${pid}`)
@@ -2032,7 +2039,7 @@ describe('terminal service', () => {
       expect(
         requireWorktree(await fixture.engine.readModelSnapshot(), worktreeId).activeTerminalCount,
       ).toBe(0)
-      routes.message(first, new TextEncoder().encode('stale-input'))
+      routes.message(first, encodeInput('stale-input'))
       expect(pty.ptys[0]?.writes).toEqual([])
 
       // Positive control: a subsequent open on the same key succeeds cleanly.
@@ -2041,7 +2048,7 @@ describe('terminal service', () => {
       expect(second.closed).toBe(false)
       expect(pty.ptys).toHaveLength(2)
       expect(second.messages).toContainEqual(expect.objectContaining({ type: 'ready' }))
-      routes.message(second, new TextEncoder().encode('fresh-input'))
+      routes.message(second, encodeInput('fresh-input'))
       expect(pty.ptys[1]?.writes).toEqual([new TextEncoder().encode('fresh-input')])
     },
   )

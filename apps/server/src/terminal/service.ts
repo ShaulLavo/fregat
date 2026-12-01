@@ -1,9 +1,16 @@
-import { errorMessage, errorStringField, type SessionId } from '@workspace/contracts'
+import {
+  Ecma48SequenceTracker,
+  errorMessage,
+  errorStringField,
+  parsePersistedParserState,
+  serializeGroundParserState,
+  type SessionId,
+} from '@workspace/contracts'
 import { createStructuredError } from '../observability/structured-errors'
 import type { PlatformDatabase } from '../db/client'
 import {
   agentHistoryCleaned,
-  bufferTerminalOutput,
+  bufferGroundTerminalOutput,
   deleteAgentHistory,
   TerminalHistory,
 } from './history'
@@ -74,6 +81,8 @@ export type TerminalServiceOptions = {
   resolveAdoptedLease?: (key: string) => Promise<TerminalExecutionLease | null>
   /** Test-only seam: a real host client already pointed at a throwaway state root. */
   hostClient?: TerminalHostClient
+  /** Test-only seam: override the mid-sequence deferred admission timeout (default 50ms). */
+  admissionTimeoutMs?: number
 }
 
 const DEFAULT_COLS = 80
@@ -87,6 +96,7 @@ export class TerminalService {
   private readonly foregroundProcess: ForegroundProcessReader
   private readonly shellCommand: ShellCommandReader
   private readonly processPollMs: number
+  private readonly admissionTimeoutMs: number | undefined
   private readonly paths: WorkspacePaths
   private readonly resolveWorktree: TerminalServiceOptions['resolveWorktree']
   private readonly resolveAgentSession: AgentTerminalResolver | undefined
@@ -97,6 +107,7 @@ export class TerminalService {
   private readonly persistentSessions = new Map<string, TerminalSession>()
   private readonly ptyFactory: TerminalPtyFactory
   private readonly host: TerminalHostClient | null
+  private ptyGeneration = 0
   private recovery: Promise<void> | null = null
   private readonly drainRetries = new Map<string, ReturnType<typeof setTimeout>>()
   private recoverySnapshot: Promise<readonly HostSessionInfo[] | null> | null = null
@@ -108,6 +119,7 @@ export class TerminalService {
     foregroundProcess = readForegroundProcessName,
     shellCommand = readShellHasCommand,
     processPollMs = TERMINAL_PROCESS_POLL_MS,
+    admissionTimeoutMs,
     paths,
     resolveWorktree,
     lifecycle,
@@ -121,6 +133,7 @@ export class TerminalService {
     this.foregroundProcess = foregroundProcess
     this.shellCommand = shellCommand
     this.processPollMs = processPollMs
+    this.admissionTimeoutMs = admissionTimeoutMs
     this.paths = paths
     this.resolveWorktree = resolveWorktree
     this.lifecycle = lifecycle
@@ -263,6 +276,8 @@ export class TerminalService {
       ptyFactory: this.ptyFactory,
       rootPath: root.relativePath,
       sessionId: decoded.sessionId,
+      generation: ++this.ptyGeneration,
+      admissionTimeoutMs: this.admissionTimeoutMs,
     })
     if (!(await session.reattach(this.host as TerminalHostClient, info))) return false
     this.persistentSessions.set(info.key, session)
@@ -278,7 +293,13 @@ export class TerminalService {
     if (!this.host) return false
     const history = new TerminalHistory(this.database, info.key)
     if (history.epoch !== null && history.epoch !== info.epoch) return false
-    history.beginEpoch(info.epoch)
+    history.beginEpoch(info.epoch, info.session)
+    const tracker = new Ecma48SequenceTracker()
+    const persisted = parsePersistedParserState(history.parserStateJson)
+    const trusted = persisted !== null && history.hostSession === info.session
+    if (trusted) tracker.restore(persisted)
+    else history.clearParserState(info.session)
+    let awaitingGround = !trusted
     const attempt: { failure?: { error: unknown } } = {}
     const pty = await this.host
       .attach({
@@ -286,16 +307,24 @@ export class TerminalService {
         session: info.session,
         epoch: info.epoch,
         from: history.offset,
+        requireGround: !trusted,
+        requiresGround: () => awaitingGround,
         committedOffset: () => history.offset,
         onData: (data, offset, epoch) => {
           if (attempt.failure) return
           try {
-            bufferTerminalOutput(history, epoch, offset, data)
+            awaitingGround = false
+            bufferGroundTerminalOutput(history, tracker, epoch, offset, data, info.session)
           } catch (error) {
             attempt.failure = { error }
           }
         },
-        onGap: (from, to, epoch) => history.gap(epoch, from, to),
+        onGap: (from, to, epoch) => {
+          awaitingGround = false
+          tracker.reset(true)
+          history.gap(epoch, from, to)
+          history.setCheckpoint(info.session, serializeGroundParserState(false))
+        },
       })
       .catch((error: unknown) => {
         if (!isMissingHostSession(error)) throw error
@@ -303,7 +332,14 @@ export class TerminalService {
       })
     try {
       if (pty) await pty.exited
-      if (!pty) history.gap(info.epoch, history.offset, info.offset)
+      if (!pty) {
+        tracker.reset(true)
+        history.gap(info.epoch, history.offset, info.offset)
+        history.setCheckpoint(info.session, serializeGroundParserState(false))
+      } else if (awaitingGround && pty.atGround) {
+        awaitingGround = false
+        history.setCheckpoint(info.session, serializeGroundParserState(tracker.inBandResize))
+      }
       if (attempt.failure) throw attempt.failure.error
       history.flush(pty?.finalOffset ?? info.offset)
       if (history.offset < (pty?.finalOffset ?? info.offset)) return false
@@ -400,7 +436,7 @@ export class TerminalService {
    */
   async closeIdleWorktreeShells(worktreeId: WorktreeId) {
     let closed = 0
-    for (const [key, session] of [...this.persistentSessions]) {
+    for (const [key, session] of Array.from(this.persistentSessions)) {
       const decoded = decodeSessionKey(key)
       if (decoded?.kind !== 'shell' || decoded.worktreeId !== worktreeId) continue
       await this.runExclusive(key, async () => {
@@ -499,6 +535,8 @@ export class TerminalService {
       ptyFactory: this.ptyFactory,
       rootPath: root.relativePath,
       sessionId: terminalId,
+      generation: ++this.ptyGeneration,
+      admissionTimeoutMs: this.admissionTimeoutMs,
     })
     this.persistentSessions.set(key, session)
     return session
@@ -647,7 +685,7 @@ export class TerminalService {
     const existing = this.persistentSessions.get(sessionKey)
     if (existing) {
       socketSessions.set(socket.key, existing)
-      existing.attach(connection)
+      existing.attach(connection, { claimReply: socket.input?.claimReply })
       return
     }
 
@@ -685,6 +723,8 @@ export class TerminalService {
       ptyFactory: this.ptyFactory,
       rootPath: root.relativePath,
       sessionId,
+      generation: ++this.ptyGeneration,
+      admissionTimeoutMs: this.admissionTimeoutMs,
     })
     this.persistentSessions.set(sessionKey, session)
     socketSessions.set(socket.key, session)
@@ -833,6 +873,7 @@ function openInputFromWebSocketData(data: unknown): TerminalOpenInput | null {
     agentSessionId: webSocketQueryValue(data, 'agentSessionId') ?? undefined,
     cols: optionalQueryNumber(data, 'cols'),
     rows: optionalQueryNumber(data, 'rows'),
+    claimReply: optionalQueryBoolean(data, 'claimReply'),
   })
   return result.success ? result.output : null
 }
@@ -840,4 +881,12 @@ function openInputFromWebSocketData(data: unknown): TerminalOpenInput | null {
 function optionalQueryNumber(data: unknown, key: string) {
   const value = webSocketQueryValue(data, key)
   return value === null ? undefined : Number(value)
+}
+
+function optionalQueryBoolean(data: unknown, key: string) {
+  const value = webSocketQueryValue(data, key)
+  if (value === null) return undefined
+  if (value === '1' || value === 'true') return true
+  if (value === '0' || value === 'false') return false
+  return undefined
 }

@@ -11,7 +11,7 @@ import {
   useSyncExternalStore,
 } from 'react'
 import { emptySubscription } from '@workspace/utils/subscriptions'
-import type { SessionId, WorktreeId } from '@workspace/contracts'
+import { Ecma48SequenceTracker, type SessionId, type WorktreeId } from '@workspace/contracts'
 import { usePaneFocus } from '@/commands/hooks/use-pane-focus'
 import { useCommands } from '@/commands/hooks/use-commands'
 import { commandShortcut } from '@/commands/utils/bindings'
@@ -31,6 +31,23 @@ import { AgentNavigationContext } from '@/navigation/providers/agent-context'
 import type { TerminalContextSelection } from '@workspace/client-core/chat/terminal-context'
 
 const CLEAR_SCREEN = '\x1b[2J\x1b[3J\x1b[H'
+const CANCEL_SEQUENCE = '\x18'
+
+type ReplyTarget = ((bytes: Uint8Array) => void) | null
+
+function writeWithReplyTarget(
+  terminal: EmbeddedTerminalRenderable | null,
+  stack: ReplyTarget[],
+  data: string | Uint8Array,
+  target: ReplyTarget,
+) {
+  stack.push(target)
+  try {
+    terminal?.write(data)
+  } finally {
+    stack.pop()
+  }
+}
 
 export function TerminalView({
   session,
@@ -62,6 +79,8 @@ export function TerminalView({
   const connection = useRef<TerminalConnection | null>(null)
   const attached = useRef(false)
   const selectedText = useRef('')
+  const writeReplyStack = useRef<ReplyTarget[]>([])
+  const hadReplay = useRef(false)
   const [live, setLive] = useState<TerminalConnection | null>(null)
   const state = useSyncExternalStore(
     live?.subscribe ?? emptySubscription,
@@ -80,8 +99,12 @@ export function TerminalView({
     if (enabled) focus.request({ kind: 'match', matches: (target) => target.widgetId === id })
   }, [focus, id, enabled])
   useEffect(() => {
+    const replayTracker = new Ecma48SequenceTracker()
+    const write = (data: string | Uint8Array, target: ReplyTarget) =>
+      writeWithReplyTarget(terminal.current, writeReplyStack.current, data, target)
     selectedText.current = ''
-    terminal.current?.write(CLEAR_SCREEN)
+    hadReplay.current = false
+    write(CLEAR_SCREEN, null)
     const current: TerminalConnection = openTerminalConnection(
       session,
       {
@@ -93,8 +116,30 @@ export function TerminalView({
       },
       {
         signal: session.signal,
-        onOutput: (bytes) => terminal.current?.write(bytes),
-        onClear: () => terminal.current?.write(CLEAR_SCREEN),
+        onReplay: (bytes) => {
+          hadReplay.current = true
+          replayTracker.write(bytes)
+          write(bytes, null)
+        },
+        onOutput: (bytes, sendReply) => write(bytes, sendReply),
+        onReplayComplete: () => {
+          const incomplete = hadReplay.current && !replayTracker.isGround
+          hadReplay.current = false
+          replayTracker.reset(true)
+          if (incomplete) write(CANCEL_SEQUENCE, null)
+        },
+        onReadyReset: () => {
+          const incomplete = !replayTracker.isGround
+          hadReplay.current = false
+          replayTracker.reset(true)
+          if (incomplete) write(CANCEL_SEQUENCE, null)
+        },
+        onClear: () => {
+          const incomplete = !replayTracker.isGround
+          hadReplay.current = false
+          replayTracker.reset(true)
+          write(incomplete ? `${CANCEL_SEQUENCE}${CLEAR_SCREEN}` : CLEAR_SCREEN, null)
+        },
         onWarning: (message) => setAdvisory({ connection: current, message }),
         requestRender: () => renderer.requestRender(),
       },
@@ -197,7 +242,7 @@ export function TerminalView({
                 open: (output) =>
                   openTerminalConnection(
                     session,
-                    { worktreeId, terminalId, agentSessionId },
+                    { worktreeId, terminalId, agentSessionId, claimReply: true },
                     {
                       ...output,
                       onWarning: (message) => setAdvisory({ connection: live, message }),
@@ -254,8 +299,17 @@ export function TerminalView({
           selectedText.current = terminal.current?.getSelectedText() ?? ''
         }}
         onData={(bytes, source) => {
-          if (attached.current || (source === 'input' && !inputReady)) return
-          if (source === 'input') selectedText.current = ''
+          if (source === 'response') {
+            const stack = writeReplyStack.current
+            if (stack.length > 0) {
+              stack[stack.length - 1]?.(bytes)
+              return
+            }
+            if (!attached.current && inputReady) connection.current?.send(bytes)
+            return
+          }
+          if (attached.current || !inputReady) return
+          selectedText.current = ''
           connection.current?.send(bytes)
         }}
         onTerminalResize={(cols, rows) => {

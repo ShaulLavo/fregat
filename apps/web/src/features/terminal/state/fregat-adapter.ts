@@ -27,6 +27,11 @@ const EMPTY_ID: Subscribable<string | undefined> = {
   subscribe: () => () => {},
 }
 
+const EMPTY_SPLIT_PAIR: Subscribable<readonly [leftId: string, rightId: string] | undefined> = {
+  getSnapshot: () => undefined,
+  subscribe: () => () => {},
+}
+
 export function createFregatRuntimeLoader(
   origin: string,
   explicitSignal?: AbortSignal,
@@ -125,13 +130,15 @@ export function createFregatThemeStore(
 export function createFregatHotkeyAdapter(scope: {
   readonly dispatcher: BrowserDispatcher
   readonly parent: FocusNode<KeyboardEvent>
+  readonly formatHint?: (commandId: string) => string | undefined
 }): HotkeyAdapter {
+  const { dispatcher, parent, formatHint } = scope
   return {
     registerCommands: () => () => {},
     getBindings: () => [],
-    formatHint: () => undefined,
+    formatHint: (commandId) => formatHint?.(commandId),
     isTextEntryTarget: () => false,
-    getTerminalParentScope: () => scope,
+    getTerminalParentScope: () => ({ dispatcher, parent }),
   }
 }
 
@@ -164,6 +171,7 @@ export function createFregatTerminalAdapter({
     sessions: EMPTY_SESSIONS,
     activeId: EMPTY_ID,
     splitId: EMPTY_ID,
+    splitPair: EMPTY_SPLIT_PAIR,
     createSession: async () => '',
     closeSession: async () => {},
     selectSession: () => {},

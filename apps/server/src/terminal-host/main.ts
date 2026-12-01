@@ -164,16 +164,19 @@ class TerminalHost {
       })
       return
     }
-    connection.send({
-      type: 'attached',
-      ...session.replayStats(control.from),
-      request: control.request,
-      key: session.key,
-      session: session.id,
-      epoch: session.epoch,
-      pid: session.pid,
+    session.attach(connection, control.from, {
+      requireGround: control.requireGround === true,
+      onAttached: (summary) =>
+        connection.send({
+          type: 'attached',
+          ...summary,
+          request: control.request,
+          key: session.key,
+          session: session.id,
+          epoch: session.epoch,
+          pid: session.pid,
+        }),
     })
-    session.attach(connection, control.from)
   }
 
   drained(id: number, epoch: string, offset: number) {

@@ -27,6 +27,7 @@ type FakeSession = {
   readonly pid: number
   output: Uint8Array
   replayFrom: number
+  atGround: boolean
   exit: { exitCode: number; signal: string | null } | null
   readonly subscribers: Set<net.Socket>
 }
@@ -104,6 +105,7 @@ export async function createFakeTerminalHost() {
       type: 'attached',
       replayedBytes: session.output.byteLength - from,
       gapBytes: from - requested,
+      atGround: session.atGround,
       request: control.request,
       key: session.key,
       session: session.session,
@@ -172,6 +174,7 @@ export async function createFakeTerminalHost() {
       pid: 90_000 + nextSession,
       output: encoder.encode(output),
       replayFrom: 0,
+      atGround: true,
       exit: null,
       subscribers: new Set(),
     }

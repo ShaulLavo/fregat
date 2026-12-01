@@ -6,7 +6,11 @@ import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises
 import { arch, cpus, platform, release, tmpdir, totalmem } from 'node:os'
 import path from 'node:path'
 import { createError } from 'evlog'
-import { parseTerminalServerMessage, terminalLeaseIdSchema } from '@workspace/contracts'
+import {
+  encodeTerminalClientMessage,
+  parseTerminalServerMessage,
+  terminalLeaseIdSchema,
+} from '@workspace/contracts'
 import * as v from 'valibot'
 
 import { createAuthConfig } from '../src/auth'
@@ -59,7 +63,7 @@ class OutputCapture {
     this.bytes.encodedOutput += Buffer.byteLength(serialized)
     if (!message) return this.fail('The service emitted an invalid terminal message')
     if (message.type === 'error') return this.fail(message.message)
-    if (message.type !== 'output') return
+    if (message.type !== 'output' && message.type !== 'replay') return
 
     this.firstOutputAt ??= at
     this.bytes.output += Buffer.byteLength(message.data)
@@ -150,7 +154,10 @@ async function openSession(root: string, id: string) {
     async ping(marker: string): Promise<Sample> {
       const before = { ...capture.bytes }
       const received = capture.waitFor(marker)
-      const serialized = new TextEncoder().encode(marker)
+      const serialized = encodeTerminalClientMessage({
+        type: 'input',
+        data: new TextEncoder().encode(marker),
+      })
       capture.bytes.input += Buffer.byteLength(marker)
       capture.bytes.encodedInput += Buffer.byteLength(serialized)
       const sentAt = performance.now()
