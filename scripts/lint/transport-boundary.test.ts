@@ -21,9 +21,16 @@ function createCleanFixtureRepo() {
     name: '@workspace/contracts',
     dependencies: { valibot: '^1.5.0' },
   })
+  writeJson(root, 'packages/utils/package.json', {
+    name: '@workspace/utils',
+    dependencies: {},
+  })
   writeJson(root, 'packages/client-core/package.json', {
     name: '@workspace/client-core',
-    dependencies: { '@workspace/contracts': 'workspace:*' },
+    dependencies: {
+      '@workspace/contracts': 'workspace:*',
+      '@workspace/utils': 'workspace:*',
+    },
     devDependencies: { server: 'workspace:*' },
   })
   writeJson(root, 'apps/web/package.json', {
@@ -42,6 +49,8 @@ function createCleanFixtureRepo() {
   })
   writeJson(root, 'turbo.json', {
     tasks: {
+      build: { dependsOn: ['^build'] },
+      typecheck: { dependsOn: ['^typecheck'] },
       '@workspace/client-core#build': { dependsOn: ['@workspace/contracts#build'] },
       '@workspace/client-core#typecheck': { dependsOn: ['@workspace/contracts#typecheck'] },
       'web#build': { dependsOn: ['@workspace/client-core#build'] },
@@ -127,16 +136,111 @@ describe('transport-boundary', () => {
     expect(findings.some((item) => item.includes('fixture.test.ts'))).toBe(false)
   })
 
-  it('ignores comments and string literals while catching dynamic imports', () => {
+  it('catches TypeScript import() type queries, dynamic imports, and require while ignoring comments', () => {
     const source = [
       "// import { App } from 'server/client-contract'",
       "const note = 'from server/testing'",
+      "export type App = import('server/testing').App",
+      "export type ServerModule = typeof import('server/testing')",
       "const loader = () => import('server/testing')",
-      'export { note, loader }',
+      "const required = require('server/testing')",
+      'export { note, loader, required }',
     ].join('\n')
 
-    expect(scanSourceForServerImports(source, 'apps/web/src/dynamic.ts')).toEqual([
-      'apps/web/src/dynamic.ts:3: production code must not import "server/testing"',
+    expect(scanSourceForServerImports(source, 'apps/web/src/type-query.ts')).toEqual([
+      'apps/web/src/type-query.ts:3: production code must not import "server/testing"',
+      'apps/web/src/type-query.ts:4: production code must not import "server/testing"',
+      'apps/web/src/type-query.ts:5: production code must not import "server/testing"',
+      'apps/web/src/type-query.ts:6: production code must not import "server/testing"',
     ])
+  })
+
+  it('flags transitive manifest dependencies on server through intermediate workspaces', () => {
+    const root = createCleanFixtureRepo()
+    writeJson(root, 'packages/utils/package.json', {
+      name: '@workspace/utils',
+      dependencies: { server: 'workspace:*' },
+    })
+
+    const findings = findTransportBoundaryViolations(root)
+    expect(findings).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining(
+          'packages/client-core/package.json: transitive production dependency reaches "server" via @workspace/client-core -> @workspace/utils -> server',
+        ),
+        expect.stringContaining(
+          'apps/web/package.json: transitive production dependency reaches "server" via web -> @workspace/client-core -> @workspace/utils -> server',
+        ),
+        expect.stringContaining(
+          'apps/tui/package.json: transitive production dependency reaches "server" via tui -> @workspace/client-core -> @workspace/utils -> server',
+        ),
+      ]),
+    )
+  })
+
+  it('flags transitive Turbo task dependencies reaching server directly or via caret expansion', () => {
+    const root = createCleanFixtureRepo()
+    writeJson(root, 'packages/utils/package.json', {
+      name: '@workspace/utils',
+      devDependencies: { server: 'workspace:*' },
+    })
+    writeJson(root, 'packages/contracts/package.json', {
+      name: '@workspace/contracts',
+      dependencies: { '@workspace/utils': 'workspace:*' },
+    })
+    writeJson(root, 'turbo.json', {
+      tasks: {
+        build: { dependsOn: ['^build'] },
+        typecheck: { dependsOn: ['^typecheck'] },
+        '@workspace/utils#typecheck': { dependsOn: ['server#typecheck'] },
+        '@workspace/client-core#build': { dependsOn: ['@workspace/contracts#build'] },
+        '@workspace/client-core#typecheck': { dependsOn: ['@workspace/utils#typecheck'] },
+        'web#build': { dependsOn: ['@workspace/client-core#build'] },
+        'web#typecheck': { dependsOn: ['@workspace/client-core#typecheck'] },
+        'tui#build': { dependsOn: ['@workspace/client-core#build'] },
+        'tui#typecheck': { dependsOn: ['@workspace/client-core#typecheck'] },
+      },
+    })
+
+    const findings = findTransportBoundaryViolations(root)
+    expect(findings).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining(
+          'turbo.json: "@workspace/client-core#build" transitively depends on "server#build"',
+        ),
+        expect.stringContaining(
+          'turbo.json: "web#typecheck" must not depend on "server#typecheck"',
+        ),
+      ]),
+    )
+  })
+
+  it('flags production tsconfigs that pull apps/server files into the TypeScript program', () => {
+    const root = createCleanFixtureRepo()
+    writeFile(root, 'apps/server/src/testing.ts', 'export const marker = 1\n')
+    writeFile(
+      root,
+      'packages/client-core/src/leaked.test.ts',
+      "import { marker } from '../../../apps/server/src/testing'\nexport const value = marker\n",
+    )
+    writeJson(root, 'packages/client-core/tsconfig.json', {
+      compilerOptions: {
+        target: 'ES2023',
+        module: 'ESNext',
+        moduleResolution: 'bundler',
+        noEmit: true,
+        skipLibCheck: true,
+      },
+      include: ['src'],
+    })
+
+    const findings = findTransportBoundaryViolations(root)
+    expect(findings).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining(
+          'packages/client-core/tsconfig.json: production TypeScript program includes 1 apps/server file(s)',
+        ),
+      ]),
+    )
   })
 })

@@ -4,7 +4,7 @@ import type {
   SettingsSnapshot,
   WorktreeId,
 } from '@workspace/contracts'
-import type { HealthResponse } from '@workspace/contracts/transport'
+import type { HealthResponse, PlatformArch, PlatformOs } from '@workspace/contracts/transport'
 import { expectTypeOf } from 'vitest'
 import type { Client } from '../client'
 
@@ -15,6 +15,19 @@ async function validContractCalls() {
   const health = await client.health.get()
   if (health.data) {
     expectTypeOf(health.data).toExtend<HealthResponse>()
+    expectTypeOf(health.data.ok).toEqualTypeOf<true>()
+    expectTypeOf(health.data.capabilities).toEqualTypeOf<{
+      sessionSettlement: true
+      sessionSnooze: true
+      sessionPinning: true
+      sessionPinReorder: true
+      sessionActiveReorder: true
+      sessionTitleRegeneration: true
+    }>()
+    expectTypeOf(health.data.platform).toEqualTypeOf<{
+      os: PlatformOs
+      arch: PlatformArch
+    }>()
   }
 
   const stat = await client.fs.stat.get({ query: { path: 'src/index.ts' } })

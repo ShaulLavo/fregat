@@ -185,8 +185,6 @@ function assertReadSize(size: number, maxBytes: number) {
     throw new FsError('FILE_TOO_LARGE', undefined, undefined, { internal: { size, maxBytes } })
 }
 
-export type { TextHeadResult }
-
 export type TextHeadFileSystem = {
   open: (path: string) => Promise<{
     stat: () => Promise<BigIntStats>

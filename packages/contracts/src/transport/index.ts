@@ -20,6 +20,8 @@ export type {
   HealthResponse,
   MachinesTransportRoutes,
   ObservabilityTransportRoutes,
+  PlatformArch,
+  PlatformOs,
   ReleaseDescriptor,
   SystemTransportRoutes,
 } from './routes-platform'

@@ -24,6 +24,31 @@ import type {
 } from './domain-schemas'
 import type { RouteEndpoint, ValidatedResponse } from './schema'
 
+export type PlatformOs =
+  | 'aix'
+  | 'android'
+  | 'darwin'
+  | 'freebsd'
+  | 'haiku'
+  | 'linux'
+  | 'openbsd'
+  | 'sunos'
+  | 'win32'
+  | 'cygwin'
+  | 'netbsd'
+
+export type PlatformArch =
+  | 'arm'
+  | 'arm64'
+  | 'ia32'
+  | 'loong64'
+  | 'mips'
+  | 'mipsel'
+  | 'ppc64'
+  | 'riscv64'
+  | 's390x'
+  | 'x64'
+
 export type HealthResponse = ServerInfo & {
   ok: true
   environmentId: EnvironmentId
@@ -32,16 +57,16 @@ export type HealthResponse = ServerInfo & {
   serverVersion: string
   release: string | null
   capabilities: {
-    sessionSettlement: boolean
-    sessionSnooze: boolean
-    sessionPinning: boolean
-    sessionPinReorder: boolean
-    sessionActiveReorder: boolean
-    sessionTitleRegeneration: boolean
+    sessionSettlement: true
+    sessionSnooze: true
+    sessionPinning: true
+    sessionPinReorder: true
+    sessionActiveReorder: true
+    sessionTitleRegeneration: true
   }
   platform: {
-    os: string
-    arch: string
+    os: PlatformOs
+    arch: PlatformArch
   }
 }
 

@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "bun run --parallel dev:vite dev:types",
-    "build": "bun run typecheck && bun --bun --env-file=../../.env vite build",
+    "build": "bun run typecheck:build && bun --bun --env-file=../../.env vite build",
     "proof:workspace-reload": "bun scripts/workspace-reload-proof.mjs --check",
     "bench:editor-scroll": "bun scripts/editor-scroll-benchmark.mjs",
     "bench:editor-scroll:gate": "bun scripts/editor-scroll-benchmark.mjs --gate --browsers=chromium",
@@ -30,7 +30,8 @@
     "test:retention-layout-browser": "vitest run --config retention-acceptance-layout.vitest.config.ts",
     "test:tree-browser": "vitest run --config vitest.tree-browser.config.ts",
     "test:durations": "bun --bun vitest run --project node --project dom --project compiler --reporter=json --outputFile=node_modules/.cache/shard-durations-report.json && bun scripts/shard-durations.ts node_modules/.cache/shard-durations-report.json",
-    "typecheck": "bun ../../scripts/check-dev-types.ts",
+    "typecheck": "bun ../../scripts/check-dev-types.ts && tsc -p tsconfig.test.json --noEmit",
+    "typecheck:build": "bun ../../scripts/check-dev-types.ts",
     "preview": "bun --bun --env-file=../../.env vite preview",
     "dev:vite": "bun ../../scripts/run-with-env.ts vite",
     "dev:types": "bun ../../scripts/check-dev-types.ts --watch",

@@ -5,6 +5,44 @@ type IsAny<T> = 0 extends 1 & T ? true : false
 type IsEqual<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
 
+type Atomic =
+  | string
+  | number
+  | boolean
+  | bigint
+  | symbol
+  | null
+  | undefined
+  | ((...args: never[]) => unknown)
+  | Date
+  | RegExp
+  | Error
+  | Response
+  | Request
+  | Headers
+  | Blob
+  | File
+  | ArrayBuffer
+  | ArrayBufferView
+  | URL
+  | URLSearchParams
+  | ReadableStream<unknown>
+  | WritableStream<unknown>
+  | Map<unknown, unknown>
+  | Set<unknown>
+  | Promise<unknown>
+
+type DeepNormalize<T, Depth extends readonly unknown[] = []> =
+  IsAny<T> extends true
+    ? T
+    : Depth['length'] extends 8
+      ? T
+      : T extends Atomic
+        ? T
+        : T extends object
+          ? { [K in keyof T]: DeepNormalize<T[K], readonly [...Depth, unknown]> }
+          : T
+
 type EndpointShape = {
   body: unknown
   params: unknown
@@ -13,30 +51,30 @@ type EndpointShape = {
   response: Record<number, unknown>
 }
 
-type NormalizeRecord<T> = { [K in keyof T]: T[K] }
+type ExactValueMatch<ServerValue, ContractValue, Mismatch> =
+  IsAny<ServerValue> extends true
+    ? { readonly mismatch: 'any-on-server'; readonly detail: Mismatch }
+    : IsAny<ContractValue> extends true
+      ? { readonly mismatch: 'any-in-contract'; readonly detail: Mismatch }
+      : IsEqual<DeepNormalize<ServerValue>, DeepNormalize<ContractValue>> extends true
+        ? true
+        : Mismatch
 
 type ResponseMatches<ServerResponse, ContractResponse> = [
   Exclude<keyof ServerResponse, keyof ContractResponse>,
 ] extends [never]
   ? [Exclude<keyof ContractResponse, keyof ServerResponse>] extends [never]
     ? {
-        [Status in keyof ContractResponse & keyof ServerResponse]: [
+        [Status in keyof ContractResponse & keyof ServerResponse]: ExactValueMatch<
           ServerResponse[Status],
-        ] extends [ContractResponse[Status]]
-          ? [ContractResponse[Status]] extends [ServerResponse[Status]]
-            ? true
-            : {
-                readonly mismatch: 'response-wider-in-contract'
-                readonly status: Status
-                readonly server: ServerResponse[Status]
-                readonly contract: ContractResponse[Status]
-              }
-          : {
-              readonly mismatch: 'response-incompatible'
-              readonly status: Status
-              readonly server: ServerResponse[Status]
-              readonly contract: ContractResponse[Status]
-            }
+          ContractResponse[Status],
+          {
+            readonly mismatch: 'response-mismatch'
+            readonly status: Status
+            readonly server: ServerResponse[Status]
+            readonly contract: ContractResponse[Status]
+          }
+        >
       }[keyof ContractResponse & keyof ServerResponse]
     : {
         readonly mismatch: 'missing-status-on-server'
@@ -47,28 +85,20 @@ type ResponseMatches<ServerResponse, ContractResponse> = [
       readonly extra: Exclude<keyof ServerResponse, keyof ContractResponse>
     }
 
-type FieldMatches<Name extends string, ServerField, ContractField> =
-  IsAny<ServerField> extends true
-    ? { readonly mismatch: 'any-field'; readonly field: Name }
-    : [ServerField] extends [ContractField]
-      ? [ContractField] extends [ServerField]
-        ? true
-        : {
-            readonly mismatch: 'field-mismatch'
-            readonly field: Name
-            readonly server: ServerField
-            readonly contract: ContractField
-          }
-      : {
-          readonly mismatch: 'field-mismatch'
-          readonly field: Name
-          readonly server: ServerField
-          readonly contract: ContractField
-        }
+type FieldMatches<Name extends string, ServerField, ContractField> = ExactValueMatch<
+  ServerField,
+  ContractField,
+  {
+    readonly mismatch: 'field-mismatch'
+    readonly field: Name
+    readonly server: ServerField
+    readonly contract: ContractField
+  }
+>
 
 type EndpointIssues<Server extends EndpointShape, Contract extends EndpointShape> = Exclude<
   | FieldMatches<'body', Server['body'], Contract['body']>
-  | FieldMatches<'params', NormalizeRecord<Server['params']>, NormalizeRecord<Contract['params']>>
+  | FieldMatches<'params', Server['params'], Contract['params']>
   | FieldMatches<'query', Server['query'], Contract['query']>
   | FieldMatches<'headers', Server['headers'], Contract['headers']>
   | ResponseMatches<Server['response'], Contract['response']>,
@@ -85,17 +115,18 @@ type EndpointMatches<Server, Contract> = Server extends EndpointShape
     ? { readonly mismatch: 'expected-endpoint-got-subtree'; readonly contract: Contract }
     : RouteTreeMatches<Server, Contract>
 
+type SubtreeIssue<Server, Contract> = Exclude<EndpointMatches<Server, Contract>, true>
+
 type RouteTreeMatches<Server, Contract> = [Exclude<keyof Server, keyof Contract>] extends [never]
   ? [Exclude<keyof Contract, keyof Server>] extends [never]
     ? {
-        [Segment in keyof Contract & keyof Server]: EndpointMatches<
-          Server[Segment],
-          Contract[Segment]
-        > extends true
+        [Segment in keyof Contract & keyof Server]: [
+          SubtreeIssue<Server[Segment], Contract[Segment]>,
+        ] extends [never]
           ? true
           : {
               readonly segment: Segment
-              readonly issue: EndpointMatches<Server[Segment], Contract[Segment]>
+              readonly issue: SubtreeIssue<Server[Segment], Contract[Segment]>
             }
       }[keyof Contract & keyof Server]
     : {
@@ -107,14 +138,19 @@ type RouteTreeMatches<Server, Contract> = [Exclude<keyof Server, keyof Contract>
       readonly extra: Exclude<keyof Server, keyof Contract>
     }
 
-type ServerTransportAudit = Exclude<RouteTreeMatches<App['~Routes'], PlatformTransportRoutes>, true>
+export type AssertRouteTreesMatch<Server, Contract> =
+  IsEqual<Exclude<RouteTreeMatches<Server, Contract>, true>, never> extends true
+    ? true
+    : Exclude<RouteTreeMatches<Server, Contract>, true>
 
 /**
  * Compile-time proof that `App['~Routes']` matches `PlatformTransportRoutes`
- * bidirectionally across every path, HTTP/WS method, input schema, status code,
- * and response payload.
+ * bidirectionally with exact type equality across every path, HTTP/WS method,
+ * input schema, status code, and response payload.
  */
-export type AssertServerMatchesTransportContract =
-  IsEqual<ServerTransportAudit, never> extends true ? true : ServerTransportAudit
+export type AssertServerMatchesTransportContract = AssertRouteTreesMatch<
+  App['~Routes'],
+  PlatformTransportRoutes
+>
 
 export const SERVER_MATCHES_TRANSPORT_CONTRACT: AssertServerMatchesTransportContract = true

@@ -5,8 +5,6 @@ import type { ProjectFolder } from '@workspace/contracts'
 import type { FsMetadataStore } from './metadata'
 import type { WorkspacePaths } from './path'
 
-export type { ProjectFolder }
-
 const PICKED_SCAN_LIMIT = 200
 const PARENTS_MEASURED = 12
 const PROJECT_FOLDER_LIMIT = 6

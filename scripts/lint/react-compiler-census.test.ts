@@ -122,6 +122,7 @@ test('every whole-tree gate runs in the commit hook, in verify and in CI', () =>
   expect(gates).toEqual([
     'bun run workspace:check',
     'bun run plans:check',
+    'bun run transport:check',
     'bun run dupes:functions',
     'bun run dupes',
     'bun run design:census',

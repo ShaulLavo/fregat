@@ -21,10 +21,11 @@ import {
   terminalClearInputSchema,
   terminalRestartInputSchema,
   terminalKillInputSchema,
+  type HealthDescriptor,
   type MachineId,
   type ServerService,
 } from '@workspace/contracts'
-import { lspMatchQuerySchema, type HealthResponse } from '@workspace/contracts/transport'
+import { lspMatchQuerySchema } from '@workspace/contracts/transport'
 import { homedir, hostname, tmpdir } from 'node:os'
 import path from 'node:path'
 import { Elysia } from 'elysia'
@@ -1289,26 +1290,30 @@ function systemDomainRoutes(deps: HttpAppDeps) {
     .use(serverUpdateRoutes(deps.update))
     .use(observabilityRoutes({ logs: deps.options.logs }))
     .use(systemRoutes(deps.system))
-    .get('/health', (): HealthResponse => ({
-      ok: true,
-      environmentId: deps.identity.id,
-      label: hostname(),
-      protocolVersion: deps.serverConfig.protocolVersion,
-      serverVersion: deps.serverConfig.serverVersion,
-      release: deps.options.web?.serverReleaseFile
-        ? path.basename(path.dirname(deps.options.web.serverReleaseFile))
-        : null,
-      capabilities: {
-        sessionSettlement: true,
-        sessionSnooze: true,
-        sessionPinning: true,
-        sessionPinReorder: true,
-        sessionActiveReorder: true,
-        sessionTitleRegeneration: true,
-      },
-      platform: { os: process.platform, arch: process.arch },
-      ...deps.fs.info(),
-    }))
+    .get(
+      '/health',
+      () =>
+        ({
+          ok: true,
+          environmentId: deps.identity.id,
+          label: hostname(),
+          protocolVersion: deps.serverConfig.protocolVersion,
+          serverVersion: deps.serverConfig.serverVersion,
+          release: deps.options.web?.serverReleaseFile
+            ? path.basename(path.dirname(deps.options.web.serverReleaseFile))
+            : null,
+          capabilities: {
+            sessionSettlement: true,
+            sessionSnooze: true,
+            sessionPinning: true,
+            sessionPinReorder: true,
+            sessionActiveReorder: true,
+            sessionTitleRegeneration: true,
+          },
+          platform: { os: process.platform, arch: process.arch },
+          ...deps.fs.info(),
+        }) satisfies HealthDescriptor,
+    )
 }
 
 function machineDomainRoutes(deps: HttpAppDeps) {

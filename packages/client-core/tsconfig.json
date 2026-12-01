@@ -3,5 +3,6 @@
   "compilerOptions": {
     "types": ["bun"]
   },
-  "include": ["src", "test"]
+  "include": ["src"],
+  "exclude": ["src/**/tests/**", "src/**/*.test.ts", "src/**/*.test.tsx", "src/**/*.test-d.ts"]
 }

@@ -4,8 +4,6 @@ import path from 'node:path'
 import type { UserPlace, UserPlaceKind } from '@workspace/contracts'
 import type { WorkspacePaths } from './path'
 
-export type { UserPlace }
-
 type Candidate = { kind: UserPlaceKind; label: string; absolute: string }
 
 const XDG_PLACES: readonly { kind: UserPlaceKind; xdgKey: string; label: string }[] = [
