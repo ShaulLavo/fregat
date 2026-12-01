@@ -2,9 +2,9 @@ import { elapsedMs } from '@workspace/utils/timing'
 import { sql, type SQL } from 'drizzle-orm'
 
 import { recordProcessInfo } from '../observability/runtime'
-import { backfillSessionRequestProjections } from '../orchestration/requests/request-projection'
-import { upsertRewindOutcome } from '../orchestration/rewind-outcomes'
 import { getDefaultPlatformDatabase, type PlatformDatabase } from './client'
+import { backfillSessionRequestProjections } from './request-projection'
+import { upsertRewindOutcome } from './rewind-outcomes'
 import { environmentIdentity } from './schema'
 import { dbErrors } from './structured-errors'
 

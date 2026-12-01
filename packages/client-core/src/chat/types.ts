@@ -1,26 +1,34 @@
-import {
-  type WorktreeId,
-  type OrchestrationWorktreeShell,
-  type EventId,
-  type MessageId,
-  type OrchestrationCheckpointFile,
-  type OrchestrationCheckpointStatus,
-  type OrchestrationLatestTurn,
-  type OrchestrationMessage,
-  type OrchestrationProjectShell,
-  type OrchestrationProposedPlan,
-  type OrchestrationSessionActivity,
-  type OrchestrationSessionShell,
-  type OrchestrationSession,
-  type ProjectId,
-  type ProposedPlanId,
-  type SessionId,
-  type TurnId,
+import type {
+  CommandId,
+  EventId,
+  MessageId,
+  OrchestrationCheckpointFile,
+  OrchestrationCheckpointStatus,
+  OrchestrationLatestTurn,
+  OrchestrationMessage,
+  OrchestrationOutstandingRequests,
+  OrchestrationProjectShell,
+  OrchestrationProposedPlan,
+  OrchestrationRewindOutcome,
+  OrchestrationSession,
+  OrchestrationSessionActivity,
+  OrchestrationSessionHead,
+  OrchestrationSessionShell,
+  OrchestrationTimelineCursor,
+  OrchestrationWorktreeShell,
+  ProjectId,
+  ProposedPlanId,
+  SessionId,
+  TurnId,
+  WorktreeId,
 } from '@workspace/contracts'
 
 export type ProjectionSession = OrchestrationSessionShell & {
   turns?: OrchestrationSession['turns']
-  pendingMessageQuestions?: readonly OrchestrationSessionActivity[]
+  outstandingRequests?: OrchestrationOutstandingRequests
+  actionableProposedPlan?: OrchestrationProposedPlan | null
+  pendingRewind?: OrchestrationSessionHead['pendingRewind']
+  latestRewindOutcome?: OrchestrationRewindOutcome | null
   pinOrderKey: string | null
   detailSynced: boolean
   liveTurn: OrchestrationLatestTurn | null
@@ -45,13 +53,24 @@ export type ChatTurnDiffSummary = {
  * here is the *live* turn corrected for the session's terminal states, not the
  * shell-published one; `liveTurn` is therefore omitted rather than shipped alongside.
  */
-export type ChatSession = Omit<ProjectionSession, 'liveTurn'> & {
+export type ChatSession = Omit<
+  ProjectionSession,
+  | 'liveTurn'
+  | 'outstandingRequests'
+  | 'actionableProposedPlan'
+  | 'pendingRewind'
+  | 'latestRewindOutcome'
+> & {
   project: OrchestrationProjectShell
   worktree: OrchestrationWorktreeShell
   activities: OrchestrationSessionActivity[]
   messages: OrchestrationMessage[]
   proposedPlans: OrchestrationProposedPlan[]
   turnDiffSummaries: ChatTurnDiffSummary[]
+  outstandingRequests: OrchestrationOutstandingRequests
+  actionableProposedPlan: OrchestrationProposedPlan | null
+  pendingRewind: OrchestrationSessionHead['pendingRewind']
+  latestRewindOutcome: OrchestrationRewindOutcome | null
 }
 
 export type ChatProjectionSlice = {
@@ -59,7 +78,6 @@ export type ChatProjectionSlice = {
   activityIdsBySessionId: Record<SessionId, EventId[]>
   bootstrapComplete: boolean
   lastAppliedShellSequence: number
-  lastShellItemKeys: readonly string[] | null
   lastAppliedShellUpdatedAt: string | null
   messageBySessionId: Record<SessionId, Record<MessageId, OrchestrationMessage>>
   messageIdsBySessionId: Record<SessionId, MessageId[]>
@@ -67,21 +85,16 @@ export type ChatProjectionSlice = {
   projectIds: ProjectId[]
   worktreeById: Record<WorktreeId, OrchestrationWorktreeShell>
   worktreeIds: WorktreeId[]
-  worktreeSequenceById: Record<WorktreeId, number>
   proposedPlanBySessionId: Record<SessionId, Record<ProposedPlanId, OrchestrationProposedPlan>>
   proposedPlanIdsBySessionId: Record<SessionId, ProposedPlanId[]>
   sessionById: Record<SessionId, ProjectionSession>
-  /**
-   * Whether older rows exist behind the oldest one currently held. An absent
-   * entry means "not asked yet" and reads as `true`: the server's answer to the
-   * first page request is what settles it, and a cap that trims the front puts
-   * it back to `true` so trimmed history never becomes unreachable.
-   */
-  sessionHasEarlierById: Record<SessionId, boolean>
   sessionDetailSequenceById: Record<SessionId, number>
-  /** Pages must be at least as recent as the last snapshot or destructive history event. */
-  sessionHistorySequenceById: Record<SessionId, number>
+  sessionHasEarlierById: Record<SessionId, boolean>
+  sessionHistoryGenerationById: Record<SessionId, number>
   sessionIds: SessionId[]
+  sessionNextCursorById: Record<SessionId, OrchestrationTimelineCursor | null>
+  sessionRewindOutcomesById: Record<SessionId, Record<CommandId, OrchestrationRewindOutcome>>
+  sessionRowChangeSequenceById: Record<SessionId, Record<string, number>>
   turnDiffIdsBySessionId: Record<SessionId, TurnId[]>
   turnDiffSummaryBySessionId: Record<SessionId, Record<TurnId, ChatTurnDiffSummary>>
 }
@@ -92,7 +105,6 @@ export function createInitialChatProjectionSlice(): ChatProjectionSlice {
     activityIdsBySessionId: {},
     bootstrapComplete: false,
     lastAppliedShellSequence: 0,
-    lastShellItemKeys: null,
     lastAppliedShellUpdatedAt: null,
     messageBySessionId: {},
     messageIdsBySessionId: {},
@@ -100,14 +112,16 @@ export function createInitialChatProjectionSlice(): ChatProjectionSlice {
     projectIds: [],
     worktreeById: {},
     worktreeIds: [],
-    worktreeSequenceById: {},
     proposedPlanBySessionId: {},
     proposedPlanIdsBySessionId: {},
     sessionById: {},
     sessionDetailSequenceById: {},
-    sessionHistorySequenceById: {},
     sessionHasEarlierById: {},
+    sessionHistoryGenerationById: {},
     sessionIds: [],
+    sessionNextCursorById: {},
+    sessionRewindOutcomesById: {},
+    sessionRowChangeSequenceById: {},
     turnDiffIdsBySessionId: {},
     turnDiffSummaryBySessionId: {},
   }

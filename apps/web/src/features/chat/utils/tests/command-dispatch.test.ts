@@ -1,4 +1,3 @@
-import { TEST_WORKTREE_ID } from '../../../../../test/factories/chat'
 import {
   DEFAULT_INTERACTION_MODE,
   DEFAULT_PROVIDER_INSTANCE_ID,
@@ -9,12 +8,8 @@ import {
 import * as v from 'valibot'
 import { describe, expect, it } from 'vitest'
 
-import {
-  createCheckpointRevertCommand,
-  createDraftSessionSubmission,
-  createTurnSubmission,
-} from '@workspace/client-core/chat/commands'
-import { dispatchChatCommand, replayAfterDispatch } from '@/lib/chat-session/utils/command-dispatch'
+import { createTurnSubmission } from '@workspace/client-core/chat/commands'
+import { dispatchChatCommand } from '@/lib/chat-session/utils/command-dispatch'
 
 const MODEL_SELECTION = {
   model: 'codex-test',
@@ -147,25 +142,6 @@ describe('dispatchChatCommand', () => {
     expect(outcome.ok).toBe(false)
     expect(dispatched).toBe(0)
   })
-
-  it('derives the replay window from the command shape', () => {
-    expect(replayAfterDispatch(turnCommand(), { result: null, deduped: false, sequence: 12 })).toBe(
-      10,
-    )
-    expect(
-      replayAfterDispatch(draftCommand(), { result: null, deduped: false, sequence: 12 }),
-    ).toBe(9)
-    expect(
-      replayAfterDispatch(checkpointRevertCommand(), {
-        result: null,
-        deduped: false,
-        sequence: 12,
-      }),
-    ).toBe(10)
-    expect(replayAfterDispatch(turnCommand(), { result: null, deduped: false, sequence: 1 })).toBe(
-      0,
-    )
-  })
 })
 
 function turnCommand(): ClientOrchestrationCommand {
@@ -177,21 +153,4 @@ function turnCommand(): ClientOrchestrationCommand {
     text: 'Hello',
     sessionId: v.parse(sessionIdSchema, 'ad686244-5b2e-59be-805f-ef86eac80feb'),
   }).command
-}
-
-function draftCommand(): ClientOrchestrationCommand {
-  return createDraftSessionSubmission({
-    createdAt: '2026-05-28T00:00:00.000Z',
-    modelSelection: MODEL_SELECTION,
-    worktreeTarget: { kind: 'current', worktreeId: TEST_WORKTREE_ID },
-    text: 'Hello',
-  }).command
-}
-
-function checkpointRevertCommand(): ClientOrchestrationCommand {
-  return createCheckpointRevertCommand({
-    restoreFiles: false,
-    sessionId: v.parse(sessionIdSchema, 'ad686244-5b2e-59be-805f-ef86eac80feb'),
-    turnCount: 2,
-  })
 }

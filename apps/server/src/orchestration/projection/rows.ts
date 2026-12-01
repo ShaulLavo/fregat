@@ -99,18 +99,6 @@ function parseJsonOrUndefined(value: string | null) {
   return JSON.parse(value) as unknown
 }
 
-/**
- * Null — never a throw — for a row whose payload no longer parses: the fold
- * treats it as a non-request activity instead of poisoning the projection.
- */
-export function parseActivityPayload(payloadJson: string): unknown {
-  try {
-    return JSON.parse(payloadJson) as unknown
-  } catch {
-    return null
-  }
-}
-
 export function failureKind(event: OrchestrationEvent) {
   if (event.type === 'session.runtime-set')
     return event.payload.runtime.status === 'error' ? 'failure' : null

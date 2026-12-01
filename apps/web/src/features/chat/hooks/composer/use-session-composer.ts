@@ -27,8 +27,7 @@ import {
 import { chatMutationKeys } from '../../utils/mutation-keys'
 import { correctionUnavailableReason } from '../../utils/composer/composer-state'
 import { sessionStopFailure } from '../../utils/timeline/session-stop'
-import { dispatchChatCommand, replayAfterDispatch } from '@/lib/chat-session/utils/command-dispatch'
-import { syncSessionProjectionAfterDispatch } from '@/lib/chat-session/state/command-sync'
+import { dispatchChatCommand } from '@/lib/chat-session/utils/command-dispatch'
 import { useProvider } from '../providers/use-provider'
 
 export function useSessionComposer({
@@ -76,11 +75,6 @@ export function useSessionComposer({
         dispatchCommand: transport.dispatchCommand,
       })
       if (!outcome.ok) throw outcome.error
-      await syncSessionProjectionAfterDispatch({
-        transport,
-        sessionId: session.id,
-        replayAfterSequence: replayAfterDispatch(command, outcome.result),
-      })
       return command
     },
   })

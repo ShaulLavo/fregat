@@ -4,7 +4,6 @@ import {
   orchestrationWsClientMessageSchema,
   orchestrationWsServerMessageSchema,
   type OrchestrationWsError,
-  type SessionId,
   type SessionTurnStartCommand,
 } from '../../../packages/contracts/src/index'
 
@@ -22,16 +21,11 @@ export async function routeDraftStarts(
   await page.routeWebSocket(/\/orchestration\/rpc/, (socket) => {
     const server = socket.connectToServer()
     const replacedReplies = new Map<string, OrchestrationWsError | null>()
-    const sessions = new Map<string, SessionId>()
     const fail = (requestId: string, error: OrchestrationWsError) =>
       socket.send(JSON.stringify({ kind: 'response', requestId, ok: false, error }))
     socket.onMessage((message) => {
       const request = parseRpcMessage(message)
-      if (request?.kind === 'subscribe' && request.method === 'subscribeSession')
-        sessions.set(request.subscriptionId, request.sessionId)
       if (request?.kind !== 'request') return server.send(message)
-      if (request.method === 'replayEvents' && blockSessionRead?.(request.input.sessionId))
-        return fail(request.requestId, { message: 'Fixture paused replay.', status: 503 })
       if (request.method !== 'dispatchCommand' || request.command.type !== 'session.turn.start')
         return server.send(message)
       const route = intercept(request.command)
@@ -52,7 +46,8 @@ export async function routeDraftStarts(
       if (
         response.success &&
         response.output.kind === 'subscription.next' &&
-        blockSessionRead?.(sessions.get(response.output.subscriptionId))
+        response.output.item.scope.kind === 'session' &&
+        blockSessionRead?.(response.output.item.scope.sessionId)
       )
         return
       if (!response.success || response.output.kind !== 'response') return socket.send(message)

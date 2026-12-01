@@ -108,9 +108,13 @@ test('old questions survive trimming and reload without changing timeline pagina
     ),
   ).toHaveLength(1)
   const detail = fixture.snapshots.sessionDetailSnapshot(SESSION_ID)
-  expect(detail.session.pendingMessageQuestions).toHaveLength(1)
-  expect(detail.session.activities.some((activity) => activity.id === 'question-event')).toBe(false)
-  expect(detail.session.activities).toHaveLength(200)
+  expect(
+    detail.head.outstandingRequests.userInputs.filter((input) => input.responseMode === 'message'),
+  ).toHaveLength(1)
+  expect(
+    detail.page.rows.some((row) => row.kind === 'activity' && row.activity.id === 'question-event'),
+  ).toBe(false)
+  expect(detail.page.rows.filter((row) => row.kind === 'activity')).toHaveLength(200)
 })
 
 test('answers steer an adopted running turn while native requests remain blockers', () => {
@@ -154,6 +158,8 @@ test('a committed dismissal cannot be answered again or resurrected by a snapsho
     decideOrchestrationCommand(command('session.user-input.respond', { '0': 'Rust' }), model),
   ).toThrow('already been answered or dismissed')
   expect(
-    fixture.snapshots.sessionDetailSnapshot(SESSION_ID).session.pendingMessageQuestions,
+    fixture.snapshots
+      .sessionDetailSnapshot(SESSION_ID)
+      .head.outstandingRequests.userInputs.filter((input) => input.responseMode === 'message'),
   ).toEqual([])
 })

@@ -1,15 +1,21 @@
 import serverPackage from '../../../package.json' with { type: 'json' }
-import { LiveStreamBudget } from '../live-stream-budget'
 import { describe, expect, it } from 'vitest'
 import * as v from 'valibot'
 import {
   ORCHESTRATION_RESUME_MAX_GAP,
   ORCHESTRATION_WS_PROTOCOL_VERSION,
-  orchestrationShellStreamFrameSchema,
+  orchestrationStreamFrameSchema,
   orchestrationWsServerConfigSchema,
-  type OrchestrationShellStreamFrame,
+  sessionIdSchema,
+  type OrchestrationSessionInterest,
+  type OrchestrationStreamFrame,
 } from '@workspace/contracts'
-import { OrchestrationStreamHub, OrchestrationStreams } from '../streams'
+import {
+  MultiplexedOrchestrationStream,
+  OrchestrationStreamHub,
+  OrchestrationStreams,
+  sessionScopeKey,
+} from '../streams'
 import { orchestrationWsServerConfig } from '../ws-rpc'
 import { readEnvironmentIdentity } from '../../db/environment-identity'
 import {
@@ -18,221 +24,369 @@ import {
   sessionDeletedEvent,
 } from './factories/shell-workspace'
 
-type ShellWorkspace = ReturnType<typeof createShellWorkspace>
-
-const TEST_COALESCE_WINDOW_MS = 5
-
-describe('shell stream deltas', () => {
-  it('reads only the changed session, not the whole workspace', async () => {
+describe('projected shell and session stream deltas', () => {
+  it('reads only the changed session on shell delta, not the whole workspace', async () => {
     const workspace = createShellWorkspace(40)
-    const reader = await openShellStream(workspace, { targeted: true })
-
-    workspace.resetQueryCount()
-    const events = workspace.commit([
-      assistantDeltaEvent('00000000-0000-4000-8000-000000000007', 'hello'),
-    ])
-    reader.streams.publish(events)
-    const frame = await reader.next()
-
-    // One session row + one session row. Never the workspace.
-    expect(workspace.queryCount()).toBe(2)
-    expect(frame).toMatchObject({
-      kind: 'session-upserted',
-      session: { id: '00000000-0000-4000-8000-000000000007' },
+    const hub = new OrchestrationStreamHub()
+    const streams = new OrchestrationStreams(workspace.snapshots, {
+      database: workspace.countedDatabase,
+      hub,
     })
-    await reader.close()
-    workspace.close()
-  })
-
-  it('still costs a full workspace query without a database handle', async () => {
-    const workspace = createShellWorkspace(40)
-    const reader = await openShellStream(workspace, { targeted: false })
+    const reader = await openStream(streams)
 
     workspace.resetQueryCount()
     const events = workspace.commit([
       assistantDeltaEvent('00000000-0000-4000-8000-000000000007', 'hello'),
     ])
-    reader.streams.publish(events)
-    await reader.next()
+    streams.publish(events)
+    const frame = await reader.nextAndAck()
 
-    // projects + sessions + snapshot sequence + one session query per session.
-    expect(workspace.queryCount()).toBe(44)
-    await reader.close()
+    expect(frame).toMatchObject({
+      scope: { kind: 'shell' },
+      kind: 'delta',
+      delta: {
+        upsertedSessions: [{ id: '00000000-0000-4000-8000-000000000007' }],
+      },
+    })
+    // Constant targeted reads: never scales with the 40 sessions in the workspace.
+    expect(workspace.queryCount()).toBeLessThan(12)
+    reader.close()
     workspace.close()
   })
 
-  it('collapses a burst of deltas for one session into a single read', async () => {
-    const workspace = createShellWorkspace(40)
-    const reader = await openShellStream(workspace, { targeted: true })
+  it('coalesces a burst of queued shell deltas into a single shell delta frame while unacked', async () => {
+    const workspace = createShellWorkspace(20)
+    const hub = new OrchestrationStreamHub()
+    const streams = new OrchestrationStreams(workspace.snapshots, {
+      database: workspace.countedDatabase,
+      hub,
+    })
+    const reader = await openStream(streams)
+    // Hold the first live delta unacked so subsequent deltas coalesce in the shell queue.
+    streams.publish(
+      workspace.commit([assistantDeltaEvent('00000000-0000-4000-8000-000000000007', 'first')]),
+    )
+    const first = await reader.nextWithoutAck()
+    expect(first.frame.kind).toBe('delta')
 
-    workspace.resetQueryCount()
-    for (let index = 0; index < 50; index += 1) {
-      reader.streams.publish(
+    for (let index = 0; index < 20; index += 1) {
+      streams.publish(
         workspace.commit([
           assistantDeltaEvent('00000000-0000-4000-8000-000000000007', `delta-${index}`),
         ]),
       )
     }
-    const frame = await reader.next()
 
-    expect(workspace.queryCount()).toBe(2)
-    expect(frame.kind).toBe('session-upserted')
-    expect(await reader.settle()).toBe('idle')
-    await reader.close()
+    reader.ack(first)
+    const coalesced = await reader.nextAndAck()
+    expect(coalesced).toMatchObject({
+      scope: { kind: 'shell' },
+      kind: 'delta',
+      delta: {
+        upsertedSessions: [{ id: '00000000-0000-4000-8000-000000000007' }],
+      },
+    })
+    expect(reader.poll()).toBeNull()
+    reader.close()
     workspace.close()
   })
 
-  it('costs the same per window however large the workspace is', async () => {
-    const small = await windowedDeltaQueries(4)
-    const large = await windowedDeltaQueries(150)
-
-    // Two windows, one changed session each: its row plus its session. The
-    // pre-coalescing path read every session in the workspace per event, so this
-    // count growing with `sessionCount` is the regression to catch.
-    expect(small).toBe(4)
-    expect(large).toBe(4)
-  })
-
-  it('emits a removal when the coalesced aggregate no longer has a live row', async () => {
+  it('emits a removal when a session is deleted', async () => {
     const workspace = createShellWorkspace(4)
-    const reader = await openShellStream(workspace, { targeted: true })
+    const streams = new OrchestrationStreams(workspace.snapshots, {
+      database: workspace.countedDatabase,
+      hub: new OrchestrationStreamHub(),
+    })
+    const reader = await openStream(streams)
 
     const events = workspace.commit([
       assistantDeltaEvent('00000000-0000-4000-8000-000000000002', 'about to go'),
       sessionDeletedEvent('00000000-0000-4000-8000-000000000002'),
     ])
-    reader.streams.publish(events)
-    const frame = await reader.next()
+    streams.publish(events)
+    const frame = await reader.nextAndAck()
 
     expect(frame).toMatchObject({
-      kind: 'session-removed',
-      sessionId: '00000000-0000-4000-8000-000000000002',
+      scope: { kind: 'shell' },
+      kind: 'delta',
+      delta: {
+        removedSessionIds: ['00000000-0000-4000-8000-000000000002'],
+      },
     })
-    await reader.close()
+    reader.close()
     workspace.close()
   })
 })
 
-describe('shell stream resume', () => {
-  it('replays the cursor boundary and newer events before marking the client synchronized', async () => {
-    const workspace = createShellWorkspace(20)
+describe('multiplexed stream resume, isolation, and progress watermarks', () => {
+  it('resumes shell and session scopes from compact projected records without snapshotting', async () => {
+    const workspace = createShellWorkspace(10)
     const hub = new OrchestrationStreamHub()
-    const streams = shellStreams(workspace, hub, true)
+    const streams = new OrchestrationStreams(workspace.snapshots, {
+      database: workspace.countedDatabase,
+      hub,
+    })
+    const sessionA = v.parse(sessionIdSchema, workspace.sessionIds[0]!)
+    const sessionB = v.parse(sessionIdSchema, workspace.sessionIds[1]!)
 
-    const first = workspace.commit([
-      assistantDeltaEvent('00000000-0000-4000-8000-000000000001', 'one'),
-    ])
-    const second = workspace.commit([
-      assistantDeltaEvent('00000000-0000-4000-8000-000000000002', 'two'),
-    ])
+    const first = workspace.commit([assistantDeltaEvent(sessionA, 'one')])
+    const second = workspace.commit([assistantDeltaEvent(sessionB, 'two')])
     streams.publish(first)
     streams.publish(second)
     const cursor = first.at(-1)?.sequence ?? 0
 
-    workspace.resetQueryCount()
-    const reader = shellReader(streams, { afterSequence: cursor })
-    const boundary = await reader.next()
-    const replayed = await reader.next()
-    const synchronized = await reader.next()
-
-    expect(boundary).toMatchObject({
-      kind: 'session-upserted',
-      session: { id: '00000000-0000-4000-8000-000000000001' },
-      sequence: cursor,
+    const stream = streams.openMultiplexedStream({
+      shellAfterSequence: cursor,
+      sessions: [{ sessionId: sessionA, interestGeneration: 1, afterSequence: cursor }],
     })
-    expect(replayed).toMatchObject({
-      kind: 'session-upserted',
-      session: { id: '00000000-0000-4000-8000-000000000002' },
-    })
-    expect(synchronized).toEqual({ kind: 'synchronized', sequence: second.at(-1)?.sequence })
-    expect(workspace.queryCount()).toBe(4)
-    await reader.close()
-    workspace.close()
-  })
+    const frames = drainReadyFrames(stream)
+    const shellFrames = frames.filter((frame) => frame.scope.kind === 'shell')
+    const sessionAFrames = frames.filter(
+      (frame) => frame.scope.kind === 'session' && frame.scope.sessionId === sessionA,
+    )
 
-  it('sends a snapshot when the client is further behind than the gap cap', async () => {
-    const workspace = createShellWorkspace(3)
-    const hub = new OrchestrationStreamHub()
-    const streams = shellStreams(workspace, hub, true)
-    hub.observeSequence(ORCHESTRATION_RESUME_MAX_GAP + 100)
-
-    const reader = shellReader(streams, { afterSequence: 1 })
-    const first = await reader.next()
-    const synchronized = await reader.next()
-
-    expect(first.kind).toBe('snapshot')
-    expect(synchronized.kind).toBe('synchronized')
-    await reader.close()
-    workspace.close()
-  })
-
-  it('replays the final boundary for a caught-up client without snapshotting', async () => {
-    const workspace = createShellWorkspace(20)
-    const hub = new OrchestrationStreamHub()
-    const streams = shellStreams(workspace, hub, true)
-    const events = workspace.commit([
-      assistantDeltaEvent('00000000-0000-4000-8000-000000000001', 'one'),
+    expect(shellFrames.map((frame) => frame.kind)).toEqual(['delta', 'synchronized'])
+    // Session A had no changes after `cursor`, so it resumes cleanly with synchronized only.
+    expect(sessionAFrames).toEqual([
+      {
+        scope: { kind: 'session', sessionId: sessionA, interestGeneration: 1 },
+        kind: 'synchronized',
+        sequence: second.at(-1)?.sequence,
+      },
     ])
-    streams.publish(events)
+    stream.close()
+    workspace.close()
+  })
 
-    workspace.resetQueryCount()
-    const reader = shellReader(streams, { afterSequence: events.at(-1)?.sequence })
-    const boundary = await reader.next()
-    const synchronized = await reader.next()
-
-    expect(boundary).toMatchObject({
-      kind: 'session-upserted',
-      sequence: events.at(-1)?.sequence,
+  it('emits reset: true snapshot when client cursor is ahead of server head', () => {
+    const workspace = createShellWorkspace(2)
+    const hub = new OrchestrationStreamHub()
+    hub.observeSequence(5)
+    const streams = new OrchestrationStreams(workspace.snapshots, {
+      database: workspace.countedDatabase,
+      hub,
     })
-    expect(synchronized).toEqual({ kind: 'synchronized', sequence: events.at(-1)?.sequence })
-    expect(workspace.queryCount()).toBe(2)
-    await reader.close()
+    const sessionA = v.parse(sessionIdSchema, workspace.sessionIds[0]!)
+
+    const stream = streams.openMultiplexedStream({
+      shellAfterSequence: 500,
+      sessions: [{ sessionId: sessionA, interestGeneration: 1, afterSequence: 500 }],
+    })
+    const frames = drainReadyFrames(stream)
+    const shellSnapshot = frames.find(
+      (frame) => frame.scope.kind === 'shell' && frame.kind === 'snapshot',
+    )
+    const sessionSnapshot = frames.find(
+      (frame) => frame.scope.kind === 'session' && frame.kind === 'snapshot',
+    )
+
+    expect(shellSnapshot).toMatchObject({ kind: 'snapshot', reset: true })
+    expect(sessionSnapshot).toMatchObject({ kind: 'snapshot', reset: true })
+    stream.close()
+    workspace.close()
+  })
+
+  it('advances unrelated scope progress watermark past ORCHESTRATION_RESUME_MAX_GAP with zero budget cost', async () => {
+    const workspace = createShellWorkspace(2)
+    const hub = new OrchestrationStreamHub()
+    const streams = new OrchestrationStreams(workspace.snapshots, {
+      database: workspace.countedDatabase,
+      hub,
+    })
+    const sessionA = v.parse(sessionIdSchema, workspace.sessionIds[0]!)
+    const sessionB = v.parse(sessionIdSchema, workspace.sessionIds[1]!)
+
+    const reader = await openStream(streams, {
+      sessions: [{ sessionId: sessionA, interestGeneration: 1, afterSequence: 0 }],
+    })
+
+    // Generate > ORCHESTRATION_RESUME_MAX_GAP commits on session B only.
+    const totalCommits = ORCHESTRATION_RESUME_MAX_GAP + 25
+    let finalSequence = 0
+    for (let index = 0; index < totalCommits; index += 1) {
+      const committed = workspace.commit([assistantDeltaEvent(sessionB, `b-${index}`)])
+      finalSequence = committed.at(-1)!.sequence
+      streams.publish(committed)
+    }
+
+    // Drain shell + session A frames: session A receives a coalesced progress frame, never deltas.
+    const frames = drainReadyFrames(reader.stream)
+    const sessionAFrames = frames.filter(
+      (frame) => frame.scope.kind === 'session' && frame.scope.sessionId === sessionA,
+    )
+    expect(sessionAFrames).toEqual([
+      {
+        scope: { kind: 'session', sessionId: sessionA, interestGeneration: 1 },
+        kind: 'progress',
+        sequence: finalSequence,
+      },
+    ])
+
+    // Reconnecting session A with the progressed watermark resumes with zero snapshot!
+    const resumed = streams.openMultiplexedStream({
+      shellAfterSequence: finalSequence,
+      sessions: [{ sessionId: sessionA, interestGeneration: 2, afterSequence: finalSequence }],
+    })
+    const resumedFrames = drainReadyFrames(resumed)
+    expect(resumedFrames.filter((frame) => frame.scope.kind === 'session')).toEqual([
+      {
+        scope: { kind: 'session', sessionId: sessionA, interestGeneration: 2 },
+        kind: 'synchronized',
+        sequence: finalSequence,
+      },
+    ])
+
+    resumed.close()
+    reader.close()
+    workspace.close()
+  })
+
+  it('isolates an over-budget import on session B from a stalled session A, while positive control overflows only session A', async () => {
+    const workspace = createShellWorkspace(2)
+    const hub = new OrchestrationStreamHub()
+    const streams = new OrchestrationStreams(workspace.snapshots, {
+      database: workspace.countedDatabase,
+      hub,
+    })
+    const sessionA = v.parse(sessionIdSchema, workspace.sessionIds[0]!)
+    const sessionB = v.parse(sessionIdSchema, workspace.sessionIds[1]!)
+
+    const reader = await openStream(streams, {
+      sessions: [{ sessionId: sessionA, interestGeneration: 1, afterSequence: 0 }],
+      limits: { maxItems: 50, maxBytes: 64 * 1024 },
+    })
+
+    // Hold ACK on session A by delivering one delta and NOT acknowledging it.
+    streams.publish(workspace.commit([assistantDeltaEvent(sessionA, 'hold-ack')]))
+    let heldA: { scopeKey: string; deliveryId: number; frame: OrchestrationStreamFrame } | null =
+      null
+    for (;;) {
+      const next = reader.poll()
+      if (!next) break
+      if (next.frame.scope.kind === 'session' && next.frame.scope.sessionId === sessionA) {
+        heldA = next
+        break
+      }
+      reader.ack(next)
+    }
+    expect(heldA?.frame.kind).toBe('delta')
+    expect(reader.stream.scopeBudgetUsage(sessionScopeKey(sessionA))).toEqual({
+      items: 0,
+      bytes: 0,
+    })
+
+    // Push > 128 KiB of traffic onto unrelated session B while session A withholds ACK.
+    const bigChunk = 'b'.repeat(32 * 1024)
+    let afterBSequence = 0
+    for (let index = 0; index < 6; index += 1) {
+      const committed = workspace.commit([assistantDeltaEvent(sessionB, `${index}:${bigChunk}`)])
+      afterBSequence = committed.at(-1)!.sequence
+      streams.publish(committed)
+    }
+
+    // Session A budget must remain 0 bytes; shell stays connected with no overflow.
+    expect(reader.stream.scopeBudgetUsage(sessionScopeKey(sessionA))).toEqual({
+      items: 0,
+      bytes: 0,
+    })
+    expect(reader.stream.isClosed).toBe(false)
+
+    // Acknowledge session A -> receives coalesced progress watermark (not overflow!).
+    reader.ack(heldA!)
+    const postAckFrames = drainReadyFrames(reader.stream)
+    const postAckA = postAckFrames.filter(
+      (frame) => frame.scope.kind === 'session' && frame.scope.sessionId === sessionA,
+    )
+    expect(postAckA).toEqual([
+      {
+        scope: { kind: 'session', sessionId: sessionA, interestGeneration: 1 },
+        kind: 'progress',
+        sequence: afterBSequence,
+      },
+    ])
+
+    // Positive control: hold ACK on session A and push > 64 KiB directly to session A.
+    streams.publish(workspace.commit([assistantDeltaEvent(sessionA, 'trigger-hold')]))
+    let heldA2: { scopeKey: string; deliveryId: number; frame: OrchestrationStreamFrame } | null =
+      null
+    for (;;) {
+      const next = reader.poll()
+      if (!next) break
+      if (next.frame.scope.kind === 'session' && next.frame.scope.sessionId === sessionA) {
+        heldA2 = next
+        break
+      }
+      reader.ack(next)
+    }
+    expect(heldA2?.frame.kind).toBe('delta')
+    for (let index = 0; index < 4; index += 1) {
+      streams.publish(workspace.commit([assistantDeltaEvent(sessionA, `ov-${index}:${bigChunk}`)]))
+    }
+    reader.ack(heldA2!)
+    const afterOverflow = drainReadyFrames(reader.stream)
+    expect(
+      afterOverflow.some(
+        (frame) =>
+          frame.scope.kind === 'session' &&
+          frame.scope.sessionId === sessionA &&
+          frame.kind === 'overflow',
+      ),
+    ).toBe(true)
+    // Shell scope stayed healthy with no overflow.
+    expect(
+      afterOverflow.some((frame) => frame.scope.kind === 'shell' && frame.kind === 'overflow'),
+    ).toBe(false)
+    expect(reader.stream.isClosed).toBe(false)
+
+    // Replacing session A interest recovers it cleanly on the same multiplexed stream.
+    reader.stream.updateInterest({
+      add: [{ sessionId: sessionA, interestGeneration: 2, afterSequence: 0 }],
+    })
+    const recovered = drainReadyFrames(reader.stream)
+    expect(
+      recovered.some(
+        (frame) =>
+          frame.scope.kind === 'session' &&
+          frame.scope.sessionId === sessionA &&
+          frame.scope.interestGeneration === 2 &&
+          frame.kind === 'snapshot',
+      ),
+    ).toBe(true)
+
+    reader.close()
     workspace.close()
   })
 })
 
 describe('resume plan', () => {
-  it('serves the cursor just before the retained tail and refuses the one below it', () => {
-    const workspace = createShellWorkspace(4)
-    const hub = new OrchestrationStreamHub()
-    const streams = shellStreams(workspace, hub, true)
-
-    // Committed but never published: the hub's tail starts after these, which is
-    // what an eviction looks like from `resumePlan`'s side.
-    const unpublished = workspace.commit([
-      assistantDeltaEvent('00000000-0000-4000-8000-000000000001', 'before the tail'),
-    ])
-    const retained = workspace.commit([
-      assistantDeltaEvent('00000000-0000-4000-8000-000000000002', 'in the tail'),
-    ])
-    streams.publish(retained)
-
-    const oldest = retained[0]?.sequence ?? 0
-    expect(unpublished.at(-1)?.sequence).toBe(oldest - 1)
-    expect(hub.resumePlan(oldest - 1)).toMatchObject({ kind: 'replay' })
-    expect(hub.resumePlan(oldest - 2)).toMatchObject({
-      kind: 'snapshot',
-      reason: 'history-evicted',
-    })
-    workspace.close()
-  })
-
   it('classifies every cursor a snapshot has to answer', () => {
     const hub = new OrchestrationStreamHub()
     hub.observeSequence(50)
 
-    expect(hub.resumePlan(0)).toMatchObject({ kind: 'snapshot', reason: 'no-cursor' })
-    expect(hub.resumePlan(80)).toMatchObject({ kind: 'snapshot', reason: 'cursor-ahead' })
-    expect(hub.resumePlan(10)).toMatchObject({ kind: 'snapshot', reason: 'history-evicted' })
-    expect(hub.resumePlan(50)).toMatchObject({ kind: 'replay', events: [] })
+    expect(hub.resumePlan(0)).toMatchObject({ kind: 'snapshot', reason: 'no-cursor', reset: false })
+    expect(hub.resumePlan(80)).toMatchObject({
+      kind: 'snapshot',
+      reason: 'cursor-ahead',
+      reset: true,
+    })
+    expect(hub.resumePlan(10)).toMatchObject({
+      kind: 'snapshot',
+      reason: 'history-evicted',
+      reset: false,
+    })
+    expect(hub.resumePlan(50)).toMatchObject({ kind: 'replay', records: [] })
 
     hub.observeSequence(ORCHESTRATION_RESUME_MAX_GAP + 200)
-    expect(hub.resumePlan(50)).toMatchObject({ kind: 'snapshot', reason: 'gap-too-large' })
+    expect(hub.resumePlan(50)).toMatchObject({
+      kind: 'snapshot',
+      reason: 'gap-too-large',
+      reset: false,
+    })
   })
 })
 
 describe('event replay bounds', () => {
-  it('pages a replay instead of decoding the whole log', () => {
+  it('pages internal event store reads instead of decoding the whole log', () => {
     const workspace = createShellWorkspace(1)
     for (let index = 0; index < 1_100; index += 1) {
       workspace.eventStore.append([
@@ -257,7 +411,7 @@ describe('event replay bounds', () => {
 })
 
 describe('connection handshake', () => {
-  it('reports the server version and the limits a client resumes against', () => {
+  it('reports the server version and the protocol v10 limits a client resumes against', () => {
     const workspace = createShellWorkspace(0)
     const identity = readEnvironmentIdentity(workspace.database)
     const config = v.parse(orchestrationWsServerConfigSchema, orchestrationWsServerConfig(identity))
@@ -265,249 +419,87 @@ describe('connection handshake', () => {
     expect(config.serverVersion).toBe(serverPackage.version)
     expect(config.protocolVersion).toBe(ORCHESTRATION_WS_PROTOCOL_VERSION)
     expect(config.capabilities).toEqual({ resume: true, synchronizedMarker: true })
-    expect(config.limits.resumeMaxGap).toBe(ORCHESTRATION_RESUME_MAX_GAP)
+    expect(config.limits).toEqual({ resumeMaxGap: ORCHESTRATION_RESUME_MAX_GAP })
     expect(config.environmentId).toBe(identity.id)
     expect(orchestrationWsServerConfig(identity).serverInstanceId).toBe(config.serverInstanceId)
     workspace.close()
   })
 })
 
-function shellStreams(workspace: ShellWorkspace, hub: OrchestrationStreamHub, targeted: boolean) {
-  return new OrchestrationStreams(workspace.snapshots, {
-    coalesceWindowMs: TEST_COALESCE_WINDOW_MS,
-    database: targeted ? workspace.countedDatabase : undefined,
-    hub,
-  })
+function drainReadyFrames(stream: MultiplexedOrchestrationStream): OrchestrationStreamFrame[] {
+  const frames: OrchestrationStreamFrame[] = []
+  let deliveryId = 1
+  for (;;) {
+    const ready = stream.pollNextReady()
+    if (!ready) break
+    const parsed = v.parse(orchestrationStreamFrameSchema, ready.frame)
+    stream.markScopeInFlight(ready.scopeKey, deliveryId)
+    stream.ackScope(ready.scopeKey, deliveryId)
+    deliveryId += 1
+    frames.push(parsed)
+  }
+  return frames
 }
 
-function shellReader(streams: OrchestrationStreams, options: { afterSequence?: number } = {}) {
-  const controller = new AbortController()
-  const stream = streams.shell({ afterSequence: options.afterSequence, signal: controller.signal })
+async function openStream(
+  streams: OrchestrationStreams,
+  options: {
+    readonly shellAfterSequence?: number
+    readonly sessions?: readonly OrchestrationSessionInterest[]
+    readonly limits?: { readonly maxItems: number; readonly maxBytes: number }
+  } = {},
+) {
+  const stream = streams.openMultiplexedStream(options)
+  let nextDeliveryId = 1
+  // Drain initial snapshot + synchronized frames across all initial scopes.
+  const initial = drainReadyFrames(stream)
+  expect(
+    initial.some((frame) => frame.scope.kind === 'shell' && frame.kind === 'synchronized'),
+  ).toBe(true)
 
   return {
-    streams,
-    close: async () => {
-      controller.abort()
-      await stream.return(undefined)
+    stream,
+    close: () => stream.close(),
+    poll: () => {
+      const ready = stream.pollNextReady()
+      if (!ready) return null
+      const deliveryId = nextDeliveryId++
+      stream.markScopeInFlight(ready.scopeKey, deliveryId)
+      return {
+        scopeKey: ready.scopeKey,
+        deliveryId,
+        frame: v.parse(orchestrationStreamFrameSchema, ready.frame),
+      }
     },
-    next: async () => {
-      const result = await stream.next()
-      expect(result.done).toBe(false)
-
-      return v.parse(orchestrationShellStreamFrameSchema, result.value)
+    ack: (delivery: { scopeKey: string; deliveryId: number }) => {
+      stream.ackScope(delivery.scopeKey, delivery.deliveryId)
     },
-    /** The next frame, or `idle` when several coalescing windows produce none. */
-    settle: async (): Promise<OrchestrationShellStreamFrame | 'idle'> => {
-      const idle = new Promise<'idle'>((resolve) => {
-        setTimeout(() => resolve('idle'), TEST_COALESCE_WINDOW_MS * 4)
-      })
-      const next = stream.next().then((result) => (result.done ? 'idle' : result.value))
-
-      return await Promise.race([next, idle])
+    nextWithoutAck: async () => {
+      for (;;) {
+        const ready = stream.pollNextReady()
+        if (ready) {
+          const deliveryId = nextDeliveryId++
+          stream.markScopeInFlight(ready.scopeKey, deliveryId)
+          return {
+            scopeKey: ready.scopeKey,
+            deliveryId,
+            frame: v.parse(orchestrationStreamFrameSchema, ready.frame),
+          }
+        }
+        await stream.waitForReady()
+      }
+    },
+    nextAndAck: async () => {
+      for (;;) {
+        const ready = stream.pollNextReady()
+        if (ready) {
+          const deliveryId = nextDeliveryId++
+          stream.markScopeInFlight(ready.scopeKey, deliveryId)
+          stream.ackScope(ready.scopeKey, deliveryId)
+          return v.parse(orchestrationStreamFrameSchema, ready.frame)
+        }
+        await stream.waitForReady()
+      }
     },
   }
 }
-
-/** Reads a delta in each of two separate coalescing windows and counts the queries. */
-async function windowedDeltaQueries(sessionCount: number) {
-  const workspace = createShellWorkspace(sessionCount)
-  const reader = await openShellStream(workspace, { targeted: true })
-
-  workspace.resetQueryCount()
-  for (const text of ['first', 'second']) {
-    reader.streams.publish(
-      workspace.commit([assistantDeltaEvent('00000000-0000-4000-8000-000000000001', text)]),
-    )
-    await reader.next()
-  }
-  const queries = workspace.queryCount()
-
-  await reader.close()
-  workspace.close()
-
-  return queries
-}
-
-async function openShellStream(workspace: ShellWorkspace, options: { targeted: boolean }) {
-  const streams = shellStreams(workspace, new OrchestrationStreamHub(), options.targeted)
-  const reader = shellReader(streams)
-  const snapshot = await reader.next()
-  const synchronized = await reader.next()
-  expect(snapshot.kind).toBe('snapshot')
-  expect(synchronized.kind).toBe('synchronized')
-
-  return reader
-}
-
-// A suspended generator models the RPC pump waiting for its delivery ACK.
-it.each(['shell', 'detail'] as const)(
-  'bounds the %s live tail while initial delivery is stalled',
-  async (kind) => {
-    const workspace = createShellWorkspace(1)
-    const hub = new OrchestrationStreamHub()
-    const budget = new LiveStreamBudget({ maxItems: 2, maxBytes: 8 * 1024 * 1024 })
-    const streams = shellStreams(workspace, hub, true)
-    const sessionId = workspace.sessionIds[0]!
-    const stream =
-      kind === 'shell' ? streams.shell({ budget }) : streams.sessionDetail(sessionId, { budget })
-    try {
-      expect((await stream.next()).value).toMatchObject({ kind: 'snapshot' })
-      for (const text of ['one', 'two', 'three'])
-        streams.publish(workspace.commit([assistantDeltaEvent(sessionId, text)]))
-      expect(budget.signal.aborted).toBe(true)
-      expect(hub.subscriberCount).toBe(0)
-      expect(budget.usage).toEqual({ items: 0, bytes: 0 })
-    } finally {
-      await stream.return(undefined)
-      workspace.close()
-    }
-  },
-)
-
-it('keeps delivered detail data charged until the next pull and resumes overflow without losing text', async () => {
-  const workspace = createShellWorkspace(1)
-  const hub = new OrchestrationStreamHub()
-  const budget = new LiveStreamBudget({ maxItems: 2, maxBytes: 8 * 1024 * 1024 })
-  const streams = shellStreams(workspace, hub, true)
-  const sessionId = workspace.sessionIds[0]!
-  const stream = streams.sessionDetail(sessionId, { budget })
-  try {
-    await stream.next()
-    await stream.next()
-    const next = stream.next()
-    const first = workspace.commit([assistantDeltaEvent(sessionId, 'first')])
-    streams.publish(first)
-    const delivered = await next
-    expect(delivered.value).toMatchObject({
-      kind: 'event',
-      event: { sequence: first[0]!.sequence },
-    })
-    expect(budget.usage.items).toBe(1)
-    streams.publish(workspace.commit([assistantDeltaEvent(sessionId, 'second')]))
-    streams.publish(workspace.commit([assistantDeltaEvent(sessionId, 'third')]))
-    expect(hub.subscriberCount).toBe(0)
-    await expect(stream.next()).rejects.toThrow('subscription buffer')
-    const resumed = streams.sessionDetail(sessionId, { afterSequence: first[0]!.sequence })
-    expect((await resumed.next()).value).toMatchObject({
-      kind: 'event',
-      event: { payload: { text: 'second' } },
-    })
-    expect((await resumed.next()).value).toMatchObject({
-      kind: 'event',
-      event: { payload: { text: 'third' } },
-    })
-    await resumed.return(undefined)
-    expect(hub.subscriberCount).toBe(0)
-  } finally {
-    await stream.return(undefined)
-    workspace.close()
-  }
-})
-
-it('releases retained delivery immediately on abort without another consumer pull', async () => {
-  const workspace = createShellWorkspace(1)
-  const hub = new OrchestrationStreamHub()
-  const streams = shellStreams(workspace, hub, true)
-  const budget = new LiveStreamBudget()
-  const controller = new AbortController()
-  const stream = streams.sessionDetail(workspace.sessionIds[0]!, {
-    budget,
-    signal: controller.signal,
-  })
-  try {
-    await stream.next()
-    streams.publish(workspace.commit([assistantDeltaEvent(workspace.sessionIds[0]!, 'queued')]))
-    expect(budget.usage.items).toBe(1)
-    controller.abort()
-    expect(hub.subscriberCount).toBe(0)
-    expect(budget.usage).toEqual({ items: 0, bytes: 0 })
-  } finally {
-    await stream.return(undefined)
-    workspace.close()
-  }
-})
-
-it('keeps publication during snapshot delivery and falls back after losing the live epoch', async () => {
-  const workspace = createShellWorkspace(1)
-  const streams = shellStreams(workspace, new OrchestrationStreamHub(), true)
-  const sessionId = workspace.sessionIds[0]!
-  const stream = streams.sessionDetail(sessionId)
-  try {
-    const initial = (await stream.next()).value
-    if (!initial || initial.kind !== 'snapshot') return expect.unreachable('expected snapshot')
-    const events = workspace.commit([assistantDeltaEvent(sessionId, 'during snapshot')])
-    streams.publish(events)
-    await stream.next()
-    expect((await stream.next()).value).toMatchObject({
-      kind: 'event',
-      event: { sequence: events[0]!.sequence },
-    })
-    const restarted = shellStreams(workspace, new OrchestrationStreamHub(), true)
-    const resumed = restarted.sessionDetail(sessionId, {
-      afterSequence: initial.snapshot.snapshotSequence,
-    })
-    expect((await resumed.next()).value).toMatchObject({
-      kind: 'snapshot',
-      snapshot: { session: { messages: [{ text: 'during snapshot' }] } },
-    })
-    await resumed.return(undefined)
-  } finally {
-    await stream.return(undefined)
-    workspace.close()
-  }
-})
-
-describe('stream hub batches', () => {
-  it('delivers batches in publish order across a parked reader and a queued burst', async () => {
-    const workspace = createShellWorkspace(1)
-    const hub = new OrchestrationStreamHub()
-    const budget = new LiveStreamBudget()
-    const batches = hub.subscribe(budget)
-    const sessionId = workspace.sessionIds[0]!
-    const publish = (text: string) => {
-      const events = workspace.commit([assistantDeltaEvent(sessionId, text)])
-      hub.publish(events)
-      return events.map((event) => event.sequence)
-    }
-    const read = async () => {
-      const result = await batches.next()
-      if (result.done) return expect.unreachable('expected a batch')
-      return result.value.map((item) => item.value.sequence)
-    }
-    try {
-      const parked = read()
-      const published = [publish('one'), publish('two'), publish('three')]
-      const received = [await parked, await read(), await read()]
-      published.push(publish('four'))
-      received.push(await read())
-
-      expect(received).toEqual(published)
-    } finally {
-      await batches.return(undefined)
-      budget.dispose()
-      workspace.close()
-    }
-  })
-
-  it('an early return unsubscribes and releases the batches it never delivered', async () => {
-    const workspace = createShellWorkspace(1)
-    const hub = new OrchestrationStreamHub()
-    const budget = new LiveStreamBudget()
-    const batches = hub.subscribe(budget)
-    const sessionId = workspace.sessionIds[0]!
-    try {
-      hub.publish(workspace.commit([assistantDeltaEvent(sessionId, 'delivered')]))
-      hub.publish(workspace.commit([assistantDeltaEvent(sessionId, 'queued')]))
-      await batches.next()
-      expect(budget.usage.items).toBe(2)
-
-      await batches.return(undefined)
-
-      expect(hub.subscriberCount).toBe(0)
-      expect(budget.usage.items).toBe(1)
-    } finally {
-      budget.dispose()
-      workspace.close()
-    }
-  })
-})

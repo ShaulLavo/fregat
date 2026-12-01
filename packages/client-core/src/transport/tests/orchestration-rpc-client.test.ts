@@ -1,4 +1,8 @@
-import { commandIdSchema, orchestrationWsClientMessageSchema } from '@workspace/contracts'
+import {
+  commandIdSchema,
+  orchestrationWsClientMessageSchema,
+  sessionIdSchema,
+} from '@workspace/contracts'
 import { expect, test, vi } from 'vitest'
 import * as v from 'valibot'
 
@@ -95,19 +99,21 @@ test('a rejected protocol keeps its refusal state after teardown', async () => {
   fixture.client.close()
 })
 
-test('synchronization follows consumed data and never enters the projection stream', async () => {
+test('openStream yields snapshot and synchronized frames in order and ACKs only after consumption', async () => {
   const fixture = rpcClientFixture()
-  const synchronized = vi.fn()
-  const controller = new AbortController()
-  const stream = fixture.client.shellStream({
-    signal: controller.signal,
-    onSynchronized: synchronized,
-  })
-  const iterator = stream[Symbol.asyncIterator]()
+  const handle = fixture.client.openStream()
+  const iterator = handle.frames[Symbol.asyncIterator]()
   const first = iterator.next()
   fixture.socket.open()
   const subscription = await subscriptionMessage(fixture.socket)
+  expect(subscription).toMatchObject({
+    kind: 'subscribe',
+    method: 'subscribeStream',
+    shellAfterSequence: 0,
+    sessions: [],
+  })
   const snapshot = {
+    scope: { kind: 'shell' },
     kind: 'snapshot',
     snapshot: {
       projects: [],
@@ -127,37 +133,96 @@ test('synchronization follows consumed data and never enters the projection stre
     kind: 'subscription.next',
     deliveryId: 2,
     subscriptionId: subscription.subscriptionId,
-    item: { kind: 'synchronized', sequence: 7 },
+    item: { scope: { kind: 'shell' }, kind: 'synchronized', sequence: 7 },
   })
   expect((await first).value).toEqual(snapshot)
-  expect(synchronized).not.toHaveBeenCalled()
-  const next = iterator.next()
-  await vi.waitFor(() => expect(synchronized).toHaveBeenCalledTimes(1))
-  controller.abort()
-  expect(await next).toMatchObject({ done: true })
+  // ACK for delivery 1 must NOT be sent until the consumer asks for the next frame.
+  expect(
+    sentMessages(fixture.socket).filter((message) => message.kind === 'subscription.ack'),
+  ).toEqual([])
+  const second = await iterator.next()
+  expect(second.value).toEqual({
+    scope: { kind: 'shell' },
+    kind: 'synchronized',
+    sequence: 7,
+  })
+  expect(
+    sentMessages(fixture.socket).filter((message) => message.kind === 'subscription.ack'),
+  ).toEqual([
+    { kind: 'subscription.ack', subscriptionId: subscription.subscriptionId, deliveryId: 1 },
+  ])
+  handle.close()
+  expect(await iterator.next()).toMatchObject({ done: true })
   fixture.client.close()
 })
 
-test('zero-gap resume reports synchronization without yielding a data item', async () => {
+test('updateInterest flushes pending session interests after subscribe and sends live patches', async () => {
   const fixture = rpcClientFixture()
-  const synchronized = vi.fn()
-  const controller = new AbortController()
-  const next = fixture.client
-    .shellStream({ afterSequence: 7, signal: controller.signal, onSynchronized: synchronized })
-    [Symbol.asyncIterator]()
-    .next()
+  const sessionA = v.parse(sessionIdSchema, '00000000-0000-4000-8000-000000000001')
+  const sessionB = v.parse(sessionIdSchema, '00000000-0000-4000-8000-000000000002')
+  const handle = fixture.client.openStream({ shellAfterSequence: 7 })
+  // Queued before socket opens.
+  handle.updateInterest({ add: [{ sessionId: sessionA, interestGeneration: 1, afterSequence: 0 }] })
+  const iterator = handle.frames[Symbol.asyncIterator]()
+  const pending = iterator.next()
+  fixture.socket.open()
+  await vi.waitFor(() => expect(sentMessages(fixture.socket)).toHaveLength(2))
+  const [sub, interest1] = sentMessages(fixture.socket)
+  expect(sub).toMatchObject({ kind: 'subscribe', method: 'subscribeStream', shellAfterSequence: 7 })
+  expect(interest1).toMatchObject({
+    kind: 'subscription.interest',
+    add: [{ sessionId: sessionA, interestGeneration: 1, afterSequence: 0 }],
+    remove: [],
+  })
+
+  // Live interest patch while open.
+  handle.updateInterest({
+    add: [{ sessionId: sessionB, interestGeneration: 1, afterSequence: 3 }],
+    remove: [sessionA],
+  })
+  await vi.waitFor(() => expect(sentMessages(fixture.socket)).toHaveLength(3))
+  expect(sentMessages(fixture.socket)[2]).toMatchObject({
+    kind: 'subscription.interest',
+    add: [{ sessionId: sessionB, interestGeneration: 1, afterSequence: 3 }],
+    remove: [sessionA],
+  })
+
+  handle.close()
+  expect(await pending).toMatchObject({ done: true })
+  fixture.client.close()
+})
+
+test('reset: true snapshot resets the scope floor when server sequence is lower than client cursor', async () => {
+  const fixture = rpcClientFixture()
+  const handle = fixture.client.openStream({ shellAfterSequence: 500 })
+  const iterator = handle.frames[Symbol.asyncIterator]()
+  const first = iterator.next()
   fixture.socket.open()
   const subscription = await subscriptionMessage(fixture.socket)
-  expect(subscription.afterSequence).toBe(7)
   fixture.socket.deliver({
     kind: 'subscription.next',
-    deliveryId: 3,
+    deliveryId: 1,
     subscriptionId: subscription.subscriptionId,
-    item: { kind: 'synchronized', sequence: 7 },
+    item: {
+      scope: { kind: 'shell' },
+      kind: 'snapshot',
+      reset: true,
+      snapshot: {
+        projects: [],
+        worktrees: [],
+        sessions: [],
+        snapshotSequence: 5,
+        updatedAt: '2026-09-05T00:00:00.000Z',
+      },
+    },
   })
-  await vi.waitFor(() => expect(synchronized).toHaveBeenCalledTimes(1))
-  controller.abort()
-  expect(await next).toMatchObject({ done: true })
+  expect((await first).value).toMatchObject({
+    scope: { kind: 'shell' },
+    kind: 'snapshot',
+    reset: true,
+    snapshot: { snapshotSequence: 5 },
+  })
+  handle.close()
   fixture.client.close()
 })
 
@@ -222,76 +287,11 @@ test.each([
   },
 )
 
-async function subscriptionMessage(socket: FakeOrchestrationSocket) {
-  await vi.waitFor(() => expect(socket.sent).toHaveLength(1))
-  const message = v.parse(orchestrationWsClientMessageSchema, JSON.parse(socket.sent[0]!))
-  if (message.kind !== 'subscribe') return expect.unreachable('Expected the subscription frame')
-  return message
-}
-
-test.each(['orchestration.LIVE_STREAM_OVERFLOW', 'orchestration.LIVE_STREAM_ACK_TIMEOUT'])(
-  'ACK follows consumption and %s resumes from the last consumed cursor',
-  async (code) => {
-    const fixture = rpcClientFixture()
-    const controller = new AbortController()
-    const iterator = fixture.client
-      .shellStream({ signal: controller.signal })
-      [Symbol.asyncIterator]()
-    const first = iterator.next()
-    fixture.socket.open()
-    const subscription = await subscriptionMessage(fixture.socket)
-    fixture.socket.deliver({
-      kind: 'subscription.next',
-      deliveryId: 11,
-      subscriptionId: subscription.subscriptionId,
-      item: {
-        kind: 'snapshot',
-        snapshot: {
-          projects: [],
-          worktrees: [],
-          sessions: [],
-          snapshotSequence: 7,
-          updatedAt: '2026-09-05T00:00:00.000Z',
-        },
-      },
-    })
-    await first
-    expect(
-      sentMessages(fixture.socket).filter((message) => message.kind === 'subscription.ack'),
-    ).toEqual([])
-    fixture.socket.deliver({
-      kind: 'subscription.error',
-      subscriptionId: subscription.subscriptionId,
-      error: { code, message: 'dropped', status: 409 },
-    })
-    const next = iterator.next()
-    await vi.waitFor(() =>
-      expect(
-        sentMessages(fixture.socket).filter((message) => message.kind === 'subscribe'),
-      ).toHaveLength(2),
-    )
-    const subscriptions = sentMessages(fixture.socket).filter(
-      (message) => message.kind === 'subscribe',
-    )
-    expect(subscriptions[1]).toMatchObject({ afterSequence: 7 })
-    expect(subscriptions[1]!.subscriptionId).not.toBe(subscription.subscriptionId)
-    expect(sentMessages(fixture.socket)).toContainEqual({
-      kind: 'subscription.ack',
-      subscriptionId: subscription.subscriptionId,
-      deliveryId: 11,
-    })
-    expect(
-      fixture.events.find((event) => event.action === 'orchestration.ws.subscription.summary'),
-    ).toMatchObject({ failure: { code }, level: 'info' })
-    controller.abort()
-    await next
-  },
-)
-
 test('abort unsubscribes immediately even while the consumer holds a yielded frame', async () => {
   const fixture = rpcClientFixture()
   const controller = new AbortController()
-  const iterator = fixture.client.shellStream({ signal: controller.signal })[Symbol.asyncIterator]()
+  const handle = fixture.client.openStream({ signal: controller.signal })
+  const iterator = handle.frames[Symbol.asyncIterator]()
   const first = iterator.next()
   fixture.socket.open()
   const subscription = await subscriptionMessage(fixture.socket)
@@ -300,6 +300,7 @@ test('abort unsubscribes immediately even while the consumer holds a yielded fra
     deliveryId: 12,
     subscriptionId: subscription.subscriptionId,
     item: {
+      scope: { kind: 'shell' },
       kind: 'snapshot',
       snapshot: {
         projects: [],
@@ -316,12 +317,8 @@ test('abort unsubscribes immediately even while the consumer holds a yielded fra
     kind: 'unsubscribe',
     subscriptionId: subscription.subscriptionId,
   })
-  await iterator.return(undefined)
+  await iterator.return?.(undefined)
 })
-
-function sentMessages(socket: FakeOrchestrationSocket) {
-  return socket.sent.map((raw) => v.parse(orchestrationWsClientMessageSchema, JSON.parse(raw)))
-}
 
 test('reports window presence after the handshake and on each change until closed', async () => {
   let focused = true
@@ -415,6 +412,17 @@ test('an unknown message kind is dropped quietly while a malformed known kind st
   })
   expect(malformed.environments.getState().updateByOrigin).toEqual({})
 })
+
+async function subscriptionMessage(socket: FakeOrchestrationSocket) {
+  await vi.waitFor(() => expect(socket.sent).toHaveLength(1))
+  const message = v.parse(orchestrationWsClientMessageSchema, JSON.parse(socket.sent[0]!))
+  if (message.kind !== 'subscribe') return expect.unreachable('Expected the subscription frame')
+  return message
+}
+
+function sentMessages(socket: FakeOrchestrationSocket) {
+  return socket.sent.map((raw) => v.parse(orchestrationWsClientMessageSchema, JSON.parse(raw)))
+}
 
 function connectionSummary(events: ReadonlyArray<Record<string, unknown>>) {
   return events.find((event) => event.action === 'orchestration.ws.connection.summary')

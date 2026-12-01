@@ -1,4 +1,4 @@
-import type { ActiveApprovalRequest, ActiveUserInputRequest } from './requests/request-projection'
+import type { ActiveApprovalRequest, ActiveUserInputRequest } from '../db/request-projection'
 import { planStepStatus } from '@workspace/contracts'
 import type {
   TerminalLease,

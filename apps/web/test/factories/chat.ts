@@ -4,13 +4,21 @@ import {
   DEFAULT_PROVIDER_DRIVER_KIND,
   DEFAULT_PROVIDER_INSTANCE_ID,
   DEFAULT_RUNTIME_MODE,
+  type OrchestrationLatestTurn,
   type OrchestrationMessage,
+  type OrchestrationOutstandingRequests,
   type OrchestrationProjectShell,
-  type OrchestrationWorktreeShell,
+  type OrchestrationProposedPlan,
+  type OrchestrationRewindOutcome,
   type OrchestrationSession,
-  type OrchestrationShellSnapshot,
   type OrchestrationSessionActivity,
+  type OrchestrationSessionDetailSnapshot,
+  type OrchestrationSessionHead,
   type OrchestrationSessionShell,
+  type OrchestrationShellSnapshot,
+  type OrchestrationTimelineCursor,
+  type OrchestrationTimelineRow,
+  type OrchestrationWorktreeShell,
   type ProviderModel,
   type ProviderSnapshot,
   environmentIdSchema,
@@ -121,6 +129,7 @@ export function sessionShell(
     latestUserMessageAt: timestamp(1),
     modelSelection: { model: 'claude-opus-5', providerInstanceId: DEFAULT_PROVIDER_INSTANCE_ID },
     pendingApprovalCount: 0,
+    pendingMessageQuestionCount: 0,
     pendingUserInputCount: 0,
     runtimeMode: DEFAULT_RUNTIME_MODE,
     runtime: {
@@ -166,7 +175,114 @@ export function session(overrides: Partial<ChatSession> = {}): ChatSession {
     messages: [],
     proposedPlans: [],
     turnDiffSummaries: [],
+    outstandingRequests: { approvals: [], userInputs: [] },
+    actionableProposedPlan: null,
+    pendingRewind: null,
+    latestRewindOutcome: null,
     ...overrides,
+  }
+}
+
+export function sessionDetailSnapshot({
+  session: sessionOverride = {},
+  messages = [],
+  activities = [],
+  checkpoints = [],
+  proposedPlans = [],
+  turns = [],
+  rows,
+  companions = [],
+  outstandingRequests = { approvals: [], userInputs: [] },
+  actionableProposedPlan = null,
+  pendingRewind = null,
+  latestRewindOutcome = null,
+  deletedAt = null,
+  deletion = null,
+  snapshotSequence = 1,
+  historyGeneration = 0,
+  hasEarlier = false,
+  nextCursor = null,
+}: {
+  session?: Partial<OrchestrationSessionShell>
+  messages?: readonly OrchestrationMessage[]
+  activities?: readonly OrchestrationSessionActivity[]
+  checkpoints?: readonly ChatTurnDiffSummary[]
+  proposedPlans?: readonly OrchestrationProposedPlan[]
+  turns?: readonly OrchestrationLatestTurn[]
+  rows?: readonly OrchestrationTimelineRow[]
+  companions?: readonly OrchestrationTimelineRow[]
+  outstandingRequests?: OrchestrationOutstandingRequests
+  actionableProposedPlan?: OrchestrationProposedPlan | null
+  pendingRewind?: OrchestrationSessionHead['pendingRewind']
+  latestRewindOutcome?: OrchestrationRewindOutcome | null
+  deletedAt?: string | null
+  deletion?: OrchestrationSessionHead['deletion']
+  snapshotSequence?: number
+  historyGeneration?: number
+  hasEarlier?: boolean
+  nextCursor?: OrchestrationTimelineCursor | null
+} = {}): OrchestrationSessionDetailSnapshot {
+  const shell = sessionShell(sessionOverride)
+  const timelineRows: OrchestrationTimelineRow[] = rows
+    ? Array.from(rows)
+    : ([] as OrchestrationTimelineRow[]).concat(
+        messages.map((message): OrchestrationTimelineRow => ({
+          kind: 'message',
+          rowId: message.id,
+          rowTime: message.createdAt,
+          changeSequence: snapshotSequence,
+          message,
+        })),
+        activities.map((activity): OrchestrationTimelineRow => ({
+          kind: 'activity',
+          rowId: activity.id,
+          rowTime: activity.createdAt,
+          changeSequence: activity.sequence ?? snapshotSequence,
+          activity,
+        })),
+        proposedPlans.map((proposedPlan): OrchestrationTimelineRow => ({
+          kind: 'proposed-plan',
+          rowId: proposedPlan.id,
+          rowTime: proposedPlan.createdAt,
+          changeSequence: snapshotSequence,
+          proposedPlan,
+        })),
+        checkpoints.map((checkpoint): OrchestrationTimelineRow => ({
+          kind: 'checkpoint',
+          rowId: checkpoint.turnId,
+          rowTime: checkpoint.completedAt,
+          changeSequence: snapshotSequence,
+          checkpoint,
+        })),
+        turns.map((turn): OrchestrationTimelineRow => ({
+          kind: 'turn',
+          rowId: turn.turnId,
+          rowTime: turn.requestedAt,
+          changeSequence: snapshotSequence,
+          turn,
+        })),
+      )
+  return {
+    snapshotSequence,
+    historyGeneration,
+    head: {
+      session: shell,
+      deletedAt,
+      deletion,
+      outstandingRequests,
+      actionableProposedPlan,
+      pendingRewind,
+      latestRewindOutcome,
+    },
+    page: {
+      sessionId: shell.id,
+      snapshotSequence,
+      historyGeneration,
+      rows: timelineRows,
+      companions: Array.from(companions),
+      hasEarlier,
+      nextCursor,
+    },
   }
 }
 

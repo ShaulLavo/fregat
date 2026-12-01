@@ -9,7 +9,6 @@ import {
   type WorktreeAction,
   type WorktreeConfirmation,
 } from '@workspace/client-core/chat/worktrees/commands'
-import { settleShellSnapshot } from '@/lib/chat-session/state/settle-shell-snapshot'
 import { worktreeConfirmationPreview } from '@/features/chat-mode/transport/worktree-preview'
 import { chatModeMutationKeys, chatWorktreeScope } from '@/features/chat-mode/utils/mutation-keys'
 import { errorMessage } from '@/lib/errors/error-message'
@@ -23,7 +22,6 @@ export function useWorktreeActions(ref: ScopedWorktreeRef) {
         command,
         dispatchCommand: (command) => dispatchCommandForEnvironment(ref.environmentId, command),
       })
-      await settleShellSnapshot(ref.environmentId)
       if (!result.ok) throw result.error
       return result.result
     },

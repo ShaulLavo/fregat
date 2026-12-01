@@ -18,7 +18,11 @@ import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection
 import { TestEditorStateProvider as EditorStateProvider } from '../../../../../test/factories/editor-state-provider'
 import { TIMELINE_ANCHOR_OFFSET_PX } from '@/features/chat/utils/timeline/timeline-scroll-anchoring'
 import { expect, test } from '../../../../../test/fixtures'
-import { chatMessage, session as sessionFactory } from '../../../../../test/factories/chat'
+import {
+  chatMessage,
+  sessionDetailSnapshot,
+  session as sessionFactory,
+} from '../../../../../test/factories/chat'
 import { renderWithProviders } from '../../../../../test/render'
 import { stubResizeObserver } from '../../../../../test/env/resize-observer'
 
@@ -309,24 +313,20 @@ function minimapMark(ordinal: number, total: number) {
 }
 
 function seedSessionWindow(messages: readonly OrchestrationMessage[], windowSize: number) {
-  const session = sessionFactory({ latestTurn: null, messages: [...messages] })
+  const session = sessionFactory({ latestTurn: null, messages: Array.from(messages) })
 
   useChatProjectionStore.getState().resetChatProjection()
-  useChatProjectionStore.getState().syncSessionDetailSnapshot(FIXTURE_ENVIRONMENT_ID, {
-    checkpoints: [],
-    proposedPlans: [],
-    snapshotSequence: 1,
-    session: {
-      deletion: null,
-      ...session,
-      deletedAt: null,
-      // The window the server actually shipped, which is the only truncation
-      // signal a detail snapshot carries.
+  useChatProjectionStore.getState().syncSessionDetailSnapshot(
+    FIXTURE_ENVIRONMENT_ID,
+    sessionDetailSnapshot({
+      session,
       messages: Array.from({ length: windowSize }, (_unused, index) =>
         userMessage(`w${index}`, `Windowed ${index}`),
       ),
-    },
-  })
+      hasEarlier: windowSize >= ORCHESTRATION_SESSION_DETAIL_PAGE_SIZE,
+      snapshotSequence: 1,
+    }),
+  )
 }
 
 function transcript() {

@@ -1,3 +1,4 @@
+import { unpackSessionDetail } from './session-detail-helpers'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ORCHESTRATION_SESSION_DETAIL_PAGE_SIZE } from '@workspace/contracts'
 import {
@@ -128,7 +129,8 @@ describe('in-memory read model bounds', () => {
     expect(hydrated.messages.at(-1)?.id).toBe(`message-${MAX_SESSION_MESSAGES + 49}`)
     // The detail snapshot is a window, not the session: everything older is a
     // `sessionDetailPage` walk away, so nothing here is trimmed out of reach.
-    const window = fixture.snapshots.sessionDetailSnapshot(SESSION_ID).session.messages
+    const window = unpackSessionDetail(fixture.snapshots.sessionDetailSnapshot(SESSION_ID)).session
+      .messages
     expect(window).toHaveLength(ORCHESTRATION_SESSION_DETAIL_PAGE_SIZE)
     expect(window.at(-1)?.id).toBe(`message-${MAX_SESSION_MESSAGES + 49}`)
   })

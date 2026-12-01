@@ -290,7 +290,9 @@ test('archiving pending input hides the row and late activity cannot restore it'
   )
   await userEvent.click(screen.getByRole('button', { name: 'Archived sessions' }))
   expect(within(screen.getByRole('region', { name: 'Active' })).getByTitle('First')).toBeVisible()
-  expect((await engine.sessionDetailSnapshot(sessionId)).session.activities).toEqual(
-    before.session.activities,
-  )
+  expect(
+    (await engine.sessionDetailSnapshot(sessionId)).page.rows.filter(
+      (row) => row.kind === 'activity',
+    ),
+  ).toEqual(before.page.rows.filter((row) => row.kind === 'activity'))
 })

@@ -4,11 +4,11 @@ import {
   orchestrationRewindOutcomeSchema,
   type OrchestrationRewindOutcome,
 } from '@workspace/contracts'
-import { projectionRewindOutcomes, type ProjectionRewindOutcomeRow } from '../db/schema'
-import type { OrchestrationDatabase } from './event-store'
+import { type PlatformDatabase } from './client'
+import { projectionRewindOutcomes, type ProjectionRewindOutcomeRow } from './schema'
 
 export function upsertRewindOutcome(
-  database: OrchestrationDatabase,
+  database: PlatformDatabase,
   row: typeof projectionRewindOutcomes.$inferInsert,
 ) {
   database
@@ -29,7 +29,7 @@ export function upsertRewindOutcome(
 }
 
 export function readRewindOutcome(
-  database: OrchestrationDatabase,
+  database: PlatformDatabase,
   sessionId: string,
   commandId: string,
 ): OrchestrationRewindOutcome | null {
@@ -47,7 +47,7 @@ export function readRewindOutcome(
 }
 
 export function readLatestRewindOutcome(
-  database: OrchestrationDatabase,
+  database: PlatformDatabase,
   sessionId: string,
 ): OrchestrationRewindOutcome | null {
   const row = database

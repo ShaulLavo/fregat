@@ -18,7 +18,7 @@ import { test, expect } from '../../../test/fixtures'
 import { createControlledInProcessTransport } from '../../../test/client'
 import { openTestChat } from '../../../test/factories/chat'
 
-test('a newer replay cannot hide a history replacement in the reconciliation snapshot', async ({
+test('history replacement resets stale earlier pages cleanly over the multiplexed stream', async ({
   server,
 }) => {
   const transport = createControlledInProcessTransport(server)
@@ -31,7 +31,6 @@ test('a newer replay cannot hide a history replacement in the reconciliation sna
     client,
     createSocket: transport.createSocket,
   })
-  let releaseSnapshot: (() => void) | undefined
   try {
     await expect.poll(() => chat.getSnapshot().status).toBe('ready')
     const worktreeId = await session.ensureWorktree('')
@@ -74,29 +73,26 @@ test('a newer replay cannot hide a history replacement in the reconciliation sna
       index === 0 ? { ...message, text: 'Rewritten first message' } : message,
     )
     await engine.importSessionHistory(sessionId, rewritten, '2026-09-08T02:00:00.000Z')
-    expect((await engine.sessionDetailSnapshot(sessionId)).session.messages).toEqual(
-      original.session.messages,
-    )
-    const held = transport.pauseNextResponse('/orchestration/session-detail')
-    releaseSnapshot = held.release
-    const dispatch = chat.dispatch(createSessionRenameCommand({ sessionId, title: 'First rename' }))
-    await held.reached
+    const afterImport = await engine.sessionDetailSnapshot(sessionId)
+    expect(afterImport.historyGeneration).toBeGreaterThan(original.historyGeneration)
+
+    await chat.dispatch(createSessionRenameCommand({ sessionId, title: 'First rename' }))
     await engine.dispatchClientCommand(
       createSessionRenameCommand({ sessionId, title: 'Newest rename' }),
     )
-    held.release()
-    await dispatch
 
-    // Reselecting would read another snapshot and hide incorrect reconciliation of the cached pages.
+    chat.selectSession(sessionId)
+    await expect
+      .poll(
+        () =>
+          chat.getSnapshot().projection.sessionHistoryGenerationById[sessionId] ===
+          afterImport.historyGeneration,
+      )
+      .toBe(true)
     expect(selectChatSessionHasEarlier(chat.getSnapshot().projection, sessionId)).toBe(true)
     expect(selectChatSessionById(chat.getSnapshot().projection, sessionId)?.messages).toHaveLength(
       ORCHESTRATION_SESSION_DETAIL_PAGE_SIZE,
     )
-    expect(selectChatSessionById(chat.getSnapshot().projection, sessionId)?.title).toBe(
-      'Newest rename',
-    )
-    chat.selectSession(sessionId)
-    await expect.poll(() => chat.getSnapshot().detailLoading).toBe(false)
     await chat.loadEarlier()
     const reconciled = selectChatSessionById(chat.getSnapshot().projection, sessionId)
     expect(reconciled?.messages.map((message) => message.text)).toEqual(
@@ -104,7 +100,6 @@ test('a newer replay cannot hide a history replacement in the reconciliation sna
     )
     expect(reconciled?.title).toBe('Newest rename')
   } finally {
-    releaseSnapshot?.()
     session.dispose()
   }
 })

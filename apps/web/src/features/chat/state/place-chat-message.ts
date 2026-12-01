@@ -7,8 +7,7 @@ import { log } from '@/lib/client-logging/client-logging'
 import { confirmedEnvironmentOrigin } from '@/lib/environments/state/domain'
 import { queryClientFor } from '@/lib/environments/state/query-clients'
 import { runMutation } from '@/lib/requests/mutations/run'
-import { dispatchChatCommand, replayAfterDispatch } from '@/lib/chat-session/utils/command-dispatch'
-import { scheduleSessionProjectionSyncAfterDispatch } from '@/lib/chat-session/state/command-sync'
+import { dispatchChatCommand } from '@/lib/chat-session/utils/command-dispatch'
 import type { ChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
 import { optimisticMessageSummary } from '@/lib/chat-session/utils/pipeline-logging'
 import { chatMessageIntents, chatMessageResource } from '@/features/chat/state/chat-message-intents'
@@ -45,11 +44,19 @@ export async function placeChatMessage({
     slice().messageIdsBySessionId[message.sessionId]?.includes(message.id) === true
   const sequence = () => slice().sessionDetailSequenceById[message.sessionId] ?? 0
   let acceptedSequence = 0
-  const settled = () => confirmed() && sequence() >= acceptedSequence
+  const hasLiveDetailStream = () => {
+    const snapshot = transport.getSnapshot()
+    if (snapshot.phase !== 'live') return false
+    const sync = snapshot.detailSyncBySessionId[message.sessionId]
+    return sync !== undefined && sync.status !== 'idle'
+  }
+  const settled = () => {
+    if (acceptedSequence > 0 && !hasLiveDetailStream()) return true
+    return confirmed() && sequence() >= acceptedSequence
+  }
   const canRecover = (error: unknown) => !isOrchestrationCommandRejection(error)
 
-  async function perform(_intent: unknown, signal: AbortSignal) {
-    const sequenceBefore = sequence()
+  async function perform() {
     const outcome = await dispatchChatCommand({
       action,
       command,
@@ -57,16 +64,6 @@ export async function placeChatMessage({
       dispatchCommand: transport.dispatchCommand,
     })
     if (outcome.ok) acceptedSequence = outcome.result.sequence
-    if (!signal.aborted && !settled() && (outcome.ok || canRecover(outcome.error))) {
-      scheduleSessionProjectionSyncAfterDispatch({
-        transport,
-        replayAfterSequence: outcome.ok
-          ? replayAfterDispatch(command, outcome.result)
-          : sequenceBefore,
-        sessionId: message.sessionId,
-        signal,
-      })
-    }
     if (!outcome.ok) throw outcome.error
     return outcome.result
   }

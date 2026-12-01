@@ -17,8 +17,6 @@ import {
 import { ChangedFiles } from '@/agent-stage/components/changed-files'
 import { PromptInbox } from '@/agent-stage/components/inbox'
 import { nextRuntimeMode } from '@/agent-stage/utils/modes'
-import { derivePendingApprovals } from '@workspace/client-core/chat/pending-approvals'
-import { derivePendingUserInputs } from '@workspace/client-core/chat/pending-user-input'
 import type { StageTarget } from '@/agent/utils/target'
 import type { SessionState, SettingsSession } from '@/connection/state/session'
 import { useRequestPresentation } from '@/agent-stage/hooks/use-request-presentation'
@@ -93,11 +91,8 @@ export function AgentStage({
   const restoreRequestFocus = useRef(false)
   const activeModal = modal?.key === state.key ? modal : null
   const active = enabled && activeModal === null && target.kind !== 'terminal'
-  const approvals = derivePendingApprovals(state.conversation?.activities ?? [])
-  const questions = derivePendingUserInputs(
-    state.conversation?.activities ?? [],
-    state.conversation?.pendingMessageQuestions,
-  )
+  const approvals = state.conversation?.outstandingRequests.approvals ?? []
+  const questions = state.conversation?.outstandingRequests.userInputs ?? []
   const approval = approvals[0]
   const question = approval ? undefined : questions[0]
   const pendingId = approval?.requestId ?? question?.requestId
@@ -530,6 +525,7 @@ export function AgentStage({
       </box>
       {activeModal?.kind === 'changes' && conversation && (
         <ChangedFiles
+          chat={ready.chat}
           conversation={conversation}
           theme={theme}
           run={state.run}

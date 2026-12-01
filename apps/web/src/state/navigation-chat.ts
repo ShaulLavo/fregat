@@ -30,8 +30,8 @@ import { clientForQueryClient, queryClientFor } from '@/lib/environments/state/q
 import { createClientInvariantError } from '@/lib/errors/structured-errors'
 import type { ApplicationRuntime } from '@/state/application-runtime'
 import type { createNavigationCoordinator } from '@/state/navigation-coordinator'
+import { readChatShell } from '@workspace/client-core/chat/snapshots'
 import { registeredWorkspaceAddress, workspaceAddressFor } from '@/state/navigation-workspace'
-import { fetchOrchestrationShellSnapshotHttp } from '@/lib/chat-session/transport/orchestration-http-snapshots'
 
 export function createChatNavigation(coordinator: ReturnType<typeof createNavigationCoordinator>) {
   function openChat({
@@ -166,7 +166,7 @@ async function chatProjectionForNavigation(
   const slice = selectChatProjectionSlice(useChatProjectionStore.getState(), environmentId)
   if (!sessionId || selectSessionOwnership(slice, sessionId)) return { slice, snapshot: null }
   const client = clientForQueryClient(queryClientFor(confirmedEnvironmentOrigin(environmentId)))
-  const snapshot = await fetchOrchestrationShellSnapshotHttp(client, signal)
+  const snapshot = await readChatShell(client, signal)
   return { slice: syncChatProjectionShellSnapshot(slice, snapshot), snapshot }
 }
 

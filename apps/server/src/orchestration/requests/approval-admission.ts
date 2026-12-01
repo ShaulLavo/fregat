@@ -7,7 +7,7 @@ import {
   type SessionId,
   type TurnId,
 } from '@workspace/contracts'
-import type { ApprovalRequestState, OpenApprovalRequest } from './request-projection'
+import type { ApprovalRequestState, OpenApprovalRequest } from '../../db/request-projection'
 import { event, one } from '../event-factory'
 import type { PendingOrchestrationEvent } from '../event-store'
 import { requireSession, settledTurnStateForSessionStatus } from '../read-model'

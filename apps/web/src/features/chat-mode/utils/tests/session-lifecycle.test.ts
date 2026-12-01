@@ -1,7 +1,7 @@
 import { healthDescriptorSchema } from '@workspace/contracts'
 import * as v from 'valibot'
 import { sessionLifecyclePolicy } from '@/features/chat-mode/utils/session-lifecycle'
-import { projectionSession, sessionActivity } from '../../../../../test/factories/chat'
+import { projectionSession } from '../../../../../test/factories/chat'
 import { expect, test } from '../../../../../test/fixtures'
 
 test('snooze admits a genuinely running adopted turn before first output, but blocks queued and mismatched adoption', async ({
@@ -35,29 +35,11 @@ test('settlement can dismiss retained message questions but cannot hide native q
 }) => {
   const descriptor = v.parse(healthDescriptorSchema, (await client.health.get()).data)
   const owner = { phase: 'live' as const, descriptor }
-  const question = sessionActivity({
-    kind: 'user-input.requested',
-    payload: {
-      requestId: 'optional',
-      responseMode: 'message',
-      questions: [
-        {
-          id: 'q',
-          header: 'Next',
-          prompt: 'Continue?',
-          answerKind: 'text',
-          allowOther: false,
-          secret: false,
-          options: [],
-        },
-      ],
-    },
-  })
   const idle = projectionSession({
     latestTurn: null,
     runtime: null,
     pendingUserInputCount: 1,
-    pendingMessageQuestions: [question],
+    pendingMessageQuestionCount: 1,
   })
   expect(sessionLifecyclePolicy(idle, owner, []).settleBlocked).toBe(false)
   expect(sessionLifecyclePolicy(idle, owner, []).snoozeBlocked).toBe(true)

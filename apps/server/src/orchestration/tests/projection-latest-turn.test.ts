@@ -1,3 +1,4 @@
+import { unpackSessionDetail } from './session-detail-helpers'
 import { describe, expect, it } from 'vitest'
 import * as v from 'valibot'
 import { OrchestrationEngine } from '../engine'
@@ -162,7 +163,9 @@ describe('projection latest turn snapshots', () => {
       ),
     ).rejects.toThrow('no actionable proposed plan')
     expect(
-      (await engine.sessionDetailSnapshot('d2b3ea2b-7e36-4549-b0d4-043c00904574')).session.messages,
+      unpackSessionDetail(
+        await engine.sessionDetailSnapshot('d2b3ea2b-7e36-4549-b0d4-043c00904574'),
+      ).session.messages,
     ).toHaveLength(0)
   })
 
@@ -192,7 +195,9 @@ describe('projection latest turn snapshots', () => {
         startTurnCommand({ commandId: 'old-plan', sourceProposedPlan: source }),
       ),
     ).rejects.toThrow('no actionable proposed plan')
-    expect((await engine.sessionDetailSnapshot(source.sessionId)).session.messages).toHaveLength(0)
+    expect(
+      unpackSessionDetail(await engine.sessionDetailSnapshot(source.sessionId)).session.messages,
+    ).toHaveLength(0)
     await engine.dispatchClientCommand(
       startTurnCommand({
         commandId: 'current-plan',
@@ -225,7 +230,9 @@ describe('projection latest turn snapshots', () => {
       }),
     )
     expect(await latestTurn(engine)).toEqual(before)
-    const snapshot = await engine.sessionDetailSnapshot('d2b3ea2b-7e36-4549-b0d4-043c00904574')
+    const snapshot = unpackSessionDetail(
+      await engine.sessionDetailSnapshot('d2b3ea2b-7e36-4549-b0d4-043c00904574'),
+    )
     expect(snapshot.session.messages.at(-1)).toMatchObject({
       id: 'correction-message',
       turnId: 'turn-1',
@@ -274,7 +281,9 @@ describe('projection latest turn snapshots', () => {
         }),
       ),
     ).rejects.toThrow('another project')
-    expect((await engine.sessionDetailSnapshot(targetId)).session.messages).toHaveLength(0)
+    expect(
+      unpackSessionDetail(await engine.sessionDetailSnapshot(targetId)).session.messages,
+    ).toHaveLength(0)
   })
 
   it('keeps a late older-turn assistant message from replacing the latest turn', async () => {
@@ -347,8 +356,9 @@ describe('turn model selection on the user message', () => {
       }),
     )
 
-    const messages = (await engine.sessionDetailSnapshot('d2b3ea2b-7e36-4549-b0d4-043c00904574'))
-      .session.messages
+    const messages = unpackSessionDetail(
+      await engine.sessionDetailSnapshot('d2b3ea2b-7e36-4549-b0d4-043c00904574'),
+    ).session.messages
     expect(messages.find((message) => message.id === 'message-1')?.modelSelection).toEqual(
       DOMAIN_MODEL,
     )
@@ -474,8 +484,9 @@ function turnEndedCommand(endReason: string) {
 }
 
 async function latestTurn(engine: OrchestrationEngine) {
-  return (await engine.sessionDetailSnapshot('d2b3ea2b-7e36-4549-b0d4-043c00904574')).session
-    .latestTurn
+  return unpackSessionDetail(
+    await engine.sessionDetailSnapshot('d2b3ea2b-7e36-4549-b0d4-043c00904574'),
+  ).session.latestTurn
 }
 
 function command(value: unknown) {

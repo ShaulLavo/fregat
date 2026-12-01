@@ -1,3 +1,4 @@
+import { unpackSessionDetail } from '../../orchestration/tests/session-detail-helpers'
 import { chmod, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, expect, test } from 'vitest'
@@ -42,7 +43,8 @@ test('imports history and releases ownership when a restored agent exits', async
   await host.client.killSession(session!.session)
   await expect.poll(() => fixture.database.select().from(agentTerminalHandoffs).all()).toEqual([])
   expect(
-    (await fixture.engine.sessionDetailSnapshot(fixture.sessionId)).session.messages,
+    unpackSessionDetail(await fixture.engine.sessionDetailSnapshot(fixture.sessionId)).session
+      .messages,
   ).toContainEqual(expect.objectContaining({ text: 'CLI result' }))
   await expect(fixture.turn()).resolves.toMatchObject({ deduped: false })
 })
@@ -64,7 +66,8 @@ test('imports a host-confirmed agent exit during server downtime', async () => {
   await fixture.restart()
   expect(fixture.database.select().from(agentTerminalHandoffs).all()).toEqual([])
   expect(
-    (await fixture.engine.sessionDetailSnapshot(fixture.sessionId)).session.messages,
+    unpackSessionDetail(await fixture.engine.sessionDetailSnapshot(fixture.sessionId)).session
+      .messages,
   ).toContainEqual(expect.objectContaining({ text: 'Finished offline' }))
   await expect(fixture.turn()).resolves.toMatchObject({ deduped: false })
 })

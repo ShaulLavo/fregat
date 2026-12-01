@@ -7,7 +7,7 @@ import {
 import { describe } from 'vitest'
 import * as v from 'valibot'
 
-import { isBlockedStreamError } from '@/lib/chat-session/utils/stream-reconnect'
+import { isBlockedStreamError } from '@workspace/client-core/chat/owner'
 import { createOrchestrationRpcClient } from '@/lib/chat-session/transport/orchestration-rpc-client'
 import { selectServerConnection } from '@workspace/client-core/environments/state/store'
 import { resetServerConnectionStore, useEnvironmentsStore } from '@/lib/environments/store'
@@ -26,7 +26,7 @@ describe('orchestration rpc client liveness', () => {
   test('an unanswered heartbeat tears the socket down so subscriptions can reconnect', async () => {
     const socket = new FakeOrchestrationSocket()
     const client = createClient(socket)
-    const failure = captureOutcome(client.shellStream()[Symbol.asyncIterator]().next())
+    const failure = captureOutcome(client.openStream().frames[Symbol.asyncIterator]().next())
 
     await tick()
     socket.open()
@@ -47,7 +47,7 @@ describe('orchestration rpc client liveness', () => {
     const socket = new FakeOrchestrationSocket()
     socket.autoPong = true
     const client = createClient(socket)
-    const outcome = captureOutcome(client.shellStream()[Symbol.asyncIterator]().next())
+    const outcome = captureOutcome(client.openStream().frames[Symbol.asyncIterator]().next())
     let settled = false
     void outcome.then(() => {
       settled = true
@@ -66,7 +66,7 @@ describe('orchestration rpc client liveness', () => {
   test('a silent clean close stays retryable', async () => {
     const socket = new FakeOrchestrationSocket()
     const client = createClient(socket)
-    const failure = captureOutcome(client.shellStream()[Symbol.asyncIterator]().next())
+    const failure = captureOutcome(client.openStream().frames[Symbol.asyncIterator]().next())
 
     await tick()
     socket.open(false)
@@ -88,6 +88,7 @@ describe('orchestration rpc client transport boundary', () => {
     // they are part of the ordered stream rather than a one-shot read.
     expect(surface).not.toContain('shellSnapshot')
     expect(surface).not.toContain('sessionDetailSnapshot')
+    expect(surface).not.toContain('replayEvents')
   })
 })
 
@@ -96,7 +97,7 @@ describe('orchestration rpc client connection identity', () => {
     resetServerConnectionStore()
     const socket = new FakeOrchestrationSocket()
     const client = createClient(socket)
-    void captureOutcome(client.shellStream()[Symbol.asyncIterator]().next())
+    void captureOutcome(client.openStream().frames[Symbol.asyncIterator]().next())
 
     await tick()
     socket.open()
@@ -122,7 +123,9 @@ describe('orchestration rpc client connection identity', () => {
     resetServerConnectionStore()
     const socket = new FakeOrchestrationSocket()
     const client = createClient(socket, latencyOnly())
-    const page = captureOutcome(client.sessionDetailPage({ sessionId: SESSION_ID }))
+    const page = captureOutcome(
+      client.sessionDetailPage({ sessionId: SESSION_ID, historyGeneration: 0 }),
+    )
 
     await tick()
     socket.open()
@@ -148,8 +151,12 @@ describe('orchestration rpc client connection identity', () => {
     const socketB = new FakeOrchestrationSocket()
     const clientA = createClient(socketA, latencyOnly())
     const clientB = createClient(socketB, latencyOnly())
-    const first = captureOutcome(clientA.sessionDetailPage({ sessionId: SESSION_ID }))
-    const second = captureOutcome(clientB.sessionDetailPage({ sessionId: SESSION_ID }))
+    const first = captureOutcome(
+      clientA.sessionDetailPage({ sessionId: SESSION_ID, historyGeneration: 0 }),
+    )
+    const second = captureOutcome(
+      clientB.sessionDetailPage({ sessionId: SESSION_ID, historyGeneration: 0 }),
+    )
     await tick()
     socketA.open()
     socketB.open()
@@ -168,7 +175,9 @@ describe('orchestration rpc client connection identity', () => {
     resetServerConnectionStore()
     const socket = new FakeOrchestrationSocket()
     const client = createClient(socket, latencyOnly())
-    const failure = captureOutcome(client.sessionDetailPage({ sessionId: SESSION_ID }))
+    const failure = captureOutcome(
+      client.sessionDetailPage({ sessionId: SESSION_ID, historyGeneration: 0 }),
+    )
 
     await tick()
     socket.open()
@@ -262,7 +271,7 @@ describe('orchestration rpc permanent close', () => {
         return socket
       },
     })
-    const stream = captureOutcome(client.shellStream()[Symbol.asyncIterator]().next())
+    const stream = captureOutcome(client.openStream().frames[Symbol.asyncIterator]().next())
     const command = captureOutcome(
       client.dispatchCommand(createWorkspaceProjectCommand({ rootPath: 'project' })),
     )
@@ -304,8 +313,10 @@ describe('orchestration rpc permanent close', () => {
         },
         heartbeatIntervalMs: 10_000,
       })
-      const stream = captureOutcome(client.shellStream()[Symbol.asyncIterator]().next())
-      const request = captureOutcome(client.sessionDetailPage({ sessionId: SESSION_ID }))
+      const stream = captureOutcome(client.openStream().frames[Symbol.asyncIterator]().next())
+      const request = captureOutcome(
+        client.sessionDetailPage({ sessionId: SESSION_ID, historyGeneration: 0 }),
+      )
       await tick()
       if (open) socket.open()
       await tick()
@@ -319,7 +330,9 @@ describe('orchestration rpc permanent close', () => {
       expect(socket.sent).toHaveLength(frameCount)
       expect(client.closed).toBe(true)
       expect(
-        await captureOutcome(client.sessionDetailPage({ sessionId: SESSION_ID })),
+        await captureOutcome(
+          client.sessionDetailPage({ sessionId: SESSION_ID, historyGeneration: 0 }),
+        ),
       ).toMatchObject({
         code: 'ORCHESTRATION_RPC_CLOSED',
       })
@@ -330,7 +343,7 @@ describe('orchestration rpc permanent close', () => {
   test('1008 blocks retry even when the socket sent no frames', async () => {
     const socket = new FakeOrchestrationSocket()
     const client = createClient(socket)
-    const result = captureOutcome(client.shellStream()[Symbol.asyncIterator]().next())
+    const result = captureOutcome(client.openStream().frames[Symbol.asyncIterator]().next())
     await tick()
     socket.open(false)
     socket.serverClose({ code: 1008, wasClean: true })
@@ -348,7 +361,9 @@ describe('orchestration rpc permanent close', () => {
       origin,
       createSocket: () => socket,
     })
-    const result = captureOutcome(client.sessionDetailPage({ sessionId: SESSION_ID }))
+    const result = captureOutcome(
+      client.sessionDetailPage({ sessionId: SESSION_ID, historyGeneration: 0 }),
+    )
     await tick()
     socket.open(false)
     expect(socket.sent).toEqual([])

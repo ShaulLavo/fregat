@@ -5,32 +5,33 @@ import {
   makeSessionDomainFixture,
   DOMAIN_SESSION,
 } from '../../../../../test/factories/session-domain'
-import { unsupportedChatTransport } from '../../../../../test/factories/chat-transport'
+import { inProcessOrchestrationSocketFactory } from '@workspace/client-core/test/in-process-orchestration-socket'
+import { createChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
 import { useCheckpointRewind } from '@/features/chat/hooks/timeline/use-checkpoint-rewind'
 import { useEnvironmentsStore } from '@/lib/environments/store'
 import { useChatInputDraftStore } from '@/features/chat/state/chat-input-draft-store'
 
 test('rewinds through the hook using confirmed machine identity and restores the captured draft', async () => {
   const fixture = await makeSessionDomainFixture({ providerRuntime: true })
+  useEnvironmentsStore.getState().recordDescriptor(fixture.server.origin, fixture.descriptor)
+  const transport = createChatSessionRuntime(fixture.server.origin, {
+    createSocket: inProcessOrchestrationSocketFactory({
+      app: fixture.server.app,
+      clientOrigin: fixture.server.origin,
+    }),
+  })
+  transport.start()
   try {
-    useEnvironmentsStore.getState().recordDescriptor(fixture.server.origin, fixture.descriptor)
     const registered = await fixture.register()
     await fixture.createSession(registered.result!.worktreeId)
     await fixture.startTurn()
     await fixture.engine.providerRuntimeIdle()
-    const message = (
-      await fixture.engine.sessionDetailSnapshot(DOMAIN_SESSION)
-    ).session.messages.find((entry) => entry.role === 'user')!
-    const transport = unsupportedChatTransport({
-      environmentId: fixture.descriptor.environmentId,
-      dispatchCommand: fixture.dispatch,
-      replayEvents: (input) => fixture.engine.replay(input),
-      sessionDetailStream: async function* (sessionId, input) {
-        for await (const item of fixture.engine.sessionDetailStream(sessionId, input)) {
-          if (item.kind !== 'synchronized') yield item
-        }
-      },
-    })
+    const detail = await fixture.engine.sessionDetailSnapshot(DOMAIN_SESSION)
+    const message = detail.page.rows
+      .filter((row) => row.kind === 'message')
+      .map((row) => row.message)
+      .find((entry) => entry.role === 'user')!
+    const release = transport.retainSessionDetail(DOMAIN_SESSION)
     const target = {
       environmentId: fixture.descriptor.environmentId,
       draftKey: DOMAIN_SESSION,
@@ -43,12 +44,13 @@ test('rewinds through the hook using confirmed machine identity and restores the
       hook.result.current.mutateAsync({ target, message, turnCount: 0, restoreFiles: false }),
     )
     expect(drafts.getDraft(target).prompt).toBe(`${message.text}\n\nKeep my draft`)
-    expect((await fixture.engine.sessionDetailSnapshot(DOMAIN_SESSION)).session.messages).toEqual(
-      [],
-    )
+    const after = await fixture.engine.sessionDetailSnapshot(DOMAIN_SESSION)
+    expect(after.page.rows.filter((row) => row.kind === 'message')).toEqual([])
+    release()
     hook.unmount()
     drafts.clearDraft(target)
   } finally {
+    transport.close()
     await fixture.server.cleanup()
   }
 })

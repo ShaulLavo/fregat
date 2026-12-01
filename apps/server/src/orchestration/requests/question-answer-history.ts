@@ -1,7 +1,7 @@
 import * as v from 'valibot'
 import { eventIdSchema, type OrchestrationCommand } from '@workspace/contracts'
 import { event } from '../event-factory'
-import type { ActiveUserInputRequest } from './request-projection'
+import type { ActiveUserInputRequest } from '../../db/request-projection'
 
 export function questionAnswerHistory(
   command: Extract<OrchestrationCommand, { type: 'session.user-input.respond' }>,

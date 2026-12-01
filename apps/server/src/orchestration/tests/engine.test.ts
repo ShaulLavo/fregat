@@ -16,8 +16,8 @@ import {
   orchestrationCommandSchema,
   type OrchestrationCommand,
   type OrchestrationEvent,
-  type OrchestrationReplayEventsResult,
 } from '@workspace/contracts'
+import { unpackSessionDetail } from './session-detail-helpers'
 import type { App } from '../../app'
 import { closeTestApps, createTestApp } from '../../../test/server'
 import * as schema from '../../db/schema'
@@ -518,7 +518,9 @@ describe('orchestration engine', () => {
 
     await dispatchFirstSession(engine)
     const shell = await engine.shellSnapshot()
-    const detail = await engine.sessionDetailSnapshot('00000000-0000-4000-8000-000000000001')
+    const detail = unpackSessionDetail(
+      await engine.sessionDetailSnapshot('00000000-0000-4000-8000-000000000001'),
+    )
 
     expect(shell.snapshotSequence).toBe(5)
     expect(shell.projects).toContainEqual(
@@ -553,7 +555,9 @@ describe('orchestration engine', () => {
       }),
     )
     const replay = await engine.replay({ afterSequence: 0 })
-    const detail = await engine.sessionDetailSnapshot('a43305cb-eea2-5353-870b-b01e71c0ec9c')
+    const detail = unpackSessionDetail(
+      await engine.sessionDetailSnapshot('a43305cb-eea2-5353-870b-b01e71c0ec9c'),
+    )
 
     expect(result).toMatchObject({ deduped: false, sequence: 5 })
     expect(replay.events.map((event) => event.type)).toEqual([
@@ -636,7 +640,9 @@ describe('orchestration engine', () => {
     await dispatchFirstSession(engine)
     await engine.dispatch(assistantDeltaCommand())
     await engine.dispatch(assistantCompleteCommand())
-    const detail = await engine.sessionDetailSnapshot('00000000-0000-4000-8000-000000000001')
+    const detail = unpackSessionDetail(
+      await engine.sessionDetailSnapshot('00000000-0000-4000-8000-000000000001'),
+    )
     const modelSession = (await engine.readModelSnapshot()).sessions.get(
       '00000000-0000-4000-8000-000000000001',
     )
@@ -676,23 +682,30 @@ describe('orchestration engine', () => {
     await postCommand(app, sessionCreateCommand(undefined, undefined, registration.worktreeId))
     const turn = await postCommand(app, sessionTurnStartCommand())
     const shell = await getJson<{ snapshotSequence: number }>(app, '/orchestration/shell-snapshot')
-    const detail = await getJson<{ session: { messages: Array<{ text: string }> } }>(
-      app,
-      '/orchestration/session-detail?sessionId=00000000-0000-4000-8000-000000000001',
+    const detail = await getJson<{
+      snapshotSequence: number
+      historyGeneration: number
+      page: { rows: Array<{ kind: string; message?: { text: string } }> }
+    }>(app, '/orchestration/session-detail?sessionId=00000000-0000-4000-8000-000000000001')
+    const replayResponse = await app.handle(
+      new Request('http://local/orchestration/replay', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          origin: 'http://localhost:5173',
+        },
+        body: JSON.stringify({
+          afterSequence: 0,
+          sessionId: '00000000-0000-4000-8000-000000000001',
+        }),
+      }),
     )
-    const replay = await postJson<OrchestrationReplayEventsResult>(app, '/orchestration/replay', {
-      afterSequence: 0,
-      sessionId: '00000000-0000-4000-8000-000000000001',
-    })
 
     expect(turn.sequence).toBe(5)
     expect(shell.snapshotSequence).toBe(5)
-    expect(detail.session.messages[0]?.text).toBe('Build the first slice')
-    expect(replay.events.map((event) => event.type)).toEqual([
-      'session.created',
-      'session.message-sent',
-      'session.turn-start-requested',
-    ])
+    const firstMessage = detail.page.rows.find((row) => row.kind === 'message')
+    expect(firstMessage?.message?.text).toBe('Build the first slice')
+    expect(replayResponse.status).toBe(404)
     fixture.close()
   })
 
@@ -731,7 +744,9 @@ describe('orchestration engine', () => {
     await engine.providerRuntimeIdle()
 
     const runtime = fixture.database.select().from(schema.providerSessionRuntime).get()
-    const detail = await engine.sessionDetailSnapshot('00000000-0000-4000-8000-000000000001')
+    const detail = unpackSessionDetail(
+      await engine.sessionDetailSnapshot('00000000-0000-4000-8000-000000000001'),
+    )
 
     expect(runtime).toMatchObject({
       providerDriverKind: 'codex',
@@ -834,7 +849,9 @@ describe('orchestration engine', () => {
 
     await dispatchFirstSession(engine)
     await engine.providerRuntimeIdle()
-    const detail = await engine.sessionDetailSnapshot('00000000-0000-4000-8000-000000000001')
+    const detail = unpackSessionDetail(
+      await engine.sessionDetailSnapshot('00000000-0000-4000-8000-000000000001'),
+    )
 
     expect(detail.session.latestTurn).toMatchObject({ state: 'error', turnId: 'turn-1' })
     expect(detail.session.runtime).toMatchObject({
@@ -887,7 +904,9 @@ describe('orchestration engine', () => {
       }),
     )
     await engine.providerRuntimeIdle()
-    const detail = await engine.sessionDetailSnapshot('00000000-0000-4000-8000-000000000001')
+    const detail = unpackSessionDetail(
+      await engine.sessionDetailSnapshot('00000000-0000-4000-8000-000000000001'),
+    )
 
     expect(adapter.interruptedSessions).toContain(
       v.parse(sessionIdSchema, '00000000-0000-4000-8000-000000000001'),
@@ -943,7 +962,9 @@ describe('orchestration engine', () => {
       await engine.providerRuntimeIdle()
 
       const events = (await engine.replay({ afterSequence: 0 })).events
-      const detail = await engine.sessionDetailSnapshot('00000000-0000-4000-8000-000000000001')
+      const detail = unpackSessionDetail(
+        await engine.sessionDetailSnapshot('00000000-0000-4000-8000-000000000001'),
+      )
 
       expect(events.map((event) => event.type)).toContain('session.checkpoint-revert-requested')
       expect(events.at(-1)).toMatchObject({
@@ -986,8 +1007,9 @@ describe('orchestration engine', () => {
     await interruptEngine.providerRuntimeIdle()
 
     expect(
-      (await interruptEngine.sessionDetailSnapshot('00000000-0000-4000-8000-000000000001')).session
-        .activities,
+      unpackSessionDetail(
+        await interruptEngine.sessionDetailSnapshot('00000000-0000-4000-8000-000000000001'),
+      ).session.activities,
     ).toContainEqual(
       expect.objectContaining({
         kind: 'provider.turn.interrupt.failed',
@@ -1014,8 +1036,9 @@ describe('orchestration engine', () => {
     await stopEngine.providerRuntimeIdle()
 
     expect(
-      (await stopEngine.sessionDetailSnapshot('00000000-0000-4000-8000-000000000001')).session
-        .activities,
+      unpackSessionDetail(
+        await stopEngine.sessionDetailSnapshot('00000000-0000-4000-8000-000000000001'),
+      ).session.activities,
     ).toContainEqual(
       expect.objectContaining({ kind: 'provider.runtime.stop.failed', tone: 'error' }),
     )
@@ -1104,8 +1127,9 @@ describe('orchestration engine', () => {
     )
     await engine.providerRuntimeIdle()
 
-    const activities = (await engine.sessionDetailSnapshot('00000000-0000-4000-8000-000000000001'))
-      .session.activities
+    const activities = unpackSessionDetail(
+      await engine.sessionDetailSnapshot('00000000-0000-4000-8000-000000000001'),
+    ).session.activities
     expect(activities).toContainEqual(
       expect.objectContaining({
         kind: 'approval.resolved',

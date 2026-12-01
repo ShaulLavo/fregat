@@ -2,6 +2,7 @@ import { decideOrchestrationCommand } from '../../decider'
 import { ProviderRuntimeIngestion } from '../../provider-runtime-ingestion'
 import type { ResponseStreamingMode } from '../../response-delivery'
 import type { ProviderTurnInput } from '../../../provider/types'
+import { unpackSessionDetail } from '../session-detail-helpers'
 import {
   applyIncrementally,
   createProjectionFixture,
@@ -51,6 +52,7 @@ export function createNativeSessionProjection(
   return {
     ingestion,
     close: projection.close,
-    snapshot: () => projection.snapshots.sessionDetailSnapshot(input.sessionId),
+    snapshot: () =>
+      unpackSessionDetail(projection.snapshots.sessionDetailSnapshot(input.sessionId)),
   }
 }

@@ -2,49 +2,26 @@ import {
   createInitialChatProjectionSlice,
   type ChatProjectionSlice,
 } from '@workspace/client-core/chat/types'
+import {
+  applyChatProjectionStreamFrame,
+  syncChatProjectionSessionDetailSnapshot,
+  syncChatProjectionShellSnapshot,
+} from '@workspace/client-core/chat/writers'
 import type {
   EnvironmentId,
-  OrchestrationEvent,
-  OrchestrationShellSnapshot,
-  OrchestrationShellStreamItem,
-  OrchestrationSessionDetailPage,
   OrchestrationSessionDetailSnapshot,
-  OrchestrationSessionStreamItem,
+  OrchestrationShellSnapshot,
+  OrchestrationStreamFrame,
 } from '@workspace/contracts'
-import { Throttler } from '@tanstack/react-pacer/throttler'
-import { clientLogEnabled } from '@/lib/client-logging/client-logging'
 import { create } from 'zustand'
-
-import {
-  chatEventSummary,
-  chatStreamItemSummary,
-  chatSessionSnapshotSummary,
-  createChatPipelineScope,
-  type ChatPipelineScope,
-} from '@/lib/chat-session/utils/pipeline-logging'
-import { discardTimelineReloadForSessions } from '@/lib/chat-session/state/timeline-reload-storage'
-import {
-  applyChatProjectionEvents,
-  applyChatProjectionShellStreamItem,
-  applyChatProjectionSessionStreamItem,
-  prependChatProjectionSessionDetailPage,
-  syncChatProjectionShellSnapshot,
-  syncChatProjectionSessionDetailSnapshot,
-} from '@workspace/client-core/chat/writers'
 
 export type ChatProjectionState = {
   slices: Record<EnvironmentId, ChatProjectionSlice>
 }
 
 type ChatProjectionActions = {
-  applyOrchestrationEvent(environmentId: EnvironmentId, event: OrchestrationEvent): void
-  applyOrchestrationEvents(
-    environmentId: EnvironmentId,
-    events: readonly OrchestrationEvent[],
-  ): void
-  applyShellStreamItem(environmentId: EnvironmentId, item: OrchestrationShellStreamItem): void
-  applySessionStreamItem(environmentId: EnvironmentId, item: OrchestrationSessionStreamItem): void
-  prependSessionDetailPage(environmentId: EnvironmentId, page: OrchestrationSessionDetailPage): void
+  setSlice(environmentId: EnvironmentId, slice: ChatProjectionSlice): void
+  applyStreamFrame(environmentId: EnvironmentId, frame: OrchestrationStreamFrame): void
   dropEnvironment(environmentId: EnvironmentId): void
   resetChatProjection(): void
   syncShellSnapshot(environmentId: EnvironmentId, snapshot: OrchestrationShellSnapshot): void
@@ -55,14 +32,6 @@ type ChatProjectionActions = {
 }
 
 export type ChatProjectionStore = ChatProjectionState & ChatProjectionActions
-
-const CHAT_PROJECTION_LOG_FLUSH_MS = 250
-
-let projectionLogScope: ChatPipelineScope | null = null
-const projectionLogFlush = new Throttler(flushProjectionLogScope, {
-  leading: false,
-  wait: CHAT_PROJECTION_LOG_FLUSH_MS,
-})
 
 export function createInitialChatProjectionState(): ChatProjectionState {
   return { slices: {} }
@@ -88,108 +57,38 @@ function updateSlice(
   return { slices: { ...state.slices, [environmentId]: next } }
 }
 
+/**
+ * Multi-environment read mirror for Web views (rail, workspace, federated panels).
+ * Each environment's single `ChatOwner` owns live projection writes and mirrors its
+ * immutable slice here so multi-environment selectors read from one Zustand store.
+ */
 export const useChatProjectionStore = create<ChatProjectionStore>((set) => ({
   ...createInitialChatProjectionState(),
-  applyOrchestrationEvent: (environmentId, event) => {
-    recordProjectionMutation('applyEvent', () => ({ environmentId, ...chatEventSummary(event) }))
-    discardTimelineReloadForSessions(environmentId, [event])
+  setSlice: (environmentId, slice) =>
+    set((state) => {
+      if (state.slices[environmentId] === slice) return state
+      return { slices: { ...state.slices, [environmentId]: slice } }
+    }),
+  applyStreamFrame: (environmentId, frame) =>
     set((state) =>
-      updateSlice(state, environmentId, (slice) => applyChatProjectionEvents(slice, [event])),
-    )
-  },
-  applyOrchestrationEvents: (environmentId, events) => {
-    recordProjectionMutation('applyEvents', () => ({ environmentId, eventCount: events.length }))
-    discardTimelineReloadForSessions(environmentId, events)
-    set((state) =>
-      updateSlice(state, environmentId, (slice) => applyChatProjectionEvents(slice, events)),
-    )
-  },
-  applyShellStreamItem: (environmentId, item) => {
-    recordProjectionMutation('applyShellStreamItem', () => ({
-      environmentId,
-      ...chatStreamItemSummary(item),
-    }))
-    set((state) =>
-      updateSlice(state, environmentId, (slice) => applyChatProjectionShellStreamItem(slice, item)),
-    )
-  },
-  applySessionStreamItem: (environmentId, item) => {
-    recordProjectionMutation('applySessionStreamItem', () => ({
-      environmentId,
-      ...chatStreamItemSummary(item),
-    }))
-    set((state) =>
-      updateSlice(state, environmentId, (slice) =>
-        applyChatProjectionSessionStreamItem(slice, item),
-      ),
-    )
-  },
-  prependSessionDetailPage: (environmentId, page) => {
-    recordProjectionMutation('prependSessionDetailPage', () => ({
-      environmentId,
-      sessionId: page.sessionId,
-    }))
-    set((state) =>
-      updateSlice(state, environmentId, (slice) =>
-        prependChatProjectionSessionDetailPage(slice, page),
-      ),
-    )
-  },
+      updateSlice(state, environmentId, (slice) => applyChatProjectionStreamFrame(slice, frame)),
+    ),
   dropEnvironment: (environmentId) =>
     set((state) => {
       const { [environmentId]: _removed, ...slices } = state.slices
       return { slices }
     }),
   resetChatProjection: () => set(createInitialChatProjectionState()),
-  syncShellSnapshot: (environmentId, snapshot) => {
-    recordProjectionMutation('syncShellSnapshot', () => ({
-      environmentId,
-      snapshotSequence: snapshot.snapshotSequence,
-    }))
+  syncShellSnapshot: (environmentId, snapshot) =>
     set((state) =>
       updateSlice(state, environmentId, (slice) =>
         syncChatProjectionShellSnapshot(slice, snapshot),
       ),
-    )
-  },
-  syncSessionDetailSnapshot: (environmentId, snapshot) => {
-    recordProjectionMutation('syncSessionDetailSnapshot', () => ({
-      environmentId,
-      ...chatSessionSnapshotSummary(snapshot),
-    }))
+    ),
+  syncSessionDetailSnapshot: (environmentId, snapshot) =>
     set((state) =>
       updateSlice(state, environmentId, (slice) =>
         syncChatProjectionSessionDetailSnapshot(slice, snapshot),
       ),
-    )
-  },
+    ),
 }))
-
-function recordProjectionMutation(kind: string, context: () => Record<string, unknown>) {
-  if (!clientLogEnabled('debug')) return
-  const scope = currentProjectionLogScope()
-  scope.increment('projection.mutationCount')
-  scope.increment(`projection.${kind}Count`)
-  scope.set({
-    projection: {
-      latest: {
-        kind,
-        ...context(),
-      },
-    },
-  })
-  projectionLogFlush.maybeExecute()
-}
-
-function currentProjectionLogScope() {
-  if (projectionLogScope) return projectionLogScope
-
-  projectionLogScope = createChatPipelineScope('chat.projection.summary')
-  return projectionLogScope
-}
-
-function flushProjectionLogScope() {
-  const scope = projectionLogScope
-  projectionLogScope = null
-  scope?.end()
-}

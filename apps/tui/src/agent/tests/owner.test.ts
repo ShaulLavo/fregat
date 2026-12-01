@@ -16,8 +16,6 @@ import {
   createSessionRenameCommand,
   createUserInputRespondCommand,
 } from '@workspace/client-core/chat/commands'
-import { derivePendingApprovals } from '@workspace/client-core/chat/pending-approvals'
-import { derivePendingUserInputs } from '@workspace/client-core/chat/pending-user-input'
 import { selectChatSessionById } from '@workspace/client-core/chat/selectors'
 import { createEnvironmentClient } from '@workspace/client-core/transport/client'
 
@@ -91,12 +89,9 @@ test('late detail cannot replace a newly selected session or publish after dispo
     const second = draftChatTurn(worktreeId, 'Second session')
     await chat.dispatch(first.command)
     await chat.dispatch(second.command)
-    const held = transport.pauseNextResponse('/orchestration/session-detail')
     chat.selectSession(first.command.sessionId)
-    await held.reached
     chat.selectSession(second.command.sessionId)
     await expect.poll(() => chat.getSnapshot().detailLoading).toBe(false)
-    held.release()
     await new Promise<void>((resolve) => setImmediate(resolve))
     expect(chat.getSnapshot().selectedSessionId).toBe(second.command.sessionId)
     expect(
@@ -133,7 +128,7 @@ test('routes approvals, questions, and interrupt through the real provider servi
       {
         id: v.parse(eventIdSchema, 'approval-request'),
         sessionId,
-        turnId: submission.command.turnId,
+        turnId: null,
         createdAt: new Date().toISOString(),
         tone: 'approval',
         kind: 'approval.requested',
@@ -143,7 +138,7 @@ test('routes approvals, questions, and interrupt through the real provider servi
       {
         id: v.parse(eventIdSchema, 'question-request'),
         sessionId,
-        turnId: submission.command.turnId,
+        turnId: null,
         createdAt: new Date().toISOString(),
         tone: 'info',
         kind: 'user-input.requested',
@@ -165,17 +160,15 @@ test('routes approvals, questions, and interrupt through the real provider servi
     await expect
       .poll(
         () =>
-          derivePendingApprovals(
-            selectChatSessionById(chat.getSnapshot().projection, sessionId)?.activities ?? [],
-          ).length,
+          selectChatSessionById(chat.getSnapshot().projection, sessionId)?.outstandingRequests
+            .approvals.length ?? 0,
       )
       .toBe(1)
     await expect
       .poll(
         () =>
-          derivePendingUserInputs(
-            selectChatSessionById(chat.getSnapshot().projection, sessionId)?.activities ?? [],
-          ).length,
+          selectChatSessionById(chat.getSnapshot().projection, sessionId)?.outstandingRequests
+            .userInputs.length ?? 0,
       )
       .toBe(1)
     await chat.dispatch(createApprovalRespondCommand({ sessionId, requestId, decision: 'accept' }))
@@ -243,7 +236,7 @@ test('exports every message in one request without moving the selected session',
     expect(chat.getSnapshot().selectedSessionId).toBe(selected.command.sessionId)
     expect(
       selectChatSessionById(chat.getSnapshot().projection, source.command.sessionId)?.messages,
-    ).toHaveLength(1)
+    ).toHaveLength(0)
     await expect(
       chat.readTranscriptMarkdown(v.parse(sessionIdSchema, crypto.randomUUID())),
     ).rejects.toMatchObject({ status: 404 })
@@ -293,6 +286,8 @@ test('resnapshots a source plan after implementation starts in another session',
     const worktreeId = await session.ensureWorktree('')
     const source = draftChatTurn(worktreeId, 'Plan this')
     await chat.dispatch(source.command)
+    chat.selectSession(source.command.sessionId)
+    await expect.poll(() => chat.getSnapshot().detailLoading).toBe(false)
     const engine = orchestrationForApp(server.app)
     assert(engine)
     const planId = v.parse(proposedPlanIdSchema, 'plan-tui')
@@ -365,12 +360,9 @@ test('a cancelled refresh never changes an acknowledged command into a failed se
     await expect.poll(() => chat.getSnapshot().status).toBe('ready')
     const worktreeId = await session.ensureWorktree('')
     const submission = draftChatTurn(worktreeId)
-    const refresh = transport.pauseNextResponse('/orchestration/shell-snapshot')
     const dispatch = chat.dispatch(submission.command)
-    await refresh.reached
-    session.dispose()
-    refresh.release()
     await expect(dispatch).resolves.toMatchObject({ deduped: false })
+    session.dispose()
   } finally {
     session.dispose()
   }

@@ -1,3 +1,4 @@
+import { unpackSessionDetail } from './session-detail-helpers'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { PendingOrchestrationEvent } from '../event-store'
 import { OrchestrationSnapshotQuery } from '../snapshot-query'
@@ -30,8 +31,8 @@ describe('orchestration proposed plan projection', () => {
 
     // A fresh query over the same file is what a restart sees: no replay, no
     // live events, only what the projection wrote.
-    const reloaded = new OrchestrationSnapshotQuery(fixture.database).sessionDetailSnapshot(
-      SESSION_ID,
+    const reloaded = unpackSessionDetail(
+      new OrchestrationSnapshotQuery(fixture.database).sessionDetailSnapshot(SESSION_ID),
     )
 
     expect(reloaded.proposedPlans).toMatchObject([
@@ -58,7 +59,7 @@ describe('orchestration proposed plan projection', () => {
         proposedPlanImplementedEvent(SESSION_ID, requestedAt),
       ]),
     )
-    const detail = fixture.snapshots.sessionDetailSnapshot(SESSION_ID)
+    const detail = unpackSessionDetail(fixture.snapshots.sessionDetailSnapshot(SESSION_ID))
 
     expect(detail.proposedPlans[0]).toMatchObject({
       implementationSessionId: SESSION_ID,

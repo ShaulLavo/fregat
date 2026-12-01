@@ -11,7 +11,7 @@ import {
 } from '@workspace/contracts'
 import { event } from '../event-factory'
 import { createInternalError } from '../../observability/structured-errors'
-import type { ActiveUserInputRequest } from './request-projection'
+import type { ActiveUserInputRequest } from '../../db/request-projection'
 
 export type DismissibleMessageQuestion = {
   readonly requestId: ApprovalRequestId

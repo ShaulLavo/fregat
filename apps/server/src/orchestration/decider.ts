@@ -35,7 +35,7 @@ import {
 import * as v from 'valibot'
 
 import { orchestrationErrors } from '../observability'
-import { activityRequestId } from './requests/request-projection'
+import { activityRequestId } from '../db/request-projection'
 import { event, one } from './event-factory'
 import { settlementActivityEvents, userEngagementEvents } from './lifecycle-events'
 import { decideRegistration, decideWorktreeCommand } from './session-lifecycle/registration-decider'

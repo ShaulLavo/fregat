@@ -1,3 +1,4 @@
+import { unpackSessionDetail } from './session-detail-helpers'
 import { cp, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import * as v from 'valibot'
@@ -153,9 +154,9 @@ test.each([
     )?.locked,
   ).toBe(false)
   expect(
-    (await fixture.engine.sessionDetailSnapshot(lifecycleSessionId)).session.messages.filter(
-      (message) => message.role === 'user',
-    ),
+    unpackSessionDetail(
+      await fixture.engine.sessionDetailSnapshot(lifecycleSessionId),
+    ).session.messages.filter((message) => message.role === 'user'),
   ).toHaveLength(1)
   await fixture.restart()
   expect(fixture.adapter.startedTurns).toHaveLength(0)

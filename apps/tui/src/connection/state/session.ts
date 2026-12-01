@@ -1,3 +1,4 @@
+import { QueryClient } from '@tanstack/query-core'
 import { createObservableStore } from '@/host/state/observable-store'
 import { createChatOwner, type ChatOwner } from '@workspace/client-core/chat/owner'
 import { readEnvironmentDescriptor } from '@workspace/client-core/environments/descriptor'
@@ -117,14 +118,24 @@ export function createSettingsSession(options: SessionOptions) {
         record: options.record,
       })
       currentOwner = owner
+      const queryClient = new QueryClient()
       const chat = createChatOwner({
         client: options.client,
         environmentId: descriptor.environmentId,
+        queryClient,
         rpc,
+        detailIdleGraceMs: 0,
         record: options.record,
       })
       currentChat = chat
-      controller.signal.addEventListener('abort', () => chat.dispose(), { once: true })
+      controller.signal.addEventListener(
+        'abort',
+        () => {
+          chat.dispose()
+          queryClient.clear()
+        },
+        { once: true },
+      )
       controller.signal.addEventListener('abort', () => owner.dispose(), { once: true })
       owner.subscribe(() => {
         if (controller.signal.aborted || store.value.kind !== 'ready') return

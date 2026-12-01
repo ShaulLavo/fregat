@@ -24,7 +24,7 @@ import {
   type ProviderSessionDiscoveryInput,
 } from 'server/testing'
 import * as v from 'valibot'
-import { fetchOrchestrationShellSnapshotHttp } from '@/lib/chat-session/transport/orchestration-http-snapshots'
+import { readChatShell } from '@workspace/client-core/chat/snapshots'
 import { createInProcessClient } from '../client'
 import { makeTestServer } from '../server'
 
@@ -149,7 +149,7 @@ export async function makeSessionDomainFixture(
             : [],
         },
       }),
-    snapshot: () => fetchOrchestrationShellSnapshotHttp(client),
+    snapshot: () => readChatShell(client),
     session: async (sessionId: SessionId = DOMAIN_SESSION) => {
       const session = (await orchestrationForApp(server.app).readModelSnapshot()).sessions.get(
         sessionId,

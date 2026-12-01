@@ -13,12 +13,12 @@ const config = {
   serverInstanceId: 'process-a',
   startedAt: '2026-09-05T00:00:00.000Z',
   capabilities: { resume: true, synchronizedMarker: true },
-  limits: { replayMaxEvents: 1_000, resumeMaxGap: 1_000 },
+  limits: { resumeMaxGap: 1_000 },
 }
 
 describe('environment identity contracts', () => {
-  it('requires a nonempty environment identity in protocol 5 handshakes', () => {
-    expect(ORCHESTRATION_WS_PROTOCOL_VERSION).toBe(9)
+  it('requires a nonempty environment identity in protocol 10 handshakes', () => {
+    expect(ORCHESTRATION_WS_PROTOCOL_VERSION).toBe(10)
     expect(
       v.parse(orchestrationWsConnectedMessageSchema, { kind: 'connected', config }).config,
     ).toEqual(config)

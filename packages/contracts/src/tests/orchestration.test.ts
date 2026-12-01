@@ -11,7 +11,6 @@ import {
   orchestrationDispatchResultSchema,
   orchestrationEventSchema,
   providerListResultSchema,
-  orchestrationReplayEventsInputSchema,
   orchestrationShellSnapshotSchema,
   orchestrationWsClientMessageSchema,
   orchestrationWsServerMessageSchema,
@@ -497,18 +496,15 @@ describe('orchestration contracts', () => {
     expect(snapshot.sessions[0]?.pendingApprovalCount).toBe(0)
   })
 
-  it('validates replay input with sequence and optional aggregate filters', () => {
-    const replayInput = v.parse(orchestrationReplayEventsInputSchema, {
-      afterSequence: 7,
-      aggregateKind: 'session',
-      aggregateId: '35ecdd23-f0b6-593a-8d5b-108982c1126d',
-      sessionId: '35ecdd23-f0b6-593a-8d5b-108982c1126d',
-    } as unknown)
-
-    expect(replayInput.afterSequence).toBe(7)
-    expect(replayInput.aggregateKind).toBe('session')
-    expect(replayInput.aggregateId as string).toBe('35ecdd23-f0b6-593a-8d5b-108982c1126d')
-    expect(replayInput.sessionId as string).toBe('35ecdd23-f0b6-593a-8d5b-108982c1126d')
+  it('rejects removed raw replayEvents requests on protocol v10', () => {
+    expect(
+      v.safeParse(orchestrationWsClientMessageSchema, {
+        kind: 'request',
+        requestId: 'request-replay',
+        method: 'replayEvents',
+        input: { afterSequence: 7 },
+      }).success,
+    ).toBe(false)
   })
 
   it('validates command receipts for idempotent dispatch results', () => {
@@ -548,11 +544,29 @@ describe('orchestration contracts', () => {
       },
     })
     const subscription = v.parse(orchestrationWsClientMessageSchema, {
-      afterSequence: 7,
       kind: 'subscribe',
-      method: 'subscribeSession',
+      method: 'subscribeStream',
       subscriptionId: 'subscription-1',
-      sessionId: '35ecdd23-f0b6-593a-8d5b-108982c1126d',
+      shellAfterSequence: 7,
+      sessions: [
+        {
+          sessionId: '35ecdd23-f0b6-593a-8d5b-108982c1126d',
+          interestGeneration: 1,
+          afterSequence: 7,
+        },
+      ],
+    })
+    const interest = v.parse(orchestrationWsClientMessageSchema, {
+      kind: 'subscription.interest',
+      subscriptionId: 'subscription-1',
+      add: [
+        {
+          sessionId: '35ecdd23-f0b6-593a-8d5b-108982c1126d',
+          interestGeneration: 2,
+          afterSequence: 9,
+        },
+      ],
+      remove: [],
     })
     const response = v.parse(orchestrationWsServerMessageSchema, {
       data: { deduped: false, sequence: 8 },
@@ -563,15 +577,19 @@ describe('orchestration contracts', () => {
 
     expect(request.kind).toBe('request')
     expect(subscription.kind).toBe('subscribe')
+    expect(interest.kind).toBe('subscription.interest')
     expect(response.kind).toBe('response')
   })
 
-  it('carries a backwards page read with or without a boundary', () => {
+  it('carries a backwards page read with or without a keyset cursor', () => {
     const firstPage = v.parse(orchestrationWsClientMessageSchema, {
       kind: 'request',
       requestId: 'request-1',
       method: 'sessionDetailPage',
-      input: { sessionId: '35ecdd23-f0b6-593a-8d5b-108982c1126d' },
+      input: {
+        sessionId: '35ecdd23-f0b6-593a-8d5b-108982c1126d',
+        historyGeneration: 1,
+      },
     })
     const continuation = v.parse(orchestrationWsClientMessageSchema, {
       kind: 'request',
@@ -579,8 +597,8 @@ describe('orchestration contracts', () => {
       method: 'sessionDetailPage',
       input: {
         sessionId: '35ecdd23-f0b6-593a-8d5b-108982c1126d',
-        beforeMessage: { createdAt: now, id: 'message-1' },
-        beforeActivity: null,
+        historyGeneration: 1,
+        before: { rowTime: now, kind: 'message', rowId: 'message-1' },
         limit: 50,
       },
     })
@@ -595,7 +613,7 @@ describe('orchestration contracts', () => {
     ).toBeUndefined()
     expect(
       continuation.kind === 'request' && continuation.method === 'sessionDetailPage'
-        ? continuation.input.beforeMessage?.id
+        ? continuation.input.before?.rowId
         : null,
     ).toBe('message-1')
   })
@@ -606,7 +624,11 @@ describe('orchestration contracts', () => {
         kind: 'request',
         requestId: 'request-1',
         method: 'sessionDetailPage',
-        input: { sessionId: '35ecdd23-f0b6-593a-8d5b-108982c1126d', limit: 10_000 },
+        input: {
+          sessionId: '35ecdd23-f0b6-593a-8d5b-108982c1126d',
+          historyGeneration: 1,
+          limit: 10_000,
+        },
       }),
     ).toThrow()
   })

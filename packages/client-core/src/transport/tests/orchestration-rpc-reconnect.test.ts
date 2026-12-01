@@ -99,8 +99,8 @@ test.each([1000, 1001, 1012])('a socket closed with %i logs at info', async (cod
   const fixture = rpcClientFixture({ createSocket })
   const controller = new AbortController()
   const next = fixture.client
-    .shellStream({ signal: controller.signal })
-    [Symbol.asyncIterator]()
+    .openStream({ signal: controller.signal })
+    .frames[Symbol.asyncIterator]()
     .next()
     .catch((error: unknown) => error)
   sockets[0]!.open()
@@ -143,11 +143,13 @@ test('reconnect failures during an announced restart stay at info', async () => 
   })
 })
 
-test('an ACK-timeout close resumes on a new socket from the consumed cursor', async () => {
+test('an ACK-timeout close surfaces to the stream owner and logs cleanly', async () => {
   const { sockets, createSocket } = socketFactory()
   const fixture = rpcClientFixture({ createSocket })
   const controller = new AbortController()
-  const iterator = fixture.client.shellStream({ signal: controller.signal })[Symbol.asyncIterator]()
+  const iterator = fixture.client
+    .openStream({ signal: controller.signal })
+    .frames[Symbol.asyncIterator]()
   const first = iterator.next()
   sockets[0]!.open()
   const { subscriptionId } = await nthSubscribe(sockets[0]!, 1)
@@ -159,20 +161,14 @@ test('an ACK-timeout close resumes on a new socket from the consumed cursor', as
   })
   await first
 
-  // The server reports the drop, then closes the silent peer's socket.
   sockets[0]!.deliver({
     kind: 'subscription.error',
     subscriptionId,
     error: { code: 'orchestration.LIVE_STREAM_ACK_TIMEOUT', message: 'dropped', status: 408 },
   })
   sockets[0]!.serverClose({ code: 4408, wasClean: true })
-  const next = iterator.next()
-  await vi.waitFor(() => expect(sockets).toHaveLength(2))
-  sockets[1]!.open()
-  const resumed = await nthSubscribe(sockets[1]!, 1)
-
-  expect(resumed).toMatchObject({ afterSequence: 7, method: 'subscribeShell' })
-  expect(resumed.subscriptionId).not.toBe(subscriptionId)
+  const error = await iterator.next().catch((reason: unknown) => reason)
+  expect(error).toMatchObject({ code: 'orchestration.LIVE_STREAM_ACK_TIMEOUT' })
   expect(eventsOf(fixture.events, CONNECTION)).toEqual([
     expect.objectContaining({ code: 4408, level: 'warn' }),
   ])
@@ -183,34 +179,30 @@ test('an ACK-timeout close resumes on a new socket from the consumed cursor', as
     }),
   ])
   controller.abort()
-  await next
 })
 
-test('an overflow of the client buffer warns once for its resume series', async () => {
+test('an overflow of the client buffer warns and fails the stream for owner recovery', async () => {
   const fixture = rpcClientFixture()
   const controller = new AbortController()
-  const next = fixture.client
-    .shellStream({ signal: controller.signal })
-    [Symbol.asyncIterator]()
-    .next()
+  const iterator = fixture.client
+    .openStream({ signal: controller.signal })
+    .frames[Symbol.asyncIterator]()
+  const first = iterator.next()
   fixture.socket.open()
-  for (const attempt of [1, 2]) {
-    const { subscriptionId } = await nthSubscribe(fixture.socket, attempt)
-    overflowClientBuffer(fixture.socket, subscriptionId)
-    await vi.waitFor(() => expect(eventsOf(fixture.events, SUBSCRIPTION)).toHaveLength(attempt))
-  }
-  controller.abort()
-  await next
+  const { subscriptionId } = await nthSubscribe(fixture.socket, 1)
+  overflowClientBuffer(fixture.socket, subscriptionId)
 
-  const failure = { code: 'orchestration.LIVE_STREAM_OVERFLOW', status: 409 }
+  await first
+  const error = await iterator.next().catch((reason: unknown) => reason)
+  expect(error).toMatchObject({ code: 'orchestration.LIVE_STREAM_OVERFLOW' })
   expect(eventsOf(fixture.events, SUBSCRIPTION)).toEqual([
     expect.objectContaining({
-      failure,
+      failure: { code: 'orchestration.LIVE_STREAM_OVERFLOW', status: 409 },
       level: 'warn',
       warning: 'Live updates overflowed the client subscription buffer.',
     }),
-    expect.objectContaining({ failure, level: 'info', retryAttempt: 1 }),
   ])
+  controller.abort()
 })
 
 function socketFactory() {
@@ -245,13 +237,14 @@ function overflowClientBuffer(socket: FakeOrchestrationSocket, subscriptionId: s
       kind: 'subscription.next',
       deliveryId,
       subscriptionId,
-      item: { kind: 'synchronized', sequence: 0 },
+      item: { scope: { kind: 'shell' }, kind: 'synchronized', sequence: 0 },
     })
   }
 }
 
 function snapshot(snapshotSequence: number) {
   return {
+    scope: { kind: 'shell' },
     kind: 'snapshot',
     snapshot: {
       projects: [],

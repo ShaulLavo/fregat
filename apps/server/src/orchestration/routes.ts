@@ -6,7 +6,6 @@ import {
   providerInstanceIdSchema,
   orchestrationSearchSessionsInputSchema,
   clientOrchestrationCommandSchema,
-  orchestrationReplayEventsInputSchema,
   orchestrationRevertCheckpointHunkInputSchema,
   sessionIdSchema,
   modelSelectionSchema,
@@ -19,7 +18,6 @@ import type { OrchestrationCheckpointHunks } from './checkpoints/checkpoint-hunk
 import type { OrchestrationSessionSearchQuery } from './session-lifecycle/session-search-query'
 import { observeRequestOperation } from '../observability'
 import { chatOperationContext } from '../observability/chat-pipeline'
-import { orchestrationReplaySummary } from '@workspace/contracts'
 
 const sessionDetailQuerySchema = v.object({
   sessionId: sessionIdSchema,
@@ -162,15 +160,10 @@ export function orchestrationRoutes(
             }),
             async () => engine.sessionDetailSnapshot(query.sessionId),
             (snapshot) => ({
-              activityCount: snapshot.session.activities.length,
-              // A full window means the session is longer than the snapshot: the
-              // rest is reachable only if the client pages backwards, so these
-              // are the fields that tell a truncated timeline from a short one.
-              activityWindowFull:
-                snapshot.session.activities.length === ORCHESTRATION_SESSION_DETAIL_PAGE_SIZE,
-              messageCount: snapshot.session.messages.length,
-              messageWindowFull:
-                snapshot.session.messages.length === ORCHESTRATION_SESSION_DETAIL_PAGE_SIZE,
+              rowCount: snapshot.page.rows.length,
+              companionCount: snapshot.page.companions.length,
+              hasEarlier: snapshot.page.hasEarlier,
+              historyGeneration: snapshot.historyGeneration,
               snapshotSequence: snapshot.snapshotSequence,
               windowSize: ORCHESTRATION_SESSION_DETAIL_PAGE_SIZE,
             }),
@@ -329,21 +322,6 @@ export function orchestrationRoutes(
           ),
         {
           query: fullSessionDiffQuerySchema,
-        },
-      )
-      .post(
-        '/replay',
-        ({ body }) =>
-          observeRequestOperation(
-            chatOperationContext('orchestration.replay', orchestrationReplaySummary(body)),
-            async () => engine.replay(body),
-            (result) => ({
-              eventCount: result.events.length,
-              maxSequence: result.events.at(-1)?.sequence ?? body.afterSequence,
-            }),
-          ),
-        {
-          body: orchestrationReplayEventsInputSchema,
         },
       ),
   )

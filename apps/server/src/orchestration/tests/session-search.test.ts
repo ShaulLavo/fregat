@@ -1,3 +1,4 @@
+import { unpackSessionDetail } from './session-detail-helpers'
 import { Elysia } from 'elysia'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
@@ -46,7 +47,7 @@ afterAll(() => {
 
 describe('orchestration session search', () => {
   it('finds a phrase in a message the session detail window no longer carries', () => {
-    const detail = fixture.snapshots.sessionDetailSnapshot(SESSION_ID)
+    const detail = unpackSessionDetail(fixture.snapshots.sessionDetailSnapshot(SESSION_ID))
     expect(detail.session.messages).toHaveLength(ORCHESTRATION_SESSION_DETAIL_PAGE_SIZE)
     expect(detail.session.messages.some((message) => message.text === BURIED_TEXT)).toBe(false)
 

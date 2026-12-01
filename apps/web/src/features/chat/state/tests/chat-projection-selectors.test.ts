@@ -1,20 +1,19 @@
-import { chatProject, fixtureSessionId } from '../../../../../test/factories/chat'
 import {
+  chatProject,
   chatWorktree as fixtureWorktree,
+  fixtureSessionId,
+  sessionDetailSnapshot,
+  sessionShell,
   sessionShell as fixtureSessionShell,
 } from '../../../../../test/factories/chat'
 import {
   DEFAULT_INTERACTION_MODE,
   DEFAULT_PROVIDER_INSTANCE_ID,
   DEFAULT_RUNTIME_MODE,
-  commandIdSchema,
-  eventIdSchema,
   messageIdSchema,
   projectIdSchema,
   sessionIdSchema,
   turnIdSchema,
-  type OrchestrationEvent,
-  type OrchestrationSession,
   type OrchestrationSessionShell,
   type SessionId,
   type TurnId,
@@ -29,11 +28,10 @@ import {
 } from '@workspace/client-core/chat/selectors'
 import { createInitialChatProjectionSlice } from '@workspace/client-core/chat/types'
 import {
-  applyChatProjectionEvent,
+  applyChatProjectionSessionDelta,
   syncChatProjectionShellSnapshot,
   syncChatProjectionSessionDetailSnapshot,
 } from '@workspace/client-core/chat/writers'
-import { sessionShell } from '../../../../../test/factories/chat'
 import { expect, test } from '../../../../../test/fixtures'
 
 const projectId = v.parse(projectIdSchema, '609d2bd3-7993-5564-9918-c603beaa32c6')
@@ -118,12 +116,13 @@ test('a late detail snapshot cannot revert newer shell metadata', () => {
     updatedAt: timestamp(2),
   })
 
-  state = syncChatProjectionSessionDetailSnapshot(state, {
-    checkpoints: [],
-    proposedPlans: [],
-    snapshotSequence: 2,
-    session: staleDetailSession(sessionId),
-  })
+  state = syncChatProjectionSessionDetailSnapshot(
+    state,
+    sessionDetailSnapshot({
+      session: staleDetailSession(sessionId),
+      snapshotSequence: 2,
+    }),
+  )
 
   expect(selectChatSessionById(state, sessionId)).toMatchObject({
     runtime: shell.runtime,
@@ -133,12 +132,13 @@ test('a late detail snapshot cannot revert newer shell metadata', () => {
 
 test('a detail snapshot cannot resolve a session before its checkout ownership arrives', () => {
   const sessionId = fixtureSessionId(1)
-  const state = syncChatProjectionSessionDetailSnapshot(createInitialChatProjectionSlice(), {
-    checkpoints: [],
-    proposedPlans: [],
-    snapshotSequence: 1,
-    session: staleDetailSession(sessionId),
-  })
+  const state = syncChatProjectionSessionDetailSnapshot(
+    createInitialChatProjectionSlice(),
+    sessionDetailSnapshot({
+      session: staleDetailSession(sessionId),
+      snapshotSequence: 1,
+    }),
+  )
   expect(selectChatSessionById(state, sessionId)).toBeUndefined()
 })
 
@@ -157,12 +157,13 @@ test('a published null session outranks a detail snapshot that still carries one
     updatedAt: timestamp(2),
   })
 
-  state = syncChatProjectionSessionDetailSnapshot(state, {
-    checkpoints: [],
-    proposedPlans: [],
-    snapshotSequence: 2,
-    session: { ...staleDetailSession(sessionId), runtime: sessionShell().runtime },
-  })
+  state = syncChatProjectionSessionDetailSnapshot(
+    state,
+    sessionDetailSnapshot({
+      session: { ...staleDetailSession(sessionId), runtime: sessionShell().runtime },
+      snapshotSequence: 2,
+    }),
+  )
 
   expect(selectChatSessionById(state, sessionId)?.runtime).toBeNull()
 })
@@ -181,26 +182,27 @@ test('a session with no published turn still shows the turn its detail snapshot 
     updatedAt: timestamp(2),
   })
 
-  state = syncChatProjectionSessionDetailSnapshot(state, {
-    checkpoints: [],
-    proposedPlans: [],
-    snapshotSequence: 2,
-    session: {
-      ...staleDetailSession(sessionId),
-      latestTurn: {
-        providerStartState: 'adopted' as const,
-        providerStartGeneration: 1,
-        providerStartSequence: 1,
-        runtimeEpoch: 'test-epoch',
-        assistantMessageId: null,
-        completedAt: timestamp(3),
-        requestedAt: timestamp(1),
-        startedAt: timestamp(2),
-        state: 'completed',
-        turnId,
+  state = syncChatProjectionSessionDetailSnapshot(
+    state,
+    sessionDetailSnapshot({
+      session: {
+        ...staleDetailSession(sessionId),
+        latestTurn: {
+          providerStartState: 'adopted' as const,
+          providerStartGeneration: 1,
+          providerStartSequence: 1,
+          runtimeEpoch: 'test-epoch',
+          assistantMessageId: null,
+          completedAt: timestamp(3),
+          requestedAt: timestamp(1),
+          startedAt: timestamp(2),
+          state: 'completed',
+          turnId,
+        },
       },
-    },
-  })
+      snapshotSequence: 2,
+    }),
+  )
 
   expect(selectChatSessionById(state, sessionId)?.latestTurn).toMatchObject({
     state: 'completed',
@@ -220,18 +222,20 @@ test('a newer detail snapshot replaces the live turn from the previous snapshot'
     updatedAt: timestamp(1),
   })
 
-  state = syncChatProjectionSessionDetailSnapshot(state, {
-    checkpoints: [],
-    proposedPlans: [],
-    snapshotSequence: 2,
-    session: { ...staleDetailSession(sessionId), latestTurn: completedTurn(firstTurnId, 2) },
-  })
-  state = syncChatProjectionSessionDetailSnapshot(state, {
-    checkpoints: [],
-    proposedPlans: [],
-    snapshotSequence: 3,
-    session: { ...staleDetailSession(sessionId), latestTurn: completedTurn(secondTurnId, 3) },
-  })
+  state = syncChatProjectionSessionDetailSnapshot(
+    state,
+    sessionDetailSnapshot({
+      session: { ...staleDetailSession(sessionId), latestTurn: completedTurn(firstTurnId, 2) },
+      snapshotSequence: 2,
+    }),
+  )
+  state = syncChatProjectionSessionDetailSnapshot(
+    state,
+    sessionDetailSnapshot({
+      session: { ...staleDetailSession(sessionId), latestTurn: completedTurn(secondTurnId, 3) },
+      snapshotSequence: 3,
+    }),
+  )
 
   expect(selectChatSessionById(state, sessionId)?.latestTurn).toMatchObject({
     completedAt: timestamp(3),
@@ -257,14 +261,39 @@ test('a populated list projection stays stable across streamed token deltas', ()
   })
   const selectList = createChatSessionListSelector({ includeArchived: true })
   const before = selectList(state)
-  const canonicalBefore = state.sessionById[sessionId]
 
   for (let sequence = 2; sequence <= 20; sequence += 1) {
-    state = applyChatProjectionEvent(state, streamedAssistantDelta(sessionId, turnId, sequence))
+    state = applyChatProjectionSessionDelta(state, {
+      sessionId,
+      sequence,
+      historyGeneration: 0,
+      upsertedRows: [
+        {
+          kind: 'message',
+          rowId: v.parse(messageIdSchema, 'message-streaming'),
+          rowTime: timestamp(2),
+          changeSequence: sequence,
+          message: {
+            attachments: [],
+            createdAt: timestamp(2),
+            id: v.parse(messageIdSchema, 'message-streaming'),
+            role: 'assistant',
+            streaming: true,
+            text: 'x'.repeat(sequence - 1),
+            sessionId,
+            turnId,
+            updatedAt: timestamp(sequence),
+          },
+        },
+      ],
+      deletedRows: [],
+      rewindOutcomes: [],
+    })
   }
 
-  expect(state.sessionById[sessionId]).not.toBe(canonicalBefore)
-  expect(state.sessionById[sessionId]?.updatedAt).toBe(timestamp(20))
+  expect(
+    state.messageBySessionId[sessionId]?.[v.parse(messageIdSchema, 'message-streaming')]?.text,
+  ).toBe('x'.repeat(19))
   expect(selectList(state)).toBe(before)
 })
 
@@ -283,51 +312,12 @@ function completedTurn(turnId: TurnId, completedAt: number) {
   }
 }
 
-function streamedAssistantDelta(
-  sessionId: SessionId,
-  turnId: TurnId,
-  sequence: number,
-): OrchestrationEvent {
-  const slug = `token-${sequence}`
-
-  return {
-    actorKind: 'provider',
-    aggregateId: sessionId,
-    aggregateKind: 'session',
-    causationEventId: null,
-    commandId: v.parse(commandIdSchema, `command-${slug}`),
-    correlationId: v.parse(commandIdSchema, `command-${slug}`),
-    eventId: v.parse(eventIdSchema, `event-${slug}`),
-    metadata: {},
-    occurredAt: timestamp(sequence),
-    payload: {
-      attachments: [],
-      createdAt: timestamp(2),
-      messageId: v.parse(messageIdSchema, 'message-streaming'),
-      role: 'assistant',
-      streaming: true,
-      text: 'x',
-      sessionId,
-      turnId,
-      updatedAt: timestamp(sequence),
-    },
-    sequence,
-    type: 'session.message-sent',
-  }
-}
-
-function staleDetailSession(sessionId: SessionId): OrchestrationSession {
-  const source = sessionShell({ id: sessionId })
-
-  return {
-    deletion: null,
-    ...source,
-    activities: [],
-    deletedAt: null,
-    messages: [],
+function staleDetailSession(sessionId: SessionId): OrchestrationSessionShell {
+  return sessionShell({
+    id: sessionId,
     runtime: null,
     title: 'stale detail title',
-  }
+  })
 }
 
 function sidebarState() {

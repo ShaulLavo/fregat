@@ -4,10 +4,7 @@ import type { MachineEvent } from '@workspace/contracts'
 import type { WideEventScope } from '@workspace/observability/scope'
 import { subscribeMachineEvents } from '@/lib/environments/machine-client'
 import { log } from '@/lib/client-logging/client-logging'
-import {
-  isBlockedStreamError,
-  STREAM_RECONNECT_DELAYS_MS,
-} from '@/lib/chat-session/utils/stream-reconnect'
+import { isBlockedStreamError, STREAM_RECONNECT_DELAYS_MS } from '@workspace/client-core/chat/owner'
 import { createEnvironmentRecovery } from '@/state/environment-recovery'
 import { createWideEventScope } from '@/lib/client-logging/wide-event-scope'
 

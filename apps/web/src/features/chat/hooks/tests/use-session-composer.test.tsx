@@ -21,6 +21,7 @@ import {
   providerSnapshot,
   session,
   sessionActivity,
+  sessionDetailSnapshot,
   shellSnapshot,
   TEST_ENVIRONMENT_ID,
 } from '../../../../../test/factories/chat'
@@ -314,12 +315,10 @@ function composerFixture(provider = providerSnapshot()) {
   const queryClient = createTestQueryClient()
   queryClient.setQueryData(settingsKeys.document(), settingsSnapshot())
   queryClient.setQueryData(providerListQueryOptions().queryKey, { providers: [provider] })
-  let snapshot: OrchestrationSessionDetailSnapshot = {
+  let snapshot: OrchestrationSessionDetailSnapshot = sessionDetailSnapshot({
+    session: running,
     snapshotSequence: 1,
-    checkpoints: [],
-    proposedPlans: [],
-    session: { ...running, deletedAt: null, deletion: null },
-  }
+  })
   useChatProjectionStore.getState().syncShellSnapshot(
     TEST_ENVIRONMENT_ID,
     shellSnapshot({
@@ -334,13 +333,12 @@ function composerFixture(provider = providerSnapshot()) {
     intercept?: (command: ClientOrchestrationCommand) => unknown
   } = { commands: [] }
   const transport = unsupportedChatTransport({
-    replayEvents: async () => ({ events: [] }),
-    sessionDetailSnapshot: async () => snapshot,
     dispatchCommand: async (command) => {
       state.commands.push(command)
       await state.intercept?.(command)
       if (command.type === 'session.turn.steer' || command.type === 'session.turn.start') {
         snapshot = snapshotWithAcceptedMessage(snapshot, command)
+        useChatProjectionStore.getState().syncSessionDetailSnapshot(TEST_ENVIRONMENT_ID, snapshot)
       }
       return { deduped: false, sequence: snapshot.snapshotSequence, result: null }
     },

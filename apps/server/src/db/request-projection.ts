@@ -16,15 +16,27 @@ import {
   type TurnId,
   type UserInputQuestion,
 } from '@workspace/contracts'
+import type { PlatformDatabase } from './client'
 import {
   projectionSessionActivities,
   projectionSessionRequests,
   projectionSessions,
   type ProjectionSessionRequestRow,
-} from '../../db/schema'
-import { sessionIdentityErrors } from '../../provider/structured-errors'
-import type { OrchestrationDatabase } from '../event-store'
-import { parseActivityPayload } from '../projection/rows'
+} from './schema'
+
+const REQUEST_GONE_ERROR_CODE = 'provider.REQUEST_GONE'
+
+/**
+ * Null — never a throw — for a row whose payload no longer parses: the fold
+ * treats it as a non-request activity instead of poisoning the projection.
+ */
+export function parseActivityPayload(payloadJson: string): unknown {
+  try {
+    return JSON.parse(payloadJson) as unknown
+  } catch {
+    return null
+  }
+}
 
 export type ApprovalRequestState =
   | { readonly kind: 'unknown' }
@@ -193,7 +205,7 @@ export function classifyRequestActivity(kind: string, payload: unknown): Request
 }
 
 export function recomputeSessionRequestKeys(
-  database: OrchestrationDatabase,
+  database: PlatformDatabase,
   sessionId: string,
   requestIds: Iterable<string>,
 ): { readonly changed: boolean; readonly countersChanged: boolean } {
@@ -251,7 +263,7 @@ export function recomputeSessionRequestKeys(
   return { changed, countersChanged }
 }
 
-function rebuildSessionRequests(database: OrchestrationDatabase, sessionId: string) {
+function rebuildSessionRequests(database: PlatformDatabase, sessionId: string) {
   database
     .delete(projectionSessionRequests)
     .where(eq(projectionSessionRequests.sessionId, sessionId))
@@ -279,7 +291,7 @@ function rebuildSessionRequests(database: OrchestrationDatabase, sessionId: stri
 }
 
 /** Classifies existing request activities and rebuilds projected requests during schema upgrade. */
-export function backfillSessionRequestProjections(database: OrchestrationDatabase) {
+export function backfillSessionRequestProjections(database: PlatformDatabase) {
   const candidates = database
     .select({
       activityId: projectionSessionActivities.activityId,
@@ -321,7 +333,7 @@ export function backfillSessionRequestProjections(database: OrchestrationDatabas
 }
 
 export function lookupApprovalRequestState(
-  database: OrchestrationDatabase,
+  database: PlatformDatabase,
   sessionId: string,
   requestId: string,
 ): ApprovalRequestState {
@@ -341,7 +353,7 @@ export function createEmptyActiveRequests(): ActiveSessionRequests {
 }
 
 export function readActiveSessionRequests(
-  database: OrchestrationDatabase,
+  database: PlatformDatabase,
   sessionId: string,
 ): ActiveSessionRequests {
   const active = createEmptyActiveRequests()
@@ -350,7 +362,7 @@ export function readActiveSessionRequests(
 }
 
 export function readActiveSessionRequestsForAllSessions(
-  database: OrchestrationDatabase,
+  database: PlatformDatabase,
 ): Map<string, ActiveSessionRequests> {
   const rows = database
     .select()
@@ -372,7 +384,7 @@ export function readActiveSessionRequestsForAllSessions(
 }
 
 export function readOutstandingRequests(
-  database: OrchestrationDatabase,
+  database: PlatformDatabase,
   sessionId: string,
   latestTurn: Pick<OrchestrationLatestTurn, 'state' | 'turnId'> | null = null,
 ): OrchestrationOutstandingRequests {
@@ -392,7 +404,7 @@ export function readOutstandingRequests(
   return { approvals, userInputs }
 }
 
-function selectActiveRequestRows(database: OrchestrationDatabase, sessionId: string) {
+function selectActiveRequestRows(database: PlatformDatabase, sessionId: string) {
   return database
     .select()
     .from(projectionSessionRequests)
@@ -429,11 +441,11 @@ function classifyTransition(kind: string, payload: unknown): RequestTransition |
 
 function isRequestGone(payload: unknown) {
   const record = payloadRecord(payload)
-  return record?.code === sessionIdentityErrors.REQUEST_GONE.code
+  return record?.code === REQUEST_GONE_ERROR_CODE
 }
 
 function selectRequestRow(
-  database: OrchestrationDatabase,
+  database: PlatformDatabase,
   sessionId: string,
   requestId: string,
 ): ProjectionSessionRequestRow | undefined {
@@ -449,7 +461,7 @@ function selectRequestRow(
     .get()
 }
 
-function upsertRequestRow(database: OrchestrationDatabase, row: ProjectionSessionRequestRow) {
+function upsertRequestRow(database: PlatformDatabase, row: ProjectionSessionRequestRow) {
   database
     .insert(projectionSessionRequests)
     .values(row)
@@ -477,7 +489,7 @@ function upsertRequestRow(database: OrchestrationDatabase, row: ProjectionSessio
 }
 
 function probeLatestTransitions(
-  database: OrchestrationDatabase,
+  database: PlatformDatabase,
   sessionId: string,
   requestId: string,
 ): Map<RequestTransition, ProbedActivityRow> {
@@ -508,7 +520,7 @@ function probeLatestTransitions(
 }
 
 function computeProjectedRequestRow(
-  database: OrchestrationDatabase,
+  database: PlatformDatabase,
   sessionId: string,
   requestId: string,
 ): ProjectionSessionRequestRow | null {

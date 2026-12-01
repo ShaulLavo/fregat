@@ -3,7 +3,7 @@ import {
   sessionNotificationTransition,
   type EnvironmentId,
   type NotificationCursor,
-  type OrchestrationShellStreamFrame,
+  type OrchestrationShellScopeFrame,
   type SessionId,
   type SessionNotice,
   type WorktreeId,
@@ -20,28 +20,31 @@ export function createSessionNoticeFeed(environmentId: EnvironmentId) {
   let live = false
 
   return {
-    accept(frame: OrchestrationShellStreamFrame): FedNotice | null {
+    accept(frame: OrchestrationShellScopeFrame): FedNotice[] {
       if (frame.kind === 'synchronized') {
         live = true
-        return null
+        return []
       }
       if (frame.kind === 'snapshot') {
         cursors.clear()
-        for (const session of frame.snapshot.sessions)
+        for (const session of frame.snapshot.sessions) {
           cursors.set(session.id, sessionNotificationTransition(session).cursor)
-        return null
+        }
+        return []
       }
-      if (frame.kind === 'session-removed') {
-        cursors.delete(frame.sessionId)
-        return null
-      }
-      if (frame.kind !== 'session-upserted') return null
+      if (frame.kind !== 'delta') return []
 
-      const { session } = frame
-      const transition = sessionNotificationTransition(session, cursors.get(session.id))
-      cursors.set(session.id, transition.cursor)
-      const notice = live ? sessionNotice(environmentId, session, transition) : null
-      return notice ? { notice, worktreeId: session.worktreeId } : null
+      for (const sessionId of frame.delta.removedSessionIds) {
+        cursors.delete(sessionId)
+      }
+      const notices: FedNotice[] = []
+      for (const session of frame.delta.upsertedSessions) {
+        const transition = sessionNotificationTransition(session, cursors.get(session.id))
+        cursors.set(session.id, transition.cursor)
+        const notice = live ? sessionNotice(environmentId, session, transition) : null
+        if (notice) notices.push({ notice, worktreeId: session.worktreeId })
+      }
+      return notices
     },
   }
 }

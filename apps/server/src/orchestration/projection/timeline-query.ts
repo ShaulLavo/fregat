@@ -20,15 +20,15 @@ import {
   type ProjectionSessionCheckpointRow,
   type ProjectionSessionProposedPlanRow,
   type ProjectionTurnRow,
-} from '../db/schema'
-import type { OrchestrationDatabase } from './event-store'
+} from '../../db/schema'
+import type { OrchestrationDatabase } from '../event-store'
 import {
   activityFromRow,
   checkpointFromRow,
   messageFromRow,
   proposedPlanFromRow,
   turnFromRow,
-} from './utils/projection-rows'
+} from '../utils/projection-rows'
 
 type TimelinePageParams = {
   readonly sessionId: SessionId
@@ -91,6 +91,105 @@ function checkpointTimelineRow(row: ProjectionSessionCheckpointRow): Orchestrati
     changeSequence: row.lastChangeSequence,
     checkpoint,
   }
+}
+
+export function readTimelineRowsByIdentity(
+  database: OrchestrationDatabase,
+  sessionId: string,
+  identities: Iterable<{ readonly kind: OrchestrationTimelineRowKind; readonly rowId: string }>,
+): OrchestrationTimelineRow[] {
+  const turnIds: string[] = []
+  const messageIds: string[] = []
+  const activityIds: string[] = []
+  const planIds: string[] = []
+  const checkpointTurnIds: string[] = []
+
+  for (const identity of identities) {
+    switch (identity.kind) {
+      case 'turn':
+        turnIds.push(identity.rowId)
+        break
+      case 'message':
+        messageIds.push(identity.rowId)
+        break
+      case 'activity':
+        activityIds.push(identity.rowId)
+        break
+      case 'proposed-plan':
+        planIds.push(identity.rowId)
+        break
+      case 'checkpoint':
+        checkpointTurnIds.push(identity.rowId)
+        break
+    }
+  }
+
+  const rows: OrchestrationTimelineRow[] = []
+  if (turnIds.length > 0) {
+    const found = database
+      .select()
+      .from(projectionTurns)
+      .where(
+        and(eq(projectionTurns.sessionId, sessionId), inArray(projectionTurns.turnId, turnIds)),
+      )
+      .all()
+    for (const row of found) rows.push(turnTimelineRow(row))
+  }
+  if (messageIds.length > 0) {
+    const found = database
+      .select()
+      .from(projectionSessionMessages)
+      .where(
+        and(
+          eq(projectionSessionMessages.sessionId, sessionId),
+          inArray(projectionSessionMessages.messageId, messageIds),
+        ),
+      )
+      .all()
+    for (const row of found) rows.push(messageTimelineRow(row))
+  }
+  if (activityIds.length > 0) {
+    const found = database
+      .select()
+      .from(projectionSessionActivities)
+      .where(
+        and(
+          eq(projectionSessionActivities.sessionId, sessionId),
+          inArray(projectionSessionActivities.activityId, activityIds),
+        ),
+      )
+      .all()
+    for (const row of found) rows.push(activityTimelineRow(row))
+  }
+  if (planIds.length > 0) {
+    const found = database
+      .select()
+      .from(projectionSessionProposedPlans)
+      .where(
+        and(
+          eq(projectionSessionProposedPlans.sessionId, sessionId),
+          inArray(projectionSessionProposedPlans.planId, planIds),
+        ),
+      )
+      .all()
+    for (const row of found) rows.push(proposedPlanTimelineRow(row))
+  }
+  if (checkpointTurnIds.length > 0) {
+    const found = database
+      .select()
+      .from(projectionSessionCheckpoints)
+      .where(
+        and(
+          eq(projectionSessionCheckpoints.sessionId, sessionId),
+          inArray(projectionSessionCheckpoints.turnId, checkpointTurnIds),
+        ),
+      )
+      .all()
+    for (const row of found) rows.push(checkpointTimelineRow(row))
+  }
+
+  rows.sort(compareRowAscending)
+  return rows
 }
 
 /**

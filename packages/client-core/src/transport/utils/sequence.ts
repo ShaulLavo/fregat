@@ -1,47 +1,66 @@
-import { shellItemKey } from '../../chat/shell-item-key'
-import type {
-  OrchestrationShellStreamItem,
-  OrchestrationSessionStreamItem,
+import {
+  orchestrationStreamFrameSequence,
+  type OrchestrationStreamFrame,
+  type OrchestrationStreamScope,
 } from '@workspace/contracts'
 
-export type OrchestrationStreamItem = OrchestrationShellStreamItem | OrchestrationSessionStreamItem
+export { orchestrationStreamFrameSequence }
 
-export function orchestrationStreamItemSequence(item: OrchestrationStreamItem) {
-  if (item.kind === 'snapshot') return item.snapshot.snapshotSequence
-  if (item.kind === 'event') return item.event.sequence
+export function orchestrationStreamScopeKey(scope: OrchestrationStreamScope) {
+  if (scope.kind === 'shell') return 'shell'
 
-  return item.sequence
+  return `session:${scope.sessionId}:${scope.interestGeneration}`
 }
 
-export async function* guardOrchestrationStreamSequence<T extends OrchestrationStreamItem>(
-  stream: AsyncIterable<T>,
-  lastAppliedSequence = -1,
+type ScopeFloor = {
+  lastSequence: number
+  snapshotFloor: number
+}
+
+/**
+ * Per-scope monotonic guard for multiplexed stream frames. A `reset: true`
+ * snapshot resets that scope's sequence floor (used for ahead-cursor resets and
+ * history replacements).
+ */
+export async function* guardOrchestrationStreamFrames(
+  stream: AsyncIterable<OrchestrationStreamFrame>,
+  initialFloors: ReadonlyMap<string, number> = new Map(),
 ) {
-  let sequence = lastAppliedSequence
-  let snapshotFloor = lastAppliedSequence
-  const delivered = new Set<string>()
-
-  for await (const item of stream) {
-    const nextSequence = orchestrationStreamItemSequence(item)
-    if (nextSequence <= snapshotFloor || nextSequence < sequence) continue
-    if (nextSequence > sequence) delivered.clear()
-    const key = streamItemKey(item)
-    if (delivered.has(key)) continue
-
-    sequence = nextSequence
-    delivered.add(key)
-    if (item.kind === 'snapshot') snapshotFloor = nextSequence
-    yield item
+  const floors = new Map<string, ScopeFloor>()
+  for (const [key, sequence] of initialFloors) {
+    floors.set(key, { lastSequence: sequence, snapshotFloor: sequence })
   }
-}
 
-function streamItemKey(item: OrchestrationStreamItem) {
-  switch (item.kind) {
-    case 'snapshot':
-      return 'snapshot'
-    case 'event':
-      return `event:${item.event.eventId}`
-    default:
-      return shellItemKey(item)
+  for await (const frame of stream) {
+    const key = orchestrationStreamScopeKey(frame.scope)
+    const floor = floors.get(key) ?? { lastSequence: -1, snapshotFloor: -1 }
+    floors.set(key, floor)
+
+    if (frame.kind === 'overflow') {
+      yield frame
+      continue
+    }
+
+    const nextSequence = orchestrationStreamFrameSequence(frame)
+    if (frame.kind === 'snapshot') {
+      if (frame.reset || nextSequence > floor.snapshotFloor) {
+        floor.snapshotFloor = nextSequence
+        floor.lastSequence = nextSequence
+        yield frame
+      }
+      continue
+    }
+
+    if (frame.kind === 'delta') {
+      if (nextSequence <= floor.snapshotFloor || nextSequence <= floor.lastSequence) continue
+      floor.lastSequence = nextSequence
+      yield frame
+      continue
+    }
+
+    // `synchronized` and `progress` advance coverage without dropping equal-sequence markers.
+    if (nextSequence < floor.lastSequence) continue
+    floor.lastSequence = nextSequence
+    yield frame
   }
 }

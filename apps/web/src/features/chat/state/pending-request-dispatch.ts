@@ -7,8 +7,7 @@ import type {
   SessionId,
 } from '@workspace/contracts'
 import type { ChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
-import { dispatchChatCommand, replayAfterDispatch } from '@/lib/chat-session/utils/command-dispatch'
-import { syncSessionProjectionAfterDispatch } from '@/lib/chat-session/state/command-sync'
+import { dispatchChatCommand } from '@/lib/chat-session/utils/command-dispatch'
 import { chatMutationKeys } from '../utils/mutation-keys'
 
 export type PendingRequestDispatch = {
@@ -36,11 +35,6 @@ async function dispatchResponse(input: PendingRequestDispatch, transport: ChatSe
     dispatchCommand: transport.dispatchCommand,
   })
   if (!outcome.ok) throw outcome.error
-  await syncSessionProjectionAfterDispatch({
-    transport,
-    replayAfterSequence: replayAfterDispatch(input.command, outcome.result),
-    sessionId: input.command.sessionId,
-  })
 
   return outcome.result
 }

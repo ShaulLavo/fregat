@@ -14,7 +14,7 @@ import {
   selectChatWorktrees,
 } from '@workspace/client-core/chat/selectors'
 import { sessionRailModel } from '@workspace/client-core/chat/rail/model'
-import { fetchOrchestrationShellSnapshotHttp } from '@/lib/chat-session/transport/orchestration-http-snapshots'
+import { readChatShell } from '@workspace/client-core/chat/snapshots'
 import { expect, test } from '../../../../test/fixtures'
 import { createInProcessClient } from '../../../../test/client'
 import { makeTestServer } from '../../../../test/server'
@@ -27,7 +27,7 @@ import {
   MetadataProviderAdapter,
   makeSessionDomainFixture,
 } from '../../../../test/factories/session-domain'
-import { runGit } from 'server/testing'
+import { OrchestrationEventStore, runGit } from 'server/testing'
 
 test('registration receipts survive reconstruction, including a no-event registration with an unavailable path', async () => {
   const fixture = await makeSessionDomainFixture()
@@ -130,14 +130,11 @@ test('restart catches up before readiness, imports terminal history, and converg
       ownership: 'external',
     })
 
-    for await (const frame of fixture.engine.shellStream({
-      afterSequence: beforeCrash.snapshotSequence,
-    })) {
-      if (frame.kind === 'synchronized') break
-      useChatProjectionStore
-        .getState()
-        .applyShellStreamItem(fixture.descriptor.environmentId, frame)
-    }
+    await applyStreamUntilShellSynchronized(
+      fixture.engine,
+      fixture.descriptor.environmentId,
+      beforeCrash.snapshotSequence,
+    )
     const snapshot = await fixture.snapshot()
     const slice = useChatProjectionStore.getState().slices[fixture.descriptor.environmentId]
     expect(slice?.lastAppliedShellSequence).toBe(snapshot.snapshotSequence)
@@ -166,12 +163,13 @@ test('restart catches up before readiness, imports terminal history, and converg
     })
     await fixture.server.restart({ providerAdapter: new MetadataProviderAdapter() })
     await fixture.engine.providerRuntimeIdle()
-    const recoveries = (
-      await fixture.engine.replay({ afterSequence: events.at(-1)?.sequence ?? 0 })
-    ).events.filter(
-      (event) =>
-        event.type === 'session.runtime-recovered' && event.payload.sessionId === AMBIGUOUS_SESSION,
-    )
+    const recoveries = new OrchestrationEventStore(fixture.server.database.db)
+      .readAfter({ afterSequence: events.at(-1)?.sequence ?? 0, limit: 500 })
+      .filter(
+        (event) =>
+          event.type === 'session.runtime-recovered' &&
+          event.payload.sessionId === AMBIGUOUS_SESSION,
+      )
     expect(recoveries).toHaveLength(2)
     expect(new Set(recoveries.map((event) => event.commandId)).size).toBe(2)
 
@@ -206,10 +204,7 @@ test('restart catches up before readiness, imports terminal history, and converg
     })
     const projection = useChatProjectionStore.getState()
     projection.syncShellSnapshot(fixture.descriptor.environmentId, await fixture.snapshot())
-    projection.syncShellSnapshot(
-      descriptorB.environmentId,
-      await fetchOrchestrationShellSnapshotHttp(clientB),
-    )
+    projection.syncShellSnapshot(descriptorB.environmentId, await readChatShell(clientB))
     const slices = useChatProjectionStore.getState().slices
     const sliceA = slices[fixture.descriptor.environmentId]
     const sliceB = slices[descriptorB.environmentId]
@@ -319,3 +314,23 @@ test('deletion cleanup retries from disk, preserves a shared checkout, and block
     await fixture.server.cleanup()
   }
 })
+
+async function applyStreamUntilShellSynchronized(
+  engine: Awaited<ReturnType<typeof makeSessionDomainFixture>>['engine'],
+  environmentId: Awaited<
+    ReturnType<typeof makeSessionDomainFixture>
+  >['descriptor']['environmentId'],
+  shellAfterSequence: number,
+) {
+  const stream = await engine.openMultiplexedStream({ shellAfterSequence })
+  try {
+    for (;;) {
+      const delivery = stream.pollNextReady() ?? (await stream.waitForReady())
+      if (!delivery) return
+      if (delivery.frame.scope.kind === 'shell' && delivery.frame.kind === 'synchronized') return
+      useChatProjectionStore.getState().applyStreamFrame(environmentId, delivery.frame)
+    }
+  } finally {
+    stream.close()
+  }
+}

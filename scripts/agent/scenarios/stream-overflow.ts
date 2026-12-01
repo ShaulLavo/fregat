@@ -5,7 +5,7 @@ import {
   orchestrationWsClientMessageSchema,
   orchestrationWsServerMessageSchema,
 } from '../../../packages/contracts/src/index'
-import { orchestrationStreamItemSequence } from '../../../packages/client-core/src/transport/utils/sequence'
+import { orchestrationStreamFrameSequence } from '../../../packages/client-core/src/transport/utils/sequence'
 import { selectors } from '../selectors'
 import { isolatedNativeScenario, sendPrompt } from './native-provider-verification'
 
@@ -38,41 +38,54 @@ function connectDelivery(
   proof: Awaited<ReturnType<typeof interruptDelivery>>,
 ) {
   proof.socketConnections += 1
-  let sessionSubscription = ''
-  const deliveries = new Map<number, number>()
+  let streamSubscription = ''
+  const deliveries = new Map<number, { isTargetSession: boolean; sequence: number }>()
   const server = socket.connectToServer()
   socket.onMessage((raw) => {
     const message = v.parse(orchestrationWsClientMessageSchema, JSON.parse(String(raw)))
-    if (
-      message.kind === 'subscribe' &&
-      message.method === 'subscribeSession' &&
-      message.sessionId === sessionId
-    ) {
-      sessionSubscription = message.subscriptionId
-      if (proof.errorCode) proof.resumeCursor = message.afterSequence
+    if (message.kind === 'subscribe' && message.method === 'subscribeStream') {
+      streamSubscription = message.subscriptionId
+      const target = message.sessions?.find((entry) => entry.sessionId === sessionId)
+      if (proof.errorCode && target?.afterSequence !== undefined) {
+        proof.resumeCursor = target.afterSequence
+      }
+    }
+    if (message.kind === 'subscription.interest' && message.subscriptionId === streamSubscription) {
+      const target = message.add?.find((entry) => entry.sessionId === sessionId)
+      if (proof.errorCode && target?.afterSequence !== undefined) {
+        proof.resumeCursor = target.afterSequence
+      }
     }
     if (
       message.kind === 'subscription.ack' &&
-      message.subscriptionId === sessionSubscription &&
+      message.subscriptionId === streamSubscription &&
       proof.armed &&
-      !proof.errorCode
+      !proof.errorCode &&
+      deliveries.get(message.deliveryId)?.isTargetSession
     ) {
       // The client sends ACK only after applying the frame to its projection.
       proof.blockedSubscription = message.subscriptionId
-      proof.appliedCursor = deliveries.get(message.deliveryId) ?? proof.appliedCursor
+      proof.appliedCursor = deliveries.get(message.deliveryId)?.sequence ?? proof.appliedCursor
       return
     }
     server.send(raw)
   })
   server.onMessage((raw) => {
     const message = v.parse(orchestrationWsServerMessageSchema, JSON.parse(String(raw)))
-    if (message.kind === 'subscription.next' && message.subscriptionId === sessionSubscription) {
+    if (message.kind === 'subscription.next' && message.subscriptionId === streamSubscription) {
+      const frame = message.item
+      const isTargetSession = frame.scope.kind === 'session' && frame.scope.sessionId === sessionId
       const sequence =
-        message.item.kind === 'synchronized'
-          ? message.item.sequence
-          : orchestrationStreamItemSequence(message.item)
-      deliveries.set(message.deliveryId, sequence)
-      if (proof.resumeCursor >= 0 && message.item.kind === 'synchronized') proof.synchronized = true
+        frame.kind === 'synchronized'
+          ? frame.sequence
+          : (orchestrationStreamFrameSequence(frame) ?? 0)
+      deliveries.set(message.deliveryId, { isTargetSession, sequence })
+      if (isTargetSession && frame.kind === 'overflow') {
+        proof.errorCode = 'orchestration.LIVE_STREAM_OVERFLOW'
+      }
+      if (isTargetSession && proof.resumeCursor >= 0 && frame.kind === 'synchronized') {
+        proof.synchronized = true
+      }
     }
     if (
       message.kind === 'subscription.error' &&

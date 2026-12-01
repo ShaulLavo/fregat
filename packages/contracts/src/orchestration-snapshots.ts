@@ -32,7 +32,7 @@ import {
   sessionOriginSchema,
   trimmedNonEmptyStringSchema,
 } from './chat-model'
-import { orchestrationEventSchema, orchestrationAggregateKindSchema } from './orchestration-events'
+import { orchestrationAggregateKindSchema } from './orchestration-events'
 import {
   interactionModeSchema,
   modelSelectionSchema,
@@ -232,14 +232,14 @@ export const orchestrationSessionHeadSchema = v.object({
   latestRewindOutcome: v.nullable(orchestrationRewindOutcomeSchema),
 })
 
-export const orchestrationSessionHeadDetailSnapshotSchema = v.object({
+export const orchestrationSessionDetailSnapshotSchema = v.object({
   snapshotSequence: nonNegativeIntegerSchema,
   historyGeneration: nonNegativeIntegerSchema,
   head: orchestrationSessionHeadSchema,
   page: orchestrationSessionTimelinePageSchema,
 })
 
-export const orchestrationSessionHistoryPageInputSchema = v.object({
+export const orchestrationSessionDetailPageInputSchema = v.object({
   sessionId: sessionIdSchema,
   historyGeneration: nonNegativeIntegerSchema,
   before: v.nullish(orchestrationTimelineCursorSchema, null),
@@ -253,7 +253,7 @@ export const orchestrationSessionHistoryPageInputSchema = v.object({
   ),
 })
 
-export const orchestrationSessionHistoryPageResultSchema = v.variant('status', [
+export const orchestrationSessionDetailPageResultSchema = v.variant('status', [
   v.object({
     status: v.literal('ok'),
     page: orchestrationSessionTimelinePageSchema,
@@ -307,39 +307,6 @@ export const orchestrationShellSnapshotSchema = v.object({
 })
 
 /**
- * Keyset boundary for one backwards walk: the oldest row the caller already
- * holds, as `(createdAt, id)`.
- *
- * Deliberately derived from row content instead of an opaque server-minted
- * token. The caller can always rebuild the boundary from what it is currently
- * holding, so trimming a client cache, a reconnect that replaces the window, or
- * a revert that rewrites projection rows can never strand history behind a
- * stale cursor — which is the only way "capped" stops meaning "unreachable".
- */
-export const orchestrationSessionDetailAnchorSchema = v.object({
-  id: trimmedNonEmptyStringSchema,
-  createdAt: isoDateTimeSchema,
-})
-
-/**
- * `null` on a boundary means "hold nothing of this kind yet", which reads the
- * newest rows — the same slice the detail snapshot's window carries.
- */
-export const orchestrationSessionDetailPageInputSchema = v.object({
-  sessionId: sessionIdSchema,
-  beforeMessage: v.nullish(orchestrationSessionDetailAnchorSchema, null),
-  beforeActivity: v.nullish(orchestrationSessionDetailAnchorSchema, null),
-  limit: v.optional(
-    v.pipe(
-      nonNegativeIntegerSchema,
-      v.minValue(1),
-      v.maxValue(ORCHESTRATION_SESSION_DETAIL_MAX_PAGE_SIZE),
-    ),
-    ORCHESTRATION_SESSION_DETAIL_PAGE_SIZE,
-  ),
-})
-
-/**
  * The whole session for an export, oldest first and never windowed. Read only on
  * request: its size grows with the session.
  */
@@ -348,89 +315,108 @@ export const orchestrationSessionTranscriptSchema = v.object({
   proposedPlans: v.array(orchestrationProposedPlanSchema),
 })
 
-/** Rows are oldest-first, so a caller prepends the page as it arrives. */
-export const orchestrationSessionDetailPageSchema = v.object({
+export const orchestrationShellDeltaSchema = v.object({
+  sequence: nonNegativeIntegerSchema,
+  upsertedProjects: v.array(orchestrationProjectShellSchema),
+  removedProjectIds: v.array(projectIdSchema),
+  upsertedWorktrees: v.array(orchestrationWorktreeShellSchema),
+  removedWorktreeIds: v.array(worktreeIdSchema),
+  upsertedSessions: v.array(orchestrationSessionShellSchema),
+  removedSessionIds: v.array(sessionIdSchema),
+})
+
+export const orchestrationTimelineRowDeletionSchema = v.object({
+  kind: orchestrationTimelineRowKindSchema,
+  rowId: trimmedNonEmptyStringSchema,
+})
+
+export const orchestrationSessionDeltaSchema = v.object({
   sessionId: sessionIdSchema,
-  snapshotSequence: nonNegativeIntegerSchema,
-  messages: v.array(orchestrationMessageSchema),
-  activities: v.array(orchestrationSessionActivitySchema),
-  /** False only once both walks have reached the start of the session. */
-  hasEarlier: v.boolean(),
+  sequence: nonNegativeIntegerSchema,
+  historyGeneration: nonNegativeIntegerSchema,
+  head: v.optional(orchestrationSessionHeadSchema),
+  upsertedRows: v.array(orchestrationTimelineRowSchema),
+  deletedRows: v.array(orchestrationTimelineRowDeletionSchema),
+  rewindOutcomes: v.array(orchestrationRewindOutcomeSchema),
 })
 
-/**
- * Plans and checkpoints ride on the snapshot rather than on the session: they
- * are history, and the engine's in-memory session deliberately keeps only the
- * live tail. A cold reload gets them here; live updates arrive as events.
- *
- * `session.messages` and `session.activities` are the newest
- * `ORCHESTRATION_SESSION_DETAIL_PAGE_SIZE` rows, not the whole session.
- */
-export const orchestrationSessionDetailSnapshotSchema = v.object({
-  snapshotSequence: nonNegativeIntegerSchema,
-  session: orchestrationSessionSchema,
-  proposedPlans: v.array(orchestrationProposedPlanSchema),
-  checkpoints: v.array(orchestrationCheckpointSummarySchema),
-})
-
-export const orchestrationShellStreamItemSchema = v.variant('kind', [
+export const orchestrationStreamScopeSchema = v.variant('kind', [
+  v.object({ kind: v.literal('shell') }),
   v.object({
+    kind: v.literal('session'),
+    sessionId: sessionIdSchema,
+    interestGeneration: nonNegativeIntegerSchema,
+  }),
+])
+
+export const orchestrationShellScopeFrameSchema = v.variant('kind', [
+  v.object({
+    scope: v.object({ kind: v.literal('shell') }),
     kind: v.literal('snapshot'),
+    reset: v.optional(v.boolean()),
     snapshot: orchestrationShellSnapshotSchema,
   }),
   v.object({
-    kind: v.literal('project-upserted'),
-    sequence: nonNegativeIntegerSchema,
-    project: orchestrationProjectShellSchema,
+    scope: v.object({ kind: v.literal('shell') }),
+    kind: v.literal('delta'),
+    delta: orchestrationShellDeltaSchema,
   }),
   v.object({
-    kind: v.literal('project-removed'),
+    scope: v.object({ kind: v.literal('shell') }),
+    kind: v.literal('synchronized'),
     sequence: nonNegativeIntegerSchema,
-    projectId: projectIdSchema,
   }),
   v.object({
-    kind: v.literal('worktree-upserted'),
+    scope: v.object({ kind: v.literal('shell') }),
+    kind: v.literal('progress'),
     sequence: nonNegativeIntegerSchema,
-    worktree: orchestrationWorktreeShellSchema,
   }),
   v.object({
-    kind: v.literal('worktree-removed'),
+    scope: v.object({ kind: v.literal('shell') }),
+    kind: v.literal('overflow'),
     sequence: nonNegativeIntegerSchema,
-    worktreeId: worktreeIdSchema,
-  }),
-  v.object({
-    kind: v.literal('session-upserted'),
-    sequence: nonNegativeIntegerSchema,
-    session: orchestrationSessionShellSchema,
-  }),
-  v.object({
-    kind: v.literal('session-removed'),
-    sequence: nonNegativeIntegerSchema,
-    sessionId: sessionIdSchema,
   }),
 ])
 
-export const orchestrationSessionStreamItemSchema = v.variant('kind', [
+const sessionScopeHeaderSchema = v.object({
+  kind: v.literal('session'),
+  sessionId: sessionIdSchema,
+  interestGeneration: nonNegativeIntegerSchema,
+})
+
+export const orchestrationSessionScopeFrameSchema = v.variant('kind', [
   v.object({
+    scope: sessionScopeHeaderSchema,
     kind: v.literal('snapshot'),
+    reset: v.optional(v.boolean()),
     snapshot: orchestrationSessionDetailSnapshotSchema,
   }),
   v.object({
-    kind: v.literal('event'),
-    event: orchestrationEventSchema,
+    scope: sessionScopeHeaderSchema,
+    kind: v.literal('delta'),
+    delta: orchestrationSessionDeltaSchema,
+  }),
+  v.object({
+    scope: sessionScopeHeaderSchema,
+    kind: v.literal('synchronized'),
+    sequence: nonNegativeIntegerSchema,
+  }),
+  v.object({
+    scope: sessionScopeHeaderSchema,
+    kind: v.literal('progress'),
+    sequence: nonNegativeIntegerSchema,
+  }),
+  v.object({
+    scope: sessionScopeHeaderSchema,
+    kind: v.literal('overflow'),
+    sequence: nonNegativeIntegerSchema,
   }),
 ])
 
-export const orchestrationReplayEventsInputSchema = v.object({
-  afterSequence: nonNegativeIntegerSchema,
-  aggregateKind: v.optional(orchestrationAggregateKindSchema),
-  aggregateId: v.optional(v.union([projectIdSchema, worktreeIdSchema, sessionIdSchema])),
-  sessionId: v.optional(sessionIdSchema),
-})
-
-export const orchestrationReplayEventsResultSchema = v.object({
-  events: v.array(orchestrationEventSchema),
-})
+export const orchestrationStreamFrameSchema = v.union([
+  orchestrationShellScopeFrameSchema,
+  orchestrationSessionScopeFrameSchema,
+])
 
 export const orchestrationCheckpointHunksInputSchema = v.object({
   sessionId: sessionIdSchema,
@@ -559,14 +545,15 @@ export type OrchestrationSessionTimelinePage = v.InferOutput<
   typeof orchestrationSessionTimelinePageSchema
 >
 export type OrchestrationSessionHead = v.InferOutput<typeof orchestrationSessionHeadSchema>
-export type OrchestrationSessionHeadDetailSnapshot = v.InferOutput<
-  typeof orchestrationSessionHeadDetailSnapshotSchema
+export type OrchestrationSessionDetailSnapshot = v.InferOutput<
+  typeof orchestrationSessionDetailSnapshotSchema
 >
-export type OrchestrationSessionHistoryPageInput = v.InferInput<
-  typeof orchestrationSessionHistoryPageInputSchema
+/** Input side: boundaries and `limit` are the caller's to omit. */
+export type OrchestrationSessionDetailPageInput = v.InferInput<
+  typeof orchestrationSessionDetailPageInputSchema
 >
-export type OrchestrationSessionHistoryPageResult = v.InferOutput<
-  typeof orchestrationSessionHistoryPageResultSchema
+export type OrchestrationSessionDetailPageResult = v.InferOutput<
+  typeof orchestrationSessionDetailPageResultSchema
 >
 export type OrchestrationSessionCheckpointsInput = v.InferInput<
   typeof orchestrationSessionCheckpointsInputSchema
@@ -580,16 +567,6 @@ export type OrchestrationRewindOutcomeInput = v.InferInput<
 export type OrchestrationRewindOutcomeResult = v.InferOutput<
   typeof orchestrationRewindOutcomeResultSchema
 >
-export type OrchestrationSessionDetailAnchor = v.InferOutput<
-  typeof orchestrationSessionDetailAnchorSchema
->
-/** Input side: boundaries and `limit` are the caller's to omit. */
-export type OrchestrationSessionDetailPageInput = v.InferInput<
-  typeof orchestrationSessionDetailPageInputSchema
->
-export type OrchestrationSessionDetailPage = v.InferOutput<
-  typeof orchestrationSessionDetailPageSchema
->
 export type OrchestrationSessionTranscript = v.InferOutput<
   typeof orchestrationSessionTranscriptSchema
 >
@@ -601,19 +578,29 @@ export type OrchestrationSessionPlanProgress = v.InferOutput<
 >
 export type OrchestrationSessionShell = v.InferOutput<typeof orchestrationSessionShellSchema>
 export type OrchestrationShellSnapshot = v.InferOutput<typeof orchestrationShellSnapshotSchema>
-export type OrchestrationSessionDetailSnapshot = v.InferOutput<
-  typeof orchestrationSessionDetailSnapshotSchema
+export type OrchestrationShellDelta = v.InferOutput<typeof orchestrationShellDeltaSchema>
+export type OrchestrationTimelineRowDeletion = v.InferOutput<
+  typeof orchestrationTimelineRowDeletionSchema
 >
-export type OrchestrationShellStreamItem = v.InferOutput<typeof orchestrationShellStreamItemSchema>
-export type OrchestrationSessionStreamItem = v.InferOutput<
-  typeof orchestrationSessionStreamItemSchema
+export type OrchestrationSessionDelta = v.InferOutput<typeof orchestrationSessionDeltaSchema>
+export type OrchestrationStreamScope = v.InferOutput<typeof orchestrationStreamScopeSchema>
+export type OrchestrationShellScopeFrame = v.InferOutput<typeof orchestrationShellScopeFrameSchema>
+export type OrchestrationSessionScopeFrame = v.InferOutput<
+  typeof orchestrationSessionScopeFrameSchema
 >
-export type OrchestrationReplayEventsInput = v.InferOutput<
-  typeof orchestrationReplayEventsInputSchema
->
-export type OrchestrationReplayEventsResult = v.InferOutput<
-  typeof orchestrationReplayEventsResultSchema
->
+export type OrchestrationStreamFrame = v.InferOutput<typeof orchestrationStreamFrameSchema>
+
+export function isOrchestrationShellScopeFrame(
+  frame: OrchestrationStreamFrame,
+): frame is OrchestrationShellScopeFrame {
+  return frame.scope.kind === 'shell'
+}
+
+export function orchestrationStreamFrameSequence(frame: OrchestrationStreamFrame) {
+  if (frame.kind === 'snapshot') return frame.snapshot.snapshotSequence
+  if (frame.kind === 'delta') return frame.delta.sequence
+  return frame.sequence
+}
 export type OrchestrationGetTurnDiffInput = v.InferOutput<
   typeof orchestrationGetTurnDiffInputSchema
 >

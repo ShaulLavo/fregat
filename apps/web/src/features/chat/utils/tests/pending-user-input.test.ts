@@ -1,9 +1,7 @@
-import type { OrchestrationSessionActivity, UserInputQuestion } from '@workspace/contracts'
+import type { UserInputQuestion } from '@workspace/contracts'
 
 import {
   buildUserInputAnswers,
-  derivePendingUserInputs,
-  retainPendingMessageQuestions,
   firstUnansweredUserInputIndex,
   isUserInputDraftComplete,
   resolveUserInputAnswer,
@@ -47,82 +45,6 @@ const notes: UserInputQuestion = {
   prompt: 'Anything else the agent should know?',
   secret: false,
 }
-
-test('an unresolved request stays open and a resolved one drops out', () => {
-  const pending = derivePendingUserInputs([
-    userInputActivity({ kind: 'user-input.requested', requestId: 'req-1', sequence: 1 }),
-    userInputActivity({ kind: 'user-input.requested', requestId: 'req-2', sequence: 2 }),
-    userInputActivity({ kind: 'user-input.resolved', requestId: 'req-1', sequence: 3 }),
-  ])
-
-  expect(pending.map((input) => input.requestId)).toEqual(['req-2'])
-})
-
-test('a resolve that arrives before its request in the array still closes it', () => {
-  const pending = derivePendingUserInputs([
-    userInputActivity({ kind: 'user-input.resolved', requestId: 'req-1', sequence: 2 }),
-    userInputActivity({ kind: 'user-input.requested', requestId: 'req-1', sequence: 1 }),
-  ])
-
-  expect(pending).toEqual([])
-})
-
-test('open requests come back oldest first', () => {
-  const pending = derivePendingUserInputs([
-    userInputActivity({ kind: 'user-input.requested', requestId: 'req-late', sequence: 3 }),
-    userInputActivity({ kind: 'user-input.requested', requestId: 'req-early', sequence: 1 }),
-  ])
-
-  expect(pending.map((input) => input.requestId)).toEqual(['req-early', 'req-late'])
-})
-
-test('the derived request carries its questions and turn', () => {
-  const [pending] = derivePendingUserInputs([
-    userInputActivity({ kind: 'user-input.requested', requestId: 'req-1', sequence: 1 }),
-  ])
-
-  expect(pending?.questions).toEqual([scope, areas])
-  expect(pending?.turnId).toBe('turn-1')
-})
-
-test('malformed payloads are dropped instead of breaking the derivation', () => {
-  const pending = derivePendingUserInputs([
-    activity({ createdAt: at(1), kind: 'user-input.requested', payload: null }),
-    activity({ createdAt: at(2), kind: 'user-input.requested', payload: { questions: [scope] } }),
-    activity({
-      createdAt: at(3),
-      kind: 'user-input.requested',
-      payload: { questions: 'nope', requestId: 'req-bad-questions' },
-    }),
-    userInputActivity({ kind: 'user-input.requested', requestId: 'req-good', sequence: 4 }),
-  ])
-
-  expect(pending.map((input) => input.requestId)).toEqual(['req-good'])
-})
-
-test('an unreadable question is dropped without losing its siblings', () => {
-  const [pending] = derivePendingUserInputs([
-    activity({
-      createdAt: at(1),
-      kind: 'user-input.requested',
-      payload: { questions: [{ id: 'no-prompt' }, scope], requestId: 'req-1' },
-    }),
-  ])
-
-  expect(pending?.questions).toEqual([scope])
-})
-
-test('a request with no readable question at all is dropped', () => {
-  const pending = derivePendingUserInputs([
-    activity({
-      createdAt: at(1),
-      kind: 'user-input.requested',
-      payload: { questions: [{ id: 'no-prompt' }], requestId: 'req-1' },
-    }),
-  ])
-
-  expect(pending).toEqual([])
-})
 
 test('an unanswered question resolves to null', () => {
   expect(resolveUserInputAnswer(scope, undefined)).toBeNull()
@@ -253,79 +175,4 @@ test('a complete draft builds the answers record keyed by question id', () => {
     notes: 'Prefer small commits',
     scope: 'panel',
   })
-})
-
-function at(index: number) {
-  return `2026-05-28T00:00:0${index}.000Z`
-}
-
-function userInputActivity({
-  kind,
-  requestId,
-  sequence,
-}: {
-  kind: string
-  requestId: string
-  sequence: number
-}) {
-  return activity({
-    createdAt: at(sequence),
-    kind,
-    payload: { questions: [scope, areas], requestId },
-    sequence,
-    turnId: 'turn-1',
-  })
-}
-
-function activity({
-  createdAt,
-  kind,
-  payload,
-  sequence,
-  turnId = null,
-}: {
-  createdAt: string
-  kind: string
-  payload: unknown
-  sequence?: number
-  turnId?: string | null
-}): OrchestrationSessionActivity {
-  return {
-    createdAt,
-    id: `event-${kind}-${createdAt}-${sequence ?? 'none'}`,
-    kind,
-    payload,
-    sequence,
-    summary: kind,
-    sessionId: 'ad686244-5b2e-59be-805f-ef86eac80feb',
-    tone: 'info',
-    turnId,
-  } as OrchestrationSessionActivity
-}
-
-test('retained optional questions survive timeline trimming and clear permanently on resolution', () => {
-  const requested = userInputActivity({
-    kind: 'user-input.requested',
-    requestId: 'req-retained',
-    sequence: 1,
-  })
-  const retained = retainPendingMessageQuestions(
-    [],
-    [
-      {
-        ...requested,
-        payload: { requestId: 'req-retained', responseMode: 'message', questions: [scope] },
-      },
-    ],
-  )
-  expect(derivePendingUserInputs([], retained)).toMatchObject([
-    { requestId: 'req-retained', responseMode: 'message' },
-  ])
-  const resolved = userInputActivity({
-    kind: 'user-input.resolved',
-    requestId: 'req-retained',
-    sequence: 2,
-  })
-  expect(derivePendingUserInputs([resolved], retained)).toEqual([])
-  expect(retainPendingMessageQuestions(retained, [resolved])).toEqual([])
 })

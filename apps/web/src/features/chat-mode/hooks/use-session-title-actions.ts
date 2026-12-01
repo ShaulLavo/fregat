@@ -3,7 +3,6 @@ import type { ScopedSessionRef } from '@workspace/contracts'
 import { createSessionRegenerateTitleCommand } from '@workspace/client-core/chat/commands'
 import { toast } from 'sonner'
 import { notifyChatCommandError } from '@/lib/chat-session/utils/notify-command-error'
-import { settleShellSnapshot } from '@/lib/chat-session/state/settle-shell-snapshot'
 import { dispatchChatCommand } from '@/lib/chat-session/utils/command-dispatch'
 import { dispatchCommandForEnvironment } from '@/lib/chat-session/state/active-transports'
 import {
@@ -47,7 +46,6 @@ export function useSessionTitleActions() {
             failed++
             continue
           }
-          await settleShellSnapshot(ref.environmentId)
           accepted.push(ref)
         }
         removeSuccessfulSelection(accepted)

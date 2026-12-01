@@ -1,10 +1,18 @@
 import {
+  sessionDetailSnapshot,
   shellSnapshot,
   TEST_ENVIRONMENT_ID as FIXTURE_ENVIRONMENT_ID,
 } from '../../../../../test/factories/chat'
 import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { eventIdSchema, type ClientOrchestrationCommand } from '@workspace/contracts'
+import {
+  approvalRequestIdSchema,
+  eventIdSchema,
+  turnIdSchema,
+  type ClientOrchestrationCommand,
+  type OrchestrationPendingApproval,
+  type OrchestrationSessionActivity,
+} from '@workspace/contracts'
 import * as v from 'valibot'
 
 import { PendingApprovalPanel } from '@/features/chat/components/requests/pending-approval-panel'
@@ -18,7 +26,7 @@ import { renderWithProviders } from '../../../../../test/render'
 const REQUEST_ID = 'approval-1'
 
 test('an open approval renders its command and offers every decision', () => {
-  renderPanel([requestedActivity()])
+  renderPanel([pendingApproval()])
 
   expect(screen.getByRole('alert', { name: 'Pending approvals' })).toBeInTheDocument()
   expect(screen.getByLabelText('Command')).toHaveTextContent('rm -rf build')
@@ -29,17 +37,15 @@ test('an open approval renders its command and offers every decision', () => {
 
 test('app access renders only advertised decisions and dispatches permanent approval', async () => {
   const { dispatched } = renderPanel([
-    sessionActivity({
-      payload: {
-        requestId: REQUEST_ID,
-        requestType: 'mcp_elicitation_approval',
-        detail: 'Safari access',
-        options: [
-          { decision: 'decline', label: 'Decline' },
-          { decision: 'acceptAlways', label: 'Always allow Safari' },
-          { decision: 'accept', label: 'Allow once' },
-        ],
-      },
+    pendingApproval({
+      requestKind: 'app-access',
+      requestType: 'mcp_elicitation_approval',
+      detail: 'Safari access',
+      options: [
+        { decision: 'decline', label: 'Decline' },
+        { decision: 'acceptAlways', label: 'Always allow Safari' },
+        { decision: 'accept', label: 'Allow once' },
+      ],
     }),
   ])
   expect(screen.getByRole('region', { name: 'App access' })).toBeVisible()
@@ -52,7 +58,7 @@ test('app access renders only advertised decisions and dispatches permanent appr
 })
 
 test('allowing dispatches the respond command for that request', async () => {
-  const { dispatched } = renderPanel([requestedActivity()])
+  const { dispatched } = renderPanel([pendingApproval()])
 
   await userEvent.click(screen.getByRole('button', { name: 'Allow' }))
 
@@ -67,23 +73,25 @@ test('allowing dispatches the respond command for that request', async () => {
 })
 
 test('an accepted response becomes retryable when the provider rejects that attempt', async () => {
-  const { dispatched, updateActivities } = renderPanel([requestedActivity()])
+  const { dispatched, update } = renderPanel([pendingApproval()])
   await userEvent.click(screen.getByRole('button', { name: 'Allow' }))
   await screen.findByText('Response sent. Waiting for agent…')
   act(() =>
-    updateActivities([
-      requestedActivity(),
-      sessionActivity({
-        id: v.parse(eventIdSchema, 'approval-attempt-failed'),
-        kind: 'provider.approval.respond.failed',
-        tone: 'error',
-        payload: {
-          commandId: dispatched[0]?.commandId,
-          requestId: REQUEST_ID,
-          detail: 'The provider could not accept the response.',
-        },
-      }),
-    ]),
+    update(
+      [pendingApproval()],
+      [
+        sessionActivity({
+          id: v.parse(eventIdSchema, 'approval-attempt-failed'),
+          kind: 'provider.approval.respond.failed',
+          tone: 'error',
+          payload: {
+            commandId: dispatched[0]?.commandId,
+            requestId: REQUEST_ID,
+            detail: 'The provider could not accept the response.',
+          },
+        }),
+      ],
+    ),
   )
   expect(screen.getByRole('button', { name: 'Allow' })).toBeEnabled()
   expect(screen.getByText(/The provider could not accept the response\./u)).toBeVisible()
@@ -93,7 +101,7 @@ test('an accepted response becomes retryable when the provider rejects that atte
 })
 
 test('each decision sends its own verb', async () => {
-  const { dispatched } = renderPanel([requestedActivity()])
+  const { dispatched } = renderPanel([pendingApproval()])
 
   await userEvent.click(screen.getByRole('button', { name: 'Deny' }))
 
@@ -101,30 +109,25 @@ test('each decision sends its own verb', async () => {
 })
 
 test('a resolved approval leaves nothing to answer', () => {
-  renderPanel([requestedActivity(), resolvedActivity()])
+  renderPanel([])
 
   expect(screen.queryByRole('alert', { name: 'Pending approvals' })).not.toBeInTheDocument()
 })
 
 test('only the oldest approval is shown and resolving it reveals the next request', () => {
-  const nextApproval = sessionActivity({
-    id: v.parse(eventIdSchema, 'event-activity-next'),
-    sequence: 3,
-    payload: {
-      detail: 'cat package.json',
-      requestId: 'approval-2',
-      requestKind: 'command',
-      requestType: 'exec_command_approval',
-    },
+  const nextApproval = pendingApproval({
+    createdAt: '2026-05-28T00:00:05.000Z',
+    detail: 'cat package.json',
+    requestId: v.parse(approvalRequestIdSchema, 'approval-2'),
   })
-  const { updateActivities } = renderPanel([requestedActivity(), nextApproval])
+  const { update } = renderPanel([pendingApproval(), nextApproval])
 
   expect(screen.getByText('1/2')).toBeInTheDocument()
   expect(screen.getByLabelText('Command')).toHaveTextContent('rm -rf build')
   expect(screen.queryByText('cat package.json')).not.toBeInTheDocument()
   expect(screen.getAllByRole('button', { name: 'Allow' })).toHaveLength(1)
 
-  act(() => updateActivities([requestedActivity(), resolvedActivity(), nextApproval]))
+  act(() => update([nextApproval]))
 
   expect(screen.queryByText('1/2')).not.toBeInTheDocument()
   expect(screen.getByLabelText('Command')).toHaveTextContent('cat package.json')
@@ -133,16 +136,7 @@ test('only the oldest approval is shown and resolving it reveals the next reques
 
 test('the complete approval detail is keyboard accessible without truncation', () => {
   const detail = `bun run build\n${'echo checking workspace\n'.repeat(30)}bun run install-release`
-  renderPanel([
-    sessionActivity({
-      payload: {
-        detail,
-        requestId: REQUEST_ID,
-        requestKind: 'command',
-        requestType: 'exec_command_approval',
-      },
-    }),
-  ])
+  renderPanel([pendingApproval({ detail })])
 
   expect(screen.getByLabelText('Command').textContent).toBe(detail)
   expect(screen.getByLabelText('Command')).toHaveAttribute('tabindex', '0')
@@ -150,7 +144,7 @@ test('the complete approval detail is keyboard accessible without truncation', (
 
 test('the decisions stay disabled while a response is in flight', async () => {
   // Never settles, so the row is observed mid-dispatch rather than after it.
-  renderPanel([requestedActivity()], () => new Promise(() => {}))
+  renderPanel([pendingApproval()], () => new Promise(() => {}))
 
   await userEvent.click(screen.getByRole('button', { name: 'Allow' }))
 
@@ -160,7 +154,7 @@ test('the decisions stay disabled while a response is in flight', async () => {
 })
 
 test('a failed dispatch re-enables the row so the agent can still be unblocked', async () => {
-  renderPanel([requestedActivity()], () => Promise.reject(new Error('offline')))
+  renderPanel([pendingApproval()], () => Promise.reject(new Error('offline')))
 
   await userEvent.click(screen.getByRole('button', { name: 'Allow' }))
 
@@ -168,32 +162,34 @@ test('a failed dispatch re-enables the row so the agent can still be unblocked',
   expect(screen.getByText('Could not send your response. offline')).toBeVisible()
 })
 
-function requestedActivity() {
-  return sessionActivity({
-    payload: {
-      detail: 'rm -rf build',
-      requestId: REQUEST_ID,
-      requestKind: 'command',
-      requestType: 'exec_command_approval',
-    },
-  })
-}
-
-function resolvedActivity() {
-  return sessionActivity({
-    id: v.parse(eventIdSchema, 'event-activity-2'),
-    kind: 'approval.resolved',
-    payload: { decision: 'accept', requestId: REQUEST_ID, requestKind: 'command' },
-    sequence: 2,
-    summary: 'Approval resolved',
-  })
+function pendingApproval(
+  overrides: Partial<OrchestrationPendingApproval> = {},
+): OrchestrationPendingApproval {
+  return {
+    args: [],
+    createdAt: '2026-05-28T00:00:03.000Z',
+    defaultToNo: false,
+    detail: 'rm -rf build',
+    options: [
+      { decision: 'accept', label: 'Allow' },
+      { decision: 'acceptForSession', label: 'Allow for this session' },
+      { decision: 'decline', label: 'Deny' },
+      { decision: 'cancel', label: 'Cancel' },
+    ],
+    requestId: v.parse(approvalRequestIdSchema, REQUEST_ID),
+    requestKind: 'command',
+    requestType: 'exec_command_approval',
+    submittedDecision: null,
+    turnId: v.parse(turnIdSchema, 'turn-1'),
+    ...overrides,
+  }
 }
 
 function renderPanel(
-  activities: ReturnType<typeof sessionActivity>[],
+  approvals: OrchestrationPendingApproval[],
   dispatch?: () => Promise<{ result: null; deduped: boolean; sequence: number }>,
 ) {
-  const seeded = sessionFactory({ activities })
+  const seeded = sessionFactory()
   useChatProjectionStore.getState().resetChatProjection()
   useChatProjectionStore.getState().syncShellSnapshot(
     FIXTURE_ENVIRONMENT_ID,
@@ -203,46 +199,38 @@ function renderPanel(
       sessions: [seeded],
     }),
   )
-  let snapshot = {
-    checkpoints: [],
-    proposedPlans: [],
-    snapshotSequence: 1,
-    // The store's ChatSession drops `deletedAt`; the wire snapshot still carries it.
-    session: { deletion: null, ...seeded, deletedAt: null },
+  let seq = 1
+  const sync = (
+    nextApprovals: OrchestrationPendingApproval[],
+    activities: OrchestrationSessionActivity[] = [],
+  ) => {
+    useChatProjectionStore.getState().syncSessionDetailSnapshot(
+      FIXTURE_ENVIRONMENT_ID,
+      sessionDetailSnapshot({
+        session: seeded,
+        activities,
+        outstandingRequests: { approvals: nextApprovals, userInputs: [] },
+        snapshotSequence: seq++,
+      }),
+    )
   }
-  useChatProjectionStore.getState().syncSessionDetailSnapshot(FIXTURE_ENVIRONMENT_ID, snapshot)
+  sync(approvals)
 
   const dispatched: ClientOrchestrationCommand[] = []
   const dispatchCommand = async (command: ClientOrchestrationCommand) => {
     dispatched.push(command)
     if (dispatch) return dispatch()
-
-    return { result: null, deduped: false, sequence: 1 }
+    return { result: null, deduped: false, sequence: seq }
   }
 
   renderWithProviders(
     <ChatPendingRequestsProvider
-      transport={unsupportedChatTransport({
-        dispatchCommand,
-        replayEvents: async () => ({ events: [] }),
-        sessionDetailSnapshot: async () => snapshot,
-      })}
+      transport={unsupportedChatTransport({ dispatchCommand })}
       sessionId={seeded.id}
     >
       <PendingApprovalPanel />
     </ChatPendingRequestsProvider>,
   )
 
-  return {
-    dispatched,
-    updateActivities: (nextActivities: ReturnType<typeof sessionActivity>[]) => {
-      snapshot = {
-        checkpoints: [],
-        proposedPlans: [],
-        snapshotSequence: 2,
-        session: { deletion: null, ...seeded, activities: nextActivities, deletedAt: null },
-      }
-      useChatProjectionStore.getState().syncSessionDetailSnapshot(FIXTURE_ENVIRONMENT_ID, snapshot)
-    },
-  }
+  return { dispatched, update: sync }
 }

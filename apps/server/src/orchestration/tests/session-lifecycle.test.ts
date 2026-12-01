@@ -1,3 +1,4 @@
+import { unpackSessionDetail } from './session-detail-helpers'
 import { OrchestrationCommandReceipts } from '../command-receipts'
 import { Database } from 'bun:sqlite'
 import { eq } from 'drizzle-orm'
@@ -58,7 +59,7 @@ describe('approval admission', () => {
   }
 
   async function activityKinds(engine: OrchestrationEngine) {
-    const snapshot = await engine.sessionDetailSnapshot(sessionId)
+    const snapshot = unpackSessionDetail(await engine.sessionDetailSnapshot(sessionId))
     return snapshot.session.activities.map((activity) => activity.kind)
   }
 
@@ -139,7 +140,7 @@ describe('approval admission', () => {
 
     await engine.dispatch(command({ sessionId, turnId, type: 'session.turn.interrupt' }))
 
-    const snapshot = await engine.sessionDetailSnapshot(sessionId)
+    const snapshot = unpackSessionDetail(await engine.sessionDetailSnapshot(sessionId))
     expect(snapshot.session.activities).toContainEqual(
       expect.objectContaining({
         kind: 'approval.resolved',
@@ -179,13 +180,14 @@ it('publishes persisted turn reasons after another turn starts', async () => {
   const turn = turnStartCommand()
   await engine.dispatch(turn)
   const sessionId = '00000000-0000-4000-8000-000000000001'
-  const first = (await engine.sessionDetailSnapshot(sessionId)).session.latestTurn!
+  const first = unpackSessionDetail(await engine.sessionDetailSnapshot(sessionId)).session
+    .latestTurn!
   await engine.dispatch(
     command({ type: 'session.turn.interrupt', sessionId, turnId: first.turnId }),
   )
   await engine.dispatch(turnStartCommand())
   const restarted = new OrchestrationEngine(database)
-  const snapshot = await restarted.sessionDetailSnapshot(sessionId)
+  const snapshot = unpackSessionDetail(await restarted.sessionDetailSnapshot(sessionId))
   expect(snapshot.session).toMatchObject({
     turns: { [first.turnId]: { state: 'interrupted', endReason: 'user-stop' } },
   })
@@ -762,14 +764,14 @@ describe('archive and activity policy', () => {
       const { engine } = await createEngineWithSession()
       const sessionId = '00000000-0000-4000-8000-000000000001'
       await engine.dispatch(activityCommand(kind, 'info'))
-      const before = await engine.sessionDetailSnapshot(sessionId)
+      const before = unpackSessionDetail(await engine.sessionDetailSnapshot(sessionId))
       const archive = command({ type: 'session.archive', sessionId })
       await engine.dispatch(archive)
       expect((await engine.dispatch(archive)).deduped).toBe(true)
       await expect(
         engine.dispatch(command({ type: 'session.archive', sessionId })),
       ).rejects.toMatchObject({ code: 'orchestration.SESSION_ARCHIVED' })
-      const after = await engine.sessionDetailSnapshot(sessionId)
+      const after = unpackSessionDetail(await engine.sessionDetailSnapshot(sessionId))
       expect(after.session.activities).toEqual(before.session.activities)
       expect(after.session.archivedAt).toEqual(expect.any(String))
     },
@@ -816,12 +818,12 @@ describe('archive and activity policy', () => {
       settledOverride: 'settled',
       snoozedUntil: futureWakeTime(),
     })
-    const before = await engine.sessionDetailSnapshot(sessionId)
+    const before = unpackSessionDetail(await engine.sessionDetailSnapshot(sessionId))
     expect(before.proposedPlans[0]?.planMarkdown).toBe('# Retained plan')
     await engine.dispatch(command({ type: 'session.unarchive', sessionId }))
-    expect((await engine.sessionDetailSnapshot(sessionId)).proposedPlans).toEqual(
-      before.proposedPlans,
-    )
+    expect(
+      unpackSessionDetail(await engine.sessionDetailSnapshot(sessionId)).proposedPlans,
+    ).toEqual(before.proposedPlans)
   })
 
   it('settling acknowledges one failure while a later failure raises attention again', async () => {
@@ -1379,7 +1381,7 @@ describe('settled provider release ownership', () => {
       await expect(fixture.engine.ready).resolves.toBeUndefined()
       expect(await hasRuntime({ sessionId })).toBe(true)
       expect(adapter.interruptedSessions).toEqual([])
-      const detail = await fixture.engine.sessionDetailSnapshot(sessionId)
+      const detail = unpackSessionDetail(await fixture.engine.sessionDetailSnapshot(sessionId))
       expect(detail.session.activities).toContainEqual(
         expect.objectContaining({
           kind: 'provider.runtime.stop.failed',
@@ -1397,7 +1399,9 @@ describe('settled provider release ownership', () => {
       await fixture.restart(mockRuntime(adapter))
       await expect(fixture.engine.ready).resolves.toBeUndefined()
       expect(await hasRuntime({ sessionId })).toBe(true)
-      const repeatedFailure = await fixture.engine.sessionDetailSnapshot(sessionId)
+      const repeatedFailure = unpackSessionDetail(
+        await fixture.engine.sessionDetailSnapshot(sessionId),
+      )
       expect(
         repeatedFailure.session.activities.filter(
           (activity) => activity.kind === 'provider.runtime.stop.failed',

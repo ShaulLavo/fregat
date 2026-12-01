@@ -18,8 +18,8 @@ import { AMBIGUOUS_SESSION } from '../../../../test/factories/session-domain'
 import { registerEnvironmentQueryClient } from '@/lib/environments/state/query-clients'
 import { resetSessionSelectionStore } from '@/features/chat-mode/state/session-selection-store'
 import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
+import { readChatSession } from '@workspace/client-core/chat/snapshots'
 import { useSessionDiffScopeStore } from '@/lib/chat-session/state/session-diff-scope-store'
-import { fetchOrchestrationSessionDetailSnapshotHttp } from '@/lib/chat-session/transport/orchestration-http-snapshots'
 
 test('automatic diff scope reconciliation resumes after pending bootstrap settles', async ({
   client,
@@ -46,10 +46,7 @@ test('automatic diff scope reconciliation resumes after pending bootstrap settle
   )
   useChatProjectionStore
     .getState()
-    .syncSessionDetailSnapshot(
-      harness.environmentId,
-      await fetchOrchestrationSessionDetailSnapshotHttp(sessionId, client),
-    )
+    .syncSessionDetailSnapshot(harness.environmentId, await readChatSession(client, sessionId))
   resetSessionSelectionStore()
   const ref = { environmentId: harness.environmentId, sessionId }
   useSessionDiffScopeStore.getState().selectSessionDiffScope(ref, {

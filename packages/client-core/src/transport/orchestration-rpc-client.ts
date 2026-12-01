@@ -1,22 +1,25 @@
 import { elapsedMs } from '@workspace/utils/timing'
 import {
   ORCHESTRATION_WS_RESULTS,
+  chatCommandSummary,
   errorNumberField,
   errorStringField,
-  orchestrationShellStreamItemSchema,
-  orchestrationSessionStreamItemSchema,
+  orchestrationStreamFrameSchema,
   orchestrationWsServerMessageSchema,
   type ClientOrchestrationCommand,
-  type OrchestrationReplayEventsInput,
+  type OrchestrationSessionInterest,
+  type OrchestrationStreamFrame,
   type OrchestrationWsClientMessage,
   type OrchestrationWsError,
   type OrchestrationWsRequest,
   type OrchestrationWsRequestOf,
+  type OrchestrationWsRewindOutcomeInput,
   type OrchestrationWsServerMessage,
+  type OrchestrationWsSessionCheckpointsInput,
+  type OrchestrationWsSessionDetailPageInput,
   type OrchestrationWsSubscribe,
   type OrchestrationWsSubscriptionId,
-  type OrchestrationWsSessionDetailPageInput,
-  type SessionId,
+  type OrchestrationWsSubscriptionInterest,
 } from '@workspace/contracts'
 import * as v from 'valibot'
 
@@ -25,14 +28,12 @@ import { AsyncSubscriptionQueue, drainSubscriptionQueue } from './subscription-q
 import type { createEnvironmentsStore } from '../environments/state/store'
 import { createClientError } from '../errors'
 import { createOrchestrationRpcClosedError } from './structured-errors'
-import { chatCommandSummary } from '@workspace/contracts'
-import { orchestrationReplaySummary as chatReplaySummary } from '@workspace/contracts'
-import {
-  guardOrchestrationStreamSequence,
-  orchestrationStreamItemSequence,
-  type OrchestrationStreamItem,
-} from './utils/sequence'
-import type { OrchestrationStreamInput } from './streams'
+import { guardOrchestrationStreamFrames, orchestrationStreamScopeKey } from './utils/sequence'
+import type {
+  OrchestrationMultiplexedStreamHandle,
+  OrchestrationMultiplexedStreamInput,
+  OrchestrationStreamInterestPatch,
+} from './streams'
 import type {
   OrchestrationSocket,
   OrchestrationSocketEvents,
@@ -104,9 +105,7 @@ type RpcSubscription = {
   method: OrchestrationWsSubscribe['method']
   queue: Pick<AsyncSubscriptionQueue<unknown>, 'close' | 'fail'>
   accept: (item: unknown, deliveryId: number) => void
-  synchronize: (sequence: number, deliveryId: number) => void
   scope: RpcEventScope
-  sessionId?: SessionId
 }
 
 /** Whether the host's window is visible and focused, and a way to hear when that changes. */
@@ -117,26 +116,12 @@ export type OrchestrationPresenceSource = {
 
 export type OrchestrationRpcClientOptions = {
   readonly createSocket: (url: string) => OrchestrationSocket
-  /**
-   * Maps the environment origin to the address the socket really opens (a
-   * machine proxy, say). Resolved here so the connection log names that address.
-   */
   readonly resolveEndpoint?: (origin: string) => string
   readonly environments: ReturnType<typeof createEnvironmentsStore>
   readonly observation: RpcObservation
   readonly onDisconnect?: (error: unknown) => void
-  /**
-   * The host's latency dial, run before each request or subscription is sent.
-   * Returning nothing keeps the send synchronous up to the socket, which the
-   * transport tests depend on when the dial is off.
-   */
   readonly beforeRequest?: () => Promise<void> | undefined
-  /** Reported to the server, which holds push notices while a window is focused. */
   readonly presence?: OrchestrationPresenceSource
-  /**
-   * Holds a new socket until the host says it can survive (a hidden browser page
-   * loses its sockets within a minute). Returning nothing opens it now.
-   */
   readonly beforeConnect?: (signal: AbortSignal) => Promise<void> | undefined
   heartbeatIntervalMs?: number
   heartbeatTimeoutMs?: number
@@ -247,10 +232,8 @@ export class OrchestrationRpcClient {
       {
         action: 'chat.session_detail_page.rpc',
         area: 'chat',
-        // The boundary tells a first page from a continuation; the anchor ids
-        // themselves say nothing a reader of the log needs.
-        fromActivityAnchor: Boolean(input.beforeActivity),
-        fromMessageAnchor: Boolean(input.beforeMessage),
+        hasCursor: Boolean(input.before),
+        historyGeneration: input.historyGeneration,
         sessionId: input.sessionId,
       },
       async () => {
@@ -263,69 +246,139 @@ export class OrchestrationRpcClient {
 
         return this.sendRequest(request, ORCHESTRATION_WS_RESULTS.sessionDetailPage)
       },
-      (page) => ({
-        activityCount: page.activities.length,
-        hasEarlier: page.hasEarlier,
-        messageCount: page.messages.length,
-        snapshotSequence: page.snapshotSequence,
-      }),
+      (result) =>
+        result.status === 'ok'
+          ? {
+              status: result.status,
+              rowCount: result.page.rows.length,
+              companionCount: result.page.companions.length,
+              hasEarlier: result.page.hasEarlier,
+              snapshotSequence: result.page.snapshotSequence,
+            }
+          : {
+              status: result.status,
+              historyGeneration: result.historyGeneration,
+              snapshotSequence: result.snapshotSequence,
+            },
     )
   }
 
-  replayEvents(input: OrchestrationReplayEventsInput) {
+  sessionCheckpoints(input: OrchestrationWsSessionCheckpointsInput) {
     return this.options.observation.observeOperation(
       {
-        action: 'chat.replay.rpc',
+        action: 'chat.session_checkpoints.rpc',
         area: 'chat',
-        ...chatReplaySummary(input),
+        sessionId: input.sessionId,
       },
       async () => {
-        const request: OrchestrationWsRequestOf<'replayEvents'> = {
+        const request: OrchestrationWsRequestOf<'sessionCheckpoints'> = {
           input,
           kind: 'request',
-          method: 'replayEvents',
-          requestId: this.nextRequestId('replayEvents'),
+          method: 'sessionCheckpoints',
+          requestId: this.nextRequestId('sessionCheckpoints'),
         }
 
-        return this.sendRequest(request, ORCHESTRATION_WS_RESULTS.replayEvents)
+        return this.sendRequest(request, ORCHESTRATION_WS_RESULTS.sessionCheckpoints)
       },
       (result) => ({
-        eventCount: result.events.length,
-        eventTypes: result.events.map((event) => event.type),
-        maxSequence: result.events.at(-1)?.sequence ?? input.afterSequence,
+        checkpointCount: result.checkpoints.length,
+        hasEarlier: result.hasEarlier,
+        snapshotSequence: result.snapshotSequence,
       }),
     )
   }
 
-  async *shellStream(input: OrchestrationStreamInput = {}) {
-    const afterSequence = input.afterSequence ?? 0
-    const subscription: OrchestrationWsSubscribe = {
-      afterSequence,
-      kind: 'subscribe',
-      method: 'subscribeShell',
-      subscriptionId: this.nextSubscriptionId('shell'),
-    }
-    const stream = this.subscribeRecovering(subscription, input, orchestrationShellStreamItemSchema)
+  rewindOutcome(input: OrchestrationWsRewindOutcomeInput) {
+    return this.options.observation.observeOperation(
+      {
+        action: 'chat.rewind_outcome.rpc',
+        area: 'chat',
+        commandId: input.commandId,
+        sessionId: input.sessionId,
+      },
+      async () => {
+        const request: OrchestrationWsRequestOf<'rewindOutcome'> = {
+          input,
+          kind: 'request',
+          method: 'rewindOutcome',
+          requestId: this.nextRequestId('rewindOutcome'),
+        }
 
-    yield* guardOrchestrationStreamSequence(stream, streamGuardSequence(input.afterSequence))
+        return this.sendRequest(request, ORCHESTRATION_WS_RESULTS.rewindOutcome)
+      },
+      (result) => ({
+        found: result.outcome !== null,
+        status: result.outcome?.status ?? null,
+        snapshotSequence: result.snapshotSequence,
+      }),
+    )
   }
 
-  async *sessionDetailStream(sessionId: SessionId, input: OrchestrationStreamInput = {}) {
-    const afterSequence = input.afterSequence ?? 0
-    const subscription: OrchestrationWsSubscribe = {
-      afterSequence,
-      kind: 'subscribe',
-      method: 'subscribeSession',
-      subscriptionId: this.nextSubscriptionId('session'),
-      sessionId,
-    }
-    const stream = this.subscribeRecovering(
-      subscription,
-      input,
-      orchestrationSessionStreamItemSchema,
-    )
+  openStream(
+    input: OrchestrationMultiplexedStreamInput = {},
+  ): OrchestrationMultiplexedStreamHandle {
+    const subscriptionId = this.nextSubscriptionId('stream')
+    const controller = new AbortController()
+    const onParentAbort = () => controller.abort()
+    input.signal?.addEventListener('abort', onParentAbort, { once: true })
+    if (input.signal?.aborted) controller.abort()
 
-    yield* guardOrchestrationStreamSequence(stream, streamGuardSequence(input.afterSequence))
+    const pendingInterests: OrchestrationWsSubscriptionInterest[] = []
+    let subscribed = false
+    let closed = false
+
+    const initialFloors = buildInitialScopeFloors(input.shellAfterSequence, input.sessions)
+
+    const sendInterestMessage = (message: OrchestrationWsSubscriptionInterest) => {
+      if (closed || controller.signal.aborted) return
+      if (!subscribed) {
+        pendingInterests.push(message)
+        return
+      }
+      this.sendClientMessageIfOpen(message)
+    }
+
+    const updateInterest = (patch: OrchestrationStreamInterestPatch) => {
+      const add = patch.add ? Array.from(patch.add) : []
+      const remove = patch.remove ? Array.from(patch.remove) : []
+      if (add.length === 0 && remove.length === 0) return
+      sendInterestMessage({
+        kind: 'subscription.interest',
+        subscriptionId,
+        add,
+        remove,
+      })
+    }
+
+    const close = () => {
+      if (closed) return
+      closed = true
+      input.signal?.removeEventListener('abort', onParentAbort)
+      controller.abort()
+    }
+
+    const rawFrames = this.subscribeMultiplexed({
+      subscriptionId,
+      shellAfterSequence: input.shellAfterSequence ?? 0,
+      sessions: input.sessions ? Array.from(input.sessions) : [],
+      signal: controller.signal,
+      onSubscribed: () => {
+        subscribed = true
+        for (const interest of pendingInterests.splice(0)) {
+          this.sendClientMessageIfOpen(interest)
+        }
+      },
+      onCleanup: () => {
+        closed = true
+        input.signal?.removeEventListener('abort', onParentAbort)
+      },
+    })
+
+    return {
+      frames: guardOrchestrationStreamFrames(rawFrames, initialFloors),
+      updateInterest,
+      close,
+    }
   }
 
   // Response envelopes omit the method; the sent request supplies its result type.
@@ -342,8 +395,6 @@ export class OrchestrationRpcClient {
         this.settlePendingRequest(message.requestId)
         reject(createOrchestrationRpcTimeoutError(message.method))
       }, ORCHESTRATION_RPC_REQUEST_TIMEOUT_MS)
-      // One flat timeout cannot tell a slow answer from a stuck one, so a
-      // request that overruns says so long before it is allowed to fail.
       const slowTimeoutId = setTimeout(() => {
         this.options.environments.getState().markSlowRequest(this.options.origin, message.requestId)
         this.socketScope?.increment('request.slowCount')
@@ -379,122 +430,99 @@ export class OrchestrationRpcClient {
     return pending
   }
 
-  private async *subscribeRecovering<
-    TSchema extends v.GenericSchema<unknown, OrchestrationStreamItem>,
-  >(message: OrchestrationWsSubscribe, input: OrchestrationStreamInput, schema: TSchema) {
-    const recovery: SubscriptionRecovery = {
-      afterSequence: message.afterSequence,
-      attempt: 0,
-      failedCursor: undefined,
-      warned: false,
+  private async *subscribeMultiplexed({
+    subscriptionId,
+    shellAfterSequence,
+    sessions,
+    signal,
+    onSubscribed,
+    onCleanup,
+  }: {
+    readonly subscriptionId: OrchestrationWsSubscriptionId
+    readonly shellAfterSequence: number
+    readonly sessions: OrchestrationSessionInterest[]
+    readonly signal: AbortSignal
+    readonly onSubscribed: () => void
+    readonly onCleanup: () => void
+  }): AsyncGenerator<OrchestrationStreamFrame> {
+    if (signal.aborted) {
+      onCleanup()
+      return
     }
-    while (!input.signal?.aborted) {
-      const current = {
-        ...message,
-        afterSequence: recovery.afterSequence,
-        subscriptionId: this.nextSubscriptionId(message.method),
-      }
-      const failure = yield* this.consumeSubscription(current, input, schema, recovery)
-      if (!failure || input.signal?.aborted) return
-      if (!isResumableSubscriptionFailure(failure.error)) throw failure.error
-      await waitForSubscriptionRetry(advanceSubscriptionRetry(recovery), input.signal)
+
+    const message: OrchestrationWsSubscribe = {
+      kind: 'subscribe',
+      method: 'subscribeStream',
+      subscriptionId,
+      shellAfterSequence,
+      sessions,
     }
-  }
-
-  private async *consumeSubscription<
-    TSchema extends v.GenericSchema<unknown, OrchestrationStreamItem>,
-  >(
-    message: OrchestrationWsSubscribe,
-    input: OrchestrationStreamInput,
-    schema: TSchema,
-    recovery: SubscriptionRecovery,
-  ) {
-    try {
-      for await (const item of this.subscribe(message, input, schema, recovery)) {
-        yield item
-        recordSubscriptionConsumption(recovery, item)
-      }
-      return null
-    } catch (error) {
-      return { error }
-    }
-  }
-
-  private async *subscribe<TSchema extends v.GenericSchema>(
-    message: OrchestrationWsSubscribe,
-    { signal, onSynchronized }: OrchestrationStreamInput,
-    schema: TSchema,
-    recovery: SubscriptionRecovery,
-  ) {
-    if (signal?.aborted) return
-
     const acknowledge = (deliveryId: number) =>
       this.sendClientMessageIfOpen({
         kind: 'subscription.ack',
-        subscriptionId: message.subscriptionId,
+        subscriptionId,
         deliveryId,
       })
-    const queue = new AsyncSubscriptionQueue<SubscriptionItem<v.InferOutput<TSchema>>>({
-      // Snapshot recovery is one ACK-gated frame, outside the live-event byte budget.
-      isSnapshot: (frame) => frame.kind === 'data' && isSnapshotFrame(frame.item),
+    const queue = new AsyncSubscriptionQueue<DeliveredFrame>({
+      isSnapshot: (frame) => frame.item.kind === 'snapshot',
       onOverflow: () =>
         this.sendClientMessageIfOpen({
           kind: 'unsubscribe',
-          subscriptionId: message.subscriptionId,
+          subscriptionId,
         }),
     })
-    const sessionId = message.method === 'subscribeSession' ? message.sessionId : undefined
     const scope = this.options.observation.createScope({
       action: 'orchestration.ws.subscription.summary',
-      afterSequence: message.afterSequence,
       area: 'orchestration',
       method: message.method,
-      subscriptionId: message.subscriptionId,
-      sessionId,
+      sessionCount: sessions.length,
+      shellAfterSequence,
+      subscriptionId,
     })
-    if (recovery.attempt > 0) scope.set({ retryAttempt: recovery.attempt })
     const subscription: RpcSubscription = {
       method: message.method,
       queue,
       accept: (value, deliveryId) =>
         settleParsedResult({
           value,
-          schema,
-          resolve: (item) => queue.push({ kind: 'data', item, deliveryId }),
+          schema: orchestrationStreamFrameSchema,
+          resolve: (item) => queue.push({ item, deliveryId }),
           reject: (error) => queue.fail(error),
         }),
-      synchronize: (sequence, deliveryId) =>
-        queue.push({ kind: 'synchronized', sequence, deliveryId }),
       scope,
-      sessionId,
     }
-    this.subscriptions.set(message.subscriptionId, subscription)
+    this.subscriptions.set(subscriptionId, subscription)
     const abort = () => {
       queue.close()
-      this.subscriptions.delete(message.subscriptionId)
-      this.sendClientMessageIfOpen({ kind: 'unsubscribe', subscriptionId: message.subscriptionId })
+      this.subscriptions.delete(subscriptionId)
+      this.sendClientMessageIfOpen({ kind: 'unsubscribe', subscriptionId })
     }
 
     try {
-      signal?.addEventListener('abort', abort, { once: true })
+      signal.addEventListener('abort', abort, { once: true })
       await this.sendClientMessage(message)
+      onSubscribed()
       scope.increment('subscription.openCount')
-      yield* drainSubscriptionItems(queue, onSynchronized, acknowledge)
+      for await (const frame of drainSubscriptionQueue(queue)) {
+        yield frame.item
+        acknowledge(frame.deliveryId)
+      }
     } catch (error) {
-      // A server `subscription.error` was recorded when it arrived.
-      if (!isOrchestrationRpcServerError(error))
-        this.recordSubscriptionFailure(scope, error, recovery)
-      if (!signal?.aborted) throw error
+      if (!isOrchestrationRpcServerError(error)) {
+        this.recordSubscriptionFailure(scope, error)
+      }
+      if (!signal.aborted) throw error
     } finally {
-      signal?.removeEventListener('abort', abort)
-      this.subscriptions.delete(message.subscriptionId)
+      signal.removeEventListener('abort', abort)
+      this.subscriptions.delete(subscriptionId)
       this.sendClientMessageIfOpen({
         kind: 'unsubscribe',
-        subscriptionId: message.subscriptionId,
+        subscriptionId,
       })
+      onCleanup()
       scope.increment('subscription.closeCount')
       scope.end({
-        aborted: signal?.aborted ?? false,
+        aborted: signal.aborted,
         explicitlyClosed: this.closed,
       })
     }
@@ -586,7 +614,6 @@ export class OrchestrationRpcClient {
       socket.addEventListener('error', () => {
         if (this.socket !== socket) return
         transportError = true
-        // Teardown waits for the `close` that always follows: it carries the code and `wasClean`.
         socket.close()
       })
       socket.addEventListener('close', (event) => {
@@ -597,7 +624,6 @@ export class OrchestrationRpcClient {
 
   private openSocket() {
     if (this.closed || !this.handshakeReceived) return null
-
     if (this.socket?.readyState === 1) return this.socket
 
     return null
@@ -637,8 +663,6 @@ export class OrchestrationRpcClient {
     const message = this.parseSocketMessage(event.data)
     if (!message) return
     if (message.kind === 'connected') {
-      // The first frame on an authenticated connection, and the only place the
-      // client learns which server process it is talking to.
       try {
         this.options.environments.getState().recordHandshake(this.options.origin, message.config)
       } catch (error) {
@@ -733,8 +757,6 @@ export class OrchestrationRpcClient {
     subscription.scope.increment('subscription.nextCount')
     if (message.item.kind === 'synchronized') {
       subscription.scope.set({ synchronizedSequence: message.item.sequence })
-      subscription.synchronize(message.item.sequence, message.deliveryId)
-      return
     }
     subscription.accept(message.item, message.deliveryId)
   }
@@ -750,24 +772,18 @@ export class OrchestrationRpcClient {
     subscription.queue.fail(error)
   }
 
-  private recordSubscriptionFailure(
-    scope: RpcEventScope,
-    error: unknown,
-    recovery: SubscriptionRecovery | null = null,
-  ) {
+  private recordSubscriptionFailure(scope: RpcEventScope, error: unknown) {
     if (error === this.closedError) return
 
     const failure = {
       code: errorStringField(error, 'code'),
       status: errorNumberField(error, 'status'),
     }
-    if (isReportedElsewhere(error, recovery)) {
+    if (isReportedElsewhere(error)) {
       scope.set({ failure })
       return
     }
-    // Only this client saw its own buffer overflow, so it warns once per resume series.
-    if (recovery && isResumableSubscriptionFailure(error)) {
-      recovery.warned = true
+    if (isResumableSubscriptionFailure(error)) {
       scope.warn('Live updates overflowed the client subscription buffer.', { failure })
       return
     }
@@ -938,7 +954,6 @@ export class OrchestrationRpcClient {
 
     this.clearPendingPing()
     this.socketScope?.increment('heartbeat.pongCount')
-    // A handshake alone proves nothing: a hidden page's sockets handshake, then die within a minute.
     this.endFailureSeries(true)
   }
 
@@ -985,6 +1000,33 @@ export class OrchestrationRpcClient {
   }
 }
 
+type DeliveredFrame = {
+  readonly item: OrchestrationStreamFrame
+  readonly deliveryId: number
+}
+
+function buildInitialScopeFloors(
+  shellAfterSequence: number | undefined,
+  sessions: readonly OrchestrationSessionInterest[] | undefined,
+) {
+  const floors = new Map<string, number>()
+  if (shellAfterSequence !== undefined && shellAfterSequence > 0) {
+    floors.set('shell', shellAfterSequence)
+  }
+  for (const session of sessions ?? []) {
+    if ((session.afterSequence ?? 0) <= 0) continue
+    floors.set(
+      orchestrationStreamScopeKey({
+        kind: 'session',
+        sessionId: session.sessionId,
+        interestGeneration: session.interestGeneration,
+      }),
+      session.afterSequence ?? 0,
+    )
+  }
+  return floors
+}
+
 // Appended, not resolved against the root: an origin may carry a base path
 // (`/platform`, a machine proxy prefix) that the socket must keep.
 function orchestrationRpcUrl(origin: string) {
@@ -994,20 +1036,16 @@ function orchestrationRpcUrl(origin: string) {
   return url.toString()
 }
 
-function streamGuardSequence(afterSequence: number | undefined) {
-  return afterSequence === undefined ? -1 : afterSequence - 1
-}
-
 function isResumableSubscriptionFailure(error: unknown) {
   return RESUMABLE_SUBSCRIPTION_CODES.has(errorStringField(error, 'code') ?? '')
 }
 
 /** A dead socket warns in its failure series, and the server logs the drops it reports. */
-function isReportedElsewhere(error: unknown, recovery: SubscriptionRecovery | null) {
+function isReportedElsewhere(error: unknown) {
   if (isOrchestrationConnectionFailure(error)) return true
   if (!isResumableSubscriptionFailure(error)) return false
 
-  return isOrchestrationRpcServerError(error) || recovery?.warned === true
+  return isOrchestrationRpcServerError(error)
 }
 
 function socketCloseEnd(
@@ -1017,7 +1055,6 @@ function socketCloseEnd(
   if (transportError)
     return { kind: 'failure', message: 'Orchestration WebSocket transport error.' }
   if (event.code === 1000) return { kind: 'normal' }
-  // A server closing with 1001 is going down; 1012 is the registered "service restart".
   if (event.code === 1001 || event.code === 1012) return { kind: 'restart' }
   if (event.code === 1008) return { kind: 'refused' }
 
@@ -1131,71 +1168,6 @@ function settleParsedResult<TSchema extends v.GenericSchema>({
       cause: parsed.issues,
     }),
   )
-}
-
-type SubscriptionItem<T> =
-  | { readonly kind: 'data'; readonly item: T; readonly deliveryId: number }
-  | { readonly kind: 'synchronized'; readonly sequence: number; readonly deliveryId: number }
-
-async function* drainSubscriptionItems<T>(
-  queue: AsyncSubscriptionQueue<SubscriptionItem<T>>,
-  onSynchronized: (() => void) | undefined,
-  acknowledge: (deliveryId: number) => void,
-) {
-  for await (const frame of drainSubscriptionQueue(queue)) {
-    if (frame.kind === 'synchronized') {
-      onSynchronized?.()
-      acknowledge(frame.deliveryId)
-      continue
-    }
-    yield frame.item
-    acknowledge(frame.deliveryId)
-  }
-}
-
-function isSnapshotFrame(value: unknown) {
-  return value !== null && typeof value === 'object' && 'kind' in value && value.kind === 'snapshot'
-}
-
-function waitForSubscriptionRetry(delay: number, signal?: AbortSignal) {
-  return new Promise<void>((resolve) => {
-    const done = () => {
-      clearTimeout(timer)
-      signal?.removeEventListener('abort', done)
-      resolve()
-    }
-    const timer = setTimeout(done, delay)
-    signal?.addEventListener('abort', done, { once: true })
-    if (signal?.aborted) done()
-  })
-}
-
-type SubscriptionRecovery = {
-  afterSequence: number
-  attempt: number
-  failedCursor: number | undefined
-  /** A consumed item ends the series, so the next overflow warns again. */
-  warned: boolean
-}
-
-function recordSubscriptionConsumption(
-  recovery: SubscriptionRecovery,
-  item: OrchestrationStreamItem,
-) {
-  const sequence = orchestrationStreamItemSequence(item)
-  if (sequence > recovery.afterSequence) recovery.failedCursor = undefined
-  recovery.afterSequence = sequence
-  recovery.attempt = 0
-  recovery.warned = false
-}
-
-function advanceSubscriptionRetry(recovery: SubscriptionRecovery) {
-  // An oversized replay cannot pass the live client budget; recover it as a snapshot.
-  const cursor = recovery.afterSequence
-  if (recovery.failedCursor === cursor) recovery.afterSequence = 0
-  recovery.failedCursor = cursor
-  recovery.attempt += 1
-  return Math.min(100 * 2 ** Math.min(recovery.attempt - 1, 5), 2_000)
 }
 
 function isUnknownMessageKind(message: unknown): boolean {
