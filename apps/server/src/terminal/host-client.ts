@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
-import type { Pty, PtyExit } from '@workspace/pty'
+import type { Pty, PtyExit, SpawnPtyOptions } from '@workspace/pty'
 import { elapsedMs } from '@workspace/utils/timing'
 import { errorStringField } from '@workspace/contracts'
 import { errorInternalContext } from '@workspace/observability/sanitize'
@@ -26,9 +26,17 @@ import {
   type HostControl,
   type HostSessionInfo,
 } from '../terminal-host/protocol'
-import type { TerminalPtyFactory, TerminalPtyOptions } from './service'
 import { hostIdentityMatches, processStart, readHostIdentity } from '../terminal-host/identity'
 import { launchHost } from '../terminal-host/launch'
+
+/** `key` names the shell in the terminal host, which a later server attaches to. */
+export type TerminalPtyOptions = Omit<SpawnPtyOptions, 'onData'> & {
+  readonly key: string
+  readonly onData: (bytes: Uint8Array, offset?: number, epoch?: string) => void
+  readonly onGap?: (from: number, to: number, epoch: string) => void
+  readonly committedOffset?: (epoch: string) => number
+}
+export type TerminalPtyFactory = (options: TerminalPtyOptions) => Pty | Promise<Pty>
 
 const CONNECT_RETRY_MS = 25
 const REQUEST_TIMEOUT_MS = 10_000

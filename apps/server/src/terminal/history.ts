@@ -436,3 +436,17 @@ export function agentHistoryCleaned(database: PlatformDatabase, sessionId: Sessi
       .get() !== undefined
   )
 }
+
+export function bufferTerminalOutput(
+  history: TerminalHistory,
+  epoch: string,
+  offset: number,
+  data: Uint8Array,
+) {
+  let consumed = 0
+  while (consumed < data.length) {
+    consumed += history.append(epoch, offset + consumed, data.subarray(consumed))
+    if (consumed === data.length || history.pendingBytes < HISTORY_FLUSH_BYTES) return
+    history.flush()
+  }
+}
