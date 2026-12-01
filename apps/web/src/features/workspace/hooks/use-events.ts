@@ -560,7 +560,11 @@ function reconcileAffectedMetadataPaths(
     if (action === 'evict') {
       queryClient.removeQueries({ exact: true, queryKey, type: 'inactive' })
       if (openSet.has(path) && isPdfFile(path)) continue
-      void queryClient.invalidateQueries({ exact: true, queryKey, refetchType: 'active' })
+      void queryClient.cancelQueries({ exact: true, queryKey })
+      void queryClient.invalidateQueries(
+        { exact: true, queryKey, refetchType: 'active' },
+        { cancelRefetch: true },
+      )
       continue
     }
     if (openSet.has(path) && isPdfFile(path)) continue

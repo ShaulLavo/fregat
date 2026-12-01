@@ -215,10 +215,8 @@ describe('file snapshot query cache policy', () => {
         fetcher: async () => {
           reads += 1
           if (reads === 1) {
-            queueMicrotask(() => {
-              queueMicrotask(() => {
-                refetchFileSnapshotPath(client, path)
-              })
+            afterMicrotasks(3, () => {
+              refetchFileSnapshotPath(client, path)
             })
             return { ...file(path), content: 'v1', version: 'v1' }
           }
@@ -273,4 +271,12 @@ function file(path: string): FileResult {
     size: path.length,
     version: `test:1:${path.length}`,
   }
+}
+
+function afterMicrotasks(count: number, callback: () => void) {
+  if (count <= 0) {
+    callback()
+    return
+  }
+  queueMicrotask(() => afterMicrotasks(count - 1, callback))
 }

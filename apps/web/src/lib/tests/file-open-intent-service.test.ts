@@ -1064,6 +1064,75 @@ describe('file open intent service', () => {
     expect(statCalls).toBeGreaterThanOrEqual(2)
   })
 
+  it('cancels an in-flight active text-file metadata query on deletion so a late stat cannot cache success', async ({
+    server,
+    onTestFinished,
+  }) => {
+    await mkdir(join(server.root, 'repo'), { recursive: true })
+    const textPath = filesystemPath('repo/deleted-during-stat.ts')
+    await writeFile(join(server.root, textPath), 'export const x = 1\n')
+
+    let statCalls = 0
+    const firstStatStarted = Promise.withResolvers<void>()
+    const releaseFirstStat = Promise.withResolvers<void>()
+    const client = createObservedInProcessClient(server, (request) => {
+      if (new URL(request.url).pathname === '/fs/stat') statCalls += 1
+    })
+    const { application, editor } = await createAddressTestRuntime(client)
+    const queryClient = application.getSnapshot().queryClient
+    const metadataKey = fileSystemKeys.fileMetadata(textPath)
+    const observer = new QueryObserver(queryClient, {
+      queryFn: async ({ signal }) => {
+        const result = await statPath(textPath, signal, client)
+        if (statCalls === 1) {
+          firstStatStarted.resolve()
+          await releaseFirstStat.promise
+        }
+        return result
+      },
+      queryKey: metadataKey,
+      retry: false,
+    })
+    const unsubscribe = observer.subscribe(() => undefined)
+    onTestFinished(() => {
+      releaseFirstStat.resolve()
+      unsubscribe()
+      observer.destroy()
+    })
+
+    await firstStatStarted.promise
+    await rm(join(server.root, textPath))
+    const documentState = editor.documentStore.getState()
+    await applyWorkspaceEvents({
+      acquireSnapshotComparison: documentState.acquireSnapshotComparison,
+      conflictStore: editor.conflictStore,
+      dirtyDocumentKeys: documentState.dirtyDocumentKeys,
+      discardLiveEditorDocument: () => ({ wasDirty: false }),
+      ensureUnsyncedEditorDocument: documentState.ensureUnsyncedEditorDocument,
+      events: [{ path: textPath, type: 'deleted' }],
+      forceReplaceLiveEditorDocument: documentState.forceReplaceLiveEditorDocument,
+      getLiveEditorDocument: documentState.getLiveEditorDocument,
+      isOwnWorkspaceEditEvent: () => false,
+      openFilePaths: [textPath],
+      queryClient,
+      renameLiveEditorDocument: () => ({ wasDirty: false }),
+      rootPath: 'repo',
+      scheduleGitInvalidation: () => undefined,
+      scope: createWideEventScope({ action: 'test.events', area: 'test', path: 'repo' }),
+      selectContent: () => undefined,
+      setFileOrphaned: documentState.setFileOrphaned,
+      signal: new AbortController().signal,
+    })
+    releaseFirstStat.resolve()
+
+    await vi.waitFor(() => {
+      const state = queryClient.getQueryState(metadataKey)
+      expect(state?.status).toBe('error')
+      expect(state?.fetchStatus).toBe('idle')
+    })
+    expect(statCalls).toBe(2)
+  })
+
   it('does not retain fence entries across workspace churn on unread paths', async ({ client }) => {
     const { application, editor } = await createAddressTestRuntime(client)
     const queryClient = application.getSnapshot().queryClient
