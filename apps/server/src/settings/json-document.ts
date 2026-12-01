@@ -68,6 +68,13 @@ export type DocumentEdit = {
  * back per key so one bad line cannot take out the keybindings the running app
  * depends on.
  */
+export function parseSettingsTree(text: string): JsonNode | undefined {
+  if (text.trim() === '') return undefined
+
+  const errors: ParseError[] = []
+  return parseTree(text, errors, PARSE_OPTIONS)
+}
+
 export function parseSettingsDocument(text: string): ParsedSettingsDocument {
   if (text.trim() === '') return { values: {}, parseErrors: [], keyRanges: {} }
 

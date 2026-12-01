@@ -59,7 +59,7 @@ import { settingsPaths, type SettingsPathOptions } from './paths'
 import { removedSettingsDiagnostics } from './retired'
 import {
   applyProviderSecrets,
-  findSubmittedProviderCredential,
+  findSubmittedRawProviderCredential,
   findSubmittedSeedCredential,
   maskProviderSecrets,
   providerEnvSecretRef,
@@ -350,20 +350,9 @@ export class SettingsStore {
   ): Promise<ProviderSecretMutationResult> {
     try {
       this.assertProviderSecretWritable(request)
-      this.acceptFreshIfNeeded(this.user, await this.user.readFresh())
-      if (request.action === 'set') this.assertProviderVariableDeclared(request)
-
       const ref = providerEnvSecretRef(request.providerInstanceId, request.variableName)
-      const nextValue = request.action === 'set' ? request.value : null
-      const result = await withSettingsWriteCoordinator(this.secretsPath, (lease) =>
-        this.runProviderSecretAttempts(
-          ref,
-          nextValue,
-          request.action === 'set',
-          lease.waitMs,
-          performance.now(),
-          signal,
-        ),
+      const result = await this.user.coordinateWrite((userContext) =>
+        this.writeProviderSecretCoordinated(request, ref, userContext, signal),
       )
       recordRequestContext(providerSecretSuccessContext(result))
       return result.result
@@ -451,21 +440,42 @@ export class SettingsStore {
     this.listeners.clear()
   }
 
-  private async runProviderSecretAttempts(
+  private async writeProviderSecretCoordinated(
+    request: ProviderSecretMutationRequest,
     ref: SecretRef,
-    nextValue: string | null,
-    expectedPresent: boolean,
+    userContext: LayerWriteContext,
+    signal?: AbortSignal,
+  ): Promise<{ readonly metrics: WriteMetrics; readonly result: ProviderSecretMutationResult }> {
+    this.acceptFreshIfNeeded(this.user, userContext.current)
+    if (request.action === 'set') this.assertProviderVariableDeclared(request)
+
+    return withSettingsWriteCoordinator(this.secretsPath, (secretLease) =>
+      this.runProviderSecretAttempts(
+        request,
+        ref,
+        userContext.coordinatorWaitMs + secretLease.waitMs,
+        performance.now(),
+        signal,
+      ),
+    )
+  }
+
+  private async runProviderSecretAttempts(
+    request: ProviderSecretMutationRequest,
+    ref: SecretRef,
     coordinatorWaitMs: number,
     startedAt: number,
     signal?: AbortSignal,
   ): Promise<{ readonly metrics: WriteMetrics; readonly result: ProviderSecretMutationResult }> {
-    const state: AttemptState = { rebases: 0, lastRevisionMismatch: null }
+    const state: AttemptState & { initialBindingValue?: string | null } = {
+      rebases: 0,
+      lastRevisionMismatch: null,
+    }
 
     try {
       return await this.executeProviderSecretAttempts(
+        request,
         ref,
-        nextValue,
-        expectedPresent,
         coordinatorWaitMs,
         startedAt,
         state,
@@ -477,14 +487,16 @@ export class SettingsStore {
   }
 
   private async executeProviderSecretAttempts(
+    request: ProviderSecretMutationRequest,
     ref: SecretRef,
-    nextValue: string | null,
-    expectedPresent: boolean,
     coordinatorWaitMs: number,
     startedAt: number,
-    state: AttemptState,
+    state: AttemptState & { initialBindingValue?: string | null },
     signal?: AbortSignal,
   ): Promise<{ readonly metrics: WriteMetrics; readonly result: ProviderSecretMutationResult }> {
+    const nextValue = request.action === 'set' ? request.value : null
+    const expectedPresent = request.action === 'set'
+
     while (true) {
       const elapsedMs = performance.now() - startedAt
       const reason = this.attemptStopReason(state.rebases, elapsedMs, signal)
@@ -498,7 +510,14 @@ export class SettingsStore {
         })
       }
 
+      if (request.action === 'set' && state.rebases > 0) {
+        await this.refreshAndAssertProviderVariableDeclared(request)
+      }
+
       const prepared = await this.secretStore.prepare(new Map([[ref, nextValue]]))
+      const currentValue = prepared.current.get(ref) ?? null
+      if (state.rebases === 0) state.initialBindingValue = currentValue
+
       if (!prepared.changed) {
         const snapshot = this.syncSecretCacheOnNoop(ref, expectedPresent)
         return {
@@ -512,8 +531,23 @@ export class SettingsStore {
         }
       }
 
+      if (state.rebases > 0 && currentValue !== state.initialBindingValue) {
+        this.syncSecretCacheOnNoop(ref, currentValue !== null)
+        throw settingsWriteContendedError(state.rebases, coordinatorWaitMs, {
+          reason: 'secret-binding-conflict',
+          attemptLimit: this.rebaseAttempts,
+          budgetMs: this.rebaseBudgetMs,
+          elapsedMs,
+          lastRevisionMismatch: state.lastRevisionMismatch,
+        })
+      }
+
       const outcome = await this.commitStagedFile({
         attempt: state.rebases + 1,
+        beforeCommit:
+          request.action === 'set'
+            ? () => this.refreshAndAssertProviderVariableDeclared(request)
+            : undefined,
         destination: this.secretsPath,
         expectedRevision: prepared.expectedRevision,
         id: ref,
@@ -542,6 +576,13 @@ export class SettingsStore {
         observedRevision: outcome.foundRevision,
       }
     }
+  }
+
+  private async refreshAndAssertProviderVariableDeclared(
+    request: Extract<ProviderSecretMutationRequest, { readonly action: 'set' }>,
+  ) {
+    this.acceptFreshIfNeeded(this.user, await this.user.readFresh())
+    this.assertProviderVariableDeclared(request)
   }
 
   private syncSecretCacheOnNoop(ref: SecretRef, expectedPresent: boolean): SettingsSnapshot {
@@ -769,6 +810,7 @@ export class SettingsStore {
 
   private async commitStagedFile(input: {
     readonly attempt: number
+    readonly beforeCommit?: () => Promise<void> | void
     readonly destination: string
     readonly expectedRevision: string | null
     readonly id: string
@@ -787,6 +829,7 @@ export class SettingsStore {
         staged,
         target: input.target,
       })
+      await input.beforeCommit?.()
       outcome = await tryCommitStagedSettingsFile(staged, input.expectedRevision)
       if (outcome.kind === 'revision-mismatch') {
         await discardStagedSettingsFile(staged)
@@ -900,18 +943,28 @@ export class SettingsStore {
       })
     }
 
-    if (Object.hasOwn(parsed.values, PROVIDER_INSTANCES)) {
-      const submitted = findSubmittedProviderCredential(parsed.values[PROVIDER_INSTANCES])
-      if (submitted) {
-        throw settingsErrors.CREDENTIAL_VALUE_NOT_ALLOWED({
-          internal: {
-            at: 'raw-write',
-            target,
-            providerInstanceId: submitted.providerInstanceId,
-            variableName: submitted.variableName,
-          },
-        })
-      }
+    const rawFinding = findSubmittedRawProviderCredential(text)
+    if (rawFinding?.kind === 'credential') {
+      throw settingsErrors.CREDENTIAL_VALUE_NOT_ALLOWED({
+        internal: {
+          at: 'raw-write',
+          target,
+          providerInstanceId: rawFinding.providerInstanceId,
+          variableName: rawFinding.variableName,
+        },
+      })
+    }
+    if (rawFinding?.kind === 'ambiguous-duplicate') {
+      throw settingsErrors.FILE_MALFORMED({
+        detail: `duplicate property "${rawFinding.property}" is not allowed in providers.instances`,
+        internal: {
+          at: 'raw-write',
+          target,
+          duplicateProperty: rawFinding.property,
+          providerInstanceId: rawFinding.providerInstanceId,
+          variableName: rawFinding.variableName,
+        },
+      })
     }
 
     return { registeredSettingIds: Object.keys(parsed.values).filter(isSettingId), text }

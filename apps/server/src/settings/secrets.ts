@@ -1,12 +1,11 @@
 import { type CollaborationSecretRef, REDACTED_SETTINGS_VALUE } from '@workspace/contracts'
 import { isRecord } from '@workspace/utils/objects'
+import type { Node as JsonNode } from 'jsonc-parser'
 import {
-  discardStagedSettingsFile,
   parseSettingsDocument,
+  parseSettingsTree,
   readSettingsFile,
   readSettingsFileSync,
-  stageSettingsFile,
-  tryCommitStagedSettingsFile,
   type SettingsFileContents,
 } from './json-document'
 import { settingsErrors } from './structured-errors'
@@ -91,6 +90,7 @@ export class SecretStore {
 
   async prepare(edits: ReadonlyMap<SecretRef, string | null>): Promise<{
     readonly changed: boolean
+    readonly current: ReadonlyMap<SecretRef, string>
     readonly expectedRevision: string | null
     readonly text: string
   }> {
@@ -108,27 +108,9 @@ export class SecretStore {
 
     return {
       changed: !secretMapsEqual(current, next),
+      current,
       expectedRevision: source.revision,
       text: serializeSecrets(next),
-    }
-  }
-
-  async write(
-    edits: ReadonlyMap<SecretRef, string | null>,
-  ): Promise<'committed' | 'unchanged' | 'revision-mismatch'> {
-    const prepared = await this.prepare(edits)
-    if (!prepared.changed) return 'unchanged'
-
-    const staged = await stageSettingsFile(this.filePath, prepared.text, SECRET_FILE_MODE)
-    try {
-      const outcome = await tryCommitStagedSettingsFile(staged, prepared.expectedRevision)
-      if (outcome.kind === 'committed') return 'committed'
-
-      await discardStagedSettingsFile(staged)
-      return 'revision-mismatch'
-    } catch (error) {
-      await discardStagedSettingsFile(staged)
-      throw error
     }
   }
 }
@@ -163,19 +145,167 @@ function mapEnvironment(
   })
 }
 
-/**
- * Detects a literal credential submitted inside raw `providers.instances` JSON.
- * Empty strings and the redaction placeholder are allowed so clean and masked
- * round-trips preserve existing stored secrets.
- */
-export function findSubmittedProviderCredential(
-  instances: unknown,
-): SubmittedProviderCredential | null {
-  if (!Array.isArray(instances)) return null
+export type RawProviderCredentialFinding =
+  | {
+      readonly kind: 'credential'
+      readonly providerInstanceId: string | null
+      readonly variableName: string | null
+    }
+  | {
+      readonly kind: 'ambiguous-duplicate'
+      readonly property:
+        | 'providers.instances'
+        | 'providerInstanceId'
+        | 'environment'
+        | 'name'
+        | 'value'
+      readonly providerInstanceId: string | null
+      readonly variableName: string | null
+    }
 
-  for (const instance of instances) {
-    const found = findCredentialInEnvironment(instance, true)
-    if (found) return found
+/**
+ * Inspects the raw JSONC AST for submitted credentials or duplicate properties
+ * in `providers.instances` so earlier duplicate keys cannot hide a secret from
+ * collapsed JSON parsing while raw bytes are persisted verbatim.
+ */
+export function findSubmittedRawProviderCredential(
+  text: string,
+): RawProviderCredentialFinding | null {
+  const root = parseSettingsTree(text)
+  if (root?.type !== 'object') return null
+
+  const providerProperties = objectPropertiesNamed(root, 'providers.instances')
+  let duplicate: RawProviderCredentialFinding | null = null
+  if (providerProperties.length > 1) {
+    duplicate = {
+      kind: 'ambiguous-duplicate',
+      property: 'providers.instances',
+      providerInstanceId: null,
+      variableName: null,
+    }
+  }
+
+  for (const property of providerProperties) {
+    const finding = inspectProviderInstancesNode(property.children?.[1])
+    if (finding?.kind === 'credential') return finding
+    duplicate ??= finding
+  }
+
+  return duplicate
+}
+
+function inspectProviderInstancesNode(
+  instancesNode: JsonNode | undefined,
+): RawProviderCredentialFinding | null {
+  if (instancesNode?.type !== 'array') return null
+
+  let duplicate: RawProviderCredentialFinding | null = null
+  for (const instanceNode of instancesNode.children ?? []) {
+    const finding = inspectProviderInstanceNode(instanceNode)
+    if (finding?.kind === 'credential') return finding
+    duplicate ??= finding
+  }
+
+  return duplicate
+}
+
+function inspectProviderInstanceNode(instanceNode: JsonNode): RawProviderCredentialFinding | null {
+  if (instanceNode.type !== 'object') return null
+
+  const idProperties = objectPropertiesNamed(instanceNode, 'providerInstanceId')
+  const providerInstanceId = firstTrimmedStringProperty(idProperties)
+  const environmentProperties = objectPropertiesNamed(instanceNode, 'environment')
+  let duplicate: RawProviderCredentialFinding | null = null
+  if (idProperties.length > 1) {
+    duplicate = {
+      kind: 'ambiguous-duplicate',
+      property: 'providerInstanceId',
+      providerInstanceId,
+      variableName: null,
+    }
+  } else if (environmentProperties.length > 1) {
+    duplicate = {
+      kind: 'ambiguous-duplicate',
+      property: 'environment',
+      providerInstanceId,
+      variableName: null,
+    }
+  }
+
+  for (const environmentProperty of environmentProperties) {
+    const finding = inspectEnvironmentNode(environmentProperty.children?.[1], providerInstanceId)
+    if (finding?.kind === 'credential') return finding
+    duplicate ??= finding
+  }
+
+  return duplicate
+}
+
+function inspectEnvironmentNode(
+  environmentNode: JsonNode | undefined,
+  providerInstanceId: string | null,
+): RawProviderCredentialFinding | null {
+  if (environmentNode?.type !== 'array') return null
+
+  let duplicate: RawProviderCredentialFinding | null = null
+  for (const entryNode of environmentNode.children ?? []) {
+    const finding = inspectEnvironmentEntryNode(entryNode, providerInstanceId)
+    if (finding?.kind === 'credential') return finding
+    duplicate ??= finding
+  }
+
+  return duplicate
+}
+
+function inspectEnvironmentEntryNode(
+  entryNode: JsonNode,
+  providerInstanceId: string | null,
+): RawProviderCredentialFinding | null {
+  if (entryNode.type !== 'object') return null
+
+  const nameProperties = objectPropertiesNamed(entryNode, 'name')
+  const variableName = firstTrimmedStringProperty(nameProperties)
+  const valueProperties = objectPropertiesNamed(entryNode, 'value')
+
+  for (const valueProperty of valueProperties) {
+    if (!isAllowedRawCredentialNode(valueProperty.children?.[1])) {
+      return { kind: 'credential', providerInstanceId, variableName }
+    }
+  }
+
+  if (valueProperties.length > 1) {
+    return { kind: 'ambiguous-duplicate', property: 'value', providerInstanceId, variableName }
+  }
+  if (nameProperties.length > 1) {
+    return { kind: 'ambiguous-duplicate', property: 'name', providerInstanceId, variableName }
+  }
+
+  return null
+}
+
+function isAllowedRawCredentialNode(valueNode: JsonNode | undefined): boolean {
+  if (!valueNode) return true
+  if (valueNode.type !== 'string' || typeof valueNode.value !== 'string') return false
+
+  return valueNode.value === '' || valueNode.value === REDACTED_SETTINGS_VALUE
+}
+
+function objectPropertiesNamed(objectNode: JsonNode, name: string): readonly JsonNode[] {
+  const matches: JsonNode[] = []
+  for (const property of objectNode.children ?? []) {
+    const key = property.children?.[0]
+    if (key?.type === 'string' && key.value === name) matches.push(property)
+  }
+
+  return matches
+}
+
+function firstTrimmedStringProperty(properties: readonly JsonNode[]): string | null {
+  for (const property of properties) {
+    const valueNode = property.children?.[1]
+    if (valueNode?.type !== 'string' || typeof valueNode.value !== 'string') continue
+    const trimmed = valueNode.value.trim()
+    if (trimmed) return trimmed
   }
 
   return null

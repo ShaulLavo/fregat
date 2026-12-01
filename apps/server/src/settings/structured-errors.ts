@@ -129,6 +129,7 @@ export type SettingsWriteContentionContext = {
     | 'aborted'
     | 'coordinator-held'
     | 'revision-mismatch'
+    | 'secret-binding-conflict'
     | 'prune-protected'
   readonly attemptLimit: number | null
   readonly budgetMs: number | null

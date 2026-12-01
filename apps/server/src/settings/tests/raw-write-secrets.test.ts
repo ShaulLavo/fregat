@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import {
@@ -11,7 +11,7 @@ import {
 import * as v from 'valibot'
 import { afterEach, describe, expect, it } from 'vitest'
 import { VAPID_PRIVATE_KEY_REF } from '../secrets'
-import { SettingsStore } from '../store'
+import { SettingsStore, type SettingsStoreOptions } from '../store'
 
 const stores: SettingsStore[] = []
 const roots: string[] = []
@@ -23,15 +23,22 @@ const OTHER_INSTANCE_ID = v.parse(providerInstanceIdSchema, 'codex-other')
 const TYPED_BY_HAND = 'value-typed-into-the-raw-editor'
 
 async function createSettings(
-  options: { policy?: Record<string, unknown>; workspace?: boolean } = {},
+  options: {
+    layerReader?: SettingsStoreOptions['layerReader']
+    policy?: Record<string, unknown>
+    workspace?: boolean
+    writeHooks?: SettingsStoreOptions['writeHooks']
+  } = {},
 ) {
   const root = await mkdtemp(path.join(tmpdir(), 'settings-raw-'))
   roots.push(root)
   const store = new SettingsStore({
+    layerReader: options.layerReader,
     policy: options.policy,
     userFilePath: path.join(root, 'settings.json'),
     watch: false,
     workspaceRoot: options.workspace ? path.join(root, 'repo') : null,
+    writeHooks: options.writeHooks,
   })
   stores.push(store)
 
@@ -349,5 +356,281 @@ describe('dedicated provider secret mutations', () => {
     expect((await stat(secretsFile)).mode & 0o777).toBe(0o600)
     expect(environmentValue(await store.providerInstancesForSpawn())).toBe(TYPED_BY_HAND)
     expect(JSON.stringify(store.snapshot())).not.toContain(first)
+  })
+
+  it('rejects credentials hidden in earlier duplicate JSONC properties and ambiguous duplicates without touching either file', async () => {
+    const { root, store } = await createSettings()
+    const settingsFile = path.join(root, 'settings.json')
+    const secretsFile = path.join(root, 'secrets.json')
+    const baseline = documentWith('')
+    await writeRaw(store, baseline)
+    await store.writeProviderSecret({
+      action: 'set',
+      providerInstanceId: INSTANCE_ID,
+      target: 'user',
+      value: 'sk-existing-secret',
+      variableName: 'CODEX_TOKEN',
+    })
+    const secretsBefore = await readFile(secretsFile, 'utf8')
+
+    const hiddenCredentialCases = [
+      {
+        label: 'earlier duplicate value key',
+        secret: 'sk-dup-value-key',
+        text: `{
+          "providers.instances": [{
+            "driverKind": "codex",
+            "providerInstanceId": "${INSTANCE_ID}",
+            "environment": [{ "name": "CODEX_TOKEN", "value": "sk-dup-value-key", "value": "" }]
+          }]
+        }\n`,
+      },
+      {
+        label: 'earlier duplicate environment key',
+        secret: 'sk-dup-env-array',
+        text: `{
+          "providers.instances": [{
+            "driverKind": "codex",
+            "providerInstanceId": "${INSTANCE_ID}",
+            "environment": [{ "name": "CODEX_TOKEN", "value": "sk-dup-env-array" }],
+            "environment": [{ "name": "CODEX_TOKEN", "value": "" }]
+          }]
+        }\n`,
+      },
+      {
+        label: 'earlier duplicate providers.instances key',
+        secret: 'sk-dup-root-key',
+        text: `{
+          "providers.instances": [{
+            "driverKind": "codex",
+            "providerInstanceId": "${INSTANCE_ID}",
+            "environment": [{ "name": "CODEX_TOKEN", "value": "sk-dup-root-key" }]
+          }],
+          "providers.instances": []
+        }\n`,
+      },
+      {
+        label: 'non-string value object in environment entry',
+        secret: 'sk-object-value',
+        text: `{
+          "providers.instances": [{
+            "driverKind": "codex",
+            "providerInstanceId": "${INSTANCE_ID}",
+            "environment": [{ "name": "CODEX_TOKEN", "value": { "raw": "sk-object-value" } }]
+          }]
+        }\n`,
+      },
+    ]
+
+    for (const testCase of hiddenCredentialCases) {
+      const error = await writeRaw(store, testCase.text).catch((caught: unknown) => caught)
+      expect(error, testCase.label).toMatchObject({
+        code: 'settings.CREDENTIAL_VALUE_NOT_ALLOWED',
+        status: 400,
+      })
+      expect(JSON.stringify(error), testCase.label).not.toContain(testCase.secret)
+      expect(await readFile(settingsFile, 'utf8'), testCase.label).toBe(baseline)
+      expect(await readFile(secretsFile, 'utf8'), testCase.label).toBe(secretsBefore)
+    }
+
+    const ambiguousDuplicates = [
+      `{
+        "providers.instances": [{
+          "driverKind": "codex",
+          "providerInstanceId": "${INSTANCE_ID}",
+          "environment": [{ "name": "CODEX_TOKEN", "value": "", "value": "" }]
+        }]
+      }\n`,
+      `{
+        "providers.instances": [],
+        "providers.instances": [{
+          "driverKind": "codex",
+          "providerInstanceId": "${INSTANCE_ID}",
+          "environment": [{ "name": "CODEX_TOKEN", "value": "" }]
+        }]
+      }\n`,
+    ]
+
+    for (const text of ambiguousDuplicates) {
+      await expect(writeRaw(store, text)).rejects.toMatchObject({
+        code: 'settings.FILE_MALFORMED',
+        status: 409,
+      })
+      expect(await readFile(settingsFile, 'utf8')).toBe(baseline)
+      expect(await readFile(secretsFile, 'utf8')).toBe(secretsBefore)
+    }
+  })
+
+  it('serializes credential saves with settings writes so a concurrent font change never regresses', async () => {
+    let signalReadEntered: (() => void) | null = null
+    const readEntered = new Promise<void>((resolve) => {
+      signalReadEntered = resolve
+    })
+    let releaseDelayedRead: (() => void) | null = null
+    let delayNextUserRead = false
+    const { root, store } = await createSettings({
+      layerReader: async (context, read) => {
+        const result = await read()
+        if (context.layer === 'user' && delayNextUserRead) {
+          delayNextUserRead = false
+          signalReadEntered?.()
+          await new Promise<void>((resolve) => {
+            releaseDelayedRead = resolve
+          })
+        }
+        return result
+      },
+    })
+
+    await writeRaw(
+      store,
+      `${JSON.stringify(
+        { 'editor.fontSize': 20, 'providers.instances': instances('') },
+        null,
+        2,
+      )}\n`,
+    )
+
+    const published: { readonly fontSize: number; readonly sequence: number }[] = []
+    store.onChange((event) => {
+      published.push({
+        fontSize: event.snapshot.values['editor.fontSize'],
+        sequence: event.snapshot.serverVersion.sequence,
+      })
+    })
+
+    delayNextUserRead = true
+    const secretWrite = store.writeProviderSecret({
+      action: 'set',
+      providerInstanceId: INSTANCE_ID,
+      target: 'user',
+      value: TYPED_BY_HAND,
+      variableName: 'CODEX_TOKEN',
+    })
+    await readEntered
+
+    const fontWrite = store.write({
+      mutationId: 'font-20-to-24',
+      operations: [{ key: 'editor.fontSize', kind: 'set', value: 24 }],
+      target: 'user',
+    })
+
+    expect(releaseDelayedRead).not.toBeNull()
+    releaseDelayedRead!()
+
+    await Promise.all([secretWrite, fontWrite])
+
+    expect(published.length).toBeGreaterThanOrEqual(2)
+    for (let index = 1; index < published.length; index += 1) {
+      expect(published[index].sequence).toBeGreaterThan(published[index - 1].sequence)
+      expect(published[index].fontSize).toBeGreaterThanOrEqual(published[index - 1].fontSize)
+    }
+    expect(published.at(-1)?.fontSize).toBe(24)
+    expect(store.snapshot().values['editor.fontSize']).toBe(24)
+    expect(environmentValue(store.snapshot().values['providers.instances'])).toBe(
+      REDACTED_SETTINGS_VALUE,
+    )
+    expect(JSON.parse(await readFile(path.join(root, 'settings.json'), 'utf8'))).toMatchObject({
+      'editor.fontSize': 24,
+    })
+    expect(environmentValue(await store.providerInstancesForSpawn())).toBe(TYPED_BY_HAND)
+  })
+
+  it('rechecks variable declaration at the secret commit boundary when an external edit removes it', async () => {
+    let settingsFile = ''
+    const { root, store } = await createSettings({
+      writeHooks: {
+        async afterStage(context) {
+          if (context.kind !== 'secret') return
+          await writeFile(
+            settingsFile,
+            `${JSON.stringify(
+              {
+                'providers.instances': [
+                  { driverKind: 'codex', environment: [], providerInstanceId: INSTANCE_ID },
+                ],
+              },
+              null,
+              2,
+            )}\n`,
+            'utf8',
+          )
+        },
+      },
+    })
+    settingsFile = path.join(root, 'settings.json')
+    const secretsFile = path.join(root, 'secrets.json')
+    await writeRaw(store, documentWith(''))
+
+    await expect(
+      store.writeProviderSecret({
+        action: 'set',
+        providerInstanceId: INSTANCE_ID,
+        target: 'user',
+        value: TYPED_BY_HAND,
+        variableName: 'CODEX_TOKEN',
+      }),
+    ).rejects.toMatchObject({ code: 'settings.PROVIDER_SECRET_UNDECLARED', status: 400 })
+
+    expect(existsSync(secretsFile)).toBe(false)
+    expect(store.snapshot().values['providers.instances'][0]?.environment).toEqual([])
+  })
+
+  it('orders concurrent variable removal and credential set without leaving an orphaned secret', async () => {
+    let signalRemovalEntered: (() => void) | null = null
+    const removalEntered = new Promise<void>((resolve) => {
+      signalRemovalEntered = resolve
+    })
+    let releaseRemovalRead: (() => void) | null = null
+    let delayRemovalRead = false
+    const { root, store } = await createSettings({
+      layerReader: async (context, read) => {
+        const result = await read()
+        if (context.layer === 'user' && delayRemovalRead) {
+          delayRemovalRead = false
+          signalRemovalEntered?.()
+          await new Promise<void>((resolve) => {
+            releaseRemovalRead = resolve
+          })
+        }
+        return result
+      },
+    })
+    const secretsFile = path.join(root, 'secrets.json')
+    await writeRaw(store, documentWith(''))
+
+    delayRemovalRead = true
+    const removeVar = writeRaw(
+      store,
+      `${JSON.stringify(
+        {
+          'providers.instances': [
+            { driverKind: 'codex', environment: [], providerInstanceId: INSTANCE_ID },
+          ],
+        },
+        null,
+        2,
+      )}\n`,
+    )
+    await removalEntered
+
+    const setSecret = store.writeProviderSecret({
+      action: 'set',
+      providerInstanceId: INSTANCE_ID,
+      target: 'user',
+      value: TYPED_BY_HAND,
+      variableName: 'CODEX_TOKEN',
+    })
+
+    expect(releaseRemovalRead).not.toBeNull()
+    releaseRemovalRead!()
+
+    await removeVar
+    await expect(setSecret).rejects.toMatchObject({
+      code: 'settings.PROVIDER_SECRET_UNDECLARED',
+      status: 400,
+    })
+    expect(existsSync(secretsFile)).toBe(false)
+    expect(store.snapshot().values['providers.instances'][0]?.environment).toEqual([])
   })
 })
