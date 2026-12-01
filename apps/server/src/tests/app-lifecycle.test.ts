@@ -59,6 +59,60 @@ describe('DisposalStack', () => {
       'observed:async-base',
     ])
   })
+
+  it('settles the shared promise and runs remaining disposers when a beforeAwait observer throws after reentering dispose', async () => {
+    const calls: string[] = []
+    const observerFailure = createInternalError('Observer threw during beforeAwait')
+    let reentrant: Promise<void> | null = null
+
+    const stack = new DisposalStack({
+      onDispose: (name) => {
+        calls.push(`observed:${name}`)
+        if (name === 'sync-top') {
+          reentrant = stack.dispose()
+          throw observerFailure
+        }
+      },
+      onFinally: async () => {
+        calls.push('finally')
+      },
+    })
+
+    stack.add({
+      name: 'async-bottom',
+      dispose: async () => {
+        await Promise.resolve()
+        calls.push('dispose:async-bottom')
+      },
+    })
+    stack.add({
+      name: 'sync-lower',
+      beforeAwait: () => {
+        calls.push('beforeAwait:sync-lower')
+      },
+    })
+    stack.add({
+      name: 'sync-top',
+      beforeAwait: () => {
+        calls.push('beforeAwait:sync-top')
+      },
+    })
+
+    const first = stack.dispose()
+    expect(reentrant).toBe(first)
+    await expect(first).rejects.toBe(observerFailure)
+    await expect(reentrant).rejects.toBe(observerFailure)
+
+    expect(calls).toEqual([
+      'beforeAwait:sync-top',
+      'observed:sync-top',
+      'beforeAwait:sync-lower',
+      'observed:sync-lower',
+      'dispose:async-bottom',
+      'observed:async-bottom',
+      'finally',
+    ])
+  })
 })
 
 describe('startServer', () => {
@@ -111,6 +165,34 @@ describe('startServer', () => {
         },
       ),
     ).rejects.toBe(failure)
+
+    expect(events).toEqual(['listen', 'dispose', 'stopListener'])
+  })
+
+  it('preserves the original startup error when stopListener throws synchronously during rollback', async () => {
+    const events: string[] = []
+    const startupFailure = createInternalError('Original bind failure')
+    const cleanupFailure = createInternalError('Synchronous stopListener failure')
+    const handle = {
+      ready: Promise.resolve(),
+      dispose: async () => {
+        events.push('dispose')
+      },
+    }
+
+    await expect(
+      startServer(
+        handle,
+        () => {
+          events.push('listen')
+          throw startupFailure
+        },
+        () => {
+          events.push('stopListener')
+          throw cleanupFailure
+        },
+      ),
+    ).rejects.toBe(startupFailure)
 
     expect(events).toEqual(['listen', 'dispose', 'stopListener'])
   })

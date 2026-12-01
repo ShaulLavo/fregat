@@ -23,8 +23,10 @@ import { readReleaseInfoSync, readReleaseWebBase, releaseFileFor } from './web/r
 import {
   activatedSocket,
   privateSocket,
+  removePrivateSocket,
   restrictPrivateSocket,
   startRelay,
+  type PrivateSocket,
   type Relay,
 } from './system/activation'
 import { ensureIdentityKey } from './system/identity-key'
@@ -68,11 +70,16 @@ const activated = activatedSocket()
 const service = serviceFromArgv(process.argv)
 const address = publicAddress(hostname, port)
 let relay: Relay | null = null
+let upstreamSocket: PrivateSocket | null = null
+let activeServer: ServerHandle | null = null
+
+// Install signal handlers before boot awaits readiness so SIGTERM/SIGINT during recovery
+// runs graceful shutdown and cleans up listeners, private socket dirs, and locks.
+installShutdownHandlers()
+installUpdateHandler()
 
 export const server = await bootServer()
 export const app = server.app
-installShutdownHandlers()
-installUpdateHandler()
 
 export type App = typeof app
 
@@ -121,14 +128,24 @@ async function bootServer(): Promise<ServerHandle> {
       webOrigin: configuredOrigins?.[0] ?? loopbackOrigins(hostname, port)[0],
       workspaceRoot: configuredWorkspaceRoot,
     })
+    activeServer = handle
+    if (stopping) {
+      await shutdownServer()
+      return handle
+    }
     await startServer(
       handle,
       () => listen(handle),
       () => stopListener(handle),
     )
-    recordStart(handle)
+    if (!stopping) recordStart(handle)
     return handle
   } catch (error) {
+    // A signal received during startup owns the shutdown and exit code.
+    if (stopping) {
+      await shutdownServer().catch(() => {})
+      return await new Promise<never>(() => {})
+    }
     recordProcessError('server.start_failed', { error: operatorErrorSummary(error), port })
     stateHomeLock.release()
     await flushObservability()
@@ -142,16 +159,34 @@ async function listen(handle: ServerHandle) {
     return
   }
   // The app listens on its private socket before the relay accepts the queued first connection.
-  const upstream = privateSocket()
-  handle.app.listen({ unix: upstream.socketPath })
-  restrictPrivateSocket(upstream)
-  relay = await startRelay(activated, { hostname, port }, upstream)
+  upstreamSocket = privateSocket()
+  handle.app.listen({ unix: upstreamSocket.socketPath })
+  restrictPrivateSocket(upstreamSocket)
+  const startedRelay = await startRelay(activated, { hostname, port }, upstreamSocket)
+  if (stopping) {
+    await startedRelay.close(readStopGraceMs(handle)).catch(() => {})
+    return
+  }
+  relay = startedRelay
 }
 
-async function stopListener(handle: ServerHandle) {
-  const graceMs = handle.services.system.stopGraceMs()
-  await relay?.close(graceMs).catch(() => {})
-  if (handle.app.server) await handle.app.stop(true).catch(() => {})
+async function stopListener(handle: ServerHandle | null, graceMs = readStopGraceMs(handle)) {
+  const activeRelay = relay
+  relay = null
+  await activeRelay?.close(graceMs).catch(() => {})
+  if (handle?.app.server) await handle.app.stop(true).catch(() => {})
+  const activeUpstream = upstreamSocket
+  upstreamSocket = null
+  if (activeUpstream) removePrivateSocket(activeUpstream)
+}
+
+function readStopGraceMs(handle: ServerHandle | null): number {
+  if (!handle) return 0
+  try {
+    return handle.services.system.stopGraceMs()
+  } catch {
+    return 0
+  }
 }
 
 function recordStart(handle: ServerHandle) {
@@ -216,13 +251,18 @@ async function crash() {
 
 function shutdownServer() {
   if (serverShutdown) return serverShutdown
+  const handle = activeServer
   // Read before dispose: the settings store closes with the server.
-  const graceMs = server.services.system.stopGraceMs()
-  serverShutdown = server.dispose().then(async () => {
-    await relay?.close(graceMs)
-    await app.stop(true)
-    stateHomeLock.release()
-  })
+  const graceMs = readStopGraceMs(handle)
+  serverShutdown = (async () => {
+    try {
+      if (handle) await handle.dispose()
+    } finally {
+      await stopListener(handle, graceMs)
+      stateHomeLock.release()
+      await flushObservability()
+    }
+  })()
   return serverShutdown
 }
 
@@ -234,7 +274,9 @@ function installShutdownHandlers() {
 // Unconditional, so an answered /release proves SIGUSR2 no longer terminates this server.
 function installUpdateHandler() {
   process.on('SIGUSR2', () => {
-    runDetached(async () => server.services.update.reread('signal'), {
+    const update = activeServer?.services.update
+    if (!update) return
+    runDetached(async () => update.reread('signal'), {
       area: 'update',
       operation: 'reread',
     })
@@ -283,7 +325,7 @@ function stopEvent(reason: StopReason) {
       reason,
       trigger: 'signal',
       release: { from: serverRelease },
-      pendingRelease: server.services.update.state().pending?.release ?? null,
+      pendingRelease: activeServer?.services.update.state().pending?.release ?? null,
     }
   }
 

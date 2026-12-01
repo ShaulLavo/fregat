@@ -88,7 +88,9 @@ export class DisposalStack {
       if (!entry.beforeAwait) continue
       const caught = invokeSync(entry.beforeAwait)
       if (caught && !firstError) firstError = caught
-      if (!entry.dispose) this.onDispose?.(entry.name)
+      if (entry.dispose) continue
+      const observed = this.notifyDisposed(entry.name)
+      if (observed && !firstError) firstError = observed
     }
     return firstError
   }
@@ -101,14 +103,21 @@ export class DisposalStack {
     for (const entry of snapshot) {
       if (!entry.dispose) continue
       const caught = await invokeAsync(entry.dispose)
-      this.onDispose?.(entry.name)
       if (caught && !firstError) firstError = caught
+      const observed = this.notifyDisposed(entry.name)
+      if (observed && !firstError) firstError = observed
     }
     if (this.onFinally) {
       const caught = await invokeAsync(this.onFinally)
       if (caught && !firstError) firstError = caught
     }
     if (firstError) throw firstError.error
+  }
+
+  private notifyDisposed(name: string): { error: unknown } | null {
+    const observer = this.onDispose
+    if (!observer) return null
+    return invokeSync(() => observer(name))
   }
 }
 
@@ -132,8 +141,8 @@ export async function startServer<T extends StartableServer>(
     await server.ready
     return server
   } catch (error) {
-    await server.dispose().catch(() => {})
-    if (stopListener) await Promise.resolve(stopListener()).catch(() => {})
+    await invokeAsync(() => server.dispose())
+    if (stopListener) await invokeAsync(stopListener)
     throw error
   }
 }
