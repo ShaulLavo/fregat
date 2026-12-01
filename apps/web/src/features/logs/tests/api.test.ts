@@ -147,7 +147,6 @@ describe('logs api', () => {
         },
         events: [event],
         nextCursor: null,
-        total: 1,
       },
     })
     clientWith({ _log: { dashboard: { history: { get: historyGet } } } })
@@ -170,98 +169,35 @@ describe('logs api', () => {
     const queryClient = new QueryClient()
     const filters = { areas: ['chat'] }
     const key = logHistoryKey(filters)
-    const makeEvent = (id: string, seconds: number) => ({
-      action: `live.${id}`,
-      area: 'chat',
-      durationMs: null,
-      environment: null,
-      errorCode: null,
-      errorMessage: null,
-      errorName: null,
-      id,
-      level: 'info' as const,
-      message: null,
-      method: null,
-      operation: null,
-      outcome: null,
-      path: null,
-      requestId: null,
-      service: null,
-      source: 'be',
-      status: null,
-      sessionId: null,
-      timestamp: `2026-05-25T10:00:${String(seconds).padStart(2, '0')}.000Z`,
-    })
-    const seed = makeEvent('seed', 0)
-    const initial: LogHistoryData = {
-      kind: 'history',
-      token: 'view-1',
-      resumeToken: 'view-1',
-      nextCursor: null,
-      total: 1,
-      events: [seed],
-      detailsById: { seed: { event: seed, rawJson: { id: 'seed' } } },
-      facets: { areas: [{ value: 'chat', count: 1 }], sources: [{ value: 'be', count: 1 }] },
-      summary: {
-        actions: [],
-        areas: [{ value: 'chat', count: 1 }],
-        durationP95Ms: null,
-        errorCount: 0,
-        firstTimestamp: seed.timestamp,
-        generatedAt: seed.timestamp,
-        lastTimestamp: seed.timestamp,
-        levels: [{ value: 'info', count: 1 }],
-        slowCount: 0,
-        sources: [{ value: 'be', count: 1 }],
-        timeline: [],
-        total: 1,
-        warnCount: 0,
-      },
-    }
+    const seed = fixtureEvent('seed', 0)
+    const initial = fixtureHistoryPage([seed])
     queryClient.setQueryData(key, initial)
 
-    const e1 = makeEvent('e1', 1)
-    const e2 = makeEvent('e2', 2)
-    const e3 = makeEvent('e3', 3)
+    const e1 = fixtureEvent('e1', 1)
+    const e2 = fixtureEvent('e2', 2)
+    const e3 = fixtureEvent('e3', 3)
     const seenTokens: string[] = []
     const liveGet = vi.fn().mockImplementation(async ({ query }: { query: { token: string } }) => {
       seenTokens.push(query.token)
       if (query.token === 'view-1') {
         return {
-          data: (async function* () {
-            yield {
-              event: 'event',
-              data: { kind: 'event', event: e1, detail: { event: e1, rawJson: {} } },
-            }
-            yield { event: 'position', data: { kind: 'position', token: 'pos-1' } }
+          data: asyncStream([
+            eventFrame(e1),
+            positionFrame('pos-1'),
             // Uncommitted event before sudden disconnect must not be applied early.
-            yield {
-              event: 'event',
-              data: { kind: 'event', event: e2, detail: { event: e2, rawJson: {} } },
-            }
-          })(),
+            eventFrame(e2),
+          ]),
         }
       }
       if (query.token === 'pos-1') {
-        return {
-          data: (async function* () {
-            yield {
-              event: 'event',
-              data: { kind: 'event', event: e2, detail: { event: e2, rawJson: {} } },
-            }
-            yield { event: 'position', data: { kind: 'position', token: 'pos-2' } }
-          })(),
-        }
+        return { data: asyncStream([eventFrame(e2), positionFrame('pos-2')]) }
       }
       return {
-        data: (async function* () {
-          yield {
-            event: 'event',
-            data: { kind: 'event', event: e3, detail: { event: e3, rawJson: {} } },
-          }
-          yield { event: 'position', data: { kind: 'position', token: 'pos-3' } }
-          yield { event: 'reset', data: { kind: 'reset', reason: 'history-changed' } }
-        })(),
+        data: asyncStream([
+          eventFrame(e3),
+          positionFrame('pos-3'),
+          { event: 'reset', data: { kind: 'reset', reason: 'history-changed' } },
+        ]),
       }
     })
     const client = { _log: { dashboard: { live: { get: liveGet } } } } as unknown as Client
@@ -275,6 +211,8 @@ describe('logs api', () => {
       onDisconnected,
       onReset,
       queryClient,
+      quietReconnectDelayMs: 0,
+      setupRetryDelaysMs: [0, 0],
       signal: stop.signal,
       token: 'view-1',
     })
@@ -282,9 +220,199 @@ describe('logs api', () => {
     const final = queryClient.getQueryData<LogHistoryData>(key)
     expect(seenTokens).toEqual(['view-1', 'pos-1', 'pos-2'])
     expect(final?.events.map((candidate) => candidate.id)).toEqual(['e3', 'e2', 'e1', 'seed'])
-    expect(final?.resumeToken).toBe('pos-3')
-    expect(final?.total).toBe(4)
     expect(onReset).toHaveBeenCalledTimes(1)
     expect(onDisconnected).not.toHaveBeenCalled()
   })
+
+  it('retains exact query cache identity on position-only and duplicate batches while advancing resume progress', async () => {
+    const queryClient = new QueryClient()
+    const filters = { areas: ['chat'] }
+    const key = logHistoryKey(filters)
+    const seed = fixtureEvent('seed', 0)
+    const initial = fixtureHistoryPage([seed])
+    queryClient.setQueryData(key, initial)
+
+    let cacheUpdates = 0
+    const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
+      if (event.type === 'updated' && event.action.type === 'success') cacheUpdates += 1
+    })
+    const onEvents = vi.fn()
+    const onReset = vi.fn()
+    const seenTokens: string[] = []
+    const liveGet = vi.fn().mockImplementation(async ({ query }: { query: { token: string } }) => {
+      seenTokens.push(query.token)
+      if (query.token === 'view-1') {
+        return {
+          data: asyncStream([
+            positionFrame('pos-empty-1'),
+            eventFrame(seed),
+            positionFrame('pos-dup-2'),
+          ]),
+        }
+      }
+      return {
+        data: asyncStream([{ event: 'reset', data: { kind: 'reset', reason: 'history-changed' } }]),
+      }
+    })
+
+    try {
+      await followLogHistory({
+        client: { _log: { dashboard: { live: { get: liveGet } } } } as unknown as Client,
+        filters,
+        onEvents,
+        onReset,
+        queryClient,
+        quietReconnectDelayMs: 0,
+        setupRetryDelaysMs: [0],
+        signal: new AbortController().signal,
+        token: 'view-1',
+      })
+    } finally {
+      unsubscribe()
+    }
+
+    expect(seenTokens).toEqual(['view-1', 'pos-dup-2'])
+    expect(queryClient.getQueryData(key)).toBe(initial)
+    expect(cacheUpdates).toBe(0)
+    expect(onEvents).not.toHaveBeenCalled()
+    expect(onReset).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not exhaust setup failures on healthy quiet reconnects and resumes across a multi-second restart', async () => {
+    const queryClient = new QueryClient()
+    const filters = { areas: ['chat'] }
+    const key = logHistoryKey(filters)
+    queryClient.setQueryData(key, fixtureHistoryPage([fixtureEvent('seed', 0)]))
+
+    let attempt = 0
+    const liveGet = vi.fn().mockImplementation(async () => {
+      attempt += 1
+      // First 5 connections are healthy quiet streams that close cleanly without events.
+      if (attempt <= 5) return { data: asyncStream([]) }
+      // Connection 6 drops mid-stream as the server restarts; attempts 7..10 fail setup during downtime.
+      if (attempt === 6) {
+        return {
+          data: (async function* () {
+            throw new TypeError('socket closed during restart')
+          })(),
+        }
+      }
+      if (attempt <= 10) return { error: { status: 503, value: 'restarting' } }
+      // Restarted server returns typed expired reset so the client reloads cleanly.
+      return {
+        data: asyncStream([{ event: 'reset', data: { kind: 'reset', reason: 'expired' } }]),
+      }
+    })
+    const onReset = vi.fn()
+    const onDisconnected = vi.fn()
+
+    await followLogHistory({
+      client: { _log: { dashboard: { live: { get: liveGet } } } } as unknown as Client,
+      filters,
+      onDisconnected,
+      onReset,
+      queryClient,
+      quietReconnectDelayMs: 0,
+      setupRetryDelaysMs: [0, 0, 0, 0, 0],
+      signal: new AbortController().signal,
+      token: 'view-1',
+    })
+
+    expect(attempt).toBe(11)
+    expect(onReset).toHaveBeenCalledTimes(1)
+    expect(onDisconnected).not.toHaveBeenCalled()
+  })
+
+  it('calls onDisconnected once consecutive setup failures exhaust the retry budget', async () => {
+    const queryClient = new QueryClient()
+    const filters = { areas: ['chat'] }
+    queryClient.setQueryData(logHistoryKey(filters), fixtureHistoryPage([fixtureEvent('seed', 0)]))
+
+    const liveGet = vi.fn().mockResolvedValue({ error: { status: 503, value: 'unavailable' } })
+    const onReset = vi.fn()
+    const onDisconnected = vi.fn()
+
+    await followLogHistory({
+      client: { _log: { dashboard: { live: { get: liveGet } } } } as unknown as Client,
+      filters,
+      onDisconnected,
+      onReset,
+      queryClient,
+      quietReconnectDelayMs: 0,
+      setupRetryDelaysMs: [0, 0],
+      signal: new AbortController().signal,
+      token: 'view-1',
+    })
+
+    expect(liveGet).toHaveBeenCalledTimes(3)
+    expect(onReset).not.toHaveBeenCalled()
+    expect(onDisconnected).toHaveBeenCalledTimes(1)
+  })
 })
+
+function fixtureEvent(id: string, seconds: number) {
+  return {
+    action: `live.${id}`,
+    area: 'chat',
+    durationMs: null,
+    environment: null,
+    errorCode: null,
+    errorMessage: null,
+    errorName: null,
+    id,
+    level: 'info' as const,
+    message: null,
+    method: null,
+    operation: null,
+    outcome: null,
+    path: null,
+    requestId: null,
+    service: null,
+    source: 'be',
+    status: null,
+    sessionId: null,
+    timestamp: `2026-05-25T10:00:${String(seconds).padStart(2, '0')}.000Z`,
+  }
+}
+
+function fixtureHistoryPage(events: ReturnType<typeof fixtureEvent>[]): LogHistoryData {
+  const seed = events[0]!
+  return {
+    kind: 'history',
+    token: 'view-1',
+    nextCursor: null,
+    events,
+    detailsById: Object.fromEntries(events.map((item) => [item.id, { event: item, rawJson: {} }])),
+    facets: {
+      areas: [{ value: 'chat', count: events.length }],
+      sources: [{ value: 'be', count: events.length }],
+    },
+    summary: {
+      actions: [],
+      areas: [{ value: 'chat', count: events.length }],
+      durationP95Ms: null,
+      errorCount: 0,
+      firstTimestamp: seed.timestamp,
+      generatedAt: seed.timestamp,
+      lastTimestamp: seed.timestamp,
+      levels: [{ value: 'info', count: events.length }],
+      slowCount: 0,
+      sources: [{ value: 'be', count: events.length }],
+      timeline: [],
+      total: events.length,
+      warnCount: 0,
+    },
+  }
+}
+
+function eventFrame(event: ReturnType<typeof fixtureEvent>) {
+  return { event: 'event', data: { kind: 'event', event, detail: { event, rawJson: {} } } }
+}
+
+function positionFrame(token: string) {
+  return { event: 'position', data: { kind: 'position', token } }
+}
+
+async function* asyncStream(items: readonly unknown[]) {
+  for (const item of items) yield item
+}

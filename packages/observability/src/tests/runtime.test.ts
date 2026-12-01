@@ -151,7 +151,7 @@ describe('observability runtime', () => {
         source: 'test',
       })
       const initial = logFileRevision(`${logDir}${path.sep}`)
-      expect(initial).toMatch(/^.+:0$/u)
+      expect(initial).toMatch(/^.+:0:0$/u)
 
       for (let index = 0; index < 4; index += 1) {
         recordObservabilityInfo('test.cap_rotate', { index })
@@ -161,7 +161,9 @@ describe('observability runtime', () => {
       const jsonl = (await readdir(logDir)).filter((name) => name.endsWith('.jsonl'))
       expect(jsonl).toHaveLength(2)
       expect(logFileRevision(logDir)).not.toBe(initial)
-      expect(Number(logFileRevision(logDir)?.split(':')[1])).toBeGreaterThanOrEqual(2)
+      const [, losses, pruning] = (logFileRevision(logDir) ?? '').split(':')
+      expect(Number(losses)).toBeGreaterThanOrEqual(2)
+      expect(Number(pruning)).toBe(0)
     } finally {
       await rm(logDir, { force: true, recursive: true })
     }

@@ -2,17 +2,13 @@ import { createObservableStore } from '@/host/state/observable-store'
 import type { Client } from '@workspace/client-core/transport/client'
 import { QueryClient } from '@tanstack/query-core'
 import { followLogHistory, logHistoryQueryOptions } from '@workspace/client-core/logs/history'
-import type {
-  LogDashboardSummary,
-  LogEventsResult,
-  LogDashboardFilters,
-} from '@workspace/contracts'
+import type { LogDashboardFilters, LogDashboardSummary, LogHistoryPage } from '@workspace/contracts'
 import { connectionFailure } from '@/connection/utils/failure'
 import { addLogSummary } from '@/logs/utils/events'
 
 type State = {
   kind: 'loading' | 'ready' | 'failed'
-  result: LogEventsResult
+  result: LogHistoryPage | null
   summary: LogDashboardSummary | null
   message: string
   live: boolean
@@ -23,7 +19,7 @@ export function createLogsWorkbench(client: Client) {
 
   const store = createObservableStore<State>({
     kind: 'loading',
-    result: { events: [], detailsById: {}, total: 0, nextCursor: null },
+    result: null,
     summary: null,
     message: '',
     live: false,
@@ -38,7 +34,7 @@ export function createLogsWorkbench(client: Client) {
     publish({
       ...store.value,
       kind: 'loading',
-      result: { events: [], detailsById: {}, total: 0, nextCursor: null },
+      result: null,
       message: '',
       live: false,
     })

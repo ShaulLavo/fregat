@@ -15,7 +15,7 @@ import { createLogRetention } from './retention'
 
 export type ObservabilityDrain = PipelineDrainFn<DrainContext>
 
-type LogFileState = { readonly incarnation: string; losses: number }
+type LogFileState = { readonly incarnation: string; losses: number; pruning: number }
 
 export type ObservabilityRuntime = {
   config: ObservabilityConfig
@@ -61,7 +61,7 @@ export function initializeObservabilityRuntime(options: InitializeObservabilityO
   const rawConfig = observabilityConfigFromEnv(options.env ?? process.env)
   const config = { ...rawConfig, logDir: resolveLogDir(rawConfig.logDir) }
   const shouldPersistEvent = options.shouldPersistEvent ?? persistEveryEvent
-  const files = config.enabled ? { incarnation: crypto.randomUUID(), losses: 0 } : null
+  const files = config.enabled ? { incarnation: crypto.randomUUID(), losses: 0, pruning: 0 } : null
   const drain = files
     ? createObservabilityDrain(config, shouldPersistEvent, options.filePrefix, files)
     : null
@@ -108,7 +108,7 @@ export function observabilityConfig() {
 export function logFileRevision(dir: string) {
   const files = runtime.files
   if (!files || path.resolve(dir) !== path.resolve(runtime.config.logDir)) return null
-  return `${files.incarnation}:${files.losses}`
+  return `${files.incarnation}:${files.losses}:${files.pruning}`
 }
 
 export async function flushObservability() {
@@ -185,8 +185,12 @@ function createFileDrainAdapter(
     filePrefix,
     {
       maxFiles: config.maxFiles,
-      onLoss: () => {
+      onBeforeDelete: () => {
         files.losses += 1
+        files.pruning += 1
+      },
+      onAfterDelete: () => {
+        files.pruning = Math.max(0, files.pruning - 1)
       },
     },
   )

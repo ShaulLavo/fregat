@@ -12,7 +12,14 @@ export async function pruneExpiredLogs(
   filePrefix: 'desktop-' | '' = '',
 ) {
   if (days <= 0) return 0
-  return (await pruneLogs(dir, filePrefix, oldestDay(now, days), 0)).removed
+  return (await pruneLogs(dir, filePrefix, oldestDay(now, days), 0, { unlinkFile: unlink })).removed
+}
+
+export type LogRetentionOptions = {
+  maxFiles?: number
+  onBeforeDelete?: () => void
+  onAfterDelete?: () => void
+  unlinkFile?: (filePath: string) => Promise<void>
 }
 
 /** Applies the file cap on writes and the date window when the day or setting changes. */
@@ -21,25 +28,35 @@ export function createLogRetention(
   readDays: () => number,
   onFailure: (error: unknown) => void,
   filePrefix: 'desktop-' | '' = '',
-  options: { maxFiles?: number; onLoss?: () => void } = {},
+  options: LogRetentionOptions = {},
 ) {
-  const { maxFiles = 0, onLoss } = options
+  const { maxFiles = 0, onBeforeDelete, onAfterDelete, unlinkFile = unlink } = options
   let prunedFor = ''
   let failing = false
+  const reportFailure = (error: unknown) => {
+    if (!failing) onFailure(error)
+    failing = true
+  }
   return async (now = Date.now()) => {
     try {
       const days = readDays()
       const key = `${utcDay(now)}:${days}`
       if (key === prunedFor && maxFiles === 0) return 0
       const cutoff = key === prunedFor || days <= 0 ? undefined : oldestDay(now, days)
-      const pruned = await pruneLogs(dir, filePrefix, cutoff, maxFiles)
+      const pruned = await pruneLogs(dir, filePrefix, cutoff, maxFiles, {
+        onBeforeDelete,
+        onAfterDelete,
+        unlinkFile,
+      })
+      if (pruned.failure !== null) {
+        reportFailure(pruned.failure)
+        return pruned.expired
+      }
       prunedFor = key
       failing = false
-      if (pruned.removed > 0) onLoss?.()
       return pruned.expired
     } catch (error) {
-      if (!failing) onFailure(error)
-      failing = true
+      reportFailure(error)
       return 0
     }
   }
@@ -50,8 +67,13 @@ async function pruneLogs(
   filePrefix: 'desktop-' | '',
   cutoff: string | undefined,
   maxFiles: number,
+  hooks: {
+    onBeforeDelete?: () => void
+    onAfterDelete?: () => void
+    unlinkFile: (filePath: string) => Promise<void>
+  },
 ) {
-  if (cutoff === undefined && maxFiles === 0) return { removed: 0, expired: 0 }
+  if (cutoff === undefined && maxFiles === 0) return { removed: 0, expired: 0, failure: null }
   const names = await readdir(dir).catch(() => [])
   const files = names.flatMap((name) => logFile(name, filePrefix))
   if (maxFiles > 0)
@@ -60,15 +82,42 @@ async function pruneLogs(
   const expired = files.filter(
     (file, index) => index < remove || (cutoff !== undefined && file.day < cutoff),
   )
-  const results = await Promise.allSettled(expired.map(({ name }) => unlink(path.join(dir, name))))
+  if (expired.length === 0) return { removed: 0, expired: 0, failure: null }
+  // Publish the loss fence before unlink so no concurrent poll can observe a missing rotation at the prior revision.
+  hooks.onBeforeDelete?.()
+  try {
+    const results = await Promise.allSettled(
+      expired.map(({ name }) => hooks.unlinkFile(path.join(dir, name))),
+    )
+    return summarizePruneResults(results, expired, cutoff)
+  } finally {
+    hooks.onAfterDelete?.()
+  }
+}
+
+function summarizePruneResults(
+  results: readonly PromiseSettledResult<void>[],
+  expired: readonly { day: string }[],
+  cutoff: string | undefined,
+) {
   let removed = 0
   let expiredByDate = 0
+  let failure: unknown = null
   for (const [index, result] of results.entries()) {
-    if (result.status !== 'fulfilled') continue
-    removed += 1
-    if (cutoff !== undefined && expired[index]!.day < cutoff) expiredByDate += 1
+    if (result.status === 'fulfilled') {
+      removed += 1
+      if (cutoff !== undefined && expired[index]!.day < cutoff) expiredByDate += 1
+      continue
+    }
+    if (errorCode(result.reason) === 'ENOENT') continue
+    failure ??= result.reason
   }
-  return { removed, expired: expiredByDate }
+  return { removed, expired: expiredByDate, failure }
+}
+
+function errorCode(error: unknown) {
+  if (typeof error !== 'object' || error === null || !('code' in error)) return undefined
+  return typeof error.code === 'string' ? error.code : undefined
 }
 
 function logFile(name: string, prefix: 'desktop-' | '') {

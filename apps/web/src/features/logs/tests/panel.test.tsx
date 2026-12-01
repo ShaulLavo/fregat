@@ -1,11 +1,38 @@
 import { act, screen, waitFor } from '@testing-library/react'
 import { createError } from 'evlog'
+import type { LogHistoryPage } from '@workspace/contracts'
 
 import { LogsPanel } from '@/features/logs/components/panel'
 import { logsKeys } from '@/features/logs/utils/query-keys'
 import { TestEditorStateProvider as EditorStateProvider } from '../../../../test/factories/editor-state-provider'
 import { expect, test } from '../../../../test/fixtures'
 import { renderWithProviders } from '../../../../test/render'
+
+function emptyHistoryPage(): LogHistoryPage {
+  return {
+    kind: 'history',
+    token: 'empty-view',
+    nextCursor: null,
+    events: [],
+    detailsById: {},
+    facets: { areas: [], sources: [] },
+    summary: {
+      actions: [],
+      areas: [],
+      durationP95Ms: null,
+      errorCount: 0,
+      firstTimestamp: null,
+      generatedAt: '2026-05-25T10:00:00.000Z',
+      lastTimestamp: null,
+      levels: [],
+      slowCount: 0,
+      sources: [],
+      timeline: [],
+      total: 0,
+      warnCount: 0,
+    },
+  }
+}
 
 // The identity row's context menu reads the workspace store, like every pane header.
 function renderLogsPanel() {
@@ -37,7 +64,7 @@ test('shows loading before declaring an empty log result', async () => {
   act(() => {
     queryClient.setQueriesData(
       { queryKey: [...logsKeys.all, 'history'] as const },
-      { detailsById: {}, events: [], nextCursor: null, total: 0 },
+      emptyHistoryPage(),
     )
   })
 

@@ -50,12 +50,17 @@ export type LogHistoryInput = LogDashboardFilters & {
 
 type HistoryScope = {
   readonly filters: LogDashboardFilters
+  readonly areas: ReadonlySet<string> | undefined
+  readonly levels: ReadonlySet<LogDashboardLevel> | undefined
+  readonly search: string | undefined
+  readonly sources: ReadonlySet<string> | undefined
   readonly since: number | undefined
   readonly until: number | undefined
   readonly key: string
 }
 
 type LivePosition = {
+  readonly streamId: string
   readonly scope: HistoryScope
   readonly frontier: readonly LogFilePosition[]
   readonly revision: string | null
@@ -89,14 +94,18 @@ const defaultSlowMs = 500
 const maxBreakdownItems = 12
 const maxDetailCacheEvents = 5_000
 const maxHistoryViews = 64
-const maxLivePositions = 256
+const maxLiveStreams = 64
+const maxPositionsPerStream = 8
 const livePositionBatchSize = 64
+const MAX_DATE_MS = 8_640_000_000_000_000
+const FALLBACK_TIMESTAMP_MS = 0
 const validLevels: ReadonlySet<string> = new Set(['debug', 'error', 'info', 'warn'])
 
 export class LogReaderService {
   private readonly dir: string
   private readonly views = new Map<string, HistoryView>()
-  private readonly positions = new Map<string, LivePosition>()
+  private readonly streamPositions = new Map<string, Map<string, LivePosition>>()
+  private readonly positionStream = new Map<string, string>()
   private readonly revision: () => string | null
   private readonly detailCache = new Map<string, IdentifiedLogEvent>()
 
@@ -120,7 +129,8 @@ export class LogReaderService {
       })
       if (this.revision() !== revision) return { kind: 'reset', reason: 'history-changed' }
       const token = crypto.randomUUID()
-      const view = {
+      const view: HistoryView = {
+        streamId: token,
         scope,
         frontier,
         revision,
@@ -185,9 +195,9 @@ export class LogReaderService {
     options: { before?: LogOrderKey; aggregation?: HistoryAggregation },
   ) {
     const event = parseLogRecord(record, scope)
-    if (!event || !matchesSearch(event, scope.filters.search)) return
+    if (!event || !matchesSearch(event, scope.search)) return
     options.aggregation?.countFacet(event.fields)
-    if (!matchesAreaAndSource(event, scope.filters)) return
+    if (!matchesAreaAndSource(event, scope)) return
     options.aggregation?.addEvent(event)
     if (options.before && compareLogOrder(event.order, options.before) >= 0) return
     winners.add(event)
@@ -213,8 +223,10 @@ export class LogReaderService {
   async event(id: string, filters: LogDashboardFilters = {}): Promise<LogEventDetail | null> {
     const scope = historyScope(filters)
     const cached = this.detailCache.get(id)
-    if (cached && matchesReadScope(cached.rawJson, scope) && matchesFilters(cached, scope.filters))
+    if (cached) {
+      if (!matchesReadScope(cached.rawJson, scope) || !matchesFilters(cached, scope)) return null
       return eventDetail(cached)
+    }
     const physical = decodeLogRecord(id)
     return physical ? this.readDetail(physical, scope) : null
   }
@@ -226,7 +238,7 @@ export class LogReaderService {
     try {
       for await (const record of readLogFile(this.dir, position, offset)) {
         const event = parseLogRecord(record, scope)
-        if (!event || !matchesFilters(event, scope.filters)) return null
+        if (!event || !matchesFilters(event, scope)) return null
         const identified = identifyPositioned(event)
         this.rememberEvent(identified)
         return eventDetail(identified)
@@ -239,7 +251,7 @@ export class LogReaderService {
 
   async *live(input: LogTailInput): AsyncGenerator<LogLiveStreamItem> {
     const scope = historyScope(input)
-    const position = this.positions.get(input.token) ?? this.views.get(input.token)
+    const position = this.lookupLivePosition(input.token)
     if (!position || position.scope.key !== scope.key) {
       yield { kind: 'reset', reason: 'expired' }
       return
@@ -294,7 +306,7 @@ export class LogReaderService {
       const from = prior?.end ?? 0
       for await (const record of recordsAfter(this.dir, file, from, signal)) {
         const event = parseLogRecord(record, position.scope)
-        if (!event || !matchesFilters(event, position.scope.filters)) continue
+        if (!event || !matchesFilters(event, position.scope)) continue
         const identified = identifyPositioned(event)
         this.rememberEvent(identified)
         yield { kind: 'event', event: identified.summary, detail: eventDetail(identified) }
@@ -315,12 +327,45 @@ export class LogReaderService {
     if (changes) yield { kind: 'position', token: this.rememberPosition({ ...position, frontier }) }
   }
 
+  private lookupLivePosition(token: string): LivePosition | undefined {
+    const streamId = this.positionStream.get(token)
+    if (streamId) {
+      const stream = this.streamPositions.get(streamId)
+      const found = stream?.get(token)
+      if (!stream || !found) return undefined
+      this.streamPositions.delete(streamId)
+      this.streamPositions.set(streamId, stream)
+      return found
+    }
+    return this.views.get(token)
+  }
+
   private rememberPosition(position: LivePosition) {
     const token = crypto.randomUUID()
-    this.positions.set(token, position)
-    const oldest = this.positions.keys().next().value
-    if (this.positions.size > maxLivePositions && oldest) this.positions.delete(oldest)
+    const streamId = position.streamId
+    const stream = this.streamPositions.get(streamId) ?? new Map<string, LivePosition>()
+    this.streamPositions.delete(streamId)
+    this.streamPositions.set(streamId, stream)
+    stream.set(token, position)
+    this.positionStream.set(token, streamId)
+    if (stream.size > maxPositionsPerStream) {
+      const oldestToken = stream.keys().next().value
+      if (oldestToken) {
+        stream.delete(oldestToken)
+        this.positionStream.delete(oldestToken)
+      }
+    }
+    if (this.streamPositions.size > maxLiveStreams) this.evictOldestStream()
     return token
+  }
+
+  private evictOldestStream() {
+    const oldestStreamId = this.streamPositions.keys().next().value
+    if (!oldestStreamId) return
+    const evicted = this.streamPositions.get(oldestStreamId)
+    this.streamPositions.delete(oldestStreamId)
+    if (!evicted) return
+    for (const token of evicted.keys()) this.positionStream.delete(token)
   }
 
   private rememberEvent(event: IdentifiedLogEvent) {
@@ -338,6 +383,7 @@ export class LogReaderService {
 
 export function normalizeLogEvent(event: unknown): NormalizedLogEvent {
   const rawJson = rawEventRecord(event)
+  const timestampMs = parseTimestampMs(rawJson.timestamp) ?? FALLBACK_TIMESTAMP_MS
   const fields: LogEventFields = {
     action: stringField(rawJson.action),
     area: stringField(rawJson.area),
@@ -357,20 +403,20 @@ export function normalizeLogEvent(event: unknown): NormalizedLogEvent {
     source: stringField(rawJson.source),
     status: numberField(rawJson.status),
     sessionId: stringField(rawJson.sessionId),
-    timestamp: timestampString(rawJson.timestamp),
+    timestamp: safeIsoDate(timestampMs),
   }
 
-  return { fields, rawJson, timestampMs: Date.parse(fields.timestamp) }
+  return { fields, rawJson, timestampMs }
 }
 
-function matchesFilters(event: NormalizedLogEvent, filters: LogDashboardFilters) {
-  return matchesAreaAndSource(event, filters) && matchesSearch(event, filters.search)
+function matchesFilters(event: NormalizedLogEvent, scope: HistoryScope) {
+  return matchesAreaAndSource(event, scope) && matchesSearch(event, scope.search)
 }
 
-function matchesAreaAndSource(event: NormalizedLogEvent, filters: LogDashboardFilters) {
+function matchesAreaAndSource(event: NormalizedLogEvent, scope: HistoryScope) {
   return (
-    includesNullable(filters.areas, event.fields.area) &&
-    includesNullable(filters.sources, event.fields.source)
+    includesNullable(scope.areas, event.fields.area) &&
+    includesNullable(scope.sources, event.fields.source)
   )
 }
 
@@ -400,6 +446,10 @@ function historyScope(filters: LogDashboardFilters): HistoryScope {
   }
   return {
     filters: normalized,
+    areas: normalized.areas ? new Set(normalized.areas) : undefined,
+    levels: normalized.levels ? new Set(normalized.levels) : undefined,
+    search: normalized.search,
+    sources: normalized.sources ? new Set(normalized.sources) : undefined,
     since: timestampFromFilter(normalized.since),
     until: timestampFromFilter(normalized.until),
     key: JSON.stringify(normalized),
@@ -444,11 +494,14 @@ function parseLogRecord(record: LogFileRecord, scope: HistoryScope): PositionedE
 }
 
 function matchesReadScope(raw: Record<string, unknown>, scope: HistoryScope) {
-  if (scope.filters.levels && !scope.filters.levels.some((level) => level === raw.level))
+  if (
+    scope.levels &&
+    (typeof raw.level !== 'string' || !scope.levels.has(raw.level as LogDashboardLevel))
+  )
     return false
   if (scope.since === undefined && scope.until === undefined) return true
-  const timestamp = typeof raw.timestamp === 'string' ? Date.parse(raw.timestamp) : Number.NaN
-  if (Number.isNaN(timestamp)) return false
+  const timestamp = parseTimestampMs(raw.timestamp)
+  if (timestamp === null) return false
   if (scope.since !== undefined && timestamp < scope.since) return false
   if (scope.until !== undefined && timestamp > scope.until) return false
   return true
@@ -546,9 +599,9 @@ class HistoryAggregation {
       areas: breakdownItems(this.areas),
       durationP95Ms: percentile(this.durations, 0.95),
       errorCount: this.errorCount,
-      firstTimestamp: this.total === 0 ? null : new Date(this.firstMs).toISOString(),
-      generatedAt: new Date(capturedAt).toISOString(),
-      lastTimestamp: this.total === 0 ? null : new Date(this.lastMs).toISOString(),
+      firstTimestamp: this.total === 0 ? null : safeIsoDate(this.firstMs),
+      generatedAt: safeIsoDate(capturedAt),
+      lastTimestamp: this.total === 0 ? null : safeIsoDate(this.lastMs),
       levels: breakdownItems(this.levels),
       slowCount: this.slowCount,
       sources: breakdownItems(this.sources),
@@ -581,18 +634,38 @@ class HistoryAggregation {
   }
 }
 
-function includesNullable(values: readonly string[] | undefined, value: string | null) {
-  if (!values?.length) return true
-  if (value === null) return values.includes('(none)')
+function includesNullable(values: ReadonlySet<string> | undefined, value: string | null) {
+  if (!values) return true
+  if (value === null) return values.has('(none)')
 
-  return values.includes(value)
+  return values.has(value)
 }
 
 function matchesSearch(event: NormalizedLogEvent, search: string | undefined) {
-  const normalized = search?.trim().toLowerCase()
-  if (!normalized) return true
+  if (!search) return true
+  if (search.includes('\n')) return searchText(event).includes(search)
+  if (matchesSearchFields(event.fields, search)) return true
 
-  return searchText(event).includes(normalized)
+  return JSON.stringify(event.rawJson).toLowerCase().includes(search)
+}
+
+function matchesSearchFields(fields: LogEventFields, search: string) {
+  return (
+    containsIgnoreCase(fields.action, search) ||
+    containsIgnoreCase(fields.area, search) ||
+    containsIgnoreCase(fields.errorCode, search) ||
+    containsIgnoreCase(fields.errorMessage, search) ||
+    containsIgnoreCase(fields.message, search) ||
+    containsIgnoreCase(fields.operation, search) ||
+    containsIgnoreCase(fields.path, search) ||
+    containsIgnoreCase(fields.requestId, search) ||
+    containsIgnoreCase(fields.source, search) ||
+    containsIgnoreCase(fields.sessionId, search)
+  )
+}
+
+function containsIgnoreCase(value: string | null, search: string) {
+  return value !== null && value.toLowerCase().includes(search)
 }
 
 function searchText(event: NormalizedLogEvent) {
@@ -639,10 +712,10 @@ function timelineBucketMs(range: TimelineRange) {
 
 function createTimelineBuckets(startMs: number, bucketMs: number) {
   return Array.from({ length: logDashboardTimelineBucketCount }, (_, index) => ({
-    end: new Date(startMs + bucketMs * (index + 1)).toISOString(),
+    end: safeIsoDate(startMs + bucketMs * (index + 1)),
     error: 0,
     slow: 0,
-    start: new Date(startMs + bucketMs * index).toISOString(),
+    start: safeIsoDate(startMs + bucketMs * index),
     total: 0,
     warn: 0,
   }))
@@ -666,9 +739,7 @@ function addFlagsToTimelineBucket(
 
 function timestampFromFilter(value: string | undefined) {
   if (!value) return undefined
-
-  const timestamp = Date.parse(value)
-  return Number.isFinite(timestamp) ? timestamp : undefined
+  return parseTimestampMs(value) ?? undefined
 }
 
 function percentile(values: readonly number[], percentileValue: number) {
@@ -695,18 +766,20 @@ function logLevel(value: unknown): LogDashboardLevel {
   return 'info'
 }
 
-function timestampString(value: unknown) {
-  if (typeof value === 'string') return dateString(value)
-  if (typeof value === 'number') return new Date(value).toISOString()
-
-  return new Date().toISOString()
+function parseTimestampMs(value: unknown): number | null {
+  if (typeof value === 'string') {
+    const parsed = Date.parse(value)
+    return Number.isFinite(parsed) && Math.abs(parsed) <= MAX_DATE_MS ? parsed : null
+  }
+  if (typeof value === 'number') {
+    return Number.isFinite(value) && Math.abs(value) <= MAX_DATE_MS ? value : null
+  }
+  return null
 }
 
-function dateString(value: string) {
-  const timestamp = Date.parse(value)
-  if (!Number.isFinite(timestamp)) return new Date().toISOString()
-
-  return new Date(timestamp).toISOString()
+function safeIsoDate(ms: number) {
+  const clamped = Math.min(MAX_DATE_MS, Math.max(-MAX_DATE_MS, ms))
+  return new Date(clamped).toISOString()
 }
 
 function durationMs(event: Record<string, unknown>) {

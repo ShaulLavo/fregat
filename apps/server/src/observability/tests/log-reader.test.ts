@@ -316,6 +316,227 @@ describe('log history', () => {
       reason: 'history-changed',
     })
   })
+
+  it('isolates live resume tokens per stream under token pressure while expiring evicted tokens', async () => {
+    const dir = await fixtureLogDir()
+    const baseMs = Date.parse('2026-05-25T10:00:00.000Z')
+    const file = logFilePath(dir)
+    await writeLogEvents(dir, [
+      {
+        action: 'seed',
+        area: 'quiet',
+        level: 'info',
+        source: 'be',
+        timestamp: new Date(baseMs).toISOString(),
+      },
+    ])
+    const logs = new LogReaderService({ dir })
+    const quietView = requireHistory(await logs.history({ areas: ['quiet'] }))
+    const busyView = requireHistory(await logs.history({ areas: ['busy'] }))
+
+    // Advance the quiet stream by one position token.
+    await appendFile(
+      file,
+      JSON.stringify({
+        action: 'quiet.first',
+        area: 'quiet',
+        level: 'info',
+        source: 'be',
+        timestamp: new Date(baseMs + 100).toISOString(),
+      }) + '\n',
+    )
+    const quietPosition = await nextLivePosition(logs, { areas: ['quiet'], token: quietView.token })
+
+    // Drive the busy stream past its per-stream position cap (8) by emitting 12 checkpoints.
+    const busyTokens: string[] = []
+    let busyCursor = busyView.token
+    for (let batch = 0; batch < 12; batch += 1) {
+      await appendFile(
+        file,
+        JSON.stringify({
+          action: `busy.${batch}`,
+          area: 'busy',
+          level: 'info',
+          source: 'be',
+          timestamp: new Date(baseMs + 1_000 + batch * 100).toISOString(),
+        }) + '\n',
+      )
+      busyCursor = await nextLivePosition(logs, { areas: ['busy'], token: busyCursor })
+      busyTokens.push(busyCursor)
+    }
+
+    // Quiet stream's older token must remain valid despite busy stream churn.
+    await appendFile(
+      file,
+      JSON.stringify({
+        action: 'quiet.second',
+        area: 'quiet',
+        level: 'info',
+        source: 'be',
+        timestamp: new Date(baseMs + 5_000).toISOString(),
+      }) + '\n',
+    )
+    const quietResumed = await nextLiveEventAction(logs, { areas: ['quiet'], token: quietPosition })
+    expect(quietResumed).toBe('quiet.second')
+
+    // Busy stream's evicted earliest token must return a typed expired reset.
+    const expiredBusy = logs.live({ areas: ['busy'], token: busyTokens[0]! })
+    try {
+      expect((await expiredBusy.next()).value).toEqual({ kind: 'reset', reason: 'expired' })
+    } finally {
+      await expiredBusy.return(undefined)
+    }
+  })
+
+  it('handles out-of-range numeric, missing, and invalid timestamps deterministically across frozen pages', async () => {
+    const dir = await fixtureLogDir()
+    const validMs = Date.parse('2026-05-25T10:00:00.000Z')
+    await writeLogEvents(dir, [
+      { action: 'missing-ts', level: 'info' },
+      { action: 'invalid-ts', level: 'info', timestamp: 'not-a-timestamp' },
+      { action: 'overflow-num', level: 'warn', timestamp: 1e20 },
+      { action: 'underflow-num', level: 'error', timestamp: -1e20 },
+      { action: 'numeric-ts', level: 'info', timestamp: validMs },
+      { action: 'iso-ts', level: 'info', timestamp: '2026-05-25T10:05:00.000Z' },
+    ])
+    const logs = new LogReaderService({ dir })
+
+    const page1 = requireHistory(await logs.history({ limit: 2 }))
+    expect(page1.summary.total).toBe(6)
+    expect(page1.summary.timeline).toHaveLength(48)
+    expect(page1.events.map((event) => event.action)).toEqual(['iso-ts', 'numeric-ts'])
+
+    // Wait so wall clock advances; malformed records must keep deterministic epoch ordering across pages.
+    await new Promise((resolve) => setTimeout(resolve, 15))
+    const collected = page1.events.map((event) => event.action)
+    let cursor = page1.nextCursor
+    while (cursor) {
+      const next = requireHistory(await logs.history({ token: page1.token, cursor, limit: 2 }))
+      collected.push(...next.events.map((event) => event.action))
+      cursor = next.nextCursor
+    }
+    expect(collected).toEqual([
+      'iso-ts',
+      'numeric-ts',
+      'underflow-num',
+      'overflow-num',
+      'invalid-ts',
+      'missing-ts',
+    ])
+
+    // Bounded since/until excludes malformed timestamps while matching valid numeric timestamps.
+    const bounded = requireHistory(
+      await logs.history({
+        since: '2026-05-25T09:59:00.000Z',
+        until: '2026-05-25T10:01:00.000Z',
+      }),
+    )
+    expect(bounded.events.map((event) => event.action)).toEqual(['numeric-ts'])
+  })
+
+  it('evicts the oldest history view past the bounded view cap', async () => {
+    const dir = await fixtureLogDir()
+    await writeLogEvents(dir, [
+      { action: 'first', level: 'info', timestamp: '2026-05-25T10:00:00.000Z' },
+      { action: 'second', level: 'info', timestamp: '2026-05-25T10:01:00.000Z' },
+    ])
+    const logs = new LogReaderService({ dir })
+    const oldest = requireHistory(await logs.history({ limit: 1 }))
+    let latest = oldest
+    for (let index = 0; index < 64; index += 1) {
+      latest = requireHistory(await logs.history({ limit: 1 }))
+    }
+
+    await expect(
+      logs.history({ token: oldest.token, cursor: oldest.nextCursor!, limit: 1 }),
+    ).resolves.toEqual({ kind: 'reset', reason: 'expired' })
+    const nextLatest = requireHistory(
+      await logs.history({ token: latest.token, cursor: latest.nextCursor!, limit: 1 }),
+    )
+    expect(nextLatest.events.map((event) => event.action)).toEqual(['first'])
+  })
+
+  it('matches exact summary, facets, and 48-bucket timeline with and without since', async () => {
+    const dir = await fixtureLogDir()
+    const base = Date.parse('2026-05-25T10:00:00.000Z')
+    await writeLogEvents(dir, [
+      {
+        action: 'a',
+        area: 'chat',
+        source: 'be',
+        level: 'info',
+        durationMs: 100,
+        timestamp: new Date(base).toISOString(),
+      },
+      {
+        action: 'b',
+        area: 'chat',
+        source: 'be',
+        level: 'warn',
+        durationMs: 600,
+        timestamp: new Date(base + 30_000).toISOString(),
+      },
+      {
+        action: 'c',
+        area: 'chat',
+        source: 'be',
+        level: 'error',
+        durationMs: 1_200,
+        timestamp: new Date(base + 60_000).toISOString(),
+      },
+      {
+        action: 'd',
+        area: 'fs',
+        source: 'client',
+        level: 'info',
+        durationMs: 50,
+        timestamp: new Date(base + 15_000).toISOString(),
+      },
+    ])
+    const logs = new LogReaderService({ dir })
+
+    const unbounded = requireHistory(
+      await logs.history({ areas: ['chat'], sources: ['be'], slowMs: 500 }),
+    )
+    expect(unbounded.summary).toMatchObject({
+      total: 3,
+      errorCount: 1,
+      warnCount: 1,
+      slowCount: 2,
+      durationP95Ms: 1_200,
+      firstTimestamp: new Date(base).toISOString(),
+      lastTimestamp: new Date(base + 60_000).toISOString(),
+    })
+    expect(unbounded.summary.timeline).toHaveLength(48)
+    expect(unbounded.summary.timeline.reduce((sum, bucket) => sum + bucket.total, 0)).toBe(3)
+    expect(unbounded.summary.timeline.reduce((sum, bucket) => sum + bucket.error, 0)).toBe(1)
+    expect(unbounded.summary.timeline.reduce((sum, bucket) => sum + bucket.warn, 0)).toBe(1)
+    expect(unbounded.summary.timeline.reduce((sum, bucket) => sum + bucket.slow, 0)).toBe(2)
+    expect(unbounded.facets).toEqual({
+      areas: [
+        { value: 'chat', count: 3 },
+        { value: 'fs', count: 1 },
+      ],
+      sources: [
+        { value: 'be', count: 3 },
+        { value: 'client', count: 1 },
+      ],
+    })
+
+    const bounded = requireHistory(
+      await logs.history({
+        areas: ['chat'],
+        sources: ['be'],
+        since: new Date(base).toISOString(),
+        until: new Date(base + 60_000).toISOString(),
+        slowMs: 500,
+      }),
+    )
+    expect(bounded.summary.timeline).toHaveLength(48)
+    expect(bounded.summary.timeline.reduce((sum, bucket) => sum + bucket.total, 0)).toBe(3)
+    expect(bounded.summary.durationP95Ms).toBe(1_200)
+    expect(bounded.facets).toEqual(unbounded.facets)
+  })
 })
 
 describe('log reader', () => {
@@ -439,6 +660,8 @@ describe('log reader', () => {
       action: 'cached.detail',
       area: 'logs',
     })
+    // Filtered-out cached details must short-circuit without falling back to disk.
+    expect(await logs.event(page.events[0].id, { areas: ['other'] })).toBeNull()
   })
 
   it('skips malformed retained JSONL lines', async () => {
@@ -470,6 +693,40 @@ describe('log reader', () => {
     expect(result.events.map((event) => event.action)).toEqual(['valid.second', 'valid.first'])
   })
 })
+
+async function nextLivePosition(
+  logs: LogReaderService,
+  input: { areas?: string[]; token: string },
+) {
+  const stop = new AbortController()
+  const stream = logs.live({ ...input, pollIntervalMs: 10, signal: stop.signal })
+  try {
+    for await (const item of stream) {
+      if (item.kind === 'position') return item.token
+    }
+    throw new TypeError('Expected a live position token')
+  } finally {
+    stop.abort()
+    await stream.return(undefined)
+  }
+}
+
+async function nextLiveEventAction(
+  logs: LogReaderService,
+  input: { areas?: string[]; token: string },
+) {
+  const stop = new AbortController()
+  const stream = logs.live({ ...input, pollIntervalMs: 10, signal: stop.signal })
+  try {
+    for await (const item of stream) {
+      if (item.kind === 'event') return item.event.action
+    }
+    throw new TypeError('Expected a live event')
+  } finally {
+    stop.abort()
+    await stream.return(undefined)
+  }
+}
 
 function requireHistory(result: LogHistoryResult) {
   if (result.kind === 'reset') throw new TypeError('Expected a log history page')

@@ -2,7 +2,7 @@ import type {
   LogEventDetailsById,
   LogEventDetail,
   LogEventSummary,
-  LogEventsResult,
+  LogHistoryPage,
   LogLiveStreamItem,
 } from '@workspace/contracts'
 
@@ -13,34 +13,21 @@ type MergeLiveLogOptions = {
   maxEvents?: number
 }
 
-export function mergeLiveLogEvent(
-  current: LogEventsResult | undefined,
-  event: LogEventSummary,
-  options: { detail?: LogEventDetail; maxEvents?: number } = {},
-): LogEventsResult | undefined {
-  const detailsById = options.detail ? { [event.id]: options.detail } : undefined
-
-  return mergeLiveLogEvents(current, [event], {
-    detailsById,
-    maxEvents: options.maxEvents,
-  })
-}
-
-export function mergeLiveLogItems<T extends LogEventsResult>(
-  current: T,
+export function mergeLiveLogItems(
+  current: LogHistoryPage,
   items: readonly LiveEvent[],
   maxEvents?: number,
-): T
-export function mergeLiveLogItems<T extends LogEventsResult>(
-  current: T | undefined,
+): LogHistoryPage
+export function mergeLiveLogItems(
+  current: LogHistoryPage | undefined,
   items: readonly LiveEvent[],
   maxEvents?: number,
-): T | undefined
-export function mergeLiveLogItems<T extends LogEventsResult>(
-  current: T | undefined,
+): LogHistoryPage | undefined
+export function mergeLiveLogItems(
+  current: LogHistoryPage | undefined,
   items: readonly LiveEvent[],
   maxEvents = 500,
-): T | undefined {
+): LogHistoryPage | undefined {
   return mergeLiveLogEvents(
     current,
     items.map((item) => item.event),
@@ -51,21 +38,21 @@ export function mergeLiveLogItems<T extends LogEventsResult>(
   )
 }
 
-export function mergeLiveLogEvents<T extends LogEventsResult>(
-  current: T,
+export function mergeLiveLogEvents(
+  current: LogHistoryPage,
   events: readonly LogEventSummary[],
   options?: MergeLiveLogOptions,
-): T
-export function mergeLiveLogEvents<T extends LogEventsResult>(
-  current: T | undefined,
+): LogHistoryPage
+export function mergeLiveLogEvents(
+  current: LogHistoryPage | undefined,
   events: readonly LogEventSummary[],
   options?: MergeLiveLogOptions,
-): T | undefined
-export function mergeLiveLogEvents<T extends LogEventsResult>(
-  current: T | undefined,
+): LogHistoryPage | undefined
+export function mergeLiveLogEvents(
+  current: LogHistoryPage | undefined,
   events: readonly LogEventSummary[],
   options: MergeLiveLogOptions = {},
-): T | undefined {
+): LogHistoryPage | undefined {
   if (!current) return current
   if (events.length === 0) return current
 
@@ -88,12 +75,11 @@ export function mergeLiveLogEvents<T extends LogEventsResult>(
   return {
     ...current,
     detailsById: mergeDetailsByRetainedEvents(
-      current.detailsById ?? {},
+      current.detailsById,
       options.detailsById ?? {},
       mergedEvents,
     ),
     events: mergedEvents,
-    total: current.total + uniqueEvents.length,
   }
 }
 
@@ -125,6 +111,10 @@ function mergeDetailsByRetainedEvents(
 }
 
 function compareLogEvents(left: LogEventSummary, right: LogEventSummary) {
+  const rightMs = Date.parse(right.timestamp)
+  const leftMs = Date.parse(left.timestamp)
+  if (Number.isFinite(rightMs) && Number.isFinite(leftMs) && rightMs !== leftMs)
+    return rightMs - leftMs
   const timestamp = right.timestamp.localeCompare(left.timestamp)
   if (timestamp !== 0 || left.id === right.id) return timestamp
   return left.id < right.id ? 1 : -1

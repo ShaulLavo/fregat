@@ -86,14 +86,15 @@ it('never throws, and reports only the first failure of a series', async () => {
   expect(await retention(NOW)).toBe(1)
 })
 
-it('prunes oldest files past maxFiles and signals loss only when files are removed', async () => {
+it('prunes oldest files past maxFiles and publishes the loss fence before unlink', async () => {
   const dir = await logDir([
     '2026-09-25.jsonl',
     '2026-09-25.1.jsonl',
     '2026-09-26.jsonl',
     '2026-09-26.1.jsonl',
   ])
-  let losses = 0
+  const events: string[] = []
+  let activePrunes = 0
   const retention = createLogRetention(
     dir,
     () => 0,
@@ -101,16 +102,76 @@ it('prunes oldest files past maxFiles and signals loss only when files are remov
     '',
     {
       maxFiles: 2,
-      onLoss: () => {
-        losses += 1
+      onBeforeDelete: () => {
+        activePrunes += 1
+        events.push(`before:${activePrunes}`)
+      },
+      onAfterDelete: () => {
+        activePrunes -= 1
+        events.push(`after:${activePrunes}`)
+      },
+      unlinkFile: async (filePath) => {
+        const names = await readdir(dir)
+        expect(names).toContain(path.basename(filePath))
+        expect(activePrunes).toBe(1)
+        events.push(`unlink:${path.basename(filePath)}`)
+        const { unlink } = await import('node:fs/promises')
+        await unlink(filePath)
       },
     },
   )
 
   expect(await retention(NOW)).toBe(0)
-  expect(losses).toBe(1)
+  expect(events[0]).toBe('before:1')
+  expect(events.at(-1)).toBe('after:0')
+  expect(events.filter((entry) => entry.startsWith('unlink:'))).toHaveLength(2)
   expect((await readdir(dir)).sort()).toEqual(['2026-09-26.1.jsonl', '2026-09-26.jsonl'])
 
+  events.length = 0
   expect(await retention(NOW)).toBe(0)
-  expect(losses).toBe(1)
+  expect(events).toEqual([])
+})
+
+it('handles failed deletions safely without throwing or sticking the fence, and ignores ENOENT', async () => {
+  const dir = await logDir(['2026-09-20.jsonl', '2026-09-26.jsonl'])
+  const failures: unknown[] = []
+  let activePrunes = 0
+  let mode: 'eacces' | 'enoent' | 'ok' = 'eacces'
+  const retention = createLogRetention(
+    dir,
+    () => 1,
+    (error) => failures.push(error),
+    '',
+    {
+      onBeforeDelete: () => {
+        activePrunes += 1
+      },
+      onAfterDelete: () => {
+        activePrunes -= 1
+      },
+      unlinkFile: async (filePath) => {
+        if (mode === 'eacces') throw Object.assign(new TypeError('denied'), { code: 'EACCES' })
+        if (mode === 'enoent') throw Object.assign(new TypeError('gone'), { code: 'ENOENT' })
+        const { unlink } = await import('node:fs/promises')
+        await unlink(filePath)
+      },
+    },
+  )
+
+  expect(await retention(NOW)).toBe(0)
+  expect(await retention(NOW)).toBe(0)
+  expect(activePrunes).toBe(0)
+  expect(failures).toHaveLength(1)
+
+  // EACCES must not latch prunedFor, so retrying on the same day succeeds once permissions recover.
+  mode = 'ok'
+  expect(await retention(NOW)).toBe(1)
+  expect(activePrunes).toBe(0)
+  expect(await readdir(dir)).toEqual(['2026-09-26.jsonl'])
+
+  // ENOENT on an already-removed file does not report a failure.
+  mode = 'enoent'
+  expect(await retention(NOW + 86_400_000)).toBe(0)
+  expect(activePrunes).toBe(0)
+  expect(failures).toHaveLength(1)
 })

@@ -120,12 +120,7 @@ export type LogEventDetailsById = v.InferOutput<typeof logEventDetailsByIdSchema
 export type LogDashboardBreakdownItem = v.InferOutput<typeof logDashboardBreakdownItemSchema>
 export type LogDashboardTimelineBucket = v.InferOutput<typeof logDashboardTimelineBucketSchema>
 export type LogDashboardSummary = v.InferOutput<typeof logDashboardSummarySchema>
-export type LogEventsResult = {
-  detailsById: LogEventDetailsById
-  events: LogEventSummary[]
-  nextCursor: string | null
-  total: number
-}
 export type LogHistoryFacets = v.InferOutput<typeof logHistoryFacetsSchema>
 export type LogHistoryResult = v.InferOutput<typeof logHistoryResultSchema>
+export type LogHistoryPage = Extract<LogHistoryResult, { kind: 'history' }>
 export type LogLiveStreamItem = v.InferOutput<typeof logLiveStreamItemSchema>

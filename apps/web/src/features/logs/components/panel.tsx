@@ -44,12 +44,16 @@ export function LogsPanel({ active }: LogsPanelProps) {
   const filterKey = displayKey
   const inspectedEventId = inspection?.filters === filterKey ? inspection.id : null
   const history = useLogHistory(filters, active)
-  useLogLive(filters, active && !history.isPlaceholderData ? history.data?.token : undefined)
+  const live = useLogLive(
+    filters,
+    active && !history.isPlaceholderData ? history.data?.token : undefined,
+  )
 
   const displayEvents = history.data
   const displaySummary = displayEvents?.summary
   const displayOptions = displayEvents?.facets
   const reload = useLogsViewReload(displayKey, now, inspectedEventId)
+  const headerDetail = logsHeaderDetail(displaySummary?.total, live.disconnected)
 
   function handleRefresh() {
     if (filters.since !== undefined) {
@@ -102,9 +106,7 @@ export function LogsPanel({ active }: LogsPanelProps) {
                   <TooltipContent side='bottom'>Refresh logs</TooltipContent>
                 </Tooltip>
               }
-              detail={
-                displaySummary ? <TickerText text={`${displaySummary.total} events`} /> : null
-              }
+              detail={headerDetail ? <TickerText text={headerDetail} /> : null}
               tab='logs'
             />
             <LogsToolbar
@@ -128,4 +130,10 @@ export function LogsPanel({ active }: LogsPanelProps) {
       </ToolPane>
     </FocusablePanel>
   )
+}
+
+function logsHeaderDetail(total: number | undefined, disconnected: boolean) {
+  if (total === undefined) return null
+  if (disconnected) return `${total} events · Live offline`
+  return `${total} events`
 }
