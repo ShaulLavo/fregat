@@ -68,8 +68,42 @@ runs:
         BROWSERS: ${{ inputs.browsers }}
       run: |
         set -euo pipefail
-        # APT tries mirrors without an explicit priority after the numbered mirrors.
-        sudo sed -i -E 's|^(http://azure\.archive\.ubuntu\.com/ubuntu/)[[:blank:]]+priority:[0-9]+$|\1|' /etc/apt/apt-mirrors.txt
+        # Probe the runner's existing official Ubuntu mirrors and prefer reachable ones
+        # so an outage on either archive/security or Azure does not stall apt-get.
+        mirrors_file="/etc/apt/apt-mirrors.txt"
+        codename=""
+        if [ -r /etc/os-release ]; then
+          codename=$(awk -F= '$1 == "VERSION_CODENAME" { gsub(/"/, "", $2); print $2; exit }' /etc/os-release)
+        fi
+        probe_suffix="${codename:+dists/${codename}-security/InRelease}"
+        reachable=()
+        unreachable=()
+        if [ -r "$mirrors_file" ]; then
+          while IFS= read -r raw_line || [ -n "$raw_line" ]; do
+            url=$(printf '%s\n' "$raw_line" | awk '{print $1}')
+            if [ -z "$url" ] || [[ "$url" == \#* ]]; then
+              continue
+            fi
+            probe_url="${url%/}/${probe_suffix}"
+            if curl --fail --location --silent --head --connect-timeout 2 --max-time 3 "$probe_url" >/dev/null 2>&1; then
+              reachable+=("$url")
+            else
+              unreachable+=("$url")
+            fi
+          done < "$mirrors_file"
+          if [ "${#reachable[@]}" -gt 0 ]; then
+            {
+              priority=1
+              for url in "${reachable[@]}"; do
+                printf '%s\tpriority:%d\n' "$url" "$priority"
+                priority=$((priority + 1))
+              done
+              for url in "${unreachable[@]}"; do
+                printf '%s\n' "$url"
+              done
+            } | sudo tee "$mirrors_file" > /dev/null
+          fi
+        fi
         archives="/tmp/playwright-apt"
         install -d -m 0755 "$archives"
         sudo install -d -o _apt -g root -m 0700 "$archives/partial"
@@ -78,6 +112,9 @@ runs:
         Dir::Cache::archives "$archives";
         APT::Keep-Downloaded-Packages "true";
         Binary::apt-get::APT::Keep-Downloaded-Packages "true";
+        Acquire::http::Timeout "5";
+        Acquire::https::Timeout "5";
+        Acquire::Retries "1";
         EOF
         version="$("$PLAYWRIGHT" --version | awk '{print $2}')"
         browsers="$(printf '%s' "$BROWSERS" | sha256sum | cut -d ' ' -f 1)"

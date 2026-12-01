@@ -29,29 +29,35 @@ const supported = process.platform === 'linux' && Bun.which('bash') !== null
 if (!supported)
   console.info('Skipping Ubuntu package source setup tests. Linux and Bash are required.')
 
-for (const cached of [false, true]) {
-  test.skipIf(!supported)(
-    `Ubuntu source selection with ${cached ? 'warm' : 'cold'} archives`,
-    () => {
-      const root = mkdtempSync(path.join(tmpdir(), 'browser-apt-'))
-      const apt = path.join(root, 'apt')
-      const archives = path.join(root, 'archives')
-      const output = path.join(root, 'output')
-      mkdirSync(path.join(apt, 'apt.conf.d'), { recursive: true })
-      mkdirSync(archives)
-      writeFileSync(
-        path.join(apt, 'apt-mirrors.txt'),
-        'http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\n' +
-          'https://archive.ubuntu.com/ubuntu/\tpriority:2\n' +
-          'https://security.ubuntu.com/ubuntu/\tpriority:3\n',
-      )
-      if (cached) writeFileSync(path.join(archives, 'dependency.deb'), 'cached dependency')
-      const playwright = path.join(root, 'playwright')
-      writeFileSync(playwright, '#!/usr/bin/env bash\nprintf "Version 1.63.0\\n"\n', {
-        mode: 0o755,
-      })
-      // Only privilege and ownership operations are replaced; the action's source commands run in Bash.
-      const privilege = `sudo() {
+function runMirrorSetup({
+  cached,
+  reachableHosts,
+}: {
+  readonly cached: boolean
+  readonly reachableHosts: readonly string[]
+}) {
+  const root = mkdtempSync(path.join(tmpdir(), 'browser-apt-'))
+  const apt = path.join(root, 'apt')
+  const archives = path.join(root, 'archives')
+  const output = path.join(root, 'output')
+  const osRelease = path.join(root, 'os-release')
+  mkdirSync(path.join(apt, 'apt.conf.d'), { recursive: true })
+  mkdirSync(archives)
+  writeFileSync(osRelease, 'VERSION_CODENAME=resolute\n')
+  writeFileSync(
+    path.join(apt, 'apt-mirrors.txt'),
+    'http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\n' +
+      'https://archive.ubuntu.com/ubuntu/\tpriority:2\n' +
+      'https://security.ubuntu.com/ubuntu/\tpriority:3\n',
+  )
+  if (cached) writeFileSync(path.join(archives, 'dependency.deb'), 'cached dependency')
+  const playwright = path.join(root, 'playwright')
+  writeFileSync(playwright, '#!/usr/bin/env bash\nprintf "Version 1.63.0\\n"\n', {
+    mode: 0o755,
+  })
+  const allowPattern = reachableHosts.join('|')
+  // Only privilege, ownership, and network probes are replaced; the action's source commands run in Bash.
+  const prelude = `sudo() {
       if [ "$1" = '-u' ]; then shift 2; fi
       if [ "$1" = 'install' ]; then
         shift
@@ -67,44 +73,97 @@ for (const cached of [false, true]) {
       fi
       "$@"
     }
+    curl() {
+      local url="\${!#}"
+      if [[ "$url" != */dists/resolute-security/InRelease ]]; then return 2; fi
+      if [ -n "${allowPattern}" ] && [[ "$url" =~ ^https?://(${allowPattern})/ ]]; then return 0; fi
+      return 28
+    }
 `
-      try {
-        const script = setup.replaceAll('/etc/apt', apt).replaceAll('/tmp/playwright-apt', archives)
-        const result = Bun.spawnSync(['bash', '-c', privilege + script], {
-          env: {
-            ...process.env,
-            PLAYWRIGHT: playwright,
-            BROWSERS: 'chromium',
-            ImageOS: 'ubuntu24',
-            ImageVersion: 'fixture',
-            RUNNER_ARCH: 'X64',
-            GITHUB_OUTPUT: output,
-          },
-          timeout: 5_000,
-        })
-        expect(result.exitCode, result.stderr.toString()).toBe(0)
-        expect(readFileSync(path.join(apt, 'apt-mirrors.txt'), 'utf8')).toBe(
-          'http://azure.archive.ubuntu.com/ubuntu/\n' +
-            'https://archive.ubuntu.com/ubuntu/\tpriority:2\n' +
-            'https://security.ubuntu.com/ubuntu/\tpriority:3\n',
-        )
-        expect(readFileSync(output, 'utf8')).toMatch(
-          /^key=browser-apt-v3-ubuntu24-fixture-X64-1\.63\.0-/,
-        )
-        expect(readFileSync(path.join(apt, 'apt.conf.d/99-playwright-cache'), 'utf8')).toContain(
-          `Dir::Cache::archives "${archives}";`,
-        )
-        if (cached) {
-          expect(readFileSync(path.join(archives, 'dependency.deb'), 'utf8')).toBe(
-            'cached dependency',
-          )
-        }
-      } finally {
-        rmSync(root, { recursive: true, force: true })
-      }
+  try {
+    const script = setup
+      .replaceAll('/etc/apt', apt)
+      .replaceAll('/etc/os-release', osRelease)
+      .replaceAll('/tmp/playwright-apt', archives)
+    const result = Bun.spawnSync(['bash', '-c', prelude + script], {
+      env: {
+        ...process.env,
+        PLAYWRIGHT: playwright,
+        BROWSERS: 'chromium',
+        ImageOS: 'ubuntu24',
+        ImageVersion: 'fixture',
+        RUNNER_ARCH: 'X64',
+        GITHUB_OUTPUT: output,
+      },
+      timeout: 5_000,
+    })
+    return {
+      aptConf: readFileSync(path.join(apt, 'apt.conf.d/99-playwright-cache'), 'utf8'),
+      cachedPresent: cached ? readFileSync(path.join(archives, 'dependency.deb'), 'utf8') : null,
+      exitCode: result.exitCode,
+      mirrors: readFileSync(path.join(apt, 'apt-mirrors.txt'), 'utf8'),
+      output: readFileSync(output, 'utf8'),
+      stderr: result.stderr.toString(),
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+}
+
+for (const cached of [false, true]) {
+  test.skipIf(!supported)(
+    `Ubuntu source selection with ${cached ? 'warm' : 'cold'} archives demotes unreachable Azure mirror`,
+    () => {
+      const result = runMirrorSetup({
+        cached,
+        reachableHosts: ['archive\\.ubuntu\\.com', 'security\\.ubuntu\\.com'],
+      })
+      expect(result.exitCode, result.stderr).toBe(0)
+      expect(result.mirrors).toBe(
+        'https://archive.ubuntu.com/ubuntu/\tpriority:1\n' +
+          'https://security.ubuntu.com/ubuntu/\tpriority:2\n' +
+          'http://azure.archive.ubuntu.com/ubuntu/\n',
+      )
+      expect(result.output).toMatch(/^key=browser-apt-v3-ubuntu24-fixture-X64-1\.63\.0-/)
+      expect(result.aptConf).toContain('Acquire::http::Timeout "5";')
+      expect(result.aptConf).toContain('Acquire::https::Timeout "5";')
+      expect(result.aptConf).toContain('Acquire::Retries "1";')
+      if (cached) expect(result.cachedPresent).toBe('cached dependency')
     },
   )
 }
+
+test.skipIf(!supported)(
+  'Ubuntu source selection prefers Azure when archive and security mirrors time out',
+  () => {
+    const result = runMirrorSetup({
+      cached: true,
+      reachableHosts: ['azure\\.archive\\.ubuntu\\.com'],
+    })
+    expect(result.exitCode, result.stderr).toBe(0)
+    expect(result.mirrors).toBe(
+      'http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\n' +
+        'https://archive.ubuntu.com/ubuntu/\n' +
+        'https://security.ubuntu.com/ubuntu/\n',
+    )
+  },
+)
+
+test.skipIf(!supported)(
+  'Ubuntu source selection preserves original mirrors when every probe fails',
+  () => {
+    const result = runMirrorSetup({
+      cached: false,
+      reachableHosts: [],
+    })
+    expect(result.exitCode, result.stderr).toBe(0)
+    expect(result.mirrors).toBe(
+      'http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\n' +
+        'https://archive.ubuntu.com/ubuntu/\tpriority:2\n' +
+        'https://security.ubuntu.com/ubuntu/\tpriority:3\n',
+    )
+  },
+)
 
 function payloadFixture() {
   const root = mkdtempSync(path.join(tmpdir(), 'browser-payload-'))
