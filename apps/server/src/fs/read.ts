@@ -1,4 +1,4 @@
-import type { BigIntStats } from 'node:fs'
+import type { BigIntStats, Stats } from 'node:fs'
 import { open, stat, type FileHandle } from 'node:fs/promises'
 import { FsError, mapNodeError } from './errors'
 import { resolveExistingPath, type WorkspacePaths } from './path'
@@ -20,6 +20,15 @@ export type ReadFileResult = {
   encoding: TextEncodingLabel
   lossy: boolean
   seemsBinary: boolean
+}
+
+export type CaptureTextFileResult = {
+  birthtimeMs: number
+  content: string
+  mtimeMs: number
+  path: string
+  size: number
+  version: string
 }
 
 export type BlobFileResult = {
@@ -60,6 +69,43 @@ export async function readFileBytes(
   maxBytes: number,
   options: ReadTextFileOptions = {},
 ) {
+  const { birthtimeMs: _birthtimeMs, ...result } = await readBoundedFileBytes(
+    paths,
+    input,
+    maxBytes,
+    options,
+  )
+  return result
+}
+
+export async function readCaptureTextFile(
+  paths: WorkspacePaths,
+  input: string,
+  maxBytes: number,
+): Promise<CaptureTextFileResult | null> {
+  try {
+    const file = await readBoundedFileBytes(paths, input, maxBytes, { acceptTextOnly: true })
+    const decoded = decodeText(file.bytes)
+    if (decoded.seemsBinary || decoded.encoding !== 'utf8' || decoded.lossy) return null
+    return {
+      birthtimeMs: file.birthtimeMs,
+      content: decoded.content,
+      mtimeMs: file.mtimeMs,
+      path: file.path,
+      size: file.size,
+      version: file.version,
+    }
+  } catch {
+    return null
+  }
+}
+
+async function readBoundedFileBytes(
+  paths: WorkspacePaths,
+  input: string,
+  maxBytes: number,
+  options: ReadTextFileOptions,
+) {
   try {
     const target = await resolveExistingPath(paths, input)
     const handle = await open(target.absolutePath, 'r')
@@ -83,24 +129,43 @@ async function readOpenedFileBytes(
   const stats = await handle.stat()
   assertFile(stats)
   assertReadSize(stats.size, maxBytes)
-  const bytes = await handle.readFile()
-  assertReadSize(bytes.length, maxBytes)
+  const bytes = await readBoundedHandleBytes(handle, stats.size)
   const after = await handle.stat()
-  if (
-    after.size !== stats.size ||
-    after.mtimeMs !== stats.mtimeMs ||
-    after.ctimeMs !== stats.ctimeMs
-  )
-    throw new FsError('FILE_CHANGED')
+  if (!sameOpenedFileStats(stats, after)) throw new FsError('FILE_CHANGED')
   if (options.acceptTextOnly && detectTextEncoding(bytes).seemsBinary)
     throw new FsError('FILE_IS_BINARY')
   return {
+    birthtimeMs: stats.birthtimeMs,
     bytes,
     path,
     mtimeMs: stats.mtimeMs,
     size: bytes.length,
     version: textFileVersion(bytes),
   }
+}
+
+async function readBoundedHandleBytes(handle: FileHandle, expectedSize: number) {
+  const bytes = Buffer.allocUnsafe(expectedSize)
+  let offset = 0
+  while (offset < expectedSize) {
+    const { bytesRead } = await handle.read(bytes, offset, expectedSize - offset, offset)
+    if (bytesRead === 0) throw new FsError('FILE_CHANGED')
+    offset += bytesRead
+  }
+  const probe = Buffer.allocUnsafe(1)
+  const extra = await handle.read(probe, 0, 1, offset)
+  if (extra.bytesRead > 0) throw new FsError('FILE_CHANGED')
+  return bytes
+}
+
+function sameOpenedFileStats(before: Stats, after: Stats) {
+  return (
+    after.dev === before.dev &&
+    after.ino === before.ino &&
+    after.size === before.size &&
+    after.mtimeMs === before.mtimeMs &&
+    after.ctimeMs === before.ctimeMs
+  )
 }
 
 function assertReadSize(size: number, maxBytes: number) {

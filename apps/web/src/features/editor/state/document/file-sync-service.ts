@@ -155,6 +155,7 @@ export class FileSyncService {
     const sync = document.sync
     const path = document.target.resource.path
     const textSnapshot = document.buffer.getTextSnapshot()
+    const savedBufferRevision = document.buffer.getRevision()
     const text = textSnapshot.materializeFullText()
     const diskText = pieceTableDocumentText(document.buffer.getSnapshot())
     const savedContentRevision = document.contentRevision
@@ -185,6 +186,7 @@ export class FileSyncService {
       documentKey: document.key,
       fileVersion: entry.version,
       mtimeMs: entry.mtimeMs,
+      savedBufferRevision,
       savedContentRevision,
       savedText: text,
     })

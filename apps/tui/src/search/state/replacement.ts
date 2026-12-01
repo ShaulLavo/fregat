@@ -1,28 +1,38 @@
 import type { Client } from '@workspace/client-core/transport/client'
 import { readFilePreview } from '@workspace/client-core/files/read'
+import {
+  applyOrderedSearchReplaceEdits,
+  createStringLineReader,
+  groupContentMatchesByPath,
+  planCapturedSearchReplacements,
+} from '@workspace/client-core/files/search-replace'
 import { commitWorkspaceEdits } from '@workspace/client-core/files/write'
 import { toWorkspaceRelative } from '@workspace/client-core/files/path'
 import type {
   BatchEditOperation,
+  BatchEditResult,
   WorkspaceSearchMatch,
   WorkspaceSearchQuery,
 } from '@workspace/contracts'
-import { replacementText } from '@/search/utils/replacement'
 import { createTuiError } from '@/host/utils/structured-errors'
 
 const replacementPlanBrand = Symbol('ReplacementPlan')
 export type ReplacementPlan = {
   readonly [replacementPlanBrand]: true
-  readonly operations: readonly BatchEditOperation[]
+  readonly changedCount: number
   readonly count: number
+  readonly operations: readonly BatchEditOperation[]
+  readonly skippedCount: number
+  readonly unchangedCount: number
 }
 type ReplacementOwner = {
   readonly client: Client
   readonly rootPath: string
   readonly signal: AbortSignal
-  submission?: ReturnType<typeof commitWorkspaceEdits>
+  submission?: Promise<BatchEditResult>
 }
 const owners = new WeakMap<ReplacementPlan, ReplacementOwner>()
+
 export async function prepareReplacement({
   client,
   query,
@@ -36,47 +46,158 @@ export async function prepareReplacement({
   replacement: string
   signal: AbortSignal
 }): Promise<ReplacementPlan> {
-  const capturedQuery = { ...query }
-  const owner = { client, rootPath: capturedQuery.path, signal }
+  const capturedQuery = structuredClone(query)
+  const capturedMatches = structuredClone(matches)
+  const owner: ReplacementOwner = { client, rootPath: capturedQuery.path, signal }
   const operations: BatchEditOperation[] = []
-  let count = 0
-  for (const path of new Set(
-    matches.filter((match) => match.kind === 'content').map((match) => match.path),
-  )) {
+  let changedCount = 0
+  let skippedCount = 0
+  let unchangedCount = 0
+
+  for (const [path, pathMatches] of groupContentMatchesByPath(capturedMatches)) {
     const relativePath = toWorkspaceRelative(capturedQuery.path, path)
-    if (relativePath === null)
+    if (relativePath === null) {
       throw createTuiError(
         'Replacement file is outside the selected workspace.',
         'Refresh search results before preparing the replacement.',
       )
-    // Replacing inside a file we could not decode cleanly would write back substitutions the
-    // search never matched against, so skip it up front rather than have the write refuse it.
-    const file = await readFilePreview({ acceptTextOnly: true, client, path, signal })
-    const result = replacementText(file.content, capturedQuery, replacement)
-    if (!result.count || result.content === file.content) continue
-    count += result.count
+    }
+
+    const planned = await planFileReplacement({
+      client,
+      matches: pathMatches,
+      path,
+      query: capturedQuery,
+      replacement,
+      signal,
+    })
+    changedCount += planned.changedCount
+    skippedCount += planned.skippedCount
+    unchangedCount += planned.unchangedCount
+    if (!planned.write) continue
+
     operations.push(
       Object.freeze({
         kind: 'write',
         index: operations.length,
         path: relativePath,
-        text: result.content,
-        expected: Object.freeze({ kind: 'snapshot', mtimeMs: file.mtimeMs, version: file.version }),
+        text: planned.write.text,
+        expected: Object.freeze({
+          kind: 'snapshot',
+          mtimeMs: planned.write.mtimeMs,
+          version: planned.write.version,
+        }),
       }),
     )
   }
+
   signal.throwIfAborted()
   const plan = Object.freeze({
     [replacementPlanBrand]: true,
+    changedCount,
+    count: changedCount,
     operations: Object.freeze(operations),
-    count,
+    skippedCount,
+    unchangedCount,
   } satisfies ReplacementPlan)
   owners.set(plan, owner)
   return plan
 }
-export function applyReplacement(plan: ReplacementPlan) {
+
+export function applyReplacement(plan: ReplacementPlan): Promise<BatchEditResult> {
   const owner = owners.get(plan)
   if (!owner) throw createTuiError('Replacement plan is invalid.', 'Prepare the replacement again.')
+  if (plan.operations.length === 0) {
+    owner.submission ??= Promise.resolve({
+      applied: [],
+      entries: [],
+      status: 'applied',
+      writeId: '',
+    })
+    return owner.submission
+  }
   owner.submission ??= commitWorkspaceEdits({ ...owner, operations: plan.operations })
   return owner.submission
+}
+
+async function planFileReplacement({
+  client,
+  matches,
+  path,
+  query,
+  replacement,
+  signal,
+}: {
+  client: Client
+  matches: readonly WorkspaceSearchMatch[]
+  path: string
+  query: WorkspaceSearchQuery
+  replacement: string
+  signal: AbortSignal
+}): Promise<{
+  readonly changedCount: number
+  readonly skippedCount: number
+  readonly unchangedCount: number
+  readonly write: {
+    readonly mtimeMs: number
+    readonly text: string
+    readonly version: string
+  } | null
+}> {
+  if (!hasDiskProvenance(matches)) {
+    const emptyPlan = planCapturedSearchReplacements({
+      matches,
+      query,
+      replacement,
+      source: { path, provenance: {}, readLine: () => null },
+    })
+    return {
+      changedCount: emptyPlan.changedCount,
+      skippedCount: emptyPlan.skippedCount,
+      unchangedCount: emptyPlan.unchangedCount,
+      write: null,
+    }
+  }
+
+  const file = await readFilePreview({ acceptTextOnly: true, client, path, signal })
+  const eligible = !file.seemsBinary && !file.lossy && file.encoding === 'utf8'
+  const plan = planCapturedSearchReplacements({
+    matches,
+    query,
+    replacement,
+    source: {
+      path,
+      provenance: eligible ? { diskVersion: file.version } : {},
+      readLine: eligible ? createStringLineReader(file.content) : () => null,
+    },
+  })
+  if (plan.edits.length === 0) {
+    return {
+      changedCount: plan.changedCount,
+      skippedCount: plan.skippedCount,
+      unchangedCount: plan.unchangedCount,
+      write: null,
+    }
+  }
+
+  const nextText = applyOrderedSearchReplaceEdits(file.content, plan.edits)
+  if (nextText === file.content) {
+    return {
+      changedCount: 0,
+      skippedCount: plan.skippedCount,
+      unchangedCount: plan.unchangedCount + plan.changedCount,
+      write: null,
+    }
+  }
+
+  return {
+    changedCount: plan.changedCount,
+    skippedCount: plan.skippedCount,
+    unchangedCount: plan.unchangedCount,
+    write: { mtimeMs: file.mtimeMs, text: nextText, version: file.version },
+  }
+}
+
+function hasDiskProvenance(matches: readonly WorkspaceSearchMatch[]) {
+  return matches.some((match) => match.provenance?.kind === 'disk')
 }

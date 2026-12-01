@@ -216,11 +216,7 @@ export function createSearchBufferStore({
         })),
       setReplaceVisible: (rootPath, replaceVisible) =>
         set((state) => ({
-          active: replaceSearchBuffer(state.active, rootPath, {
-            replaceMessage: null,
-            replaceStatus: 'idle',
-            replaceVisible,
-          }),
+          active: replaceVisibleSearchBuffer(state.active, rootPath, replaceVisible),
         })),
       selectNextQuery: (rootPath) =>
         set((state) => ({
@@ -702,6 +698,45 @@ function searchBufferPatchChanged<TSnapshot extends SearchBufferSnapshot>(
   }
 
   return false
+}
+
+function replaceVisibleSearchBuffer(
+  snapshot: SearchBufferSnapshot | null,
+  rootPath: string,
+  replaceVisible: boolean,
+) {
+  const next = replaceSearchBuffer(snapshot, rootPath, {
+    replaceMessage: null,
+    replaceStatus: 'idle',
+    replaceVisible,
+  })
+  if (!next || next === snapshot) return next
+  if (!next.query) return next
+  if (replaceVisible && next.resultsSearchQuery?.capture !== true) {
+    return {
+      ...next,
+      error: null,
+      pendingResultIds: [],
+      runId: next.runId + 1,
+      runningMatches: [],
+      runningQuery: null,
+      runningSearchQuery: null,
+      status: 'loading' as const,
+      streamBaseMatches: [],
+    }
+  }
+  if (!replaceVisible && next.status === 'loading' && next.runningSearchQuery?.capture === true) {
+    return {
+      ...next,
+      pendingResultIds: [],
+      runId: next.runId + 1,
+      runningMatches: [],
+      runningQuery: null,
+      runningSearchQuery: null,
+      streamBaseMatches: [],
+    }
+  }
+  return next
 }
 
 function replaceTextSearchBuffer(

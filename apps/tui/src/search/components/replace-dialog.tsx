@@ -91,9 +91,11 @@ export function ReplaceDialog({
         operationCount: phase.plan.operations.length,
         outcome: result.status,
         path: query.path,
-        replacedCount: phase.plan.count,
+        replacedCount: phase.plan.changedCount,
         searchKind,
         searchTruncated,
+        skippedCount: phase.plan.skippedCount,
+        unchangedCount: phase.plan.unchangedCount,
       })
       if (lifetime.signal.aborted) return
       if (result.status === 'partial') {
@@ -109,7 +111,12 @@ export function ReplaceDialog({
   }
   const preview = phase.kind === 'preview' || phase.kind === 'applying'
   let instructions = `Replace ${JSON.stringify(query.query)} with the text below. Empty text deletes matches.`
-  if (preview) instructions = 'Review the resulting files. Type replace to apply them.'
+  if (preview) {
+    instructions =
+      phase.plan.operations.length > 0
+        ? 'Review the resulting files. Type replace to apply them.'
+        : 'No eligible changes to apply. Refresh search results and try again.'
+  }
   if (phase.kind === 'partial') {
     instructions = 'Replacement stopped after a file error. Press Escape to close.'
   }
@@ -162,11 +169,7 @@ export function ReplaceDialog({
           ))}
         </box>
       )}
-      {preview && (
-        <text fg={theme.info}>
-          {phase.plan.count} matches in {phase.plan.operations.length} files
-        </text>
-      )}
+      {preview && <text fg={theme.info}>{previewCountSummary(phase.plan)}</text>}
       {preview && (
         <scrollbox flexGrow={1} minHeight={0}>
           {phase.plan.operations.map((operation) => (
@@ -180,4 +183,11 @@ export function ReplaceDialog({
       {message && <text fg={theme.destructive}>{message}</text>}
     </Dialog>
   )
+}
+
+function previewCountSummary(plan: ReplacementPlan) {
+  const parts = [`${plan.changedCount} matches in ${plan.operations.length} files`]
+  if (plan.unchangedCount > 0) parts.push(`${plan.unchangedCount} unchanged`)
+  if (plan.skippedCount > 0) parts.push(`${plan.skippedCount} skipped`)
+  return parts.join(' · ')
 }

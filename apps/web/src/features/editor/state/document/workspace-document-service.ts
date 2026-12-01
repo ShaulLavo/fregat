@@ -492,12 +492,14 @@ export class WorkspaceDocumentService {
     fileVersion,
     documentKey,
     mtimeMs,
+    savedBufferRevision,
     savedContentRevision,
     savedText,
   }: {
     fileVersion: string
     documentKey: DocumentKey
     mtimeMs: number
+    savedBufferRevision?: number
     savedContentRevision: string
     savedText: string
   }): boolean {
@@ -507,7 +509,14 @@ export class WorkspaceDocumentService {
 
     return this.applySaved(
       document,
-      { ...document.sync, fileVersion, mtimeMs, orphaned: false, state: 'idle' },
+      {
+        ...document.sync,
+        fileVersion,
+        mtimeMs,
+        orphaned: false,
+        savedBufferRevision: savedBufferRevision ?? document.buffer.getRevision(),
+        state: 'idle',
+      },
       savedContentRevision,
       savedText,
     )
@@ -822,6 +831,7 @@ export class WorkspaceDocumentService {
         kind: 'file',
         orphaned: false,
         mtimeMs: file.mtimeMs,
+        savedBufferRevision: buffer.getRevision(),
         state: 'idle',
       },
     }
@@ -863,6 +873,7 @@ export class WorkspaceDocumentService {
         kind: 'file',
         orphaned: false,
         mtimeMs: file.mtimeMs,
+        savedBufferRevision: existing.buffer.getRevision(),
         state: 'idle',
       },
     }

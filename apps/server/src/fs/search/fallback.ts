@@ -10,6 +10,7 @@ import {
   type WorkspaceSearchMatcher,
 } from '@workspace/contracts'
 
+import { captureFileMatches, isEligibleCaptureQuery } from './capture'
 import { SEARCH_LINE_BUFFER_BYTES, streamLines } from './line-decoder'
 import {
   contentMatch,
@@ -89,7 +90,34 @@ async function* searchEntry(
 
   if (!canSearchFileContent(relativePath, entryStats, context)) return
 
+  if (context.options.capture) {
+    yield* captureFileContentMatches(relativePath, entryStats, context, signal)
+    return
+  }
+
   yield* fileContentMatches(absolutePath, relativePath, entryStats, context, signal)
+}
+
+async function* captureFileContentMatches(
+  relativePath: string,
+  entry: FsEntryStats,
+  context: FindContext,
+  signal: AbortSignal | undefined,
+): AsyncGenerator<FindMatch> {
+  if (signal?.aborted) return
+  if (!isEligibleCaptureQuery(context.options)) return
+
+  const matches = await captureFileMatches({
+    context,
+    entry,
+    maxMatches: context.options.limit + 1,
+    paths: context.paths,
+    relativePath,
+  })
+  for (const match of matches) {
+    if (signal?.aborted) return
+    yield match
+  }
 }
 
 function canSearchChildren(depth: number, maxDepth?: number) {

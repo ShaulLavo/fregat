@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 
+import { textFileVersion } from '../io/version'
 import { createWorkspacePaths } from '../path'
 import { createFindContext } from '../search/query'
 import { searchWithFallback } from '../search/fallback'
@@ -215,6 +216,50 @@ describe('workspace search fallback', () => {
     const matches = await collect(searchWithFallback(context))
 
     expect(matches).toHaveLength(TOTAL_FILES)
+  })
+
+  it('emits disk provenance in capture mode and skips invalid UTF-8, binary, and ineligible regexes', async () => {
+    const root = await fixtureRoot()
+    const validBytes = Buffer.from('\uFEFF😀 needle\r\nneedle\r\n', 'utf8')
+    await writeFile(path.join(root, 'valid.txt'), validBytes)
+    await writeFile(
+      path.join(root, 'lossy.txt'),
+      Buffer.concat([Buffer.from('needle '), Buffer.from([0xff])]),
+    )
+    await writeFile(
+      path.join(root, 'binary.bin'),
+      Buffer.from([0x00, 0x01, 0x00, ...Buffer.from('needle')]),
+    )
+
+    const context = await createFindContext(createWorkspacePaths(root), {
+      ...contentSearchOptions(),
+      capture: true,
+    })
+    const matches = await collect(searchWithFallback(context))
+    expect(matches).toEqual([
+      expect.objectContaining({
+        column: 4,
+        endColumn: 10,
+        line: 1,
+        path: 'valid.txt',
+        provenance: { kind: 'disk', version: textFileVersion(validBytes) },
+      }),
+      expect.objectContaining({
+        column: 1,
+        endColumn: 7,
+        line: 2,
+        path: 'valid.txt',
+        provenance: { kind: 'disk', version: textFileVersion(validBytes) },
+      }),
+    ])
+
+    const invalidRegexContext = await createFindContext(createWorkspacePaths(root), {
+      ...contentSearchOptions(),
+      capture: true,
+      matchMode: 'regex',
+      query: '(?i)needle',
+    })
+    expect(await collect(searchWithFallback(invalidRegexContext))).toEqual([])
   })
 })
 

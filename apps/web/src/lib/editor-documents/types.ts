@@ -39,6 +39,7 @@ export type LiveDocumentSync =
       kind: 'file'
       orphaned: boolean
       mtimeMs: number
+      savedBufferRevision?: number
       state: LiveDocumentSyncState
     }
   | SettingsDocumentSync

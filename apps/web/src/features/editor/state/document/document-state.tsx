@@ -92,6 +92,7 @@ type EditorDocumentStoreActions = {
     documentKey: DocumentKey
     fileVersion: string
     mtimeMs: number
+    savedBufferRevision?: number
     savedContentRevision: string
     savedText: string
   }) => boolean

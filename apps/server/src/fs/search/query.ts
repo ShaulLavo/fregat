@@ -16,6 +16,7 @@ import {
 
 import { FsError, mapNodeError } from '../errors'
 import { defaultIgnoredNames, isOutsideRoot, type WorkspacePaths } from '../path'
+import { canUseRgCapturePrefilter, captureCandidateFiles, isEligibleCaptureQuery } from './capture'
 import { searchWithFallback } from './fallback'
 import { workspaceGitIgnoreMatcher } from './gitignore'
 import { SearchMeasurementRecorder, type SearchProviderRun } from './measurement'
@@ -451,6 +452,15 @@ async function* searchWithTools(
   }
   if (!searchContent) return
 
+  if (context.options.capture) {
+    yield* measureProvider(
+      context,
+      'rg',
+      searchCapturedContentWithRg(paths, context, signal, contentIndexFilter),
+    )
+    return
+  }
+
   yield* measureProvider(
     context,
     'rg',
@@ -859,6 +869,53 @@ async function* searchContentWithRg(
   }
 }
 
+async function* searchCapturedContentWithRg(
+  paths: WorkspacePaths,
+  context: FindContext,
+  signal?: AbortSignal,
+  contentIndexFilter?: ContentIndexFilter | null,
+): AsyncGenerator<FindMatch> {
+  if (!isEligibleCaptureQuery(context.options)) return
+
+  const args = contentCaptureRgArgs({
+    contentExcludeGlobs: contentIndexFilter?.rgExcludeGlobs(context),
+    options: context.options,
+    query: context.query,
+    rootSearchPath: '.',
+  })
+
+  yield* captureCandidateFiles({
+    candidates: (producerSignal) =>
+      rgCandidatePaths(paths, context, args, producerSignal, contentIndexFilter),
+    context,
+    paths,
+    signal,
+  })
+}
+
+async function* rgCandidatePaths(
+  paths: WorkspacePaths,
+  context: FindContext,
+  args: readonly string[],
+  signal: AbortSignal | undefined,
+  contentIndexFilter?: ContentIndexFilter | null,
+): AsyncGenerator<string> {
+  const seen = new Set<string>()
+  for await (const line of runToolLines('rg', args, signal, [0, 1], [2], {
+    cwd: context.root.absolutePath,
+    onWarning: (warning) => context.warnings.push(contentToolWarning(warning)),
+  })) {
+    if (!line) continue
+    const relativePath = safeRgRelativePath(paths, context, line)
+    if (!relativePath || seen.has(relativePath)) continue
+    seen.add(relativePath)
+    if (isIgnoredSearchPath(context, relativePath)) continue
+    if (!context.matcher.pathMatches(globMatchPath(context, relativePath))) continue
+    if (contentIndexFilter && !contentIndexFilter.canSearchContent(relativePath)) continue
+    yield relativePath
+  }
+}
+
 function fdArgs(context: FindContext, searchPaths: readonly string[] = []) {
   const args = [
     '--base-directory',
@@ -903,15 +960,7 @@ export function contentSearchRgArgs(input: ContentSearchRgArgsInput) {
   // No `--sort`: it would make rg single-threaded. The first `limit` matches are
   // then whatever files the parallel walk finished first, which is why the cap
   // is high enough that truncation is rare.
-  const args = [
-    '--json',
-    '--follow',
-    '--hidden',
-    '--no-config',
-    '--no-require-git',
-    '--max-filesize',
-    String(input.options.maxContentBytes),
-  ]
+  const args = rgBaseDiscoveryArgs(input, '--json')
   const matchMode = searchMatchMode(input.options)
 
   if (matchMode === 'literal') {
@@ -923,6 +972,43 @@ export function contentSearchRgArgs(input: ContentSearchRgArgsInput) {
   if (!input.options.caseSensitive) args.push('--ignore-case')
   if (input.options.wholeWord) args.push('--word-regexp')
 
+  appendRgFilterArgs(args, input)
+  args.push('--regexp', input.query, input.rootSearchPath)
+  return args
+}
+
+export function contentCaptureRgArgs(input: ContentSearchRgArgsInput) {
+  if (!canUseRgCapturePrefilter(input.options)) {
+    const args = rgBaseDiscoveryArgs(input, '--files')
+    appendRgFilterArgs(args, input)
+    args.push(input.rootSearchPath)
+    return args
+  }
+
+  // Omit `--word-regexp` so ripgrep stays a conservative superset of JS whole-word matching.
+  const args = rgBaseDiscoveryArgs(input, '--files-with-matches')
+  const matchMode = searchMatchMode(input.options)
+  if (matchMode === 'literal') args.push('--fixed-strings')
+  if (matchMode === 'regex') args.push('--crlf', '--engine', 'default')
+  if (!input.options.caseSensitive) args.push('--ignore-case')
+  appendRgFilterArgs(args, input)
+  args.push('--regexp', input.query, input.rootSearchPath)
+  return args
+}
+
+function rgBaseDiscoveryArgs(input: ContentSearchRgArgsInput, modeFlag: string) {
+  return [
+    modeFlag,
+    '--follow',
+    '--hidden',
+    '--no-config',
+    '--no-require-git',
+    '--max-filesize',
+    String(input.options.maxContentBytes),
+  ]
+}
+
+function appendRgFilterArgs(args: string[], input: ContentSearchRgArgsInput) {
   if (input.options.maxDepth !== undefined) args.push('--max-depth', String(input.options.maxDepth))
   for (const ignored of defaultIgnoredNames) {
     for (const glob of ignoredDirectoryGlobArgs(ignored)) {
@@ -938,9 +1024,6 @@ export function contentSearchRgArgs(input: ContentSearchRgArgsInput) {
   for (const glob of contentExcludeGlobArgs(input.contentExcludeGlobs)) {
     args.push('--glob', glob)
   }
-
-  args.push('--regexp', input.query, input.rootSearchPath)
-  return args
 }
 
 function includeGlobArgs(globs: readonly string[] | undefined) {

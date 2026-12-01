@@ -51,6 +51,7 @@ test('invalidates Search before WorkspaceEdit Undo resolves and retains restored
   createEditorBufferSession(a.buffer).applyText(dirtyComment)
   search.getState().prepareBuffer('')
   search.getState().setQuery('', 'renameMe')
+  search.getState().setReplaceVisible('', true)
   search.getState().setReplaceText('', 'renamedValue')
   const view = renderWithProviders(
     <TestEditorStateProvider>

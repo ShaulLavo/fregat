@@ -81,6 +81,7 @@ export const searchQuerySchema = v.object({
   path: v.optional(pathSchema, ''),
   query: v.string(),
   limit: v.optional(limitQueryValueSchema, '50'),
+  capture: v.optional(booleanQueryValueSchema, 'false'),
   caseSensitive: v.optional(booleanQueryValueSchema, 'false'),
   excludeGlobs: v.optional(globQueryValueSchema),
   fileLimit: v.optional(limitQueryValueSchema),

@@ -38,4 +38,10 @@ export const searchErrors = defineErrorCatalog('search', {
     why: 'The server sent a search update this version of the app does not know.',
     fix: 'Reload the app so it matches the server version.',
   },
+  INVALID_REPLACE_EDIT_ORDER: {
+    status: 400,
+    message: 'Planned replacement edits are out of order or overlap.',
+    why: 'Applying overlapping or unsorted edits would corrupt the file.',
+    fix: 'Run the search again and retry the replacement.',
+  },
 })

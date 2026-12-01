@@ -3,6 +3,7 @@ import { workspaceSearchGlobPatterns } from '@workspace/contracts'
 import { readSettingsMirror } from '@/lib/application/settings-boot-mirror'
 
 export type WorkspaceSearchQueryOptions = {
+  capture?: boolean
   caseSensitive: boolean
   excludeGlobText: string
   filtersVisible: boolean
@@ -19,6 +20,7 @@ export function workspaceSearchQuery(
   const filtersVisible = options.filtersVisible === true
 
   return {
+    capture: options.capture === true,
     caseSensitive: options.caseSensitive === true,
     excludeGlobs: filtersVisible ? workspaceSearchGlobPatterns(options.excludeGlobText) : [],
     entryType: 'file',
@@ -43,6 +45,7 @@ export function sameWorkspaceSearchQuery(
 }
 
 export function sameWorkspaceSearchScope(left: WorkspaceSearchQuery, right: WorkspaceSearchQuery) {
+  if ((left.capture === true) !== (right.capture === true)) return false
   if (left.caseSensitive !== right.caseSensitive) return false
   if (left.entryType !== right.entryType) return false
   if (left.fileLimit !== right.fileLimit) return false

@@ -51,7 +51,7 @@ export function useWorkspaceSearchReplace(rootPath: string, enabled = true) {
     const snapshot = store.getState().active
     if (snapshot?.rootPath !== rootPath) return
 
-    const match = firstContentMatch(snapshot.matches)
+    const match = firstCapturedContentMatch(snapshot.matches)
     if (match) replaceMatches([match])
   }
 
@@ -99,7 +99,9 @@ async function runReplace({
     })
 
     if (result.status === 'applied') {
-      store.getState().finishReplace(token, workspaceSearchReplaceSummary(result), true)
+      store
+        .getState()
+        .finishReplace(token, workspaceSearchReplaceSummary(result), result.replacedMatches > 0)
       return
     }
     if (result.status === 'cancelled') {
@@ -125,14 +127,15 @@ function canReplace(
 ): snapshot is ReplaceableSearchBufferSnapshot {
   if (!snapshot || snapshot.runId === 0) return false
   if (!snapshot.resultsSearchQuery) return false
+  if (snapshot.resultsSearchQuery.capture !== true) return false
   if (snapshot.replaceStatus === 'running') return false
   // An allowlist: a run that fails mid-stream keeps its partial matches, so a
   // denylist blocking only `'loading'` let replace run over an incomplete set.
   if (snapshot.status !== 'ready') return false
 
-  return firstContentMatch(snapshot.matches) !== null
+  return firstCapturedContentMatch(snapshot.matches) !== null
 }
 
-function firstContentMatch(matches: readonly WorkspaceSearchMatch[]) {
-  return matches.find((match) => match.kind === 'content') ?? null
+function firstCapturedContentMatch(matches: readonly WorkspaceSearchMatch[]) {
+  return matches.find((match) => match.kind === 'content' && match.provenance !== undefined) ?? null
 }

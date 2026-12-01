@@ -2,12 +2,16 @@ import { onTestFinished } from 'vitest'
 import { testScopedStorage } from '../../../../test/factories/scoped-storage'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { QueryClient } from '@tanstack/react-query'
+import { createHash } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { createEditorBufferSession } from '@singapore-editor/core/document'
+import { collectWorkspaceSearch } from '@workspace/client-core/files/search-client'
 import type {
   BatchEditAppliedOperation,
   BatchEditResult,
   WorkspaceSearchMatch,
+  WorkspaceSearchProvenance,
   WorkspaceSearchQuery,
 } from '@workspace/contracts'
 
@@ -20,19 +24,30 @@ import {
   replaceWorkspaceSearchMatches,
   workspaceSearchReplaceSummary,
 } from '@/features/search/utils/replace-runner'
+import { editorBufferIncarnation } from '@/lib/editor-documents/buffer-incarnation'
 import type { BatchEditRequest, FileResult, TreeEntry } from '@/lib/files/file-system-types'
 import { fetchFile } from '@/lib/files/file-server'
 import { expect, test } from '../../../../test/fixtures'
+import {
+  applyOrderedSearchReplaceEdits,
+  createStringLineReader,
+  planCapturedSearchReplacements,
+} from '@workspace/client-core/files/search-replace'
 // Transform the real server during collection, outside the test's execution deadline.
 import '../../../../test/server'
 
 const ROOT = '/repo'
 const OPERATION_ID = '10000000-0000-4000-8000-000000000063'
 const QUERY: WorkspaceSearchQuery = {
+  capture: true,
   includeContent: true,
   limit: 20,
   path: ROOT,
   query: 'needle',
+}
+
+function sha256Version(text: string) {
+  return `sha256:${createHash('sha256').update(text).digest('hex')}`
 }
 
 test.describe('workspace search replacement runner', () => {
@@ -83,7 +98,7 @@ test.describe('workspace search replacement runner', () => {
     const result = await replaceWorkspaceSearchMatches({
       workspaceEdits: service,
       signal: new AbortController().signal,
-      matches: [match(path, 1, 7)],
+      matches: [match(path, 1, 7, { kind: 'disk', version: sha256Version('needle') })],
       query: { ...QUERY, path: '' },
       replaceText: 'pin',
     })
@@ -97,11 +112,14 @@ test.describe('workspace search replacement runner', () => {
   test('applies exact live-buffer and guarded unopened text through one batch request', async () => {
     const harness = createHarness()
     const live = addLiveFile(harness, '/repo/live.ts', 'needle')
-    addFile(harness, '/repo/unopened.ts', 'const value = "needle"')
+    const unopened = addFile(harness, '/repo/unopened.ts', 'const value = "needle"')
 
     const pending = runReplace(harness, [
-      match('/repo/live.ts', 1, 7),
-      match('/repo/unopened.ts', 16, 22),
+      match('/repo/live.ts', 1, 7, {
+        kind: 'disk',
+        version: live.sync.kind === 'file' ? live.sync.fileVersion : '',
+      }),
+      match('/repo/unopened.ts', 16, 22, { kind: 'disk', version: unopened.version }),
     ])
     await waitForPhase(harness.service, 'awaiting-confirmation')
 
@@ -131,6 +149,7 @@ test.describe('workspace search replacement runner', () => {
       replacedMatches: 2,
       skippedMatches: 0,
       status: 'applied',
+      unchangedMatches: 0,
     })
     expect(live.buffer.materializeFullText()).toBe('pin')
     expect(live.buffer.isDirty()).toBe(true)
@@ -138,7 +157,7 @@ test.describe('workspace search replacement runner', () => {
     expect(harness.transport.requests).toHaveLength(1)
     expect(harness.transport.requests[0]?.operations).toMatchObject([
       {
-        expected: { kind: 'snapshot', version: 'test:10:22' },
+        expected: { kind: 'snapshot', version: unopened.version },
         kind: 'write',
         path: 'unopened.ts',
         text: 'const value = "pin"',
@@ -146,14 +165,105 @@ test.describe('workspace search replacement runner', () => {
     ])
   })
 
-  test('reports a bounded partial outcome when a later target fails mid-batch', async () => {
-    const harness = createHarness({ failAtIndex: 1 })
-    addFile(harness, '/repo/first.ts', 'needle')
-    addFile(harness, '/repo/second.ts', 'needle')
+  test('skips an incompatible dirty open buffer for a disk capture while applying intact files', async () => {
+    const harness = createHarness()
+    const live = addLiveFile(harness, '/repo/live.ts', 'needle')
+    const diskVersion = live.sync.kind === 'file' ? live.sync.fileVersion : ''
+    createEditorBufferSession(live.buffer).applyText(' dirty')
+    const unopened = addFile(harness, '/repo/unopened.ts', 'needle')
 
     const pending = runReplace(harness, [
-      match('/repo/first.ts', 1, 7),
-      match('/repo/second.ts', 1, 7),
+      match('/repo/live.ts', 1, 7, { kind: 'disk', version: diskVersion }),
+      match('/repo/unopened.ts', 1, 7, { kind: 'disk', version: unopened.version }),
+    ])
+    await waitForPhase(harness.service, 'awaiting-confirmation')
+    expect(harness.service.getSnapshot().preview?.label).toBe('Replace 1 match (1 skipped)')
+    harness.service.confirmPreview(harness.service.getSnapshot().preview!.operationId)
+
+    await expect(pending).resolves.toEqual({
+      changedFiles: 1,
+      replacedMatches: 1,
+      skippedMatches: 1,
+      status: 'applied',
+      unchangedMatches: 0,
+    })
+    expect(live.buffer.materializeFullText()).toBe('needle dirty')
+    expect(requiredFile(harness, '/repo/unopened.ts').content).toBe('pin')
+  })
+
+  test('fails precondition without writing when a dirty buffer changes after preview', async () => {
+    const harness = createHarness()
+    const live = addLiveFile(harness, '/repo/live.ts', 'needle')
+    createEditorBufferSession(live.buffer).applyText(' draft')
+    const unopened = addFile(harness, '/repo/unopened.ts', 'needle')
+
+    const pending = runReplace(harness, [
+      match(
+        '/repo/live.ts',
+        1,
+        7,
+        {
+          documentIncarnation: editorBufferIncarnation(live.buffer),
+          kind: 'open-buffer',
+          revision: live.buffer.getRevision(),
+        },
+        'open-buffer',
+      ),
+      match('/repo/unopened.ts', 1, 7, { kind: 'disk', version: unopened.version }),
+    ])
+    await waitForPhase(harness.service, 'awaiting-confirmation')
+
+    // Mutate the dirty buffer after preview before confirmation.
+    createEditorBufferSession(live.buffer).applyText(' more')
+    harness.service.confirmPreview(harness.service.getSnapshot().preview!.operationId)
+
+    await expect(pending).resolves.toMatchObject({ code: 'snapshot-drift', status: 'failed' })
+    expect(live.buffer.materializeFullText()).toBe('needle draft more')
+    expect(requiredFile(harness, '/repo/unopened.ts').content).toBe('needle')
+    expect(harness.transport.requests).toEqual([])
+  })
+
+  test('issues no write when replacement is unchanged or all captures are stale', async () => {
+    const harness = createHarness()
+    const file = addFile(harness, '/repo/same.ts', 'needle')
+
+    const unchanged = await replaceWorkspaceSearchMatches({
+      workspaceEdits: harness.service,
+      signal: new AbortController().signal,
+      matches: [match('/repo/same.ts', 1, 7, { kind: 'disk', version: file.version })],
+      query: QUERY,
+      replaceText: 'needle',
+    })
+    expect(unchanged).toEqual({
+      changedFiles: 0,
+      replacedMatches: 0,
+      skippedMatches: 0,
+      status: 'applied',
+      unchangedMatches: 1,
+    })
+    expect(harness.transport.requests).toEqual([])
+
+    const stale = await runReplace(harness, [
+      match('/repo/same.ts', 1, 7, { kind: 'disk', version: 'sha256:old-version' }),
+    ])
+    expect(stale).toEqual({
+      changedFiles: 0,
+      replacedMatches: 0,
+      skippedMatches: 1,
+      status: 'applied',
+      unchangedMatches: 0,
+    })
+    expect(harness.transport.requests).toEqual([])
+  })
+
+  test('reports a bounded partial outcome when a later target fails mid-batch', async () => {
+    const harness = createHarness({ failAtIndex: 1 })
+    const first = addFile(harness, '/repo/first.ts', 'needle')
+    const second = addFile(harness, '/repo/second.ts', 'needle')
+
+    const pending = runReplace(harness, [
+      match('/repo/first.ts', 1, 7, { kind: 'disk', version: first.version }),
+      match('/repo/second.ts', 1, 7, { kind: 'disk', version: second.version }),
     ])
     await waitForPhase(harness.service, 'awaiting-confirmation')
     harness.service.confirmPreview(harness.service.getSnapshot().preview!.operationId)
@@ -173,11 +283,14 @@ test.describe('workspace search replacement runner', () => {
   test('preview cancel changes no open or unopened target', async () => {
     const harness = createHarness()
     const live = addLiveFile(harness, '/repo/live.ts', 'needle')
-    addFile(harness, '/repo/unopened.ts', 'needle')
+    const unopened = addFile(harness, '/repo/unopened.ts', 'needle')
 
     const pending = runReplace(harness, [
-      match('/repo/live.ts', 1, 7),
-      match('/repo/unopened.ts', 1, 7),
+      match('/repo/live.ts', 1, 7, {
+        kind: 'disk',
+        version: live.sync.kind === 'file' ? live.sync.fileVersion : '',
+      }),
+      match('/repo/unopened.ts', 1, 7, { kind: 'disk', version: unopened.version }),
     ])
     await waitForPhase(harness.service, 'awaiting-confirmation')
     harness.service.cancelPreview(harness.service.getSnapshot().preview!.operationId)
@@ -192,11 +305,14 @@ test.describe('workspace search replacement runner', () => {
   test('group undo restores all replaced targets', async () => {
     const harness = createHarness()
     const live = addLiveFile(harness, '/repo/live.ts', 'needle')
-    addFile(harness, '/repo/unopened.ts', 'needle')
+    const unopened = addFile(harness, '/repo/unopened.ts', 'needle')
 
     const pending = runReplace(harness, [
-      match('/repo/live.ts', 1, 7),
-      match('/repo/unopened.ts', 1, 7),
+      match('/repo/live.ts', 1, 7, {
+        kind: 'disk',
+        version: live.sync.kind === 'file' ? live.sync.fileVersion : '',
+      }),
+      match('/repo/unopened.ts', 1, 7, { kind: 'disk', version: unopened.version }),
     ])
     await waitForPhase(harness.service, 'awaiting-confirmation')
     harness.service.confirmPreview(harness.service.getSnapshot().preview!.operationId)
@@ -208,15 +324,101 @@ test.describe('workspace search replacement runner', () => {
     expect(requiredFile(harness, '/repo/unopened.ts').content).toBe('needle')
   })
 
-  test('summarizes an applied search replace result', () => {
+  test('produces byte-identical disk output between Web and TUI planners on the same disk fixture', async ({
+    server,
+    client,
+  }) => {
+    const fixtureContent = '\uFEFFfirst ab12\r\n😀 ab34 ab56\r\nlast\r\n'
+    const diskPath = join(server.root, 'shared.txt')
+    await writeFile(diskPath, fixtureContent)
+    const searchQuery: WorkspaceSearchQuery = {
+      capture: true,
+      caseSensitive: true,
+      includeContent: true,
+      includeNames: false,
+      limit: 50,
+      matchMode: 'regex',
+      path: '',
+      query: 'ab(\\d+)',
+    }
+    const captured = await collectWorkspaceSearch(searchQuery, undefined, client)
+    expect(captured.matches).toHaveLength(3)
+
+    // Compute TUI/client-core single-pass disk replacement output.
+    const tuiPlan = planCapturedSearchReplacements({
+      matches: captured.matches,
+      query: searchQuery,
+      replacement: 'id-$1',
+      source: {
+        path: 'shared.txt',
+        provenance: { diskVersion: sha256Version(fixtureContent) },
+        readLine: createStringLineReader(fixtureContent),
+      },
+    })
+    const expectedOutput = applyOrderedSearchReplaceEdits(fixtureContent, tuiPlan.edits)
+    expect(expectedOutput).toBe('\uFEFFfirst id-12\r\n😀 id-34 id-56\r\nlast\r\n')
+
+    // Apply via Web WorkspaceEditService against the same real server.
+    const store = createEditorDocumentStore({ environmentId: testScopedStorage.environmentId })
+    const queries = new QueryClient()
+    const fileSync = new FileSyncService(store, queries, createFileSyncPorts(client))
+    const service = new WorkspaceEditService({
+      owner: { environmentId: null, machine: null },
+      documentStore: store,
+      fileSync,
+      getRoot: () => ({
+        generation: 1,
+        path: filesystemPath(''),
+        uriPath: filesystemPath('/'),
+        workspacePath: filesystemPath(''),
+      }),
+    })
+    onTestFinished(() => {
+      service.dispose()
+      store.getState().disposeEditorDocuments()
+      queries.clear()
+    })
+
+    const pending = replaceWorkspaceSearchMatches({
+      workspaceEdits: service,
+      signal: new AbortController().signal,
+      matches: captured.matches,
+      query: searchQuery,
+      replaceText: 'id-$1',
+    })
+    await waitForPhase(service, 'awaiting-confirmation')
+    service.confirmPreview(service.getSnapshot().preview!.operationId)
+    await expect(pending).resolves.toEqual({
+      changedFiles: 1,
+      replacedMatches: 3,
+      skippedMatches: 0,
+      status: 'applied',
+      unchangedMatches: 0,
+    })
+
+    const webDiskBytes = await readFile(diskPath, 'utf8')
+    expect(webDiskBytes).toBe(expectedOutput)
+  })
+
+  test('summarizes an applied search replace result with skipped and unchanged counts', () => {
     expect(
       workspaceSearchReplaceSummary({
         changedFiles: 2,
         replacedMatches: 2,
         skippedMatches: 3,
         status: 'applied',
+        unchangedMatches: 0,
       }),
     ).toBe('2 matches replaced, 3 skipped.')
+    expect(
+      workspaceSearchReplaceSummary({
+        changedFiles: 1,
+        replacedMatches: 1,
+        skippedMatches: 1,
+        status: 'applied',
+        unchangedMatches: 2,
+      }),
+    ).toBe('1 match replaced, 2 unchanged, 1 skipped.')
   })
 })
 
@@ -313,14 +515,21 @@ function treeEntry(path: string, content: string, mtimeMs: number): TreeEntry {
   }
 }
 
-function match(path: string, column: number, endColumn: number): WorkspaceSearchMatch {
+function match(
+  path: string,
+  column: number,
+  endColumn: number,
+  provenance: WorkspaceSearchProvenance,
+  source: WorkspaceSearchMatch['source'] = 'disk',
+): WorkspaceSearchMatch {
   return {
     column,
     endColumn,
     kind: 'content',
     line: 1,
     path,
-    source: 'disk',
+    provenance,
+    source,
     type: 'file',
   }
 }

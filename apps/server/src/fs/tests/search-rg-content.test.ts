@@ -4,8 +4,15 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 
+import { textFileVersion } from '../io/version'
 import { createWorkspacePaths } from '../path'
-import { DiskWorkspaceSearchProvider, type SearchStreamEvent } from '../search/query'
+import { searchWithFallback } from '../search/fallback'
+import {
+  contentCaptureRgArgs,
+  createFindContext,
+  DiskWorkspaceSearchProvider,
+  type SearchStreamEvent,
+} from '../search/query'
 import { parseRgMatchLine } from '../search/rg-parser'
 
 const roots: string[] = []
@@ -167,6 +174,131 @@ describe.skipIf(!rgExecutable)('ripgrep content events (requires rg)', () => {
     )
     expectCompleteRgSearch(events, 1, 1)
   })
+
+  it('captures exact disk provenance, preserves BOM/CRLF/Unicode, and skips binary/lossy/UTF-16 files', async () => {
+    const root = await fixtureRoot()
+    const validBytes = Buffer.from('\uFEFF😀 needle\r\nsecond needle\r\n', 'utf8')
+    const invalidUtf8 = Buffer.concat([
+      Buffer.from('bad '),
+      Buffer.from([0xff]),
+      Buffer.from(' needle\n'),
+    ])
+    const binaryBytes = Buffer.from([0x00, 0x01, 0x02, 0x00, ...Buffer.from('needle')])
+    const utf16leBytes = Buffer.concat([
+      Buffer.from([0xff, 0xfe]),
+      Buffer.from('needle\n', 'utf16le'),
+    ])
+
+    await writeFile(path.join(root, 'valid.txt'), validBytes)
+    await writeFile(path.join(root, 'invalid-utf8.txt'), invalidUtf8)
+    await writeFile(path.join(root, 'binary.bin'), binaryBytes)
+    await writeFile(path.join(root, 'utf16.txt'), utf16leBytes)
+
+    const rgEvents = await captureSearch(root, { query: 'needle' })
+    const rgMatches = contentMatches(rgEvents)
+    expect(rgMatches).toEqual([
+      expect.objectContaining({
+        column: 4,
+        endColumn: 10,
+        line: 1,
+        path: 'valid.txt',
+        provenance: { kind: 'disk', version: textFileVersion(validBytes) },
+      }),
+      expect.objectContaining({
+        column: 8,
+        endColumn: 14,
+        line: 2,
+        path: 'valid.txt',
+        provenance: { kind: 'disk', version: textFileVersion(validBytes) },
+      }),
+    ])
+    expectCompleteRgSearch(rgEvents, 2, 1)
+
+    // Verify native vs fallback parity on the exact same fixture.
+    const fallbackContext = await createFindContext(createWorkspacePaths(root), {
+      capture: true,
+      includeContent: true,
+      includeNames: false,
+      limit: 20,
+      maxContentBytes: 1_000_000,
+      path: '',
+      query: 'needle',
+    })
+    const fallbackMatches = await Array.fromAsync(searchWithFallback(fallbackContext))
+    expect(
+      fallbackMatches.map(({ column, endColumn, line, path: filePath, provenance }) => ({
+        column,
+        endColumn,
+        line,
+        path: filePath,
+        provenance,
+      })),
+    ).toEqual(
+      rgMatches.map(({ column, endColumn, line, path: filePath, provenance }) => ({
+        column,
+        endColumn,
+        line,
+        path: filePath,
+        provenance,
+      })),
+    )
+  })
+
+  it('uses conservative prefilter args when provable and native --files enumeration otherwise', async () => {
+    const base = {
+      capture: true,
+      includeContent: true,
+      includeNames: false,
+      limit: 20,
+      maxContentBytes: 1_000_000,
+      path: '',
+    } as const
+
+    const literalArgs = contentCaptureRgArgs({
+      options: { ...base, matchMode: 'literal', query: 'needle', wholeWord: true },
+      query: 'needle',
+      rootSearchPath: '.',
+    })
+    expect(literalArgs).toContain('--files-with-matches')
+    expect(literalArgs).toContain('--fixed-strings')
+    expect(literalArgs).not.toContain('--word-regexp')
+
+    const safeRegexArgs = contentCaptureRgArgs({
+      options: { ...base, matchMode: 'regex', query: 'use(\\w+)' },
+      query: 'use(\\w+)',
+      rootSearchPath: '.',
+    })
+    expect(safeRegexArgs).toContain('--files-with-matches')
+    expect(safeRegexArgs).toContain('--engine')
+
+    const nonConservativeArgs = contentCaptureRgArgs({
+      options: { ...base, matchMode: 'regex', query: 'needle\\s+here' },
+      query: 'needle\\s+here',
+      rootSearchPath: '.',
+    })
+    expect(nonConservativeArgs).toContain('--files')
+    expect(nonConservativeArgs).not.toContain('--files-with-matches')
+
+    const root = await fixtureRoot()
+    const bomSpaceBytes = Buffer.from('needle\uFEFFhere\n', 'utf8')
+    await writeFile(path.join(root, 'bom-space.txt'), bomSpaceBytes)
+
+    // JS \s matches \uFEFF while rg \s does not; --files enumeration guarantees capture finds it.
+    const events = await captureSearch(root, { matchMode: 'regex', query: 'needle\\s+here' })
+    expect(contentMatches(events)).toEqual([
+      expect.objectContaining({
+        column: 1,
+        endColumn: 12,
+        line: 1,
+        path: 'bom-space.txt',
+        provenance: { kind: 'disk', version: textFileVersion(bomSpaceBytes) },
+      }),
+    ])
+
+    // Rust-only inline flag regex has different semantics from JS RegExp and is ineligible.
+    const ineligible = await captureSearch(root, { matchMode: 'regex', query: '(?i)needle' })
+    expect(contentMatches(ineligible)).toEqual([])
+  })
 })
 
 async function fixtureRoot() {
@@ -205,6 +337,32 @@ function search(root: string, query = 'needle') {
       maxContentBytes: 1_000_000,
       path: '',
       query,
+    }),
+  )
+}
+
+function captureSearch(
+  root: string,
+  options: {
+    caseSensitive?: boolean
+    matchMode?: 'literal' | 'regex'
+    query: string
+    wholeWord?: boolean
+  },
+) {
+  const provider = new DiskWorkspaceSearchProvider(createWorkspacePaths(root))
+  return Array.fromAsync(
+    provider.search({
+      capture: true,
+      caseSensitive: options.caseSensitive,
+      includeContent: true,
+      includeNames: false,
+      limit: 20,
+      matchMode: options.matchMode ?? 'literal',
+      maxContentBytes: 1_000_000,
+      path: '',
+      query: options.query,
+      wholeWord: options.wholeWord,
     }),
   )
 }

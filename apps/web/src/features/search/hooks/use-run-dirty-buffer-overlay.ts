@@ -7,6 +7,7 @@ import {
 import {
   dirtySearchDocuments,
   dirtySearchRevisionKey,
+  savedDiskVersionForOpenBuffer,
 } from '@/features/search/state/dirty-documents'
 import type { WorkspaceSearchQueryOptions } from '@/features/search/utils/buffer-query'
 import { workspaceSearchQuery } from '@/features/search/utils/buffer-query'
@@ -22,8 +23,15 @@ export function useRunDirtySearchBufferOverlay(
   query: string,
   searchOptions: WorkspaceSearchQueryOptions,
 ) {
-  const { caseSensitive, excludeGlobText, filtersVisible, includeGlobText, matchMode, wholeWord } =
-    searchOptions
+  const {
+    capture,
+    caseSensitive,
+    excludeGlobText,
+    filtersVisible,
+    includeGlobText,
+    matchMode,
+    wholeWord,
+  } = searchOptions
   const store = useSearchBufferStoreApi()
   const documentStore = useSearchDocumentSource()
   const dirtyRevisionKey = useSearchDocumentState((state) =>
@@ -43,6 +51,7 @@ export function useRunDirtySearchBufferOverlay(
     if (!query) return
 
     const searchQuery = workspaceSearchQuery(rootPath, query, {
+      capture,
       caseSensitive,
       excludeGlobText,
       filtersVisible,
@@ -60,6 +69,8 @@ export function useRunDirtySearchBufferOverlay(
       store.getState().active,
       dirtyDocuments,
       searchQuery,
+      (path, provenance) =>
+        savedDiskVersionForOpenBuffer(documentState.liveDocumentsByKey, path, provenance),
     )
     if (!provider) return
 
@@ -70,6 +81,7 @@ export function useRunDirtySearchBufferOverlay(
 
     return () => controller.abort()
   }, [
+    capture,
     debouncedDirtyRevisionKey,
     documentStore,
     query,

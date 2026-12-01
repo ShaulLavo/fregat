@@ -1,8 +1,10 @@
+import { editorBufferIncarnation } from '@/lib/editor-documents/buffer-incarnation'
 import { fileDocumentKey, filesystemPath } from '@/lib/documents/utils/identity'
 import type {
   TextChangePreparation,
   TextChangeRequest,
   TextChangeSource,
+  TextChangeSourceProvenance,
   TextChangeTarget,
 } from '@/lib/workspace-edits/utils/types'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
@@ -546,7 +548,17 @@ class TextChangeSources implements TextChangePreparation {
           'snapshot-drift',
           'A file changed while the edit was being prepared',
         )
-      const source = issueTextSource(path, live.buffer)
+      const diskVersion =
+        !stamp.dirty && live.sync.kind === 'file' && !live.sync.orphaned
+          ? live.sync.fileVersion
+          : undefined
+      const source = issueTextSource(path, live.buffer, {
+        diskVersion,
+        openBuffer: Object.freeze({
+          documentIncarnation: editorBufferIncarnation(live.buffer),
+          revision: stamp.bufferRevision,
+        }),
+      })
       this.issued.set(source, { kind: 'live', buffer: live.buffer, pathStamp, source, stamp })
       return source
     }
@@ -554,7 +566,7 @@ class TextChangeSources implements TextChangePreparation {
     this.assertOpen()
     assertSafeRoundTrip(snapshot)
     const buffer = createHistoryBuffer(snapshot.text)
-    const source = issueTextSource(path, buffer)
+    const source = issueTextSource(path, buffer, { diskVersion: snapshot.version })
     const evidence: SourceEvidence = { kind: 'disk', buffer, pathStamp, snapshot, source }
     assertSourceCurrent(this.options, evidence)
     this.issued.set(source, evidence)
@@ -562,8 +574,16 @@ class TextChangeSources implements TextChangePreparation {
   }
 }
 
-function issueTextSource(path: FilesystemPath, buffer: EditorTextBuffer): TextChangeSource {
-  return Object.freeze({ path, textSnapshot: buffer.getTextSnapshot() }) as TextChangeSource
+function issueTextSource(
+  path: FilesystemPath,
+  buffer: EditorTextBuffer,
+  provenance: TextChangeSourceProvenance,
+): TextChangeSource {
+  return Object.freeze({
+    path,
+    provenance: Object.freeze(provenance),
+    textSnapshot: buffer.getTextSnapshot(),
+  }) as TextChangeSource
 }
 
 function sourceTextOperation(

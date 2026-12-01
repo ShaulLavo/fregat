@@ -174,7 +174,7 @@ function regexLineMatches(line: string, regex: RegExp, limit: number, wholeWord?
   }
 }
 
-function advancePastEmptyMatch(regex: RegExp, line: string) {
+export function advancePastEmptyMatch(regex: RegExp, line: string) {
   const current = regex.lastIndex
   if (current > line.length) return
 

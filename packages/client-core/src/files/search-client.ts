@@ -107,6 +107,7 @@ export async function* streamWorkspaceSearch(
 
 function workspaceSearchRequestQuery(query: WorkspaceSearchQuery) {
   return {
+    capture: query.capture === true,
     caseSensitive: query.caseSensitive === true,
     entryType: query.entryType,
     excludeGlobs: query.excludeGlobs ? Array.from(query.excludeGlobs) : undefined,
@@ -292,8 +293,24 @@ function isWorkspaceSearchMatch(match: unknown): match is WorkspaceSearchMatch {
   if (!isOptionalNumber(match.size)) return false
   if (!isOptionalNumber(match.mtimeMs)) return false
   if (!isOptionalNumber(match.birthtimeMs)) return false
+  if (!isOptionalProvenance(match.provenance)) return false
 
   return isOptionalString(match.preview)
+}
+
+function isOptionalProvenance(value: unknown) {
+  if (value === undefined) return true
+  if (!isRecord(value)) return false
+  if (value.kind === 'disk') return typeof value.version === 'string' && value.version.length > 0
+  if (value.kind !== 'open-buffer') return false
+
+  return (
+    typeof value.documentIncarnation === 'string' &&
+    value.documentIncarnation.length > 0 &&
+    typeof value.revision === 'number' &&
+    Number.isSafeInteger(value.revision) &&
+    value.revision >= 0
+  )
 }
 
 function isSearchKind(kind: unknown) {

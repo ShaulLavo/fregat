@@ -8,6 +8,7 @@ import type { Client } from '@/lib/environments/client'
 import {
   createWorkspaceSearchMatcher,
   type WorkspaceSearchMatcher,
+  type WorkspaceSearchOpenBufferProvenance,
   type WorkspaceSearchTextMatch,
   type WorkspaceSearchDoneEvent,
   type WorkspaceSearchEvent,
@@ -28,6 +29,7 @@ export type SearchProvider = {
 
 export type OpenBufferSearchDocument = {
   path: string
+  provenance?: WorkspaceSearchOpenBufferProvenance
   text: string
 }
 
@@ -65,7 +67,12 @@ export class OpenBufferSearchProvider implements SearchProvider {
       if (count >= query.limit) break
       if (!canSearchOpenBuffer(document, query, matcher)) continue
 
-      for (const match of openBufferMatches(document, matcher, query.limit - count)) {
+      for (const match of openBufferMatches(
+        document,
+        matcher,
+        query.limit - count,
+        query.capture === true,
+      )) {
         count += 1
         yield { match, type: 'match' }
         if (signal?.aborted) return
@@ -334,13 +341,15 @@ function* openBufferMatches(
   document: OpenBufferSearchDocument,
   matcher: WorkspaceSearchMatcher,
   remaining: number,
+  capture: boolean,
 ): Generator<WorkspaceSearchMatch> {
   let lineIndex = 0
+  const provenance = capture ? document.provenance : undefined
 
   for (const line of openBufferLines(document.text)) {
     for (const match of matcher.lineMatches(line, remaining)) {
       remaining -= 1
-      yield openBufferMatch(document.path, line, lineIndex, match)
+      yield openBufferMatch(document.path, line, lineIndex, match, provenance)
       if (remaining <= 0) return
     }
     lineIndex += 1
@@ -349,7 +358,8 @@ function* openBufferMatches(
 
 function* openBufferLines(text: string): Generator<string> {
   const terminator = /\r\n|\r|\n/gu
-  let start = 0
+  let start = text.charCodeAt(0) === 0xfeff ? 1 : 0
+  terminator.lastIndex = start
 
   while (true) {
     const match = terminator.exec(text)
@@ -364,6 +374,7 @@ function openBufferMatch(
   line: string,
   lineIndex: number,
   match: WorkspaceSearchTextMatch,
+  provenance?: WorkspaceSearchOpenBufferProvenance,
 ): WorkspaceSearchMatch {
   const preview = workspaceSearchPreview(line, match.start, match.end)
 
@@ -375,6 +386,7 @@ function openBufferMatch(
     path,
     preview: preview.text,
     previewStartColumn: preview.startColumn,
+    ...(provenance ? { provenance } : {}),
     source: 'open-buffer',
     type: 'file',
   }

@@ -84,8 +84,8 @@ export function SearchPane({ session, rootPath, theme, enabled, onOpenFile }: Wo
     {
       'search.replace': {
         disabledReason: () =>
-          state.kind !== 'ready' || !rows.length || state.truncated
-            ? 'Wait for a complete search with matches before replacing.'
+          !canOpenReplacement(state, current, rows.length)
+            ? 'Wait for a complete captured search with matches before replacing.'
             : null,
         run: () => setReplacing(true),
       },
@@ -186,7 +186,7 @@ export function SearchPane({ session, rootPath, theme, enabled, onOpenFile }: Wo
       {replacing && (
         <ReplaceDialog
           client={session.client}
-          query={searchQuery(rootPath, options)}
+          query={state.query ?? searchQuery(rootPath, options)}
           matches={state.matches}
           searchKind={state.kind}
           searchTruncated={state.truncated}
@@ -200,4 +200,15 @@ export function SearchPane({ session, rootPath, theme, enabled, onOpenFile }: Wo
       )}
     </box>
   )
+}
+
+function canOpenReplacement(
+  state: ReturnType<ReturnType<typeof createSearchWorkbench>['getSnapshot']>,
+  current: boolean,
+  rowCount: number,
+) {
+  if (!current || state.kind !== 'ready' || state.truncated || rowCount === 0) return false
+  if (state.query?.capture !== true) return false
+
+  return state.matches.some((match) => match.kind === 'content' && match.provenance !== undefined)
 }
