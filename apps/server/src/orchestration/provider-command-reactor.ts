@@ -120,6 +120,10 @@ export class ProviderCommandReactor {
     )
   }
 
+  fenceRuntimeIngress() {
+    this.providerService.closeRuntimeIngress()
+  }
+
   close() {
     this.unsubscribeRuntimeEvents()
   }

@@ -172,6 +172,7 @@ export class ProviderService {
       adapter: ReturnType<ProviderAdapterRegistry['getByInstance']>
     }
   >()
+  private runtimeIngressClosed = false
   private shuttingDown = false
   private unsubscribeRegistry: (() => void) | null = null
 
@@ -285,6 +286,17 @@ export class ProviderService {
     this.sessionDirectory.markSeen(sessionId)
   }
 
+  /** Stops admitting new adapter runtime events; already-queued events still drain to listeners. */
+  closeRuntimeIngress() {
+    if (this.runtimeIngressClosed) return
+    this.runtimeIngressClosed = true
+    this.unsubscribeRegistry?.()
+    this.unsubscribeRegistry = null
+    for (const subscription of this.adapterSubscriptions.values()) {
+      subscription.unsubscribe()
+    }
+  }
+
   /**
    * Releases the whole provider runtime: stops consuming adapter streams and
    * disposes every live instance, which is what kills the CLI children. Without
@@ -292,14 +304,10 @@ export class ProviderService {
    */
   async shutdown() {
     this.shuttingDown = true
+    this.closeRuntimeIngress()
     clearInterval(this.reaperTimer)
     await this.reaper.waitForIdle()
-    this.unsubscribeRegistry?.()
-    this.unsubscribeRegistry = null
     this.runtimeEventListeners.clear()
-    for (const { unsubscribe } of this.adapterSubscriptions.values()) {
-      unsubscribe()
-    }
     this.adapterSubscriptions.clear()
     const pendingLaunches = await Promise.allSettled(
       [...this.pendingLaunches.values()].map((launch) =>
@@ -307,6 +315,7 @@ export class ProviderService {
       ),
     )
     await this.adapterRegistry.dispose()
+    this.sessionWorkers.close()
     await this.sessionWorkers.drain()
     recordChatPipelineInfo('chat.pipeline.provider_service.shutdown.complete', {
       pendingLaunchCount: pendingLaunches.length,
@@ -1353,6 +1362,7 @@ export class ProviderService {
    * the live set — so an id alone cannot tell a live stream from one pointed at a disposed adapter.
    */
   private startAdapterEventStream(providerInstanceId: ProviderInstanceId) {
+    if (this.runtimeIngressClosed) return
     const adapter = this.adapterRegistry.adapter(providerInstanceId)
     if (!adapter) return
 
@@ -1363,6 +1373,7 @@ export class ProviderService {
     this.adapterSubscriptions.set(providerInstanceId, {
       adapter,
       unsubscribe: adapter.subscribeEvents((event) => {
+        if (this.runtimeIngressClosed) return
         // Revoke synchronously, including startup failures and exits queued behind a turn.
         if (event.type === 'runtime.exited')
           this.mcp?.grants.revoke(event.sessionId, event.runtimeEpoch)
@@ -1378,6 +1389,7 @@ export class ProviderService {
   }
 
   private enqueueRuntimeEvent(task: ProviderRuntimeEventTask) {
+    if (this.runtimeIngressClosed || this.sessionWorkers.isClosed()) return Promise.resolve()
     return this.sessionWorkers.enqueue(task.event.sessionId, () => this.handleRuntimeEvent(task))
   }
 

@@ -542,3 +542,81 @@ test('fairness and epoch rollover: blocked session preparation never stalls anot
   expect(finalA.messages.map((message) => message.text)).toEqual(['fresh-1 fresh-2'])
   expect(fixture.engine.sessionWorkers.workerCount()).toBe(0)
 })
+
+test('graceful engine close drains accepted provider frames while fencing frames emitted after close starts', async () => {
+  const adapter = new ControllableProviderAdapter()
+  const fixture = await createOrchestrationFixture({
+    engineOptions: { responseStreamingMode: () => 'token' as const },
+    runtime: mockRuntime(adapter),
+  })
+  onTestFinished(() => fixture.close())
+  const registration = await fixture.register()
+  if (!registration.result) throw new TypeError('Missing worktree registration')
+  const sessionId = v.parse(sessionIdSchema, '00000000-0000-4000-8000-000000000041')
+  await fixture.createSession(registration.result.worktreeId, sessionId)
+
+  const at = '2026-09-25T13:00:00.000Z'
+  await fixture.command({
+    type: 'session.runtime.set',
+    commandId: 'runtime-close-drain',
+    sessionId,
+    createdAt: at,
+    runtime: {
+      sessionId,
+      providerInstanceId: 'codex',
+      providerName: 'Codex',
+      providerDriverKind: 'codex',
+      providerBindingHandle: null,
+      providerResumeCursor: null,
+      providerConversationMarker: null,
+      runtimeEpoch: 'epoch-close-1',
+      status: 'running',
+      runtimeMode: 'full-access',
+      activeTurnId: 'turn-close-1',
+      lastError: null,
+      updatedAt: at,
+    },
+  })
+
+  const entered = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  const held = fixture.engine.sessionWorkers.enqueue(sessionId, async () => {
+    entered.resolve()
+    await release.promise
+  })
+  await entered.promise
+
+  adapter.emit({
+    type: 'assistant.delta',
+    eventId: 'accepted-before-close',
+    sessionId,
+    turnId: v.parse(turnIdSchema, 'turn-close-1'),
+    messageId: v.parse(messageIdSchema, 'assistant:turn-close-1'),
+    delta: 'accepted-before-close',
+    createdAt: at,
+    runtimeEpoch: 'epoch-close-1',
+  })
+
+  const closing = fixture.engine.close()
+
+  adapter.emit({
+    type: 'assistant.delta',
+    eventId: 'emitted-after-close',
+    sessionId,
+    turnId: v.parse(turnIdSchema, 'turn-close-1'),
+    messageId: v.parse(messageIdSchema, 'assistant:turn-close-1'),
+    delta: 'emitted-after-close',
+    createdAt: at,
+    runtimeEpoch: 'epoch-close-1',
+  })
+
+  release.resolve()
+  await Promise.all([closing, held])
+
+  const persisted = await fixture.engine.sessionTranscript(sessionId)
+  expect(persisted.session.messages.map((message) => message.text)).toEqual([
+    'accepted-before-close',
+  ])
+  expect(fixture.engine.sessionWorkers.isClosed()).toBe(true)
+  expect(fixture.engine.sessionWorkers.workerCount()).toBe(0)
+})

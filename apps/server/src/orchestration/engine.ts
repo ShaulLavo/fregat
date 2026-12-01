@@ -114,6 +114,7 @@ import {
   OrchestrationDomainEventBus,
   OrchestrationStreams,
   type OrchestrationDomainEventReactor,
+  type OrchestrationDomainPublishResult,
   type OrchestrationStreamOptions,
 } from './streams'
 import { KeyedSerialWorker } from '../utils/serial-worker'
@@ -189,6 +190,11 @@ export class OrchestrationEngine {
   readonly ready: Promise<void>
   private readonly database: OrchestrationDatabase
   private readonly domainEvents = new OrchestrationDomainEventBus()
+  private readonly pendingPublications: Array<{
+    events: OrchestrationEvent[]
+    record?: ProjectedCommitRecord
+  }> = []
+  private publishingCommitted = false
   private readonly receipts: OrchestrationCommandReceipts
   private readonly eventStore: OrchestrationEventStore
   private readonly worktreeCreationWait: WorktreeCreationWait
@@ -622,7 +628,9 @@ export class OrchestrationEngine {
   }
   async close() {
     this.worktreeCreationWait.close()
+    this.providerCommandReactor?.fenceRuntimeIngress()
     await this.ready
+    this.providerCommandReactor?.fenceRuntimeIngress()
     await this.titleReactor?.close()
     await this.discovery?.close()
     await this.pullRequestSync?.close()
@@ -631,11 +639,12 @@ export class OrchestrationEngine {
     this.unsubscribeGitMutations?.()
     await this.worktreeReactor?.closeSetups()
     await this.worktreeReactor?.drain()
+    await Promise.allSettled(this.preparationLanes.values())
+    this.sessionWorkers.close()
+    await this.sessionWorkers.drain()
     // A turn that ended just before shutdown still gets its checkpoint.
     await this.checkpointReactor?.drain()
     this.providerCommandReactor?.close()
-    await Promise.allSettled(this.preparationLanes.values())
-    await this.sessionWorkers.drain()
   }
 
   /** Best effort for a signal stop: no claim or rewind commits after this. */
@@ -963,7 +972,29 @@ export class OrchestrationEngine {
     }
   }
 
-  private publishCommitted(events: OrchestrationEvent[], record?: ProjectedCommitRecord) {
+  // Trampoline nested commits triggered during subscriber fan-out so every subscriber sees SQLite commit order.
+  private publishCommitted(
+    events: OrchestrationEvent[],
+    record?: ProjectedCommitRecord,
+  ): OrchestrationDomainPublishResult {
+    this.pendingPublications.push({ events, record })
+    if (this.publishingCommitted) return { failures: [], reactorCount: 0 }
+
+    this.publishingCommitted = true
+    let firstResult: OrchestrationDomainPublishResult | null = null
+    try {
+      while (this.pendingPublications.length > 0) {
+        const next = this.pendingPublications.shift()!
+        const result = this.publishCommittedBatch(next.events, next.record)
+        firstResult ??= result
+      }
+    } finally {
+      this.publishingCommitted = false
+    }
+    return firstResult ?? { failures: [], reactorCount: 0 }
+  }
+
+  private publishCommittedBatch(events: OrchestrationEvent[], record?: ProjectedCommitRecord) {
     if (record) {
       this.streams.publishRecord(record)
     } else {

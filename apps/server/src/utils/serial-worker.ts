@@ -1,6 +1,8 @@
-type PendingTask<Task> = {
+import { createInternalError } from '../observability/structured-errors'
+
+type PendingTask<Task, Result> = {
   reject: (error: unknown) => void
-  resolve: () => void
+  resolve: (value: Result) => void
   task: Task
 }
 
@@ -17,21 +19,21 @@ type SerialWorkerOptions = {
  * only safe for handlers that catch everything themselves; every caller in this
  * repo either awaits it or passes a total handler.
  */
-export class SerialWorker<Task> {
+export class SerialWorker<Task, Result = void> {
   private active = false
-  private readonly handler: (task: Task) => Promise<void>
+  private readonly handler: (task: Task) => Promise<Result>
   private readonly onIdle: (() => void) | null
-  private readonly queue: Array<PendingTask<Task>> = []
+  private readonly queue: Array<PendingTask<Task, Result>> = []
   private readonly waiters: Array<() => void> = []
 
-  constructor(handler: (task: Task) => Promise<void>, options: SerialWorkerOptions = {}) {
+  constructor(handler: (task: Task) => Promise<Result>, options: SerialWorkerOptions = {}) {
     this.handler = handler
     this.onIdle = options.onIdle ?? null
   }
 
-  enqueue(task: Task) {
-    const { promise, reject, resolve } = Promise.withResolvers<void>()
-    this.queue.push({ reject, resolve: () => resolve(), task })
+  enqueue(task: Task): Promise<Result> {
+    const { promise, reject, resolve } = Promise.withResolvers<Result>()
+    this.queue.push({ reject, resolve, task })
     void this.run()
 
     return promise
@@ -58,31 +60,41 @@ export class SerialWorker<Task> {
     this.active = true
     try {
       while (this.queue.length > 0) {
-        const pending = this.queue.shift() as PendingTask<Task>
+        const pending = this.queue.shift() as PendingTask<Task, Result>
         await this.runPending(pending)
       }
     } finally {
       this.active = false
-      this.resolveWaitersIfIdle()
-      if (this.queue.length > 0) void this.run()
+      if (this.queue.length === 0) {
+        this.onIdle?.()
+        // Wait one microtask so enqueue() continuations can queue follow-up work before drain resolves.
+        void Promise.resolve().then(() => this.resolveWaitersIfIdle())
+      } else {
+        void this.run()
+      }
     }
   }
 
-  private async runPending(pending: PendingTask<Task>) {
+  private async runPending(pending: PendingTask<Task, Result>) {
     let failed = false
     let failure: unknown
+    let value!: Result
     try {
-      await this.handler(pending.task)
+      value = await this.handler(pending.task)
     } catch (error) {
       failed = true
       failure = error
     }
-    if (this.queue.length === 0) {
+    const becameIdle = this.queue.length === 0
+    if (becameIdle) {
       this.active = false
-      this.resolveWaitersIfIdle()
+      this.onIdle?.()
     }
     if (failed) pending.reject(failure)
-    else pending.resolve()
+    else pending.resolve(value)
+    if (becameIdle) {
+      void Promise.resolve().then(() => this.resolveWaitersIfIdle())
+    }
     if (!this.active && this.queue.length > 0) this.active = true
   }
 
@@ -100,29 +112,28 @@ export class SerialWorker<Task> {
 /**
  * One `SerialWorker` per active key (such as `sessionId`). Unrelated keys run
  * concurrently, each key stays strictly FIFO, idle workers are evicted as soon
- * as they drain, and `drain()` settles every currently active worker.
+ * as they drain, and `drain()` settles every active or continuation-enqueued worker.
  */
 export class KeyedSerialWorker<Key extends string = string> {
-  private readonly workers = new Map<Key, SerialWorker<() => Promise<void>>>()
+  private closed = false
+  private readonly workers = new Map<Key, SerialWorker<() => Promise<unknown>, unknown>>()
+
+  close() {
+    this.closed = true
+  }
+
+  isClosed() {
+    return this.closed
+  }
 
   enqueue<T>(key: Key, operation: () => Promise<T> | T): Promise<T> {
+    if (this.closed) {
+      return Promise.reject(
+        createInternalError(`Serial worker is closed and cannot accept work for key ${key}.`),
+      )
+    }
     const worker = this.workerFor(key)
-    let result!: T
-    let failed = false
-    let failure: unknown
-    return worker
-      .enqueue(async () => {
-        try {
-          result = await operation()
-        } catch (error) {
-          failed = true
-          failure = error
-        }
-      })
-      .then(() => {
-        if (failed) throw failure
-        return result
-      })
+    return worker.enqueue(async () => await operation()) as Promise<T>
   }
 
   isIdle(key?: Key) {
@@ -172,7 +183,7 @@ export class KeyedSerialWorker<Key extends string = string> {
     const existing = this.workers.get(key)
     if (existing) return existing
 
-    let worker!: SerialWorker<() => Promise<void>>
+    let worker!: SerialWorker<() => Promise<unknown>, unknown>
     worker = new SerialWorker((task) => task(), {
       onIdle: () => {
         if (this.workers.get(key) === worker && worker.isIdle()) this.workers.delete(key)

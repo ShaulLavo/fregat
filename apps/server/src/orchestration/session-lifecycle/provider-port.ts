@@ -3,6 +3,7 @@ import type { ProviderService } from '../../provider/provider-service'
 export type ProviderCommandPort = Pick<
   ProviderService,
   | 'bindingForSession'
+  | 'closeRuntimeIngress'
   | 'drainRuntimeEvents'
   | 'ensureRuntime'
   | 'instanceDisplayLabel'

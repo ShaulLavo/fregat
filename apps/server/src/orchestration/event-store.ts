@@ -171,6 +171,34 @@ export class OrchestrationEventStore {
     }
   }
 
+  discoverySourceState(sessionId: string) {
+    const row = this.database
+      .select({
+        eventType: orchestrationEvents.eventType,
+        sequence: orchestrationEvents.sequence,
+        sourceUpdatedAt: sql<string>`json_extract(${orchestrationEvents.payloadJson}, '$.sourceUpdatedAt')`,
+      })
+      .from(orchestrationEvents)
+      .where(
+        and(
+          eq(orchestrationEvents.aggregateKind, 'session'),
+          eq(orchestrationEvents.aggregateId, sessionId),
+          inArray(orchestrationEvents.eventType, [
+            'session.history-imported',
+            'session.discovery-metadata-updated',
+          ]),
+        ),
+      )
+      .orderBy(desc(orchestrationEvents.sequence))
+      .limit(1)
+      .get()
+    return {
+      eventType: row?.eventType ?? null,
+      sequence: row?.sequence ?? 0,
+      sourceUpdatedAt: row?.sourceUpdatedAt ?? null,
+    }
+  }
+
   currentSequence() {
     const row = this.database
       .select({ sequence: sql<number>`coalesce(max(${orchestrationEvents.sequence}), 0)` })

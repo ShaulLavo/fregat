@@ -137,4 +137,72 @@ describe('KeyedSerialWorker', () => {
     expect(workers.workerCount()).toBe(0)
     expect(workers.isIdle()).toBe(true)
   })
+
+  it('drain waits for follow-up work enqueued from an enqueue() continuation on another key', async () => {
+    const workers = new KeyedSerialWorker<string>()
+    const gateA = Promise.withResolvers<void>()
+    const gateB = Promise.withResolvers<void>()
+    const bStarted = Promise.withResolvers<void>()
+    const log: string[] = []
+
+    const taskA = workers.enqueue('session-a', async () => {
+      await gateA.promise
+      log.push('a')
+    })
+    const taskB = taskA.then(() =>
+      workers.enqueue('session-b', async () => {
+        bStarted.resolve()
+        await gateB.promise
+        log.push('b')
+      }),
+    )
+
+    let drainResolved = false
+    const drained = workers.drain().then(() => {
+      drainResolved = true
+    })
+
+    gateA.resolve()
+    await bStarted.promise
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(drainResolved).toBe(false)
+    expect(workers.hasWorker('session-b')).toBe(true)
+
+    gateB.resolve()
+    await Promise.all([drained, taskB])
+
+    expect(drainResolved).toBe(true)
+    expect(log).toEqual(['a', 'b'])
+    expect(workers.workerCount()).toBe(0)
+    expect(workers.isIdle()).toBe(true)
+  })
+
+  it('close fences new admissions while draining already-accepted work', async () => {
+    const workers = new KeyedSerialWorker<string>()
+    const gateA = Promise.withResolvers<void>()
+    const completed: string[] = []
+
+    const first = workers.enqueue('session-a', async () => {
+      await gateA.promise
+      completed.push('a1')
+    })
+    const second = workers.enqueue('session-a', () => {
+      completed.push('a2')
+    })
+
+    workers.close()
+    expect(workers.isClosed()).toBe(true)
+    await expect(workers.enqueue('session-b', () => 'late')).rejects.toThrow(/closed/i)
+    expect(workers.hasWorker('session-b')).toBe(false)
+
+    const drained = workers.drain()
+    gateA.resolve()
+    await Promise.all([drained, first, second])
+
+    expect(completed).toEqual(['a1', 'a2'])
+    expect(workers.workerCount()).toBe(0)
+    expect(workers.isIdle()).toBe(true)
+  })
 })

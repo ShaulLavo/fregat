@@ -1387,6 +1387,187 @@ describe('orchestration engine', () => {
     }
   })
 
+  it('rejects a staged history import when discovery metadata advances the source revision', async () => {
+    const fixture = createFixture()
+    const engine = new OrchestrationEngine(fixture.database)
+    const discoveredId = v.parse(sessionIdSchema, '00000000-0000-4000-8000-000000000011')
+    const nov28 = '2026-11-28T00:00:00.000Z'
+    const nov29 = '2026-11-29T00:00:00.000Z'
+    const nov30 = '2026-11-30T00:00:00.000Z'
+    try {
+      await engine.dispatch(projectCreateCommand())
+      await engine.dispatch(
+        command({
+          type: 'session.discover',
+          commandId: 'cmd-discover-source-rev',
+          sessionId: discoveredId,
+          worktreeId: '20000000-0000-4000-8000-000000000001',
+          title: 'Discovered Nov 28',
+          modelSelection,
+          runtimeMode: 'full-access',
+          interactionMode: 'default',
+          sourceUpdatedAt: nov28,
+        }),
+      )
+
+      const entered = Promise.withResolvers<void>()
+      const release = Promise.withResolvers<void>()
+      const blocker = engine.sessionWorkers.enqueue(discoveredId, async () => {
+        entered.resolve()
+        await release.promise
+        await engine.dispatch(
+          command({
+            type: 'session.discovery-metadata.update',
+            commandId: 'cmd-discovery-metadata-nov30',
+            sessionId: discoveredId,
+            worktreeId: '20000000-0000-4000-8000-000000000001',
+            modelSelection,
+            title: 'Renamed Nov 30',
+            sourceUpdatedAt: nov30,
+          }),
+        )
+      })
+      await entered.promise
+
+      const staleStaged = engine.importSessionHistory(
+        discoveredId,
+        [{ sourceId: 'm-nov29', role: 'user', text: 'Stale Nov 29 transcript', createdAt: nov29 }],
+        nov29,
+      )
+      release.resolve()
+      await blocker
+
+      expect(await staleStaged).toBe(false)
+      expect((await engine.sessionTranscript(discoveredId)).session.messages).toEqual([])
+
+      // A late Nov 29 import after the Nov 30 discovery metadata event is also rejected.
+      expect(
+        await engine.importSessionHistory(
+          discoveredId,
+          [{ sourceId: 'm-nov29-late', role: 'user', text: 'Late Nov 29', createdAt: nov29 }],
+          nov29,
+        ),
+      ).toBe(false)
+
+      // Importing the matching Nov 30 transcript succeeds.
+      expect(
+        await engine.importSessionHistory(
+          discoveredId,
+          [
+            {
+              sourceId: 'm-nov30',
+              role: 'user',
+              text: 'Current Nov 30 transcript',
+              createdAt: nov30,
+            },
+          ],
+          nov30,
+        ),
+      ).toBe(true)
+      expect(
+        (await engine.sessionTranscript(discoveredId)).session.messages.map((m) => m.text),
+      ).toEqual(['Current Nov 30 transcript'])
+      expect(engine.sessionWorkers.workerCount()).toBe(0)
+    } finally {
+      await engine.close()
+      fixture.close()
+    }
+  })
+
+  it('publishes inline reactor-triggered auto-settlement in SQLite commit order', async () => {
+    const fixture = createFixture()
+    const engine = new OrchestrationEngine(fixture.database, {
+      autoSettleRules: () => ({ afterDays: 0, onMerge: true }),
+    })
+    const worktreeId = '20000000-0000-4000-8000-000000000001'
+    const sessionId = '00000000-0000-4000-8000-000000000001'
+    try {
+      await engine.ready
+      await engine.dispatch(projectCreateCommand({ branch: 'main' }))
+      await engine.dispatch(sessionCreateCommand())
+      await engine.dispatch(
+        command({
+          type: 'session.turn.start',
+          commandId: 'cmd-turn-before-merge',
+          sessionId,
+          turnId: 'turn-before-merge',
+          message: {
+            messageId: 'msg-before-merge',
+            role: 'user',
+            text: 'Finish PR',
+            attachments: [],
+          },
+          createdAt: now,
+        }),
+      )
+      await engine.dispatch(
+        command({
+          type: 'session.runtime.set',
+          commandId: 'cmd-runtime-complete-before-merge',
+          sessionId,
+          createdAt: later,
+          runtime: {
+            sessionId,
+            providerInstanceId: 'codex',
+            providerName: 'Codex',
+            providerDriverKind: 'codex',
+            providerBindingHandle: null,
+            providerResumeCursor: null,
+            providerConversationMarker: null,
+            runtimeEpoch: 'epoch-merge-order',
+            status: 'ready',
+            runtimeMode: 'full-access',
+            activeTurnId: null,
+            lastError: null,
+            updatedAt: later,
+          },
+        }),
+      )
+
+      const observedBySubscriber: Array<{ sequence: number; type: string }> = []
+      engine.subscribeDomainEvents({
+        name: 'late-order-observer',
+        handleEvents: (events) => {
+          for (const event of events) {
+            observedBySubscriber.push({ sequence: event.sequence, type: event.type })
+          }
+        },
+      })
+
+      const mergedAt = new Date(Date.now() + 60_000).toISOString()
+      await engine.dispatch(
+        command({
+          type: 'worktree.pull-request.sync',
+          commandId: 'cmd-pr-merged-inline-settle',
+          worktreeId,
+          branch: 'main',
+          pullRequest: {
+            status: 'found',
+            number: 42,
+            title: 'Merged PR',
+            url: 'https://github.com/acme/repo/pull/42',
+            state: 'merged',
+            draft: false,
+            closedAt: mergedAt,
+          },
+        }),
+      )
+      await engine.settleSessions()
+
+      const replayed = (await engine.replay({ afterSequence: 0 })).events.slice(-2)
+      expect(replayed.map((event) => event.type)).toEqual([
+        'worktree.pull-request-synced',
+        'session.settled',
+      ])
+      expect(observedBySubscriber).toEqual(
+        replayed.map((event) => ({ sequence: event.sequence, type: event.type })),
+      )
+    } finally {
+      await engine.close()
+      fixture.close()
+    }
+  })
+
   it('cascades project.delete atomically across multiple sessions and worktrees', async () => {
     const fixture = createFixture()
     const engine = new OrchestrationEngine(fixture.database)
@@ -1506,7 +1687,7 @@ function projectCreateCommand(input: Partial<ProjectCreateFixture> = {}) {
     repositoryIdentity: { source: 'path', canonical: input.workspaceRoot ?? '/workspace' },
     canonicalPath: input.workspaceRoot ?? '/workspace',
     path: '',
-    branch: null,
+    branch: input.branch ?? null,
     registrationGeneration: 0,
     kind: 'current',
     ownership: 'protected',
@@ -1523,6 +1704,7 @@ function projectCreateCommand(input: Partial<ProjectCreateFixture> = {}) {
 }
 
 type ProjectCreateFixture = {
+  branch: string | null
   commandId: string
   projectId: string
   workspaceRoot: string

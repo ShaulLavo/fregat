@@ -51,8 +51,20 @@ type StagedHistoryImport = {
   command: Extract<OrchestrationCommand, { type: 'session.history.import' }>
   observedEpoch: string | null
   observedLifecycleRevision: number
+  observedSource: ReturnType<OrchestrationEventStore['discoverySourceState']>
   previousImport: ReturnType<OrchestrationEventStore['historyImportState']>
   sessionId: SessionId
+}
+
+function isSourceRevisionSuperseded(
+  source: ReturnType<OrchestrationEventStore['discoverySourceState']>,
+  sourceUpdatedAt: string,
+) {
+  return (
+    source.eventType === 'session.discovery-metadata-updated' &&
+    source.sourceUpdatedAt !== null &&
+    source.sourceUpdatedAt !== sourceUpdatedAt
+  )
 }
 
 export function stageSessionHistoryImport(
@@ -66,6 +78,8 @@ export function stageSessionHistoryImport(
   if (!session || session.deletedAt || session.origin !== 'discovered') return null
   if (session.latestTurn || session.runtime || eventStore.hasPlatformTurn(sessionId)) return null
   const previousImport = eventStore.historyImportState(sessionId)
+  const observedSource = eventStore.discoverySourceState(sessionId)
+  if (isSourceRevisionSuperseded(observedSource, sourceUpdatedAt)) return null
   const messages = importedHistoryMessages(sessionId, session.createdAt, history)
   const revision = historyRevision(JSON.stringify({ messages, sourceUpdatedAt }))
   if (previousImport.revision === revision) return null
@@ -83,6 +97,7 @@ export function stageSessionHistoryImport(
     },
     observedEpoch: sessionRuntimeEpoch(session),
     observedLifecycleRevision: session.lifecycleRevision,
+    observedSource,
     previousImport,
     sessionId,
   }
@@ -100,10 +115,15 @@ export function isStagedHistoryImportCurrent(
   if (sessionRuntimeEpoch(session) !== staged.observedEpoch) return false
   if (session.lifecycleRevision !== staged.observedLifecycleRevision) return false
   const currentImport = eventStore.historyImportState(staged.sessionId)
+  const currentSource = eventStore.discoverySourceState(staged.sessionId)
+  if (isSourceRevisionSuperseded(currentSource, staged.command.sourceUpdatedAt)) return false
   return (
     currentImport.sequence === staged.previousImport.sequence &&
     currentImport.revision === staged.previousImport.revision &&
-    currentImport.sourceUpdatedAt === staged.previousImport.sourceUpdatedAt
+    currentImport.sourceUpdatedAt === staged.previousImport.sourceUpdatedAt &&
+    currentSource.sequence === staged.observedSource.sequence &&
+    currentSource.eventType === staged.observedSource.eventType &&
+    currentSource.sourceUpdatedAt === staged.observedSource.sourceUpdatedAt
   )
 }
 
