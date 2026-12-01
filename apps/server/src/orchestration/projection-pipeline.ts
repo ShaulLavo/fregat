@@ -54,6 +54,7 @@ import {
   type SessionPlanProgress,
 } from './read-model'
 import { classifyRequestActivity, recomputeSessionRequestKeys } from './requests/request-projection'
+import { upsertRewindOutcome } from './rewind-outcomes'
 
 import {
   compactPatch,
@@ -274,6 +275,7 @@ export class OrchestrationProjectionPipeline {
           event.payload.sessionId,
           event.payload.runtime.status,
           event.payload.runtime.updatedAt,
+          event.sequence,
         )
         return
       case 'session.activity-appended':
@@ -395,6 +397,7 @@ export class OrchestrationProjectionPipeline {
           event.payload.turnId,
           'interrupted',
           event.payload.createdAt,
+          event.sequence,
           undefined,
           'user-stop',
         )
@@ -408,6 +411,7 @@ export class OrchestrationProjectionPipeline {
           event.payload.sessionId,
           'stopped',
           event.payload.createdAt,
+          event.sequence,
           'runtime-stopped',
         )
         return
@@ -422,9 +426,33 @@ export class OrchestrationProjectionPipeline {
           pendingRewindCommandId: event.commandId,
           pendingRewindRestoreFiles: event.payload.restoreFiles,
         })
+        if (event.commandId) {
+          upsertRewindOutcome(this.database, {
+            sessionId: event.payload.sessionId,
+            commandId: event.commandId,
+            status: 'pending',
+            turnCount: event.payload.turnCount,
+            restoreFiles: event.payload.restoreFiles,
+            error: null,
+            updatedAt: event.payload.createdAt,
+            sequence: event.sequence,
+          })
+        }
         return
       case 'session.reverted':
         this.clearPendingRewind(event.payload.sessionId, event.correlationId)
+        if (event.correlationId) {
+          upsertRewindOutcome(this.database, {
+            sessionId: event.payload.sessionId,
+            commandId: event.correlationId,
+            status: 'reverted',
+            turnCount: event.payload.turnCount,
+            restoreFiles: false,
+            error: null,
+            updatedAt: event.payload.revertedAt,
+            sequence: event.sequence,
+          })
+        }
         this.pruneSessionAfterRevert(event)
         return
       case 'session.approval-response-requested':
@@ -462,7 +490,11 @@ export class OrchestrationProjectionPipeline {
     if (!turnId) return
     this.database
       .update(projectionTurns)
-      .set({ providerStartState: 'blocked-on-worktree', providerStartSequence: event.sequence })
+      .set({
+        lastChangeSequence: event.sequence,
+        providerStartState: 'blocked-on-worktree',
+        providerStartSequence: event.sequence,
+      })
       .where(
         and(
           eq(projectionTurns.sessionId, sessionId),
@@ -479,7 +511,11 @@ export class OrchestrationProjectionPipeline {
   ) {
     this.database
       .update(projectionTurns)
-      .set({ providerStartState: 'queued', providerStartSequence: event.sequence })
+      .set({
+        lastChangeSequence: event.sequence,
+        providerStartState: 'queued',
+        providerStartSequence: event.sequence,
+      })
       .where(
         and(
           eq(projectionTurns.sessionId, event.payload.sessionId),
@@ -506,6 +542,7 @@ export class OrchestrationProjectionPipeline {
     this.database
       .update(projectionTurns)
       .set({
+        lastChangeSequence: event.sequence,
         providerStartState,
         providerStartGeneration: event.payload.generation,
         providerStartSequence: event.sequence,
@@ -529,6 +566,7 @@ export class OrchestrationProjectionPipeline {
     const row = {
       assistantMessageId: null,
       completedAt: null,
+      lastChangeSequence: event.sequence,
       requestedAt: createdAt,
       sourceProposedPlanJson: null,
       startedAt: createdAt,
@@ -568,6 +606,7 @@ export class OrchestrationProjectionPipeline {
     this.database
       .update(projectionTurns)
       .set({
+        lastChangeSequence: event.sequence,
         state: 'interrupted',
         providerStartState: 'interrupted',
         providerStartSequence: event.sequence,
@@ -762,6 +801,7 @@ export class OrchestrationProjectionPipeline {
           attachmentsJson: JSON.stringify(message.attachments),
           streaming: false,
           turnId: message.turnId,
+          lastChangeSequence: event.sequence,
           modelSelectionJson: message.modelSelection
             ? JSON.stringify(message.modelSelection)
             : null,
@@ -769,6 +809,7 @@ export class OrchestrationProjectionPipeline {
         .run()
     }
     this.updateSession(sessionId, {
+      historyGeneration: event.sequence,
       updatedAt: sourceUpdatedAt,
       latestUserMessageAt:
         messages.findLast((message) => message.role === 'user')?.createdAt ?? null,
@@ -795,6 +836,7 @@ export class OrchestrationProjectionPipeline {
       .values({
         attachmentsJson,
         createdAt: event.payload.createdAt,
+        lastChangeSequence: event.sequence,
         messageId: event.payload.messageId,
         role: event.payload.role,
         streaming: event.payload.streaming,
@@ -807,6 +849,7 @@ export class OrchestrationProjectionPipeline {
         target: projectionSessionMessages.messageId,
         set: {
           attachmentsJson,
+          lastChangeSequence: event.sequence,
           streaming: event.payload.streaming,
           text,
           turnId,
@@ -866,7 +909,7 @@ export class OrchestrationProjectionPipeline {
 
     this.database
       .update(projectionSessionMessages)
-      .set({ modelSelectionJson })
+      .set({ lastChangeSequence: event.sequence, modelSelectionJson })
       .where(eq(projectionSessionMessages.messageId, event.payload.messageId))
       .run()
   }
@@ -909,6 +952,7 @@ export class OrchestrationProjectionPipeline {
       .values({
         assistantMessageId: null,
         completedAt: null,
+        lastChangeSequence: event.sequence,
         requestedAt: event.payload.createdAt,
         sourceProposedPlanJson: jsonOrUndefined(event.payload.sourceProposedPlan),
         startedAt: null,
@@ -924,6 +968,7 @@ export class OrchestrationProjectionPipeline {
       .onConflictDoUpdate({
         target: [projectionTurns.sessionId, projectionTurns.turnId],
         set: {
+          lastChangeSequence: event.sequence,
           requestedAt: event.payload.createdAt,
           state: 'running',
           userMessageId: event.payload.messageId,
@@ -956,6 +1001,7 @@ export class OrchestrationProjectionPipeline {
       .set({
         implementationSessionId: event.payload.implementationSessionId,
         implementedAt: event.payload.implementedAt,
+        lastChangeSequence: event.sequence,
         updatedAt: event.payload.updatedAt,
       })
       .where(
@@ -977,6 +1023,7 @@ export class OrchestrationProjectionPipeline {
       createdAt: plan.createdAt,
       implementationSessionId: plan.implementationSessionId ?? null,
       implementedAt: plan.implementedAt ?? null,
+      lastChangeSequence: event.sequence,
       planId: plan.id,
       planMarkdown: plan.planMarkdown,
       sessionId: event.payload.sessionId,
@@ -992,6 +1039,7 @@ export class OrchestrationProjectionPipeline {
         set: {
           implementationSessionId: row.implementationSessionId,
           implementedAt: row.implementedAt,
+          lastChangeSequence: row.lastChangeSequence,
           planMarkdown: row.planMarkdown,
           turnId: row.turnId,
           updatedAt: row.updatedAt,
@@ -1038,6 +1086,10 @@ export class OrchestrationProjectionPipeline {
     // — not the ref, and not the turn's state.
     if (existing && existing.status !== 'missing' && status === 'missing') return
 
+    const initialRowTime = existing
+      ? existing.rowTime
+      : this.checkpointInitialRowTime(assistantMessageId, completedAt)
+
     this.database
       .insert(projectionSessionCheckpoints)
       .values({
@@ -1046,6 +1098,8 @@ export class OrchestrationProjectionPipeline {
         checkpointTurnCount: event.payload.checkpointTurnCount,
         completedAt,
         filesJson: JSON.stringify(event.payload.files),
+        lastChangeSequence: event.sequence,
+        rowTime: initialRowTime,
         status,
         sessionId,
         turnId,
@@ -1058,6 +1112,7 @@ export class OrchestrationProjectionPipeline {
           checkpointTurnCount: event.payload.checkpointTurnCount,
           completedAt,
           filesJson: JSON.stringify(event.payload.files),
+          lastChangeSequence: event.sequence,
           status,
         },
       })
@@ -1073,8 +1128,19 @@ export class OrchestrationProjectionPipeline {
       turnId,
       status === 'error' ? 'error' : 'completed',
       completedAt,
+      event.sequence,
       assistantMessageId,
     )
+  }
+
+  private checkpointInitialRowTime(assistantMessageId: string | null, completedAt: string) {
+    if (!assistantMessageId) return completedAt
+    const message = this.database
+      .select({ createdAt: projectionSessionMessages.createdAt })
+      .from(projectionSessionMessages)
+      .where(eq(projectionSessionMessages.messageId, assistantMessageId))
+      .get()
+    return message?.createdAt ?? completedAt
   }
 
   private isSessionRunningTurn(sessionId: string, turnId: string) {
@@ -1131,7 +1197,7 @@ export class OrchestrationProjectionPipeline {
 
     const result = this.database
       .update(projectionTurns)
-      .set({ startedAt: runtime.updatedAt })
+      .set({ lastChangeSequence: event.sequence, startedAt: runtime.updatedAt })
       .where(
         and(
           eq(projectionTurns.sessionId, sessionId),
@@ -1145,13 +1211,6 @@ export class OrchestrationProjectionPipeline {
     if (result) this.refreshLatestTurn(sessionId, runtime.updatedAt)
   }
 
-  /**
-   * A streaming activity is revised in place: the provider re-emits the same id
-   * as a tool's title, status and payload fill in. Conflict-do-nothing froze the
-   * first frame forever, so the row disagreed with the event log. `createdAt`
-   * and `sequence` are where the activity sits in the stream, not content — a
-   * revision must correct the entry, never reorder the timeline around it.
-   */
   private clearFailedRewind(
     event: Extract<OrchestrationEvent, { type: 'session.activity-appended' }>,
   ) {
@@ -1160,7 +1219,18 @@ export class OrchestrationProjectionPipeline {
     const payload = activity.payload
     if (!payload || typeof payload !== 'object' || !('commandId' in payload)) return
     if (typeof payload.commandId !== 'string') return
+    const record = payload as Record<string, unknown>
     this.clearPendingRewind(event.payload.sessionId, payload.commandId)
+    upsertRewindOutcome(this.database, {
+      sessionId: event.payload.sessionId,
+      commandId: payload.commandId,
+      status: 'failed',
+      turnCount: typeof record.turnCount === 'number' ? record.turnCount : 0,
+      restoreFiles: record.restoreFiles === true,
+      error: typeof record.detail === 'string' ? record.detail : activity.summary,
+      updatedAt: activity.createdAt,
+      sequence: event.sequence,
+    })
   }
 
   private clearPendingRewind(sessionId: string, commandId: string | null) {
@@ -1249,6 +1319,7 @@ export class OrchestrationProjectionPipeline {
       event.payload.activity.turnId,
       'error',
       event.payload.activity.createdAt,
+      event.sequence,
     )
   }
 
@@ -1261,7 +1332,7 @@ export class OrchestrationProjectionPipeline {
 
     this.database
       .update(projectionTurns)
-      .set(firstEndReason(parsed.output.endReason))
+      .set({ lastChangeSequence: event.sequence, ...firstEndReason(parsed.output.endReason) })
       .where(
         and(eq(projectionTurns.sessionId, sessionId), eq(projectionTurns.turnId, activity.turnId)),
       )
@@ -1334,6 +1405,7 @@ export class OrchestrationProjectionPipeline {
     turnId: string | undefined,
     state: 'completed' | 'interrupted' | 'error',
     completedAt: string,
+    changeSequence: number,
     assistantMessageId?: string | null,
     endReason?: TurnEndReason,
   ) {
@@ -1348,6 +1420,7 @@ export class OrchestrationProjectionPipeline {
       .set({
         assistantMessageId: nextAssistantMessageId,
         completedAt,
+        lastChangeSequence: changeSequence,
         state,
         providerStartState: state === 'interrupted' ? 'interrupted' : 'settled',
         ...firstEndReason(endReason),
@@ -1366,6 +1439,7 @@ export class OrchestrationProjectionPipeline {
     sessionId: string,
     status: SessionRuntimeStatus,
     settledAt: string,
+    changeSequence: number,
     endReason?: TurnEndReason,
   ) {
     const state = settledTurnStateForSessionStatus(status)
@@ -1392,6 +1466,7 @@ export class OrchestrationProjectionPipeline {
       .update(projectionTurns)
       .set({
         completedAt: settledAt,
+        lastChangeSequence: changeSequence,
         state,
         providerStartState: state === 'interrupted' ? 'interrupted' : 'settled',
         ...firstEndReason(endReason),
@@ -1451,6 +1526,7 @@ export class OrchestrationProjectionPipeline {
       .values({
         assistantMessageId: event.payload.messageId,
         completedAt: turn.completedAt,
+        lastChangeSequence: event.sequence,
         requestedAt: turn.requestedAt,
         sourceProposedPlanJson: null,
         startedAt: turn.startedAt,
@@ -1468,6 +1544,7 @@ export class OrchestrationProjectionPipeline {
         set: {
           assistantMessageId: event.payload.messageId,
           completedAt: turn.completedAt,
+          lastChangeSequence: event.sequence,
           requestedAt: turn.requestedAt,
           startedAt: turn.startedAt,
           state: turn.state,
@@ -1541,6 +1618,7 @@ export class OrchestrationProjectionPipeline {
     }
 
     this.updateSession(sessionId, {
+      historyGeneration: event.sequence,
       latestTurnId: latestTurn?.turnId ?? null,
       latestTurnJson: latestTurn ? JSON.stringify(latestTurnJson(latestTurn)) : null,
       latestUserMessageAt: latestUserMessageAt(messages),

@@ -3,8 +3,9 @@ import { sql, type SQL } from 'drizzle-orm'
 
 import { recordProcessInfo } from '../observability/runtime'
 import { backfillSessionRequestProjections } from '../orchestration/requests/request-projection'
+import { upsertRewindOutcome } from '../orchestration/rewind-outcomes'
 import { getDefaultPlatformDatabase, type PlatformDatabase } from './client'
-import { environmentIdentity, projectionRewindOutcomes } from './schema'
+import { environmentIdentity } from './schema'
 import { dbErrors } from './structured-errors'
 
 /** Stamped in `PRAGMA user_version`. Any change to `SCHEMA` bumps it. */
@@ -181,7 +182,7 @@ function applyBackfillRewindEvent(
 ) {
   const payload = parseJsonRecord(row.payload_json)
   if (row.event_type === 'session.checkpoint-revert-requested' && row.command_id) {
-    upsertRewindOutcomeRow(database, {
+    upsertRewindOutcome(database, {
       sessionId: row.aggregate_id,
       commandId: row.command_id,
       status: 'pending',
@@ -194,7 +195,7 @@ function applyBackfillRewindEvent(
     return
   }
   if (row.event_type === 'session.reverted' && row.correlation_id) {
-    upsertRewindOutcomeRow(database, {
+    upsertRewindOutcome(database, {
       sessionId: row.aggregate_id,
       commandId: row.correlation_id,
       status: 'reverted',
@@ -211,7 +212,7 @@ function applyBackfillRewindEvent(
   if (activity?.kind !== 'checkpoint.revert.failed') return
   const activityPayload = parseRecord(activity.payload)
   if (typeof activityPayload?.commandId !== 'string') return
-  upsertRewindOutcomeRow(database, {
+  upsertRewindOutcome(database, {
     sessionId: row.aggregate_id,
     commandId: activityPayload.commandId,
     status: 'failed',
@@ -221,27 +222,6 @@ function applyBackfillRewindEvent(
     updatedAt: typeof activity.createdAt === 'string' ? activity.createdAt : row.occurred_at,
     sequence: row.sequence,
   })
-}
-
-function upsertRewindOutcomeRow(
-  database: PlatformDatabase,
-  row: typeof projectionRewindOutcomes.$inferInsert,
-) {
-  database
-    .insert(projectionRewindOutcomes)
-    .values(row)
-    .onConflictDoUpdate({
-      target: [projectionRewindOutcomes.sessionId, projectionRewindOutcomes.commandId],
-      set: {
-        status: row.status,
-        turnCount: row.turnCount,
-        restoreFiles: sql`CASE WHEN ${row.status} = 'pending' THEN ${row.restoreFiles} ELSE ${projectionRewindOutcomes.restoreFiles} END`,
-        error: row.error,
-        updatedAt: row.updatedAt,
-        sequence: row.sequence,
-      },
-    })
-    .run()
 }
 
 function parseJsonRecord(json: string): Record<string, unknown> | null {

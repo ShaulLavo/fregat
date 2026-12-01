@@ -51,6 +51,17 @@ const fullSessionDiffQuerySchema = v.object({
   toTurnCount: turnCountQueryValueSchema,
 })
 
+const sessionCheckpointsQuerySchema = v.object({
+  sessionId: sessionIdSchema,
+  beforeTurnCount: v.optional(turnCountQueryValueSchema),
+  limit: v.optional(v.pipe(v.string(), v.toNumber(), v.integer(), v.minValue(1), v.maxValue(1000))),
+})
+
+const rewindOutcomeQuerySchema = v.object({
+  sessionId: sessionIdSchema,
+  commandId: commandIdSchema,
+})
+
 export function orchestrationRoutes(
   engine: OrchestrationEngine,
   checkpointDiff: OrchestrationCheckpointDiffQuery,
@@ -167,6 +178,43 @@ export function orchestrationRoutes(
         {
           query: sessionDetailQuerySchema,
         },
+      )
+      .get(
+        '/session-checkpoints',
+        ({ query }) =>
+          observeRequestOperation(
+            chatOperationContext('orchestration.session_checkpoints', {
+              sessionId: query.sessionId,
+            }),
+            async () =>
+              engine.sessionCheckpoints({
+                sessionId: query.sessionId,
+                beforeTurnCount: query.beforeTurnCount ?? null,
+                limit: query.limit,
+              }),
+            (result) => ({
+              checkpointCount: result.checkpoints.length,
+              hasEarlier: result.hasEarlier,
+              historyGeneration: result.historyGeneration,
+            }),
+          ),
+        { query: sessionCheckpointsQuerySchema },
+      )
+      .get(
+        '/rewind-outcome',
+        ({ query }) =>
+          observeRequestOperation(
+            chatOperationContext('orchestration.rewind_outcome', {
+              sessionId: query.sessionId,
+              commandId: query.commandId,
+            }),
+            async () => engine.rewindOutcome(query),
+            (result) => ({
+              status: result.outcome?.status ?? 'missing',
+              snapshotSequence: result.snapshotSequence,
+            }),
+          ),
+        { query: rewindOutcomeQuerySchema },
       )
       .get(
         '/session-transcript',

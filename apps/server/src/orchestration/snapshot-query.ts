@@ -13,13 +13,26 @@ import type { SQLiteColumn } from 'drizzle-orm/sqlite-core'
 import * as v from 'valibot'
 import {
   ORCHESTRATION_SESSION_DETAIL_PAGE_SIZE,
+  orchestrationRewindOutcomeInputSchema,
+  orchestrationRewindOutcomeResultSchema,
+  orchestrationSessionCheckpointsInputSchema,
+  orchestrationSessionCheckpointsResultSchema,
   orchestrationSessionDetailPageInputSchema,
   orchestrationSessionDetailPageSchema,
+  orchestrationSessionHeadDetailSnapshotSchema,
+  orchestrationSessionHistoryPageInputSchema,
+  orchestrationSessionHistoryPageResultSchema,
   orchestrationSessionTranscriptSchema,
-  type OrchestrationCheckpointFile,
+  type OrchestrationRewindOutcomeInput,
+  type OrchestrationRewindOutcomeResult,
+  type OrchestrationSessionCheckpointsInput,
+  type OrchestrationSessionCheckpointsResult,
   type OrchestrationSessionDetailAnchor,
   type OrchestrationSessionDetailPage,
   type OrchestrationSessionDetailPageInput,
+  type OrchestrationSessionHeadDetailSnapshot,
+  type OrchestrationSessionHistoryPageInput,
+  type OrchestrationSessionHistoryPageResult,
   type OrchestrationSessionTranscript,
 } from '@workspace/contracts'
 import { orchestrationErrors } from '../observability'
@@ -44,7 +57,7 @@ import {
   projectionSessionRuntime,
   projectionSessions,
   type ProjectionSessionCheckpointRow,
-  type ProjectionSessionProposedPlanRow,
+  type ProjectionSessionRuntimeRow,
 } from '../db/schema'
 import type { OrchestrationDatabase } from './event-store'
 import {
@@ -58,6 +71,8 @@ import {
   type OrchestrationReadModel,
 } from './read-model'
 import { ORCHESTRATION_PROJECTOR_NAME } from './projection-pipeline'
+import { readLatestRewindOutcome, readRewindOutcome } from './rewind-outcomes'
+import { readSessionCheckpointsPage, readTimelinePage } from './timeline-query'
 import {
   projectFromRow,
   projectShellFromRow,
@@ -67,6 +82,9 @@ import {
   sessionShellFromRow,
   messageFromRow,
   activityFromRow,
+  checkpointFromRow,
+  proposedPlanFromRow,
+  deletionFromRow,
 } from './utils/projection-rows'
 
 export class OrchestrationSnapshotQuery {
@@ -128,6 +146,7 @@ export class OrchestrationSnapshotQuery {
       model.worktrees.set(row.worktreeId, projectedWorktreeFromRow(row))
     }
     const activeRequestsBySession = readActiveSessionRequestsForAllSessions(this.database)
+    const runtimeBySession = this.allSessionRuntimes()
     for (const row of this.database.select().from(projectionSessions).all()) {
       const activeRequests =
         activeRequestsBySession.get(row.sessionId) ?? createEmptyActiveRequests()
@@ -135,7 +154,7 @@ export class OrchestrationSnapshotQuery {
         row,
         this.recentSessionMessages(row.sessionId),
         this.recentSessionActivities(row.sessionId),
-        this.sessionRuntime(row.sessionId),
+        runtimeBySession.get(row.sessionId),
       )
       model.sessions.set(row.sessionId, {
         ...session,
@@ -238,6 +257,7 @@ export class OrchestrationSnapshotQuery {
       .orderBy(asc(projectionWorktrees.createdAt))
       .all()
       .map(({ worktree }) => worktreeShellFromRow(worktree))
+    const runtimeBySession = this.allSessionRuntimes()
     const sessions = this.database
       .select()
       .from(projectionSessions)
@@ -245,7 +265,7 @@ export class OrchestrationSnapshotQuery {
       .orderBy(asc(projectionSessions.createdAt))
       .all()
       .map((session) => ({
-        ...sessionShellFromRow(session, this.sessionRuntime(session.sessionId)),
+        ...sessionShellFromRow(session, runtimeBySession.get(session.sessionId)),
         backgroundLiveness: this.backgroundLiveness(session.sessionId),
         sleepingUntil: this.sleepingUntil(session.sessionId),
       }))
@@ -321,6 +341,146 @@ export class OrchestrationSnapshotQuery {
       snapshotSequence: this.currentSequence(),
       sessionId: query.sessionId,
     })
+  }
+
+  /**
+   * Bounded live head plus the newest keyset timeline page, read in one
+   * SQLite snapshot transaction so sequence, generation, head, and rows agree.
+   */
+  sessionHeadDetailSnapshot(sessionId: string): OrchestrationSessionHeadDetailSnapshot {
+    const result = this.database.transaction(() => {
+      const row = this.database
+        .select()
+        .from(projectionSessions)
+        .where(eq(projectionSessions.sessionId, sessionId))
+        .get()
+      if (!row) throw orchestrationErrors.SESSION_NOT_FOUND({ sessionId })
+
+      const snapshotSequence = this.currentSequence()
+      const runtime = this.sessionRuntime(sessionId)
+      const shell = {
+        ...sessionShellFromRow(row, runtime),
+        backgroundLiveness: this.backgroundLiveness(sessionId),
+        sleepingUntil: this.sleepingUntil(sessionId),
+      }
+      const latestPlan = this.latestProposedPlan(sessionId)
+      const actionableProposedPlan =
+        latestPlan && latestPlan.implementedAt === null ? proposedPlanFromRow(latestPlan) : null
+      const outstandingRequests = readOutstandingRequests(
+        this.database,
+        sessionId,
+        shell.latestTurn,
+      )
+      const latestRewindOutcome = readLatestRewindOutcome(this.database, sessionId)
+      const page = readTimelinePage(this.database, {
+        sessionId: shell.id,
+        snapshotSequence,
+        historyGeneration: row.historyGeneration,
+        before: null,
+        limit: ORCHESTRATION_SESSION_DETAIL_PAGE_SIZE,
+      })
+
+      return {
+        snapshotSequence,
+        historyGeneration: row.historyGeneration,
+        head: {
+          session: shell,
+          deletedAt: row.deletedAt,
+          deletion: deletionFromRow(row),
+          outstandingRequests,
+          actionableProposedPlan,
+          pendingRewind: row.pendingRewindCommandId
+            ? {
+                commandId: row.pendingRewindCommandId,
+                restoreFiles: row.pendingRewindRestoreFiles,
+              }
+            : null,
+          latestRewindOutcome,
+        },
+        page,
+      }
+    })
+
+    return v.parse(orchestrationSessionHeadDetailSnapshotSchema, result)
+  }
+
+  /**
+   * One strictly-older keyset timeline page validated against the session's
+   * exact `historyGeneration`. Returns `history-changed` after an import or
+   * revert instead of splicing stale older rows into a rewritten session.
+   */
+  sessionHistoryPage(
+    input: OrchestrationSessionHistoryPageInput,
+  ): OrchestrationSessionHistoryPageResult {
+    const query = v.parse(orchestrationSessionHistoryPageInputSchema, input)
+    const result = this.database.transaction(() => {
+      const historyGeneration = this.requireSessionHistoryGeneration(query.sessionId)
+      const snapshotSequence = this.currentSequence()
+      if (historyGeneration !== query.historyGeneration) {
+        return {
+          status: 'history-changed' as const,
+          sessionId: query.sessionId,
+          snapshotSequence,
+          historyGeneration,
+        }
+      }
+
+      const page = readTimelinePage(this.database, {
+        sessionId: query.sessionId,
+        snapshotSequence,
+        historyGeneration,
+        before: query.before,
+        limit: query.limit,
+      })
+      return { status: 'ok' as const, page }
+    })
+
+    return v.parse(orchestrationSessionHistoryPageResultSchema, result)
+  }
+
+  sessionCheckpoints(
+    input: OrchestrationSessionCheckpointsInput,
+  ): OrchestrationSessionCheckpointsResult {
+    const query = v.parse(orchestrationSessionCheckpointsInputSchema, input)
+    const result = this.database.transaction(() => {
+      const historyGeneration = this.requireSessionHistoryGeneration(query.sessionId)
+      const page = readSessionCheckpointsPage(
+        this.database,
+        query.sessionId,
+        query.beforeTurnCount,
+        query.limit,
+      )
+      return {
+        sessionId: query.sessionId,
+        snapshotSequence: this.currentSequence(),
+        historyGeneration,
+        checkpoints: page.checkpoints,
+        hasEarlier: page.hasEarlier,
+        nextBeforeTurnCount: page.nextBeforeTurnCount,
+      }
+    })
+
+    return v.parse(orchestrationSessionCheckpointsResultSchema, result)
+  }
+
+  private requireSessionHistoryGeneration(sessionId: string) {
+    const row = this.database
+      .select({ historyGeneration: projectionSessions.historyGeneration })
+      .from(projectionSessions)
+      .where(eq(projectionSessions.sessionId, sessionId))
+      .get()
+    if (!row) throw orchestrationErrors.SESSION_NOT_FOUND({ sessionId })
+    return row.historyGeneration
+  }
+
+  rewindOutcome(input: OrchestrationRewindOutcomeInput): OrchestrationRewindOutcomeResult {
+    const query = v.parse(orchestrationRewindOutcomeInputSchema, input)
+    const result = this.database.transaction(() => ({
+      snapshotSequence: this.currentSequence(),
+      outcome: readRewindOutcome(this.database, query.sessionId, query.commandId),
+    }))
+
+    return v.parse(orchestrationRewindOutcomeResultSchema, result)
   }
 
   sessionTranscript(sessionId: string): OrchestrationSessionTranscript {
@@ -444,6 +604,14 @@ export class OrchestrationSnapshotQuery {
       .map(activityFromRow)
   }
 
+  private allSessionRuntimes() {
+    const map = new Map<string, ProjectionSessionRuntimeRow>()
+    for (const row of this.database.select().from(projectionSessionRuntime).all()) {
+      map.set(row.sessionId, row)
+    }
+    return map
+  }
+
   private sessionRuntime(sessionId: string) {
     return this.database
       .select()
@@ -461,6 +629,17 @@ export class OrchestrationSnapshotQuery {
       .all()
   }
 
+  private recentSessionCheckpointRows(sessionId: string, limit: number) {
+    return this.database
+      .select()
+      .from(projectionSessionCheckpoints)
+      .where(eq(projectionSessionCheckpoints.sessionId, sessionId))
+      .orderBy(desc(projectionSessionCheckpoints.checkpointTurnCount))
+      .limit(limit)
+      .all()
+      .reverse()
+  }
+
   private sessionProposedPlans(sessionId: string) {
     return this.database
       .select()
@@ -474,7 +653,7 @@ export class OrchestrationSnapshotQuery {
   }
 
   private sessionCheckpointIndex(sessionId: string) {
-    const entries = this.sessionCheckpointRows(sessionId).map(
+    const entries = this.recentSessionCheckpointRows(sessionId, 500).map(
       (row) => [row.turnId, projectedCheckpointFromRow(row)] as const,
     )
 
@@ -708,18 +887,6 @@ function latestTimestamp(current: string, candidate: string | null | undefined) 
   return candidate
 }
 
-function checkpointFromRow(row: ProjectionSessionCheckpointRow) {
-  return {
-    assistantMessageId: row.assistantMessageId,
-    checkpointRef: row.checkpointRef,
-    checkpointTurnCount: row.checkpointTurnCount,
-    completedAt: row.completedAt,
-    files: parseJson<OrchestrationCheckpointFile[]>(row.filesJson, []),
-    status: row.status,
-    turnId: row.turnId,
-  }
-}
-
 /** The in-memory model answers "what can be reverted", so it drops the files. */
 function projectedCheckpointFromRow(row: ProjectionSessionCheckpointRow) {
   return {
@@ -730,25 +897,6 @@ function projectedCheckpointFromRow(row: ProjectionSessionCheckpointRow) {
     status: row.status,
     turnId: row.turnId,
   } as OrchestrationProjectedCheckpoint
-}
-
-function proposedPlanFromRow(row: ProjectionSessionProposedPlanRow) {
-  return {
-    createdAt: row.createdAt,
-    id: row.planId,
-    implementationSessionId: row.implementationSessionId,
-    implementedAt: row.implementedAt,
-    planMarkdown: row.planMarkdown,
-    sessionId: row.sessionId,
-    turnId: row.turnId,
-    updatedAt: row.updatedAt,
-  }
-}
-
-function parseJson<T>(value: string | null, fallback?: T) {
-  if (value === null || value === undefined) return fallback as T
-
-  return JSON.parse(value) as T
 }
 
 function touchedProjectIds(events: OrchestrationEvent[]) {

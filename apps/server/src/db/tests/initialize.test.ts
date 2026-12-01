@@ -250,29 +250,34 @@ describe('platform database schema', () => {
     const handle = openTempDatabase()
     initializePlatformDatabase(handle.db)
 
-    for (const [query, expectedIndex] of [
+    for (const [query, params, expectedIndex] of [
       [
-        `SELECT * FROM projection_session_messages WHERE session_id = ? ORDER BY created_at DESC, message_id DESC LIMIT 201`,
+        `SELECT * FROM projection_session_messages WHERE session_id = ? AND (created_at, message_id) < (?, ?) ORDER BY created_at DESC, message_id DESC LIMIT 201`,
+        [DOMAIN_IDS.session, '2026-06-01T00:00:00.000Z', 'msg-1'],
         'projection_session_messages_session_created_idx',
       ],
       [
-        `SELECT * FROM projection_session_activities WHERE session_id = ? ORDER BY created_at DESC, activity_id DESC LIMIT 201`,
+        `SELECT * FROM projection_session_activities WHERE session_id = ? AND (created_at, activity_id) < (?, ?) ORDER BY created_at DESC, activity_id DESC LIMIT 201`,
+        [DOMAIN_IDS.session, '2026-06-01T00:00:00.000Z', 'act-1'],
         'projection_session_activities_session_created_id_idx',
       ],
       [
-        `SELECT * FROM projection_turns WHERE session_id = ? ORDER BY requested_at DESC, turn_id DESC LIMIT 201`,
+        `SELECT * FROM projection_turns WHERE session_id = ? AND (requested_at, turn_id) < (?, ?) ORDER BY requested_at DESC, turn_id DESC LIMIT 201`,
+        [DOMAIN_IDS.session, '2026-06-01T00:00:00.000Z', 'turn-1'],
         'projection_turns_session_requested_turn_idx',
       ],
       [
-        `SELECT * FROM projection_session_proposed_plans WHERE session_id = ? ORDER BY created_at DESC, plan_id DESC LIMIT 201`,
+        `SELECT * FROM projection_session_proposed_plans WHERE session_id = ? AND (created_at, plan_id) < (?, ?) ORDER BY created_at DESC, plan_id DESC LIMIT 201`,
+        [DOMAIN_IDS.session, '2026-06-01T00:00:00.000Z', 'plan-1'],
         'projection_session_proposed_plans_session_created_id_idx',
       ],
       [
-        `SELECT * FROM projection_session_checkpoints WHERE session_id = ? ORDER BY row_time DESC, turn_id DESC LIMIT 201`,
+        `SELECT * FROM projection_session_checkpoints WHERE session_id = ? AND (row_time, turn_id) < (?, ?) ORDER BY row_time DESC, turn_id DESC LIMIT 201`,
+        [DOMAIN_IDS.session, '2026-06-01T00:00:00.000Z', 'turn-1'],
         'projection_session_checkpoints_session_row_time_idx',
       ],
     ] as const) {
-      const plan = explainPlan(handle, query, [DOMAIN_IDS.session])
+      const plan = explainPlan(handle, query, params)
       expect(plan).toEqual(
         expect.arrayContaining([expect.stringContaining(`USING INDEX ${expectedIndex}`)]),
       )
@@ -458,7 +463,7 @@ function indexNames(handle: MetadataDatabaseHandle, tableName: string) {
   ).map((row) => row.name)
 }
 
-function explainPlan(handle: MetadataDatabaseHandle, query: string, params: string[]) {
+function explainPlan(handle: MetadataDatabaseHandle, query: string, params: readonly string[]) {
   return handle.db.$client
     .query<{ detail: string }, string[]>(`EXPLAIN QUERY PLAN ${query}`)
     .all(...params)

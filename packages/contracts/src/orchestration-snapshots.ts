@@ -4,7 +4,10 @@ import { sessionLifecycleResultSchema, isSessionLifecycleCommand } from './sessi
 import {
   approvalRequestIdSchema,
   commandIdSchema,
+  eventIdSchema,
+  messageIdSchema,
   projectIdSchema,
+  proposedPlanIdSchema,
   worktreeIdSchema,
   sessionIdSchema,
   turnIdSchema,
@@ -18,6 +21,7 @@ import {
   orchestrationProjectSchema,
   orchestrationWorktreeSchema,
   orchestrationProposedPlanSchema,
+  sessionDeletionStateSchema,
   sessionRuntimeStateSchema,
   orchestrationSessionActivitySchema,
   orchestrationSessionSchema,
@@ -122,9 +126,176 @@ export const orchestrationPendingUserInputSchema = v.object({
   turnId: v.nullable(turnIdSchema),
 })
 
+export const ORCHESTRATION_SESSION_DETAIL_PAGE_SIZE = 200
+
+/** Ceiling on a client-chosen page size: the page read is client-reachable. */
+export const ORCHESTRATION_SESSION_DETAIL_MAX_PAGE_SIZE = 1_000
+
 export const orchestrationOutstandingRequestsSchema = v.object({
   approvals: v.array(orchestrationPendingApprovalSchema),
   userInputs: v.array(orchestrationPendingUserInputSchema),
+})
+
+export const orchestrationRewindOutcomeSchema = v.object({
+  sessionId: sessionIdSchema,
+  commandId: commandIdSchema,
+  status: v.picklist(['pending', 'reverted', 'failed']),
+  turnCount: nonNegativeIntegerSchema,
+  restoreFiles: v.boolean(),
+  error: v.nullable(v.string()),
+  updatedAt: isoDateTimeSchema,
+  sequence: nonNegativeIntegerSchema,
+})
+
+export const orchestrationTimelineRowKindSchema = v.picklist([
+  'turn',
+  'message',
+  'activity',
+  'proposed-plan',
+  'checkpoint',
+])
+
+export const TIMELINE_ROW_KIND_RANK = {
+  turn: 0,
+  message: 1,
+  activity: 2,
+  'proposed-plan': 3,
+  checkpoint: 4,
+} as const
+
+export const orchestrationTimelineCursorSchema = v.object({
+  rowTime: isoDateTimeSchema,
+  kind: orchestrationTimelineRowKindSchema,
+  rowId: trimmedNonEmptyStringSchema,
+})
+
+export const orchestrationTimelineRowSchema = v.variant('kind', [
+  v.object({
+    kind: v.literal('turn'),
+    rowTime: isoDateTimeSchema,
+    rowId: turnIdSchema,
+    changeSequence: nonNegativeIntegerSchema,
+    turn: orchestrationLatestTurnSchema,
+  }),
+  v.object({
+    kind: v.literal('message'),
+    rowTime: isoDateTimeSchema,
+    rowId: messageIdSchema,
+    changeSequence: nonNegativeIntegerSchema,
+    message: orchestrationMessageSchema,
+  }),
+  v.object({
+    kind: v.literal('activity'),
+    rowTime: isoDateTimeSchema,
+    rowId: eventIdSchema,
+    changeSequence: nonNegativeIntegerSchema,
+    activity: orchestrationSessionActivitySchema,
+  }),
+  v.object({
+    kind: v.literal('proposed-plan'),
+    rowTime: isoDateTimeSchema,
+    rowId: proposedPlanIdSchema,
+    changeSequence: nonNegativeIntegerSchema,
+    proposedPlan: orchestrationProposedPlanSchema,
+  }),
+  v.object({
+    kind: v.literal('checkpoint'),
+    rowTime: isoDateTimeSchema,
+    rowId: turnIdSchema,
+    changeSequence: nonNegativeIntegerSchema,
+    checkpoint: orchestrationCheckpointSummarySchema,
+  }),
+])
+
+export const orchestrationSessionTimelinePageSchema = v.object({
+  sessionId: sessionIdSchema,
+  snapshotSequence: nonNegativeIntegerSchema,
+  historyGeneration: nonNegativeIntegerSchema,
+  rows: v.array(orchestrationTimelineRowSchema),
+  companions: v.array(orchestrationTimelineRowSchema),
+  hasEarlier: v.boolean(),
+  nextCursor: v.nullable(orchestrationTimelineCursorSchema),
+})
+
+export const orchestrationSessionHeadSchema = v.object({
+  session: orchestrationSessionShellSchema,
+  deletedAt: v.nullable(isoDateTimeSchema),
+  deletion: v.nullable(sessionDeletionStateSchema),
+  outstandingRequests: orchestrationOutstandingRequestsSchema,
+  actionableProposedPlan: v.nullable(orchestrationProposedPlanSchema),
+  pendingRewind: v.nullable(
+    v.object({
+      commandId: commandIdSchema,
+      restoreFiles: v.boolean(),
+    }),
+  ),
+  latestRewindOutcome: v.nullable(orchestrationRewindOutcomeSchema),
+})
+
+export const orchestrationSessionHeadDetailSnapshotSchema = v.object({
+  snapshotSequence: nonNegativeIntegerSchema,
+  historyGeneration: nonNegativeIntegerSchema,
+  head: orchestrationSessionHeadSchema,
+  page: orchestrationSessionTimelinePageSchema,
+})
+
+export const orchestrationSessionHistoryPageInputSchema = v.object({
+  sessionId: sessionIdSchema,
+  historyGeneration: nonNegativeIntegerSchema,
+  before: v.nullish(orchestrationTimelineCursorSchema, null),
+  limit: v.optional(
+    v.pipe(
+      nonNegativeIntegerSchema,
+      v.minValue(1),
+      v.maxValue(ORCHESTRATION_SESSION_DETAIL_MAX_PAGE_SIZE),
+    ),
+    ORCHESTRATION_SESSION_DETAIL_PAGE_SIZE,
+  ),
+})
+
+export const orchestrationSessionHistoryPageResultSchema = v.variant('status', [
+  v.object({
+    status: v.literal('ok'),
+    page: orchestrationSessionTimelinePageSchema,
+  }),
+  v.object({
+    status: v.literal('history-changed'),
+    sessionId: sessionIdSchema,
+    snapshotSequence: nonNegativeIntegerSchema,
+    historyGeneration: nonNegativeIntegerSchema,
+  }),
+])
+
+export const orchestrationSessionCheckpointsInputSchema = v.object({
+  sessionId: sessionIdSchema,
+  beforeTurnCount: v.nullish(nonNegativeIntegerSchema, null),
+  limit: v.optional(
+    v.pipe(
+      nonNegativeIntegerSchema,
+      v.minValue(1),
+      v.maxValue(ORCHESTRATION_SESSION_DETAIL_MAX_PAGE_SIZE),
+    ),
+    100,
+  ),
+})
+
+export const orchestrationSessionCheckpointsResultSchema = v.object({
+  sessionId: sessionIdSchema,
+  snapshotSequence: nonNegativeIntegerSchema,
+  historyGeneration: nonNegativeIntegerSchema,
+  checkpoints: v.array(orchestrationCheckpointSummarySchema),
+  hasEarlier: v.boolean(),
+  nextBeforeTurnCount: v.nullable(nonNegativeIntegerSchema),
+})
+
+export const orchestrationRewindOutcomeInputSchema = v.object({
+  sessionId: sessionIdSchema,
+  commandId: commandIdSchema,
+})
+
+export const orchestrationRewindOutcomeResultSchema = v.object({
+  snapshotSequence: nonNegativeIntegerSchema,
+  outcome: v.nullable(orchestrationRewindOutcomeSchema),
 })
 
 export const orchestrationShellSnapshotSchema = v.object({
@@ -134,17 +305,6 @@ export const orchestrationShellSnapshotSchema = v.object({
   sessions: v.array(orchestrationSessionShellSchema),
   updatedAt: isoDateTimeSchema,
 })
-
-/**
- * How many messages and how many activities one session-detail window carries.
- * A session is unbounded, so the detail snapshot ships only its tail — a 5,000
- * message session must open as fast as a 5 message one. Everything older stays
- * reachable through `sessionDetailPage`.
- */
-export const ORCHESTRATION_SESSION_DETAIL_PAGE_SIZE = 200
-
-/** Ceiling on a client-chosen page size: the page read is client-reachable. */
-export const ORCHESTRATION_SESSION_DETAIL_MAX_PAGE_SIZE = 1_000
 
 /**
  * Keyset boundary for one backwards walk: the oldest row the caller already
@@ -390,6 +550,35 @@ export type OrchestrationPendingUserInput = v.InferOutput<
 >
 export type OrchestrationOutstandingRequests = v.InferOutput<
   typeof orchestrationOutstandingRequestsSchema
+>
+export type OrchestrationRewindOutcome = v.InferOutput<typeof orchestrationRewindOutcomeSchema>
+export type OrchestrationTimelineRowKind = v.InferOutput<typeof orchestrationTimelineRowKindSchema>
+export type OrchestrationTimelineCursor = v.InferOutput<typeof orchestrationTimelineCursorSchema>
+export type OrchestrationTimelineRow = v.InferOutput<typeof orchestrationTimelineRowSchema>
+export type OrchestrationSessionTimelinePage = v.InferOutput<
+  typeof orchestrationSessionTimelinePageSchema
+>
+export type OrchestrationSessionHead = v.InferOutput<typeof orchestrationSessionHeadSchema>
+export type OrchestrationSessionHeadDetailSnapshot = v.InferOutput<
+  typeof orchestrationSessionHeadDetailSnapshotSchema
+>
+export type OrchestrationSessionHistoryPageInput = v.InferInput<
+  typeof orchestrationSessionHistoryPageInputSchema
+>
+export type OrchestrationSessionHistoryPageResult = v.InferOutput<
+  typeof orchestrationSessionHistoryPageResultSchema
+>
+export type OrchestrationSessionCheckpointsInput = v.InferInput<
+  typeof orchestrationSessionCheckpointsInputSchema
+>
+export type OrchestrationSessionCheckpointsResult = v.InferOutput<
+  typeof orchestrationSessionCheckpointsResultSchema
+>
+export type OrchestrationRewindOutcomeInput = v.InferInput<
+  typeof orchestrationRewindOutcomeInputSchema
+>
+export type OrchestrationRewindOutcomeResult = v.InferOutput<
+  typeof orchestrationRewindOutcomeResultSchema
 >
 export type OrchestrationSessionDetailAnchor = v.InferOutput<
   typeof orchestrationSessionDetailAnchorSchema

@@ -39,7 +39,10 @@ import {
   type OrchestrationDispatchResult,
   type OrchestrationCommandResult,
   type OrchestrationEvent,
+  type OrchestrationRewindOutcomeInput,
+  type OrchestrationSessionCheckpointsInput,
   type OrchestrationSessionDetailPageInput,
+  type OrchestrationSessionHistoryPageInput,
   commandIdSchema,
   eventIdSchema,
   errorStringField,
@@ -555,6 +558,22 @@ export class OrchestrationEngine {
   async sessionDetailPage(input: OrchestrationSessionDetailPageInput) {
     await this.ready
     return this.snapshotQuery.sessionDetailPage(input)
+  }
+  async sessionHeadDetailSnapshot(sessionId: string) {
+    await this.ready
+    return this.snapshotQuery.sessionHeadDetailSnapshot(sessionId)
+  }
+  async sessionHistoryPage(input: OrchestrationSessionHistoryPageInput) {
+    await this.ready
+    return this.snapshotQuery.sessionHistoryPage(input)
+  }
+  async sessionCheckpoints(input: OrchestrationSessionCheckpointsInput) {
+    await this.ready
+    return this.snapshotQuery.sessionCheckpoints(input)
+  }
+  async rewindOutcome(input: OrchestrationRewindOutcomeInput) {
+    await this.ready
+    return this.snapshotQuery.rewindOutcome(input)
   }
   async sessionTranscript(sessionId: string) {
     await this.ready
