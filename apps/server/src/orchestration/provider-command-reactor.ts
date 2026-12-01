@@ -78,6 +78,7 @@ export class ProviderCommandReactor {
   private readonly ingestion: ProviderRuntimeIngestion
   private readonly pendingProviderActions = new Set<Promise<void>>()
   private readonly providerService: ProviderCommandPort
+  private readonly unsubscribeRuntimeEvents: () => void
   private readonly worker: SerialWorker<ProviderIntentEvent>
 
   constructor({
@@ -114,7 +115,13 @@ export class ProviderCommandReactor {
     this.ingestion = ingestion
     this.providerService = providerService
     this.worker = new SerialWorker((event) => this.handleEventSafely(event))
-    this.providerService.subscribeRuntimeEvents((event) => this.ingestProviderRuntimeEvent(event))
+    this.unsubscribeRuntimeEvents = this.providerService.subscribeRuntimeEvents((event) =>
+      this.ingestProviderRuntimeEvent(event),
+    )
+  }
+
+  close() {
+    this.unsubscribeRuntimeEvents()
   }
 
   handleEvents(events: OrchestrationEvent[]) {
@@ -901,7 +908,7 @@ export class ProviderCommandReactor {
     recordChatPipelineInfo('chat.pipeline.provider_reactor.runtime_event', {
       ...providerRuntimeEventSummary(event),
     })
-    await this.ingestion.ingest(event)
+    await this.ingestion.ingestSerialized(event)
   }
 
   private hasHandledTurnStart(

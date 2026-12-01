@@ -1,10 +1,20 @@
+import { Database } from 'bun:sqlite'
+import { drizzle } from 'drizzle-orm/bun-sqlite'
 import { expect, test } from 'vitest'
 import * as v from 'valibot'
 import { isEvlogError } from '../../observability'
-import { orchestrationCommandSchema, type OrchestrationCommand } from '@workspace/contracts'
+import {
+  orchestrationCommandSchema,
+  sessionIdSchema,
+  type OrchestrationCommand,
+} from '@workspace/contracts'
+import * as schema from '../../db/schema'
+import { initializePlatformDatabase } from '../../db/initialize'
 import { commandAggregate } from '../command-receipts'
 import { decideOrchestrationCommand } from '../decider'
+import { OrchestrationEngine } from '../engine'
 import { createEmptyReadModel } from '../read-model'
+import { OrchestrationSnapshotQuery } from '../snapshot-query'
 import { MANAGED_ID } from './factories/worktree-domain'
 import { DOMAIN_AT, DOMAIN_IDS } from './factories/session-domain'
 
@@ -120,5 +130,130 @@ test('every lifecycle command routes to an aggregate and produces events or a du
       expect(error).toHaveProperty('why', expect.any(String))
       expect(error).toHaveProperty('fix', expect.any(String))
     }
+  }
+})
+
+test('cross-worktree commands validate whole worktree scope atomically without waiting on blocked session prep', async () => {
+  const sqlite = new Database(':memory:', { create: true })
+  const database = drizzle({ client: sqlite, schema })
+  initializePlatformDatabase(database)
+  const engine = new OrchestrationEngine(database)
+  const blockedSession = v.parse(sessionIdSchema, '55555555-5555-4555-8555-555555555555')
+  const worktreeSession = v.parse(sessionIdSchema, '66666666-6666-4666-8666-666666666666')
+  const entered = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  try {
+    await engine.dispatch(
+      v.parse(orchestrationCommandSchema, {
+        type: 'project.create',
+        commandId: 'wt-proj-create',
+        projectId: DOMAIN_IDS.project,
+        worktreeId: '20000000-0000-4000-8000-000000000001',
+        title: 'Repo',
+        workspaceRoot: '/fixture',
+        canonicalPath: '/fixture',
+        path: '',
+        branch: 'main',
+        registrationGeneration: 0,
+        kind: 'current',
+        ownership: 'protected',
+        createdAt: DOMAIN_AT,
+        updatedAt: DOMAIN_AT,
+        intentFingerprint: 'wt-proj',
+        repositoryKey: 'repo-wt',
+        repositoryKind: 'git',
+        repositoryIdentity: { source: 'path', canonical: '/fixture' },
+        defaultModelSelection: null,
+      }),
+    )
+    await engine.dispatch(
+      v.parse(orchestrationCommandSchema, {
+        type: 'worktree.register',
+        commandId: 'wt-linked-register',
+        worktreeId: MANAGED_ID,
+        projectId: DOMAIN_IDS.project,
+        canonicalPath: '/fixture/wt-2',
+        path: 'wt-2',
+        branch: 'feature/wt-2',
+        registrationGeneration: 0,
+        kind: 'linked',
+        ownership: 'external',
+        createdAt: DOMAIN_AT,
+        updatedAt: DOMAIN_AT,
+      }),
+    )
+    await engine.dispatch(
+      v.parse(orchestrationCommandSchema, {
+        type: 'session.create',
+        commandId: 'wt-sess-1',
+        sessionId: blockedSession,
+        worktreeTarget: { kind: 'current', worktreeId: '20000000-0000-4000-8000-000000000001' },
+        title: 'Blocked session',
+        modelSelection: { providerInstanceId: 'codex', model: 'gpt-5-codex' },
+        runtimeMode: 'full-access',
+        interactionMode: 'default',
+        createdAt: DOMAIN_AT,
+      }),
+    )
+    await engine.dispatch(
+      v.parse(orchestrationCommandSchema, {
+        type: 'session.create',
+        commandId: 'wt-sess-2',
+        sessionId: worktreeSession,
+        worktreeTarget: { kind: 'current', worktreeId: MANAGED_ID },
+        title: 'Worktree session',
+        modelSelection: { providerInstanceId: 'codex', model: 'gpt-5-codex' },
+        runtimeMode: 'full-access',
+        interactionMode: 'default',
+        createdAt: DOMAIN_AT,
+      }),
+    )
+
+    // Hold blockedSession's per-session worker while worktree commands on MANAGED_ID run.
+    const held = engine.sessionWorkers.enqueue(blockedSession, async () => {
+      entered.resolve()
+      await release.promise
+    })
+    await entered.promise
+
+    const refreshed = await engine.dispatch(
+      v.parse(orchestrationCommandSchema, {
+        type: 'worktree.metadata.refresh',
+        commandId: 'wt-refresh-while-blocked',
+        worktreeId: MANAGED_ID,
+        expectedMetadataVersion: 0,
+        branch: 'feature/wt-2-updated',
+        headCommit: 'abc123',
+      }),
+    )
+    expect(refreshed.deduped).toBe(false)
+    expect((await engine.readModelSnapshot()).worktrees.get(MANAGED_ID)?.branch).toBe(
+      'feature/wt-2-updated',
+    )
+
+    // Stale expectedMetadataVersion fails atomically inside the commit transaction.
+    await expect(
+      engine.dispatch(
+        v.parse(orchestrationCommandSchema, {
+          type: 'worktree.metadata.refresh',
+          commandId: 'wt-refresh-stale',
+          worktreeId: MANAGED_ID,
+          expectedMetadataVersion: 0,
+          branch: 'stale-branch',
+          headCommit: 'def456',
+        }),
+      ),
+    ).rejects.toThrow()
+
+    release.resolve()
+    await held
+    expect(engine.sessionWorkers.workerCount()).toBe(0)
+    expect(new OrchestrationSnapshotQuery(database).fullReadModel()).toEqual(
+      await engine.readModelSnapshot(),
+    )
+  } finally {
+    release.resolve()
+    await engine.close()
+    sqlite.close()
   }
 })

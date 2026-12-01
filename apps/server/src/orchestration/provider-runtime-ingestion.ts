@@ -36,7 +36,7 @@ import {
   ProviderRuntimeBuffers,
 } from './provider-runtime-buffers'
 import { recordChatPipelineInfo } from '../observability/chat-pipeline'
-import { SerialWorker } from '../utils/serial-worker'
+import { KeyedSerialWorker } from '../utils/serial-worker'
 
 export type ProviderRuntimeDispatch = (
   command: InternalOrchestrationCommand | OrchestrationCommand,
@@ -77,7 +77,7 @@ export class ProviderRuntimeIngestion {
   /** Hooks that succeeded without output, per `session:turn`: counted, never listed. */
   private readonly silentHooks: BoundedTtlCache<string, number>
   private readonly taskMembership = new Map<SessionId, { epoch: string; signature: string }>()
-  private readonly worker: SerialWorker<ProviderRuntimeEvent>
+  private readonly sessionWorkers: KeyedSerialWorker<SessionId>
 
   constructor(
     dispatch: ProviderRuntimeDispatch,
@@ -95,6 +95,7 @@ export class ProviderRuntimeIngestion {
        * a session is alive.
        */
       onLiveness?: (sessionId: SessionId) => void
+      sessionWorkers?: KeyedSerialWorker<SessionId>
     } = {},
   ) {
     this.responseStreamingMode = options.responseStreamingMode ?? (() => 'paragraph')
@@ -118,19 +119,31 @@ export class ProviderRuntimeIngestion {
       now: this.now,
       ttlMs: PROVIDER_RUNTIME_BUFFER_TTL_MS,
     })
-    this.worker = new SerialWorker((event) => this.processEvent(event))
+    this.sessionWorkers = options.sessionWorkers ?? new KeyedSerialWorker<SessionId>()
   }
 
   ingest(event: ProviderRuntimeEvent) {
-    return this.worker.enqueue(event)
+    return this.sessionWorkers.enqueue(event.sessionId, () => this.processEvent(event))
   }
 
-  drain() {
-    return this.worker.drain()
+  /**
+   * Executes inline when the caller is already running inside the shared
+   * per-session serial worker for `event.sessionId`.
+   */
+  ingestSerialized(event: ProviderRuntimeEvent) {
+    return this.processEvent(event)
   }
 
-  isIdle() {
-    return this.worker.isIdle()
+  drain(sessionId?: SessionId) {
+    return this.sessionWorkers.drain(sessionId)
+  }
+
+  isIdle(sessionId?: SessionId) {
+    return this.sessionWorkers.isIdle(sessionId)
+  }
+
+  workerCount() {
+    return this.sessionWorkers.workerCount()
   }
 
   private dispatch(
@@ -380,6 +393,7 @@ export class ProviderRuntimeIngestion {
     }
 
     const spill = this.buffers.appendBufferedAssistantText(
+      input.sessionId,
       input.messageId,
       input.delta,
       mode,
@@ -458,7 +472,7 @@ export class ProviderRuntimeIngestion {
     sessionId: SessionId
     turnId: TurnId | undefined
   }) {
-    const bufferedText = this.buffers.takeBufferedAssistantText(input.messageId)
+    const bufferedText = this.buffers.takeBufferedAssistantText(input.sessionId, input.messageId)
     const text = finalizedAssistantText(bufferedText, input.fallbackText)
     const hasText = hasRenderableText(text)
     if (hasText)
@@ -479,7 +493,7 @@ export class ProviderRuntimeIngestion {
       },
       input.event,
     )
-    this.buffers.clearBufferedAssistantText(input.messageId)
+    this.buffers.clearBufferedAssistantText(input.sessionId, input.messageId)
   }
 
   private async handleItemCompleted(
@@ -612,7 +626,7 @@ export class ProviderRuntimeIngestion {
       for (const owned of this.reasoning.keys()) {
         if (!owned.startsWith(`${event.sessionId}:`)) continue
         const state = this.reasoning.get(owned)
-        if (state) this.buffers.clearBufferedAssistantText(state.messageId)
+        if (state) this.buffers.clearBufferedAssistantText(event.sessionId, state.messageId)
         this.reasoning.delete(owned)
       }
       return
@@ -675,6 +689,7 @@ export class ProviderRuntimeIngestion {
     this.reasoning.set(key, state)
     const mode = await this.deliveryMode(event.sessionId)
     const text = this.buffers.appendBufferedAssistantText(
+      event.sessionId,
       state.messageId,
       separator + event.payload.delta,
       mode === 'token' ? 'paragraph' : mode,
@@ -686,8 +701,12 @@ export class ProviderRuntimeIngestion {
   private async finalizeReasoning(key: string, event: ProviderRuntimeEvent) {
     const state = this.reasoning.get(key)
     if (!state || state.closed) return
-    await this.emitReasoning(state, event, this.buffers.takeBufferedAssistantText(state.messageId))
-    this.buffers.clearBufferedAssistantText(state.messageId)
+    await this.emitReasoning(
+      state,
+      event,
+      this.buffers.takeBufferedAssistantText(event.sessionId, state.messageId),
+    )
+    this.buffers.clearBufferedAssistantText(event.sessionId, state.messageId)
     this.reasoning.set(key, { ...state, closed: true })
   }
 

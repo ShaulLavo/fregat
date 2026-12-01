@@ -1,6 +1,6 @@
 import { deepStrictEqual, notDeepStrictEqual, strictEqual } from 'node:assert/strict'
 import * as v from 'valibot'
-import { messageIdSchema } from '../../packages/contracts/src/chat-ids'
+import { messageIdSchema, sessionIdSchema } from '../../packages/contracts/src/chat-ids'
 import { ProviderRuntimeBuffers } from '../../apps/server/src/orchestration/provider-runtime-buffers'
 import { splitBufferedAssistantText } from '../../apps/server/src/orchestration/response-delivery'
 import { pin, readPinned } from './pinned'
@@ -82,6 +82,7 @@ for (const mode of ['paragraph', 'turn'] as const) {
     const buffer = new Map<string, string>()
     const last = new Map<string, number>()
     const local = new ProviderRuntimeBuffers({ now: () => 0 })
+    const sessionId = v.parse(sessionIdSchema, '00000000-0000-4000-8000-000000000001')
     const id = v.parse(messageIdSchema, 'oracle-message')
     let clock = 0
     for (const delta of texts.concat(['x'.repeat(24000), 'a\n\n', 'tail'])) {
@@ -102,10 +103,10 @@ for (const mode of ['paragraph', 'turn'] as const) {
         24000,
         400,
       )
-      strictEqual(local.appendBufferedAssistantText(id, delta, mode, clock), expected)
+      strictEqual(local.appendBufferedAssistantText(sessionId, id, delta, mode, clock), expected)
       deliveries++
     }
-    strictEqual(local.takeBufferedAssistantText(id), buffer.get(id) ?? '')
+    strictEqual(local.takeBufferedAssistantText(sessionId, id), buffer.get(id) ?? '')
   }
 }
 notDeepStrictEqual(upstream.splitBufferedAssistantText('```\na\n\nb\n'), {

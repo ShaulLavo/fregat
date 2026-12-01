@@ -1,0 +1,175 @@
+import * as v from 'valibot'
+import {
+  commandIdSchema,
+  type OrchestrationCommand,
+  type OrchestrationCommandReceipt,
+  type OrchestrationEvent,
+  type SessionId,
+} from '@workspace/contracts'
+import { createAttachmentOwnership } from '../attachments/ownership'
+import type { ProviderHistoryMessage } from '../provider/types'
+import { commandUploadClaim } from './command-attachments'
+import { OrchestrationCommandReceipts } from './command-receipts'
+import {
+  OrchestrationEventStore,
+  type OrchestrationDatabase,
+  type PendingOrchestrationEvent,
+} from './event-store'
+import { lifecycleResult } from './lifecycle-restore'
+import { OrchestrationProjectionPipeline } from './projection-pipeline'
+import {
+  createProjectionCommitDelta,
+  resolveCommitDelta,
+  type ProjectedCommitRecord,
+} from './projection/commit-delta'
+import { createShellRowReader } from './projection/shell-row-reader'
+import type { OrchestrationProjectedSession, OrchestrationReadModel } from './read-model'
+import { registrationResult } from './session-lifecycle/registration-decider'
+import { OrchestrationSnapshotQuery } from './snapshot-query'
+import { historyRevision, importedHistoryMessages } from './utils/import-history'
+import { internalCommandKey } from './utils/repository-ids'
+
+type CommitTransactionContext = {
+  eventStore: OrchestrationEventStore
+  snapshots: OrchestrationSnapshotQuery
+}
+
+export type CommitTransactionGuard = (context: CommitTransactionContext) => boolean
+
+type CommitTransactionOutcome =
+  | { kind: 'deduped'; receipt: OrchestrationCommandReceipt }
+  | { kind: 'skipped' }
+  | {
+      kind: 'committed'
+      events: OrchestrationEvent[]
+      receipt: OrchestrationCommandReceipt
+      record: ProjectedCommitRecord
+      sequence: number
+    }
+
+type StagedHistoryImport = {
+  command: Extract<OrchestrationCommand, { type: 'session.history.import' }>
+  observedEpoch: string | null
+  observedLifecycleRevision: number
+  previousImport: ReturnType<OrchestrationEventStore['historyImportState']>
+  sessionId: SessionId
+}
+
+export function stageSessionHistoryImport(
+  readModel: OrchestrationReadModel,
+  eventStore: OrchestrationEventStore,
+  sessionId: SessionId,
+  history: readonly ProviderHistoryMessage[],
+  sourceUpdatedAt: string,
+): StagedHistoryImport | null {
+  const session = readModel.sessions.get(sessionId)
+  if (!session || session.deletedAt || session.origin !== 'discovered') return null
+  if (session.latestTurn || session.runtime || eventStore.hasPlatformTurn(sessionId)) return null
+  const previousImport = eventStore.historyImportState(sessionId)
+  const messages = importedHistoryMessages(sessionId, session.createdAt, history)
+  const revision = historyRevision(JSON.stringify({ messages, sourceUpdatedAt }))
+  if (previousImport.revision === revision) return null
+  return {
+    command: {
+      type: 'session.history.import',
+      commandId: v.parse(
+        commandIdSchema,
+        internalCommandKey('session.history.import', sessionId, revision, previousImport.sequence),
+      ),
+      sessionId,
+      revision,
+      messages,
+      sourceUpdatedAt,
+    },
+    observedEpoch: sessionRuntimeEpoch(session),
+    observedLifecycleRevision: session.lifecycleRevision,
+    previousImport,
+    sessionId,
+  }
+}
+
+export function isStagedHistoryImportCurrent(
+  readModel: OrchestrationReadModel,
+  staged: StagedHistoryImport,
+  eventStore: OrchestrationEventStore,
+) {
+  const session = readModel.sessions.get(staged.sessionId)
+  if (!session || session.deletedAt || session.origin !== 'discovered') return false
+  if (session.latestTurn || session.runtime || eventStore.hasPlatformTurn(staged.sessionId))
+    return false
+  if (sessionRuntimeEpoch(session) !== staged.observedEpoch) return false
+  if (session.lifecycleRevision !== staged.observedLifecycleRevision) return false
+  const currentImport = eventStore.historyImportState(staged.sessionId)
+  return (
+    currentImport.sequence === staged.previousImport.sequence &&
+    currentImport.revision === staged.previousImport.revision &&
+    currentImport.sourceUpdatedAt === staged.previousImport.sourceUpdatedAt
+  )
+}
+
+export function executeCommandTransaction(input: {
+  database: OrchestrationDatabase
+  snapshotQuery: OrchestrationSnapshotQuery
+  readModel: OrchestrationReadModel
+  command: OrchestrationCommand
+  fingerprint: string
+  guard?: CommitTransactionGuard
+  decide: (context: {
+    eventStore: OrchestrationEventStore
+    receipts: OrchestrationCommandReceipts
+    snapshots: OrchestrationSnapshotQuery
+  }) => PendingOrchestrationEvent[]
+}): CommitTransactionOutcome {
+  return input.database.transaction((transaction) => {
+    const database = transaction as unknown as OrchestrationDatabase
+    const eventStore = new OrchestrationEventStore(database)
+    const receipts = new OrchestrationCommandReceipts(database)
+    const existing = receipts.find(input.command.commandId)
+    if (existing) return { kind: 'deduped', receipt: existing }
+
+    const txSnapshots = new OrchestrationSnapshotQuery(
+      database,
+      input.snapshotQuery.backgroundLiveness,
+      input.snapshotQuery.sleepingUntil,
+    )
+    if (input.guard && !input.guard({ eventStore, snapshots: txSnapshots }))
+      return { kind: 'skipped' }
+
+    const pendingEvents = input.decide({ eventStore, receipts, snapshots: txSnapshots })
+    const projectionPipeline = new OrchestrationProjectionPipeline(database, eventStore)
+    const ownership = createAttachmentOwnership(database)
+    const claim = commandUploadClaim(input.command)
+    for (const attachment of claim?.attachments ?? []) ownership.claim(attachment, claim!.sessionId)
+    const events = eventStore.append(pendingEvents)
+    const commitDelta = createProjectionCommitDelta()
+    projectionPipeline.applyEvents(events, commitDelta)
+    const record = resolveCommitDelta(
+      database,
+      createShellRowReader(txSnapshots, database),
+      (sessionId) => txSnapshots.readSessionHead(sessionId),
+      commitDelta,
+    )
+    const result =
+      input.command.type === 'project.create' || input.command.type === 'project.revive'
+        ? registrationResult(input.command, input.readModel)
+        : lifecycleResult(input.command, input.readModel)
+    const receipt = receipts.recordAccepted(
+      input.command,
+      eventStore.currentSequence(),
+      result,
+      input.fingerprint,
+    )
+
+    return {
+      kind: 'committed',
+      events,
+      receipt,
+      record,
+      sequence: events.at(-1)?.sequence ?? eventStore.currentSequence(),
+    }
+  })
+}
+
+function sessionRuntimeEpoch(session: OrchestrationProjectedSession): string | null {
+  return session.latestTurn?.runtimeEpoch ?? session.runtime?.runtimeEpoch ?? null
+}

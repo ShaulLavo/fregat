@@ -69,8 +69,8 @@ export class BoundedTtlCache<Key, Value> {
 export class ProviderRuntimeBuffers {
   private readonly assistantMessageIdsByTurn: BoundedTtlCache<string, Set<MessageId>>
   private readonly assistantSegmentStateByTurn: BoundedTtlCache<string, AssistantSegmentState>
-  private readonly bufferedAssistantTextByMessageId: BoundedTtlCache<MessageId, string>
-  private readonly lastDeliveryAt: BoundedTtlCache<MessageId, number>
+  private readonly bufferedAssistantTextByMessageId: BoundedTtlCache<string, string>
+  private readonly lastDeliveryAt: BoundedTtlCache<string, number>
   private readonly bufferedProposedPlanById: BoundedTtlCache<string, ProposedPlanBuffer>
 
   constructor(options: { now?: () => number } = {}) {
@@ -159,40 +159,44 @@ export class ProviderRuntimeBuffers {
   }
 
   appendBufferedAssistantText(
+    sessionId: SessionId,
     messageId: MessageId,
     delta: string,
     mode: Exclude<ResponseStreamingMode, 'token'> = 'turn',
     atMillis = Date.now(),
   ) {
-    const nextText = `${this.bufferedAssistantTextByMessageId.get(messageId) ?? ''}${delta}`
+    const key = messageCacheKey(sessionId, messageId)
+    const nextText = `${this.bufferedAssistantTextByMessageId.get(key) ?? ''}${delta}`
     const { ready, rest } =
       mode === 'paragraph' ? splitBufferedAssistantText(nextText) : { ready: '', rest: nextText }
-    const last = this.lastDeliveryAt.get(messageId)
+    const last = this.lastDeliveryAt.get(key)
     const paced = last === undefined || atMillis - last >= MIN_ASSISTANT_DELIVERY_INTERVAL_MS
     if (paced && ready.trim().length > 0 && rest.length <= MAX_BUFFERED_ASSISTANT_CHARS) {
-      if (rest.length) this.bufferedAssistantTextByMessageId.set(messageId, rest)
-      else this.bufferedAssistantTextByMessageId.delete(messageId)
-      this.lastDeliveryAt.set(messageId, atMillis)
+      if (rest.length) this.bufferedAssistantTextByMessageId.set(key, rest)
+      else this.bufferedAssistantTextByMessageId.delete(key)
+      this.lastDeliveryAt.set(key, atMillis)
       return ready
     }
     if (nextText.length <= MAX_BUFFERED_ASSISTANT_CHARS) {
-      this.bufferedAssistantTextByMessageId.set(messageId, nextText)
+      this.bufferedAssistantTextByMessageId.set(key, nextText)
       return ''
     }
 
-    this.bufferedAssistantTextByMessageId.delete(messageId)
+    this.bufferedAssistantTextByMessageId.delete(key)
     return nextText
   }
 
-  takeBufferedAssistantText(messageId: MessageId) {
-    const text = this.bufferedAssistantTextByMessageId.get(messageId) ?? ''
-    this.bufferedAssistantTextByMessageId.delete(messageId)
+  takeBufferedAssistantText(sessionId: SessionId, messageId: MessageId) {
+    const key = messageCacheKey(sessionId, messageId)
+    const text = this.bufferedAssistantTextByMessageId.get(key) ?? ''
+    this.bufferedAssistantTextByMessageId.delete(key)
     return text
   }
 
-  clearBufferedAssistantText(messageId: MessageId) {
-    this.lastDeliveryAt.delete(messageId)
-    this.bufferedAssistantTextByMessageId.delete(messageId)
+  clearBufferedAssistantText(sessionId: SessionId, messageId: MessageId) {
+    const key = messageCacheKey(sessionId, messageId)
+    this.lastDeliveryAt.delete(key)
+    this.bufferedAssistantTextByMessageId.delete(key)
   }
 
   appendBufferedProposedPlan(planId: string, delta: string, createdAt: string) {
@@ -216,7 +220,7 @@ export class ProviderRuntimeBuffers {
   clearTurnStateForSession(sessionId: SessionId) {
     const turnPrefix = `${sessionId}:`
     for (const key of this.assistantMessageIdsByTurn.keys()) {
-      this.clearTurnMessageKey(key, turnPrefix)
+      this.clearTurnMessageKey(sessionId, key, turnPrefix)
     }
     for (const key of this.assistantSegmentStateByTurn.keys()) {
       if (key.startsWith(turnPrefix)) this.assistantSegmentStateByTurn.delete(key)
@@ -234,12 +238,12 @@ export class ProviderRuntimeBuffers {
     return state.activeMessageId as MessageId
   }
 
-  private clearTurnMessageKey(key: string, prefix: string) {
+  private clearTurnMessageKey(sessionId: SessionId, key: string, prefix: string) {
     if (!key.startsWith(prefix)) return
 
     const messageIds = this.assistantMessageIdsByTurn.get(key) ?? new Set<MessageId>()
     for (const messageId of messageIds) {
-      this.clearBufferedAssistantText(messageId)
+      this.clearBufferedAssistantText(sessionId, messageId)
     }
     this.assistantMessageIdsByTurn.delete(key)
   }
@@ -270,6 +274,10 @@ function firstAssistantSegmentState(baseKey: string): AssistantSegmentState {
 function assistantSegmentMessageId(baseKey: string, segmentIndex: number) {
   const suffix = segmentIndex === 0 ? '' : `:segment:${segmentIndex}`
   return v.parse(messageIdSchema, `assistant:${baseKey}${suffix}`)
+}
+
+function messageCacheKey(sessionId: SessionId, messageId: MessageId) {
+  return `${sessionId}:${messageId}`
 }
 
 function turnCacheKey(sessionId: SessionId, turnId: TurnId) {

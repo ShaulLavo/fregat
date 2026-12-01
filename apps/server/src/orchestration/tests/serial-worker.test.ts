@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { SerialWorker } from '../../utils/serial-worker'
+import { KeyedSerialWorker, SerialWorker } from '../../utils/serial-worker'
 
 describe('SerialWorker', () => {
   it('runs tasks one at a time in enqueue order', async () => {
@@ -73,5 +73,68 @@ describe('SerialWorker', () => {
     await worker.drain()
 
     expect(worker.isIdle()).toBe(true)
+  })
+})
+
+describe('KeyedSerialWorker', () => {
+  it('runs distinct keys concurrently while preserving FIFO order within each key', async () => {
+    const workers = new KeyedSerialWorker<string>()
+    const enteredA = Promise.withResolvers<void>()
+    const releaseA = Promise.withResolvers<void>()
+    const log: string[] = []
+
+    const a1 = workers.enqueue('session-a', async () => {
+      log.push('a1:start')
+      enteredA.resolve()
+      await releaseA.promise
+      log.push('a1:end')
+    })
+    const a2 = workers.enqueue('session-a', () => {
+      log.push('a2')
+    })
+
+    await enteredA.promise
+    await workers.enqueue('session-b', () => {
+      log.push('b1')
+    })
+    expect(log).toEqual(['a1:start', 'b1'])
+    expect(workers.hasWorker('session-b')).toBe(false)
+    expect(workers.hasWorker('session-a')).toBe(true)
+
+    releaseA.resolve()
+    await Promise.all([a1, a2])
+
+    expect(log).toEqual(['a1:start', 'b1', 'a1:end', 'a2'])
+    expect(workers.workerCount()).toBe(0)
+    expect(workers.isIdle()).toBe(true)
+  })
+
+  it('evicts idle workers on drain and drains all currently active keys', async () => {
+    const workers = new KeyedSerialWorker<string>()
+    const gateA = Promise.withResolvers<void>()
+    const gateB = Promise.withResolvers<void>()
+    const completed: string[] = []
+
+    void workers.enqueue('session-a', async () => {
+      await gateA.promise
+      completed.push('a')
+    })
+    void workers.enqueue('session-b', async () => {
+      await gateB.promise
+      completed.push('b')
+    })
+
+    expect(workers.workerCount()).toBe(2)
+    const drained = workers.drain()
+    gateB.resolve()
+    await workers.drain('session-b')
+    expect(workers.hasWorker('session-b')).toBe(false)
+    expect(workers.hasWorker('session-a')).toBe(true)
+
+    gateA.resolve()
+    await drained
+    expect(completed).toEqual(['b', 'a'])
+    expect(workers.workerCount()).toBe(0)
+    expect(workers.isIdle()).toBe(true)
   })
 })

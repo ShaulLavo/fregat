@@ -95,7 +95,9 @@ export class OrchestrationEventStore {
         .get()
 
       streamVersions.push(inserted.streamVersion)
-      appended.push(v.parse(orchestrationEventSchema, { ...event, sequence: inserted.sequence }))
+      // Pending events are validated at creation (`event-factory.ts`) and decoded via
+      // `orchestrationEventSchema` on durable reads (`rowToEvent`); only `sequence` is added here.
+      appended.push({ ...event, sequence: inserted.sequence } as OrchestrationEvent)
     }
 
     recordChatPipelineInfo('chat.pipeline.event_store.append_complete', {

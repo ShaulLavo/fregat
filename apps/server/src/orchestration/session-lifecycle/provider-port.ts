@@ -16,6 +16,7 @@ export type ProviderCommandPort = Pick<
   | 'respondUserInput'
   | 'runtimeEventsIdle'
   | 'sendTurn'
+  | 'sessionWorkers'
   | 'steerTurn'
   | 'stopRuntime'
   | 'subscribeRuntimeEvents'

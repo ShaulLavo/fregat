@@ -58,7 +58,7 @@ export class OrchestrationCommandReceipts {
     sequence: number,
     result: OrchestrationCommandResult | null,
     intentFingerprint = commandFingerprint(command),
-  ) {
+  ): OrchestrationCommandReceipt {
     if (isSessionLifecycleCommand(command.type)) v.parse(sessionLifecycleResultSchema, result)
     const receipt = {
       ...receiptIdentity(command, intentFingerprint),
@@ -74,7 +74,18 @@ export class OrchestrationCommandReceipts {
       resultSequence: sequence,
     })
 
-    return rowToReceipt(receipt)
+    return {
+      acceptedAt: receipt.acceptedAt,
+      aggregateId: receipt.aggregateId,
+      aggregateKind: receipt.aggregateKind,
+      commandId: receipt.commandId,
+      commandType: receipt.commandType,
+      error: null,
+      intentFingerprint: receipt.intentFingerprint,
+      result,
+      resultSequence: sequence,
+      status: 'accepted',
+    }
   }
 
   recordPreparationRejected(
@@ -95,7 +106,7 @@ export class OrchestrationCommandReceipts {
     command: ReceiptCommand,
     error: unknown,
     intentFingerprint = commandFingerprint(command),
-  ) {
+  ): OrchestrationCommandReceipt {
     const receipt = {
       ...receiptIdentity(command, intentFingerprint),
       error: errorMessage(error),
@@ -110,7 +121,18 @@ export class OrchestrationCommandReceipts {
       error: receipt.error,
     })
 
-    return rowToReceipt(receipt)
+    return {
+      acceptedAt: receipt.acceptedAt,
+      aggregateId: receipt.aggregateId,
+      aggregateKind: receipt.aggregateKind,
+      commandId: receipt.commandId,
+      commandType: receipt.commandType,
+      error: receipt.error,
+      intentFingerprint: receipt.intentFingerprint,
+      result: null,
+      resultSequence: null,
+      status: 'rejected',
+    }
   }
 }
 
