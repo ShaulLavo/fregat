@@ -501,7 +501,7 @@ describe('terminal protocol boundaries & reply ownership (§3B)', () => {
     const routesA = serviceA.routes(auth())
     const sockA = createSocket(root, 'persist-term')
     await routesA.open(sockA)
-    routesA.message(sockA, encodeInput("printf '\\033[?2048hAFTER_CLEAR_READY\\n'\n"))
+    routesA.message(sockA, encodeInput("printf '\\033[?2048hAFTER_%s_READY\\n' CLEAR\n"))
     await expect
       .poll(() => terminalOutputText(sockA.messages), { timeout: 5_000 })
       .toContain('AFTER_CLEAR_READY')
@@ -532,7 +532,11 @@ describe('terminal protocol boundaries & reply ownership (§3B)', () => {
     const sockB = createSocket(root, 'persist-term')
     await routesB.open(sockB)
     routesB.message(sockB, { type: 'resize', cols: 95, rows: 31 })
-    routesB.message(sockB, encodeInput("printf 'STILL_ALIVE\\n'\n"))
+    // Persisted ?2048h causes Server B to emit the CSI 48 in-band resize report on resize.
+    await expect
+      .poll(() => terminalOutputText(sockB.messages), { timeout: 5_000 })
+      .toContain(';31;95;0;0t')
+    routesB.message(sockB, encodeInput("\x15printf 'STILL_%s\\n' ALIVE\n"))
     await expect
       .poll(() => terminalOutputText(sockB.messages), { timeout: 5_000 })
       .toContain('STILL_ALIVE')
