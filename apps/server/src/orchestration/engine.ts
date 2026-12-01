@@ -198,6 +198,7 @@ export class OrchestrationEngine {
   private readonly reactors = new ReactorScheduler()
   private readonly snapshotQuery: OrchestrationSnapshotQuery
   private readonly streams: OrchestrationStreams
+  private closed = false
   private readModel: OrchestrationReadModel = createEmptyReadModel()
 
   constructor(database: OrchestrationDatabase, options: OrchestrationEngineOptions = {}) {
@@ -235,12 +236,15 @@ export class OrchestrationEngine {
     this.streams = new OrchestrationStreams(this.snapshotQuery, { database })
     this.ready = bootstrapOrchestration({
       initialize: () => {
+        if (this.closed) return
         initializePlatformDatabase(database)
       },
       catchUp: () => {
+        if (this.closed) return
         this.projectionPipeline.catchUp()
       },
       load: () => {
+        if (this.closed) return
         this.readModel = this.snapshotQuery.fullReadModel()
         this.streams.observeSequence(this.readModel.sequence)
         this.providerCommandReactor = this.createProviderCommandReactor(options)
@@ -252,8 +256,9 @@ export class OrchestrationEngine {
         this.createIdleShellReactor(options.terminalService)
         this.createDiscoveryReconciler()
       },
-      recover: () => this.recover(),
+      recover: () => (this.closed ? Promise.resolve() : this.recover()),
       startReactors: () => {
+        if (this.closed) return
         this.reactorsStarted = true
         if (this.worktreeReactor) this.domainEvents.subscribe(this.worktreeReactor)
         if (this.deletionReactor) this.domainEvents.subscribe(this.deletionReactor)
@@ -594,8 +599,10 @@ export class OrchestrationEngine {
     return this.reactors.idle()
   }
   async close() {
+    this.closed = true
     this.worktreeCreationWait.close()
-    await this.ready
+    // Bootstrap may have rejected; wait for it to settle, then still clean up any created reactors.
+    await this.ready.catch(noop)
     await this.titleReactor?.close()
     await this.discovery?.close()
     await this.pullRequestSync?.close()
@@ -606,7 +613,7 @@ export class OrchestrationEngine {
     await this.worktreeReactor?.drain()
     // A turn that ended just before shutdown still gets its checkpoint.
     await this.checkpointReactor?.drain()
-    await this.queue
+    await this.queue.catch(noop)
   }
 
   /** Best effort for a signal stop: no claim or rewind commits after this. */

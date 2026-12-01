@@ -6,7 +6,7 @@
  * in explicitly through `server/testing`, and run under the Bun runtime
  * (`bun --bun vitest`) where those Bun APIs resolve.
  */
-export { createApp } from './app'
+export { createApp, startServer } from './app'
 export type { App, AppOptions, ServerHandle, ServerServices } from './app'
 export { createMetadataDatabase } from './db/client'
 export { initializePlatformDatabase } from './db/initialize'

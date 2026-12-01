@@ -24,15 +24,19 @@ type TestProviderRuntime = {
 } & ({ adapterRegistry: ProviderAdapterRegistry } | { providerService: ProviderService })
 
 export function testProviderRuntime(database: OrchestrationDatabase, runtime: TestProviderRuntime) {
+  let service: ProviderService
+  if ('providerService' in runtime) {
+    service = runtime.providerService
+  } else {
+    service = new ProviderService({
+      adapterRegistry: runtime.adapterRegistry,
+      sessionDirectory: new ProviderSessionDirectory(database),
+    })
+    service.start()
+  }
   return {
     runtime: { checkpointGit: runtime.checkpointGit },
-    service:
-      'providerService' in runtime
-        ? runtime.providerService
-        : new ProviderService({
-            adapterRegistry: runtime.adapterRegistry,
-            sessionDirectory: new ProviderSessionDirectory(database),
-          }),
+    service,
   }
 }
 

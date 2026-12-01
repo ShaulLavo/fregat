@@ -179,11 +179,13 @@ export class SettingsStore {
   private readonly secretStore: SecretStore
   private readonly secretsPath: string
   private readonly user: SettingsFileLayer
+  private readonly watchEnabled: boolean
   private readonly workspace: SettingsFileLayer | null
   private readonly writeHooks: SettingsWriteHooks
 
   private readonly pendingRemovedDiagnostics: SettingsDiagnostic[] = []
   private cachedSnapshot: SettingsSnapshot | null = null
+  private closed = false
   private resolved: SettingsValues | null = null
   private secretRefs: ReadonlySet<SecretRef> = new Set()
   private nonEmptySecretRefs: ReadonlySet<SecretRef> = new Set()
@@ -191,6 +193,7 @@ export class SettingsStore {
   private pruningEnabled = false
   private sequence = 0
   private streamSubscribers = 0
+  private watching = false
 
   constructor(options: SettingsStoreOptions) {
     const paths = settingsPaths(options)
@@ -212,14 +215,26 @@ export class SettingsStore {
     this.receiptLimit = positiveInteger(options.receiptLimit, DEFAULT_RECEIPT_LIMIT)
     this.rebaseAttempts = positiveInteger(options.rebaseAttempts, DEFAULT_REBASE_ATTEMPTS)
     this.rebaseBudgetMs = positiveNumber(options.rebaseBudgetMs, DEFAULT_REBASE_BUDGET_MS)
+    this.watchEnabled = options.watch !== false
     this.writeHooks = options.writeHooks ?? {}
 
     for (const layer of this.fileLayers()) layer.loadSync()
     this.loadSecretRefsAtStartup(secretsPath)
+  }
 
-    if (options.watch === false) return
-    for (const layer of this.fileLayers()) {
-      layer.watch((change) => this.publishLayerChange(change))
+  /** Arms file watchers when enabled; kept out of construction so ports connect first. */
+  start(): void {
+    if (this.closed || this.watching || !this.watchEnabled) return
+
+    this.watching = true
+    try {
+      for (const layer of this.fileLayers()) {
+        layer.watch((change) => this.publishLayerChange(change))
+      }
+    } catch (error) {
+      this.watching = false
+      for (const layer of this.fileLayers()) layer.close()
+      throw error
     }
   }
 
@@ -436,6 +451,8 @@ export class SettingsStore {
   }
 
   close(): void {
+    this.closed = true
+    this.watching = false
     for (const layer of this.fileLayers()) layer.close()
     this.listeners.clear()
   }

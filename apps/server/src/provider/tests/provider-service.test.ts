@@ -59,7 +59,7 @@ describe('ProviderService', () => {
         offTasks()
       }
     }
-    const service = new ProviderService({
+    const service = startedProviderService({
       adapterRegistry: new ProviderAdapterRegistry({
         adapters: [adapter],
         services: { cwd: process.cwd() },
@@ -109,7 +109,7 @@ describe('ProviderService', () => {
     vi.useFakeTimers()
     const fixture = createFixture()
     const adapter = new MockProviderAdapter()
-    const service = new ProviderService({
+    const service = startedProviderService({
       adapterRegistry: new ProviderAdapterRegistry({
         adapters: [adapter],
         services: { cwd: process.cwd() },
@@ -145,7 +145,7 @@ describe('ProviderService', () => {
         off()
       }
     }
-    const service = new ProviderService({
+    const service = startedProviderService({
       adapterRegistry: new ProviderAdapterRegistry({
         adapters: [adapter],
         services: { cwd: process.cwd() },
@@ -214,7 +214,7 @@ describe('ProviderService', () => {
         offTasks()
       }
     }
-    const service = new ProviderService({
+    const service = startedProviderService({
       adapterRegistry: new ProviderAdapterRegistry({
         adapters: [adapter, replacement],
         services: { cwd: process.cwd() },
@@ -268,7 +268,7 @@ describe('ProviderService', () => {
     const fixture = createFixture()
     const hasBackgroundWork = vi.fn(async () => true)
     const adapter = Object.assign(new MockProviderAdapter(), { hasBackgroundWork })
-    const service = new ProviderService({
+    const service = startedProviderService({
       adapterRegistry: new ProviderAdapterRegistry({
         adapters: [adapter],
         services: { cwd: process.cwd() },
@@ -314,7 +314,7 @@ describe('ProviderService', () => {
         }
       }
       const directory = new ProviderSessionDirectory(fixture.database)
-      const service = new ProviderService({
+      const service = startedProviderService({
         adapterRegistry: new ProviderAdapterRegistry({
           adapters: [adapter],
           services: { cwd: process.cwd() },
@@ -369,7 +369,7 @@ describe('ProviderService', () => {
   it('names the schedules a settings change ends, on the new runtime’s timeline', async () => {
     const fixture = createFixture()
     const adapter = new MockProviderAdapter({ wakeupMinutes: 30 })
-    const service = new ProviderService({
+    const service = startedProviderService({
       adapterRegistry: new ProviderAdapterRegistry({
         adapters: [adapter],
         services: { cwd: process.cwd() },
@@ -425,7 +425,7 @@ describe('ProviderService', () => {
         offSchedules()
       }
     }
-    const service = new ProviderService({
+    const service = startedProviderService({
       adapterRegistry: new ProviderAdapterRegistry({
         adapters: [adapter],
         services: { cwd: process.cwd() },
@@ -468,7 +468,7 @@ describe('ProviderService', () => {
   it('reads a goal set with /goal, and pauses and clears it through the service', async () => {
     const fixture = createFixture()
     const adapter = new MockProviderAdapter()
-    const service = new ProviderService({
+    const service = startedProviderService({
       adapterRegistry: new ProviderAdapterRegistry({
         adapters: [adapter],
         services: { cwd: process.cwd() },
@@ -509,7 +509,7 @@ describe('ProviderService', () => {
         offGoals()
       }
     }
-    const service = new ProviderService({
+    const service = startedProviderService({
       adapterRegistry: new ProviderAdapterRegistry({
         adapters: [adapter],
         services: { cwd: process.cwd() },
@@ -569,7 +569,7 @@ describe('ProviderService', () => {
       await release.promise
       return originalStart(input)
     }
-    const service = new ProviderService({
+    const service = startedProviderService({
       adapterRegistry: new ProviderAdapterRegistry({
         adapters: [adapter],
         services: { cwd: process.cwd() },
@@ -609,7 +609,7 @@ describe('ProviderService', () => {
   it('offers the current epoch only for a live runtime with every launch option unchanged', async () => {
     const fixture = createFixture()
     const adapter = new MockProviderAdapter()
-    const service = new ProviderService({
+    const service = startedProviderService({
       adapterRegistry: new ProviderAdapterRegistry({
         adapters: [adapter],
         services: { cwd: process.cwd() },
@@ -668,7 +668,7 @@ describe('ProviderService', () => {
       await release.promise
       return originalStart(input)
     }
-    const service = new ProviderService({
+    const service = startedProviderService({
       adapterRegistry: new ProviderAdapterRegistry({
         adapters: [adapter],
         services: { cwd: process.cwd() },
@@ -707,7 +707,7 @@ describe('ProviderService', () => {
   it('reuses compatible session bindings and resets incompatible ones', async () => {
     const fixture = createFixture()
     const adapter = new MockProviderAdapter()
-    const service = new ProviderService({
+    const service = startedProviderService({
       adapterRegistry: new ProviderAdapterRegistry({
         adapters: [adapter],
         services: { cwd: process.cwd() },
@@ -752,7 +752,7 @@ describe('ProviderService', () => {
   it('reuses session bindings when only model option key order changes', async () => {
     const fixture = createFixture()
     const adapter = new MockProviderAdapter()
-    const service = new ProviderService({
+    const service = startedProviderService({
       adapterRegistry: new ProviderAdapterRegistry({
         adapters: [adapter],
         services: { cwd: process.cwd() },
@@ -793,7 +793,7 @@ describe('ProviderService', () => {
   it('carries the resume cursor across a mid-conversation model switch', async () => {
     const fixture = createFixture()
     const adapter = new MockProviderAdapter()
-    const service = new ProviderService({
+    const service = startedProviderService({
       adapterRegistry: new ProviderAdapterRegistry({
         adapters: [adapter],
         services: { cwd: process.cwd() },
@@ -838,7 +838,7 @@ describe('ProviderService', () => {
     const fixture = createFixture()
     const adapter = new MockProviderAdapter()
     const directory = new ProviderSessionDirectory(fixture.database)
-    const service = new ProviderService({
+    const service = startedProviderService({
       adapterRegistry: new ProviderAdapterRegistry({
         adapters: [adapter],
         services: { cwd: process.cwd() },
@@ -887,7 +887,7 @@ describe('ProviderService', () => {
     const fixture = createFixture()
     const adapter = new MockProviderAdapter()
     const directory = new ProviderSessionDirectory(fixture.database)
-    const service = new ProviderService({
+    const service = startedProviderService({
       adapterRegistry: new ProviderAdapterRegistry({
         adapters: [adapter],
         services: { cwd: process.cwd() },
@@ -924,7 +924,7 @@ describe('ProviderService', () => {
     const fixture = createFixture()
     const adapter = new MockProviderAdapter()
     const directory = new ProviderSessionDirectory(fixture.database)
-    const service = new ProviderService({
+    const service = startedProviderService({
       adapterRegistry: new ProviderAdapterRegistry({
         adapters: [adapter],
         services: { cwd: process.cwd() },
@@ -957,7 +957,7 @@ describe('ProviderService', () => {
       providerInstanceId: v.parse(providerInstanceIdSchema, 'codex-personal'),
     })
     const directory = new ProviderSessionDirectory(fixture.database)
-    const service = new ProviderService({
+    const service = startedProviderService({
       adapterRegistry: new ProviderAdapterRegistry({
         adapters: [codex, other],
         services: { cwd: process.cwd() },
@@ -994,7 +994,7 @@ describe('ProviderService', () => {
     const fixture = createFixture()
     const adapter = new MockProviderAdapter({ responseText: 'Service response' })
     const directory = new ProviderSessionDirectory(fixture.database)
-    const service = new ProviderService({
+    const service = startedProviderService({
       adapterRegistry: new ProviderAdapterRegistry({
         adapters: [adapter],
         services: { cwd: process.cwd() },
@@ -1058,7 +1058,7 @@ describe('ProviderService', () => {
     }
     const fixture = createFixture()
     const adapter = new UnresponsiveAdapter({ operationTimeoutMs: 5 })
-    const service = new ProviderService({
+    const service = startedProviderService({
       adapterRegistry: new ProviderAdapterRegistry({
         adapters: [adapter],
         services: { cwd: process.cwd() },
@@ -1093,7 +1093,7 @@ describe('ProviderService', () => {
     }
     const fixture = createFixture()
     const adapter = new StopAdapter()
-    const service = new ProviderService({
+    const service = startedProviderService({
       adapterRegistry: new ProviderAdapterRegistry({
         adapters: [adapter],
         services: { cwd: process.cwd() },
@@ -1142,7 +1142,7 @@ describe('ProviderService', () => {
     }
     const fixture = createFixture()
     const adapter = new LateFailureAdapter()
-    const service = new ProviderService({
+    const service = startedProviderService({
       adapterRegistry: new ProviderAdapterRegistry({
         adapters: [adapter],
         services: { cwd: process.cwd() },
@@ -1168,7 +1168,7 @@ describe('ProviderService', () => {
   it('retains an isolated generation directory when stop remains unconfirmed', async () => {
     const fixture = createFixture()
     const adapter = new MockProviderAdapter({ stopError: 'stop failed' })
-    const service = new ProviderService({
+    const service = startedProviderService({
       adapterRegistry: new ProviderAdapterRegistry({
         adapters: [adapter],
         services: { cwd: process.cwd() },
@@ -1196,7 +1196,7 @@ describe('ProviderService', () => {
     const fixture = createFixture()
     const adapter = new MockProviderAdapter({ responseText: 'Generated title' })
     const directory = new ProviderSessionDirectory(fixture.database)
-    const service = new ProviderService({
+    const service = startedProviderService({
       adapterRegistry: new ProviderAdapterRegistry({
         adapters: [adapter],
         services: { cwd: process.cwd() },
@@ -1247,7 +1247,7 @@ describe('ProviderService', () => {
     const fixture = createFixture()
     const gate = Promise.withResolvers<void>()
     const adapter = new MockProviderAdapter({ beforeComplete: () => gate.promise })
-    const service = new ProviderService({
+    const service = startedProviderService({
       adapterRegistry: new ProviderAdapterRegistry({
         adapters: [adapter],
         services: { cwd: process.cwd() },
@@ -1286,7 +1286,7 @@ describe('ProviderService', () => {
       adapters: [adapter],
       services: { cwd: process.cwd() },
     })
-    const service = new ProviderService({
+    const service = startedProviderService({
       adapterRegistry: registry,
       sessionDirectory: new ProviderSessionDirectory(fixture.database),
     })
@@ -1461,7 +1461,7 @@ describe('ProviderService reaper give-up', () => {
       adapters: [adapter],
       services: { cwd: process.cwd() },
     })
-    const service = new ProviderService({
+    const service = startedProviderService({
       adapterRegistry: registry,
       sessionDirectory: new ProviderSessionDirectory(fixture.database),
     })
@@ -1513,7 +1513,7 @@ describe('ProviderService reaper give-up', () => {
     const logs = await captureLogs()
     const fixture = createFixture()
     const adapter = new MockProviderAdapter({ stopError: 'process still alive' })
-    const service = new ProviderService({
+    const service = startedProviderService({
       adapterRegistry: new ProviderAdapterRegistry({
         adapters: [adapter],
         services: { cwd: process.cwd() },
@@ -1556,7 +1556,7 @@ describe('ProviderService reaper give-up', () => {
       adapters: [new MockProviderAdapter()],
       services: { cwd: process.cwd() },
     })
-    const service = new ProviderService({
+    const service = startedProviderService({
       adapterRegistry: registry,
       sessionDirectory: new ProviderSessionDirectory(fixture.database),
     })
@@ -1593,7 +1593,7 @@ describe('ProviderService reaper give-up', () => {
 
   it('names steering unsupported when the instance is present but cannot steer', async () => {
     const fixture = createFixture()
-    const service = new ProviderService({
+    const service = startedProviderService({
       adapterRegistry: new ProviderAdapterRegistry({
         adapters: [new MockProviderAdapter()],
         services: { cwd: process.cwd() },
@@ -1650,7 +1650,7 @@ describe('ProviderService adapter streams', () => {
       services: { cwd: process.cwd() },
       drivers: [mockDriver],
     })
-    const service = new ProviderService({
+    const service = startedProviderService({
       adapterRegistry: registry,
       sessionDirectory: new ProviderSessionDirectory(fixture.database),
     })
@@ -1718,4 +1718,10 @@ function mockInstance(config: Record<string, unknown>) {
     driverKind: MOCK_DRIVER_KIND,
     providerInstanceId: MOCK_INSTANCE,
   }
+}
+
+function startedProviderService(options: ConstructorParameters<typeof ProviderService>[0] = {}) {
+  const service = new ProviderService(options)
+  service.start()
+  return service
 }

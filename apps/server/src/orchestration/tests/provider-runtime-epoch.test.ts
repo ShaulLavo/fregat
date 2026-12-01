@@ -290,6 +290,7 @@ test('a turn cut off by server shutdown is recovered as interrupted, not recorde
     adapterRegistry,
     sessionDirectory: new ProviderSessionDirectory(fixture.database),
   })
+  providerService.start()
   const registration = await fixture.register()
   if (!registration.result) throw new TypeError('Missing worktree registration')
   await fixture.createSession(registration.result.worktreeId)

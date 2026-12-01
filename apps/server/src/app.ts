@@ -28,7 +28,7 @@ import {
 import { homedir, hostname, tmpdir } from 'node:os'
 import path from 'node:path'
 import { Elysia } from 'elysia'
-import { createServicePort, DisposalStack } from './app-lifecycle'
+import { createServicePort, DisposalStack, startServer } from './app-lifecycle'
 import { attachmentRoutes } from './attachments/routes'
 import {
   authGuard,
@@ -37,7 +37,7 @@ import {
   type AuthConfig,
   type AuthOptions,
 } from './auth'
-import { getDefaultPlatformDatabase } from './db/client'
+import { createMetadataDatabase, type MetadataDatabaseHandle } from './db/client'
 import { initializePlatformDatabase } from './db/initialize'
 import { readEnvironmentIdentity, type EnvironmentIdentity } from './db/environment-identity'
 import { fontRoutes } from './fonts/routes'
@@ -272,6 +272,8 @@ export function requestBodyLimit(maxTextFileBytes: number) {
   return maxTextFileBytes * 6 + MIB
 }
 
+export { startServer }
+
 export function createApp(options: AppOptions) {
   const lifecycle = new DisposalStack({
     onDispose: options.lifecycle?.onDispose,
@@ -280,19 +282,47 @@ export function createApp(options: AppOptions) {
   try {
     return assembleServer(options, lifecycle)
   } catch (error) {
-    const rollback = lifecycle.dispose().catch((rollbackError: unknown) => {
-      recordProcessWarning('server.startup_rollback_failed', {
-        area: 'server',
-        error: rollbackError,
-      })
-    })
-    options.lifecycle?.onRollback?.(rollback)
+    disposeWithRollback(lifecycle, options.lifecycle?.onRollback)
     throw error
   }
 }
 
 export type ServerHandle = ReturnType<typeof createApp>
 export type App = ServerHandle['app']
+
+function disposeWithRollback(lifecycle: DisposalStack, onRollback?: (done: Promise<void>) => void) {
+  const rollback = lifecycle.dispose().catch((rollbackError: unknown) => {
+    recordProcessWarning('server.startup_rollback_failed', {
+      area: 'server',
+      error: rollbackError,
+    })
+  })
+  onRollback?.(rollback)
+  return rollback
+}
+
+function acquireServerDatabase(options: AppOptions, lifecycle: DisposalStack) {
+  if (options.orchestration?.database) {
+    return {
+      database: options.orchestration.database,
+      metadataDatabase: options.metadataDatabase,
+    }
+  }
+  if (options.metadataDatabase) {
+    return {
+      database: options.metadataDatabase.db,
+      metadataDatabase: options.metadataDatabase,
+    }
+  }
+  const owned: MetadataDatabaseHandle = createMetadataDatabase({
+    databasePath: options.metadataDatabasePath,
+  })
+  lifecycle.add({ name: 'database', dispose: () => owned.close() })
+  return {
+    database: owned.db,
+    metadataDatabase: owned,
+  }
+}
 
 function assembleServer(options: AppOptions, lifecycle: DisposalStack) {
   const cwd = process.cwd()
@@ -301,7 +331,7 @@ function assembleServer(options: AppOptions, lifecycle: DisposalStack) {
   const workspaceRoot = path.resolve(options.workspaceRoot ?? systemRoot)
 
   // Phase 1: database, identity, settings, and stateless owners.
-  const database = options.orchestration?.database ?? getDefaultPlatformDatabase()
+  const { database, metadataDatabase } = acquireServerDatabase(options, lifecycle)
   // The schema has to exist before anything below reads this handle: the
   // identity row, the settings store, and the engine all query it while
   // `createApp` is still running. A database already at the schema version is left as is.
@@ -352,7 +382,11 @@ function assembleServer(options: AppOptions, lifecycle: DisposalStack) {
     createServicePort<TerminalOrchestrationPort>('terminal-orchestration')
   const providerLivenessPort = createServicePort<ProviderLivenessPort>('provider-liveness')
 
-  const fs = createFileSystemService(options, settings, gitRevisionPort)
+  const fs = createFileSystemService(
+    metadataDatabase ? { ...options, metadataDatabase } : options,
+    settings,
+    gitRevisionPort,
+  )
   lifecycle.add({ name: 'fs', dispose: () => fs.close() })
 
   const lspSettings = createLspSettingsReader(settings)
@@ -514,8 +548,50 @@ function assembleServer(options: AppOptions, lifecycle: DisposalStack) {
     wallpapers: themes.wallpapers,
   })
 
-  // Phase 5: compose the HTTP/WS application grouped by schema owner.
+  // Phase 5: wire asynchronous readiness rollback and compose the HTTP/WS application.
+  let startupFailed = false
+  const ready = orchestration.ready.then(
+    () => undefined,
+    async (error: unknown) => {
+      startupFailed = true
+      await disposeWithRollback(lifecycle, options.lifecycle?.onRollback)
+      throw error
+    },
+  )
+  // Prevent unhandledRejection for callers that observe rollback or HTTP status without awaiting `ready`;
+  // callers awaiting `handle.ready` still observe the original rejection.
+  ready.catch(noop)
+
   const dispose = () => lifecycle.dispose()
+  const unavailableResponse = () => {
+    if (startupFailed) {
+      return Response.json(
+        {
+          error: {
+            code: 'server.STARTUP_FAILED',
+            message: 'The server failed to start.',
+            why: 'Asynchronous startup failed and the server rolled back its services.',
+            fix: 'Inspect the server logs and restart the server.',
+          },
+        },
+        { status: 503 },
+      )
+    }
+    if (lifecycle.isDisposing()) {
+      return Response.json(
+        {
+          error: {
+            code: 'server.DISPOSED',
+            message: 'The server has shut down.',
+            why: 'This server handle has already been disposed.',
+            fix: 'Start a new server handle before sending requests.',
+          },
+        },
+        { status: 503 },
+      )
+    }
+    return null
+  }
   const app = buildHttpApp({
     agentReviews,
     auth,
@@ -554,6 +630,7 @@ function assembleServer(options: AppOptions, lifecycle: DisposalStack) {
     settings,
     system,
     terminal,
+    unavailableResponse,
     update,
     wallpapers: themes.wallpapers,
   })
@@ -576,7 +653,7 @@ function assembleServer(options: AppOptions, lifecycle: DisposalStack) {
     push,
   }
 
-  return { app, services, dispose }
+  return { app, services, ready, dispose }
 }
 
 function createThemeLibraries(options: AppOptions, settings: SettingsStore) {
@@ -935,6 +1012,10 @@ function startServerReactors(deps: ServerReactorDeps) {
     wallpapers,
   } = deps
 
+  // Start service-owned watchers, timers, and adapter streams only after ports connect.
+  settings.start()
+  providerService.start()
+
   // A saved provider list is inert unless something re-runs the registry when it changes.
   const reconcileProviderSettings = providerSettingsReconciler(settings, providerAdapterRegistry)
   let watchDirectoryLimit = settings.snapshot().values['files.watchDirectoryLimit']
@@ -1091,6 +1172,7 @@ type HttpAppDeps = {
   readonly settings: SettingsStore
   readonly system: SystemService
   readonly terminal: TerminalService
+  readonly unavailableResponse: () => Response | null
   readonly update: ServerUpdate
   readonly wallpapers: WallpaperLibrary
 }
@@ -1115,11 +1197,13 @@ function buildHttpApp(deps: HttpAppDeps) {
   })
   applyObservability(app)
   // Every request, WebSocket upgrades included: admission reads the answer synchronously.
-  app.onRequest(({ request, server }) =>
-    devices.identify(
+  app.onRequest(({ request, server }) => {
+    const unavailable = deps.unavailableResponse()
+    if (unavailable) return unavailable
+    return devices.identify(
       captureRequestHeaders(request, (options.system?.peer ?? socketPeer)(request, server)),
-    ),
-  )
+    )
+  })
 
   return (
     app

@@ -52,7 +52,12 @@ export class FsMetadataStore {
       this.databasePath = this.ownedHandle.databasePath
     }
 
-    initializePlatformDatabase(this.db)
+    try {
+      initializePlatformDatabase(this.db)
+    } catch (error) {
+      this.ownedHandle?.close()
+      throw error
+    }
   }
 
   registerWorkspaceAddress(filesystemRoot: string, canonicalPath: string): WorkspaceAddressId {

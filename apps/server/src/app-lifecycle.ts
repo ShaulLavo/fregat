@@ -47,10 +47,10 @@ export type DisposalStackOptions = {
 /**
  * LIFO disposal stack shared by normal shutdown and partial-startup rollback.
  *
- * `dispose()` is idempotent: concurrent or repeated callers share one promise.
- * Synchronous `beforeAwait` hooks fire in reverse order before returning so
- * process-signalled resources (for example language servers) are marked closed
- * before any async teardown yields.
+ * `dispose()` is idempotent and reentrant-safe: `pending` is published before
+ * synchronous `beforeAwait` hooks execute, so concurrent, repeated, or
+ * reentrant callers share one promise while process-signalled resources (such
+ * as language servers) still run synchronous teardown before returning.
  */
 export class DisposalStack {
   private readonly entries: DisposalEntry[] = []
@@ -67,12 +67,18 @@ export class DisposalStack {
     this.entries.push(entry)
   }
 
+  isDisposing(): boolean {
+    return this.pending !== null
+  }
+
   dispose(): Promise<void> {
     if (this.pending) return this.pending
 
+    const deferred = Promise.withResolvers<void>()
+    this.pending = deferred.promise
     const snapshot = this.entries.toReversed()
     const syncError = this.runBeforeAwait(snapshot)
-    this.pending = this.runAsyncDisposers(snapshot, syncError)
+    this.runAsyncDisposers(snapshot, syncError).then(deferred.resolve, deferred.reject)
     return this.pending
   }
 
@@ -103,6 +109,32 @@ export class DisposalStack {
       if (caught && !firstError) firstError = caught
     }
     if (firstError) throw firstError.error
+  }
+}
+
+export type StartableServer = {
+  readonly ready: Promise<void>
+  dispose: () => Promise<void>
+}
+
+/**
+ * Starts a server's listener and waits for asynchronous bootstrap readiness.
+ * If either listener binding or bootstrap readiness fails, both the server
+ * handle and any partially started listener are rolled back before rethrowing.
+ */
+export async function startServer<T extends StartableServer>(
+  server: T,
+  listen: () => void | Promise<void>,
+  stopListener?: () => void | Promise<void>,
+): Promise<T> {
+  try {
+    await listen()
+    await server.ready
+    return server
+  } catch (error) {
+    await server.dispose().catch(() => {})
+    if (stopListener) await Promise.resolve(stopListener()).catch(() => {})
+    throw error
   }
 }
 

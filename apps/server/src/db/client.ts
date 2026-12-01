@@ -62,14 +62,33 @@ function openPlatformDatabase(databasePath: string) {
   // `busy_timeout` is what makes concurrent startup safe: two processes opening
   // the same file both initialize the schema, and the loser of the
   // `BEGIN IMMEDIATE` race waits for the write lock instead of failing busy.
-  sqlite.exec(
-    'PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;',
-  )
+  try {
+    sqlite.exec(
+      'PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;',
+    )
+  } catch (error) {
+    closeSqlite(sqlite)
+    throw error
+  }
 
+  let closed = false
   return {
     db: drizzle({ client: sqlite, schema }),
     databasePath,
-    close: () => sqlite.close(),
+    close: () => {
+      if (closed) return
+      closed = true
+      closeSqlite(sqlite)
+    },
+  }
+}
+
+// `close(true)` finalizes cached statements so SQLite, WAL, and SHM descriptors close immediately.
+function closeSqlite(sqlite: Database) {
+  try {
+    sqlite.close(true)
+  } catch {
+    sqlite.close(false)
   }
 }
 

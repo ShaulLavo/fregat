@@ -152,7 +152,7 @@ export class ProviderService {
   private readonly schedules = new SessionScheduleRegistry()
   private readonly mcp: ProviderServiceOptions['mcp'] | null
   private readonly goals = new SessionGoalRegistry()
-  private readonly reaperTimer: ReturnType<typeof setInterval>
+  private reaperTimer: ReturnType<typeof setInterval> | null = null
   private readonly reaper: ProviderSessionReaper
   private readonly runtimeEventListeners = new Set<ProviderRuntimeEventListener>()
   private readonly runtimeEvents = new SerialWorker<ProviderRuntimeEventTask>((task) =>
@@ -173,6 +173,7 @@ export class ProviderService {
       adapter: ReturnType<ProviderAdapterRegistry['getByInstance']>
     }
   >()
+  private started = false
   private shuttingDown = false
   private unsubscribeRegistry: (() => void) | null = null
 
@@ -190,18 +191,44 @@ export class ProviderService {
       sleepingCount: () => this.schedules.count(),
       stopRuntime: (input) => this.stopRuntime(input),
     })
-    this.reaperTimer = setInterval(
-      () => {
-        void this.reaper.sweep().catch((error) =>
-          recordChatPipelineWarning('chat.pipeline.provider_session_reaper.sweep_failed', {
-            error,
-          }),
-        )
-      },
-      5 * 60 * 1000,
-    )
-    this.reaperTimer.unref()
-    this.startAdapterEventStreams()
+  }
+
+  /** Subscribes to adapter streams and starts the idle-session reaper after ports connect. */
+  start(): void {
+    if (this.started || this.shuttingDown) return
+
+    this.started = true
+    try {
+      this.startAdapterEventStreams()
+      this.reaperTimer = setInterval(
+        () => {
+          void this.reaper.sweep().catch((error) =>
+            recordChatPipelineWarning('chat.pipeline.provider_session_reaper.sweep_failed', {
+              error,
+            }),
+          )
+        },
+        5 * 60 * 1000,
+      )
+      this.reaperTimer.unref()
+    } catch (error) {
+      this.stopBackgroundLoops()
+      this.started = false
+      throw error
+    }
+  }
+
+  private stopBackgroundLoops() {
+    if (this.reaperTimer) {
+      clearInterval(this.reaperTimer)
+      this.reaperTimer = null
+    }
+    this.unsubscribeRegistry?.()
+    this.unsubscribeRegistry = null
+    for (const { unsubscribe } of this.adapterSubscriptions.values()) {
+      unsubscribe()
+    }
+    this.adapterSubscriptions.clear()
   }
 
   /**
@@ -290,15 +317,10 @@ export class ProviderService {
    */
   async shutdown() {
     this.shuttingDown = true
-    clearInterval(this.reaperTimer)
+    this.started = false
+    this.stopBackgroundLoops()
     await this.reaper.waitForIdle()
-    this.unsubscribeRegistry?.()
-    this.unsubscribeRegistry = null
     this.runtimeEventListeners.clear()
-    for (const { unsubscribe } of this.adapterSubscriptions.values()) {
-      unsubscribe()
-    }
-    this.adapterSubscriptions.clear()
     const pendingLaunches = await Promise.allSettled(
       [...this.pendingLaunches.values()].map((launch) =>
         boundedProviderOperation(launch.adapter, launch.completion),

@@ -164,27 +164,33 @@ export class FileSystemService {
       database: options.metadataDatabase,
       databasePath: options.metadataDatabasePath,
     })
-    this.maxSearchContentBytes = options.maxSearchContentBytes ?? 1024 * 1024
-    this.maxTextFileBytes = options.maxTextFileBytes ?? resolveMaxTextFileBytes()
-    this.treeConcurrency = options.treeConcurrency ?? DEFAULT_TREE_CONCURRENCY
-    this.changes = new FileChangeHub(this.paths, {
-      enabled: options.watch ?? true,
-      onGitRevision: options.onGitRevision,
-    })
-    this.batchEdits = new BatchEditService({
-      changes: this.changes,
-      driver: options.batchEditDriver,
-      maxTextFileBytes: this.maxTextFileBytes,
-      paths: this.paths,
-    })
-    this.workspaceIndexes = new WorkspaceIndexScopes({
-      changes: this.changes,
-      excludedAbsolutePaths: [],
-      idleMs:
-        options.workspaceIndexIdleMs ?? (() => this.readSearchIndexSettings().idleMinutes * 60_000),
-      limit: () => this.readSearchIndexSettings().limit,
-      paths: this.paths,
-    })
+    try {
+      this.maxSearchContentBytes = options.maxSearchContentBytes ?? 1024 * 1024
+      this.maxTextFileBytes = options.maxTextFileBytes ?? resolveMaxTextFileBytes()
+      this.treeConcurrency = options.treeConcurrency ?? DEFAULT_TREE_CONCURRENCY
+      this.changes = new FileChangeHub(this.paths, {
+        enabled: options.watch ?? true,
+        onGitRevision: options.onGitRevision,
+      })
+      this.batchEdits = new BatchEditService({
+        changes: this.changes,
+        driver: options.batchEditDriver,
+        maxTextFileBytes: this.maxTextFileBytes,
+        paths: this.paths,
+      })
+      this.workspaceIndexes = new WorkspaceIndexScopes({
+        changes: this.changes,
+        excludedAbsolutePaths: [],
+        idleMs:
+          options.workspaceIndexIdleMs ??
+          (() => this.readSearchIndexSettings().idleMinutes * 60_000),
+        limit: () => this.readSearchIndexSettings().limit,
+        paths: this.paths,
+      })
+    } catch (error) {
+      this.metadata.close()
+      throw error
+    }
   }
 
   /** The index whose root is exactly `root` (workspace-relative), while one is held or warm. */

@@ -2,11 +2,9 @@ import { unique } from '@workspace/utils/collections'
 import { errorMessage } from '@workspace/contracts'
 import { homedir } from 'node:os'
 import path from 'node:path'
-import { createApp } from './app'
+import { createApp, startServer, type ServerHandle } from './app'
 import { DEFAULT_ALLOWED_ORIGINS } from './auth'
-import { getDefaultPlatformDatabase } from './db/client'
 import { platformHomePath } from './home'
-import { readEnvironmentIdentity } from './db/environment-identity'
 import {
   operatorErrorSummary,
   flushObservability,
@@ -71,74 +69,95 @@ const service = serviceFromArgv(process.argv)
 const address = publicAddress(hostname, port)
 let relay: Relay | null = null
 
-export const server = createApp({
-  // Cookies ignore ports: two servers on one host would otherwise sign each other's devices out.
-  devices: { cookieName: `platform_device_${port}` },
-  auth: { allowedOrigins },
-  homeDirectory,
-  maxTextFileBytes,
-  orchestration: { providerRuntime: true },
-  settings: {
-    policy: settingsPolicyFromEnv(Bun.env),
-    secretsFilePath: defaultSecretsFilePath(),
-    userFilePath: defaultSettingsFilePath(),
-    watch: Bun.env.FS_WATCH !== 'false',
-  },
-  systemRoot,
-  themes: {
-    seedWallpapers: true,
-    // An agent:browser run's home is thrown away with the run; importing the machine's art there is waste.
-    importOmarchyWallpapers: Bun.env.PLATFORM_AGENT_HARNESS !== '1',
-  },
-  treeConcurrency,
-  watch,
-  update: {
-    root: productionRoot,
-    // After the POST answer flushes; dispose runs before the listener stops.
-    restart: (record) => setImmediate(() => stop({ reason: 'restart', record })),
-  },
-  mcp: { endpoint: `http://${hostname === '::1' ? '[::1]' : hostname}:${port}/mcp` },
-  system: {
-    address,
-    webBase: readReleaseWebBase(webRoot ? releaseFileFor(webRoot) : undefined),
-    service,
-    stateHome,
-    // Behind the relay every request arrives on the private socket; the relay admits loopback only.
-    peer: activated ? () => '127.0.0.1' : undefined,
-  },
-  web: {
-    root: webRoot,
-    serverReleaseFile,
-    bootstrapDevelopment: Bun.env.NODE_ENV !== 'production',
-  },
-  webOrigin: configuredOrigins?.[0] ?? loopbackOrigins(hostname, port)[0],
-  workspaceRoot: configuredWorkspaceRoot,
-})
+export const server = await bootServer()
 export const app = server.app
-await listen()
 installShutdownHandlers()
 installUpdateHandler()
 
 export type App = typeof app
 
-async function listen() {
+async function bootServer(): Promise<ServerHandle> {
+  try {
+    const handle = createApp({
+      // Cookies ignore ports: two servers on one host would otherwise sign each other's devices out.
+      devices: { cookieName: `platform_device_${port}` },
+      auth: { allowedOrigins },
+      homeDirectory,
+      maxTextFileBytes,
+      orchestration: { providerRuntime: true },
+      settings: {
+        policy: settingsPolicyFromEnv(Bun.env),
+        secretsFilePath: defaultSecretsFilePath(),
+        userFilePath: defaultSettingsFilePath(),
+        watch: Bun.env.FS_WATCH !== 'false',
+      },
+      systemRoot,
+      themes: {
+        seedWallpapers: true,
+        // An agent:browser run's home is thrown away with the run; importing the machine's art there is waste.
+        importOmarchyWallpapers: Bun.env.PLATFORM_AGENT_HARNESS !== '1',
+      },
+      treeConcurrency,
+      watch,
+      update: {
+        root: productionRoot,
+        // After the POST answer flushes; dispose runs before the listener stops.
+        restart: (record) => setImmediate(() => stop({ reason: 'restart', record })),
+      },
+      mcp: { endpoint: `http://${hostname === '::1' ? '[::1]' : hostname}:${port}/mcp` },
+      system: {
+        address,
+        webBase: readReleaseWebBase(webRoot ? releaseFileFor(webRoot) : undefined),
+        service,
+        stateHome,
+        // Behind the relay every request arrives on the private socket; the relay admits loopback only.
+        peer: activated ? () => '127.0.0.1' : undefined,
+      },
+      web: {
+        root: webRoot,
+        serverReleaseFile,
+        bootstrapDevelopment: Bun.env.NODE_ENV !== 'production',
+      },
+      webOrigin: configuredOrigins?.[0] ?? loopbackOrigins(hostname, port)[0],
+      workspaceRoot: configuredWorkspaceRoot,
+    })
+    await startServer(
+      handle,
+      () => listen(handle),
+      () => stopListener(handle),
+    )
+    recordStart(handle)
+    return handle
+  } catch (error) {
+    recordProcessError('server.start_failed', { error: operatorErrorSummary(error), port })
+    stateHomeLock.release()
+    await flushObservability()
+    process.exit(1)
+  }
+}
+
+async function listen(handle: ServerHandle) {
   if (!activated) {
-    // A separate statement: Bun runs this callback inside listen(), before a chained `app` exists.
-    app.listen({ hostname, port }, () => recordStart())
+    handle.app.listen({ hostname, port })
     return
   }
   // The app listens on its private socket before the relay accepts the queued first connection.
   const upstream = privateSocket()
-  app.listen({ unix: upstream.socketPath })
+  handle.app.listen({ unix: upstream.socketPath })
   restrictPrivateSocket(upstream)
   relay = await startRelay(activated, { hostname, port }, upstream)
-  recordStart()
 }
 
-function recordStart() {
+async function stopListener(handle: ServerHandle) {
+  const graceMs = handle.services.system.stopGraceMs()
+  await relay?.close(graceMs).catch(() => {})
+  if (handle.app.server) await handle.app.stop(true).catch(() => {})
+}
+
+function recordStart(handle: ServerHandle) {
   recordProcessInfo('server.start', {
     activation: activated?.manager ?? null,
-    environmentId: readEnvironmentIdentity(getDefaultPlatformDatabase()).id,
+    environmentId: handle.services.system.identity().environmentId,
     homeDirectory,
     hostname,
     pendingRelease: readStagedRelease(productionRoot, serverRelease).staged?.release ?? null,
