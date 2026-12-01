@@ -1,6 +1,6 @@
 import { act, cleanup, render } from '@testing-library/react'
 import type { Root } from 'mdast'
-import { Component, StrictMode, type ReactNode } from 'react'
+import { Component, Profiler, StrictMode, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { visit } from 'unist-util-visit'
 import { afterEach, expect, test } from 'vitest'
@@ -321,6 +321,88 @@ test('a throwing first parse during asynchronous acquisition disposes the handle
     expect(view.getByTestId('caught').textContent).toBe('caught')
     expect(tracker.handles).toHaveLength(1)
     expect(tracker.handles[0]?.disposed).toBe(1)
+    view.unmount()
+    expect(tracker.handles[0]?.disposed).toBe(1)
+  } finally {
+    console.error = originalError
+  }
+})
+
+test('streaming updates on an already-mounted Markdown component commit in a single render pass', () => {
+  const tracker = createTracker()
+  let commits = 0
+  const onRender = () => {
+    commits += 1
+  }
+
+  const view = render(
+    <MarkdownSessionContext value={tracker.acquire}>
+      <Profiler id='stream' onRender={onRender}>
+        <Markdown text='Hello' streaming />
+      </Profiler>
+    </MarkdownSessionContext>,
+  )
+
+  commits = 0
+  view.rerender(
+    <MarkdownSessionContext value={tracker.acquire}>
+      <Profiler id='stream' onRender={onRender}>
+        <Markdown text='Hello **world' streaming />
+      </Profiler>
+    </MarkdownSessionContext>,
+  )
+  expect(commits).toBe(1)
+  expect(view.container.querySelector('strong')?.textContent).toBe('world')
+
+  view.rerender(
+    <MarkdownSessionContext value={tracker.acquire}>
+      <Profiler id='stream' onRender={onRender}>
+        <Markdown text='Hello **world**!' streaming={false} />
+      </Profiler>
+    </MarkdownSessionContext>,
+  )
+  expect(commits).toBe(2)
+  expect(tracker.handles).toHaveLength(1)
+  expect(tracker.handles[0]?.updates).toBe(3)
+
+  view.unmount()
+  expect(tracker.handles[0]?.disposed).toBe(1)
+})
+
+test('a throwing subsequent update disposes the retained handle when the error boundary unmounts it', () => {
+  const tracker = createTracker()
+  let shouldThrow = false
+  const flakyPlugins = [
+    () => () => {
+      if (shouldThrow) throw { name: 'SecondUpdateFailure', message: 'boom on update' }
+    },
+  ]
+
+  const originalError = console.error
+  console.error = () => {}
+  try {
+    const view = render(
+      <ThrowBoundary>
+        <MarkdownSessionContext value={tracker.acquire}>
+          <Markdown text='**ok**' remarkPlugins={flakyPlugins} />
+        </MarkdownSessionContext>
+      </ThrowBoundary>,
+    )
+    expect(view.container.querySelector('strong')?.textContent).toBe('ok')
+    expect(tracker.handles).toHaveLength(1)
+    expect(tracker.handles[0]?.disposed).toBe(0)
+
+    shouldThrow = true
+    view.rerender(
+      <ThrowBoundary>
+        <MarkdownSessionContext value={tracker.acquire}>
+          <Markdown text='**boom**' remarkPlugins={flakyPlugins} />
+        </MarkdownSessionContext>
+      </ThrowBoundary>,
+    )
+    expect(view.getByTestId('caught').textContent).toBe('caught')
+    expect(tracker.handles[0]?.disposed).toBe(1)
+
     view.unmount()
     expect(tracker.handles[0]?.disposed).toBe(1)
   } finally {

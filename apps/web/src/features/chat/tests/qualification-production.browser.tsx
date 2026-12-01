@@ -197,3 +197,57 @@ test('workbench split preview applies source scroll updates received while the p
   expect(scroller).not.toBeNull()
   await expect.poll(() => scroller?.scrollTop ?? 0).toBeGreaterThan(0)
 }, 30_000)
+
+test('manual scrolling during parser load cancels any queued source jump', async () => {
+  resourceQueryClient.removeQueries({ queryKey: markdownQueryKeys.runtime, exact: true })
+  const grammar = new URL(assets.grammar, location.href)
+  await commands.delayRequest({ ms: 500, path: `${grammar.pathname}${grammar.search}` })
+
+  const listeners = new Set<(line: number) => void>()
+  const sync: ReturnType<typeof createMarkdownScrollSync> = {
+    plugin: createMarkdownScrollSync().plugin,
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+    revealLine() {},
+  }
+  const source = Array.from(
+    { length: 80 },
+    (_, index) => `## Section ${index + 1}\n\nParagraph ${index + 1} body text.`,
+  ).join('\n\n')
+  const view = renderWithProviders(
+    <TestEditorStateProvider>
+      <div style={{ height: '240px', display: 'flex', flexDirection: 'column' }}>
+        <MarkdownPreviewPane
+          buffer={createEditorTextBuffer(source)}
+          documentPath='long-manual.md'
+          rootPath=''
+          sync={sync}
+        />
+      </div>
+    </TestEditorStateProvider>,
+  )
+  onTestFinished(() => {
+    view.unmount()
+    view.queryClient.clear()
+  })
+
+  expect(view.container.querySelector('[data-markdown-preview-raw]')).not.toBeNull()
+  for (const listener of listeners) listener(120)
+
+  const scroller = view.container.querySelector<HTMLElement>('.app-scrollbar-thin')
+  expect(scroller).not.toBeNull()
+  if (!scroller) return
+  scroller.scrollTop = 180
+  scroller.dispatchEvent(new Event('scroll'))
+
+  await expect
+    .poll(() => view.container.querySelectorAll('h2').length, { timeout: 15_000 })
+    .toBe(80)
+  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+  expect(scroller.scrollTop).toBe(180)
+}, 30_000)

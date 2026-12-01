@@ -74,6 +74,7 @@ export function MarkdownPreviewPane({
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const quietUntil = useRef(0)
   const pendingLine = useRef<number | null>(null)
+  const cancelPendingScroll = useRef<(() => void) | null>(null)
   const preview = {
     origin,
     documentPath,
@@ -92,6 +93,13 @@ export function MarkdownPreviewPane({
       observer = null
     }
 
+    const clearPending = () => {
+      pendingLine.current = null
+      stopObserving()
+    }
+
+    cancelPendingScroll.current = clearPending
+
     const applyLine = (line: number) => {
       const anchors = sourceAnchors(container)
       if (anchors.length === 0) return false
@@ -107,14 +115,12 @@ export function MarkdownPreviewPane({
         return
       }
       if (!applyLine(line)) return
-      pendingLine.current = null
-      stopObserving()
+      clearPending()
     }
 
     const unsubscribe = sync.subscribe((line) => {
       if (applyLine(line)) {
-        pendingLine.current = null
-        stopObserving()
+        clearPending()
         return
       }
       pendingLine.current = line
@@ -126,6 +132,7 @@ export function MarkdownPreviewPane({
     flushPending()
 
     return () => {
+      cancelPendingScroll.current = null
       unsubscribe()
       stopObserving()
     }
@@ -134,9 +141,9 @@ export function MarkdownPreviewPane({
   function followSource() {
     const container = scrollRef.current
     if (!container || performance.now() < quietUntil.current) return
+    cancelPendingScroll.current?.()
     const anchors = sourceAnchors(container)
     if (anchors.length === 0) return
-    pendingLine.current = null
     sync.revealLine(lineForRenderedTop(anchors, container.scrollTop) - 1)
   }
 

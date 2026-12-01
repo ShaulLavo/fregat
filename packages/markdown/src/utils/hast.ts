@@ -31,15 +31,15 @@ export type HastExtensions = {
 
 export type HastProcessor = Processor<undefined, HastRoot, HastRoot, undefined, undefined>
 
-const NULL_KEY = {}
-const HAST_PROCESSOR_CACHE = new WeakMap<object, WeakMap<object, HastProcessor>>()
+const BARE_HAST_PROCESSOR: HastProcessor = unified()
+  .use(rehypeRetainPrepared)
+  .use(rehypeSanitize, MARKDOWN_SANITIZE_SCHEMA)
+  .use(rehypeProjectPrepared)
+  .use(rehypeDecorate)
+  .freeze() as unknown as HastProcessor
 
 export function createHastProcessor(extensions: HastExtensions): HastProcessor {
-  const rawKey = (extensions.raw ?? NULL_KEY) as object
-  const mathKey = (extensions.math ?? NULL_KEY) as object
-  let byMath = HAST_PROCESSOR_CACHE.get(rawKey)
-  const cached = byMath?.get(mathKey)
-  if (cached) return cached
+  if (extensions.raw === null && extensions.math === null) return BARE_HAST_PROCESSOR
 
   const processor = unified().use(rehypeRetainPrepared)
   if (extensions.raw) processor.use([extensions.raw])
@@ -47,14 +47,7 @@ export function createHastProcessor(extensions: HastExtensions): HastProcessor {
   if (extensions.math) processor.use([extensions.math])
   processor.use(rehypeProjectPrepared)
   processor.use(rehypeDecorate)
-  const frozen = processor.freeze() as unknown as HastProcessor
-
-  if (!byMath) {
-    byMath = new WeakMap<object, HastProcessor>()
-    HAST_PROCESSOR_CACHE.set(rawKey, byMath)
-  }
-  byMath.set(mathKey, frozen)
-  return frozen
+  return processor.freeze() as unknown as HastProcessor
 }
 
 /** mdast → hast for one block. Sanitization is not a caller choice. */

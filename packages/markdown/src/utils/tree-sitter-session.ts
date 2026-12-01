@@ -67,20 +67,14 @@ const DEFAULT_TRANSFORMER: FrozenTransformer = unified()
   .use(remarkCodeMeta)
   .freeze() as unknown as FrozenTransformer
 
-const TRANSFORMER_CACHE = new WeakMap<PluggableList, FrozenTransformer>()
-
-function getTransformer(remarkPlugins: PluggableList): FrozenTransformer {
+function createTransformer(remarkPlugins: PluggableList): FrozenTransformer {
   if (remarkPlugins.length === 0) return DEFAULT_TRANSFORMER
-  const cached = TRANSFORMER_CACHE.get(remarkPlugins)
-  if (cached) return cached
-  const created = unified()
+  return unified()
     .use(subparsePlugin)
     .use(remarkCjkAutolinkBoundaries)
     .use(remarkCodeMeta)
     .use(remarkPlugins)
     .freeze() as unknown as FrozenTransformer
-  TRANSFORMER_CACHE.set(remarkPlugins, created)
-  return created
 }
 
 export type TreeSitterMarkdownOptions = {
@@ -126,13 +120,14 @@ export function parseTreeSitterMarkdown(
  * and reuse the native tree and leaf inline cache until `dispose()` runs.
  */
 export function createTreeSitterProcessor(remarkPlugins: PluggableList = []): MarkdownParser {
+  // Freeze caller-supplied plugins before allocating the native document so a throwing plugin initializer cannot leak.
+  const transformer = createTransformer(remarkPlugins)
   const document = new MarkdownDocument({
     gfm: true,
     frontmatter: false,
     cjk: true,
     math: true,
   })
-  const transformer = getTransformer(remarkPlugins)
   let currentText = ''
   let initialized = false
   let disposed = false

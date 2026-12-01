@@ -12,14 +12,21 @@ import {
 const EMPTY_BLOCKS: readonly MarkdownBlock[] = []
 
 type OwnerSnapshot =
-  | { readonly hasError: false; readonly blocks: readonly MarkdownBlock[] }
-  | { readonly hasError: true; readonly blocks: readonly MarkdownBlock[]; readonly error: unknown }
+  | { readonly version: number; readonly hasError: false }
+  | { readonly version: number; readonly hasError: true; readonly error: unknown }
 
-const INITIAL_SNAPSHOT: OwnerSnapshot = { hasError: false, blocks: EMPTY_BLOCKS }
+const INITIAL_SNAPSHOT: OwnerSnapshot = { version: 0, hasError: false }
 
 type MarkdownBlockOwner = {
   readonly subscribe: (listener: () => void) => () => void
   readonly getSnapshot: () => OwnerSnapshot
+  readonly read: (
+    version: number,
+    factory: MarkdownSessionAcquirer,
+    remarkPlugins: PluggableList | undefined,
+    text: string,
+    heal: boolean,
+  ) => readonly MarkdownBlock[]
   readonly sync: (text: string, heal: boolean) => void
   readonly acquire: (
     factory: MarkdownSessionAcquirer,
@@ -32,6 +39,12 @@ function createMarkdownBlockOwner(): MarkdownBlockOwner {
   const listeners = new Set<() => void>()
   let snapshot: OwnerSnapshot = INITIAL_SNAPSHOT
   let session: MarkdownSession | null = null
+  let activeFactory: MarkdownSessionAcquirer | null = null
+  let activeRemarkPlugins: PluggableList | undefined
+  let cachedBlocks: readonly MarkdownBlock[] = EMPTY_BLOCKS
+  let cachedText = ''
+  let cachedHeal = false
+  let hasCache = false
   let generation = 0
   let latestText = ''
   let latestHeal = false
@@ -41,24 +54,30 @@ function createMarkdownBlockOwner(): MarkdownBlockOwner {
     for (const listener of listeners) listener()
   }
 
-  function publish(next: readonly MarkdownBlock[]) {
-    if (!snapshot.hasError && next === snapshot.blocks) return
-    snapshot = { hasError: false, blocks: next }
+  function bump() {
+    snapshot = { version: snapshot.version + 1, hasError: false }
     notify()
   }
 
   function publishError(error: unknown) {
-    snapshot = { hasError: true, blocks: EMPTY_BLOCKS, error }
+    snapshot = { version: snapshot.version + 1, hasError: true, error }
     notify()
   }
 
-  function install(token: number, acquired: MarkdownSession) {
+  function install(
+    token: number,
+    acquired: MarkdownSession,
+    factory: MarkdownSessionAcquirer,
+    remarkPlugins: PluggableList | undefined,
+  ) {
     if (token !== generation) {
       acquired.dispose()
       return
     }
     if (!hasInput) {
       session = acquired
+      activeFactory = factory
+      activeRemarkPlugins = remarkPlugins
       return
     }
     let next: readonly MarkdownBlock[]
@@ -69,7 +88,14 @@ function createMarkdownBlockOwner(): MarkdownBlockOwner {
       throw error
     }
     session = acquired
-    publish(next)
+    activeFactory = factory
+    activeRemarkPlugins = remarkPlugins
+    const unchanged = !snapshot.hasError && next === cachedBlocks
+    cachedBlocks = next
+    cachedText = latestText
+    cachedHeal = latestHeal
+    hasCache = true
+    if (!unchanged) bump()
   }
 
   return {
@@ -80,26 +106,50 @@ function createMarkdownBlockOwner(): MarkdownBlockOwner {
       }
     },
     getSnapshot: () => snapshot,
+    read: (_version, factory, remarkPlugins, text, heal) => {
+      if (!session || factory !== activeFactory || remarkPlugins !== activeRemarkPlugins) {
+        return cachedBlocks
+      }
+      if (hasCache && cachedText === text && cachedHeal === heal) {
+        return cachedBlocks
+      }
+      const next = session.update(text, { heal })
+      cachedBlocks = next
+      cachedText = text
+      cachedHeal = heal
+      hasCache = true
+      return next
+    },
     sync: (text, heal) => {
       latestText = text
       latestHeal = heal
       hasInput = true
       if (!session) return
-      publish(session.update(text, { heal }))
+      if (hasCache && cachedText === text && cachedHeal === heal) return
+      const next = session.update(text, { heal })
+      const unchanged = !snapshot.hasError && next === cachedBlocks
+      cachedBlocks = next
+      cachedText = text
+      cachedHeal = heal
+      hasCache = true
+      if (!unchanged) bump()
     },
     acquire: (factory, remarkPlugins) => {
       generation += 1
       const token = generation
       const acquired = factory({ remarkPlugins })
       if (!isPromise(acquired)) {
-        install(token, acquired)
+        install(token, acquired, factory, remarkPlugins)
         return
       }
-      publish(EMPTY_BLOCKS)
+      const hadVisibleState = snapshot.hasError || cachedBlocks !== EMPTY_BLOCKS
+      cachedBlocks = EMPTY_BLOCKS
+      hasCache = false
+      if (hadVisibleState) bump()
       void acquired.then(
         (resolved) => {
           try {
-            install(token, resolved)
+            install(token, resolved, factory, remarkPlugins)
           } catch (error) {
             if (token === generation) publishError(error)
           }
@@ -113,6 +163,9 @@ function createMarkdownBlockOwner(): MarkdownBlockOwner {
       generation += 1
       const current = session
       session = null
+      activeFactory = null
+      activeRemarkPlugins = undefined
+      hasCache = false
       current?.dispose()
     },
   }
@@ -127,8 +180,8 @@ function isPromise(
 /**
  * Acquires one retained Markdown session only in a committed layout effect and
  * disposes it on cleanup, Strict Mode remount, or factory/plugin replacement.
- * Render reads only the last published immutable block snapshot and allocates
- * no native handle, so abandoned renders cannot leak.
+ * Once a session is committed for the active factory and plugins, subsequent
+ * text updates compute blocks inline so streaming ticks commit in a single pass.
  */
 export function useMarkdownBlocks(
   text: string,
@@ -148,5 +201,6 @@ export function useMarkdownBlocks(
   }, [owner, factory, remarkPlugins])
 
   if (snapshot.hasError) throw snapshot.error
-  return snapshot.blocks
+  // Pass snapshot.version so React Compiler invalidates its memo cache when effect-owned acquisition commits.
+  return owner.read(snapshot.version, factory, remarkPlugins, text, heal)
 }
