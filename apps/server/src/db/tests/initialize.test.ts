@@ -65,7 +65,7 @@ describe('platform database schema', () => {
     initializePlatformDatabase(handle.db)
     insertTopology(handle)
     const identity = readEnvironmentIdentity(handle.db)
-    const sessions = handle.db.select().from(schema.projectionSessions).all()
+    downgradeToV2(handle)
     handle.db.run(sql`ALTER TABLE projection_worktrees DROP COLUMN checkout_json`)
     handle.db.run(sql`ALTER TABLE projection_worktrees DROP COLUMN pull_request_origin_json`)
     handle.db.run(
@@ -74,16 +74,86 @@ describe('platform database schema', () => {
     handle.db.run(
       sql`UPDATE projection_worktrees SET kind = 'linked', ownership = 'platform', path_kind = 'id-derived'`,
     )
-    restoreLegacyTerminalSchema(handle)
     handle.db.run(sql`PRAGMA user_version = 1`)
 
     initializePlatformDatabase(handle.db)
 
     expect(userVersion(handle)).toBe(SCHEMA_VERSION)
     expect(readEnvironmentIdentity(handle.db)).toEqual(identity)
-    expect(handle.db.select().from(schema.projectionSessions).all()).toEqual(sessions)
     expect(handle.db.select().from(schema.projectionWorktrees).all()).toMatchObject([
       { ownership: 'platform', checkoutJson: null, pullRequestOriginJson: null },
+    ])
+    expect(rows(handle, sql`PRAGMA foreign_key_check`)).toEqual([])
+  })
+
+  it('upgrades v3 preserving sessions and backfilling requests, row times, generations, and rewind outcomes', () => {
+    const handle = openTempDatabase()
+    initializePlatformDatabase(handle.db)
+    insertTopology(handle)
+    handle.db.run(
+      sql`INSERT INTO projection_sessions (session_id, worktree_id, origin, attention_state, title, runtime_mode, interaction_mode, model_selection_json, created_at, updated_at) VALUES ('session-1', 'worktree', 'platform', 'needs-input', 'Owner Session', 'full-access', 'default', '{}', '2026-06-01T00:00:00.000Z', '2026-06-01T00:00:00.000Z')`,
+    )
+    handle.db.run(
+      sql`INSERT INTO projection_session_messages (message_id, session_id, turn_id, role, text, attachments_json, streaming, created_at, updated_at) VALUES ('msg-1', 'session-1', 'turn-1', 'assistant', 'hello', '[]', 0, '2026-06-01T00:01:00.000Z', '2026-06-01T00:01:00.000Z')`,
+    )
+    handle.db.run(
+      sql`INSERT INTO projection_session_checkpoints (session_id, turn_id, checkpoint_turn_count, checkpoint_ref, status, files_json, assistant_message_id, completed_at) VALUES ('session-1', 'turn-1', 1, 'ref-1', 'ready', '[]', 'msg-1', '2026-06-01T00:02:00.000Z')`,
+    )
+    handle.db.run(
+      sql`INSERT INTO projection_session_checkpoints (session_id, turn_id, checkpoint_turn_count, checkpoint_ref, status, files_json, assistant_message_id, completed_at) VALUES ('session-1', 'turn-2', 2, 'ref-2', 'ready', '[]', NULL, '2026-06-01T00:03:00.000Z')`,
+    )
+    handle.db.run(
+      sql`INSERT INTO projection_session_activities (activity_id, session_id, turn_id, tone, kind, summary, payload_json, sequence, created_at) VALUES ('act-1', 'session-1', 'turn-1', 'approval', 'approval.requested', 'Approve', '{"requestId":"req-app-1","requestType":"command_execution_approval"}', 1, '2026-06-01T00:01:01.000Z')`,
+    )
+    handle.db.run(
+      sql`INSERT INTO projection_session_activities (activity_id, session_id, turn_id, tone, kind, summary, payload_json, sequence, created_at) VALUES ('act-2', 'session-1', 'turn-1', 'info', 'user-input.requested', 'Question', '{"requestId":"req-msg-1","responseMode":"message","questions":[{"id":"q1","prompt":"Pick one","answerKind":"text","options":[],"allowOther":true,"secret":false}]}', 2, '2026-06-01T00:01:02.000Z')`,
+    )
+    handle.db.run(
+      sql`INSERT INTO projection_session_activities (activity_id, session_id, turn_id, tone, kind, summary, payload_json, sequence, created_at) VALUES ('act-3', 'session-1', 'turn-1', 'info', 'user-input.requested', 'Native', '{"requestId":"req-native-1","responseMode":"native","questions":[]}', 3, '2026-06-01T00:01:03.000Z')`,
+    )
+    handle.db.run(
+      sql`INSERT INTO orchestration_events (sequence, event_id, aggregate_kind, aggregate_id, stream_version, event_type, occurred_at, command_id, correlation_id, actor_kind, payload_json, metadata_json) VALUES (10, 'evt-revert-req', 'session', 'session-1', 1, 'session.checkpoint-revert-requested', '2026-06-01T00:04:00.000Z', 'cmd-rewind-1', NULL, 'client', '{"sessionId":"session-1","turnCount":1,"restoreFiles":true,"createdAt":"2026-06-01T00:04:00.000Z"}', '{}')`,
+    )
+    handle.db.run(
+      sql`INSERT INTO orchestration_events (sequence, event_id, aggregate_kind, aggregate_id, stream_version, event_type, occurred_at, command_id, correlation_id, actor_kind, payload_json, metadata_json) VALUES (11, 'evt-reverted', 'session', 'session-1', 2, 'session.reverted', '2026-06-01T00:04:05.000Z', 'cmd-complete-1', 'cmd-rewind-1', 'server', '{"sessionId":"session-1","turnCount":1,"revertedAt":"2026-06-01T00:04:05.000Z"}', '{}')`,
+    )
+    handle.db.run(
+      sql`INSERT INTO projection_state (projector, last_applied_sequence, updated_at) VALUES ('orchestration', 11, '2026-06-01T00:04:05.000Z')`,
+    )
+    downgradeChatToV3(handle)
+    handle.db.run(sql`PRAGMA user_version = 3`)
+
+    initializePlatformDatabase(handle.db)
+
+    expect(userVersion(handle)).toBe(SCHEMA_VERSION)
+    expect(rows(handle, sql`PRAGMA foreign_key_check`)).toEqual([])
+    const [session] = handle.db.select().from(schema.projectionSessions).all()
+    expect(session).toMatchObject({
+      sessionId: 'session-1',
+      historyGeneration: 11,
+      pendingApprovalCount: 1,
+      pendingUserInputCount: 2,
+      pendingMessageQuestionCount: 1,
+    })
+    const checkpoints = handle.db.select().from(schema.projectionSessionCheckpoints).all()
+    expect(checkpoints).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ turnId: 'turn-1', rowTime: '2026-06-01T00:01:00.000Z' }),
+        expect.objectContaining({ turnId: 'turn-2', rowTime: '2026-06-01T00:03:00.000Z' }),
+      ]),
+    )
+    const requests = handle.db.select().from(schema.projectionSessionRequests).all()
+    expect(requests).toHaveLength(3)
+    const outcomes = handle.db.select().from(schema.projectionRewindOutcomes).all()
+    expect(outcomes).toEqual([
+      expect.objectContaining({
+        sessionId: 'session-1',
+        commandId: 'cmd-rewind-1',
+        status: 'reverted',
+        turnCount: 1,
+        restoreFiles: true,
+        sequence: 11,
+      }),
     ])
   })
 
@@ -99,7 +169,7 @@ describe('platform database schema', () => {
   it('retains legacy terminal bytes with an interruption and no inferred cursor', () => {
     const handle = openTempDatabase()
     initializePlatformDatabase(handle.db)
-    restoreLegacyTerminalSchema(handle)
+    downgradeToV2(handle)
     const data = Buffer.from([0, 0xff, 10, 27, 10])
     handle.db.run(sql`INSERT INTO terminal_history_chunks VALUES ('old', 7, ${data})`)
     handle.db.run(sql`INSERT INTO terminal_session_offsets VALUES ('old', 9000)`)
@@ -120,7 +190,7 @@ describe('platform database schema', () => {
   it('rolls back the terminal backfill if it cannot record the interruption', () => {
     const handle = openTempDatabase()
     initializePlatformDatabase(handle.db)
-    restoreLegacyTerminalSchema(handle)
+    downgradeToV2(handle)
     handle.db.run(sql`INSERT INTO terminal_history_chunks VALUES ('old', 1, X'0A')`)
     handle.db.run(sql`INSERT INTO terminal_session_offsets VALUES ('old', 7)`)
     handle.db.run(sql`CREATE TRIGGER refuse_interruption BEFORE INSERT ON terminal_history_chunks
@@ -176,18 +246,70 @@ describe('platform database schema', () => {
     expect(tableNames(handle)).toEqual([])
   })
 
-  it('serves the message page order from its index without sorting', () => {
+  it('serves pagination and request probe orders from indexes without temp sorting', () => {
     const handle = openTempDatabase()
     initializePlatformDatabase(handle.db)
 
-    const plan = messagePaginationPlan(handle)
+    for (const [query, expectedIndex] of [
+      [
+        `SELECT * FROM projection_session_messages WHERE session_id = ? ORDER BY created_at DESC, message_id DESC LIMIT 201`,
+        'projection_session_messages_session_created_idx',
+      ],
+      [
+        `SELECT * FROM projection_session_activities WHERE session_id = ? ORDER BY created_at DESC, activity_id DESC LIMIT 201`,
+        'projection_session_activities_session_created_id_idx',
+      ],
+      [
+        `SELECT * FROM projection_turns WHERE session_id = ? ORDER BY requested_at DESC, turn_id DESC LIMIT 201`,
+        'projection_turns_session_requested_turn_idx',
+      ],
+      [
+        `SELECT * FROM projection_session_proposed_plans WHERE session_id = ? ORDER BY created_at DESC, plan_id DESC LIMIT 201`,
+        'projection_session_proposed_plans_session_created_id_idx',
+      ],
+      [
+        `SELECT * FROM projection_session_checkpoints WHERE session_id = ? ORDER BY row_time DESC, turn_id DESC LIMIT 201`,
+        'projection_session_checkpoints_session_row_time_idx',
+      ],
+    ] as const) {
+      const plan = explainPlan(handle, query, [DOMAIN_IDS.session])
+      expect(plan).toEqual(
+        expect.arrayContaining([expect.stringContaining(`USING INDEX ${expectedIndex}`)]),
+      )
+      expect(plan).not.toEqual(expect.arrayContaining([expect.stringContaining('TEMP B-TREE')]))
+    }
 
-    expect(plan).toEqual(
+    const requestProbePlan = explainPlan(
+      handle,
+      `SELECT * FROM projection_session_activities
+       WHERE session_id = ? AND request_id = ? AND request_transition = ?
+       ORDER BY sequence DESC, created_at DESC, activity_id DESC LIMIT 1`,
+      [DOMAIN_IDS.session, 'req-1', 'approval.open'],
+    )
+    expect(requestProbePlan).toEqual(
       expect.arrayContaining([
-        expect.stringContaining('USING INDEX projection_session_messages_session_created_idx'),
+        expect.stringContaining('USING INDEX projection_session_activities_request_idx'),
       ]),
     )
-    expect(plan).not.toEqual(expect.arrayContaining([expect.stringContaining('TEMP B-TREE')]))
+    expect(requestProbePlan).not.toEqual(
+      expect.arrayContaining([expect.stringContaining('TEMP B-TREE')]),
+    )
+
+    const activeRequestsPlan = explainPlan(
+      handle,
+      `SELECT * FROM projection_session_requests
+       WHERE session_id = ? AND kind = ? AND state IN ('open', 'answering')
+       ORDER BY created_at ASC, request_id ASC`,
+      [DOMAIN_IDS.session, 'approval'],
+    )
+    expect(activeRequestsPlan).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('USING INDEX projection_session_requests_active_idx'),
+      ]),
+    )
+    expect(activeRequestsPlan).not.toEqual(
+      expect.arrayContaining([expect.stringContaining('TEMP B-TREE')]),
+    )
   })
 
   it('enforces removal timestamps and nonnegative terminal ownership counts', () => {
@@ -336,15 +458,36 @@ function indexNames(handle: MetadataDatabaseHandle, tableName: string) {
   ).map((row) => row.name)
 }
 
-function messagePaginationPlan(handle: MetadataDatabaseHandle) {
+function explainPlan(handle: MetadataDatabaseHandle, query: string, params: string[]) {
   return handle.db.$client
-    .query<{ detail: string }, [string]>(
-      `EXPLAIN QUERY PLAN SELECT * FROM projection_session_messages
-      WHERE session_id = ?
-      ORDER BY created_at DESC, message_id DESC LIMIT 201`,
-    )
-    .all(DOMAIN_IDS.session)
+    .query<{ detail: string }, string[]>(`EXPLAIN QUERY PLAN ${query}`)
+    .all(...params)
     .map((row) => row.detail)
+}
+
+function downgradeChatToV3(handle: MetadataDatabaseHandle) {
+  handle.db.run(sql`DROP TABLE projection_session_requests`)
+  handle.db.run(sql`DROP TABLE projection_rewind_outcomes`)
+  handle.db.run(sql`DROP INDEX projection_session_activities_session_created_id_idx`)
+  handle.db.run(sql`DROP INDEX projection_session_activities_request_idx`)
+  handle.db.run(sql`DROP INDEX projection_turns_session_requested_turn_idx`)
+  handle.db.run(sql`DROP INDEX projection_session_proposed_plans_session_created_id_idx`)
+  handle.db.run(sql`DROP INDEX projection_session_checkpoints_session_row_time_idx`)
+  handle.db.run(sql`ALTER TABLE projection_sessions DROP COLUMN pending_message_question_count`)
+  handle.db.run(sql`ALTER TABLE projection_sessions DROP COLUMN history_generation`)
+  handle.db.run(sql`ALTER TABLE projection_session_messages DROP COLUMN last_change_sequence`)
+  handle.db.run(sql`ALTER TABLE projection_session_activities DROP COLUMN request_id`)
+  handle.db.run(sql`ALTER TABLE projection_session_activities DROP COLUMN request_transition`)
+  handle.db.run(sql`ALTER TABLE projection_session_activities DROP COLUMN last_change_sequence`)
+  handle.db.run(sql`ALTER TABLE projection_turns DROP COLUMN last_change_sequence`)
+  handle.db.run(sql`ALTER TABLE projection_session_proposed_plans DROP COLUMN last_change_sequence`)
+  handle.db.run(sql`ALTER TABLE projection_session_checkpoints DROP COLUMN row_time`)
+  handle.db.run(sql`ALTER TABLE projection_session_checkpoints DROP COLUMN last_change_sequence`)
+}
+
+function downgradeToV2(handle: MetadataDatabaseHandle) {
+  downgradeChatToV3(handle)
+  restoreLegacyTerminalSchema(handle)
 }
 
 function rows<T>(handle: MetadataDatabaseHandle, query: ReturnType<typeof sql>) {

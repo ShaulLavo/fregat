@@ -7,11 +7,7 @@ import {
   type SessionId,
   type TurnId,
 } from '@workspace/contracts'
-import {
-  openApprovalRequests,
-  type ApprovalRequestState,
-  type OpenApprovalRequest,
-} from './approval-requests'
+import type { ApprovalRequestState, OpenApprovalRequest } from './request-projection'
 import { event, one } from '../event-factory'
 import type { PendingOrchestrationEvent } from '../event-store'
 import { requireSession, settledTurnStateForSessionStatus } from '../read-model'
@@ -23,6 +19,11 @@ type ApprovalRespondCommand = Extract<OrchestrationCommand, { type: 'session.app
 /** Every turn in the session, or one named turn. */
 type EndedTurns = 'all' | TurnId
 
+export type ApprovalRequestStateLookup = (
+  sessionId: SessionId,
+  requestId: string,
+) => ApprovalRequestState
+
 /**
  * One answer per request. A repeat of the recorded answer is a no-op, a different
  * one is refused, and a request whose turn ended never reaches the agent.
@@ -31,9 +32,12 @@ export function approvalResponseEvents(
   command: ApprovalRespondCommand,
   model: OrchestrationReadModel,
   at: string,
+  lookupApprovalState?: ApprovalRequestStateLookup,
 ): PendingOrchestrationEvent[] {
   const session = requireSession(model, command.sessionId)
-  const state = session.approvalRequests.get(command.requestId)?.state ?? { kind: 'unknown' }
+  const state = lookupApprovalState
+    ? lookupApprovalState(command.sessionId, command.requestId)
+    : (session.activeApprovals.get(command.requestId)?.state ?? { kind: 'unknown' })
   if (state.kind === 'unknown') {
     throw sessionDomainErrors.APPROVAL_REQUEST_UNKNOWN({
       internal: { requestId: command.requestId },
@@ -79,8 +83,9 @@ export function endedApprovalEvents(
     const end = turnEnd(pending)
     if (end === null) continue
     const { sessionId, turns } = end
-    const requests = model.sessions.get(sessionId)?.approvalRequests ?? new Map()
-    for (const request of openApprovalRequests(requests)) {
+    const active = model.sessions.get(sessionId)?.activeApprovals
+    if (!active) continue
+    for (const { request } of active.values()) {
       if (closed.has(request.requestId)) continue
       if (turns !== 'all' && request.turnId !== turns) continue
       closed.add(request.requestId)

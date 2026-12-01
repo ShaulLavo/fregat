@@ -2,7 +2,7 @@ import { afterEach, expect, test } from 'vitest'
 import * as v from 'valibot'
 import { orchestrationCommandSchema, orchestrationLatestTurnSchema } from '@workspace/contracts'
 import { decideOrchestrationCommand } from '../decider'
-import { pendingMessageQuestions } from '../requests/message-questions'
+import { activeDismissibleMessageQuestions } from '../requests/message-questions'
 import { MAX_SESSION_ACTIVITIES } from '../read-model'
 import {
   activityAppendedEvent,
@@ -99,9 +99,13 @@ test('old questions survive trimming and reload without changing timeline pagina
   )
   fixture.pipeline.applyEvents(batch)
   fixture.snapshots.refreshReadModel(model, batch)
-  expect(pendingMessageQuestions(model.sessions.get(SESSION_ID)!.activities)).toHaveLength(1)
   expect(
-    pendingMessageQuestions(fixture.snapshots.fullReadModel().sessions.get(SESSION_ID)!.activities),
+    activeDismissibleMessageQuestions(model.sessions.get(SESSION_ID)!.activeUserInputs),
+  ).toHaveLength(1)
+  expect(
+    activeDismissibleMessageQuestions(
+      fixture.snapshots.fullReadModel().sessions.get(SESSION_ID)!.activeUserInputs,
+    ),
   ).toHaveLength(1)
   const detail = fixture.snapshots.sessionDetailSnapshot(SESSION_ID)
   expect(detail.session.pendingMessageQuestions).toHaveLength(1)

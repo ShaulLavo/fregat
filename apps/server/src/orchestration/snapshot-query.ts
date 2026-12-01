@@ -1,9 +1,11 @@
 import {
-  APPROVAL_ACTIVITY_KINDS,
-  applyApprovalActivity,
-  type ApprovalRequests,
-} from './requests/approval-requests'
-import { pendingMessageQuestions, retainMessageQuestions } from './requests/message-questions'
+  createEmptyActiveRequests,
+  lookupApprovalRequestState,
+  readActiveSessionRequests,
+  readActiveSessionRequestsForAllSessions,
+  readOutstandingRequests,
+  REQUEST_TRANSITION_ACTIVITY_KINDS,
+} from './requests/request-projection'
 import { terminalLeaseSchema } from '@workspace/contracts'
 import { worktreesAffectedByEvent, referencingSessionIds } from './worktrees/worktree-projection'
 import { and, asc, desc, eq, inArray, isNull, lt, or, type SQL } from 'drizzle-orm'
@@ -97,6 +99,17 @@ export class OrchestrationSnapshotQuery {
     )
   }
 
+  lookupApprovalRequestState(sessionId: string, requestId: string) {
+    return lookupApprovalRequestState(this.database, sessionId, requestId)
+  }
+
+  outstandingRequests(
+    sessionId: string,
+    latestTurn: OrchestrationProjectedSession['latestTurn'] = null,
+  ) {
+    return readOutstandingRequests(this.database, sessionId, latestTurn)
+  }
+
   /**
    * Hydrates the engine's in-memory model, so it takes only the tail of each
    * session: the decider and the provider reactor ask about the live turn, and
@@ -114,7 +127,10 @@ export class OrchestrationSnapshotQuery {
     for (const row of this.database.select().from(projectionWorktrees).all()) {
       model.worktrees.set(row.worktreeId, projectedWorktreeFromRow(row))
     }
+    const activeRequestsBySession = readActiveSessionRequestsForAllSessions(this.database)
     for (const row of this.database.select().from(projectionSessions).all()) {
+      const activeRequests =
+        activeRequestsBySession.get(row.sessionId) ?? createEmptyActiveRequests()
       const session = sessionFromRow(
         row,
         this.recentSessionMessages(row.sessionId),
@@ -132,9 +148,11 @@ export class OrchestrationSnapshotQuery {
         latestUserMessageAt: row.latestUserMessageAt,
         pendingRewindCommandId: row.pendingRewindCommandId,
         pendingRewindRestoreFiles: row.pendingRewindRestoreFiles,
-        approvalRequests: this.sessionApprovalRequests(row.sessionId),
+        activeApprovals: activeRequests.activeApprovals,
+        activeUserInputs: activeRequests.activeUserInputs,
         pendingApprovalCount: row.pendingApprovalCount,
         pendingUserInputCount: row.pendingUserInputCount,
+        pendingMessageQuestionCount: row.pendingMessageQuestionCount,
       })
     }
 
@@ -274,9 +292,7 @@ export class OrchestrationSnapshotQuery {
             .all()
             .map((turn) => [turn.turnId, turn]),
         ),
-        pendingMessageQuestions: pendingMessageQuestions(
-          this.recentSessionActivities(sessionId).map(activityFromRow),
-        ),
+        pendingMessageQuestions: this.pendingMessageQuestionActivities(sessionId),
       },
     })
   }
@@ -404,52 +420,28 @@ export class OrchestrationSnapshotQuery {
   }
 
   private recentSessionActivities(sessionId: string) {
-    const recent = this.activitiesBefore(sessionId, null, MAX_SESSION_ACTIVITIES).rows
-    const requests = this.database
-      .select()
-      .from(projectionSessionActivities)
-      .where(
-        and(
-          eq(projectionSessionActivities.sessionId, sessionId),
-          inArray(projectionSessionActivities.kind, [
-            'user-input.requested',
-            'user-input.resolved',
-          ]),
-        ),
-      )
-      .orderBy(
-        asc(projectionSessionActivities.sequence),
-        asc(projectionSessionActivities.createdAt),
-      )
-      .all()
-    const pendingIds = new Set<string>(
-      pendingMessageQuestions(requests.map(activityFromRow)).map((activity) => activity.id),
-    )
-    const recentIds = new Set(recent.map((row) => row.activityId))
-    const retained = requests.filter(
-      (row) => pendingIds.has(row.activityId) && !recentIds.has(row.activityId),
-    )
-    return retained.concat(recent)
+    return this.activitiesBefore(sessionId, null, MAX_SESSION_ACTIVITIES).rows
   }
 
-  private sessionApprovalRequests(sessionId: string): ApprovalRequests {
-    const rows = this.database
+  private pendingMessageQuestionActivities(sessionId: string) {
+    const active = readActiveSessionRequests(this.database, sessionId)
+    const openingIds: string[] = []
+    for (const request of active.activeUserInputs.values()) {
+      if (request.dismissibleMessageQuestion && request.openingActivityId) {
+        openingIds.push(request.openingActivityId)
+      }
+    }
+    if (openingIds.length === 0) return []
+    return this.database
       .select()
       .from(projectionSessionActivities)
-      .where(
-        and(
-          eq(projectionSessionActivities.sessionId, sessionId),
-          inArray(projectionSessionActivities.kind, APPROVAL_ACTIVITY_KINDS),
-        ),
-      )
+      .where(inArray(projectionSessionActivities.activityId, openingIds))
       .orderBy(
-        asc(projectionSessionActivities.sequence),
         asc(projectionSessionActivities.createdAt),
+        asc(projectionSessionActivities.activityId),
       )
       .all()
-    const requests: ApprovalRequests = new Map()
-    for (const row of rows) applyApprovalActivity(requests, activityFromRow(row))
-    return requests
+      .map(activityFromRow)
   }
 
   private sessionRuntime(sessionId: string) {
@@ -518,6 +510,16 @@ export class OrchestrationSnapshotQuery {
       .get()
     if (!row) return
 
+    const countersChanged =
+      held !== undefined &&
+      (held.pendingApprovalCount !== row.pendingApprovalCount ||
+        held.pendingUserInputCount !== row.pendingUserInputCount ||
+        held.pendingMessageQuestionCount !== row.pendingMessageQuestionCount)
+    const activeRequests =
+      held && !countersChanged
+        ? { activeApprovals: held.activeApprovals, activeUserInputs: held.activeUserInputs }
+        : readActiveSessionRequests(this.database, sessionId)
+
     const session = sessionFromRow(row, [], [], this.sessionRuntime(sessionId))
     model.sessions.set(sessionId, {
       ...session,
@@ -533,9 +535,11 @@ export class OrchestrationSnapshotQuery {
       messages: held?.messages ?? this.recentSessionMessages(sessionId).map(messageFromRow),
       pendingRewindCommandId: row.pendingRewindCommandId,
       pendingRewindRestoreFiles: row.pendingRewindRestoreFiles,
-      approvalRequests: held?.approvalRequests ?? this.sessionApprovalRequests(sessionId),
+      activeApprovals: activeRequests.activeApprovals,
+      activeUserInputs: activeRequests.activeUserInputs,
       pendingApprovalCount: row.pendingApprovalCount,
       pendingUserInputCount: row.pendingUserInputCount,
+      pendingMessageQuestionCount: row.pendingMessageQuestionCount,
     })
   }
 
@@ -585,9 +589,19 @@ export class OrchestrationSnapshotQuery {
       .get()
     if (!row) return
 
-    applyApprovalActivity(session.approvalRequests, activityFromRow(row))
-    upsertById(session.activities, activityFromRow(row), Number.POSITIVE_INFINITY)
-    session.activities = retainMessageQuestions(session.activities, MAX_SESSION_ACTIVITIES)
+    const previousIndex = session.activities.findLastIndex((held) => held.id === activityId)
+    const previousKind = previousIndex >= 0 ? session.activities[previousIndex]?.kind : undefined
+    const activity = activityFromRow(row)
+    upsertById(session.activities, activity, MAX_SESSION_ACTIVITIES)
+
+    if (
+      row.requestId !== null ||
+      (previousKind !== undefined && REQUEST_TRANSITION_ACTIVITY_KINDS.includes(previousKind))
+    ) {
+      const activeRequests = readActiveSessionRequests(this.database, sessionId)
+      session.activeApprovals = activeRequests.activeApprovals
+      session.activeUserInputs = activeRequests.activeUserInputs
+    }
   }
 
   /**

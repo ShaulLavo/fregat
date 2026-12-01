@@ -2,6 +2,7 @@ import { sessionTitleEntries } from './session-titles'
 import * as v from 'valibot'
 import { sessionLifecycleResultSchema, isSessionLifecycleCommand } from './session-lifecycle'
 import {
+  approvalRequestIdSchema,
   commandIdSchema,
   projectIdSchema,
   worktreeIdSchema,
@@ -31,7 +32,9 @@ import { orchestrationEventSchema, orchestrationAggregateKindSchema } from './or
 import {
   interactionModeSchema,
   modelSelectionSchema,
+  providerApprovalOptionSchema,
   runtimeModeSchema,
+  userInputQuestionSchema,
 } from './orchestration-runtime'
 
 export const orchestrationProjectShellSchema = v.omit(orchestrationProjectSchema, ['deletedAt'])
@@ -79,6 +82,7 @@ export const orchestrationSessionShellSchema = v.object({
   latestUserMessageAt: v.nullable(isoDateTimeSchema),
   pendingApprovalCount: nonNegativeIntegerSchema,
   pendingUserInputCount: nonNegativeIntegerSchema,
+  pendingMessageQuestionCount: v.optional(nonNegativeIntegerSchema),
   hasActionableProposedPlan: v.boolean(),
   /**
    * Absent and null both mean "nothing to narrate": no plan, a withdrawn one, or
@@ -88,6 +92,39 @@ export const orchestrationSessionShellSchema = v.object({
    * producer that said "no plan".
    */
   planProgress: v.optional(v.nullable(orchestrationSessionPlanProgressSchema)),
+})
+
+export const orchestrationPendingApprovalKindSchema = v.picklist([
+  'command',
+  'file-change',
+  'file-read',
+  'app-access',
+])
+
+export const orchestrationPendingApprovalSchema = v.object({
+  options: v.array(providerApprovalOptionSchema),
+  defaultToNo: v.boolean(),
+  createdAt: isoDateTimeSchema,
+  args: v.array(v.tuple([v.string(), v.string()])),
+  detail: v.nullable(v.string()),
+  requestId: approvalRequestIdSchema,
+  requestKind: v.nullable(orchestrationPendingApprovalKindSchema),
+  requestType: v.nullable(v.string()),
+  turnId: v.nullable(turnIdSchema),
+  submittedDecision: v.nullable(v.string()),
+})
+
+export const orchestrationPendingUserInputSchema = v.object({
+  responseMode: v.picklist(['native', 'message']),
+  createdAt: isoDateTimeSchema,
+  questions: v.array(userInputQuestionSchema),
+  requestId: approvalRequestIdSchema,
+  turnId: v.nullable(turnIdSchema),
+})
+
+export const orchestrationOutstandingRequestsSchema = v.object({
+  approvals: v.array(orchestrationPendingApprovalSchema),
+  userInputs: v.array(orchestrationPendingUserInputSchema),
 })
 
 export const orchestrationShellSnapshotSchema = v.object({
@@ -344,6 +381,16 @@ export const orchestrationCommandReceiptSchema = v.pipe(
   }, 'Accepted commands require the result declared for their kind'),
 )
 
+export type OrchestrationPendingApprovalKind = v.InferOutput<
+  typeof orchestrationPendingApprovalKindSchema
+>
+export type OrchestrationPendingApproval = v.InferOutput<typeof orchestrationPendingApprovalSchema>
+export type OrchestrationPendingUserInput = v.InferOutput<
+  typeof orchestrationPendingUserInputSchema
+>
+export type OrchestrationOutstandingRequests = v.InferOutput<
+  typeof orchestrationOutstandingRequestsSchema
+>
 export type OrchestrationSessionDetailAnchor = v.InferOutput<
   typeof orchestrationSessionDetailAnchorSchema
 >

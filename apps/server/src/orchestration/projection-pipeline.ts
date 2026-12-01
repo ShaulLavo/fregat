@@ -53,11 +53,7 @@ import {
   sessionPlanProgress,
   type SessionPlanProgress,
 } from './read-model'
-import {
-  isPendingRequestActivityKind,
-  PENDING_REQUEST_ACTIVITY_KINDS,
-  pendingRequestCounts,
-} from './requests/pending-requests'
+import { classifyRequestActivity, recomputeSessionRequestKeys } from './requests/request-projection'
 
 import {
   compactPatch,
@@ -284,7 +280,6 @@ export class OrchestrationProjectionPipeline {
         this.upsertActivity(event)
         this.clearFailedRewind(event)
         this.updateTurnForActivity(event)
-        this.refreshPendingRequestCountsForActivity(event)
         this.refreshPlanProgressForActivity(event)
         return
       case 'session.deleted':
@@ -703,6 +698,8 @@ export class OrchestrationProjectionPipeline {
         modelSelectionJson: JSON.stringify(event.payload.modelSelection),
         pendingApprovalCount: 0,
         pendingUserInputCount: 0,
+        pendingMessageQuestionCount: 0,
+        historyGeneration: 0,
         pinOrderKey: null,
         planProgressJson: null,
         forkedFromJson: event.payload.forkedFrom ? JSON.stringify(event.payload.forkedFrom) : null,
@@ -1183,28 +1180,42 @@ export class OrchestrationProjectionPipeline {
   private upsertActivity(
     event: Extract<OrchestrationEvent, { type: 'session.activity-appended' }>,
   ) {
-    const payloadJson = JSON.stringify(event.payload.activity.payload)
+    const activity = event.payload.activity
+    const payloadJson = JSON.stringify(activity.payload)
+    const classified = classifyRequestActivity(activity.kind, activity.payload)
+    const existing = this.database
+      .select({ requestId: projectionSessionActivities.requestId })
+      .from(projectionSessionActivities)
+      .where(eq(projectionSessionActivities.activityId, activity.id))
+      .get()
+    const oldRequestId = existing?.requestId ?? null
 
     this.database
       .insert(projectionSessionActivities)
       .values({
-        activityId: event.payload.activity.id,
-        createdAt: event.payload.activity.createdAt,
-        kind: event.payload.activity.kind,
+        activityId: activity.id,
+        createdAt: activity.createdAt,
+        kind: activity.kind,
+        lastChangeSequence: event.sequence,
         payloadJson,
-        sequence: event.payload.activity.sequence ?? event.sequence,
-        summary: event.payload.activity.summary,
+        requestId: classified.requestId,
+        requestTransition: classified.requestTransition,
+        sequence: activity.sequence ?? event.sequence,
+        summary: activity.summary,
         sessionId: event.payload.sessionId,
-        tone: event.payload.activity.tone,
-        turnId: event.payload.activity.turnId,
+        tone: activity.tone,
+        turnId: activity.turnId,
       })
       .onConflictDoUpdate({
         target: projectionSessionActivities.activityId,
         set: {
-          kind: event.payload.activity.kind,
+          kind: activity.kind,
+          lastChangeSequence: event.sequence,
           payloadJson,
-          summary: event.payload.activity.summary,
-          tone: event.payload.activity.tone,
+          requestId: classified.requestId,
+          requestTransition: classified.requestTransition,
+          summary: activity.summary,
+          tone: activity.tone,
           // turnId is backfilled, never erased — same rule as messages: a later
           // frame that carries no turn must keep the one the first frame bound,
           // or the activity drops out of its turn's fold.
@@ -1212,6 +1223,15 @@ export class OrchestrationProjectionPipeline {
         },
       })
       .run()
+
+    const touchedRequestIds: string[] = []
+    if (oldRequestId !== null) touchedRequestIds.push(oldRequestId)
+    if (classified.requestId !== null && classified.requestId !== oldRequestId) {
+      touchedRequestIds.push(classified.requestId)
+    }
+    if (touchedRequestIds.length > 0) {
+      recomputeSessionRequestKeys(this.database, event.payload.sessionId, touchedRequestIds)
+    }
   }
 
   private updateTurnForActivity(
@@ -1247,34 +1267,6 @@ export class OrchestrationProjectionPipeline {
       )
       .run()
     this.refreshLatestTurn(sessionId, activity.createdAt)
-  }
-
-  /**
-   * Only a request-relevant activity can move the counters, so the streaming
-   * storm of tool-call activities never pays for the fold.
-   */
-  private refreshPendingRequestCountsForActivity(
-    event: Extract<OrchestrationEvent, { type: 'session.activity-appended' }>,
-  ) {
-    if (!isPendingRequestActivityKind(event.payload.activity.kind)) return
-
-    this.refreshPendingRequestCounts(event.payload.sessionId)
-  }
-
-  /**
-   * The counters are a fold over the session's whole activity history, recomputed
-   * rather than incremented: a replayed event (the upsert above), a revised
-   * activity or a revert then can never leave them drifted from the request
-   * state they describe. This is the same fold the settle guard runs against the
-   * read model (`pending-requests.ts`).
-   */
-  private refreshPendingRequestCounts(sessionId: string) {
-    const counts = pendingRequestCounts(this.requestActivities(sessionId))
-
-    this.updateSession(sessionId, {
-      pendingApprovalCount: counts.approvals,
-      pendingUserInputCount: counts.userInputs,
-    })
   }
 
   /**
@@ -1335,35 +1327,6 @@ export class OrchestrationProjectionPipeline {
       // boundary that hands it back.
       turnId: row.turnId as SessionPlanProgress['turnId'],
     }))
-  }
-
-  /**
-   * Filtered by kind in SQL, exactly like `planActivities`: the fold reacts to
-   * six kinds, and a session's activity table holds every tool call it ever made
-   * with its diff in the payload. Reading and parsing those to ignore them is
-   * what made an approval cost more the longer the session ran.
-   */
-  private requestActivities(sessionId: string) {
-    const rows = this.database
-      .select({
-        kind: projectionSessionActivities.kind,
-        payloadJson: projectionSessionActivities.payloadJson,
-      })
-      .from(projectionSessionActivities)
-      .where(
-        and(
-          eq(projectionSessionActivities.sessionId, sessionId),
-          inArray(projectionSessionActivities.kind, PENDING_REQUEST_ACTIVITY_KINDS),
-        ),
-      )
-      .orderBy(
-        asc(projectionSessionActivities.sequence),
-        asc(projectionSessionActivities.createdAt),
-        asc(projectionSessionActivities.activityId),
-      )
-      .all()
-
-    return rows.map((row) => ({ kind: row.kind, payload: parseActivityPayload(row.payloadJson) }))
   }
 
   private completeTurn(
@@ -1548,12 +1511,20 @@ export class OrchestrationProjectionPipeline {
       .where(eq(projectionSessionMessages.sessionId, sessionId))
       .all()
       .filter((message) => shouldRetainAfterRevert(message.turnId, retainedTurnIds))
-    const activities = this.database
+    const allActivities = this.database
       .select()
       .from(projectionSessionActivities)
       .where(eq(projectionSessionActivities.sessionId, sessionId))
       .all()
-      .filter((activity) => shouldRetainAfterRevert(activity.turnId, retainedTurnIds))
+    const activities: typeof allActivities = []
+    const affectedRequestIds = new Set<string>()
+    for (const activity of allActivities) {
+      if (shouldRetainAfterRevert(activity.turnId, retainedTurnIds)) {
+        activities.push(activity)
+        continue
+      }
+      if (activity.requestId !== null) affectedRequestIds.add(activity.requestId)
+    }
     const turns = this.database
       .select()
       .from(projectionTurns)
@@ -1575,9 +1546,9 @@ export class OrchestrationProjectionPipeline {
       latestUserMessageAt: latestUserMessageAt(messages),
       updatedAt: event.payload.revertedAt,
     })
-    // Requests pruned with their turns must not keep the counters flagged, and a
-    // plan pruned with its turn must not keep narrating a step.
-    this.refreshPendingRequestCounts(sessionId)
+    // Requests pruned with their turns must not keep the counters flagged, and
+    // resolutions pruned with later turns reopen earlier requests cleanly.
+    recomputeSessionRequestKeys(this.database, sessionId, affectedRequestIds)
     this.refreshPlanProgress(sessionId)
     this.dropProposedPlansAfterRevert(sessionId, retainedTurnIds)
     this.refreshActionableProposedPlan(sessionId)

@@ -762,6 +762,10 @@ export class OrchestrationEngine {
         command,
         this.commandReadModel(command),
         restoreReceipt,
+        {
+          lookupApprovalState: (sessionId, requestId) =>
+            this.snapshotQuery.lookupApprovalRequestState(sessionId, requestId),
+        },
       )
       recordChatPipelineInfo('chat.pipeline.command.decided', {
         ...summary,
