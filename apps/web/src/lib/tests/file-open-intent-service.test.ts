@@ -31,8 +31,10 @@ import {
   type FileOpenIntent,
   type FileOpenIntentServiceOwner,
 } from '@/lib/file-open-intent/state/service'
+import { statPath } from '@/lib/files/file-server'
 import { materializeFileSnapshotText, type FileSnapshot } from '@/lib/files/file-snapshot'
 import {
+  activeFileSnapshotFenceCount,
   ensureFileSnapshotQuery,
   FILE_SNAPSHOT_STALE_MS,
   fileSnapshotQueryOptions,
@@ -41,6 +43,7 @@ import {
   setFileSnapshotQueryData,
 } from '@/lib/files/file-snapshot-query-cache'
 import { SPECULATIVE_PREFETCH_LIMIT } from '@/lib/intent-prefetch/state/scheduler'
+import { fileSystemKeys } from '@/lib/requests/query-keys'
 import { createEditorWorkspaceStore } from '@/lib/workbench-layout/workspace-store'
 import { createObservedInProcessClient } from '../../../test/client'
 import { createAddressTestRuntime } from '../../../test/factories/address-runtime'
@@ -849,6 +852,169 @@ describe('file open intent service', () => {
     const foreground = await ensureFileSnapshotQuery(queryClient, hugePath)
     expect(readCalls).toBe(1)
     expect(foreground.size).toBe(1024 * 1024 + 64)
+  })
+
+  it('refetches a tab first open when a changed event arrives before a live document exists', async ({
+    server,
+    onTestFinished,
+  }) => {
+    await mkdir(join(server.root, 'repo'), { recursive: true })
+    const path = filesystemPath('repo/first-open.ts')
+    await writeFile(join(server.root, path), 'export const version = 1\n')
+
+    const firstStarted = Promise.withResolvers<void>()
+    const firstGate = Promise.withResolvers<void>()
+    let reads = 0
+    const client = createObservedInProcessClient(server, async (request) => {
+      if (new URL(request.url).pathname !== '/fs/read') return
+      reads += 1
+      if (reads === 1) {
+        firstStarted.resolve()
+        await firstGate.promise
+      }
+    })
+    const { application, editor } = await createAddressTestRuntime(client)
+    const queryClient = application.getSnapshot().queryClient
+    const documents = editor.documentStore
+    const observer = new QueryObserver<FileSnapshot>(queryClient, fileSnapshotQueryOptions(path))
+    const unsubscribe = observer.subscribe(() => undefined)
+    onTestFinished(() => {
+      firstGate.resolve()
+      unsubscribe()
+      observer.destroy()
+    })
+
+    await firstStarted.promise
+    await writeFile(join(server.root, path), 'export const version = 2\n')
+
+    const documentState = documents.getState()
+    expect(documentState.hasLiveEditorDocument(fileDocumentKey(path))).toBe(false)
+    await applyWorkspaceEvents({
+      acquireSnapshotComparison: documentState.acquireSnapshotComparison,
+      conflictStore: editor.conflictStore,
+      dirtyDocumentKeys: documentState.dirtyDocumentKeys,
+      discardLiveEditorDocument: () => ({ wasDirty: false }),
+      ensureUnsyncedEditorDocument: documentState.ensureUnsyncedEditorDocument,
+      events: [{ path, type: 'changed' }],
+      forceReplaceLiveEditorDocument: documentState.forceReplaceLiveEditorDocument,
+      getLiveEditorDocument: documentState.getLiveEditorDocument,
+      isOwnWorkspaceEditEvent: () => false,
+      openFilePaths: [path],
+      queryClient,
+      renameLiveEditorDocument: () => ({ wasDirty: false }),
+      rootPath: 'repo',
+      scheduleGitInvalidation: () => undefined,
+      scope: createWideEventScope({ action: 'test.events', area: 'test', path: 'repo' }),
+      selectContent: () => undefined,
+      setFileOrphaned: documentState.setFileOrphaned,
+      signal: new AbortController().signal,
+    })
+
+    firstGate.resolve()
+    const queryKey = fileSnapshotQueryOptions(path).queryKey
+    await vi.waitFor(() => {
+      const state = queryClient.getQueryState<FileSnapshot>(queryKey)
+      expect(state?.status).toBe('success')
+      expect(state?.fetchStatus).toBe('idle')
+      expect(state?.data).toBeDefined()
+    })
+    expect(reads).toBe(2)
+    expect(materializeFileSnapshotText(queryClient.getQueryData<FileSnapshot>(queryKey)!)).toBe(
+      'export const version = 2\n',
+    )
+    expect(activeFileSnapshotFenceCount(queryClient)).toBe(0)
+  })
+
+  it('invalidates cached fileMetadata on changed events so a grown file still hits the 1 MiB speculative cap', async ({
+    server,
+    onTestFinished,
+  }) => {
+    await mkdir(join(server.root, 'repo'), { recursive: true })
+    const path = filesystemPath('repo/growing.ts')
+    await writeFile(join(server.root, path), '12345')
+
+    let statCalls = 0
+    let readCalls = 0
+    const client = createObservedInProcessClient(server, (request) => {
+      const pathname = new URL(request.url).pathname
+      if (pathname === '/fs/stat') statCalls += 1
+      if (pathname === '/fs/read') readCalls += 1
+    })
+    const { application, editor } = await createAddressTestRuntime(client)
+    const queryClient = application.getSnapshot().queryClient
+    const owner = editor.fileOpenIntentOwner
+    owner.setRoot(filesystemPath('repo'))
+    owner.connect()
+    onTestFinished(() => {
+      owner.disposeNow()
+    })
+
+    // Seed a fresh 5-byte fileMetadata cache entry before the file grows past 1 MiB.
+    const smallStat = await statPath(path, new AbortController().signal, client)
+    expect(smallStat.size).toBe(5)
+    queryClient.setQueryData(fileSystemKeys.fileMetadata(path), smallStat)
+
+    await writeFile(join(server.root, path), 'x'.repeat(1024 * 1024 + 64))
+    const documentState = editor.documentStore.getState()
+    await applyWorkspaceEvents({
+      acquireSnapshotComparison: documentState.acquireSnapshotComparison,
+      conflictStore: editor.conflictStore,
+      dirtyDocumentKeys: documentState.dirtyDocumentKeys,
+      discardLiveEditorDocument: () => ({ wasDirty: false }),
+      ensureUnsyncedEditorDocument: documentState.ensureUnsyncedEditorDocument,
+      events: [{ path, type: 'changed' }],
+      forceReplaceLiveEditorDocument: documentState.forceReplaceLiveEditorDocument,
+      getLiveEditorDocument: documentState.getLiveEditorDocument,
+      isOwnWorkspaceEditEvent: () => false,
+      openFilePaths: [],
+      queryClient,
+      renameLiveEditorDocument: () => ({ wasDirty: false }),
+      rootPath: 'repo',
+      scheduleGitInvalidation: () => undefined,
+      scope: createWideEventScope({ action: 'test.events', area: 'test', path: 'repo' }),
+      selectContent: () => undefined,
+      setFileOrphaned: documentState.setFileOrphaned,
+      signal: new AbortController().signal,
+    })
+
+    statCalls = 0
+    readCalls = 0
+    owner.service.prepare({ path, source: 'chat-link', trigger: 'hover' })
+    await vi.waitFor(() => expect(statCalls).toBe(1))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(readCalls).toBe(0)
+    expect(queryClient.getQueryData(fileSnapshotQueryOptions(path).queryKey)).toBeUndefined()
+  })
+
+  it('does not retain fence entries across workspace churn on unread paths', async ({ client }) => {
+    const { application, editor } = await createAddressTestRuntime(client)
+    const queryClient = application.getSnapshot().queryClient
+    const documentState = editor.documentStore.getState()
+    const events = Array.from({ length: 100 }, (_, index) => ({
+      path: `repo/unread-${index}.ts`,
+      type: 'changed' as const,
+    }))
+    await applyWorkspaceEvents({
+      acquireSnapshotComparison: documentState.acquireSnapshotComparison,
+      conflictStore: editor.conflictStore,
+      dirtyDocumentKeys: documentState.dirtyDocumentKeys,
+      discardLiveEditorDocument: () => ({ wasDirty: false }),
+      ensureUnsyncedEditorDocument: documentState.ensureUnsyncedEditorDocument,
+      events,
+      forceReplaceLiveEditorDocument: documentState.forceReplaceLiveEditorDocument,
+      getLiveEditorDocument: documentState.getLiveEditorDocument,
+      isOwnWorkspaceEditEvent: () => false,
+      openFilePaths: [],
+      queryClient,
+      renameLiveEditorDocument: () => ({ wasDirty: false }),
+      rootPath: 'repo',
+      scheduleGitInvalidation: () => undefined,
+      scope: createWideEventScope({ action: 'test.events', area: 'test', path: 'repo' }),
+      selectContent: () => undefined,
+      setFileOrphaned: documentState.setFileOrphaned,
+      signal: new AbortController().signal,
+    })
+    expect(activeFileSnapshotFenceCount(queryClient)).toBe(0)
   })
 })
 

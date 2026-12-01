@@ -6,10 +6,17 @@ import { expect, test as it } from '../../../test/fixtures'
 import {
   FILE_SNAPSHOT_QUERY_GC_TIME_MS,
   FILE_SNAPSHOT_STALE_MS,
+  activeFileSnapshotFenceCount,
+  cancelFileSnapshotPath,
   ensureFileSnapshotQuery,
+  evictFileSnapshotPath,
+  fileSnapshotQueryOptions,
   freshCachedFileSnapshot,
+  invalidateFileSnapshotPath,
   setFileSnapshotQueryData,
 } from '@/lib/files/file-snapshot-query-cache'
+import { QueryObserver } from '@tanstack/react-query'
+import { vi } from 'vitest'
 import { pruneFileSnapshotQueryCache } from '@/lib/environments/state/file-snapshot-cache-policy'
 import type { FileResult } from '@/lib/files/file-system-types'
 import { fileSystemKeys } from '@/lib/requests/query-keys'
@@ -98,6 +105,102 @@ describe('file snapshot query cache policy', () => {
       refetchType: 'none',
     })
     expect(freshCachedFileSnapshot(client, path, 1000)).toBeNull()
+  })
+
+  it('reverts a late commit when invalidation fires between queryFn return and cache write', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const path = filesystemPath('repo/late-commit.ts')
+    const queryKey = fileSystemKeys.fileSnapshot(path)
+
+    const observer = new QueryObserver(client, {
+      ...fileSnapshotQueryOptions(path, {
+        fetcher: async () => {
+          // Two microtasks places invalidation right after queryFn returns and before query.setData runs.
+          queueMicrotask(() => {
+            queueMicrotask(() => {
+              void client.invalidateQueries({ exact: true, queryKey, refetchType: 'none' })
+            })
+          })
+          return file(path)
+        },
+      }),
+      retry: false,
+    })
+    const unsubscribe = observer.subscribe(() => undefined)
+    try {
+      await vi.waitFor(() => expect(client.getQueryState(queryKey)?.fetchStatus).toBe('idle'))
+      expect(client.getQueryState(queryKey)?.isInvalidated).toBe(true)
+      expect(client.getQueryData(queryKey)).toBeUndefined()
+      expect(freshCachedFileSnapshot(client, path)).toBeNull()
+      expect(activeFileSnapshotFenceCount(client)).toBe(0)
+    } finally {
+      unsubscribe()
+      observer.destroy()
+      client.clear()
+    }
+  })
+
+  it('rejects a cancelled forced foreground refresh instead of returning reverted stale cache', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const path = filesystemPath('repo/forced-refresh.ts')
+    const queryKey = fileSystemKeys.fileSnapshot(path)
+    const stale = { ...file(path), content: 'v1', version: 'v1' }
+    setFileSnapshotQueryData(client, stale)
+
+    const started = Promise.withResolvers<void>()
+    const gate = Promise.withResolvers<void>()
+    const forced = ensureFileSnapshotQuery(client, path, {
+      staleTime: 0,
+      fetcher: async () => {
+        started.resolve()
+        await gate.promise
+        return { ...file(path), content: 'v2', version: 'v2' }
+      },
+    })
+    await started.promise
+    await client.cancelQueries({ exact: true, queryKey })
+    gate.resolve()
+
+    await expect(forced).rejects.toMatchObject({ code: 'client.STALE_FILE_SNAPSHOT_READ' })
+    expect(activeFileSnapshotFenceCount(client)).toBe(0)
+    client.clear()
+  })
+
+  it('keeps fence tracking empty across unread-path churn and query removal', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    for (let index = 0; index < 200; index += 1) {
+      const path = filesystemPath(`repo/churn-${index}.ts`)
+      invalidateFileSnapshotPath(client, path)
+      cancelFileSnapshotPath(client, path)
+      evictFileSnapshotPath(client, path)
+    }
+    expect(activeFileSnapshotFenceCount(client)).toBe(0)
+
+    const livePath = filesystemPath('repo/removed-midflight.ts')
+    const started = Promise.withResolvers<void>()
+    const gate = Promise.withResolvers<void>()
+    const observer = new QueryObserver(client, {
+      ...fileSnapshotQueryOptions(livePath, {
+        fetcher: async () => {
+          started.resolve()
+          await gate.promise
+          return file(livePath)
+        },
+      }),
+      retry: false,
+    })
+    const unsubscribe = observer.subscribe(() => undefined)
+    try {
+      await started.promise
+      expect(activeFileSnapshotFenceCount(client)).toBe(1)
+      client.removeQueries({ exact: true, queryKey: fileSystemKeys.fileSnapshot(livePath) })
+      expect(activeFileSnapshotFenceCount(client)).toBe(0)
+    } finally {
+      gate.resolve()
+      unsubscribe()
+      observer.destroy()
+      client.clear()
+    }
   })
 })
 

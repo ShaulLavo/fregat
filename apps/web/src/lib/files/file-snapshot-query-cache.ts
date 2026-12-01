@@ -1,4 +1,4 @@
-import { QueryObserver, type QueryClient } from '@tanstack/react-query'
+import { QueryObserver, type Query, type QueryClient } from '@tanstack/react-query'
 
 import type { FilesystemPath } from '@/lib/documents/utils/types'
 import {
@@ -30,9 +30,19 @@ type EnsureFileSnapshotQueryConfig = FileSnapshotQueryConfig & {
   readonly staleTime?: number
 }
 
+type ActiveFetchRecord = {
+  readonly hadPriorData: boolean
+  readonly id: number
+  invalidated: boolean
+  readonly priorData: FileSnapshot | undefined
+  readonly priorDataUpdatedAt: number
+  readonly startedGeneration: number
+}
+
 type FileSnapshotFenceState = {
-  nextGeneration: number
-  readonly pathGenerations: Map<string, number>
+  readonly activeFetches: Map<string, ActiveFetchRecord>
+  generation: number
+  nextFetchId: number
   subscribed: boolean
 }
 
@@ -41,61 +51,124 @@ const fenceStateByClient = new WeakMap<QueryClient, FileSnapshotFenceState>()
 function fenceState(queryClient: QueryClient): FileSnapshotFenceState {
   let state = fenceStateByClient.get(queryClient)
   if (!state) {
-    state = { nextGeneration: 0, pathGenerations: new Map(), subscribed: false }
+    state = { activeFetches: new Map(), generation: 0, nextFetchId: 0, subscribed: false }
     fenceStateByClient.set(queryClient, state)
   }
   if (!state.subscribed) {
     state.subscribed = true
     queryClient.getQueryCache().subscribe((event) => {
       if (!isFileSnapshotQueryKey(event.query.queryKey)) return
-      const path = event.query.queryKey[2]
-      if (event.type === 'removed') {
-        bumpPathGeneration(state, path)
-        return
-      }
-      if (event.type === 'updated' && event.action.type === 'invalidate') {
-        bumpPathGeneration(state, path)
-      }
+      handleFileSnapshotCacheEvent(state, event.query.queryKey[2], event)
     })
   }
   return state
 }
 
-function bumpPathGeneration(state: FileSnapshotFenceState, path: string): void {
-  state.nextGeneration += 1
-  state.pathGenerations.set(path, state.nextGeneration)
+function handleFileSnapshotCacheEvent(
+  state: FileSnapshotFenceState,
+  path: string,
+  event: {
+    readonly type: string
+    readonly query: Query
+    readonly action?: { readonly type: string; readonly manual?: boolean }
+  },
+): void {
+  if (event.type === 'removed') {
+    markPathInvalidated(state, path)
+    state.activeFetches.delete(path)
+    return
+  }
+  if (event.type !== 'updated' || !event.action) return
+  if (event.action.type === 'invalidate') {
+    markPathInvalidated(state, path)
+    return
+  }
+  if (event.action.type === 'success') {
+    if (event.action.manual) return
+    const active = state.activeFetches.get(path)
+    if (!active) return
+    state.activeFetches.delete(path)
+    if (!active.invalidated) return
+    revertInvalidatedCommit(event.query, active)
+    return
+  }
+  if (event.action.type === 'error') {
+    state.activeFetches.delete(path)
+    return
+  }
+  if (event.action.type === 'setState' && event.query.state.fetchStatus === 'idle') {
+    const active = state.activeFetches.get(path)
+    if (!active) return
+    active.invalidated = true
+    state.activeFetches.delete(path)
+  }
 }
 
-function currentPathGeneration(queryClient: QueryClient, path: string): number {
-  return fenceState(queryClient).pathGenerations.get(path) ?? 0
+function revertInvalidatedCommit(query: Query, active: ActiveFetchRecord): void {
+  if (active.hadPriorData) {
+    query.setState({
+      data: active.priorData,
+      dataUpdatedAt: active.priorDataUpdatedAt,
+      isInvalidated: true,
+    })
+    return
+  }
+  query.setState({
+    data: undefined,
+    dataUpdatedAt: 0,
+    isInvalidated: true,
+    status: 'pending',
+  })
+}
+
+function markPathInvalidated(state: FileSnapshotFenceState, path: string): void {
+  state.generation += 1
+  const active = state.activeFetches.get(path)
+  if (active) active.invalidated = true
+}
+
+/** Reports how many in-flight file-snapshot fetches currently hold fence entries. */
+export function activeFileSnapshotFenceCount(queryClient: QueryClient): number {
+  return fenceStateByClient.get(queryClient)?.activeFetches.size ?? 0
 }
 
 /**
- * Advances the invalidation fence for `path` and cancels any in-flight read
- * without clearing cached data (used when an open-file reconciler takes over).
+ * Marks any in-flight read for `path` stale and cancels it without clearing
+ * cached data (used when an open-file reconciler takes over).
  */
 export function cancelFileSnapshotPath(queryClient: QueryClient, path: FilesystemPath): void {
-  bumpPathGeneration(fenceState(queryClient), path)
+  markPathInvalidated(fenceState(queryClient), path)
   void queryClient.cancelQueries({ exact: true, queryKey: fileSystemKeys.fileSnapshot(path) })
 }
 
 /**
- * Advances the invalidation fence for `path`, cancels any in-flight read, and
- * marks the cached snapshot invalidated without triggering an eager refetch.
+ * Marks any in-flight read for `path` stale, cancels it, and triggers an active
+ * refetch when an observer (such as a tab's first open) is currently mounted.
+ */
+export function refetchFileSnapshotPath(queryClient: QueryClient, path: FilesystemPath): void {
+  markPathInvalidated(fenceState(queryClient), path)
+  const queryKey = fileSystemKeys.fileSnapshot(path)
+  void queryClient.cancelQueries({ exact: true, queryKey })
+  void queryClient.invalidateQueries({ exact: true, queryKey, refetchType: 'active' })
+}
+
+/**
+ * Marks any in-flight read for `path` stale, cancels it, and marks the cached
+ * snapshot invalidated without triggering an eager refetch.
  */
 export function invalidateFileSnapshotPath(queryClient: QueryClient, path: FilesystemPath): void {
-  bumpPathGeneration(fenceState(queryClient), path)
+  markPathInvalidated(fenceState(queryClient), path)
   const queryKey = fileSystemKeys.fileSnapshot(path)
   void queryClient.cancelQueries({ exact: true, queryKey })
   void queryClient.invalidateQueries({ exact: true, queryKey, refetchType: 'none' })
 }
 
 /**
- * Advances the invalidation fence for `path`, cancels any in-flight read, and
- * removes the cached snapshot entry (used on deletion or rename source removal).
+ * Marks any in-flight read for `path` stale, cancels it, and removes the cached
+ * snapshot entry (used on deletion or rename source removal).
  */
 export function evictFileSnapshotPath(queryClient: QueryClient, path: FilesystemPath): void {
-  bumpPathGeneration(fenceState(queryClient), path)
+  markPathInvalidated(fenceState(queryClient), path)
   const queryKey = fileSystemKeys.fileSnapshot(path)
   void queryClient.cancelQueries({ exact: true, queryKey })
   queryClient.removeQueries({ exact: true, queryKey })
@@ -118,16 +191,32 @@ export function fileSnapshotQueryOptions(
       client: QueryClient
       signal: AbortSignal
     }): Promise<FileSnapshot> => {
-      const startedGeneration = currentPathGeneration(client, path)
-      const result = config.fetcher
-        ? await config.fetcher(path, signal)
-        : await fetchFile(path, signal, clientForQueryClient(client))
-      signal.throwIfAborted()
-      const latestGeneration = currentPathGeneration(client, path)
-      if (latestGeneration !== startedGeneration) {
-        throw createStaleFileSnapshotReadError(path, startedGeneration, latestGeneration)
+      const state = fenceState(client)
+      const existing = client.getQueryState<FileSnapshot>(fileSystemKeys.fileSnapshot(path))
+      const record: ActiveFetchRecord = {
+        hadPriorData: existing?.data !== undefined,
+        id: ++state.nextFetchId,
+        invalidated: false,
+        priorData: existing?.data,
+        priorDataUpdatedAt: existing?.dataUpdatedAt ?? 0,
+        startedGeneration: state.generation,
       }
-      return result
+      state.activeFetches.set(path, record)
+      try {
+        const result = config.fetcher
+          ? await config.fetcher(path, signal)
+          : await fetchFile(path, signal, clientForQueryClient(client))
+        signal.throwIfAborted()
+        if (record.invalidated) {
+          throw createStaleFileSnapshotReadError(path, record.startedGeneration, state.generation)
+        }
+        return result
+      } catch (error) {
+        if (state.activeFetches.get(path) === record) {
+          state.activeFetches.delete(path)
+        }
+        throw error
+      }
     },
     queryKey: fileSystemKeys.fileSnapshot(path),
     staleTime: FILE_SNAPSHOT_STALE_MS,
@@ -151,7 +240,8 @@ export function setFileSnapshotQueryData(
   file: FileSnapshot,
   options: { readonly updatedAt?: number } = {},
 ) {
-  bumpPathGeneration(fenceState(queryClient), file.path)
+  const state = fenceState(queryClient)
+  markPathInvalidated(state, file.path)
   const queryKey = fileSystemKeys.fileSnapshot(file.path)
   const query = queryClient
     .getQueryCache()
@@ -162,6 +252,7 @@ export function setFileSnapshotQueryData(
   if (query.state.fetchStatus !== 'idle') {
     void query.cancel({ revert: true })
   }
+  state.activeFetches.delete(file.path)
   query.setData(file, { manual: true, updatedAt: options.updatedAt })
   pruneFileSnapshotQueryCache(queryClient)
 }
@@ -173,8 +264,8 @@ export function moveFileSnapshotQueryData(
   to: FilesystemPath,
 ) {
   const state = fenceState(queryClient)
-  bumpPathGeneration(state, from)
-  bumpPathGeneration(state, to)
+  markPathInvalidated(state, from)
+  markPathInvalidated(state, to)
   const queryKey = fileSystemKeys.fileSnapshot(from)
   const file = queryClient.getQueryData<FileSnapshot>(queryKey)
   queryClient.removeQueries({ exact: true, queryKey })
@@ -206,7 +297,7 @@ export async function ensureFileSnapshotQuery(
   })
   const unsubscribe = observer.subscribe(() => undefined)
   try {
-    return await readForegroundFileSnapshot(queryClient, queryOptions)
+    return await readForegroundFileSnapshot(queryClient, path, queryOptions)
   } finally {
     unsubscribe()
     observer.destroy()
@@ -216,18 +307,44 @@ export async function ensureFileSnapshotQuery(
 
 async function readForegroundFileSnapshot(
   queryClient: QueryClient,
+  path: FilesystemPath,
   options: ReturnType<typeof fileSnapshotQueryOptions> & {
     readonly retry?: boolean | number
     readonly staleTime?: number
   },
 ): Promise<FileSnapshot> {
+  const state = fenceState(queryClient)
   for (let attempt = 0; ; attempt += 1) {
+    const beforeGeneration = state.generation
+    const beforeState = queryClient.getQueryState<FileSnapshot>(options.queryKey)
+    const beforeUpdateCount = beforeState?.dataUpdateCount ?? 0
+    const requiredFreshRead = options.staleTime === 0 || !freshCachedFileSnapshot(queryClient, path)
+    let result: FileSnapshot
     try {
-      return await queryClient.query(options)
+      result = await queryClient.query(options)
     } catch (error) {
-      if (!isStaleFileSnapshotReadError(error) || attempt >= MAX_STALE_FOREGROUND_RETRIES) {
+      if (
+        !isStaleFileSnapshotReadError(error) ||
+        options.retry === false ||
+        attempt >= MAX_STALE_FOREGROUND_RETRIES
+      ) {
         throw error
       }
+      continue
     }
+    const afterState = queryClient.getQueryState<FileSnapshot>(options.queryKey)
+    const revertedOrInvalidated =
+      afterState === undefined ||
+      afterState.isInvalidated ||
+      (requiredFreshRead && afterState.dataUpdateCount <= beforeUpdateCount)
+    if (!revertedOrInvalidated) return result
+    if (
+      afterState?.isInvalidated &&
+      options.retry !== false &&
+      attempt < MAX_STALE_FOREGROUND_RETRIES
+    ) {
+      continue
+    }
+    throw createStaleFileSnapshotReadError(path, beforeGeneration, state.generation)
   }
 }

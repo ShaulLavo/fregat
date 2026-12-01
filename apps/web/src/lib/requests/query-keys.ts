@@ -6,7 +6,8 @@ import type { FilesystemPath } from '@/lib/documents/utils/types'
 // Query keys used by one feature live in that feature; this module holds shared groups.
 export const fileSystemKeys = {
   all: ['file-system'] as const,
-  fileMetadata: (path: string) => [...fileSystemKeys.all, 'file-metadata', path] as const,
+  fileMetadataAll: () => [...fileSystemKeys.all, 'file-metadata'] as const,
+  fileMetadata: (path: string) => [...fileSystemKeys.fileMetadataAll(), path] as const,
   fileSnapshots: () => [...fileSystemKeys.all, 'file-snapshots'] as const,
   fileSnapshot: (path: string) => [...fileSystemKeys.fileSnapshots(), path] as const,
   quickOpenFiles: (rootPath: string, query: string) =>
@@ -90,6 +91,17 @@ export function isFileSnapshotQueryKey(
     queryKey.length === 3 &&
     queryKey[0] === fileSystemKeys.all[0] &&
     queryKey[1] === fileSystemKeys.fileSnapshots()[1] &&
+    typeof queryKey[2] === 'string'
+  )
+}
+
+export function isFileMetadataQueryKey(
+  queryKey: QueryKey,
+): queryKey is ReturnType<typeof fileSystemKeys.fileMetadata> {
+  return (
+    queryKey.length === 3 &&
+    queryKey[0] === fileSystemKeys.all[0] &&
+    queryKey[1] === fileSystemKeys.fileMetadataAll()[1] &&
     typeof queryKey[2] === 'string'
   )
 }

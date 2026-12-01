@@ -10,6 +10,7 @@ import { createClientInvariantError } from '@/lib/errors/structured-errors'
 import { statPath } from '@/lib/files/file-server'
 import type { FileSnapshot } from '@/lib/files/file-snapshot'
 import {
+  FILE_SNAPSHOT_STALE_MS,
   fileSnapshotQueryOptions,
   freshCachedFileSnapshot,
 } from '@/lib/files/file-snapshot-query-cache'
@@ -193,7 +194,7 @@ class FileOpenIntentOwner implements FileOpenIntentServiceOwner {
 
     const knownSize =
       intent.knownSize ??
-      cachedKnownFileSize(this.dependencies.queryClient, canonicalRoot, canonical)
+      cachedKnownFileSize(this.dependencies.queryClient, canonicalRoot, canonical, this.now())
     if (knownSize !== undefined && knownSize > MAX_SPECULATIVE_FILE_BYTES) {
       return inertInterest
     }
@@ -453,15 +454,29 @@ function cachedKnownFileSize(
   queryClient: QueryClient,
   rootPath: FilesystemPath,
   path: FilesystemPath,
+  now: number,
 ): number | undefined {
-  const metadata = queryClient.getQueryData<StatResult>(fileSystemKeys.fileMetadata(path))
-  if (metadata && metadata.type === 'file') return metadata.size
-  const tree = queryClient.getQueryData<TreeModel>(fileSystemKeys.tree(rootPath))
-  if (!tree) return undefined
+  const metadataState = queryClient.getQueryState<StatResult>(fileSystemKeys.fileMetadata(path))
+  if (isFreshCacheState(metadataState, now) && metadataState.data.type === 'file') {
+    return metadataState.data.size
+  }
+  const treeState = queryClient.getQueryState<TreeModel>(fileSystemKeys.tree(rootPath))
+  if (!isFreshCacheState(treeState, now)) return undefined
   const treePath = toTreePath(path, rootPath)
-  const entry = treePath ? tree.entriesByTreePath.get(treePath) : undefined
+  const entry = treePath ? treeState.data.entriesByTreePath.get(treePath) : undefined
   if (entry && entry.type === 'file') return entry.size
   return undefined
+}
+
+function isFreshCacheState<T>(
+  state:
+    | { status: string; isInvalidated: boolean; dataUpdatedAt: number; data: T | undefined }
+    | undefined,
+  now: number,
+): state is { status: 'success'; isInvalidated: false; dataUpdatedAt: number; data: T } {
+  if (!state || state.status !== 'success' || state.isInvalidated) return false
+  if (state.data === undefined) return false
+  return now - state.dataUpdatedAt < FILE_SNAPSHOT_STALE_MS
 }
 
 function canonicalPath(value: FilesystemPath): FilesystemPath {
