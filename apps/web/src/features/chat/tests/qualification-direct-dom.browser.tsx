@@ -626,7 +626,7 @@ test('streaming updates foster-parented blockquotes and preserves hosts with fos
 
   const initialImage = [
     '<table><tr><td>cell</td></tr>',
-    '<img src="/dot.png" alt="dot">',
+    '<img src="/icons/icon-192.png" alt="dot">',
     '',
     '```ts',
     'const a = 1',
@@ -645,12 +645,15 @@ test('streaming updates foster-parented blockquotes and preserves hosts with fos
   await freshImage.update(grownImage, true)
   const freshImageSlotHost = requiredElement(freshImage.message(), '[data-md-slot="image"]')
   const freshFenceHost = requiredElement(freshImage.message(), '[data-md-slot="code-block"]')
+  const normalizeSlotHtml = (html: string) => html.replace(/\sid="base-ui-[^"]*"/g, '')
 
   expect(imageSlotHost.isConnected).toBe(true)
   expect(fenceHost.isConnected).toBe(true)
   expect(requiredElement(imageProof.message(), '[data-md-slot="image"]')).toBe(imageSlotHost)
   expect(requiredElement(imageProof.message(), '[data-md-slot="code-block"]')).toBe(fenceHost)
-  expect(imageSlotHost.innerHTML).toBe(freshImageSlotHost.innerHTML)
+  expect(normalizeSlotHtml(imageSlotHost.innerHTML)).toBe(
+    normalizeSlotHtml(freshImageSlotHost.innerHTML),
+  )
   expect(requiredElement(fenceHost, '[data-markdown="code-block-body"]').innerHTML).toBe(
     requiredElement(freshFenceHost, '[data-markdown="code-block-body"]').innerHTML,
   )
