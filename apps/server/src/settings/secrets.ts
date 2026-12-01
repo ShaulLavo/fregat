@@ -3,7 +3,6 @@ import { isRecord } from '@workspace/utils/objects'
 import type { Node as JsonNode } from 'jsonc-parser'
 import {
   parseSettingsDocument,
-  parseSettingsTree,
   readSettingsFile,
   readSettingsFileSync,
   type SettingsFileContents,
@@ -169,9 +168,8 @@ export type RawProviderCredentialFinding =
  * collapsed JSON parsing while raw bytes are persisted verbatim.
  */
 export function findSubmittedRawProviderCredential(
-  text: string,
+  root: JsonNode | undefined,
 ): RawProviderCredentialFinding | null {
-  const root = parseSettingsTree(text)
   if (root?.type !== 'object') return null
 
   const providerProperties = objectPropertiesNamed(root, 'providers.instances')

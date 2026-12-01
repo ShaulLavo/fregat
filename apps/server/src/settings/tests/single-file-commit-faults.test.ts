@@ -12,8 +12,10 @@ import { testSettingsOptions } from '../testing'
 
 const INSTANCE_ID = v.parse(providerInstanceIdSchema, 'codex-work')
 const VARIABLE_NAME = 'CODEX_TOKEN'
+const SECOND_VARIABLE_NAME = 'CODEX_AUX_TOKEN'
 const PROVIDER_SECRET_REF = providerEnvSecretRef(INSTANCE_ID, VARIABLE_NAME)
 const OLD_SECRET = 'sk-old-single-file-secret'
+const SECOND_OLD_SECRET = 'sk-second-single-file-secret'
 const NEW_SECRET = 'sk-new-single-file-secret'
 const EXTERNAL_SECRET = 'sk-external-same-binding-secret'
 const SETTINGS_STORE_MODULE = path.resolve(import.meta.dirname, '../store.ts')
@@ -87,18 +89,73 @@ async function strayArtifacts(directory: string) {
   )
 }
 
-function spawnSecret(store: SettingsStore) {
+function spawnSecret(store: SettingsStore, variableName = VARIABLE_NAME) {
   return store
     .providerInstancesForSpawnSync()
     .find((instance) => instance.providerInstanceId === INSTANCE_ID)
-    ?.environment.find((variable) => variable.name === VARIABLE_NAME)?.value
+    ?.environment.find((variable) => variable.name === variableName)?.value
 }
 
-function snapshotSecret(store: SettingsStore) {
+function snapshotSecret(store: SettingsStore, variableName = VARIABLE_NAME) {
   return store
     .snapshot()
     .values['providers.instances'].find((instance) => instance.providerInstanceId === INSTANCE_ID)
-    ?.environment.find((variable) => variable.name === VARIABLE_NAME)?.value
+    ?.environment.find((variable) => variable.name === variableName)?.value
+}
+
+function snapshotSecretFrom(
+  snapshot: ReturnType<SettingsStore['snapshot']>,
+  variableName = VARIABLE_NAME,
+) {
+  return snapshot.values['providers.instances']
+    .find((instance) => instance.providerInstanceId === INSTANCE_ID)
+    ?.environment.find((variable) => variable.name === variableName)?.value
+}
+
+function twoVariableProviderDocument(fontSize: number) {
+  return `${JSON.stringify(
+    {
+      'editor.fontSize': fontSize,
+      'providers.instances': [
+        {
+          driverKind: 'codex',
+          enabled: true,
+          environment: [
+            { name: VARIABLE_NAME, value: '' },
+            { name: SECOND_VARIABLE_NAME, value: '' },
+          ],
+          providerInstanceId: INSTANCE_ID,
+        },
+      ],
+    },
+    null,
+    2,
+  )}\n`
+}
+
+async function seedTwoVariableSecrets(root: string) {
+  const store = new SettingsStore(testSettingsOptions(root))
+  await store.writeRaw({
+    baseRevision: '',
+    target: 'user',
+    text: twoVariableProviderDocument(18),
+    writeId: 'seed-two-vars',
+  })
+  await store.writeProviderSecret({
+    action: 'set',
+    providerInstanceId: INSTANCE_ID,
+    target: 'user',
+    value: OLD_SECRET,
+    variableName: VARIABLE_NAME,
+  })
+  await store.writeProviderSecret({
+    action: 'set',
+    providerInstanceId: INSTANCE_ID,
+    target: 'user',
+    value: SECOND_OLD_SECRET,
+    variableName: SECOND_VARIABLE_NAME,
+  })
+  store.close()
 }
 
 afterEach(async () => {
@@ -524,6 +581,89 @@ describe('single-file atomic commit faults', () => {
     expect(snapshotSecret(clearMatchStore)).toBe('')
   })
 
+  it('publishes full secret presence updates on idempotent retry and conflict when an external edit clears another credential', async () => {
+    const noopRoot = await tempRoot()
+    await seedTwoVariableSecrets(noopRoot)
+    const noopPaths = files(noopRoot)
+    const noopEvents: ReturnType<SettingsStore['snapshot']>[] = []
+
+    const noopStore = createStore(noopRoot, {
+      writeHooks: {
+        async afterStage(context) {
+          if (context.kind !== 'secret' || context.attempt !== 1) return
+          // External edit reaches the requested value for A while clearing B in the same write.
+          await writeFile(
+            noopPaths.secrets,
+            `${JSON.stringify({ [PROVIDER_SECRET_REF]: NEW_SECRET }, null, 2)}\n`,
+            { mode: 0o600 },
+          )
+        },
+      },
+    })
+    noopStore.onChange((event) => noopEvents.push(event.snapshot))
+
+    expect(snapshotSecret(noopStore, VARIABLE_NAME)).toBe(REDACTED_SETTINGS_VALUE)
+    expect(snapshotSecret(noopStore, SECOND_VARIABLE_NAME)).toBe(REDACTED_SETTINGS_VALUE)
+
+    const matched = await noopStore.writeProviderSecret({
+      action: 'set',
+      providerInstanceId: INSTANCE_ID,
+      target: 'user',
+      value: NEW_SECRET,
+      variableName: VARIABLE_NAME,
+    })
+    expect(matched.changed).toBe(false)
+    expect(snapshotSecretFrom(matched.snapshot, VARIABLE_NAME)).toBe(REDACTED_SETTINGS_VALUE)
+    expect(snapshotSecretFrom(matched.snapshot, SECOND_VARIABLE_NAME)).toBe('')
+    expect(snapshotSecret(noopStore, SECOND_VARIABLE_NAME)).toBe('')
+    expect(spawnSecret(noopStore, VARIABLE_NAME)).toBe(NEW_SECRET)
+    expect(spawnSecret(noopStore, SECOND_VARIABLE_NAME)).toBe('')
+    expect(
+      noopEvents.map((snapshot) => snapshotSecretFrom(snapshot, SECOND_VARIABLE_NAME)),
+    ).toEqual([''])
+
+    const conflictRoot = await tempRoot()
+    await seedTwoVariableSecrets(conflictRoot)
+    const conflictPaths = files(conflictRoot)
+    const conflictEvents: ReturnType<SettingsStore['snapshot']>[] = []
+
+    const conflictStore = createStore(conflictRoot, {
+      writeHooks: {
+        async afterStage(context) {
+          if (context.kind !== 'secret' || context.attempt !== 1) return
+          // External edit rotates A to a conflicting value while clearing B in the same write.
+          await writeFile(
+            conflictPaths.secrets,
+            `${JSON.stringify({ [PROVIDER_SECRET_REF]: EXTERNAL_SECRET }, null, 2)}\n`,
+            { mode: 0o600 },
+          )
+        },
+      },
+    })
+    conflictStore.onChange((event) => conflictEvents.push(event.snapshot))
+
+    await expect(
+      conflictStore.writeProviderSecret({
+        action: 'set',
+        providerInstanceId: INSTANCE_ID,
+        target: 'user',
+        value: NEW_SECRET,
+        variableName: VARIABLE_NAME,
+      }),
+    ).rejects.toMatchObject({
+      attempts: 1,
+      code: 'settings.WRITE_CONTENDED',
+      internal: { reason: 'secret-binding-conflict' },
+    })
+    expect(snapshotSecret(conflictStore, VARIABLE_NAME)).toBe(REDACTED_SETTINGS_VALUE)
+    expect(snapshotSecret(conflictStore, SECOND_VARIABLE_NAME)).toBe('')
+    expect(spawnSecret(conflictStore, VARIABLE_NAME)).toBe(EXTERNAL_SECRET)
+    expect(spawnSecret(conflictStore, SECOND_VARIABLE_NAME)).toBe('')
+    expect(
+      conflictEvents.map((snapshot) => snapshotSecretFrom(snapshot, SECOND_VARIABLE_NAME)),
+    ).toEqual([''])
+  })
+
   it('recovers ensureSecret after a pre-rename fault without touching provider secrets', async () => {
     const root = await tempRoot()
     await seedSettingsAndSecret(root)
@@ -553,10 +693,32 @@ describe('single-file atomic commit faults', () => {
   })
 
   it('survives abrupt SIGKILL termination between and across single-file boundaries and reopens cleanly', async () => {
+    const preSettingsRoot = await tempRoot()
+    await seedSettingsAndSecret(preSettingsRoot)
+    const preSettingsPaths = files(preSettingsRoot)
+    const settingsBeforeKill = await readFile(preSettingsPaths.settings, 'utf8')
+    const secretsBeforeSettingsKill = await readFile(preSettingsPaths.secrets, 'utf8')
+
+    const preSettingsResult = await runAbruptChild(preSettingsRoot, 'kill-before-settings-rename')
+    expect(preSettingsResult.signalCode).toBe('SIGKILL')
+    expect(await readFile(preSettingsPaths.settings, 'utf8')).toBe(settingsBeforeKill)
+    expect(await readFile(preSettingsPaths.secrets, 'utf8')).toBe(secretsBeforeSettingsKill)
+    const reopenedSettings = createStore(preSettingsRoot)
+    expect(reopenedSettings.snapshot().values['editor.fontSize']).toBe(18)
+    expect(spawnSecret(reopenedSettings)).toBe(OLD_SECRET)
+    const retriedSettings = await reopenedSettings.writeRaw({
+      baseRevision: reopenedSettings.rawLayer('user').revision,
+      target: 'user',
+      text: declaredProviderDocument(22),
+      writeId: 'retry-after-settings-sigkill',
+    })
+    expect(retriedSettings.snapshot.values['editor.fontSize']).toBe(22)
+    expect(spawnSecret(reopenedSettings)).toBe(OLD_SECRET)
+
     const betweenRoot = await tempRoot()
     const betweenPaths = files(betweenRoot)
-    const betweenExit = await runAbruptChild(betweenRoot, 'kill-between-settings-and-secret')
-    expect(betweenExit).not.toBe(0)
+    const betweenResult = await runAbruptChild(betweenRoot, 'kill-between-settings-and-secret')
+    expect(betweenResult.signalCode).toBe('SIGKILL')
     const reopenedBetween = createStore(betweenRoot)
     expect(reopenedBetween.snapshot().values['editor.fontSize']).toBe(20)
     expect(spawnSecret(reopenedBetween)).toBe('')
@@ -576,9 +738,13 @@ describe('single-file atomic commit faults', () => {
     const preRenameRoot = await tempRoot()
     await seedSettingsAndSecret(preRenameRoot)
     const preRenamePaths = files(preRenameRoot)
+    const settingsBeforeSecretKill = await readFile(preRenamePaths.settings, 'utf8')
+    const secretsBeforeSecretKill = await readFile(preRenamePaths.secrets, 'utf8')
 
-    const preRenameExit = await runAbruptChild(preRenameRoot, 'kill-before-secret-rename')
-    expect(preRenameExit).not.toBe(0)
+    const preRenameResult = await runAbruptChild(preRenameRoot, 'kill-before-secret-rename')
+    expect(preRenameResult.signalCode).toBe('SIGKILL')
+    expect(await readFile(preRenamePaths.settings, 'utf8')).toBe(settingsBeforeSecretKill)
+    expect(await readFile(preRenamePaths.secrets, 'utf8')).toBe(secretsBeforeSecretKill)
     const reopenedBefore = createStore(preRenameRoot)
     expect(reopenedBefore.snapshot().values['editor.fontSize']).toBe(18)
     expect(spawnSecret(reopenedBefore)).toBe(OLD_SECRET)
@@ -598,8 +764,8 @@ describe('single-file atomic commit faults', () => {
     await seedSettingsAndSecret(postRenameRoot)
     const postRenamePaths = files(postRenameRoot)
 
-    const postRenameExit = await runAbruptChild(postRenameRoot, 'kill-after-secret-rename')
-    expect(postRenameExit).not.toBe(0)
+    const postRenameResult = await runAbruptChild(postRenameRoot, 'kill-after-secret-rename')
+    expect(postRenameResult.signalCode).toBe('SIGKILL')
     const reopenedAfter = createStore(postRenameRoot)
     expect(spawnSecret(reopenedAfter)).toBe(NEW_SECRET)
     expect(snapshotSecret(reopenedAfter)).toBe(REDACTED_SETTINGS_VALUE)
@@ -610,10 +776,11 @@ describe('single-file atomic commit faults', () => {
 async function runAbruptChild(
   root: string,
   mode:
+    | 'kill-before-settings-rename'
     | 'kill-between-settings-and-secret'
     | 'kill-before-secret-rename'
     | 'kill-after-secret-rename',
-): Promise<number> {
+): Promise<{ readonly exitCode: number; readonly signalCode: string | null }> {
   const script = `
     import { SettingsStore } from ${JSON.stringify(SETTINGS_STORE_MODULE)};
     import { testSettingsOptions } from ${JSON.stringify(SETTINGS_TESTING_MODULE)};
@@ -621,6 +788,9 @@ async function runAbruptChild(
       ...testSettingsOptions(${JSON.stringify(root)}),
       writeHooks: {
         afterStage(context) {
+          if (${JSON.stringify(mode)} === 'kill-before-settings-rename' && context.kind === 'raw') {
+            process.kill(process.pid, 'SIGKILL');
+          }
           if (${JSON.stringify(mode)} === 'kill-before-secret-rename' && context.kind === 'secret') {
             process.kill(process.pid, 'SIGKILL');
           }
@@ -635,6 +805,14 @@ async function runAbruptChild(
         },
       },
     });
+    if (${JSON.stringify(mode)} === 'kill-before-settings-rename') {
+      await store.writeRaw({
+        baseRevision: store.rawLayer('user').revision,
+        target: 'user',
+        text: ${JSON.stringify(declaredProviderDocument(22))},
+        writeId: 'child-update-settings',
+      });
+    }
     if (${JSON.stringify(mode)} === 'kill-between-settings-and-secret') {
       await store.writeRaw({
         baseRevision: '',
@@ -655,5 +833,6 @@ async function runAbruptChild(
     stderr: 'pipe',
     stdout: 'pipe',
   })
-  return proc.exited
+  const exitCode = await proc.exited
+  return { exitCode, signalCode: proc.signalCode }
 }

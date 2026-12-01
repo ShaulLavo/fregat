@@ -47,6 +47,10 @@ export type ParsedSettingsDocument = {
   readonly keyRanges: Readonly<Record<string, SettingsTextRange>>
 }
 
+export type ParsedSettingsDocumentWithRoot = ParsedSettingsDocument & {
+  readonly root: JsonNode | undefined
+}
+
 export type SettingsFileContents = {
   readonly text: string
   /** Content hash of the bytes on disk; `null` when the file does not exist. */
@@ -68,15 +72,8 @@ export type DocumentEdit = {
  * back per key so one bad line cannot take out the keybindings the running app
  * depends on.
  */
-export function parseSettingsTree(text: string): JsonNode | undefined {
-  if (text.trim() === '') return undefined
-
-  const errors: ParseError[] = []
-  return parseTree(text, errors, PARSE_OPTIONS)
-}
-
-export function parseSettingsDocument(text: string): ParsedSettingsDocument {
-  if (text.trim() === '') return { values: {}, parseErrors: [], keyRanges: {} }
+export function parseSettingsDocumentWithRoot(text: string): ParsedSettingsDocumentWithRoot {
+  if (text.trim() === '') return { values: {}, parseErrors: [], keyRanges: {}, root: undefined }
 
   const errors: ParseError[] = []
   const root = parseTree(text, errors, PARSE_OPTIONS)
@@ -86,10 +83,15 @@ export function parseSettingsDocument(text: string): ParsedSettingsDocument {
   if (!isRecord(parsed)) {
     const notAnObject = { message: 'settings must be a JSON object', offset: 0, length: 0 }
 
-    return { values: {}, parseErrors: parseErrors.concat([notAnObject]), keyRanges: {} }
+    return { values: {}, parseErrors: parseErrors.concat([notAnObject]), keyRanges: {}, root }
   }
 
-  return { values: parsed, parseErrors, keyRanges: topLevelKeyRanges(root) }
+  return { values: parsed, parseErrors, keyRanges: topLevelKeyRanges(root), root }
+}
+
+export function parseSettingsDocument(text: string): ParsedSettingsDocument {
+  const { keyRanges, parseErrors, values } = parseSettingsDocumentWithRoot(text)
+  return { values, parseErrors, keyRanges }
 }
 
 function topLevelKeyRanges(root: JsonNode | undefined): Record<string, SettingsTextRange> {

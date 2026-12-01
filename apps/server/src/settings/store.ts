@@ -42,7 +42,7 @@ import {
 import {
   discardStagedSettingsFile,
   editSettingsText,
-  parseSettingsDocument,
+  parseSettingsDocumentWithRoot,
   stageSettingsFile,
   tryCommitStagedSettingsFile,
   type DocumentEdit,
@@ -495,7 +495,6 @@ export class SettingsStore {
     signal?: AbortSignal,
   ): Promise<{ readonly metrics: WriteMetrics; readonly result: ProviderSecretMutationResult }> {
     const nextValue = request.action === 'set' ? request.value : null
-    const expectedPresent = request.action === 'set'
 
     while (true) {
       const elapsedMs = performance.now() - startedAt
@@ -519,7 +518,7 @@ export class SettingsStore {
       if (state.rebases === 0) state.initialBindingValue = currentValue
 
       if (!prepared.changed) {
-        const snapshot = this.syncSecretCacheOnNoop(ref, expectedPresent)
+        const snapshot = this.syncSecretCacheWithCurrent(prepared.current)
         return {
           metrics: { coordinatorWaitMs, rebaseAttempts: state.rebases },
           result: {
@@ -532,7 +531,7 @@ export class SettingsStore {
       }
 
       if (state.rebases > 0 && currentValue !== state.initialBindingValue) {
-        this.syncSecretCacheOnNoop(ref, currentValue !== null)
+        this.syncSecretCacheWithCurrent(prepared.current)
         throw settingsWriteContendedError(state.rebases, coordinatorWaitMs, {
           reason: 'secret-binding-conflict',
           attemptLimit: this.rebaseAttempts,
@@ -585,12 +584,26 @@ export class SettingsStore {
     this.assertProviderVariableDeclared(request)
   }
 
-  private syncSecretCacheOnNoop(ref: SecretRef, expectedPresent: boolean): SettingsSnapshot {
-    if (!this.secretRefsStale && this.secretRefs.has(ref) === expectedPresent) {
+  private syncSecretCacheWithCurrent(current: ReadonlyMap<SecretRef, string>): SettingsSnapshot {
+    if (!this.secretRefsStale && this.sameSecretPresenceState(current)) {
       return this.snapshot()
     }
 
     return this.publish([PROVIDER_INSTANCES]).snapshot
+  }
+
+  private sameSecretPresenceState(current: ReadonlyMap<SecretRef, string>): boolean {
+    if (current.size !== this.secretRefs.size) return false
+
+    let nonEmptyCount = 0
+    for (const [ref, value] of current) {
+      if (!this.secretRefs.has(ref)) return false
+      if (!value.trim()) continue
+      if (!this.nonEmptySecretRefs.has(ref)) return false
+      nonEmptyCount += 1
+    }
+
+    return nonEmptyCount === this.nonEmptySecretRefs.size
   }
 
   private assertProviderSecretWritable(request: ProviderSecretMutationRequest) {
@@ -935,7 +948,7 @@ export class SettingsStore {
   }
 
   private prepareRawDocument(target: SettingsWriteTarget, text: string): PreparedRawDocument {
-    const parsed = parseSettingsDocument(text)
+    const parsed = parseSettingsDocumentWithRoot(text)
     if (parsed.parseErrors.length > 0) {
       throw settingsErrors.FILE_MALFORMED({
         detail: parsed.parseErrors[0].message,
@@ -943,7 +956,7 @@ export class SettingsStore {
       })
     }
 
-    const rawFinding = findSubmittedRawProviderCredential(text)
+    const rawFinding = findSubmittedRawProviderCredential(parsed.root)
     if (rawFinding?.kind === 'credential') {
       throw settingsErrors.CREDENTIAL_VALUE_NOT_ALLOWED({
         internal: {
