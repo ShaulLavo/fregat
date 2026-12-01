@@ -73,6 +73,7 @@ export function MarkdownPreviewPane({
   const commands = useEditorCommands()
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const quietUntil = useRef(0)
+  const pendingLine = useRef<number | null>(null)
   const preview = {
     origin,
     documentPath,
@@ -81,22 +82,61 @@ export function MarkdownPreviewPane({
     colorMode,
   }
 
-  useEffect(
-    () =>
-      sync.subscribe((line) => {
-        const container = scrollRef.current
-        if (!container) return
-        quietUntil.current = performance.now() + 150
-        container.scrollTop = renderedTopForLine(sourceAnchors(container), line + 1)
-      }),
-    [sync],
-  )
+  useEffect(() => {
+    const container = scrollRef.current
+    if (!container) return
+    let observer: MutationObserver | null = null
+
+    const stopObserving = () => {
+      observer?.disconnect()
+      observer = null
+    }
+
+    const applyLine = (line: number) => {
+      const anchors = sourceAnchors(container)
+      if (anchors.length === 0) return false
+      quietUntil.current = performance.now() + 150
+      container.scrollTop = renderedTopForLine(anchors, line + 1)
+      return true
+    }
+
+    const flushPending = () => {
+      const line = pendingLine.current
+      if (line === null) {
+        stopObserving()
+        return
+      }
+      if (!applyLine(line)) return
+      pendingLine.current = null
+      stopObserving()
+    }
+
+    const unsubscribe = sync.subscribe((line) => {
+      if (applyLine(line)) {
+        pendingLine.current = null
+        stopObserving()
+        return
+      }
+      pendingLine.current = line
+      if (observer) return
+      observer = new MutationObserver(flushPending)
+      observer.observe(container, { childList: true, subtree: true })
+    })
+
+    flushPending()
+
+    return () => {
+      unsubscribe()
+      stopObserving()
+    }
+  }, [sync])
 
   function followSource() {
     const container = scrollRef.current
     if (!container || performance.now() < quietUntil.current) return
     const anchors = sourceAnchors(container)
     if (anchors.length === 0) return
+    pendingLine.current = null
     sync.revealLine(lineForRenderedTop(anchors, container.scrollTop) - 1)
   }
 

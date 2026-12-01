@@ -11,9 +11,15 @@ import {
 
 const EMPTY_BLOCKS: readonly MarkdownBlock[] = []
 
+type OwnerSnapshot =
+  | { readonly hasError: false; readonly blocks: readonly MarkdownBlock[] }
+  | { readonly hasError: true; readonly blocks: readonly MarkdownBlock[]; readonly error: unknown }
+
+const INITIAL_SNAPSHOT: OwnerSnapshot = { hasError: false, blocks: EMPTY_BLOCKS }
+
 type MarkdownBlockOwner = {
   readonly subscribe: (listener: () => void) => () => void
-  readonly getSnapshot: () => readonly MarkdownBlock[]
+  readonly getSnapshot: () => OwnerSnapshot
   readonly sync: (text: string, heal: boolean) => void
   readonly acquire: (
     factory: MarkdownSessionAcquirer,
@@ -24,7 +30,7 @@ type MarkdownBlockOwner = {
 
 function createMarkdownBlockOwner(): MarkdownBlockOwner {
   const listeners = new Set<() => void>()
-  let snapshot: readonly MarkdownBlock[] = EMPTY_BLOCKS
+  let snapshot: OwnerSnapshot = INITIAL_SNAPSHOT
   let session: MarkdownSession | null = null
   let generation = 0
   let latestText = ''
@@ -36,8 +42,13 @@ function createMarkdownBlockOwner(): MarkdownBlockOwner {
   }
 
   function publish(next: readonly MarkdownBlock[]) {
-    if (next === snapshot) return
-    snapshot = next
+    if (!snapshot.hasError && next === snapshot.blocks) return
+    snapshot = { hasError: false, blocks: next }
+    notify()
+  }
+
+  function publishError(error: unknown) {
+    snapshot = { hasError: true, blocks: EMPTY_BLOCKS, error }
     notify()
   }
 
@@ -46,9 +57,19 @@ function createMarkdownBlockOwner(): MarkdownBlockOwner {
       acquired.dispose()
       return
     }
+    if (!hasInput) {
+      session = acquired
+      return
+    }
+    let next: readonly MarkdownBlock[]
+    try {
+      next = acquired.update(latestText, { heal: latestHeal })
+    } catch (error) {
+      acquired.dispose()
+      throw error
+    }
     session = acquired
-    if (!hasInput) return
-    publish(acquired.update(latestText, { heal: latestHeal }))
+    publish(next)
   }
 
   return {
@@ -76,7 +97,13 @@ function createMarkdownBlockOwner(): MarkdownBlockOwner {
       }
       publish(EMPTY_BLOCKS)
       void acquired.then(
-        (resolved) => install(token, resolved),
+        (resolved) => {
+          try {
+            install(token, resolved)
+          } catch (error) {
+            if (token === generation) publishError(error)
+          }
+        },
         () => {
           // A rejected async acquirer publishes no handle; callers surface runtime load errors at the provider boundary.
         },
@@ -109,7 +136,7 @@ export function useMarkdownBlocks(
 ): readonly MarkdownBlock[] {
   const factory = use(MarkdownSessionContext) ?? createMarkdownSession
   const [owner] = useState(createMarkdownBlockOwner)
-  const blocks = useSyncExternalStore(owner.subscribe, owner.getSnapshot, owner.getSnapshot)
+  const snapshot = useSyncExternalStore(owner.subscribe, owner.getSnapshot, owner.getSnapshot)
 
   useLayoutEffect(() => {
     owner.sync(text, heal)
@@ -120,5 +147,6 @@ export function useMarkdownBlocks(
     return () => owner.release()
   }, [owner, factory, remarkPlugins])
 
-  return blocks
+  if (snapshot.hasError) throw snapshot.error
+  return snapshot.blocks
 }

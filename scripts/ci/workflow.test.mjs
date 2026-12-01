@@ -119,7 +119,7 @@ test('Markdown CI runs single-engine conformance and runtime boundary checks', a
     VITEST_BROWSER_FILE_SERVER_PORT: '33497',
   })
   expect(JSON.parse(manifest).scripts['markdown:check']).toBe(
-    'bun run --cwd packages/markdown test qualification-candidate parser-contract session-edits definition-session markdown-lifecycle && bun run --cwd apps/web test:markdown',
+    'bun run --cwd packages/markdown test qualification-candidate parser-contract session-edits definition-session markdown-lifecycle session-fuzz && bun run --cwd apps/web test:markdown',
   )
   expect(JSON.parse(manifest).scripts['markdown:bench']).toBe(
     'bun run --cwd apps/web test:markdown:bench',
@@ -127,6 +127,19 @@ test('Markdown CI runs single-engine conformance and runtime boundary checks', a
   expect(web.scripts['test:markdown']).toBe(
     'vitest run --config vitest.markdown-qualification.config.ts qualification-semantics.browser.tsx qualification-production.browser.tsx qualification-state.browser.tsx qualification-stream.browser.tsx',
   )
+  // Allowlist check: retired promotion scripts and paired-engine commands stay removed.
+  expect(await readdir(new URL('scripts/markdown/', root))).toEqual(['workloads.ts'])
+  for (const retired of [
+    'markdown:parity',
+    'markdown:stream',
+    'markdown:visual',
+    'markdown:qualify',
+    'markdown:nightly',
+    'markdown:production:smoke',
+    'markdown:production:retention',
+  ]) {
+    expect(JSON.parse(manifest).scripts).not.toHaveProperty(retired)
+  }
 })
 
 test('nightly Markdown checks run surviving single-engine suites across chromium and webkit', async () => {

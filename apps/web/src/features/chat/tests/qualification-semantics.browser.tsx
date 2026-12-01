@@ -100,9 +100,13 @@ test.each(imageCases)(
     const image = HOST_IMAGES.find((entry) => entry.id === fixture.id)
     expect(image).toBeDefined()
     if (!image) return
-    await installImageHttp(image, 'missing')
+    // Distinct query URL prevents WebKit's in-memory image cache from reusing the loaded 200 image.
+    const missingSrc = `${image.src}?qualification-missing=${fixture.id}`
+    const missingSource = fixture.source.replace(image.src, missingSrc)
+    expect(missingSource).not.toBe(fixture.source)
+    await installImageHttp({ ...image, src: missingSrc }, 'missing')
     const target = await createMarkdownBrowser()
-    await target.update(fixture.source)
+    await target.update(missingSource)
     await assertImageFailure(target, image)
   },
   30_000,

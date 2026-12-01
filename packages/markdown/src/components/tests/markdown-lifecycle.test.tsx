@@ -262,3 +262,68 @@ test('superseded async acquisition disposes the slower handle and publishes the 
   view.unmount()
   expect(tracker.handles[1]?.disposed).toBe(1)
 })
+
+test('a throwing first parse during synchronous acquisition disposes the handle before propagating', () => {
+  const tracker = createTracker()
+  const explodingPlugins = [
+    () => () => {
+      throw { name: 'InitialParseFailure', message: 'boom on first parse' }
+    },
+  ]
+
+  const originalError = console.error
+  console.error = () => {}
+  try {
+    const view = render(
+      <ThrowBoundary>
+        <MarkdownSessionContext value={tracker.acquire}>
+          <Markdown text='**boom**' remarkPlugins={explodingPlugins} />
+        </MarkdownSessionContext>
+      </ThrowBoundary>,
+    )
+    expect(view.getByTestId('caught').textContent).toBe('caught')
+    expect(tracker.handles).toHaveLength(1)
+    expect(tracker.handles[0]?.disposed).toBe(1)
+    view.unmount()
+    expect(tracker.handles[0]?.disposed).toBe(1)
+  } finally {
+    console.error = originalError
+  }
+})
+
+test('a throwing first parse during asynchronous acquisition disposes the handle and surfaces to the error boundary', async () => {
+  const gate = deferred<MarkdownSession>()
+  const tracker = createTracker()
+  const explodingPlugins = [
+    () => () => {
+      throw { name: 'AsyncInitialParseFailure', message: 'boom on async first parse' }
+    },
+  ]
+  const asyncAcquire: MarkdownSessionAcquirer = () => gate.promise
+
+  const originalError = console.error
+  console.error = () => {}
+  try {
+    const view = render(
+      <ThrowBoundary>
+        <MarkdownSessionContext value={asyncAcquire}>
+          <Markdown text='**async-boom**' remarkPlugins={explodingPlugins} />
+        </MarkdownSessionContext>
+      </ThrowBoundary>,
+    )
+
+    const handle = tracker.acquire({ remarkPlugins: explodingPlugins })
+    await act(async () => {
+      gate.resolve(handle)
+      await Promise.resolve()
+    })
+
+    expect(view.getByTestId('caught').textContent).toBe('caught')
+    expect(tracker.handles).toHaveLength(1)
+    expect(tracker.handles[0]?.disposed).toBe(1)
+    view.unmount()
+    expect(tracker.handles[0]?.disposed).toBe(1)
+  } finally {
+    console.error = originalError
+  }
+})

@@ -127,7 +127,7 @@
     "test:t3code": "bun --bun vitest run --config vitest.t3code.config.mjs",
     "product-sites:deploy": "bun run --cwd scripts product-sites:deploy",
     "markdown:bench": "bun run --cwd apps/web test:markdown:bench",
-    "markdown:check": "bun run --cwd packages/markdown test qualification-candidate parser-contract session-edits definition-session markdown-lifecycle && bun run --cwd apps/web test:markdown"
+    "markdown:check": "bun run --cwd packages/markdown test qualification-candidate parser-contract session-edits definition-session markdown-lifecycle session-fuzz && bun run --cwd apps/web test:markdown"
   },
   "devDependencies": {
     "@types/node": "26.6.3",

@@ -51,6 +51,38 @@ import { remarkCodeMeta } from './code-meta'
 import { attachInlineCodeSource } from './inline-code-source'
 import type { MarkdownParser } from './session'
 
+type FrozenTransformer = {
+  runSync(root: Root, fileValue: string): Root
+}
+
+const subparsePlugin: Plugin<[], string, Root> = function () {
+  // Plugins like remarkNormalizeListItemIndentation call `this.parse()` for small recovered fragments.
+  this.parser = (source: string) =>
+    parseTreeSitterMarkdown(source, { gfm: true, cjk: true, math: true })
+}
+
+const DEFAULT_TRANSFORMER: FrozenTransformer = unified()
+  .use(subparsePlugin)
+  .use(remarkCjkAutolinkBoundaries)
+  .use(remarkCodeMeta)
+  .freeze() as unknown as FrozenTransformer
+
+const TRANSFORMER_CACHE = new WeakMap<PluggableList, FrozenTransformer>()
+
+function getTransformer(remarkPlugins: PluggableList): FrozenTransformer {
+  if (remarkPlugins.length === 0) return DEFAULT_TRANSFORMER
+  const cached = TRANSFORMER_CACHE.get(remarkPlugins)
+  if (cached) return cached
+  const created = unified()
+    .use(subparsePlugin)
+    .use(remarkCjkAutolinkBoundaries)
+    .use(remarkCodeMeta)
+    .use(remarkPlugins)
+    .freeze() as unknown as FrozenTransformer
+  TRANSFORMER_CACHE.set(remarkPlugins, created)
+  return created
+}
+
 export type TreeSitterMarkdownOptions = {
   readonly gfm?: boolean
   readonly cjk?: boolean
@@ -100,6 +132,7 @@ export function createTreeSitterProcessor(remarkPlugins: PluggableList = []): Ma
     cjk: true,
     math: true,
   })
+  const transformer = getTransformer(remarkPlugins)
   let currentText = ''
   let initialized = false
   let disposed = false
@@ -122,28 +155,29 @@ export function createTreeSitterProcessor(remarkPlugins: PluggableList = []): Ma
       return
     }
     if (source === currentText) return
-    const edit = diffTextEdit(currentText, source)
-    document.edit(edit.start, edit.oldEnd, edit.inserted)
+    applyDocumentChange(source)
     currentText = source
     lastSnapshot = null
   }
 
-  const parserPlugin: Plugin<[], string, Root> = function () {
-    this.parser = parse
+  function applyDocumentChange(source: string): void {
+    if (source.startsWith(currentText)) {
+      document.edit(currentText.length, currentText.length, source.slice(currentText.length))
+      return
+    }
+    const edit = diffTextEdit(currentText, source)
+    if (edit.start === 0 && edit.oldEnd === currentText.length) {
+      document.setText(source)
+      return
+    }
+    document.edit(edit.start, edit.oldEnd, edit.inserted)
   }
-  const processor = unified()
-    .use(parserPlugin)
-    .use(remarkCjkAutolinkBoundaries)
-    .use(remarkCodeMeta)
-    .use(remarkPlugins)
 
   return {
-    parse(text: string): Root {
-      return processor.parse(text)
-    },
+    parse,
     runSync(root: Root, fileValue: string): Root {
       if (disposed) throw disposedDocumentError()
-      return processor.runSync(root, fileValue)
+      return transformer.runSync(root, fileValue)
     },
     reset(): void {
       if (disposed || !initialized || currentText.length === 0) return
