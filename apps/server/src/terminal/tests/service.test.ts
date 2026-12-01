@@ -2046,6 +2046,58 @@ describe('terminal service', () => {
     },
   )
 
+  it('does not reattach a host shell abandoned by a failed epoch start', async () => {
+    const root = await fixtureRoot()
+    const fixture = requiredFixture(root)
+    const host = await fakeHost()
+    const worktreeId = v.parse(worktreeIdSchema, registrations.get(root))
+    const service = testService(root, { hostClient: host.connect() })
+    const routes = service.routes(auth())
+    const failed = fakeSocket(root, '', 'failed-epoch')
+
+    fixture.sqlite.run(
+      "CREATE TRIGGER refuse_host_epoch BEFORE INSERT ON terminal_session_offsets BEGIN SELECT RAISE(ABORT, 'host epoch refused'); END",
+    )
+    try {
+      await routes.open(failed)
+    } finally {
+      fixture.sqlite.run('DROP TRIGGER refuse_host_epoch')
+    }
+
+    const abandoned = Array.from(host.sessions.values()).find(
+      (session) => session.key === terminalSessionKey(worktreeId, 'failed-epoch'),
+    )
+    expect(failed.closed).toBe(true)
+    expect(abandoned?.exit).toMatchObject({ exitCode: 129 })
+    const peer = fakeSocket(root, '', 'live-peer')
+    await routes.open(peer)
+    const live = Array.from(host.sessions.values()).find(
+      (session) => session.key === terminalSessionKey(worktreeId, 'live-peer'),
+    )
+    if (!abandoned || !live) throw new TypeError('Expected an exited shell and a live peer')
+
+    host.drop()
+    await expect
+      .poll(() =>
+        host.received.some(
+          (message) => message.type === 'attach' && message.session === live.session,
+        ),
+      )
+      .toBe(true)
+    host.write(live.session, 'peer reconnected')
+    await waitForTerminalOutput(peer.messages, 'peer reconnected')
+    expect(
+      host.received.some(
+        (message) => message.type === 'attach' && message.session === abandoned.session,
+      ),
+    ).toBe(false)
+    expect(
+      host.received.some(
+        (message) => message.type === 'drained' && message.session === abandoned.session,
+      ),
+    ).toBe(false)
+  })
+
   it('flushes replay loss even when the automatic retry budget is exhausted', async () => {
     const root = await fixtureRoot()
     const fixture = requiredFixture(root)

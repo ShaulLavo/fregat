@@ -495,6 +495,7 @@ class HostConnection {
       }),
       (reply) => {
         if (reply.type !== 'attached') throw protocolError(reply.type, 'attached')
+        if (pty.isDetached) return
         this.recordAttach(reply)
         this.ptys.set(reply.session, pty)
         pty.rebind(this)

@@ -216,6 +216,7 @@ export class TerminalSession {
     if (!spawnResult) return false
     if (!this.acceptsViewers) {
       spawnResult.pty.kill()
+      if (spawnResult.pty instanceof HostPty) spawnResult.pty.detach()
       return false
     }
 
@@ -453,6 +454,7 @@ export class TerminalSession {
 
   private finishLease(confirmedExit: boolean) {
     this.stopSavingHistory()
+    if (this.pty instanceof HostPty) this.pty.detach()
     this.leaseEnd = { kind: 'ended', confirmedExit }
     this.recordSession()
     this.onDispose(this)
