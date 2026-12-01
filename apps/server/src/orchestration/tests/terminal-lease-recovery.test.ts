@@ -47,6 +47,7 @@ it('adopts only the latest lease for a live key and releases every cleanup hold'
       {
         key: 'duplicate',
         session: 1,
+        epoch: 'host:1',
         pid: 100,
         startedAt: new Date().toISOString(),
         offset: 0,
@@ -338,6 +339,7 @@ it.each(['alive', 'gone', 'unreachable'] as const)(
             {
               key: 'saved-shell',
               session: 1,
+              epoch: 'host:1',
               pid: 100,
               startedAt: new Date().toISOString(),
               offset: 0,

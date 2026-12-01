@@ -4,6 +4,7 @@ import path from 'node:path'
 import type { Pty, PtyExit } from '@workspace/pty'
 import { elapsedMs } from '@workspace/utils/timing'
 import { errorStringField } from '@workspace/contracts'
+import { errorInternalContext } from '@workspace/observability/sanitize'
 import * as v from 'valibot'
 
 import { PTY_HOST } from '../installation/release-files'
@@ -50,9 +51,11 @@ export type TerminalHostClientOptions = {
 export type HostAttachOptions = {
   readonly key: string
   readonly session?: number
+  readonly epoch?: string
   readonly from: number
-  readonly onData: (bytes: Uint8Array, offset: number) => void
-  readonly onGap?: (from: number, to: number) => void
+  readonly committedOffset?: (epoch: string) => number
+  readonly onData: (bytes: Uint8Array, offset: number, epoch: string) => void
+  readonly onGap?: (from: number, to: number, epoch: string) => void
 }
 
 type HostHello = Extract<HostControl, { type: 'hello' }>
@@ -63,7 +66,7 @@ type Pending = {
   settle(reply: Reply): void
   fail(error: unknown): void
 }
-type PtyHandlers = Pick<HostAttachOptions, 'onData' | 'onGap'>
+type PtyHandlers = Pick<HostAttachOptions, 'onData' | 'onGap' | 'committedOffset'>
 type Resumed = 'resumed' | 'gone' | 'failed'
 
 /** Connects to this state root's terminal host, launching it when nothing answers. */
@@ -306,8 +309,9 @@ export class TerminalHostClient {
     sessions: readonly HostSessionInfo[],
     detaches: number,
   ): Promise<Resumed> {
-    const listed = sessions.some((info) => info.key === pty.key && info.session === pty.session)
+    const listed = sessions.some((info) => info.epoch === pty.epoch && info.key === pty.key)
     if (!listed) {
+      pty.markGone()
       pty.finish(GONE_EXIT)
       return 'gone'
     }
@@ -417,7 +421,7 @@ class HostConnection {
   }
 
   spawn(options: TerminalPtyOptions) {
-    const { key, command, cwd, cols, rows, onData } = options
+    const { key, command, cwd, cols, rows, onData, onGap, committedOffset } = options
     return this.request<HostPty>(
       'spawn',
       (request) => ({
@@ -430,17 +434,17 @@ class HostConnection {
         cols: cols ?? 80,
         rows: rows ?? 24,
       }),
-      (reply) => this.adopt(reply, { onData }),
+      (reply) => this.adopt(reply, { onData, onGap, committedOffset }),
     )
   }
 
-  attach({ key, session, from, onData, onGap }: HostAttachOptions) {
+  attach({ key, session, epoch, from, onData, onGap, committedOffset }: HostAttachOptions) {
     return this.request<HostPty>(
       'attach',
-      (request) => ({ type: 'attach', request, key, session, from }),
+      (request) => ({ type: 'attach', request, key, session, epoch, from }),
       (reply) => {
         if (reply.type === 'attached') this.recordAttach(reply)
-        return this.adopt(reply, { onData, onGap }, from)
+        return this.adopt(reply, { onData, onGap, committedOffset }, from)
       },
     )
   }
@@ -468,7 +472,7 @@ class HostConnection {
     )
   }
 
-  /** Moves a shell from a lost connection onto this one, replaying from the offset it reached. */
+  /** Replays a shell from its owner's committed boundary. */
   resume(pty: HostPty) {
     return this.request<void>(
       'attach',
@@ -477,7 +481,8 @@ class HostConnection {
         request,
         key: pty.key,
         session: pty.session,
-        from: pty.offset,
+        epoch: pty.epoch,
+        from: pty.resumeOffset,
       }),
       (reply) => {
         if (reply.type !== 'attached') throw protocolError(reply.type, 'attached')
@@ -486,6 +491,11 @@ class HostConnection {
         pty.rebind(this)
       },
     )
+  }
+
+  acknowledgeDrain(pty: HostPty, offset: number) {
+    this.send({ type: 'drained', session: pty.session, epoch: pty.epoch, offset })
+    this.ptys.delete(pty.session)
   }
 
   private recordAttach(reply: Extract<HostControl, { type: 'attached' }>) {
@@ -509,6 +519,12 @@ class HostConnection {
     accept: (reply: Reply) => T,
     { timeoutMs = this.requestTimeoutMs, disconnect = true } = {},
   ) {
+    if (this.ended || this.socket.destroyed)
+      return Promise.reject(
+        terminalHostErrors.HOST_UNREACHABLE({
+          internal: { reason: 'connection-closed', operation },
+        }),
+      )
     const request = this.nextRequest++
     const { promise, resolve, reject } = Promise.withResolvers<T>()
     const deadline = setTimeout(() => this.timedOut(request, timeoutMs, disconnect), timeoutMs)
@@ -610,9 +626,11 @@ class HostConnection {
 
   private exited(control: Extract<HostControl, { type: 'exited' }>) {
     const pty = this.ptys.get(control.session)
-    this.ptys.delete(control.session)
     // The host reports the runtime's own signal name.
-    pty?.finish({ exitCode: control.exitCode, signal: control.signal as NodeJS.Signals | null })
+    pty?.finish(
+      { exitCode: control.exitCode, signal: control.signal as NodeJS.Signals | null },
+      control.finalOffset,
+    )
   }
 
   private fail(error: unknown) {
@@ -651,19 +669,22 @@ export class HostPty implements Pty {
   readonly pid: number
   readonly key: string
   readonly session: number
+  readonly epoch: string
   readonly exited: Promise<PtyExit>
   /** The end of the output this client has received; the next frame starts here. */
   offset: number
+  finalOffset: number | null = null
   private connection: HostConnection
   private readonly handlers: PtyHandlers
   private readonly completion = Promise.withResolvers<PtyExit>()
   private done = false
+  private gone = false
   // Resent after a reconnect: a kill sent while the connection was down never arrived.
   private killSignal: NodeJS.Signals | null = null
 
   constructor(
     connection: HostConnection,
-    reply: { key: string; session: number; pid: number },
+    reply: { key: string; session: number; pid: number; epoch: string },
     handlers: PtyHandlers,
     from: number,
   ) {
@@ -671,9 +692,34 @@ export class HostPty implements Pty {
     this.handlers = handlers
     this.key = reply.key
     this.session = reply.session
+    this.epoch = reply.epoch
     this.pid = reply.pid
     this.offset = from
     this.exited = this.completion.promise
+  }
+
+  get resumeOffset() {
+    return this.handlers.committedOffset?.(this.epoch) ?? this.offset
+  }
+
+  async replay() {
+    if (this.gone) return false
+    try {
+      await this.connection.resume(this)
+      return true
+    } catch (error) {
+      if (isMissingHostSession(error)) return false
+      throw error
+    }
+  }
+
+  markGone() {
+    this.gone = true
+  }
+
+  acknowledgeDrain(offset: number) {
+    if (this.finalOffset === null || offset < this.finalOffset) return
+    this.connection.acknowledgeDrain(this, offset)
   }
 
   write(data: string | Uint8Array) {
@@ -698,6 +744,7 @@ export class HostPty implements Pty {
   }
 
   rebind(connection: HostConnection) {
+    if (this.connection === connection) return
     this.connection = connection
     if (this.killSignal) this.kill(this.killSignal)
   }
@@ -708,16 +755,17 @@ export class HostPty implements Pty {
   }
 
   receive(offset: number, bytes: Uint8Array) {
-    this.offset = offset + bytes.byteLength
-    this.handlers.onData(bytes, offset)
+    this.offset = Math.max(this.offset, offset + bytes.byteLength)
+    this.handlers.onData(bytes, offset, this.epoch)
   }
 
   gap(from: number, to: number) {
-    this.offset = to
-    this.handlers.onGap?.(from, to)
+    this.offset = Math.max(this.offset, to)
+    this.handlers.onGap?.(from, to, this.epoch)
   }
 
-  finish(exit: PtyExit) {
+  finish(exit: PtyExit, finalOffset?: number) {
+    this.finalOffset = finalOffset ?? this.finalOffset
     this.done = true
     this.completion.resolve(exit)
   }
@@ -726,6 +774,13 @@ export class HostPty implements Pty {
     this.done = true
     this.completion.reject(error)
   }
+}
+
+export function isMissingHostSession(error: unknown) {
+  return (
+    errorStringField(error, 'code') === terminalHostErrors.HOST_REQUEST_FAILED.code &&
+    errorInternalContext(error)?.code === 'unknown-key'
+  )
 }
 
 function hostSignal(signal: NodeJS.Signals) {

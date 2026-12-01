@@ -7,10 +7,10 @@ import { environmentIdentity } from './schema'
 import { dbErrors } from './structured-errors'
 
 /** Stamped in `PRAGMA user_version`. Any change to `SCHEMA` bumps it. */
-export const SCHEMA_VERSION = 2
+export const SCHEMA_VERSION = 3
 
 /**
- * Creates an empty database or upgrades the previous worktree projection in place.
+ * Creates an empty database or upgrades a supported previous schema in place.
  */
 export function initializePlatformDatabase(
   database: PlatformDatabase = getDefaultPlatformDatabase(),
@@ -25,7 +25,8 @@ export function initializePlatformDatabase(
       // Re-read under the write lock: a peer process may have created it first.
       const found = userVersion(scoped)
       if (found === SCHEMA_VERSION) return
-      if (found === 1) return upgradeWorktreeProjection(scoped)
+      if (found === 1) upgradeWorktreeProjection(scoped)
+      if (found === 1 || found === 2) return upgradeTerminalHistory(scoped)
       const objectCount = schemaObjectCount(scoped)
       if (found !== 0 || objectCount > 0) throw schemaMismatch(scoped, found, objectCount)
 
@@ -53,6 +54,46 @@ function upgradeWorktreeProjection(database: PlatformDatabase) {
   database.run(sql`ALTER TABLE projection_worktrees ADD COLUMN checkout_json TEXT`)
   database.run(sql`ALTER TABLE projection_worktrees ADD COLUMN pull_request_origin_json TEXT`)
   database.run(sql`ALTER TABLE projection_worktrees DROP COLUMN path_kind`)
+}
+
+function upgradeTerminalHistory(database: PlatformDatabase) {
+  database.run(
+    sql`ALTER TABLE terminal_history_chunks ADD COLUMN kind TEXT NOT NULL DEFAULT 'bytes'`,
+  )
+  database.run(sql`ALTER TABLE terminal_history_chunks ADD COLUMN epoch TEXT`)
+  database.run(sql`ALTER TABLE terminal_history_chunks ADD COLUMN start_offset INTEGER`)
+  database.run(sql`ALTER TABLE terminal_history_chunks ADD COLUMN end_offset INTEGER`)
+  database.run(
+    sql`ALTER TABLE terminal_history_chunks ADD COLUMN line_breaks INTEGER NOT NULL DEFAULT 0`,
+  )
+  database.run(sql`ALTER TABLE terminal_session_offsets ADD COLUMN epoch TEXT`)
+  database.run(
+    sql`ALTER TABLE terminal_session_offsets ADD COLUMN retained_bytes INTEGER NOT NULL DEFAULT 0`,
+  )
+  database.run(
+    sql`ALTER TABLE terminal_session_offsets ADD COLUMN retained_line_breaks INTEGER NOT NULL DEFAULT 0`,
+  )
+  database.run(sql`ALTER TABLE terminal_session_offsets ADD COLUMN cleared_through INTEGER`)
+  database.run(sql`ALTER TABLE terminal_session_offsets ADD COLUMN final_offset INTEGER`)
+
+  database.run(sql`
+    UPDATE terminal_history_chunks SET line_breaks =
+      length(data) - length(CAST(replace(CAST(data AS TEXT), char(10), '') AS BLOB))
+  `)
+  database.run(sql`
+    INSERT INTO terminal_history_chunks (owner, sequence, data, kind, line_breaks)
+    SELECT owner, max(sequence) + 1, X'', 'interruption', 2
+    FROM terminal_history_chunks GROUP BY owner
+  `)
+  database.run(sql`UPDATE terminal_session_offsets SET offset = 0`)
+  database.run(sql`
+    INSERT INTO terminal_session_offsets (owner, offset, retained_bytes, retained_line_breaks)
+    SELECT owner, 0, sum(length(data)), sum(line_breaks)
+    FROM terminal_history_chunks GROUP BY owner
+    ON CONFLICT (owner) DO UPDATE SET
+      retained_bytes = excluded.retained_bytes,
+      retained_line_breaks = excluded.retained_line_breaks
+  `)
   database.run(sql.raw(`PRAGMA user_version = ${SCHEMA_VERSION}`))
 }
 
@@ -366,11 +407,21 @@ const SCHEMA = [
   owner TEXT NOT NULL,
   sequence INTEGER NOT NULL,
   data BLOB NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'bytes',
+  epoch TEXT,
+  start_offset INTEGER,
+  end_offset INTEGER,
+  line_breaks INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (owner, sequence)
 )`,
   `CREATE TABLE terminal_session_offsets (
   owner TEXT PRIMARY KEY NOT NULL,
-  offset INTEGER NOT NULL
+  offset INTEGER NOT NULL,
+  epoch TEXT,
+  retained_bytes INTEGER NOT NULL DEFAULT 0,
+  retained_line_breaks INTEGER NOT NULL DEFAULT 0,
+  cleared_through INTEGER,
+  final_offset INTEGER
 )`,
   `CREATE TABLE terminal_session_cleanup (
   session_id TEXT PRIMARY KEY NOT NULL

@@ -74,6 +74,7 @@ describe('platform database schema', () => {
     handle.db.run(
       sql`UPDATE projection_worktrees SET kind = 'linked', ownership = 'platform', path_kind = 'id-derived'`,
     )
+    restoreLegacyTerminalSchema(handle)
     handle.db.run(sql`PRAGMA user_version = 1`)
 
     initializePlatformDatabase(handle.db)
@@ -83,6 +84,54 @@ describe('platform database schema', () => {
     expect(handle.db.select().from(schema.projectionSessions).all()).toEqual(sessions)
     expect(handle.db.select().from(schema.projectionWorktrees).all()).toMatchObject([
       { ownership: 'platform', checkoutJson: null, pullRequestOriginJson: null },
+    ])
+  })
+
+  it('uses WAL and NORMAL synchronous mode for file-backed platform connections', () => {
+    const handle = openTempDatabase()
+    const second = openTempDatabase(handle.databasePath)
+    for (const connection of [handle, second]) {
+      expect(rows(connection, sql`PRAGMA journal_mode`)).toEqual([{ journal_mode: 'wal' }])
+      expect(rows(connection, sql`PRAGMA synchronous`)).toEqual([{ synchronous: 1 }])
+    }
+  })
+
+  it('retains legacy terminal bytes with an interruption and no inferred cursor', () => {
+    const handle = openTempDatabase()
+    initializePlatformDatabase(handle.db)
+    restoreLegacyTerminalSchema(handle)
+    const data = Buffer.from([0, 0xff, 10, 27, 10])
+    handle.db.run(sql`INSERT INTO terminal_history_chunks VALUES ('old', 7, ${data})`)
+    handle.db.run(sql`INSERT INTO terminal_session_offsets VALUES ('old', 9000)`)
+    handle.db.run(sql`PRAGMA user_version = 2`)
+
+    initializePlatformDatabase(handle.db)
+
+    expect(userVersion(handle)).toBe(SCHEMA_VERSION)
+    expect(handle.db.select().from(schema.terminalHistoryChunks).all()).toMatchObject([
+      { kind: 'bytes', sequence: 7, data, startOffset: null, endOffset: null, lineBreaks: 2 },
+      { kind: 'interruption', sequence: 8, startOffset: null, endOffset: null, lineBreaks: 2 },
+    ])
+    expect(handle.db.select().from(schema.terminalSessionOffsets).all()).toMatchObject([
+      { owner: 'old', epoch: null, offset: 0, retainedBytes: data.length, retainedLineBreaks: 4 },
+    ])
+  })
+
+  it('rolls back the terminal backfill if it cannot record the interruption', () => {
+    const handle = openTempDatabase()
+    initializePlatformDatabase(handle.db)
+    restoreLegacyTerminalSchema(handle)
+    handle.db.run(sql`INSERT INTO terminal_history_chunks VALUES ('old', 1, X'0A')`)
+    handle.db.run(sql`INSERT INTO terminal_session_offsets VALUES ('old', 7)`)
+    handle.db.run(sql`CREATE TRIGGER refuse_interruption BEFORE INSERT ON terminal_history_chunks
+      BEGIN SELECT RAISE(ABORT, 'terminal backfill interrupted'); END`)
+    handle.db.run(sql`PRAGMA user_version = 2`)
+
+    expect(() => initializePlatformDatabase(handle.db)).toThrow()
+    expect(userVersion(handle)).toBe(2)
+    expect(columnNames(handle, 'terminal_history_chunks')).toEqual(['owner', 'sequence', 'data'])
+    expect(rows(handle, sql`SELECT * FROM terminal_session_offsets`)).toEqual([
+      { owner: 'old', offset: 7 },
     ])
   })
 
@@ -218,6 +267,21 @@ describe('platform database schema', () => {
     expect(handle.db.select().from(environmentIdentity).all()).toHaveLength(2)
   })
 })
+
+function restoreLegacyTerminalSchema(handle: MetadataDatabaseHandle) {
+  handle.db.run(sql`DROP TABLE terminal_history_chunks`)
+  handle.db.run(sql`DROP TABLE terminal_session_offsets`)
+  handle.db.run(sql`CREATE TABLE terminal_history_chunks (
+    owner TEXT NOT NULL,
+    sequence INTEGER NOT NULL,
+    data BLOB NOT NULL,
+    PRIMARY KEY (owner, sequence)
+  )`)
+  handle.db.run(sql`CREATE TABLE terminal_session_offsets (
+    owner TEXT PRIMARY KEY NOT NULL,
+    offset INTEGER NOT NULL
+  )`)
+}
 
 function openTempDatabase(databasePath?: string) {
   const handle = createMetadataDatabase({ databasePath: databasePath ?? tempDatabasePath() })

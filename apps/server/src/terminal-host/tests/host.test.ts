@@ -174,26 +174,60 @@ it('concurrent clients adopt one host for the same state root', async () => {
   )
 })
 
-it('replacing an unseen exited shell leaves one session for its key', async () => {
+it('retains an exited shell across attach and replacement until its drain is acknowledged', async () => {
   const host = await testHost()
-  const exitFile = path.join(host.paths.directory, 'exit')
-  await host.client.spawn({
+  const original = await host.client.spawn({
     key: 'replace',
-    command: ['/bin/sh', '-c', 'while [ ! -f "$1" ]; do sleep 0.01; done', 'sh', exitFile],
+    command: ['/bin/sh', '-c', 'printf retained'],
     onData: () => {},
   })
+  await original.exited
+  const finalOffset = original.finalOffset
+  expect(finalOffset).toBe(Buffer.byteLength('retained'))
+  original.acknowledgeDrain(0)
+
   host.client.close()
   const client = host.connect()
-  await client.list()
-  writeFileSync(exitFile, '')
-  await expect.poll(async () => (await client.list())[0]?.exited).toBe(true)
-  const retired = (await client.list())[0]!
   const live = await client.spawn({ key: 'replace', command: LOOP, onData: () => {} })
-  expect(await client.list()).toMatchObject([{ key: 'replace', pid: live.pid, exited: false }])
+  expect(await client.list()).toMatchObject([
+    { session: original.session, epoch: original.epoch, exited: true },
+    { session: live.session, epoch: live.epoch, exited: false },
+  ])
+  let replay = ''
+  const retired = await client.attach({
+    key: original.key,
+    session: original.session,
+    epoch: original.epoch,
+    from: 0,
+    onData: (bytes) => {
+      replay += Buffer.from(bytes).toString()
+    },
+  })
+  await retired.exited
+  expect(replay).toBe('retained')
+  expect(await client.list()).toHaveLength(2)
+  retired.acknowledgeDrain(Buffer.byteLength(replay))
+  retired.acknowledgeDrain(Buffer.byteLength(replay))
+  await expect
+    .poll(() => client.list())
+    .toMatchObject([{ session: live.session, epoch: live.epoch, exited: false }])
   expect(await client.list()).toHaveLength(1)
-  await expect(
-    client.attach({ key: 'replace', session: retired.session, from: 0, onData: () => {} }),
-  ).rejects.toMatchObject({ code: 'terminal.HOST_REQUEST_FAILED' })
+})
+
+it('evicts the oldest unacknowledged exit after the retained ring limit', async () => {
+  const host = await testHost()
+  const seen: number[] = []
+  for (let index = 0; index < 33; index += 1) {
+    const pty = await host.client.spawn({
+      key: `retained-${index}`,
+      command: ['/bin/sh', '-c', 'printf retained'],
+      onData: () => {},
+    })
+    await pty.exited
+    seen.push(pty.session)
+  }
+  const retained = await host.client.list()
+  expect(retained.map((info) => info.session)).toEqual(seen.slice(1))
 })
 
 it('retries a socket closed during the shutdown handshake and launches the next host', async () => {

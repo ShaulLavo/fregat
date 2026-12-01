@@ -1,7 +1,13 @@
 import { errorMessage, errorStringField, type SessionId } from '@workspace/contracts'
 import { createStructuredError } from '../observability/structured-errors'
 import type { PlatformDatabase } from '../db/client'
-import { agentHistoryCleaned, deleteAgentHistory, TerminalHistory } from './history'
+import {
+  agentHistoryCleaned,
+  deleteAgentHistory,
+  GAP_MESSAGE,
+  HISTORY_FLUSH_BYTES,
+  TerminalHistory,
+} from './history'
 import { isNonEmptyString as isString } from '@workspace/utils/objects'
 import { adaptWebSocket, webSocketQueryValue } from '../utils/websocket'
 import { elapsedMs } from '@workspace/utils/timing'
@@ -13,6 +19,7 @@ import { TerminalModes } from './modes'
 import * as v from 'valibot'
 import {
   terminalOpenInputSchema,
+  sessionIdSchema,
   type TerminalKillInput,
   type TerminalClearInput,
   type TerminalRestartInput,
@@ -47,14 +54,16 @@ import {
   type ForegroundProcessReader,
   type ShellCommandReader,
 } from './foreground'
-import { HostPty, hostPtyFactory, TerminalHostClient } from './host-client'
+import { HostPty, hostPtyFactory, isMissingHostSession, TerminalHostClient } from './host-client'
 import { terminalHostErrors, type HostSessionInfo } from '../terminal-host/protocol'
 import { isTestProcess, platformHomePath } from '../home'
 
 /** `key` names the shell in the terminal host, which a later server attaches to. */
 export type TerminalPtyOptions = Omit<SpawnPtyOptions, 'onData'> & {
   readonly key: string
-  readonly onData: (bytes: Uint8Array, offset?: number) => void
+  readonly onData: (bytes: Uint8Array, offset?: number, epoch?: string) => void
+  readonly onGap?: (from: number, to: number, epoch: string) => void
+  readonly committedOffset?: (epoch: string) => number
 }
 export type TerminalPtyFactory = (options: TerminalPtyOptions) => Pty | Promise<Pty>
 
@@ -94,7 +103,9 @@ type LeaseEnd =
 const DEFAULT_COLS = 80
 const DEFAULT_ROWS = 24
 const TERMINAL_PROCESS_POLL_MS = 1000
-const GAP_MESSAGE = new TextEncoder().encode('\r\nOutput lost while the server was down.\r\n')
+const HISTORY_FLUSH_MS = 250
+const DRAIN_RETRY_MS = 1_000
+const HISTORY_RETRIES = 8
 
 export class TerminalService {
   private readonly database: PlatformDatabase
@@ -113,6 +124,7 @@ export class TerminalService {
   private readonly ptyFactory: TerminalPtyFactory
   private readonly host: TerminalHostClient | null
   private recovery: Promise<void> | null = null
+  private readonly drainRetries = new Map<string, ReturnType<typeof setTimeout>>()
   private recoverySnapshot: Promise<readonly HostSessionInfo[] | null> | null = null
   private disposed = false
 
@@ -185,33 +197,59 @@ export class TerminalService {
     for (const info of infos) await this.recoverSession(info)
   }
 
-  // A shell whose recovery failed has no owner left in this process, so it is killed.
-  private async recoverSession(info: HostSessionInfo) {
+  private async recoverSession(info: HostSessionInfo, attempt = 0) {
     try {
       await this.reattachSession(info)
     } catch (error) {
-      recordProcessWarning('terminal.host.recovery_failed', {
-        area: 'terminal',
-        key: info.key,
-        session: info.session,
-        error,
-      })
-      await this.host?.killSession(info.session).catch(() => {})
+      if (attempt === 0)
+        recordProcessWarning('terminal.host.recovery_failed', {
+          area: 'terminal',
+          key: info.key,
+          session: info.session,
+          error,
+        })
+      if (info.exited && attempt < HISTORY_RETRIES) this.retryDrain(info, attempt + 1)
     }
+  }
+
+  private retryDrain(info: HostSessionInfo, attempt: number) {
+    if (this.disposed || this.drainRetries.has(info.key)) return
+    const timer = setTimeout(() => {
+      this.drainRetries.delete(info.key)
+      if (this.disposed) return
+      void this.runExclusive(info.key, () => this.recoverSession(info, attempt))
+    }, DRAIN_RETRY_MS)
+    timer.unref()
+    this.drainRetries.set(info.key, timer)
+  }
+
+  private cancelDrain(key: string) {
+    const timer = this.drainRetries.get(key)
+    if (timer) clearTimeout(timer)
+    this.drainRetries.delete(key)
   }
 
   private async reattachSession(info: HostSessionInfo) {
     const decoded = decodeSessionKey(info.key)
     if (!decoded) return this.orphan(info, 'unreadable-key')
+    if (decoded.kind === 'agent') {
+      const sessionId = v.safeParse(sessionIdSchema, decoded.sessionId)
+      if (sessionId.success && agentHistoryCleaned(this.database, sessionId.output)) return
+    }
     const root = await this.resolveWorktree(decoded.worktreeId)
       .then((path) => this.resolveRoot(path))
       .catch(() => null)
     if (!root) return this.orphan(info, 'worktree-missing')
-    const lease = (await this.resolveAdoptedLease?.(info.key)) ?? null
-    if (!lease) {
-      if (info.exited) return this.drainExited(info)
-      return this.orphan(info, 'lease-missing')
+    const lease =
+      (await this.resolveAdoptedLease?.(info.key).catch(async (error: unknown) => {
+        if (!info.exited) await this.host?.killSession(info.session).catch(() => {})
+        throw error
+      })) ?? null
+    if (info.exited) {
+      if (await this.drainExited(info)) await lease?.end()
+      return
     }
+    if (!lease) return this.orphan(info, 'lease-missing')
     try {
       if (await this.resumeSession(info, decoded, root, lease)) return
     } catch (error) {
@@ -252,8 +290,7 @@ export class TerminalService {
       rootPath: root.relativePath,
       sessionId: decoded.sessionId,
     })
-    if (!(await session.reattach(this.host as TerminalHostClient, history.offset, info.session)))
-      return false
+    if (!(await session.reattach(this.host as TerminalHostClient, info))) return false
     this.persistentSessions.set(info.key, session)
     return true
   }
@@ -263,18 +300,58 @@ export class TerminalService {
     await lease.end()
   }
 
-  /** Saves the output a shell wrote before it exited unseen; attaching also lets the host forget it. */
   private async drainExited(info: HostSessionInfo) {
-    if (!this.host) return
+    if (!this.host) return false
     const history = new TerminalHistory(this.database, info.key)
-    const pty = await this.host.attach({
-      key: info.key,
-      session: info.session,
-      from: history.offset,
-      onData: (data, offset) => history.append(data, offset + data.byteLength),
-      onGap: (_from, to) => history.append(GAP_MESSAGE, to),
-    })
-    await pty.exited
+    if (history.epoch !== null && history.epoch !== info.epoch) return false
+    history.beginEpoch(info.epoch)
+    const attempt: { failure?: { error: unknown } } = {}
+    const pty = await this.host
+      .attach({
+        key: info.key,
+        session: info.session,
+        epoch: info.epoch,
+        from: history.offset,
+        committedOffset: () => history.offset,
+        onData: (data, offset, epoch) => {
+          if (attempt.failure) return
+          try {
+            bufferTerminalOutput(history, epoch, offset, data)
+          } catch (error) {
+            attempt.failure = { error }
+          }
+        },
+        onGap: (from, to, epoch) => history.gap(epoch, from, to),
+      })
+      .catch((error: unknown) => {
+        if (!isMissingHostSession(error)) throw error
+        return null
+      })
+    if (pty) await pty.exited
+    if (!pty) history.gap(info.epoch, history.offset, info.offset)
+    if (attempt.failure) throw attempt.failure.error
+    history.flush(pty?.finalOffset ?? info.offset)
+    if (history.offset < (pty?.finalOffset ?? info.offset)) return false
+    pty?.acknowledgeDrain(history.offset)
+    return true
+  }
+
+  private async historyForOpen(key: string) {
+    const history = new TerminalHistory(this.database, key)
+    if (
+      !this.host ||
+      history.epoch === null ||
+      (history.finalOffset !== null && history.offset >= history.finalOffset)
+    )
+      return history
+    const sessions = await this.host.list().catch(() => [])
+    const exited = sessions.find(
+      (info) => info.key === key && info.epoch === history.epoch && info.exited,
+    )
+    if (!exited) return history
+    if (!(await this.drainExited(exited))) return history
+    this.cancelDrain(key)
+    return new TerminalHistory(this.database, key)
   }
 
   private async orphan(info: HostSessionInfo, reason: string) {
@@ -303,6 +380,7 @@ export class TerminalService {
       const session = this.persistentSessions.get(key)
       if (!session) {
         new TerminalHistory(this.database, key).clear()
+        this.cancelDrain(key)
         return
       }
       await session.dispose({ kill: true, deleteHistory: true })
@@ -380,8 +458,12 @@ export class TerminalService {
     const key = terminalSessionKey(worktreeId, terminalId)
     await this.runExclusive(key, async () => {
       const session = this.persistentSessions.get(key)
-      if (session) session.clearHistory()
-      else new TerminalHistory(this.database, key).clear()
+      if (session) {
+        session.clearHistory()
+        return
+      }
+      const history = new TerminalHistory(this.database, key)
+      history.clear(history.epoch === null ? undefined : history.offset)
     })
     return { cleared: true }
   }
@@ -416,6 +498,7 @@ export class TerminalService {
     const execution = await this.sessionExecution(worktreeId, key, undefined)
     try {
       history.clear()
+      this.cancelDrain(key)
     } catch (error) {
       await execution.lease.end()
       throw error
@@ -468,6 +551,8 @@ export class TerminalService {
   /** Detaches every session so its shell keeps running in the host; a user close still kills it. */
   async dispose() {
     this.disposed = true
+    for (const timer of this.drainRetries.values()) clearTimeout(timer)
+    this.drainRetries.clear()
     await Promise.allSettled([this.recovery].concat(Array.from(this.starts.values())))
     for (const session of this.persistentSessions.values()) session.detachFromHost()
     this.persistentSessions.clear()
@@ -587,7 +672,7 @@ export class TerminalService {
     }
 
     if (this.disposed) return
-    const history = new TerminalHistory(this.database, sessionKey)
+    const history = await this.historyForOpen(sessionKey)
     const execution = await this.sessionExecution(
       worktreeId,
       sessionKey,
@@ -750,7 +835,15 @@ class TerminalSession {
   private outputMessageCount = 0
   private pty: Pty | null = null
   // Output that lands while the spawn is awaited waits until `ready` and the replay are sent.
-  private startupOutput: { data: Uint8Array; nextOffset: number | undefined }[] | null = null
+  private startupOutput: { data: Uint8Array; offset?: number; epoch?: string }[] | null = null
+  private liveThrough = 0
+  private historyTimer: ReturnType<typeof setTimeout> | null = null
+  private historyFailed = false
+  private expeditedFlush = false
+  private historyRetries = 0
+  private hostHistoryUnavailable = false
+  private replaying = false
+  private historyStopped = false
   private resizeCount = 0
   private serverMessageCount = 0
   private shell: string | null = null
@@ -866,10 +959,6 @@ class TerminalSession {
 
   async start(connection?: TerminalConnection) {
     if (connection) this.setConnection(connection)
-    const restoredHistory = this.history.values().length > 0
-    if (connection)
-      for (const data of this.history.values()) this.send(connection, { type: 'output', data })
-    this.history.setOffset(0)
     this.startupOutput = []
     const spawnResult = await this.spawnPty()
     const startupOutput = this.startupOutput
@@ -881,13 +970,21 @@ class TerminalSession {
     }
 
     this.pty = spawnResult.pty
-    this.shell = spawnResult.shell
     this.completion = this.watchExit(this.pty)
+    try {
+      this.startHistory(this.pty instanceof HostPty ? this.pty.epoch : crypto.randomUUID())
+    } catch (error) {
+      this.stopSavingHistory()
+      throw error
+    }
+    this.shell = spawnResult.shell
     if (connection) {
+      const restoredHistory = this.history.hasOutput
+      for (const data of this.history.values()) this.send(connection, { type: 'output', data })
       this.emitReady(restoredHistory)
       this.send(connection, { type: 'replay-complete' })
     }
-    for (const { data, nextOffset } of startupOutput) this.handleOutput(data, nextOffset)
+    for (const { data, offset, epoch } of startupOutput) this.handleOutput(data, offset, epoch)
     this.scheduleProcessPoll()
     return true
   }
@@ -907,15 +1004,17 @@ class TerminalSession {
   }
 
   /** Resumes a shell the host kept running while the server was down; nobody is connected yet. */
-  async reattach(host: TerminalHostClient, from: number, session: number) {
+  async reattach(host: TerminalHostClient, info: HostSessionInfo) {
+    this.startHistory(info.epoch)
     const pty = await host
       .attach({
         key: this.key,
-        session,
-        from,
-        onData: (data, offset) =>
-          this.handleOutput(data, offset === undefined ? undefined : offset + data.byteLength),
-        onGap: (start, end) => this.handleGap(start, end),
+        session: info.session,
+        epoch: info.epoch,
+        from: this.history.offset,
+        committedOffset: (epoch) => this.committedOffset(epoch),
+        onData: (data, offset, epoch) => this.handleOutput(data, offset, epoch),
+        onGap: (from, to, epoch) => this.handleGap(from, to, epoch),
       })
       .catch(() => null)
     if (!pty) return false
@@ -929,6 +1028,12 @@ class TerminalSession {
   /** Drops this server's connection to the host without touching the lease or the shell. */
   detachFromHost() {
     this.cancelProcessPoll()
+    try {
+      this.history.flush()
+    } catch (error) {
+      this.reportHistoryFailure(error)
+    }
+    this.stopSavingHistory()
     this.closeConnections()
   }
 
@@ -951,7 +1056,10 @@ class TerminalSession {
         shell: this.shell,
         restoredHistory: false,
       })
+    const cutoff = this.liveThrough
     for (const data of this.history.values()) this.send(connection, { type: 'output', data })
+    if (this.history.pendingOffset < cutoff)
+      this.send(connection, { type: 'output', data: GAP_MESSAGE })
     this.send(connection, { type: 'replay-complete' })
     if (this.processName !== null)
       this.send(connection, { type: 'process', name: this.processName })
@@ -1015,7 +1123,9 @@ class TerminalSession {
   }
 
   clearHistory() {
-    this.history.clear({ keepOffset: true })
+    this.history.clear(this.liveThrough)
+    this.historyFailed = false
+    this.historyRetries = 0
     this.emit({ type: 'cleared' })
   }
 
@@ -1056,6 +1166,7 @@ class TerminalSession {
     if (state.kind === 'ending') return state.completion
     if (state.kind === 'ended') return Promise.resolve(state.confirmedExit)
     const completion = Promise.resolve()
+      .then(() => this.finishHistory())
       .then(() => this.lease.end())
       .then(() => {
         if (this.deleteHistoryOnDispose) this.history.clear()
@@ -1080,6 +1191,7 @@ class TerminalSession {
   }
 
   private finishLease(confirmedExit: boolean) {
+    this.stopSavingHistory()
     this.leaseEnd = { kind: 'ended', confirmedExit }
     this.recordSession()
     this.onDispose(this)
@@ -1141,6 +1253,12 @@ class TerminalSession {
   /** The host is out of reach and the shell may live on: the lease records that, and a reopen starts fresh. */
   private releaseUnknown(error: unknown) {
     this.cancelProcessPoll()
+    this.history.interrupt()
+    try {
+      this.history.flush()
+    } catch (error) {
+      this.reportHistoryFailure(error)
+    }
     this.emit({ type: 'error', message: terminalSpawnErrorMessage(error) })
     this.closeConnections()
     const completion = this.lease
@@ -1171,37 +1289,191 @@ class TerminalSession {
     this.viewerCount = Math.max(this.viewerCount, this.connections.size)
   }
 
-  private handleOutput(data: Uint8Array, nextOffset?: number) {
-    if (this.startupOutput) {
-      this.startupOutput.push({ data, nextOffset })
-      return
+  private startHistory(epoch: string) {
+    const previous = this.history.epoch
+    if (previous !== null && previous !== epoch) {
+      const finalOffset = this.history.finalOffset
+      if (finalOffset === null) this.history.interrupt()
+      else this.history.gap(previous, this.history.pendingOffset, finalOffset)
     }
-    this.modes.write(data)
-    try {
-      this.history.append(data, nextOffset)
-    } catch (error) {
-      recordProcessWarning('terminal.session.history_failed', {
-        area: 'terminal',
-        worktreeId: this.worktreeId,
-        sessionId: this.sessionId,
-        error,
-      })
-      this.emit({ type: 'warning', message: 'Terminal output could not be saved for reconnect.' })
-    }
-    this.emit({ type: 'output', data })
+    this.history.beginEpoch(epoch)
+    this.liveThrough = this.history.offset
   }
 
-  /** The host's ring already dropped bytes between `from` and `to`; the panel sees one line for it. */
-  private handleGap(from: number, to: number) {
-    recordProcessWarning('terminal.session.gap', {
+  private committedOffset(epoch: string) {
+    return this.history.epoch === epoch ? this.history.offset : 0
+  }
+
+  private handleOutput(data: Uint8Array, offset = this.liveThrough, epoch?: string) {
+    if (this.startupOutput) {
+      this.startupOutput.push({ data, offset: epoch === undefined ? undefined : offset, epoch })
+      return
+    }
+    const currentEpoch = this.history.epoch
+    if (
+      this.historyStopped ||
+      currentEpoch === null ||
+      (epoch !== undefined && epoch !== currentEpoch)
+    )
+      return
+    this.deliverBytes(data, offset)
+    try {
+      this.bufferOutput(data, offset, currentEpoch)
+    } catch (error) {
+      this.reportHistoryFailure(error)
+      if (!(this.pty instanceof HostPty)) this.keepLocalSuffix(currentEpoch, offset, data)
+    }
+    this.scheduleHistory()
+  }
+
+  private deliverBytes(data: Uint8Array, offset: number) {
+    const skip = Math.max(0, this.liveThrough - offset)
+    if (skip >= data.byteLength) return
+    const visible = data.subarray(skip)
+    this.liveThrough = offset + data.byteLength
+    this.historyRetries = 0
+    this.modes.write(visible)
+    this.emit({ type: 'output', data: visible })
+  }
+
+  private bufferOutput(data: Uint8Array, offset: number, epoch: string) {
+    if (!this.historyFailed) {
+      bufferTerminalOutput(this.history, epoch, offset, data)
+      return
+    }
+    const consumed = this.history.append(epoch, offset, data)
+    if (consumed < data.byteLength && !(this.pty instanceof HostPty))
+      this.keepLocalSuffix(epoch, offset, data)
+  }
+
+  private keepLocalSuffix(epoch: string, offset: number, data: Uint8Array) {
+    const skip = Math.max(0, data.byteLength - HISTORY_FLUSH_BYTES)
+    this.history.discardPending()
+    this.history.gap(epoch, this.history.offset, offset + skip)
+    this.history.append(epoch, offset + skip, data.subarray(skip))
+  }
+
+  private handleGap(from: number, to: number, epoch: string) {
+    if (this.historyStopped || this.history.epoch !== epoch) return
+    this.history.gap(epoch, from, to)
+    if (to > this.liveThrough) {
+      this.liveThrough = to
+      this.emit({ type: 'output', data: GAP_MESSAGE })
+    }
+    this.scheduleHistory()
+  }
+
+  private scheduleHistory() {
+    if (this.historyStopped) return
+    const expedited = this.history.pendingBytes >= HISTORY_FLUSH_BYTES && !this.historyFailed
+    if (this.historyTimer && (!expedited || this.expeditedFlush)) return
+    if (this.historyTimer) clearTimeout(this.historyTimer)
+    this.expeditedFlush = expedited
+    this.historyTimer = setTimeout(() => this.saveHistory(), expedited ? 0 : HISTORY_FLUSH_MS)
+    this.historyTimer.unref()
+  }
+
+  private saveHistory() {
+    this.historyTimer = null
+    this.expeditedFlush = false
+    const pty = this.pty
+    try {
+      const beforeOffset = this.history.offset
+      const recovered = this.historyFailed
+      this.history.flush(pty instanceof HostPty ? pty.finalOffset : undefined)
+      this.historyFailed = false
+      if (recovered || this.history.offset > beforeOffset) this.historyRetries = 0
+      if (recovered)
+        recordProcessInfo('terminal.session.history_saved', {
+          area: 'terminal',
+          worktreeId: this.worktreeId,
+          sessionId: this.sessionId,
+          offset: this.history.offset,
+        })
+      if (pty instanceof HostPty && this.needsReplay(pty)) {
+        this.requestHistoryReplay(pty)
+        return
+      }
+      if (this.leaseEnd.kind === 'retryable' && this.exitCode !== null)
+        void this.dispose({ kill: false })
+    } catch (error) {
+      this.reportHistoryFailure(error)
+      this.retryHistory()
+    }
+  }
+
+  private needsReplay(pty: HostPty) {
+    return (
+      !this.hostHistoryUnavailable && this.history.offset < (pty.finalOffset ?? this.liveThrough)
+    )
+  }
+
+  private requestHistoryReplay(pty: HostPty) {
+    if (this.replaying) return
+    this.replaying = true
+    void pty
+      .replay()
+      .then((retained) => {
+        if (retained || this.historyStopped) return
+        this.hostHistoryUnavailable = true
+        if (pty.finalOffset === null) this.history.interrupt()
+        else this.history.gap(pty.epoch, this.history.pendingOffset, pty.finalOffset)
+      })
+      .catch((error: unknown) => this.reportHistoryFailure(error))
+      .finally(() => {
+        this.replaying = false
+        this.retryHistory()
+      })
+  }
+
+  private retryHistory() {
+    if (this.historyRetries >= HISTORY_RETRIES) return
+    this.historyRetries += 1
+    this.scheduleHistory()
+  }
+
+  private finishHistory() {
+    if (!this.pty || this.historyStopped) return
+    const pty = this.pty
+    const finalOffset = pty instanceof HostPty ? pty.finalOffset : this.liveThrough
+    if (finalOffset === null) this.history.interrupt()
+    try {
+      this.history.flush(finalOffset)
+    } catch (error) {
+      this.reportHistoryFailure(error)
+      this.scheduleHistory()
+      throw error
+    }
+    if (pty instanceof HostPty) pty.acknowledgeDrain(this.history.offset)
+    if (finalOffset === null || this.history.offset >= finalOffset) return
+    this.scheduleHistory()
+    throw createStructuredError({
+      code: 'terminal.HISTORY_DRAIN_PENDING',
+      status: 503,
+      message: 'Terminal history is still being saved.',
+      why: 'The shell exited before the server saved all of its output.',
+      fix: 'Reconnect the terminal to finish saving its output.',
+      internal: { committedOffset: this.history.offset, finalOffset },
+    })
+  }
+
+  private stopSavingHistory() {
+    this.historyStopped = true
+    this.expeditedFlush = false
+    if (this.historyTimer) clearTimeout(this.historyTimer)
+    this.historyTimer = null
+  }
+
+  private reportHistoryFailure(error: unknown) {
+    if (this.historyFailed) return
+    this.historyFailed = true
+    recordProcessWarning('terminal.session.history_failed', {
       area: 'terminal',
       worktreeId: this.worktreeId,
       sessionId: this.sessionId,
-      from,
-      to,
-      bytesLost: to - from,
+      error,
     })
-    this.handleOutput(GAP_MESSAGE, to)
+    this.emit({ type: 'warning', message: 'Terminal output could not be saved for reconnect.' })
   }
 
   private closeConnections() {
@@ -1245,8 +1517,9 @@ class TerminalSession {
           env: terminalEnv(this.env),
           rows: this.rows,
           command,
-          onData: (data, offset) =>
-            this.handleOutput(data, offset === undefined ? undefined : offset + data.byteLength),
+          onData: (data, offset, epoch) => this.handleOutput(data, offset, epoch),
+          onGap: (from, to, epoch) => this.handleGap(from, to, epoch),
+          committedOffset: (epoch) => this.committedOffset(epoch),
         }),
         shell,
       }
@@ -1342,6 +1615,20 @@ class TerminalSession {
     }
 
     recordProcessInfo('terminal.session', context)
+  }
+}
+
+function bufferTerminalOutput(
+  history: TerminalHistory,
+  epoch: string,
+  offset: number,
+  data: Uint8Array,
+) {
+  let consumed = 0
+  while (consumed < data.length) {
+    consumed += history.append(epoch, offset + consumed, data.subarray(consumed))
+    if (consumed === data.length || history.pendingBytes < HISTORY_FLUSH_BYTES) return
+    history.flush()
   }
 }
 

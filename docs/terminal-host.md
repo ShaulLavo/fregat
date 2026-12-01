@@ -1,13 +1,27 @@
 # Terminal host
 
 Each state root has one authenticated Unix-socket host that owns its PTYs. A server restart
-closes its connection. The next server adopts the leases and replays output from each saved
-byte offset before admitting terminal operations. The host keeps a 1 MiB ring per shell;
-missing bytes produce one gap message. Closing or restarting a terminal ends that shell.
-Clearing scrollback preserves the live stream cursor; replacement shells start a new cursor.
-Lease adoption and stream recovery use one host snapshot. A failed attachment is logged per
-session while the remaining sessions recover. Each key retains one lease owner; exited host
-sessions are forgotten once their recovery evidence has been consumed.
+closes its connection. The next server adopts the leases and replays output from the committed
+byte offset for each shell's epoch. A host restart changes the epoch, and a new shell starts
+at byte zero. Earlier scrollback stays visible.
+
+Live output reaches viewers while SQLite writes are pending. The server buffers up to 64 KiB
+per shell and flushes after 250 ms, when the buffer fills, or on exit. One SQLite transaction
+saves scrollback and advances the cursor. Failed writes leave the cursor at the last committed
+byte. The server replays missing bytes from the host's 1 MiB ring. If the ring no longer holds
+an interval, the server records a gap in scrollback. When it cannot establish the end of the
+old stream, it records an interruption.
+
+The host retains up to 32 exited rings. It drops a ring when the server acknowledges a cursor
+that covers the final byte of that epoch. An exit notification or another attach leaves the
+ring available. Clearing scrollback commits an intentional discard through the last received
+byte. Closing or restarting a terminal ends its shell.
+
+The platform database runs with SQLite WAL and `PRAGMA synchronous = NORMAL`. An ordinary
+server failure leaves the cursor and scrollback at the same committed boundary. Machine or
+storage power loss can roll both back by recent transactions. Legacy scrollback keeps its
+bytes and gets an interruption marker at the old boundary. When upgrading a saved state root
+to terminal host protocol 2, stop the old host before restarting the paired server and host.
 
 Linux uses a transient `platform-pty-<id>.scope` when the systemd user manager is reachable.
 Other systems use a detached process. The host reports its actual cgroup, build, and protocol

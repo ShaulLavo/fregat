@@ -6,153 +6,396 @@ import { terminalHistoryChunks, terminalSessionCleanup, terminalSessionOffsets }
 const MAX_BYTES = 8 * 1024 * 1024
 const MAX_LINES = 5_000
 const CHUNK_BYTES = 16 * 1024
+export const HISTORY_FLUSH_BYTES = 64 * 1024
 
-type Chunk = { sequence: number; data: Buffer; lines: number }
+export const GAP_MESSAGE = Buffer.from(
+  '\r\nTerminal output is unavailable for part of this session.\r\n',
+)
+export const INTERRUPTION_MESSAGE = Buffer.from('\r\nTerminal history was interrupted.\r\n')
+
+type HistoryChunk = Omit<typeof terminalHistoryChunks.$inferSelect, 'owner'>
+type HistoryCursor = Omit<typeof terminalSessionOffsets.$inferSelect, 'owner'>
+type CursorWriter = Pick<PlatformDatabase, 'insert'>
+
+type BufferedChunk = HistoryChunk & { capacity?: Buffer }
+type WritableChunk = BufferedChunk & { capacity: Buffer }
+type HistoryHead = {
+  sequence: number
+  bytes: number
+  lineBreaks: number
+  chunk: HistoryChunk | null
+}
+
+const emptyCursor: HistoryCursor = {
+  offset: 0,
+  epoch: null,
+  retainedBytes: 0,
+  retainedLineBreaks: 0,
+  clearedThrough: null,
+  finalOffset: null,
+}
 
 export class TerminalHistory {
-  private chunks: Chunk[]
-  private sequence: number
-  private cumulativeOffset: number
+  private readonly chunks = new Map<number, HistoryChunk>()
+  private readonly dirty = new Map<number, BufferedChunk>()
+  private cursor: HistoryCursor
+  private first: number
+  private last: number
+  private bufferedLast: number
+  private bufferedOffset: number
+  private bufferedBytes = 0
+  private bufferedLineBreaks = 0
+  private tail: WritableChunk | null = null
+
   private readonly database: PlatformDatabase
   private readonly owner: string
 
   constructor(database: PlatformDatabase, owner: string) {
     this.database = database
     this.owner = owner
-    this.chunks = database
+    const rows = database
       .select()
       .from(terminalHistoryChunks)
       .where(eq(terminalHistoryChunks.owner, owner))
       .orderBy(asc(terminalHistoryChunks.sequence))
       .all()
-      .map(({ sequence, data }) => ({ sequence, data, lines: lineBreaks(data) }))
-    this.sequence = this.chunks.at(-1)?.sequence ?? 0
-    this.cumulativeOffset =
+    for (const { owner: _, ...chunk } of rows) this.chunks.set(chunk.sequence, chunk)
+    this.first = rows[0]?.sequence ?? 1
+    this.last = rows.at(-1)?.sequence ?? 0
+    this.cursor =
       database
-        .select({ offset: terminalSessionOffsets.offset })
+        .select({
+          offset: terminalSessionOffsets.offset,
+          epoch: terminalSessionOffsets.epoch,
+          retainedBytes: terminalSessionOffsets.retainedBytes,
+          retainedLineBreaks: terminalSessionOffsets.retainedLineBreaks,
+          clearedThrough: terminalSessionOffsets.clearedThrough,
+          finalOffset: terminalSessionOffsets.finalOffset,
+        })
         .from(terminalSessionOffsets)
         .where(eq(terminalSessionOffsets.owner, owner))
-        .get()?.offset ?? 0
+        .get() ?? emptyCursor
+    this.bufferedLast = this.last
+    this.bufferedOffset = this.cursor.offset
   }
 
-  /** Next byte in the host stream, independent of saved scrollback length. */
+  get epoch() {
+    return this.cursor.epoch
+  }
+
   get offset() {
-    return this.cumulativeOffset
+    return this.cursor.offset
+  }
+
+  get finalOffset() {
+    return this.cursor.finalOffset
+  }
+
+  get pendingOffset() {
+    return this.bufferedOffset
+  }
+
+  get pendingBytes() {
+    return this.bufferedBytes
+  }
+
+  get hasPending() {
+    return this.dirty.size > 0
+  }
+
+  get hasOutput() {
+    return this.first <= this.bufferedLast
+  }
+
+  beginEpoch(epoch: string) {
+    if (epoch === this.cursor.epoch) return
+    this.flush()
+    const cursor = { ...this.cursor, epoch, offset: 0, clearedThrough: null, finalOffset: null }
+    this.writeCursor(this.database, cursor)
+    this.cursor = cursor
+    this.bufferedOffset = 0
   }
 
   values(): readonly Uint8Array[] {
-    return this.chunks.map((chunk) => chunk.data)
-  }
-
-  append(bytes: Uint8Array, nextOffset = this.cumulativeOffset + bytes.length) {
-    if (bytes.length === 0) return
-    const next = [...this.chunks]
-    let sequence = this.sequence
-    for (let offset = 0; offset < bytes.length; offset += CHUNK_BYTES) {
-      const data = Buffer.from(bytes.subarray(offset, offset + CHUNK_BYTES))
-      const last = next.at(-1)
-      if (last && last.data.length + data.length <= CHUNK_BYTES) {
-        next[next.length - 1] = {
-          sequence: last.sequence,
-          data: Buffer.concat([last.data, data]),
-          lines: last.lines + lineBreaks(data),
-        }
-        continue
-      }
-      next.push({ sequence: ++sequence, data, lines: lineBreaks(data) })
+    const result: Uint8Array[] = []
+    const head = this.trimmedHead()
+    for (let sequence = head.sequence; sequence <= this.bufferedLast; sequence += 1) {
+      const chunk = sequence === head.sequence ? head.chunk : this.chunk(sequence)
+      if (chunk) result.push(displayBytes(chunk))
     }
-    const retained = trimHistory(next)
-    const offset = nextOffset
-    this.persist(retained, offset)
-    this.chunks = retained
-    this.sequence = sequence
-    this.cumulativeOffset = offset
+    return result
   }
 
-  setOffset(offset: number) {
-    this.persist(this.chunks, offset)
-    this.cumulativeOffset = offset
+  /** Returns how many input bytes are covered by committed or buffered data. */
+  append(epoch: string, offset: number, bytes: Uint8Array): number {
+    if (epoch !== this.cursor.epoch || offset > this.bufferedOffset) return 0
+    let consumed = Math.min(bytes.length, this.bufferedOffset - offset)
+    const available = Math.min(bytes.length - consumed, HISTORY_FLUSH_BYTES - this.bufferedBytes)
+    const end = consumed + available
+    while (consumed < end) {
+      const tail = this.writableTail(epoch)
+      const start = tail.data.byteLength
+      const count = Math.min(end - consumed, tail.capacity.byteLength - start)
+      const part = bytes.subarray(consumed, consumed + count)
+      const lines = lineBreaks(part)
+      tail.capacity.set(part, start)
+      tail.data = tail.capacity.subarray(0, start + count)
+      tail.lineBreaks += lines
+      this.bufferedOffset += count
+      tail.endOffset = this.bufferedOffset
+      this.bufferedBytes += count
+      this.bufferedLineBreaks += lines
+      consumed += count
+    }
+    return consumed
   }
 
-  clear({ keepOffset = false } = {}) {
+  gap(epoch: string, from: number, to: number): boolean {
+    if (epoch !== this.cursor.epoch || from > this.bufferedOffset) return false
+    if (to <= this.bufferedOffset) return true
+    this.appendMarker('gap', epoch, this.bufferedOffset, to)
+    this.bufferedOffset = to
+    return true
+  }
+
+  interrupt() {
+    const epoch = this.cursor.epoch
+    if (epoch === null || this.chunk(this.bufferedLast)?.kind === 'interruption') return
+    this.appendMarker('interruption', epoch, null, null)
+  }
+
+  discardPending() {
+    this.dirty.clear()
+    this.tail = null
+    this.bufferedLast = this.last
+    this.bufferedOffset = this.cursor.offset
+    this.bufferedBytes = 0
+    this.bufferedLineBreaks = 0
+  }
+
+  flush(finalOffset = this.cursor.finalOffset) {
+    if (!this.hasPending && finalOffset === this.cursor.finalOffset) return
+    const head = this.trimmedHead()
+    const cursor = {
+      ...this.cursor,
+      offset: this.bufferedOffset,
+      finalOffset,
+      retainedBytes: head.bytes,
+      retainedLineBreaks: head.lineBreaks,
+    }
+    const writes = new Map(this.dirty)
+    if (head.chunk && head.chunk !== this.chunk(head.sequence))
+      writes.set(head.sequence, head.chunk)
+
+    this.database.transaction((transaction) => {
+      if (head.sequence > this.first)
+        transaction
+          .delete(terminalHistoryChunks)
+          .where(
+            and(
+              eq(terminalHistoryChunks.owner, this.owner),
+              lt(terminalHistoryChunks.sequence, head.sequence),
+            ),
+          )
+          .run()
+      for (const [sequence, chunk] of writes) {
+        if (sequence < head.sequence) continue
+        const { capacity: _, ...entry } = chunk
+        transaction
+          .insert(terminalHistoryChunks)
+          .values({ owner: this.owner, ...entry })
+          .onConflictDoUpdate({
+            target: [terminalHistoryChunks.owner, terminalHistoryChunks.sequence],
+            set: entry,
+          })
+          .run()
+      }
+      this.writeCursor(transaction, cursor)
+    })
+
+    for (let sequence = this.first; sequence < head.sequence; sequence += 1)
+      this.chunks.delete(sequence)
+    for (const [sequence, chunk] of writes) {
+      if (sequence < head.sequence) continue
+      const { capacity: _, ...entry } = chunk
+      this.chunks.set(sequence, entry)
+    }
+    this.first = head.sequence
+    this.last = this.bufferedLast
+    this.cursor = cursor
+    this.discardPending()
+  }
+
+  clear(through?: number) {
+    const cursor =
+      through === undefined
+        ? emptyCursor
+        : {
+            ...emptyCursor,
+            epoch: this.cursor.epoch,
+            offset: Math.max(through, this.cursor.offset),
+            clearedThrough: Math.max(through, this.cursor.offset),
+            finalOffset: this.cursor.finalOffset,
+          }
     this.database.transaction((transaction) => {
       transaction
         .delete(terminalHistoryChunks)
         .where(eq(terminalHistoryChunks.owner, this.owner))
         .run()
-      if (keepOffset) return
+      if (through !== undefined) {
+        this.writeCursor(transaction, cursor)
+        return
+      }
       transaction
         .delete(terminalSessionOffsets)
         .where(eq(terminalSessionOffsets.owner, this.owner))
         .run()
     })
-    this.chunks = []
-    if (!keepOffset) this.cumulativeOffset = 0
+    this.chunks.clear()
+    this.first = 1
+    this.last = 0
+    this.cursor = cursor
+    this.discardPending()
   }
 
-  private persist(next: Chunk[], offset: number) {
-    const previous = new Map(this.chunks.map((chunk) => [chunk.sequence, chunk]))
-    this.database.transaction((transaction) => {
-      transaction
-        .delete(terminalHistoryChunks)
-        .where(
-          and(
-            eq(terminalHistoryChunks.owner, this.owner),
-            lt(terminalHistoryChunks.sequence, next[0]?.sequence ?? this.sequence + 1),
-          ),
-        )
-        .run()
-      for (const chunk of next) {
-        if (previous.get(chunk.sequence) === chunk) continue
-        transaction
-          .insert(terminalHistoryChunks)
-          .values({
-            owner: this.owner,
-            sequence: chunk.sequence,
-            data: chunk.data,
-          })
-          .onConflictDoUpdate({
-            target: [terminalHistoryChunks.owner, terminalHistoryChunks.sequence],
-            set: { data: chunk.data },
-          })
-          .run()
-      }
-      transaction
-        .insert(terminalSessionOffsets)
-        .values({ owner: this.owner, offset })
-        .onConflictDoUpdate({
-          target: terminalSessionOffsets.owner,
-          set: { offset },
-        })
-        .run()
+  private chunk(sequence: number) {
+    return this.dirty.get(sequence) ?? this.chunks.get(sequence)
+  }
+
+  private writableTail(epoch: string): WritableChunk {
+    if (this.tail && this.tail.data.length < CHUNK_BYTES) return this.tail
+    const tail = this.chunk(this.bufferedLast)
+    if (
+      tail?.kind === 'bytes' &&
+      tail.epoch === epoch &&
+      tail.endOffset === this.bufferedOffset &&
+      tail.data.length < CHUNK_BYTES
+    ) {
+      return this.bufferChunk(tail)
+    }
+    return this.bufferChunk({
+      sequence: ++this.bufferedLast,
+      kind: 'bytes',
+      data: Buffer.alloc(0),
+      epoch,
+      startOffset: this.bufferedOffset,
+      endOffset: this.bufferedOffset,
+      lineBreaks: 0,
     })
+  }
+
+  private bufferChunk(chunk: HistoryChunk) {
+    const capacity = Buffer.allocUnsafe(CHUNK_BYTES)
+    capacity.set(chunk.data)
+    const buffered = { ...chunk, capacity }
+    this.dirty.set(chunk.sequence, buffered)
+    this.tail = buffered
+    return buffered
+  }
+
+  private appendMarker(
+    kind: 'gap' | 'interruption',
+    epoch: string,
+    from: number | null,
+    to: number | null,
+  ) {
+    const sequence = ++this.bufferedLast
+    this.tail = null
+    this.dirty.set(sequence, {
+      sequence,
+      kind,
+      data: Buffer.alloc(0),
+      epoch,
+      startOffset: from,
+      endOffset: to,
+      lineBreaks: 2,
+    })
+    this.bufferedLineBreaks += 2
+  }
+
+  private trimmedHead(): HistoryHead {
+    const tail = this.chunk(this.bufferedLast)
+    const incompleteLine = tail?.kind === 'bytes' && tail.data.at(-1) !== 10 ? 1 : 0
+    const head = {
+      sequence: this.first,
+      bytes: this.cursor.retainedBytes + this.bufferedBytes,
+      lineBreaks: this.cursor.retainedLineBreaks + this.bufferedLineBreaks,
+      chunk: this.chunk(this.first) ?? null,
+    }
+    while (head.chunk && (head.bytes > MAX_BYTES || head.lineBreaks + incompleteLine > MAX_LINES)) {
+      const chunk = head.chunk
+      if (chunk.kind !== 'bytes') {
+        this.dropHead(head)
+        continue
+      }
+      const skip = trimOffset(
+        chunk.data,
+        head.bytes - MAX_BYTES,
+        head.lineBreaks + incompleteLine - MAX_LINES,
+      )
+      if (skip === chunk.data.length) {
+        this.dropHead(head)
+        continue
+      }
+      trimHeadBytes(head, skip)
+    }
+    if (head.sequence !== this.first || head.chunk !== this.chunk(this.first))
+      this.trimContinuation(head)
+    return head
+  }
+
+  private dropHead(head: HistoryHead) {
+    const chunk = head.chunk
+    if (!chunk) return
+    head.bytes -= chunk.data.length
+    head.lineBreaks -= chunk.lineBreaks
+    head.sequence += 1
+    head.chunk = this.chunk(head.sequence) ?? null
+  }
+
+  private trimContinuation(head: HistoryHead) {
+    let remaining = 3
+    while (remaining > 0 && head.chunk?.kind === 'bytes') {
+      const data = head.chunk.data
+      let skip = 0
+      while (skip < data.length && skip < remaining && (data[skip]! & 0xc0) === 0x80) skip += 1
+      if (skip === 0) return
+      if (skip < data.length) {
+        trimHeadBytes(head, skip)
+        return
+      }
+      this.dropHead(head)
+      remaining -= skip
+    }
+  }
+
+  private writeCursor(database: CursorWriter, cursor: HistoryCursor) {
+    database
+      .insert(terminalSessionOffsets)
+      .values({ owner: this.owner, ...cursor })
+      .onConflictDoUpdate({ target: terminalSessionOffsets.owner, set: cursor })
+      .run()
   }
 }
 
-function trimHistory(chunks: Chunk[]): Chunk[] {
-  let bytes = chunks.reduce((total, chunk) => total + chunk.data.length, 0)
-  let lines = chunks.reduce((total, chunk) => total + chunk.lines, 0)
-  if (chunks.at(-1)?.data.at(-1) !== 10) lines += 1
-  const truncated = bytes > MAX_BYTES || lines > MAX_LINES
-  let start = 0
-  while (start < chunks.length && (bytes > MAX_BYTES || lines > MAX_LINES)) {
-    const first = chunks[start]!
-    const offset = trimOffset(first.data, Math.max(0, bytes - MAX_BYTES), lines - MAX_LINES)
-    const removedLines = lineBreaks(first.data.subarray(0, offset))
-    bytes -= offset
-    lines -= removedLines
-    if (offset === first.data.length) {
-      start += 1
-      continue
-    }
-    chunks[start] = {
-      sequence: first.sequence,
-      data: Buffer.from(first.data.subarray(offset)),
-      lines: first.lines - removedLines,
-    }
+function displayBytes(chunk: HistoryChunk) {
+  if (chunk.kind === 'gap') return GAP_MESSAGE
+  if (chunk.kind === 'interruption') return INTERRUPTION_MESSAGE
+  return chunk.data
+}
+
+function trimHeadBytes(head: HistoryHead, skip: number) {
+  const chunk = head.chunk
+  if (!chunk) return
+  const removedLines = lineBreaks(chunk.data.subarray(0, skip))
+  head.chunk = {
+    ...chunk,
+    data: chunk.data.subarray(skip),
+    startOffset: chunk.startOffset === null ? null : chunk.startOffset + skip,
+    lineBreaks: chunk.lineBreaks - removedLines,
   }
-  const retained = chunks.slice(start)
-  return truncated ? trimContinuation(retained) : retained
+  head.bytes -= skip
+  head.lineBreaks -= removedLines
 }
 
 function trimOffset(data: Uint8Array, bytes: number, lines: number) {
@@ -168,29 +411,6 @@ function lineBreaks(data: Uint8Array) {
   let count = 0
   for (const byte of data) if (byte === 10) count += 1
   return count
-}
-
-function trimContinuation(chunks: Chunk[]) {
-  let remaining = 3
-  while (remaining > 0 && chunks.length > 0) {
-    const first = chunks[0]!
-    let offset = 0
-    while (
-      offset < first.data.length &&
-      offset < remaining &&
-      (first.data[offset]! & 0xc0) === 0x80
-    )
-      offset += 1
-    if (offset === 0) return chunks
-    remaining -= offset
-    if (offset === first.data.length) {
-      chunks.shift()
-      continue
-    }
-    chunks[0] = { ...first, data: Buffer.from(first.data.subarray(offset)) }
-    return chunks
-  }
-  return chunks
 }
 
 /** Deletes the saved chunks and stream offsets of one session's agent terminals, in any worktree. */
