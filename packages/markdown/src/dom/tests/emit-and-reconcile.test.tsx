@@ -1,3 +1,4 @@
+import DOMPurify from 'dompurify'
 import { afterEach, describe, expect, test } from 'vitest'
 
 import { emitBlock, type MarkdownDomExtensions, type MarkdownHostOptions } from '../emit-nodes'
@@ -465,5 +466,63 @@ describe('DOM reconciler reuse and focus-safe streaming fence updates', () => {
     expect(visited[0]).toBe('N0')
     expect(visited.at(-1)).toBe(`N${count - 1}`)
     expect(collector.nextPendingDefinition()).toBeNull()
+  })
+
+  test('rebinds raw block-range slot sourceLines in place while preserving fence host', () => {
+    const session = createMarkdownSession()
+    const reconciler = createMarkdownDomReconciler<string>()
+    const container = document.createElement('div')
+    document.body.append(container)
+    const hostOptions: MarkdownHostOptions<string> = {
+      slots: {
+        codeBlock: (input) =>
+          `code:${input.code}@${input.sourceLines?.start ?? ''}-${input.sourceLines?.end ?? ''}`,
+        picture: (input) =>
+          `pic:${input.img?.alt ?? ''}@${input.sourceLines?.start ?? ''}-${input.sourceLines?.end ?? ''}`,
+      },
+    }
+    const extensions: MarkdownDomExtensions = {
+      dompurify: DOMPurify,
+      katex: null,
+    }
+    const initial = [
+      '<details open>',
+      '<summary>More</summary>',
+      '<picture><img src="/dot.png" alt="dot"></picture>',
+      '',
+      '```ts',
+      'const a = 1',
+    ].join('\n')
+    const grown = `${initial}\nconst b = 2`
+    try {
+      const first = reconciler.reconcile(
+        container,
+        session.update(initial, { heal: true }),
+        extensions,
+        hostOptions,
+        false,
+      )
+      const firstPictureSlot = first.slots.find((slot) => slot.kind === 'picture')
+      const firstCodeSlot = first.slots.find((slot) => slot.kind === 'codeBlock')
+      expect(firstPictureSlot?.island).toBe('pic:dot@1-6')
+      expect(firstCodeSlot?.island).toBe('code:const a = 1@5-6')
+
+      const second = reconciler.reconcile(
+        container,
+        session.update(grown, { heal: true }),
+        extensions,
+        hostOptions,
+        false,
+      )
+      const secondPictureSlot = second.slots.find((slot) => slot.kind === 'picture')
+      const secondCodeSlot = second.slots.find((slot) => slot.kind === 'codeBlock')
+      expect(secondPictureSlot?.host).toBe(firstPictureSlot?.host)
+      expect(secondCodeSlot?.host).toBe(firstCodeSlot?.host)
+      expect(secondPictureSlot?.island).toBe('pic:dot@1-7')
+      expect(secondCodeSlot?.island).toBe('code:const a = 1\nconst b = 2@5-7')
+    } finally {
+      reconciler.dispose()
+      session.dispose()
+    }
   })
 })

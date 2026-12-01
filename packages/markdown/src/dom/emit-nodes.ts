@@ -141,6 +141,8 @@ export type MarkdownSlotEntry<TIsland> = {
   readonly island: TIsland
   /** Exact semantic IR code-block order index so HTML foster-parenting cannot swap hosts. */
   readonly semanticCodeIndex?: number
+  /** Re-renders raw HTML slots stamped with block-level source lines when the block grows in place. */
+  readonly rebindBlockLines?: (sourceLines: SourceLines) => TIsland | null
 }
 
 export type MarkdownDomExtensions = {
@@ -153,8 +155,6 @@ export type EmittedBlock<TIsland> = {
   readonly slots: readonly MarkdownSlotEntry<TIsland>[]
   /** Raw HTML elements stamped with `blockAuthoredLines(block)` so in-place updates keep them synced. */
   readonly blockRangeRawElements: readonly HTMLElement[]
-  /** True when a raw HTML portal slot carries `blockAuthoredLines(block)` and needs re-emit on growth. */
-  readonly hasBlockRangeRawSlot: boolean
 }
 
 type TrustedNodeMeta = {
@@ -190,7 +190,6 @@ type EmitState<TIsland> = {
   readonly rawTokenPrefix: string
   readonly slots: MarkdownSlotEntry<TIsland>[]
   readonly blockRangeRawElements: HTMLElement[]
-  hasBlockRangeRawSlot: boolean
   rawMinLine: number
   rawMaxLine: number
   nextTrustedId: number
@@ -247,7 +246,6 @@ export function emitBlock<TIsland>(
     rawTokenPrefix: nonce ? `raw-${nonce}-` : '',
     slots: [],
     blockRangeRawElements: mode === 'mixed' ? [] : EMPTY_ELEMENTS,
-    hasBlockRangeRawSlot: false,
     rawMinLine: Number.POSITIVE_INFINITY,
     rawMaxLine: 0,
     nextTrustedId: 0,
@@ -268,7 +266,6 @@ export function emitBlock<TIsland>(
       nodes,
       slots: state.slots,
       blockRangeRawElements: EMPTY_ELEMENTS,
-      hasBlockRangeRawSlot: false,
     }
   }
 
@@ -283,7 +280,6 @@ export function emitBlock<TIsland>(
     nodes: Array.from(sanitized.childNodes),
     slots: state.slots,
     blockRangeRawElements: state.blockRangeRawElements,
-    hasBlockRangeRawSlot: state.hasBlockRangeRawSlot,
   }
 }
 
@@ -549,6 +545,7 @@ function tryCodeBlockSlot<TIsland>(
   state: EmitState<TIsland>,
   input: MarkdownCodeBlockSlotInput,
   semanticCodeIndex?: number,
+  rebindBlockLines?: (sourceLines: SourceLines) => TIsland | null,
 ): HTMLElement | null {
   const renderer = state.hostOptions.slots?.codeBlock
   if (!renderer) return null
@@ -564,7 +561,7 @@ function tryCodeBlockSlot<TIsland>(
     key = `${state.block.key}:raw-code:${state.rawCodeSlotIndex}`
     state.rawCodeSlotIndex += 1
   }
-  state.slots.push({ key, kind: 'codeBlock', host, island, semanticCodeIndex })
+  state.slots.push({ key, kind: 'codeBlock', host, island, semanticCodeIndex, rebindBlockLines })
   return host
 }
 
@@ -1205,15 +1202,20 @@ function tryFinalizeRawPreCode<TIsland>(
   const language = languageFromClass(code.className)
   const rawText = (code.textContent ?? '').replace(/\n$/u, '')
   const lines = singleLineRaw !== null ? { start: singleLineRaw, end: singleLineRaw } : blockLines
-  const slotted = tryCodeBlockSlot(state, {
+  const baseInput: MarkdownCodeBlockSlotInput = {
     code: rawText,
     incomplete: false,
     language,
     meta: undefined,
     sourceLines: lines,
-  })
+  }
+  const codeBlockRenderer = state.hostOptions.slots?.codeBlock
+  const rebindBlockLines =
+    singleLineRaw === null && lines !== undefined && codeBlockRenderer
+      ? (nextLines: SourceLines) => codeBlockRenderer({ ...baseInput, sourceLines: nextLines })
+      : undefined
+  const slotted = tryCodeBlockSlot(state, baseInput, undefined, rebindBlockLines)
   if (!slotted) return false
-  if (singleLineRaw === null && lines !== undefined) state.hasBlockRangeRawSlot = true
   pre.replaceWith(slotted)
   return true
 }
@@ -1425,10 +1427,16 @@ function finalizeRawPicture<TIsland>(
           height: imgEl.getAttribute('height') ?? undefined,
         }
       : null
-    const island = renderer({ sources, img, insideLink, sourceLines })
+    const baseInput: MarkdownPictureSlotInput = { sources, img, insideLink, sourceLines }
+    const island = renderer(baseInput)
     if (island !== null) {
-      if (singleLineRaw === null && sourceLines !== undefined) state.hasBlockRangeRawSlot = true
-      picture.replaceWith(createInlineSlotHost(state, 'picture', island))
+      const rebindBlockLines =
+        singleLineRaw === null && sourceLines !== undefined
+          ? (nextLines: SourceLines) => renderer({ ...baseInput, sourceLines: nextLines })
+          : undefined
+      picture.replaceWith(
+        createInlineSlotHost(state, 'picture', island, undefined, rebindBlockLines),
+      )
       return
     }
   }
@@ -1494,7 +1502,7 @@ function finalizeRawImage<TIsland>(
   const className = MARKDOWN_CLASS_NAMES.img ?? ''
   const renderer = state.hostOptions.slots?.image
   if (renderer) {
-    const island = renderer({
+    const baseInput: MarkdownImageSlotInput = {
       src: img.getAttribute('src') ?? undefined,
       alt: img.getAttribute('alt') ?? '',
       title: img.getAttribute('title') ?? undefined,
@@ -1503,10 +1511,13 @@ function finalizeRawImage<TIsland>(
       className,
       insideLink,
       sourceLines,
-    })
+    }
+    const island = renderer(baseInput)
     if (island !== null) {
-      if (usesBlockRange) state.hasBlockRangeRawSlot = true
-      img.replaceWith(createInlineSlotHost(state, 'image', island))
+      const rebindBlockLines = usesBlockRange
+        ? (nextLines: SourceLines) => renderer({ ...baseInput, sourceLines: nextLines })
+        : undefined
+      img.replaceWith(createInlineSlotHost(state, 'image', island, undefined, rebindBlockLines))
       return
     }
   }
@@ -1528,7 +1539,7 @@ function finalizeRawAnchor<TIsland>(
   const renderer = state.hostOptions.slots?.link
   if (renderer && !insideLink) {
     const childNodes = Array.from(anchor.childNodes)
-    const island = renderer({
+    const baseInput: MarkdownLinkSlotInput = {
       href,
       title: anchor.getAttribute('title') ?? undefined,
       id: anchor.getAttribute('id') ?? undefined,
@@ -1545,10 +1556,13 @@ function finalizeRawAnchor<TIsland>(
       className,
       childNodes,
       sourceLines,
-    })
+    }
+    const island = renderer(baseInput)
     if (island !== null) {
-      if (usesBlockRange) state.hasBlockRangeRawSlot = true
-      anchor.replaceWith(createInlineSlotHost(state, 'link', island, childNodes))
+      const rebindBlockLines = usesBlockRange
+        ? (nextLines: SourceLines) => renderer({ ...baseInput, sourceLines: nextLines })
+        : undefined
+      anchor.replaceWith(createInlineSlotHost(state, 'link', island, childNodes, rebindBlockLines))
       return
     }
   }
@@ -1570,13 +1584,14 @@ function createInlineSlotHost<TIsland>(
   kind: Exclude<MarkdownSlotKind, 'codeBlock'>,
   island: TIsland,
   childNodes?: readonly ChildNode[],
+  rebindBlockLines?: (sourceLines: SourceLines) => TIsland | null,
 ): HTMLSpanElement {
   const host = state.doc.createElement('span')
   host.className = 'contents'
   host.setAttribute('data-md-slot', kind)
   const key = `${state.block.key}:${kind}:${state.inlineSlotIndex}`
   state.inlineSlotIndex += 1
-  state.slots.push({ key, kind, host, childNodes, island })
+  state.slots.push({ key, kind, host, childNodes, island, rebindBlockLines })
   return host
 }
 

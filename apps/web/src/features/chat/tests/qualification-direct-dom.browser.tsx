@@ -578,6 +578,78 @@ test('streaming updates shifted nested blockquote ranges and raw details end-lin
   expect(details.getAttribute('data-source-end-line')).toBe('6')
 })
 
+test('streaming updates foster-parented blockquotes and preserves hosts with foster-parented raw images', async () => {
+  const initialQuotes = [
+    '<table><tr><td>',
+    '',
+    '> ```ts',
+    '> const inside = 1',
+    '> ```',
+    '',
+    '</td></tr>',
+    '',
+    '> ```ts',
+    '> const outside = 2',
+  ].join('\n')
+  const grownQuotes = `${initialQuotes}\n> const extra = 3`
+
+  const quoteProof = await createMarkdownBrowser()
+  await quoteProof.update(initialQuotes, true)
+  const quoteTable = requiredElement(quoteProof.message(), 'table')
+  const insideQuote = requiredElement(quoteTable, 'blockquote')
+  const allQuotes = Array.from(quoteProof.message().querySelectorAll('blockquote'))
+  const outsideQuote = allQuotes.find((el) => el !== insideQuote)
+  const quoteHosts = Array.from(
+    quoteProof.message().querySelectorAll('[data-md-slot="code-block"]'),
+  )
+  expect(outsideQuote?.getAttribute('data-source-end-line')).toBe('10')
+
+  await quoteProof.update(grownQuotes, true)
+  await paintedFrame()
+
+  const freshQuotes = await createMarkdownBrowser()
+  await freshQuotes.update(grownQuotes, true)
+  const freshTable = requiredElement(freshQuotes.message(), 'table')
+  const freshInsideQuote = requiredElement(freshTable, 'blockquote')
+  const freshOutsideQuote = Array.from(freshQuotes.message().querySelectorAll('blockquote')).find(
+    (el) => el !== freshInsideQuote,
+  )
+  expect(Array.from(quoteProof.message().querySelectorAll('blockquote'))).toEqual(allQuotes)
+  expect(Array.from(quoteProof.message().querySelectorAll('[data-md-slot="code-block"]'))).toEqual(
+    quoteHosts,
+  )
+  expect(freshOutsideQuote?.getAttribute('data-source-end-line')).toBe('11')
+  expect(outsideQuote?.getAttribute('data-source-end-line')).toBe('11')
+  expect(outsideQuote?.getAttribute('data-source-line')).toBe(
+    freshOutsideQuote?.getAttribute('data-source-line'),
+  )
+
+  const initialImage = [
+    '<table><tr><td>cell</td></tr>',
+    '<img src="/dot.png" alt="dot">',
+    '',
+    '```ts',
+    'const a = 1',
+  ].join('\n')
+  const grownImage = `${initialImage}\nconst b = 2`
+
+  const imageProof = await createMarkdownBrowser()
+  await imageProof.update(initialImage, true)
+  const imageSlotHost = requiredElement(imageProof.message(), '[data-md-slot="image"]')
+  const fenceHost = requiredElement(imageProof.message(), '[data-md-slot="code-block"]')
+
+  await imageProof.update(grownImage, true)
+  await paintedFrame()
+
+  expect(imageSlotHost.isConnected).toBe(true)
+  expect(fenceHost.isConnected).toBe(true)
+  expect(requiredElement(imageProof.message(), '[data-md-slot="image"]')).toBe(imageSlotHost)
+  expect(requiredElement(imageProof.message(), '[data-md-slot="code-block"]')).toBe(fenceHost)
+  expect(requiredElement(fenceHost, '[data-markdown="code-block-body"]').textContent).toBe(
+    'const a = 1\nconst b = 2',
+  )
+})
+
 function selectContents(element: Element): void {
   const range = document.createRange()
   range.selectNodeContents(element)

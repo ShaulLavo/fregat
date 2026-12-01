@@ -4,6 +4,7 @@ import type {
   MarkdownBlockNode,
   MarkdownCodeBlockNode,
   MarkdownListNode,
+  SourceLines,
   SourceRange,
 } from '../utils/semantic-ir'
 import {
@@ -22,7 +23,6 @@ type BlockRecord<TIsland> = {
   readonly nodes: readonly ChildNode[]
   readonly slots: readonly MarkdownSlotEntry<TIsland>[]
   readonly blockRangeRawElements: readonly HTMLElement[]
-  readonly hasBlockRangeRawSlot: boolean
   readonly renderedHtml: boolean
   readonly renderedMath: boolean
   readonly hostOptions: MarkdownHostOptions<TIsland>
@@ -98,7 +98,6 @@ export function createMarkdownDomReconciler<TIsland>(): MarkdownDomReconciler<TI
         nodes: emitted.nodes,
         slots: emitted.slots,
         blockRangeRawElements: emitted.blockRangeRawElements,
-        hasBlockRangeRawSlot: emitted.hasBlockRangeRawSlot,
         renderedHtml: hasDomPurify,
         renderedMath: hasKatex,
         hostOptions,
@@ -241,7 +240,6 @@ function tryInPlaceCodeBlockUpdate<TIsland>(
   const nextBlockLines = nextBlock.hasHtml ? blockAuthoredLines(nextBlock) : undefined
   const blockLinesChanged =
     prevBlockLines?.start !== nextBlockLines?.start || prevBlockLines?.end !== nextBlockLines?.end
-  if (existing.hasBlockRangeRawSlot && blockLinesChanged) return null
 
   const existingSemanticCodeSlots = countSemanticCodeSlots(existing.slots)
   if (existingSemanticCodeSlots === 0) return null
@@ -256,7 +254,12 @@ function tryInPlaceCodeBlockUpdate<TIsland>(
   if (!matchBlockNodes(existing.block.nodes, nextBlock.nodes, ctx)) return null
   if (ctx.nextInputs.length !== existingSemanticCodeSlots) return null
 
-  const nextSlots = rebuildSlotsInPlace(existing.slots, ctx.nextInputs, renderer)
+  const nextSlots = rebuildSlotsInPlace(
+    existing.slots,
+    ctx.nextInputs,
+    renderer,
+    blockLinesChanged ? nextBlockLines : undefined,
+  )
   if (!nextSlots) return null
 
   if (blockLinesChanged && nextBlockLines) {
@@ -265,19 +268,23 @@ function tryInPlaceCodeBlockUpdate<TIsland>(
       el.setAttribute('data-source-end-line', String(nextBlockLines.end))
     }
   }
+  const excludedRawElements =
+    existing.blockRangeRawElements.length > 0
+      ? new Set(existing.blockRangeRawElements)
+      : EMPTY_ELEMENT_SET
   syncContainerSourceLines(
     existing.nodes,
     existing.block.nodes,
     nextBlock.nodes,
     existing.block,
     nextBlock,
+    excludedRawElements,
   )
   return {
     block: nextBlock,
     nodes: existing.nodes,
     slots: nextSlots,
     blockRangeRawElements: existing.blockRangeRawElements,
-    hasBlockRangeRawSlot: existing.hasBlockRangeRawSlot,
     renderedHtml: hasDomPurify,
     renderedMath: hasKatex,
     hostOptions,
@@ -296,20 +303,27 @@ function rebuildSlotsInPlace<TIsland>(
   existingSlots: readonly MarkdownSlotEntry<TIsland>[],
   nextInputs: readonly MarkdownCodeBlockSlotInput[],
   renderer: (input: MarkdownCodeBlockSlotInput) => TIsland | null,
+  nextBlockLines: SourceLines | undefined,
 ): readonly MarkdownSlotEntry<TIsland>[] | null {
   const nextSlots: MarkdownSlotEntry<TIsland>[] = []
   const matchedIndices = new Set<number>()
   for (const slot of existingSlots) {
-    if (slot.kind !== 'codeBlock' || slot.semanticCodeIndex === undefined) {
-      nextSlots.push(slot)
+    if (slot.kind === 'codeBlock' && slot.semanticCodeIndex !== undefined) {
+      const index = slot.semanticCodeIndex
+      if (index < 0 || index >= nextInputs.length || matchedIndices.has(index)) return null
+      const island = renderer(nextInputs[index]!)
+      if (island === null) return null
+      matchedIndices.add(index)
+      nextSlots.push({ ...slot, island })
       continue
     }
-    const index = slot.semanticCodeIndex
-    if (index < 0 || index >= nextInputs.length || matchedIndices.has(index)) return null
-    const island = renderer(nextInputs[index]!)
-    if (island === null) return null
-    matchedIndices.add(index)
-    nextSlots.push({ ...slot, island })
+    if (nextBlockLines && slot.rebindBlockLines) {
+      const island = slot.rebindBlockLines(nextBlockLines)
+      if (island === null) return null
+      nextSlots.push({ ...slot, island })
+      continue
+    }
+    nextSlots.push(slot)
   }
   return matchedIndices.size === nextInputs.length ? nextSlots : null
 }
@@ -440,8 +454,10 @@ function syncContainerSourceLines(
   nextNodes: readonly MarkdownBlockNode[],
   prevBlock: MarkdownBlock,
   nextBlock: MarkdownBlock,
+  excludedRawElements: ReadonlySet<HTMLElement>,
 ): void {
   const elements = collectContainerCandidates(domNodes, nextBlock.hasHtml)
+  const used = new Set<HTMLElement>()
   let elementIndex = 0
   for (let index = 0; index < nextNodes.length; index += 1) {
     const prevNode = prevNodes[index]!
@@ -451,16 +467,22 @@ function syncContainerSourceLines(
     const expectedPrevStart = prevNode.range
       ? String(projectRangeLines(prevBlock.input, prevNode.range).start)
       : null
-    const matchedIndex = findContainerElementIndex(
+    const matchedIndex = findMatchingContainerIndex(
       elements,
       elementIndex,
       expectedTag,
       expectedPrevStart,
+      used,
+      excludedRawElements,
+      nextBlock.hasHtml,
     )
     if (matchedIndex === -1) continue
     const matched = elements[matchedIndex]!
-    elementIndex = skipContainedElements(elements, matchedIndex + 1, matched)
-    syncElementSourceLines(matched, prevNode, nextNode, prevBlock, nextBlock)
+    used.add(matched)
+    if (matchedIndex >= elementIndex) {
+      elementIndex = skipContainedElements(elements, matchedIndex + 1, matched)
+    }
+    syncElementSourceLines(matched, prevNode, nextNode, prevBlock, nextBlock, excludedRawElements)
   }
 }
 
@@ -511,19 +533,62 @@ function containerTagForNode(node: MarkdownBlockNode): string | null {
   return null
 }
 
-function findContainerElementIndex(
+function findMatchingContainerIndex(
   elements: readonly HTMLElement[],
   fromIndex: number,
   expectedTag: string,
   expectedStart: string | null,
+  used: ReadonlySet<HTMLElement>,
+  excludedRawElements: ReadonlySet<HTMLElement>,
+  allowWrapAround: boolean,
 ): number {
-  for (let index = fromIndex; index < elements.length; index += 1) {
+  const forward = findContainerElementIndex(
+    elements,
+    fromIndex,
+    elements.length,
+    expectedTag,
+    expectedStart,
+    used,
+    excludedRawElements,
+  )
+  if (forward !== -1 || !allowWrapAround || fromIndex === 0) return forward
+  return findContainerElementIndex(
+    elements,
+    0,
+    fromIndex,
+    expectedTag,
+    expectedStart,
+    used,
+    excludedRawElements,
+  )
+}
+
+function findContainerElementIndex(
+  elements: readonly HTMLElement[],
+  fromIndex: number,
+  toIndex: number,
+  expectedTag: string,
+  expectedStart: string | null,
+  used: ReadonlySet<HTMLElement>,
+  excludedRawElements: ReadonlySet<HTMLElement>,
+): number {
+  for (let index = fromIndex; index < toIndex; index += 1) {
     const el = elements[index]!
     if (el.tagName !== expectedTag) continue
+    if (excludedRawElements.has(el)) continue
     if (expectedStart !== null && el.getAttribute('data-source-line') !== expectedStart) continue
+    if (isUsedOrDescendant(el, used)) continue
     return index
   }
   return -1
+}
+
+function isUsedOrDescendant(el: HTMLElement, used: ReadonlySet<HTMLElement>): boolean {
+  if (used.has(el)) return true
+  for (const ancestor of used) {
+    if (ancestor.contains(el)) return true
+  }
+  return false
 }
 
 function syncElementSourceLines(
@@ -532,6 +597,7 @@ function syncElementSourceLines(
   nextNode: MarkdownBlockNode,
   prevBlock: MarkdownBlock,
   nextBlock: MarkdownBlock,
+  excludedRawElements: ReadonlySet<HTMLElement>,
 ): void {
   if (prevNode.type === 'quote' && nextNode.type === 'quote') {
     updateSourceLineAttributes(el, nextNode.range, nextBlock)
@@ -541,6 +607,7 @@ function syncElementSourceLines(
       nextNode.children,
       prevBlock,
       nextBlock,
+      excludedRawElements,
     )
     return
   }
@@ -561,6 +628,7 @@ function syncElementSourceLines(
       nextItem.children,
       prevBlock,
       nextBlock,
+      excludedRawElements,
     )
   }
 }
@@ -604,3 +672,4 @@ function sameSlotEntries<TIsland>(
 }
 
 const EMPTY_SLOTS: readonly never[] = []
+const EMPTY_ELEMENT_SET: ReadonlySet<HTMLElement> = new Set()
