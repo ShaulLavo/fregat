@@ -1,16 +1,12 @@
 import { MutationObserver } from '@tanstack/react-query'
-import {
-  approvalRequestIdSchema,
-  orchestrationSessionDetailSnapshotSchema,
-} from '@workspace/contracts'
+import { approvalRequestIdSchema } from '@workspace/contracts'
 import { createApprovalRespondCommand } from '@workspace/client-core/chat/commands'
 import * as v from 'valibot'
 import { test, expect } from '../../../../../test/fixtures'
 import { createTestQueryClient } from '../../../../../test/providers'
-import { sessionShell, TEST_ENVIRONMENT_ID } from '../../../../../test/factories/chat'
+import { sessionShell } from '../../../../../test/factories/chat'
 import { unsupportedChatTransport } from '../../../../../test/factories/chat-transport'
 import { pendingRequestMutationOptions } from '../pending-request-dispatch'
-import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
 
 const session = sessionShell()
 const requestId = v.parse(approvalRequestIdSchema, 'req-sync')
@@ -19,23 +15,11 @@ const input = {
   context: {},
   requestId,
 }
-const snapshot = v.parse(orchestrationSessionDetailSnapshotSchema, {
-  session: { ...session, messages: [], activities: [], deletedAt: null, deletion: null },
-  snapshotSequence: 2,
-  proposedPlans: [],
-  checkpoints: [],
-})
 
-test('response mutation stays pending until the delayed projection snapshot has settled', async () => {
-  const detail = Promise.withResolvers<typeof snapshot>()
-  const replayStarted = Promise.withResolvers<void>()
+test('response mutation stays pending until transport dispatch and its publication fence resolve', async () => {
+  const dispatched = Promise.withResolvers<{ deduped: boolean; sequence: number; result: null }>()
   const transport = unsupportedChatTransport({
-    dispatchCommand: async () => ({ deduped: false, sequence: 2, result: null }),
-    replayEvents: async () => {
-      replayStarted.resolve()
-      return { events: [] }
-    },
-    sessionDetailSnapshot: () => detail.promise,
+    dispatchCommand: () => dispatched.promise,
   })
   const client = createTestQueryClient()
   const observer = new MutationObserver(
@@ -47,51 +31,18 @@ test('response mutation stays pending until the delayed projection snapshot has 
   const result = observer.mutate(input).then(() => {
     finished = true
   })
-  await replayStarted.promise
   await new Promise((resolve) => setTimeout(resolve, 0))
   try {
     expect(finished).toBe(false)
     expect(observer.getCurrentResult().status).toBe('pending')
   } finally {
-    detail.resolve(snapshot)
+    dispatched.resolve({ deduped: false, sequence: 2, result: null })
     await result
     unsubscribe()
   }
-  expect(
-    useChatProjectionStore.getState().slices[TEST_ENVIRONMENT_ID]?.sessionDetailSequenceById[
-      session.id
-    ],
-  ).toBe(2)
+  expect(observer.getCurrentResult().status).toBe('success')
   client.clear()
 })
-
-test.each([false, true])(
-  'an accepted response succeeds when refresh is unavailable (closed=%s)',
-  async (closed) => {
-    const transport = unsupportedChatTransport({
-      closed,
-      dispatchCommand: async () => ({ deduped: false, sequence: 2, result: null }),
-      ...(closed
-        ? {
-            replayEvents: async () => ({ events: [] }),
-            sessionDetailSnapshot: async () => snapshot,
-          }
-        : {}),
-    })
-    const client = createTestQueryClient()
-    const observer = new MutationObserver(
-      client,
-      pendingRequestMutationOptions(transport, session.id),
-    )
-    await expect(observer.mutate(input)).resolves.toEqual({
-      deduped: false,
-      sequence: 2,
-      result: null,
-    })
-    expect(observer.getCurrentResult().status).toBe('success')
-    client.clear()
-  },
-)
 
 test('a rejected response remains a dispatch failure', async () => {
   const error = new Error('Approval rejected')

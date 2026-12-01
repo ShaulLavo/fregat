@@ -1,16 +1,14 @@
 import { useEffect } from 'react'
+import { useStore } from 'zustand'
 import type { SessionId } from '@workspace/contracts'
+import { IDLE_SESSION_DETAIL_SYNC } from '@workspace/client-core/chat/owner'
 import {
   selectChatProjectionSlice,
   useChatProjectionStore,
 } from '@/lib/chat-session/state/chat-projection-store'
-import {
-  selectSessionDetailSync,
-  useSessionDetailSyncStore,
-} from '@/lib/chat-session/state/session-detail-sync-store'
 import type { ChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
 
-/** Starts the selected conversation's stream before either host replaces its shown conversation. */
+/** Starts the selected conversation's stream interest before either host replaces its shown conversation. */
 export function useSessionReady(transport: ChatSessionRuntime, sessionId: SessionId | null) {
   const detailSynced = useChatProjectionStore(
     (state) =>
@@ -18,11 +16,10 @@ export function useSessionReady(transport: ChatSessionRuntime, sessionId: Sessio
       selectChatProjectionSlice(state, transport.environmentId).sessionById[sessionId]
         ?.detailSynced === true,
   )
-  const connectionFailed = useSessionDetailSyncStore((state) => {
-    const sync = selectSessionDetailSync(
-      state,
-      sessionId ? { environmentId: transport.environmentId, sessionId } : null,
-    )
+  const connectionFailed = useStore(transport.store, (state) => {
+    const sync = sessionId
+      ? (state.detailSyncBySessionId[sessionId] ?? IDLE_SESSION_DETAIL_SYNC)
+      : IDLE_SESSION_DETAIL_SYNC
     return sync.status === 'blocked' || sync.attempt > 0
   })
   useEffect(() => {

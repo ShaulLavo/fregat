@@ -1,3 +1,4 @@
+import { unpackSessionDetail } from '../../orchestration/tests/session-detail-helpers'
 import path from 'node:path'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { readFsLogs } from 'evlog/fs'
@@ -57,11 +58,13 @@ test('real app routes settle Cursor answers and advertised permission decisions 
   expect(answer.status, await answer.clone().text()).toBe(200)
   await expect
     .poll(
-      async () => (await fixture.engine.sessionDetailSnapshot(sessionId)).session.latestTurn?.state,
+      async () =>
+        unpackSessionDetail(await fixture.engine.sessionDetailSnapshot(sessionId)).session
+          .latestTurn?.state,
       cursorSettlement,
     )
     .toBe('completed')
-  const answered = await fixture.engine.sessionDetailSnapshot(sessionId)
+  const answered = unpackSessionDetail(await fixture.engine.sessionDetailSnapshot(sessionId))
   expect(answered.session.messages).toContainEqual(
     expect.objectContaining({
       role: 'assistant',
@@ -93,11 +96,11 @@ test('real app routes settle Cursor answers and advertised permission decisions 
     .toBe(true)
   await expect
     .poll(async () => {
-      const snapshot = await fixture.engine.sessionDetailSnapshot(sessionId)
+      const snapshot = unpackSessionDetail(await fixture.engine.sessionDetailSnapshot(sessionId))
       return snapshot.session.activities.find((activity) => activity.kind === 'approval.requested')
     })
     .toBeDefined()
-  const awaiting = await fixture.engine.sessionDetailSnapshot(sessionId)
+  const awaiting = unpackSessionDetail(await fixture.engine.sessionDetailSnapshot(sessionId))
   const { requestId } = v.parse(
     v.object({ requestId: approvalRequestIdSchema }),
     awaiting.session.activities.find((activity) => activity.kind === 'approval.requested')?.payload,
@@ -112,7 +115,9 @@ test('real app routes settle Cursor answers and advertised permission decisions 
   expect(decision.status, await decision.clone().text()).toBe(200)
   await expect
     .poll(
-      async () => (await fixture.engine.sessionDetailSnapshot(sessionId)).session.latestTurn?.state,
+      async () =>
+        unpackSessionDetail(await fixture.engine.sessionDetailSnapshot(sessionId)).session
+          .latestTurn?.state,
       cursorSettlement,
     )
     .toBe('completed')
@@ -232,11 +237,15 @@ test('production app composition uses its configured Cursor service without crea
     ).toBe(200)
     await expect
       .poll(
-        async () => (await engine.sessionDetailSnapshot(sessionId)).session.latestTurn?.state,
+        async () =>
+          unpackSessionDetail(await engine.sessionDetailSnapshot(sessionId)).session.latestTurn
+            ?.state,
         cursorSettlement,
       )
       .toBe('completed')
-    expect((await engine.sessionDetailSnapshot(sessionId)).session.messages).toContainEqual(
+    expect(
+      unpackSessionDetail(await engine.sessionDetailSnapshot(sessionId)).session.messages,
+    ).toContainEqual(
       expect.objectContaining({
         role: 'assistant',
         text: expect.stringContaining('fixture:hello:'),

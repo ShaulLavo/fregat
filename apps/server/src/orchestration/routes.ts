@@ -6,7 +6,6 @@ import {
   providerInstanceIdSchema,
   orchestrationSearchSessionsInputSchema,
   clientOrchestrationCommandSchema,
-  orchestrationReplayEventsInputSchema,
   orchestrationRevertCheckpointHunkInputSchema,
   sessionIdSchema,
   modelSelectionSchema,
@@ -19,7 +18,6 @@ import type { OrchestrationCheckpointHunks } from './checkpoints/checkpoint-hunk
 import type { OrchestrationSessionSearchQuery } from './session-lifecycle/session-search-query'
 import { observeRequestOperation } from '../observability'
 import { chatOperationContext } from '../observability/chat-pipeline'
-import { orchestrationReplaySummary } from '@workspace/contracts'
 
 const sessionDetailQuerySchema = v.object({
   sessionId: sessionIdSchema,
@@ -49,6 +47,17 @@ const fullSessionDiffQuerySchema = v.object({
   ignoreWhitespace: v.optional(booleanQueryValueSchema),
   sessionId: sessionIdSchema,
   toTurnCount: turnCountQueryValueSchema,
+})
+
+const sessionCheckpointsQuerySchema = v.object({
+  sessionId: sessionIdSchema,
+  beforeTurnCount: v.optional(turnCountQueryValueSchema),
+  limit: v.optional(v.pipe(v.string(), v.toNumber(), v.integer(), v.minValue(1), v.maxValue(1000))),
+})
+
+const rewindOutcomeQuerySchema = v.object({
+  sessionId: sessionIdSchema,
+  commandId: commandIdSchema,
 })
 
 export function orchestrationRoutes(
@@ -151,15 +160,10 @@ export function orchestrationRoutes(
             }),
             async () => engine.sessionDetailSnapshot(query.sessionId),
             (snapshot) => ({
-              activityCount: snapshot.session.activities.length,
-              // A full window means the session is longer than the snapshot: the
-              // rest is reachable only if the client pages backwards, so these
-              // are the fields that tell a truncated timeline from a short one.
-              activityWindowFull:
-                snapshot.session.activities.length === ORCHESTRATION_SESSION_DETAIL_PAGE_SIZE,
-              messageCount: snapshot.session.messages.length,
-              messageWindowFull:
-                snapshot.session.messages.length === ORCHESTRATION_SESSION_DETAIL_PAGE_SIZE,
+              rowCount: snapshot.page.rows.length,
+              companionCount: snapshot.page.companions.length,
+              hasEarlier: snapshot.page.hasEarlier,
+              historyGeneration: snapshot.historyGeneration,
               snapshotSequence: snapshot.snapshotSequence,
               windowSize: ORCHESTRATION_SESSION_DETAIL_PAGE_SIZE,
             }),
@@ -167,6 +171,43 @@ export function orchestrationRoutes(
         {
           query: sessionDetailQuerySchema,
         },
+      )
+      .get(
+        '/session-checkpoints',
+        ({ query }) =>
+          observeRequestOperation(
+            chatOperationContext('orchestration.session_checkpoints', {
+              sessionId: query.sessionId,
+            }),
+            async () =>
+              engine.sessionCheckpoints({
+                sessionId: query.sessionId,
+                beforeTurnCount: query.beforeTurnCount ?? null,
+                limit: query.limit,
+              }),
+            (result) => ({
+              checkpointCount: result.checkpoints.length,
+              hasEarlier: result.hasEarlier,
+              historyGeneration: result.historyGeneration,
+            }),
+          ),
+        { query: sessionCheckpointsQuerySchema },
+      )
+      .get(
+        '/rewind-outcome',
+        ({ query }) =>
+          observeRequestOperation(
+            chatOperationContext('orchestration.rewind_outcome', {
+              sessionId: query.sessionId,
+              commandId: query.commandId,
+            }),
+            async () => engine.rewindOutcome(query),
+            (result) => ({
+              status: result.outcome?.status ?? 'missing',
+              snapshotSequence: result.snapshotSequence,
+            }),
+          ),
+        { query: rewindOutcomeQuerySchema },
       )
       .get(
         '/session-transcript',
@@ -281,21 +322,6 @@ export function orchestrationRoutes(
           ),
         {
           query: fullSessionDiffQuerySchema,
-        },
-      )
-      .post(
-        '/replay',
-        ({ body }) =>
-          observeRequestOperation(
-            chatOperationContext('orchestration.replay', orchestrationReplaySummary(body)),
-            async () => engine.replay(body),
-            (result) => ({
-              eventCount: result.events.length,
-              maxSequence: result.events.at(-1)?.sequence ?? body.afterSequence,
-            }),
-          ),
-        {
-          body: orchestrationReplayEventsInputSchema,
         },
       ),
   )

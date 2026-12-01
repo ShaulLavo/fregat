@@ -1,20 +1,23 @@
 import { QueryObserver, type QueryClient } from '@tanstack/query-core'
 import type {
   EnvironmentId,
-  OrchestrationSessionDetailPage,
+  OrchestrationSessionDetailPageResult,
+  OrchestrationSessionTimelinePage,
+  OrchestrationTimelineCursor,
   OrchestrationWsSessionDetailPageInput,
   SessionId,
 } from '@workspace/contracts'
 import { chatSessionEarlierPageInput, selectChatSessionHasEarlier } from './selectors'
 import type { ChatProjectionSlice } from './types'
 
-export type EarlierPageObserver = QueryObserver<OrchestrationSessionDetailPage>
+export type EarlierPageObserver = QueryObserver<OrchestrationSessionDetailPageResult>
 
 type PageIdentity = {
   readonly environmentId: EnvironmentId
   readonly lifetime: string
+  readonly connectionIncarnation: number
   readonly generation: number
-  readonly historySequence: number
+  readonly historyGeneration: number
   readonly input: OrchestrationWsSessionDetailPageInput
 }
 
@@ -22,10 +25,15 @@ type EarlierPageHost = {
   readonly environmentId: EnvironmentId
   readonly queryClient: QueryClient
   readonly projection: () => ChatProjectionSlice
+  readonly connectionIncarnation: () => number
   readonly read: (
     input: OrchestrationWsSessionDetailPageInput,
-  ) => Promise<OrchestrationSessionDetailPage>
-  readonly prepend: (page: OrchestrationSessionDetailPage) => void
+  ) => Promise<OrchestrationSessionDetailPageResult>
+  readonly prepend: (
+    page: OrchestrationSessionTimelinePage,
+    requestedBefore: OrchestrationTimelineCursor | null,
+  ) => void
+  readonly onHistoryChanged?: (sessionId: SessionId, nextGeneration: number) => void
   readonly onError?: (error: unknown, sessionId: SessionId) => void
 }
 
@@ -37,12 +45,17 @@ export function earlierPageQueryOptions(identity: PageIdentity, read: EarlierPag
       identity.environmentId,
       identity.lifetime,
       identity.input.sessionId,
+      identity.connectionIncarnation,
       identity.generation,
-      identity.historySequence,
-      identity.input,
+      identity.historyGeneration,
+      identity.input.before ?? null,
     ] as const,
     queryFn: () => read(identity.input),
-    meta: { generation: identity.generation, historySequence: identity.historySequence },
+    meta: {
+      connectionIncarnation: identity.connectionIncarnation,
+      generation: identity.generation,
+      historyGeneration: identity.historyGeneration,
+    },
     staleTime: 0,
     gcTime: 0,
     retry: false,
@@ -64,11 +77,10 @@ export function createSessionEarlierPages(host: EarlierPageHost) {
   function observer(sessionId: SessionId | null) {
     const existing = observers.get(sessionId)
     if (existing) return existing
-    const created = new QueryObserver<OrchestrationSessionDetailPage>(
+    const created = new QueryObserver<OrchestrationSessionDetailPageResult>(
       host.queryClient,
       idleOptions(sessionId),
     )
-    // The transport owns this observer even when its timeline is parked.
     created.subscribe(() => {})
     observers.set(sessionId, created)
     return created
@@ -76,17 +88,23 @@ export function createSessionEarlierPages(host: EarlierPageHost) {
 
   function current(identity: PageIdentity) {
     if (disposed || generation !== identity.generation) return false
+    if (host.connectionIncarnation() !== identity.connectionIncarnation) return false
     return (
-      (host.projection().sessionHistorySequenceById[identity.input.sessionId] ?? 0) ===
-      identity.historySequence
+      (host.projection().sessionHistoryGenerationById[identity.input.sessionId] ?? 0) ===
+      identity.historyGeneration
     )
   }
 
   async function acquire(identity: PageIdentity) {
     try {
-      const page = await host.read(identity.input)
-      if (current(identity)) host.prepend(page)
-      return page
+      const result = await host.read(identity.input)
+      if (!current(identity)) return result
+      if (result.status === 'history-changed') {
+        host.onHistoryChanged?.(identity.input.sessionId, result.historyGeneration)
+        return result
+      }
+      host.prepend(result.page, identity.input.before ?? null)
+      return result
     } catch (error) {
       if (current(identity)) host.onError?.(error, identity.input.sessionId)
       throw error
@@ -100,26 +118,36 @@ export function createSessionEarlierPages(host: EarlierPageHost) {
     const identity: PageIdentity = {
       environmentId: host.environmentId,
       lifetime,
+      connectionIncarnation: host.connectionIncarnation(),
       generation,
-      historySequence: projection.sessionHistorySequenceById[sessionId] ?? 0,
+      historyGeneration: projection.sessionHistoryGenerationById[sessionId] ?? 0,
       input: chatSessionEarlierPageInput(projection, sessionId),
     }
     const pending =
       active.getCurrentResult().isFetching &&
       active.options.meta?.generation === generation &&
-      active.options.meta?.historySequence === identity.historySequence
+      active.options.meta?.connectionIncarnation === identity.connectionIncarnation &&
+      active.options.meta?.historyGeneration === identity.historyGeneration
     const options = pending
       ? active.options
       : earlierPageQueryOptions(identity, () => acquire(identity))
     if (!pending) active.setOptions({ ...options, enabled: false })
+    let result: OrchestrationSessionDetailPageResult
     try {
-      await host.queryClient.query(options)
+      result = await host.queryClient.query(options)
     } catch {
       return false
     }
-    // The page now lives in the projection; parking the observer lets `gcTime: 0` drop the copy.
     if (active.options.queryKey === options.queryKey) active.setOptions(idleOptions(sessionId))
-    return current(identity)
+    return result.status === 'ok' && current(identity)
+  }
+
+  function resetSession(sessionId: SessionId) {
+    host.queryClient.removeQueries({
+      queryKey: (prefix as readonly unknown[]).concat([sessionId]),
+    })
+    const active = observers.get(sessionId)
+    if (active) active.setOptions(idleOptions(sessionId))
   }
 
   function reset() {
@@ -131,6 +159,7 @@ export function createSessionEarlierPages(host: EarlierPageHost) {
   return {
     observer,
     load,
+    resetSession,
     reset,
     dispose() {
       if (disposed) return

@@ -6,7 +6,7 @@ import {
   type OrchestrationProjectedSession,
   type OrchestrationReadModel,
 } from '../read-model'
-import { createShellRowReader } from '../shell-row-reader'
+import { createShellRowReader } from '../projection/shell-row-reader'
 import {
   activityAppendedEvent,
   applyIncrementally,

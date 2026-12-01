@@ -1,13 +1,17 @@
 import { QueryClient, QueryObserver } from '@tanstack/query-core'
+import { createStore } from 'zustand/vanilla'
 import {
   orchestrationWsClientMessageSchema,
-  type OrchestrationSessionDetailPage,
+  type OrchestrationSessionDetailPageResult,
   type OrchestrationSessionDetailSnapshot,
+  type OrchestrationTimelineRow,
   type OrchestrationWsError,
   type SessionTurnStartCommand,
   type SessionTurnSteerCommand,
 } from '@workspace/contracts'
 import * as v from 'valibot'
+import { createInitialChatProjectionSlice } from '@workspace/client-core/chat/types'
+import type { ChatOwnerSnapshot } from '@workspace/client-core/chat/owner'
 import { FakeOrchestrationSocket } from '@workspace/client-core/test/orchestration-socket'
 import { createOrchestrationRpcClient } from '@/lib/chat-session/transport/orchestration-rpc-client'
 import { chatMessage, TEST_ENVIRONMENT_ID } from './chat'
@@ -18,20 +22,28 @@ export function snapshotWithAcceptedMessage(
   snapshot: OrchestrationSessionDetailSnapshot,
   command: SessionTurnStartCommand | SessionTurnSteerCommand,
 ): OrchestrationSessionDetailSnapshot {
+  const message = chatMessage({
+    id: command.message.messageId,
+    sessionId: command.sessionId,
+    role: 'user',
+    text: command.message.text,
+    turnId: command.type === 'session.turn.steer' ? command.turnId : null,
+  })
+  const nextSequence = snapshot.snapshotSequence + 1
+  const row: OrchestrationTimelineRow = {
+    kind: 'message',
+    rowId: message.id,
+    rowTime: message.createdAt,
+    changeSequence: nextSequence,
+    message,
+  }
   return {
     ...snapshot,
-    snapshotSequence: snapshot.snapshotSequence + 1,
-    session: {
-      ...snapshot.session,
-      messages: snapshot.session.messages.concat([
-        chatMessage({
-          id: command.message.messageId,
-          sessionId: command.sessionId,
-          role: 'user',
-          text: command.message.text,
-          turnId: command.type === 'session.turn.steer' ? command.turnId : null,
-        }),
-      ]),
+    snapshotSequence: nextSequence,
+    page: {
+      ...snapshot.page,
+      snapshotSequence: nextSequence,
+      rows: snapshot.page.rows.concat([row]),
     },
   }
 }
@@ -80,31 +92,52 @@ class RejectionSocket extends FakeOrchestrationSocket {
  * one of them. Overriding only what a test drives keeps the refusal as the
  * assertion: a call the test did not intend fails with the method's name rather
  * than returning a plausible empty value and passing for the wrong reason.
- *
- * It also means adding a transport method does not need an edit in every test
- * that happens to build an transport.
  */
 export function unsupportedChatTransport(
   overrides: Partial<ChatSessionRuntime> = {},
 ): ChatSessionRuntime {
-  const earlier = new QueryObserver<OrchestrationSessionDetailPage>(new QueryClient(), {
+  const earlier = new QueryObserver<OrchestrationSessionDetailPageResult>(new QueryClient(), {
     queryKey: ['test', 'earlier'],
     enabled: false,
   })
+  const store = createStore<ChatOwnerSnapshot>(() => ({
+    projection: createInitialChatProjectionSlice(),
+    phase: 'live',
+    attempt: 0,
+    connectionError: null,
+    detailSyncBySessionId: {},
+    selectedSessionId: null,
+    status: 'ready',
+    detailLoading: false,
+    loadingEarlier: false,
+    error: null,
+    pendingCommands: 0,
+  }))
   return {
     environmentId: TEST_ENVIRONMENT_ID,
+    store,
     closed: false,
     signal: new AbortController().signal,
+    getSnapshot: () => store.getState(),
+    subscribe: (listener) => store.subscribe(() => listener()),
+    start: () => unsupported('start'),
+    clearError: () => unsupported('clearError'),
+    refresh: () => unsupported('refresh'),
+    selectSession: () => unsupported('selectSession'),
     close: () => unsupported('close'),
+    dispose: () => unsupported('dispose'),
     retainSessionDetail: () => unsupported('retainSessionDetail'),
     loadEarlierPage: () => unsupported('loadEarlierPage'),
+    loadEarlier: () => unsupported('loadEarlier'),
     earlierPageObserver: () => earlier,
     dispatchCommand: () => unsupported('dispatchCommand'),
-    replayEvents: () => unsupported('replayEvents'),
-    shellStream: () => unsupportedStream('shellStream'),
-    sessionDetailPage: () => unsupported('sessionDetailPage'),
-    sessionDetailSnapshot: () => unsupported('sessionDetailSnapshot'),
-    sessionDetailStream: () => unsupportedStream('sessionDetailStream'),
+    dispatch: () => unsupported('dispatch'),
+    loadSessionCheckpoints: () => unsupported('loadSessionCheckpoints'),
+    awaitRewind: () => unsupported('awaitRewind'),
+    readTranscriptMarkdown: () => unsupported('readTranscriptMarkdown'),
+    syncShellSnapshot: () => unsupported('syncShellSnapshot'),
+    syncSessionDetailSnapshot: () => unsupported('syncSessionDetailSnapshot'),
+    applyStreamFrame: () => unsupported('applyStreamFrame'),
     ...overrides,
   }
 }
@@ -117,11 +150,4 @@ function unsupported(method: string): never {
     why: 'The test built a chat transport without implementing this seam.',
     fix: `Pass a ${method} override to unsupportedChatTransport.`,
   })
-}
-
-async function* unsupportedStream(method: string) {
-  unsupported(method)
-  // Unreachable: `unsupported` is typed `never`. Present so the generator's
-  // yield type is inferred rather than `undefined`.
-  yield unsupported(method)
 }

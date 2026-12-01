@@ -39,10 +39,11 @@ import {
   type OrchestrationDispatchResult,
   type OrchestrationCommandResult,
   type OrchestrationEvent,
+  type OrchestrationRewindOutcomeInput,
+  type OrchestrationSessionCheckpointsInput,
   type OrchestrationSessionDetailPageInput,
   commandIdSchema,
   eventIdSchema,
-  errorStringField,
   nodeErrorCode,
   type ClientOrchestrationCommand,
   type OrchestrationCommandReceipt,
@@ -64,6 +65,12 @@ import { lifecycleResult } from './lifecycle-restore'
 import { decideOrchestrationCommand } from './decider'
 import { OrchestrationEventStore, type OrchestrationDatabase } from './event-store'
 import { OrchestrationProjectionPipeline } from './projection-pipeline'
+import {
+  createProjectionCommitDelta,
+  resolveCommitDelta,
+  type ProjectedCommitRecord,
+} from './projection/commit-delta'
+import { createShellRowReader } from './projection/shell-row-reader'
 import { bootstrapOrchestration } from './bootstrap'
 import { createEmptyReadModel, requireSession, requireWorktree } from './read-model'
 import { forkMessages } from './utils/fork-messages'
@@ -81,6 +88,7 @@ import { runtimeInterruptedByRestart } from './utils/restart-interruption'
 import { ProviderCommandReactor } from './provider-command-reactor'
 import { ProviderRuntimeIngestion, type ProviderRuntimeSource } from './provider-runtime-ingestion'
 import { SessionDeletionReactor } from './session-lifecycle/session-deletion-reactor'
+import { recoverSettledSessionRuntime } from './session-lifecycle/settled-release-recovery'
 import { IdleShellReactor } from './idle-shell-reactor'
 import { SessionDiscoveryReconciler } from './session-lifecycle/session-discovery'
 import { sessionImportErrors } from './session-lifecycle/import-errors'
@@ -234,6 +242,7 @@ export class OrchestrationEngine {
       },
       load: () => {
         this.readModel = this.snapshotQuery.fullReadModel()
+        this.streams.observeSequence(this.readModel.sequence)
         this.providerCommandReactor = this.createProviderCommandReactor(options)
         this.createWorktreeLifecycle(options)
         this.createPullRequestSync(options)
@@ -556,6 +565,14 @@ export class OrchestrationEngine {
     await this.ready
     return this.snapshotQuery.sessionDetailPage(input)
   }
+  async sessionCheckpoints(input: OrchestrationSessionCheckpointsInput) {
+    await this.ready
+    return this.snapshotQuery.sessionCheckpoints(input)
+  }
+  async rewindOutcome(input: OrchestrationRewindOutcomeInput) {
+    await this.ready
+    return this.snapshotQuery.rewindOutcome(input)
+  }
   async sessionTranscript(sessionId: string) {
     await this.ready
     return this.snapshotQuery.sessionTranscript(sessionId)
@@ -564,13 +581,9 @@ export class OrchestrationEngine {
     await this.ready
     return { events: this.eventStore.readAfter(input) }
   }
-  async *shellStream(options?: OrchestrationStreamOptions) {
+  async openMultiplexedStream(options?: OrchestrationStreamOptions) {
     await this.ready
-    yield* this.streams.shell(options)
-  }
-  async *sessionDetailStream(sessionId: string, options?: OrchestrationStreamOptions) {
-    await this.ready
-    yield* this.streams.sessionDetail(sessionId, options)
+    return this.streams.openMultiplexedStream(options)
   }
   async readModelSnapshot() {
     await this.ready
@@ -762,6 +775,10 @@ export class OrchestrationEngine {
         command,
         this.commandReadModel(command),
         restoreReceipt,
+        {
+          lookupApprovalState: (sessionId, requestId) =>
+            this.snapshotQuery.lookupApprovalRequestState(sessionId, requestId),
+        },
       )
       recordChatPipelineInfo('chat.pipeline.command.decided', {
         ...summary,
@@ -771,7 +788,10 @@ export class OrchestrationEngine {
       const committed = this.commitCommand(command, pendingEvents, fingerprint)
       this.readModel = this.snapshotQuery.refreshReadModel(this.readModel, committed.events)
 
-      return { ...committed, published: this.publishCommitted(committed.events) }
+      return {
+        ...committed,
+        published: this.publishCommitted(committed.events, committed.record),
+      }
     } catch (error) {
       this.recordDispatchFailure(command, summary, error, fingerprint)
       throw error
@@ -882,8 +902,12 @@ export class OrchestrationEngine {
     }
   }
 
-  private publishCommitted(events: OrchestrationEvent[]) {
-    this.streams.publish(events)
+  private publishCommitted(events: OrchestrationEvent[], record?: ProjectedCommitRecord) {
+    if (record) {
+      this.streams.publishRecord(record)
+    } else {
+      this.streams.publish(events)
+    }
 
     return this.domainEvents.publish(events)
   }
@@ -903,7 +927,19 @@ export class OrchestrationEngine {
       for (const attachment of claim?.attachments ?? [])
         ownership.claim(attachment, claim!.sessionId)
       const events = eventStore.append(pendingEvents)
-      projectionPipeline.applyEvents(events)
+      const commitDelta = createProjectionCommitDelta()
+      projectionPipeline.applyEvents(events, commitDelta)
+      const txSnapshots = new OrchestrationSnapshotQuery(
+        database,
+        this.snapshotQuery.backgroundLiveness,
+        this.snapshotQuery.sleepingUntil,
+      )
+      const record = resolveCommitDelta(
+        database,
+        createShellRowReader(txSnapshots, database),
+        (sessionId) => txSnapshots.readSessionHead(sessionId),
+        commitDelta,
+      )
       const result =
         command.type === 'project.create' || command.type === 'project.revive'
           ? registrationResult(command, this.readModel)
@@ -918,6 +954,7 @@ export class OrchestrationEngine {
       return {
         events,
         receipt,
+        record,
         sequence: events.at(-1)?.sequence ?? eventStore.currentSequence(),
       }
     })
@@ -1057,83 +1094,12 @@ export class OrchestrationEngine {
   }
 
   private async recoverSettledRuntime(session: OrchestrationProjectedSession) {
-    if (!this.providerService || !session.runtime || session.settledOverride !== 'settled') return
-    // A stopped projection records intent; its provider can remain attached across a restart.
-    try {
-      if (!(await this.providerService.hasRuntime({ sessionId: session.id }))) return
-    } catch (error) {
-      await this.recordSettledReleaseFailure(session, 'hasRuntime', error)
-      return
-    }
-    await this.enqueue({
-      type: 'session.runtime.stop',
-      sessionId: session.id,
-      onlyIfSettled: true,
-      commandId: v.parse(
-        commandIdSchema,
-        internalCommandKey('settled-release-recovery', session.id, session.runtime.runtimeEpoch),
-      ),
-    })
-    if (this.readModel.sessions.get(session.id)?.settledOverride !== 'settled') return
-    try {
-      await this.providerService.stopRuntime({ sessionId: session.id })
-    } catch (error) {
-      await this.recordSettledReleaseFailure(session, 'stopRuntime', error)
-    }
-  }
-
-  private async recordSettledReleaseFailure(
-    session: OrchestrationProjectedSession,
-    operation: 'hasRuntime' | 'stopRuntime',
-    error: unknown,
-  ) {
-    const runtimeEpoch = session.runtime?.runtimeEpoch
-    if (!runtimeEpoch) return
-    const code = errorStringField(error, 'code') ?? 'provider.SETTLED_RELEASE_FAILED'
-    const key = internalCommandKey(
-      'settled-release-failed',
-      session.id,
-      runtimeEpoch,
-      operation,
-      code,
-    )
-    const createdAt = session.settledAt ?? session.createdAt
-    let evidenceError: unknown
-    try {
-      await this.enqueue({
-        type: 'session.activity.append',
-        commandId: v.parse(commandIdSchema, key),
-        sessionId: session.id,
-        createdAt,
-        activity: {
-          id: v.parse(eventIdSchema, key),
-          sessionId: session.id,
-          createdAt,
-          turnId: null,
-          tone: 'error',
-          kind: 'provider.runtime.stop.failed',
-          summary: 'Settled session provider cleanup needs a retry',
-          payload: {
-            operation,
-            runtimeEpoch,
-            code,
-            why: 'The provider cleanup operation failed and its runtime may still be attached.',
-            fix: 'Stop this session’s runtime again, or restart the server to retry cleanup.',
-          },
-        },
-      })
-    } catch (failure) {
-      // Failure evidence must not prevent other sessions and reactors from recovering.
-      evidenceError = failure
-    }
-    recordChatPipelineWarning('chat.pipeline.settled_release.recovery.failed', {
-      sessionId: session.id,
-      runtimeEpoch,
-      operation,
-      outcome: 'failed',
-      retry: 'explicit-stop-or-next-restart',
-      error,
-      evidenceError,
+    await recoverSettledSessionRuntime({
+      session,
+      providerService: this.providerService,
+      enqueue: (command) => this.enqueue(command),
+      isStillSettled: (sessionId) =>
+        this.readModel.sessions.get(sessionId)?.settledOverride === 'settled',
     })
   }
 

@@ -1,4 +1,3 @@
-import { pendingMessageQuestions } from './requests/message-questions'
 import { requireSession as requireSessionNotDeleted } from './read-model'
 import { defineErrorCatalog } from 'evlog'
 import { isValidOrderKey } from '@workspace/contracts'
@@ -152,7 +151,7 @@ export function settleBlocker(
   session: OrchestrationProjectedSession,
   dismissMessageQuestions = false,
 ) {
-  const optional = dismissMessageQuestions ? pendingMessageQuestions(session.activities).length : 0
+  const optional = dismissMessageQuestions ? session.pendingMessageQuestionCount : 0
   if (session.pendingApprovalCount > 0 || session.pendingUserInputCount > optional)
     return 'blocking-request' as const
   if (hasQueuedTurnStart(session)) return 'queued-turn' as const
@@ -176,9 +175,7 @@ export function requireSettleable(
       internal: {
         pendingApprovalCount: session.pendingApprovalCount,
         pendingUserInputCount: session.pendingUserInputCount,
-        dismissibleQuestions: dismissMessageQuestions
-          ? pendingMessageQuestions(session.activities).length
-          : 0,
+        dismissibleQuestions: dismissMessageQuestions ? session.pendingMessageQuestionCount : 0,
       },
     })
   if (blocker === 'queued-turn')

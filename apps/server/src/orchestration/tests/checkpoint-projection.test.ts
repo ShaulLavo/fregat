@@ -1,3 +1,4 @@
+import { unpackSessionDetail } from './session-detail-helpers'
 import { sql } from 'drizzle-orm'
 import * as v from 'valibot'
 import { sessionIdSchema, turnIdSchema } from '@workspace/contracts'
@@ -46,7 +47,7 @@ describe('orchestration checkpoint projection', () => {
     // events deleted, a reader that still scans them comes back empty.
     fixture.database.run(sql`DELETE FROM orchestration_events`)
 
-    const detail = fixture.snapshots.sessionDetailSnapshot(SESSION_ID)
+    const detail = unpackSessionDetail(fixture.snapshots.sessionDetailSnapshot(SESSION_ID))
 
     expect(detail.checkpoints).toMatchObject([
       {
@@ -74,7 +75,9 @@ describe('orchestration checkpoint projection', () => {
     )
 
     expect(
-      fixture.snapshots.sessionDetailSnapshot(SESSION_ID).checkpoints.map((entry) => entry.turnId),
+      unpackSessionDetail(fixture.snapshots.sessionDetailSnapshot(SESSION_ID)).checkpoints.map(
+        (entry) => entry.turnId,
+      ),
     ).toEqual(['turn-1'])
   })
 
@@ -96,9 +99,9 @@ describe('orchestration checkpoint projection', () => {
       ]),
     )
 
-    expect(fixture.snapshots.sessionDetailSnapshot(SESSION_ID).checkpoints).toMatchObject([
-      { checkpointRef: readyRef, status: 'ready' },
-    ])
+    expect(
+      unpackSessionDetail(fixture.snapshots.sessionDetailSnapshot(SESSION_ID)).checkpoints,
+    ).toMatchObject([{ checkpointRef: readyRef, status: 'ready' }])
     expect(memorySession(fixture).checkpointByTurnId[turnOneId]).toMatchObject({
       checkpointRef: readyRef,
       status: 'ready',
@@ -118,7 +121,9 @@ describe('orchestration checkpoint projection', () => {
       ]),
     )
 
-    expect(fixture.snapshots.sessionDetailSnapshot(SESSION_ID).session.latestTurn).toMatchObject({
+    expect(
+      unpackSessionDetail(fixture.snapshots.sessionDetailSnapshot(SESSION_ID)).session.latestTurn,
+    ).toMatchObject({
       completedAt: null,
       state: 'running',
     })

@@ -1,6 +1,12 @@
 import * as v from 'valibot'
 import { sessionLifecycleResultSchema } from './session-lifecycle'
-import { environmentIdSchema, projectIdSchema, worktreeIdSchema, sessionIdSchema } from './chat-ids'
+import {
+  commandIdSchema,
+  environmentIdSchema,
+  projectIdSchema,
+  worktreeIdSchema,
+  sessionIdSchema,
+} from './chat-ids'
 import {
   isoDateTimeSchema,
   nonNegativeIntegerSchema,
@@ -10,12 +16,11 @@ import { clientOrchestrationCommandSchema } from './orchestration-commands'
 import { serverUpdateSchema } from './server-update'
 import {
   ORCHESTRATION_SESSION_DETAIL_MAX_PAGE_SIZE,
-  orchestrationReplayEventsInputSchema,
-  orchestrationReplayEventsResultSchema,
-  orchestrationShellStreamItemSchema,
-  orchestrationSessionDetailAnchorSchema,
-  orchestrationSessionDetailPageSchema,
-  orchestrationSessionStreamItemSchema,
+  orchestrationRewindOutcomeResultSchema,
+  orchestrationSessionCheckpointsResultSchema,
+  orchestrationSessionDetailPageResultSchema,
+  orchestrationStreamFrameSchema,
+  orchestrationTimelineCursorSchema,
   projectRegistrationResultSchema,
 } from './orchestration-snapshots'
 
@@ -26,23 +31,16 @@ import {
  * later on a frame it cannot parse.
  *
  * 2 — added the `sessionDetailPage` request.
- * 3 — dropped the `shellSnapshot` and `sessionDetailSnapshot` requests. Both are
- *     read over HTTP now: they are large one-shot bodies, and writing one into
- *     the socket head-of-line-blocked every other frame for its duration. The
- *     subscriptions still push snapshot *frames*; only the requests are gone.
+ * 3 — dropped the `shellSnapshot` and `sessionDetailSnapshot` requests.
  * 4 — added the durable environment identity to the handshake.
  * 8 — added the client `presence` message.
  * 9 — added the `server.update` push (staged release, restart phase, live check).
+ * 10 — cut over to multiplexed scoped projected streams (`subscribeStream` +
+ *      `subscription.interest`), generation-checked keyset history pages,
+ *      `sessionCheckpoints`, and `rewindOutcome`; removed `replayEvents` and
+ *      raw public event streams.
  */
-export const ORCHESTRATION_WS_PROTOCOL_VERSION = 9
-
-/**
- * Hard ceiling on one `replayEvents` page. `replayEvents` is client-reachable,
- * so an unbounded read is a request-shaped way to make the server decode the
- * entire event log into memory. Clients page by passing the last sequence they
- * received back as `afterSequence`.
- */
-export const ORCHESTRATION_REPLAY_MAX_EVENTS = 1_000
+export const ORCHESTRATION_WS_PROTOCOL_VERSION = 10
 
 /**
  * How far behind the server's head a subscriber's cursor may be and still be
@@ -106,23 +104,14 @@ export const orchestrationSearchSessionsResultSchema = v.object({
 export const orchestrationWsRequestIdSchema = trimmedNonEmptyStringSchema
 export const orchestrationWsSubscriptionIdSchema = trimmedNonEmptyStringSchema
 
-export const orchestrationWsReplayInputSchema = v.object({
-  ...orchestrationReplayEventsInputSchema.entries,
-  limit: v.optional(
-    v.pipe(nonNegativeIntegerSchema, v.minValue(1), v.maxValue(ORCHESTRATION_REPLAY_MAX_EVENTS)),
-  ),
-})
-
 /**
- * The wire form of a backwards page read. Anchors and limit carry no defaults
- * here on purpose: the frame says exactly what the client asked for, and
- * `orchestrationSessionDetailPageInputSchema` on the server applies the defaults
- * once, in the one place that owns them.
+ * The wire form of a generation-checked backwards keyset page read. Cursor and
+ * limit carry no defaults here so the frame states exactly what the client asked.
  */
 export const orchestrationWsSessionDetailPageInputSchema = v.object({
   sessionId: sessionIdSchema,
-  beforeMessage: v.nullish(orchestrationSessionDetailAnchorSchema),
-  beforeActivity: v.nullish(orchestrationSessionDetailAnchorSchema),
+  historyGeneration: nonNegativeIntegerSchema,
+  before: v.nullish(orchestrationTimelineCursorSchema),
   limit: v.optional(
     v.pipe(
       nonNegativeIntegerSchema,
@@ -130,6 +119,23 @@ export const orchestrationWsSessionDetailPageInputSchema = v.object({
       v.maxValue(ORCHESTRATION_SESSION_DETAIL_MAX_PAGE_SIZE),
     ),
   ),
+})
+
+export const orchestrationWsSessionCheckpointsInputSchema = v.object({
+  sessionId: sessionIdSchema,
+  beforeTurnCount: v.nullish(nonNegativeIntegerSchema),
+  limit: v.optional(
+    v.pipe(
+      nonNegativeIntegerSchema,
+      v.minValue(1),
+      v.maxValue(ORCHESTRATION_SESSION_DETAIL_MAX_PAGE_SIZE),
+    ),
+  ),
+})
+
+export const orchestrationWsRewindOutcomeInputSchema = v.object({
+  sessionId: sessionIdSchema,
+  commandId: commandIdSchema,
 })
 
 export const orchestrationWsRequestSchema = v.variant('method', [
@@ -148,8 +154,14 @@ export const orchestrationWsRequestSchema = v.variant('method', [
   v.object({
     kind: v.literal('request'),
     requestId: orchestrationWsRequestIdSchema,
-    method: v.literal('replayEvents'),
-    input: orchestrationWsReplayInputSchema,
+    method: v.literal('sessionCheckpoints'),
+    input: orchestrationWsSessionCheckpointsInputSchema,
+  }),
+  v.object({
+    kind: v.literal('request'),
+    requestId: orchestrationWsRequestIdSchema,
+    method: v.literal('rewindOutcome'),
+    input: orchestrationWsRewindOutcomeInputSchema,
   }),
   v.object({
     kind: v.literal('request'),
@@ -158,29 +170,26 @@ export const orchestrationWsRequestSchema = v.variant('method', [
   }),
 ])
 
-/**
- * `afterSequence` is the resume cursor: the highest stream sequence the client
- * has already applied. `0` means "no cursor" and always yields a snapshot.
- * A non-zero cursor is resumed by replaying the events after it, unless the
- * server can no longer serve that range (see `ORCHESTRATION_RESUME_MAX_GAP`),
- * in which case the subscription opens with a snapshot instead. Either way the
- * server emits a `synchronized` frame once the client is caught up to live.
- */
-export const orchestrationWsSubscribeSchema = v.variant('method', [
-  v.object({
-    kind: v.literal('subscribe'),
-    subscriptionId: orchestrationWsSubscriptionIdSchema,
-    method: v.literal('subscribeShell'),
-    afterSequence: v.optional(nonNegativeIntegerSchema, 0),
-  }),
-  v.object({
-    kind: v.literal('subscribe'),
-    subscriptionId: orchestrationWsSubscriptionIdSchema,
-    method: v.literal('subscribeSession'),
-    sessionId: sessionIdSchema,
-    afterSequence: v.optional(nonNegativeIntegerSchema, 0),
-  }),
-])
+export const orchestrationSessionInterestSchema = v.object({
+  sessionId: sessionIdSchema,
+  interestGeneration: nonNegativeIntegerSchema,
+  afterSequence: v.optional(nonNegativeIntegerSchema, 0),
+})
+
+export const orchestrationWsSubscribeSchema = v.object({
+  kind: v.literal('subscribe'),
+  subscriptionId: orchestrationWsSubscriptionIdSchema,
+  method: v.literal('subscribeStream'),
+  shellAfterSequence: v.optional(nonNegativeIntegerSchema, 0),
+  sessions: v.optional(v.array(orchestrationSessionInterestSchema), []),
+})
+
+export const orchestrationWsSubscriptionInterestSchema = v.object({
+  kind: v.literal('subscription.interest'),
+  subscriptionId: orchestrationWsSubscriptionIdSchema,
+  add: v.optional(v.array(orchestrationSessionInterestSchema), []),
+  remove: v.optional(v.array(sessionIdSchema), []),
+})
 
 export const orchestrationWsUnsubscribeSchema = v.object({
   kind: v.literal('unsubscribe'),
@@ -206,31 +215,12 @@ const orchestrationWsSubscriptionAckSchema = v.object({
 
 export const orchestrationWsClientMessageSchema = v.union([
   orchestrationWsSubscriptionAckSchema,
+  orchestrationWsSubscriptionInterestSchema,
   orchestrationWsRequestSchema,
   orchestrationWsSubscribeSchema,
   orchestrationWsUnsubscribeSchema,
   orchestrationWsPingSchema,
   orchestrationWsPresenceSchema,
-])
-
-/**
- * Emitted once per subscription, after the snapshot or the catch-up replay and
- * before the first live delta. It is what lets a client distinguish "still
- * catching up" from "live": until it arrives, everything received is history.
- */
-export const orchestrationStreamSynchronizedItemSchema = v.object({
-  kind: v.literal('synchronized'),
-  sequence: nonNegativeIntegerSchema,
-})
-
-export const orchestrationShellStreamFrameSchema = v.union([
-  orchestrationShellStreamItemSchema,
-  orchestrationStreamSynchronizedItemSchema,
-])
-
-export const orchestrationSessionStreamFrameSchema = v.union([
-  orchestrationSessionStreamItemSchema,
-  orchestrationStreamSynchronizedItemSchema,
 ])
 
 export const orchestrationWsErrorSchema = v.object({
@@ -254,7 +244,6 @@ export const orchestrationWsServerConfigSchema = v.object({
     synchronizedMarker: v.boolean(),
   }),
   limits: v.object({
-    replayMaxEvents: nonNegativeIntegerSchema,
     resumeMaxGap: nonNegativeIntegerSchema,
   }),
 })
@@ -289,25 +278,15 @@ export const orchestrationDispatchResultSchema = v.object({
   lifecycle: v.optional(sessionLifecycleResultSchema),
 })
 
-/**
- * One result schema per request method. The response envelope carries no method
- * — `requestId` is what pairs a response with its request — so without this map
- * a result shape exists only in whatever each caller happened to assert, and
- * client and server agree by coincidence. Keyed here, both sides read the same
- * entry and a change to one is a build error in the other.
- */
 export const ORCHESTRATION_WS_RESULTS = {
   dispatchCommand: orchestrationDispatchResultSchema,
-  replayEvents: orchestrationReplayEventsResultSchema,
+  rewindOutcome: orchestrationRewindOutcomeResultSchema,
   serverConfig: orchestrationWsServerConfigSchema,
-  sessionDetailPage: orchestrationSessionDetailPageSchema,
+  sessionCheckpoints: orchestrationSessionCheckpointsResultSchema,
+  sessionDetailPage: orchestrationSessionDetailPageResultSchema,
 } satisfies Record<OrchestrationWsRequest['method'], v.GenericSchema>
 
-export const orchestrationWsSubscriptionItemSchema = v.union([
-  orchestrationShellStreamItemSchema,
-  orchestrationSessionStreamItemSchema,
-  orchestrationStreamSynchronizedItemSchema,
-])
+export const orchestrationWsSubscriptionItemSchema = orchestrationStreamFrameSchema
 
 export const orchestrationWsSubscriptionNextMessageSchema = v.object({
   kind: v.literal('subscription.next'),
@@ -348,15 +327,6 @@ export const orchestrationWsServerMessageSchema = v.union([
   orchestrationWsServerUpdateMessageSchema,
 ])
 
-export type OrchestrationStreamSynchronizedItem = v.InferOutput<
-  typeof orchestrationStreamSynchronizedItemSchema
->
-export type OrchestrationShellStreamFrame = v.InferOutput<
-  typeof orchestrationShellStreamFrameSchema
->
-export type OrchestrationSessionStreamFrame = v.InferOutput<
-  typeof orchestrationSessionStreamFrameSchema
->
 export type OrchestrationSearchSessionsInput = v.InferInput<
   typeof orchestrationSearchSessionsInputSchema
 >
@@ -369,14 +339,20 @@ export type OrchestrationSessionSearchMatch = v.InferOutput<
 export type OrchestrationSessionSearchSource = v.InferOutput<
   typeof orchestrationSessionSearchSourceSchema
 >
+export type OrchestrationSessionInterest = v.InferOutput<typeof orchestrationSessionInterestSchema>
 export type OrchestrationWsClientMessage = v.InferOutput<typeof orchestrationWsClientMessageSchema>
 export type OrchestrationWsConnectedMessage = v.InferOutput<
   typeof orchestrationWsConnectedMessageSchema
 >
 export type OrchestrationWsError = v.InferOutput<typeof orchestrationWsErrorSchema>
-export type OrchestrationWsReplayInput = v.InferOutput<typeof orchestrationWsReplayInputSchema>
 export type OrchestrationWsSessionDetailPageInput = v.InferOutput<
   typeof orchestrationWsSessionDetailPageInputSchema
+>
+export type OrchestrationWsSessionCheckpointsInput = v.InferOutput<
+  typeof orchestrationWsSessionCheckpointsInputSchema
+>
+export type OrchestrationWsRewindOutcomeInput = v.InferOutput<
+  typeof orchestrationWsRewindOutcomeInputSchema
 >
 export type OrchestrationWsRequest = v.InferOutput<typeof orchestrationWsRequestSchema>
 export type OrchestrationWsRequestId = v.InferOutput<typeof orchestrationWsRequestIdSchema>
@@ -386,11 +362,6 @@ export type OrchestrationWsRequestOf<M extends OrchestrationWsRequest['method']>
   OrchestrationWsRequest,
   { method: M }
 >
-/**
- * Mapped rather than a bare indexed access on purpose: written this way, a
- * method added to `orchestrationWsRequestSchema` without an entry in
- * `ORCHESTRATION_WS_RESULTS` is a compile error here.
- */
 type OrchestrationWsResults = {
   [M in OrchestrationWsRequest['method']]: v.InferOutput<(typeof ORCHESTRATION_WS_RESULTS)[M]>
 }
@@ -402,6 +373,9 @@ export type OrchestrationWsResponseMessage = v.InferOutput<
 export type OrchestrationWsServerConfig = v.InferOutput<typeof orchestrationWsServerConfigSchema>
 export type OrchestrationWsServerMessage = v.InferOutput<typeof orchestrationWsServerMessageSchema>
 export type OrchestrationWsSubscribe = v.InferOutput<typeof orchestrationWsSubscribeSchema>
+export type OrchestrationWsSubscriptionInterest = v.InferOutput<
+  typeof orchestrationWsSubscriptionInterestSchema
+>
 export type OrchestrationWsSubscriptionId = v.InferOutput<
   typeof orchestrationWsSubscriptionIdSchema
 >

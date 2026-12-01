@@ -1,18 +1,18 @@
 import { createStore } from 'zustand/vanilla'
+import { readChatShell } from '@workspace/client-core/chat/snapshots'
 import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
 import {
   orchestrationDispatchResultSchema,
-  orchestrationShellSnapshotSchema,
   type ClientOrchestrationCommand,
+  type EnvironmentId,
 } from '@workspace/contracts'
 import * as v from 'valibot'
 import { environmentClientFor } from '@/lib/environments/client'
 import { confirmedEnvironmentId, confirmedEnvironmentOrigin } from '@/lib/environments/state/domain'
 import { unwrapEdenResponse } from '@/lib/environments/eden-events'
-import type { EnvironmentId } from '@workspace/contracts'
 import type { ChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
 
-/** The live transport per environment; a replaced one is closed before it leaves. */
+/** The live ChatOwner per environment; a replaced one is closed before it leaves. */
 export const activeTransports = createStore<ReadonlyMap<EnvironmentId, ChatSessionRuntime>>(
   () => new Map(),
 )
@@ -64,15 +64,7 @@ export async function dispatchCommandForEnvironment(
   )
     return receipt
 
-  const snapshotResponse = await client.orchestration['shell-snapshot'].get()
-  const snapshot = v.parse(
-    orchestrationShellSnapshotSchema,
-    unwrapEdenResponse(snapshotResponse, {
-      requireData: true,
-      normalizeDates: true,
-      emptyMessage: 'The session machine returned no workspace snapshot.',
-    }),
-  )
+  const snapshot = await readChatShell(client)
   confirmedEnvironmentId(origin)
   useChatProjectionStore.getState().syncShellSnapshot(environmentId, snapshot)
   return receipt

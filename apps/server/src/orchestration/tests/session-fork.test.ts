@@ -1,3 +1,4 @@
+import { unpackSessionDetail } from './session-detail-helpers'
 import { afterEach, expect, test } from 'vitest'
 import * as v from 'valibot'
 import { orchestrationCommandSchema } from '@workspace/contracts'
@@ -74,7 +75,7 @@ test('a fork carries the conversation through the chosen turn and counts what it
   })
 
   fixture.pipeline.applyEvents(fixture.append(events))
-  const detail = fixture.snapshots.sessionDetailSnapshot(FORK_ID)
+  const detail = unpackSessionDetail(fixture.snapshots.sessionDetailSnapshot(FORK_ID))
   expect(detail.session.forkedFrom).toEqual({
     native: { conversationId: SESSION_ID, boundaryId: 'turn-2' },
     sessionId: SESSION_ID,
@@ -86,7 +87,9 @@ test('a fork carries the conversation through the chosen turn and counts what it
     'Question 2',
     'Answer 2',
   ])
-  expect(fixture.snapshots.sessionDetailSnapshot(SESSION_ID).session.messages).toHaveLength(6)
+  expect(
+    unpackSessionDetail(fixture.snapshots.sessionDetailSnapshot(SESSION_ID)).session.messages,
+  ).toHaveLength(6)
 })
 
 test('a running turn and an unknown turn cannot be forked', () => {
@@ -140,7 +143,9 @@ test('a session keeps the agent it started as, and its fork runs as the same age
   expect(created[0]?.payload).toMatchObject({ agent: 'reviewer' })
 
   fixture.pipeline.applyEvents(fixture.append(created))
-  expect(fixture.snapshots.sessionDetailSnapshot(FORK_ID).session.agent).toBe('reviewer')
+  expect(unpackSessionDetail(fixture.snapshots.sessionDetailSnapshot(FORK_ID)).session.agent).toBe(
+    'reviewer',
+  )
 })
 
 test('a compaction turn needs an idle conversation and records its kind', () => {

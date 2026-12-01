@@ -126,12 +126,21 @@ export function createSettingsSession(options: SessionOptions) {
       const chat = createChatOwner({
         client: options.client,
         environmentId: descriptor.environmentId,
+        queryClient,
         rpc,
+        detailIdleGraceMs: 0,
         record: options.record,
       })
       currentChat = chat
-      controller.signal.addEventListener('abort', () => chat.dispose(), { once: true })
-      controller.signal.addEventListener('abort', () => owner.dispose(), { once: true })
+      controller.signal.addEventListener(
+        'abort',
+        () => {
+          chat.dispose()
+          owner.dispose()
+          queryClient.clear()
+        },
+        { once: true },
+      )
       owner.subscribe(() => {
         if (controller.signal.aborted || store.value.kind !== 'ready') return
         publish({ ...store.value, settings: owner.getSnapshot().snapshot })

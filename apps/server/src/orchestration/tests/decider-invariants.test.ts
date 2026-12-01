@@ -1,3 +1,4 @@
+import { unpackSessionDetail } from './session-detail-helpers'
 import { describe, expect, it } from 'vitest'
 import * as v from 'valibot'
 import { commandIdSchema } from '@workspace/contracts'
@@ -143,7 +144,9 @@ describe('project delete cascade', () => {
       code: 'orchestration.PROJECT_NOT_EMPTY',
       status: 409,
     })
-    expect((await engine.sessionDetailSnapshot(DOMAIN_IDS.session)).session.deletedAt).toBeNull()
+    expect(
+      unpackSessionDetail(await engine.sessionDetailSnapshot(DOMAIN_IDS.session)).session.deletedAt,
+    ).toBeNull()
   })
 
   it('deletes an empty project and rejects a second delete', async () => {
@@ -227,7 +230,9 @@ describe('worktree metadata ownership', () => {
         type: 'session.meta.update',
       }),
     )
-    expect((await engine.sessionDetailSnapshot(DOMAIN_IDS.session)).session.title).toBe('Renamed')
+    expect(
+      unpackSessionDetail(await engine.sessionDetailSnapshot(DOMAIN_IDS.session)).session.title,
+    ).toBe('Renamed')
     expect((await engine.shellSnapshot()).worktrees[0]?.branch).toBeNull()
   })
 })

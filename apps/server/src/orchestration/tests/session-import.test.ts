@@ -4,9 +4,12 @@ import {
   ORCHESTRATION_SESSION_DETAIL_PAGE_SIZE,
   commandIdSchema,
   sessionIdSchema,
+  type OrchestrationStreamFrame,
 } from '@workspace/contracts'
 import type { ProviderHistoryMessage } from '../../provider/types'
 import { discoveryHistory, sessionImportFixture } from './factories/discovery'
+import { sessionDetailMessages } from './session-detail-helpers'
+import type { MultiplexedOrchestrationStream } from '../streams'
 
 test('startup updates only imported chats and manual import selects one provider', async () => {
   const fixture = await sessionImportFixture()
@@ -32,9 +35,9 @@ test('startup updates only imported chats and manual import selects one provider
     expect((await fixture.engine.shellSnapshot()).sessions.map((session) => session.id)).toEqual([
       sessionId,
     ])
-    expect((await fixture.engine.sessionDetailSnapshot(sessionId)).session.messages[0]?.text).toBe(
-      'External update',
-    )
+    expect(
+      sessionDetailMessages(await fixture.engine.sessionDetailSnapshot(sessionId))[0]?.text,
+    ).toBe('External update')
     expect(source.reads).not.toContain(unseen)
   } finally {
     await fixture.close()
@@ -54,17 +57,22 @@ test('imports long conversation text into SQL pagination and search without runn
   try {
     expect(await reconciler.scan(instance)).toMatchObject({ imported: 1, messages: count })
     const detail = await fixture.engine.sessionDetailSnapshot(sessionId)
-    expect(detail.session.messages).toHaveLength(ORCHESTRATION_SESSION_DETAIL_PAGE_SIZE)
-    expect(detail.session.latestTurn).toBeNull()
-    expect(detail.session.runtime).toBeNull()
-    const first = detail.session.messages[0]
-    expect(first).toBeDefined()
-    if (!first) return
+    const detailMessages = sessionDetailMessages(detail)
+    expect(detailMessages).toHaveLength(ORCHESTRATION_SESSION_DETAIL_PAGE_SIZE)
+    expect(detail.head.session.latestTurn).toBeNull()
+    expect(detail.head.session.runtime).toBeNull()
+    expect(detail.page.nextCursor).not.toBeNull()
     const earlier = await fixture.engine.sessionDetailPage({
       sessionId,
-      beforeMessage: { id: first.id, createdAt: first.createdAt },
+      historyGeneration: detail.historyGeneration,
+      before: detail.page.nextCursor,
     })
-    expect(earlier.messages.concat(detail.session.messages).map((message) => message.text)).toEqual(
+    expect(earlier.status).toBe('ok')
+    if (earlier.status !== 'ok') return
+    const earlierMessages = earlier.page.rows
+      .filter((row) => row.kind === 'message')
+      .map((row) => row.message)
+    expect(earlierMessages.concat(detailMessages).map((message) => message.text)).toEqual(
       source.messages.map((message) => message.text),
     )
     expect(fixture.search.search({ query: 'kingfisher' }).matches).toMatchObject([
@@ -97,7 +105,7 @@ test('replaces rewritten history and accepts source A again after source B', asy
     row.sourceUpdatedAt = '2026-09-05T02:00:00.000Z'
     await reconciler.refresh()
     expect(
-      (await fixture.engine.sessionDetailSnapshot(sessionId)).session.messages.map(
+      sessionDetailMessages(await fixture.engine.sessionDetailSnapshot(sessionId)).map(
         (message) => message.text,
       ),
     ).toEqual(['Replacement conversation'])
@@ -106,8 +114,8 @@ test('replaces rewritten history and accepts source A again after source B', asy
     source.messages = original
     row.sourceUpdatedAt = originalUpdatedAt
     expect(await reconciler.refresh()).toMatchObject({ refreshed: 1, messages: 2 })
-    expect((await fixture.engine.sessionDetailSnapshot(sessionId)).session.messages).toEqual(
-      originalDetail.session.messages,
+    expect(sessionDetailMessages(await fixture.engine.sessionDetailSnapshot(sessionId))).toEqual(
+      sessionDetailMessages(originalDetail),
     )
     const events = (await fixture.engine.replay({ afterSequence: 0 })).events
     expect(events.filter((event) => event.type === 'session.history-imported')).toHaveLength(3)
@@ -133,7 +141,7 @@ test('stops external updates at the first Platform message even when source read
       })
     }
     expect(await reconciler.refresh()).toMatchObject({ refreshed: 0, messages: 0 })
-    const texts = (await fixture.engine.sessionDetailSnapshot(sessionId)).session.messages.map(
+    const texts = sessionDetailMessages(await fixture.engine.sessionDetailSnapshot(sessionId)).map(
       (message) => message.text,
     )
     expect(texts).toEqual(['Existing conversation', 'Existing answer', 'Continue here'])
@@ -150,7 +158,9 @@ test('stops external updates at the first Platform message even when source read
       turnCount: 0,
       createdAt: '2026-09-05T04:00:00.000Z',
     })
-    expect((await fixture.engine.sessionDetailSnapshot(sessionId)).session.latestTurn).toBeNull()
+    expect(
+      (await fixture.engine.sessionDetailSnapshot(sessionId)).head.session.latestTurn,
+    ).toBeNull()
     expect(fixture.engine.canImportSessionHistory(sessionId)).toBe(false)
     expect(
       await fixture.engine.importSessionHistory(sessionId, source.messages, row.sourceUpdatedAt),
@@ -174,18 +184,21 @@ test('does not create empty chat rows when a source has no conversation text', a
   }
 })
 
-test('history replacement sends a bounded snapshot to live and reconnecting session readers', async () => {
+test('history replacement sends a bounded reset snapshot to live and reconnecting session readers', async () => {
   const fixture = await sessionImportFixture()
   const { source, row, reconciler, sessionId, instance } = fixture
   const abort = new AbortController()
   await reconciler.scan(instance)
-  const stream = fixture.engine.sessionDetailStream(sessionId, { signal: abort.signal })
+  const stream = await fixture.engine.openMultiplexedStream({
+    sessions: [{ sessionId, interestGeneration: 1, afterSequence: 0 }],
+    signal: abort.signal,
+  })
   try {
-    expect((await stream.next()).value).toMatchObject({ kind: 'snapshot' })
-    const synchronized = (await stream.next()).value
-    expect(synchronized).toMatchObject({ kind: 'synchronized' })
+    const initial = drainSessionFrames(stream, sessionId)
+    expect(initial.map((frame) => frame.kind)).toEqual(['snapshot', 'synchronized'])
+    const synchronized = initial[1]
     if (!synchronized || synchronized.kind !== 'synchronized') return
-    const incoming = stream.next()
+
     source.messages = Array.from(
       { length: ORCHESTRATION_SESSION_DETAIL_PAGE_SIZE + 5 },
       (_, index): ProviderHistoryMessage => ({
@@ -197,24 +210,53 @@ test('history replacement sends a bounded snapshot to live and reconnecting sess
     )
     row.sourceUpdatedAt = '2026-09-05T05:00:00.000Z'
     await reconciler.refresh()
-    const live = (await incoming).value
-    expect(live).toMatchObject({ kind: 'snapshot' })
-    if (!live || live.kind !== 'snapshot') return
-    expect(live.snapshot.session.messages).toHaveLength(ORCHESTRATION_SESSION_DETAIL_PAGE_SIZE)
-    expect(live.snapshot.session.messages[0]?.text).toBe('Replacement 5')
 
-    const resumed = fixture.engine.sessionDetailStream(sessionId, {
-      afterSequence: synchronized.sequence,
+    const liveFrames = drainSessionFrames(stream, sessionId)
+    const live = liveFrames.find((frame) => frame.kind === 'snapshot')
+    expect(live).toMatchObject({ kind: 'snapshot', reset: true })
+    if (!live || live.kind !== 'snapshot' || !('page' in live.snapshot)) return
+    const liveMessages = sessionDetailMessages(live.snapshot)
+    expect(liveMessages).toHaveLength(ORCHESTRATION_SESSION_DETAIL_PAGE_SIZE)
+    expect(liveMessages[0]?.text).toBe('Replacement 5')
+
+    const resumed = await fixture.engine.openMultiplexedStream({
+      shellAfterSequence: synchronized.sequence,
+      sessions: [{ sessionId, interestGeneration: 2, afterSequence: synchronized.sequence }],
       signal: abort.signal,
     })
     try {
-      expect((await resumed.next()).value).toEqual(live)
+      const resumedFrames = drainSessionFrames(resumed, sessionId)
+      const resumedSnapshot = resumedFrames.find((frame) => frame.kind === 'snapshot')
+      expect(resumedSnapshot).toMatchObject({
+        kind: 'snapshot',
+        reset: true,
+        snapshot: live.snapshot,
+      })
     } finally {
-      await resumed.return()
+      resumed.close()
     }
   } finally {
     abort.abort()
-    await stream.return()
+    stream.close()
     await fixture.close()
   }
 })
+
+function drainSessionFrames(
+  stream: MultiplexedOrchestrationStream,
+  sessionId: string,
+): OrchestrationStreamFrame[] {
+  const frames: OrchestrationStreamFrame[] = []
+  let deliveryId = 1
+  for (;;) {
+    const ready = stream.pollNextReady()
+    if (!ready) break
+    stream.markScopeInFlight(ready.scopeKey, deliveryId)
+    stream.ackScope(ready.scopeKey, deliveryId)
+    deliveryId += 1
+    if (ready.frame.scope.kind === 'session' && ready.frame.scope.sessionId === sessionId) {
+      frames.push(ready.frame)
+    }
+  }
+  return frames
+}

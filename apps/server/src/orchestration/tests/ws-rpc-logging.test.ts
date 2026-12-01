@@ -15,7 +15,7 @@ import {
 import { testSettingsOptions } from '../../settings/testing'
 
 const origin = 'http://localhost:5173'
-const subscriptionId = 'osub-subscribeShell-1'
+const subscriptionId = 'osub-subscribeStream-1'
 const roots: string[] = []
 
 afterEach(async () => {
@@ -47,9 +47,10 @@ it('closes a peer that leaves a delivery unacknowledged and logs the timeout at 
   for (const socket of [silent, reading]) {
     socket.receive({
       kind: 'subscribe',
-      method: 'subscribeShell',
+      method: 'subscribeStream',
       subscriptionId,
-      afterSequence: 0,
+      shellAfterSequence: 0,
+      sessions: [],
     })
   }
   await expect.poll(() => deliveries(silent).length).toBe(1)
@@ -137,7 +138,13 @@ it('closes every socket with 1012 when the app shuts down, and logs it at info',
     watch: false,
   })
   const tab = createInProcessOrchestrationSocket(app, origin, { instance: 'tab-open' })
-  tab.receive({ kind: 'subscribe', method: 'subscribeShell', subscriptionId, afterSequence: 0 })
+  tab.receive({
+    kind: 'subscribe',
+    method: 'subscribeStream',
+    subscriptionId,
+    shellAfterSequence: 0,
+    sessions: [],
+  })
   await expect.poll(() => deliveries(tab).length).toBe(1)
 
   const closing = closeApp(app)

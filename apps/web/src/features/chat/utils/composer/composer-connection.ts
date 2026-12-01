@@ -1,5 +1,5 @@
 import type { EnvironmentEntry } from '@workspace/client-core/environments/utils/connection'
-import type { SessionDetailSyncState } from '@/lib/chat-session/state/session-detail-sync-store'
+import type { SessionDetailSyncState } from '@workspace/client-core/chat/owner'
 
 export type ComposerConnection =
   | { readonly kind: 'live' }

@@ -1,11 +1,13 @@
 import { and, asc, desc, eq, gt, inArray, sql } from 'drizzle-orm'
 import * as v from 'valibot'
 import {
-  ORCHESTRATION_REPLAY_MAX_EVENTS,
   orchestrationEventMetadataSchema,
   orchestrationEventSchema,
+  type OrchestrationAggregateKind,
   type OrchestrationEvent,
-  type OrchestrationReplayEventsInput,
+  type ProjectId,
+  type SessionId,
+  type WorktreeId,
 } from '@workspace/contracts'
 
 import { getDefaultPlatformDatabase, type PlatformDatabase } from '../db/client'
@@ -14,10 +16,19 @@ import {
   orchestrationEventBatchSummary,
   recordChatPipelineInfo,
 } from '../observability/chat-pipeline'
-import { orchestrationReplaySummary } from '@workspace/contracts'
 import { orchestrationErrors } from '../observability/structured-errors'
 
 export type OrchestrationDatabase = PlatformDatabase
+
+/** Internal event-store replay batch ceiling (never exposed over public RPC). */
+export const ORCHESTRATION_REPLAY_MAX_EVENTS = 1_000
+
+type OrchestrationReplayEventsInput = {
+  readonly afterSequence: number
+  readonly aggregateKind?: OrchestrationAggregateKind
+  readonly aggregateId?: ProjectId | WorktreeId | SessionId
+  readonly sessionId?: SessionId
+}
 
 /**
  * A replay read with an optional caller-supplied page size. `limit` is clamped
@@ -25,6 +36,15 @@ export type OrchestrationDatabase = PlatformDatabase
  */
 export type OrchestrationReplayEventsQuery = OrchestrationReplayEventsInput & {
   limit?: number
+}
+
+function orchestrationReplaySummary(input: OrchestrationReplayEventsInput) {
+  return {
+    afterSequence: input.afterSequence,
+    aggregateId: input.aggregateId ?? null,
+    aggregateKind: input.aggregateKind ?? null,
+    sessionId: input.sessionId ?? null,
+  }
 }
 
 export type PendingOrchestrationEvent = {
@@ -177,13 +197,6 @@ export class OrchestrationEventStore {
       : null
   }
 
-  /**
-   * Reachable from a client through the `replayEvents` RPC and the `/replay`
-   * route, so it is always paged: an unbounded read is a request-shaped way to
-   * make the server decode the entire event log — every other session's tool
-   * payloads included — into one array. Callers that want the rest page by
-   * passing the last returned sequence back as `afterSequence`.
-   */
   /** Whether the session has any event after `afterSequence`; no replay logging. */
   hasSessionEventAfter(sessionId: string, afterSequence: number) {
     const row = this.database

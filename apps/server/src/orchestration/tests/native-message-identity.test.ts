@@ -1,3 +1,4 @@
+import { unpackSessionDetail } from './session-detail-helpers'
 import { expect, onTestFinished, test } from 'vitest'
 import * as v from 'valibot'
 import { sessionIdSchema, turnIdSchema } from '@workspace/contracts'
@@ -45,9 +46,9 @@ test.each([true, false])(
     }
     const replies = await Promise.all(
       sessions.map(async (sessionId) =>
-        (await fixture.engine.sessionDetailSnapshot(sessionId)).session.messages.filter(
-          (message) => message.role === 'assistant',
-        ),
+        unpackSessionDetail(
+          await fixture.engine.sessionDetailSnapshot(sessionId),
+        ).session.messages.filter((message) => message.role === 'assistant'),
       ),
     )
     expect(replies.map((messages) => messages.map((message) => message.text))).toEqual([
@@ -59,7 +60,7 @@ test.each([true, false])(
 
     await fixture.restart()
     for (const [index, sessionId] of sessions.entries()) {
-      const detail = await fixture.engine.sessionDetailSnapshot(sessionId)
+      const detail = unpackSessionDetail(await fixture.engine.sessionDetailSnapshot(sessionId))
       expect(
         detail.session.messages
           .filter((message) => message.role === 'assistant')

@@ -16,10 +16,8 @@ import {
   createTurnSubmission,
   type SourceProposedPlanReference,
 } from '@workspace/client-core/chat/commands'
-import { scheduleSessionProjectionSyncAfterDispatch } from '@/lib/chat-session/state/command-sync'
 import { chatInputUploadAttachments } from '@/features/chat/utils/composer/input-attachments'
 import {
-  actionableProposedPlan,
   planImplementationPrompt,
   planImplementationSessionTitle,
   resolvePlanFollowUpSubmission,
@@ -37,12 +35,6 @@ import {
 import { placeChatMessage } from '@/features/chat/state/place-chat-message'
 import { selectChatSessionById } from '@workspace/client-core/chat/selectors'
 import type { ChatSession } from '@workspace/client-core/chat/types'
-import {
-  useChatProjectionStore,
-  selectChatProjectionSlice,
-} from '@/lib/chat-session/state/chat-projection-store'
-
-const NO_PLANS: ChatSession['proposedPlans'] = []
 
 type PlanDispatchContext = {
   draftTarget: ChatInputDraftTarget
@@ -101,9 +93,7 @@ export function ChatPlanFollowUpProvider({
   )
   // A running turn already owns the composer: the plan has been answered, and a
   // second Implement would start a duplicate build.
-  const plan = isChatSessionBusy(session)
-    ? null
-    : actionableProposedPlan(session?.proposedPlans ?? NO_PLANS)
+  const plan = isChatSessionBusy(session) ? null : (session?.actionableProposedPlan ?? null)
   // One follow-up in flight at a time whichever button started it: both end in
   // a turn against the same plan, and only one of them can be its implementation.
   const once = (dispatch: (context: PlanDispatchContext) => Promise<boolean>) => async () => {
@@ -273,34 +263,12 @@ async function dispatchPlanTurn({
     return false
   }
 
-  if (planSessionId !== command.sessionId) syncSourcePlanSession(transport, planSessionId)
   try {
     onAccepted()
   } catch (error) {
     logChatPipelineWarn('chat.plan_follow_up.host_failed', { sessionId: command.sessionId, error })
   }
   return true
-}
-
-/**
- * The turn session converges on its own — its events carry the new turn. The plan's
- * session does not: the server stamps `implementedAt` across sessions while projecting
- * the turn start, and that write appends nothing to the plan session's aggregate, so
- * its detail stream (filtered by session) will never mention it. Without a resnapshot
- * here the source session keeps offering to implement a plan that is already building.
- */
-function syncSourcePlanSession(transport: ChatSessionRuntime, planSessionId: SessionId) {
-  // The plan's session ran no turn of its own, so there is no tail to replay past
-  // what it already holds; the snapshot half of the sync is what carries the stamp.
-  const planSessionSequence =
-    selectChatProjectionSlice(useChatProjectionStore.getState(), transport.environmentId)
-      .sessionDetailSequenceById[planSessionId] ?? 0
-
-  scheduleSessionProjectionSyncAfterDispatch({
-    transport,
-    replayAfterSequence: planSessionSequence,
-    sessionId: planSessionId,
-  })
 }
 
 function planReference(plan: OrchestrationProposedPlan): SourceProposedPlanReference {

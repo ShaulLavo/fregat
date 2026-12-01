@@ -1,4 +1,4 @@
-import { ORCHESTRATION_REPLAY_MAX_EVENTS } from '@workspace/contracts'
+import { ORCHESTRATION_REPLAY_MAX_EVENTS } from '../event-store'
 import { afterEach, expect, test } from 'vitest'
 import {
   createProjectionFixture,

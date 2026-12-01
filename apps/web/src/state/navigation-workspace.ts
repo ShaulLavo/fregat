@@ -15,8 +15,8 @@ import {
   selectChatProjectionSlice,
 } from '@/lib/chat-session/state/chat-projection-store'
 import { useSessionDiffScopeStore } from '@/lib/chat-session/state/session-diff-scope-store'
+import { readChatShell } from '@workspace/client-core/chat/snapshots'
 import { readPersistedSessionDiffScopes } from '@/lib/chat-session/utils/session-diff-scope-storage'
-import { fetchOrchestrationShellSnapshotHttp } from '@/lib/chat-session/transport/orchestration-http-snapshots'
 import {
   activeEditorTabForWorkbenchPanels,
   editorOpenContentsForWorkbenchPanels,
@@ -120,7 +120,7 @@ async function rememberedSessionToken(
   if (root && (selection.kind === 'draft' || ownership))
     return root.projectId === selection.projectId ? sessionTokenFor(selection) : null
   const client = clientForQueryClient(queryClientFor(confirmedEnvironmentOrigin(environmentId)))
-  const snapshot = await fetchOrchestrationShellSnapshotHttp(client)
+  const snapshot = await readChatShell(client)
   const worktree = snapshot.worktrees.find(
     (entry) => entry.path === rootPath || entry.canonicalPath === rootPath,
   )

@@ -23,7 +23,7 @@ import { expect, test } from '../../../../../test/fixtures'
 import {
   chatMessage,
   chatWorktree,
-  orchestrationSession,
+  sessionDetailSnapshot,
   shellSnapshot,
   TEST_ENVIRONMENT_ID,
   TEST_SESSION_ID,
@@ -52,12 +52,13 @@ test('identical session and checkout IDs stay in their producing environment', (
     ...shellSnapshot({ worktrees: [chatWorktree({ path: '/machine-b' })] }),
     snapshotSequence: 2,
   })
-  store.syncSessionDetailSnapshot(OTHER_ENVIRONMENT_ID, {
-    session: orchestrationSession({ messages: [chatMessage({ text: 'B transcript' })] }),
-    proposedPlans: [],
-    checkpoints: [],
-    snapshotSequence: 3,
-  })
+  store.syncSessionDetailSnapshot(
+    OTHER_ENVIRONMENT_ID,
+    sessionDetailSnapshot({
+      messages: [chatMessage({ text: 'B transcript' })],
+      snapshotSequence: 3,
+    }),
+  )
   const state = useChatProjectionStore.getState()
   const a = selectChatProjectionSlice(state, TEST_ENVIRONMENT_ID)
   const b = selectChatProjectionSlice(state, OTHER_ENVIRONMENT_ID)

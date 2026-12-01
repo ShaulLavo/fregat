@@ -1,3 +1,4 @@
+import { unpackSessionDetail } from './session-detail-helpers'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createMetadataDatabase, type MetadataDatabaseHandle } from '../../db/client'
 import { initializePlatformDatabase } from '../../db/initialize'
@@ -5,7 +6,7 @@ import { projectionTurns } from '../../db/schema'
 import { OrchestrationEventStore } from '../event-store'
 import { OrchestrationProjectionPipeline } from '../projection-pipeline'
 import { OrchestrationSnapshotQuery } from '../snapshot-query'
-import { createShellRowReader, ProjectionShellRowReader } from '../shell-row-reader'
+import { createShellRowReader, ProjectionShellRowReader } from '../projection/shell-row-reader'
 import { DOMAIN_AT, DOMAIN_IDS, domainBootstrap, domainEvent } from './factories/session-domain'
 
 const handles: MetadataDatabaseHandle[] = []
@@ -306,7 +307,9 @@ describe('session domain projection', () => {
       ),
     ])
     const snapshots = new OrchestrationSnapshotQuery(db)
-    expect(snapshots.sessionDetailSnapshot(DOMAIN_IDS.session).session).toMatchObject({
+    expect(
+      unpackSessionDetail(snapshots.sessionDetailSnapshot(DOMAIN_IDS.session)).session,
+    ).toMatchObject({
       attentionReason: 'interruption',
       hasError: true,
       latestTurn: { providerStartState: 'interrupted', state: 'interrupted' },

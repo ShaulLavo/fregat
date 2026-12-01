@@ -2,11 +2,9 @@ import { useMutation } from '@tanstack/react-query'
 import { createWorkspaceProjectCommand } from '@workspace/client-core/chat/commands'
 import type { ChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
 import { transportFor } from '@/lib/chat-session/state/active-transports'
-import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
-import { fetchOrchestrationShellSnapshotHttp } from '@/lib/chat-session/transport/orchestration-http-snapshots'
 import { chatModeMutationKeys } from '@/features/chat-mode/utils/mutation-keys'
 import { useEnvironmentConnections } from '@/hooks/use-environment-connections'
-import { environmentClientFor, primaryServerOrigin } from '@/lib/environments/client'
+import { primaryServerOrigin } from '@/lib/environments/client'
 import { log } from '@/lib/client-logging/client-logging'
 import { errorMessage } from '@/lib/errors/error-message'
 import type { EnvironmentConnections } from '@/state/environment-connections'
@@ -65,9 +63,6 @@ async function requestWorkspaceProject(
   try {
     const result = await transport.dispatchCommand(createWorkspaceProjectCommand({ rootPath }))
     if (!origin || transport.closed || transportFor(transport.environmentId) !== transport) return
-    const snapshot = await fetchOrchestrationShellSnapshotHttp(environmentClientFor(origin))
-    if (transport.closed || transportFor(transport.environmentId) !== transport) return
-    useChatProjectionStore.getState().syncShellSnapshot(transport.environmentId, snapshot)
     log.info({
       action: 'chat.project.retry',
       area: 'chat',

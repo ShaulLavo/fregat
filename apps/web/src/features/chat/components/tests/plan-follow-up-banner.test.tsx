@@ -1,5 +1,6 @@
 import {
   TEST_WORKTREE_ID,
+  sessionDetailSnapshot,
   shellSnapshot,
   TEST_ENVIRONMENT_ID as FIXTURE_ENVIRONMENT_ID,
 } from '../../../../../test/factories/chat'
@@ -202,19 +203,17 @@ test('typed feedback withdraws the new-session action — there is no plan to bu
 })
 
 test('the session holding the plan stops offering it once the build is split off', async () => {
-  const { snapshotRequests } = renderBanner()
+  renderBanner()
 
   await userEvent.click(screen.getByRole('button', { name: 'Implement in a new session' }))
 
-  // Source detail reconciliation observes the separately emitted implementation event.
   await waitFor(() => {
     expect(screen.queryByRole('status', { name: 'Plan ready' })).not.toBeInTheDocument()
   })
-  expect(snapshotRequests).toContain(SESSION_ID)
 })
 
 test('a host that cannot show the new session does not undo the accepted turn', async () => {
-  const { created, dispatched, snapshotRequests } = renderBanner({
+  const { created, dispatched } = renderBanner({
     onSessionCreated: () => {
       throw new Error('no stage for this session')
     },
@@ -227,7 +226,6 @@ test('a host that cannot show the new session does not undo the accepted turn', 
   const command = dispatched[0]
   const splitSessionId = command?.type === 'session.turn.start' ? command.sessionId : SESSION_ID
   await waitFor(() => {
-    expect(snapshotRequests).toContain(splitSessionId)
     expect(created).toEqual([splitSessionId])
     expect(
       useChatProjectionStore.getState().slices[FIXTURE_ENVIRONMENT_ID]?.messageIdsBySessionId[
@@ -285,20 +283,21 @@ function renderBanner({
   // Server-side truth for the plan, mutated by dispatch the way the projection is:
   // a turn started from a plan stamps that plan, wherever the plan lives.
   let implementedAt = planOverrides?.implementedAt ?? null
-  const sourceSnapshot = (): OrchestrationSessionDetailSnapshot => ({
-    checkpoints: [],
-    proposedPlans: [proposedPlan({ ...planOverrides, implementedAt })],
-    snapshotSequence: implementedAt ? 2 : 1,
-    // The store's ChatSession drops `deletedAt`; the wire snapshot still carries it.
-    session: { deletion: null, ...seeded, deletedAt: null },
-  })
+  const sourceSnapshot = (): OrchestrationSessionDetailSnapshot => {
+    const plan = proposedPlan({ ...planOverrides, implementedAt })
+    return sessionDetailSnapshot({
+      session: seeded,
+      proposedPlans: [plan],
+      actionableProposedPlan: implementedAt ? null : plan,
+      snapshotSequence: implementedAt ? 2 : 1,
+    })
+  }
   useChatProjectionStore
     .getState()
     .syncSessionDetailSnapshot(FIXTURE_ENVIRONMENT_ID, sourceSnapshot())
 
   const created: SessionId[] = []
   const dispatched: ClientOrchestrationCommand[] = []
-  const snapshotRequests: SessionId[] = []
   let accepted: SessionTurnStartCommand | undefined
   const detail = (sessionId: SessionId) => {
     const snapshot = sessionId === seeded.id ? sourceSnapshot() : splitSessionSnapshot(sessionId)
@@ -311,25 +310,23 @@ function renderBanner({
       dispatched.push(command)
       if (dispatch) return dispatch(command)
 
-      // The source plan receives its own newer aggregate event on implementation.
       if (command.type === 'session.turn.start' && command.sourceProposedPlan) {
         implementedAt = '2026-05-28T00:00:09.000Z'
       }
 
-      if (command.type === 'session.turn.start') accepted = command
-      return {
-        result: null,
-        deduped: false,
-        sequence: detail(accepted?.sessionId ?? seeded.id).snapshotSequence,
+      if (command.type === 'session.turn.start') {
+        accepted = command
+        const target = detail(command.sessionId)
+        useChatProjectionStore.getState().syncSessionDetailSnapshot(FIXTURE_ENVIRONMENT_ID, target)
+        if (command.sessionId !== seeded.id) {
+          useChatProjectionStore
+            .getState()
+            .syncSessionDetailSnapshot(FIXTURE_ENVIRONMENT_ID, sourceSnapshot())
+        }
+        return { result: null, deduped: false, sequence: target.snapshotSequence }
       }
+      return { result: null, deduped: false, sequence: sourceSnapshot().snapshotSequence }
     },
-    replayEvents: async () => ({ events: [] }),
-    shellStream: async function* () {},
-    sessionDetailSnapshot: async (sessionId) => {
-      snapshotRequests.push(sessionId)
-      return detail(sessionId)
-    },
-    sessionDetailStream: async function* () {},
   })
 
   renderWithProviders(
@@ -347,19 +344,17 @@ function renderBanner({
     </ChatPlanFollowUpProvider>,
   )
 
-  return { created, dispatched, snapshotRequests }
+  return { created, dispatched }
 }
 
 /** The session the build was split into: real session, no plans of its own yet. */
 function splitSessionSnapshot(sessionId: SessionId): OrchestrationSessionDetailSnapshot {
   const split = sessionFactory({ id: sessionId, latestTurn: null, runtime: null })
 
-  return {
-    checkpoints: [],
-    proposedPlans: [],
+  return sessionDetailSnapshot({
+    session: split,
     snapshotSequence: 1,
-    session: { deletion: null, ...split, deletedAt: null },
-  }
+  })
 }
 
 function proposedPlan(

@@ -11,6 +11,7 @@ import {
   healthDescriptorSchema,
 } from '../../../packages/contracts/src/index'
 import type { Scenario } from './index'
+import { routeHtmlBootstrap } from '../html-bootstrap'
 import { liveNativeProcesses, reapNativeProcesses } from '../native-processes'
 import { selectors, waitForSessionWorkspace } from '../selectors'
 import { dispatch, openChat, readShell } from './chat-verification'
@@ -138,6 +139,7 @@ export async function openSecondWindow(page: Page, orchestration: string) {
   ok(browser, 'The scenario browser is unavailable')
   const context = await browser.newContext({ viewport: page.viewportSize() })
   const origin = orchestration.replace(/\/orchestration$/, '')
+  await routeHtmlBootstrap(context, page.url(), origin)
   await context.addInitScript(`window.platformDevServerUrl = ${JSON.stringify(origin)}`)
   const second = await context.newPage()
   await second.goto(page.url())

@@ -66,7 +66,10 @@ test('the connection summary names the proxied endpoint a remote machine opens',
       },
     })
     const controller = new AbortController()
-    const next = client.shellStream({ signal: controller.signal })[Symbol.asyncIterator]().next()
+    const next = client
+      .openStream({ signal: controller.signal })
+      .frames[Symbol.asyncIterator]()
+      .next()
     const settled = next.catch(() => null)
     await vi.waitFor(() => expect(opened).toHaveLength(1))
     socket.serverClose({ code: 1006, wasClean: false })
@@ -105,7 +108,10 @@ test('owner closure and a dropped socket keep subscription summaries at info', a
         createSocket: () => socket,
       })
       const controller = new AbortController()
-      const next = client.shellStream({ signal: controller.signal })[Symbol.asyncIterator]().next()
+      const next = client
+        .openStream({ signal: controller.signal })
+        .frames[Symbol.asyncIterator]()
+        .next()
       const settled = next.catch(() => null)
       await vi.waitFor(() => expect(socket.readyState).toBe(WebSocket.CONNECTING))
       if (explicitlyClosed) client.close()

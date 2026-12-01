@@ -1,3 +1,4 @@
+import { unpackSessionDetail } from './session-detail-helpers'
 import { testProviderRuntime } from '../../../test/factories/orchestration'
 import { createInternalError } from '../../observability/structured-errors'
 import { OrchestrationSnapshotQuery } from '../snapshot-query'
@@ -282,7 +283,7 @@ describe('checkpoint reactor', () => {
       if (failure === 'missing-runtime') await adapter.stopRuntime({ sessionId })
       await writeFile(path.join(root, 'app.txt'), 'local edit\n')
       await runGit(root, ['add', 'app.txt'])
-      const before = await engine.sessionDetailSnapshot(sessionId)
+      const before = unpackSessionDetail(await engine.sessionDetailSnapshot(sessionId))
       await engine.dispatch(
         command({
           type: 'session.checkpoint.revert',
@@ -297,7 +298,7 @@ describe('checkpoint reactor', () => {
       expect(await readFile(path.join(root, 'app.txt'), 'utf8')).toBe('local edit\n')
       expect(await gitShow(root, ':app.txt')).toBe('local edit\n')
       expect(adapter.rollbacks).toEqual([])
-      const after = await engine.sessionDetailSnapshot(sessionId)
+      const after = unpackSessionDetail(await engine.sessionDetailSnapshot(sessionId))
       expect(after.session.messages).toEqual(before.session.messages)
       expect(after.session.activities).toContainEqual(
         expect.objectContaining({
@@ -377,7 +378,7 @@ describe('checkpoint reactor', () => {
     await writeFile(path.join(root, 'app.txt'), 'staged edit\n')
     await runGit(root, ['add', 'app.txt'])
     await writeFile(path.join(root, 'app.txt'), 'unstaged edit\n')
-    const before = await engine.sessionDetailSnapshot(sessionId)
+    const before = unpackSessionDetail(await engine.sessionDetailSnapshot(sessionId))
     await engine.dispatch(
       command({
         type: 'session.checkpoint.revert',
@@ -392,7 +393,7 @@ describe('checkpoint reactor', () => {
     expect(await readFile(path.join(root, 'app.txt'), 'utf8')).toBe('unstaged edit\n')
     expect(await gitShow(root, ':app.txt')).toBe('staged edit\n')
     expect(adapter.rollbacks).toEqual([])
-    const after = await engine.sessionDetailSnapshot(sessionId)
+    const after = unpackSessionDetail(await engine.sessionDetailSnapshot(sessionId))
     expect(after.session.messages).toEqual(before.session.messages)
     expect(after.session.activities).toContainEqual(
       expect.objectContaining({ kind: 'checkpoint.revert.failed' }),
@@ -416,7 +417,7 @@ describe('checkpoint reactor', () => {
       const engine = checkpointEngine(fixture, root, new RejectingRollbackAdapter())
       await runTurn(engine, root, undefined, 'linked')
       await writeFile(path.join(root, 'app.txt'), 'developer edit\n')
-      const before = await engine.sessionDetailSnapshot(sessionId)
+      const before = unpackSessionDetail(await engine.sessionDetailSnapshot(sessionId))
       await engine.dispatch(
         command({
           type: 'session.checkpoint.revert',
@@ -428,9 +429,9 @@ describe('checkpoint reactor', () => {
         }),
       )
       await engine.providerRuntimeIdle()
-      expect((await engine.sessionDetailSnapshot(sessionId)).session.messages).toEqual(
-        before.session.messages,
-      )
+      expect(
+        unpackSessionDetail(await engine.sessionDetailSnapshot(sessionId)).session.messages,
+      ).toEqual(before.session.messages)
       expect(await readFile(path.join(root, 'app.txt'), 'utf8')).toBe(
         restoreFiles ? 'base\n' : 'developer edit\n',
       )

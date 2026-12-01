@@ -16,8 +16,8 @@ import { applyAddressFields } from '@/features/address/state/apply-view-fields'
 import { contentForDocumentToken } from '@/features/address/utils/document-token'
 import { addressEnvironments } from '@/features/address/utils/environments'
 import type { AddressIntent } from '@/features/address/utils/intent'
+import { readChatShell } from '@workspace/client-core/chat/snapshots'
 import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
-import { fetchOrchestrationShellSnapshotHttp } from '@/lib/chat-session/transport/orchestration-http-snapshots'
 import { createEditorApplyActions } from '@/features/editor/state/apply-actions'
 import { activateWorkspaceRoot } from '@/features/workspace/state/active-project'
 import type { Client } from '@/lib/environments/client'
@@ -122,7 +122,7 @@ async function applyCurrentView(
     return { status: 'unavailable', reason: 'This link does not name a valid folder.' }
 
   if (needsChatSnapshot(intent, environmentId, addressedRoot)) {
-    const snapshot = await fetchOrchestrationShellSnapshotHttp(client)
+    const snapshot = await readChatShell(client, signal)
     if (!current()) return superseded()
     confirmedEnvironmentId(owner.origin)
     useChatProjectionStore.getState().syncShellSnapshot(environmentId, snapshot)

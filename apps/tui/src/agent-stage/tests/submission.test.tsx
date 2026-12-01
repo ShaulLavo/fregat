@@ -12,7 +12,11 @@ import { test, expect } from '../../../test/fixtures'
 import { createControlledInProcessTransport } from '../../../test/client'
 import { renderAgentStage } from '../../../test/factories/agent-stage'
 import { makeTestServer } from '../../../test/server'
-import { loseNextDispatchAcknowledgement, conversationTurns } from '../../../test/factories/chat'
+import {
+  loseNextDispatchAcknowledgement,
+  pauseNextDispatchResponse,
+  conversationTurns,
+} from '../../../test/factories/chat'
 import { runPaletteCommand } from '../../../test/actions'
 import { createDrafts, draftsForStorage } from '@/agent-stage/state/drafts'
 import { prepareGitWorkbench } from '../../../test/factories/git-workbench'
@@ -111,7 +115,7 @@ test('late acceptance preserves edits after a Stage remount and does not navigat
     await act(async () => {
       await expect.poll(() => frame.renderer.currentFocusedRenderable?.id).toBe('agent-composer')
     })
-    const gate = transport.pauseNextResponse('/orchestration/shell-snapshot')
+    const gate = pauseNextDispatchResponse(transport)
     release = gate.release
     await act(async () => {
       await frame.mockInput.typeText('Sent prompt before navigation')

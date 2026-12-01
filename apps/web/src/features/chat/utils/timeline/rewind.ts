@@ -1,7 +1,6 @@
 import {
   chatAttachmentUrlPath,
   MAX_CHAT_ATTACHMENTS,
-  type OrchestrationEvent,
   type OrchestrationMessage,
   type SessionCheckpointRevertCommand,
 } from '@workspace/contracts'
@@ -52,41 +51,17 @@ export async function prepareRewindAttachments(
 export async function awaitRewind(
   transport: ChatSessionRuntime,
   command: SessionCheckpointRevertCommand,
-  afterSequence: number,
 ) {
-  const signal = AbortSignal.timeout(60_000)
-  for await (const item of transport.sessionDetailStream(command.sessionId, {
-    afterSequence,
-    signal,
-  })) {
-    const events =
-      item.kind === 'event'
-        ? [item.event]
-        : (await transport.replayEvents({ afterSequence, sessionId: command.sessionId })).events
-    for (const event of events) {
-      const completed = rewindCompletion(event, command)
-      if (completed) return completed
-    }
+  const outcome = await transport.awaitRewind(command.sessionId, command.commandId, {
+    timeoutMs: 60_000,
+  })
+  if (!outcome) {
+    throw createClientInvariantError(
+      'The rewind did not report back. Reload the app to see where the chat stands before you try again.',
+    )
   }
-  throw createClientInvariantError(
-    'The rewind did not report back. Reload the app to see where the chat stands before you try again.',
-  )
-}
-
-function rewindCompletion(event: OrchestrationEvent, command: SessionCheckpointRevertCommand) {
-  if (event.type === 'session.reverted' && event.correlationId === command.commandId) return event
-  if (event.type !== 'session.activity-appended') return null
-  const activity = event.payload.activity
-  const payload = activity.payload
-  if (
-    activity.kind !== 'checkpoint.revert.failed' ||
-    !payload ||
-    typeof payload !== 'object' ||
-    !('commandId' in payload) ||
-    payload.commandId !== command.commandId
-  )
-    return null
-  throw createClientInvariantError(
-    'detail' in payload && typeof payload.detail === 'string' ? payload.detail : 'Rewind failed.',
-  )
+  if (outcome.status === 'failed') {
+    throw createClientInvariantError(outcome.error ?? 'Rewind failed.')
+  }
+  return outcome
 }

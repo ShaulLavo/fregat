@@ -13,9 +13,10 @@ import {
   ChatPendingRequestsContext,
   type ChatPendingRequests,
 } from '@/features/chat/providers/pending-requests-context'
-import { selectChatSessionById } from '@workspace/client-core/chat/selectors'
-import { derivePendingApprovals } from '@workspace/client-core/chat/pending-approvals'
-import { derivePendingUserInputs } from '@workspace/client-core/chat/pending-user-input'
+import {
+  selectChatSessionById,
+  selectChatSessionOutstandingRequests,
+} from '@workspace/client-core/chat/selectors'
 import { chatMutationKeys } from '@/features/chat/utils/mutation-keys'
 import {
   pendingRequestMutationOptions,
@@ -29,7 +30,7 @@ import { errorMessage } from '@/lib/errors/error-message'
 
 const NO_ACTIVITIES: readonly OrchestrationSessionActivity[] = []
 
-/** The activity stream owns open requests; response mutations own their dispatch. */
+/** Server-projected session head owns open requests; response mutations own their dispatch. */
 export function ChatPendingRequestsProvider({
   children,
   disabledReason = null,
@@ -44,15 +45,10 @@ export function ChatPendingRequestsProvider({
   const activities = useActiveChatProjection(
     (state) => selectChatSessionById(state, sessionId)?.activities ?? NO_ACTIVITIES,
   )
-  const latestTurn = useActiveChatProjection(
-    (state) => selectChatSessionById(state, sessionId)?.latestTurn ?? null,
-  )
-  const retainedQuestions = useActiveChatProjection(
-    (state) => selectChatSessionById(state, sessionId)?.pendingMessageQuestions ?? NO_ACTIVITIES,
+  const outstandingRequests = useActiveChatProjection((state) =>
+    selectChatSessionOutstandingRequests(state, sessionId),
   )
   const mutationKey = chatMutationKeys.pendingRequestResponse(transport.environmentId, sessionId)
-  // One scope per session: a second click queues behind the first, and the
-  // server's admission then sees the request already answered.
   const mutation = useMutation(pendingRequestMutationOptions(transport, sessionId))
 
   const mutations = useMutationState<PendingRequestMutation>({
@@ -69,7 +65,7 @@ export function ChatPendingRequestsProvider({
       }
     },
   })
-  const pendingApprovals = derivePendingApprovals(activities, latestTurn)
+  const pendingApprovals = outstandingRequests.approvals
   const respond = (input: PendingRequestDispatch) =>
     mutation.mutateAsync(input).then(
       () => true,
@@ -88,7 +84,7 @@ export function ChatPendingRequestsProvider({
         ),
       }),
     pendingApprovals,
-    pendingUserInputs: derivePendingUserInputs(activities, retainedQuestions),
+    pendingUserInputs: outstandingRequests.userInputs,
     dismissUserInput: (requestId) =>
       respond({
         command: createUserInputDismissCommand({ requestId, sessionId }),
@@ -109,7 +105,6 @@ export function ChatPendingRequestsProvider({
           requestId,
           sessionId,
         }),
-        // Count only: an answer can be a credential the provider asked for.
         context: { answerCount: Object.keys(answers).length },
         requestId,
       }),

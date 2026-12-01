@@ -9,27 +9,6 @@ import {
 
 const now = '2026-05-24T00:00:00.000Z'
 
-const session = {
-  id: '35ecdd23-f0b6-593a-8d5b-108982c1126d',
-  worktreeId: '22755017-f511-5766-8288-8f6328097bd2',
-  title: 'Session',
-  modelSelection: { model: 'gpt-5-codex', providerInstanceId: 'codex' },
-  origin: 'platform',
-  attentionState: 'settled',
-  attentionReason: null,
-  acknowledgedFailureThroughSequence: null,
-  hasError: false,
-  latestTurn: null,
-  createdAt: now,
-  updatedAt: now,
-  archivedAt: null,
-  deletedAt: null,
-  messages: [],
-  activities: [],
-  runtime: null,
-  deletion: null,
-}
-
 const sessionShell = {
   id: '35ecdd23-f0b6-593a-8d5b-108982c1126d',
   worktreeId: '22755017-f511-5766-8288-8f6328097bd2',
@@ -74,16 +53,50 @@ const checkpoint = {
 }
 
 describe('session detail snapshot contract', () => {
-  it('carries the plans and checkpoints a cold reload needs', () => {
+  it('carries the bounded head and latest page a cold reload needs', () => {
     const parsed = v.parse(orchestrationSessionDetailSnapshotSchema, {
       snapshotSequence: 12,
-      session,
-      proposedPlans: [plan],
-      checkpoints: [checkpoint],
+      historyGeneration: 1,
+      head: {
+        session: sessionShell,
+        deletedAt: null,
+        deletion: null,
+        outstandingRequests: { approvals: [], userInputs: [], messageQuestions: [] },
+        actionableProposedPlan: plan,
+        pendingRewind: null,
+        latestRewindOutcome: null,
+      },
+      page: {
+        sessionId: sessionShell.id,
+        snapshotSequence: 12,
+        historyGeneration: 1,
+        rows: [
+          {
+            kind: 'proposed-plan',
+            rowTime: now,
+            rowId: plan.id,
+            changeSequence: 11,
+            proposedPlan: plan,
+          },
+          {
+            kind: 'checkpoint',
+            rowTime: now,
+            rowId: checkpoint.turnId,
+            changeSequence: 12,
+            checkpoint,
+          },
+        ],
+        companions: [],
+        hasEarlier: false,
+        nextCursor: null,
+      },
     } as unknown)
 
-    expect(parsed.proposedPlans[0]?.planMarkdown).toBe('# Plan')
-    expect(parsed.checkpoints[0]?.files).toHaveLength(1)
+    expect(parsed.head.actionableProposedPlan?.planMarkdown).toBe('# Plan')
+    expect(parsed.page.rows).toHaveLength(2)
+    expect(
+      parsed.page.rows[1]?.kind === 'checkpoint' ? parsed.page.rows[1].checkpoint.files : [],
+    ).toHaveLength(1)
   })
 
   it('treats an absent implementation stamp as an unimplemented plan', () => {

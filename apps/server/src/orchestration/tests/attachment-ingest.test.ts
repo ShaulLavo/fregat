@@ -1,3 +1,4 @@
+import { unpackSessionDetail } from './session-detail-helpers'
 import { existsSync } from 'node:fs'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -50,8 +51,8 @@ describe('client command attachment ingest', () => {
     const projected = fixture.database.select().from(schema.projectionSessionMessages).all()
     expect(projected.map((row) => JSON.parse(row.attachmentsJson))).toEqual([[pngMetadata()]])
 
-    const message = (
-      await fixture.engine.sessionDetailSnapshot('00000000-0000-4000-8000-000000000001')
+    const message = unpackSessionDetail(
+      await fixture.engine.sessionDetailSnapshot('00000000-0000-4000-8000-000000000001'),
     ).session.messages[0]
     expect(message).toMatchObject({ id: 'message-1', text: 'What is in this screenshot?' })
     expect(message?.attachments).toEqual([pngMetadata()])
@@ -113,12 +114,12 @@ describe('client command attachment ingest', () => {
     expect(await readFile(path.join(fixture.attachmentsDir, 'attachment-1.png'))).toEqual(
       Buffer.from(pngBytes),
     )
-    const detail = await fixture.engine.sessionDetailSnapshot(sessionId)
+    const detail = unpackSessionDetail(await fixture.engine.sessionDetailSnapshot(sessionId))
     expect(detail.session.messages[0]).toMatchObject({
       text: 'Show the screenshot\n',
       attachments: [pngMetadata()],
     })
-    expect(detail.session.pendingMessageQuestions).toEqual([])
+    expect(detail.head.outstandingRequests.userInputs).toEqual([])
     expect(persistedJson(fixture.database)).not.toContain('dataUrl')
   })
 
@@ -144,8 +145,8 @@ describe('client command attachment ingest', () => {
 
     expect(existsSync(fixture.attachmentsDir)).toBe(false)
 
-    const message = (
-      await fixture.engine.sessionDetailSnapshot('00000000-0000-4000-8000-000000000001')
+    const message = unpackSessionDetail(
+      await fixture.engine.sessionDetailSnapshot('00000000-0000-4000-8000-000000000001'),
     ).session.messages[0]
     expect(message).toBeUndefined()
   })
@@ -171,8 +172,8 @@ describe('client command attachment ingest', () => {
       ),
     ).rejects.toThrow('unsupported image type')
 
-    const message = (
-      await fixture.engine.sessionDetailSnapshot('00000000-0000-4000-8000-000000000001')
+    const message = unpackSessionDetail(
+      await fixture.engine.sessionDetailSnapshot('00000000-0000-4000-8000-000000000001'),
     ).session.messages[0]
     expect(message).toBeUndefined()
     expect(existsSync(path.join(fixture.attachmentsDir, 'attachment-heic.heic'))).toBe(false)

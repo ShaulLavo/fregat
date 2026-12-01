@@ -1,7 +1,6 @@
 import type { HealthDescriptor, OrchestrationSessionActivity } from '@workspace/contracts'
 import type { ProjectionSession } from '@workspace/client-core/chat/types'
 import type { EnvironmentPhase } from '@workspace/client-core/environments/utils/connection'
-import { derivePendingUserInputs } from '@workspace/client-core/chat/pending-user-input'
 import type { SessionLifecycleChange } from '@workspace/client-core/chat/commands'
 
 export function sessionLifecyclePolicy(
@@ -9,7 +8,7 @@ export function sessionLifecyclePolicy(
   owner:
     | { readonly phase: EnvironmentPhase; readonly descriptor: HealthDescriptor | null }
     | undefined,
-  activities: readonly OrchestrationSessionActivity[],
+  _activities: readonly OrchestrationSessionActivity[] = [],
 ) {
   const capabilities = owner?.phase === 'live' ? owner.descriptor?.capabilities : undefined
   const visible = Boolean(session && !session.archivedAt)
@@ -20,8 +19,7 @@ export function sessionLifecyclePolicy(
     (start === 'adopted' &&
       (session?.runtime?.status !== 'running' ||
         session.runtime.activeTurnId !== session.latestTurn?.turnId))
-  const questions = derivePendingUserInputs(activities, session?.pendingMessageQuestions)
-  const optionalCount = questions.filter((question) => question.responseMode === 'message').length
+  const optionalCount = session?.pendingMessageQuestionCount ?? 0
   const approvals = (session?.pendingApprovalCount ?? 0) > 0
   const nativeInputs = (session?.pendingUserInputCount ?? 0) > optionalCount
   const anyInputs = (session?.pendingUserInputCount ?? 0) > 0

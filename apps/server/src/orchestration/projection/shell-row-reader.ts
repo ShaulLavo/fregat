@@ -5,19 +5,19 @@ import type {
   OrchestrationSessionShell,
   OrchestrationShellSnapshot,
 } from '@workspace/contracts'
-import type { PlatformDatabase } from '../db/client'
+import type { PlatformDatabase } from '../../db/client'
 import {
   projectionProjects,
   projectionWorktrees,
   projectionSessions,
   projectionSessionRuntime,
-} from '../db/schema'
-import type { OrchestrationSnapshotQuery } from './snapshot-query'
+} from '../../db/schema'
+import type { OrchestrationSnapshotQuery } from '../snapshot-query'
 import {
   projectShellFromRow,
   worktreeShellFromRow,
   sessionShellFromRow,
-} from './utils/projection-rows'
+} from '../utils/projection-rows'
 
 export type OrchestrationShellRowReader = {
   beginWindow: () => void

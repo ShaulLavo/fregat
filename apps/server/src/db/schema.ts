@@ -435,6 +435,8 @@ export const projectionSessions = sqliteTable(
       .default(false),
     pendingApprovalCount: integer('pending_approval_count').notNull().default(0),
     pendingUserInputCount: integer('pending_user_input_count').notNull().default(0),
+    pendingMessageQuestionCount: integer('pending_message_question_count').notNull().default(0),
+    historyGeneration: integer('history_generation').notNull().default(0),
     hasActionableProposedPlan: integer('has_actionable_proposed_plan', {
       mode: 'boolean',
     })
@@ -494,6 +496,7 @@ export const projectionSessionMessages = sqliteTable(
     streaming: integer('streaming', { mode: 'boolean' }).notNull(),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
+    lastChangeSequence: integer('last_change_sequence').notNull().default(0),
   },
   (table) => [
     index('projection_session_messages_session_created_idx').on(
@@ -518,10 +521,26 @@ export const projectionSessionActivities = sqliteTable(
     payloadJson: text('payload_json').notNull(),
     sequence: integer('sequence'),
     createdAt: text('created_at').notNull(),
+    requestId: text('request_id'),
+    requestTransition: text('request_transition'),
+    lastChangeSequence: integer('last_change_sequence').notNull().default(0),
   },
   (table) => [
     index('projection_session_activities_session_created_idx').on(table.sessionId, table.createdAt),
+    index('projection_session_activities_session_created_id_idx').on(
+      table.sessionId,
+      table.createdAt,
+      table.activityId,
+    ),
     index('projection_session_activities_session_kind_idx').on(table.sessionId, table.kind),
+    index('projection_session_activities_request_idx').on(
+      table.sessionId,
+      table.requestId,
+      table.requestTransition,
+      table.sequence,
+      table.createdAt,
+      table.activityId,
+    ),
   ],
 )
 
@@ -577,10 +596,16 @@ export const projectionTurns = sqliteTable(
     startedAt: text('started_at'),
     completedAt: text('completed_at'),
     endReason: text('end_reason', { enum: TURN_END_REASONS }),
+    lastChangeSequence: integer('last_change_sequence').notNull().default(0),
   },
   (table) => [
     uniqueIndex('projection_turns_session_turn_idx').on(table.sessionId, table.turnId),
     index('projection_turns_session_requested_idx').on(table.sessionId, table.requestedAt),
+    index('projection_turns_session_requested_turn_idx').on(
+      table.sessionId,
+      table.requestedAt,
+      table.turnId,
+    ),
     index('projection_turns_provider_start_idx').on(table.providerStartState, table.sessionId),
   ],
 )
@@ -598,11 +623,17 @@ export const projectionSessionProposedPlans = sqliteTable(
     implementationSessionId: text('implementation_session_id'),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
+    lastChangeSequence: integer('last_change_sequence').notNull().default(0),
   },
   (table) => [
     index('projection_session_proposed_plans_session_created_idx').on(
       table.sessionId,
       table.createdAt,
+    ),
+    index('projection_session_proposed_plans_session_created_id_idx').on(
+      table.sessionId,
+      table.createdAt,
+      table.planId,
     ),
     index('projection_session_proposed_plans_session_updated_idx').on(
       table.sessionId,
@@ -624,12 +655,77 @@ export const projectionSessionCheckpoints = sqliteTable(
     filesJson: text('files_json').notNull(),
     assistantMessageId: text('assistant_message_id'),
     completedAt: text('completed_at').notNull(),
+    rowTime: text('row_time').notNull().default(''),
+    lastChangeSequence: integer('last_change_sequence').notNull().default(0),
   },
   (table) => [
     primaryKey({ columns: [table.sessionId, table.turnId] }),
     index('projection_session_checkpoints_session_turn_count_idx').on(
       table.sessionId,
       table.checkpointTurnCount,
+    ),
+    index('projection_session_checkpoints_session_row_time_idx').on(
+      table.sessionId,
+      table.rowTime,
+      table.turnId,
+    ),
+  ],
+)
+
+export const projectionSessionRequests = sqliteTable(
+  'projection_session_requests',
+  {
+    sessionId: text('session_id')
+      .notNull()
+      .references(() => projectionSessions.sessionId),
+    requestId: text('request_id').notNull(),
+    kind: text('kind', { enum: ['approval', 'user-input'] }).notNull(),
+    state: text('state', { enum: ['open', 'answering', 'decided', 'ended'] }).notNull(),
+    responseMode: text('response_mode', { enum: ['native', 'message'] }),
+    turnId: text('turn_id'),
+    openingActivityId: text('opening_activity_id'),
+    hasOpeningPayload: integer('has_opening_payload', { mode: 'boolean' }).notNull().default(false),
+    dismissibleMessageQuestion: integer('dismissible_message_question', { mode: 'boolean' })
+      .notNull()
+      .default(false),
+    submittedDecision: text('submitted_decision'),
+    decidedDecision: text('decided_decision'),
+    requestKind: text('request_kind'),
+    requestType: text('request_type'),
+    payloadJson: text('payload_json').notNull(),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+    openingSequence: integer('opening_sequence').notNull().default(0),
+    lastSequence: integer('last_sequence').notNull().default(0),
+  },
+  (table) => [
+    primaryKey({ columns: [table.sessionId, table.requestId] }),
+    index('projection_session_requests_active_idx')
+      .on(table.sessionId, table.kind, table.createdAt, table.openingSequence, table.requestId)
+      .where(sql`${table.state} IN ('open', 'answering')`),
+  ],
+)
+
+export const projectionRewindOutcomes = sqliteTable(
+  'projection_rewind_outcomes',
+  {
+    sessionId: text('session_id')
+      .notNull()
+      .references(() => projectionSessions.sessionId),
+    commandId: text('command_id').notNull(),
+    status: text('status', { enum: ['pending', 'reverted', 'failed'] }).notNull(),
+    turnCount: integer('turn_count').notNull(),
+    restoreFiles: integer('restore_files', { mode: 'boolean' }).notNull().default(false),
+    error: text('error'),
+    updatedAt: text('updated_at').notNull(),
+    sequence: integer('sequence').notNull().default(0),
+  },
+  (table) => [
+    primaryKey({ columns: [table.sessionId, table.commandId] }),
+    index('projection_rewind_outcomes_session_latest_idx').on(
+      table.sessionId,
+      table.sequence,
+      table.commandId,
     ),
   ],
 )
@@ -670,6 +766,8 @@ export type OrchestrationSessionActivityRow = typeof projectionSessionActivities
 export type ProjectionSessionRuntimeRow = typeof projectionSessionRuntime.$inferSelect
 export type ProjectionSessionProposedPlanRow = typeof projectionSessionProposedPlans.$inferSelect
 export type ProjectionSessionCheckpointRow = typeof projectionSessionCheckpoints.$inferSelect
+export type ProjectionSessionRequestRow = typeof projectionSessionRequests.$inferSelect
+export type ProjectionRewindOutcomeRow = typeof projectionRewindOutcomes.$inferSelect
 export type ProviderSessionRuntimeRow = typeof providerSessionRuntime.$inferSelect
 
 export const providerResetCreditAttempts = sqliteTable('provider_reset_credit_attempts', {

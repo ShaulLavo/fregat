@@ -1,4 +1,4 @@
-import type { ApprovalRequests } from './requests/approval-requests'
+import type { ActiveApprovalRequest, ActiveUserInputRequest } from '../db/request-projection'
 import { planStepStatus } from '@workspace/contracts'
 import type {
   TerminalLease,
@@ -43,9 +43,11 @@ export type OrchestrationProjectedSession = OrchestrationSession & {
   latestUserMessageAt: string | null
   pendingRewindCommandId: string | null
   pendingRewindRestoreFiles: boolean
-  approvalRequests: ApprovalRequests
+  activeApprovals: Map<string, ActiveApprovalRequest>
+  activeUserInputs: Map<string, ActiveUserInputRequest>
   pendingApprovalCount: number
   pendingUserInputCount: number
+  pendingMessageQuestionCount: number
 }
 
 export type OrchestrationProjectedWorktree = OrchestrationWorktree & {

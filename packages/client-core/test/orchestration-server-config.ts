@@ -11,7 +11,7 @@ export function orchestrationServerConfig(overrides: Partial<OrchestrationWsServ
   return {
     capabilities: { resume: true, synchronizedMarker: true },
     environmentId: TEST_ENVIRONMENT_ID,
-    limits: { replayMaxEvents: 1_000, resumeMaxGap: 1_000 },
+    limits: { resumeMaxGap: 1_000 },
     protocolVersion: ORCHESTRATION_WS_PROTOCOL_VERSION,
     serverInstanceId: 'server-1',
     serverVersion: '0.0.1',

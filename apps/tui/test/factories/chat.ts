@@ -59,14 +59,22 @@ export async function appendChatMessages(
   }
 }
 
-export function loseNextDispatchAcknowledgement(
+function interceptNextDispatchResponse(
   transport: ReturnType<typeof createControlledInProcessTransport>,
+  onResponse: (input: {
+    readonly socket: NonNullable<ReturnType<typeof transport.sockets.at>>
+    readonly deliver: () => void
+  }) => void,
 ) {
   const socket = transport.sockets.at(-1)
   assert(socket)
   let requestId: string | null = null
   const send = socket.send.bind(socket)
   const deliver = socket.deliver.bind(socket)
+  const restore = () => {
+    socket.send = send
+    socket.deliver = deliver
+  }
   socket.send = (raw) => {
     const message = v.parse(orchestrationWsClientMessageSchema, JSON.parse(raw))
     if (message.kind === 'request' && message.method === 'dispatchCommand') {
@@ -79,10 +87,39 @@ export function loseNextDispatchAcknowledgement(
     const message = v.parse(orchestrationWsServerMessageSchema, raw)
     if (message.kind === 'response' && message.requestId === requestId) {
       socket.deliver = deliver
-      socket.serverClose({ code: 1006, wasClean: false })
+      onResponse({ socket, deliver: () => deliver(raw) })
       return
     }
     deliver(raw)
+  }
+  return { restore }
+}
+
+export function loseNextDispatchAcknowledgement(
+  transport: ReturnType<typeof createControlledInProcessTransport>,
+) {
+  interceptNextDispatchResponse(transport, ({ socket }) => {
+    socket.serverClose({ code: 1006, wasClean: false })
+  })
+}
+
+export function pauseNextDispatchResponse(
+  transport: ReturnType<typeof createControlledInProcessTransport>,
+) {
+  let heldDelivery: (() => void) | null = null
+  const reached = Promise.withResolvers<void>()
+  const { restore } = interceptNextDispatchResponse(transport, ({ deliver }) => {
+    heldDelivery = deliver
+    reached.resolve()
+  })
+  return {
+    reached: reached.promise,
+    release() {
+      restore()
+      const flush = heldDelivery
+      heldDelivery = null
+      flush?.()
+    },
   }
 }
 

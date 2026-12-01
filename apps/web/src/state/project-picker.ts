@@ -1,4 +1,5 @@
 import type { EnvironmentId, WorktreeId } from '@workspace/contracts'
+import { readChatShell } from '@workspace/client-core/chat/snapshots'
 import { transportFor } from '@/lib/chat-session/state/active-transports'
 import {
   selectChatProjectionSlice,
@@ -6,7 +7,8 @@ import {
 } from '@/lib/chat-session/state/chat-projection-store'
 import { createWorkspaceProjectCommand } from '@workspace/client-core/chat/commands'
 import { dispatchChatCommand } from '@/lib/chat-session/utils/command-dispatch'
-import { settleShellSnapshot } from '@/lib/chat-session/state/settle-shell-snapshot'
+import { environmentClientFor } from '@/lib/environments/client'
+import { confirmedEnvironmentOrigin } from '@/lib/environments/state/domain'
 import { toClientError } from '@/lib/errors/client-error-taxonomy'
 import type { ConfirmedMachine } from '@/lib/environments/utils/machines'
 import { createClientInvariantError } from '@/lib/errors/structured-errors'
@@ -40,9 +42,12 @@ export async function openMachineProject(
   })
   if (!outcome.ok) throw toClientError(outcome.error)
   const project = outcome.result.result
-  // The command answers before its event arrives; the machine's snapshot already holds the project.
-  if (project && !projected(machine.environmentId, project.worktreeId))
-    await settleShellSnapshot(machine.environmentId)
+  if (project && !projected(machine.environmentId, project.worktreeId)) {
+    const snapshot = await readChatShell(
+      environmentClientFor(confirmedEnvironmentOrigin(machine.environmentId)),
+    )
+    useChatProjectionStore.getState().syncShellSnapshot(machine.environmentId, snapshot)
+  }
   const opened = await openWorkspace({ environmentId: machine.environmentId, path })
   return { opened, project }
 }

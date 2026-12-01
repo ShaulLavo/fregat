@@ -13,8 +13,8 @@ import {
   registerEnvironmentQueryClient,
 } from '@/lib/environments/state/query-clients'
 import { createEnvironmentEntry } from '@workspace/client-core/environments/utils/connection'
+import { readChatShell } from '@workspace/client-core/chat/snapshots'
 import { activeServerOrigin } from '@/lib/environments/client'
-import { fetchOrchestrationShellSnapshotHttp } from '@/lib/chat-session/transport/orchestration-http-snapshots'
 import { renderHookWithProviders } from '../../../../../test/render'
 import { createRailHarness } from '../../../../../test/factories/rail-harness'
 import { seedSearchSession } from '../../../../../test/factories/session-search'
@@ -48,9 +48,7 @@ test('partial disconnect removes only remote matches and retains the completed l
       client,
     )
     registerEnvironmentQueryClient(queryClientFor(remoteOrigin), remoteOrigin, remoteClient)
-    useChatProjectionStore
-      .getState()
-      .syncShellSnapshot(remoteId, await fetchOrchestrationShellSnapshotHttp(remoteClient))
+    useChatProjectionStore.getState().syncShellSnapshot(remoteId, await readChatShell(remoteClient))
     useEnvironmentsStore.setState((state) => ({
       entries: {
         ...state.entries,
@@ -81,7 +79,7 @@ test('partial disconnect removes only remote matches and retains the completed l
         )
       ).error,
     ).toBeNull()
-    const archived = await fetchOrchestrationShellSnapshotHttp(remoteClient)
+    const archived = await readChatShell(remoteClient)
     act(() => useChatProjectionStore.getState().syncShellSnapshot(remoteId, archived))
     const matched = useSessionSearchStore.getState().matchBySessionKey
     const model = (machineFilter: typeof remoteId, view: 'active' | 'archived') =>

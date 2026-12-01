@@ -20,8 +20,8 @@ import {
   sessionIdSchema,
 } from '@workspace/contracts'
 import * as v from 'valibot'
+import { readChatShell } from '@workspace/client-core/chat/snapshots'
 import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
-import { fetchOrchestrationShellSnapshotHttp } from '@/lib/chat-session/transport/orchestration-http-snapshots'
 import {
   useSessionSelectionStore,
   resetSessionSelectionStore,
@@ -216,13 +216,10 @@ test('A to B to A retains dirty documents, isolates shared session IDs and super
   const registrationB = await registerSession(clientB, second.root, 'Session B', '')
   useChatProjectionStore
     .getState()
-    .syncShellSnapshot(descriptorA.environmentId, await fetchOrchestrationShellSnapshotHttp(client))
+    .syncShellSnapshot(descriptorA.environmentId, await readChatShell(client))
   useChatProjectionStore
     .getState()
-    .syncShellSnapshot(
-      descriptorB.environmentId,
-      await fetchOrchestrationShellSnapshotHttp(clientB),
-    )
+    .syncShellSnapshot(descriptorB.environmentId, await readChatShell(clientB))
   useEnvironmentsStore.setState({
     entries: {
       [originA]: {

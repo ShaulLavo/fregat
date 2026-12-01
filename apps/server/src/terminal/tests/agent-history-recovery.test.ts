@@ -1,3 +1,4 @@
+import { unpackSessionDetail } from '../../orchestration/tests/session-detail-helpers'
 import { test, expect } from 'vitest'
 import { sql } from 'drizzle-orm'
 import { agentTerminalHandoffs } from '../../db/schema'
@@ -9,8 +10,9 @@ test('recovers exited CLI history from the original baseline after reopening the
   try {
     await fixture.turn()
     await fixture.engine.providerRuntimeIdle()
-    const original = (await fixture.engine.sessionDetailSnapshot(fixture.sessionId)).session
-      .messages
+    const original = unpackSessionDetail(
+      await fixture.engine.sessionDetailSnapshot(fixture.sessionId),
+    ).session.messages
     fixture.adapter.history = original.flatMap((message, index) =>
       message.role === 'system'
         ? []
@@ -32,14 +34,16 @@ test('recovers exited CLI history from the original baseline after reopening the
     })
     fixture.adapter.historyError = null
     await fixture.restart()
-    const after = (await fixture.engine.sessionDetailSnapshot(fixture.sessionId)).session.messages
+    const after = unpackSessionDetail(await fixture.engine.sessionDetailSnapshot(fixture.sessionId))
+      .session.messages
     expect(after).toHaveLength(original.length + 1)
     expect(after.at(-1)?.text).toBe('Recovered after restart')
     expect(fixture.database.select().from(agentTerminalHandoffs).all()).toEqual([])
     expect(fixture.pty.spawns).toHaveLength(1)
     await fixture.restart()
     expect(
-      (await fixture.engine.sessionDetailSnapshot(fixture.sessionId)).session.messages,
+      unpackSessionDetail(await fixture.engine.sessionDetailSnapshot(fixture.sessionId)).session
+        .messages,
     ).toEqual(after)
     await expect(fixture.turn()).resolves.toMatchObject({ deduped: false })
   } finally {
@@ -64,7 +68,8 @@ test('retains failed recovery across restart and retries from a terminal reconne
     })
     expect(fixture.database.select().from(agentTerminalHandoffs).all()).toHaveLength(1)
     expect(
-      (await fixture.engine.sessionDetailSnapshot(fixture.sessionId)).session.activities,
+      unpackSessionDetail(await fixture.engine.sessionDetailSnapshot(fixture.sessionId)).session
+        .activities,
     ).toContainEqual(expect.objectContaining({ kind: 'terminal.history.failed', tone: 'error' }))
     const worktree = (await fixture.engine.readModelSnapshot()).worktrees.get(fixture.worktreeId)
     expect(worktree).toMatchObject({ activeTerminalCount: 0, terminalOwnershipUnknown: false })
@@ -75,7 +80,8 @@ test('retains failed recovery across restart and retries from a terminal reconne
     fixture.pty.ptys[1]?.exit(0)
     await expect.poll(() => retry.closes.length).toBe(1)
     expect(
-      (await fixture.engine.sessionDetailSnapshot(fixture.sessionId)).session.messages,
+      unpackSessionDetail(await fixture.engine.sessionDetailSnapshot(fixture.sessionId)).session
+        .messages,
     ).toMatchObject([{ text: 'Retry this history' }])
     expect(fixture.database.select().from(agentTerminalHandoffs).all()).toEqual([])
     await expect(fixture.turn()).resolves.toMatchObject({ deduped: false })
@@ -138,7 +144,8 @@ test('an unconfirmed CLI exit survives restart as visible unknown ownership', as
       { phase: 'active' },
     ])
     expect(
-      (await fixture.engine.sessionDetailSnapshot(fixture.sessionId)).session.activities,
+      unpackSessionDetail(await fixture.engine.sessionDetailSnapshot(fixture.sessionId)).session
+        .activities,
     ).toContainEqual(expect.objectContaining({ kind: 'terminal.ownership.unknown', tone: 'error' }))
   } finally {
     await fixture.close()

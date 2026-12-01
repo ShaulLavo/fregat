@@ -39,10 +39,18 @@ test('authenticates, dispatches, and aborts a real shell subscription through th
       projectId: expect.any(String),
       worktreeId: expect.any(String),
     })
-    const stream = rpc.shellStream({ signal: controller.signal })[Symbol.asyncIterator]()
+    const stream = rpc.openStream({ signal: controller.signal }).frames[Symbol.asyncIterator]()
     expect(await stream.next()).toMatchObject({
       done: false,
-      value: { kind: 'snapshot', snapshot: { projects: [{ title: 'RPC fixture' }] } },
+      value: {
+        scope: { kind: 'shell' },
+        kind: 'snapshot',
+        snapshot: { projects: [{ title: 'RPC fixture' }] },
+      },
+    })
+    expect(await stream.next()).toMatchObject({
+      done: false,
+      value: { scope: { kind: 'shell' }, kind: 'synchronized' },
     })
     const waiting = stream.next()
     controller.abort()
@@ -79,7 +87,8 @@ test('disposing the TUI RPC client releases a pending real subscription and reje
 }) => {
   const { rpc } = createTestRpcClient({ server })
   try {
-    const stream = rpc.shellStream()[Symbol.asyncIterator]()
+    const stream = rpc.openStream().frames[Symbol.asyncIterator]()
+    expect((await stream.next()).done).toBe(false)
     expect((await stream.next()).done).toBe(false)
     const waiting = stream.next()
     rpc.close()

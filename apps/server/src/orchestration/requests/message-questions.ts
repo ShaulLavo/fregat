@@ -1,63 +1,42 @@
 import * as v from 'valibot'
 import {
-  approvalRequestIdSchema,
   eventIdSchema,
-  userInputQuestionSchema,
+  type ApprovalRequestId,
   type OrchestrationCommand,
-  type OrchestrationSessionActivity,
   type ProviderUserInputAnswers,
-  type UserInputAttachments,
   type SessionId,
+  type TurnId,
+  type UserInputAttachments,
+  type UserInputQuestion,
 } from '@workspace/contracts'
 import { event } from '../event-factory'
-import { activityRequestId } from './pending-requests'
 import { createInternalError } from '../../observability/structured-errors'
+import type { ActiveUserInputRequest } from '../../db/request-projection'
 
-const payloadSchema = v.object({
-  requestId: approvalRequestIdSchema,
-  responseMode: v.literal('message'),
-  questions: v.optional(v.array(userInputQuestionSchema), []),
-})
-export type MessageQuestion = OrchestrationSessionActivity & {
-  payload: v.InferOutput<typeof payloadSchema>
+export type DismissibleMessageQuestion = {
+  readonly requestId: ApprovalRequestId
+  readonly turnId: TurnId | null
+  readonly questions: readonly UserInputQuestion[]
 }
 
-export function pendingMessageQuestions(activities: readonly OrchestrationSessionActivity[]) {
-  const pending = new Map<string, MessageQuestion>()
-  for (const activity of activities) {
-    const requestId = activityRequestId(activity.payload)
-    if (!requestId) continue
-    if (activity.kind === 'user-input.resolved') {
-      pending.delete(requestId)
-      continue
-    }
-    if (activity.kind !== 'user-input.requested') continue
-    const parsed = v.safeParse(payloadSchema, activity.payload)
-    if (parsed.success) pending.set(requestId, { ...activity, payload: parsed.output })
+export function activeDismissibleMessageQuestions(
+  activeUserInputs: ReadonlyMap<string, ActiveUserInputRequest>,
+): ActiveUserInputRequest[] {
+  const result: ActiveUserInputRequest[] = []
+  for (const request of activeUserInputs.values()) {
+    if (request.dismissibleMessageQuestion) result.push(request)
   }
-  return [...pending.values()]
-}
-
-export function retainMessageQuestions(
-  activities: readonly OrchestrationSessionActivity[],
-  limit: number,
-) {
-  const recent = activities.slice(-limit)
-  const retained = new Set(recent.map((activity) => activity.id))
-  const olderPending: OrchestrationSessionActivity[] = pendingMessageQuestions(activities).filter(
-    (activity) => !retained.has(activity.id),
-  )
-  return olderPending.concat(recent)
+  return result
 }
 
 export function messageQuestionAnswer(
-  request: MessageQuestion,
+  request: DismissibleMessageQuestion,
   answers: ProviderUserInputAnswers,
   attachments?: UserInputAttachments,
 ) {
-  if (request.payload.questions.length === 0)
+  if (request.questions.length === 0)
     throw createInternalError('This question has no answer fields. Dismiss it instead.')
-  return request.payload.questions
+  return request.questions
     .map((question) => {
       const answer = answers[question.id]
       if (
@@ -78,7 +57,7 @@ export function messageQuestionAnswer(
 export function messageQuestionResolutionEvent(
   command: OrchestrationCommand,
   sessionId: SessionId,
-  request: MessageQuestion,
+  request: DismissibleMessageQuestion,
   at: string,
   answers?: ProviderUserInputAnswers,
   attachmentsByQuestionId?: UserInputAttachments,
@@ -88,14 +67,14 @@ export function messageQuestionResolutionEvent(
     sessionId,
     activity: {
       sessionId,
-      id: v.parse(eventIdSchema, `async-${action}:${request.payload.requestId}`),
+      id: v.parse(eventIdSchema, `async-${action}:${request.requestId}`),
       kind: 'user-input.resolved',
       summary: answers ? 'User input submitted' : 'User input dismissed',
       tone: 'info',
       turnId: request.turnId,
       createdAt: at,
       payload: {
-        requestId: request.payload.requestId,
+        requestId: request.requestId,
         responseMode: 'message',
         ...(answers ? { answers } : {}),
         ...(attachmentsByQuestionId ? { attachmentsByQuestionId } : {}),
@@ -107,7 +86,7 @@ export function messageQuestionResolutionEvent(
 export function messageQuestionDismissalEvents(
   command: OrchestrationCommand,
   sessionId: SessionId,
-  requests: readonly MessageQuestion[],
+  requests: readonly DismissibleMessageQuestion[],
   at: string,
 ) {
   return requests.map((request) => messageQuestionResolutionEvent(command, sessionId, request, at))

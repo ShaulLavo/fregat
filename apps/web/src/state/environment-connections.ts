@@ -25,7 +25,6 @@ import { createStore } from 'zustand/vanilla'
 import { createChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
 import type { ChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
 import { registerChatTransport, transportFor } from '@/lib/chat-session/state/active-transports'
-import { subscribeChatShell } from '@/lib/chat-session/state/shell-subscription'
 import {
   primaryServerOrigin,
   replaceEnvironmentEndpoint,
@@ -177,14 +176,21 @@ export function createEnvironmentConnections({
     initializeEnvironmentPersistence(environmentScopedStorage(environmentId))
     const transport = createTransport(owner)
     const unregister = registerChatTransport(transport)
-    const stopShell = subscribeChatShell(transport, (state) =>
-      observePhase(environmentId, owner, state.phase, state.error),
-    )
+    let lastPhase = transport.store.getState().phase
+    let lastError = transport.store.getState().connectionError
+    const unsubscribePhase = transport.store.subscribe((state) => {
+      if (state.phase === lastPhase && state.connectionError === lastError) return
+      lastPhase = state.phase
+      lastError = state.connectionError
+      if (state.phase === 'idle') return
+      observePhase(environmentId, owner, state.phase, state.connectionError)
+    })
+    transport.start()
     connections.set(environmentId, {
       origin: owner,
       transport,
       stop: () => {
-        stopShell()
+        unsubscribePhase()
         unregister()
       },
     })

@@ -1,16 +1,14 @@
-import { rpcClientFixture } from '../../../../../packages/client-core/test/rpc-client'
-import { inProcessOrchestrationSocketFactory } from '../../../../../packages/client-core/test/in-process-orchestration-socket'
-import {
-  orchestrationWsClientMessageSchema,
-  type OrchestrationWsClientMessage,
-} from '@workspace/contracts'
 import { orchestrationForApp, updateForApp } from '../../app'
 import { createShellWorkspace } from './factories/shell-workspace'
 import { domainCommand } from './factories/engine'
 import { mkdir, mkdtemp, rm, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { healthDescriptorSchema, sessionIdSchema } from '@workspace/contracts'
+import {
+  healthDescriptorSchema,
+  ORCHESTRATION_WS_PROTOCOL_VERSION,
+  sessionIdSchema,
+} from '@workspace/contracts'
 import { afterEach, expect, it } from 'vitest'
 import * as v from 'valibot'
 import { closeTestApps, createTestApp } from '../../../test/server'
@@ -40,7 +38,10 @@ it('carries the same durable identity in health, the handshake, and serverConfig
   expect(socket.closes).toEqual([])
   expect(socket.messages[0]).toMatchObject({
     kind: 'connected',
-    config: { environmentId: descriptor.environmentId, protocolVersion: 9 },
+    config: {
+      environmentId: descriptor.environmentId,
+      protocolVersion: ORCHESTRATION_WS_PROTOCOL_VERSION,
+    },
   })
 
   socket.receive({ kind: 'request', method: 'serverConfig', requestId: 'config-request' })
@@ -49,7 +50,10 @@ it('carries the same durable identity in health, the handshake, and serverConfig
     kind: 'response',
     ok: true,
     requestId: 'config-request',
-    data: { environmentId: descriptor.environmentId, protocolVersion: 9 },
+    data: {
+      environmentId: descriptor.environmentId,
+      protocolVersion: ORCHESTRATION_WS_PROTOCOL_VERSION,
+    },
   })
 })
 
@@ -151,9 +155,10 @@ it('waits for an exact delivery ACK and ignores stale ACKs after replacement', a
   const socket = createInProcessOrchestrationSocket(app, origin)
   socket.receive({
     kind: 'subscribe',
-    method: 'subscribeShell',
-    subscriptionId: 'shell',
-    afterSequence: 0,
+    method: 'subscribeStream',
+    subscriptionId: 'stream-1',
+    shellAfterSequence: 0,
+    sessions: [],
   })
   await expect
     .poll(() => socket.messages.filter((message) => message.kind === 'subscription.next').length)
@@ -161,14 +166,14 @@ it('waits for an exact delivery ACK and ignores stale ACKs after replacement', a
   const first = socket.messages.find((message) => message.kind === 'subscription.next')!
   socket.receive({
     kind: 'subscription.ack',
-    subscriptionId: 'shell',
+    subscriptionId: 'stream-1',
     deliveryId: first.deliveryId + 1,
   })
   await new Promise((resolve) => setTimeout(resolve, 20))
   expect(socket.messages.filter((message) => message.kind === 'subscription.next')).toHaveLength(1)
   socket.receive({
     kind: 'subscription.ack',
-    subscriptionId: 'shell',
+    subscriptionId: 'stream-1',
     deliveryId: first.deliveryId,
   })
   await expect
@@ -176,27 +181,28 @@ it('waits for an exact delivery ACK and ignores stale ACKs after replacement', a
     .toBe(2)
   socket.receive({
     kind: 'subscribe',
-    method: 'subscribeShell',
-    subscriptionId: 'shell',
-    afterSequence: 0,
+    method: 'subscribeStream',
+    subscriptionId: 'stream-1',
+    shellAfterSequence: 0,
+    sessions: [],
   })
   await expect
     .poll(() => socket.messages.filter((message) => message.kind === 'subscription.next').length)
     .toBe(3)
   socket.receive({
     kind: 'subscription.ack',
-    subscriptionId: 'shell',
+    subscriptionId: 'stream-1',
     deliveryId: first.deliveryId,
   })
   await new Promise((resolve) => setTimeout(resolve, 20))
   expect(socket.messages.filter((message) => message.kind === 'subscription.next')).toHaveLength(3)
-  socket.receive({ kind: 'unsubscribe', subscriptionId: 'shell' })
+  socket.receive({ kind: 'unsubscribe', subscriptionId: 'stream-1' })
 })
 
-it('detaches overflowed live delivery while ACK is stalled and resumes canonical text', async () => {
+it('isolates a scoped overflow on one session while keeping the multiplexed stream and shell alive', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'platform-ws-overflow-'))
   roots.push(root)
-  const workspace = createShellWorkspace(1)
+  const workspace = createShellWorkspace(2)
   const app = createTestApp({
     workspaceRoot: root,
     settings: testSettingsOptions(root),
@@ -205,119 +211,416 @@ it('detaches overflowed live delivery while ACK is stalled and resumes canonical
   })
   const engine = orchestrationForApp(app)
   const socket = createInProcessOrchestrationSocket(app, origin)
-  const sessionId = workspace.sessionIds[0]!
+  const sessionA = v.parse(sessionIdSchema, workspace.sessionIds[0]!)
+  const sessionB = v.parse(sessionIdSchema, workspace.sessionIds[1]!)
   try {
     socket.receive({
       kind: 'subscribe',
-      method: 'subscribeSession',
-      subscriptionId: 'detail',
-      sessionId: v.parse(sessionIdSchema, sessionId),
-      afterSequence: 0,
+      method: 'subscribeStream',
+      subscriptionId: 'mux',
+      shellAfterSequence: 0,
+      sessions: [{ sessionId: sessionA, interestGeneration: 1, afterSequence: 0 }],
     })
+    // Drain initial shell + session A snapshots and synchronized markers (4 frames).
+    let acked = 0
     await expect
-      .poll(() => socket.messages.filter((message) => message.kind === 'subscription.next').length)
-      .toBe(1)
-    const initial = socket.messages.find((message) => message.kind === 'subscription.next')!
-    if (initial.item.kind !== 'snapshot') return expect.unreachable('expected initial snapshot')
-    const cursor = initial.item.snapshot.snapshotSequence
+      .poll(() => {
+        const deliveries = socket.messages.filter((message) => message.kind === 'subscription.next')
+        for (; acked < deliveries.length; acked += 1) {
+          const delivery = deliveries[acked]!
+          // Withhold ACK on session A's synchronized frame so session A cannot drain further frames.
+          if (delivery.item.scope.kind === 'session' && delivery.item.kind === 'synchronized') {
+            continue
+          }
+          socket.receive({
+            kind: 'subscription.ack',
+            subscriptionId: 'mux',
+            deliveryId: delivery.deliveryId,
+          })
+        }
+        return deliveries.length
+      })
+      .toBe(4)
+
+    const heldSessionA = socket.messages.find(
+      (message) =>
+        message.kind === 'subscription.next' &&
+        message.item.scope.kind === 'session' &&
+        message.item.kind === 'synchronized',
+    )!
+    if (heldSessionA.kind !== 'subscription.next') return expect.unreachable()
+
+    // Dispatch an oversized >8 MiB delta to session A while session A withholds ACK.
     const text = 'x'.repeat(8 * 1024 * 1024)
     await engine.dispatch(
       domainCommand({
         type: 'session.message.assistant.delta',
-        commandId: 'oversized-delta',
-        sessionId,
-        messageId: 'oversized-message',
+        commandId: 'oversized-delta-a',
+        sessionId: sessionA,
+        messageId: 'oversized-message-a',
         delta: text,
         createdAt: new Date().toISOString(),
       }),
     )
-    await expect
-      .poll(() => socket.messages.some((message) => message.kind === 'subscription.error'))
-      .toBe(true)
-    expect(socket.messages.find((message) => message.kind === 'subscription.error')).toMatchObject({
-      error: { code: 'orchestration.LIVE_STREAM_OVERFLOW' },
-    })
-    // A cap breach ends one subscription; the socket stays open for the resume.
-    expect(socket.closes).toEqual([])
-    expect(socket.messages.filter((message) => message.kind === 'subscription.next')).toHaveLength(
-      1,
+
+    // Meanwhile dispatch normal traffic to session B — shell continues receiving live deltas!
+    await engine.dispatch(
+      domainCommand({
+        type: 'session.message.assistant.delta',
+        commandId: 'normal-delta-b',
+        sessionId: sessionB,
+        messageId: 'normal-message-b',
+        delta: 'session-b-live',
+        createdAt: new Date().toISOString(),
+      }),
     )
+
+    // ACK the held session A delivery so session A can deliver its scoped overflow frame.
     socket.receive({
-      kind: 'subscribe',
-      method: 'subscribeSession',
-      subscriptionId: 'resumed',
-      sessionId: v.parse(sessionIdSchema, sessionId),
-      afterSequence: cursor,
+      kind: 'subscription.ack',
+      subscriptionId: 'mux',
+      deliveryId: heldSessionA.deliveryId,
+    })
+
+    await expect
+      .poll(() =>
+        socket.messages.some(
+          (message) =>
+            message.kind === 'subscription.next' &&
+            message.item.scope.kind === 'session' &&
+            message.item.kind === 'overflow',
+        ),
+      )
+      .toBe(true)
+
+    // The socket and multiplexed subscription remain open (no close, no subscription.error).
+    expect(socket.closes).toEqual([])
+    expect(socket.messages.some((message) => message.kind === 'subscription.error')).toBe(false)
+
+    // Re-add session A interest at generation 2 to recover canonical text on the same subscription.
+    socket.receive({
+      kind: 'subscription.interest',
+      subscriptionId: 'mux',
+      add: [{ sessionId: sessionA, interestGeneration: 2, afterSequence: 0 }],
+      remove: [],
     })
     await expect
-      .poll(() => socket.messages.filter((message) => message.kind === 'subscription.next').length)
-      .toBe(2)
-    const resumed = socket.messages.filter((message) => message.kind === 'subscription.next')[1]!
-    expect(resumed.item).toMatchObject({ kind: 'event', event: { payload: { text } } })
-    socket.receive({ kind: 'unsubscribe', subscriptionId: 'resumed' })
+      .poll(() => {
+        for (const message of socket.messages) {
+          if (message.kind !== 'subscription.next') continue
+          socket.receive({
+            kind: 'subscription.ack',
+            subscriptionId: 'mux',
+            deliveryId: message.deliveryId,
+          })
+        }
+        return socket.messages.some(
+          (message) =>
+            message.kind === 'subscription.next' &&
+            message.item.scope.kind === 'session' &&
+            message.item.scope.interestGeneration === 2 &&
+            message.item.kind === 'snapshot',
+        )
+      })
+      .toBe(true)
+
+    const recoveredSnapshot = socket.messages.find(
+      (message) =>
+        message.kind === 'subscription.next' &&
+        message.item.scope.kind === 'session' &&
+        message.item.scope.interestGeneration === 2 &&
+        message.item.kind === 'snapshot',
+    )!
+    if (
+      recoveredSnapshot.kind !== 'subscription.next' ||
+      recoveredSnapshot.item.kind !== 'snapshot' ||
+      !('page' in recoveredSnapshot.item.snapshot)
+    ) {
+      return expect.unreachable('expected recovered session snapshot')
+    }
+    const recoveredMessage = recoveredSnapshot.item.snapshot.page.rows.find(
+      (row) => row.kind === 'message' && row.message.id === 'oversized-message-a',
+    )
+    expect(recoveredMessage?.kind === 'message' ? recoveredMessage.message.text : '').toBe(text)
+
+    socket.receive({ kind: 'unsubscribe', subscriptionId: 'mux' })
   } finally {
     await closeTestApps()
     workspace.close()
   }
 })
 
-it('recovers an oversized durable replay through a snapshot after no cursor progress', async () => {
-  const root = await mkdtemp(path.join(tmpdir(), 'platform-ws-large-recovery-'))
+it('streams multi-chunk assistant message appends in O(N) wire bytes without resending accumulated text', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'platform-ws-stream-wire-'))
   roots.push(root)
   const workspace = createShellWorkspace(1)
-  const app = createTestApp({
-    workspaceRoot: root,
-    settings: testSettingsOptions(root),
-    watch: false,
-    orchestration: { database: workspace.database },
-  })
-  const engine = orchestrationForApp(app)
-  const createSocket = inProcessOrchestrationSocketFactory({ app, clientOrigin: origin })
-  const messages: OrchestrationWsClientMessage[] = []
-  const fixture = rpcClientFixture({
-    createSocket: (url) => {
-      const socket = createSocket(url)
-      const send = socket.send.bind(socket)
-      socket.send = (raw) => {
-        messages.push(v.parse(orchestrationWsClientMessageSchema, JSON.parse(raw)))
-        send(raw)
-      }
-      return socket
-    },
-  })
-  const controller = new AbortController()
-  const sessionId = v.parse(sessionIdSchema, workspace.sessionIds[0]!)
-  const stream = fixture.client.sessionDetailStream(sessionId, { signal: controller.signal })
   try {
-    const initial = (await stream.next()).value
-    if (!initial || initial.kind !== 'snapshot') return expect.unreachable('expected snapshot')
-    const cursor = initial.snapshot.snapshotSequence
-    const text = 'x'.repeat(8 * 1024 * 1024)
-    // Keep the initial snapshot unacknowledged while durable live data overflows.
+    const app = createTestApp({
+      workspaceRoot: root,
+      settings: testSettingsOptions(root),
+      watch: false,
+      orchestration: { database: workspace.database },
+    })
+    const engine = orchestrationForApp(app)
+    const sessionId = v.parse(sessionIdSchema, workspace.sessionIds[0]!)
+    const socket = createInProcessOrchestrationSocket(app, origin)
+    let seen = 0
+    const detailFrames: unknown[] = []
+    const drain = () => {
+      while (seen < socket.messages.length) {
+        const next = socket.messages[seen++]!
+        if (next.kind !== 'subscription.next') continue
+        if (next.item.scope.kind === 'session' && next.item.kind === 'delta') {
+          detailFrames.push(next)
+        }
+        socket.receive({
+          kind: 'subscription.ack',
+          subscriptionId: 'wire',
+          deliveryId: next.deliveryId,
+        })
+      }
+    }
+
+    socket.receive({
+      kind: 'subscribe',
+      method: 'subscribeStream',
+      subscriptionId: 'wire',
+      shellAfterSequence: 0,
+      sessions: [{ sessionId, interestGeneration: 1, afterSequence: 0 }],
+    })
+    await expect
+      .poll(() => {
+        drain()
+        return socket.messages.some(
+          (message) =>
+            message.kind === 'subscription.next' &&
+            message.item.scope.kind === 'session' &&
+            message.item.kind === 'synchronized',
+        )
+      })
+      .toBe(true)
+
+    const chunk = 'x'.repeat(4_096)
+    for (let index = 0; index < 128; index += 1) {
+      await engine.dispatch(
+        domainCommand({
+          type: 'session.message.assistant.delta',
+          commandId: `wire-chunk-${index}`,
+          sessionId,
+          messageId: 'wire-assistant-msg',
+          delta: chunk,
+          createdAt: '2026-05-24T00:00:00.000Z',
+        }),
+      )
+      await expect
+        .poll(() => {
+          drain()
+          return detailFrames.length
+        })
+        .toBe(index + 1)
+    }
+
+    const totalWireBytes = detailFrames.reduce<number>(
+      (sum, frame) => sum + Buffer.byteLength(JSON.stringify(frame)),
+      0,
+    )
+    const lastFrameBytes = Buffer.byteLength(JSON.stringify(detailFrames.at(-1)))
+    expect(totalWireBytes).toBeLessThan(750_000)
+    expect(lastFrameBytes).toBeLessThan(6_000)
+
+    const snapshot = await engine.sessionDetailSnapshot(sessionId)
+    const finalMessage = snapshot.page.rows.find(
+      (row) => row.kind === 'message' && row.message.id === 'wire-assistant-msg',
+    )
+    expect(finalMessage?.kind === 'message' ? finalMessage.message.text.length : 0).toBe(
+      128 * 4_096,
+    )
+
+    socket.receive({ kind: 'unsubscribe', subscriptionId: 'wire' })
+  } finally {
+    await closeTestApps()
+    workspace.close()
+  }
+})
+
+it('handles missing sessions per scope on initial subscribe and dynamic interest without failing the shared stream', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'platform-ws-missing-session-'))
+  roots.push(root)
+  const workspace = createShellWorkspace(1)
+  try {
+    const app = createTestApp({
+      workspaceRoot: root,
+      settings: testSettingsOptions(root),
+      watch: false,
+      orchestration: { database: workspace.database },
+    })
+    const socket = createInProcessOrchestrationSocket(app, origin)
+    const missingA = v.parse(sessionIdSchema, '90000000-0000-4000-8000-000000000001')
+    const missingB = v.parse(sessionIdSchema, '90000000-0000-4000-8000-000000000002')
+    let acked = 0
+    const ackAll = () => {
+      while (acked < socket.messages.length) {
+        const next = socket.messages[acked++]!
+        if (next.kind !== 'subscription.next') continue
+        socket.receive({
+          kind: 'subscription.ack',
+          subscriptionId: 'mux',
+          deliveryId: next.deliveryId,
+        })
+      }
+    }
+
+    socket.receive({
+      kind: 'subscribe',
+      method: 'subscribeStream',
+      subscriptionId: 'mux',
+      shellAfterSequence: 0,
+      sessions: [{ sessionId: missingA, interestGeneration: 1, afterSequence: 0 }],
+    })
+    await expect
+      .poll(() => {
+        ackAll()
+        const hasShellSync = socket.messages.some(
+          (message) =>
+            message.kind === 'subscription.next' &&
+            message.item.scope.kind === 'shell' &&
+            message.item.kind === 'synchronized',
+        )
+        const hasMissingRemoved = socket.messages.some(
+          (message) =>
+            message.kind === 'subscription.next' &&
+            message.item.scope.kind === 'session' &&
+            message.item.scope.sessionId === missingA &&
+            message.item.kind === 'removed',
+        )
+        return hasShellSync && hasMissingRemoved
+      })
+      .toBe(true)
+
+    socket.receive({
+      kind: 'subscription.interest',
+      subscriptionId: 'mux',
+      add: [{ sessionId: missingB, interestGeneration: 2, afterSequence: 0 }],
+      remove: [],
+    })
+    await expect
+      .poll(() => {
+        ackAll()
+        return socket.messages.some(
+          (message) =>
+            message.kind === 'subscription.next' &&
+            message.item.scope.kind === 'session' &&
+            message.item.scope.sessionId === missingB &&
+            message.item.kind === 'removed',
+        )
+      })
+      .toBe(true)
+
+    expect(socket.closes).toEqual([])
+    expect(socket.messages.map((message) => message.kind)).not.toContain('subscription.error')
+    socket.receive({ kind: 'unsubscribe', subscriptionId: 'mux' })
+  } finally {
+    await closeTestApps()
+    workspace.close()
+  }
+})
+
+it('emits scoped session removal instead of a deleted head delta when deleting with a held detail ACK', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'platform-ws-delete-held-ack-'))
+  roots.push(root)
+  const workspace = createShellWorkspace(2)
+  try {
+    const app = createTestApp({
+      workspaceRoot: root,
+      settings: testSettingsOptions(root),
+      watch: false,
+      orchestration: { database: workspace.database },
+    })
+    const engine = orchestrationForApp(app)
+    const sessionA = v.parse(sessionIdSchema, workspace.sessionIds[0]!)
+    const socket = createInProcessOrchestrationSocket(app, origin)
+
+    socket.receive({
+      kind: 'subscribe',
+      method: 'subscribeStream',
+      subscriptionId: 'mux',
+      shellAfterSequence: 0,
+      sessions: [{ sessionId: sessionA, interestGeneration: 1, afterSequence: 0 }],
+    })
+
+    let heldDetailDeliveryId: number | null = null
+    let scanned = 0
+    await expect
+      .poll(() => {
+        while (scanned < socket.messages.length) {
+          const message = socket.messages[scanned++]!
+          if (message.kind !== 'subscription.next') continue
+          if (message.item.scope.kind === 'session' && message.item.kind === 'synchronized') {
+            heldDetailDeliveryId = message.deliveryId
+            continue
+          }
+          socket.receive({
+            kind: 'subscription.ack',
+            subscriptionId: 'mux',
+            deliveryId: message.deliveryId,
+          })
+        }
+        return heldDetailDeliveryId !== null
+      })
+      .toBe(true)
+
     await engine.dispatch(
       domainCommand({
-        type: 'session.message.assistant.delta',
-        commandId: 'large-recovery',
-        sessionId,
-        messageId: 'large-recovery',
-        delta: text,
-        createdAt: new Date().toISOString(),
+        type: 'session.delete',
+        commandId: 'delete-held-ack-session',
+        sessionId: sessionA,
       }),
     )
-    const recovered = (await stream.next()).value
-    expect(recovered).toMatchObject({
-      kind: 'snapshot',
-      snapshot: { session: { messages: [{ text }] } },
+
+    // Shell removal arrives even while detail ACK is still held.
+    await expect
+      .poll(() =>
+        socket.messages.some(
+          (message) =>
+            message.kind === 'subscription.next' &&
+            message.item.scope.kind === 'shell' &&
+            message.item.kind === 'delta' &&
+            'removedSessionIds' in message.item.delta &&
+            message.item.delta.removedSessionIds.includes(sessionA),
+        ),
+      )
+      .toBe(true)
+
+    socket.receive({
+      kind: 'subscription.ack',
+      subscriptionId: 'mux',
+      deliveryId: heldDetailDeliveryId!,
     })
-    expect(
-      messages
-        .filter((message) => message.kind === 'subscribe')
-        .map((message) => message.afterSequence),
-    ).toEqual([0, cursor, 0])
+
+    await expect
+      .poll(() =>
+        socket.messages.some(
+          (message) =>
+            message.kind === 'subscription.next' &&
+            message.item.scope.kind === 'session' &&
+            message.item.scope.sessionId === sessionA &&
+            message.item.kind === 'removed',
+        ),
+      )
+      .toBe(true)
+
+    const deletedHeadDeltas = socket.messages.filter(
+      (message) =>
+        message.kind === 'subscription.next' &&
+        message.item.scope.kind === 'session' &&
+        message.item.scope.sessionId === sessionA &&
+        message.item.kind === 'delta' &&
+        'head' in message.item.delta &&
+        message.item.delta.head?.deletedAt !== null,
+    )
+    expect(deletedHeadDeltas).toHaveLength(0)
+    socket.receive({ kind: 'unsubscribe', subscriptionId: 'mux' })
   } finally {
-    controller.abort()
-    await stream.return(undefined)
-    fixture.client.close()
     await closeTestApps()
     workspace.close()
   }

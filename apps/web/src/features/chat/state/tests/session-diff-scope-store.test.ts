@@ -2,21 +2,15 @@ import { testScopedStorage } from '../../../../../test/factories/scoped-storage'
 import {
   TEST_ENVIRONMENT_ID as FIXTURE_ENVIRONMENT_ID,
   fixtureSessionId,
+  sessionDetailSnapshot,
+  turnDiffSummary,
 } from '../../../../../test/factories/chat'
-import {
-  commandIdSchema,
-  eventIdSchema,
-  sessionIdSchema,
-  turnIdSchema,
-  type OrchestrationEvent,
-  type SessionId,
-  type TurnId,
-} from '@workspace/contracts'
+import { sessionIdSchema, turnIdSchema, type SessionId, type TurnId } from '@workspace/contracts'
 import { afterEach, beforeEach } from 'vitest'
 import * as v from 'valibot'
 
 import { createInitialChatProjectionSlice } from '@workspace/client-core/chat/types'
-import { applyChatProjectionEvent } from '@workspace/client-core/chat/writers'
+import { syncChatProjectionSessionDetailSnapshot } from '@workspace/client-core/chat/writers'
 import {
   hydrateSessionDiffScopeStoreFromStorage,
   useSessionDiffScopeStore,
@@ -62,66 +56,41 @@ function timestamp(index: number) {
   return `2026-06-01T00:00:${String(index).padStart(2, '0')}.000Z`
 }
 
-function sessionEvent(sessionId: SessionId, sequence: number, slug: string) {
-  return {
-    actorKind: 'provider',
-    aggregateId: sessionId,
-    aggregateKind: 'session',
-    causationEventId: null,
-    commandId: v.parse(commandIdSchema, `command-${slug}`),
-    correlationId: v.parse(commandIdSchema, `command-${slug}`),
-    eventId: v.parse(eventIdSchema, `event-${slug}`),
-    metadata: {},
-    occurredAt: timestamp(sequence),
-    sequence,
-  } as const satisfies Omit<
-    Extract<OrchestrationEvent, { type: 'session.reverted' }>,
-    'payload' | 'type'
-  >
-}
-
-function turnDiffCompletedEvent(
-  sessionId: SessionId,
-  turnId: TurnId,
-  checkpointTurnCount: number,
-): OrchestrationEvent {
-  return {
-    ...sessionEvent(sessionId, checkpointTurnCount, `turn-diff-${checkpointTurnCount}`),
-    payload: {
-      assistantMessageId: null,
-      checkpointRef: `checkpoint-${checkpointTurnCount}`,
-      checkpointTurnCount,
-      completedAt: timestamp(checkpointTurnCount),
-      files: [{ additions: 3, deletions: 1, kind: 'modified', path: 'src/a.ts' }],
-      status: 'ready',
-      sessionId,
-      turnId,
-    },
-    type: 'session.turn-diff-completed',
-  }
-}
-
-function revertedEvent(sessionId: SessionId, turnCount: number): OrchestrationEvent {
-  return {
-    ...sessionEvent(sessionId, 90 + turnCount, `reverted-${turnCount}`),
-    payload: { revertedAt: timestamp(30), sessionId, turnCount },
-    type: 'session.reverted',
-  }
-}
-
 /**
- * Three real checkpoints, then a real revert to the first — the client projection
- * drops every checkpoint past the reverted turn count exactly as the server's
- * `pruneSessionAfterRevert` does, so the list this returns is the pruned list the
- * reconcile has to survive.
+ * Three real checkpoints, then a server-projected revert snapshot (historyGeneration bumped)
+ * that retains only the surviving turn count — the client projection replaces its cached
+ * checkpoints cleanly so `reconcileTurnScope` observes the pruned list.
  */
 function turnIdsAfterRevert(sessionId: SessionId, turnIds: readonly TurnId[], turnCount: number) {
-  let state = createInitialChatProjectionSlice()
-
-  turnIds.forEach((turnId, index) => {
-    state = applyChatProjectionEvent(state, turnDiffCompletedEvent(sessionId, turnId, index + 1))
-  })
-  state = applyChatProjectionEvent(state, revertedEvent(sessionId, turnCount))
+  const checkpoints = turnIds.map((turnId, index) =>
+    turnDiffSummary({
+      assistantMessageId: null,
+      checkpointRef: `checkpoint-${index + 1}`,
+      checkpointTurnCount: index + 1,
+      completedAt: timestamp(index + 1),
+      files: [{ additions: 3, deletions: 1, kind: 'modified', path: 'src/a.ts' }],
+      sessionId,
+      turnId,
+    }),
+  )
+  let state = syncChatProjectionSessionDetailSnapshot(
+    createInitialChatProjectionSlice(),
+    sessionDetailSnapshot({
+      session: { id: sessionId },
+      checkpoints,
+      snapshotSequence: 3,
+      historyGeneration: 0,
+    }),
+  )
+  state = syncChatProjectionSessionDetailSnapshot(
+    state,
+    sessionDetailSnapshot({
+      session: { id: sessionId },
+      checkpoints: checkpoints.slice(0, turnCount),
+      snapshotSequence: 90 + turnCount,
+      historyGeneration: 1,
+    }),
+  )
 
   return state.turnDiffIdsBySessionId[sessionId] ?? []
 }

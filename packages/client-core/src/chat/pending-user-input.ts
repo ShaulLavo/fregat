@@ -1,23 +1,7 @@
 import { nonEmptyText as normalizeCustomAnswer } from '@workspace/utils/strings'
-import {
-  approvalRequestIdSchema,
-  userInputQuestionSchema,
-  type ApprovalRequestId,
-  type OrchestrationSessionActivity,
-  type TurnId,
-  type UserInputQuestion,
-} from '@workspace/contracts'
-import * as v from 'valibot'
+import type { OrchestrationPendingUserInput, UserInputQuestion } from '@workspace/contracts'
 
-import { orderedSessionActivities } from './pending-approvals'
-
-export type PendingUserInput = {
-  readonly responseMode?: 'native' | 'message'
-  readonly createdAt: string
-  readonly questions: readonly UserInputQuestion[]
-  readonly requestId: ApprovalRequestId
-  readonly turnId: TurnId | null
-}
+export type PendingUserInput = OrchestrationPendingUserInput
 
 /**
  * One question's in-progress answer. `selectedValues` holds option `value`s —
@@ -34,49 +18,6 @@ export type UserInputAnswerDraft = {
 export type UserInputAnswerDrafts = Readonly<Record<string, UserInputAnswerDraft>>
 
 export type UserInputAnswers = Record<string, string | string[]>
-
-const userInputPayloadSchema = v.object({
-  questions: v.optional(v.array(v.unknown())),
-  requestId: approvalRequestIdSchema,
-  responseMode: v.optional(v.picklist(['native', 'message']), 'native'),
-})
-
-/**
- * Requested minus resolved, oldest first — the user-input twin of
- * `derivePendingApprovals`, derived client-side for the same reason.
- */
-/** Ordered user-input activities whose payload parses; the rest are not ours to interpret. */
-function* parsedUserInputActivities(
-  retained: readonly OrchestrationSessionActivity[],
-  activities: readonly OrchestrationSessionActivity[],
-) {
-  for (const activity of orderedSessionActivities(retained.concat(activities))) {
-    if (!isUserInputActivity(activity.kind)) continue
-
-    const parsed = v.safeParse(userInputPayloadSchema, activity.payload)
-    if (!parsed.success) continue
-
-    yield { activity, payload: parsed.output }
-  }
-}
-
-export function derivePendingUserInputs(
-  activities: readonly OrchestrationSessionActivity[],
-  retained: readonly OrchestrationSessionActivity[] = [],
-): PendingUserInput[] {
-  const open = new Map<ApprovalRequestId, PendingUserInput>()
-
-  for (const { activity, payload } of parsedUserInputActivities(retained, activities)) {
-    if (activity.kind === 'user-input.resolved') {
-      open.delete(payload.requestId)
-      continue
-    }
-
-    openPendingUserInput(open, activity, payload.requestId, payload.questions, payload.responseMode)
-  }
-
-  return Array.from(open.values())
-}
 
 /**
  * What the draft currently amounts to, or null while the question is
@@ -172,46 +113,6 @@ export function buildUserInputAnswers(
   return answers
 }
 
-function openPendingUserInput(
-  open: Map<ApprovalRequestId, PendingUserInput>,
-  activity: OrchestrationSessionActivity,
-  requestId: ApprovalRequestId,
-  rawQuestions: readonly unknown[] | undefined,
-  responseMode: 'native' | 'message',
-) {
-  const questions = parseUserInputQuestions(rawQuestions)
-  if (questions.length === 0) return
-
-  open.set(requestId, {
-    responseMode,
-    createdAt: activity.createdAt,
-    questions,
-    requestId,
-    turnId: activity.turnId,
-  })
-}
-
-/**
- * Parsed one question at a time rather than as a batch: a shape we have not
- * met costs that question, not the whole prompt.
- */
-function parseUserInputQuestions(rawQuestions: readonly unknown[] | undefined) {
-  const questions: UserInputQuestion[] = []
-
-  for (const raw of rawQuestions ?? []) {
-    const parsed = v.safeParse(userInputQuestionSchema, raw)
-    if (!parsed.success) continue
-
-    questions.push(parsed.output)
-  }
-
-  return questions
-}
-
-function isUserInputActivity(kind: string) {
-  return kind === 'user-input.requested' || kind === 'user-input.resolved'
-}
-
 function otherAnswer(question: UserInputQuestion, draft: UserInputAnswerDraft | undefined) {
   if (!question.allowOther) return null
 
@@ -229,19 +130,4 @@ function normalizeSelectedValues(value: readonly string[] | undefined): string[]
   }
 
   return Array.from(values)
-}
-
-export function retainPendingMessageQuestions(
-  retained: readonly OrchestrationSessionActivity[],
-  activities: readonly OrchestrationSessionActivity[],
-): readonly OrchestrationSessionActivity[] {
-  const pending = new Map<string, OrchestrationSessionActivity>()
-  for (const { activity, payload } of parsedUserInputActivities(retained, activities)) {
-    if (activity.kind === 'user-input.resolved') {
-      pending.delete(payload.requestId)
-      continue
-    }
-    if (payload.responseMode === 'message') pending.set(payload.requestId, activity)
-  }
-  return Array.from(pending.values())
 }

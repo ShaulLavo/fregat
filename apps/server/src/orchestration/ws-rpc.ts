@@ -1,24 +1,20 @@
-import { isLiveStreamAckTimeout, LiveStreamBudget } from './live-stream-budget'
-import { errorSummary as serializeOrchestrationRpcError } from '@workspace/contracts'
-import { adaptWebSocket, isAbnormalWebSocketClose } from '../utils/websocket'
 import { elapsedMs } from '@workspace/utils/timing'
 import { isRecord } from '@workspace/utils/objects'
 import {
-  ORCHESTRATION_REPLAY_MAX_EVENTS,
   ORCHESTRATION_RESUME_MAX_GAP,
   ORCHESTRATION_WS_PROTOCOL_VERSION,
-  type OrchestrationShellStreamFrame,
-  type OrchestrationSessionStreamFrame,
-  type OrchestrationWsServerConfig,
+  errorSummary as serializeOrchestrationRpcError,
   orchestrationWsClientMessageSchema,
-  type OrchestrationSessionDetailPage,
+  type OrchestrationSessionDetailPageResult,
   type OrchestrationWsClientMessage,
   type OrchestrationWsRequest,
   type OrchestrationWsRequestOf,
   type OrchestrationWsResult,
+  type OrchestrationWsServerConfig,
   type OrchestrationWsServerMessage,
   type OrchestrationWsSubscribe,
   type OrchestrationWsSubscriptionId,
+  type OrchestrationWsSubscriptionInterest,
 } from '@workspace/contracts'
 import { Elysia } from 'elysia'
 
@@ -35,10 +31,12 @@ import {
   recordChatPipelineInfo,
   recordChatPipelineWarning,
 } from '../observability/chat-pipeline'
-import { orchestrationReplaySummary } from '@workspace/contracts'
+import type { ServerUpdate } from '../update/service'
+import { adaptWebSocket, isAbnormalWebSocketClose } from '../utils/websocket'
 import type { ClientPresence } from './client-presence'
 import type { OrchestrationEngine } from './engine'
-import type { ServerUpdate } from '../update/service'
+import { isLiveStreamAckTimeout, LiveStreamBudget } from './live-stream-budget'
+import { SHELL_COALESCE_WINDOW_MS, type MultiplexedOrchestrationStream } from './streams'
 
 /**
  * Identity of this server process. `serverInstanceId` changes on every restart,
@@ -62,7 +60,6 @@ export function orchestrationWsServerConfig(
       synchronizedMarker: true,
     },
     limits: {
-      replayMaxEvents: ORCHESTRATION_REPLAY_MAX_EVENTS,
       resumeMaxGap: ORCHESTRATION_RESUME_MAX_GAP,
     },
     protocolVersion: ORCHESTRATION_WS_PROTOCOL_VERSION,
@@ -92,13 +89,12 @@ type OrchestrationRpcConnectionState = {
 
 type OrchestrationRpcSubscription = {
   abortController: AbortController
-  budget: LiveStreamBudget
-  pendingAck: { deliveryId: number; resolve: () => void } | null
-  method: OrchestrationWsSubscribe['method']
-  sessionId?: string
+  stream: MultiplexedOrchestrationStream | null
+  inFlightByDeliveryId: Map<number, string>
+  idleAckTimer: ReturnType<typeof setTimeout> | null
+  ackTimeoutBudget: LiveStreamBudget
+  pendingInterests: OrchestrationWsSubscriptionInterest[]
 }
-
-type OrchestrationStreamItem = OrchestrationShellStreamFrame | OrchestrationSessionStreamFrame
 
 const SERVICE_RESTART_CLOSE_CODE = 1012
 const SERVICE_RESTART_CLOSE_REASON = 'service restart'
@@ -128,7 +124,7 @@ export function createOrchestrationSockets() {
     // 1012 is the registered "service restart"; a client logs the reconnect that follows at info.
     closeAll() {
       closing = true
-      for (const { socket, state } of [...open.values()]) {
+      for (const { socket, state } of Array.from(open.values())) {
         closeForRestart(socket, state)
       }
     },
@@ -183,9 +179,6 @@ export function orchestrationWsRoutes(
       states.set(socket.key, state)
       if (!sockets.add(socket, state)) return
       holdWebSocket(socket.data, auth, () => socket.close(1008, 'device removed'))
-      // The handshake is pushed rather than requested so the client reaches an
-      // honest `connected` phase — and can compare protocol versions — without
-      // paying a round trip before it may subscribe.
       sendOrchestrationRpcMessage(socket, state, { config, kind: 'connected' })
       publishServerUpdate(socket, state, update)
       recordChatPipelineInfo('chat.pipeline.ws.open', {
@@ -222,7 +215,6 @@ export function orchestrationWsRoutes(
       sockets.delete(socket)
       releaseWebSocket(socket.data)
       presence.forget(socket.key)
-      // A close the server chose logged its cause when it chose it.
       const abnormal = isAbnormalWebSocketClose(code) && !state?.serverCloseReason
       const record = abnormal ? recordChatPipelineWarning : recordChatPipelineInfo
       record('chat.pipeline.ws.close', {
@@ -245,8 +237,12 @@ function handleOrchestrationRpcMessage(
   config: OrchestrationWsServerConfig,
 ) {
   if (message.kind === 'subscription.ack') {
-    const pending = state.subscriptions.get(message.subscriptionId)?.pendingAck
-    if (pending?.deliveryId === message.deliveryId) pending.resolve()
+    handleSubscriptionAck(socket, state, message.subscriptionId, message.deliveryId)
+    return
+  }
+
+  if (message.kind === 'subscription.interest') {
+    handleSubscriptionInterest(socket, state, message)
     return
   }
 
@@ -269,6 +265,50 @@ function handleOrchestrationRpcMessage(
     kind: 'pong',
     requestId: message.requestId,
   })
+}
+
+function handleSubscriptionAck(
+  socket: OrchestrationRpcWebSocket,
+  state: OrchestrationRpcConnectionState,
+  subscriptionId: OrchestrationWsSubscriptionId,
+  deliveryId: number,
+) {
+  const subscription = state.subscriptions.get(subscriptionId)
+  if (!subscription) return
+  const scopeKey = subscription.inFlightByDeliveryId.get(deliveryId)
+  if (scopeKey === undefined) return
+
+  subscription.inFlightByDeliveryId.delete(deliveryId)
+  subscription.stream?.ackScope(scopeKey, deliveryId)
+  refreshIdleAckTimer(socket, state, subscriptionId, subscription)
+}
+
+function handleSubscriptionInterest(
+  socket: OrchestrationRpcWebSocket,
+  state: OrchestrationRpcConnectionState,
+  message: OrchestrationWsSubscriptionInterest,
+) {
+  const subscription = state.subscriptions.get(message.subscriptionId)
+  if (!subscription) return
+  if (!subscription.stream) {
+    subscription.pendingInterests.push(message)
+    return
+  }
+  applySubscriptionInterest(socket, state, message.subscriptionId, subscription, message)
+}
+
+function applySubscriptionInterest(
+  socket: OrchestrationRpcWebSocket,
+  state: OrchestrationRpcConnectionState,
+  subscriptionId: OrchestrationWsSubscriptionId,
+  subscription: OrchestrationRpcSubscription,
+  message: OrchestrationWsSubscriptionInterest,
+) {
+  try {
+    subscription.stream?.updateInterest({ add: message.add, remove: message.remove })
+  } catch (error) {
+    handleOrchestrationRpcSubscriptionError(socket, state, subscriptionId, subscription, error)
+  }
 }
 
 async function handleOrchestrationRpcRequest(
@@ -327,12 +367,6 @@ function requestError(
   return response
 }
 
-/**
- * One handler per method, declared against the contract's result map. The
- * record is what makes each handler's return type checkable: inside an
- * `if (message.method === …)` chain the branch's type is whatever the engine
- * happens to return, and nothing compares it to the wire contract.
- */
 type OrchestrationRpcHandlers = {
   [M in Exclude<OrchestrationWsRequest['method'], 'serverConfig'>]: (
     engine: OrchestrationEngine,
@@ -342,7 +376,8 @@ type OrchestrationRpcHandlers = {
 
 const orchestrationRpcHandlers: OrchestrationRpcHandlers = {
   dispatchCommand: (engine, message) => engine.dispatchClientCommand(message.command),
-  replayEvents: (engine, message) => engine.replay(message.input),
+  rewindOutcome: (engine, message) => engine.rewindOutcome(message.input),
+  sessionCheckpoints: (engine, message) => engine.sessionCheckpoints(message.input),
   sessionDetailPage: (engine, message) => engine.sessionDetailPage(message.input),
 }
 
@@ -360,8 +395,10 @@ function resolveOrchestrationRpcRequest(
   if (message.method === 'sessionDetailPage') {
     return orchestrationRpcHandlers.sessionDetailPage(engine, message)
   }
-
-  return orchestrationRpcHandlers.replayEvents(engine, message)
+  if (message.method === 'sessionCheckpoints') {
+    return orchestrationRpcHandlers.sessionCheckpoints(engine, message)
+  }
+  return orchestrationRpcHandlers.rewindOutcome(engine, message)
 }
 
 function handleOrchestrationRpcSubscribe(
@@ -375,54 +412,109 @@ function handleOrchestrationRpcSubscribe(
   const abortController = new AbortController()
   const subscription: OrchestrationRpcSubscription = {
     abortController,
-    budget: new LiveStreamBudget(),
-    pendingAck: null,
-    method: message.method,
-    sessionId: message.method === 'subscribeSession' ? message.sessionId : undefined,
+    stream: null,
+    inFlightByDeliveryId: new Map(),
+    idleAckTimer: null,
+    ackTimeoutBudget: new LiveStreamBudget(),
+    pendingInterests: [],
   }
   state.subscriptions.set(message.subscriptionId, subscription)
   recordChatPipelineInfo('chat.pipeline.ws.subscription.start', {
     ...state.log,
-    ...orchestrationRpcSubscribeSummary(message),
+    method: message.method,
+    shellAfterSequence: message.shellAfterSequence,
+    sessionCount: message.sessions.length,
+    subscriptionId: message.subscriptionId,
   })
 
-  const stream = orchestrationRpcStream(
-    engine,
-    message,
-    abortController.signal,
-    subscription.budget,
-  )
-  void pumpOrchestrationRpcSubscription(socket, state, message.subscriptionId, stream, subscription)
+  void pumpOrchestrationRpcSubscription(engine, socket, state, message, subscription)
 }
 
 async function pumpOrchestrationRpcSubscription(
+  engine: OrchestrationEngine,
   socket: OrchestrationRpcWebSocket,
   state: OrchestrationRpcConnectionState,
-  subscriptionId: OrchestrationWsSubscriptionId,
-  stream: AsyncIterable<OrchestrationStreamItem>,
+  message: OrchestrationWsSubscribe,
   subscription: OrchestrationRpcSubscription,
 ) {
   try {
-    for await (const item of stream) {
-      if (subscription.abortController.signal.aborted) break
+    const stream = await engine.openMultiplexedStream({
+      shellAfterSequence: message.shellAfterSequence,
+      sessions: message.sessions,
+      shellCoalesceWindowMs: SHELL_COALESCE_WINDOW_MS,
+      signal: subscription.abortController.signal,
+    })
+    if (subscription.abortController.signal.aborted) {
+      stream.close()
+      return
+    }
+    subscription.stream = stream
+    for (const pending of subscription.pendingInterests.splice(0)) {
+      applySubscriptionInterest(socket, state, message.subscriptionId, subscription, pending)
+    }
 
+    while (!subscription.abortController.signal.aborted && !stream.isClosed) {
+      const next = stream.pollNextReady()
+      if (!next) {
+        await stream.waitForReady()
+        continue
+      }
       const deliveryId = state.nextDeliveryId++
-      const acknowledgement = awaitSubscriptionAck(subscription, deliveryId)
+      stream.markScopeInFlight(next.scopeKey, deliveryId)
+      subscription.inFlightByDeliveryId.set(deliveryId, next.scopeKey)
+      if (subscription.idleAckTimer === null) {
+        refreshIdleAckTimer(socket, state, message.subscriptionId, subscription)
+      }
       const sent = sendOrchestrationRpcMessage(socket, state, {
-        item,
+        item: next.frame,
         kind: 'subscription.next',
-        subscriptionId,
+        subscriptionId: message.subscriptionId,
         deliveryId,
       })
       if (!sent) subscription.abortController.abort()
-      await acknowledgement
     }
   } catch (error) {
-    handleOrchestrationRpcSubscriptionError(socket, state, subscriptionId, subscription, error)
+    handleOrchestrationRpcSubscriptionError(
+      socket,
+      state,
+      message.subscriptionId,
+      subscription,
+      error,
+    )
   } finally {
-    subscription.budget.dispose()
-    completeOrchestrationRpcSubscription(socket, state, subscriptionId, subscription)
+    clearIdleAckTimer(subscription)
+    subscription.stream?.close()
+    subscription.ackTimeoutBudget.dispose()
+    completeOrchestrationRpcSubscription(socket, state, message.subscriptionId, subscription)
   }
+}
+
+function refreshIdleAckTimer(
+  socket: OrchestrationRpcWebSocket,
+  state: OrchestrationRpcConnectionState,
+  subscriptionId: OrchestrationWsSubscriptionId,
+  subscription: OrchestrationRpcSubscription,
+) {
+  clearIdleAckTimer(subscription)
+  if (subscription.inFlightByDeliveryId.size === 0 || subscription.abortController.signal.aborted) {
+    return
+  }
+  subscription.idleAckTimer = setTimeout(() => {
+    const deliveryId = subscription.inFlightByDeliveryId.keys().next().value ?? 0
+    const error = subscription.ackTimeoutBudget.ackTimeout({
+      deliveryId,
+      inFlightScopes: subscription.inFlightByDeliveryId.size,
+      timeoutMs: ACK_TIMEOUT_MS,
+    })
+    handleOrchestrationRpcSubscriptionError(socket, state, subscriptionId, subscription, error)
+    subscription.abortController.abort(error)
+  }, ACK_TIMEOUT_MS)
+}
+
+function clearIdleAckTimer(subscription: OrchestrationRpcSubscription) {
+  if (subscription.idleAckTimer === null) return
+  clearTimeout(subscription.idleAckTimer)
+  subscription.idleAckTimer = null
 }
 
 function handleOrchestrationRpcSubscriptionError(
@@ -444,15 +536,13 @@ function handleOrchestrationRpcSubscriptionError(
   record('chat.pipeline.ws.subscription.error', {
     ...state.log,
     error,
-    method: subscription.method,
+    method: 'subscribeStream',
     subscriptionId,
-    sessionId: subscription.sessionId,
   })
   if (ackTimedOut) closeSilentPeer(socket, state)
 }
 
-// A peer that leaves a delivery unacknowledged for the whole timeout is gone.
-// Its client resumes every subscription on a new socket.
+// A peer that leaves all deliveries unacknowledged for the whole timeout is gone.
 function closeSilentPeer(
   socket: OrchestrationRpcWebSocket,
   state: OrchestrationRpcConnectionState,
@@ -482,26 +572,8 @@ function completeOrchestrationRpcSubscription(
   recordChatPipelineInfo('chat.pipeline.ws.subscription.closed', {
     ...state.log,
     aborted: subscription.abortController.signal.aborted,
-    method: subscription.method,
+    method: 'subscribeStream',
     subscriptionId,
-    sessionId: subscription.sessionId,
-  })
-}
-
-function orchestrationRpcStream(
-  engine: OrchestrationEngine,
-  message: OrchestrationWsSubscribe,
-  signal: AbortSignal,
-  budget: LiveStreamBudget,
-) {
-  if (message.method === 'subscribeShell') {
-    return engine.shellStream({ afterSequence: message.afterSequence, signal, budget })
-  }
-
-  return engine.sessionDetailStream(message.sessionId, {
-    afterSequence: message.afterSequence,
-    signal,
-    budget,
   })
 }
 
@@ -513,17 +585,17 @@ function unsubscribeOrchestrationRpcState(
   if (!subscription) return
 
   state.subscriptions.delete(subscriptionId)
+  clearIdleAckTimer(subscription)
   subscription.abortController.abort()
-  subscription.budget.dispose()
+  subscription.stream?.close()
+  subscription.ackTimeoutBudget.dispose()
   recordChatPipelineInfo('chat.pipeline.ws.subscription.unsubscribe', {
     ...state.log,
-    method: subscription.method,
+    method: 'subscribeStream',
     subscriptionId,
-    sessionId: subscription.sessionId,
   })
 }
 
-// A server without a production root has no update to announce, so its clients hear nothing.
 function publishServerUpdate(
   socket: OrchestrationRpcWebSocket,
   state: OrchestrationRpcConnectionState,
@@ -538,7 +610,7 @@ function publishServerUpdate(
 }
 
 function closeOrchestrationRpcState(state: OrchestrationRpcConnectionState) {
-  const subscriptions = [...state.subscriptions.keys()]
+  const subscriptions = Array.from(state.subscriptions.keys())
 
   for (const subscriptionId of subscriptions) {
     unsubscribeOrchestrationRpcState(state, subscriptionId)
@@ -568,88 +640,49 @@ function orchestrationRpcRequestSummary(message: OrchestrationWsRequest) {
   if (message.method === 'dispatchCommand') return orchestrationCommandSummary(message.command)
   if (message.method === 'sessionDetailPage') {
     return {
-      // Whether the walk started from a boundary is what tells a first page from
-      // a continuation; the anchor ids themselves say nothing a reader needs.
-      fromMessageAnchor: Boolean(message.input.beforeMessage),
-      fromActivityAnchor: Boolean(message.input.beforeActivity),
+      fromCursor: Boolean(message.input.before),
+      historyGeneration: message.input.historyGeneration,
       limit: message.input.limit,
       method: message.method,
       sessionId: message.input.sessionId,
     }
   }
-  if (message.method === 'replayEvents') {
+  if (message.method === 'sessionCheckpoints') {
     return {
+      beforeTurnCount: message.input.beforeTurnCount ?? null,
+      limit: message.input.limit,
       method: message.method,
-      ...orchestrationReplaySummary(message.input),
+      sessionId: message.input.sessionId,
+    }
+  }
+  if (message.method === 'rewindOutcome') {
+    return {
+      commandId: message.input.commandId,
+      method: message.method,
+      sessionId: message.input.sessionId,
     }
   }
 
   return { method: message.method }
 }
 
-/**
- * Folded into the one request event rather than emitted as a second line: what
- * a page read is worth knowing about is how much came back and whether the walk
- * reached the start of the session.
- */
 function orchestrationRpcResultSummary(message: OrchestrationWsRequest, data: unknown) {
   if (message.method !== 'sessionDetailPage') return {}
 
-  const page = data as OrchestrationSessionDetailPage
-
-  return {
-    activityCount: page.activities.length,
-    hasEarlier: page.hasEarlier,
-    messageCount: page.messages.length,
-  }
-}
-
-function orchestrationRpcSubscribeSummary(message: OrchestrationWsSubscribe) {
-  if (message.method === 'subscribeSession') {
+  const result = data as OrchestrationSessionDetailPageResult
+  if (result.status === 'history-changed') {
     return {
-      afterSequence: message.afterSequence,
-      method: message.method,
-      subscriptionId: message.subscriptionId,
-      sessionId: message.sessionId,
+      historyChanged: true,
+      historyGeneration: result.historyGeneration,
     }
   }
-
   return {
-    afterSequence: message.afterSequence,
-    method: message.method,
-    subscriptionId: message.subscriptionId,
+    rowCount: result.page.rows.length,
+    companionCount: result.page.companions.length,
+    hasEarlier: result.page.hasEarlier,
   }
 }
 
-function awaitSubscriptionAck(subscription: OrchestrationRpcSubscription, deliveryId: number) {
-  const signal = AbortSignal.any([subscription.abortController.signal, subscription.budget.signal])
-  return new Promise<void>((resolve, reject) => {
-    const finish = (error?: unknown) => {
-      clearTimeout(timer)
-      signal.removeEventListener('abort', abort)
-      subscription.pendingAck = null
-      if (error === undefined) {
-        resolve()
-        return
-      }
-
-      reject(error)
-    }
-    const abort = () => finish(signal.reason)
-    const timer = setTimeout(
-      () => subscription.budget.ackTimeout({ deliveryId, timeoutMs: ACK_TIMEOUT_MS }),
-      ACK_TIMEOUT_MS,
-    )
-    subscription.pendingAck = { deliveryId, resolve: () => finish() }
-    signal.addEventListener('abort', abort, { once: true })
-    if (signal.aborted) abort()
-  })
-}
-
-/**
- * Subscription ids are numbered per client, so the instance id is what tells two
- * clients' events apart. Browsers cannot set socket headers; they send the query param.
- */
 function connectionLogContext(data: unknown): ConnectionLogContext {
   const instanceId = clientInstanceId(data)
 

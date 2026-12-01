@@ -1,8 +1,12 @@
 import { finalize } from '@/utils/finalize'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { createCheckpointRevertCommand } from '@workspace/client-core/chat/commands'
+import type { ChatOwner } from '@workspace/client-core/chat/owner'
 import type { ChatSession } from '@workspace/client-core/chat/types'
-import type { ClientOrchestrationCommand } from '@workspace/contracts'
+import type {
+  ClientOrchestrationCommand,
+  OrchestrationCheckpointSummary,
+} from '@workspace/contracts'
 import { useAgentNavigation } from '@/navigation/hooks/use-agent-navigation'
 import { useCommandFocus } from '@/commands/hooks/use-command-focus'
 import { useCommands } from '@/commands/hooks/use-commands'
@@ -14,12 +18,14 @@ import { connectionFailure } from '@/connection/utils/failure'
 import type { Theme } from '@/theme/utils/theme'
 
 export function ChangedFiles({
+  chat,
   conversation,
   theme,
   onClose,
   run,
   revert,
 }: {
+  readonly chat: ChatOwner
   readonly conversation: ChatSession
   readonly theme: Theme
   readonly onClose: () => void
@@ -32,6 +38,28 @@ export function ChangedFiles({
   const [confirmation, setConfirmation] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [checkpoints, setCheckpoints] = useState<readonly OrchestrationCheckpointSummary[]>(
+    conversation.turnDiffSummaries,
+  )
+  useEffect(() => {
+    let active = true
+    void (async () => {
+      let collected: OrchestrationCheckpointSummary[] = []
+      let beforeTurnCount: number | null = null
+      while (active) {
+        const result = await chat.loadSessionCheckpoints(conversation.id, beforeTurnCount)
+        if (!active) return
+        collected = result.checkpoints.concat(collected)
+        setCheckpoints(collected)
+        if (!result.hasEarlier || result.nextBeforeTurnCount === null) break
+        if (beforeTurnCount !== null && result.nextBeforeTurnCount >= beforeTurnCount) break
+        beforeTurnCount = result.nextBeforeTurnCount
+      }
+    })().catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [chat, conversation.id])
   const id = selectedTurn === null ? 'agent-changed-files' : 'agent-revert-confirmation'
   useCommandFocus(
     {
@@ -44,11 +72,9 @@ export function ChangedFiles({
     },
     true,
   )
-  const files = conversation.turnDiffSummaries.flatMap((turn) =>
-    turn.files.map((file) => ({ file, turn })),
-  )
+  const files = checkpoints.flatMap((turn) => turn.files.map((file) => ({ file, turn })))
   const options = revert
-    ? conversation.turnDiffSummaries.map((turn) => ({
+    ? checkpoints.map((turn) => ({
         name: `Before turn ${turn.checkpointTurnCount}`,
         description: `${turn.files.length} changed files · ${turn.status}`,
         value: turn.checkpointTurnCount - 1,
@@ -128,7 +154,7 @@ export function ChangedFiles({
           onSelect={(index) => {
             if (busy) return
             if (revert) {
-              const turn = conversation.turnDiffSummaries[index]
+              const turn = checkpoints[index]
               if (turn?.status === 'ready') setSelectedTurn(turn.checkpointTurnCount - 1)
               return
             }

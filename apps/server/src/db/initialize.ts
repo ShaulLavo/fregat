@@ -3,11 +3,13 @@ import { sql, type SQL } from 'drizzle-orm'
 
 import { recordProcessInfo } from '../observability/runtime'
 import { getDefaultPlatformDatabase, type PlatformDatabase } from './client'
+import { backfillSessionRequestProjections } from './request-projection'
+import { upsertRewindOutcome } from './rewind-outcomes'
 import { environmentIdentity } from './schema'
 import { dbErrors } from './structured-errors'
 
 /** Stamped in `PRAGMA user_version`. Any change to `SCHEMA` bumps it. */
-export const SCHEMA_VERSION = 3
+export const SCHEMA_VERSION = 4
 
 /**
  * Creates an empty database or upgrades a supported previous schema in place.
@@ -26,7 +28,8 @@ export function initializePlatformDatabase(
       const found = userVersion(scoped)
       if (found === SCHEMA_VERSION) return
       if (found === 1) upgradeWorktreeProjection(scoped)
-      if (found === 1 || found === 2) return upgradeTerminalHistory(scoped)
+      if (found === 1 || found === 2) upgradeTerminalHistory(scoped)
+      if (found === 1 || found === 2 || found === 3) return upgradeChatProjections(scoped)
       const objectCount = schemaObjectCount(scoped)
       if (found !== 0 || objectCount > 0) throw schemaMismatch(scoped, found, objectCount)
 
@@ -94,7 +97,144 @@ function upgradeTerminalHistory(database: PlatformDatabase) {
       retained_bytes = excluded.retained_bytes,
       retained_line_breaks = excluded.retained_line_breaks
   `)
+}
+
+function upgradeChatProjections(database: PlatformDatabase) {
+  for (const statement of CHAT_PROJECTION_UPGRADE_STATEMENTS) {
+    database.run(sql.raw(statement))
+  }
+  backfillChatProjectionColumns(database)
+  backfillSessionRequestProjections(database)
+  backfillRewindOutcomes(database)
   database.run(sql.raw(`PRAGMA user_version = ${SCHEMA_VERSION}`))
+}
+
+function backfillChatProjectionColumns(database: PlatformDatabase) {
+  const sequence =
+    database.all<{ seq: number }>(
+      sql`SELECT last_applied_sequence AS seq FROM projection_state WHERE projector = 'orchestration' LIMIT 1`,
+    )[0]?.seq ?? 0
+
+  database.run(
+    sql`UPDATE projection_session_checkpoints
+        SET row_time = COALESCE(
+          (SELECT created_at FROM projection_session_messages WHERE message_id = projection_session_checkpoints.assistant_message_id),
+          completed_at
+        ),
+        last_change_sequence = ${sequence}`,
+  )
+  database.run(sql`UPDATE projection_session_messages SET last_change_sequence = ${sequence}`)
+  database.run(
+    sql`UPDATE projection_session_activities SET last_change_sequence = COALESCE(sequence, ${sequence})`,
+  )
+  database.run(sql`UPDATE projection_turns SET last_change_sequence = ${sequence}`)
+  database.run(sql`UPDATE projection_session_proposed_plans SET last_change_sequence = ${sequence}`)
+  database.run(
+    sql`UPDATE projection_sessions
+        SET history_generation = COALESCE(
+          (SELECT MAX(sequence) FROM orchestration_events
+           WHERE aggregate_kind = 'session'
+             AND aggregate_id = projection_sessions.session_id
+             AND event_type IN ('session.history-imported', 'session.reverted')),
+          0
+        )`,
+  )
+}
+
+function backfillRewindOutcomes(database: PlatformDatabase) {
+  const existingSessions = new Set(
+    database
+      .all<{ session_id: string }>(sql`SELECT session_id FROM projection_sessions`)
+      .map((row) => row.session_id),
+  )
+  const events = database.all<{
+    sequence: number
+    aggregate_id: string
+    event_type: string
+    occurred_at: string
+    command_id: string | null
+    correlation_id: string | null
+    payload_json: string
+  }>(
+    sql`SELECT sequence, aggregate_id, event_type, occurred_at, command_id, correlation_id, payload_json
+        FROM orchestration_events
+        WHERE event_type IN ('session.checkpoint-revert-requested', 'session.reverted', 'session.activity-appended')
+        ORDER BY sequence ASC`,
+  )
+
+  for (const row of events) {
+    if (!existingSessions.has(row.aggregate_id)) continue
+    applyBackfillRewindEvent(database, row)
+  }
+}
+
+function applyBackfillRewindEvent(
+  database: PlatformDatabase,
+  row: {
+    sequence: number
+    aggregate_id: string
+    event_type: string
+    occurred_at: string
+    command_id: string | null
+    correlation_id: string | null
+    payload_json: string
+  },
+) {
+  const payload = parseJsonRecord(row.payload_json)
+  if (row.event_type === 'session.checkpoint-revert-requested' && row.command_id) {
+    upsertRewindOutcome(database, {
+      sessionId: row.aggregate_id,
+      commandId: row.command_id,
+      status: 'pending',
+      turnCount: typeof payload?.turnCount === 'number' ? payload.turnCount : 0,
+      restoreFiles: payload?.restoreFiles === true,
+      error: null,
+      updatedAt: typeof payload?.createdAt === 'string' ? payload.createdAt : row.occurred_at,
+      sequence: row.sequence,
+    })
+    return
+  }
+  if (row.event_type === 'session.reverted' && row.correlation_id) {
+    upsertRewindOutcome(database, {
+      sessionId: row.aggregate_id,
+      commandId: row.correlation_id,
+      status: 'reverted',
+      turnCount: typeof payload?.turnCount === 'number' ? payload.turnCount : 0,
+      restoreFiles: false,
+      error: null,
+      updatedAt: typeof payload?.revertedAt === 'string' ? payload.revertedAt : row.occurred_at,
+      sequence: row.sequence,
+    })
+    return
+  }
+  if (row.event_type !== 'session.activity-appended') return
+  const activity = parseRecord(payload?.activity)
+  if (activity?.kind !== 'checkpoint.revert.failed') return
+  const activityPayload = parseRecord(activity.payload)
+  if (typeof activityPayload?.commandId !== 'string') return
+  upsertRewindOutcome(database, {
+    sessionId: row.aggregate_id,
+    commandId: activityPayload.commandId,
+    status: 'failed',
+    turnCount: typeof activityPayload.turnCount === 'number' ? activityPayload.turnCount : 0,
+    restoreFiles: activityPayload.restoreFiles === true,
+    error: typeof activityPayload.detail === 'string' ? activityPayload.detail : 'Rewind failed',
+    updatedAt: typeof activity.createdAt === 'string' ? activity.createdAt : row.occurred_at,
+    sequence: row.sequence,
+  })
+}
+
+function parseJsonRecord(json: string): Record<string, unknown> | null {
+  try {
+    return parseRecord(JSON.parse(json))
+  } catch {
+    return null
+  }
+}
+
+function parseRecord(value: unknown): Record<string, unknown> | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
+  return value as Record<string, unknown>
 }
 
 function userVersion(database: PlatformDatabase) {
@@ -126,6 +266,60 @@ function schemaMismatch(database: PlatformDatabase, found: number, objectCount: 
     internal: { databasePath, expectedVersion: SCHEMA_VERSION, foundVersion: found, objectCount },
   })
 }
+
+const CHAT_PROJECTION_UPGRADE_STATEMENTS = [
+  `ALTER TABLE projection_sessions ADD COLUMN pending_message_question_count INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE projection_sessions ADD COLUMN history_generation INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE projection_session_messages ADD COLUMN last_change_sequence INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE projection_session_activities ADD COLUMN request_id TEXT`,
+  `ALTER TABLE projection_session_activities ADD COLUMN request_transition TEXT`,
+  `ALTER TABLE projection_session_activities ADD COLUMN last_change_sequence INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE projection_turns ADD COLUMN last_change_sequence INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE projection_session_proposed_plans ADD COLUMN last_change_sequence INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE projection_session_checkpoints ADD COLUMN row_time TEXT NOT NULL DEFAULT ''`,
+  `ALTER TABLE projection_session_checkpoints ADD COLUMN last_change_sequence INTEGER NOT NULL DEFAULT 0`,
+  `CREATE TABLE projection_session_requests (
+  session_id TEXT NOT NULL,
+  request_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  state TEXT NOT NULL,
+  response_mode TEXT,
+  turn_id TEXT,
+  opening_activity_id TEXT,
+  has_opening_payload INTEGER NOT NULL DEFAULT 0,
+  dismissible_message_question INTEGER NOT NULL DEFAULT 0,
+  submitted_decision TEXT,
+  decided_decision TEXT,
+  request_kind TEXT,
+  request_type TEXT,
+  payload_json TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  opening_sequence INTEGER NOT NULL DEFAULT 0,
+  last_sequence INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (session_id, request_id),
+  FOREIGN KEY (session_id) REFERENCES projection_sessions (session_id)
+)`,
+  `CREATE TABLE projection_rewind_outcomes (
+  session_id TEXT NOT NULL,
+  command_id TEXT NOT NULL,
+  status TEXT NOT NULL,
+  turn_count INTEGER NOT NULL,
+  restore_files INTEGER NOT NULL DEFAULT 0,
+  error TEXT,
+  updated_at TEXT NOT NULL,
+  sequence INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (session_id, command_id),
+  FOREIGN KEY (session_id) REFERENCES projection_sessions (session_id)
+)`,
+  `CREATE INDEX projection_session_activities_session_created_id_idx ON projection_session_activities (session_id, created_at, activity_id)`,
+  `CREATE INDEX projection_session_activities_request_idx ON projection_session_activities (session_id, request_id, request_transition, sequence, created_at, activity_id)`,
+  `CREATE INDEX projection_turns_session_requested_turn_idx ON projection_turns (session_id, requested_at, turn_id)`,
+  `CREATE INDEX projection_session_proposed_plans_session_created_id_idx ON projection_session_proposed_plans (session_id, created_at, plan_id)`,
+  `CREATE INDEX projection_session_checkpoints_session_row_time_idx ON projection_session_checkpoints (session_id, row_time, turn_id)`,
+  `CREATE INDEX projection_session_requests_active_idx ON projection_session_requests (session_id, kind, created_at, opening_sequence, request_id) WHERE state IN ('open', 'answering')`,
+  `CREATE INDEX projection_rewind_outcomes_session_latest_idx ON projection_rewind_outcomes (session_id, sequence, command_id)`,
+] as const
 
 // Columns keep the declared spelling of the chain this replaced (versions 11 to 38),
 // so `PRAGMA table_info` reads the same on both.
@@ -268,6 +462,8 @@ const SCHEMA = [
   "latest_user_message_at" text,
   "pending_approval_count" integer NOT NULL DEFAULT 0,
   "pending_user_input_count" integer NOT NULL DEFAULT 0,
+  pending_message_question_count INTEGER NOT NULL DEFAULT 0,
+  history_generation INTEGER NOT NULL DEFAULT 0,
   "has_actionable_proposed_plan" integer NOT NULL DEFAULT 0,
   "plan_progress_json" text,
   "created_at" text NOT NULL,
@@ -303,6 +499,7 @@ const SCHEMA = [
   "created_at" text NOT NULL,
   "updated_at" text NOT NULL,
   model_selection_json TEXT,
+  last_change_sequence INTEGER NOT NULL DEFAULT 0,
   FOREIGN KEY ("session_id") REFERENCES "projection_sessions" ("session_id")
 )`,
   `CREATE TABLE "projection_session_activities" (
@@ -315,6 +512,9 @@ const SCHEMA = [
   "payload_json" text NOT NULL,
   "sequence" integer,
   "created_at" text NOT NULL,
+  request_id TEXT,
+  request_transition TEXT,
+  last_change_sequence INTEGER NOT NULL DEFAULT 0,
   FOREIGN KEY ("session_id") REFERENCES "projection_sessions" ("session_id")
 )`,
   `CREATE TABLE "projection_session_runtime" (
@@ -341,6 +541,7 @@ const SCHEMA = [
   "implementation_session_id" text,
   "created_at" text NOT NULL,
   "updated_at" text NOT NULL,
+  last_change_sequence INTEGER NOT NULL DEFAULT 0,
   FOREIGN KEY ("session_id") REFERENCES "projection_sessions" ("session_id")
 )`,
   `CREATE TABLE "projection_session_checkpoints" (
@@ -352,6 +553,8 @@ const SCHEMA = [
   "files_json" text NOT NULL,
   "assistant_message_id" text,
   "completed_at" text NOT NULL,
+  row_time TEXT NOT NULL DEFAULT '',
+  last_change_sequence INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY ("session_id", "turn_id"),
   FOREIGN KEY ("session_id") REFERENCES "projection_sessions" ("session_id")
 )`,
@@ -371,7 +574,42 @@ const SCHEMA = [
   "started_at" text,
   "completed_at" text,
   end_reason TEXT,
+  last_change_sequence INTEGER NOT NULL DEFAULT 0,
   FOREIGN KEY ("session_id") REFERENCES "projection_sessions" ("session_id")
+)`,
+  `CREATE TABLE projection_session_requests (
+  session_id TEXT NOT NULL,
+  request_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  state TEXT NOT NULL,
+  response_mode TEXT,
+  turn_id TEXT,
+  opening_activity_id TEXT,
+  has_opening_payload INTEGER NOT NULL DEFAULT 0,
+  dismissible_message_question INTEGER NOT NULL DEFAULT 0,
+  submitted_decision TEXT,
+  decided_decision TEXT,
+  request_kind TEXT,
+  request_type TEXT,
+  payload_json TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  opening_sequence INTEGER NOT NULL DEFAULT 0,
+  last_sequence INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (session_id, request_id),
+  FOREIGN KEY (session_id) REFERENCES projection_sessions (session_id)
+)`,
+  `CREATE TABLE projection_rewind_outcomes (
+  session_id TEXT NOT NULL,
+  command_id TEXT NOT NULL,
+  status TEXT NOT NULL,
+  turn_count INTEGER NOT NULL,
+  restore_files INTEGER NOT NULL DEFAULT 0,
+  error TEXT,
+  updated_at TEXT NOT NULL,
+  sequence INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (session_id, command_id),
+  FOREIGN KEY (session_id) REFERENCES projection_sessions (session_id)
 )`,
   `CREATE TABLE "provider_session_runtime" (
   "session_id" text PRIMARY KEY NOT NULL,
@@ -510,15 +748,22 @@ const SCHEMA = [
   `CREATE INDEX "projection_sessions_pinned_order_idx" ON "projection_sessions" ("pinned_at", "pin_order_key")`,
   `CREATE INDEX projection_session_messages_session_created_idx ON projection_session_messages (session_id, created_at, message_id)`,
   `CREATE INDEX "projection_session_activities_session_created_idx" ON "projection_session_activities" ("session_id", "created_at")`,
+  `CREATE INDEX projection_session_activities_session_created_id_idx ON projection_session_activities (session_id, created_at, activity_id)`,
   `CREATE INDEX "projection_session_activities_session_kind_idx" ON "projection_session_activities" ("session_id", "kind")`,
+  `CREATE INDEX projection_session_activities_request_idx ON projection_session_activities (session_id, request_id, request_transition, sequence, created_at, activity_id)`,
   `CREATE INDEX "projection_session_runtime_binding_handle_idx" ON "projection_session_runtime" ("provider_binding_handle")`,
   `CREATE INDEX "projection_session_runtime_provider_instance_idx" ON "projection_session_runtime" ("provider_instance_id")`,
   `CREATE INDEX "projection_session_proposed_plans_session_created_idx" ON "projection_session_proposed_plans" ("session_id", "created_at")`,
+  `CREATE INDEX projection_session_proposed_plans_session_created_id_idx ON projection_session_proposed_plans (session_id, created_at, plan_id)`,
   `CREATE INDEX "projection_session_proposed_plans_session_updated_idx" ON "projection_session_proposed_plans" ("session_id", "updated_at")`,
   `CREATE INDEX "projection_session_checkpoints_session_turn_count_idx" ON "projection_session_checkpoints" ("session_id", "checkpoint_turn_count")`,
+  `CREATE INDEX projection_session_checkpoints_session_row_time_idx ON projection_session_checkpoints (session_id, row_time, turn_id)`,
   `CREATE UNIQUE INDEX "projection_turns_session_turn_idx" ON "projection_turns" ("session_id", "turn_id")`,
   `CREATE INDEX "projection_turns_session_requested_idx" ON "projection_turns" ("session_id", "requested_at")`,
+  `CREATE INDEX projection_turns_session_requested_turn_idx ON projection_turns (session_id, requested_at, turn_id)`,
   `CREATE INDEX "projection_turns_provider_start_idx" ON "projection_turns" ("provider_start_state", "session_id")`,
+  `CREATE INDEX projection_session_requests_active_idx ON projection_session_requests (session_id, kind, created_at, opening_sequence, request_id) WHERE state IN ('open', 'answering')`,
+  `CREATE INDEX projection_rewind_outcomes_session_latest_idx ON projection_rewind_outcomes (session_id, sequence, command_id)`,
   `CREATE INDEX "provider_session_runtime_provider_instance_idx" ON "provider_session_runtime" ("provider_instance_id")`,
   `CREATE INDEX "provider_session_runtime_binding_handle_idx" ON "provider_session_runtime" ("provider_binding_handle")`,
   `CREATE INDEX attachment_upload_owners_session_idx ON attachment_upload_owners (session_id)`,

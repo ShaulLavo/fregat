@@ -11,7 +11,7 @@ import {
 } from '@workspace/contracts'
 import * as schema from '../../db/schema'
 import { projectionProjects } from '../../db/schema'
-import { ProjectionShellRowReader } from '../shell-row-reader'
+import { ProjectionShellRowReader } from '../projection/shell-row-reader'
 
 import { createDomainEngine, projectRegistrationCommand } from './factories/engine'
 

@@ -1,3 +1,4 @@
+import { unpackSessionDetail } from './session-detail-helpers'
 import { join } from 'node:path'
 import { stat } from 'node:fs/promises'
 import { expect, onTestFinished, test } from 'vitest'
@@ -58,7 +59,8 @@ test('rejected admission leaves uploads pending; accepted ownership survives rew
     createdAt: new Date().toISOString(),
   })
   expect(
-    (await fixture.engine.sessionDetailSnapshot(FIXTURE_SESSION_ID)).session.messages,
+    unpackSessionDetail(await fixture.engine.sessionDetailSnapshot(FIXTURE_SESSION_ID)).session
+      .messages,
   ).toHaveLength(0)
   await fixture.restart()
   expect(ownership.attachmentsForSession(FIXTURE_SESSION_ID)).toEqual([ticket.attachment])
@@ -110,7 +112,8 @@ test('event commit failure rolls back the attachment claim in the same transacti
   ).rejects.toThrow('injected projection failure')
   expect(ownership.owner(ticket.attachment.id)).toBeNull()
   expect(
-    (await fixture.engine.sessionDetailSnapshot(FIXTURE_SESSION_ID)).session.messages,
+    unpackSessionDetail(await fixture.engine.sessionDetailSnapshot(FIXTURE_SESSION_ID)).session
+      .messages,
   ).toHaveLength(0)
   await deletePendingAttachmentUpload(directory, ticket.attachment.id, ownership)
   expect(await stat(join(directory, `${ticket.attachment.id}.bin`)).catch(() => null)).toBeNull()

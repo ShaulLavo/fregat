@@ -7,16 +7,23 @@ import {
   worktreePullRequestOriginSchema,
   orchestrationSessionShellSchema,
   orchestrationSessionSchema,
+  orchestrationLatestTurnSchema,
+  orchestrationCheckpointSummarySchema,
+  orchestrationProposedPlanSchema,
   sessionRuntimeStateSchema,
   sessionDeletionStateSchema,
   orchestrationMessageSchema,
   orchestrationSessionActivitySchema,
+  type OrchestrationCheckpointFile,
 } from '@workspace/contracts'
 import type {
   ProjectionProjectRow,
   ProjectionWorktreeRow,
   ProjectionSessionRow,
   ProjectionSessionRuntimeRow,
+  ProjectionTurnRow,
+  ProjectionSessionCheckpointRow,
+  ProjectionSessionProposedPlanRow,
   OrchestrationSessionMessageRow,
   OrchestrationSessionActivityRow,
 } from '../../db/schema'
@@ -122,11 +129,53 @@ export function activityFromRow(row: OrchestrationSessionActivityRow) {
   })
 }
 
+export function turnFromRow(row: ProjectionTurnRow) {
+  return v.parse(orchestrationLatestTurnSchema, {
+    assistantMessageId: row.assistantMessageId,
+    completedAt: row.completedAt,
+    endReason: row.endReason,
+    requestedAt: row.requestedAt,
+    sourceProposedPlan: parseJson(row.sourceProposedPlanJson) ?? undefined,
+    startedAt: row.startedAt,
+    state: row.state,
+    providerStartState: row.providerStartState,
+    providerStartGeneration: row.providerStartGeneration,
+    providerStartSequence: row.providerStartSequence,
+    runtimeEpoch: row.runtimeEpoch,
+    turnId: row.turnId,
+  })
+}
+
+export function checkpointFromRow(row: ProjectionSessionCheckpointRow) {
+  return v.parse(orchestrationCheckpointSummarySchema, {
+    assistantMessageId: row.assistantMessageId,
+    checkpointRef: row.checkpointRef,
+    checkpointTurnCount: row.checkpointTurnCount,
+    completedAt: row.completedAt,
+    files: parseJson(row.filesJson, []) as OrchestrationCheckpointFile[],
+    status: row.status,
+    turnId: row.turnId,
+  })
+}
+
+export function proposedPlanFromRow(row: ProjectionSessionProposedPlanRow) {
+  return v.parse(orchestrationProposedPlanSchema, {
+    createdAt: row.createdAt,
+    id: row.planId,
+    implementationSessionId: row.implementationSessionId,
+    implementedAt: row.implementedAt,
+    planMarkdown: row.planMarkdown,
+    sessionId: row.sessionId,
+    turnId: row.turnId,
+    updatedAt: row.updatedAt,
+  })
+}
+
 function runtimeFromRow(row: ProjectionSessionRuntimeRow) {
   return v.parse(sessionRuntimeStateSchema, row)
 }
 
-function deletionFromRow(row: ProjectionSessionRow) {
+export function deletionFromRow(row: ProjectionSessionRow) {
   if (row.deletionSequence === null) return null
   return v.parse(sessionDeletionStateSchema, {
     deletionSequence: row.deletionSequence,

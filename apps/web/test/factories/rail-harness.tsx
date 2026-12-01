@@ -44,8 +44,8 @@ import { resetSessionUndo } from '@/features/chat-mode/state/session-undo'
 import { useSessionRailStore } from '@/features/chat-mode/state/session-rail-store'
 import { useSessionMultiSelectStore } from '@/features/chat-mode/state/session-multi-select-store'
 import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
+import { readChatShell } from '@workspace/client-core/chat/snapshots'
 import { createChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
-import { fetchOrchestrationShellSnapshotHttp } from '@/lib/chat-session/transport/orchestration-http-snapshots'
 import { createProjectRegistrationCommand } from '@workspace/client-core/chat/registration'
 import { useEnvironmentsStore } from '@/lib/environments/store'
 import {
@@ -133,7 +133,7 @@ export async function createRailHarness(
     })
   useChatProjectionStore.getState().resetChatProjection()
   const refresh = async () => {
-    const snapshot = await fetchOrchestrationShellSnapshotHttp(client)
+    const snapshot = await readChatShell(client)
     useChatProjectionStore.getState().syncShellSnapshot(environmentId, snapshot)
     return snapshot
   }

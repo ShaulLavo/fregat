@@ -2,11 +2,10 @@ import { beforeEach, vi } from 'vitest'
 import { installTestEnvironment } from '../../../../../test/factories/client-binding'
 import { chatMessageIntents, resetChatMessageIntents } from '../chat-message-intents'
 import {
-  eventIdSchema,
   MAX_CHAT_ATTACHMENTS,
   turnIdSchema,
   type ClientOrchestrationCommand,
-  type OrchestrationEvent,
+  type OrchestrationStreamFrame,
 } from '@workspace/contracts'
 import * as v from 'valibot'
 import { expect, test } from '../../../../../test/fixtures'
@@ -279,7 +278,6 @@ for (const next of ['accepted', 'rejected', 'edited'] as const) {
     const drafts = useChatInputDraftStore.getState()
     if (next !== 'edited') drafts.setPrompt(target, input.payload.text)
     const commands: ClientOrchestrationCommand[] = []
-    const recovery = Promise.withResolvers<void>()
     const reject = rpcCommandRejection({ message: 'The command was rejected.', status: 409 })
     const transport = unsupportedChatTransport({
       dispatchCommand: async (command) => {
@@ -290,9 +288,9 @@ for (const next of ['accepted', 'rejected', 'edited'] as const) {
           )
         if (commands.length === 2 && next === 'accepted' && command.type === 'session.turn.start') {
           const optimistic = messageSubmission(idle, input.payload).optimisticMessage
-          useChatProjectionStore.getState().applyOrchestrationEvent(
+          useChatProjectionStore.getState().applyStreamFrame(
             owner.environmentId,
-            acceptedMessageEvent({
+            acceptedMessageFrame({
               command,
               optimisticMessage: { ...optimistic, id: command.message.messageId },
             }),
@@ -300,10 +298,6 @@ for (const next of ['accepted', 'rejected', 'edited'] as const) {
           return { result: null, sequence: 2, deduped: true }
         }
         return reject(command)
-      },
-      replayEvents: async () => {
-        recovery.resolve()
-        return { events: [] }
       },
     })
     const send = (current = idle, alternate = false) =>
@@ -317,7 +311,6 @@ for (const next of ['accepted', 'rejected', 'edited'] as const) {
 
     vi.useFakeTimers()
     const first = expect(send()).rejects.toThrow('The result was not available.')
-    await recovery.promise
     await vi.advanceTimersByTimeAsync(10_000)
     await first
 
@@ -344,40 +337,32 @@ for (const ordering of ['before', 'after', 'RPC failure'] as const) {
     onTestFinished,
   }) => {
     const restore = await installTestEnvironment('http://lost-send.test', client)
-    const snapshot = Promise.withResolvers<never>()
     onTestFinished(() => {
-      snapshot.reject(new TypeError('snapshot unavailable'))
       vi.useRealTimers()
       resetChatMessageIntents()
       useChatProjectionStore.getState().resetChatProjection()
       restore()
     })
     const submission = messageSubmission(session(), message('Accepted').payload)
-    const event = acceptedMessageEvent(submission)
-    const replay = Promise.withResolvers<{ events: OrchestrationEvent[] }>()
-    const reconciling = Promise.withResolvers<void>()
+    const frame = acceptedMessageFrame(submission)
+    const dispatched = Promise.withResolvers<void>()
     vi.useFakeTimers()
-    void snapshot.promise.catch(() => undefined)
     const transport = unsupportedChatTransport({
       dispatchCommand: async (command) => {
         if (ordering === 'before')
-          useChatProjectionStore.getState().applyOrchestrationEvent(owner.environmentId, event)
+          useChatProjectionStore.getState().applyStreamFrame(owner.environmentId, frame)
+        dispatched.resolve()
         if (ordering === 'RPC failure')
           return rpcCommandFailure({ status: 500, message: 'Projection refresh failed.' })(command)
         throw new TypeError('Failed to fetch')
       },
-      replayEvents: () => {
-        reconciling.resolve()
-        return replay.promise
-      },
-      sessionDetailSnapshot: () => snapshot.promise,
     })
     const outcome = submitMessage(transport, submission)
     if (ordering !== 'before') {
-      await reconciling.promise
+      await dispatched.promise
+      await vi.advanceTimersByTimeAsync(100)
       expect(chatMessageIntents.getState().active).toHaveLength(1)
-      replay.resolve({ events: [event] })
-      await vi.advanceTimersByTimeAsync(10_000)
+      useChatProjectionStore.getState().applyStreamFrame(owner.environmentId, frame)
     }
 
     expect(await outcome).toMatchObject({ ok: true, confirmedBy: 'acknowledgement' })
@@ -391,30 +376,28 @@ test('an obsolete chat transport cannot confirm the message using its replacemen
 }) => {
   const restore = await installTestEnvironment('http://replaced-send.test', client)
   onTestFinished(() => {
+    vi.useRealTimers()
     resetChatMessageIntents()
     useChatProjectionStore.getState().resetChatProjection()
     restore()
   })
   const ownerLifetime = new AbortController()
-  const reconciling = Promise.withResolvers<void>()
-  const response = Promise.withResolvers<{ events: OrchestrationEvent[] }>()
+  const dispatched = Promise.withResolvers<void>()
   const submission = messageSubmission(session(), message('Old owner').payload)
+  vi.useFakeTimers()
   const transport = unsupportedChatTransport({
     signal: ownerLifetime.signal,
     dispatchCommand: async () => {
+      dispatched.resolve()
       throw new TypeError('Failed to fetch')
-    },
-    replayEvents: () => {
-      reconciling.resolve()
-      return response.promise
     },
   })
   const outcome = submitMessage(transport, submission)
-  await reconciling.promise
+  await dispatched.promise
+  await vi.advanceTimersByTimeAsync(50)
   ownerLifetime.abort()
-  const event = acceptedMessageEvent(submission)
-  useChatProjectionStore.getState().applyOrchestrationEvent(owner.environmentId, event)
-  response.resolve({ events: [event] })
+  const frame = acceptedMessageFrame(submission)
+  useChatProjectionStore.getState().applyStreamFrame(owner.environmentId, frame)
 
   expect(await outcome).toMatchObject({ ok: false, reason: 'aborted' })
   expect(chatMessageIntents.getState()).toMatchObject({ active: [], failed: [] })
@@ -436,7 +419,6 @@ test('a send with neither a response nor a projected message returns the transpo
     dispatchCommand: async () => {
       throw error
     },
-    replayEvents: async () => ({ events: [] }),
   })
   const submission = messageSubmission(session(), message('Unconfirmed').payload)
   const sending = submitMessage(transport, submission)
@@ -446,26 +428,31 @@ test('a send with neither a response nor a projected message returns the transpo
   expect(chatMessageIntents.getState().active).toEqual([])
 })
 
-function acceptedMessageEvent(
+function acceptedMessageFrame(
   submission: ReturnType<typeof messageSubmission>,
-): OrchestrationEvent {
+): OrchestrationStreamFrame {
   const { command, optimisticMessage } = submission
   return {
-    actorKind: 'client',
-    aggregateId: command.sessionId,
-    aggregateKind: 'session',
-    causationEventId: null,
-    commandId: command.commandId,
-    correlationId: null,
-    eventId: v.parse(eventIdSchema, `event-${command.commandId}`),
-    metadata: {},
-    occurredAt: optimisticMessage.createdAt,
-    payload: {
-      ...optimisticMessage,
-      messageId: optimisticMessage.id,
-      turnId: v.parse(turnIdSchema, 'turn-1'),
+    scope: { kind: 'session', sessionId: command.sessionId, interestGeneration: 1 },
+    kind: 'delta',
+    delta: {
+      sessionId: command.sessionId,
+      sequence: 2,
+      historyGeneration: 0,
+      upsertedRows: [
+        {
+          kind: 'message',
+          rowId: optimisticMessage.id,
+          rowTime: optimisticMessage.createdAt,
+          changeSequence: 2,
+          message: {
+            ...optimisticMessage,
+            turnId: v.parse(turnIdSchema, 'turn-1'),
+          },
+        },
+      ],
+      deletedRows: [],
+      rewindOutcomes: [],
     },
-    sequence: 2,
-    type: 'session.message-sent',
   }
 }

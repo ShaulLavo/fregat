@@ -1,11 +1,15 @@
 import { forkAttachment, forkMessages } from './utils/fork-messages'
 import { restoreLifecycle } from './lifecycle-restore'
 import { questionAnswerHistory } from './requests/question-answer-history'
-import { approvalResponseEvents, endedApprovalEvents } from './requests/approval-admission'
+import {
+  approvalResponseEvents,
+  endedApprovalEvents,
+  type ApprovalRequestStateLookup,
+} from './requests/approval-admission'
 import { decideSessionTitle, titleMetadata } from './titles/title-decider'
 import { createInternalError } from '../observability/structured-errors'
 import {
-  pendingMessageQuestions,
+  activeDismissibleMessageQuestions,
   messageQuestionDismissalEvents,
   messageQuestionAnswer,
   messageQuestionResolutionEvent,
@@ -31,7 +35,7 @@ import {
 import * as v from 'valibot'
 
 import { orchestrationErrors } from '../observability'
-import { activityRequestId } from './requests/pending-requests'
+import { activityRequestId } from '../db/request-projection'
 import { event, one } from './event-factory'
 import { settlementActivityEvents, userEngagementEvents } from './lifecycle-events'
 import { decideRegistration, decideWorktreeCommand } from './session-lifecycle/registration-decider'
@@ -60,6 +64,10 @@ import { requireProject } from './read-model'
 import type { PendingOrchestrationEvent } from './event-store'
 import type { OrchestrationProjectedSession, OrchestrationReadModel } from './read-model'
 
+export type DecideCommandOptions = {
+  readonly lookupApprovalState?: ApprovalRequestStateLookup
+}
+
 /**
  * One server clock reading per command. It stamps every event's `occurredAt`
  * and every projected timestamp, so a batch (a cascade, a turn start) lands as
@@ -69,10 +77,11 @@ export function decideOrchestrationCommand(
   command: OrchestrationCommand,
   model: OrchestrationReadModel,
   restoreReceipt?: OrchestrationCommandReceipt | null,
+  options?: DecideCommandOptions,
 ): PendingOrchestrationEvent[] {
   requireNoRewindConflict(command, model)
   const at = new Date().toISOString()
-  const events = decideCommandEvents(command, model, at, restoreReceipt)
+  const events = decideCommandEvents(command, model, at, restoreReceipt, options)
 
   return events.concat(endedApprovalEvents(command, events, model, at))
 }
@@ -82,6 +91,7 @@ function decideCommandEvents(
   model: OrchestrationReadModel,
   at: string,
   restoreReceipt: OrchestrationCommandReceipt | null | undefined,
+  options: DecideCommandOptions | undefined,
 ): PendingOrchestrationEvent[] {
   switch (command.type) {
     case 'session.title.generate.complete':
@@ -231,15 +241,13 @@ function decideCommandEvents(
         sessionId: command.sessionId,
       })
     case 'session.approval.respond':
-      return approvalResponseEvents(command, model, at)
+      return approvalResponseEvents(command, model, at, options?.lookupApprovalState)
     case 'session.user-input.respond':
       return userInputResponse(command, model, at)
     case 'session.user-input.dismiss': {
       const session = requireSessionNotDeleted(model, command.sessionId)
-      const request = pendingMessageQuestions(session.activities).find(
-        (entry) => entry.payload.requestId === command.requestId,
-      )
-      if (!request)
+      const request = session.activeUserInputs.get(command.requestId)
+      if (!request?.dismissibleMessageQuestion)
         throw createInternalError('This question cannot be dismissed. Answer it or stop the turn.')
       return messageQuestionDismissalEvents(command, command.sessionId, [request], at)
     }
@@ -636,7 +644,7 @@ function sessionSettled(
   return messageQuestionDismissalEvents(
     command,
     session.id,
-    pendingMessageQuestions(session.activities),
+    activeDismissibleMessageQuestions(session.activeUserInputs),
     at,
   ).concat([settled], settlementCompanions(command, session, at))
 }
@@ -1007,7 +1015,7 @@ function turnSteerRequested(
     session.latestTurn.state !== 'running' ||
     session.latestTurn.providerStartState !== 'adopted' ||
     session.pendingApprovalCount > 0 ||
-    session.pendingUserInputCount > pendingMessageQuestions(session.activities).length
+    session.pendingUserInputCount > session.pendingMessageQuestionCount
   ) {
     throw sessionDomainErrors.STEER_TURN_NOT_ACTIVE({
       internal: {
@@ -1092,13 +1100,11 @@ function userInputResponse(
   at: string,
 ): PendingOrchestrationEvent[] {
   const session = requireSessionNotDeleted(model, command.sessionId)
-  const request = pendingMessageQuestions(session.activities).find(
-    (entry) => entry.payload.requestId === command.requestId,
-  )
-  if (!request) {
+  const request = session.activeUserInputs.get(command.requestId)
+  if (!request?.dismissibleMessageQuestion) {
     if (command.requestId.startsWith('codex-async:'))
       throw createInternalError('This question has already been answered or dismissed.')
-    return questionAnswerHistory(command, session.activities, at).concat(
+    return questionAnswerHistory(command, session.activeUserInputs, at).concat(
       one(
         command,
         at,

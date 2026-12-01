@@ -11,7 +11,6 @@ import {
   useChatInputDraftStore,
   type ChatInputDraftTarget,
 } from '@/features/chat/state/chat-input-draft-store'
-import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
 import type { ChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
 import { chatMutationKeys } from '@/features/chat/utils/mutation-keys'
 import { awaitRewind, prepareRewindAttachments } from '@/features/chat/utils/timeline/rewind'
@@ -71,8 +70,7 @@ async function rewind(
       dispatchCommand: transport.dispatchCommand,
     })
     if (!outcome.ok) throw outcome.error
-    const event = await awaitRewind(transport, command, outcome.result.sequence)
-    useChatProjectionStore.getState().applyOrchestrationEvents(target.environmentId, [event])
+    await awaitRewind(transport, command)
     const original = extractTerminalContexts(message.text)
     const review = extractReviewComments(original.text)
     drafts.restoreContent(target, {

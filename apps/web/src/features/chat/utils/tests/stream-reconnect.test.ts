@@ -3,7 +3,7 @@ import {
   isBlockedStreamError,
   STREAM_RECONNECT_DELAYS_MS,
   streamReconnectDelayMs,
-} from '@/lib/chat-session/utils/stream-reconnect'
+} from '@workspace/client-core/chat/owner'
 import { expect, test } from '../../../../../test/fixtures'
 
 test('the ladder grows with each failure and saturates at its last rung', () => {

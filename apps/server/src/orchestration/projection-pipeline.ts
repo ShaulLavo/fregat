@@ -1,7 +1,6 @@
 import {
   assistantTurnState,
   isProviderTurnFailureActivity,
-  shouldRetainAfterRevert,
   TURN_ENDED_ACTIVITY_KIND,
   turnEndedPayloadSchema,
   type TurnEndReason,
@@ -16,11 +15,11 @@ import {
   referencingSessionIds,
   worktreesAffectedByEvent,
 } from './worktrees/worktree-projection'
-import { or, and, asc, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm'
+import { or, and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import * as v from 'valibot'
 import {
-  ORCHESTRATION_REPLAY_MAX_EVENTS,
   orchestrationLatestTurnSchema,
+  type OrchestrationTimelineRowKind,
   type SessionDeletionState,
   type SessionRuntimeStatus,
 } from '@workspace/contracts'
@@ -39,7 +38,23 @@ import {
   projectionTurns,
 } from '../db/schema'
 import type { OrchestrationDatabase } from './event-store'
-import { OrchestrationEventStore } from './event-store'
+import { ORCHESTRATION_REPLAY_MAX_EVENTS, OrchestrationEventStore } from './event-store'
+import {
+  markProjectDirty,
+  markRewindOutcomeDirty,
+  markSessionHeadDirty,
+  markSessionMessageAppended,
+  markSessionRowUpserted,
+  markWorktreeDirty,
+  noteCommitSequence,
+  type ProjectionCommitDelta,
+} from './projection/commit-delta'
+import {
+  pruneSessionProjectionAfterRevert,
+  refreshSessionActionableProposedPlan,
+  refreshSessionPlanProgress,
+  replaceImportedSessionHistory,
+} from './projection/session-history-ops'
 import {
   orchestrationEventBatchSummary,
   orchestrationEventSummary,
@@ -48,29 +63,19 @@ import {
 import {
   isPlanProgressActivityKind,
   mergedMessageText,
-  PLAN_PROGRESS_ACTIVITY_KIND,
   settledTurnStateForSessionStatus,
-  sessionPlanProgress,
-  type SessionPlanProgress,
 } from './read-model'
-import {
-  isPendingRequestActivityKind,
-  PENDING_REQUEST_ACTIVITY_KINDS,
-  pendingRequestCounts,
-} from './requests/pending-requests'
+import { classifyRequestActivity, recomputeSessionRequestKeys } from '../db/request-projection'
+import { upsertRewindOutcome } from '../db/rewind-outcomes'
 
 import {
   compactPatch,
   jsonOrNull,
   jsonPatch,
   jsonOrUndefined,
-  latestProjectionTurn,
   failureKind,
   firstEndReason,
   latestTurnJson,
-  turnInsertRow,
-  latestUserMessageAt,
-  parseActivityPayload,
 } from './projection/rows'
 import { sessionAttention } from './utils/session-attention'
 
@@ -79,6 +84,8 @@ export const ORCHESTRATION_PROJECTOR_NAME = 'orchestration'
 export class OrchestrationProjectionPipeline {
   private readonly database: OrchestrationDatabase
   private readonly eventStore: OrchestrationEventStore
+  private activeDelta: ProjectionCommitDelta | null = null
+  private detailOnlyEvent = false
 
   constructor(
     database: OrchestrationDatabase = getDefaultPlatformDatabase(),
@@ -110,15 +117,21 @@ export class OrchestrationProjectionPipeline {
     return { afterSequence, eventCount, pageCount, sequence }
   }
 
-  applyEvents(events: OrchestrationEvent[]) {
+  applyEvents(events: OrchestrationEvent[], delta?: ProjectionCommitDelta) {
     recordChatPipelineInfo('chat.pipeline.projection.apply_events.start', {
       ...orchestrationEventBatchSummary(events),
     })
-    for (const event of events) {
-      recordChatPipelineInfo('chat.pipeline.projection.apply_event', {
-        ...orchestrationEventSummary(event),
-      })
-      this.applyEventAtomically(event)
+    const previousDelta = this.activeDelta
+    this.activeDelta = delta ?? null
+    try {
+      for (const event of events) {
+        recordChatPipelineInfo('chat.pipeline.projection.apply_event', {
+          ...orchestrationEventSummary(event),
+        })
+        this.applyEventAtomically(event)
+      }
+    } finally {
+      this.activeDelta = previousDelta
     }
     recordChatPipelineInfo('chat.pipeline.projection.apply_events.complete', {
       ...orchestrationEventBatchSummary(events),
@@ -144,15 +157,40 @@ export class OrchestrationProjectionPipeline {
   private applyEventAtomically(event: OrchestrationEvent) {
     this.database.transaction(() => {
       if (event.sequence <= this.lastAppliedSequence()) return
+      this.detailOnlyEvent = false
+      if (this.activeDelta) noteCommitSequence(this.activeDelta, event.sequence)
       this.applyEvent(event)
       if (changesLifecycleRevision(event))
         this.updateSession(event.aggregateId, { lifecycleRevision: event.sequence })
       preserveDiscoveredOwnership(this.database, event)
-      for (const id of worktreesAffectedByEvent(this.database, event))
+      for (const id of worktreesAffectedByEvent(this.database, event)) {
         refreshWorktreePolicy(this.database, id)
+        if (this.activeDelta) markWorktreeDirty(this.activeDelta, id)
+      }
       this.refreshAttentionForEvent(event)
+      this.markAggregateDirtyForEvent(event)
       this.markApplied(event.sequence)
     })
+  }
+
+  private markAggregateDirtyForEvent(event: OrchestrationEvent) {
+    if (!this.activeDelta || this.detailOnlyEvent) return
+    if (event.aggregateKind === 'project') {
+      markProjectDirty(this.activeDelta, event.aggregateId)
+      return
+    }
+    if (event.aggregateKind === 'worktree') {
+      markWorktreeDirty(this.activeDelta, event.aggregateId)
+      return
+    }
+    if (event.aggregateKind === 'session') {
+      markSessionHeadDirty(this.activeDelta, event.aggregateId)
+    }
+  }
+
+  private markRow(sessionId: string, kind: OrchestrationTimelineRowKind, rowId: string) {
+    if (!this.activeDelta) return
+    markSessionRowUpserted(this.activeDelta, sessionId, kind, rowId)
   }
 
   private restoreLifecycle(
@@ -278,13 +316,13 @@ export class OrchestrationProjectionPipeline {
           event.payload.sessionId,
           event.payload.runtime.status,
           event.payload.runtime.updatedAt,
+          event.sequence,
         )
         return
       case 'session.activity-appended':
         this.upsertActivity(event)
         this.clearFailedRewind(event)
         this.updateTurnForActivity(event)
-        this.refreshPendingRequestCountsForActivity(event)
         this.refreshPlanProgressForActivity(event)
         return
       case 'session.deleted':
@@ -400,6 +438,7 @@ export class OrchestrationProjectionPipeline {
           event.payload.turnId,
           'interrupted',
           event.payload.createdAt,
+          event.sequence,
           undefined,
           'user-stop',
         )
@@ -413,6 +452,7 @@ export class OrchestrationProjectionPipeline {
           event.payload.sessionId,
           'stopped',
           event.payload.createdAt,
+          event.sequence,
           'runtime-stopped',
         )
         return
@@ -427,9 +467,39 @@ export class OrchestrationProjectionPipeline {
           pendingRewindCommandId: event.commandId,
           pendingRewindRestoreFiles: event.payload.restoreFiles,
         })
+        if (event.commandId) {
+          upsertRewindOutcome(this.database, {
+            sessionId: event.payload.sessionId,
+            commandId: event.commandId,
+            status: 'pending',
+            turnCount: event.payload.turnCount,
+            restoreFiles: event.payload.restoreFiles,
+            error: null,
+            updatedAt: event.payload.createdAt,
+            sequence: event.sequence,
+          })
+          if (this.activeDelta) {
+            markRewindOutcomeDirty(this.activeDelta, event.payload.sessionId, event.commandId)
+          }
+        }
         return
       case 'session.reverted':
         this.clearPendingRewind(event.payload.sessionId, event.correlationId)
+        if (event.correlationId) {
+          upsertRewindOutcome(this.database, {
+            sessionId: event.payload.sessionId,
+            commandId: event.correlationId,
+            status: 'reverted',
+            turnCount: event.payload.turnCount,
+            restoreFiles: false,
+            error: null,
+            updatedAt: event.payload.revertedAt,
+            sequence: event.sequence,
+          })
+          if (this.activeDelta) {
+            markRewindOutcomeDirty(this.activeDelta, event.payload.sessionId, event.correlationId)
+          }
+        }
         this.pruneSessionAfterRevert(event)
         return
       case 'session.approval-response-requested':
@@ -467,7 +537,11 @@ export class OrchestrationProjectionPipeline {
     if (!turnId) return
     this.database
       .update(projectionTurns)
-      .set({ providerStartState: 'blocked-on-worktree', providerStartSequence: event.sequence })
+      .set({
+        lastChangeSequence: event.sequence,
+        providerStartState: 'blocked-on-worktree',
+        providerStartSequence: event.sequence,
+      })
       .where(
         and(
           eq(projectionTurns.sessionId, sessionId),
@@ -476,6 +550,7 @@ export class OrchestrationProjectionPipeline {
         ),
       )
       .run()
+    this.markRow(sessionId, 'turn', turnId)
     this.refreshLatestTurn(sessionId, updatedAt)
   }
 
@@ -484,7 +559,11 @@ export class OrchestrationProjectionPipeline {
   ) {
     this.database
       .update(projectionTurns)
-      .set({ providerStartState: 'queued', providerStartSequence: event.sequence })
+      .set({
+        lastChangeSequence: event.sequence,
+        providerStartState: 'queued',
+        providerStartSequence: event.sequence,
+      })
       .where(
         and(
           eq(projectionTurns.sessionId, event.payload.sessionId),
@@ -493,6 +572,7 @@ export class OrchestrationProjectionPipeline {
         ),
       )
       .run()
+    this.markRow(event.payload.sessionId, 'turn', event.payload.turnId)
     this.refreshLatestTurn(event.payload.sessionId, event.payload.updatedAt)
   }
 
@@ -511,6 +591,7 @@ export class OrchestrationProjectionPipeline {
     this.database
       .update(projectionTurns)
       .set({
+        lastChangeSequence: event.sequence,
         providerStartState,
         providerStartGeneration: event.payload.generation,
         providerStartSequence: event.sequence,
@@ -523,6 +604,7 @@ export class OrchestrationProjectionPipeline {
         ),
       )
       .run()
+    this.markRow(event.payload.sessionId, 'turn', event.payload.turnId)
     this.refreshLatestTurn(event.payload.sessionId, event.payload.createdAt)
   }
 
@@ -534,6 +616,7 @@ export class OrchestrationProjectionPipeline {
     const row = {
       assistantMessageId: null,
       completedAt: null,
+      lastChangeSequence: event.sequence,
       requestedAt: createdAt,
       sourceProposedPlanJson: null,
       startedAt: createdAt,
@@ -550,6 +633,7 @@ export class OrchestrationProjectionPipeline {
     const turn = this.selectTurn(sessionId, turnId)
     if (!turn) return
 
+    this.markRow(sessionId, 'turn', turnId)
     this.updateSession(sessionId, {
       latestTurnId: turnId,
       latestTurnJson: JSON.stringify(latestTurnJson(turn)),
@@ -570,9 +654,10 @@ export class OrchestrationProjectionPipeline {
       })
       .where(eq(projectionSessionRuntime.sessionId, event.payload.sessionId))
       .run()
-    this.database
+    const recoveredTurns = this.database
       .update(projectionTurns)
       .set({
+        lastChangeSequence: event.sequence,
         state: 'interrupted',
         providerStartState: 'interrupted',
         providerStartSequence: event.sequence,
@@ -586,7 +671,9 @@ export class OrchestrationProjectionPipeline {
           event.payload.turnId ? eq(projectionTurns.turnId, event.payload.turnId) : undefined,
         ),
       )
-      .run()
+      .returning({ turnId: projectionTurns.turnId })
+      .all()
+    for (const turn of recoveredTurns) this.markRow(event.payload.sessionId, 'turn', turn.turnId)
     this.refreshLatestTurn(event.payload.sessionId, event.payload.createdAt)
     this.updateSession(event.payload.sessionId, {
       latestInterruptionSequence: event.sequence,
@@ -607,8 +694,10 @@ export class OrchestrationProjectionPipeline {
 
   private refreshAttentionForEvent(event: OrchestrationEvent) {
     if (event.aggregateKind === 'worktree') {
-      for (const sessionId of referencingSessionIds(this.database, event.aggregateId))
+      for (const sessionId of referencingSessionIds(this.database, event.aggregateId)) {
         this.refreshAttention(sessionId)
+        if (this.activeDelta) markSessionHeadDirty(this.activeDelta, sessionId)
+      }
       return
     }
     if (event.aggregateKind !== 'session') return
@@ -703,6 +792,8 @@ export class OrchestrationProjectionPipeline {
         modelSelectionJson: JSON.stringify(event.payload.modelSelection),
         pendingApprovalCount: 0,
         pendingUserInputCount: 0,
+        pendingMessageQuestionCount: 0,
+        historyGeneration: 0,
         pinOrderKey: null,
         planProgressJson: null,
         forkedFromJson: event.payload.forkedFrom ? JSON.stringify(event.payload.forkedFrom) : null,
@@ -747,35 +838,7 @@ export class OrchestrationProjectionPipeline {
   private replaceImportedHistory(
     event: Extract<OrchestrationEvent, { type: 'session.history-imported' }>,
   ) {
-    const { sessionId, messages, sourceUpdatedAt } = event.payload
-    this.database
-      .delete(projectionSessionMessages)
-      .where(eq(projectionSessionMessages.sessionId, sessionId))
-      .run()
-    for (const message of messages) {
-      this.database
-        .insert(projectionSessionMessages)
-        .values({
-          messageId: message.id,
-          sessionId,
-          role: message.role,
-          text: message.text,
-          createdAt: message.createdAt,
-          updatedAt: message.createdAt,
-          attachmentsJson: JSON.stringify(message.attachments),
-          streaming: false,
-          turnId: message.turnId,
-          modelSelectionJson: message.modelSelection
-            ? JSON.stringify(message.modelSelection)
-            : null,
-        })
-        .run()
-    }
-    this.updateSession(sessionId, {
-      updatedAt: sourceUpdatedAt,
-      latestUserMessageAt:
-        messages.findLast((message) => message.role === 'user')?.createdAt ?? null,
-    })
+    replaceImportedSessionHistory(this.database, event, this.activeDelta)
   }
 
   private upsertMessage(event: Extract<OrchestrationEvent, { type: 'session.message-sent' }>) {
@@ -798,6 +861,7 @@ export class OrchestrationProjectionPipeline {
       .values({
         attachmentsJson,
         createdAt: event.payload.createdAt,
+        lastChangeSequence: event.sequence,
         messageId: event.payload.messageId,
         role: event.payload.role,
         streaming: event.payload.streaming,
@@ -810,6 +874,7 @@ export class OrchestrationProjectionPipeline {
         target: projectionSessionMessages.messageId,
         set: {
           attachmentsJson,
+          lastChangeSequence: event.sequence,
           streaming: event.payload.streaming,
           text,
           turnId,
@@ -818,6 +883,32 @@ export class OrchestrationProjectionPipeline {
       })
       .run()
 
+    const isIncrementalAppend =
+      existing !== undefined &&
+      existing.turnId === turnId &&
+      event.payload.attachments.length === 0 &&
+      (event.payload.streaming || event.payload.text.length === 0)
+    if (isIncrementalAppend && this.activeDelta) {
+      markSessionMessageAppended(this.activeDelta, event.payload.sessionId, {
+        messageId: event.payload.messageId,
+        delta: event.payload.text,
+        streaming: event.payload.streaming,
+        updatedAt: event.payload.updatedAt,
+        changeSequence: event.sequence,
+      })
+    } else {
+      this.markRow(event.payload.sessionId, 'message', event.payload.messageId)
+    }
+    const isSubsequentStreamingDelta =
+      existing !== undefined &&
+      event.payload.role === 'assistant' &&
+      event.payload.streaming &&
+      existing.turnId === turnId
+    if (isSubsequentStreamingDelta) {
+      this.detailOnlyEvent = true
+      this.updateSession(event.payload.sessionId, { updatedAt: event.payload.updatedAt })
+      return
+    }
     this.updateSessionForMessage(event)
   }
 
@@ -869,9 +960,10 @@ export class OrchestrationProjectionPipeline {
 
     this.database
       .update(projectionSessionMessages)
-      .set({ modelSelectionJson })
+      .set({ lastChangeSequence: event.sequence, modelSelectionJson })
       .where(eq(projectionSessionMessages.messageId, event.payload.messageId))
       .run()
+    this.markRow(event.payload.sessionId, 'message', event.payload.messageId)
   }
 
   private upsertTurn(event: Extract<OrchestrationEvent, { type: 'session.turn-start-requested' }>) {
@@ -912,6 +1004,7 @@ export class OrchestrationProjectionPipeline {
       .values({
         assistantMessageId: null,
         completedAt: null,
+        lastChangeSequence: event.sequence,
         requestedAt: event.payload.createdAt,
         sourceProposedPlanJson: jsonOrUndefined(event.payload.sourceProposedPlan),
         startedAt: null,
@@ -927,6 +1020,7 @@ export class OrchestrationProjectionPipeline {
       .onConflictDoUpdate({
         target: [projectionTurns.sessionId, projectionTurns.turnId],
         set: {
+          lastChangeSequence: event.sequence,
           requestedAt: event.payload.createdAt,
           state: 'running',
           userMessageId: event.payload.messageId,
@@ -934,6 +1028,7 @@ export class OrchestrationProjectionPipeline {
       })
       .run()
 
+    this.markRow(event.payload.sessionId, 'turn', event.payload.turnId)
     this.updateSession(event.payload.sessionId, {
       interactionMode: event.payload.interactionMode,
       latestTurnId: event.payload.turnId,
@@ -959,6 +1054,7 @@ export class OrchestrationProjectionPipeline {
       .set({
         implementationSessionId: event.payload.implementationSessionId,
         implementedAt: event.payload.implementedAt,
+        lastChangeSequence: event.sequence,
         updatedAt: event.payload.updatedAt,
       })
       .where(
@@ -969,6 +1065,8 @@ export class OrchestrationProjectionPipeline {
         ),
       )
       .run()
+    this.markRow(event.payload.sessionId, 'proposed-plan', event.payload.planId)
+    if (this.activeDelta) markSessionHeadDirty(this.activeDelta, event.payload.sessionId)
     this.refreshActionableProposedPlan(event.payload.sessionId)
   }
 
@@ -980,6 +1078,7 @@ export class OrchestrationProjectionPipeline {
       createdAt: plan.createdAt,
       implementationSessionId: plan.implementationSessionId ?? null,
       implementedAt: plan.implementedAt ?? null,
+      lastChangeSequence: event.sequence,
       planId: plan.id,
       planMarkdown: plan.planMarkdown,
       sessionId: event.payload.sessionId,
@@ -995,6 +1094,7 @@ export class OrchestrationProjectionPipeline {
         set: {
           implementationSessionId: row.implementationSessionId,
           implementedAt: row.implementedAt,
+          lastChangeSequence: row.lastChangeSequence,
           planMarkdown: row.planMarkdown,
           turnId: row.turnId,
           updatedAt: row.updatedAt,
@@ -1002,6 +1102,8 @@ export class OrchestrationProjectionPipeline {
       })
       .run()
     this.updateSession(event.payload.sessionId, { updatedAt: plan.updatedAt })
+    this.markRow(event.payload.sessionId, 'proposed-plan', plan.id)
+    if (this.activeDelta) markSessionHeadDirty(this.activeDelta, event.payload.sessionId)
     this.refreshActionableProposedPlan(event.payload.sessionId)
   }
 
@@ -1011,24 +1113,7 @@ export class OrchestrationProjectionPipeline {
    * about" and agree.
    */
   private refreshActionableProposedPlan(sessionId: string) {
-    const latest = this.latestProposedPlan(sessionId)
-
-    this.updateSession(sessionId, {
-      hasActionableProposedPlan: latest !== undefined && latest.implementedAt === null,
-    })
-  }
-
-  private latestProposedPlan(sessionId: string) {
-    return this.database
-      .select()
-      .from(projectionSessionProposedPlans)
-      .where(eq(projectionSessionProposedPlans.sessionId, sessionId))
-      .orderBy(
-        desc(projectionSessionProposedPlans.updatedAt),
-        desc(projectionSessionProposedPlans.planId),
-      )
-      .limit(1)
-      .get()
+    refreshSessionActionableProposedPlan(this.database, sessionId)
   }
 
   private upsertCheckpoint(
@@ -1041,6 +1126,10 @@ export class OrchestrationProjectionPipeline {
     // — not the ref, and not the turn's state.
     if (existing && existing.status !== 'missing' && status === 'missing') return
 
+    const initialRowTime = existing
+      ? existing.rowTime
+      : this.checkpointInitialRowTime(assistantMessageId, completedAt)
+
     this.database
       .insert(projectionSessionCheckpoints)
       .values({
@@ -1049,6 +1138,8 @@ export class OrchestrationProjectionPipeline {
         checkpointTurnCount: event.payload.checkpointTurnCount,
         completedAt,
         filesJson: JSON.stringify(event.payload.files),
+        lastChangeSequence: event.sequence,
+        rowTime: initialRowTime,
         status,
         sessionId,
         turnId,
@@ -1061,10 +1152,12 @@ export class OrchestrationProjectionPipeline {
           checkpointTurnCount: event.payload.checkpointTurnCount,
           completedAt,
           filesJson: JSON.stringify(event.payload.files),
+          lastChangeSequence: event.sequence,
           status,
         },
       })
       .run()
+    this.markRow(sessionId, 'checkpoint', turnId)
     // Recording a checkpoint is not a turn ending: a placeholder arrives while
     // the session is still streaming the very turn it describes.
     if (this.isSessionRunningTurn(sessionId, turnId)) return
@@ -1076,8 +1169,19 @@ export class OrchestrationProjectionPipeline {
       turnId,
       status === 'error' ? 'error' : 'completed',
       completedAt,
+      event.sequence,
       assistantMessageId,
     )
+  }
+
+  private checkpointInitialRowTime(assistantMessageId: string | null, completedAt: string) {
+    if (!assistantMessageId) return completedAt
+    const message = this.database
+      .select({ createdAt: projectionSessionMessages.createdAt })
+      .from(projectionSessionMessages)
+      .where(eq(projectionSessionMessages.messageId, assistantMessageId))
+      .get()
+    return message?.createdAt ?? completedAt
   }
 
   private isSessionRunningTurn(sessionId: string, turnId: string) {
@@ -1134,7 +1238,7 @@ export class OrchestrationProjectionPipeline {
 
     const result = this.database
       .update(projectionTurns)
-      .set({ startedAt: runtime.updatedAt })
+      .set({ lastChangeSequence: event.sequence, startedAt: runtime.updatedAt })
       .where(
         and(
           eq(projectionTurns.sessionId, sessionId),
@@ -1145,16 +1249,12 @@ export class OrchestrationProjectionPipeline {
       )
       .returning({ turnId: projectionTurns.turnId })
       .get()
-    if (result) this.refreshLatestTurn(sessionId, runtime.updatedAt)
+    if (result) {
+      this.markRow(sessionId, 'turn', result.turnId)
+      this.refreshLatestTurn(sessionId, runtime.updatedAt)
+    }
   }
 
-  /**
-   * A streaming activity is revised in place: the provider re-emits the same id
-   * as a tool's title, status and payload fill in. Conflict-do-nothing froze the
-   * first frame forever, so the row disagreed with the event log. `createdAt`
-   * and `sequence` are where the activity sits in the stream, not content — a
-   * revision must correct the entry, never reorder the timeline around it.
-   */
   private clearFailedRewind(
     event: Extract<OrchestrationEvent, { type: 'session.activity-appended' }>,
   ) {
@@ -1163,7 +1263,21 @@ export class OrchestrationProjectionPipeline {
     const payload = activity.payload
     if (!payload || typeof payload !== 'object' || !('commandId' in payload)) return
     if (typeof payload.commandId !== 'string') return
+    const record = payload as Record<string, unknown>
     this.clearPendingRewind(event.payload.sessionId, payload.commandId)
+    upsertRewindOutcome(this.database, {
+      sessionId: event.payload.sessionId,
+      commandId: payload.commandId,
+      status: 'failed',
+      turnCount: typeof record.turnCount === 'number' ? record.turnCount : 0,
+      restoreFiles: record.restoreFiles === true,
+      error: typeof record.detail === 'string' ? record.detail : activity.summary,
+      updatedAt: activity.createdAt,
+      sequence: event.sequence,
+    })
+    if (this.activeDelta) {
+      markRewindOutcomeDirty(this.activeDelta, event.payload.sessionId, payload.commandId)
+    }
   }
 
   private clearPendingRewind(sessionId: string, commandId: string | null) {
@@ -1183,28 +1297,42 @@ export class OrchestrationProjectionPipeline {
   private upsertActivity(
     event: Extract<OrchestrationEvent, { type: 'session.activity-appended' }>,
   ) {
-    const payloadJson = JSON.stringify(event.payload.activity.payload)
+    const activity = event.payload.activity
+    const payloadJson = JSON.stringify(activity.payload)
+    const classified = classifyRequestActivity(activity.kind, activity.payload)
+    const existing = this.database
+      .select({ requestId: projectionSessionActivities.requestId })
+      .from(projectionSessionActivities)
+      .where(eq(projectionSessionActivities.activityId, activity.id))
+      .get()
+    const oldRequestId = existing?.requestId ?? null
 
     this.database
       .insert(projectionSessionActivities)
       .values({
-        activityId: event.payload.activity.id,
-        createdAt: event.payload.activity.createdAt,
-        kind: event.payload.activity.kind,
+        activityId: activity.id,
+        createdAt: activity.createdAt,
+        kind: activity.kind,
+        lastChangeSequence: event.sequence,
         payloadJson,
-        sequence: event.payload.activity.sequence ?? event.sequence,
-        summary: event.payload.activity.summary,
+        requestId: classified.requestId,
+        requestTransition: classified.requestTransition,
+        sequence: activity.sequence ?? event.sequence,
+        summary: activity.summary,
         sessionId: event.payload.sessionId,
-        tone: event.payload.activity.tone,
-        turnId: event.payload.activity.turnId,
+        tone: activity.tone,
+        turnId: activity.turnId,
       })
       .onConflictDoUpdate({
         target: projectionSessionActivities.activityId,
         set: {
-          kind: event.payload.activity.kind,
+          kind: activity.kind,
+          lastChangeSequence: event.sequence,
           payloadJson,
-          summary: event.payload.activity.summary,
-          tone: event.payload.activity.tone,
+          requestId: classified.requestId,
+          requestTransition: classified.requestTransition,
+          summary: activity.summary,
+          tone: activity.tone,
           // turnId is backfilled, never erased — same rule as messages: a later
           // frame that carries no turn must keep the one the first frame bound,
           // or the activity drops out of its turn's fold.
@@ -1212,6 +1340,19 @@ export class OrchestrationProjectionPipeline {
         },
       })
       .run()
+
+    this.markRow(event.payload.sessionId, 'activity', activity.id)
+    const touchedRequestIds: string[] = []
+    if (oldRequestId !== null) touchedRequestIds.push(oldRequestId)
+    if (classified.requestId !== null && classified.requestId !== oldRequestId) {
+      touchedRequestIds.push(classified.requestId)
+    }
+    if (touchedRequestIds.length > 0) {
+      recomputeSessionRequestKeys(this.database, event.payload.sessionId, touchedRequestIds)
+      if (this.activeDelta) {
+        markSessionHeadDirty(this.activeDelta, event.payload.sessionId)
+      }
+    }
   }
 
   private updateTurnForActivity(
@@ -1229,6 +1370,7 @@ export class OrchestrationProjectionPipeline {
       event.payload.activity.turnId,
       'error',
       event.payload.activity.createdAt,
+      event.sequence,
     )
   }
 
@@ -1241,40 +1383,13 @@ export class OrchestrationProjectionPipeline {
 
     this.database
       .update(projectionTurns)
-      .set(firstEndReason(parsed.output.endReason))
+      .set({ lastChangeSequence: event.sequence, ...firstEndReason(parsed.output.endReason) })
       .where(
         and(eq(projectionTurns.sessionId, sessionId), eq(projectionTurns.turnId, activity.turnId)),
       )
       .run()
+    this.markRow(sessionId, 'turn', activity.turnId)
     this.refreshLatestTurn(sessionId, activity.createdAt)
-  }
-
-  /**
-   * Only a request-relevant activity can move the counters, so the streaming
-   * storm of tool-call activities never pays for the fold.
-   */
-  private refreshPendingRequestCountsForActivity(
-    event: Extract<OrchestrationEvent, { type: 'session.activity-appended' }>,
-  ) {
-    if (!isPendingRequestActivityKind(event.payload.activity.kind)) return
-
-    this.refreshPendingRequestCounts(event.payload.sessionId)
-  }
-
-  /**
-   * The counters are a fold over the session's whole activity history, recomputed
-   * rather than incremented: a replayed event (the upsert above), a revised
-   * activity or a revert then can never leave them drifted from the request
-   * state they describe. This is the same fold the settle guard runs against the
-   * read model (`pending-requests.ts`).
-   */
-  private refreshPendingRequestCounts(sessionId: string) {
-    const counts = pendingRequestCounts(this.requestActivities(sessionId))
-
-    this.updateSession(sessionId, {
-      pendingApprovalCount: counts.approvals,
-      pendingUserInputCount: counts.userInputs,
-    })
   }
 
   /**
@@ -1296,74 +1411,7 @@ export class OrchestrationProjectionPipeline {
    * exists. The in-memory model runs the same fold over the same activities.
    */
   private refreshPlanProgress(sessionId: string) {
-    const progress = sessionPlanProgress(this.planActivities(sessionId))
-
-    this.updateSession(sessionId, {
-      planProgressJson: progress === null ? null : JSON.stringify(progress),
-    })
-  }
-
-  /**
-   * Filtered by kind in SQL rather than folded over the whole history: a plan
-   * snapshot is a handful of rows in a session that can hold thousands.
-   */
-  private planActivities(sessionId: string) {
-    const rows = this.database
-      .select({
-        kind: projectionSessionActivities.kind,
-        payloadJson: projectionSessionActivities.payloadJson,
-        turnId: projectionSessionActivities.turnId,
-      })
-      .from(projectionSessionActivities)
-      .where(
-        and(
-          eq(projectionSessionActivities.sessionId, sessionId),
-          eq(projectionSessionActivities.kind, PLAN_PROGRESS_ACTIVITY_KIND),
-        ),
-      )
-      .orderBy(
-        asc(projectionSessionActivities.sequence),
-        asc(projectionSessionActivities.createdAt),
-        asc(projectionSessionActivities.activityId),
-      )
-      .all()
-
-    return rows.map((row) => ({
-      kind: row.kind,
-      payload: parseActivityPayload(row.payloadJson),
-      // The column stores what the branded id serialized to; this read is the
-      // boundary that hands it back.
-      turnId: row.turnId as SessionPlanProgress['turnId'],
-    }))
-  }
-
-  /**
-   * Filtered by kind in SQL, exactly like `planActivities`: the fold reacts to
-   * six kinds, and a session's activity table holds every tool call it ever made
-   * with its diff in the payload. Reading and parsing those to ignore them is
-   * what made an approval cost more the longer the session ran.
-   */
-  private requestActivities(sessionId: string) {
-    const rows = this.database
-      .select({
-        kind: projectionSessionActivities.kind,
-        payloadJson: projectionSessionActivities.payloadJson,
-      })
-      .from(projectionSessionActivities)
-      .where(
-        and(
-          eq(projectionSessionActivities.sessionId, sessionId),
-          inArray(projectionSessionActivities.kind, PENDING_REQUEST_ACTIVITY_KINDS),
-        ),
-      )
-      .orderBy(
-        asc(projectionSessionActivities.sequence),
-        asc(projectionSessionActivities.createdAt),
-        asc(projectionSessionActivities.activityId),
-      )
-      .all()
-
-    return rows.map((row) => ({ kind: row.kind, payload: parseActivityPayload(row.payloadJson) }))
+    refreshSessionPlanProgress(this.database, sessionId)
   }
 
   private completeTurn(
@@ -1371,6 +1419,7 @@ export class OrchestrationProjectionPipeline {
     turnId: string | undefined,
     state: 'completed' | 'interrupted' | 'error',
     completedAt: string,
+    changeSequence: number,
     assistantMessageId?: string | null,
     endReason?: TurnEndReason,
   ) {
@@ -1385,12 +1434,14 @@ export class OrchestrationProjectionPipeline {
       .set({
         assistantMessageId: nextAssistantMessageId,
         completedAt,
+        lastChangeSequence: changeSequence,
         state,
         providerStartState: state === 'interrupted' ? 'interrupted' : 'settled',
         ...firstEndReason(endReason),
       })
       .where(and(eq(projectionTurns.sessionId, sessionId), eq(projectionTurns.turnId, turnId)))
       .run()
+    this.markRow(sessionId, 'turn', turnId)
     this.refreshLatestTurn(sessionId, completedAt)
   }
 
@@ -1403,6 +1454,7 @@ export class OrchestrationProjectionPipeline {
     sessionId: string,
     status: SessionRuntimeStatus,
     settledAt: string,
+    changeSequence: number,
     endReason?: TurnEndReason,
   ) {
     const state = settledTurnStateForSessionStatus(status)
@@ -1429,6 +1481,7 @@ export class OrchestrationProjectionPipeline {
       .update(projectionTurns)
       .set({
         completedAt: settledAt,
+        lastChangeSequence: changeSequence,
         state,
         providerStartState: state === 'interrupted' ? 'interrupted' : 'settled',
         ...firstEndReason(endReason),
@@ -1443,6 +1496,7 @@ export class OrchestrationProjectionPipeline {
         ),
       )
       .run()
+    for (const row of running) this.markRow(sessionId, 'turn', row.turnId)
     this.refreshLatestTurn(sessionId, settledAt)
   }
 
@@ -1488,6 +1542,7 @@ export class OrchestrationProjectionPipeline {
       .values({
         assistantMessageId: event.payload.messageId,
         completedAt: turn.completedAt,
+        lastChangeSequence: event.sequence,
         requestedAt: turn.requestedAt,
         sourceProposedPlanJson: null,
         startedAt: turn.startedAt,
@@ -1505,12 +1560,14 @@ export class OrchestrationProjectionPipeline {
         set: {
           assistantMessageId: event.payload.messageId,
           completedAt: turn.completedAt,
+          lastChangeSequence: event.sequence,
           requestedAt: turn.requestedAt,
           startedAt: turn.startedAt,
           state: turn.state,
         },
       })
       .run()
+    this.markRow(event.payload.sessionId, 'turn', turnId)
   }
 
   private updateSessionLatestTurnForAssistantMessage(
@@ -1538,118 +1595,7 @@ export class OrchestrationProjectionPipeline {
   private pruneSessionAfterRevert(
     event: Extract<OrchestrationEvent, { type: 'session.reverted' }>,
   ) {
-    const sessionId = event.payload.sessionId
-    const retainedTurnIds = new Set(
-      this.dropCheckpointsAfterRevert(sessionId, event.payload.turnCount).map((row) => row.turnId),
-    )
-    const messages = this.database
-      .select()
-      .from(projectionSessionMessages)
-      .where(eq(projectionSessionMessages.sessionId, sessionId))
-      .all()
-      .filter((message) => shouldRetainAfterRevert(message.turnId, retainedTurnIds))
-    const activities = this.database
-      .select()
-      .from(projectionSessionActivities)
-      .where(eq(projectionSessionActivities.sessionId, sessionId))
-      .all()
-      .filter((activity) => shouldRetainAfterRevert(activity.turnId, retainedTurnIds))
-    const turns = this.database
-      .select()
-      .from(projectionTurns)
-      .where(eq(projectionTurns.sessionId, sessionId))
-      .all()
-      .filter((turn) => retainedTurnIds.has(turn.turnId))
-    const latestTurn = latestProjectionTurn(turns)
-
-    this.replaceSessionMessages(sessionId, messages)
-    this.replaceSessionActivities(sessionId, activities)
-    this.database.delete(projectionTurns).where(eq(projectionTurns.sessionId, sessionId)).run()
-    if (turns.length > 0) {
-      this.database.insert(projectionTurns).values(turns.map(turnInsertRow)).run()
-    }
-
-    this.updateSession(sessionId, {
-      latestTurnId: latestTurn?.turnId ?? null,
-      latestTurnJson: latestTurn ? JSON.stringify(latestTurnJson(latestTurn)) : null,
-      latestUserMessageAt: latestUserMessageAt(messages),
-      updatedAt: event.payload.revertedAt,
-    })
-    // Requests pruned with their turns must not keep the counters flagged, and a
-    // plan pruned with its turn must not keep narrating a step.
-    this.refreshPendingRequestCounts(sessionId)
-    this.refreshPlanProgress(sessionId)
-    this.dropProposedPlansAfterRevert(sessionId, retainedTurnIds)
-    this.refreshActionableProposedPlan(sessionId)
-  }
-
-  /** Drops the checkpoints the revert undid and returns the ones that survive. */
-  private dropCheckpointsAfterRevert(sessionId: string, turnCount: number) {
-    this.database
-      .delete(projectionSessionCheckpoints)
-      .where(
-        and(
-          eq(projectionSessionCheckpoints.sessionId, sessionId),
-          gt(projectionSessionCheckpoints.checkpointTurnCount, turnCount),
-        ),
-      )
-      .run()
-
-    return this.sessionCheckpointRows(sessionId)
-  }
-
-  /** A plan belongs to the turn that proposed it; an unturned plan outlives every revert. */
-  private dropProposedPlansAfterRevert(sessionId: string, retainedTurnIds: Set<string>) {
-    const droppedIds = this.database
-      .select({
-        planId: projectionSessionProposedPlans.planId,
-        turnId: projectionSessionProposedPlans.turnId,
-      })
-      .from(projectionSessionProposedPlans)
-      .where(eq(projectionSessionProposedPlans.sessionId, sessionId))
-      .all()
-      .filter((plan) => !shouldRetainAfterRevert(plan.turnId, retainedTurnIds))
-      .map((plan) => plan.planId)
-    if (droppedIds.length === 0) return
-
-    this.database
-      .delete(projectionSessionProposedPlans)
-      .where(inArray(projectionSessionProposedPlans.planId, droppedIds))
-      .run()
-  }
-
-  private sessionCheckpointRows(sessionId: string) {
-    return this.database
-      .select()
-      .from(projectionSessionCheckpoints)
-      .where(eq(projectionSessionCheckpoints.sessionId, sessionId))
-      .all()
-  }
-
-  private replaceSessionMessages(
-    sessionId: string,
-    rows: Array<typeof projectionSessionMessages.$inferSelect>,
-  ) {
-    this.database
-      .delete(projectionSessionMessages)
-      .where(eq(projectionSessionMessages.sessionId, sessionId))
-      .run()
-    if (rows.length === 0) return
-
-    this.database.insert(projectionSessionMessages).values(rows).run()
-  }
-
-  private replaceSessionActivities(
-    sessionId: string,
-    rows: Array<typeof projectionSessionActivities.$inferSelect>,
-  ) {
-    this.database
-      .delete(projectionSessionActivities)
-      .where(eq(projectionSessionActivities.sessionId, sessionId))
-      .run()
-    if (rows.length === 0) return
-
-    this.database.insert(projectionSessionActivities).values(rows).run()
+    pruneSessionProjectionAfterRevert(this.database, event, this.activeDelta)
   }
 
   private updateSessionStatus(sessionId: string, status: 'stopped', updatedAt: string) {

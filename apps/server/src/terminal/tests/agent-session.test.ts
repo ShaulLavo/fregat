@@ -1,3 +1,4 @@
+import { unpackSessionDetail } from '../../orchestration/tests/session-detail-helpers'
 import path from 'node:path'
 import { mkdir } from 'node:fs/promises'
 import { expect, test } from 'vitest'
@@ -237,7 +238,9 @@ test('CLI history appends once to the same conversation without replacing platfo
         createdAt,
       }),
     )
-    const original = await fixture.engine.sessionDetailSnapshot(fixture.sessionId)
+    const original = unpackSessionDetail(
+      await fixture.engine.sessionDetailSnapshot(fixture.sessionId),
+    )
     const before = original.session
     expect(original.proposedPlans).toHaveLength(1)
     expect(original.checkpoints).toHaveLength(1)
@@ -267,7 +270,9 @@ test('CLI history appends once to the same conversation without replacing platfo
     ])
     fixture.pty.ptys[0]?.exit(0)
     await expect.poll(() => socket.closes.length).toBe(1)
-    const synchronized = await fixture.engine.sessionDetailSnapshot(fixture.sessionId)
+    const synchronized = unpackSessionDetail(
+      await fixture.engine.sessionDetailSnapshot(fixture.sessionId),
+    )
     const after = synchronized.session
     expect(after.messages).toHaveLength(before.messages.length + 2)
     expect(after.messages.filter((message) => !message.id.startsWith('terminal:'))).toEqual(
@@ -306,7 +311,9 @@ test('failed CLI history remains visible and reconnect retries synchronization w
     await expect(fixture.turn()).rejects.toMatchObject({
       code: 'provider.TERMINAL_HISTORY_PENDING',
     })
-    const failed = (await fixture.engine.sessionDetailSnapshot(fixture.sessionId)).session
+    const failed = unpackSessionDetail(
+      await fixture.engine.sessionDetailSnapshot(fixture.sessionId),
+    ).session
     expect(failed.activities).toContainEqual(
       expect.objectContaining({ kind: 'terminal.history.failed', tone: 'error' }),
     )
@@ -317,7 +324,9 @@ test('failed CLI history remains visible and reconnect retries synchronization w
     await expect.poll(() => retry.closes.length).toBe(1)
     expect(retry.messages).toContainEqual({ type: 'exit', exitCode: 0 })
     expect(fixture.pty.spawns).toHaveLength(1)
-    const recovered = (await fixture.engine.sessionDetailSnapshot(fixture.sessionId)).session
+    const recovered = unpackSessionDetail(
+      await fixture.engine.sessionDetailSnapshot(fixture.sessionId),
+    ).session
     expect(recovered.messages).toMatchObject([{ text: 'Recovered reply' }])
     expect(
       (await fixture.engine.readModelSnapshot()).worktrees.get(fixture.worktreeId)

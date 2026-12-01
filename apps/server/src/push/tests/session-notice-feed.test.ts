@@ -3,7 +3,7 @@ import {
   environmentIdSchema,
   orchestrationSessionShellSchema,
   type OrchestrationSessionShell,
-  type OrchestrationShellStreamFrame,
+  type OrchestrationShellScopeFrame,
 } from '@workspace/contracts'
 import { expect, it } from 'vitest'
 import { createSessionNoticeFeed } from '../session-notice-feed'
@@ -29,6 +29,7 @@ const session = v.parse(orchestrationSessionShellSchema, {
   latestUserMessageAt: null,
   pendingApprovalCount: 0,
   pendingUserInputCount: 0,
+  pendingMessageQuestionCount: 0,
   hasActionableProposedPlan: false,
 })
 
@@ -45,37 +46,43 @@ const completed: OrchestrationSessionShell = {
 it('keeps the snapshot and catch-up silent, then announces each live change once', () => {
   const feed = createSessionNoticeFeed(environmentId)
 
-  expect(feed.accept(snapshot([session]))).toBeNull()
-  expect(feed.accept(upserted(input))).toBeNull()
-  expect(feed.accept(upserted(session))).toBeNull()
-  expect(feed.accept({ kind: 'synchronized', sequence: 3 })).toBeNull()
+  expect(feed.accept(snapshot([session]))).toEqual([])
+  expect(feed.accept(upserted(input))).toEqual([])
+  expect(feed.accept(upserted(session))).toEqual([])
+  expect(feed.accept({ scope: { kind: 'shell' }, kind: 'synchronized', sequence: 3 })).toEqual([])
 
-  expect(feed.accept(upserted(input))).toMatchObject({
-    notice: {
-      ref: { environmentId, sessionId: session.id },
-      kind: 'input',
-      title: 'Input needed',
-      body: 'Fixture',
+  expect(feed.accept(upserted(input))).toMatchObject([
+    {
+      notice: {
+        ref: { environmentId, sessionId: session.id },
+        kind: 'input',
+        title: 'Input needed',
+        body: 'Fixture',
+      },
+      worktreeId: session.worktreeId,
     },
-    worktreeId: session.worktreeId,
-  })
-  expect(feed.accept(upserted(input))).toBeNull()
-  expect(feed.accept(upserted(completed))).toMatchObject({
-    notice: { kind: 'completion', title: 'Session completed' },
-  })
-  expect(feed.accept(upserted(completed))).toBeNull()
+  ])
+  expect(feed.accept(upserted(input))).toEqual([])
+  expect(feed.accept(upserted(completed))).toMatchObject([
+    {
+      notice: { kind: 'completion', title: 'Session completed' },
+    },
+  ])
+  expect(feed.accept(upserted(completed))).toEqual([])
 })
 
 it('stays silent for an archived session and for one it has not seen before', () => {
   const feed = createSessionNoticeFeed(environmentId)
   feed.accept(snapshot([session]))
-  feed.accept({ kind: 'synchronized', sequence: 1 })
+  feed.accept({ scope: { kind: 'shell' }, kind: 'synchronized', sequence: 1 })
 
-  expect(feed.accept(upserted({ ...completed, archivedAt: '2026-09-25T10:06:00.000Z' }))).toBeNull()
-  expect(feed.accept({ kind: 'session-removed', sessionId: session.id, sequence: 3 })).toBeNull()
-  expect(feed.accept(upserted(input))).toBeNull()
-  expect(feed.accept(upserted(session))).toBeNull()
-  expect(feed.accept(upserted(input))).toMatchObject({ notice: { kind: 'input' } })
+  expect(feed.accept(upserted({ ...completed, archivedAt: '2026-09-25T10:06:00.000Z' }))).toEqual(
+    [],
+  )
+  expect(feed.accept(removed(session.id))).toEqual([])
+  expect(feed.accept(upserted(input))).toEqual([])
+  expect(feed.accept(upserted(session))).toEqual([])
+  expect(feed.accept(upserted(input))).toMatchObject([{ notice: { kind: 'input' } }])
 })
 
 function turn() {
@@ -98,8 +105,9 @@ function turn() {
 
 let sequence = 1
 
-function snapshot(sessions: readonly OrchestrationSessionShell[]): OrchestrationShellStreamFrame {
+function snapshot(sessions: readonly OrchestrationSessionShell[]): OrchestrationShellScopeFrame {
   return {
+    scope: { kind: 'shell' },
     kind: 'snapshot',
     snapshot: {
       snapshotSequence: 1,
@@ -111,6 +119,34 @@ function snapshot(sessions: readonly OrchestrationSessionShell[]): Orchestration
   }
 }
 
-function upserted(next: OrchestrationSessionShell): OrchestrationShellStreamFrame {
-  return { kind: 'session-upserted', sequence: ++sequence, session: next }
+function upserted(next: OrchestrationSessionShell): OrchestrationShellScopeFrame {
+  return {
+    scope: { kind: 'shell' },
+    kind: 'delta',
+    delta: {
+      sequence: ++sequence,
+      upsertedProjects: [],
+      removedProjectIds: [],
+      upsertedWorktrees: [],
+      removedWorktreeIds: [],
+      upsertedSessions: [next],
+      removedSessionIds: [],
+    },
+  }
+}
+
+function removed(sessionId: OrchestrationSessionShell['id']): OrchestrationShellScopeFrame {
+  return {
+    scope: { kind: 'shell' },
+    kind: 'delta',
+    delta: {
+      sequence: ++sequence,
+      upsertedProjects: [],
+      removedProjectIds: [],
+      upsertedWorktrees: [],
+      removedWorktreeIds: [],
+      upsertedSessions: [],
+      removedSessionIds: [sessionId],
+    },
+  }
 }

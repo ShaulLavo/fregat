@@ -1,4 +1,4 @@
-import { streamReconnectDelayMs } from '@/lib/chat-session/utils/stream-reconnect'
+import { streamReconnectDelayMs } from '@workspace/client-core/chat/owner'
 
 export function createEnvironmentRecovery(retry: (name: string) => Promise<void>) {
   const timers = new Map<string, ReturnType<typeof setTimeout>>()

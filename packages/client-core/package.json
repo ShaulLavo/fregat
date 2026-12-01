@@ -78,8 +78,6 @@
     "./chat/writers": "./src/chat/writers.ts",
     "./chat/selectors": "./src/chat/selectors.ts",
     "./chat/cache-constants": "./src/chat/cache-constants.ts",
-    "./chat/shell-item-key": "./src/chat/shell-item-key.ts",
-    "./chat/worktree-event": "./src/chat/worktree-event.ts",
     "./chat/commands": "./src/chat/commands.ts",
     "./chat/terminal-context": "./src/chat/terminal-context.ts",
     "./chat/context-markup": "./src/chat/context-markup.ts",

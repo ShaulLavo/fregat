@@ -1,4 +1,9 @@
-import { scopedSessionKey, type EnvironmentId, type SessionNotice } from '@workspace/contracts'
+import {
+  isOrchestrationShellScopeFrame,
+  scopedSessionKey,
+  type EnvironmentId,
+  type SessionNotice,
+} from '@workspace/contracts'
 import {
   operatorErrorSummary,
   recordProcessInfo,
@@ -14,7 +19,7 @@ import type { SessionLink } from './session-link'
 
 export type SessionNoticePushOptions = {
   readonly environmentId: EnvironmentId
-  readonly engine: Pick<OrchestrationEngine, 'shellStream'>
+  readonly engine: Pick<OrchestrationEngine, 'openMultiplexedStream'>
   readonly settings: SettingsStore
   readonly presence: ClientPresence
   readonly push: PushService
@@ -76,10 +81,22 @@ export class SessionNoticePush {
 
   private async followStream(signal: AbortSignal) {
     const feed = createSessionNoticeFeed(this.options.environmentId)
-    for await (const frame of this.options.engine.shellStream({ signal })) {
-      const fed = feed.accept(frame)
-      if (!fed) continue
-      runDetached(() => this.deliver(fed), { area: 'push', operation: 'session_notice' })
+    const stream = await this.options.engine.openMultiplexedStream({ signal })
+    try {
+      while (!signal.aborted && !stream.isClosed) {
+        const next = stream.pollNextReady()
+        if (!next) {
+          await stream.waitForReady()
+          continue
+        }
+        if (!isOrchestrationShellScopeFrame(next.frame)) continue
+        if (next.frame.kind === 'overflow') return
+        for (const fed of feed.accept(next.frame)) {
+          runDetached(() => this.deliver(fed), { area: 'push', operation: 'session_notice' })
+        }
+      }
+    } finally {
+      stream.close()
     }
   }
 

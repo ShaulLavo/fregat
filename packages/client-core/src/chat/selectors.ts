@@ -1,14 +1,14 @@
 import { settledSessionTimestamp, sessionSortTimestamp } from './rail/session-order'
 import type {
   OrchestrationLatestTurn,
-  OrchestrationSessionActivity,
-  OrchestrationSessionDetailAnchor,
-  OrchestrationWsSessionDetailPageInput,
+  OrchestrationOutstandingRequests,
   OrchestrationProjectShell,
-  SessionRuntimeState,
+  OrchestrationSessionActivity,
+  OrchestrationWorktreeShell,
+  OrchestrationWsSessionDetailPageInput,
   ProjectId,
   SessionId,
-  OrchestrationWorktreeShell,
+  SessionRuntimeState,
   WorktreeId,
 } from '@workspace/contracts'
 
@@ -21,6 +21,10 @@ const EMPTY_WORKTREES: OrchestrationWorktreeShell[] = []
 const EMPTY_PROPOSED_PLANS: ChatSession['proposedPlans'] = []
 const EMPTY_SESSION_LIST: ChatSessionListProjection[] = []
 const EMPTY_TURN_DIFF_SUMMARIES: ChatSession['turnDiffSummaries'] = []
+const EMPTY_OUTSTANDING_REQUESTS: OrchestrationOutstandingRequests = {
+  approvals: [],
+  userInputs: [],
+}
 
 const collectedByIdsCache = new WeakMap<readonly string[], WeakMap<object, readonly unknown[]>>()
 const sessionCache = new WeakMap<
@@ -51,6 +55,7 @@ export type ChatSessionListProjection = Pick<
   | 'latestUserMessageAt'
   | 'pendingApprovalCount'
   | 'pendingUserInputCount'
+  | 'pendingMessageQuestionCount'
   | 'pinOrderKey'
   | 'activeOrderKey'
   | 'unsettledAt'
@@ -136,11 +141,6 @@ export function selectChatSessionsForProject(
   )(state)
 }
 
-/**
- * Creates a selector whose result changes only when a field a list can render changes.
- * The canonical record remains the sole owner; this is a memoized read projection, not
- * another store or synchronization path.
- */
 export function createChatSessionListSelector({
   includeArchived,
   projectId,
@@ -232,6 +232,7 @@ function sessionListProjection(
     latestUserMessageAt: session.latestUserMessageAt,
     pendingApprovalCount: session.pendingApprovalCount,
     pendingUserInputCount: session.pendingUserInputCount,
+    pendingMessageQuestionCount: session.pendingMessageQuestionCount,
     pinOrderKey: session.pinOrderKey,
     planProgress: session.planProgress,
     runtime: session.runtime,
@@ -262,6 +263,7 @@ function listProjectionMatches(
     previous.latestUserMessageAt === session.latestUserMessageAt &&
     previous.pendingApprovalCount === session.pendingApprovalCount &&
     previous.pendingUserInputCount === session.pendingUserInputCount &&
+    previous.pendingMessageQuestionCount === session.pendingMessageQuestionCount &&
     previous.pinOrderKey === session.pinOrderKey &&
     previous.planProgress === session.planProgress &&
     previous.runtime === session.runtime &&
@@ -303,14 +305,6 @@ function sameItems(
   return previous.every((session, index) => session === next[index])
 }
 
-/**
- * A session with its timelines attached. The shell-versus-detail merge that used to
- * happen here now happens once, in `sessionFromDetail` — this only has to attach the
- * list slices and correct the live turn for a runtime that ended without one.
- *
- * Cached on the record's identity: this feeds zustand selectors, and a fresh object
- * per read is a re-render loop.
- */
 export function selectChatSessionById(
   state: ChatProjectionSlice,
   sessionId: SessionId | null | undefined,
@@ -341,22 +335,31 @@ export function selectChatSessionById(
     return cached.session
   }
 
-  const { liveTurn, ...rest } = projected
+  const {
+    liveTurn,
+    outstandingRequests,
+    actionableProposedPlan,
+    pendingRewind,
+    latestRewindOutcome,
+    ...rest
+  } = projected
   const session: ChatSession = {
     ...rest,
     project,
     worktree,
     activities,
-    // Nothing authoritative has published the flag for a detail-only session, so the
-    // plans it holds are the best answer available.
     hasActionableProposedPlan:
       projected.metaSource === 'shell'
         ? projected.hasActionableProposedPlan
-        : hasOpenPlan(proposedPlans),
+        : actionableProposedPlan !== null && actionableProposedPlan !== undefined,
     latestTurn: latestTurnForSession(liveTurn, projected.runtime),
     messages,
     proposedPlans,
     turnDiffSummaries,
+    outstandingRequests: outstandingRequests ?? EMPTY_OUTSTANDING_REQUESTS,
+    actionableProposedPlan: actionableProposedPlan ?? null,
+    pendingRewind: pendingRewind ?? null,
+    latestRewindOutcome: latestRewindOutcome ?? null,
   }
 
   sessionCache.set(projected, {
@@ -370,8 +373,12 @@ export function selectChatSessionById(
   return session
 }
 
-function hasOpenPlan(proposedPlans: ChatSession['proposedPlans']) {
-  return proposedPlans.some((plan) => !plan.implementedAt)
+export function selectChatSessionOutstandingRequests(
+  state: ChatProjectionSlice,
+  sessionId: SessionId | null | undefined,
+): OrchestrationOutstandingRequests {
+  if (!sessionId) return EMPTY_OUTSTANDING_REQUESTS
+  return state.sessionById[sessionId]?.outstandingRequests ?? EMPTY_OUTSTANDING_REQUESTS
 }
 
 function latestTurnForSession(
@@ -435,12 +442,6 @@ function selectChatTurnDiffSummariesForSession(state: ChatProjectionSlice, sessi
   )
 }
 
-/**
- * Whether a "load earlier" affordance is worth offering. An unknown session reads
- * as `true` rather than `false`: nothing held is indistinguishable from a window
- * that has not arrived yet, and offering a page that turns out to be empty is
- * recoverable where hiding reachable history is not.
- */
 export function selectChatSessionHasEarlier(
   state: ChatProjectionSlice,
   sessionId: SessionId | null | undefined,
@@ -450,34 +451,15 @@ export function selectChatSessionHasEarlier(
   return state.sessionHasEarlierById[sessionId] ?? true
 }
 
-/**
- * Builds the backwards page request from the oldest rows the store still holds,
- * so the boundary is always the caller's own edge of the timeline — a trimmed
- * cache or a replaced window re-derives it instead of stranding history behind a
- * stale server-minted cursor.
- *
- * Imperative on purpose: it mints a fresh object, so read it through
- * `getState()` when the request is made rather than subscribing to it.
- */
 export function chatSessionEarlierPageInput(
   state: ChatProjectionSlice,
   sessionId: SessionId,
-  // The wire type, not the schema's `InferInput`: the latter widens `sessionId`
-  // back to a plain string and the transport would reject the branded id.
 ): OrchestrationWsSessionDetailPageInput {
   return {
-    beforeActivity: anchorFrom(selectChatActivitiesForSession(state, sessionId)[0]),
-    beforeMessage: anchorFrom(selectChatMessagesForSession(state, sessionId)[0]),
+    before: state.sessionNextCursorById[sessionId] ?? null,
+    historyGeneration: state.sessionHistoryGenerationById[sessionId] ?? 0,
     sessionId,
   }
-}
-
-function anchorFrom(
-  row: { createdAt: string; id: string } | undefined,
-): OrchestrationSessionDetailAnchor | null {
-  if (!row) return null
-
-  return { createdAt: row.createdAt, id: row.id }
 }
 
 export function createChatSessionSelector(sessionId: SessionId | null | undefined) {

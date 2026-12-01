@@ -17,7 +17,7 @@ test('the browser socket carries the tab instance id', async () => {
   vi.stubGlobal('WebSocket', RecordingSocket)
   const client = createOrchestrationRpcClient({ origin: 'https://host.test/platform' })
   try {
-    const next = client.shellStream()[Symbol.asyncIterator]().next()
+    const next = client.openStream().frames[Symbol.asyncIterator]().next()
     void next.catch(() => null)
     await vi.waitFor(() => expect(addresses).toHaveLength(1))
 

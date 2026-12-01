@@ -42,18 +42,12 @@ export function clearTimelineReload(environmentId: EnvironmentId) {
  */
 export function discardTimelineReloadForSessions(
   environmentId: EnvironmentId,
-  events: readonly { readonly type: string; readonly payload?: unknown }[],
+  sessionIds: readonly string[],
 ) {
   const saved = readTimelineReload(environmentId)
   if (!saved) return
-  for (const event of events) {
-    if (event.type !== 'session.deleted') continue
-    const payload = event.payload
-    if (!payload || typeof payload !== 'object' || !('sessionId' in payload)) continue
-    if (payload.sessionId !== saved.sessionId) continue
-    clearTimelineReload(environmentId)
-    return
-  }
+  if (!sessionIds.includes(saved.sessionId)) return
+  clearTimelineReload(environmentId)
 }
 
 export function readTimelineReload(environmentId: EnvironmentId) {

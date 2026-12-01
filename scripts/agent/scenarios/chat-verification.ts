@@ -25,7 +25,16 @@ export async function readSessionDetail(page: Page, base: string, sessionId: str
     params: { sessionId },
   })
   ok(response.ok(), 'Session detail is reachable')
-  return v.parse(orchestrationSessionDetailSnapshotSchema, await response.json()).session
+  const snapshot = v.parse(orchestrationSessionDetailSnapshotSchema, await response.json())
+  return {
+    ...snapshot.head.session,
+    head: snapshot.head,
+    page: snapshot.page,
+    activities: snapshot.page.rows
+      .filter((row) => row.kind === 'activity')
+      .map((row) => row.activity),
+    messages: snapshot.page.rows.filter((row) => row.kind === 'message').map((row) => row.message),
+  }
 }
 
 export async function dispatch(page: ScenarioApi, base: string, command: Record<string, unknown>) {

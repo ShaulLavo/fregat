@@ -24,7 +24,6 @@ import * as v from 'valibot'
 import { FakeOrchestrationSocket } from '@workspace/client-core/test/orchestration-socket'
 import { registerChatTransport } from '@/lib/chat-session/state/active-transports'
 import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
-import { useSessionDetailSyncStore } from '@/lib/chat-session/state/session-detail-sync-store'
 import { initializePromptStashStore } from '@/features/chat/state/prompt-stash-store'
 import { environmentScopedStorage } from '@/lib/environments/state/scoped-storage'
 import { createChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
@@ -34,6 +33,7 @@ import {
   chatMessage,
   session,
   sessionActivity,
+  sessionDetailSnapshot,
   providerSnapshot,
   shellSnapshot,
   TEST_ENVIRONMENT_ID,
@@ -66,12 +66,14 @@ test('selecting a cached session keeps its transcript readable and resumes detai
       sessions: [cached],
     }),
   )
-  useChatProjectionStore.getState().syncSessionDetailSnapshot(TEST_ENVIRONMENT_ID, {
-    checkpoints: [],
-    proposedPlans: [],
-    snapshotSequence: 1,
-    session: { ...cached, deletedAt: null, deletion: null },
-  })
+  useChatProjectionStore.getState().syncSessionDetailSnapshot(
+    TEST_ENVIRONMENT_ID,
+    sessionDetailSnapshot({
+      session: cached,
+      messages: cached.messages,
+      snapshotSequence: 1,
+    }),
+  )
   const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(600)
   const socket = new FakeOrchestrationSocket()
   const createSocket = vi.fn(() => socket)
@@ -90,48 +92,68 @@ test('selecting a cached session keeps its transcript readable and resumes detai
     expect(view.getByRole('textbox', { name: 'Message' })).not.toHaveAttribute('readonly')
     expect(createSocket).not.toHaveBeenCalled()
     const live = createChatSessionRuntime(activeServerOrigin(), { createSocket })
+    live.start()
     act(() => {
       disconnect = registerChatTransport(live)
     })
     expect(createSocket).toHaveBeenCalledTimes(1)
     expect(view.getByText('Syncing messages…')).toBeInTheDocument()
     act(() => socket.open())
-    await waitFor(() =>
-      expect(socket.sent.map((frame) => JSON.parse(frame))).toContainEqual(
-        expect.objectContaining({
-          method: 'subscribeSession',
-          sessionId: cached.id,
-          afterSequence: 1,
-        }),
-      ),
-    )
+    await waitFor(() => {
+      const frames = socket.sent.map((frame) => JSON.parse(frame))
+      const subscribed = frames.some(
+        (frame) =>
+          frame.kind === 'subscribe' &&
+          frame.method === 'subscribeStream' &&
+          frame.sessions?.some(
+            (entry: { sessionId: string; afterSequence?: number }) =>
+              entry.sessionId === cached.id && entry.afterSequence === 1,
+          ),
+      )
+      const updated = frames.some(
+        (frame) =>
+          frame.kind === 'subscription.interest' &&
+          frame.add?.some(
+            (entry: { sessionId: string; afterSequence?: number }) =>
+              entry.sessionId === cached.id && entry.afterSequence === 1,
+          ),
+      )
+      expect(subscribed || updated).toBe(true)
+    })
     expect(view.getByText('Cached question')).toBeInTheDocument()
     const subscription = socket.sent
       .map((frame) => JSON.parse(frame))
       .find((frame) => frame.kind === 'subscribe')
+    const interest =
+      subscription.sessions?.find(
+        (entry: { sessionId: string }) => entry.sessionId === cached.id,
+      ) ??
+      socket.sent
+        .map((frame) => JSON.parse(frame))
+        .find((frame) => frame.kind === 'subscription.interest')
+        ?.add?.find((entry: { sessionId: string }) => entry.sessionId === cached.id)
     act(() =>
       socket.deliver({
         kind: 'subscription.next',
         deliveryId: 1,
         subscriptionId: subscription.subscriptionId,
         item: {
-          kind: 'snapshot',
-          snapshot: {
-            checkpoints: [],
-            proposedPlans: [],
-            snapshotSequence: 2,
-            session: {
-              ...cached,
-              deletedAt: null,
-              deletion: null,
-              messages: cached.messages.concat([
-                chatMessage({
-                  id: v.parse(messageIdSchema, 'recovered-message'),
-                  text: 'Recovered reply',
-                }),
-              ]),
-            },
+          scope: {
+            kind: 'session',
+            sessionId: cached.id,
+            interestGeneration: interest.interestGeneration,
           },
+          kind: 'snapshot',
+          snapshot: sessionDetailSnapshot({
+            session: cached,
+            messages: cached.messages.concat([
+              chatMessage({
+                id: v.parse(messageIdSchema, 'recovered-message'),
+                text: 'Recovered reply',
+              }),
+            ]),
+            snapshotSequence: 2,
+          }),
         },
       }),
     )
@@ -156,12 +178,11 @@ test('a provider interrupt failure restores Stop and a retry waits for its own o
     summary: 'Provider turn interrupt failed',
     tone: 'error',
   })
-  let snapshot: OrchestrationSessionDetailSnapshot = {
-    checkpoints: [],
-    proposedPlans: [],
+  let snapshot: OrchestrationSessionDetailSnapshot = sessionDetailSnapshot({
+    session: running,
+    activities: [oldFailure],
     snapshotSequence: 1,
-    session: { ...running, activities: [oldFailure], deletion: null, deletedAt: null },
-  }
+  })
   useChatProjectionStore.getState().syncShellSnapshot(
     TEST_ENVIRONMENT_ID,
     shellSnapshot({
@@ -179,8 +200,6 @@ test('a provider interrupt failure restores Stop and a retry waits for its own o
       return { deduped: false, result: null, sequence: snapshot.snapshotSequence }
     },
     retainSessionDetail: () => () => {},
-    replayEvents: async () => ({ events: [] }),
-    sessionDetailSnapshot: async () => snapshot,
   })
   const disconnect = registerChatTransport(transport)
   const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(600)
@@ -199,15 +218,14 @@ test('a provider interrupt failure restores Stop and a retry waits for its own o
       summary: 'Provider turn interrupt failed',
       tone: 'error',
     })
-    snapshot = {
-      ...snapshot,
-      snapshotSequence: 2,
+    snapshot = sessionDetailSnapshot({
       session: {
-        ...snapshot.session,
-        activities: [oldFailure, failed],
+        ...running,
         latestTurn: { ...turn, completedAt: failed.createdAt, state: 'interrupted' },
       },
-    }
+      activities: [oldFailure, failed],
+      snapshotSequence: 2,
+    })
     act(() =>
       useChatProjectionStore.getState().syncSessionDetailSnapshot(TEST_ENVIRONMENT_ID, snapshot),
     )
@@ -217,37 +235,51 @@ test('a provider interrupt failure restores Stop and a retry waits for its own o
     fireEvent.click(view.getByRole('button', { name: 'Stop current turn' }))
     await waitFor(() => expect(dispatched).toHaveLength(2))
     expect(view.getByRole('button', { name: 'Stopping…' })).toHaveAttribute('aria-disabled', 'true')
-    const sessionRef = { environmentId: TEST_ENVIRONMENT_ID, sessionId: running.id }
     act(() =>
-      useSessionDetailSyncStore.getState().setSessionDetailSync(sessionRef, {
-        attempt: 1,
-        error: 'Connection lost',
-        status: 'reconnecting',
-      }),
+      transport.store.setState((current) => ({
+        ...current,
+        detailSyncBySessionId: {
+          ...current.detailSyncBySessionId,
+          [running.id]: {
+            attempt: 1,
+            error: 'Connection lost',
+            status: 'reconnecting',
+          },
+        },
+      })),
     )
     expect(view.getByText('Reconnecting chat…')).toBeVisible()
     snapshot = { ...snapshot, snapshotSequence: 3 }
     act(() => {
       useChatProjectionStore.getState().syncSessionDetailSnapshot(TEST_ENVIRONMENT_ID, snapshot)
-      useSessionDetailSyncStore.getState().setSessionDetailSync(sessionRef, {
-        attempt: 0,
-        error: null,
-        status: 'live',
-      })
+      transport.store.setState((current) => ({
+        ...current,
+        detailSyncBySessionId: {
+          ...current.detailSyncBySessionId,
+          [running.id]: {
+            attempt: 0,
+            error: null,
+            status: 'live',
+          },
+        },
+      }))
     })
     expect(view.getByRole('button', { name: 'Stopping…' })).toHaveAttribute('aria-disabled', 'true')
 
-    snapshot = {
-      ...snapshot,
+    snapshot = sessionDetailSnapshot({
+      session: {
+        ...snapshot.head.session,
+        runtime: null,
+      },
+      activities: [oldFailure, failed],
       snapshotSequence: 4,
-      session: { ...snapshot.session, runtime: null },
-    }
+    })
     act(() => {
       useChatProjectionStore.getState().syncShellSnapshot(TEST_ENVIRONMENT_ID, {
         ...shellSnapshot({
           projects: [running.project],
           worktrees: [running.worktree],
-          sessions: [{ ...running, ...snapshot.session }],
+          sessions: [snapshot.head.session],
         }),
         snapshotSequence: snapshot.snapshotSequence,
       })
@@ -263,10 +295,6 @@ test('a provider interrupt failure restores Stop and a retry waits for its own o
     view.unmount()
     disconnect()
     height.mockRestore()
-    useSessionDetailSyncStore.getState().clearSessionDetailSync({
-      environmentId: TEST_ENVIRONMENT_ID,
-      sessionId: running.id,
-    })
     useChatProjectionStore.setState(previousProjection, true)
   }
 })
@@ -300,12 +328,10 @@ test('correction retry consumes content while model and mode choices reach the n
       text: 'Missing file',
     },
   ])
-  let snapshot: OrchestrationSessionDetailSnapshot = {
-    checkpoints: [],
-    proposedPlans: [],
+  let snapshot: OrchestrationSessionDetailSnapshot = sessionDetailSnapshot({
+    session: running,
     snapshotSequence: 1,
-    session: { ...running, deletedAt: null, deletion: null },
-  }
+  })
   useChatProjectionStore.getState().syncShellSnapshot(
     TEST_ENVIRONMENT_ID,
     shellSnapshot({
@@ -319,8 +345,6 @@ test('correction retry consumes content while model and mode choices reach the n
   const transport = unsupportedChatTransport({
     close: () => {},
     retainSessionDetail: () => () => {},
-    replayEvents: async () => ({ events: [] }),
-    sessionDetailSnapshot: async () => snapshot,
     dispatchCommand: async (command) => {
       commands.push(command)
       if (commands.length === 1)
@@ -331,6 +355,7 @@ test('correction retry consumes content while model and mode choices reach the n
         })(command)
       if (command.type === 'session.turn.steer' || command.type === 'session.turn.start') {
         snapshot = snapshotWithAcceptedMessage(snapshot, command)
+        useChatProjectionStore.getState().syncSessionDetailSnapshot(TEST_ENVIRONMENT_ID, snapshot)
       }
       return { deduped: false, result: null, sequence: snapshot.snapshotSequence }
     },
@@ -385,10 +410,13 @@ test('correction retry consumes content while model and mode choices reach the n
     snapshot = {
       ...snapshot,
       snapshotSequence: 3,
-      session: {
-        ...snapshot.session,
-        runtime: null,
-        latestTurn: { ...running.latestTurn, state: 'completed' },
+      head: {
+        ...snapshot.head,
+        session: {
+          ...snapshot.head.session,
+          runtime: null,
+          latestTurn: { ...running.latestTurn, state: 'completed' },
+        },
       },
     }
     act(() => {
@@ -396,7 +424,7 @@ test('correction retry consumes content while model and mode choices reach the n
         ...shellSnapshot({
           projects: [running.project],
           worktrees: [running.worktree],
-          sessions: [{ ...running, ...snapshot.session }],
+          sessions: [snapshot.head.session],
         }),
         snapshotSequence: snapshot.snapshotSequence,
       })
@@ -459,25 +487,24 @@ test('switching sessions removes the previous plan banner and keeps one composer
       sessions: [planned, next],
     }),
   )
+  const plan = v.parse(orchestrationProposedPlanSchema, {
+    id: 'pending-plan',
+    sessionId: planned.id,
+    turnId: null,
+    planMarkdown: '# Previous session plan',
+    createdAt: '2026-05-28T00:00:02.000Z',
+    updatedAt: '2026-05-28T00:00:02.000Z',
+  })
   for (const current of [planned, next]) {
-    projection.syncSessionDetailSnapshot(TEST_ENVIRONMENT_ID, {
-      checkpoints: [],
-      proposedPlans:
-        current === planned
-          ? [
-              v.parse(orchestrationProposedPlanSchema, {
-                id: 'pending-plan',
-                sessionId: planned.id,
-                turnId: null,
-                planMarkdown: '# Previous session plan',
-                createdAt: '2026-05-28T00:00:02.000Z',
-                updatedAt: '2026-05-28T00:00:02.000Z',
-              }),
-            ]
-          : [],
-      snapshotSequence: 1,
-      session: { ...current, deletedAt: null, deletion: null },
-    })
+    projection.syncSessionDetailSnapshot(
+      TEST_ENVIRONMENT_ID,
+      sessionDetailSnapshot({
+        session: current,
+        proposedPlans: current === planned ? [plan] : [],
+        actionableProposedPlan: current === planned ? plan : null,
+        snapshotSequence: 1,
+      }),
+    )
   }
   const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(600)
   const closed = createChatSessionRuntime(activeServerOrigin(), {
