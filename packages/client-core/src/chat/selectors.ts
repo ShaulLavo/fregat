@@ -12,6 +12,7 @@ import type {
   WorktreeId,
 } from '@workspace/contracts'
 
+import type { ChatSessionTimelineBuckets } from './timeline-buckets'
 import type { ChatProjectionSlice, ChatSession, ProjectionSession } from './types'
 
 const EMPTY_MESSAGES: ChatSession['messages'] = []
@@ -34,6 +35,7 @@ const sessionCache = new WeakMap<
     messages: ChatSession['messages']
     proposedPlans: ChatSession['proposedPlans']
     session: ChatSession
+    timelineBuckets: ChatSessionTimelineBuckets | undefined
     turnDiffSummaries: ChatSession['turnDiffSummaries']
   }
 >()
@@ -320,6 +322,7 @@ export function selectChatSessionById(
   const messages = selectChatMessagesForSession(state, sessionId)
   const activities = selectChatActivitiesForSession(state, sessionId)
   const proposedPlans = selectChatProposedPlansForSession(state, sessionId)
+  const timelineBuckets = state.timelineBucketsBySessionId[sessionId]
   const turnDiffSummaries = selectChatTurnDiffSummariesForSession(state, sessionId)
   const cached = sessionCache.get(projected)
 
@@ -330,6 +333,7 @@ export function selectChatSessionById(
     cached.activities === activities &&
     cached.messages === messages &&
     cached.proposedPlans === proposedPlans &&
+    cached.timelineBuckets === timelineBuckets &&
     cached.turnDiffSummaries === turnDiffSummaries
   ) {
     return cached.session
@@ -355,6 +359,7 @@ export function selectChatSessionById(
     latestTurn: latestTurnForSession(liveTurn, projected.runtime),
     messages,
     proposedPlans,
+    timelineBuckets,
     turnDiffSummaries,
     outstandingRequests: outstandingRequests ?? EMPTY_OUTSTANDING_REQUESTS,
     actionableProposedPlan: actionableProposedPlan ?? null,
@@ -367,6 +372,7 @@ export function selectChatSessionById(
     messages,
     proposedPlans,
     session,
+    timelineBuckets,
     turnDiffSummaries,
   })
 

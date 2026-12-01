@@ -22,6 +22,7 @@ import type {
   TurnId,
   WorktreeId,
 } from '@workspace/contracts'
+import type { ChatSessionTimelineBuckets } from './timeline-buckets'
 
 export type ProjectionSession = OrchestrationSessionShell & {
   turns?: OrchestrationSession['turns']
@@ -66,6 +67,7 @@ export type ChatSession = Omit<
   activities: OrchestrationSessionActivity[]
   messages: OrchestrationMessage[]
   proposedPlans: OrchestrationProposedPlan[]
+  timelineBuckets?: ChatSessionTimelineBuckets
   turnDiffSummaries: ChatTurnDiffSummary[]
   outstandingRequests: OrchestrationOutstandingRequests
   actionableProposedPlan: OrchestrationProposedPlan | null
@@ -97,6 +99,7 @@ export type ChatProjectionSlice = {
   sessionNextCursorById: Record<SessionId, OrchestrationTimelineCursor | null>
   sessionRewindOutcomesById: Record<SessionId, Record<CommandId, OrchestrationRewindOutcome>>
   sessionRowChangeSequenceById: Record<SessionId, Record<string, number>>
+  timelineBucketsBySessionId: Record<SessionId, ChatSessionTimelineBuckets>
   turnDiffIdsBySessionId: Record<SessionId, TurnId[]>
   turnDiffSummaryBySessionId: Record<SessionId, Record<TurnId, ChatTurnDiffSummary>>
 }
@@ -126,6 +129,7 @@ export function createInitialChatProjectionSlice(): ChatProjectionSlice {
     sessionNextCursorById: {},
     sessionRewindOutcomesById: {},
     sessionRowChangeSequenceById: {},
+    timelineBucketsBySessionId: {},
     turnDiffIdsBySessionId: {},
     turnDiffSummaryBySessionId: {},
   }

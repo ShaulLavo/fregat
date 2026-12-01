@@ -1,46 +1,85 @@
-import { compareMessagesByCreatedAt } from '@/features/chat/utils/timeline/message-metadata'
 import type {
   ModelSelection,
   OrchestrationLatestTurn,
   OrchestrationMessage,
   OrchestrationProposedPlan,
   OrchestrationSessionActivity,
+  SessionId,
   TurnId,
 } from '@workspace/contracts'
+import {
+  buildChatSessionTimelineBuckets,
+  segmentForKey,
+  type ChatSessionTimelineBuckets,
+} from '@workspace/client-core/chat/timeline-buckets'
+import type { ChatTurnDiffSummary } from '@workspace/client-core/chat/types'
+import { isWorkLogToolEntry } from '@workspace/client-core/chat/tool-label'
+import type { ChatWorkLogEntry } from '@workspace/client-core/chat/work-log'
 
 import type { OptimisticChatMessage } from '@/features/chat/state/chat-message-intents'
+import type { ChatAgentGroup } from '@/features/chat/utils/agents'
+import { formatChatElapsed } from '@/features/chat/utils/markdown/formatters'
 import {
-  chatAgentGroups,
-  chatAgentGroupsEqual,
-  type ChatAgentGroup,
-} from '@/features/chat/utils/agents'
-import type { ChatTurnDiffSummary } from '@workspace/client-core/chat/types'
-import { chatActiveResponseTurnIds } from '@/features/chat/utils/timeline/active-response'
-import { isWorkLogFailure } from '@/features/chat/utils/timeline/work-row'
+  modelSwitches,
+  type ModelSwitch,
+  type ModelSwitchKind,
+} from '@/features/chat/utils/providers/model-switch'
 import { isPinnedWorkLogEntry } from '@/features/chat/utils/timeline/activity-visibility'
-import { isWorkLogToolEntry } from '@workspace/client-core/chat/tool-label'
 import {
   deriveChatLiveActivity,
   type ChatLiveActivity,
 } from '@/features/chat/utils/timeline/live-activity'
-import { formatChatElapsed } from '@/features/chat/utils/markdown/formatters'
 import {
-  modelSwitches,
-  sameModelSelection,
-  type ModelSwitch,
-  type ModelSwitchKind,
-} from '@/features/chat/utils/providers/model-switch'
-import { stoppedTurnLabel, turnStoppedShort } from '@/features/chat/utils/timeline/turn-end-label'
-import {
-  chatMessageTimelineMetadata,
-  type ChatTimelineMessage,
+  assistantCompletionBoundary,
+  compareMessagesByCreatedAt,
+  durationEndForMessage,
   fallbackChatMessageTimelineMetadata,
+  isAssistantMessageStreaming,
+  type ChatMessageTimelineMetadata,
+  type ChatTimelineMessage,
 } from '@/features/chat/utils/timeline/message-metadata'
 import {
-  chatWorkLogEntries,
-  chatWorkLogEntryEquals,
-  type ChatWorkLogEntry,
-} from '@workspace/client-core/chat/work-log'
+  buildClusterBoundaryContext,
+  buildForeignDiffsByCluster,
+  buildTimelineClusters,
+  clusterRowCount,
+  clusterSummary,
+  collectClusterActivities,
+  collectClusterLocalTurnDiffs,
+  collectClusterPlans,
+  collectClusterServerMessages,
+  computeClusterPrefixes,
+  computeClusterSuffixes,
+  filterVisibleOptimistic,
+  hasTurnIntersection,
+  resolveTailState,
+  type TailResolution,
+  type TimelineCluster,
+} from '@/features/chat/utils/timeline/timeline-clusters'
+import {
+  cachedAgentGroups,
+  cachedWorkLogEntries,
+  getCachedAssembledTimeline,
+  getCachedSegmentPresentation,
+  getSegmentSummary,
+  reuseActivityGroupItem,
+  reuseAgentGroupItem,
+  reuseAssembledArray,
+  reuseLiveActivityItem,
+  reuseMessageItem,
+  reuseModelSwitchItem,
+  reuseProposedPlanItem,
+  reuseTurnFoldItem,
+  reuseTurnRetryItem,
+  reuseTurnStatusItem,
+  reuseWorkingItem,
+  setCachedAssembledTimeline,
+  setCachedSegmentPresentation,
+  type DerivedSegmentOutput,
+  type SegmentBoundaryContext,
+} from '@/features/chat/utils/timeline/timeline-segment-cache'
+import { stoppedTurnLabel, turnStoppedShort } from '@/features/chat/utils/timeline/turn-end-label'
+import { isWorkLogFailure } from '@/features/chat/utils/timeline/work-row'
 
 export type ChatTimelineItem =
   | {
@@ -119,8 +158,27 @@ export type ChatTimelineItem =
       type: 'model-switch'
     }
 
+export type ChatTimelineInput = {
+  activities: readonly OrchestrationSessionActivity[]
+  latestTurn: OrchestrationLatestTurn | null
+  turns?: Readonly<Record<string, OrchestrationLatestTurn>>
+  messages: readonly OrchestrationMessage[]
+  optimisticMessages: readonly OptimisticChatMessage[]
+  proposedPlans: readonly OrchestrationProposedPlan[]
+  turnDiffSummaries?: readonly ChatTurnDiffSummary[]
+  timelineBuckets?: ChatSessionTimelineBuckets | null
+}
+
+export type ChatTimelineMetrics = {
+  readonly totalSegments: number
+  readonly dirtySegments: number
+  readonly cleanSegments: number
+  readonly rowsVisited: number
+}
+
 type ChronologicalTimelineItem =
   | {
+      anchor: object | null
       group: ChatAgentGroup
       id: string
       sourceOrder: number
@@ -128,6 +186,7 @@ type ChronologicalTimelineItem =
       type: 'agent-group'
     }
   | {
+      anchor: object | null
       activity: ChatWorkLogEntry
       id: string
       sourceOrder: number
@@ -159,6 +218,7 @@ type ChronologicalTimelineItem =
       type: 'proposed-plan'
     }
   | {
+      anchor: object | null
       id: string
       kind: ModelSwitchKind
       selection: ModelSelection
@@ -168,6 +228,7 @@ type ChronologicalTimelineItem =
     }
 
 type TurnFold = {
+  anchor: object | null
   entries: readonly ChronologicalTimelineItem[]
   label: string
   turnId: TurnId
@@ -176,83 +237,429 @@ type TurnFold = {
 type TurnFoldGroup = {
   entries: ChronologicalTimelineItem[]
   hasStreamingMessage: boolean
-  /**
-   * The user message that kicked the turn off. Entry timestamps alone undercount the
-   * duration: the first entry only appears once the provider starts producing output.
-   */
   startBoundary: string | null
   terminalMessageId: string | null
 }
 
-type StableTimelineItems = {
-  byId: ReadonlyMap<string, ChatTimelineItem>
-  result: readonly ChatTimelineItem[]
+const NO_FOLDS: ReadonlyMap<string, TurnFold> = new Map()
+
+export function chatTimelineItems(input: ChatTimelineInput): readonly ChatTimelineItem[] {
+  return chatTimelineItemsWithMetrics(input).items
 }
 
-const NO_FOLDS: ReadonlyMap<string, TurnFold> = new Map()
-const EMPTY_STABLE_TIMELINE_ITEMS: StableTimelineItems = { byId: new Map(), result: [] }
-/** One entry per session the user has open; sessions are switched, not held. */
-const MAX_STABLE_TIMELINES = 8
-
-/**
- * Rows are re-derived from scratch on every projection tick, so identity has to be
- * handed back here — the consumer memoizes on the items array, and that array changes
- * on every streaming delta. Without this, one chunk re-renders every visible row.
- */
-const stableTimelineItemsBySession = new Map<string, StableTimelineItems>()
-
-export function chatTimelineItems({
-  activities,
-  latestTurn,
-  turns = {},
-  messages,
-  optimisticMessages,
-  proposedPlans,
-  turnDiffSummaries = [],
-}: {
-  activities: readonly OrchestrationSessionActivity[]
-  latestTurn: OrchestrationLatestTurn | null
-  turns?: Readonly<Record<string, OrchestrationLatestTurn>>
-  messages: readonly OrchestrationMessage[]
-  optimisticMessages: readonly OptimisticChatMessage[]
-  proposedPlans: readonly OrchestrationProposedPlan[]
-  turnDiffSummaries?: readonly ChatTurnDiffSummary[]
-}) {
-  const resolvedMessageIds = new Set(messages.map((message) => message.id))
-  const visibleOptimisticMessages = optimisticMessages.filter(
-    (message) => !resolvedMessageIds.has(message.id),
-  )
-  const timelineMessages = messages.concat(visibleOptimisticMessages)
-  const workLogEntries = chatWorkLogEntries({ activities })
-  const agentGroups = chatAgentGroups(activities)
-  const activeResponseTurnIds = chatActiveResponseTurnIds({
-    messages: timelineMessages,
-    entries: workLogEntries,
+export function chatTimelineItemsWithMetrics(input: ChatTimelineInput): {
+  readonly items: readonly ChatTimelineItem[]
+  readonly metrics: ChatTimelineMetrics
+} {
+  const {
+    activities,
     latestTurn,
+    turns = {},
+    messages,
+    optimisticMessages,
+    proposedPlans,
+    turnDiffSummaries = [],
+    timelineBuckets,
+  } = input
+
+  const buckets =
+    timelineBuckets ??
+    buildChatSessionTimelineBuckets({
+      sessionId: resolveFallbackSessionId(messages, activities, proposedPlans, optimisticMessages),
+      messages,
+      activities,
+      proposedPlans,
+      turns,
+      turnDiffSummaries,
+    })
+
+  const visibleOptimistic = filterVisibleOptimistic(optimisticMessages, buckets)
+  if (timelineBuckets) {
+    const cached = getCachedAssembledTimeline(buckets, latestTurn, input.turns, visibleOptimistic)
+    if (cached) {
+      return {
+        items: cached,
+        metrics: {
+          totalSegments: buckets.segmentKeys.length,
+          dirtySegments: 0,
+          cleanSegments: buckets.segmentKeys.length,
+          rowsVisited: 0,
+        },
+      }
+    }
+  }
+
+  const clusters = buildTimelineClusters(buckets, visibleOptimistic)
+  const summaries = clusters.map((cluster) => clusterSummary(cluster))
+  const { prefixes, firstUnboundUserModelSelection } = computeClusterPrefixes(summaries)
+  const suffixes = computeClusterSuffixes(clusters, summaries, buckets)
+  const tail = resolveTailState(buckets, clusters, summaries, latestTurn)
+  const foreignByCluster = buildForeignDiffsByCluster(clusters, buckets)
+
+  const metricsState = { dirtySegments: 0, cleanSegments: 0, rowsVisited: 0 }
+  const outputs: DerivedSegmentOutput[] = []
+
+  for (let index = 0; index < clusters.length; index += 1) {
+    const cluster = clusters[index]!
+    const context = buildClusterBoundaryContext({
+      cluster,
+      clusterIndex: index,
+      prefix: prefixes[index]!,
+      suffix: suffixes[index]!,
+      firstUnboundUserModelSelection,
+      tail,
+      latestTurn,
+      turns,
+      foreignTurnDiffs: foreignByCluster.get(index) ?? null,
+    })
+    outputs.push(
+      projectTimelineCluster(
+        cluster,
+        context,
+        buckets,
+        tail.activeResponseTurnIds,
+        turns,
+        metricsState,
+      ),
+    )
+  }
+
+  const assembled = spliceClusterOutputs(outputs)
+  applyTailOverlays({
+    items: assembled,
+    outputs,
+    clusters,
+    buckets,
+    latestTurn,
+    tail,
   })
-  const messageMetadata = chatMessageTimelineMetadata({
+
+  const anchor = timelineArrayAnchor(buckets, latestTurn, visibleOptimistic)
+  const finalItems = reuseAssembledArray(anchor, assembled)
+  if (timelineBuckets) {
+    setCachedAssembledTimeline(buckets, latestTurn, input.turns, visibleOptimistic, finalItems)
+  }
+
+  return {
+    items: finalItems,
+    metrics: {
+      totalSegments: clusters.length,
+      dirtySegments: metricsState.dirtySegments,
+      cleanSegments: metricsState.cleanSegments,
+      rowsVisited: metricsState.rowsVisited,
+    },
+  }
+}
+
+function projectTimelineCluster(
+  cluster: TimelineCluster,
+  context: SegmentBoundaryContext,
+  buckets: ChatSessionTimelineBuckets,
+  activeResponseTurnIds: ReadonlySet<TurnId>,
+  turns: Readonly<Record<string, OrchestrationLatestTurn>>,
+  metrics: { dirtySegments: number; cleanSegments: number; rowsVisited: number },
+): DerivedSegmentOutput {
+  if (cluster.singleSegment) {
+    const hit = getCachedSegmentPresentation(cluster.singleSegment, context)
+    if (hit) {
+      metrics.cleanSegments += 1
+      return hit
+    }
+    metrics.dirtySegments += 1
+    metrics.rowsVisited += cluster.singleSegment.rowCount
+    const derived = deriveClusterPresentation(
+      cluster,
+      context,
+      buckets,
+      activeResponseTurnIds,
+      turns,
+    )
+    setCachedSegmentPresentation(cluster.singleSegment, context, derived)
+    return derived
+  }
+
+  metrics.dirtySegments += cluster.segments.length || 1
+  metrics.rowsVisited += clusterRowCount(cluster)
+  return deriveClusterPresentation(cluster, context, buckets, activeResponseTurnIds, turns)
+}
+
+function resolveFallbackSessionId(
+  messages: readonly OrchestrationMessage[],
+  activities: readonly OrchestrationSessionActivity[],
+  proposedPlans: readonly OrchestrationProposedPlan[],
+  optimisticMessages: readonly OptimisticChatMessage[],
+): SessionId {
+  return (
+    messages[0]?.sessionId ??
+    activities[0]?.sessionId ??
+    proposedPlans[0]?.sessionId ??
+    optimisticMessages[0]?.sessionId ??
+    ('' as SessionId)
+  )
+}
+
+function deriveClusterPresentation(
+  cluster: TimelineCluster,
+  context: SegmentBoundaryContext,
+  buckets: ChatSessionTimelineBuckets,
+  activeResponseTurnIds: ReadonlySet<TurnId>,
+  turns: Readonly<Record<string, OrchestrationLatestTurn>>,
+): DerivedSegmentOutput {
+  const serverMessages = collectClusterServerMessages(cluster)
+  const timelineMessages =
+    cluster.optimisticMessages.length > 0
+      ? serverMessages.concat(cluster.optimisticMessages)
+      : serverMessages
+  const activities = collectClusterActivities(cluster)
+  const proposedPlans = collectClusterPlans(cluster)
+  const workLogEntries = cachedWorkLogEntries(activities)
+  const agentGroups = cachedAgentGroups(activities)
+
+  const messageMetadata = deriveClusterMessageMetadata({
+    messages: timelineMessages,
+    context,
+    buckets,
     activeResponseTurnIds,
-    latestTurn,
     turns,
-    messages: timelineMessages,
-    // The completion divider reports the latest turn's duration, so only that turn's
-    // work decides whether there was anything to report.
-    showCompletionSummary:
-      latestTurnWorkLogEntryCount(workLogEntries, latestTurn) > 0 ||
-      agentGroups.some((group) => group.turnId === latestTurn?.turnId),
   })
-  const turnDiffSummaryByAssistantMessageId = deriveTurnDiffSummaryByAssistantMessageId(
-    turnDiffSummaries,
+  const turnDiffSummaryByAssistantMessageId = collectClusterLocalTurnDiffs(
+    cluster,
     timelineMessages,
+    context.foreignTurnDiffs,
   )
-  const revertTurnCountByUserMessageId = deriveRevertTurnCountByUserMessageId(
+  const revertTurnCountByUserMessageId = deriveClusterRevertTurnCounts(
     timelineMessages,
     turnDiffSummaryByAssistantMessageId,
+    context.followingCheckpointTurnCount,
   )
+
+  const items = buildClusterChronologicalItems({
+    serverMessages,
+    optimisticMessages: cluster.optimisticMessages,
+    proposedPlans,
+    workLogEntries,
+    agentGroups,
+    activities,
+    messageMetadata,
+    turnDiffSummaryByAssistantMessageId,
+    revertTurnCountByUserMessageId,
+    context,
+  })
+
+  const chronological = items.sort(compareTimelineEntries)
+  const folds = deriveClusterTurnFolds({
+    entries: chronological,
+    context,
+    buckets,
+    activeResponseTurnIds,
+    turns,
+  })
+  const arranged = arrangeTimelineItems(chronological, folds)
+  const withStatuses = applyClusterTurnStatuses({
+    items: arranged,
+    context,
+    buckets,
+    activeResponseTurnIds,
+    turns,
+  })
+
+  return collectDerivedOutputFlags(withStatuses)
+}
+
+function collectDerivedOutputFlags(items: readonly ChatTimelineItem[]): DerivedSegmentOutput {
+  const hasFoldForTurn = new Set<TurnId>()
+  const hasCompletionDividerForTurn = new Set<TurnId>()
+  const hasTaggedUserForTurn = new Set<TurnId>()
+
+  for (const item of items) {
+    if (item.type === 'turn-fold') {
+      hasFoldForTurn.add(item.turnId)
+      continue
+    }
+    if (item.type !== 'message') continue
+    if (item.showCompletionDivider && item.message.turnId) {
+      hasCompletionDividerForTurn.add(item.message.turnId)
+    }
+    if (item.message.role === 'user' && item.message.turnId) {
+      hasTaggedUserForTurn.add(item.message.turnId)
+    }
+  }
+
+  return {
+    items,
+    hasFoldForTurn,
+    hasCompletionDividerForTurn,
+    hasTaggedUserForTurn,
+  }
+}
+
+function deriveClusterRevertTurnCounts(
+  messages: readonly ChatTimelineMessage[],
+  summaryByAssistantMessageId: ReadonlyMap<string, ChatTurnDiffSummary>,
+  followingCheckpointTurnCount: number | null,
+): Map<string, number> {
+  const ordered = messages.toSorted(compareMessagesByCreatedAt)
+  const counts = new Map<string, number>()
+
+  for (let index = 0; index < ordered.length; index += 1) {
+    const message = ordered[index]
+    if (!message || message.role !== 'user') continue
+
+    const turnCount = revertTurnCountAfterUser(
+      ordered,
+      index,
+      summaryByAssistantMessageId,
+      followingCheckpointTurnCount,
+    )
+    if (turnCount !== null) counts.set(message.id, turnCount)
+  }
+  return counts
+}
+
+function revertTurnCountAfterUser(
+  messages: readonly ChatTimelineMessage[],
+  userIndex: number,
+  summaryByAssistantMessageId: ReadonlyMap<string, ChatTurnDiffSummary>,
+  followingCheckpointTurnCount: number | null,
+): number | null {
+  for (let index = userIndex + 1; index < messages.length; index += 1) {
+    const message = messages[index]
+    if (!message) continue
+    if (message.role === 'user') return null
+    if (message.role !== 'assistant') continue
+    const summary = summaryByAssistantMessageId.get(message.id)
+    if (summary) return Math.max(0, summary.checkpointTurnCount - 1)
+  }
+  if (followingCheckpointTurnCount === null) return null
+  return Math.max(0, followingCheckpointTurnCount - 1)
+}
+
+function deriveClusterMessageMetadata({
+  messages,
+  context,
+  buckets,
+  activeResponseTurnIds,
+  turns,
+}: {
+  readonly messages: readonly ChatTimelineMessage[]
+  readonly context: SegmentBoundaryContext
+  readonly buckets: ChatSessionTimelineBuckets
+  readonly activeResponseTurnIds: ReadonlySet<TurnId>
+  readonly turns: Readonly<Record<string, OrchestrationLatestTurn>>
+}): Map<string, ChatMessageTimelineMetadata> {
+  const ordered = messages.toSorted(compareMessagesByCreatedAt)
+  const durationStartById = computeClusterDurationStarts(ordered, context.incomingDurationBoundary)
+  const terminalAssistantIds = deriveClusterTerminalAssistantIds(
+    ordered,
+    context.hasFollowingUnkeyedAssistant,
+  )
+  const result = new Map<string, ChatMessageTimelineMetadata>()
+
+  for (const message of messages) {
+    const turn = resolveTurnRecord(message.turnId, context.latestTurn, buckets, turns)
+    const assistantTurnInProgress =
+      message.role === 'assistant' &&
+      message.turnId !== null &&
+      activeResponseTurnIds.has(message.turnId)
+    const carriesCompletionSummary =
+      message.role === 'assistant' &&
+      context.latestTurn !== null &&
+      (message.turnId === context.latestTurn.turnId ||
+        context.completionDividerMessageId === message.id)
+
+    result.set(message.id, {
+      assistantStreaming: isAssistantMessageStreaming(message, context.latestTurn),
+      assistantTurnInProgress,
+      completionSummary: carriesCompletionSummary ? context.completionSummary : null,
+      durationEnd: durationEndForMessage(
+        message,
+        context.latestTurn,
+        context.completionDividerMessageId,
+      ),
+      durationStart: durationStartById.get(message.id) ?? message.createdAt,
+      incomplete: turnStoppedShort(turn) && terminalAssistantIds.has(message.id),
+      showAssistantCopyButton: message.role === 'assistant' && terminalAssistantIds.has(message.id),
+      showCompletionDivider:
+        message.role === 'assistant' && context.completionDividerMessageId === message.id,
+    })
+  }
+
+  return result
+}
+
+function computeClusterDurationStarts(
+  ordered: readonly ChatTimelineMessage[],
+  incomingDurationBoundary: string | null,
+): Map<string, string> {
+  const result = new Map<string, string>()
+  let lastBoundary = incomingDurationBoundary
+  for (const message of ordered) {
+    if (message.role === 'user') lastBoundary = message.createdAt
+    result.set(message.id, lastBoundary ?? message.createdAt)
+    if (message.role === 'assistant' && !message.streaming) {
+      lastBoundary = assistantCompletionBoundary(message)
+    }
+  }
+  return result
+}
+
+function deriveClusterTerminalAssistantIds(
+  ordered: readonly ChatTimelineMessage[],
+  hasFollowingUnkeyedAssistant: boolean,
+): Set<string> {
+  const lastByKey = new Map<string, string>()
+  let unkeyedIndex = 0
+  let trailingUnkeyedKey: string | null = null
+
+  for (const message of ordered) {
+    if (message.role === 'user') {
+      unkeyedIndex += 1
+      trailingUnkeyedKey = null
+      continue
+    }
+    if (message.role !== 'assistant') continue
+    if (message.turnId) {
+      lastByKey.set(`turn:${message.turnId}`, message.id)
+      continue
+    }
+    const key = `unkeyed:${unkeyedIndex}`
+    lastByKey.set(key, message.id)
+    trailingUnkeyedKey = key
+  }
+
+  if (hasFollowingUnkeyedAssistant && trailingUnkeyedKey !== null) {
+    lastByKey.delete(trailingUnkeyedKey)
+  }
+  return new Set(lastByKey.values())
+}
+
+function buildClusterChronologicalItems({
+  serverMessages,
+  optimisticMessages,
+  proposedPlans,
+  workLogEntries,
+  agentGroups,
+  activities,
+  messageMetadata,
+  turnDiffSummaryByAssistantMessageId,
+  revertTurnCountByUserMessageId,
+  context,
+}: {
+  readonly serverMessages: readonly OrchestrationMessage[]
+  readonly optimisticMessages: readonly OptimisticChatMessage[]
+  readonly proposedPlans: readonly OrchestrationProposedPlan[]
+  readonly workLogEntries: readonly ChatWorkLogEntry[]
+  readonly agentGroups: readonly ChatAgentGroup[]
+  readonly activities: readonly OrchestrationSessionActivity[]
+  readonly messageMetadata: ReadonlyMap<string, ChatMessageTimelineMetadata>
+  readonly turnDiffSummaryByAssistantMessageId: ReadonlyMap<string, ChatTurnDiffSummary>
+  readonly revertTurnCountByUserMessageId: ReadonlyMap<string, number>
+  readonly context: SegmentBoundaryContext
+}): ChronologicalTimelineItem[] {
   const items: ChronologicalTimelineItem[] = []
   let sourceOrder = 0
 
-  for (const message of messages) {
+  for (const message of serverMessages) {
     items.push(
       messageTimelineItem(
         message,
@@ -264,7 +671,7 @@ export function chatTimelineItems({
     )
     sourceOrder += 1
   }
-  for (const message of visibleOptimisticMessages) {
+  for (const message of optimisticMessages) {
     items.push(
       messageTimelineItem(
         message,
@@ -280,17 +687,25 @@ export function chatTimelineItems({
     items.push(proposedPlanTimelineItem(plan, sourceOrder))
     sourceOrder += 1
   }
-  for (const activity of workLogEntries) {
-    if (activity.plan) continue
+  const activityById = new Map<string, OrchestrationSessionActivity>()
+  for (const activity of activities) activityById.set(activity.id, activity)
 
-    items.push(activityTimelineItem(activity, sourceOrder))
+  for (const entry of workLogEntries) {
+    if (entry.plan) continue
+    items.push(activityTimelineItem(entry, sourceOrder, activityById.get(entry.id) ?? null))
     sourceOrder += 1
   }
-  for (const modelSwitch of modelSwitches(messages, activities)) {
-    items.push(modelSwitchTimelineItem(modelSwitch))
+  for (const modelSwitch of modelSwitches(serverMessages, activities, {
+    previousSelection: context.incomingModelSelection,
+    fallbackUnboundSelection: context.firstUnboundUserModelSelection,
+  })) {
+    items.push(modelSwitchTimelineItem(modelSwitch, modelSwitch.anchor))
   }
   for (const group of agentGroups) {
+    const firstAgentActivity =
+      activities.find((activity) => activity.createdAt === group.createdAt) ?? null
     items.push({
+      anchor: firstAgentActivity,
       group,
       id: group.id,
       sourceOrder,
@@ -300,59 +715,173 @@ export function chatTimelineItems({
     sourceOrder += 1
   }
 
-  const chronological = items.sort(compareTimelineEntries)
-  const timelineItems = arrangeTimelineItems(
-    chronological,
-    deriveTurnFolds(chronological, latestTurn, activeResponseTurnIds, turns),
-  )
-  if (latestTurn?.state === 'running' && latestTurn.completedAt === null) {
-    appendActiveResponse(timelineItems, latestTurn, workLogEntries, activeResponseTurnIds)
-  }
-  const settledItems = withTurnStatuses(timelineItems, latestTurn, turns, activeResponseTurnIds)
-  appendTurnRetry(settledItems, latestTurn)
+  return items
+}
 
-  return shareTimelineItems(
-    timelineCacheKey(messages, activities, proposedPlans, optimisticMessages),
-    settledItems,
-  )
+function deriveClusterTurnFolds({
+  entries,
+  context,
+  buckets,
+  activeResponseTurnIds,
+  turns,
+}: {
+  readonly entries: readonly ChronologicalTimelineItem[]
+  readonly context: SegmentBoundaryContext
+  readonly buckets: ChatSessionTimelineBuckets
+  readonly activeResponseTurnIds: ReadonlySet<TurnId>
+  readonly turns: Readonly<Record<string, OrchestrationLatestTurn>>
+}): Map<string, TurnFold> {
+  const folds = new Map<string, TurnFold>()
+  for (const [turnId, group] of turnFoldGroups(entries, context.incomingUserBoundary)) {
+    if (context.isUnsettledLatestTurn && context.latestTurn?.turnId === turnId) continue
+    if (activeResponseTurnIds.has(turnId)) continue
+    if (group.hasStreamingMessage) continue
+
+    const foldable = foldableTurnEntries(group)
+    const anchorEntry = foldable[0]
+    if (!anchorEntry) continue
+
+    const turnRecord = resolveTurnRecord(turnId, context.latestTurn, buckets, turns)
+    folds.set(anchorEntry.id, {
+      anchor: foldAnchorObject(anchorEntry),
+      entries: foldable,
+      label: turnFoldLabel(group, turnRecord, turnId),
+      turnId,
+    })
+  }
+  return folds
+}
+
+function foldAnchorObject(entry: ChronologicalTimelineItem): object | null {
+  if (entry.type === 'message') return entry.message
+  if (entry.type === 'proposed-plan') return entry.plan
+  return entry.anchor
+}
+
+function applyClusterTurnStatuses({
+  items,
+  context,
+  buckets,
+  activeResponseTurnIds,
+  turns,
+}: {
+  readonly items: ChatTimelineItem[]
+  readonly context: SegmentBoundaryContext
+  readonly buckets: ChatSessionTimelineBuckets
+  readonly activeResponseTurnIds: ReadonlySet<TurnId>
+  readonly turns: Readonly<Record<string, OrchestrationLatestTurn>>
+}): ChatTimelineItem[] {
+  const slots = new Map<TurnId, number>()
+  const reported = new Set<TurnId>()
+  let lastUserIndex = -1
+
+  for (let index = 0; index < items.length; index += 1) {
+    const item = items[index]!
+    if (item.type === 'turn-fold') reported.add(item.turnId)
+    if (item.type !== 'message') continue
+    const { role, turnId } = item.message
+    if (item.showCompletionDivider && turnId) reported.add(turnId)
+    if (role !== 'user') continue
+    lastUserIndex = index
+    if (turnId) slots.set(turnId, index)
+  }
+
+  const statusesAfter = new Map<number, ChatTimelineItem>()
+  for (const [turnId, slot] of slots) {
+    if (reported.has(turnId)) continue
+    if (context.suppressTurnStatusAfterLastUser && slot === lastUserIndex) continue
+    if (activeResponseTurnIds.has(turnId)) continue
+    const turn = resolveTurnRecord(turnId, context.latestTurn, buckets, turns)
+    if (!turn?.completedAt || turn.state === 'running') continue
+    statusesAfter.set(slot, turnStatusItem(turn, turn.completedAt))
+  }
+
+  if (statusesAfter.size === 0) return items
+  const result: ChatTimelineItem[] = []
+  for (let index = 0; index < items.length; index += 1) {
+    result.push(items[index]!)
+    const status = statusesAfter.get(index)
+    if (status) result.push(status)
+  }
+  return result
+}
+
+function spliceClusterOutputs(outputs: readonly DerivedSegmentOutput[]): ChatTimelineItem[] {
+  const assembled: ChatTimelineItem[] = []
+  for (const output of outputs) {
+    const segmentItems = output.items
+    if (segmentItems.length === 0) continue
+
+    const previous = assembled.at(-1)
+    const first = segmentItems[0]!
+    if (previous?.type === 'activity-group' && first.type === 'activity-group') {
+      const merged = previous.activities.concat(first.activities)
+      assembled[assembled.length - 1] = reuseActivityGroupItem(null, {
+        activities: merged,
+        id: previous.id,
+        timestamp: previous.timestamp,
+        type: 'activity-group',
+      })
+      for (let index = 1; index < segmentItems.length; index += 1) {
+        assembled.push(segmentItems[index]!)
+      }
+      continue
+    }
+
+    for (const item of segmentItems) assembled.push(item)
+  }
+  return assembled
+}
+
+function applyTailOverlays({
+  items,
+  outputs,
+  clusters,
+  buckets,
+  latestTurn,
+  tail,
+}: {
+  readonly items: ChatTimelineItem[]
+  readonly outputs: readonly DerivedSegmentOutput[]
+  readonly clusters: readonly TimelineCluster[]
+  readonly buckets: ChatSessionTimelineBuckets
+  readonly latestTurn: OrchestrationLatestTurn | null
+  readonly tail: TailResolution
+}) {
+  if (latestTurn?.state === 'running' && latestTurn.completedAt === null) {
+    appendActiveResponse(items, clusters, buckets, latestTurn, tail)
+  }
+  insertUntaggedLatestTurnStatus(items, outputs, latestTurn, tail.activeResponseTurnIds)
+  appendTurnRetry(items, latestTurn)
 }
 
 function appendActiveResponse(
   items: ChatTimelineItem[],
+  clusters: readonly TimelineCluster[],
+  buckets: ChatSessionTimelineBuckets,
   latestTurn: OrchestrationLatestTurn,
-  entries: readonly ChatWorkLogEntry[],
-  activeResponseTurnIds: ReadonlySet<TurnId>,
+  tail: TailResolution,
 ) {
   const userIndex = items.findLastIndex(
     (item) => item.type === 'message' && item.message.role === 'user',
   )
   const userItem = items[userIndex]
-  const originalUserItem = items.find(
-    (item) =>
-      item.type === 'message' &&
-      item.message.role === 'user' &&
-      item.message.turnId === latestTurn.turnId,
-  )
   const responseId = userItem?.type === 'message' ? userItem.message.id : latestTurn.turnId
-  const boundary = originalUserItem ?? userItem
   const startedAt =
-    boundary?.type === 'message'
-      ? boundary.timestamp
-      : (latestTurn.startedAt ?? latestTurn.requestedAt)
+    tail.originalLatestTurnUserTimestamp ??
+    (userItem?.type === 'message'
+      ? userItem.timestamp
+      : (latestTurn.startedAt ?? latestTurn.requestedAt))
   const trailing = items.at(-1)
-  const trailingActivities = trailingLiveActivities(trailing, activeResponseTurnIds)
-  const assistantStreaming = items.some(
-    (item) =>
-      item.type === 'message' &&
-      item.assistantStreaming &&
-      item.message.turnId === latestTurn.turnId,
-  )
+  const trailingActivities = trailingLiveActivities(trailing, tail.activeResponseTurnIds)
+  const assistantStreaming = isLatestTurnAssistantStreaming(buckets, latestTurn)
+  const activeEntries = collectActiveResponseWorkLogEntries(clusters, tail.activeResponseTurnIds)
   const activity = deriveChatLiveActivity({
-    entries,
+    entries: activeEntries,
     trailingEntries: trailingActivities,
     latestTurn,
     assistantStreaming,
-    activeResponseTurnIds,
+    activeResponseTurnIds: tail.activeResponseTurnIds,
   })
   if (!activity) return
 
@@ -361,15 +890,125 @@ function appendActiveResponse(
     appendActivityGroup(
       items,
       trailing.activities.slice(0, trailing.activities.length - trailingActivities.length),
+      null,
     )
   }
+  const liveAnchor = userItem?.type === 'message' ? userItem.message : latestTurn
   items.splice(userIndex + 1, 0, workingTimelineItem(latestTurn, startedAt))
-  items.push({
-    activity,
-    id: `live-activity:${responseId}`,
-    timestamp: latestTurn.startedAt ?? latestTurn.requestedAt,
-    type: 'live-activity',
-  })
+  items.push(
+    reuseLiveActivityItem(liveAnchor, {
+      activity,
+      id: `live-activity:${responseId}`,
+      timestamp: latestTurn.startedAt ?? latestTurn.requestedAt,
+      type: 'live-activity',
+    }),
+  )
+}
+
+function isLatestTurnAssistantStreaming(
+  buckets: ChatSessionTimelineBuckets,
+  latestTurn: OrchestrationLatestTurn,
+): boolean {
+  const turnBucket = buckets.turnBuckets[latestTurn.turnId]
+  if (!turnBucket) return false
+  return getSegmentSummary(turnBucket).hasStreamingAssistant
+}
+
+function collectActiveResponseWorkLogEntries(
+  clusters: readonly TimelineCluster[],
+  activeResponseTurnIds: ReadonlySet<TurnId>,
+): ChatWorkLogEntry[] {
+  const entries: ChatWorkLogEntry[] = []
+  for (const cluster of clusters) {
+    if (!hasTurnIntersection(cluster.turnIds, activeResponseTurnIds)) continue
+    appendActiveWorkLogEntries(
+      cachedWorkLogEntries(collectClusterActivities(cluster)),
+      activeResponseTurnIds,
+      entries,
+    )
+  }
+  return entries
+}
+
+function appendActiveWorkLogEntries(
+  source: readonly ChatWorkLogEntry[],
+  activeResponseTurnIds: ReadonlySet<TurnId>,
+  target: ChatWorkLogEntry[],
+) {
+  for (const entry of source) {
+    if (entry.turnId !== null && activeResponseTurnIds.has(entry.turnId)) {
+      target.push(entry)
+    }
+  }
+}
+
+function insertUntaggedLatestTurnStatus(
+  items: ChatTimelineItem[],
+  outputs: readonly DerivedSegmentOutput[],
+  latestTurn: OrchestrationLatestTurn | null,
+  activeResponseTurnIds: ReadonlySet<TurnId>,
+) {
+  if (!latestTurn?.completedAt || latestTurn.state === 'running') return
+  if (activeResponseTurnIds.has(latestTurn.turnId)) return
+
+  for (const output of outputs) {
+    if (output.hasFoldForTurn.has(latestTurn.turnId)) return
+    if (output.hasCompletionDividerForTurn.has(latestTurn.turnId)) return
+    if (output.hasTaggedUserForTurn.has(latestTurn.turnId)) return
+  }
+
+  let lastUntaggedPrompt = -1
+  let workingSlot: number | null = null
+  for (let index = 0; index < items.length; index += 1) {
+    const item = items[index]!
+    if (item.type === 'working') {
+      workingSlot = index - 1
+      continue
+    }
+    if (item.type === 'message' && item.message.role === 'user' && item.message.turnId === null) {
+      lastUntaggedPrompt = index
+    }
+  }
+  if (lastUntaggedPrompt === workingSlot) return
+  items.splice(lastUntaggedPrompt + 1, 0, turnStatusItem(latestTurn, latestTurn.completedAt))
+}
+
+function appendTurnRetry(items: ChatTimelineItem[], latestTurn: OrchestrationLatestTurn | null) {
+  if (!latestTurn?.completedAt || !turnStoppedShort(latestTurn)) return
+
+  items.push(
+    reuseTurnRetryItem(latestTurn, {
+      id: `turn-retry:${latestTurn.turnId}`,
+      timestamp: latestTurn.completedAt,
+      turnId: latestTurn.turnId,
+      type: 'turn-retry',
+    }),
+  )
+}
+
+function timelineArrayAnchor(
+  buckets: ChatSessionTimelineBuckets,
+  latestTurn: OrchestrationLatestTurn | null,
+  optimisticMessages: readonly OptimisticChatMessage[],
+): object | null {
+  const firstKey = buckets.segmentKeys[0]
+  if (firstKey) {
+    const seg = segmentForKey(buckets, firstKey)
+    const anchor = seg?.messages[0] ?? seg?.activities[0] ?? seg?.proposedPlans[0] ?? null
+    if (anchor) return anchor
+  }
+  return latestTurn ?? optimisticMessages[0] ?? null
+}
+
+function resolveTurnRecord(
+  turnId: TurnId | null,
+  latestTurn: OrchestrationLatestTurn | null,
+  buckets: ChatSessionTimelineBuckets,
+  turns: Readonly<Record<string, OrchestrationLatestTurn>>,
+): OrchestrationLatestTurn | null {
+  if (!turnId) return null
+  if (latestTurn?.turnId === turnId) return latestTurn
+  return turns[turnId] ?? buckets.turnBuckets[turnId]?.turn ?? null
 }
 
 function trailingLiveActivities(
@@ -387,94 +1026,16 @@ function trailingLiveActivities(
   return item.activities.slice(boundaryIndex + 1)
 }
 
-/**
- * A settled turn with no fold reports its status in the slot its Working row held, under its
- * prompt, and keeps it after later turns start: the rows below never move for it.
- */
-function withTurnStatuses(
-  items: ChatTimelineItem[],
-  latestTurn: OrchestrationLatestTurn | null,
-  turns: Readonly<Record<string, OrchestrationLatestTurn>>,
-  activeResponseTurnIds: ReadonlySet<TurnId>,
-) {
-  const records = new Map(Object.entries(turns))
-  if (latestTurn) records.set(latestTurn.turnId, latestTurn)
-  const slots = turnStatusSlots(items, latestTurn)
-  const statusesAfter = new Map<number, ChatTimelineItem>()
-  for (const [turnId, slot] of slots) {
-    const turn = records.get(turnId)
-    if (!turn?.completedAt || turn.state === 'running') continue
-    if (activeResponseTurnIds.has(turn.turnId)) continue
-
-    statusesAfter.set(slot, turnStatusItem(turn, turn.completedAt))
-  }
-  if (statusesAfter.size === 0) return items
-
-  const result: ChatTimelineItem[] = []
-  const leading = statusesAfter.get(-1)
-  if (leading) result.push(leading)
-  for (const [index, item] of items.entries()) {
-    result.push(item)
-    const status = statusesAfter.get(index)
-    if (status) result.push(status)
-  }
-
-  return result
-}
-
-/**
- * Where each turn's status goes: after the last prompt of that turn, where Working stood. The
- * latest turn falls back to the last untagged prompt (-1 when there is none). A turn its fold or
- * completion divider already reports gets no slot, nor does a prompt Working still stands under
- * (a provider restart runs a new turn for the same prompt).
- */
-function turnStatusSlots(
-  items: readonly ChatTimelineItem[],
-  latestTurn: OrchestrationLatestTurn | null,
-) {
-  const slots = new Map<TurnId, number>()
-  const reported = new Set<TurnId>()
-  let lastUntaggedPrompt = -1
-  let workingSlot: number | null = null
-  for (const [index, item] of items.entries()) {
-    if (item.type === 'turn-fold') reported.add(item.turnId)
-    if (item.type === 'working') workingSlot = index - 1
-    if (item.type !== 'message') continue
-    const { role, turnId } = item.message
-    if (item.showCompletionDivider && turnId) reported.add(turnId)
-    if (role !== 'user') continue
-    if (turnId) slots.set(turnId, index)
-    else lastUntaggedPrompt = index
-  }
-  if (latestTurn && !slots.has(latestTurn.turnId)) slots.set(latestTurn.turnId, lastUntaggedPrompt)
-  for (const turnId of reported) slots.delete(turnId)
-  for (const [turnId, slot] of slots) if (slot === workingSlot) slots.delete(turnId)
-
-  return slots
-}
-
 function turnStatusItem(turn: OrchestrationLatestTurn, completedAt: string): ChatTimelineItem {
   const elapsed = formatChatElapsed(turn.startedAt ?? turn.requestedAt, completedAt)
   const label =
     stoppedTurnLabel(turn, elapsed) ?? (elapsed ? `Worked for ${elapsed}` : 'Response completed')
 
-  return {
+  return reuseTurnStatusItem(turn, {
     id: `turn-status:${turn.turnId}`,
     timestamp: completedAt,
     type: 'turn-status',
     label,
-  }
-}
-
-/** Continue and Resend message sit under the latest turn once it stopped short. */
-function appendTurnRetry(items: ChatTimelineItem[], latestTurn: OrchestrationLatestTurn | null) {
-  if (!latestTurn?.completedAt || !turnStoppedShort(latestTurn)) return
-
-  items.push({
-    id: `turn-retry:${latestTurn.turnId}`,
-    timestamp: latestTurn.completedAt,
-    turnId: latestTurn.turnId,
-    type: 'turn-retry',
   })
 }
 
@@ -485,8 +1046,9 @@ function foldableTurnEntries(group: TurnFoldGroup) {
       entry.type === 'activity' &&
       isWorkLogFailure(entry.activity) &&
       (!isWorkLogToolEntry(entry.activity) || index > terminalIndex)
-    )
+    ) {
       return false
+    }
     if (index === terminalIndex) return false
     if (isCompactionEntry(entry)) return true
     if (terminalIndex < 0 || index < terminalIndex) return true
@@ -497,15 +1059,6 @@ function foldableTurnEntries(group: TurnFoldGroup) {
 
 function isCompactionEntry(entry: ChronologicalTimelineItem) {
   return entry.type === 'activity' && entry.activity.sourceKind === 'context-compaction'
-}
-
-function latestTurnWorkLogEntryCount(
-  entries: readonly ChatWorkLogEntry[],
-  latestTurn: OrchestrationLatestTurn | null,
-) {
-  if (!latestTurn) return entries.length
-
-  return entries.filter((entry) => entry.turnId === latestTurn.turnId).length
 }
 
 export function timelineRowSpacing(item: ChatTimelineItem) {
@@ -532,7 +1085,6 @@ export function chatTimelineItemEstimate(item: ChatTimelineItem | undefined) {
     return 36 + visibleEntries * 28
   }
   if (item.type === 'proposed-plan') return 160
-  // Working, the fold and the finished status share `--turn-status-height` (38px) plus pb-1.5.
   if (item.type === 'turn-fold' || item.type === 'working' || item.type === 'turn-status') return 44
   if (item.type === 'live-activity') return 36
   if (item.type === 'turn-retry') return 36
@@ -580,8 +1132,10 @@ function messageTimelineItem(
 function activityTimelineItem(
   activity: ChatWorkLogEntry,
   sourceOrder: number,
+  anchor: object | null,
 ): ChronologicalTimelineItem {
   return {
+    anchor,
     activity,
     id: `activity:${activity.id}`,
     sourceOrder,
@@ -594,18 +1148,21 @@ function workingTimelineItem(
   latestTurn: OrchestrationLatestTurn,
   startedAt: string,
 ): ChatTimelineItem {
-  return {
+  return reuseWorkingItem({
     id: `working:${latestTurn.turnId}`,
     latestTurn,
     startedAt,
     timestamp: latestTurn.startedAt ?? latestTurn.requestedAt,
     type: 'working',
-  }
+  })
 }
 
-/** Sorts just above its anchor: same timestamp, lower source order. */
-function modelSwitchTimelineItem(modelSwitch: ModelSwitch): ChronologicalTimelineItem {
+function modelSwitchTimelineItem(
+  modelSwitch: ModelSwitch,
+  anchor: object | null,
+): ChronologicalTimelineItem {
   return {
+    anchor,
     id: `model-switch:${modelSwitch.anchorId}`,
     kind: modelSwitch.kind,
     selection: modelSwitch.selection,
@@ -632,21 +1189,20 @@ function compareTimelineEntries(left: ChronologicalTimelineItem, right: Chronolo
   return left.timestamp.localeCompare(right.timestamp) || left.sourceOrder - right.sourceOrder
 }
 
-/**
- * Walks the chronological entries once, emitting a fold row where a settled turn's work
- * begins, dropping that work, and merging whatever activity rows remain adjacent.
- */
 function arrangeTimelineItems(
   entries: readonly ChronologicalTimelineItem[],
   folds: ReadonlyMap<string, TurnFold>,
-) {
+): ChatTimelineItem[] {
   const hiddenEntryIds = foldedEntryIds(folds)
   const foldedTurnIds = new Set(Array.from(folds.values(), (fold) => fold.turnId))
   const arranged: ChatTimelineItem[] = []
   let pendingActivities: ChatWorkLogEntry[] = []
+  let pendingActivityAnchor: object | null = null
+
   const flushActivities = () => {
-    appendActivityGroup(arranged, pendingActivities)
+    appendActivityGroup(arranged, pendingActivities, pendingActivityAnchor)
     pendingActivities = []
+    pendingActivityAnchor = null
   }
 
   for (const entry of entries) {
@@ -657,6 +1213,7 @@ function arrangeTimelineItems(
     }
     if (hiddenEntryIds.has(entry.id)) continue
     if (entry.type === 'activity') {
+      if (pendingActivities.length === 0) pendingActivityAnchor = entry.anchor
       pendingActivities.push(entry.activity)
       continue
     }
@@ -666,7 +1223,6 @@ function arrangeTimelineItems(
   }
 
   flushActivities()
-
   return arranged
 }
 
@@ -675,14 +1231,12 @@ function foldedEntryIds(folds: ReadonlyMap<string, TurnFold>) {
   for (const fold of folds.values()) {
     for (const entry of fold.entries) ids.add(entry.id)
   }
-
   return ids
 }
 
 function turnFoldTimelineItem(fold: TurnFold): ChatTimelineItem {
   const anchor = fold.entries[0]
-
-  return {
+  return reuseTurnFoldItem(fold.anchor, {
     hiddenCount: fold.entries.length,
     id: `turn-fold:${fold.turnId}`,
     items: arrangeTimelineItems(fold.entries, NO_FOLDS),
@@ -690,23 +1244,33 @@ function turnFoldTimelineItem(fold: TurnFold): ChatTimelineItem {
     timestamp: anchor?.timestamp ?? '',
     turnId: fold.turnId,
     type: 'turn-fold',
-  }
+  })
 }
 
 function timelineItemFromEntry(
   item: Exclude<ChronologicalTimelineItem, { type: 'activity' }>,
   foldedTurnIds: ReadonlySet<TurnId>,
 ): ChatTimelineItem {
-  if (item.type === 'agent-group')
-    return { group: item.group, id: item.id, timestamp: item.timestamp, type: item.type }
+  if (item.type === 'agent-group') {
+    return reuseAgentGroupItem(item.anchor, {
+      group: item.group,
+      id: item.id,
+      timestamp: item.timestamp,
+      type: item.type,
+    })
+  }
   if (item.type === 'model-switch') {
-    const { sourceOrder: _sourceOrder, ...modelSwitch } = item
-    return modelSwitch
+    return reuseModelSwitchItem(item.anchor, {
+      id: item.id,
+      kind: item.kind,
+      selection: item.selection,
+      timestamp: item.timestamp,
+      type: item.type,
+    })
   }
   if (item.type === 'message') {
     const turnId = entryTurnId(item)
-
-    return {
+    return reuseMessageItem({
       assistantStreaming: item.assistantStreaming,
       assistantTurnInProgress: item.assistantTurnInProgress,
       completionSummary: item.completionSummary,
@@ -717,77 +1281,28 @@ function timelineItemFromEntry(
       message: item.message,
       revertTurnCount: item.revertTurnCount,
       showAssistantCopyButton: item.showAssistantCopyButton,
-      // A folded turn already reports its duration on the fold row, so the message-level
-      // divider under it would draw a second rule saying the same thing.
       showCompletionDivider:
         item.showCompletionDivider && !(turnId !== null && foldedTurnIds.has(turnId)),
       timestamp: item.timestamp,
       turnDiffSummary: item.turnDiffSummary,
       type: item.type,
-    }
+    })
   }
 
-  return {
+  return reuseProposedPlanItem({
     id: item.id,
     plan: item.plan,
     timestamp: item.timestamp,
     type: item.type,
-  }
+  })
 }
 
-/**
- * A settled turn folds its commentary and tool work behind a "Worked for ..." row anchored
- * where the work began; the message that ends the turn stays visible below it. Restoring
- * history without this turns a long session into a wall of tool rows.
- */
-function deriveTurnFolds(
+function turnFoldGroups(
   entries: readonly ChronologicalTimelineItem[],
-  latestTurn: OrchestrationLatestTurn | null,
-  activeResponseTurnIds: ReadonlySet<TurnId>,
-  turns: Readonly<Record<string, OrchestrationLatestTurn>>,
+  incomingUserBoundary: string | null,
 ) {
-  const unsettledTurnId = deriveUnsettledTurnId(latestTurn)
-  const folds = new Map<string, TurnFold>()
-
-  for (const [turnId, group] of turnFoldGroups(entries)) {
-    if (turnId === unsettledTurnId || activeResponseTurnIds.has(turnId)) continue
-    // A turn whose text is still arriving has no duration to report yet, and folding
-    // mid-stream would yank the rows the user is watching.
-    if (group.hasStreamingMessage) continue
-
-    const foldable = foldableTurnEntries(group)
-    const anchor = foldable[0]
-    if (!anchor) continue
-
-    folds.set(anchor.id, {
-      entries: foldable,
-      label: turnFoldLabel(
-        group,
-        latestTurn?.turnId === turnId ? latestTurn : (turns[turnId] ?? null),
-        turnId,
-      ),
-      turnId,
-    })
-  }
-
-  return folds
-}
-
-/**
- * Keyed on turn lifecycle rather than transient working state: right after the user sends,
- * the previous turn is still the latest one until the server creates the new turn, and the
- * fold must not flicker through that window.
- */
-function deriveUnsettledTurnId(latestTurn: OrchestrationLatestTurn | null) {
-  if (!latestTurn) return null
-  if (latestTurn.completedAt !== null && latestTurn.state !== 'running') return null
-
-  return latestTurn.turnId
-}
-
-function turnFoldGroups(entries: readonly ChronologicalTimelineItem[]) {
   const groups = new Map<TurnId, TurnFoldGroup>()
-  let pendingUserBoundary: string | null = null
+  let pendingUserBoundary = incomingUserBoundary
 
   for (const entry of entries) {
     if (isUserMessageEntry(entry)) {
@@ -800,8 +1315,6 @@ function turnFoldGroups(entries: readonly ChronologicalTimelineItem[]) {
 
     const group = groups.get(turnId)
     if (!group) {
-      // Each user boundary starts at most one turn; a later turn under the same user
-      // message falls back to its own first entry.
       groups.set(turnId, newTurnFoldGroup(entry, pendingUserBoundary))
       pendingUserBoundary = null
       continue
@@ -824,7 +1337,6 @@ function newTurnFoldGroup(
     terminalMessageId: null,
   }
   appendTurnFoldEntry(group, entry)
-
   return group
 }
 
@@ -839,12 +1351,10 @@ function isUserMessageEntry(entry: ChronologicalTimelineItem) {
   return entry.type === 'message' && entry.message.role === 'user'
 }
 
-/** Proposed plans stay out of every fold: they are the user's decision, not the turn's work. */
 function entryTurnId(entry: ChronologicalTimelineItem): TurnId | null {
   if (entry.type === 'activity') return entry.activity.turnId
   if (entry.type !== 'message') return null
   if (entry.message.role !== 'assistant') return null
-
   return entry.message.turnId
 }
 
@@ -856,7 +1366,6 @@ function turnFoldLabel(
   const elapsed = turnFoldElapsed(group, latestTurn, turnId)
   const stopped = latestTurn?.turnId === turnId ? stoppedTurnLabel(latestTurn, elapsed) : null
   if (stopped) return stopped
-
   return elapsed ? `Worked for ${elapsed}` : 'Worked'
 }
 
@@ -868,249 +1377,37 @@ function turnFoldElapsed(
   if (latestTurn?.turnId === turnId && latestTurn.startedAt && latestTurn.completedAt) {
     return formatChatElapsed(latestTurn.startedAt, latestTurn.completedAt)
   }
-
   const first = group.entries[0]
   if (!first) return null
-
   return formatChatElapsed(group.startBoundary ?? first.timestamp, turnFoldEnd(group))
 }
 
-/** A turn cut short by a steer leaves work behind its last message — take whichever ended last. */
 function turnFoldEnd(group: TurnFoldGroup) {
   let end = ''
   for (const entry of group.entries) {
     const entryEnd = entry.type === 'message' ? entry.message.updatedAt : entry.timestamp
     if (entryEnd.localeCompare(end) <= 0) continue
-
     end = entryEnd
   }
-
   return end
 }
 
-function deriveTurnDiffSummaryByAssistantMessageId(
-  summaries: readonly ChatTurnDiffSummary[],
-  messages: readonly ChatTimelineMessage[],
+function appendActivityGroup(
+  items: ChatTimelineItem[],
+  activities: readonly ChatWorkLogEntry[],
+  anchor: object | null,
 ) {
-  const lastAssistantMessageIdByTurnId = new Map<string, string>()
-  for (const message of messages.toSorted(compareMessagesByCreatedAt)) {
-    if (message.role !== 'assistant') continue
-    if (!message.turnId) continue
-
-    lastAssistantMessageIdByTurnId.set(message.turnId, message.id)
-  }
-
-  const summaryByAssistantMessageId = new Map<string, ChatTurnDiffSummary>()
-  for (const summary of summaries) {
-    const assistantMessageId =
-      summary.assistantMessageId ?? lastAssistantMessageIdByTurnId.get(summary.turnId)
-    if (!assistantMessageId) continue
-
-    summaryByAssistantMessageId.set(assistantMessageId, summary)
-  }
-
-  return summaryByAssistantMessageId
-}
-
-function deriveRevertTurnCountByUserMessageId(
-  messages: readonly ChatTimelineMessage[],
-  summaryByAssistantMessageId: ReadonlyMap<string, ChatTurnDiffSummary>,
-) {
-  const chronologicalMessages = messages.toSorted(compareMessagesByCreatedAt)
-  const counts = new Map<string, number>()
-
-  for (let index = 0; index < chronologicalMessages.length; index += 1) {
-    const message = chronologicalMessages[index]
-    if (!message || message.role !== 'user') continue
-
-    const turnCount = revertTurnCountAfterUserMessage(
-      chronologicalMessages,
-      index,
-      summaryByAssistantMessageId,
-    )
-    if (turnCount === null) continue
-
-    counts.set(message.id, turnCount)
-  }
-
-  return counts
-}
-
-function revertTurnCountAfterUserMessage(
-  messages: readonly ChatTimelineMessage[],
-  userMessageIndex: number,
-  summaryByAssistantMessageId: ReadonlyMap<string, ChatTurnDiffSummary>,
-) {
-  for (let index = userMessageIndex + 1; index < messages.length; index += 1) {
-    const message = messages[index]
-    if (!message) continue
-    if (message.role === 'user') return null
-    if (message.role !== 'assistant') continue
-
-    const summary = summaryByAssistantMessageId.get(message.id)
-    if (!summary) continue
-
-    return Math.max(0, summary.checkpointTurnCount - 1)
-  }
-
-  return null
-}
-
-function appendActivityGroup(items: ChatTimelineItem[], activities: readonly ChatWorkLogEntry[]) {
   const firstActivity = activities[0]
   if (!firstActivity) return
 
-  items.push({
-    activities,
-    id: `activity-group:${firstActivity.id}`,
-    timestamp: firstActivity.createdAt,
-    type: 'activity-group',
-  })
-}
-
-function timelineCacheKey(
-  messages: readonly OrchestrationMessage[],
-  activities: readonly OrchestrationSessionActivity[],
-  proposedPlans: readonly OrchestrationProposedPlan[],
-  optimisticMessages: readonly OptimisticChatMessage[],
-) {
-  return (
-    messages[0]?.sessionId ??
-    activities[0]?.sessionId ??
-    proposedPlans[0]?.sessionId ??
-    optimisticMessages[0]?.sessionId ??
-    ''
+  items.push(
+    reuseActivityGroupItem(anchor, {
+      activities,
+      id: `activity-group:${firstActivity.id}`,
+      timestamp: firstActivity.createdAt,
+      type: 'activity-group',
+    }),
   )
-}
-
-/**
- * Hands every unchanged row back its previous object, and the whole array back when nothing
- * moved, so a streaming chunk only re-renders the row it actually touched.
- */
-function shareTimelineItems(cacheKey: string, items: readonly ChatTimelineItem[]) {
-  const previous = stableTimelineItemsBySession.get(cacheKey) ?? EMPTY_STABLE_TIMELINE_ITEMS
-  const byId = new Map<string, ChatTimelineItem>()
-  const result = shareItems(items, previous.byId, byId)
-  const unchanged =
-    previous.result.length === result.length &&
-    result.every((item, index) => previous.result[index] === item)
-
-  return rememberStableTimelineItems(cacheKey, unchanged ? previous : { byId, result }).result
-}
-
-function rememberStableTimelineItems(cacheKey: string, stable: StableTimelineItems) {
-  // Re-inserting keeps the map in least-recently-used order, so the eviction below drops
-  // the session the user left longest ago.
-  stableTimelineItemsBySession.delete(cacheKey)
-  stableTimelineItemsBySession.set(cacheKey, stable)
-
-  const oldest = stableTimelineItemsBySession.keys().next()
-  if (stableTimelineItemsBySession.size > MAX_STABLE_TIMELINES && !oldest.done) {
-    stableTimelineItemsBySession.delete(oldest.value)
-  }
-
-  return stable
-}
-
-function shareItems(
-  items: readonly ChatTimelineItem[],
-  previousById: ReadonlyMap<string, ChatTimelineItem>,
-  nextById: Map<string, ChatTimelineItem>,
-): ChatTimelineItem[] {
-  return items.map((item) => {
-    const candidate = withSharedFoldItems(item, previousById, nextById)
-    const previous = previousById.get(candidate.id)
-    const shared = previous && timelineItemsEqual(previous, candidate) ? previous : candidate
-    nextById.set(shared.id, shared)
-
-    return shared
-  })
-}
-
-/** Folded rows are shared first so the fold itself can compare its children by identity. */
-function withSharedFoldItems(
-  item: ChatTimelineItem,
-  previousById: ReadonlyMap<string, ChatTimelineItem>,
-  nextById: Map<string, ChatTimelineItem>,
-): ChatTimelineItem {
-  if (item.type !== 'turn-fold') return item
-
-  return { ...item, items: shareItems(item.items, previousById, nextById) }
-}
-
-function timelineItemsEqual(left: ChatTimelineItem, right: ChatTimelineItem): boolean {
-  if (left === right) return true
-  if (left.id !== right.id) return false
-  if (left.timestamp !== right.timestamp) return false
-  if (left.type === 'agent-group' && right.type === 'agent-group')
-    return chatAgentGroupsEqual(left.group, right.group)
-  if (left.type === 'turn-status' && right.type === 'turn-status') return left.label === right.label
-  if (left.type === 'turn-retry' && right.type === 'turn-retry') return true
-  if (left.type === 'model-switch' && right.type === 'model-switch') {
-    return left.kind === right.kind && sameModelSelection(left.selection, right.selection)
-  }
-  if (left.type === 'live-activity' && right.type === 'live-activity') {
-    return (
-      left.activity.label === right.activity.label &&
-      left.activity.active === right.activity.active &&
-      left.activity.entry?.id === right.activity.entry?.id &&
-      activityListsEqual(left.activity.activities, right.activity.activities)
-    )
-  }
-  if (left.type === 'message' && right.type === 'message') return messageItemsEqual(left, right)
-  if (left.type === 'activity-group' && right.type === 'activity-group') {
-    return activityListsEqual(left.activities, right.activities)
-  }
-  if (left.type === 'turn-fold' && right.type === 'turn-fold')
-    return turnFoldItemsEqual(left, right)
-  if (left.type === 'proposed-plan' && right.type === 'proposed-plan') {
-    return left.plan === right.plan
-  }
-  if (left.type === 'working' && right.type === 'working') {
-    return left.latestTurn === right.latestTurn && left.startedAt === right.startedAt
-  }
-
-  return false
-}
-
-function messageItemsEqual(
-  left: Extract<ChatTimelineItem, { type: 'message' }>,
-  right: Extract<ChatTimelineItem, { type: 'message' }>,
-) {
-  return (
-    left.message === right.message &&
-    left.turnDiffSummary === right.turnDiffSummary &&
-    left.assistantStreaming === right.assistantStreaming &&
-    left.assistantTurnInProgress === right.assistantTurnInProgress &&
-    left.completionSummary === right.completionSummary &&
-    left.durationEnd === right.durationEnd &&
-    left.durationStart === right.durationStart &&
-    left.incomplete === right.incomplete &&
-    left.revertTurnCount === right.revertTurnCount &&
-    left.showAssistantCopyButton === right.showAssistantCopyButton &&
-    left.showCompletionDivider === right.showCompletionDivider
-  )
-}
-
-function turnFoldItemsEqual(
-  left: Extract<ChatTimelineItem, { type: 'turn-fold' }>,
-  right: Extract<ChatTimelineItem, { type: 'turn-fold' }>,
-) {
-  if (left.label !== right.label) return false
-  if (left.hiddenCount !== right.hiddenCount) return false
-  if (left.turnId !== right.turnId) return false
-  if (left.items.length !== right.items.length) return false
-
-  return left.items.every((item, index) => item === right.items[index])
-}
-
-function activityListsEqual(left: readonly ChatWorkLogEntry[], right: readonly ChatWorkLogEntry[]) {
-  if (left.length !== right.length) return false
-
-  return left.every((entry, index) => {
-    const other = right[index]
-    return other !== undefined && chatWorkLogEntryEquals(entry, other)
-  })
 }
 
 /**
