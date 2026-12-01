@@ -1,9 +1,6 @@
-import type { Root } from 'hast'
-import rehypeRaw from 'rehype-raw'
 import { describe, expect, test } from 'vitest'
 
-import { observeHast } from '../../../test/qualification'
-import { blockToHast, createHastProcessor } from '../hast'
+import { observeBlocks } from '../../../test/qualification-node'
 import { createMarkdownSession } from '../session'
 
 const cases = [
@@ -32,7 +29,6 @@ const cases = [
     source: '| a | b | *c |\n|---|---|---|\nx',
   },
 ]
-const processor = createHastProcessor({ raw: rehypeRaw, math: null })
 
 describe('synthetic-cell tail repair', () => {
   test.each(cases)('$name keeps authored text in short table rows', ({ source }) => {
@@ -46,7 +42,7 @@ describe('synthetic-cell tail repair', () => {
         const blocks = incremental.update(source, { heal })
         const freshBlocks = fresh.update(source, { heal })
         expect(blocks.map((block) => block.source).join(''), `heal=${heal}`).toBe(source)
-        expect(renderBlocks(blocks)).toEqual(renderBlocks(freshBlocks))
+        expect(observeBlocks(blocks)).toEqual(observeBlocks(freshBlocks))
       } finally {
         incremental.dispose()
         fresh.dispose()
@@ -59,7 +55,7 @@ describe('synthetic-cell tail repair', () => {
     const session = createMarkdownSession()
     try {
       const blocks = session.update(source, { heal: true })
-      const observed = renderBlocks(blocks)
+      const observed = observeBlocks(blocks)
       expect(observed.elements.filter((element) => element.tag === 'em')).toHaveLength(1)
       expect(observed.elements.filter((element) => element.tag === 'td')).toHaveLength(2)
     } finally {
@@ -67,11 +63,3 @@ describe('synthetic-cell tail repair', () => {
     }
   })
 })
-
-function renderBlocks(blocks: ReturnType<ReturnType<typeof createMarkdownSession>['update']>) {
-  const root: Root = {
-    type: 'root',
-    children: blocks.flatMap((block) => blockToHast(block, processor).children),
-  }
-  return observeHast(root)
-}

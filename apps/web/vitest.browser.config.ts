@@ -91,6 +91,7 @@ export default defineConfig({
       'src/features/chat/tests/qualification-layout.browser.tsx',
       'src/features/chat/tests/qualification-state.browser.tsx',
       'src/features/chat/tests/qualification-stream.browser.tsx',
+      'src/features/chat/tests/qualification-direct-dom.browser.tsx',
       'src/features/chat/tests/qualification.browser.tsx',
       'src/features/chat/tests/qualification-bench.browser.tsx',
       'src/features/editor/tests/retention-acceptance-reload.browser.tsx',

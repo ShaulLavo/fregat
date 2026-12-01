@@ -1,12 +1,8 @@
-import type { Nodes, Root, RootContent } from 'mdast'
-import type { PluggableList } from 'unified'
-
 import {
   endsInUnclosedFence,
   groupRootNodes,
-  publishBlock,
-  retainBlockSources,
   markIncompleteLinks,
+  publishBlock,
   scanNodeFeatures,
   type MarkdownBlock,
   type NodeGroup,
@@ -18,26 +14,25 @@ import {
   visibleRepairIsLiteral,
 } from './heal'
 import { holdTail } from './hold'
-import {
-  countLines,
-  resolveParsedPositions,
-  resolvePositions,
-  shiftPositions,
-  sourcePoint,
-} from './positions'
-import { beginRepair, toAuthoredOffset, type TrackedText } from './repair-origin'
+import { countLines, sourcePoint } from './positions'
 import { remendWithOrigins } from './remend-origin'
-import { createTreeSitterProcessor } from './tree-sitter-session'
-import { captureCodeSources } from './inline-code-source'
+import { beginRepair, toAuthoredOffset, type TrackedText } from './repair-origin'
+import {
+  childNodesOf,
+  type MarkdownBlockNode,
+  type MarkdownNode,
+  type MarkdownTransform,
+} from './semantic-ir'
+import { createTreeSitterDocument } from './tree-sitter-session'
 
 export type MarkdownSessionOptions = {
-  readonly remarkPlugins?: PluggableList
-  readonly processor?: MarkdownParser
+  readonly transforms?: readonly MarkdownTransform[]
+  readonly parser?: MarkdownParser
 }
 
 export type MarkdownParser = {
-  parse(text: string): Root
-  runSync(root: Root, fileValue: string): Root
+  parse(text: string, offset?: number): readonly MarkdownBlockNode[]
+  transform(blocks: readonly MarkdownBlockNode[], source: string): readonly MarkdownBlockNode[]
   reset?: () => void
   dispose?: () => void
 }
@@ -69,7 +64,7 @@ type LastUpdate = {
 type Tail = {
   readonly input: TrackedText
   readonly fileValue: string
-  readonly nodes: RootContent[]
+  readonly nodes: readonly MarkdownBlockNode[]
   readonly start: number
 }
 
@@ -79,7 +74,7 @@ const FOOTNOTE = /\[\^[^\]\n]+\]/u
 /**
  * One retained Tree-sitter session per rendered document. Every update parses
  * only the text after the last settled block, shifts the new nodes to absolute
- * positions, and settles everything but the final block. Settled blocks keep
+ * UTF-16 ranges, and settles everything but the final block. Settled blocks keep
  * their nodes for as long as the text still starts with their source.
  *
  * Healing happens after settling and only to the final block: the settled
@@ -87,7 +82,7 @@ const FOOTNOTE = /\[\^[^\]\n]+\]/u
  * ends and healing stops. Call `dispose()` when the owning consumer unmounts.
  */
 export function createMarkdownSession(options: MarkdownSessionOptions = {}): MarkdownSession {
-  const processor = options.processor ?? createTreeSitterProcessor(options.remarkPlugins)
+  const parser = options.parser ?? createTreeSitterDocument(options.transforms)
   let settled: MarkdownBlock[] = []
   let last: LastUpdate | null = null
   let disposed = false
@@ -99,7 +94,7 @@ export function createMarkdownSession(options: MarkdownSessionOptions = {}): Mar
 
       if (text.length === 0) {
         settled = []
-        processor.reset?.()
+        parser.reset?.()
         last = { blocks: EMPTY_BLOCKS, heal, text }
         return EMPTY_BLOCKS
       }
@@ -113,7 +108,7 @@ export function createMarkdownSession(options: MarkdownSessionOptions = {}): Mar
       disposed = true
       settled = []
       last = null
-      processor.dispose?.()
+      parser.dispose?.()
     },
   }
 
@@ -125,26 +120,26 @@ export function createMarkdownSession(options: MarkdownSessionOptions = {}): Mar
     let prefixEnd = prefix?.end ?? 0
     if (!isIncrementallyParsable(text.slice(prefixEnd))) {
       settled = []
-      return [wholeDocument(processor, text, heal)]
+      return [wholeDocument(parser, text, heal)]
     }
     if (hasDefinition(settled)) {
       settled = []
-      return [wholeDocument(processor, text, heal)]
+      return [wholeDocument(parser, text, heal)]
     }
 
-    let children = parseFrom(processor, text, prefixEnd, prefix?.endLine ?? 0)
+    let children = parseFrom(parser, text, prefixEnd)
     if (children.length === 0 && prefix) {
       // Without a following node, the last settled block becomes the tail.
       settled.pop()
       prefix = settled.at(-1)
       prefixEnd = prefix?.end ?? 0
-      children = parseFrom(processor, text, prefixEnd, prefix?.endLine ?? 0)
+      children = parseFrom(parser, text, prefixEnd)
     }
     if (containsDefinition(children)) {
       settled = []
-      return [wholeDocument(processor, text, heal)]
+      return [wholeDocument(parser, text, heal)]
     }
-    const groups = groupRootNodes(children, prefixEnd, text.length)
+    const groups = groupRootNodes(children, prefixEnd, text.length, text)
     for (const group of groups.slice(0, -1)) {
       settled.push(settledBlock(group, text, settled.at(-1)?.endLine ?? 0))
     }
@@ -155,15 +150,14 @@ export function createMarkdownSession(options: MarkdownSessionOptions = {}): Mar
       nodes: groups.at(-1)?.nodes ?? [],
       start: tailStart,
     }
-    const tailLine = (prefix?.endLine ?? 0) + countLines(text.slice(prefixEnd, tailStart))
 
-    return settled.concat([tailBlock(heal ? healedTail(processor, tail, tailLine) : tail, heal)])
+    return settled.concat([tailBlock(heal ? healedTail(parser, tail) : tail, heal)])
   }
 }
 
 function isIncrementallyParsable(suffix: string): boolean {
   if (suffix.includes('\r')) return false
-  if (suffix.includes('﻿')) return false
+  if (suffix.includes('\uFEFF')) return false
 
   return !FOOTNOTE.test(suffix)
 }
@@ -172,11 +166,11 @@ function hasDefinition(blocks: readonly MarkdownBlock[]): boolean {
   return blocks.some((block) => containsDefinition(block.nodes))
 }
 
-function containsDefinition(nodes: readonly Nodes[]): boolean {
+function containsDefinition(nodes: readonly MarkdownNode[]): boolean {
   for (const node of nodes) {
     if (node.type === 'definition') return true
-    if (!('children' in node)) continue
-    if (containsDefinition(node.children)) return true
+    const children = childNodesOf(node)
+    if (children && containsDefinition(children)) return true
   }
 
   return false
@@ -195,9 +189,7 @@ function reusableBlocks(
     count += 1
   }
   // Trimming a block's trailing separator leaves its preceding boundary unchanged.
-  const truncatedBlockEnd = truncated
-    ? blocks[count]?.nodes.at(-1)?.position?.end.offset
-    : undefined
+  const truncatedBlockEnd = truncated ? blocks[count]?.nodes.at(-1)?.range?.end : undefined
   const separatedTail =
     truncated && count === blocks.length && blocks.at(-1)?.source.endsWith('\n\n')
   if (
@@ -211,39 +203,26 @@ function reusableBlocks(
   return blocks.slice(0, count)
 }
 
-/** Parses `fileValue` from `offset`, a line start, and reports absolute positions. */
+/** Parses `fileValue` from `offset`, a line start, and reports document-prepared ranges. */
 function parseFrom(
-  processor: MarkdownParser,
+  parser: MarkdownParser,
   fileValue: string,
   offset: number,
-  lines: number,
-): RootContent[] {
-  const suffix = fileValue.slice(offset)
-  const root = processor.parse(suffix)
-  resolveParsedPositions(root, suffix)
-  if (offset > 0) shiftPositions(root, offset, lines)
-
-  const sources = captureCodeSources(root)
-  const transformed = transform(processor, root, fileValue)
-  retainBlockSources(transformed.children, sources)
-  return transformed.children
+): readonly MarkdownBlockNode[] {
+  const suffix = offset === 0 ? fileValue : fileValue.slice(offset)
+  const nodes = parser.parse(suffix, offset)
+  return parser.transform(nodes, fileValue)
 }
 
-function transform(processor: MarkdownParser, root: Root, fileValue: string): Root {
-  const transformed = processor.runSync(root, fileValue)
-  resolvePositions(transformed, fileValue)
-  return transformed
-}
-
-function wholeDocument(processor: MarkdownParser, text: string, heal: boolean): MarkdownBlock {
+function wholeDocument(parser: MarkdownParser, text: string, heal: boolean): MarkdownBlock {
   const tail: Tail = {
     input: identityInput(text, 0),
     fileValue: text,
-    nodes: parseFrom(processor, text, 0, 0),
+    nodes: parseFrom(parser, text, 0),
     start: 0,
   }
 
-  return tailBlock(heal ? healedTail(processor, tail, 0) : tail, heal)
+  return tailBlock(heal ? healedTail(parser, tail) : tail, heal)
 }
 
 /**
@@ -251,19 +230,19 @@ function wholeDocument(processor: MarkdownParser, text: string, heal: boolean): 
  * unfinished syntax closed. Text that stops inside a fence is left alone: the
  * only place a closer could go is inside the code.
  */
-function healedTail(processor: MarkdownParser, tail: Tail, line: number): Tail {
+function healedTail(parser: MarkdownParser, tail: Tail): Tail {
   if (endsInUnclosedFence(tail.nodes, tail.fileValue)) return tail
 
   const source = tail.fileValue.slice(tail.start)
   const held = holdTail(tail.input, tail.nodes)
   const healed = remendWithOrigins(held)
-  let prepared = healed.text === source ? tail : parseTail(processor, tail, healed, line)
+  let prepared = healed.text === source ? tail : parseTail(parser, tail, healed)
   if (visibleTailRepairIsLiteral(held.text, healed.text, prepared.nodes))
-    prepared = parseTail(processor, tail, held, line)
+    prepared = parseTail(parser, tail, held)
   const repair = nestedStrongRepair(prepared.fileValue, prepared.nodes)
   if (!repair) return prepared
   const repaired = insertNestedCloser(prepared.input, repair)
-  const result = parseTail(processor, prepared, repaired, line)
+  const result = parseTail(parser, prepared, repaired)
   return insertedRepairIsLiteral(result.nodes, repair.offset, repair.offset + repair.closers.length)
     ? prepared
     : result
@@ -272,7 +251,7 @@ function healedTail(processor: MarkdownParser, tail: Tail, line: number): Tail {
 function visibleTailRepairIsLiteral(
   source: string,
   repaired: string,
-  nodes: readonly RootContent[],
+  nodes: readonly MarkdownBlockNode[],
 ): boolean {
   if (visibleRepairIsLiteral(source, repaired, nodes)) return true
   if (!repaired.startsWith(source)) return false
@@ -282,22 +261,23 @@ function visibleTailRepairIsLiteral(
   return leaf?.type === 'text' && leaf.value.endsWith(suffix)
 }
 
-function lastAuthoredLeaf(node: Nodes | undefined): Nodes | undefined {
-  if (!node || !('children' in node)) return node
+function lastAuthoredLeaf(node: MarkdownNode | undefined): MarkdownNode | undefined {
+  if (!node) return node
+  const children = childNodesOf(node)
+  if (!children) return node
   // Padded table cells have no source and cannot hide an appended literal marker.
-  const child = node.children.findLast(
-    (entry) =>
-      entry.type !== 'tableCell' || entry.position !== undefined || entry.children.length > 0,
+  const child = children.findLast(
+    (entry) => entry.type !== 'tableCell' || entry.range !== null || entry.children.length > 0,
   )
   return child ? lastAuthoredLeaf(child) : node
 }
 
-function parseTail(processor: MarkdownParser, tail: Tail, input: TrackedText, line: number): Tail {
+function parseTail(parser: MarkdownParser, tail: Tail, input: TrackedText): Tail {
   const fileValue = tail.fileValue.slice(0, tail.start) + input.text
   return {
     input,
     fileValue,
-    nodes: parseFrom(processor, fileValue, tail.start, line),
+    nodes: parseFrom(parser, fileValue, tail.start),
     start: tail.start,
   }
 }
@@ -318,16 +298,16 @@ function settledBlock(group: NodeGroup, text: string, lineBefore: number): Markd
 }
 
 function tailBlock({ input, fileValue, nodes, start }: Tail, streaming: boolean): MarkdownBlock {
-  if (streaming) markIncompleteLinks(nodes)
-  const features = scanNodeFeatures(nodes)
+  const marked = streaming ? markIncompleteLinks(nodes) : nodes
+  const features = scanNodeFeatures(marked)
 
-  return publishBlock(input, nodes, {
+  return publishBlock(input, marked, {
     endLine: 0,
     hasHtml: features.html,
     hasMath: features.math,
     key: start,
-    lastNodeType: nodes.at(-1)?.type ?? null,
-    openFence: streaming && endsInUnclosedFence(nodes, fileValue),
+    lastNodeType: marked.at(-1)?.type ?? null,
+    openFence: streaming && endsInUnclosedFence(marked, fileValue),
     settled: false,
   })
 }

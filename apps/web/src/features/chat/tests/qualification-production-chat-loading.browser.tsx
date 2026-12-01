@@ -12,8 +12,8 @@ import { expect, test } from '../../../../test/fixtures'
 
 test('cold production chat waits for CHAT grammar after the base grammar loads', async () => {
   expect(resourceQueryClient.getQueryData(markdownQueryKeys.runtime)).toBeUndefined()
-  const chatGrammar = new URL(assets.chatGrammar, location.href)
-  await commands.delayRequest({ ms: 5000, path: `${chatGrammar.pathname}${chatGrammar.search}` })
+  const mathGrammar = new URL(assets.mathGrammar, location.href)
+  await commands.delayRequest({ ms: 5000, path: `${mathGrammar.pathname}${mathGrammar.search}` })
   const proof = await createMarkdownBrowser({ sessionFactory: null })
   const observations: string[] = []
   const observer = new MutationObserver(() => {
@@ -29,7 +29,7 @@ test('cold production chat waits for CHAT grammar after the base grammar loads',
   await expect
     .poll(() => performance.getEntriesByName(grammar.href).length, { timeout: 15_000 })
     .toBeGreaterThan(0)
-  expect(performance.getEntriesByName(chatGrammar.href)).toHaveLength(0)
+  expect(performance.getEntriesByName(mathGrammar.href)).toHaveLength(0)
   expect(resourceQueryClient.getQueryData(markdownQueryKeys.runtime)).toBeUndefined()
   expect(proof.message().textContent).toBe('**production**\n\n$$x + y$$')
   expect(proof.message().querySelector('strong')).toBeNull()

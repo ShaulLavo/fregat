@@ -7,11 +7,6 @@ import {
   type MarkdownCase,
 } from '../../../../../../packages/markdown/test/fixtures/cases'
 import {
-  checkExpectations,
-  observeHast,
-  renderMarkdown,
-} from '../../../../../../packages/markdown/test/qualification'
-import {
   checkChatExpectations,
   createMarkdownBrowser,
   paintedFrame,
@@ -74,9 +69,6 @@ test.each(MARKDOWN_CASES)(
     if (image) await installImageHttp(image, 'image')
     const getSelection = window.getSelection
     const target = await createMarkdownBrowser()
-    expect(
-      checkExpectations(observeHast(renderMarkdown(fixture.source, false)), fixture.expected),
-    ).toEqual([])
     await target.update(fixture.source, false)
     await assertHostMessage(target, fixture, image)
     expect(window.getSelection).toBe(getSelection)

@@ -3,13 +3,12 @@ import { use, type ComponentProps } from 'react'
 import { MarkdownPreviewContext } from '@/features/workbench/providers/markdown-preview-context'
 import { markdownPreviewTarget } from '@/lib/content/markdown-mode/utils/paths'
 
+type MarkdownPreviewLinkProps = ComponentProps<'a'> & {
+  name?: string
+}
+
 /** A link in rendered markdown: another workspace file opens in the editor, anything else outside. */
-export function MarkdownPreviewLink({
-  children,
-  href = '',
-  node: _node,
-  ...props
-}: ComponentProps<'a'> & { readonly node?: unknown }) {
+export function MarkdownPreviewLink({ children, href, ...props }: MarkdownPreviewLinkProps) {
   const preview = use(MarkdownPreviewContext)
   const target =
     preview && href ? markdownPreviewTarget(href, preview.documentPath, preview.rootPath) : null

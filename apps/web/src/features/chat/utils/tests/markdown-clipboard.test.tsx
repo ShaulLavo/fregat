@@ -1,5 +1,9 @@
-import { serializeRenderedMarkdownFragment } from '@/features/chat/utils/markdown/markdown-clipboard'
+import {
+  chatMarkdownClipboardPayload,
+  serializeRenderedMarkdownFragment,
+} from '@/features/chat/utils/markdown/markdown-clipboard'
 import { expect, test } from '../../../../../test/fixtures'
+import { renderMarkdown } from '../../../../../test/factories/markdown'
 
 test('a rendered selection copies back as markdown, not flattened text', () => {
   const markdown = serialize(`
@@ -47,6 +51,67 @@ test('an empty copy override drops a header; a class name decides nothing', () =
   )
 
   expect(markdown).toBe('kept')
+})
+
+test('real rendered markdown clipboard preserves text/plain and strips slot wrappers from text/html across all constructs', () => {
+  const source = [
+    'Read [the **docs**](https://example.com/guide) and `src/foo.ts:42` and ![chart](https://example.com/c.png).',
+    '',
+    '- tight one',
+    '- tight two',
+    '',
+    '- loose one',
+    '',
+    '- loose two',
+    '',
+    '| colA | colB |',
+    '| --- | --- |',
+    '| 1 | 2 |',
+    '',
+    '```ts',
+    'const x = 1',
+    '```',
+    '',
+    '```mermaid',
+    'graph TD',
+    '  A --> B',
+    '```',
+  ].join('\n')
+
+  const { container } = renderMarkdown(source)
+  const root = container.querySelector('[data-chat-markdown]') as HTMLElement
+  const range = document.createRange()
+  range.selectNodeContents(root)
+  const selection = window.getSelection()!
+  selection.removeAllRanges()
+  selection.addRange(range)
+  try {
+    const payload = chatMarkdownClipboardPayload(selection)
+    expect(payload).not.toBeNull()
+    if (!payload) return
+
+    expect(payload.text).toContain('[the **docs**](https://example.com/guide)')
+    expect(payload.text).toContain('`src/foo.ts:42`')
+    expect(payload.text).toContain('![chart](https://example.com/c.png)')
+    expect(payload.text).toContain('- tight one\n- tight two')
+    expect(payload.text).toContain('- loose one')
+    expect(payload.text).toContain('| colA | colB |')
+    expect(payload.text).toContain('```ts\nconst x = 1\n```')
+    expect(payload.text).toContain('graph TD')
+
+    const rich = document.createElement('div')
+    rich.innerHTML = payload.html
+    expect(rich.querySelector('[data-md-children]')).toBeNull()
+    expect(rich.querySelector('[data-md-slot]')).toBeNull()
+    expect(rich.querySelector('[data-markdown-image]')).toBeNull()
+    expect(rich.querySelector('a[href="https://example.com/guide"] strong')?.textContent).toBe(
+      'docs',
+    )
+    expect(rich.querySelector('img')?.getAttribute('src')).toBe('https://example.com/c.png')
+    expect(rich.querySelector('table')).not.toBeNull()
+  } finally {
+    selection.removeAllRanges()
+  }
 })
 
 function serialize(html: string) {

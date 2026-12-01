@@ -1,18 +1,6 @@
-import type { Element, Nodes as HastNode, Root as HastRoot } from 'hast'
-import type { InlineCode, Nodes as MdastNode } from 'mdast'
-import type { SemanticInline } from 'tree-sitter-md'
-
-import { cloneTree, sourcePoint } from './positions'
+import { sourcePoint } from './positions'
 import type { TrackedText } from './repair-origin'
-
-type CodeMap = Extract<SemanticInline, { type: 'code' }>['sourceMap']
-type CodeRun = CodeMap['runs'][number]
-const literalSource = Symbol('inline code source')
-declare module 'mdast' {
-  interface Data {
-    [literalSource]?: CodeMap
-  }
-}
+import type { CodeMap, CodeRun, SourceRange } from './semantic-ir'
 
 export type CodeLineRun = Readonly<{
   from: number
@@ -20,50 +8,30 @@ export type CodeLineRun = Readonly<{
   firstLine: number
   lastLine: number
 }>
+
 export type CodeLines = Readonly<{ length: number; runs: readonly CodeLineRun[] }>
-type Occurrence = Readonly<
-  { value: string } & ({ kind: 'literal'; lines: CodeLines | null } | { kind: 'authored' })
->
-export type CodeOccurrences = Map<string, Occurrence | null>
+
 type ValueCursor = { readonly runs: readonly CodeRun[]; index: number }
 
 function valueLength(run: CodeRun): number {
   return run.kind === 'copy' ? run.length : run.valueLength
 }
+
 function sourceLength(run: CodeRun): number {
   return run.kind === 'copy' ? run.length : run.sourceLength
 }
+
 function natural(value: number): boolean {
   return Number.isSafeInteger(value) && value >= 0
 }
 
-export function attachInlineCodeSource(node: InlineCode, map: CodeMap): void {
-  node.data ??= {}
-  const runs: CodeRun[] = []
-  for (const run of map.runs) appendCodeRun(runs, run)
-  node.data[literalSource] = { ...map, runs }
-}
-
-function appendCodeRun(runs: CodeRun[], run: CodeRun): void {
-  const previous = runs.at(-1)
-  if (
-    previous?.kind === 'copy' &&
-    run.kind === 'copy' &&
-    previous.valueStart + previous.length === run.valueStart &&
-    previous.tokenOffset + previous.length === run.tokenOffset
-  ) {
-    runs[runs.length - 1] = { ...previous, length: previous.length + run.length }
-    return
-  }
-  runs.push(run)
-}
-
-export function inlineCodeSource(node: InlineCode): CodeMap | null {
-  const map = node.data?.[literalSource]
-  const position = node.position
-  if (!map || !position || map.value !== node.value) return null
-  if (position.start.offset === undefined || position.end.offset === undefined) return null
-  if (map.tokenLength !== position.end.offset - position.start.offset) return null
+export function validateCodeMap(
+  value: string,
+  range: SourceRange | null,
+  map: CodeMap | null,
+): CodeMap | null {
+  if (!map || !range || map.value !== value) return null
+  if (map.tokenLength !== range.end - range.start) return null
   let cursor = 0
   let sourceEnd = 0
   for (const run of map.runs) {
@@ -71,7 +39,7 @@ export function inlineCodeSource(node: InlineCode): CodeMap | null {
     cursor += valueLength(run)
     sourceEnd = run.tokenOffset + sourceLength(run)
   }
-  return cursor === node.value.length ? map : null
+  return cursor === value.length ? map : null
 }
 
 function validRun(run: CodeRun, cursor: number, sourceEnd: number, tokenLength: number): boolean {
@@ -86,6 +54,50 @@ function validRun(run: CodeRun, cursor: number, sourceEnd: number, tokenLength: 
     sourceLength(run) > 0 &&
     run.tokenOffset + sourceLength(run) <= tokenLength
   )
+}
+
+function matchesPreparedCode(range: SourceRange, map: CodeMap, input: TrackedText): boolean {
+  const start = range.start - input.window.start
+  if (start < 0 || start + map.tokenLength > input.text.length) return false
+  return map.runs.every(
+    (run) =>
+      run.kind !== 'copy' ||
+      input.text.slice(start + run.tokenOffset, start + run.tokenOffset + run.length) ===
+        map.value.slice(run.valueStart, run.valueStart + run.length),
+  )
+}
+
+export function composeCodeLines(
+  value: string,
+  range: SourceRange | null,
+  map: CodeMap | null,
+  input: TrackedText,
+): CodeLines | null {
+  const valid = validateCodeMap(value, range, map)
+  if (!valid || !range || !matchesPreparedCode(range, valid, input)) return null
+  const runs: CodeLineRun[] = []
+  const tokenStart = range.start - input.window.start
+  const values: ValueCursor = { runs: valid.runs, index: 0 }
+  let cursor = 0
+  let output = 0
+  for (const match of valid.value.matchAll(/\r?\n|\r/g)) {
+    projectValue(runs, values, input, tokenStart, cursor, match.index, output, false)
+    output += match.index - cursor
+    projectValue(
+      runs,
+      values,
+      input,
+      tokenStart,
+      match.index,
+      match.index + match[0].length,
+      output,
+      true,
+    )
+    output += 1
+    cursor = match.index + match[0].length
+  }
+  projectValue(runs, values, input, tokenStart, cursor, valid.value.length, output, false)
+  return { length: output + valid.value.length - cursor, runs }
 }
 
 function sliceValue(cursor: ValueCursor, from: number, to: number): CodeRun[] {
@@ -113,63 +125,6 @@ function sliceRun(run: CodeRun, start: number, end: number): CodeRun {
         tokenOffset: run.tokenOffset + start - run.valueStart,
       }
     : { ...run, valueStart: start, valueLength: end - start }
-}
-
-function occurrenceKey(node: HastNode | MdastNode): string | null {
-  const start = node.position?.start.offset
-  const end = node.position?.end.offset
-  return start === undefined || end === undefined ? null : `${start}:${end}`
-}
-
-export function retainInlineCode(
-  node: InlineCode,
-  input: TrackedText,
-  occurrences: CodeOccurrences,
-): void {
-  const key = occurrenceKey(node)
-  if (!key) return
-  const map = inlineCodeSource(node)
-  const value = node.value.replace(/\r?\n|\r/g, ' ')
-  const lines =
-    map && matchesPreparedCode(node, map, input) ? composeCodeLines(node, map, input) : null
-  occurrences.set(key, occurrences.has(key) ? null : { kind: 'literal', value, lines })
-}
-
-function matchesPreparedCode(node: InlineCode, map: CodeMap, input: TrackedText): boolean {
-  const start = node.position!.start.offset! - input.window.start
-  if (start < 0 || start + map.tokenLength > input.text.length) return false
-  return map.runs.every(
-    (run) =>
-      run.kind !== 'copy' ||
-      input.text.slice(start + run.tokenOffset, start + run.tokenOffset + run.length) ===
-        map.value.slice(run.valueStart, run.valueStart + run.length),
-  )
-}
-
-function composeCodeLines(node: InlineCode, map: CodeMap, input: TrackedText): CodeLines {
-  const runs: CodeLineRun[] = []
-  const tokenStart = node.position!.start.offset! - input.window.start
-  const values: ValueCursor = { runs: map.runs, index: 0 }
-  let cursor = 0
-  let output = 0
-  for (const match of map.value.matchAll(/\r?\n|\r/g)) {
-    projectValue(runs, values, input, tokenStart, cursor, match.index, output, false)
-    output += match.index - cursor
-    projectValue(
-      runs,
-      values,
-      input,
-      tokenStart,
-      match.index,
-      match.index + match[0].length,
-      output,
-      true,
-    )
-    output += 1
-    cursor = match.index + match[0].length
-  }
-  projectValue(runs, values, input, tokenStart, cursor, map.value.length, output, false)
-  return { length: output + map.value.length - cursor, runs }
 }
 
 function projectValue(
@@ -246,320 +201,6 @@ function appendLine(runs: CodeLineRun[], run: CodeLineRun): void {
     return
   }
   runs.push(run)
-}
-
-function codeText(node: HastNode): string {
-  if (node.type === 'text') return node.value
-  return 'children' in node ? node.children.map(codeText).join('') : ''
-}
-function codes(node: HastNode): Element[] {
-  const own = node.type === 'element' && node.tagName === 'code' ? [node] : []
-  return 'children' in node ? own.concat(node.children.flatMap(codes)) : own
-}
-
-type SourceNode = Readonly<{
-  type: MdastNode['type']
-  value: string | null
-  inline: InlineCode | null
-  key: string
-  start: number
-  end: number
-}>
-export type CodeSources = Readonly<{
-  nodes: ReadonlyMap<string, SourceNode | null>
-  leaves: readonly SourceNode[]
-}>
-type Contribution = Readonly<{ source: string; signature: string }>
-export type CodeProduction = {
-  readonly sources: CodeSources
-  readonly contributions: Map<string, Contribution>
-}
-type Interval = Readonly<{ start: number; end: number }>
-type RawAuthority = Readonly<{
-  raw: readonly Interval[]
-  invalid: readonly Interval[]
-  existing: ReadonlySet<string>
-}>
-
-function sourceKey(node: MdastNode): string | null {
-  const bounds = occurrenceKey(node)
-  return bounds ? `${node.type}:${bounds}` : null
-}
-
-export function captureCodeSources(root: MdastNode): CodeSources {
-  const nodes = new Map<string, SourceNode | null>()
-  const leaves: SourceNode[] = []
-  captureSourceNode(root, nodes, leaves)
-  leaves.sort((left, right) => left.start - right.start)
-  return { nodes, leaves }
-}
-
-function captureSourceNode(
-  node: MdastNode,
-  nodes: Map<string, SourceNode | null>,
-  leaves: SourceNode[],
-): void {
-  const key = sourceKey(node)
-  if (key) {
-    const source: SourceNode = {
-      type: node.type,
-      value: 'value' in node ? node.value : null,
-      inline: node.type === 'inlineCode' ? cloneTree(node) : null,
-      key,
-      start: node.position!.start.offset!,
-      end: node.position!.end.offset!,
-    }
-    nodes.set(key, nodes.has(key) ? null : source)
-    if (!('children' in node) && node.type !== 'definition') leaves.push(source)
-  }
-  if (!('children' in node)) return
-  for (const child of node.children) captureSourceNode(child, nodes, leaves)
-}
-
-export function codeSourcesInWindow(sources: CodeSources, start: number, end: number): CodeSources {
-  const first = sourceIndex(sources.leaves, start)
-  const last = sourceIndex(sources.leaves, end)
-  return { nodes: sources.nodes, leaves: sources.leaves.slice(first, last) }
-}
-
-function sourceIndex(sources: readonly SourceNode[], offset: number): number {
-  let low = 0
-  let high = sources.length
-  while (low < high) {
-    const middle = Math.floor((low + high) / 2)
-    if (sources[middle]!.start < offset) low = middle + 1
-    else high = middle
-  }
-  return low
-}
-
-export function createCodeProduction(sources: CodeSources): CodeProduction {
-  return { sources, contributions: new Map() }
-}
-
-function matchingSource(node: MdastNode, production: CodeProduction): SourceNode | null {
-  const key = sourceKey(node)
-  const source = key ? production.sources.nodes.get(key) : null
-  if (!source || ('value' in node && node.value !== source.value)) return null
-  return source
-}
-
-function contributionSignature(node: HastNode): string | null {
-  const bounds = occurrenceKey(node)
-  if (!bounds) return null
-  if (node.type === 'text' || node.type === 'raw') return `${node.type}:${bounds}:${node.value}`
-  if (node.type !== 'element') return null
-  const value = node.tagName === 'code' ? codeText(node) : ''
-  return `element:${node.tagName}:${bounds}:${value}`
-}
-
-export function retainProducedCode(
-  from: MdastNode,
-  node: HastNode,
-  production: CodeProduction,
-  input: TrackedText,
-  occurrences: CodeOccurrences,
-): void {
-  const source = matchingSource(from, production)
-  const signature = contributionSignature(node)
-  if (!source || !signature) return
-  production.contributions.set(signature, {
-    source: source.key,
-    signature,
-  })
-  if (node.type !== 'element' || node.tagName !== 'code') return
-  if (source.inline && from.type === 'inlineCode') {
-    if (!sameInlineSource(from, source.inline)) return
-    retainInlineCode(source.inline, input, occurrences)
-    return
-  }
-  if (source.type === 'code' || source.type === 'math' || source.type === 'inlineMath')
-    retainAuthoredCode(node, occurrences)
-}
-
-function sameInlineSource(current: InlineCode, source: InlineCode): boolean {
-  const left = current.data?.[literalSource]
-  const right = source.data?.[literalSource]
-  return Boolean(left && right && JSON.stringify(left) === JSON.stringify(right))
-}
-
-function retainAuthoredCode(node: Element, occurrences: CodeOccurrences): void {
-  const key = occurrenceKey(node)
-  if (!key) return
-  occurrences.set(key, occurrences.has(key) ? null : { kind: 'authored', value: codeText(node) })
-}
-
-function inputContributions(node: HastNode, output: HastNode[]): void {
-  if (node.type !== 'root') output.push(node)
-  if (node.type === 'element' && node.tagName === 'code') {
-    rawDescendants(node, output)
-    return
-  }
-  if (!('children' in node)) return
-  for (const child of node.children) inputContributions(child, output)
-}
-
-function rawDescendants(node: HastNode, output: HastNode[]): void {
-  if (node.type === 'raw') output.push(node)
-  if (!('children' in node)) return
-  for (const child of node.children) rawDescendants(child, output)
-}
-
-function interval(node: HastNode): Interval | null {
-  const start = node.position?.start.offset
-  const end = node.position?.end.offset
-  return start === undefined || end === undefined ? null : { start, end }
-}
-
-export function prepareRawCodeAuthority(tree: HastRoot, production: CodeProduction): RawAuthority {
-  const events: HastNode[] = []
-  inputContributions(tree, events)
-  const counts = new Map<string, number>()
-  for (const node of events) {
-    const signature = contributionSignature(node)
-    if (signature) counts.set(signature, (counts.get(signature) ?? 0) + 1)
-  }
-  const expected = events.map((node) => {
-    const signature = contributionSignature(node)
-    const contribution = signature ? production.contributions.get(signature) : undefined
-    return contribution && counts.get(contribution.signature) === 1 ? contribution : null
-  })
-  const intervals = contributionIntervals(events, expected)
-  const invalid: Interval[] = []
-  const raw: Interval[] = []
-  const seen = new Set<string>()
-  const existing = new Set<string>()
-  for (const node of codes(tree)) {
-    const key = occurrenceKey(node)
-    if (key) existing.add(key)
-  }
-  let previous = 0
-  for (let index = 0; index < events.length; index += 1) {
-    const node = events[index]!
-    const bounds = intervals[index]!
-    const contribution = expected[index]
-    if (!contribution) {
-      invalidateContribution(invalid, bounds, node)
-      continue
-    }
-    seen.add(contribution.source)
-    if (node.type === 'element') continue
-    if (bounds.start < previous) invalid.push({ start: bounds.start, end: previous })
-    previous = bounds.end
-    if (node.type === 'raw') raw.push(bounds)
-  }
-  for (const source of production.sources.leaves) {
-    if (!seen.has(source.key)) invalid.push(source)
-  }
-  return { raw: mergedIntervals(raw), invalid: mergedIntervals(invalid), existing }
-}
-
-function invalidateContribution(output: Interval[], local: Interval, node: HastNode): void {
-  output.push(local)
-  const positioned = interval(node)
-  if (positioned) output.push(positioned)
-}
-
-function contributionIntervals(
-  events: readonly HastNode[],
-  expected: readonly (Contribution | null)[],
-): Interval[] {
-  const after: number[] = []
-  let end = Number.MAX_SAFE_INTEGER
-  for (let index = events.length - 1; index >= 0; index -= 1) {
-    after[index] = end
-    const node = events[index]!
-    const bounds = interval(node)
-    if (bounds && expected[index] && node.type !== 'element') end = bounds.start
-  }
-  const result: Interval[] = []
-  let start = 0
-  for (let index = 0; index < events.length; index += 1) {
-    const node = events[index]!
-    const bounds = interval(node)
-    const end = after[index]!
-    const local = { start: Math.min(start, end), end: Math.max(start, end) }
-    result.push(expected[index] && bounds ? bounds : local)
-    if (bounds && expected[index] && node.type !== 'element') start = bounds.end
-  }
-  return result
-}
-
-function mergedIntervals(intervals: Interval[]): readonly Interval[] {
-  intervals.sort((left, right) => left.start - right.start)
-  const merged: Interval[] = []
-  for (const next of intervals) {
-    const previous = merged.at(-1)
-    if (!previous || previous.end < next.start) {
-      merged.push(next)
-      continue
-    }
-    merged[merged.length - 1] = { start: previous.start, end: Math.max(previous.end, next.end) }
-  }
-  return merged
-}
-
-function intervalBefore(intervals: readonly Interval[], point: number): Interval | undefined {
-  let low = 0
-  let high = intervals.length
-  while (low < high) {
-    const middle = Math.floor((low + high) / 2)
-    if (intervals[middle]!.start <= point) low = middle + 1
-    else high = middle
-  }
-  return intervals[low - 1]
-}
-
-export function retainRawCodeAuthority(
-  tree: HastRoot,
-  authority: RawAuthority,
-  occurrences: CodeOccurrences,
-): void {
-  for (const node of codes(tree)) {
-    const key = occurrenceKey(node)
-    const bounds = interval(node)
-    if (!key || !bounds || authority.existing.has(key)) continue
-    const raw = intervalBefore(authority.raw, bounds.start)
-    if (!raw || raw.end <= bounds.start) continue
-    const invalid = intervalBefore(authority.invalid, bounds.end - 1)
-    if (invalid && invalid.end > bounds.start) continue
-    retainAuthoredCode(node, occurrences)
-  }
-}
-
-function occurrenceCounts(nodes: readonly Element[]): ReadonlyMap<string, number> {
-  const counts = new Map<string, number>()
-  for (const node of nodes) {
-    const key = occurrenceKey(node)
-    if (key) counts.set(key, (counts.get(key) ?? 0) + 1)
-  }
-  return counts
-}
-
-export function publishInlineCodeLines(tree: HastRoot, occurrences: CodeOccurrences): void {
-  const surviving = codes(tree)
-  const counts = occurrenceCounts(surviving)
-  for (const node of surviving) {
-    delete node.properties.dataSourceCodeLines
-    publishOccurrence(node, occurrences, counts)
-  }
-}
-
-function publishOccurrence(
-  node: Element,
-  occurrences: CodeOccurrences,
-  counts: ReadonlyMap<string, number>,
-): void {
-  node.properties.dataSourceCodeLines = '0'
-  const key = occurrenceKey(node)
-  if (!key) return
-  const occurrence = occurrences.get(key)
-  if (!occurrence || counts.get(key) !== 1 || codeText(node) !== occurrence.value) return
-  if (occurrence.kind === 'authored') {
-    delete node.properties.dataSourceCodeLines
-    return
-  }
-  if (occurrence.lines) node.properties.dataSourceCodeLines = encodeCodeLines(occurrence.lines)
 }
 
 export function encodeCodeLines(lines: CodeLines): string {

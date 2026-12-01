@@ -1,5 +1,7 @@
 import { expect, test } from 'vitest'
-import { observeHast, renderMarkdown } from '../../../test/qualification'
+
+import { renderMarkdownBlocks } from '../../../test/qualification'
+import { observeBlocks } from '../../../test/qualification-node'
 
 test.each([
   ['**outside *inside', 'outside inside', 'strong', 'em'],
@@ -9,7 +11,7 @@ test.each([
 ])(
   'a live outer strong span includes completed nested content: %s',
   (source, text, outer, inner) => {
-    const view = observeHast(renderMarkdown(source, true))
+    const view = observeBlocks(renderMarkdownBlocks(source, true))
     expect(view.text).toBe(text)
     expect(view.elements.filter((node) => node.tag === outer)).toHaveLength(1)
     expect(view.elements.find((node) => node.tag === inner)?.parents).toContain(outer)
@@ -23,8 +25,8 @@ test.each([
   'a__literal *inside*',
   '```text\n**outside *inside',
 ])('healing keeps completed, escaped, intraword and literal syntax: %s', (source) => {
-  const live = observeHast(renderMarkdown(source, true))
-  const completed = observeHast(renderMarkdown(source, false))
+  const live = observeBlocks(renderMarkdownBlocks(source, true))
+  const completed = observeBlocks(renderMarkdownBlocks(source, false))
   expect(live.text).toBe(completed.text)
   const content = (view: typeof live) =>
     view.elements.map(({ tag, text, parents }) => ({ tag, text, parents }))
@@ -37,7 +39,7 @@ test.each([
   '**outside *inside*\n\n',
   '> **outside *inside*\n',
 ])('nested strong repair closes before trailing whitespace: %s', (source) => {
-  const view = observeHast(renderMarkdown(source, true))
+  const view = observeBlocks(renderMarkdownBlocks(source, true))
   expect(view.text).toContain('outside inside')
   expect(view.text).not.toContain('**')
   expect(view.elements.filter((node) => node.tag === 'strong')).toHaveLength(1)
@@ -47,8 +49,8 @@ test.each([
 test.each(['**outside *inside*\\ ', '**outside *inside*\\\n', '__outside _inside_\\ '])(
   'nested repair preserves authored trailing backslashes: %s',
   (source) => {
-    const live = observeHast(renderMarkdown(source, true))
-    const authored = observeHast(renderMarkdown(source, false))
+    const live = observeBlocks(renderMarkdownBlocks(source, true))
+    const authored = observeBlocks(renderMarkdownBlocks(source, false))
     expect(live.text).toBe(authored.text.replace(/\*\*|__/gu, ''))
     expect(live.elements.filter((node) => node.tag === 'strong')).toHaveLength(1)
     expect(live.elements.find((node) => node.tag === 'em')?.parents).toContain('strong')

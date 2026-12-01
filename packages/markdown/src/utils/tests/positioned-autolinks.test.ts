@@ -1,24 +1,43 @@
-import type { Link, Root } from 'mdast'
-import { visit } from 'unist-util-visit'
 import { describe, expect, test } from 'vitest'
 
-import { createTreeSitterProcessor } from '../tree-sitter-session'
+import { sourcePoint } from '../positions'
+import {
+  childNodesOf,
+  type MarkdownBlockNode,
+  type MarkdownLinkNode,
+  type MarkdownNode,
+} from '../semantic-ir'
+import { createTreeSitterDocument } from '../tree-sitter-session'
 
-function parse(source: string): Root {
-  const processor = createTreeSitterProcessor()
+function parse(source: string): readonly MarkdownBlockNode[] {
+  const document = createTreeSitterDocument()
   try {
-    return processor.runSync(processor.parse(source), source)
+    return document.transform(document.parse(source), source)
   } finally {
-    processor.dispose?.()
+    document.dispose?.()
   }
 }
 
-function links(tree: Root): Link[] {
-  const found: Link[] = []
-  visit(tree, 'link', (link) => {
-    found.push(link)
-  })
+function collectLinks(nodes: readonly MarkdownNode[], found: MarkdownLinkNode[]): void {
+  for (const node of nodes) {
+    if (node.type === 'link') found.push(node)
+    const children = childNodesOf(node)
+    if (children) collectLinks(children, found)
+  }
+}
+
+function links(blocks: readonly MarkdownBlockNode[]): MarkdownLinkNode[] {
+  const found: MarkdownLinkNode[] = []
+  collectLinks(blocks, found)
   return found
+}
+
+function positionOf(source: string, node: MarkdownNode | undefined) {
+  if (!node?.range) return undefined
+  return {
+    start: sourcePoint(source, node.range.start),
+    end: sourcePoint(source, node.range.end),
+  }
 }
 
 const literalUrl = 'https://example.test/a&amp;b_c'
@@ -32,7 +51,7 @@ describe('GFM literal autolink token positions', () => {
   test('literal URLs map to their complete source tokens with literal spelling', () => {
     const [link] = links(parse(literalSource))
     expect(link?.url).toBe(literalUrl)
-    expect(link?.position).toEqual({
+    expect(positionOf(literalSource, link)).toEqual({
       start: { line: 1, column: prefix.length + 1, offset: prefix.length },
       end: {
         line: 1,
@@ -40,17 +59,15 @@ describe('GFM literal autolink token positions', () => {
         offset: prefix.length + literalUrl.length,
       },
     })
-    expect(link?.children[0]?.position).toEqual(link?.position)
-    expect(
-      link?.position && literalSource.slice(link.position.start.offset, link.position.end.offset),
-    ).toBe(literalUrl)
+    expect(link?.children[0]?.range).toEqual(link?.range)
+    expect(link?.range && literalSource.slice(link.range.start, link.range.end)).toBe(literalUrl)
   })
 
   test('CRLF and container prefixes retain separate identical occurrences', () => {
     const found = links(parse(crlfSource))
     expect(found).toHaveLength(2)
     expect(found.map((link) => link.url)).toEqual([literalUrl, literalUrl])
-    expect(found.map((link) => link.position)).toEqual(
+    expect(found.map((link) => positionOf(crlfSource, link))).toEqual(
       [0, 1].map((index) => ({
         start: {
           line: index + 1,
@@ -71,18 +88,18 @@ describe('GFM literal autolink token positions', () => {
     const url = 'https://example.test/🦀'
     const source = `${start}${url})]`
     const [link] = links(parse(source))
-    expect(link?.position?.start).toEqual({
+    expect(positionOf(source, link)?.start).toEqual({
       line: 1,
       column: start.length + 1,
       offset: start.length,
     })
-    expect(link?.position?.end).toEqual({
+    expect(positionOf(source, link)?.end).toEqual({
       line: 1,
       column: start.length + url.length + 1,
       offset: start.length + url.length,
     })
     expect(link?.children).toEqual([
-      { type: 'text', value: 'https://example.test/🦀', position: link?.position },
+      { type: 'text', value: 'https://example.test/🦀', range: link?.range },
     ])
   })
 
@@ -91,15 +108,13 @@ describe('GFM literal autolink token positions', () => {
     const source = `${token} ${token}`
     const found = links(parse(source))
     expect(found).toHaveLength(2)
-    expect(found.map((link) => link.position)).toEqual(
+    expect(found.map((link) => positionOf(source, link))).toEqual(
       [0, token.length + 1].map((offset) => ({
         start: { line: 1, column: offset + 4, offset: offset + 3 },
         end: { line: 1, column: offset + token.length - 1, offset: offset + token.length - 2 },
       })),
     )
-    expect(found.map((link) => link.children[0]?.position)).toEqual(
-      found.map((link) => link.position),
-    )
+    expect(found.map((link) => link.children[0]?.range)).toEqual(found.map((link) => link.range))
   })
 
   test.each([
@@ -107,13 +122,14 @@ describe('GFM literal autolink token positions', () => {
     ['user@example.test', 'mailto:user@example.test'],
     ['https://example.test/a', 'https://example.test/a'],
   ])('positions literal URL and email tokens: %s', (token, url) => {
-    const [link] = links(parse(`[x(${token})]`))
+    const source = `[x(${token})]`
+    const [link] = links(parse(source))
     expect(link?.url).toBe(url)
-    expect(link?.position).toEqual({
+    expect(positionOf(source, link)).toEqual({
       start: { line: 1, column: 4, offset: 3 },
       end: { line: 1, column: token.length + 4, offset: token.length + 3 },
     })
-    expect(link?.children[0]?.position).toEqual(link?.position)
+    expect(link?.children[0]?.range).toEqual(link?.range)
   })
 
   test.each([
@@ -134,8 +150,8 @@ describe('GFM literal autolink token positions', () => {
       'https://example.test/c',
     ])
     for (const link of found) {
-      expect(link.position?.start.offset).toBeGreaterThanOrEqual(0)
-      expect(link.position?.end.offset).toBeLessThanOrEqual(source.length)
+      expect(link.range?.start).toBeGreaterThanOrEqual(0)
+      expect(link.range?.end).toBeLessThanOrEqual(source.length)
     }
   })
 })

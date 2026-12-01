@@ -1,23 +1,19 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
-import { beforeAll, describe, expect, test } from 'vitest'
+import { describe, expect, test } from 'vitest'
 
-import { createMarkdownReplay, renderMarkdown } from '../../../test/qualification'
+import {
+  createMarkdownReplay,
+  renderMarkdownBlocks,
+  semanticSnapshotOf,
+} from '../../../test/qualification'
 import commonmark from '../../../test/reference/commonmark.json'
 import gfm from '../../../test/reference/gfm.json'
 import differences from '../../../test/reference/gfm-differences.json'
 import manifest from '../../../test/reference/manifest.json'
 import { expectedOutput } from '../../../test/reference/oracle'
 import { seededChunks } from '../../../test/schedules'
-import { loadRawHastExtension, type HastExtensions } from '../hast'
-
-let loadedHtml: HastExtensions
-
-beforeAll(async () => {
-  const { default: raw } = await loadRawHastExtension()
-  loadedHtml = { raw, math: null }
-})
 
 describe('independent specification denominators and oracle controls', () => {
   test('the denominators and documented differences remain explicit', () => {
@@ -95,14 +91,14 @@ describe('published regression corpus', () => {
 })
 
 function checkCorpusStream(source: string, maxUnits = 24) {
-  const replay = createMarkdownReplay({ extensions: loadedHtml })
+  const replay = createMarkdownReplay()
   try {
     for (const revision of seededChunks(source, { seed: 176, maxUnits })) {
       replay.update(revision.text, true)
     }
-    const completed = replay.update(source, false)
+    const completed = semanticSnapshotOf(replay.update(source, false))
     expect(hashJson(completed)).toBe(
-      hashJson(renderMarkdown(source, false, { extensions: loadedHtml })),
+      hashJson(semanticSnapshotOf(renderMarkdownBlocks(source, false))),
     )
   } finally {
     replay.dispose()

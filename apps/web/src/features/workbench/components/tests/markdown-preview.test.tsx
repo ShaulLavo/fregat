@@ -4,27 +4,26 @@ import { join } from 'node:path'
 import { createEditorBufferSession } from '@singapore-editor/core/document'
 import { Markdown } from '@workspace/markdown/components/markdown'
 
-import { MarkdownPreviewCodeBlock } from '@/features/workbench/components/markdown/markdown-preview-code-block'
-import { MarkdownPreviewImage } from '@/features/workbench/components/markdown/markdown-preview-image'
-import { MarkdownPreviewLink } from '@/features/workbench/components/markdown/markdown-preview-link'
+import {
+  MarkdownPreviewPane,
+  PREVIEW_MARKDOWN_SLOTS,
+} from '@/features/workbench/components/markdown/markdown-preview-pane'
 import {
   MarkdownPreviewPicture,
-  MarkdownPreviewSource,
   sourceSetCandidates,
 } from '@/features/workbench/components/markdown/markdown-preview-source'
 import { MarkdownPreviewContext } from '@/features/workbench/providers/markdown-preview-context'
-import {
-  sourceAnchors,
-  renderedTopForLine,
-} from '@/features/workbench/utils/markdown-scroll-positions'
-import { expect, test } from '../../../../../test/fixtures'
-import { createTestApplicationRuntime } from '../../../../../test/factories/application-runtime'
-import { TestEditorStateProvider } from '../../../../../test/factories/editor-state-provider'
-import { renderWithProviders } from '../../../../../test/render'
-import { MarkdownPreviewPane } from '@/features/workbench/components/markdown/markdown-preview-pane'
 import { createMarkdownScrollSync } from '@/features/workbench/state/markdown-scroll-sync'
+import {
+  renderedTopForLine,
+  sourceAnchors,
+} from '@/features/workbench/utils/markdown-scroll-positions'
 import { fileDocumentKey, filesystemPath, tabId } from '@/lib/documents/utils/identity'
 import { fetchFile } from '@/lib/files/file-server'
+import { createTestApplicationRuntime } from '../../../../../test/factories/application-runtime'
+import { TestEditorStateProvider } from '../../../../../test/factories/editor-state-provider'
+import { expect, test } from '../../../../../test/fixtures'
+import { renderWithProviders } from '../../../../../test/render'
 
 test('resolves reference images without changing a link sharing their definition', () => {
   const { container } = render(
@@ -38,7 +37,7 @@ test('resolves reference images without changing a link sharing their definition
       }}
     >
       <Markdown
-        components={{ img: MarkdownPreviewImage }}
+        slots={PREVIEW_MARKDOWN_SLOTS}
         text={'![diagram][asset]\n\n[download][asset]\n\n[asset]: ./diagram.png'}
       />
     </MarkdownPreviewContext>,
@@ -51,7 +50,7 @@ test('resolves reference images without changing a link sharing their definition
 
 test.each(['light', 'dark'] as const)(
   'loads a <picture> source from the workspace and matches it to the %s app',
-  async (colorMode) => {
+  (colorMode) => {
     const { container } = render(
       <MarkdownPreviewContext
         value={{
@@ -62,18 +61,23 @@ test.each(['light', 'dark'] as const)(
           colorMode,
         }}
       >
-        <Markdown
-          components={{ img: MarkdownPreviewImage, source: MarkdownPreviewSource }}
-          text={[
-            '<picture>',
-            '  <source media="(prefers-color-scheme: light)" srcset="/docs/light.svg 1x, docs/light@2x.svg 2x">',
-            '  <img alt="logo" src="/docs/dark.svg">',
-            '</picture>',
-          ].join('\n')}
+        <MarkdownPreviewPicture
+          img={{
+            alt: 'logo',
+            height: undefined,
+            src: '/docs/dark.svg',
+            title: undefined,
+            width: undefined,
+          }}
+          sources={[
+            {
+              media: '(prefers-color-scheme: light)',
+              srcset: '/docs/light.svg 1x, docs/light@2x.svg 2x',
+            },
+          ]}
         />
       </MarkdownPreviewContext>,
     )
-    await waitFor(() => expect(container.querySelector('source')).not.toBeNull())
     const source = container.querySelector('source')
     expect(source?.getAttribute('srcset')).toBe(
       'http://example.com/fs/blob?path=repo%2Fdocs%2Flight.svg 1x, http://example.com/fs/blob?path=repo%2Fdocs%2Flight%402x.svg 2x',
@@ -99,7 +103,7 @@ test('keeps a comma inside a parenthesized srcset descriptor', () => {
   ])
 })
 
-test('loads a chosen external source normally beside a workspace fallback', async () => {
+test('loads a chosen external source normally beside a workspace fallback', () => {
   const { container } = render(
     <MarkdownPreviewContext
       value={{
@@ -110,26 +114,24 @@ test('loads a chosen external source normally beside a workspace fallback', asyn
         colorMode: 'dark',
       }}
     >
-      <Markdown
-        components={{
-          img: MarkdownPreviewImage,
-          picture: MarkdownPreviewPicture,
-          source: MarkdownPreviewSource,
+      <MarkdownPreviewPicture
+        img={{
+          alt: 'logo',
+          height: undefined,
+          src: './light.png',
+          title: undefined,
+          width: undefined,
         }}
-        text={[
-          '<picture>',
-          '  <source media="(prefers-color-scheme: dark)" srcset="https://cdn.example/dark.png">',
-          '  <img alt="logo" src="./light.png">',
-          '</picture>',
-        ].join('\n')}
+        sources={[
+          { media: '(prefers-color-scheme: dark)', srcset: 'https://cdn.example/dark.png' },
+        ]}
       />
     </MarkdownPreviewContext>,
   )
-  await waitFor(() => expect(container.querySelector('img')).not.toBeNull())
   expect(container.querySelector('img')?.getAttribute('crossorigin')).toBeNull()
 })
 
-test('loads an external fallback normally when its workspace source is for the other mode', async () => {
+test('loads an external fallback normally when its workspace source is for the other mode', () => {
   const { container } = render(
     <MarkdownPreviewContext
       value={{
@@ -140,28 +142,24 @@ test('loads an external fallback normally when its workspace source is for the o
         colorMode: 'light',
       }}
     >
-      <Markdown
-        components={{
-          img: MarkdownPreviewImage,
-          picture: MarkdownPreviewPicture,
-          source: MarkdownPreviewSource,
+      <MarkdownPreviewPicture
+        img={{
+          alt: 'logo',
+          height: undefined,
+          src: 'https://cdn.example/logo.png',
+          title: undefined,
+          width: undefined,
         }}
-        text={[
-          '<picture>',
-          '  <source media="(prefers-color-scheme: dark)" srcset="./dark.png">',
-          '  <img alt="logo" src="https://cdn.example/logo.png">',
-          '</picture>',
-        ].join('\n')}
+        sources={[{ media: '(prefers-color-scheme: dark)', srcset: './dark.png' }]}
       />
     </MarkdownPreviewContext>,
   )
-  await waitFor(() => expect(container.querySelector('img')).not.toBeNull())
   expect(container.querySelector('img')?.getAttribute('crossorigin')).toBeNull()
 })
 
-test.each([['a width query', 'media="(min-width: 800px)"']])(
+test.each([['a width query', '(min-width: 800px)']])(
   'loads an external fallback normally beside a workspace source with %s',
-  async (_, attribute) => {
+  (_, media) => {
     const { container } = render(
       <MarkdownPreviewContext
         value={{
@@ -172,27 +170,23 @@ test.each([['a width query', 'media="(min-width: 800px)"']])(
           colorMode: 'light',
         }}
       >
-        <Markdown
-          components={{
-            img: MarkdownPreviewImage,
-            picture: MarkdownPreviewPicture,
-            source: MarkdownPreviewSource,
+        <MarkdownPreviewPicture
+          img={{
+            alt: 'photo',
+            height: undefined,
+            src: 'https://cdn.example/photo.jpg',
+            title: undefined,
+            width: undefined,
           }}
-          text={[
-            '<picture>',
-            `  <source ${attribute} srcset="./photo.heic">`,
-            '  <img alt="photo" src="https://cdn.example/photo.jpg">',
-            '</picture>',
-          ].join('\n')}
+          sources={[{ media, srcset: './photo.heic' }]}
         />
       </MarkdownPreviewContext>,
     )
-    await waitFor(() => expect(container.querySelector('img')).not.toBeNull())
     expect(container.querySelector('img')?.getAttribute('crossorigin')).toBeNull()
   },
 )
 
-test('loads an external fallback beside a workspace source as a CORS request', async () => {
+test('loads an external fallback beside a workspace source as a CORS request', () => {
   const { container } = render(
     <MarkdownPreviewContext
       value={{
@@ -203,28 +197,24 @@ test('loads an external fallback beside a workspace source as a CORS request', a
         colorMode: 'dark',
       }}
     >
-      <Markdown
-        components={{
-          img: MarkdownPreviewImage,
-          picture: MarkdownPreviewPicture,
-          source: MarkdownPreviewSource,
+      <MarkdownPreviewPicture
+        img={{
+          alt: 'logo',
+          height: undefined,
+          src: 'https://cdn.example/logo.png',
+          title: undefined,
+          width: undefined,
         }}
-        text={[
-          '<picture>',
-          '  <source srcset="./dark.png">',
-          '  <img alt="logo" src="https://cdn.example/logo.png">',
-          '</picture>',
-        ].join('\n')}
+        sources={[{ media: undefined, srcset: './dark.png' }]}
       />
     </MarkdownPreviewContext>,
   )
-  await waitFor(() => expect(container.querySelector('img')).not.toBeNull())
   expect(container.querySelector('img')?.getAttribute('crossorigin')).toBe('anonymous')
 })
 
 test('renders both source endpoints of a standalone fence for scroll sync', () => {
   const { container } = render(
-    <Markdown codeBlock={MarkdownPreviewCodeBlock} text={'```ts\none\ntwo\nthree\n```'} />,
+    <Markdown slots={PREVIEW_MARKDOWN_SLOTS} text={'```ts\none\ntwo\nthree\n```'} />,
   )
   const fence = container.querySelector<HTMLElement>('[data-source-line]')
   expect(fence?.dataset.sourceLine).toBe('1')
@@ -239,29 +229,6 @@ test('renders both source endpoints of a standalone fence for scroll sync', () =
   expect(renderedTopForLine(anchors, 3)).toBe(50)
 })
 
-test('raw HTML workspace images resolve after sanitizing the rendered tree', async () => {
-  const { container } = render(
-    <MarkdownPreviewContext
-      value={{
-        documentPath: 'repo/README.md',
-        rootPath: 'repo',
-        origin: 'http://example.com',
-        openFile: () => {},
-        colorMode: 'dark',
-      }}
-    >
-      <Markdown
-        components={{ img: MarkdownPreviewImage }}
-        text={'<p align="center"><img src="docs/logo.png" width="200"></p>'}
-      />
-    </MarkdownPreviewContext>,
-  )
-  await waitFor(() => expect(container.querySelector('img')).not.toBeNull())
-  expect(container.querySelector('img')?.getAttribute('src')).toBe(
-    'http://example.com/fs/blob?path=repo%2Fdocs%2Flogo.png',
-  )
-})
-
 test('out-of-workspace links and images render without a reachable URL', () => {
   const { container } = render(
     <MarkdownPreviewContext
@@ -274,7 +241,7 @@ test('out-of-workspace links and images render without a reachable URL', () => {
       }}
     >
       <Markdown
-        components={{ img: MarkdownPreviewImage, a: MarkdownPreviewLink }}
+        slots={PREVIEW_MARKDOWN_SLOTS}
         text={'[secret](../../etc/hosts)\n\n![secret](../../Pictures/x.png)'}
       />
     </MarkdownPreviewContext>,

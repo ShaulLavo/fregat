@@ -15,10 +15,10 @@ test('authored text stays selectable through a failed grammar fetch and a succes
   const release = Promise.withResolvers<void>()
   const fetch = globalThis.fetch
   let held = false
-  const chatGrammar = new URL(treeSitterMarkdownAssets.chatGrammar, location.href).href
+  const mathGrammar = new URL(treeSitterMarkdownAssets.mathGrammar, location.href).href
   const boundary = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const request = typeof input === 'string' || input instanceof URL ? input : input.url
-    if (!held && new URL(request, location.href).href === chatGrammar) {
+    if (!held && new URL(request, location.href).href === mathGrammar) {
       held = true
       entered.resolve()
       await release.promise

@@ -1,23 +1,37 @@
 import { cleanup, render } from '@testing-library/react'
-import type { Root } from 'mdast'
 import { afterEach, expect, test } from 'vitest'
-import { visit } from 'unist-util-visit'
 
 import { MarkdownSessionContext } from '../../providers/session-context'
+import {
+  mapBlockInlines,
+  type MarkdownInlineNode,
+  type MarkdownTransform,
+} from '../../utils/semantic-ir'
 import { createMarkdownSession, type MarkdownSessionFactory } from '../../utils/session'
 import { Markdown } from '../markdown'
 
 afterEach(cleanup)
 
+function prefixInlineText(nodes: readonly MarkdownInlineNode[]): readonly MarkdownInlineNode[] {
+  return nodes.map((node) => {
+    if (node.type === 'text') return { ...node, value: `Scoped ${node.value}` }
+    if (
+      node.type === 'emphasis' ||
+      node.type === 'strong' ||
+      node.type === 'delete' ||
+      node.type === 'link'
+    ) {
+      return { ...node, children: prefixInlineText(node.children) }
+    }
+    return node
+  })
+}
+
+const scopedTransform: MarkdownTransform = (blocks) => mapBlockInlines(blocks, prefixInlineText)
+
 const labelledSession: MarkdownSessionFactory = (options = {}) =>
   createMarkdownSession({
-    remarkPlugins: (options.remarkPlugins ?? []).concat([
-      () => (tree: Root) => {
-        visit(tree, 'text', (node) => {
-          node.value = `Scoped ${node.value}`
-        })
-      },
-    ]),
+    transforms: (options.transforms ?? []).concat([scopedTransform]),
   })
 
 test('a scoped factory reaches Markdown while siblings keep the default session', () => {

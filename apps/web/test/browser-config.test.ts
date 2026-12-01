@@ -15,6 +15,7 @@ const markdownQualificationFiles = [
   'src/features/chat/tests/qualification-layout.browser.tsx',
   'src/features/chat/tests/qualification-state.browser.tsx',
   'src/features/chat/tests/qualification-stream.browser.tsx',
+  'src/features/chat/tests/qualification-direct-dom.browser.tsx',
   'src/features/chat/tests/qualification.browser.tsx',
   'src/features/chat/tests/qualification-bench.browser.tsx',
 ]
@@ -46,6 +47,7 @@ test('Markdown qualification files stay in the dedicated browser project', async
     .sort()
   expect(qualificationFiles).toEqual([
     'qualification-bench.browser.tsx',
+    'qualification-direct-dom.browser.tsx',
     'qualification-layout.browser.tsx',
     'qualification-production-chat-loading.browser.tsx',
     'qualification-production.browser.tsx',

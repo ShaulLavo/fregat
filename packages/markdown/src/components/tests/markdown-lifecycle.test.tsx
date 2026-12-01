@@ -1,5 +1,4 @@
 import { act, cleanup, render } from '@testing-library/react'
-import type { Root } from 'mdast'
 import {
   Component,
   Profiler,
@@ -11,10 +10,14 @@ import {
   type ReactNode,
 } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { visit } from 'unist-util-visit'
 import { afterEach, expect, test } from 'vitest'
 
 import { MarkdownSessionContext } from '../../providers/session-context'
+import {
+  mapBlockInlines,
+  type MarkdownInlineNode,
+  type MarkdownTransform,
+} from '../../utils/semantic-ir'
 import {
   createMarkdownSession,
   type MarkdownSession,
@@ -85,6 +88,29 @@ class ThrowBoundary extends Component<
 
 function ThrowAfterMarkdown(): never {
   throw { name: 'SpeculativeAbort', message: 'aborted sibling render' }
+}
+
+function mapInlineText(
+  nodes: readonly MarkdownInlineNode[],
+  transform: (value: string) => string,
+): readonly MarkdownInlineNode[] {
+  return nodes.map((node) => {
+    if (node.type === 'text') return { ...node, value: transform(node.value) }
+    if (
+      node.type === 'emphasis' ||
+      node.type === 'strong' ||
+      node.type === 'delete' ||
+      node.type === 'link'
+    ) {
+      return { ...node, children: mapInlineText(node.children, transform) }
+    }
+    return node
+  })
+}
+
+function prefixTransform(label: string): MarkdownTransform {
+  return (blocks) =>
+    mapBlockInlines(blocks, (inlines) => mapInlineText(inlines, (value) => `${label}:${value}`))
 }
 
 test('speculative or aborted renders and SSR allocate zero session handles', () => {
@@ -163,20 +189,15 @@ test('streaming appends and arbitrary edits reuse one retained handle until unmo
   expect(tracker.handles[0]?.disposed).toBe(1)
 })
 
-test('replacing the factory or remarkPlugins disposes the previous handle before mounting the next', () => {
+test('replacing the factory or transforms disposes the previous handle before mounting the next', () => {
   const first = createTracker()
   const second = createTracker()
-  const prefixPlugin = (label: string) => () => (tree: Root) => {
-    visit(tree, 'text', (node) => {
-      node.value = `${label}:${node.value}`
-    })
-  }
-  const pluginsA = [prefixPlugin('A')]
-  const pluginsB = [prefixPlugin('B')]
+  const transformsA = [prefixTransform('A')]
+  const transformsB = [prefixTransform('B')]
 
   const view = render(
     <MarkdownSessionContext value={first.acquire}>
-      <Markdown text='**item**' remarkPlugins={pluginsA} />
+      <Markdown text='**item**' transforms={transformsA} />
     </MarkdownSessionContext>,
   )
   expect(view.container.querySelector('strong')?.textContent).toBe('A:item')
@@ -185,7 +206,7 @@ test('replacing the factory or remarkPlugins disposes the previous handle before
 
   view.rerender(
     <MarkdownSessionContext value={first.acquire}>
-      <Markdown text='**item**' remarkPlugins={pluginsB} />
+      <Markdown text='**item**' transforms={transformsB} />
     </MarkdownSessionContext>,
   )
   expect(view.container.querySelector('strong')?.textContent).toBe('B:item')
@@ -195,7 +216,7 @@ test('replacing the factory or remarkPlugins disposes the previous handle before
 
   view.rerender(
     <MarkdownSessionContext value={second.acquire}>
-      <Markdown text='**item**' remarkPlugins={pluginsB} />
+      <Markdown text='**item**' transforms={transformsB} />
     </MarkdownSessionContext>,
   )
   expect(first.handles[1]?.disposed).toBe(1)
@@ -274,8 +295,8 @@ test('superseded async acquisition disposes the slower handle and publishes the 
 
 test('a throwing first parse during synchronous acquisition disposes the handle before propagating', () => {
   const tracker = createTracker()
-  const explodingPlugins = [
-    () => () => {
+  const explodingTransforms: readonly MarkdownTransform[] = [
+    () => {
       throw { name: 'InitialParseFailure', message: 'boom on first parse' }
     },
   ]
@@ -286,7 +307,7 @@ test('a throwing first parse during synchronous acquisition disposes the handle 
     const view = render(
       <ThrowBoundary>
         <MarkdownSessionContext value={tracker.acquire}>
-          <Markdown text='**boom**' remarkPlugins={explodingPlugins} />
+          <Markdown text='**boom**' transforms={explodingTransforms} />
         </MarkdownSessionContext>
       </ThrowBoundary>,
     )
@@ -303,8 +324,8 @@ test('a throwing first parse during synchronous acquisition disposes the handle 
 test('a throwing first parse during asynchronous acquisition disposes the handle and surfaces to the error boundary', async () => {
   const gate = deferred<MarkdownSession>()
   const tracker = createTracker()
-  const explodingPlugins = [
-    () => () => {
+  const explodingTransforms: readonly MarkdownTransform[] = [
+    () => {
       throw { name: 'AsyncInitialParseFailure', message: 'boom on async first parse' }
     },
   ]
@@ -316,12 +337,12 @@ test('a throwing first parse during asynchronous acquisition disposes the handle
     const view = render(
       <ThrowBoundary>
         <MarkdownSessionContext value={asyncAcquire}>
-          <Markdown text='**async-boom**' remarkPlugins={explodingPlugins} />
+          <Markdown text='**async-boom**' transforms={explodingTransforms} />
         </MarkdownSessionContext>
       </ThrowBoundary>,
     )
 
-    const handle = tracker.acquire({ remarkPlugins: explodingPlugins })
+    const handle = tracker.acquire({ transforms: explodingTransforms })
     await act(async () => {
       gate.resolve(handle)
       await Promise.resolve()
@@ -381,9 +402,10 @@ test('streaming updates on an already-mounted Markdown component commit in a sin
 test('a throwing subsequent update disposes the retained handle when the error boundary unmounts it', () => {
   const tracker = createTracker()
   let shouldThrow = false
-  const flakyPlugins = [
-    () => () => {
+  const flakyTransforms: readonly MarkdownTransform[] = [
+    (blocks) => {
       if (shouldThrow) throw { name: 'SecondUpdateFailure', message: 'boom on update' }
+      return blocks
     },
   ]
 
@@ -393,7 +415,7 @@ test('a throwing subsequent update disposes the retained handle when the error b
     const view = render(
       <ThrowBoundary>
         <MarkdownSessionContext value={tracker.acquire}>
-          <Markdown text='**ok**' remarkPlugins={flakyPlugins} />
+          <Markdown text='**ok**' transforms={flakyTransforms} />
         </MarkdownSessionContext>
       </ThrowBoundary>,
     )
@@ -405,7 +427,7 @@ test('a throwing subsequent update disposes the retained handle when the error b
     view.rerender(
       <ThrowBoundary>
         <MarkdownSessionContext value={tracker.acquire}>
-          <Markdown text='**boom**' remarkPlugins={flakyPlugins} />
+          <Markdown text='**boom**' transforms={flakyTransforms} />
         </MarkdownSessionContext>
       </ThrowBoundary>,
     )
@@ -419,16 +441,16 @@ test('a throwing subsequent update disposes the retained handle when the error b
   }
 })
 
-test('superseded Suspense transition does not advance stateful remark plugins', async () => {
+test('superseded Suspense transition does not advance stateful transforms', async () => {
   const tracker = createTracker()
   let runs = 0
-  const countingPlugins = [
-    () => (tree: Root) => {
+  const countingTransforms: readonly MarkdownTransform[] = [
+    (blocks) => {
       runs += 1
       const currentRun = runs
-      visit(tree, 'text', (node) => {
-        node.value = `${currentRun}:${node.value}`
-      })
+      return mapBlockInlines(blocks, (inlines) =>
+        mapInlineText(inlines, (value) => `${currentRun}:${value}`),
+      )
     },
   ]
   const neverResolves = new Promise<void>(() => {})
@@ -445,7 +467,7 @@ test('superseded Suspense transition does not advance stateful remark plugins', 
     return (
       <Suspense fallback={<div>loading</div>}>
         <MarkdownSessionContext value={tracker.acquire}>
-          <Markdown text={state.text} remarkPlugins={countingPlugins} />
+          <Markdown text={state.text} transforms={countingTransforms} />
           <Gate active={state.gate} />
         </MarkdownSessionContext>
       </Suspense>
@@ -474,14 +496,11 @@ test('superseded Suspense transition does not advance stateful remark plugins', 
   expect(tracker.handles[0]?.disposed).toBe(1)
 })
 
-test('streaming updates with pureRemarkPlugins commit in a single render pass', () => {
+test('streaming updates with pureTransforms commit in a single render pass', () => {
   const tracker = createTracker()
-  const upperPlugins = [
-    () => (tree: Root) => {
-      visit(tree, 'text', (node) => {
-        node.value = node.value.toUpperCase()
-      })
-    },
+  const upperTransforms: readonly MarkdownTransform[] = [
+    (blocks) =>
+      mapBlockInlines(blocks, (inlines) => mapInlineText(inlines, (value) => value.toUpperCase())),
   ]
   let commits = 0
   const onRender = () => {
@@ -491,7 +510,7 @@ test('streaming updates with pureRemarkPlugins commit in a single render pass', 
   const view = render(
     <MarkdownSessionContext value={tracker.acquire}>
       <Profiler id='pure-stream' onRender={onRender}>
-        <Markdown text='hello' remarkPlugins={upperPlugins} pureRemarkPlugins streaming />
+        <Markdown text='hello' transforms={upperTransforms} pureTransforms streaming />
       </Profiler>
     </MarkdownSessionContext>,
   )
@@ -501,7 +520,7 @@ test('streaming updates with pureRemarkPlugins commit in a single render pass', 
   view.rerender(
     <MarkdownSessionContext value={tracker.acquire}>
       <Profiler id='pure-stream' onRender={onRender}>
-        <Markdown text='hello **world' remarkPlugins={upperPlugins} pureRemarkPlugins streaming />
+        <Markdown text='hello **world' transforms={upperTransforms} pureTransforms streaming />
       </Profiler>
     </MarkdownSessionContext>,
   )

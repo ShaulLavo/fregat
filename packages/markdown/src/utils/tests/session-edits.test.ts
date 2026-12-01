@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 
-import { observeHast, renderMarkdown } from '../../../test/qualification'
-import { blockToHast, createHastProcessor } from '../hast'
+import { renderMarkdownBlocks, semanticSnapshotOf } from '../../../test/qualification'
+import { observeBlocks } from '../../../test/qualification-node'
 import { createMarkdownSession } from '../session'
 
 const edits = [
@@ -10,12 +10,11 @@ const edits = [
   ['\n *sage.\n\n```\n', '\n *sage.\n\n'],
   ['- a\n\nb', '- a\n\n  b'],
 ]
-const processor = createHastProcessor({ raw: null, math: null })
 
 function freshUpdate(source: string, heal: boolean) {
   const session = createMarkdownSession()
   try {
-    return session.update(source, { heal })
+    return semanticSnapshotOf(session.update(source, { heal }))
   } finally {
     session.dispose()
   }
@@ -27,7 +26,9 @@ describe('session edits', () => {
       const session = createMarkdownSession()
       try {
         session.update(before, { heal })
-        expect(session.update(after, { heal })).toEqual(freshUpdate(after, heal))
+        expect(semanticSnapshotOf(session.update(after, { heal }))).toEqual(
+          freshUpdate(after, heal),
+        )
       } finally {
         session.dispose()
       }
@@ -40,7 +41,7 @@ describe('session edits', () => {
       const before = session.update('First\n\nSecond\n\nTail', { heal: true })
       const after = session.update('First\n\nSecond\n\nEdit', { heal: true })
       expect(after[0]).toBe(before[0])
-      expect(after).toEqual(freshUpdate('First\n\nSecond\n\nEdit', true))
+      expect(semanticSnapshotOf(after)).toEqual(freshUpdate('First\n\nSecond\n\nEdit', true))
     } finally {
       session.dispose()
     }
@@ -57,7 +58,7 @@ describe('session edits', () => {
 
         expect(after[0]).toBe(before[0])
         expect(after[1]).toBe(before[1])
-        expect(after).toEqual(freshUpdate(source, heal))
+        expect(semanticSnapshotOf(after)).toEqual(freshUpdate(source, heal))
       } finally {
         session.dispose()
       }
@@ -81,7 +82,7 @@ describe('session edits', () => {
         expect(after).toHaveLength(2)
         expect(after[1]?.settled).toBe(false)
         expect(after[1]).not.toBe(before[1])
-        expect(after).toEqual(freshUpdate(source, heal))
+        expect(semanticSnapshotOf(after)).toEqual(freshUpdate(source, heal))
       } finally {
         session.dispose()
       }
@@ -97,7 +98,9 @@ describe('session edits', () => {
 
         expect(after[0]).toBe(before[0])
         expect(after[1]).toBe(before[1])
-        expect(after).toEqual(freshUpdate('First\n\nSecond\n\nTail grows', heal))
+        expect(semanticSnapshotOf(after)).toEqual(
+          freshUpdate('First\n\nSecond\n\nTail grows', heal),
+        )
       } finally {
         session.dispose()
       }
@@ -114,7 +117,9 @@ describe('session edits', () => {
       const session = createMarkdownSession()
       try {
         session.update(before, { heal })
-        expect(session.update(after, { heal })).toEqual(freshUpdate(after, heal))
+        expect(semanticSnapshotOf(session.update(after, { heal }))).toEqual(
+          freshUpdate(after, heal),
+        )
       } finally {
         session.dispose()
       }
@@ -129,15 +134,10 @@ describe('source newline spelling', () => {
       const source = lf.replaceAll('\n', newline)
       const session = createMarkdownSession()
       try {
-        const root = {
-          type: 'root' as const,
-          children: session
-            .update(source, { heal: false })
-            .flatMap((block) => blockToHast(block, processor).children),
-        }
-        const expected = observeHast(renderMarkdown(source, false))
-        expect(observeHast(root)).toEqual(expected)
-        if (!lf.includes('  \n')) expect(observeHast(root).text).toContain(newline)
+        const observed = observeBlocks(session.update(source, { heal: false }))
+        const expected = observeBlocks(renderMarkdownBlocks(source, false))
+        expect(observed).toEqual(expected)
+        if (!lf.includes('  \n')) expect(observed.text).toContain(newline)
       } finally {
         session.dispose()
       }

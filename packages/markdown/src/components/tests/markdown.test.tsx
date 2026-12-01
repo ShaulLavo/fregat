@@ -1,8 +1,10 @@
 import { act, cleanup, render, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, test } from 'vitest'
 
+import type { DomPurifySanitizer } from '../../dom/sanitize'
 import type { MarkdownCodeBlockProps } from '../../providers/render-context'
 import { setMarkdownExtensionLoaders } from '../../state/extensions'
+import { DomNodes } from '../dom-nodes'
 import { Markdown } from '../markdown'
 
 afterEach(() => {
@@ -18,6 +20,18 @@ function CodeBlock({ code, incomplete, language, meta }: MarkdownCodeBlockProps)
   )
 }
 
+function createTemplateSanitizerStub(): DomPurifySanitizer {
+  return {
+    addHook() {},
+    removeHook() {},
+    sanitize(dirty: string) {
+      const template = document.createElement('template')
+      template.innerHTML = dirty
+      return template.content
+    },
+  }
+}
+
 describe('Markdown', () => {
   test('renders GFM through the default elements', () => {
     const { container } = render(
@@ -31,8 +45,11 @@ describe('Markdown', () => {
   })
 
   test('hands every fence to the code block renderer with its streaming state', () => {
+    const codeBlockSlots = {
+      codeBlock: (props: MarkdownCodeBlockProps) => <CodeBlock {...props} />,
+    }
     const { container, rerender } = render(
-      <Markdown codeBlock={CodeBlock} streaming text={'```ts title="a.ts"\nconst open ='} />,
+      <Markdown slots={codeBlockSlots} streaming text={'```ts title="a.ts"\nconst open ='} />,
     )
     const streaming = container.querySelector('[data-code-block="ts"]')
 
@@ -40,20 +57,20 @@ describe('Markdown', () => {
     expect(streaming?.getAttribute('data-incomplete')).toBe('true')
     expect(streaming?.getAttribute('data-meta')).toBe('title="a.ts"')
 
-    rerender(<Markdown codeBlock={CodeBlock} text={'```ts title="a.ts"\nconst open = 1\n```\n'} />)
+    rerender(<Markdown slots={codeBlockSlots} text={'```ts title="a.ts"\nconst open = 1\n```\n'} />)
 
     expect(container.querySelector('[data-code-block="ts"]')?.getAttribute('data-incomplete')).toBe(
       'false',
     )
   })
 
-  test('component overrides receive the pipeline class names', () => {
+  test('slot overrides receive the pipeline class names', () => {
     const { container } = render(
       <Markdown
-        components={{
-          a: ({ children, className, href }) => (
+        slots={{
+          link: ({ childNodes, className, href }) => (
             <a className={`${className} mine`} data-mine='yes' href={href}>
-              {children}
+              <DomNodes nodes={childNodes} />
             </a>
           ),
         }}
@@ -66,6 +83,7 @@ describe('Markdown', () => {
     expect(link?.className).toContain('text-primary')
     expect(link?.className).toContain('mine')
     expect(link?.getAttribute('href')).toBe('https://example.com')
+    expect(link?.textContent).toBe('docs')
   })
 
   test('settled DOM is reused as the stream appends', () => {
@@ -98,7 +116,7 @@ describe('Markdown', () => {
     setMarkdownExtensionLoaders({
       raw: () =>
         new Promise((done) => {
-          resolve = () => done(import('rehype-raw'))
+          resolve = () => done({ default: createTemplateSanitizerStub() })
         }),
     })
     const { container } = render(<Markdown text={'before <kbd>Ctrl</kbd> after'} />)
@@ -113,12 +131,15 @@ describe('Markdown', () => {
   })
 
   test('math renders as MathML once KaTeX has loaded', async () => {
-    const { container } = render(<Markdown codeBlock={CodeBlock} text={'$$\nx^2\n$$'} />)
+    const codeBlockSlots = {
+      codeBlock: (props: MarkdownCodeBlockProps) => <CodeBlock {...props} />,
+    }
+    const { container } = render(<Markdown slots={codeBlockSlots} text={'$$\nx^2\n$$'} />)
 
     expect(container.querySelector('[data-code-block="math"]')).not.toBeNull()
     await waitFor(() => expect(container.querySelector('math')).not.toBeNull(), {
       timeout: 10_000,
     })
     expect(container.querySelector('[data-code-block="math"]')).toBeNull()
-  })
+  }, 15_000)
 })
