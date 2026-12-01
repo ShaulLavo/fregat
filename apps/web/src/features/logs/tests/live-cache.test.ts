@@ -26,12 +26,27 @@ describe('mergeLiveLogEvents', () => {
     const current = historyPage([event({ id: 'a' }), event({ id: 'b' })])
     const next = mergeLiveLogEvents(current, [event({ id: 'c' })], { maxEvents: 2 })
 
-    expect(next?.events.map((candidate) => candidate.id)).toEqual(['c', 'b'])
-    expect(next?.nextCursor).toBe('cursor-1')
+    expect(next.events.map((candidate) => candidate.id)).toEqual(['c', 'b'])
+    expect(next.nextCursor).toBe('cursor-1')
   })
 
-  it('leaves an absent history cache untouched', () => {
-    expect(mergeLiveLogEvents(undefined, [event({ id: 'new' })])).toBeUndefined()
+  it('keeps the existing cache object when backdated live rows fall outside maxEvents', () => {
+    const newest = event({ id: 'newest', timestamp: '2026-05-25T10:02:00.000Z' })
+    const older = event({ id: 'older', timestamp: '2026-05-25T10:01:00.000Z' })
+    const backdated = event({ id: 'backdated', timestamp: '2026-05-25T10:00:00.000Z' })
+    const current = historyPage([newest, older], {
+      newest: detail(newest, { row: 'newest' }),
+      older: detail(older, { row: 'older' }),
+    })
+
+    expect(mergeLiveLogEvents(current, [backdated], { maxEvents: 2 })).toBe(current)
+    const mergedItems = mergeLiveLogItems(
+      current,
+      [{ kind: 'event', event: backdated, detail: detail(backdated, { row: 'backdated' }) }],
+      2,
+    )
+    expect(mergedItems.page).toBe(current)
+    expect(mergedItems.added).toEqual([])
   })
 
   it('places late frames by timestamp and counts only new ids even without cached details', () => {
@@ -41,14 +56,14 @@ describe('mergeLiveLogEvents', () => {
       event({ id: 'newest', timestamp: '2026-05-25T10:02:00.000Z' }),
     ])
 
-    expect(next?.events.map((candidate) => candidate.id)).toEqual(['newest', 'late'])
+    expect(next.events.map((candidate) => candidate.id)).toEqual(['newest', 'late'])
   })
 
   it('orders tied timestamps by stable physical identity', () => {
     const current = historyPage([event({ id: 'old' })])
     const next = mergeLiveLogEvents(current, [event({ id: 'a' }), event({ id: 'b' })])
 
-    expect(next?.events.map((candidate) => candidate.id)).toEqual(['old', 'b', 'a'])
+    expect(next.events.map((candidate) => candidate.id)).toEqual(['old', 'b', 'a'])
   })
 
   it('deduplicates events across the existing cache and current batch', () => {
@@ -57,10 +72,10 @@ describe('mergeLiveLogEvents', () => {
     const current = historyPage([oldEvent])
     const next = mergeLiveLogEvents(current, [oldEvent, newEvent, newEvent])
 
-    expect(next?.events.map((candidate) => candidate.id)).toEqual(['new', 'old'])
+    expect(next.events.map((candidate) => candidate.id)).toEqual(['new', 'old'])
   })
 
-  it('keeps raw details aligned with retained rows through mergeLiveLogItems', () => {
+  it('keeps raw details aligned with retained rows and returns added events through mergeLiveLogItems', () => {
     const eventA = event({ id: 'a' })
     const eventB = event({ id: 'b' })
     const current = historyPage([eventA, eventB], {
@@ -68,15 +83,16 @@ describe('mergeLiveLogEvents', () => {
       b: detail(eventB, { retained: 'b' }),
     })
     const liveEvent = event({ id: 'c' })
-    const next = mergeLiveLogItems(
+    const merged = mergeLiveLogItems(
       current,
       [{ kind: 'event', event: liveEvent, detail: detail(liveEvent, { live: true }) }],
       2,
     )
 
-    expect(Object.keys(next?.detailsById ?? {}).sort()).toEqual(['b', 'c'])
-    expect(next?.detailsById.c?.rawJson).toEqual({ live: true })
-    expect(next?.detailsById.a).toBeUndefined()
+    expect(merged.added.map((candidate) => candidate.id)).toEqual(['c'])
+    expect(Object.keys(merged.page.detailsById).sort()).toEqual(['b', 'c'])
+    expect(merged.page.detailsById.c?.rawJson).toEqual({ live: true })
+    expect(merged.page.detailsById.a).toBeUndefined()
   })
 })
 

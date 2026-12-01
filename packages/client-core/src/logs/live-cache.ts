@@ -13,22 +13,18 @@ type MergeLiveLogOptions = {
   maxEvents?: number
 }
 
+type LiveLogMergeResult = {
+  readonly added: LogEventSummary[]
+  readonly page: LogHistoryPage
+}
+
 export function mergeLiveLogItems(
   current: LogHistoryPage,
   items: readonly LiveEvent[],
-  maxEvents?: number,
-): LogHistoryPage
-export function mergeLiveLogItems(
-  current: LogHistoryPage | undefined,
-  items: readonly LiveEvent[],
-  maxEvents?: number,
-): LogHistoryPage | undefined
-export function mergeLiveLogItems(
-  current: LogHistoryPage | undefined,
-  items: readonly LiveEvent[],
   maxEvents = 500,
-): LogHistoryPage | undefined {
-  return mergeLiveLogEvents(
+): LiveLogMergeResult {
+  if (items.length === 0) return { added: [], page: current }
+  return mergeLiveLogBatch(
     current,
     items.map((item) => item.event),
     {
@@ -41,45 +37,48 @@ export function mergeLiveLogItems(
 export function mergeLiveLogEvents(
   current: LogHistoryPage,
   events: readonly LogEventSummary[],
-  options?: MergeLiveLogOptions,
-): LogHistoryPage
-export function mergeLiveLogEvents(
-  current: LogHistoryPage | undefined,
-  events: readonly LogEventSummary[],
-  options?: MergeLiveLogOptions,
-): LogHistoryPage | undefined
-export function mergeLiveLogEvents(
-  current: LogHistoryPage | undefined,
+  options: MergeLiveLogOptions = {},
+): LogHistoryPage {
+  return mergeLiveLogBatch(current, events, options).page
+}
+
+function mergeLiveLogBatch(
+  current: LogHistoryPage,
   events: readonly LogEventSummary[],
   options: MergeLiveLogOptions = {},
-): LogHistoryPage | undefined {
-  if (!current) return current
-  if (events.length === 0) return current
+): LiveLogMergeResult {
+  if (events.length === 0) return { added: [], page: current }
 
   const maxEvents = options.maxEvents ?? 500
   const existingIds = new Set(current.events.map((candidate) => candidate.id))
+  const seenIds = new Set(existingIds)
   const uniqueEvents: LogEventSummary[] = []
   for (const event of events) {
-    if (existingIds.has(event.id)) continue
+    if (seenIds.has(event.id)) continue
 
-    existingIds.add(event.id)
+    seenIds.add(event.id)
     uniqueEvents.push(event)
   }
-  if (uniqueEvents.length === 0) return current
+  if (uniqueEvents.length === 0) return { added: [], page: current }
 
   const mergedEvents = uniqueEvents
     .concat(current.events)
     .sort(compareLogEvents)
     .slice(0, maxEvents)
+  const added = mergedEvents.filter((event) => !existingIds.has(event.id))
+  if (added.length === 0) return { added: [], page: current }
 
   return {
-    ...current,
-    detailsById: mergeDetailsByRetainedEvents(
-      current.detailsById,
-      options.detailsById ?? {},
-      mergedEvents,
-    ),
-    events: mergedEvents,
+    added,
+    page: {
+      ...current,
+      detailsById: mergeDetailsByRetainedEvents(
+        current.detailsById,
+        options.detailsById ?? {},
+        mergedEvents,
+      ),
+      events: mergedEvents,
+    },
   }
 }
 

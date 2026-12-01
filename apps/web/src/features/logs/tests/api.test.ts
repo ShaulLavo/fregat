@@ -1,13 +1,10 @@
 import { QueryClient } from '@tanstack/react-query'
+import type { LogHistoryPage } from '@workspace/contracts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { type Client, getClient, setClient } from '@/lib/environments/client'
 import * as api from '@workspace/client-core/logs/api'
-import {
-  followLogHistory,
-  logHistoryKey,
-  type LogHistoryData,
-} from '@workspace/client-core/logs/history'
+import { followLogHistory, logHistoryKey } from '@workspace/client-core/logs/history'
 
 // Eden can hand back live `Date` objects for timestamp fields; the api layer must
 // normalize them to ISO strings before valibot validation. A real server returns
@@ -217,19 +214,229 @@ describe('logs api', () => {
       token: 'view-1',
     })
 
-    const final = queryClient.getQueryData<LogHistoryData>(key)
+    const final = queryClient.getQueryData<LogHistoryPage>(key)
     expect(seenTokens).toEqual(['view-1', 'pos-1', 'pos-2'])
     expect(final?.events.map((candidate) => candidate.id)).toEqual(['e3', 'e2', 'e1', 'seed'])
     expect(onReset).toHaveBeenCalledTimes(1)
     expect(onDisconnected).not.toHaveBeenCalled()
   })
 
-  it('retains exact query cache identity on position-only and duplicate batches while advancing resume progress', async () => {
+  it('persists accepted resume progress across stop/remount for the same cached view and discards on replacement or eviction', async () => {
     const queryClient = new QueryClient()
     const filters = { areas: ['chat'] }
     const key = logHistoryKey(filters)
     const seed = fixtureEvent('seed', 0)
-    const initial = fixtureHistoryPage([seed])
+    const e1 = fixtureEvent('e1', 1)
+    const e2 = fixtureEvent('e2', 2)
+    queryClient.setQueryData(key, fixtureHistoryPage([seed], 'view-1'))
+
+    const seenTokens: string[] = []
+    const mount1Stop = new AbortController()
+    const mount1Client = {
+      _log: {
+        dashboard: {
+          live: {
+            get: vi.fn().mockImplementation(async ({ query }: { query: { token: string } }) => {
+              seenTokens.push(query.token)
+              return {
+                data: (async function* () {
+                  yield positionFrame('pos-1')
+                  yield eventFrame(e1)
+                  yield positionFrame('pos-2')
+                  yield positionFrame('pos-3')
+                  // Simulate unmount / filter switch after accepting three progress marks.
+                  mount1Stop.abort()
+                })(),
+              }
+            }),
+          },
+        },
+      },
+    } as unknown as Client
+
+    await followLogHistory({
+      client: mount1Client,
+      filters,
+      onReset: vi.fn(),
+      queryClient,
+      quietReconnectDelayMs: 0,
+      setupRetryDelaysMs: [0],
+      signal: mount1Stop.signal,
+      token: 'view-1',
+    })
+
+    // Remount on the exact same cached view must resume from pos-3, not view-1.
+    const mount2Stop = new AbortController()
+    const mount2Client = {
+      _log: {
+        dashboard: {
+          live: {
+            get: vi.fn().mockImplementation(async ({ query }: { query: { token: string } }) => {
+              seenTokens.push(query.token)
+              return {
+                data: (async function* () {
+                  yield eventFrame(e2)
+                  yield positionFrame('pos-4')
+                  mount2Stop.abort()
+                })(),
+              }
+            }),
+          },
+        },
+      },
+    } as unknown as Client
+
+    await followLogHistory({
+      client: mount2Client,
+      filters,
+      onReset: vi.fn(),
+      queryClient,
+      quietReconnectDelayMs: 0,
+      setupRetryDelaysMs: [0],
+      signal: mount2Stop.signal,
+      token: 'view-1',
+    })
+
+    // Replacing the cached view with view-2 must discard view-1's pos-4 progress.
+    queryClient.setQueryData(key, fixtureHistoryPage([seed], 'view-2'))
+    const replacedStop = new AbortController()
+    const replacedClient = {
+      _log: {
+        dashboard: {
+          live: {
+            get: vi.fn().mockImplementation(async ({ query }: { query: { token: string } }) => {
+              seenTokens.push(query.token)
+              replacedStop.abort()
+              return { data: asyncStream([]) }
+            }),
+          },
+        },
+      },
+    } as unknown as Client
+
+    await followLogHistory({
+      client: replacedClient,
+      filters,
+      onReset: vi.fn(),
+      queryClient,
+      quietReconnectDelayMs: 0,
+      setupRetryDelaysMs: [0],
+      signal: replacedStop.signal,
+      token: 'view-2',
+    })
+
+    // Evicting the query and re-seeding view-1 must start fresh from view-1.
+    queryClient.removeQueries({ queryKey: key, exact: true })
+    queryClient.setQueryData(key, fixtureHistoryPage([seed], 'view-1'))
+    const evictedStop = new AbortController()
+    const evictedClient = {
+      _log: {
+        dashboard: {
+          live: {
+            get: vi.fn().mockImplementation(async ({ query }: { query: { token: string } }) => {
+              seenTokens.push(query.token)
+              evictedStop.abort()
+              return { data: asyncStream([]) }
+            }),
+          },
+        },
+      },
+    } as unknown as Client
+
+    await followLogHistory({
+      client: evictedClient,
+      filters,
+      onReset: vi.fn(),
+      queryClient,
+      quietReconnectDelayMs: 0,
+      setupRetryDelaysMs: [0],
+      signal: evictedStop.signal,
+      token: 'view-1',
+    })
+
+    expect(seenTokens).toEqual(['view-1', 'pos-3', 'view-2', 'view-1'])
+  })
+
+  it('stops a superseded stream on progress without mutating the newer view or its resume progress', async () => {
+    const queryClient = new QueryClient()
+    const filters = { areas: ['chat'] }
+    const key = logHistoryKey(filters)
+    const seed = fixtureEvent('seed', 0)
+    const staleEvent = fixtureEvent('stale', 1)
+    const replacement = fixtureHistoryPage([seed], 'view-2')
+    queryClient.setQueryData(key, fixtureHistoryPage([seed], 'view-1'))
+
+    let consumedAfterStalePosition = false
+    let storedReplacement: LogHistoryPage | undefined
+    const onEvents = vi.fn()
+    const onReset = vi.fn()
+    const onDisconnected = vi.fn()
+    const liveGet = vi.fn().mockResolvedValue({
+      data: (async function* () {
+        yield eventFrame(staleEvent)
+        // Baseline changes to view-2 before this stream's progress frame arrives.
+        storedReplacement = queryClient.setQueryData<LogHistoryPage>(key, replacement)
+        yield positionFrame('stale-pos')
+        consumedAfterStalePosition = true
+        yield eventFrame(fixtureEvent('never-read', 2))
+      })(),
+    })
+
+    await followLogHistory({
+      client: { _log: { dashboard: { live: { get: liveGet } } } } as unknown as Client,
+      filters,
+      onDisconnected,
+      onEvents,
+      onReset,
+      queryClient,
+      quietReconnectDelayMs: 0,
+      setupRetryDelaysMs: [0],
+      signal: new AbortController().signal,
+      token: 'view-1',
+    })
+
+    expect(consumedAfterStalePosition).toBe(false)
+    expect(queryClient.getQueryData(key)).toBe(storedReplacement)
+    expect(onEvents).not.toHaveBeenCalled()
+    expect(onReset).not.toHaveBeenCalled()
+    expect(onDisconnected).not.toHaveBeenCalled()
+
+    // A fresh follow on view-2 must start from view-2, unaffected by stale-pos.
+    const seenTokens: string[] = []
+    const stop = new AbortController()
+    await followLogHistory({
+      client: {
+        _log: {
+          dashboard: {
+            live: {
+              get: vi.fn().mockImplementation(async ({ query }: { query: { token: string } }) => {
+                seenTokens.push(query.token)
+                stop.abort()
+                return { data: asyncStream([]) }
+              }),
+            },
+          },
+        },
+      } as unknown as Client,
+      filters,
+      onReset: vi.fn(),
+      queryClient,
+      quietReconnectDelayMs: 0,
+      setupRetryDelaysMs: [0],
+      signal: stop.signal,
+      token: 'view-2',
+    })
+    expect(seenTokens).toEqual(['view-2'])
+  })
+
+  it('retains exact query cache identity on position-only, duplicate, and off-window backdated batches', async () => {
+    const queryClient = new QueryClient()
+    const filters = { areas: ['chat'] }
+    const key = logHistoryKey(filters)
+    const newest = fixtureEvent('newest', 2)
+    const older = fixtureEvent('older', 1)
+    const backdated = fixtureEvent('backdated', 0)
+    const initial = fixtureHistoryPage([newest, older], 'view-1')
     queryClient.setQueryData(key, initial)
 
     let cacheUpdates = 0
@@ -245,8 +452,10 @@ describe('logs api', () => {
         return {
           data: asyncStream([
             positionFrame('pos-empty-1'),
-            eventFrame(seed),
+            eventFrame(newest),
             positionFrame('pos-dup-2'),
+            eventFrame(backdated),
+            positionFrame('pos-offwindow-3'),
           ]),
         }
       }
@@ -259,6 +468,7 @@ describe('logs api', () => {
       await followLogHistory({
         client: { _log: { dashboard: { live: { get: liveGet } } } } as unknown as Client,
         filters,
+        maxEvents: 2,
         onEvents,
         onReset,
         queryClient,
@@ -271,18 +481,54 @@ describe('logs api', () => {
       unsubscribe()
     }
 
-    expect(seenTokens).toEqual(['view-1', 'pos-dup-2'])
+    expect(seenTokens).toEqual(['view-1', 'pos-offwindow-3'])
     expect(queryClient.getQueryData(key)).toBe(initial)
     expect(cacheUpdates).toBe(0)
     expect(onEvents).not.toHaveBeenCalled()
     expect(onReset).toHaveBeenCalledTimes(1)
   })
 
+  it('does not accept a progress mark if live state processing fails before completion', async () => {
+    const queryClient = new QueryClient()
+    const filters = { areas: ['chat'] }
+    const key = logHistoryKey(filters)
+    const seed = fixtureEvent('seed', 0)
+    const e1 = fixtureEvent('e1', 1)
+    queryClient.setQueryData(key, fixtureHistoryPage([seed], 'view-1'))
+
+    const seenTokens: string[] = []
+    const stop = new AbortController()
+    const liveGet = vi.fn().mockImplementation(async ({ query }: { query: { token: string } }) => {
+      seenTokens.push(query.token)
+      if (seenTokens.length === 1) {
+        return { data: asyncStream([eventFrame(e1), positionFrame('pos-unaccepted')]) }
+      }
+      stop.abort()
+      return { data: asyncStream([]) }
+    })
+
+    await followLogHistory({
+      client: { _log: { dashboard: { live: { get: liveGet } } } } as unknown as Client,
+      filters,
+      onEvents: () => {
+        throw new TypeError('consumer processing failed')
+      },
+      onReset: vi.fn(),
+      queryClient,
+      quietReconnectDelayMs: 0,
+      setupRetryDelaysMs: [0],
+      signal: stop.signal,
+      token: 'view-1',
+    })
+
+    expect(seenTokens).toEqual(['view-1', 'view-1'])
+  })
+
   it('does not exhaust setup failures on healthy quiet reconnects and resumes across a multi-second restart', async () => {
     const queryClient = new QueryClient()
     const filters = { areas: ['chat'] }
     const key = logHistoryKey(filters)
-    queryClient.setQueryData(key, fixtureHistoryPage([fixtureEvent('seed', 0)]))
+    queryClient.setQueryData(key, fixtureHistoryPage([fixtureEvent('seed', 0)], 'view-1'))
 
     let attempt = 0
     const liveGet = vi.fn().mockImplementation(async () => {
@@ -290,13 +536,7 @@ describe('logs api', () => {
       // First 5 connections are healthy quiet streams that close cleanly without events.
       if (attempt <= 5) return { data: asyncStream([]) }
       // Connection 6 drops mid-stream as the server restarts; attempts 7..10 fail setup during downtime.
-      if (attempt === 6) {
-        return {
-          data: (async function* () {
-            throw new TypeError('socket closed during restart')
-          })(),
-        }
-      }
+      if (attempt === 6) return { data: failingStream('socket closed during restart') }
       if (attempt <= 10) return { error: { status: 503, value: 'restarting' } }
       // Restarted server returns typed expired reset so the client reloads cleanly.
       return {
@@ -326,7 +566,10 @@ describe('logs api', () => {
   it('calls onDisconnected once consecutive setup failures exhaust the retry budget', async () => {
     const queryClient = new QueryClient()
     const filters = { areas: ['chat'] }
-    queryClient.setQueryData(logHistoryKey(filters), fixtureHistoryPage([fixtureEvent('seed', 0)]))
+    queryClient.setQueryData(
+      logHistoryKey(filters),
+      fixtureHistoryPage([fixtureEvent('seed', 0)], 'view-1'),
+    )
 
     const liveGet = vi.fn().mockResolvedValue({ error: { status: 503, value: 'unavailable' } })
     const onReset = vi.fn()
@@ -375,11 +618,14 @@ function fixtureEvent(id: string, seconds: number) {
   }
 }
 
-function fixtureHistoryPage(events: ReturnType<typeof fixtureEvent>[]): LogHistoryData {
+function fixtureHistoryPage(
+  events: ReturnType<typeof fixtureEvent>[],
+  token = 'view-1',
+): LogHistoryPage {
   const seed = events[0]!
   return {
     kind: 'history',
-    token: 'view-1',
+    token,
     nextCursor: null,
     events,
     detailsById: Object.fromEntries(events.map((item) => [item.id, { event: item, rawJson: {} }])),
@@ -415,4 +661,14 @@ function positionFrame(token: string) {
 
 async function* asyncStream(items: readonly unknown[]) {
   for (const item of items) yield item
+}
+
+function failingStream(message: string): AsyncIterable<unknown> {
+  return {
+    [Symbol.asyncIterator]() {
+      return {
+        next: () => Promise.reject(new TypeError(message)),
+      }
+    },
+  }
 }
