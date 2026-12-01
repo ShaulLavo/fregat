@@ -22,7 +22,7 @@ import type {
   logLiveQuerySchema,
   systemIdentityQuerySchema,
 } from './domain-schemas'
-import type { RouteEndpoint, ValidatedResponse } from './schema'
+import type { RouteEndpoint, ValidatedResponse, ValidationErrorResponse } from './schema'
 
 export type PlatformOs =
   | 'aix'
@@ -200,7 +200,11 @@ export type ObservabilityTransportRoutes = {
   _log: {
     ingest: {
       post: RouteEndpoint<{
-        response: ValidatedResponse<{ error: { message: string } } | null>
+        response: {
+          204: undefined
+          400: { error: { message: string } }
+          422: ValidationErrorResponse
+        }
       }>
     }
     dashboard: {
@@ -213,7 +217,11 @@ export type ObservabilityTransportRoutes = {
       event: {
         get: RouteEndpoint<{
           query: v.InferOutput<typeof logEventQuerySchema>
-          response: ValidatedResponse<LogEventDetail | { error: { message: string } }>
+          response: {
+            200: LogEventDetail
+            404: { error: { message: string } }
+            422: ValidationErrorResponse
+          }
         }>
       }
       live: {

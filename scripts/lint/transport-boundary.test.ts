@@ -215,6 +215,31 @@ describe('transport-boundary', () => {
     )
   })
 
+  it('flags workspace-level turbo.json task overrides that introduce server edges', () => {
+    const root = createCleanFixtureRepo()
+    writeJson(root, 'packages/contracts/turbo.json', {
+      extends: ['//'],
+      tasks: {
+        build: { dependsOn: ['server#build'] },
+      },
+    })
+
+    const findings = findTransportBoundaryViolations(root)
+    expect(findings).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining(
+          'turbo.json: "web#build" must not depend on "server#build" (via web#build -> @workspace/client-core#build -> @workspace/contracts#build -> server#build)',
+        ),
+        expect.stringContaining(
+          'turbo.json: "tui#build" must not depend on "server#build" (via tui#build -> @workspace/client-core#build -> @workspace/contracts#build -> server#build)',
+        ),
+        expect.stringContaining(
+          'turbo.json: "@workspace/client-core#build" must not depend on "server#build"',
+        ),
+      ]),
+    )
+  })
+
   it('flags production tsconfigs that pull apps/server files into the TypeScript program', () => {
     const root = createCleanFixtureRepo()
     writeFile(root, 'apps/server/src/testing.ts', 'export const marker = 1\n')

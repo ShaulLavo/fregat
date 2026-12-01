@@ -1,4 +1,4 @@
-import { Elysia } from 'elysia'
+import { Elysia, status } from 'elysia'
 
 import { errorPayload, FsError } from '../fs/errors'
 import { FontCatalogService } from './catalog'
@@ -19,9 +19,9 @@ export function fontRoutes(fonts = new FontCatalogService()) {
       .get('', () => fonts.catalog())
       .get(
         '/preview',
-        async ({ query, set }) => {
+        async ({ query }) => {
           const subset = await fonts.preview(query.ref, query.text)
-          if (!subset) return fontNotFound(set)
+          if (!subset) return fontNotFound()
 
           return fontResponse(subset, 'font/woff2', 'public, max-age=86400')
         },
@@ -29,9 +29,9 @@ export function fontRoutes(fonts = new FontCatalogService()) {
       )
       .get(
         '/nerd/:name',
-        async ({ params, set }) => {
+        async ({ params }) => {
           const font = await fonts.nerd.font(params.name)
-          if (!font) return fontNotFound(set)
+          if (!font) return fontNotFound()
 
           return fontResponse(font, 'font/ttf', IMMUTABLE)
         },
@@ -39,9 +39,9 @@ export function fontRoutes(fonts = new FontCatalogService()) {
       )
       .get(
         '/fontsource/:id',
-        async ({ params, set }) => {
+        async ({ params }) => {
           const css = await fonts.fontsource.stylesheet(params.id.slice(0, -'.css'.length))
-          if (css === null) return fontNotFound(set)
+          if (css === null) return fontNotFound()
 
           // Short-lived: the faces are immutable, but the served weights may change.
           return new Response(css, {
@@ -52,9 +52,9 @@ export function fontRoutes(fonts = new FontCatalogService()) {
       )
       .get(
         '/fontsource/:id/:file',
-        async ({ params, set }) => {
+        async ({ params }) => {
           const file = await fonts.fontsource.file(params.id, params.file)
-          if (!file) return fontNotFound(set)
+          if (!file) return fontNotFound()
 
           return fontResponse(file, 'font/woff2', IMMUTABLE)
         },
@@ -62,9 +62,9 @@ export function fontRoutes(fonts = new FontCatalogService()) {
       )
       .get(
         '/local/:id',
-        async ({ params, set }) => {
+        async ({ params }) => {
           const css = await fonts.installed.stylesheet(params.id.slice(0, -'.css'.length))
-          if (css === null) return fontNotFound(set)
+          if (css === null) return fontNotFound()
 
           // Never cached: installing or removing a font changes it.
           return new Response(css, {
@@ -75,9 +75,9 @@ export function fontRoutes(fonts = new FontCatalogService()) {
       )
       .get(
         '/local/:id/:face',
-        async ({ params, request, set }) => {
+        async ({ params, request }) => {
           const file = await fonts.installed.file(params.id, Number(params.face))
-          if (!file) return fontNotFound(set)
+          if (!file) return fontNotFound()
           if (request.headers.get('if-none-match') === file.etag) {
             return new Response(null, { status: 304, headers: { etag: file.etag } })
           }
@@ -101,7 +101,6 @@ function fontResponse(data: Buffer, contentType: string, cacheControl: string) {
   })
 }
 
-function fontNotFound(set: { status?: number | string }) {
-  set.status = 404
-  return errorPayload(new FsError('NOT_FOUND', 'font not found'))
+function fontNotFound() {
+  return status(404, errorPayload(new FsError('NOT_FOUND', 'font not found')))
 }

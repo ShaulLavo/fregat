@@ -97,6 +97,58 @@ const anyServerResponse: AssertRouteTreesMatch<AnyContractResponseRoutes, BaseRo
 const anyBothSides: AssertRouteTreesMatch<AnyContractResponseRoutes, AnyContractResponseRoutes> =
   true
 
+// Negative: shared nested `{ id: any }` on both sides must fail.
+type NestedAnyRoutes = {
+  items: {
+    get: RouteEndpoint<{
+      query: { search?: string }
+      // oxlint-disable-next-line typescript/no-explicit-any -- negative test verifying nested `any` is rejected
+      response: { 200: { id: any; nested?: readonly { value: string }[] } }
+    }>
+  }
+}
+// @ts-expect-error -- shared nested `{ id: any }` on both sides must fail
+const sharedNestedAny: AssertRouteTreesMatch<NestedAnyRoutes, NestedAnyRoutes> = true
+
+// Negative: nested `any` inside array/union/Map/AsyncGenerator on both sides must fail.
+type DeepContainerAnyRoutes = {
+  items: {
+    get: RouteEndpoint<{
+      query: { search?: string }
+      // oxlint-disable-next-line typescript/no-explicit-any -- negative test verifying container `any` is rejected
+      response: { 200: string | { entries: readonly { payload: any }[] } }
+    }>
+  }
+}
+// @ts-expect-error -- nested `any` inside union/array on both sides must fail
+const sharedDeepContainerAny: AssertRouteTreesMatch<
+  DeepContainerAnyRoutes,
+  DeepContainerAnyRoutes
+> = true
+
+// Negative: nested `any` inside AsyncGenerator yield or Map value with `unknown` sibling must fail.
+type GeneratorAnyRoutes = {
+  items: {
+    get: RouteEndpoint<{
+      // oxlint-disable-next-line typescript/no-explicit-any -- negative test verifying AsyncGenerator `any` is rejected
+      response: { 200: AsyncGenerator<{ event: any }, void, unknown> }
+    }>
+  }
+}
+// @ts-expect-error -- nested `any` inside AsyncGenerator yield must fail
+const sharedGeneratorAny: AssertRouteTreesMatch<GeneratorAnyRoutes, GeneratorAnyRoutes> = true
+
+type MapAnyRoutes = {
+  items: {
+    get: RouteEndpoint<{
+      // oxlint-disable-next-line typescript/no-explicit-any -- negative test verifying Map value `any` is rejected even with `unknown` key
+      response: { 200: ReadonlyMap<unknown, { id: any }> }
+    }>
+  }
+}
+// @ts-expect-error -- nested `any` inside Map value must fail even with `unknown` key
+const sharedMapAny: AssertRouteTreesMatch<MapAnyRoutes, MapAnyRoutes> = true
+
 // Negative: missing/extra route must fail.
 type ExtraRouteTree = BaseRoutes & {
   extra: {
@@ -132,6 +184,10 @@ void [
   anyContractResponse,
   anyServerResponse,
   anyBothSides,
+  sharedNestedAny,
+  sharedDeepContainerAny,
+  sharedGeneratorAny,
+  sharedMapAny,
   extraRoute,
   missingRoute,
   extraStatus,

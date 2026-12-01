@@ -240,8 +240,7 @@ function checkServerContractSurface(root: string): string[] {
 
 function checkTurboGraph(root: string, workspaces: ReadonlyMap<string, WorkspaceRecord>): string[] {
   const findings: string[] = []
-  const turbo = readJson<TurboConfig>(path.join(root, 'turbo.json'))
-  const tasks = turbo.tasks ?? {}
+  const tasks = loadMergedTurboTasks(root, workspaces)
   for (const taskName of TURBO_PRODUCTION_TASKS) {
     const dependsOn = tasks[taskName]?.dependsOn
     if (!Array.isArray(dependsOn)) {
@@ -251,6 +250,35 @@ function checkTurboGraph(root: string, workspaces: ReadonlyMap<string, Workspace
     walkTurboTaskDependencies(taskName, tasks, workspaces, findings)
   }
   return findings
+}
+
+function loadMergedTurboTasks(
+  root: string,
+  workspaces: ReadonlyMap<string, WorkspaceRecord>,
+): Record<string, { readonly dependsOn?: readonly string[] }> {
+  const rootTurbo = readJson<TurboConfig>(path.join(root, 'turbo.json'))
+  const merged: Record<string, { readonly dependsOn?: readonly string[] }> = {
+    ...rootTurbo.tasks,
+  }
+  for (const workspace of workspaces.values()) {
+    mergeWorkspaceTurboConfig(root, workspace, merged)
+  }
+  return merged
+}
+
+function mergeWorkspaceTurboConfig(
+  root: string,
+  workspace: WorkspaceRecord,
+  merged: Record<string, { readonly dependsOn?: readonly string[] }>,
+) {
+  const configPath = path.join(root, workspace.directory, 'turbo.json')
+  if (!existsSync(configPath)) return
+  const localTurbo = readJson<TurboConfig>(configPath)
+  for (const [taskKey, taskConfig] of Object.entries(localTurbo.tasks ?? {})) {
+    if (!Array.isArray(taskConfig.dependsOn)) continue
+    const qualifiedKey = taskKey.includes('#') ? taskKey : `${workspace.name}#${taskKey}`
+    merged[qualifiedKey] = { dependsOn: taskConfig.dependsOn }
+  }
 }
 
 type TurboWalkState = {

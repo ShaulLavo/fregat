@@ -5,7 +5,7 @@ type IsAny<T> = 0 extends 1 & T ? true : false
 type IsEqual<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
 
-type Atomic =
+type AnyFreeLeaf =
   | string
   | number
   | boolean
@@ -26,11 +26,51 @@ type Atomic =
   | ArrayBufferView
   | URL
   | URLSearchParams
-  | ReadableStream<unknown>
   | WritableStream<unknown>
+
+type Atomic =
+  | AnyFreeLeaf
+  | ReadableStream<unknown>
   | Map<unknown, unknown>
   | Set<unknown>
   | Promise<unknown>
+
+type ContainsAny<T, Depth extends readonly unknown[] = []> =
+  IsAny<T> extends true
+    ? true
+    : Depth['length'] extends 8
+      ? false
+      : T extends AnyFreeLeaf
+        ? false
+        : T extends readonly (infer Item)[]
+          ? ContainsAny<Item, readonly [...Depth, unknown]>
+          : T extends ReadonlyMap<infer Key, infer Value>
+            ?
+                | ContainsAny<Key, readonly [...Depth, unknown]>
+                | ContainsAny<Value, readonly [...Depth, unknown]>
+            : T extends ReadonlySet<infer Item>
+              ? ContainsAny<Item, readonly [...Depth, unknown]>
+              : T extends ReadableStream<infer Chunk>
+                ? ContainsAny<Chunk, readonly [...Depth, unknown]>
+                : T extends AsyncGenerator<infer Yield, infer Return, infer Next>
+                  ?
+                      | ContainsAny<Yield, readonly [...Depth, unknown]>
+                      | ContainsAny<Return, readonly [...Depth, unknown]>
+                      | ContainsAny<Next, readonly [...Depth, unknown]>
+                  : T extends Generator<infer Yield, infer Return, infer Next>
+                    ?
+                        | ContainsAny<Yield, readonly [...Depth, unknown]>
+                        | ContainsAny<Return, readonly [...Depth, unknown]>
+                        | ContainsAny<Next, readonly [...Depth, unknown]>
+                    : T extends Promise<infer Resolved>
+                      ? ContainsAny<Resolved, readonly [...Depth, unknown]>
+                      : T extends object
+                        ? {
+                            [K in keyof T]-?: ContainsAny<T[K], readonly [...Depth, unknown]>
+                          }[keyof T]
+                        : false
+
+type HasAny<T> = true extends ContainsAny<T> ? true : false
 
 type DeepNormalize<T, Depth extends readonly unknown[] = []> =
   IsAny<T> extends true
@@ -52,9 +92,9 @@ type EndpointShape = {
 }
 
 type ExactValueMatch<ServerValue, ContractValue, Mismatch> =
-  IsAny<ServerValue> extends true
+  HasAny<ServerValue> extends true
     ? { readonly mismatch: 'any-on-server'; readonly detail: Mismatch }
-    : IsAny<ContractValue> extends true
+    : HasAny<ContractValue> extends true
       ? { readonly mismatch: 'any-in-contract'; readonly detail: Mismatch }
       : IsEqual<DeepNormalize<ServerValue>, DeepNormalize<ContractValue>> extends true
         ? true

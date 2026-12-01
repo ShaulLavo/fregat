@@ -27,7 +27,7 @@ import type {
   localStylesheetParamsSchema,
   nerdFontParamsSchema,
 } from './fonts-schemas'
-import type { RouteEndpoint, ValidatedResponse } from './schema'
+import type { RouteEndpoint, ValidatedResponse, ValidationErrorResponse } from './schema'
 
 export type SettingsTransportRoutes = {
   settings: {
@@ -184,6 +184,12 @@ export type ThemesTransportRoutes = {
   }
 }
 
+type FontAssetResponse = {
+  200: Response
+  404: FsErrorPayload
+  422: ValidationErrorResponse
+}
+
 export type FontsTransportRoutes = {
   fonts: {
     get: RouteEndpoint<{
@@ -192,14 +198,14 @@ export type FontsTransportRoutes = {
     preview: {
       get: RouteEndpoint<{
         query: v.InferOutput<typeof fontPreviewQuerySchema>
-        response: ValidatedResponse<Response | FsErrorPayload>
+        response: FontAssetResponse
       }>
     }
     nerd: {
       ':name': {
         get: RouteEndpoint<{
           params: v.InferOutput<typeof nerdFontParamsSchema>
-          response: ValidatedResponse<Response | FsErrorPayload>
+          response: FontAssetResponse
         }>
       }
     }
@@ -207,12 +213,12 @@ export type FontsTransportRoutes = {
       ':id': {
         get: RouteEndpoint<{
           params: v.InferOutput<typeof fontsourceStylesheetParamsSchema>
-          response: ValidatedResponse<Response | FsErrorPayload>
+          response: FontAssetResponse
         }>
         ':file': {
           get: RouteEndpoint<{
             params: v.InferOutput<typeof fontsourceFileParamsSchema>
-            response: ValidatedResponse<Response | FsErrorPayload>
+            response: FontAssetResponse
           }>
         }
       }
@@ -221,12 +227,12 @@ export type FontsTransportRoutes = {
       ':id': {
         get: RouteEndpoint<{
           params: v.InferOutput<typeof localStylesheetParamsSchema>
-          response: ValidatedResponse<Response | FsErrorPayload>
+          response: FontAssetResponse
         }>
         ':face': {
           get: RouteEndpoint<{
             params: v.InferOutput<typeof localFileParamsSchema>
-            response: ValidatedResponse<Response | FsErrorPayload>
+            response: FontAssetResponse
           }>
         }
       }
@@ -237,16 +243,16 @@ export type FontsTransportRoutes = {
 export type WallpaperTransportRoutes = {
   wallpaper: {
     get: RouteEndpoint<{
-      response: { 200: Response | { error: { message: string } } }
+      response: { 200: Response; 404: { error: { message: string } } }
     }>
     info: {
       get: RouteEndpoint<{
-        response: { 200: DesktopWallpaperInfo | { error: { message: string } } }
+        response: { 200: DesktopWallpaperInfo; 404: { error: { message: string } } }
       }>
     }
     still: {
       get: RouteEndpoint<{
-        response: { 200: Response | { error: { message: string } } }
+        response: { 200: Response; 404: { error: { message: string } } }
       }>
     }
   }

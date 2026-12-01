@@ -3,7 +3,7 @@ import {
   logHistoryQuerySchema,
   logLiveQuerySchema,
 } from '@workspace/contracts/transport'
-import { Elysia } from 'elysia'
+import { Elysia, status } from 'elysia'
 
 import { recordClientLog } from './client-ingest'
 import { LogReaderService } from './log-reader'
@@ -14,15 +14,11 @@ export function observabilityRoutes(options: { logs?: LogReaderService } = {}) {
 
   return new Elysia({ name: 'observability-routes' }).group('/_log', (app) =>
     app
-      .post('/ingest', ({ body, request, set }) => {
+      .post('/ingest', ({ body, request }) => {
         const result = recordClientLog(body, request)
-        if (result.ok) {
-          set.status = 204
-          return null
-        }
+        if (result.ok) return status(204, undefined)
 
-        set.status = 400
-        return { error: { message: result.message } }
+        return status(400, routeErrorMessage(result.message))
       })
       .group('/dashboard', (dashboard) =>
         dashboard
@@ -35,12 +31,11 @@ export function observabilityRoutes(options: { logs?: LogReaderService } = {}) {
           )
           .get(
             '/event',
-            async ({ query, set }) => {
+            async ({ query }) => {
               const result = await logs.event(query.id, query)
               if (result) return result
 
-              set.status = 404
-              return { error: { message: 'Log event not found.' } }
+              return status(404, routeErrorMessage('Log event not found.'))
             },
             {
               query: logEventQuerySchema,
@@ -61,4 +56,8 @@ export function observabilityRoutes(options: { logs?: LogReaderService } = {}) {
           ),
       ),
   )
+}
+
+function routeErrorMessage(message: string): { error: { message: string } } {
+  return { error: { message } }
 }

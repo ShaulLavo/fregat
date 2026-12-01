@@ -134,7 +134,11 @@ export type AttachmentsTransportRoutes = {
     ':fileName': {
       get: RouteEndpoint<{
         params: { fileName: string }
-        response: ValidatedResponse<Response | { error: { message: string } }>
+        response: {
+          200: Response
+          404: { error: { message: string } }
+          422: ValidationErrorResponse
+        }
       }>
     }
   }
