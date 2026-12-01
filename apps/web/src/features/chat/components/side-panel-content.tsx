@@ -1,6 +1,6 @@
 import { useHeldUntilReady } from '@/hooks/use-held-until-ready'
 import { useChatInputDraftStore } from '../state/chat-input-draft-store'
-import { useSidebarSelectionStore } from '../state/sidebar-selection-store'
+import { useRouteSidebarChat } from '@/lib/navigation/route-selection'
 import { useNavigation } from '@/hooks/use-navigation'
 import { LoadingState } from '@workspace/ui/components/loading-state'
 import type { SessionId, WorktreeId } from '@workspace/contracts'
@@ -46,7 +46,7 @@ export const ChatSidePanelContent = memo(({ rootPath }: { rootPath: string }) =>
       ? held
       : selected
   const switching = shown.activeSessionId !== activeSessionId
-  const selection = useSidebarSelectionStore((state) => state.selection)
+  const selection = useRouteSidebarChat()
   const activeSummary = useActiveChatProjection(
     (state) => selectChatSessionById(state, shown.activeSessionId) ?? null,
   )

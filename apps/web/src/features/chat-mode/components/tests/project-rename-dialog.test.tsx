@@ -1,7 +1,7 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createProjectDeleteCommand } from '@workspace/client-core/chat/commands'
-import { useProjectRenameRequestStore } from '@/features/chat-mode/state/project-rename-request-store'
+import { useChatLifecycleDialogStore } from '@/features/chat-mode/state/lifecycle-dialog-store'
 import { createRailHarness, renderRailHarness } from '../../../../../test/factories/rail-harness'
 import { expect, test } from '../../../../../test/fixtures'
 
@@ -19,7 +19,7 @@ test('accepted project rename updates the server and closes its dialog', async (
   const input = screen.getByRole('textbox', { name: 'Project name' })
   await userEvent.clear(input)
   await userEvent.type(input, 'Updated project{Enter}')
-  await waitFor(() => expect(useProjectRenameRequestStore.getState().request).toBeNull())
+  await waitFor(() => expect(useChatLifecycleDialogStore.getState().dialog).toBeNull())
   expect((await h.refresh()).projects[0]?.title).toBe('Updated project')
 })
 test('a project removed while the dialog is open leaves a refused rename reviewable', async ({
@@ -38,7 +38,8 @@ test('a project removed while the dialog is open leaves a refused rename reviewa
   await userEvent.clear(input)
   await userEvent.type(input, 'Cannot rename{Enter}')
   await waitFor(() => expect(screen.getByRole('button', { name: 'Rename' })).toBeEnabled())
-  expect(useProjectRenameRequestStore.getState().request?.ref).toEqual({
+  const dialog = useChatLifecycleDialogStore.getState().dialog
+  expect(dialog?.kind === 'project-rename' ? dialog.request.ref : null).toEqual({
     environmentId: h.environmentId,
     projectId: h.projectId,
   })

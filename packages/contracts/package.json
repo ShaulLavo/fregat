@@ -14,7 +14,8 @@
     "./settings/presentation": "./src/settings/presentation.ts",
     "./settings/control": "./src/settings/control.ts",
     "./settings/documentation": "./src/settings/documentation.ts",
-    "./settings/defaults-document": "./src/settings/defaults-document.ts"
+    "./settings/defaults-document": "./src/settings/defaults-document.ts",
+    "./transport": "./src/transport/index.ts"
   },
   "scripts": {
     "build": "tsc --noEmit",

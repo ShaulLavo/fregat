@@ -1,10 +1,7 @@
-import type { Nodes } from 'hast'
 import { describe, expect, test } from 'vitest'
 
-import { blockToHast, createHastProcessor } from '../hast'
+import { observeBlocks } from '../../../test/qualification-node'
 import { createMarkdownSession, type MarkdownSession } from '../session'
-
-const processor = createHastProcessor({ raw: null, math: null })
 
 const DEFINITION_SCHEDULES = [
   {
@@ -81,18 +78,9 @@ describe('link definitions and incremental sessions', () => {
 })
 
 function renderLinks(session: MarkdownSession, source: string, heal: boolean): string[] {
-  return session
-    .update(source, { heal })
-    .flatMap((block) => blockToHast(block, processor).children)
-    .flatMap(findLinks)
-}
-
-function findLinks(node: Nodes): string[] {
-  if (node.type === 'element' && node.tagName === 'a') {
-    const href = node.properties.href
-    return typeof href === 'string' ? [href] : []
-  }
-  if (!('children' in node)) return []
-
-  return node.children.flatMap(findLinks)
+  const observation = observeBlocks(session.update(source, { heal }))
+  return observation.elements
+    .filter((element) => element.tag === 'a')
+    .map((element) => element.attributes.href)
+    .filter((href): href is string => typeof href === 'string')
 }

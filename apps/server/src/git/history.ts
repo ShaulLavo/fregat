@@ -1,7 +1,7 @@
 import path from 'node:path'
 import type { GitCommitDetails, GitHistoryPage, GitHistoryRef } from '@workspace/contracts'
 import { recordRequestContext } from '../observability'
-import type { GitHistoryBody, GitHistoryCommitQuery } from './contracts'
+import type { GitHistoryBody, GitHistoryCommitQuery } from '@workspace/contracts/transport'
 import type { GitRepositoryRunner, GitService } from './service'
 import { historyErrors } from './utils/history-errors'
 import { searchHistoryTips } from './history-search'

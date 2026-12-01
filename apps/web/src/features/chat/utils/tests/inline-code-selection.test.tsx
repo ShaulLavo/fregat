@@ -1,44 +1,26 @@
-import {
-  blockToHast,
-  createHastProcessor,
-  loadRawHastExtension,
-} from '@workspace/markdown/utils/hast'
+import { emitBlock } from '@workspace/markdown/dom/emit-nodes'
 import { decodeCodeLines } from '@workspace/markdown/utils/inline-code-source'
-import { createMarkdownSession, type MarkdownParser } from '@workspace/markdown/utils/session'
+import { createMarkdownSession } from '@workspace/markdown/utils/session'
 
 import { expect, test } from '../../../../../test/fixtures'
 import { chatMarkdownClipboardPayload } from '../markdown/markdown-clipboard'
 import { planCommentQuote, planSelectionLines } from '../requests/plan-comment'
 
-type HastNode = ReturnType<typeof blockToHast> | ReturnType<typeof blockToHast>['children'][number]
-
-function attributeName(key: string): string {
-  return key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)
-}
-
-function append(parent: Node, node: HastNode): void {
-  if (node.type === 'text') {
-    parent.appendChild(document.createTextNode(node.value))
-    return
+function appendBlocks(
+  container: HTMLElement,
+  blocks: ReturnType<ReturnType<typeof createMarkdownSession>['update']>,
+): void {
+  for (const block of blocks) {
+    const emitted = emitBlock(document, block, { dompurify: null, katex: null }, {})
+    for (const node of emitted.nodes) container.append(node)
   }
-  if (node.type === 'element') {
-    const element = document.createElement(node.tagName)
-    for (const [key, value] of Object.entries(node.properties))
-      element.setAttribute(attributeName(key), String(value))
-    parent.appendChild(element)
-    for (const child of node.children) append(element, child)
-    return
-  }
-  if (node.type === 'root') for (const child of node.children) append(parent, child)
 }
 
 function rendered(source: string, heal: boolean) {
   const session = createMarkdownSession()
   try {
     const container = document.createElement('div')
-    const processor = createHastProcessor({ raw: null, math: null })
-    for (const block of session.update(source, { heal }))
-      append(container, blockToHast(block, processor))
+    appendBlocks(container, session.update(source, { heal }))
     document.body.appendChild(container)
     return container
   } finally {
@@ -252,6 +234,9 @@ test('rejects collapsed, whitespace-only, outside and unmapped selections', () =
     code.dataset.sourceCodeLines = '[7]'
     select(container, 4, 7)
     expect(planSelectionLines(container)).toBeNull()
+    code.dataset.sourceCodeLines = ''
+    select(container, 4, 7)
+    expect(planSelectionLines(container)).toBeNull()
     code.dataset.sourceCodeLines = '[7,0,3,1,1,6,7,2,2]'
     select(container, 4, 6)
     expect(planSelectionLines(container)).toBeNull()
@@ -263,14 +248,6 @@ test('rejects collapsed, whitespace-only, outside and unmapped selections', () =
     outside.remove()
   }
 })
-
-function appendBlocks(
-  container: HTMLElement,
-  blocks: ReturnType<ReturnType<typeof createMarkdownSession>['update']>,
-): void {
-  for (const block of blocks)
-    append(container, blockToHast(block, createHastProcessor({ raw: null, math: null })))
-}
 
 test('healed closers and repeated updates preserve original quotes', () => {
   const session = createMarkdownSession()
@@ -394,252 +371,17 @@ test('intersects code maps across split text and element endpoints', () => {
   }
 })
 
-type HastTree = ReturnType<typeof blockToHast>
-
-function hastElements(node: HastNode, name: string): Extract<HastNode, { type: 'element' }>[] {
-  const own = node.type === 'element' && node.tagName === name ? [node] : []
-  return 'children' in node
-    ? own.concat(node.children.flatMap((child) => hastElements(child, name)))
-    : own
-}
-
-function inspectCodeSelection(source: string, tree: HastTree, index = 0) {
-  const container = document.createElement('div')
-  append(container, tree)
-  document.body.appendChild(container)
+test('preserves fenced code block selection quotes', () => {
+  const source = '```\nx\n```'
+  const container = rendered(source, false)
   try {
-    const code = container.querySelectorAll('code')[index]!
+    const code = container.querySelector('code')!
     installRange(code, 0, code, code.childNodes.length)
     const lines = planSelectionLines(container)
-    return {
-      selected: document.getSelection()!.toString(),
-      lines,
-      quote: lines && planCommentQuote(source, lines),
-    }
+    expect(lines).toEqual({ start: 1, end: 1 })
+    expect(planCommentQuote(source, lines!)).toBe('About the proposed plan, line 1:\n\n> ```')
   } finally {
     document.getSelection()?.removeAllRanges()
     container.remove()
-  }
-}
-
-const authorityCases = [false, true].flatMap((withRaw) =>
-  ['repositioned', 'appended'].map((kind) => ({ withRaw, kind })),
-)
-
-function injectUnknownCode(tree: HastTree, kind: string): void {
-  const paragraph = hastElements(tree, 'p')[0]!
-  if (kind === 'appended') {
-    paragraph.children.push({
-      type: 'element',
-      tagName: 'code',
-      position: paragraph.position,
-      properties: { dataSourceCodeLines: '[11,0,11,99,99]' },
-      children: [{ type: 'text', value: 'replacement' }],
-    })
-    return
-  }
-  const code = hastElements(tree, 'code')[0]!
-  code.position = paragraph.position
-  code.children = [{ type: 'text', value: 'replacement' }]
-}
-
-test.each(authorityCases)(
-  'unknown positioned code has no quote authority $withRaw $kind',
-  async ({ withRaw, kind }) => {
-    const raw = withRaw ? (await loadRawHastExtension()).default : null
-    const source = 'prefix\n`one\ntwo` suffix'
-    const session = createMarkdownSession()
-    try {
-      const block = session.update(source, { heal: false })[0]!
-      const math = () => (tree: HastTree) => injectUnknownCode(tree, kind)
-      const tree = blockToHast(block, createHastProcessor({ raw, math }))
-      expect(inspectCodeSelection(source, tree, kind === 'appended' ? 1 : 0)).toEqual({
-        selected: 'replacement',
-        lines: null,
-        quote: null,
-      })
-      expect(
-        hastElements(tree, 'code')[kind === 'appended' ? 1 : 0]?.properties.dataSourceLine,
-      ).toBe(1)
-    } finally {
-      session.dispose()
-    }
-  },
-)
-
-test('retains genuine raw authority and rejects an identical foreign clone', async () => {
-  const raw = (await loadRawHastExtension()).default
-  const source = '<code>x</code>'
-  let captured: HastTree | undefined
-  const capture = () => (tree: HastTree) => {
-    captured = structuredClone(tree)
-  }
-  const genuineSession = createMarkdownSession()
-  const injectedSession = createMarkdownSession()
-  const unchangedSession = createMarkdownSession()
-  try {
-    const genuine = blockToHast(
-      genuineSession.update(source, { heal: false })[0]!,
-      createHastProcessor({ raw, math: capture }),
-    )
-    if (!captured) throw new TypeError('Expected sanitized raw tree')
-    const saved = captured
-    const clone = () => () => structuredClone(saved)
-    const injectedSource = 'zzzzzzzzzzzzzz'
-    const injected = blockToHast(
-      injectedSession.update(injectedSource, { heal: false })[0]!,
-      createHastProcessor({ raw, math: clone }),
-    )
-    expect(inspectCodeSelection(source, genuine)).toEqual({
-      selected: 'x',
-      lines: { start: 1, end: 1 },
-      quote: 'About the proposed plan, line 1:\n\n> <code>x</code>',
-    })
-    expect(inspectCodeSelection(injectedSource, injected)).toEqual({
-      selected: 'x',
-      lines: null,
-      quote: null,
-    })
-    expect(hastElements(injected, 'code')[0]?.properties.dataSourceLine).toBe(1)
-    const unchangedClone = blockToHast(
-      unchangedSession.update(source, { heal: false })[0]!,
-      createHastProcessor({ raw, math: clone }),
-    )
-    expect(inspectCodeSelection(source, unchangedClone)).toEqual(
-      inspectCodeSelection(source, genuine),
-    )
-  } finally {
-    genuineSession.dispose()
-    injectedSession.dispose()
-    unchangedSession.dispose()
-  }
-})
-
-test('preserves fenced, structural and direct HAST code selection', () => {
-  const session = createMarkdownSession()
-  try {
-    const source = '```\nx\n```'
-    const block = session.update(source, { heal: false })[0]!
-    const processor = createHastProcessor({ raw: null, math: null })
-    const expected = {
-      selected: 'x\n',
-      lines: { start: 1, end: 1 },
-      quote: 'About the proposed plan, line 1:\n\n> ```',
-    }
-    expect(inspectCodeSelection(source, blockToHast(block, processor))).toEqual(expected)
-    expect(inspectCodeSelection(source, blockToHast(structuredClone(block), processor))).toEqual(
-      expected,
-    )
-    const direct: HastTree = {
-      type: 'root',
-      children: [
-        {
-          type: 'element',
-          tagName: 'code',
-          properties: {},
-          position: {
-            start: { line: 1, column: 1, offset: 0 },
-            end: { line: 1, column: 2, offset: 1 },
-          },
-          children: [{ type: 'text', value: 'x' }],
-        },
-      ],
-    }
-    expect(inspectCodeSelection('x', processor.runSync(direct))).toEqual({
-      selected: 'x',
-      lines: { start: 1, end: 1 },
-      quote: 'About the proposed plan, line 1:\n\n> x',
-    })
-  } finally {
-    session.dispose()
-  }
-})
-
-const injectRemarkRaw = () => (tree: ReturnType<MarkdownParser['parse']>) => {
-  const paragraph = tree.children[0]
-  if (paragraph?.type !== 'paragraph') return
-  paragraph.children = [{ type: 'html', value: '<code>x</code>', position: paragraph.position }]
-}
-const injectPreRawCode = () => (tree: HastTree) => {
-  const paragraph = hastElements(tree, 'p')[0]!
-  paragraph.children = [
-    {
-      type: 'element',
-      tagName: 'code',
-      properties: {},
-      position: paragraph.position,
-      children: [{ type: 'text', value: 'x' }],
-    },
-  ]
-}
-
-test.each(['remark', 'raw preset'] as const)(
-  'pre-capture synthetic code cannot quote authored plan text %s',
-  async (route) => {
-    const genuine = (await loadRawHastExtension()).default
-    const source = 'zzzzzzzzzzzzzz'
-    const options = { remarkPlugins: route === 'remark' ? [injectRemarkRaw] : [] }
-    const session = createMarkdownSession(options)
-    try {
-      const raw = route === 'raw preset' ? { plugins: [injectPreRawCode, genuine] } : genuine
-      const tree = blockToHast(
-        session.update(source, { heal: false })[0]!,
-        createHastProcessor({ raw, math: null }),
-      )
-      expect(inspectCodeSelection(source, tree)).toEqual({
-        selected: 'x',
-        lines: null,
-        quote: null,
-      })
-      expect(hastElements(tree, 'code')[0]?.properties.dataSourceCodeLines).toBe('0')
-      expect(hastElements(tree, 'code')[0]?.properties.dataSourceLine).toBe(1)
-    } finally {
-      session.dispose()
-    }
-  },
-)
-
-const cloneRawInput = () => (tree: HastTree) => structuredClone(tree)
-const injectInsideAuthoredRaw = () => (tree: HastTree) => {
-  const raw = tree.children[0]!
-  tree.children.unshift({
-    type: 'element',
-    tagName: 'code',
-    properties: {},
-    position: raw.position,
-    children: [{ type: 'text', value: 'x' }],
-  })
-}
-
-test('raw input clones retain source authority while preexisting code inside source bounds stays unknown', async () => {
-  const genuine = (await loadRawHastExtension()).default
-  const clonedSession = createMarkdownSession()
-  const injectedSession = createMarkdownSession()
-  try {
-    const source = '<code>x</code>'
-    const cloned = blockToHast(
-      clonedSession.update(source, { heal: false })[0]!,
-      createHastProcessor({ raw: { plugins: [cloneRawInput, genuine] }, math: null }),
-    )
-    expect(inspectCodeSelection(source, cloned)).toEqual({
-      selected: 'x',
-      lines: { start: 1, end: 1 },
-      quote: 'About the proposed plan, line 1:\n\n> <code>x</code>',
-    })
-    const blockSource = '<div><code>x</code></div>'
-    const injected = blockToHast(
-      injectedSession.update(blockSource, { heal: false })[0]!,
-      createHastProcessor({ raw: { plugins: [injectInsideAuthoredRaw, genuine] }, math: null }),
-    )
-    expect(inspectCodeSelection(blockSource, injected)).toEqual({
-      selected: 'x',
-      lines: null,
-      quote: null,
-    })
-    expect(hastElements(injected, 'code')[0]?.properties.dataSourceCodeLines).toBe('0')
-    expect(hastElements(injected, 'code')[0]?.properties.dataSourceLine).toBe(1)
-  } finally {
-    clonedSession.dispose()
-    injectedSession.dispose()
   }
 })

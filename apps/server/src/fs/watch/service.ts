@@ -26,7 +26,7 @@ import {
 import { entryFromStat } from '../entry'
 import { statPath } from '../stat'
 import { isWriteTemporaryPath } from '../write'
-import type { TreeEntry, WatchServerMessage } from '../contracts'
+import type { TreeEntry, WatchServerMessage } from '@workspace/contracts'
 
 type Listener = (event: WatchServerMessage) => void
 type WatchRelease = () => void | Promise<void>

@@ -1,27 +1,23 @@
 import { hash } from 'node:crypto'
-import { beforeAll, describe, expect, test } from 'vitest'
+import { describe, expect, test } from 'vitest'
 
 import { MARKDOWN_CASES } from '../../../test/fixtures/cases'
 import {
   checkExpectations,
   createMarkdownReplay,
-  observeHast,
-  renderMarkdown,
+  RAW_HTML_CASE_IDS,
+  renderMarkdownBlocks,
+  semanticSnapshotOf,
 } from '../../../test/qualification'
+import { observeBlocks } from '../../../test/qualification-node'
 import commonmark from '../../../test/reference/commonmark.json'
 import gfm from '../../../test/reference/gfm.json'
 import differences from '../../../test/reference/gfm-differences.json'
 import { canonicalMarkdownOutput, expectedOutput } from '../../../test/reference/oracle'
 import { adversarialUtf16, everyPrefix, seededChunks } from '../../../test/schedules'
-import { loadRawHastExtension, type HastExtensions } from '../hast'
 import { parseTreeSitterMarkdown } from '../tree-sitter-session'
 
-let loadedHtml: HastExtensions
-
-beforeAll(async () => {
-  const { default: raw } = await loadRawHastExtension()
-  loadedHtml = { raw, math: null }
-})
+const FAST_PATH_CASES = MARKDOWN_CASES.filter((fixture) => !RAW_HTML_CASE_IDS.has(fixture.id))
 
 describe('Tree-sitter completed semantics against the official output', () => {
   test.each(commonmark)('$id CommonMark includes decoded text and complete nesting', (example) => {
@@ -61,12 +57,10 @@ describe('CHAT grammar matches the reviewed base spec output', () => {
     expect(canonicalMarkdownOutput(chat)).toEqual(canonicalMarkdownOutput(base))
   })
 
-  test('the math control selects the CHAT grammar', () => {
+  test('the math control selects the math grammar', () => {
     const source = '$$x\ny\n$$'
-    expect(parseTreeSitterMarkdown(source, { math: false }).children[0]?.type).toBe('paragraph')
-    expect(parseTreeSitterMarkdown(source, { cjk: true, math: true }).children[0]?.type).toBe(
-      'math',
-    )
+    expect(parseTreeSitterMarkdown(source, { math: false })[0]?.type).toBe('paragraph')
+    expect(parseTreeSitterMarkdown(source, { cjk: true, math: true })[0]?.type).toBe('math')
   })
 })
 
@@ -133,35 +127,35 @@ describe('Tree-sitter mixed delimiter parity', () => {
       },
     ],
   ] as const)('%s keeps exact mixed delimiter ownership', (source, expected) => {
-    const actual = observeHast(renderMarkdown(source, false, { extensions: loadedHtml }))
+    const actual = observeBlocks(renderMarkdownBlocks(source, false))
     expect(actual).toEqual(expected)
   })
 })
 
 describe('Tree-sitter actual product semantics', () => {
-  test.each(MARKDOWN_CASES)(
+  test.each(FAST_PATH_CASES)(
     '$id preserves the completed independently authored expectation',
     (fixture) => {
-      const actual = renderMarkdown(fixture.source, false, { extensions: loadedHtml })
-      expect(checkExpectations(observeHast(actual), fixture.expected)).toEqual([])
+      const actual = renderMarkdownBlocks(fixture.source, false)
+      expect(checkExpectations(observeBlocks(actual), fixture.expected)).toEqual([])
     },
   )
 
-  test.each(MARKDOWN_CASES.filter((fixture) => fixture.checkpoints.length > 0))(
+  test.each(FAST_PATH_CASES.filter((fixture) => fixture.checkpoints.length > 0))(
     '$id paints all live checkpoints and settles to fresh output',
     (fixture) => {
-      const replay = createMarkdownReplay({ extensions: loadedHtml })
+      const replay = createMarkdownReplay()
       try {
         for (const checkpoint of fixture.checkpoints) {
-          const actual = observeHast(
+          const actual = observeBlocks(
             replay.update(fixture.source.slice(0, checkpoint.offset), checkpoint.live),
           )
           expect(checkExpectations(actual, checkpoint.expected)).toEqual([])
           for (const text of checkpoint.textIncludes ?? []) expect(actual.text).toContain(text)
           for (const text of checkpoint.textExcludes ?? []) expect(actual.text).not.toContain(text)
         }
-        expect(observeHast(replay.update(fixture.source, false))).toEqual(
-          observeHast(renderMarkdown(fixture.source, false, { extensions: loadedHtml })),
+        expect(semanticSnapshotOf(replay.update(fixture.source, false))).toEqual(
+          semanticSnapshotOf(renderMarkdownBlocks(fixture.source, false)),
         )
       } finally {
         replay.dispose()
@@ -172,11 +166,11 @@ describe('Tree-sitter actual product semantics', () => {
   test.each(MARKDOWN_CASES.filter((fixture) => fixture.source.length <= 512))(
     '$id remains equivalent to a fresh session at every UTF-16 prefix',
     (fixture) => {
-      const replay = createMarkdownReplay({ extensions: loadedHtml })
+      const replay = createMarkdownReplay()
       try {
         for (const revision of adversarialUtf16(fixture.source)) {
-          expect(observeHast(replay.update(revision.text, true))).toEqual(
-            observeHast(renderMarkdown(revision.text, true, { extensions: loadedHtml })),
+          expect(semanticSnapshotOf(replay.update(revision.text, true))).toEqual(
+            semanticSnapshotOf(renderMarkdownBlocks(revision.text, true)),
           )
         }
       } finally {
@@ -188,13 +182,13 @@ describe('Tree-sitter actual product semantics', () => {
   test.each(MARKDOWN_CASES.filter((fixture) => fixture.source.length <= 512))(
     '$id remains equivalent to a fresh session at every complete Unicode prefix',
     (fixture) => {
-      const replay = createMarkdownReplay({ extensions: loadedHtml })
+      const replay = createMarkdownReplay()
       try {
         for (const revision of everyPrefix(fixture.source)) {
           expect(
-            observeHast(replay.update(revision.text, true)),
+            semanticSnapshotOf(replay.update(revision.text, true)),
             `prefix ${revision.offset}`,
-          ).toEqual(observeHast(renderMarkdown(revision.text, true, { extensions: loadedHtml })))
+          ).toEqual(semanticSnapshotOf(renderMarkdownBlocks(revision.text, true)))
         }
       } finally {
         replay.dispose()
@@ -203,12 +197,12 @@ describe('Tree-sitter actual product semantics', () => {
   )
 
   test.each(MARKDOWN_CASES)('$id settles over a deterministic transport schedule', (fixture) => {
-    const replay = createMarkdownReplay({ extensions: loadedHtml })
+    const replay = createMarkdownReplay()
     try {
       for (const revision of seededChunks(fixture.source, { seed: 176, maxUnits: 24 }))
         replay.update(revision.text, true)
-      expect(observeHast(replay.update(fixture.source, false))).toEqual(
-        observeHast(renderMarkdown(fixture.source, false, { extensions: loadedHtml })),
+      expect(semanticSnapshotOf(replay.update(fixture.source, false))).toEqual(
+        semanticSnapshotOf(renderMarkdownBlocks(fixture.source, false)),
       )
     } finally {
       replay.dispose()

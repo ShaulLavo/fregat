@@ -1,6 +1,9 @@
 import { useSettingValue } from '@/hooks/use-setting-value'
 import { errorMessage } from '@/lib/errors/error-message'
-import { useSessionSnoozeRequestStore } from '@/features/chat-mode/state/session-snooze-request-store'
+import {
+  useChatLifecycleDialogStore,
+  type SessionDeleteRequest,
+} from '@/features/chat-mode/state/lifecycle-dialog-store'
 import {
   removeSuccessfulSelection,
   useSessionMultiSelectStore,
@@ -38,10 +41,6 @@ import {
   createSessionRuntimeStopCommand,
   createSessionUnarchiveCommand,
 } from '@workspace/client-core/chat/commands'
-import {
-  useSessionDeleteRequestStore,
-  type SessionDeleteRequest,
-} from '@/features/chat-mode/state/session-delete-request-store'
 import { CHAT_SESSION_SCOPE, chatModeMutationKeys } from '@/features/chat-mode/utils/mutation-keys'
 import { useNavigation } from '@/hooks/use-navigation'
 import { hasRunningTurn } from '@/features/chat-mode/utils/running-turn'
@@ -61,7 +60,7 @@ type SessionCommandVariables = {
 
 export function useSessionActions() {
   const navigation = useNavigation()
-  const requestSnooze = useSessionSnoozeRequestStore((state) => state.requestSnooze)
+  const requestSnooze = useChatLifecycleDialogStore((state) => state.requestSessionSnooze)
   const shortcut = useSessionUndoShortcut()
   const lifecycle = useMutation(
     {
@@ -115,8 +114,9 @@ export function useSessionActions() {
     primaryQueryClient(),
   )
   const confirmSessionDelete = useSettingValue('chat.confirmSessionDelete')
-  const requestDelete = useSessionDeleteRequestStore((state) => state.requestDelete)
-  const dismissDelete = useSessionDeleteRequestStore((state) => state.dismissDelete)
+  const requestDelete = useChatLifecycleDialogStore((state) => state.requestSessionDelete)
+  const dismiss = useChatLifecycleDialogStore((state) => state.dismiss)
+  const dismissDelete = () => dismiss('session-delete')
   const sessionCommand = useMutation(
     {
       mutationFn: async ({ action, command, ref }: SessionCommandVariables) => {

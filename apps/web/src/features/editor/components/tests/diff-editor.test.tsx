@@ -1,4 +1,6 @@
+import { detectPlatform } from '@shaulavo/hotkeys'
 import { projectionControl } from '../../../../../test/factories/diff-attachment'
+import { binding } from '../../../../../test/factories/key-binding'
 import { createTextDiff } from '@singapore-editor/diff'
 import { waitFor } from '@testing-library/react'
 import { DiffEditor } from '@/features/editor/components/diff-editor'
@@ -66,4 +68,63 @@ test('equal projected text opens a different comparison subject', async () => {
   } finally {
     stop()
   }
+})
+
+test('split diff routes workspace-configured editor chords through the hosted keymap on both panes', async () => {
+  stubHighlightApi()
+  stubEditorViewport()
+  const file = createTextDiff({
+    oldFile: { path: 'sample.ts', text: 'const a = 1\n' },
+    newFile: { path: 'sample.ts', text: 'const a = 2\n' },
+  })
+  const calls: boolean[] = []
+
+  const { container } = renderWithProviders(
+    <DiffEditor attachment={projectionControl(file)} mode='split' tabId={tabId('chord')} />,
+    {
+      command: {
+        bindings: [
+          binding('Mod+K Mod+D', {
+            command: 'workspace.toggleWallpaper',
+            context: 'Editor && mode == diff',
+            platform: detectPlatform(),
+          }),
+        ],
+        runtime: {
+          settings: {
+            setWallpaperEnabled: (value) => {
+              calls.push(value)
+              return { kind: 'noop' }
+            },
+          },
+        },
+      },
+    },
+  )
+
+  await waitFor(() => expect(container.textContent).toContain('const a = 2'))
+
+  const modKey = detectPlatform() === 'mac' ? { metaKey: true } : { ctrlKey: true }
+  const pressChord = (target: HTMLElement) => {
+    target.focus()
+    target.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'k', bubbles: true, cancelable: true, ...modKey }),
+    )
+    target.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'd', bubbles: true, cancelable: true, ...modKey }),
+    )
+  }
+
+  const panes = [
+    ...container.querySelectorAll<HTMLElement>('.editor-diff-pane .editor-virtualized'),
+  ]
+  expect(panes).toHaveLength(2)
+  // Outside the diff editor the Editor && mode == "diff" predicate does not match.
+  pressChord(document.body)
+  expect(calls).toEqual([])
+  // Both original (left) and modified (right) panes run on the hosted window keymap with diff context.
+  pressChord(panes[0]!)
+  expect(calls).toEqual([false])
+  pressChord(panes[1]!)
+  expect(calls).toEqual([false, false])
 })

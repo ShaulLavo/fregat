@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore, type ComponentType } from 'react'
 import { useNavigation } from '@/hooks/use-navigation'
-import { useSessionSelectionStore } from '@/features/chat-mode/state/session-selection-store'
+import { useRouteMainChat } from '@/lib/navigation/route-selection'
 import type { SessionId } from '@workspace/contracts'
 import { LoadingState } from '@workspace/ui/components/loading-state'
 import { Spinner } from '@workspace/ui/components/spinner'
@@ -45,7 +45,7 @@ export function StageBody({
     readonly rootPath: string
     readonly onSessionCreated: (sessionId: SessionId) => void
   }) {
-  const selection = useSessionSelectionStore((state) => state.selection)
+  const selection = useRouteMainChat((state) => state.selection)
   const navigation = useNavigation()
   const navigating =
     useSyncExternalStore(navigation.subscribe, navigation.getSnapshot).status === 'pending'

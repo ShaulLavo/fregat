@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import { Profiler } from 'react'
 
 import { SettingsPage } from '@/features/settings/components/page'
-import { selectSettingsCategory } from '@/features/settings/state/category-store'
+import { setRouteSettingsCategory } from '@/lib/navigation/route-selection'
 import { selectSettingsScope } from '@/features/settings/state/scope-store'
 import { selectSettingsSearch } from '@/features/settings/state/search-store'
 import { selectSettingsView } from '@/features/settings/state/view-store'
@@ -17,7 +17,7 @@ test('the settings form stays busy until its final Appearance row mounts', async
   selectSettingsScope('user')
   selectSettingsView('form')
   selectSettingsSearch('')
-  selectSettingsCategory('Appearance')
+  setRouteSettingsCategory('Appearance')
   const commits: { busy: string | null; hasMaterial: boolean }[] = []
 
   renderWithProviders(

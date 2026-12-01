@@ -5,10 +5,7 @@ import * as v from 'valibot'
 import { healthDescriptorSchema } from '@workspace/contracts'
 import { queryClientFor } from '@/lib/environments/state/query-clients'
 import { createEditorWorkspaceStore } from '@/lib/workbench-layout/workspace-store'
-import {
-  activateWorkspaceRoot,
-  useActiveProjectStore,
-} from '@/features/workspace/state/active-project'
+import { activateRouteWorkspace, readRouteWorkspace } from '@/lib/navigation/route-selection'
 import { openWorkspaceRootForOwner } from '@/features/workspace/state/open-root'
 import { createObservedInProcessClient } from '../../../../../test/client'
 import { scopeAddressEnvironment } from '../../../../../test/factories/address-environment'
@@ -30,7 +27,7 @@ test('an abandoned open hands the active project back and records no recent', as
     await released.promise
   })
   const restore = scopeAddressEnvironment(ORIGIN, descriptor.environmentId, observed)
-  activateWorkspaceRoot('previous')
+  activateRouteWorkspace(descriptor.environmentId, 'previous')
   const abort = new AbortController()
   const switched: string[] = []
   try {
@@ -45,13 +42,13 @@ test('an abandoned open hands the active project back and records no recent', as
       { signal: abort.signal },
     )
     await reached.promise
-    expect(useActiveProjectStore.getState().workspaceRoot).toBe('next')
+    expect(readRouteWorkspace().workspaceRoot).toBe('next')
 
     abort.abort()
     released.resolve()
 
     expect(await pending).toBe('superseded')
-    expect(useActiveProjectStore.getState().workspaceRoot).toBe('previous')
+    expect(readRouteWorkspace().workspaceRoot).toBe('previous')
     expect(switched).toEqual([])
     const recents = await client.fs.recents.get({
       query: { limit: 30, showHidden: false },
@@ -59,7 +56,7 @@ test('an abandoned open hands the active project back and records no recent', as
     expect(recents.data?.entries.map((entry) => entry.path)).not.toContain('next')
   } finally {
     released.resolve()
-    activateWorkspaceRoot(null)
+    activateRouteWorkspace(null, null)
     restore()
   }
 })
@@ -80,7 +77,7 @@ test('an abandoned open leaves a newer open of the same folder in charge', async
     await gates[index]?.promise
   })
   const restore = scopeAddressEnvironment(ORIGIN, descriptor.environmentId, observed)
-  activateWorkspaceRoot('previous')
+  activateRouteWorkspace(descriptor.environmentId, 'previous')
   const switched: string[] = []
   const owner = {
     queryClient: queryClientFor(ORIGIN),
@@ -97,15 +94,15 @@ test('an abandoned open leaves a newer open of the same folder in charge', async
     await reached[1]?.promise
     gates[0]?.resolve()
     expect(await first).toBe('superseded')
-    expect(useActiveProjectStore.getState().workspaceRoot).toBe('next')
+    expect(readRouteWorkspace().workspaceRoot).toBe('next')
 
     gates[1]?.resolve()
     expect(await second).toBe('opened')
     expect(switched).toEqual(['next'])
-    expect(useActiveProjectStore.getState().workspaceRoot).toBe('next')
+    expect(readRouteWorkspace().workspaceRoot).toBe('next')
   } finally {
     for (const gate of gates) gate.resolve()
-    activateWorkspaceRoot(null)
+    activateRouteWorkspace(null, null)
     restore()
   }
 })
@@ -126,7 +123,7 @@ test('when every open of a folder is abandoned, the project goes back to the las
     await gates[index]?.promise
   })
   const restore = scopeAddressEnvironment(ORIGIN, descriptor.environmentId, observed)
-  activateWorkspaceRoot('previous')
+  activateRouteWorkspace(descriptor.environmentId, 'previous')
   const switched: string[] = []
   const owner = {
     queryClient: queryClientFor(ORIGIN),
@@ -148,10 +145,10 @@ test('when every open of a folder is abandoned, the project goes back to the las
     gates[1]?.resolve()
     expect(await second).toBe('superseded')
     expect(switched).toEqual([])
-    expect(useActiveProjectStore.getState().workspaceRoot).toBe('previous')
+    expect(readRouteWorkspace().workspaceRoot).toBe('previous')
   } finally {
     for (const gate of gates) gate.resolve()
-    activateWorkspaceRoot(null)
+    activateRouteWorkspace(null, null)
     restore()
   }
 })
@@ -160,7 +157,7 @@ test('a switch that throws hands the active project back', async ({ client, serv
   await mkdir(path.join(server.root, 'next'))
   const descriptor = v.parse(healthDescriptorSchema, (await client.health.get()).data)
   const restore = scopeAddressEnvironment(ORIGIN, descriptor.environmentId, client)
-  activateWorkspaceRoot('previous')
+  activateRouteWorkspace(descriptor.environmentId, 'previous')
   try {
     const result = await openWorkspaceRootForOwner(
       {
@@ -175,9 +172,9 @@ test('a switch that throws hands the active project back', async ({ client, serv
     )
 
     expect(result).toBe('failed')
-    expect(useActiveProjectStore.getState().workspaceRoot).toBe('previous')
+    expect(readRouteWorkspace().workspaceRoot).toBe('previous')
   } finally {
-    activateWorkspaceRoot(null)
+    activateRouteWorkspace(null, null)
     restore()
   }
 })
@@ -198,7 +195,7 @@ test('an older response cannot take the folder from a newer open of it', async (
     await gates[index]?.promise
   })
   const restore = scopeAddressEnvironment(ORIGIN, descriptor.environmentId, observed)
-  activateWorkspaceRoot('previous')
+  activateRouteWorkspace(descriptor.environmentId, 'previous')
   const workspaceStore = createEditorWorkspaceStore(emptyWorkspaceState())
   const switched: string[] = []
   const owner = (switchRootFolder: (entry: { readonly path: string }) => void) => ({
@@ -226,10 +223,10 @@ test('an older response cannot take the folder from a newer open of it', async (
     gates[1]?.resolve()
     expect(await newer).toBe('opened')
     expect(switched).toEqual(['next'])
-    expect(useActiveProjectStore.getState().workspaceRoot).toBe('next')
+    expect(readRouteWorkspace().workspaceRoot).toBe('next')
   } finally {
     for (const gate of gates) gate.resolve()
-    activateWorkspaceRoot(null)
+    activateRouteWorkspace(null, null)
     restore()
   }
 })

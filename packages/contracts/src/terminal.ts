@@ -47,6 +47,20 @@ export const TERMINAL_SERVER_TAG_OUTPUT_REPLY = 0x02
 export const TERMINAL_CLIENT_TAG_INPUT = 0x00
 export const TERMINAL_CLIENT_TAG_REPLY = 0x01
 
+export type TerminalHostHello = {
+  type: 'hello'
+  version: number
+  capabilities: string[]
+  pid: number
+  cgroup: string | null
+  startedAt: string
+  build: {
+    release: string | null
+    commit: string | null
+    dirtyFiles: number | null
+  }
+}
+
 export type TerminalClientMessage =
   | { type: 'input'; data: Uint8Array }
   | { type: 'reply'; generation: number; data: Uint8Array }

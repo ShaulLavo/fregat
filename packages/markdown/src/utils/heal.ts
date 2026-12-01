@@ -1,6 +1,5 @@
-import type { Nodes, Paragraph, RootContent, Text } from 'mdast'
-
 import { lastBlock, lastLeaf } from './hold'
+import { remendWithOrigins } from './remend-origin'
 import {
   beginRepair,
   copy,
@@ -9,7 +8,13 @@ import {
   toAuthoredOffset,
   type TrackedText,
 } from './repair-origin'
-import { remendWithOrigins } from './remend-origin'
+import {
+  childNodesOf,
+  type MarkdownBlockNode,
+  type MarkdownNode,
+  type MarkdownParagraphNode,
+  type MarkdownTextNode,
+} from './semantic-ir'
 
 /**
  * Closes syntax the stream has not finished: `**bol` renders bold instead of
@@ -25,7 +30,7 @@ export function healMarkdown(text: string): string {
 export function visibleRepairIsLiteral(
   source: string,
   repaired: string,
-  nodes: readonly RootContent[],
+  nodes: readonly MarkdownBlockNode[],
 ): boolean {
   if (!repaired.startsWith(source) || repaired === source) return false
   const suffix = repaired.slice(source.length)
@@ -37,11 +42,11 @@ export function visibleRepairIsLiteral(
 }
 
 /** Close an outer strong opener that remend left as text before completed nested content. */
-export function nestedStrongRepair(fileValue: string, nodes: readonly RootContent[]) {
+export function nestedStrongRepair(fileValue: string, nodes: readonly MarkdownBlockNode[]) {
   const block = lastBlock(nodes)
   if (block?.type !== 'paragraph') return null
-  let offset = block.position?.end.offset
-  if (offset === undefined) return null
+  if (!block.range) return null
+  let offset = block.range.end
   let markers: string[] = []
   for (const [index, child] of block.children.entries()) {
     if (child.type !== 'text' || !hasNestedContent(block, index + 1)) continue
@@ -55,25 +60,25 @@ export function nestedStrongRepair(fileValue: string, nodes: readonly RootConten
   return { offset, closers: markers.reverse().join('') }
 }
 
-export function insertedRepairIsLiteral(nodes: readonly RootContent[], start: number, end: number) {
-  let pending: Nodes[] = Array.from(nodes)
+export function insertedRepairIsLiteral(
+  nodes: readonly MarkdownBlockNode[],
+  start: number,
+  end: number,
+): boolean {
+  let pending: MarkdownNode[] = Array.from(nodes)
   while (pending.length > 0) {
     const node = pending.pop()
     if (!node) continue
-    const position = node.position
-    if (
-      'value' in node &&
-      position &&
-      (position.start.offset ?? end) < end &&
-      (position.end.offset ?? start) > start
-    )
+    if ('value' in node && node.range && node.range.start < end && node.range.end > start) {
       return true
-    if ('children' in node) pending = pending.concat(node.children)
+    }
+    const children = childNodesOf(node)
+    if (children) pending = pending.concat(children)
   }
   return false
 }
 
-function hasNestedContent(paragraph: Paragraph, start: number): boolean {
+function hasNestedContent(paragraph: MarkdownParagraphNode, start: number): boolean {
   return paragraph.children
     .slice(start)
     .some(
@@ -81,17 +86,16 @@ function hasNestedContent(paragraph: Paragraph, start: number): boolean {
         node.type === 'emphasis' ||
         node.type === 'strong' ||
         node.type === 'delete' ||
-        node.type === 'inlineCode' ||
+        node.type === 'code' ||
         node.type === 'link' ||
         node.type === 'image' ||
         node.type === 'inlineMath',
     )
 }
 
-function strongOpeners(fileValue: string, node: Text): string[] {
-  const start = node.position?.start.offset
-  const end = node.position?.end.offset
-  if (start === undefined || end === undefined) return []
+function strongOpeners(fileValue: string, node: MarkdownTextNode): string[] {
+  if (!node.range) return []
+  const { start, end } = node.range
   const raw = fileValue.slice(start, end)
   const markers: string[] = []
   for (const match of raw.matchAll(/\*\*|__/gu)) {

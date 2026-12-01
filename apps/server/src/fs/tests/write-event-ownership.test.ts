@@ -3,7 +3,7 @@ import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { expect, test, vi } from 'vitest'
 import { watchedFiles } from '../../../test/factories/watched-files'
-import type { WatchServerMessage } from '../contracts'
+import type { WatchServerMessage } from '@workspace/contracts'
 import { fileVersion, textFileVersion } from '../io/version'
 
 const origin = 'conflict-editor-resolution'

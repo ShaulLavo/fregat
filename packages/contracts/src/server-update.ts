@@ -70,6 +70,12 @@ export type BusySession = v.InferOutput<typeof busySessionSchema>
 export type ServerRestartInput = v.InferOutput<typeof serverRestartInputSchema>
 export type ServerRestartResult = v.InferOutput<typeof serverRestartResultSchema>
 
+export type ReleaseInfo = {
+  release: string | null
+  commit: string | null
+  dirtyFiles: number | null
+}
+
 /** Identity includes the staging operation; a page-only release has no staging timestamp. */
 export function sameUpdateTarget(
   left: { readonly release: string; readonly stagedAt: string | null } | null | undefined,

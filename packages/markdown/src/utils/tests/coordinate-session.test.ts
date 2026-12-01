@@ -1,10 +1,15 @@
-import type { Nodes, Root } from 'mdast'
-import type { Plugin } from 'unified'
 import { expect, test } from 'vitest'
 
-import { blockRenderInput, type MarkdownBlock } from '../blocks'
-import { blockToHast, createHastProcessor } from '../hast'
-import { sourcePoint } from '../positions'
+import { semanticSnapshotOf } from '../../../test/qualification'
+import { observeBlocks } from '../../../test/qualification-node'
+import type { MarkdownBlock } from '../blocks'
+import { projectRange, sourcePoint } from '../positions'
+import {
+  childNodesOf,
+  type MarkdownBlockNode,
+  type MarkdownNode,
+  type MarkdownTransform,
+} from '../semantic-ir'
 import { createMarkdownSession } from '../session'
 import { parseTreeSitterMarkdown } from '../tree-sitter-session'
 
@@ -90,13 +95,7 @@ const exactRows = [
 ]
 
 function prepared(blocks: readonly MarkdownBlock[]): string {
-  return blocks.map(preparedSource).join('')
-}
-
-function preparedSource(block: MarkdownBlock): string {
-  const input = blockRenderInput(block)
-  expect(input.kind).toBe('prepared')
-  return input.kind === 'prepared' ? input.input.text : ''
+  return blocks.map((block) => block.input.text).join('')
 }
 
 function acceptedSource(id: string, source: string): string {
@@ -125,21 +124,22 @@ function checkExactRow(row: (typeof exactRows)[number]): void {
 function checkBlockDomain(block: MarkdownBlock, source: string): void {
   const nodes = flatten(block.nodes)
   for (const node of nodes) {
-    if (!node.position) continue
-    expect(node.position.start.offset).toBeGreaterThanOrEqual(block.start)
-    expect(node.position.end.offset).toBeLessThanOrEqual(block.end)
-    expect(node.position.start).toEqual(sourcePoint(source, node.position.start.offset!))
-    expect(node.position.end).toEqual(sourcePoint(source, node.position.end.offset!))
+    if (!node.range) continue
+    const projected = projectRange(block.input, node.range)
+    expect(projected.start).toBeGreaterThanOrEqual(block.start)
+    expect(projected.end).toBeLessThanOrEqual(block.end)
+    expect(sourcePoint(source, projected.start).offset).toBe(projected.start)
+    expect(sourcePoint(source, projected.end).offset).toBe(projected.end)
   }
 }
 
-function flatten(nodes: readonly Nodes[]): Nodes[] {
+function flatten(nodes: readonly MarkdownNode[]): MarkdownNode[] {
   return nodes.flatMap(flattenNode)
 }
 
-function flattenNode(node: Nodes): Nodes[] {
-  const own: Nodes[] = [node]
-  return 'children' in node ? own.concat(flatten(node.children)) : own
+function flattenNode(node: MarkdownNode): MarkdownNode[] {
+  const children = childNodesOf(node)
+  return children ? [node as MarkdownNode].concat(flatten(children)) : [node]
 }
 
 test('keeps all sixteen exact authored inputs and branch choices', () => {
@@ -151,17 +151,14 @@ test('the non-EOF strong range excludes inserted closers and keeps four authored
   const session = createMarkdownSession()
   try {
     const blocks = session.update(row.source, { heal: true })
-    const input = blockRenderInput(blocks[0]!)
-    if (input.kind !== 'prepared') throw new TypeError('Expected prepared input')
-    const strong = flatten(input.nodes).find(
-      (node) => node.type === 'strong' && node.position?.start.offset === 36,
+    const block = blocks[0]!
+    const strong = flatten(block.nodes).find(
+      (node) => node.type === 'strong' && node.range?.start === 36,
     )
-    expect(strong?.position?.end.offset).toBe(113)
-    const authored = flatten(blocks[0]!.nodes).find(
-      (node) => node.type === 'strong' && node.position?.start.offset === 36,
-    )
-    expect(authored?.position?.end.offset).toBe(111)
-    expect(input.input.runs).toEqual([
+    expect(strong?.range?.end).toBe(113)
+    const projected = strong?.range ? projectRange(block.input, strong.range) : null
+    expect(projected?.end).toBe(111)
+    expect(block.input.runs).toEqual([
       { kind: 'copy', source: { start: 0, length: 111 } },
       { kind: 'insert', text: '**', owner: 'nestedStrongRepair', gap: { left: 111, right: 111 } },
       { kind: 'copy', source: { start: 111, length: 4 } },
@@ -176,14 +173,12 @@ test('held EOF and inserted triple markers stay separate from the original suffi
   const session = createMarkdownSession()
   try {
     const [block] = session.update(row.source, { heal: true })
-    const input = blockRenderInput(block!)
-    if (input.kind !== 'prepared') throw new TypeError('Expected prepared input')
-    expect(input.input.text.length).toBe(81)
-    expect(input.input.runs).toEqual([
+    expect(block!.input.text.length).toBe(81)
+    expect(block!.input.runs).toEqual([
       { kind: 'copy', source: { start: 0, length: 78 } },
       { kind: 'insert', text: '***', owner: 'remend', gap: { left: 78, right: 78 } },
     ])
-    expect(input.input.project(81, 0)).toMatchObject({ kind: 'boundary', at: 78 })
+    expect(block!.input.project(81, 0)).toMatchObject({ kind: 'boundary', at: 78 })
     expect(block?.source.charCodeAt(14)).toBe(row.source.charCodeAt(14))
   } finally {
     session.dispose()
@@ -195,19 +190,20 @@ test('sentinel emphasis retains its authored ranges without leaking sentinel URL
   const session = createMarkdownSession()
   try {
     const [native] = session.update(row.source, { heal: true })
-    const input = blockRenderInput(native!)
-    if (input.kind !== 'prepared') throw new TypeError('Expected prepared input')
-    expect(input.input.text.length).toBe(63)
-    expect(input.input.runs[0]).toEqual({ kind: 'copy', source: { start: 0, length: 32 } })
+    expect(native!.input.text.length).toBe(63)
+    expect(native!.input.runs[0]).toEqual({ kind: 'copy', source: { start: 0, length: 32 } })
     const emphasis = flatten(native!.nodes).filter((node) => node.type === 'emphasis')
     expect(
-      emphasis.map((node) => [node.position?.start.offset, node.position?.end.offset]),
+      emphasis.map((node) => {
+        const projected = node.range ? projectRange(native!.input, node.range) : null
+        return [projected?.start, projected?.end]
+      }),
     ).toEqual([
       [16, 32],
       [28, 32],
     ])
-    const tree = blockToHast(native!, createHastProcessor({ math: null, raw: null }))
-    expect(JSON.stringify(tree)).not.toContain('streamdown:incomplete-link')
+    const observed = observeBlocks([native!])
+    expect(JSON.stringify(observed)).not.toContain('streamdown:incomplete-link')
   } finally {
     session.dispose()
   }
@@ -238,7 +234,7 @@ test('starts each revision from fresh authored UTF16 provenance', () => {
       const freshSession = createMarkdownSession()
       try {
         const fresh = freshSession.update(revision.text, { heal: revision.heal })
-        expect(incremental).toEqual(fresh)
+        expect(semanticSnapshotOf(incremental)).toEqual(semanticSnapshotOf(fresh))
         expect(prepared(incremental)).toBe(prepared(fresh))
       } finally {
         freshSession.dispose()
@@ -249,11 +245,11 @@ test('starts each revision from fresh authored UTF16 provenance', () => {
   }
 })
 
-test('a real plugin slices the exact full prepared file at nonzero prefix offsets', () => {
-  const calls: { file: string; slices: string[] }[] = []
+test('a real transform slices the exact full prepared file at nonzero prefix offsets', () => {
+  const calls: SourceCall[] = []
   const inspect = captureSources(calls)
   const source = '# Prefix\n\nRead **tail'
-  const session = createMarkdownSession({ remarkPlugins: [inspect] })
+  const session = createMarkdownSession({ transforms: [inspect] })
   try {
     const blocks = session.update(source, { heal: true })
     expect(calls.map((call) => call.file)).toEqual([source, source + '**'])
@@ -266,16 +262,17 @@ test('a real plugin slices the exact full prepared file at nonzero prefix offset
   }
 })
 
-function sourceSlice(source: string, node: Nodes): string {
-  return source.slice(node.position?.start.offset, node.position?.end.offset)
+function sourceSlice(source: string, node: MarkdownBlockNode): string {
+  return node.range ? source.slice(node.range.start, node.range.end) : ''
 }
 
 type SourceCall = { file: string; slices: string[] }
 
-function captureSources(calls: SourceCall[]): Plugin<[], Root> {
-  return () => (root, file) => {
-    const source = String(file)
-    calls.push(sourceCall(root, source))
+function captureSources(calls: SourceCall[]): MarkdownTransform {
+  return (blocks, context) => {
+    const source = context.source
+    calls.push({ file: source, slices: blocks.map((node) => sourceSlice(source, node)) })
+    return blocks
   }
 }
 
@@ -295,7 +292,7 @@ function expectedCalls(id: string, source: string): string[] {
 
 function checkRowSources(row: (typeof exactRows)[number]): void {
   const calls: SourceCall[] = []
-  const session = createMarkdownSession({ remarkPlugins: [captureSources(calls)] })
+  const session = createMarkdownSession({ transforms: [captureSources(calls)] })
   try {
     session.update(row.source, { heal: true })
     expect(
@@ -308,16 +305,12 @@ function checkRowSources(row: (typeof exactRows)[number]): void {
   }
 }
 
-test('plugins receive each exact speculative full prepared file', () => {
+test('transforms receive each exact speculative full prepared file', () => {
   for (const row of exactRows) checkRowSources(row)
 })
 
 function validSourceSlices(call: SourceCall): boolean {
   return call.slices.every((slice) => call.file.includes(slice))
-}
-
-function sourceCall(root: Root, source: string): SourceCall {
-  return { file: source, slices: root.children.map((node) => sourceSlice(source, node)) }
 }
 
 test('identity points retain the installed parser exact coordinates', () => {
@@ -329,9 +322,13 @@ function checkNativeIdentity(source: string): void {
   const session = createMarkdownSession()
   try {
     const published = session.update(source, { heal: false })
-    expect(
-      flatten(published.flatMap((block) => Array.from(block.nodes))).map((node) => node.position),
-    ).toEqual(flatten(parsed.children).map((node) => node.position))
+    const actualRanges = published.flatMap((block) =>
+      flatten(block.nodes).map((node) =>
+        node.range ? projectRange(block.input, node.range) : null,
+      ),
+    )
+    const expectedRanges = flatten(parsed).map((node) => node.range)
+    expect(actualRanges).toEqual(expectedRanges)
   } finally {
     session.dispose()
   }
@@ -342,13 +339,11 @@ test('visible rejection restores the local identity pair at tail offset 39', () 
   const session = createMarkdownSession()
   try {
     const block = session.update(row.source, { heal: true }).at(-1)!
-    const preparedInput = blockRenderInput(block)
-    if (preparedInput.kind !== 'prepared') throw new TypeError('Expected prepared input')
     expect(block.start).toBe(39)
     expect(block.end).toBe(92)
-    expect(preparedInput.input.text).toBe(row.source.slice(39))
-    expect(preparedInput.input.runs).toEqual([{ kind: 'copy', source: { start: 39, length: 53 } }])
-    expect(preparedInput.input.receipts).toEqual([])
+    expect(block.input.text).toBe(row.source.slice(39))
+    expect(block.input.runs).toEqual([{ kind: 'copy', source: { start: 39, length: 53 } }])
+    expect(block.input.receipts).toEqual([])
   } finally {
     session.dispose()
   }

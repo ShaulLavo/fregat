@@ -20,7 +20,12 @@ import type {
 import type { EnvironmentPhase } from '@workspace/client-core/environments/utils/connection'
 import { createEnvironmentIdentityDriftError } from '@workspace/client-core/environments/utils/structured-errors'
 import { canonicalServerOrigin } from '@workspace/client-core/transport/client'
-import { selectServerConnection } from '@workspace/client-core/environments/state/store'
+import {
+  selectEnvironmentEntry,
+  selectOriginForEnvironmentId,
+  selectPrimaryEnvironment,
+  selectServerConnection,
+} from '@workspace/client-core/environments/state/store'
 import { createStore } from 'zustand/vanilla'
 import { createChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
 import type { ChatSessionRuntime } from '@/lib/chat-session/state/session-runtime'
@@ -98,7 +103,6 @@ export function createEnvironmentConnections({
   const desired = new Set(readConnectedMachines())
   let cachedBindings = readCachedEnvironmentBindings(['local'].concat(Array.from(desired)))
   const connections = new Map<EnvironmentId, LiveConnection>()
-  const owners = new Map<EnvironmentId, string>()
   const attempts = new Map<string, AbortController>()
   const pendingConnections = new Map<string, Promise<ConnectionResult>>()
   const cancelledAuthentication = new Set<string>()
@@ -166,9 +170,9 @@ export function createEnvironmentConnections({
   }
   function retain(origin: string, descriptor: HealthDescriptor, replace = false) {
     const environmentId = descriptor.environmentId
-    const owner = owners.get(environmentId) ?? origin
+    const owner =
+      selectOriginForEnvironmentId(useEnvironmentsStore.getState(), environmentId) ?? origin
     useEnvironmentsStore.getState().recordDescriptor(owner, descriptor)
-    owners.set(environmentId, owner)
     if (connections.has(environmentId) && !replace) return owner
     stopConnection(environmentId)
     replaceEnvironmentEndpoint(owner, origin)
@@ -198,8 +202,7 @@ export function createEnvironmentConnections({
   }
   function serverHasPrimaryIdentity(environmentId: EnvironmentId) {
     return (
-      useEnvironmentsStore.getState().entries[primaryServerOrigin()]?.environmentId ===
-      environmentId
+      selectPrimaryEnvironment(useEnvironmentsStore.getState())?.environmentId === environmentId
     )
   }
   async function resolveMachine(
@@ -302,8 +305,12 @@ export function createEnvironmentConnections({
           machine.environmentId,
           result.descriptor.environmentId,
         )
+      const existingOwner = selectOriginForEnvironmentId(
+        useEnvironmentsStore.getState(),
+        result.descriptor.environmentId,
+      )
       if (!serverHasPrimaryIdentity(result.descriptor.environmentId))
-        useEnvironmentsStore.getState().describeMachine(result.origin, {
+        useEnvironmentsStore.getState().describeMachine(existingOwner ?? result.origin, {
           name,
           kind: machine.config.kind,
           label: machine.config.label ?? name,
@@ -317,7 +324,8 @@ export function createEnvironmentConnections({
         result.origin !== machine.endpoint &&
         !serverHasPrimaryIdentity(result.descriptor.environmentId)
       const origin = retain(result.origin, result.descriptor, replaceEndpoint)
-      const currentPhase = useEnvironmentsStore.getState().entries[origin]?.phase ?? 'connecting'
+      const currentPhase =
+        selectEnvironmentEntry(useEnvironmentsStore.getState(), origin)?.phase ?? 'connecting'
       update(name, {
         origin,
         endpoint: result.origin,
@@ -598,13 +606,16 @@ export function createEnvironmentConnections({
   }
   function forgetEnvironment(environmentId: EnvironmentId, origin: string) {
     stopConnection(environmentId)
-    owners.delete(environmentId)
     cachedBindings = cachedBindings.filter(
       (binding) => binding.descriptor.environmentId !== environmentId,
     )
     useChatProjectionStore.getState().dropEnvironment(environmentId)
     forgetCachedEnvironment(environmentId)
-    useEnvironmentsStore.getState().forgetIdentity(origin)
+    const environments = useEnvironmentsStore.getState()
+    for (const entry of Object.values(environments.entries)) {
+      if (entry.origin === origin || entry.environmentId === environmentId)
+        environments.forgetIdentity(entry.origin)
+    }
     const queryClient = queryClientFor(origin)
     disposeSettingsOwner(queryClient)
     queryClient.removeQueries()
@@ -657,7 +668,6 @@ export function createEnvironmentConnections({
         .restoreDescriptor(binding.origin, binding.descriptor)
       if (!restored) continue
       const storage = environmentScopedStorage(environmentId)
-      if (!owners.has(environmentId)) owners.set(environmentId, binding.origin)
       initializeEnvironmentPersistence(storage)
       const existing = transportFor(environmentId)
       if (existing) continue
@@ -787,7 +797,8 @@ export function createEnvironmentConnections({
       phase(name, 'reconnecting')
       await connectMachine(name)
     },
-    originFor: (environmentId: EnvironmentId) => owners.get(environmentId) ?? null,
+    originFor: (environmentId: EnvironmentId) =>
+      selectOriginForEnvironmentId(useEnvironmentsStore.getState(), environmentId),
   }
 }
 export type EnvironmentConnections = ReturnType<typeof createEnvironmentConnections>

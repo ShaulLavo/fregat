@@ -1,7 +1,7 @@
 import { lstat, rm } from 'node:fs/promises'
 import { FsError, mapNodeError } from './errors'
 import type { MutationTarget } from './mutation-target'
-import type { DeleteBody } from './contracts'
+import type { DeleteBody } from '@workspace/contracts/transport'
 
 export async function deletePath(target: MutationTarget<'entry'>, body: Omit<DeleteBody, 'path'>) {
   try {

@@ -1,15 +1,12 @@
 import { pageLocalEntryDepth } from '@/lib/navigation/page-history'
 import type { NavigationResult } from '@/lib/navigation/result'
-import {
-  viewForAddress,
-  addressForView,
-  type WorkspaceView,
-  type WorkspaceAddressOwner,
-} from '@/features/address/utils/view'
-import { defaultLogsFilterState } from '@/features/logs/utils/filter-params'
 import type { Address } from '@workspace/client-core/address/grammar'
 import { formatAddress } from '@workspace/client-core/address/grammar'
 import { NO_WORKSPACE_TOKEN, parseWorkspaceToken } from '@workspace/client-core/address/workspace'
+import {
+  selectEnvironmentEntry,
+  type EnvironmentsState,
+} from '@workspace/client-core/environments/state/store'
 import { applyAddressView } from '@/features/address/state/apply-view'
 import { writeAddressCache } from '@/features/address/state/storage'
 import { addressEnvironments } from '@/features/address/utils/environments'
@@ -20,10 +17,7 @@ import {
   resolveIntentEnvironment,
   type AddressIntent,
 } from '@/features/address/utils/intent'
-import {
-  addressForHistoryTraversal,
-  type NavigationHistoryTarget,
-} from '@/features/address/utils/history'
+import type { NavigationHistoryTarget } from '@/features/address/utils/history'
 import {
   buildAddressLocation,
   navigateAddress,
@@ -34,7 +28,7 @@ import { useEnvironmentsStore } from '@/lib/environments/store'
 import { errorMessage } from '@/lib/errors/error-message'
 import { log } from '@/lib/client-logging/client-logging'
 import type { ApplicationRuntime } from '@/state/application-runtime'
-import type { WorktreeId } from '@workspace/contracts'
+import type { EnvironmentId, WorktreeId } from '@workspace/contracts'
 import type { EditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import type { ApplicationRouter } from '@/state/router'
 import { captureAddress } from '@/state/navigation-capture'
@@ -47,10 +41,49 @@ import {
 /** What a pending navigation is opening, when the destination names something worth showing. */
 export type NavigationTarget = { readonly name: string; readonly path: string }
 
+/** Typed route resolution state bound to a monotonic route generation. */
+type RouteResolution =
+  | {
+      readonly kind: 'unresolved'
+      readonly generation: number
+      readonly href: string
+      readonly target?: NavigationTarget
+    }
+  | {
+      readonly kind: 'available'
+      readonly generation: number
+      readonly href: string
+      readonly environmentId: EnvironmentId | null
+      readonly rootPath: string | null
+    }
+  | {
+      readonly kind: 'unavailable'
+      readonly generation: number
+      readonly href: string
+      readonly reason: string
+    }
+
 export type NavigationStatus =
-  | { readonly status: 'pending'; readonly href: string; readonly target?: NavigationTarget }
-  | { readonly status: 'applied'; readonly href: string }
-  | { readonly status: 'unavailable'; readonly href: string; readonly reason: string }
+  | {
+      readonly status: 'pending'
+      readonly generation: number
+      readonly resolution: Extract<RouteResolution, { readonly kind: 'unresolved' }>
+      readonly href: string
+      readonly target?: NavigationTarget
+    }
+  | {
+      readonly status: 'applied'
+      readonly generation: number
+      readonly resolution: Extract<RouteResolution, { readonly kind: 'available' }>
+      readonly href: string
+    }
+  | {
+      readonly status: 'unavailable'
+      readonly generation: number
+      readonly resolution: Extract<RouteResolution, { readonly kind: 'unavailable' }>
+      readonly href: string
+      readonly reason: string
+    }
 
 type ApplicationReason = 'boot' | 'traverse' | 'navigate'
 type HistoryWriteMode = 'immediate' | 'continuous'
@@ -58,18 +91,11 @@ type HistoryWriteMode = 'immediate' | 'continuous'
 export type NavigationReach = 'view' | 'workspace'
 type SupersedeKind = 'request' | 'transient' | 'history' | 'attach' | 'unavailable' | 'detach'
 type PendingHistory = { readonly owner: ApplicationRuntime; readonly identity: string }
+type WorkspaceAddressOwner = Pick<Address, 'workspace' | 'environmentId' | 'rejectedEnvironment'>
 type AddressReconciliation = {
   readonly owner: EditorWorkspaceStoreApi
   readonly transform: (address: Address, rootPath: string | null) => Address
 }
-type OperationPayload =
-  | { readonly kind: 'incoming'; readonly address: Address }
-  | {
-      readonly kind: 'command'
-      readonly view: WorkspaceView
-      readonly owner: WorkspaceAddressOwner
-      readonly passthrough: Address['passthrough']
-    }
 type EditorOperationOwner = {
   readonly workspace: EditorWorkspaceStoreApi
   readonly rootPath: string | null
@@ -84,7 +110,8 @@ type Operation = {
   readonly settle: (result: NavigationResult) => void
   readonly result: Promise<NavigationResult>
   href: string | null
-  complete: OperationPayload | null
+  intent: AddressIntent | null
+  intentEnvironments: EnvironmentsState['entries'] | null
   beforeApply?: () => void
   commitEditorState?: (owner: EditorWorkspaceStoreApi) => boolean
   editorOwner?: EditorOperationOwner
@@ -93,6 +120,7 @@ type Operation = {
   applying: boolean
   historyIdentity: string | null
   writing: boolean
+  reconciled: boolean
   reconciliations: AddressReconciliation[]
 }
 
@@ -115,6 +143,53 @@ type Destination = {
   readonly draftWorktreeId?: WorktreeId
 }
 
+function pendingStatus(
+  generation: number,
+  href: string,
+  target?: NavigationTarget,
+): Extract<NavigationStatus, { readonly status: 'pending' }> {
+  return {
+    status: 'pending',
+    generation,
+    href,
+    target,
+    resolution: { kind: 'unresolved', generation, href, target },
+  }
+}
+
+function appliedStatus(
+  generation: number,
+  href: string,
+  owner: ApplicationRuntime | null,
+): Extract<NavigationStatus, { readonly status: 'applied' }> {
+  const snapshot = owner?.getSnapshot()
+  const environmentId = snapshot
+    ? (selectEnvironmentEntry(useEnvironmentsStore.getState(), snapshot.origin)?.environmentId ??
+      null)
+    : null
+  const rootPath = snapshot?.editor.workspaceStore.getState().rootFolder?.path ?? null
+  return {
+    status: 'applied',
+    generation,
+    href,
+    resolution: { kind: 'available', generation, href, environmentId, rootPath },
+  }
+}
+
+function unavailableStatus(
+  generation: number,
+  href: string,
+  reason: string,
+): Extract<NavigationStatus, { readonly status: 'unavailable' }> {
+  return {
+    status: 'unavailable',
+    generation,
+    href,
+    reason,
+    resolution: { kind: 'unavailable', generation, href, reason },
+  }
+}
+
 export function createNavigationCoordinator(router: ApplicationRouter, initial: AddressIntent) {
   const resumedHref = takePendingPublication({
     identity: historyIdentity(),
@@ -134,7 +209,7 @@ export function createNavigationCoordinator(router: ApplicationRouter, initial: 
   let generation = 0
   let operation: Operation | null = null
   let accepted = initial.address
-  let status: NavigationStatus = { status: 'pending', href: router.history.location.href }
+  let status: NavigationStatus = pendingStatus(0, router.history.location.href)
   const listeners = new Set<() => void>()
   let stopped = false
   let bootIntentAvailable = true
@@ -165,24 +240,27 @@ export function createNavigationCoordinator(router: ApplicationRouter, initial: 
   ): Operation {
     cancel(historyWriteMode === 'continuous', { kind, generation: generation + 1 })
     const completion = Promise.withResolvers<NavigationResult>()
+    const nextGeneration = ++generation
     const next: Operation = {
-      generation: ++generation,
+      generation: nextGeneration,
       abort: new AbortController(),
       reason,
       reach,
       historyWriteMode,
       href,
-      complete: null,
+      intent: null,
+      intentEnvironments: null,
       applying: false,
       preserveTransient: false,
       writing: false,
+      reconciled: false,
       reconciliations: [],
       historyIdentity: href ? historyIdentity() : null,
       result: completion.promise,
       settle: completion.resolve,
     }
     operation = next
-    publish({ status: 'pending', href: href ?? router.history.location.href })
+    publish(pendingStatus(nextGeneration, href ?? router.history.location.href))
     return next
   }
 
@@ -218,9 +296,9 @@ export function createNavigationCoordinator(router: ApplicationRouter, initial: 
   /** A pending move to another workspace; a view change inside the one being left waits it out. */
   function switchingWorkspace() {
     const op = operation
-    if (!op?.complete || op.reach !== 'workspace' || op.reason === 'boot' || !application)
+    if (!op?.intent || op.reach !== 'workspace' || op.reason === 'boot' || !application)
       return false
-    return !sameWorkspaceOwner(payloadAddress(op.complete), captureAddress(application, accepted))
+    return !sameWorkspaceOwner(op.intent.address, captureAddress(application, accepted))
   }
 
   function droppedForSwitch(kind: SupersedeKind): Promise<NavigationResult> {
@@ -276,7 +354,7 @@ export function createNavigationCoordinator(router: ApplicationRouter, initial: 
       if (publication !== writing) return
       const reason = errorMessage(error, 'The address could not be updated.')
       log.error({ action: 'navigation.history', area: 'address', status: 'failed', reason })
-      publish({ status: 'unavailable', href, reason })
+      publish(unavailableStatus(++generation, href, reason))
     } finally {
       if (publication === writing) publication = null
     }
@@ -291,30 +369,31 @@ export function createNavigationCoordinator(router: ApplicationRouter, initial: 
     )
   }
 
-  function reachedIntent(op: Operation) {
-    if (op.complete)
-      return intentForAddress(reachedAddress(op, payloadAddress(op.complete)), {
-        complete: op.complete.kind === 'command',
-      })
-    if (op.reason === 'boot')
-      return resolveIntentEnvironment(
-        initial,
-        addressEnvironments(useEnvironmentsStore.getState().entries),
-      )
-    const incoming = parseAddressIntent(
+  /** Decode and normalize once per route generation; re-resolve only when environment entries change. */
+  function reachedIntent(op: Operation): AddressIntent {
+    const entries = useEnvironmentsStore.getState().entries
+    if (op.intent) {
+      if (op.intent.source === 'command' || op.intentEnvironments === entries) return op.intent
+      op.intent = resolveIntentEnvironment(op.intent, addressEnvironments(entries))
+      op.intentEnvironments = entries
+      return op.intent
+    }
+    if (op.reason === 'boot') {
+      op.intent = resolveIntentEnvironment(initial, addressEnvironments(entries))
+      op.intentEnvironments = entries
+      return op.intent
+    }
+    const traversal =
+      op.reason === 'traverse'
+        ? { target: router.history.location.state.platformNavigationTarget }
+        : undefined
+    op.intent = parseAddressIntent(
       addressHrefFromBrowser(router.history.location.href),
-      addressEnvironments(useEnvironmentsStore.getState().entries),
+      addressEnvironments(entries),
+      traversal,
     )
-    return intentForAddress(reachedAddress(op, incoming.address))
-  }
-
-  function reachedAddress(op: Operation, address: Address) {
-    if (op.reason !== 'traverse') return address
-
-    return addressForHistoryTraversal(
-      address,
-      router.history.location.state.platformNavigationTarget,
-    )
+    op.intentEnvironments = entries
+    return op.intent
   }
 
   function finish(op: Operation, result: NavigationResult) {
@@ -330,8 +409,12 @@ export function createNavigationCoordinator(router: ApplicationRouter, initial: 
       logSuperseded(op, { kind: 'apply' })
       return
     }
-    publish({ ...result, href })
-    const budget = op.complete ? budgetAddress(payloadAddress(op.complete)) : null
+    publish(
+      result.status === 'applied'
+        ? appliedStatus(op.generation, href, application)
+        : unavailableStatus(op.generation, href, result.reason),
+    )
+    const budget = op.intent ? budgetAddress(op.intent.address) : null
     log.info({
       action: 'navigation.completed',
       area: 'address',
@@ -352,9 +435,8 @@ export function createNavigationCoordinator(router: ApplicationRouter, initial: 
     op.applying = true
     try {
       while (isCurrent(op, owner)) {
-        const payload = op.complete
-        await applyCurrent(op, owner, payload)
-        if (op.complete === payload) return
+        const reconciled = await applyCurrent(op, owner)
+        if (!reconciled) return
       }
     } catch (error) {
       if (!isCurrent(op, owner)) return
@@ -365,14 +447,10 @@ export function createNavigationCoordinator(router: ApplicationRouter, initial: 
     }
   }
 
-  async function applyCurrent(
-    op: Operation,
-    owner: ApplicationRuntime,
-    payload: Operation['complete'],
-  ) {
+  async function applyCurrent(op: Operation, owner: ApplicationRuntime): Promise<boolean> {
     if (!hasAvailableRoute(router)) {
       finish(op, { status: 'unavailable', reason: 'This destination is unavailable.' })
-      return
+      return false
     }
     const beforeApply = op.beforeApply
     op.beforeApply = undefined
@@ -383,7 +461,7 @@ export function createNavigationCoordinator(router: ApplicationRouter, initial: 
       address: intent,
       reason: op.reason,
       isCurrent: () =>
-        isCurrent(op, owner) && op.complete === payload && editorOwnerIsCurrent(op, owner),
+        isCurrent(op, owner) && op.intent === intent && editorOwnerIsCurrent(op, owner),
       signal: op.abort.signal,
       preserveTransient: op.preserveTransient,
       commitEditorState: op.commitEditorState,
@@ -391,22 +469,24 @@ export function createNavigationCoordinator(router: ApplicationRouter, initial: 
       reconcileResources: (workspace, rootPath) =>
         reconcileResolvedAddress(op, workspace, rootPath),
     })
-    if (!isCurrent(op, owner) || op.complete !== payload) return
+    if (!isCurrent(op, owner)) return false
+    if (op.intent !== intent) return true
     if (result.status !== 'applied') {
       if (op.commitEditorState && result.status === 'superseded')
         await restoreEditorAddress(op, owner)
-      if (!isCurrent(op, owner)) return
+      if (!isCurrent(op, owner)) return false
       finish(op, result.status === 'superseded' ? { status: 'superseded' } : result)
-      return
+      return false
     }
     accepted = intent.address
     const complete = captureAddress(owner, accepted)
     const canonical = budgetAddress(complete).address
     const location = buildAddressLocation(router, canonical)
-    if (
+    const shouldCanonicalize =
       op.historyWriteMode === 'immediate' &&
-      location.publicHref !== router.history.location.href
-    ) {
+      location.publicHref !== router.history.location.href &&
+      (op.reason !== 'traverse' || result.redirected === true || op.reconciled)
+    if (shouldCanonicalize) {
       op.href = location.publicHref
       op.historyIdentity = null
       op.writing = true
@@ -416,13 +496,15 @@ export function createNavigationCoordinator(router: ApplicationRouter, initial: 
       } else {
         await navigateAddress(router, canonical, { replace: true })
       }
-      if (!isCurrent(op, owner) || op.complete !== payload) return
+      if (!isCurrent(op, owner)) return false
+      if (op.intent !== intent) return true
     }
     accepted = canonical
     bootIntentAvailable = false
     writeAddressCache(formatAddress(canonical))
     if (op.historyWriteMode === 'continuous') scheduleHistory(owner, canonical)
     finish(op, { status: 'applied' })
+    return false
   }
 
   function editorOwnerIsCurrent(op: Operation, owner: ApplicationRuntime) {
@@ -444,20 +526,21 @@ export function createNavigationCoordinator(router: ApplicationRouter, initial: 
     if (!isCurrent(op, owner)) return
     accepted = canonical
     writeAddressCache(formatAddress(canonical))
-    publish({ status: 'applied', href })
+    publish(appliedStatus(op.generation, href, owner))
   }
 
   async function commit(op: Operation, destination: Destination) {
     if (!isCurrent(op)) return
     if (destination.target) {
-      publish({
-        status: 'pending',
-        href: router.history.location.href,
-        target: destination.target,
-      })
+      publish(pendingStatus(op.generation, router.history.location.href, destination.target))
     }
-    const address = destination.address
-    op.complete = payloadForAddress(address)
+    const entries = useEnvironmentsStore.getState().entries
+    const intent = resolveIntentEnvironment(
+      intentForAddress(destination.address, { complete: true }),
+      addressEnvironments(entries),
+    )
+    op.intent = intent
+    op.intentEnvironments = entries
     op.editorOwner = destination.editorOwner
     op.commitEditorState = destination.commitEditorState
     op.beforeApply = destination.beforeApply
@@ -467,7 +550,7 @@ export function createNavigationCoordinator(router: ApplicationRouter, initial: 
       await apply(op)
       return
     }
-    const wire = budgetAddress(address).address
+    const wire = budgetAddress(intent.address).address
     op.href = buildAddressLocation(router, wire).publicHref
     op.historyIdentity = null
     op.writing = true
@@ -475,8 +558,8 @@ export function createNavigationCoordinator(router: ApplicationRouter, initial: 
       replace:
         destination.replace ||
         (currentAddress().workspace === NO_WORKSPACE_TOKEN &&
-          address.workspace !== null &&
-          parseWorkspaceToken(address.workspace).kind === 'workspace'),
+          intent.address.workspace !== null &&
+          parseWorkspaceToken(intent.address.workspace).kind === 'workspace'),
       historyTarget: destination.historyTarget,
     })
     if (!isCurrent(op)) return
@@ -522,8 +605,8 @@ export function createNavigationCoordinator(router: ApplicationRouter, initial: 
 
   function currentAddress() {
     const current = application ? captureAddress(application, accepted) : accepted
-    if (!operation?.complete || operation.complete.kind === 'incoming') return current
-    const pending = payloadAddress(operation.complete)
+    if (!operation?.intent || operation.intent.source === 'incoming') return current
+    const pending = operation.intent.address
     return sameWorkspaceOwner(pending, current) ? pending : current
   }
 
@@ -557,7 +640,11 @@ export function createNavigationCoordinator(router: ApplicationRouter, initial: 
       next = reconciliation.transform(next, rootPath)
     }
     op.reconciliations = []
-    if (next !== address) op.complete = payloadForAddress(next, intent.source)
+    if (next !== address) {
+      op.reconciled = true
+      op.intent = intentForAddress(next, { complete: intent.source === 'command' })
+      op.intentEnvironments = useEnvironmentsStore.getState().entries
+    }
   }
 
   function reconcileAddress(
@@ -582,8 +669,7 @@ export function createNavigationCoordinator(router: ApplicationRouter, initial: 
   }
 
   function reconcileVisibleAddress(op: Operation, current: Address) {
-    if (!application || !op.complete || !sameWorkspaceOwner(payloadAddress(op.complete), current))
-      return
+    if (!application || !op.intent || !sameWorkspaceOwner(op.intent.address, current)) return
     const workspace = application.getSnapshot().editor.workspaceStore
     reconcileResolvedAddress(op, workspace, workspace.getState().rootFolder?.path ?? null)
   }
@@ -660,7 +746,7 @@ export function createNavigationCoordinator(router: ApplicationRouter, initial: 
     writeAddressCache(formatAddress(accepted))
     if (keepPending) return
     cancel()
-    publish({ status: 'unavailable', href: router.history.location.href, reason })
+    publish(unavailableStatus(++generation, router.history.location.href, reason))
   }
 
   observe()
@@ -701,7 +787,8 @@ export function createNavigationCoordinator(router: ApplicationRouter, initial: 
       const reason = bootIntentAvailable ? 'boot' : (operation?.reason ?? 'navigate')
       const op = begin(reason, router.history.location.href, 'immediate', 'attach')
       if (resumed) {
-        op.complete = payloadForAddress(resumed)
+        op.intent = intentForAddress(resumed, { complete: true })
+        op.intentEnvironments = useEnvironmentsStore.getState().entries
         op.preserveTransient = true
       }
       void router
@@ -727,12 +814,12 @@ export function createNavigationCoordinator(router: ApplicationRouter, initial: 
       if (switchingWorkspace()) return droppedForSwitch('transient')
       cancel(true, { kind: 'transient' })
       select(application)
-      publish({ status: 'applied', href: router.history.location.href })
+      publish(appliedStatus(++generation, router.history.location.href, application))
       return Promise.resolve({ status: 'applied' })
     },
     unavailable(reason: string) {
       cancel(false, { kind: 'unavailable' })
-      publish({ status: 'unavailable', href: router.history.location.href, reason })
+      publish(unavailableStatus(++generation, router.history.location.href, reason))
     },
     dispose() {
       stopped = true
@@ -742,27 +829,5 @@ export function createNavigationCoordinator(router: ApplicationRouter, initial: 
       application = null
       listeners.clear()
     },
-  }
-}
-
-function payloadAddress(payload: OperationPayload) {
-  if (payload.kind === 'incoming') return payload.address
-  return addressForView(payload.owner, payload.view, defaultLogsFilterState(), payload.passthrough)
-}
-
-function payloadForAddress(
-  address: Address,
-  source: AddressIntent['source'] = 'command',
-): OperationPayload {
-  if (source === 'incoming') return { kind: 'incoming', address }
-  return {
-    kind: 'command',
-    view: viewForAddress(address, defaultLogsFilterState()),
-    owner: {
-      environmentId: address.environmentId,
-      rejectedEnvironment: address.rejectedEnvironment,
-      workspace: address.workspace,
-    },
-    passthrough: address.passthrough,
   }
 }

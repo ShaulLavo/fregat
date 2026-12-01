@@ -7,29 +7,22 @@ import {
   readPersistedRailCollapse,
   writePersistedRailCollapse,
 } from '@/features/chat-mode/utils/rail-collapse-storage'
-import type { SessionRailScope, SessionRailView } from '@workspace/client-core/chat/rail/model'
+import type { SessionRailScope } from '@workspace/client-core/chat/rail/model'
 
 const NO_PROJECT_IDS: readonly string[] = []
 
 /**
- * How the session list is currently being looked at: which projects, which text, the
- * inbox or the archive, which projects are folded shut, and which row has swapped its
- * title for a rename field.
- *
- * A store rather than rail-local state because the keyboard commands act on exactly
- * the list the user can see, and they run from the app keymap — several layers above
- * chat mode, with no React context of the rail's to read.
+ * Transient rail filter state and persisted project-collapse state.
+ * The active/archived rail view lives on the route (`@/lib/navigation/route-selection`).
  */
 type SessionRailStore = {
   readonly collapsedProjectIds: readonly string[]
   readonly query: string
   readonly scope: SessionRailScope
   readonly machineFilter: EnvironmentId | null
-  readonly view: SessionRailView
   readonly setQuery: (query: string) => void
   readonly setScope: (scope: SessionRailScope) => void
   readonly setMachineFilter: (machineFilter: EnvironmentId | null) => void
-  readonly setView: (view: SessionRailView) => void
   readonly toggleProjectCollapsed: (projectKeys: readonly string[]) => void
 }
 
@@ -68,7 +61,6 @@ export const useSessionRailStore = create<SessionRailStore>()((set) => ({
   setQuery: (query) => set({ query }),
   setScope: (scope) => set({ scope }),
   setMachineFilter: (machineFilter) => set({ machineFilter }),
-  setView: (view) => set({ view }),
   toggleProjectCollapsed: (projectKeys) =>
     set((state) => {
       const collapsedProjectIds = toggledProjectIds(state.collapsedProjectIds, projectKeys)
@@ -79,7 +71,6 @@ export const useSessionRailStore = create<SessionRailStore>()((set) => ({
 
       return { collapsedProjectIds }
     }),
-  view: 'active',
 }))
 
 function toggledProjectIds(projectIds: readonly string[], projectKeys: readonly string[]) {

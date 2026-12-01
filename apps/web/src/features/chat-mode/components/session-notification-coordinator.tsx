@@ -4,7 +4,7 @@ import type { ScopedSessionRef } from '@workspace/contracts'
 import { useSettingValue } from '@/hooks/use-setting-value'
 import { useNavigation } from '@/hooks/use-navigation'
 import { createNotificationHost } from '@/features/chat-mode/state/notification-host'
-import { useSessionSelectionStore } from '@/features/chat-mode/state/session-selection-store'
+import { readRouteMainChat } from '@/lib/navigation/route-selection'
 import { startSessionNotifications } from '@/features/chat-mode/state/session-notifications'
 import { useApplicationRuntime } from '@/hooks/use-application-runtime'
 import { chatModeMutationKeys } from '@/features/chat-mode/utils/mutation-keys'
@@ -29,7 +29,7 @@ export function SessionNotificationCoordinator() {
       active: () => {
         if (application.getSnapshot().editor.workspaceStore.getState().uiMode !== 'chat')
           return null
-        const selection = useSessionSelectionStore.getState().selection
+        const selection = readRouteMainChat().selection
         return selection.kind === 'session' ? selection : null
       },
     })

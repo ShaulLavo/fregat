@@ -7,7 +7,7 @@ import { runGit } from '../../testing/git'
 import { createWorkspacePaths } from '../../fs/path'
 import type { RunProcess } from '../forges/types'
 import { GitService } from '../service'
-import { gitPublishBodySchema } from '../contracts'
+import { gitPublishBodySchema } from '@workspace/contracts/transport'
 import * as v from 'valibot'
 
 const roots: string[] = []

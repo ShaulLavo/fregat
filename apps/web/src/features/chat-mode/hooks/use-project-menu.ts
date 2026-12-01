@@ -1,8 +1,7 @@
 import { useNavigation } from '@/hooks/use-navigation'
-import { useWorktreeManagerStore } from '@/features/chat-mode/state/worktree-manager-store'
+import { useChatLifecycleDialogStore } from '@/features/chat-mode/state/lifecycle-dialog-store'
 import { useProjectActions } from '@/features/chat-mode/hooks/use-project-actions'
 import { startSessionDraft } from '@/features/chat-mode/state/session-commands'
-import { useProjectRenameRequestStore } from '@/features/chat-mode/state/project-rename-request-store'
 import { useSessionRailStore } from '@/features/chat-mode/state/session-rail-store'
 import { projectMenu } from '@/features/chat-mode/utils/project-menu'
 import type { SessionRailGroup } from '@workspace/client-core/chat/rail/model'
@@ -33,12 +32,12 @@ export function useProjectMenu(group: SessionRailGroup) {
     copyPath: () => void copyTextToClipboard(project.workspaceRoot, 'path'),
     deleteProject: () => actions.deleteProject(project),
     newSession: () => startSessionDraft(navigation, project.ref),
-    manageWorktrees: () => useWorktreeManagerStore.getState().openManager(project.ref),
+    manageWorktrees: () => useChatLifecycleDialogStore.getState().openWorktreeManager(project.ref),
     openSettings: () => openProjectSettings({ ref: project.ref, title: project.title }),
     renameProject: () =>
-      useProjectRenameRequestStore
+      useChatLifecycleDialogStore
         .getState()
-        .requestRename({ ref: project.ref, title: project.title }),
+        .requestProjectRename({ ref: project.ref, title: project.title }),
     scopedToProject: scope === project.groupKey,
     scopeToProject: () => setScope(project.groupKey),
     toggleCollapsed: () =>

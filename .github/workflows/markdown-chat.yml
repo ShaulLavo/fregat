@@ -91,7 +91,7 @@ jobs:
               suite: corpus,
               browser: webkit,
               install: webkit,
-              command: 'bun run --cwd apps/web vitest run --config vitest.markdown-qualification.config.ts --mode webkit qualification-semantics.browser.tsx qualification-layout.browser.tsx',
+              command: 'bun run --cwd apps/web vitest run --config vitest.markdown-qualification.config.ts --mode webkit qualification-semantics.browser.tsx qualification-layout.browser.tsx qualification-direct-dom.browser.tsx',
             }
           - {
               suite: bench,

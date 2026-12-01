@@ -4,7 +4,7 @@ import { activeEditorTabForWorkbenchPanels } from '@/lib/workbench-layout/panels
 import { wallpaperLibraryOptions } from '@/lib/appearance/wallpapers/state/queries'
 import { selectSettingsSearch } from '@/features/settings/state/search-store'
 import { selectSettingsView } from '@/features/settings/state/view-store'
-import { selectSettingsCategory } from '@/features/settings/state/category-store'
+import { setRouteSettingsCategory } from '@/lib/navigation/route-selection'
 import { selectSettingsScope } from '@/features/settings/state/scope-store'
 import { useEditorRuntime } from '@/features/editor/hooks/use-runtime'
 import { filesystemPath } from '@/lib/documents/utils/identity'
@@ -78,6 +78,13 @@ type SnapshotSettings = {
   readonly wallpaperSelection: SettingsSnapshot['values']['workbench.wallpaper']
 }
 
+type ActiveShellDialogInput =
+  | { readonly kind: 'environment'; readonly mode: 'switch' | 'connect' | 'disconnect' }
+  | { readonly kind: 'clone'; readonly parent: string }
+  | { readonly kind: 'pull-request'; readonly rootPath: string | null }
+
+type ActiveShellDialog = ActiveShellDialogInput & { readonly id: number }
+
 function runtimeAdapters({
   editor,
   openFileAtRef,
@@ -125,15 +132,12 @@ export function CommandProvider({ children }: { readonly children: ReactNode }) 
   const [paletteSearch, setPaletteSearchState] = useState('')
   const [paletteScope, setPaletteScopeState] = useState<PaletteScope | null>(null)
   const [paletteOrigin, setPaletteOrigin] = useState<FocusTargetToken | null>(null)
-  // The folder a clone lands beside; null while the dialog is closed.
-  const [cloneParent, setCloneParent] = useState<string | null>(null)
-  // The checkout a pull request session forks from; null while that dialog is closed.
-  const [pullRequestDialog, setPullRequestDialog] = useState<{ rootPath: string | null } | null>(
-    null,
-  )
-  const [environmentDialog, setEnvironmentDialog] = useState<
-    'switch' | 'connect' | 'disconnect' | null
-  >(null)
+  const dialogSequenceRef = useRef(0)
+  const [shellDialog, setShellDialog] = useState<ActiveShellDialog | null>(null)
+  const openShellDialog = (dialog: ActiveShellDialogInput) =>
+    setShellDialog({ ...dialog, id: ++dialogSequenceRef.current })
+  const closeShellDialog = (id: number) =>
+    setShellDialog((current) => (current?.id === id ? null : current))
   const settingsOpen = useEditorWorkspaceState(
     (state) => state.rootFolder === null && state.selectedTabContent?.kind === 'settings',
   )
@@ -281,11 +285,23 @@ export function CommandProvider({ children }: { readonly children: ReactNode }) 
         ),
     },
     shell: {
-      showEnvironmentDialog: setEnvironmentDialog,
+      showEnvironmentDialog: (mode) => {
+        if (mode) {
+          openShellDialog({ kind: 'environment', mode })
+          return
+        }
+        setShellDialog((current) => (current?.kind === 'environment' ? null : current))
+      },
       showStartPullRequestSession: () =>
-        setPullRequestDialog({ rootPath: workspace.getState().rootFolder?.path ?? null }),
+        openShellDialog({
+          kind: 'pull-request',
+          rootPath: workspace.getState().rootFolder?.path ?? null,
+        }),
       showCloneRepository: () =>
-        setCloneParent(parentPath(workspace.getState().rootFolder?.path ?? '')),
+        openShellDialog({
+          kind: 'clone',
+          parent: parentPath(workspace.getState().rootFolder?.path ?? ''),
+        }),
       showMachines: () => {
         selectSettingsProject(null)
         selectSettingsScope('user')
@@ -433,34 +449,40 @@ export function CommandProvider({ children }: { readonly children: ReactNode }) 
   return (
     <CommandContext value={value}>
       <KeyBindingsContext value={displayBindings}>{children}</KeyBindingsContext>
-      {environmentDialog ? (
+      {shellDialog?.kind === 'environment' ? (
         <DeferredOverlay
+          key={shellDialog.id}
           label='machine picker'
           module={pickerDialogModuleQueryOptions}
           open
-          onClose={() => setEnvironmentDialog(null)}
+          onClose={() => closeShellDialog(shellDialog.id)}
         >
           {({ PickerDialog }) => (
-            <PickerDialog mode={environmentDialog} onClose={() => setEnvironmentDialog(null)} />
+            <PickerDialog
+              mode={shellDialog.mode}
+              onClose={() => closeShellDialog(shellDialog.id)}
+            />
           )}
         </DeferredOverlay>
       ) : null}
-      {cloneParent !== null ? (
+      {shellDialog?.kind === 'clone' ? (
         <CloneRepositoryDialog
+          key={shellDialog.id}
           open
-          defaultParent={cloneParent}
+          defaultParent={shellDialog.parent}
           onOpenChange={(open) => {
-            if (!open) setCloneParent(null)
+            if (!open) closeShellDialog(shellDialog.id)
           }}
           onCloned={(path) => void adaptersRef.current.openWorkspaceRoot(workspaceRoot(path))}
         />
       ) : null}
-      {pullRequestDialog !== null ? (
+      {shellDialog?.kind === 'pull-request' ? (
         <StartPullRequestSessionDialog
+          key={shellDialog.id}
           open
-          rootPath={pullRequestDialog.rootPath}
+          rootPath={shellDialog.rootPath}
           onOpenChange={(open) => {
-            if (!open) setPullRequestDialog(null)
+            if (!open) closeShellDialog(shellDialog.id)
           }}
         />
       ) : null}
@@ -475,7 +497,7 @@ function selectProjectSettings(project: Parameters<typeof selectSettingsProject>
   selectSettingsScope('user')
   selectSettingsView('form')
   selectSettingsSearch('')
-  selectSettingsCategory(null)
+  setRouteSettingsCategory(null)
   selectSettingsProject(project)
 }
 

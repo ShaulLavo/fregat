@@ -8,6 +8,7 @@ import { render, waitFor } from '@testing-library/react'
 import { useEffect } from 'react'
 import { onTestFinished } from 'vitest'
 import { expect } from './fixtures'
+import { setRouteLogsFilters, setRouteRailView } from '@/lib/navigation/route-selection'
 import { NavigationProvider } from '@/providers/navigation-provider'
 
 import type { Navigation } from '@/state/navigation'
@@ -167,6 +168,8 @@ export async function renderAddressHarness({
     unmounted = true
     rendered.unmount()
     application.dispose()
+    setRouteLogsFilters(null)
+    setRouteRailView('active')
     registerEnvironmentQueryClient(owner.queryClient, owner.origin, previousClient)
   }
   onTestFinished(unmount)

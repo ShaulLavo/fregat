@@ -123,7 +123,7 @@
     "id": "gfm-652",
     "kind": "safe-render-policy",
     "reason": "The test-only raw renderer lacks the GFM tagfilter; safe product display is checked separately.",
-    "actualSha256": "ea8112fcc516e673ef2dfbcbb785a9ac59dfa318aa10b8ca07bbf9c999c59258",
-    "expectedSha256": "1196c07473aa4ac36c79eddd8b47ca265a0ca7c179e00cc3d1a374f2b02e4796"
+    "actualSha256": "951da05ac36e3486bc990d3e193368bc858cbcc7ff073da6bb29c367a74c11ad",
+    "expectedSha256": "c5dd279879316564911e7347dacf542b504e305372309e2acf881ca68892d545"
   }
 ]

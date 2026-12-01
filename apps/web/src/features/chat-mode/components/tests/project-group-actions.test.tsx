@@ -3,8 +3,8 @@ import userEvent from '@testing-library/user-event'
 import { onTestFinished } from 'vitest'
 import { ProjectMenuHarness } from '../../../../../test/factories/project-menu'
 import { ProjectDeleteDialog } from '@/features/chat-mode/components/lifecycle/project-delete-dialog'
-import { useProjectDeleteRequestStore } from '@/features/chat-mode/state/project-delete-request-store'
-import { currentRailEnvironments } from '@/features/chat-mode/state/rail-environments'
+import { useChatLifecycleDialogStore } from '@/features/chat-mode/state/lifecycle-dialog-store'
+import { currentRailEnvironments } from '@/lib/chat-session/state/rail-environments'
 import { sessionRailModel } from '@workspace/client-core/chat/rail/model'
 import {
   createFederationHarness,
@@ -32,8 +32,8 @@ for (const filtered of [false, true]) {
       machineFilter: filtered ? h.descriptorB.environmentId : null,
     }).groups[0]!
     expect(group.project.members).toHaveLength(filtered ? 1 : 2)
-    useProjectDeleteRequestStore.getState().dismissDelete()
-    onTestFinished(() => useProjectDeleteRequestStore.getState().dismissDelete())
+    useChatLifecycleDialogStore.getState().dismiss()
+    onTestFinished(() => useChatLifecycleDialogStore.getState().dismiss())
     renderWithProviders(
       <>
         <ProjectMenuHarness group={group} />
@@ -49,7 +49,9 @@ for (const filtered of [false, true]) {
       target: screen.getByRole('button', { name: 'Project actions' }),
     })
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete Project' }))
-    const request = useProjectDeleteRequestStore.getState().request!
+    const dialog = useChatLifecycleDialogStore.getState().dialog
+    if (dialog?.kind !== 'project-delete') return expect.unreachable('delete dialog did not open')
+    const request = dialog.request
     expect(request.members.map((member) => member.ref.environmentId).sort()).toEqual(
       (filtered
         ? [h.descriptorB.environmentId]
@@ -106,8 +108,8 @@ test('a disconnected owner remains visible and prevents an incomplete group dele
     ).not.toBe('live'),
   )
   const group = sessionRailModel({ environments: currentRailEnvironments() }).groups[0]!
-  useProjectDeleteRequestStore.getState().dismissDelete()
-  onTestFinished(() => useProjectDeleteRequestStore.getState().dismissDelete())
+  useChatLifecycleDialogStore.getState().dismiss()
+  onTestFinished(() => useChatLifecycleDialogStore.getState().dismiss())
   renderWithProviders(
     <>
       <ProjectMenuHarness group={group} />
@@ -123,7 +125,8 @@ test('a disconnected owner remains visible and prevents an incomplete group dele
     target: screen.getByRole('button', { name: 'Project actions' }),
   })
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete Project' }))
-  expect(useProjectDeleteRequestStore.getState().request?.members).toHaveLength(2)
+  const dialog = useChatLifecycleDialogStore.getState().dialog
+  expect(dialog?.kind === 'project-delete' ? dialog.request.members : null).toHaveLength(2)
   expect(screen.getByText(/Unavailable/)).toBeVisible()
   expect(screen.getByRole('button', { name: /^Delete$/ })).toBeDisabled()
   expect((await h.clientA.orchestration['shell-snapshot'].get()).data!.projects).toHaveLength(1)

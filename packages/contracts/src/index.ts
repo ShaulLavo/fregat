@@ -564,10 +564,14 @@ export {
   machineAuthPromptSchema,
   machineEventSchema,
   machineAuthResponseSchema,
+  tailnetHostSchema,
+  tailnetDiscoverySchema,
   type ConnectionError,
   type MachineConnectionState,
   type MachineAuthPrompt,
   type MachineEvent,
+  type TailnetHost,
+  type TailnetDiscovery,
 } from './machine-connections'
 export {
   logDashboardLevelSchema,
@@ -1010,6 +1014,7 @@ export {
   terminalOpenInputSchema,
   type TerminalKillInput,
   type TerminalOpenInput,
+  type TerminalHostHello,
   normalizeTerminalCols,
   normalizeTerminalRows,
 } from './terminal'
@@ -1088,6 +1093,7 @@ export {
   type WallpaperSelection,
   type WallpaperAsset,
   type WallpaperCatalogEntry,
+  type WallpaperSkippedFile,
 } from './themes/wallpaper'
 
 export * from './themes/bundle'
@@ -1213,6 +1219,7 @@ export {
   type BusySession,
   type BusySessionState,
   type LiveCheckVerdict,
+  type ReleaseInfo,
   type ServerRestartInput,
   type ServerRestartResult,
   type ServerUpdate,
@@ -1282,3 +1289,25 @@ export {
   COLLABORATION_TURN_CREDENTIALS_REF,
   type CollaborationSecretRef,
 } from './settings/collaboration'
+
+export type {
+  Drive,
+  FsErrorCode,
+  FsErrorPayload,
+  ProjectFolder,
+  TextHeadCoverage,
+  TextHeadResult,
+  UserPlace,
+  UserPlaceKind,
+} from './fs-transport'
+export type {
+  DiscoveryErrorSummary,
+  DiscoveryFailureContext,
+  DiscoveryResponseError,
+  DiscoveryScanResult,
+} from './session-discovery'
+export type {
+  DesktopWallpaperInfo,
+  DesktopWallpaperKind,
+  DesktopWallpaperSource,
+} from './wallpaper'

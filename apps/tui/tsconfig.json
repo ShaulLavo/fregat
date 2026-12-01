@@ -15,5 +15,6 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "test", "vitest.config.ts", "scripts"]
+  "include": ["src", "scripts"],
+  "exclude": ["src/**/tests/**", "src/**/*.test.ts", "src/**/*.test.tsx", "src/**/*.test-d.ts"]
 }

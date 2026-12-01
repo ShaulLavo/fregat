@@ -1,10 +1,9 @@
 import { readdir, stat } from 'node:fs/promises'
 import path from 'node:path'
 
+import type { ProjectFolder } from '@workspace/contracts'
 import type { FsMetadataStore } from './metadata'
 import type { WorkspacePaths } from './path'
-
-export type ProjectFolder = { label: string; path: string; repoCount: number }
 
 const PICKED_SCAN_LIMIT = 200
 const PARENTS_MEASURED = 12

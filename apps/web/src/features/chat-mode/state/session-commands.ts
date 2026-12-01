@@ -16,13 +16,17 @@ import { useSessionMultiSelectStore } from '@/features/chat-mode/state/session-m
 import { useSessionRailStore } from '@/features/chat-mode/state/session-rail-store'
 import { useSessionReadStore } from '@/lib/session-history/state/read-store'
 import { useSessionSearchStore } from '@/features/chat-mode/state/session-search-store'
-import { useSessionSelectionStore } from '@/features/chat-mode/state/session-selection-store'
-import { currentRailEnvironments } from '@/features/chat-mode/state/rail-environments'
+import {
+  activeWorkspaceRootForEnvironment,
+  readRouteMainChat,
+  readRouteRailView,
+  readRouteWorkspace,
+} from '@/lib/navigation/route-selection'
+import { currentRailEnvironments } from '@/lib/chat-session/state/rail-environments'
 import type { SessionClickIntent } from '@workspace/client-core/chat/rail/multi-select'
 import { activeProjectSession } from '@/features/chat-mode/utils/active-session'
 import { activeWorktree } from '@/features/chat-mode/utils/active-worktree'
 import { sessionRailModel, type SessionRailItem } from '@workspace/client-core/chat/rail/model'
-import { useActiveProjectStore } from '@/features/workspace/state/active-project'
 import { activeEnvironmentId } from '@/lib/environments/state/domain'
 import type { ChatNavigation } from '@/lib/navigation/chat'
 import { isPhoneShell } from '@/lib/platform/shell/state/store'
@@ -88,7 +92,7 @@ function draftProject(): ScopedProjectRef | null {
   const group = currentRailModel().projects.find((candidate) => candidate.groupKey === scope)
   if (!group) return null
   // The selected owner wins over the group's representative, so the draft keeps its checkout.
-  const { selection } = useSessionSelectionStore.getState()
+  const { selection } = readRouteMainChat()
   if (selection.kind === 'auto') return group.ref
   const selected = group.members.find(
     ({ ref }) =>
@@ -100,7 +104,7 @@ function startProjectDraft(
   navigation: Pick<ChatNavigation, 'startDraft'>,
   { environmentId, projectId }: ScopedProjectRef,
 ) {
-  const { selection, restored, draftWorktreeId } = useSessionSelectionStore.getState()
+  const { selection, restored, draftWorktreeId } = readRouteMainChat()
   const slice = selectChatProjectionSlice(useChatProjectionStore.getState(), environmentId)
   const resolved = activeProjectSession({
     slice,
@@ -189,15 +193,18 @@ function currentRailModel() {
         ? useSessionSearchStore.getState().matchBySessionKey
         : {},
     seenBySessionKey: useSessionReadStore.getState().seenBySessionKey,
-    view: rail.view,
+    view: readRouteRailView(),
   })
 }
 function selectedSessionKey() {
-  const { selection } = useSessionSelectionStore.getState()
+  const { selection } = readRouteMainChat()
   return selection.kind === 'session' ? scopedSessionKey(selection) : null
 }
 function activeProjectId(): ProjectId | null {
-  const workspaceRoot = useActiveProjectStore.getState().workspaceRoot
+  const workspaceRoot = activeWorkspaceRootForEnvironment(
+    readRouteWorkspace(),
+    activeEnvironmentId(),
+  )
   return workspaceRoot !== null
     ? (selectWorktreeAtPath(activeChatProjection(), workspaceRoot)?.projectId ?? null)
     : null

@@ -15,7 +15,7 @@ import { renderSessionDiffScope } from '../../../../test/factories/session-diff-
 import { createObservedInProcessClient } from '../../../../test/client'
 import { AMBIGUOUS_SESSION } from '../../../../test/factories/session-domain'
 import { registerEnvironmentQueryClient } from '@/lib/environments/state/query-clients'
-import { resetSessionSelectionStore } from '@/features/chat-mode/state/session-selection-store'
+import { resetRouteMainChat } from '@/lib/navigation/route-selection'
 import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
 import { readChatSession } from '@workspace/client-core/chat/snapshots'
 import { useSessionDiffScopeStore } from '@/lib/chat-session/state/session-diff-scope-store'
@@ -46,7 +46,7 @@ test('automatic diff scope reconciliation resumes after pending bootstrap settle
   useChatProjectionStore
     .getState()
     .syncSessionDetailSnapshot(harness.environmentId, await readChatSession(client, sessionId))
-  resetSessionSelectionStore()
+  resetRouteMainChat()
   const ref = { environmentId: harness.environmentId, sessionId }
   useSessionDiffScopeStore.getState().selectSessionDiffScope(ref, {
     kind: 'turn',

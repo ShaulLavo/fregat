@@ -2,7 +2,6 @@ import { Elysia } from 'elysia'
 import {
   providerAuthResultSchema,
   providerCommandCatalogSchema,
-  providerInstanceIdSchema,
   providerListResultSchema,
   providerLoginAttemptSchema,
   providerSignInBodySchema,
@@ -15,13 +14,17 @@ import {
   providerUsageSessionTotalSchema,
   providerUpdateAdvisorySchema,
   providerUpdateResultSchema,
-  sessionIdSchema,
-  trimmedNonEmptyStringSchema,
   type ProviderAuth,
   type ProviderCommandCatalog,
   type ProviderInstanceId,
   type ProviderLoginAttempt,
 } from '@workspace/contracts'
+import {
+  providerAttemptParamsSchema,
+  providerCommandCatalogQuerySchema,
+  providerInstanceParamsSchema,
+  providerSessionParamsSchema,
+} from '@workspace/contracts/transport'
 import * as v from 'valibot'
 import { recordChatPipelineInfo, recordChatPipelineWarning } from '../observability/chat-pipeline'
 import { createInternalError, providerErrors } from '../observability/structured-errors'
@@ -34,20 +37,6 @@ import type { ProviderResetCredits } from './reset-credits'
 
 /** Every method the provider CLI accepts; the client renders one choice per entry. */
 const SIGN_IN_METHODS = providerSignInMethodSchema.options
-
-const instanceParamsSchema = v.object({
-  providerInstanceId: providerInstanceIdSchema,
-})
-
-const attemptParamsSchema = v.object({
-  providerInstanceId: providerInstanceIdSchema,
-  attemptId: trimmedNonEmptyStringSchema,
-})
-
-/** Skills and project commands are per-directory files, so the project's cwd selects them. */
-const commandCatalogQuerySchema = v.object({
-  cwd: v.optional(trimmedNonEmptyStringSchema),
-})
 
 export function providerRoutes(
   adapterRegistry: ProviderAdapterRegistry,
@@ -70,7 +59,7 @@ export function providerRoutes(
         return resetCredits.redeem(params.providerInstanceId, body)
       },
       {
-        params: instanceParamsSchema,
+        params: providerInstanceParamsSchema,
         body: providerResetCreditBodySchema,
         response: providerResetCreditResultSchema,
       },
@@ -83,7 +72,7 @@ export function providerRoutes(
       '/providers/usage/sessions/:sessionId',
       ({ params }) => history.readSession(params.sessionId),
       {
-        params: v.object({ sessionId: sessionIdSchema }),
+        params: providerSessionParamsSchema,
         response: providerUsageSessionTotalSchema,
       },
     )
@@ -92,25 +81,25 @@ export function providerRoutes(
       ({ params, query }) =>
         readCommandCatalog(adapterRegistry, params.providerInstanceId, query.cwd),
       {
-        params: instanceParamsSchema,
-        query: commandCatalogQuerySchema,
+        params: providerInstanceParamsSchema,
+        query: providerCommandCatalogQuerySchema,
         response: providerCommandCatalogSchema,
       },
     )
     .get(
       '/providers/:providerInstanceId/update',
       ({ params }) => maintenance.advisory(params.providerInstanceId),
-      { params: instanceParamsSchema, response: providerUpdateAdvisorySchema },
+      { params: providerInstanceParamsSchema, response: providerUpdateAdvisorySchema },
     )
     .post(
       '/providers/:providerInstanceId/update',
       ({ params }) => maintenance.update(params.providerInstanceId),
-      { params: instanceParamsSchema, response: providerUpdateResultSchema },
+      { params: providerInstanceParamsSchema, response: providerUpdateResultSchema },
     )
     .group('/providers/:providerInstanceId/auth', (auth) =>
       auth
         .get('', ({ params }) => readAuth(adapterRegistry, params.providerInstanceId), {
-          params: instanceParamsSchema,
+          params: providerInstanceParamsSchema,
           response: providerAuthResultSchema,
         })
         .post(
@@ -122,7 +111,7 @@ export function providerRoutes(
           },
           {
             body: providerSignInBodySchema,
-            params: instanceParamsSchema,
+            params: providerInstanceParamsSchema,
             response: providerLoginAttemptSchema,
           },
         )
@@ -135,7 +124,7 @@ export function providerRoutes(
             return settleAttempt(adapterRegistry, attempt)
           },
           {
-            params: attemptParamsSchema,
+            params: providerAttemptParamsSchema,
             response: providerLoginAttemptSchema,
           },
         )
@@ -149,7 +138,7 @@ export function providerRoutes(
             return attemptOrThrow(await adapter.cancelSignIn(params), params.attemptId)
           },
           {
-            params: attemptParamsSchema,
+            params: providerAttemptParamsSchema,
             response: providerLoginAttemptSchema,
           },
         )
@@ -163,7 +152,7 @@ export function providerRoutes(
             return authResult(params.providerInstanceId, snapshot.auth, snapshot.checkedAt)
           },
           {
-            params: instanceParamsSchema,
+            params: providerInstanceParamsSchema,
             response: providerAuthResultSchema,
           },
         ),

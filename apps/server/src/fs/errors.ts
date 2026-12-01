@@ -1,4 +1,4 @@
-import { nodeErrorCode } from '@workspace/contracts'
+import { nodeErrorCode, type FsErrorCode } from '@workspace/contracts'
 import {
   redactedDiagnosticValue,
   sanitizeErrorMessage as sanitizeCauseMessage,
@@ -7,32 +7,7 @@ import {
 import { isRecord } from '@workspace/utils/objects'
 import { EvlogError } from 'evlog'
 
-export type FsErrorCode =
-  | 'UNAUTHORIZED'
-  | 'FORBIDDEN_ORIGIN'
-  | 'DEVICE_NOT_PAIRED'
-  | 'PATH_OUTSIDE_WORKSPACE'
-  | 'GIT_COMMAND_FAILED'
-  | 'GIT_REPOSITORY_NOT_FOUND'
-  | 'NOT_FOUND'
-  | 'ROUTE_NOT_FOUND'
-  | 'WORKSPACE_ADDRESS_NOT_FOUND'
-  | 'ALREADY_EXISTS'
-  | 'FILE_CHANGED'
-  | 'INVALID_PATH'
-  | 'NOT_A_FILE'
-  | 'NOT_A_DIRECTORY'
-  | 'PERMISSION_DENIED'
-  | 'FILE_TOO_LARGE'
-  | 'READ_SESSION_EXPIRED'
-  | 'READ_SESSION_LIMIT'
-  | 'READ_RANGE_INVALID'
-  | 'FILE_IS_BINARY'
-  | 'LOSSY_WRITE_BLOCKED'
-  | 'WORKSPACE_EDIT_INVALID'
-  | 'WORKSPACE_EDIT_STALE'
-  | 'WORKSPACE_EDIT_DEVICE_UNSUPPORTED'
-  | 'OPERATION_FAILED'
+export type { FsErrorCode }
 
 const statusByCode: Record<FsErrorCode, number> = {
   UNAUTHORIZED: 401,

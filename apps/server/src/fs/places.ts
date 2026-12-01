@@ -1,11 +1,8 @@
 import { readFile, realpath, stat } from 'node:fs/promises'
 import path from 'node:path'
 
+import type { UserPlace, UserPlaceKind } from '@workspace/contracts'
 import type { WorkspacePaths } from './path'
-
-type UserPlaceKind = 'desktop' | 'documents' | 'downloads' | 'bookmark' | 'folder' | 'cloud'
-
-export type UserPlace = { kind: UserPlaceKind; label: string; path: string }
 
 type Candidate = { kind: UserPlaceKind; label: string; absolute: string }
 

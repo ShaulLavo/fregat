@@ -1,41 +1,29 @@
-import type { Nodes, Root } from 'hast'
 import { afterEach, describe, expect, test } from 'vitest'
 
 import {
   planCommentQuote,
   planSelectionLines,
 } from '../../../../../apps/web/src/features/chat/utils/requests/plan-comment'
-import { blockToHast, createHastProcessor } from '../hast'
+import { emitBlock } from '../../dom/emit-nodes'
 import { createMarkdownSession } from '../session'
 
 const source =
   '|*>\r\n * a&amp;| a b &amp;|\n|----|\n---|\n |--| a | b\n.[`| a | b |\n|`---|(https://example.tes| a | b |\n|---|-|\n\n'
 
-function dom(node: Nodes): Node {
-  if (node.type !== 'element') return document.createTextNode('value' in node ? node.value : '')
-  const element = document.createElement(node.tagName)
-  for (const [key, value] of Object.entries(node.properties)) {
-    element.setAttribute(
-      key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`),
-      String(value),
-    )
-  }
-  element.append(...node.children.map(dom))
-  return element
-}
-
 function render(markdown: string, heal: boolean) {
-  const processor = createHastProcessor({ math: null, raw: null })
-  const tree: Root = {
-    type: 'root',
-    children: createMarkdownSession()
-      .update(markdown, { heal })
-      .flatMap((block) => blockToHast(block, processor).children),
+  const session = createMarkdownSession()
+  try {
+    const blocks = session.update(markdown, { heal })
+    const container = document.createElement('div')
+    for (const block of blocks) {
+      const emitted = emitBlock(document, block, { dompurify: null, katex: null }, {})
+      for (const node of emitted.nodes) container.append(node)
+    }
+    document.body.append(container)
+    return container
+  } finally {
+    session.dispose()
   }
-  const container = document.createElement('div')
-  container.append(...tree.children.map(dom))
-  document.body.append(container)
-  return container
 }
 
 function select(container: HTMLElement, link: HTMLAnchorElement) {

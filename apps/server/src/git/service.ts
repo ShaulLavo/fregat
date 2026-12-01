@@ -37,7 +37,7 @@ import type {
   GitPullRequestReviewBody,
   GitCreateBranchBody,
   GitPathsBody,
-} from './contracts'
+} from '@workspace/contracts/transport'
 import { parseDiff, rewriteBlobPatchPaths } from './diff'
 import { forgetForgeContext } from './forges/registry'
 import {

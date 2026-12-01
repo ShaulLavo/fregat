@@ -7,9 +7,13 @@ import { CASE_SOURCE_HASHES } from '../../../test/fixtures/hashes'
 import {
   checkExpectations,
   createMarkdownReplay,
-  observeHast,
-  renderMarkdown,
+  RAW_HTML_CASE_IDS,
+  renderMarkdownBlocks,
+  semanticSnapshotOf,
 } from '../../../test/qualification'
+import { observeBlocks } from '../../../test/qualification-node'
+
+const FAST_PATH_CASES = MARKDOWN_CASES.filter((fixture) => !RAW_HTML_CASE_IDS.has(fixture.id))
 
 test('the owned corpus has frozen sources and independently authored coverage', () => {
   expect(MARKDOWN_CASES.length).toBeGreaterThanOrEqual(80)
@@ -27,21 +31,21 @@ test('the owned corpus has frozen sources and independently authored coverage', 
   for (const fixture of MARKDOWN_CASES) checkManifest(fixture)
 })
 
-test.each(MARKDOWN_CASES)(
+test.each(FAST_PATH_CASES)(
   '$id: completed safe output matches its owned expectations',
   (fixture) => {
-    const observation = observeHast(renderMarkdown(fixture.source, false))
+    const observation = observeBlocks(renderMarkdownBlocks(fixture.source, false))
     expect(checkExpectations(observation, fixture.expected)).toEqual([])
   },
 )
 
 test('nested emphasis remains inside strong and quoted lists remain inside quotes', () => {
-  const emphasis = observeHast(renderMarkdown(findCase('nested-emphasis').source, false))
+  const emphasis = observeBlocks(renderMarkdownBlocks(findCase('nested-emphasis').source, false))
   expect(emphasis.elements.find((element) => element.tag === 'em')?.parents).toEqual([
     'p',
     'strong',
   ])
-  const quote = observeHast(renderMarkdown(findCase('quote-list').source, false))
+  const quote = observeBlocks(renderMarkdownBlocks(findCase('quote-list').source, false))
   expect(quote.elements.find((element) => element.tag === 'li')?.parents).toEqual([
     'blockquote',
     'ul',
@@ -69,7 +73,7 @@ test('duplicate definitions, replacements and undo follow authored semantics', (
     assertLink(replay, '[guide][docs]\n\n[docs]: /second', '/second')
     const replacement = replay.update('# Replacement\n\nCompletely new source.', false)
     expect(
-      checkExpectations(observeHast(replacement), [
+      checkExpectations(observeBlocks(replacement), [
         { tag: 'h1', count: 1, texts: ['Replacement'] },
         { tag: 'p', count: 1, texts: ['Completely new source.'] },
         { tag: 'a', count: 0 },
@@ -88,8 +92,12 @@ test('independent simultaneous sessions and repeated replacement cycles preserve
     for (let cycle = 0; cycle < 20; cycle += 1) {
       assertLink(left, `[guide][docs]\n\n[docs]: /left-${cycle}`, `/left-${cycle}`)
       assertLink(right, `[guide][docs]\n\n[docs]: /right-${cycle}`, `/right-${cycle}`)
-      expect(left.update('left **open', true)).toEqual(renderMarkdown('left **open', true))
-      expect(right.update('right `open', true)).toEqual(renderMarkdown('right `open', true))
+      expect(semanticSnapshotOf(left.update('left **open', true))).toEqual(
+        semanticSnapshotOf(renderMarkdownBlocks('left **open', true)),
+      )
+      expect(semanticSnapshotOf(right.update('right `open', true))).toEqual(
+        semanticSnapshotOf(renderMarkdownBlocks('right `open', true)),
+      )
     }
   } finally {
     left.dispose()
@@ -106,18 +114,17 @@ test.each([
 ])('negative control rejects changed output for %s', (id, alteredSource) => {
   const fixture = findCase(id)
   expect(
-    checkExpectations(observeHast(renderMarkdown(alteredSource, false)), fixture.expected).length,
+    checkExpectations(observeBlocks(renderMarkdownBlocks(alteredSource, false)), fixture.expected)
+      .length,
   ).toBeGreaterThan(0)
 })
 
 test('negative control rejects an empty rendering and preserves significant code whitespace', () => {
   const fixture = findCase('fenced-whitespace')
-  expect(
-    checkExpectations(observeHast({ type: 'root', children: [] }), fixture.expected).length,
-  ).toBeGreaterThan(0)
+  expect(checkExpectations(observeBlocks([]), fixture.expected).length).toBeGreaterThan(0)
   const trimmed = fixture.source.replace('  a', 'a').replace('\tb  ', 'b')
   expect(
-    checkExpectations(observeHast(renderMarkdown(trimmed, false)), fixture.expected).length,
+    checkExpectations(observeBlocks(renderMarkdownBlocks(trimmed, false)), fixture.expected).length,
   ).toBeGreaterThan(0)
 })
 
@@ -144,7 +151,7 @@ function assertLink(
   destination: string | null,
   title: string | null = null,
 ): void {
-  const observation = observeHast(replay.update(source, false))
+  const observation = observeBlocks(replay.update(source, false))
   if (destination === null) {
     expect(observation.elements.filter((element) => element.tag === 'a')).toEqual([])
     return

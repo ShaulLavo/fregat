@@ -4,7 +4,7 @@ import { expect } from 'vitest'
 import { gitBlobRepository } from '../../../test/factories/git-blobs'
 import { test, workspaceRequest } from '../../../test/factories/workspace-address'
 import { runGit } from '../../testing/git'
-import type { GitBlobDiffQuery } from '../contracts'
+import type { GitBlobDiffQuery } from '@workspace/contracts/transport'
 
 const captures = [
   { name: 'existing empty pair', oldPresent: true, newPresent: true, renamed: false },

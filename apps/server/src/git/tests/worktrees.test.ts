@@ -20,7 +20,7 @@ import {
   worktreeB,
 } from '../../../test/factories/git-worktree'
 import { runGit } from '../../testing/git'
-import { gitWorktreeCreateBodySchema } from '../contracts'
+import { gitWorktreeCreateBodySchema } from '@workspace/contracts/transport'
 import { gitWorktreeErrors } from '../utils/worktree-errors'
 import { provisioningLock } from '../utils/worktree-identity'
 import { CheckoutReservations, recordCheckoutRegistration } from '../utils/worktree-reservation'

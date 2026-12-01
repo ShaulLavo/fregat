@@ -15,7 +15,7 @@ import { dispatchChatCommand } from '@/lib/chat-session/utils/command-dispatch'
 import { notifyChatCommandError } from '@/lib/chat-session/utils/notify-command-error'
 import { dispatchCommandForEnvironment } from '@/lib/chat-session/state/active-transports'
 import { scopedProjectKey, type EnvironmentId, type ProjectId } from '@workspace/contracts'
-import { useProjectRenameRequestStore } from '@/features/chat-mode/state/project-rename-request-store'
+import { useChatLifecycleDialogStore } from '@/features/chat-mode/state/lifecycle-dialog-store'
 import { chatModeMutationKeys } from '@/features/chat-mode/utils/mutation-keys'
 
 type RenameVariables = {
@@ -30,8 +30,11 @@ type RenameVariables = {
  * cascading every session — and add the folder again.
  */
 export function ProjectRenameDialog() {
-  const request = useProjectRenameRequestStore((state) => state.request)
-  const dismissRename = useProjectRenameRequestStore((state) => state.dismissRename)
+  const request = useChatLifecycleDialogStore((state) =>
+    state.dialog?.kind === 'project-rename' ? state.dialog.request : null,
+  )
+  const dismiss = useChatLifecycleDialogStore((state) => state.dismiss)
+  const dismissRename = () => dismiss('project-rename')
   // Keyed on the request so opening the dialog for a second project starts from
   // that project's name rather than the previous one's edited text.
   const [title, setTitle] = useState('')

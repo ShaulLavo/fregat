@@ -1,7 +1,7 @@
 import { scopedSessionKey } from '@workspace/contracts'
 import { compareSessionSortValues } from '@workspace/client-core/chat/rail/session-order'
 import { useSettingValue } from '@/hooks/use-setting-value'
-import { useRailEnvironments } from '@/features/chat-mode/hooks/use-rail-environments'
+import { useRailEnvironments } from '@/lib/chat-session/hooks/use-rail-environments'
 import { useSessionReadStore } from '@/lib/session-history/state/read-store'
 import { sessionRailModel } from '@workspace/client-core/chat/rail/model'
 

@@ -1,7 +1,6 @@
-import { useShellStore } from '@/lib/platform/shell/state/store'
 import { useEditorWorkspaceState } from '@/lib/workbench-layout/workspace-store'
 import { useSessionCheckoutRefresh } from '@/features/chat-mode/hooks/use-session-checkout-refresh'
-import { useSessionSelectionStore } from '@/features/chat-mode/state/session-selection-store'
+import { useRouteMainChat, useRoutePhoneScreen } from '@/lib/navigation/route-selection'
 import { Frame } from '@/features/phone/components/frame'
 import { Screen } from '@/features/phone/components/screen'
 import { useBackAction } from '@/features/phone/hooks/use-back-action'
@@ -20,8 +19,8 @@ export function Stack({
   session,
 }: ScreenProps & { readonly loadSession: SessionScreenLoader }) {
   const layout = useEditorWorkspaceState((state) => state.uiMode)
-  const selection = useSessionSelectionStore((state) => state.selection.kind)
-  const screen = useShellStore((state) => state.phoneScreen)
+  const selection = useRouteMainChat((state) => state.selection.kind)
+  const screen = useRoutePhoneScreen()
   const level = phoneLevel(selection, screen)
   const back = useBackAction(level, selection)
   useSessionCheckoutRefresh()

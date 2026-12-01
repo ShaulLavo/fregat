@@ -26,7 +26,8 @@ import {
   type RailPlacement,
 } from '@/features/chat-mode/state/rail-order-intents'
 import { useSessionRailStore } from '@/features/chat-mode/state/session-rail-store'
-import { currentRailEnvironments } from '@/features/chat-mode/state/rail-environments'
+import { readRouteRailView } from '@/lib/navigation/route-selection'
+import { currentRailEnvironments } from '@/lib/chat-session/state/rail-environments'
 import {
   useChatProjectionStore,
   selectChatProjectionSlice,
@@ -285,7 +286,7 @@ function railOrderModel() {
     environments: currentRailEnvironments(),
     orderOverrides: railOrderOverrides(),
     machineFilter: useSessionRailStore.getState().machineFilter,
-    view: useSessionRailStore.getState().view,
+    view: readRouteRailView(),
   })
 }
 

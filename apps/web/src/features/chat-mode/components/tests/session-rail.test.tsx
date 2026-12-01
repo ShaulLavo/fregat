@@ -5,7 +5,7 @@ import { commandIdSchema, scopedSessionKey } from '@workspace/contracts'
 import * as v from 'valibot'
 import { createRailHarness, renderRailHarness } from '../../../../../test/factories/rail-harness'
 import { expect, test } from '../../../../../test/fixtures'
-import { useSessionSelectionStore } from '@/features/chat-mode/state/session-selection-store'
+import { readRouteMainChat } from '@/lib/navigation/route-selection'
 import { useSessionMultiSelectStore } from '@/features/chat-mode/state/session-multi-select-store'
 
 test('renders four lifecycle sections and each session once', async ({ client, server }) => {
@@ -24,7 +24,7 @@ test('opens the owning worktree before publishing the scoped session selection',
   renderRailHarness(harness)
   await userEvent.click(screen.getByTitle('Second'))
   await waitFor(() =>
-    expect(useSessionSelectionStore.getState().selection).toMatchObject({
+    expect(readRouteMainChat().selection).toMatchObject({
       kind: 'session',
       environmentId: harness.environmentId,
       projectId: harness.projectId,
@@ -116,7 +116,7 @@ test('an archived session opens its owning worktree and retains the scoped selec
   await userEvent.click(screen.getByRole('button', { name: 'Archived sessions' }))
   await userEvent.click(screen.getByTitle('Second'))
   await waitFor(() =>
-    expect(useSessionSelectionStore.getState().selection).toEqual({
+    expect(readRouteMainChat().selection).toEqual({
       kind: 'session',
       environmentId: harness.environmentId,
       projectId: harness.projectId,
@@ -230,7 +230,7 @@ test('New session opens the scoped project before selecting its draft', async ({
   await userEvent.click(await screen.findByRole('menuitemradio', { name: /Rail project/ }))
   await userEvent.click(screen.getByRole('button', { name: 'New session' }))
   await waitFor(() =>
-    expect(useSessionSelectionStore.getState().selection).toEqual({
+    expect(readRouteMainChat().selection).toEqual({
       kind: 'draft',
       environmentId: harness.environmentId,
       projectId: harness.projectId,

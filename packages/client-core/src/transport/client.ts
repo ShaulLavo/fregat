@@ -1,7 +1,16 @@
 import { treaty } from '@elysia/eden'
-import type { App } from 'server/client-contract'
+import type { PlatformTransportRoutes } from '@workspace/contracts/transport'
+import type { Elysia } from 'elysia'
 
-export type Client = ReturnType<typeof treaty<App>>
+export type TransportApp = Elysia<
+  '',
+  { decorator: {}; store: {}; derive: {}; resolve: {} },
+  { typebox: {}; error: {} },
+  { schema: {}; standaloneSchema: {}; macro: {}; macroFn: {}; parser: {}; response: {} },
+  PlatformTransportRoutes
+>
+
+export type Client = ReturnType<typeof treaty<TransportApp>>
 
 export type EnvironmentClientOptions = {
   readonly origin: string
@@ -15,7 +24,7 @@ export function createEnvironmentClient({
   fetcher,
 }: EnvironmentClientOptions): Client {
   // Settings and identifiers can contain date-shaped strings that must stay literal.
-  return treaty<App>(canonicalServerOrigin(origin), { headers, fetcher, parseDate: false })
+  return treaty<TransportApp>(canonicalServerOrigin(origin), { headers, fetcher, parseDate: false })
 }
 
 export function canonicalServerOrigin(origin: string): string {

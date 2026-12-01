@@ -582,7 +582,7 @@
   },
   "apps/web/src/features/chat/utils/agents.ts": {
     "parentThreadId": 2,
-    "threadId": 14
+    "threadId": 2
   },
   "packages/contracts/src/chat-agent.ts": {
     "parentThreadId": 1,

@@ -1,16 +1,6 @@
-import type { InlineCode, Nodes } from 'mdast'
-import type { Element, Root as HastRoot } from 'hast'
 import { expect, test } from 'vitest'
-import {
-  attachInlineCodeSource,
-  decodeCodeLines,
-  encodeCodeLines,
-  inlineCodeSource,
-  publishInlineCodeLines,
-  retainInlineCode,
-  type CodeOccurrences,
-} from '../inline-code-source'
-import { parseTreeSitterMarkdown } from '../tree-sitter-session'
+
+import { composeCodeLines, decodeCodeLines, encodeCodeLines } from '../inline-code-source'
 import {
   beginRepair,
   copy,
@@ -19,39 +9,34 @@ import {
   toAuthoredOffset,
   type TrackedText,
 } from '../repair-origin'
+import { childNodesOf, type MarkdownInlineCodeNode, type MarkdownNode } from '../semantic-ir'
+import { parseTreeSitterMarkdown } from '../tree-sitter-session'
 
-function codes(node: Nodes): InlineCode[] {
-  if (node.type === 'inlineCode') return [node]
-  return 'children' in node ? node.children.flatMap(codes) : []
+function codes(node: MarkdownNode): MarkdownInlineCodeNode[] {
+  if (node.type === 'code' && !('fence' in node)) return [node]
+  const children = childNodesOf(node)
+  return children ? children.flatMap(codes) : []
 }
-function parsed(source: string): InlineCode[] {
-  return codes(parseTreeSitterMarkdown(source, { cjk: true, math: true }))
+
+function parsed(source: string): MarkdownInlineCodeNode[] {
+  return parseTreeSitterMarkdown(source, { cjk: true, math: true }).flatMap(codes)
 }
+
 function input(text: string): TrackedText {
   return beginRepair({ text, start: toAuthoredOffset(0), point: { line: 1, column: 1, offset: 0 } })
 }
-function emitted(node: InlineCode, prepared: TrackedText) {
-  const occurrences: CodeOccurrences = new Map()
-  retainInlineCode(node, prepared, occurrences)
-  const element: Element = {
-    type: 'element',
-    tagName: 'code',
-    properties: {},
-    children: [{ type: 'text', value: node.value.replace(/\r?\n|\r/g, ' ') }],
-    position: node.position,
-  }
-  const root: HastRoot = { type: 'root', children: [element] }
-  publishInlineCodeLines(root, occurrences)
-  return decodeCodeLines(
-    String(element.properties.dataSourceCodeLines),
-    element.children[0]?.type === 'text' ? element.children[0].value.length : 0,
-  )
+
+function emitted(node: MarkdownInlineCodeNode, prepared: TrackedText) {
+  const lines = composeCodeLines(node.value, node.range, node.sourceMap, prepared)
+  if (!lines) return null
+  const renderedLength = node.value.replace(/\r?\n|\r/g, ' ').length
+  return decodeCodeLines(encodeCodeLines(lines), renderedLength)
 }
 
 test.each(['\n', '\r\n', '\r'])('records actual literal token contributions for %j', (eol) => {
   const source = `\`one${eol}two\``
   for (const node of parsed(source)) {
-    expect(inlineCodeSource(node)).toEqual({
+    expect(node.sourceMap).toEqual({
       value: `one${eol}two`,
       tokenLength: source.length,
       runs: [{ kind: 'copy', valueStart: 0, length: 6 + eol.length, tokenOffset: 1 }],
@@ -87,7 +72,7 @@ test('records table escaped pipes as local atoms', () => {
   const source = '| a |\n| - |\n| `a\\|b` |'
   for (const node of parsed(source)) {
     expect(node.value).toBe('a|b')
-    expect(inlineCodeSource(node)?.runs).toContainEqual({
+    expect(node.sourceMap?.runs).toContainEqual({
       kind: 'atom',
       valueStart: 1,
       valueLength: 1,
@@ -110,27 +95,22 @@ test.each([
   '` &amp; \\x `',
 ])('retains complete UTF16 coverage for %j', (source) => {
   for (const node of parsed(source)) {
-    const map = inlineCodeSource(node)
-    expect(map).not.toBeNull()
+    expect(node.sourceMap).not.toBeNull()
     expect(emitted(node, input(source))?.length).toBe(node.value.replace(/\r?\n|\r/g, ' ').length)
   }
 })
 
-function mappedLiteral(prepared: TrackedText, value: string): InlineCode {
-  const node: InlineCode = {
-    type: 'inlineCode',
+function mappedLiteral(prepared: TrackedText, value: string): MarkdownInlineCodeNode {
+  return {
+    type: 'code',
     value,
-    position: {
-      start: { line: 1, column: 1, offset: 0 },
-      end: { line: 1, column: prepared.text.length + 1, offset: prepared.text.length },
+    range: { start: 0, end: prepared.text.length },
+    sourceMap: {
+      value,
+      tokenLength: prepared.text.length,
+      runs: [{ kind: 'copy', valueStart: 0, length: value.length, tokenOffset: 1 }],
     },
   }
-  attachInlineCodeSource(node, {
-    value,
-    tokenLength: prepared.text.length,
-    runs: [{ kind: 'copy', valueStart: 0, length: value.length, tokenOffset: 1 }],
-  })
-  return node
 }
 
 test('composes synthetic holes and deletion seams from exact repair runs', () => {
@@ -180,15 +160,17 @@ test('synthetic-only literals carry an exact empty authored view', () => {
 
 test('stale values and corrupt interval coverage remain unmapped', () => {
   const prepared = input('`ab`')
-  const node = mappedLiteral(prepared, 'ab')
-  node.value = 'XY'
-  expect(emitted(node, prepared)).toBeNull()
-  attachInlineCodeSource(node, {
-    value: 'XY',
-    tokenLength: 4,
-    runs: [{ kind: 'copy', valueStart: 1, length: 2, tokenOffset: 1 }],
-  })
-  expect(emitted(node, prepared)).toBeNull()
+  const stale: MarkdownInlineCodeNode = { ...mappedLiteral(prepared, 'ab'), value: 'XY' }
+  expect(emitted(stale, prepared)).toBeNull()
+  const corrupt: MarkdownInlineCodeNode = {
+    ...stale,
+    sourceMap: {
+      value: 'XY',
+      tokenLength: 4,
+      runs: [{ kind: 'copy', valueStart: 1, length: 2, tokenOffset: 1 }],
+    },
+  }
+  expect(emitted(corrupt, prepared)).toBeNull()
 })
 
 test('line codec validates coverage bounds and exact rendered length', () => {
@@ -210,14 +192,14 @@ test('line codec validates coverage bounds and exact rendered length', () => {
 
 test('virtual tab padding and NUL are local atoms with independent source-unit witnesses', () => {
   for (const node of parsed('>\t`a\n>\tb`')) {
-    expect(inlineCodeSource(node)?.runs).toContainEqual({
+    expect(node.sourceMap?.runs).toContainEqual({
       kind: 'atom',
       valueStart: 2,
       valueLength: 2,
       tokenOffset: 4,
       sourceLength: 1,
     })
-    expect(inlineCodeSource(node)?.runs.at(-1)).toEqual({
+    expect(node.sourceMap?.runs.at(-1)).toEqual({
       kind: 'copy',
       valueStart: 4,
       length: 1,
@@ -225,7 +207,7 @@ test('virtual tab padding and NUL are local atoms with independent source-unit w
     })
   }
   for (const node of parsed('`a\0b`'))
-    expect(inlineCodeSource(node)?.runs).toContainEqual({
+    expect(node.sourceMap?.runs).toContainEqual({
       kind: 'atom',
       valueStart: 1,
       valueLength: 1,
@@ -244,7 +226,7 @@ test('rejects mismatched copy witnesses and prepared windows as unknown', () => 
 function measuredCodeComposition(lines: number) {
   const source = '> `x' + '\n> x'.repeat(lines - 1) + '`'
   const node = parsed(source)[0]!
-  const map = inlineCodeSource(node)
+  const map = node.sourceMap
   if (!map) throw new TypeError('Expected literal source runs')
   let visits = 0
   for (const run of map.runs) {
@@ -282,7 +264,7 @@ test('ordered pipe slices retain each local atom and the final literal tail', ()
   const source = '| a |\n| - |\n| `a\\|b\\|c` |'
   for (const node of parsed(source)) {
     expect(node.value).toBe('a|b|c')
-    expect(inlineCodeSource(node)?.runs).toEqual([
+    expect(node.sourceMap?.runs).toEqual([
       { kind: 'copy', valueStart: 0, length: 1, tokenOffset: 1 },
       { kind: 'atom', valueStart: 1, valueLength: 1, tokenOffset: 2, sourceLength: 2 },
       { kind: 'copy', valueStart: 2, length: 1, tokenOffset: 4 },

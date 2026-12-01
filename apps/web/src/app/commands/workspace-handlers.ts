@@ -16,7 +16,7 @@ import {
   startSidebarSessionDraft,
   type SessionTraversalDirection,
 } from '@/features/chat-mode/state/session-commands'
-import { useSessionSelectionStore } from '@/features/chat-mode/state/session-selection-store'
+import { readRouteMainChat } from '@/lib/navigation/route-selection'
 import { setChatModeSessionRailOpen, showChatModeToolTab } from '@/features/chat-mode/utils/panels'
 import { downloadSessionTranscript } from '@/features/chat/state/transcript-export'
 import {
@@ -49,7 +49,7 @@ import {
 import { isMarkdownPath, nextMarkdownView } from '@/lib/content/markdown-mode/utils/mode'
 import { readSettingsMirror } from '@/lib/application/settings-boot-mirror'
 import { selectionPrompt, type SelectedLines } from '@/keymap/utils/selection-prompt'
-import { activeEnvironmentId } from '@/lib/environments/state/domain'
+import { confirmedEnvironmentId } from '@/lib/environments/state/domain'
 import { toTreePath } from '@/lib/documents/utils/path-formatters'
 import { resolveSelection } from '@singapore-editor/core'
 import { serializeComposerMention } from '@workspace/contracts'
@@ -159,14 +159,14 @@ function switchSessionCommand(
 }
 
 function selectedChatKey() {
-  const { selection } = useSessionSelectionStore.getState()
+  const { selection } = readRouteMainChat()
   if (selection.kind === 'session') return `session:${selection.sessionId}`
   if (selection.kind === 'draft') return `draft:${selection.draftId}`
   return selection.kind
 }
 
 function exportSelectedSessionTranscript() {
-  const { selection } = useSessionSelectionStore.getState()
+  const { selection } = readRouteMainChat()
   if (selection.kind !== 'session') return false
 
   return downloadSessionTranscript(selection, 'markdown').then(() => true)
@@ -536,7 +536,7 @@ function toggleSessionRail({ runtime, snapshot }: WorkspaceCommandHandlerContext
 }
 
 function addSelectionToChat({ runtime, snapshot }: WorkspaceCommandHandlerContext) {
-  const target = chatAttachTarget(snapshot)
+  const target = chatAttachTarget(runtime, snapshot)
   if (!target || !snapshot.activeTabId) return declined
 
   const selections = selectedLines(runtime, snapshot.activeTabId)
@@ -554,12 +554,15 @@ function attachFileMention(
 }
 
 // The active file, workspace-relative, and the workspace whose composer should take it.
-function chatAttachTarget(snapshot: WorkspaceCommandSnapshot) {
+function chatAttachTarget(runtime: WorkspaceCommandRuntime, snapshot: WorkspaceCommandSnapshot) {
   const path = filesystemResource(snapshot.activeDocument)?.path
   if (!path || !snapshot.rootPath) return null
 
   return {
-    destination: { environmentId: activeEnvironmentId(), rootPath: snapshot.rootPath },
+    destination: {
+      environmentId: confirmedEnvironmentId(originForQueryClient(runtime.documents.queryClient)),
+      rootPath: snapshot.rootPath,
+    },
     path: toTreePath(path, snapshot.rootPath),
   }
 }
@@ -888,7 +891,7 @@ export const workspaceHandlers = {
     return handled
   },
   'workspace.addFileToChat': ({ runtime, snapshot }) => {
-    const target = chatAttachTarget(snapshot)
+    const target = chatAttachTarget(runtime, snapshot)
     return target ? attachFileMention(runtime, target) : declined
   },
   'workspace.toggleSidebarVisibility': (context) =>

@@ -8,7 +8,7 @@ import {
 import { sessionTokenFor } from '@/features/address/utils/session-token'
 import { searchParamsFor } from '@/features/address/utils/search-params'
 import { diffScopeParam } from '@/features/address/utils/diff-scope'
-import { useSessionSelectionStore } from '@/features/chat-mode/state/session-selection-store'
+import { readRouteMainChat } from '@/lib/navigation/route-selection'
 import type { ChatSelection } from '@/lib/chat-session/chat-selection'
 import {
   useChatProjectionStore,
@@ -33,7 +33,7 @@ export function scopedMainSelection(
   environmentId: EnvironmentId,
   rootPath: string | undefined,
 ): ChatSelection {
-  const selection = useSessionSelectionStore.getState().selection
+  const selection = readRouteMainChat().selection
   if (
     selection.kind === 'auto' ||
     selection.environmentId !== environmentId ||
@@ -82,7 +82,7 @@ export async function workspaceAddressFor(
   const mode = state?.uiMode ?? cache.uiMode
   const selection =
     confirmedEnvironmentId(application.getSnapshot().origin) === environmentId
-      ? useSessionSelectionStore.getState().selection
+      ? readRouteMainChat().selection
       : readSessionSelectionCache(storage)
   const sessionToken =
     mode === 'chat' ? await rememberedSessionToken(selection, environmentId, workspace.path) : null

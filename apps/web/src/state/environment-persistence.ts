@@ -6,7 +6,11 @@ import { hydrateSessionDiffScopeStoreFromStorage } from '@/lib/chat-session/stat
 import { initializePromptStashStore } from '@/features/chat/state/prompt-stash-store'
 import { hydrateSessionReadStore } from '@/lib/session-history/state/read-store'
 import { hydrateSessionRailCollapse } from '@/features/chat-mode/state/session-rail-store'
-import { initializeSessionSelectionStorage } from '@/features/chat-mode/state/session-selection-store'
+import {
+  readSessionSelectionCache,
+  writeSessionSelectionCache,
+} from '@/features/workspace/state/cache'
+import { registerMainChatPersistence } from '@/lib/navigation/route-selection'
 
 const initialized = new Set<EnvironmentId>()
 
@@ -18,6 +22,9 @@ export function initializeEnvironmentPersistence(storage: ScopedStorage) {
   initializePromptStashStore(storage)
   hydrateSessionReadStore(storage)
   hydrateSessionRailCollapse(storage)
-  initializeSessionSelectionStorage(storage)
+  registerMainChatPersistence(storage.environmentId, {
+    read: () => readSessionSelectionCache(storage),
+    write: (selection) => writeSessionSelectionCache(storage, selection),
+  })
   initialized.add(storage.environmentId)
 }

@@ -13,15 +13,19 @@ import {
   emptyAddressSnapshot,
   completeAddressFromSnapshot,
 } from '@/features/address/utils/snapshot'
-import { useSessionSelectionStore } from '@/features/chat-mode/state/session-selection-store'
-import { useSessionRailStore } from '@/features/chat-mode/state/session-rail-store'
+import {
+  readRouteLogsFilters,
+  readRouteMainChat,
+  readRoutePhoneScreen,
+  readRouteRailView,
+  readRouteSettingsCategory,
+  readRouteSidebarChat,
+} from '@/lib/navigation/route-selection'
 import { useSessionDiffScopeStore } from '@/lib/chat-session/state/session-diff-scope-store'
-import { useSidebarSelectionStore } from '@/features/chat/state/sidebar-selection-store'
 import { diffScopeParam } from '@/features/address/utils/diff-scope'
 import { sessionTokenFor } from '@/features/address/utils/session-token'
 import { searchParamsFor } from '@/features/address/utils/search-params'
 import type { SearchBufferStoreApi } from '@/features/search/state/buffer-state'
-import { readLogsFilters } from '@/features/logs/state/filter-store'
 import { defaultLogsFilterState } from '@/features/logs/utils/filter-params'
 import { logsParamsFor } from '@/features/address/utils/logs-params'
 import { createDefaultChatModePanels } from '@/features/chat-mode/utils/panels'
@@ -30,14 +34,13 @@ import {
   activeEditorTabForWorkbenchPanels,
   editorOpenContentsForWorkbenchPanels,
 } from '@/lib/workbench-layout/panels'
-import { readSettingsCategory } from '@/features/settings/state/category-store'
 import { settingsCategorySlug } from '@/features/address/utils/settings-category'
 import type { EditorUiStoreApi } from '@/features/editor/state/ui-state'
 import type { EditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
 import type { ApplicationRuntime } from '@/state/application-runtime'
 import { documentTokenForContent } from '@/features/address/utils/document-token'
 import type { Address } from '@workspace/client-core/address/grammar'
-import { addressedPhoneScreen } from '@/lib/platform/shell/state/store'
+import { isPhoneShell } from '@/lib/platform/shell/state/store'
 
 function snapshotFromStore(
   storeApi: EditorWorkspaceStoreApi,
@@ -64,11 +67,11 @@ function snapshotFromStore(
     editorTabContents: editorOpenContentsForWorkbenchPanels(panels),
     workspaceAddress: state.rootFolder?.workspaceAddress ?? null,
     passthrough,
-    phoneScreen: addressedPhoneScreen(),
+    phoneScreen: isPhoneShell() ? readRoutePhoneScreen() : null,
     mode: state.uiMode === 'chat' ? ('chat' as const) : ('workbench' as const),
     rootPath,
-    railView: useSessionRailStore.getState().view === 'archived' ? ('archived' as const) : null,
-    logs: logsParamsFor(readLogsFilters(), defaultLogsFilterState()),
+    railView: readRouteRailView() === 'archived' ? ('archived' as const) : null,
+    logs: logsParamsFor(readRouteLogsFilters(defaultLogsFilterState()), defaultLogsFilterState()),
     search: searchParamsFor(searchStoreApi.getState().active),
     sessionToken: mainSessionToken(rootPath),
     sessionDiffScope: sessionDiffScopeParam(rootPath),
@@ -101,7 +104,7 @@ function focusFor(uiStoreApi: EditorUiStoreApi, activeTab: EditorTabRecord | nul
 }
 
 function settingsCategoryOrNull() {
-  const category = readSettingsCategory()
+  const category = readRouteSettingsCategory()
 
   return category ? settingsCategorySlug(category) : null
 }
@@ -111,7 +114,7 @@ function orAbsent<T>(value: T | null, fallback: T) {
 }
 
 function sessionDiffScopeParam(rootPath: string | null) {
-  const selection = useSessionSelectionStore.getState().selection
+  const selection = readRouteMainChat().selection
   if (selection.kind !== 'session' || !selectionBelongsToWorkspace(selection, rootPath)) return null
 
   const entry = useSessionDiffScopeStore.getState().scopeBySessionKey[scopedSessionKey(selection)]
@@ -120,7 +123,7 @@ function sessionDiffScopeParam(rootPath: string | null) {
 }
 
 function sidebarSessionToken(rootPath: string | null) {
-  const selection = useSidebarSelectionStore.getState().selection
+  const selection = readRouteSidebarChat()
   if (selection.kind === 'auto' || !selectionBelongsToWorkspace(selection, rootPath)) return null
 
   // With its id: a bare `t/new` is re-minted when the address is applied, so any
@@ -136,7 +139,7 @@ export function captureMainSession(application: ApplicationRuntime) {
   const slice = selectChatProjectionSlice(useChatProjectionStore.getState(), environmentId)
   const projectId = selectWorktreeAtPath(slice, rootPath)?.projectId ?? null
   if (!projectId) return null
-  const { selection, restored } = useSessionSelectionStore.getState()
+  const { selection, restored } = readRouteMainChat()
   const resolved = activeProjectSession({
     slice,
     environmentId,
@@ -164,7 +167,7 @@ export function captureAddress(application: ApplicationRuntime, accepted: Addres
 }
 
 function mainSessionToken(rootPath: string | null) {
-  const selection = useSessionSelectionStore.getState().selection
+  const selection = readRouteMainChat().selection
   if (selection.kind === 'auto' || !selectionBelongsToWorkspace(selection, rootPath)) return null
   return sessionTokenFor(selection)
 }

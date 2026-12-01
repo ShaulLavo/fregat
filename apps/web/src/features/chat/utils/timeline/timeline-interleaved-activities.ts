@@ -8,7 +8,7 @@ import {
 import { chatAgentActivity } from '@workspace/client-core/chat/agent-activity'
 import { chatWorkLogEntries, type ChatWorkLogEntry } from '@workspace/client-core/chat/work-log'
 
-import { chatAgentGroups, type ChatAgentGroup } from '@/features/chat/utils/agents'
+import { chatAgentGroups, chatAgentId, type ChatAgentGroup } from '@/features/chat/utils/agents'
 
 export type SegmentActivityOverride = {
   readonly workLog: readonly ChatWorkLogEntry[]
@@ -296,13 +296,14 @@ function deriveUnboundComponentAgentGroups(
     if (segment.kind === 'unbound') bySegmentKey.set(segment.key, [])
   }
 
-  const segmentKeyByThread = buildUnboundAgentAnchorSegment(
+  const segmentKeyByAgent = buildUnboundAgentAnchorSegment(
     unboundActivities,
     segmentKeyByActivityId,
   )
   for (const group of chatAgentGroups(unboundActivities)) {
-    const firstAgent = group.agents[0]?.agent.threadId
-    const ownerKey = firstAgent ? (segmentKeyByThread.get(firstAgent) ?? null) : null
+    const firstEntry = group.agents[0]
+    const firstAgent = firstEntry ? chatAgentId(firstEntry.agent) : undefined
+    const ownerKey = firstAgent ? (segmentKeyByAgent.get(firstAgent) ?? null) : null
     if (ownerKey === null) continue
     bySegmentKey.get(ownerKey)?.push(group)
   }
@@ -313,12 +314,14 @@ function buildUnboundAgentAnchorSegment(
   unboundActivities: readonly OrchestrationSessionActivity[],
   segmentKeyByActivityId: ReadonlyMap<EventId, string>,
 ): Map<string, string> {
-  const byThread = new Map<string, string>()
+  const byAgent = new Map<string, string>()
   for (const activity of unboundActivities) {
     const payload = chatAgentActivity(activity.payload)
-    if (!payload || byThread.has(payload.agent.threadId)) continue
+    if (!payload) continue
+    const agentId = chatAgentId(payload.agent)
+    if (byAgent.has(agentId)) continue
     const segmentKey = segmentKeyByActivityId.get(activity.id)
-    if (segmentKey !== undefined) byThread.set(payload.agent.threadId, segmentKey)
+    if (segmentKey !== undefined) byAgent.set(agentId, segmentKey)
   }
-  return byThread
+  return byAgent
 }

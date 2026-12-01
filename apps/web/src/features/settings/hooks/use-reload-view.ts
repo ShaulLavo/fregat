@@ -4,7 +4,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { captureSettingsView, settingsScrollTop } from '@/features/settings/state/reload'
 import { useSettingsScope } from '@/features/settings/state/scope-store'
 import { useSettingsView } from '@/features/settings/state/view-store'
-import { useSettingsCategory } from '@/features/settings/state/category-store'
+import { useRouteSettingsCategory } from '@/lib/navigation/route-selection'
 import { useSettingsSearch } from '@/features/settings/state/search-store'
 import { addLifecycleFlush } from '@/lib/lifecycle/flush'
 
@@ -13,7 +13,7 @@ export function useReloadView(owner: QueryClient, ready: boolean) {
   const scope = useSettingsScope()
   const view = useSettingsView()
   const search = useSettingsSearch()
-  const category = useSettingsCategory()
+  const category = useRouteSettingsCategory()
   const generation = useSettingsReloadOwner(owner)?.generation
   useLayoutEffect(() => {
     if (!ready) return

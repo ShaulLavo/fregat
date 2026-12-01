@@ -22,7 +22,7 @@ import {
   gitPathsBodySchema,
   gitHistoryBodySchema,
   gitHistoryCommitQuerySchema,
-} from './contracts'
+} from '@workspace/contracts/transport'
 import type { CommitMessageGenerator } from './commit-message-generator'
 import { sseResponse, toSse } from '../sse'
 import type { GitService } from './service'

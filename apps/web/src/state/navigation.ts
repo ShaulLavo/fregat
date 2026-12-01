@@ -14,7 +14,11 @@ import {
   historyTargetAfterSessionRemoval,
   historyTargetForEditorChange,
 } from '@/features/address/utils/history'
-import { useSidebarSelectionStore } from '@/features/chat/state/sidebar-selection-store'
+import {
+  readRouteWorkspace,
+  restoreRouteWorkspace,
+  setRouteSidebarChat,
+} from '@/lib/navigation/route-selection'
 import {
   registeredWorkspaceAddress,
   scopedMainSelection,
@@ -41,10 +45,6 @@ import type { ChangeRow } from '@/features/git/utils/types'
 import { gitKeys } from '@/lib/requests/query-keys'
 import { emptySearchBuffer, searchHistoryQuerySnapshot } from '@/features/search/state/buffer-state'
 import { readWorkspaceCache } from '@/features/workspace/state/cache'
-import {
-  restoreActiveProject,
-  useActiveProjectStore,
-} from '@/features/workspace/state/active-project'
 import { environmentScopedStorage } from '@/lib/environments/state/scoped-storage'
 import { selectWorktreeAtPath } from '@workspace/client-core/chat/selectors'
 import type {
@@ -803,9 +803,11 @@ export function createNavigation(
       if (current?.editor.workspaceStore !== owner || owner.getState().rootFolder?.path !== path)
         return
       coordinator.invalidateWorkspace(owner, path, reason, () => {
-        const active = useActiveProjectStore.getState()
+        const active = readRouteWorkspace()
+        const environmentId = confirmedEnvironmentId(current.origin)
         editorActions(current.editor).clearRootFolder()
-        if (active.workspaceRoot !== path) restoreActiveProject(active)
+        if (active.workspaceRoot !== path || active.environmentId !== environmentId)
+          restoreRouteWorkspace(active)
       })
     },
     openFileAtRef({
@@ -1019,9 +1021,7 @@ export function createNavigation(
           historyTarget,
           beforeApply: () => {
             if (historyTarget?.kind !== 'sidebar-chat') return
-            useSidebarSelectionStore
-              .getState()
-              .restoreSelection({ ...historyTarget.chat, environmentId, projectId })
+            setRouteSidebarChat({ ...historyTarget.chat, environmentId, projectId })
           },
         }
       })

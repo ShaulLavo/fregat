@@ -12,6 +12,7 @@ import {
   settingsSnapshotSchema,
   type SettingId,
 } from '@workspace/contracts'
+import { settingsRawQuerySchema } from '@workspace/contracts/transport'
 import { isRecord } from '@workspace/utils/objects'
 import { Elysia } from 'elysia'
 import * as v from 'valibot'
@@ -19,10 +20,6 @@ import { recordRequestContext } from '../observability'
 import { sseResponse, toSse } from '../sse'
 import { providerSecretRequestRejection, requestRejection } from './request-rejection'
 import type { SettingsStore } from './store'
-
-const targetSchema = v.optional(v.picklist(['user', 'workspace'] as const), 'user')
-
-const rawQuerySchema = v.object({ target: targetSchema })
 
 const OPERATION_KINDS = new Set<string>(SETTINGS_OPERATION_KINDS)
 
@@ -67,7 +64,9 @@ export function settingsRoutes(settings: SettingsStore) {
         request.signal,
       ),
     )
-    .get('/settings/raw', ({ query }) => settings.rawLayer(parse(rawQuerySchema, query).target))
+    .get('/settings/raw', ({ query }) =>
+      settings.rawLayer(parse(settingsRawQuerySchema, query).target),
+    )
     .post(
       '/settings/raw',
       ({ body }) => {

@@ -25,6 +25,7 @@ import {
   type MachineId,
   type ServerService,
 } from '@workspace/contracts'
+import { lspMatchQuerySchema } from '@workspace/contracts/transport'
 import { homedir, hostname, tmpdir } from 'node:os'
 import path from 'node:path'
 import { Elysia } from 'elysia'
@@ -57,13 +58,7 @@ import { GitService } from './git/service'
 import { CommitMessageGenerator } from './git/commit-message-generator'
 import { setLspDownloadPolicy } from './lsp/installers'
 import { LspSessionPool } from './lsp/proxy-session'
-import {
-  lspMatchQuerySchema,
-  lspRouteMatch,
-  lspRouteSemanticTokens,
-  lspRoutes,
-  type LspRouteDeps,
-} from './lsp/routes'
+import { lspRouteMatch, lspRouteSemanticTokens, lspRoutes, type LspRouteDeps } from './lsp/routes'
 import {
   applyObservability,
   flushObservability,

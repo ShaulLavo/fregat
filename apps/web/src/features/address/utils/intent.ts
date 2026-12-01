@@ -1,3 +1,4 @@
+import { addressForHistoryTraversal } from '@/features/address/utils/history'
 import {
   editorDocumentToken,
   parseAddress,
@@ -33,8 +34,14 @@ export type AddressIntent = {
   readonly unavailable: string | null
 }
 
-export function parseAddressIntent(href: string, environments?: AddressEnvironments) {
-  return intentForAddress(parseAddress(href, environments))
+export function parseAddressIntent(
+  href: string,
+  environments?: AddressEnvironments,
+  traversal?: { readonly target: unknown },
+) {
+  const parsed = parseAddress(href, environments)
+  const address = traversal ? addressForHistoryTraversal(parsed, traversal.target) : parsed
+  return intentForAddress(address)
 }
 
 export function resolveIntentEnvironment(
@@ -44,14 +51,24 @@ export function resolveIntentEnvironment(
   const requestedId = intent.address.environmentId ?? intent.address.rejectedEnvironment
   if (requestedId === null) return intent
   const knownId = environments.knownEnvironmentIds.find((id) => id === requestedId)
-  return intentForAddress(
-    {
-      ...intent.address,
-      environmentId: knownId && knownId !== environments.primaryEnvironmentId ? knownId : null,
-      rejectedEnvironment: knownId ? null : requestedId,
-    },
-    { complete: intent.source === 'command' },
-  )
+  const environmentId = knownId && knownId !== environments.primaryEnvironmentId ? knownId : null
+  const rejectedEnvironment = knownId ? null : requestedId
+  if (
+    intent.address.environmentId === environmentId &&
+    intent.address.rejectedEnvironment === rejectedEnvironment
+  ) {
+    return intent
+  }
+  const address: Address = {
+    ...intent.address,
+    environmentId,
+    rejectedEnvironment,
+  }
+  return {
+    ...intent,
+    address,
+    unavailable: unavailableReason(address, intent.editor, intent.mainChat),
+  }
 }
 
 export function intentForAddress(

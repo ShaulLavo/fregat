@@ -3,7 +3,6 @@ import { existsSync, realpathSync } from 'node:fs'
 import { htmlBootstrapPlugin } from './scripts/html-bootstrap-plugin.ts'
 import os from 'node:os'
 import path from 'node:path'
-import { createRequire } from 'node:module'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig, type Alias } from 'vite'
@@ -24,8 +23,6 @@ import {
 import { shellChunkGroups } from './scripts/shell-chunk-groups.ts'
 
 const workspaceRoot = path.resolve(import.meta.dirname, '../..')
-const markdownRequire = createRequire(path.join(workspaceRoot, 'packages/markdown/package.json'))
-const sharedMarkdown = ['unified', 'unist-util-visit']
 const appAliases: readonly Alias[] = [
   { find: '@', replacement: path.resolve(import.meta.dirname, './src') },
 ]
@@ -155,13 +152,7 @@ export default defineConfig(({ command, isPreview }) => {
       licenseNoticesPlugin(),
     ],
     resolve: {
-      alias: appAliases.concat(
-        sharedMarkdown.map((name) => ({
-          find: name,
-          replacement: markdownRequire.resolve(name),
-        })),
-        sourceAliases(packages),
-      ),
+      alias: appAliases.concat(sourceAliases(packages)),
       // Linked checkouts share the app's React, hotkey manager, Base UI and evlog globals.
       dedupe: ['react', 'react-dom', 'evlog', '@shaulavo/hotkeys', '@base-ui/react'],
     },

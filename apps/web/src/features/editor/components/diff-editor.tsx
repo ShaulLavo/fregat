@@ -228,6 +228,7 @@ function SplitDiffEditor({
     [oldLanguagePlugin, oldPersistence.plugin, oldUnicodeHighlights.plugin],
   )
 
+  const extension = fileExtension(file.path)
   const splitLayout = useMemo(
     (): DiffSplitLayout => ({
       renderPanes: bridge.renderPanes,
@@ -237,6 +238,9 @@ function SplitDiffEditor({
           fontSize: typography.fontSize,
           fontFamily: typography.fontFamily,
           gutterLeadingInset: gutterInset,
+          hotkeys: keymap.hotkeys,
+          hotkeysParent: keymap.parentFor('editor'),
+          keymapContext: { mode: 'diff', extension },
           plugins: originalPlugins,
         },
         modified: {
@@ -245,7 +249,15 @@ function SplitDiffEditor({
         },
       },
     }),
-    [bridge, gutterInset, originalPlugins, typography.fontFamily, typography.fontSize],
+    [
+      bridge,
+      extension,
+      gutterInset,
+      keymap,
+      originalPlugins,
+      typography.fontFamily,
+      typography.fontSize,
+    ],
   )
 
   const diffOptions = useMemo(

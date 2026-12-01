@@ -1,8 +1,6 @@
-import type { Element, Nodes, Root } from 'hast'
-import rehypeRaw from 'rehype-raw'
-import type { PluggableList } from 'unified'
-
-import { blockToHast, createHastProcessor, type HastExtensions } from '../src/utils/hast'
+import type { MarkdownDomExtensions } from '../src/dom/emit-nodes'
+import type { MarkdownBlock } from '../src/utils/blocks'
+import type { MarkdownTransform } from '../src/utils/semantic-ir'
 import { createMarkdownSession } from '../src/utils/session'
 import type { Expectation } from './fixtures/cases'
 
@@ -12,33 +10,46 @@ type ElementObservation = {
   readonly attributes: Readonly<Record<string, string>>
   readonly parents?: readonly string[]
 }
+
 export type Observation = {
   readonly text: string
   readonly elements: readonly ElementObservation[]
 }
+
 export type ReplayOptions = {
-  readonly extensions?: HastExtensions
-  readonly remarkPlugins?: PluggableList
+  readonly transforms?: readonly MarkdownTransform[]
 }
 
-const LOADED_HTML: HastExtensions = { raw: rehypeRaw, math: null }
+export const RAW_HTML_CASE_IDS = new Set([
+  'html-details',
+  'html-inline',
+  'html-fragment',
+  'html-name',
+  'html-event-handler',
+  'html-script',
+  'html-iframe',
+  'unsafe-html-link',
+  'raw-forged-incomplete',
+])
 
-export async function readyMarkdownExtensions(): Promise<HastExtensions> {
-  const { default: math } = await import('rehype-katex')
-  return { raw: rehypeRaw, math }
+export async function readyDomExtensions(): Promise<MarkdownDomExtensions> {
+  const [dompurify, katex] = await Promise.all([
+    import('dompurify').then((module) => module.default),
+    import('katex').then((module) => module.default),
+  ])
+  return { dompurify, katex }
+}
+
+export async function readyKatexExtension(): Promise<MarkdownDomExtensions> {
+  const katex = await import('katex').then((module) => module.default)
+  return { dompurify: null, katex }
 }
 
 export function createMarkdownReplay(options: ReplayOptions = {}) {
-  const session = createMarkdownSession({ remarkPlugins: options.remarkPlugins })
-  const processor = createHastProcessor(options.extensions ?? LOADED_HTML)
+  const session = createMarkdownSession({ transforms: options.transforms })
   return {
-    update(text: string, live: boolean): Root {
-      return {
-        type: 'root',
-        children: session
-          .update(text, { heal: live })
-          .flatMap((block) => blockToHast(block, processor).children),
-      }
+    update(text: string, live: boolean): readonly MarkdownBlock[] {
+      return session.update(text, { heal: live })
     },
     dispose(): void {
       session.dispose()
@@ -46,7 +57,11 @@ export function createMarkdownReplay(options: ReplayOptions = {}) {
   }
 }
 
-export function renderMarkdown(text: string, live: boolean, options: ReplayOptions = {}): Root {
+export function renderMarkdownBlocks(
+  text: string,
+  live: boolean,
+  options: ReplayOptions = {},
+): readonly MarkdownBlock[] {
   const replay = createMarkdownReplay(options)
   try {
     return replay.update(text, live)
@@ -55,10 +70,59 @@ export function renderMarkdown(text: string, live: boolean, options: ReplayOptio
   }
 }
 
-export function observeHast(root: Root): Observation {
+export function observeDomElement(root: Element): Observation {
   const elements: ElementObservation[] = []
-  visit(root, [], elements)
-  return { text: nodeText(root), elements }
+  visitDom(root, [], elements)
+  return { text: domNodeText(root), elements }
+}
+
+function visitDom(node: Node, parents: readonly string[], elements: ElementObservation[]): void {
+  for (const child of Array.from(node.childNodes)) {
+    if (child.nodeType !== 1) continue
+    const el = child as Element
+    const tag = el.tagName.toLowerCase()
+    elements.push({
+      tag,
+      text: domNodeText(el),
+      attributes: domAttributesOf(el),
+      parents,
+    })
+    visitDom(el, parents.concat([tag]), elements)
+  }
+}
+
+function domNodeText(node: Node): string {
+  if (node.nodeType === 3) return node.textContent ?? ''
+  if (node.nodeType === 1 && (node as Element).tagName.toLowerCase() === 'br') return '\n'
+  let out = ''
+  for (const child of Array.from(node.childNodes)) out += domNodeText(child)
+  return out
+}
+
+function domAttributesOf(element: Element): Record<string, string> {
+  const attributes: Record<string, string> = {}
+  for (const attr of Array.from(element.attributes)) {
+    attributes[attr.name.toLowerCase()] = attr.value
+  }
+  return attributes
+}
+
+/** Deterministic semantic projection of blocks (ignoring WeakMap/symbol tokens on TrackedText). */
+export function semanticSnapshotOf(blocks: readonly MarkdownBlock[]) {
+  return blocks.map((block) => ({
+    key: block.key,
+    start: block.start,
+    end: block.end,
+    endLine: block.endLine,
+    source: block.source,
+    settled: block.settled,
+    hasHtml: block.hasHtml,
+    hasMath: block.hasMath,
+    openFence: block.openFence,
+    lastNodeType: block.lastNodeType,
+    preparedText: block.input.text,
+    nodes: block.nodes,
+  }))
 }
 
 export function checkExpectations(
@@ -121,50 +185,4 @@ function compareElementAttributes(
       `${label} ${name}: expected ${JSON.stringify(value)}, received ${JSON.stringify(actual)}`,
     )
   }
-}
-
-function visit(node: Nodes, parents: readonly string[], elements: ElementObservation[]): void {
-  const nextParents = node.type === 'element' ? parents.concat([node.tagName]) : parents
-  if (node.type === 'element') {
-    elements.push({
-      tag: node.tagName,
-      text: nodeText(node),
-      attributes: attributesOf(node),
-      parents,
-    })
-  }
-  if (!('children' in node)) return
-  for (const child of node.children) visit(child, nextParents, elements)
-}
-
-function nodeText(node: Nodes): string {
-  if (node.type === 'text') return node.value
-  if (node.type === 'element' && node.tagName === 'br') return '\n'
-  if (!('children' in node)) return ''
-  return node.children.map(nodeText).join('')
-}
-
-function attributesOf(element: Element): Record<string, string> {
-  const attributes: Record<string, string> = {}
-  for (const [key, value] of Object.entries(element.properties)) {
-    if (value === null || value === undefined || value === false) continue
-    attributes[attributeName(key)] = attributeValue(value)
-  }
-  return attributes
-}
-
-function attributeValue(value: string | number | boolean | readonly (string | number)[]): string {
-  if (value === true) return ''
-  if (Array.isArray(value)) return value.join(' ')
-  return String(value)
-}
-
-function attributeName(key: string): string {
-  if (key === 'className') return 'class'
-  if (key === 'htmlFor') return 'for'
-  if (key.startsWith('aria'))
-    return key
-      .replace(/([A-Z])/gu, (character) => character.toLowerCase())
-      .replace(/^aria/u, 'aria-')
-  return key.replace(/([A-Z])/gu, (character) => `-${character.toLowerCase()}`)
 }

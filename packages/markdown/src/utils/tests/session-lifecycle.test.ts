@@ -1,12 +1,10 @@
 import { setImmediate } from 'node:timers/promises'
-import type { Root as HastRoot } from 'hast'
-import type { Root as MdastRoot } from 'mdast'
 import { MarkdownDocument, memoryBytes } from 'tree-sitter-md'
-import { visit } from 'unist-util-visit'
 import { assert, expect, test, vi } from 'vitest'
 
 import { MARKDOWN_CASES } from '../../../test/fixtures/cases'
-import { blockToHast, createHastProcessor } from '../hast'
+import { semanticSnapshotOf } from '../../../test/qualification'
+import { mapBlockInlines, type MarkdownInlineNode, type MarkdownTransform } from '../semantic-ir'
 import { createMarkdownSession } from '../session'
 
 const ROOT = Symbol('markdown-session-lifecycle')
@@ -58,7 +56,9 @@ test.for(modes)('empty update preserves reset behavior with heal=$heal', ({ heal
     expect(session.update('', { heal })).toBe(empty)
     expect(session.update('', { heal: !heal })).toEqual([])
     const restarted = session.update(source(), { heal })
-    expect(restarted).toEqual(fresh.update(source(), { heal }))
+    expect(semanticSnapshotOf(restarted)).toEqual(
+      semanticSnapshotOf(fresh.update(source(), { heal })),
+    )
     expect(restarted[0]).not.toBe(first[0])
   } finally {
     session.dispose()
@@ -98,36 +98,42 @@ test.for(modes)(
   },
 )
 
-test('a throwing remark plugin initializer allocates zero native documents', () => {
+test('eager scratch document allocation for transforms allocates zero native handles during updates and disposes cleanly', () => {
   const dispose = vi.spyOn(MarkdownDocument.prototype, 'dispose')
-  const initThrowingPlugin = () => {
-    throw { name: 'PluginInitFailure', message: 'plugin failed during freeze' }
+  const subparseTransform: MarkdownTransform = (blocks, context) => {
+    context.parseFragment('**nested**')
+    return blocks
   }
   const bytesBefore = memoryBytes()
   try {
-    for (let attempt = 0; attempt < 50; attempt += 1) {
-      expect(() => createMarkdownSession({ remarkPlugins: [initThrowingPlugin] })).toThrow()
-    }
+    const session = createMarkdownSession({ transforms: [subparseTransform] })
+    const bytesAfterCreate = memoryBytes()
+    session.update('hello world', { heal: false })
+    session.update('hello **world**', { heal: false })
+    expect(memoryBytes()).toBeLessThanOrEqual(bytesAfterCreate + 1024 * 1024)
+    session.dispose()
+    expect(dispose).toHaveBeenCalledTimes(2)
     expect(memoryBytes()).toBe(bytesBefore)
-    expect(dispose).not.toHaveBeenCalled()
   } finally {
     dispose.mockRestore()
   }
 })
 
-test('independently created sessions with caller-supplied stateful remark plugins keep isolated closure state', () => {
-  const statefulRemarkPlugin = () => {
+test('independently created sessions with transform factories keep isolated closure state', () => {
+  const createStatefulTransform = (): MarkdownTransform => {
     let seen = 0
-    return (tree: MdastRoot) => {
+    return (blocks) => {
       seen += 1
-      visit(tree, 'text', (node) => {
-        node.value = `${seen}:${node.value}`
-      })
+      const current = seen
+      return mapBlockInlines(blocks, (inlines) =>
+        inlines.map((inline): MarkdownInlineNode =>
+          inline.type === 'text' ? { ...inline, value: `${current}:${inline.value}` } : inline,
+        ),
+      )
     }
   }
-  const sharedList = [statefulRemarkPlugin]
-  const first = createMarkdownSession({ remarkPlugins: sharedList })
-  const second = createMarkdownSession({ remarkPlugins: sharedList })
+  const first = createMarkdownSession({ transforms: [createStatefulTransform()] })
+  const second = createMarkdownSession({ transforms: [createStatefulTransform()] })
   try {
     const firstBlock = first.update('alpha', { heal: false })[0]
     const secondBlock = second.update('beta', { heal: false })[0]
@@ -136,26 +142,5 @@ test('independently created sessions with caller-supplied stateful remark plugin
   } finally {
     first.dispose()
     second.dispose()
-  }
-})
-
-test('independently created HAST processors with caller-supplied stateful plugins keep isolated closure state', () => {
-  const statefulRehypePlugin = () => {
-    let calls = 0
-    return (tree: HastRoot) => {
-      calls += 1
-      tree.children.push({ type: 'text', value: `:${calls}` })
-    }
-  }
-  const session = createMarkdownSession()
-  try {
-    const [block] = session.update('hello', { heal: false })
-    assert(block)
-    const first = createHastProcessor({ raw: null, math: statefulRehypePlugin })
-    const second = createHastProcessor({ raw: null, math: statefulRehypePlugin })
-    expect(JSON.stringify(blockToHast(block, first))).toContain(':1')
-    expect(JSON.stringify(blockToHast(block, second))).toContain(':1')
-  } finally {
-    session.dispose()
   }
 })

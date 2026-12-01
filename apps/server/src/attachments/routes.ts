@@ -8,7 +8,7 @@ import {
   machineFileAttachInputSchema,
 } from '@workspace/contracts'
 import * as v from 'valibot'
-import { Elysia } from 'elysia'
+import { Elysia, status } from 'elysia'
 
 import { observeRequestOperation } from '../observability'
 import { attachMachineFile, type MachineFiles } from './machine-files'
@@ -80,15 +80,17 @@ export function attachmentRoutes({
       await deletePendingAttachmentUpload(attachmentsDir, params.id, ownership)
       return { removed: true }
     })
-    .get(`${CHAT_ATTACHMENT_URL_PREFIX}/:fileName`, async ({ params, set }) => {
+    .get(`${CHAT_ATTACHMENT_URL_PREFIX}/:fileName`, async ({ params }) => {
       const file = await observeRequestOperation(
         { area: 'attachments', operation: 'read' },
         () => resolveServedAttachment(attachmentsDir, params.fileName, ownership),
         (result) => summarizeAttachmentFile(params.fileName, result),
       )
       if (!file) {
-        set.status = 404
-        return { error: { message: 'attachment unavailable' } }
+        const payload: { error: { message: string } } = {
+          error: { message: 'attachment unavailable' },
+        }
+        return status(404, payload)
       }
 
       return new Response(Bun.file(file.filePath), {

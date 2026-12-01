@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 
-import { projectPosition, resolvePositions, sourcePoint } from '../positions'
-import { beginRepair, rewrite, copy, insert, toAuthoredOffset } from '../repair-origin'
+import { projectRange, projectRangeLines, sourcePoint } from '../positions'
+import { beginRepair, copy, insert, rewrite, toAuthoredOffset } from '../repair-origin'
 
 type Point = ReturnType<typeof sourcePoint>
 
@@ -35,10 +35,6 @@ function checkEveryPoint(text: string, base: Point): void {
   for (let local = 0; local <= text.length; local += 1) {
     const expected = scannedPoint(text, local, base)
     expect(sourcePoint(text, base.offset + local, base)).toEqual(expected)
-    const point = { line: expected.line, column: expected.column }
-    const tree = { position: { start: point, end: point } }
-    resolvePositions(tree, text, base)
-    expect(tree.position).toEqual({ start: expected, end: expected })
   }
 }
 
@@ -53,7 +49,7 @@ test.each([
   '\uFEFFa\r\nb\rc\n',
   '\ud800\r\n\udfff',
   '🧑‍💻e\u0301\n\uFEFF',
-])('indexed UTF16 points and their inverse match the scanner for %j', (text) => {
+])('indexed UTF16 points match the scanner for %j', (text) => {
   for (const base of bases) checkEveryPoint(text, base)
 })
 
@@ -86,14 +82,14 @@ function repaired(text: string, start: number, base: Point) {
 }
 
 function checkProjection(input: ReturnType<typeof repaired>, local: number): void {
-  const point = sourcePoint(input.text, input.window.start + local, input.window.point)
-  const projected = projectPosition(input, { start: point, end: point })
+  const preparedOffset = input.window.start + local
+  const projected = projectRange(input, { start: preparedOffset, end: preparedOffset })
+  const lines = projectRangeLines(input, { start: preparedOffset, end: preparedOffset })
   const origin = input.project(local, 0)
   const offset = origin.kind === 'authored' ? origin.span.start : origin.at
-  expect(projected.position.start).toEqual(
-    sourcePoint(input.window.text, offset, input.window.point),
-  )
-  expect(projected.origin).toEqual(origin)
+  expect(projected).toEqual({ start: offset, end: offset })
+  const authoredPoint = sourcePoint(input.window.text, offset, input.window.point)
+  expect(lines).toEqual({ start: authoredPoint.line, end: authoredPoint.line })
 }
 
 test('prepared and authored indexes stay separate across equal-length windows and projections', () => {
@@ -102,36 +98,6 @@ test('prepared and authored indexes stay separate across equal-length windows an
   for (const input of [first, second, first]) {
     for (let local = 0; local <= input.text.length; local += 1) checkProjection(input, local)
   }
-})
-
-const malformed: readonly { line: number; column: number; offset?: number }[] = [
-  { line: 0, column: 1, offset: 0 },
-  { line: 1, column: 0, offset: 0 },
-  { line: 1.5, column: 1, offset: 0 },
-  { line: 1, column: NaN, offset: 0 },
-  { line: Infinity, column: 1 },
-  { line: 1, column: 1, offset: -1 },
-  { line: 1, column: 1, offset: 0.5 },
-  { line: 1, column: 1, offset: Number.MAX_SAFE_INTEGER + 1 },
-  { line: 1, column: 2, offset: 0 },
-  { line: 1, column: 5 },
-  { line: 2, column: 3 },
-  { line: 3, column: 1 },
-]
-
-test.each(malformed)('malformed coordinates remain rejected: %j', (point) => {
-  expect(() => resolvePositions({ position: { start: point, end: point } }, 'a\r\nb')).toThrowError(
-    expect.objectContaining({ code: 'MARKDOWN_POSITION' }),
-  )
-})
-
-test('reversed intervals remain rejected', () => {
-  expect(() =>
-    resolvePositions(
-      { position: { start: sourcePoint('ab', 2), end: sourcePoint('ab', 1) } },
-      'ab',
-    ),
-  ).toThrowError(expect.objectContaining({ code: 'MARKDOWN_POSITION' }))
 })
 
 test.each([-1, 0.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])(

@@ -13,7 +13,7 @@ import {
 } from '@workspace/contracts'
 import { useEffect, useRef } from 'react'
 import { useNavigation } from '@/hooks/use-navigation'
-import { useSidebarSelectionStore } from '@/features/chat/state/sidebar-selection-store'
+import { readRouteSidebarChat, useRouteSidebarChat } from '@/lib/navigation/route-selection'
 
 export function useActiveChatSessionId({
   sessionIds,
@@ -26,7 +26,7 @@ export function useActiveChatSessionId({
 }) {
   const navigation = useNavigation()
   const application = useApplicationRuntime()
-  const selection = useSidebarSelectionStore((state) => state.selection)
+  const selection = useRouteSidebarChat()
   const selectedWasAvailable = useRef<string | null>(null)
   const scoped =
     selection.kind !== 'auto' &&
@@ -61,7 +61,7 @@ export function useActiveChatSessionId({
   }
 
   function promoteDraftSession(sessionId: SessionId) {
-    const current = useSidebarSelectionStore.getState().selection
+    const current = readRouteSidebarChat()
     if (
       current.kind !== 'auto' &&
       (current.kind !== 'draft' ||

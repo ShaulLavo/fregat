@@ -3,13 +3,18 @@ import type { EnvironmentId, WorktreeId } from '@workspace/contracts'
 import type { AddressIntent } from '@/features/address/utils/intent'
 import type { AddressApplyReason } from '@/features/address/state/apply-view'
 import { diffScopeFor } from '@/features/address/utils/diff-scope'
-import { useSessionSelectionStore } from '@/features/chat-mode/state/session-selection-store'
+import {
+  clearRouteMainChat,
+  readRouteMainChat,
+  selectRouteMainSession,
+  setRouteSidebarChat,
+  startRouteMainDraft,
+} from '@/lib/navigation/route-selection'
 import {
   selectChatProjectionSlice,
   useChatProjectionStore,
 } from '@/lib/chat-session/state/chat-projection-store'
 import { useSessionDiffScopeStore } from '@/lib/chat-session/state/session-diff-scope-store'
-import { useSidebarSelectionStore } from '@/features/chat/state/sidebar-selection-store'
 import type { ChatSelection } from '@/lib/chat-session/chat-selection'
 import { DEFAULT_SESSION_DIFF_SCOPE } from '@/lib/chat-session/utils/session-diff-scope-storage'
 
@@ -101,7 +106,7 @@ function resolveDraftWorktreeId(
   if (requestedWorktreeId !== undefined) return requestedWorktreeId
   if (!preserveCurrentDraft) return addressedWorktreeId
 
-  const current = useSessionSelectionStore.getState()
+  const current = readRouteMainChat()
   if (current.selection.kind !== 'draft') return addressedWorktreeId
   if (current.selection.environmentId !== selection.environmentId) return addressedWorktreeId
   if (current.selection.projectId !== selection.projectId) return addressedWorktreeId
@@ -126,13 +131,8 @@ export function applyAddressChat(
 ) {
   const main = prepared?.main
   if (main) applyMainSelection(main, prepared?.draftWorktreeId ?? null)
-  if (!main && intent.address.mode === 'chat' && reason !== 'boot')
-    useSessionSelectionStore.setState({
-      restored: false,
-      selection: { kind: 'auto' },
-      draftWorktreeId: null,
-    })
-  if (prepared?.sidebar) useSidebarSelectionStore.getState().restoreSelection(prepared.sidebar)
+  if (!main && intent.address.mode === 'chat' && reason !== 'boot') clearRouteMainChat()
+  if (prepared?.sidebar) setRouteSidebarChat(prepared.sidebar)
   if (main?.kind !== 'session') return
   const scope =
     diffScopeFor(intent.address.diff) ?? (reason !== 'boot' ? DEFAULT_SESSION_DIFF_SCOPE : null)
@@ -144,11 +144,11 @@ export function applyAddressChat(
 
 function applyMainSelection(selection: ChatSelection, worktreeId: WorktreeId | null) {
   if (selection.kind === 'auto') return
-  const state = useSessionSelectionStore.getState()
   if (selection.kind === 'session') {
-    state.restoreSession(selection.environmentId, selection.projectId, selection.sessionId)
+    selectRouteMainSession(selection.environmentId, selection.projectId, selection.sessionId, true)
     return
   }
+  const state = readRouteMainChat()
   const current = state.selection
   if (
     current.kind === 'draft' &&
@@ -158,7 +158,7 @@ function applyMainSelection(selection: ChatSelection, worktreeId: WorktreeId | n
     state.draftWorktreeId === worktreeId
   )
     return
-  state.startDraft(
+  startRouteMainDraft(
     selection.environmentId,
     selection.projectId,
     worktreeId ?? undefined,

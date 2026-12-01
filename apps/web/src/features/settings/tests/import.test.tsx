@@ -3,17 +3,17 @@ import userEvent from '@testing-library/user-event'
 import { SettingsPage } from '@/features/settings/components/page'
 import { fetchSettings } from '@/lib/settings-owner/state/transport'
 import {
-  readSettingsCategory,
-  selectSettingsCategory,
-} from '@/features/settings/state/category-store'
+  readRouteSettingsCategory,
+  setRouteSettingsCategory,
+} from '@/lib/navigation/route-selection'
 import { expect, test } from '../../../../test/fixtures'
 import { renderWithProviders } from '../../../../test/render'
 
 test('finds imports in Chat settings and persists the default-on update preference', async ({
   client,
 }) => {
-  const previousCategory = readSettingsCategory()
-  selectSettingsCategory('Chat')
+  const previousCategory = readRouteSettingsCategory()
+  setRouteSettingsCategory('Chat')
   const rendered = renderWithProviders(<SettingsPage />)
 
   try {
@@ -36,6 +36,6 @@ test('finds imports in Chat settings and persists the default-on update preferen
     })
   } finally {
     rendered.unmount()
-    selectSettingsCategory(previousCategory)
+    setRouteSettingsCategory(previousCategory)
   }
 })

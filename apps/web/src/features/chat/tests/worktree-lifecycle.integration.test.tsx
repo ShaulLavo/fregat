@@ -8,7 +8,7 @@ import { renderChatDraft } from '../../../../test/factories/chat-view'
 import { useChatInputDraftStore } from '@/features/chat/state/chat-input-draft-store'
 import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
 import { WorktreeManager } from '@/features/chat-mode/components/lifecycle/worktree-manager'
-import { useWorktreeManagerStore } from '@/features/chat-mode/state/worktree-manager-store'
+import { useChatLifecycleDialogStore } from '@/features/chat-mode/state/lifecycle-dialog-store'
 import { newWorktreeTarget } from '@/features/chat/utils/drafts/worktree-target'
 import { stubEditorViewport } from '../../../../test/env/editor-viewport'
 import { createWorktreeLifecycleHarness } from '../../../../test/factories/worktree-lifecycle'
@@ -136,7 +136,7 @@ test('draft choices, shared chips and dirty worktree cleanup survive deletion an
   await server.restart()
   useChatProjectionStore.getState().resetChatProjection()
   await harness.refresh()
-  useWorktreeManagerStore.getState().openManager(harness.projectRef)
+  useChatLifecycleDialogStore.getState().openWorktreeManager(harness.projectRef)
   const manager = renderWithProviders(<WorktreeManager />)
   expect(await screen.findByText('Working changes retained')).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Delete changes and remove…' }))
@@ -168,7 +168,7 @@ test('draft choices, shared chips and dirty worktree cleanup survive deletion an
       })
     ).stdout.trim(),
   ).toContain(managed.baseCommit)
-  await act(async () => useWorktreeManagerStore.getState().closeManager())
+  await act(async () => useChatLifecycleDialogStore.getState().dismiss())
   manager.unmount()
 }, 20_000)
 
@@ -195,7 +195,7 @@ test('failed and missing zero-session checkouts remain actionable in the manager
   await server.restart()
   useChatProjectionStore.getState().resetChatProjection()
   await harness.refresh()
-  useWorktreeManagerStore.getState().openManager(harness.projectRef)
+  useChatLifecycleDialogStore.getState().openWorktreeManager(harness.projectRef)
   const manager = renderWithProviders(<WorktreeManager />)
   expect(await screen.findByText('Cleanup failed')).toBeInTheDocument()
   await runGit(harness.repository, ['worktree', 'unlock', managed.canonicalPath], {
@@ -223,7 +223,7 @@ test('failed and missing zero-session checkouts remain actionable in the manager
   await waitFor(async () =>
     expect((await harness.worktree(managed.id)).lifecycle.state).toBe('removed'),
   )
-  await act(async () => useWorktreeManagerStore.getState().closeManager())
+  await act(async () => useChatLifecycleDialogStore.getState().dismiss())
   missingManager.unmount()
 }, 20_000)
 
@@ -251,7 +251,7 @@ test('Retry safely removes a previously dirty checkout once its changes are reso
     reason: 'dirty',
   })
   await writeFile(path.join(managed.canonicalPath, 'file.txt'), 'Initial content\n')
-  useWorktreeManagerStore.getState().openManager(harness.projectRef)
+  useChatLifecycleDialogStore.getState().openWorktreeManager(harness.projectRef)
   const manager = renderWithProviders(<WorktreeManager />)
   await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
   await waitFor(async () =>
@@ -260,6 +260,6 @@ test('Retry safely removes a previously dirty checkout once its changes are reso
   expect(
     await screen.findByText('Worktree removed. Its branch and commits were kept.'),
   ).toBeInTheDocument()
-  await act(async () => useWorktreeManagerStore.getState().closeManager())
+  await act(async () => useChatLifecycleDialogStore.getState().dismiss())
   manager.unmount()
 }, 20_000)

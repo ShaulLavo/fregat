@@ -9,16 +9,20 @@ const markdownRequire = createRequire(
 
 // Happy DOM's SSR imports produce /@fs URLs without a Vite HTTP asset server.
 export async function initializeDomMarkdown(): Promise<void> {
-  const [parser, grammar, chatGrammar, resolver] = await Promise.all([
+  if (typeof document !== 'undefined' && document.compatMode === undefined) {
+    Object.defineProperty(document, 'compatMode', { value: 'CSS1Compat', configurable: true })
+  }
+  const [parser, grammar, mathGrammar, resolver] = await Promise.all([
     readFile(markdownRequire.resolve('web-tree-sitter/web-tree-sitter.wasm')),
     readFile(markdownRequire.resolve('tree-sitter-md/tree-sitter-markdown.wasm')),
-    readFile(markdownRequire.resolve('tree-sitter-md/tree-sitter-markdown-chat.wasm')),
+    readFile(markdownRequire.resolve('tree-sitter-md/tree-sitter-markdown-math.wasm')),
     readFile(markdownRequire.resolve('tree-sitter-md/tree-sitter-md.wasm')),
   ])
   await initializeTreeSitterMarkdown({
     parser: { wasmBinary: parser },
     grammar,
-    chatGrammar,
+    math: true,
+    mathGrammar,
     resolver,
   })
 }

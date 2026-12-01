@@ -24,7 +24,7 @@ import {
   treeQuerySchema,
   writeQuerySchema,
   workspaceAddressParamsSchema,
-} from './contracts'
+} from '@workspace/contracts/transport'
 import { errorPayload, FsError, isFsError } from './errors'
 import type { SearchStreamEvent } from './search/query'
 import type { FileSystemService } from './service'

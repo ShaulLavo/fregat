@@ -10,7 +10,7 @@ import {
   treeQuerySchema,
   workspaceSearchEventSchema,
   workspaceSearchMatchSchema,
-} from '../contracts'
+} from '@workspace/contracts/transport'
 
 describe('filesystem contracts', () => {
   it('accepts every ordered batch edit operation and preserves option precedence', () => {

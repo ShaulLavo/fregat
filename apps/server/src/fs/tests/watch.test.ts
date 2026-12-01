@@ -5,7 +5,7 @@ import { promisify } from 'node:util'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import type { WatchServerMessage } from '../contracts'
+import type { WatchServerMessage } from '@workspace/contracts'
 import { createWorkspacePaths } from '../path'
 import { NativeWatchHost } from '../native-watch-host'
 import { FileChangeHub } from '../watch/service'
