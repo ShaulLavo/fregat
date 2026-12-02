@@ -1445,7 +1445,7 @@ function workspaceDomainRoutes(deps: HttpAppDeps) {
     .use(nativePickerRoutes(deps.system))
 }
 
-function providerSettingsReconciler(
+export function providerSettingsReconciler(
   settings: SettingsStore,
   providerAdapterRegistry: ProviderAdapterRegistry,
 ) {
