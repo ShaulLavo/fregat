@@ -13,6 +13,12 @@ import { sampleMemory } from './memory'
 import { workerHeaps } from './workers'
 import { typingCost } from './typing-cost'
 import { readTrace } from '../agent/trace-types'
+import {
+  observeTreeSitterWorkerRequests,
+  type ObservedTreeSitterWorkerRequest,
+} from '../agent/observe-tree-sitter-requests'
+
+const LARGE_FILE_WORKER_REQUESTS_KEY = '__largeFileWorkerRequests'
 
 export type Highlighting = 'default' | 'vscode' | 'tree-sitter'
 
@@ -141,20 +147,41 @@ async function exercise(
       false,
       'Tree-sitter owns all highlighting workers with no Shiki worker present',
     )
-    const workerRequestTypes = await page.evaluate(() =>
-      performance
-        .getEntriesByName('editor.worker.request')
-        .filter(
-          (entry): entry is PerformanceMark =>
-            entry instanceof PerformanceMark && entry.detail?.family === 'tree-sitter',
-        )
-        .map((entry) => String(entry.detail?.type ?? '')),
+    const workerRequests = await page.evaluate(
+      (storageKey) =>
+        (Reflect.get(globalThis, storageKey) as
+          | readonly ObservedTreeSitterWorkerRequest[]
+          | undefined) ?? [],
+      LARGE_FILE_WORKER_REQUESTS_KEY,
+    )
+    const documentRequests = workerRequests.filter(
+      (request) => request.type === 'parse' || request.type === 'queryRange',
     )
     strictEqual(
-      workerRequestTypes.includes('highlightOpen'),
-      options.highlighting === 'vscode',
-      'The requested theme mode must exercise the expected Tree-sitter highlighting path',
+      documentRequests.length > 0,
+      true,
+      'Tree-sitter must parse or query the opened document',
     )
+    if (options.highlighting === 'vscode') {
+      strictEqual(
+        documentRequests.some(
+          (request) =>
+            request.themeName === 'light-plus' &&
+            typeof request.themeRevision === 'string' &&
+            request.themeRevision.length > 0,
+        ),
+        true,
+        'VS Code theme mode must pass the selected theme identity to Tree-sitter',
+      )
+    } else {
+      strictEqual(
+        documentRequests.every(
+          (request) => request.themeName === undefined && request.themeRevision === undefined,
+        ),
+        true,
+        'Built-in Tree-sitter mode must omit imported VS Code theme payloads',
+      )
+    }
   }
   await writeFile(
     path.join(options.output, 'measurements.json'),
@@ -270,6 +297,7 @@ export async function runCase(options: CaseOptions) {
   await page.addInitScript(() => {
     Reflect.set(globalThis, '__editorPerfTrace', {})
   })
+  await page.addInitScript(observeTreeSitterWorkerRequests, LARGE_FILE_WORKER_REQUESTS_KEY)
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   const metadata = {

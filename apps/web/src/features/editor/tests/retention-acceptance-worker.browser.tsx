@@ -3,6 +3,7 @@ import { commands } from 'vitest/browser'
 import { activeEditorTab } from '@/lib/documents/utils/groups'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { ensureFileSnapshotQuery } from '@/lib/files/file-snapshot-query-cache'
+import { previewEditorTheme } from '@/features/editor/state/color-theme-store'
 import { installEditorPerformanceTraceFromUrl } from '@/features/editor/state/performance-recording'
 import { mountRetentionAcceptanceApp } from '../../../../test/factories/retention-acceptance-app'
 import {
@@ -16,10 +17,10 @@ import { holdRetentionAcceptanceWorkerReply } from '../../../../test/factories/r
 
 const path = filesystemPath('repo/src/editor-tab-a.ts')
 
-test.for(['highlighter', 'structural'] as const)(
+test.for(['dark-plus', 'tree-sitter-dark'] as const)(
   '$0 held real response across edit preserves typing and current ready output',
   { timeout: 30_000 },
-  async (mode, context) => {
+  async (theme, context) => {
     vi.stubEnv('OBSERVABILITY_ENABLED', 'true')
     const originalUrl = location.href
     const tracedUrl = new URL(originalUrl)
@@ -33,6 +34,10 @@ test.for(['highlighter', 'structural'] as const)(
     })
     const gate = holdRetentionAcceptanceWorkerReply()
     const app = await mountRetentionAcceptanceApp()
+    if (theme !== 'dark-plus') {
+      previewEditorTheme('dark', theme)
+      await expect.poll(() => app.read().theme.appliedThemeId).toBe(theme)
+    }
     await ensureFileSnapshotQuery(app.queryClient, path)
     expect(await app.read().commands.openFileSurface(path)).toMatchObject({ status: 'applied' })
     await awaitRetentionAcceptanceReady(app, path)
@@ -55,7 +60,7 @@ test.for(['highlighter', 'structural'] as const)(
     } finally {
       await context.annotate(
         JSON.stringify({
-          mode,
+          theme,
           requests: gate.requests(),
           marks: performance.getEntriesByName('editor.worker.request').map((entry) => ({
             name: entry.name,
@@ -68,7 +73,7 @@ test.for(['highlighter', 'structural'] as const)(
       )
     }
     await context.annotate(
-      JSON.stringify({ mode, initial, held: gate.held() }),
+      JSON.stringify({ theme, initial, held: gate.held() }),
       'retention-acceptance-held-real-response',
     )
     const document = retentionAcceptanceSubject(app, path).document
@@ -128,13 +133,13 @@ test.for(['highlighter', 'structural'] as const)(
       finalSample = captureRetentionAcceptancePaint(app, path, tab.id)
       assertRetentionAcceptancePaint(finalSample, current, path)
       if (typeof commands.retentionAcceptanceScreenshot === 'function')
-        await commands.retentionAcceptanceScreenshot(`held-edit-${mode}`)
+        await commands.retentionAcceptanceScreenshot(`held-edit-${theme}`)
     } finally {
       recording = false
       cancelAnimationFrame(frameHandle)
       gate.release()
       await context.annotate(
-        JSON.stringify({ mode, current: currentReference, finalSample, observations }),
+        JSON.stringify({ theme, current: currentReference, finalSample, observations }),
         'retention-acceptance-worker-raw-frames',
       )
     }
