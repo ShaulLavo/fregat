@@ -2504,11 +2504,14 @@ describe('CodexProviderAdapter', () => {
         const events: ProviderRuntimeEvent[] = []
         collectAdapterEvents(adapter, events)
         const first = providerTurnInput()
+        const firstStarted = waitForAdapterEvent(
+          adapter,
+          (event) => event.type === 'turn.started' && event.turnId === first.turnId,
+        )
         const firstRun = adapter.sendTurn(first)
         void firstRun.catch(() => {})
-        await expect
-          .poll(() => events.filter((event) => event.type === 'turn.started'))
-          .toHaveLength(1)
+        await Promise.race([firstStarted, firstRun])
+        expect(events.filter((event) => event.type === 'turn.started')).toHaveLength(1)
         await adapter.steerTurn({ ...first, messageText: 'Focus on the second file' })
         const firstRequests = await readFakeCodexLog(spawnLogPath)
         expect(firstRequests.filter((entry) => entry.event === 'turn/start')).toHaveLength(1)
@@ -2518,14 +2521,17 @@ describe('CodexProviderAdapter', () => {
         await adapter.interruptTurn(first)
         await firstRun
         const second = { ...first, turnId: v.parse(turnIdSchema, 'turn-2') }
+        const secondStarted = waitForAdapterEvent(
+          adapter,
+          (event) => event.type === 'turn.started' && event.turnId === second.turnId,
+        )
         const secondRun = adapter.sendTurn(second)
         void secondRun.catch(() => {})
-        await expect
-          .poll(() => events.filter((event) => event.type === 'turn.started'))
-          .toMatchObject([
-            { turnId: first.turnId, providerRefs: { providerTurnId: 'provider-turn-1' } },
-            { turnId: second.turnId, providerRefs: { providerTurnId: 'provider-turn-2' } },
-          ])
+        await Promise.race([secondStarted, secondRun])
+        expect(events.filter((event) => event.type === 'turn.started')).toMatchObject([
+          { turnId: first.turnId, providerRefs: { providerTurnId: 'provider-turn-1' } },
+          { turnId: second.turnId, providerRefs: { providerTurnId: 'provider-turn-2' } },
+        ])
         await adapter.steerTurn({ ...second, messageText: 'Keep working on this turn' })
         expect(
           events.filter((event) => event.type === 'runtime.state.changed').at(-1),
@@ -3714,6 +3720,19 @@ function collectAdapterEvents(adapter: CodexProviderAdapter, events: ProviderRun
   adapter.subscribeEvents((event) => {
     events.push(event)
   })
+}
+
+function waitForAdapterEvent(
+  adapter: CodexProviderAdapter,
+  predicate: (event: ProviderRuntimeEvent) => boolean,
+) {
+  const settled = Promise.withResolvers<ProviderRuntimeEvent>()
+  const unsubscribe = adapter.subscribeEvents((event) => {
+    if (!predicate(event)) return
+    unsubscribe()
+    settled.resolve(event)
+  })
+  return settled.promise
 }
 
 function echoedModeParams(events: ProviderRuntimeEvent[]) {

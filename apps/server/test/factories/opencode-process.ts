@@ -1,7 +1,123 @@
+import { watch } from 'node:fs'
 import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
+import { createInternalError } from '../../src/observability/structured-errors'
+
+function shQuote(value: string) {
+  return `'${value.replaceAll("'", "'\\''")}'`
+}
+
+function parseMarkerCalls(text: string): Record<string, unknown>[] {
+  const calls: Record<string, unknown>[] = []
+  for (const line of text.trim().split('\n')) {
+    if (!line) continue
+    try {
+      calls.push(JSON.parse(line) as Record<string, unknown>)
+    } catch {
+      // Ignore a partially flushed trailing line until the writer finishes its newline.
+    }
+  }
+  return calls
+}
+
+function wrapperScript(mode: 'alive' | 'exit', binaryPath: string, marker: string) {
+  if (process.platform === 'win32') {
+    const tail =
+      mode === 'exit'
+        ? 'child.unref(); process.exit(0)'
+        : "process.on('SIGTERM', () => process.exit(0)); setInterval(() => {}, 1000)"
+    return `#!${process.execPath}\nimport { spawn } from 'node:child_process'\nimport { appendFileSync } from 'node:fs'\nconst child = spawn(${JSON.stringify(process.execPath)}, [${JSON.stringify(binaryPath)}].concat(process.argv.slice(2)), { env: process.env, stdio: ['ignore', 'inherit', 'inherit'] })\nappendFileSync(${JSON.stringify(marker)}, JSON.stringify({ wrapperPid: process.pid, childPid: child.pid }) + '\\n')\n${tail}\n`
+  }
+  const execLine = `${shQuote(process.execPath)} ${shQuote(binaryPath)} "$@" </dev/null &`
+  const recordLine = `printf '{"wrapperPid":%s,"childPid":%s}\\n' "$$" "$child" >> ${shQuote(marker)}`
+  const tail = mode === 'exit' ? 'exit 0' : 'trap \'exit 0\' TERM\nwait "$child"'
+  return `#!/bin/sh\n${execLine}\nchild=$!\n${recordLine}\n${tail}\n`
+}
+
+type MarkerWaitOutcome = { readonly calls: Record<string, unknown>[] } | { readonly error: unknown }
+
+type MarkerWaiterState = {
+  readonly active: Set<() => void>
+  readonly root: string
+  readonly marker: string
+  closed: boolean
+}
+
+function closedWaitError(root: string) {
+  return createInternalError('OpenCode process fixture closed before marker matched', { root })
+}
+
+function waitForMarkerCalls(
+  state: MarkerWaiterState,
+  predicate: (calls: readonly Record<string, unknown>[]) => boolean,
+): Promise<Record<string, unknown>[]> {
+  if (state.closed) return Promise.reject(closedWaitError(state.root))
+  const settled = Promise.withResolvers<Record<string, unknown>[]>()
+  let done = false
+  let watcher: ReturnType<typeof watch> | null = null
+  let timer: ReturnType<typeof setInterval> | null = null
+
+  const finish = (outcome: MarkerWaitOutcome) => {
+    if (done) return
+    done = true
+    state.active.delete(cancel)
+    watcher?.close()
+    watcher = null
+    if (timer) clearInterval(timer)
+    timer = null
+    if ('calls' in outcome) {
+      settled.resolve(outcome.calls)
+      return
+    }
+    settled.reject(outcome.error)
+  }
+  const cancel = () => finish({ error: closedWaitError(state.root) })
+  const check = async () => {
+    const text = await readFile(state.marker, 'utf8').catch(() => '')
+    if (done) return
+    const calls = parseMarkerCalls(text)
+    let matched: boolean
+    try {
+      matched = predicate(calls)
+    } catch (error) {
+      finish({ error })
+      return
+    }
+    if (!matched) return
+    finish({ calls })
+  }
+
+  state.active.add(cancel)
+  try {
+    watcher = watch(state.root, () => {
+      void check()
+    })
+    watcher.on('error', (error) => finish({ error }))
+  } catch (error) {
+    finish({ error })
+    return settled.promise
+  }
+  timer = setInterval(() => {
+    void check()
+  }, 25)
+  timer.unref()
+  void check()
+  return settled.promise
+}
+
+function createMarkerWaiter(root: string, marker: string) {
+  const state: MarkerWaiterState = { active: new Set(), root, marker, closed: false }
+  return {
+    waitForCalls: (predicate: (calls: readonly Record<string, unknown>[]) => boolean) =>
+      waitForMarkerCalls(state, predicate),
+    abortAll: () => {
+      state.closed = true
+      for (const cancel of Array.from(state.active)) cancel()
+    },
+  }
+}
 
 export async function openCodeProcessFixture(
   options: {
@@ -25,16 +141,17 @@ export async function openCodeProcessFixture(
   )
   const wrapperPath = path.join(root, 'opencode-wrapper')
   if (options.wrapper)
-    await writeFile(
-      wrapperPath,
-      `#!${process.execPath}\nimport { spawn } from 'node:child_process'\nimport { appendFileSync } from 'node:fs'\nconst child = spawn(${JSON.stringify(process.execPath)}, [${JSON.stringify(binaryPath)}].concat(process.argv.slice(2)), { env: process.env, stdio: ['ignore', 'inherit', 'inherit'] })\nappendFileSync(${JSON.stringify(marker)}, JSON.stringify({ wrapperPid: process.pid, childPid: child.pid }) + '\\n')\n${options.wrapper === 'exit' ? 'child.unref(); process.exit(0)' : "process.on('SIGTERM', () => process.exit(0)); setInterval(() => {}, 1000)"}\n`,
-      { mode: 0o755 },
-    )
+    await writeFile(wrapperPath, wrapperScript(options.wrapper, binaryPath, marker), {
+      mode: 0o755,
+    })
+  const waiter = createMarkerWaiter(root, marker)
   return {
     root,
     binaryPath: options.wrapper ? wrapperPath : binaryPath,
     marker,
+    waitForCalls: waiter.waitForCalls,
     close: async () => {
+      waiter.abortAll()
       const text = await readFile(marker, 'utf8').catch(() => '')
       for (const line of text.trim().split('\n').filter(Boolean)) {
         const entry = JSON.parse(line)

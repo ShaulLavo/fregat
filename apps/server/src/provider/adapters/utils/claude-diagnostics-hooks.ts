@@ -18,7 +18,9 @@ const BUDGET_MS = 1_500
  */
 export function claudeDiagnosticsHooks(
   source: AgentDiagnosticsSource,
+  options: { readonly budgetMs?: number } = {},
 ): Partial<Record<HookEvent, HookCallbackMatcher[]>> {
+  const budgetMs = options.budgetMs ?? BUDGET_MS
   const baselines = new Map<
     string,
     NonNullable<Awaited<ReturnType<AgentDiagnosticsSource['errors']>>>
@@ -27,7 +29,7 @@ export function claudeDiagnosticsHooks(
     if (input.hook_event_name !== 'PreToolUse' || !source.enabled()) return {}
     const filePath = editedPath(input.tool_input, input.cwd)
     if (!filePath) return {}
-    const baseline = await source.errors(filePath, input.cwd, BUDGET_MS / 2)
+    const baseline = await source.errors(filePath, input.cwd, budgetMs / 2)
     baselines.delete(input.tool_use_id)
     if (baseline) baselines.set(input.tool_use_id, baseline)
     return {}
@@ -39,12 +41,12 @@ export function claudeDiagnosticsHooks(
     const filePath = editedPath(input.tool_input, input.cwd)
     if (!filePath || !baseline || !source.enabled()) return {}
     const startedAt = performance.now()
-    const result = await source.errors(filePath, input.cwd, BUDGET_MS / 2)
+    const result = await source.errors(filePath, input.cwd, budgetMs / 2)
     const introduced = result
       ? newErrors(baseline.errors, result.errors, {
           beforeText: baseline.text,
           afterText: result.text,
-          timeoutMs: BUDGET_MS / 2 - (performance.now() - startedAt),
+          timeoutMs: budgetMs / 2 - (performance.now() - startedAt),
         })
       : []
     recordChatPipelineInfo('agent.diagnostics', {
@@ -62,8 +64,8 @@ export function claudeDiagnosticsHooks(
     return { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: feedback } }
   }
   return {
-    PreToolUse: [{ matcher: EDIT_TOOLS, timeout: BUDGET_MS / 2_000, hooks: [before] }],
-    PostToolUse: [{ matcher: EDIT_TOOLS, timeout: BUDGET_MS / 2_000, hooks: [after] }],
+    PreToolUse: [{ matcher: EDIT_TOOLS, timeout: budgetMs / 2_000, hooks: [before] }],
+    PostToolUse: [{ matcher: EDIT_TOOLS, timeout: budgetMs / 2_000, hooks: [after] }],
   }
 }
 

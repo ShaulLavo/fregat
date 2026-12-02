@@ -134,4 +134,25 @@ describe('diagnostics after an agent edit', () => {
     expect(text.split('\n').filter((line) => line.startsWith('- line'))).toHaveLength(10)
     expect(diagnosticsFeedback('a.ts', [])).toBeNull()
   })
+
+  it('forwards custom budgetMs to hook timeouts and diagnostics reads', async () => {
+    const budgets: number[] = []
+    const reader: AgentDiagnosticsSource = {
+      enabled: () => true,
+      errors: async (_filePath, _root, timeoutMs) => {
+        budgets.push(timeoutMs)
+        return { mode: 'pull', text: TEXT, errors: [] }
+      },
+    }
+    const defaults = claudeDiagnosticsHooks(reader)
+    expect(defaults.PreToolUse?.[0]?.timeout).toBe(0.75)
+    expect(defaults.PostToolUse?.[0]?.timeout).toBe(0.75)
+
+    const custom = claudeDiagnosticsHooks(reader, { budgetMs: 40_000 })
+    expect(custom.PreToolUse?.[0]?.timeout).toBe(20)
+    expect(custom.PostToolUse?.[0]?.timeout).toBe(20)
+    await hook(custom, 'PreToolUse')({ hook_event_name: 'PreToolUse' })
+    await hook(custom, 'PostToolUse')({ hook_event_name: 'PostToolUse', tool_response: {} })
+    expect(budgets).toEqual([20_000, 20_000])
+  })
 })

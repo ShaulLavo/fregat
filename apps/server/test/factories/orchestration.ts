@@ -50,7 +50,7 @@ export async function createOrchestrationFixture(
   const root = await mkdtemp(path.join(tmpdir(), 'platform-domain-'))
   const checkout = path.join(root, 'checkout')
   await mkdir(checkout)
-  const handle = createMetadataDatabase({ databasePath: path.join(root, 'metadata.sqlite') })
+  const handle = createMetadataDatabase({ databasePath: ':memory:' })
   const database = handle.db
   const sqlite = database.$client
   const paths = createWorkspacePaths(root)
