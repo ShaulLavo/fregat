@@ -798,6 +798,85 @@ test('machine proxy honors destination file, git patch, and LSP limits when the 
   ws.close()
 })
 
+test('machine proxy listener ceiling admits saves above the relay default up to the destination advertised limit', async () => {
+  const relayRoot = await makeTempRoot()
+  const relayMaxFile = 2 * 1024 * 1024
+  const remoteMaxFile = 1500 * 1024 * 1024
+  const declaredSaveBytes = 1280 * 1024 * 1024
+
+  // Header-only destination listener: records the declared Content-Length and replies without reading 1.28 GiB.
+  let seenLength: string | null = null
+  const remoteListener = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    maxRequestBodySize: serverMaxRequestBodySize(remoteMaxFile),
+    fetch(req) {
+      seenLength = req.headers.get('content-length')
+      return new Response(JSON.stringify({ ok: true }), {
+        headers: { 'content-type': 'application/json' },
+        status: 200,
+      })
+    },
+  })
+  try {
+    const relayServer = createTestServer({
+      auth: { allowedOrigins: [ORIGIN] },
+      maxTextFileBytes: relayMaxFile,
+      settings: testSettingsOptions(relayRoot),
+      watch: false,
+      workspaceRoot: relayRoot,
+    })
+    let resolvedCount = 0
+    const target = {
+      origin: `http://127.0.0.1:${remoteListener.port}`,
+      webOrigin: ORIGIN,
+      cookie: 'relay_device=test.cookie',
+      maxTextFileBytes: remoteMaxFile,
+    }
+    relayServer.services.machines.resolve = async () => {
+      resolvedCount += 1
+      return target
+    }
+    const relayPort = await listenReady(relayServer.app)
+
+    // 1,280 MiB exceeds the old 200 MiB default listener cap (~1,201 MiB) but fits the 1,500 MiB destination.
+    const admitted = await sendRawHttpHeaders(
+      relayPort,
+      [
+        'POST /machines/mac/proxy/fs/write?path=giant.txt HTTP/1.1',
+        `Host: 127.0.0.1:${relayPort}`,
+        `Origin: ${ORIGIN}`,
+        'Content-Type: application/octet-stream',
+        `Content-Length: ${declaredSaveBytes}`,
+        '',
+        '',
+      ].join('\r\n'),
+    )
+    expect(admitted.startsWith('HTTP/1.1 200')).toBe(true)
+    expect(resolvedCount).toBe(1)
+    expect(seenLength).toBe(String(declaredSaveBytes))
+
+    // 1,500 MiB + 1 passes Bun's listener ceiling, calls resolve, and is rejected with structured 413 by the relay.
+    const rejected = await sendRawHttpHeaders(
+      relayPort,
+      [
+        'POST /machines/mac/proxy/fs/write?path=too-giant.txt HTTP/1.1',
+        `Host: 127.0.0.1:${relayPort}`,
+        `Origin: ${ORIGIN}`,
+        'Content-Type: application/octet-stream',
+        `Content-Length: ${remoteMaxFile + 1}`,
+        '',
+        '',
+      ].join('\r\n'),
+    )
+    expect(rejected.startsWith('HTTP/1.1 413')).toBe(true)
+    expect(rejected).toContain('FILE_TOO_LARGE')
+    expect(resolvedCount).toBe(2)
+  } finally {
+    void remoteListener.stop(true)
+  }
+})
+
 test('closes /terminal websocket with 1009 on an oversized frame and delivers chunked multi-frame pastes in order', async () => {
   const root = await makeTempRoot()
   const pty = createFakePtyFactory()

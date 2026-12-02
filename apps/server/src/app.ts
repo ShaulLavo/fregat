@@ -9,7 +9,6 @@ import { agentReviewRoutes } from './review/routes'
 import { sessionControlRoutes } from './provider/session-control-routes'
 import { createAttachmentOwnership } from './attachments/ownership'
 import { selectTitleModel } from './orchestration/titles/title-generation'
-import { errorMessage } from '@workspace/contracts'
 import { BundleLibrary } from './themes/bundle-library'
 import { isTestProcess, platformHomePath } from './home'
 import { bundleRoutes } from './themes/bundle-routes'
@@ -35,15 +34,13 @@ import { attachmentRoutes } from './attachments/routes'
 import {
   authGuard,
   createAuthConfig,
-  evaluatePreParseAuth,
   isCorsOriginAllowed,
   type AuthConfig,
   type AuthOptions,
 } from './auth'
+import { appErrorPayload, evaluateHttpAdmission } from './http-admission'
 import {
-  isMachineProxyPath,
   jsonTextPayloadLimit,
-  requestBodyLimitError,
   serverMaxRequestBodySize,
   serverMaxWebSocketPayloadLength,
 } from './request-limits'
@@ -52,7 +49,6 @@ import { initializePlatformDatabase } from './db/initialize'
 import { readEnvironmentIdentity, type EnvironmentIdentity } from './db/environment-identity'
 import { fontRoutes } from './fonts/routes'
 import { FontCatalogService } from './fonts/catalog'
-import { errorPayload, FsError, isFsError } from './fs/errors'
 import { fsRoutes, nativePickerRoutes } from './fs/routes'
 import { NativePicker } from './fs/native-picker'
 import { isLoopbackAddress } from './system/locality'
@@ -71,13 +67,10 @@ import { lspRouteMatch, lspRouteSemanticTokens, lspRoutes, type LspRouteDeps } f
 import {
   applyObservability,
   flushObservability,
-  isEvlogError,
   observabilityRoutes,
   recordClientInstance,
   recordProcessInfo,
   recordProcessWarning,
-  recordRequestContext,
-  recordRequestError,
   runDetached,
   setLogRetentionDays,
 } from './observability'
@@ -1228,37 +1221,23 @@ function buildHttpApp(deps: HttpAppDeps) {
         origin: (request) => isCorsOriginAllowed(auth, request.headers.get('origin')),
       }),
     )
-    .onRequest(({ request, server, set }) => {
-      const authError = evaluatePreParseAuth(
-        request,
+    .onRequest(({ request, server, set }) =>
+      evaluateHttpAdmission({
         auth,
-        {
+        authOptions: {
           bootstrapDevelopment: Boolean(options.web?.bootstrapDevelopment),
           mcpEnabled: Boolean(options.mcp),
         },
-        mounted?.routes ?? [],
-      )
-      if (authError) {
-        if (isFsError(authError)) {
-          set.status = authError.statusCode
-          return errorPayload(authError)
-        }
-        return appErrorPayload('AUTH', authError, set)
-      }
-      // Machine proxy routes (`parse: 'none'`) check the destination's advertised limits
-      // right after `resolve(name)` so relay admission matches the destination server.
-      if (isMachineProxyPath(new URL(request.url).pathname)) return undefined
-      const limitError = requestBodyLimitError(
-        request,
-        {
+        limits: {
           maxDiffFileBytes: deps.settings.snapshot().values['git.maxDiffFileSizeMiB'] * MIB,
           maxTextFileBytes,
         },
-        server !== null,
-      )
-      if (!limitError) return undefined
-      return appErrorPayload('PAYLOAD_TOO_LARGE', limitError, set)
-    })
+        request,
+        routes: mounted?.routes ?? [],
+        server,
+        set,
+      }),
+    )
     .onError(({ code, error, set }) => appErrorPayload(code, error, set))
     // Public: the page, its files and the release descriptor load before any
     // origin is known. Mounted before every parent hook: an Elysia plugin
@@ -1622,60 +1601,6 @@ async function sweepAutoPull(
         recordProcessWarning('git.auto_pull.checkout_failed', { area: 'git', root, error }),
       )
   }
-}
-
-function appErrorPayload(
-  code: unknown,
-  error: unknown,
-  set: {
-    status?: number | string
-  },
-) {
-  const responseError = errorForResponse(code, error)
-  set.status = responseError.statusCode
-  recordRequestContext({
-    errorCode: responseError.code,
-    status: responseError.statusCode,
-  })
-  recordRequestError(responseError, {
-    area: 'server',
-    operation: 'request_error',
-    status: responseError.statusCode,
-  })
-
-  return responseErrorPayload(responseError)
-}
-
-function errorForResponse(code: unknown, error: unknown) {
-  if (isFsError(error)) return error
-  if (isEvlogError(error)) return error
-  if (code === 'NOT_FOUND') return new FsError('ROUTE_NOT_FOUND')
-  if (code === 'VALIDATION') return new FsError('INVALID_PATH', errorMessage(error))
-
-  return new FsError('OPERATION_FAILED', undefined, error)
-}
-
-/**
- * `why` and `fix` are static catalog prose — no request data, nothing to
- * redact. Dropping them here is why a toast could say what failed but never
- * what to do about it, while the server log held the answer all along.
- */
-function responseErrorPayload(error: { code?: string; message: string; statusCode: number }) {
-  if (isFsError(error)) return errorPayload(error)
-
-  const guidance = isEvlogError(error) ? { fix: error.fix, link: error.link, why: error.why } : {}
-
-  return {
-    error: {
-      code: error.code ?? 'OPERATION_FAILED',
-      message: error.message,
-      ...definedOnly(guidance),
-    },
-  }
-}
-
-function definedOnly(values: Record<string, string | undefined>) {
-  return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined))
 }
 
 function noop() {}

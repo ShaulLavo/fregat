@@ -10,7 +10,7 @@ import { isRecord } from '@workspace/utils/objects'
 
 import { MAX_BATCH_TEXT_BYTES } from './fs/batch-edit'
 import { FsError } from './fs/errors'
-import { DEFAULT_MAX_TEXT_FILE_BYTES } from './fs/io/limits'
+import { MAX_TEXT_FILE_BYTES_UPPER_BOUND } from './fs/io/limits'
 import { serverErrors } from './observability/structured-errors'
 import { MAX_WALLPAPER_BYTES } from './themes/wallpapers/decode'
 
@@ -48,7 +48,7 @@ export function jsonTextPayloadLimit(maxTextFileBytes: number) {
 export function serverMaxRequestBodySize(maxTextFileBytes: number) {
   return Math.max(
     jsonTextPayloadLimit(maxTextFileBytes),
-    jsonTextPayloadLimit(DEFAULT_MAX_TEXT_FILE_BYTES),
+    jsonTextPayloadLimit(MAX_TEXT_FILE_BYTES_UPPER_BOUND),
     jsonTextPayloadLimit(MAX_GIT_DIFF_FILE_BYTES),
     BATCH_EDIT_BODY_LIMIT,
     ORCHESTRATION_PAYLOAD_LIMIT,
@@ -58,7 +58,7 @@ export function serverMaxRequestBodySize(maxTextFileBytes: number) {
 export function serverMaxWebSocketPayloadLength(maxTextFileBytes: number) {
   return Math.max(
     jsonTextPayloadLimit(maxTextFileBytes),
-    jsonTextPayloadLimit(DEFAULT_MAX_TEXT_FILE_BYTES),
+    jsonTextPayloadLimit(MAX_TEXT_FILE_BYTES_UPPER_BOUND),
     ORCHESTRATION_PAYLOAD_LIMIT,
   )
 }
@@ -70,6 +70,14 @@ export function normalizeRequestPath(pathname: string) {
 
 export function isMachineProxyPath(pathname: string) {
   return MACHINE_PROXY_PATTERN.test(normalizeRequestPath(pathname))
+}
+
+/** Real Bun listeners supply a peer socket via `requestIP`; in-process `app.handle` stubs do not. */
+export function isNetworkRequest(
+  request: Request,
+  server: { readonly requestIP?: (request: Request) => unknown } | null | undefined,
+) {
+  return typeof server?.requestIP === 'function' && server.requestIP(request) !== null
 }
 
 export function httpBodyLimitFor(
