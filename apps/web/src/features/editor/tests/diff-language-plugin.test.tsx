@@ -155,3 +155,31 @@ test('stays inert while unavailable and activates in place once language matches
 
   contribution.dispose()
 })
+
+test('clears only the cursor override it set and leaves external cursors intact', async () => {
+  const hits: HitTest[] = []
+  const { contribution, element } = mountContribution(hits, false, false)
+
+  element.style.cursor = 'pointer'
+  moveTo(element, 40, 50)
+  element.dispatchEvent(new MouseEvent('mouseleave', { bubbles: true }))
+  expect(element.style.cursor).toBe('pointer')
+  contribution.dispose()
+  expect(element.style.cursor).toBe('pointer')
+
+  const active = mountContribution(hits, true, true)
+  active.element.dispatchEvent(
+    new MouseEvent('mousemove', { bubbles: true, clientX: 40, clientY: 50, metaKey: true }),
+  )
+  await nextFrame()
+  await nextFrame()
+  expect(active.element.style.cursor).toBe('pointer')
+
+  active.setAvailable(false)
+  moveTo(active.element, 40, 50)
+  expect(active.element.style.cursor).toBe('')
+
+  active.element.style.cursor = 'pointer'
+  active.contribution.dispose()
+  expect(active.element.style.cursor).toBe('pointer')
+})

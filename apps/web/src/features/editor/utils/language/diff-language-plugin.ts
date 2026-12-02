@@ -77,6 +77,22 @@ function createContribution(context: EditorViewContributionContext, options: Dif
   )
   let pendingMove: PointerMove | null = null
   let moveFrame: number | null = null
+  let ownedCursor: string | null = null
+
+  const clearOwnedCursor = (): void => {
+    if (ownedCursor === null) return
+    if (element.style.cursor === ownedCursor) element.style.cursor = ''
+    ownedCursor = null
+  }
+
+  const setOwnedCursor = (next: string): void => {
+    if (!next) {
+      clearOwnedCursor()
+      return
+    }
+    ownedCursor = next
+    element.style.cursor = next
+  }
 
   const cancelPendingMove = (): void => {
     if (moveFrame !== null) cancelAnimationFrame(moveFrame)
@@ -86,24 +102,24 @@ function createContribution(context: EditorViewContributionContext, options: Dif
 
   const applyMove = (move: PointerMove): void => {
     if (!options.available()) {
-      element.style.cursor = ''
+      clearOwnedCursor()
       return
     }
     const offset = context.textOffsetFromPoint(move.clientX, move.clientY)
     if (offset === null) {
-      element.style.cursor = ''
+      clearOwnedCursor()
       return
     }
 
     const target = options.resolve(offset)
-    element.style.cursor = cursorFor(target, move.navigationModifier)
+    setOwnedCursor(cursorFor(target, move.navigationModifier))
   }
 
   /** One hit test per frame: mousemove outruns the frame rate, and hit-testing forces a layout. */
   const handleMouseMove = (event: MouseEvent): void => {
     if (!options.available()) {
       cancelPendingMove()
-      if (element.style.cursor) element.style.cursor = ''
+      clearOwnedCursor()
       return
     }
     pendingMove = {
@@ -164,7 +180,7 @@ function createContribution(context: EditorViewContributionContext, options: Dif
 
   const handleLeave = (): void => {
     cancelPendingMove()
-    element.style.cursor = ''
+    clearOwnedCursor()
   }
 
   element.addEventListener('mousemove', handleMouseMove)
@@ -180,7 +196,7 @@ function createContribution(context: EditorViewContributionContext, options: Dif
       element.removeEventListener('mousemove', handleMouseMove)
       pressParticipant.dispose()
       element.removeEventListener('mouseleave', handleLeave)
-      element.style.cursor = ''
+      clearOwnedCursor()
     },
   }
 }
