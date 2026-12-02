@@ -7,7 +7,7 @@ import { afterEach, expect, test } from 'vitest'
 
 import { TerminalHostClient } from '../../terminal/host-client'
 import { HostConnection, MAX_QUEUED_BYTES } from '../main'
-import { FrameDecoder, hostPaths, RING_BYTES, type Frame } from '../protocol'
+import { FrameDecoder, hostPaths, outputFrameByteLength, RING_BYTES, type Frame } from '../protocol'
 import { HostSession } from '../session'
 import { createTestTerminalHost } from './fixture'
 
@@ -416,10 +416,88 @@ test('rotates sessions round-robin so a quiet exited shell finishes while a busy
   await expect.poll(() => quietExited).toBe(true)
   expect(Buffer.concat(quietChunks).equals(Buffer.from(quietPayload))).toBe(true)
   expect(busyDrainFeeds).toBeGreaterThanOrEqual(1)
-  // Quiet shell completed well before draining the busy shell's full produced output.
-  expect(busyBytesAtQuietExit).toBeLessThan(busy.session.offset)
+  // Quiet shell completed before 768 KiB of busy output (rather than waiting for the busy shell's backlog).
+  expect(busyBytesAtQuietExit).toBeLessThan(768 * 1024)
   expect(socket.destroyed).toBe(false)
   expect(disconnected).toEqual([])
+})
+
+test('resumes a paused replay filled to the exact MAX_QUEUED_BYTES budget without disconnecting or losing bytes', async () => {
+  const { client, hostSide: socket } = await pausedPair()
+  const disconnected: HostConnection[] = []
+  const host = { disconnect: (connection: HostConnection) => disconnected.push(connection) }
+  const connection = new HostConnection(
+    host as unknown as ConstructorParameters<typeof HostConnection>[0],
+    socket,
+  )
+
+  // Seed with 28 x 16 KiB + 11 x 49 KiB plain reads matching the reviewer's exact reproduction.
+  const { session, feed } = mockHostSession(1, new Uint8Array(0))
+  const expectedParts: Uint8Array[] = []
+  for (let i = 0; i < 28; i += 1) {
+    const chunk = Buffer.alloc(16 * 1024, 0x41 + (i % 26))
+    expectedParts.push(chunk)
+    feed(chunk)
+  }
+  for (let i = 0; i < 11; i += 1) {
+    const chunk = Buffer.alloc(49 * 1024, 0x61 + (i % 26))
+    expectedParts.push(chunk)
+    feed(chunk)
+  }
+
+  attachOnConnection(connection, session, 1)
+  expect(socket.destroyed).toBe(false)
+  expect(socket.listenerCount('drain')).toBe(1)
+
+  // Fill the remaining connection budget to the exact encoded byte with post-attach live frames.
+  let remainingWire = MAX_QUEUED_BYTES - socket.writableLength
+  expect(remainingWire).toBeGreaterThan(0)
+  let fillByte = 0x30
+  while (remainingWire > 0) {
+    const maxFrameWire = outputFrameByteLength(64 * 1024)
+    const minFrameWire = outputFrameByteLength(1)
+    let payloadBytes: number
+    if (remainingWire <= maxFrameWire) {
+      payloadBytes = remainingWire - (minFrameWire - 1)
+    } else if (remainingWire - maxFrameWire < minFrameWire) {
+      payloadBytes = 32 * 1024
+    } else {
+      payloadBytes = 64 * 1024
+    }
+    const chunk = Buffer.alloc(payloadBytes, fillByte)
+    fillByte = fillByte === 0x39 ? 0x30 : fillByte + 1
+    expectedParts.push(chunk)
+    feed(chunk)
+    remainingWire -= outputFrameByteLength(payloadBytes)
+  }
+
+  expect(socket.destroyed).toBe(false)
+  expect(disconnected).toEqual([])
+
+  const expected = Buffer.concat(expectedParts)
+  const decoder = new FrameDecoder()
+  const received: Array<{ offset: number; bytes: Uint8Array }> = []
+  client.on('data', (chunk) => {
+    for (const frame of decoder.push(chunk)) {
+      if (frame.type === 'output') {
+        received.push({ offset: frame.offset, bytes: frame.bytes.slice() })
+      }
+    }
+  })
+  client.resume()
+
+  await expect
+    .poll(() => received.reduce((sum, item) => sum + item.bytes.byteLength, 0), { timeout: 10_000 })
+    .toBe(expected.byteLength)
+
+  expect(socket.destroyed).toBe(false)
+  expect(disconnected).toEqual([])
+  expect(received[0]!.offset).toBe(0)
+  for (let index = 1; index < received.length; index += 1) {
+    const previous = received[index - 1]!
+    expect(received[index]!.offset).toBe(previous.offset + previous.bytes.byteLength)
+  }
+  expect(Buffer.concat(received.map((item) => item.bytes)).equals(expected)).toBe(true)
 })
 
 test('closes a genuinely stalled drain wait and removes the drain listener', async () => {

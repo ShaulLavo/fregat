@@ -47,6 +47,8 @@ const REPLAY_STALL_TIMEOUT_MS = 15_000
 export const MAX_QUEUED_BYTES = 4 * RING_BYTES
 /** Pause flushing queued session frames above this encoded watermark and resume on socket `drain`. */
 const REPLAY_HIGH_WATER_BYTES = 256 * 1024
+/** Max encoded wire size of a single bounded replay frame (<= 64 KiB payload + frame header). */
+const MAX_REPLAY_FRAME_WIRE_BYTES = outputFrameByteLength(REPLAY_FRAME_BYTES)
 
 type QueuedEvent =
   | {
@@ -68,6 +70,7 @@ type SessionQueue = {
   readonly events: QueuedEvent[]
   head: number
   liveWireBytes: number
+  replayEvents: number
 }
 
 type SpawnControl = Extract<ClientControl, { type: 'spawn' }>
@@ -317,6 +320,7 @@ export class HostConnection implements SessionSubscriber {
   private readonly queues = new Map<number, SessionQueue>()
   private readonly stallTimeoutMs: number
   private deferredLiveBytes = 0
+  private deferredReplayEvents = 0
   private waitingForDrain = false
   private lastFlushedBytes = 0
   private stallTimer: ReturnType<typeof setInterval> | null = null
@@ -348,16 +352,23 @@ export class HostConnection implements SessionSubscriber {
     const previous = this.queues.get(session.id)
     if (previous) {
       this.deferredLiveBytes -= previous.liveWireBytes
+      this.deferredReplayEvents -= previous.replayEvents
       this.queues.delete(session.id)
     }
     if (events.length === 0) return
     const queued = events.map((event) => toQueuedReplayEvent(session, event))
+    this.deferredReplayEvents += queued.length
     this.queues.set(session.id, {
       sessionId: session.id,
       events: queued,
       head: 0,
       liveWireBytes: 0,
+      replayEvents: queued.length,
     })
+    if (this.deferredLiveBytes + this.replayReserveBytes() > MAX_QUEUED_BYTES) {
+      this.destroySocket()
+      return
+    }
     this.flushQueues()
   }
 
@@ -412,6 +423,7 @@ export class HostConnection implements SessionSubscriber {
       events: [],
       head: 0,
       liveWireBytes: 0,
+      replayEvents: 0,
     }
     this.queues.set(sessionId, created)
     return created
@@ -439,11 +451,20 @@ export class HostConnection implements SessionSubscriber {
     queue.events.push(event)
     queue.liveWireBytes += event.wireBytes
     this.deferredLiveBytes += event.wireBytes
-    if (this.socket.writableLength + this.deferredLiveBytes > MAX_QUEUED_BYTES) {
+    const reserve = this.deferredReplayEvents > 0 ? this.replayReserveBytes() : 0
+    if (
+      this.socket.writableLength + this.deferredLiveBytes > MAX_QUEUED_BYTES ||
+      this.deferredLiveBytes + reserve > MAX_QUEUED_BYTES
+    ) {
       this.destroySocket()
       return false
     }
     return true
+  }
+
+  // Guarantees any replay frame fits once writableLength drains to writableHighWaterMark (so drain always fires).
+  private replayReserveBytes() {
+    return MAX_REPLAY_FRAME_WIRE_BYTES + Math.max(this.socket.writableHighWaterMark, 16 * 1024)
   }
 
   private shiftEvent(queue: SessionQueue): QueuedEvent {
@@ -452,6 +473,9 @@ export class HostConnection implements SessionSubscriber {
     if (event.live) {
       queue.liveWireBytes -= event.wireBytes
       this.deferredLiveBytes -= event.wireBytes
+    } else {
+      queue.replayEvents -= 1
+      this.deferredReplayEvents -= 1
     }
     if (queue.head === queue.events.length) {
       queue.events.length = 0
@@ -474,6 +498,12 @@ export class HostConnection implements SessionSubscriber {
         return
       }
       const queue = this.queues.values().next().value!
+      const next = queue.events[queue.head]!
+      const nextCost = next.live ? 0 : next.wireBytes
+      if (this.socket.writableLength + this.deferredLiveBytes + nextCost > MAX_QUEUED_BYTES) {
+        this.waitForDrain()
+        return
+      }
       const event = this.shiftEvent(queue)
       // Rotate after each bounded frame (<= 64 KiB) so a busy shell never starves other sessions.
       this.queues.delete(queue.sessionId)
@@ -535,6 +565,7 @@ export class HostConnection implements SessionSubscriber {
     this.clearDrainWait()
     this.queues.clear()
     this.deferredLiveBytes = 0
+    this.deferredReplayEvents = 0
   }
 
   private destroySocket() {

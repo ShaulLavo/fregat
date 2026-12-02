@@ -11,6 +11,8 @@ import { RING_BYTES, type HostSessionInfo } from './protocol'
 const REDRAW_RESTORE_DELAY_MS = 50
 export const REPLAY_FRAME_BYTES = 64 * 1024
 const LARGE_PLAIN_VIEW_BYTES = 4 * 1024
+const SMALL_PLAIN_VIEW_BYTES = 512
+const PLAIN_VIEW_CHUNK_CAP = 192
 const INITIAL_RING_CHUNK_BYTES = 64
 const MAX_RING_CHUNKS = 256
 
@@ -59,18 +61,38 @@ class GroundRing {
   private chunks: RingChunk[] = []
   private head = 0
   private bytes = 0
+  private openTail = false
+
+  /** Fast path for whole ESC-free PTY reads: skips `.buffer` materialization on fresh Bun Buffers. */
+  appendPlainWhole(offset: number, bytes: Uint8Array) {
+    const len = bytes.byteLength
+    if (len === 0) return
+    if (len > RING_BYTES) {
+      const trimmed = keepTail(offset, bytes)
+      this.appendPlainWhole(trimmed.offset, trimmed.bytes)
+      return
+    }
+    if (
+      len >= LARGE_PLAIN_VIEW_BYTES ||
+      (len >= SMALL_PLAIN_VIEW_BYTES && this.chunks.length - this.head < PLAIN_VIEW_CHUNK_CAP)
+    ) {
+      this.pushSealedPlainView(offset, bytes, len)
+      return
+    }
+    this.append(offset, bytes, false)
+  }
 
   append(offset: number, bytes: Uint8Array, isSequence: boolean) {
     const len = bytes.byteLength
     if (len === 0) return
     if (!isSequence && len > RING_BYTES) {
       const trimmed = keepTail(offset, bytes)
-      this.appendPlain(trimmed.offset, trimmed.bytes)
+      this.appendPlainWhole(trimmed.offset, trimmed.bytes)
       return
     }
-    // Retain dense-backing large plain buffers without copying to preserve plain PTY throughput.
+    // For sub-slices from mixed escape/plain reads, check backing density before retaining a view.
     if (!isSequence && len >= LARGE_PLAIN_VIEW_BYTES && len * 2 >= bytes.buffer.byteLength) {
-      this.appendPlainView(offset, bytes)
+      this.pushSealedPlainView(offset, bytes, len)
       return
     }
     const tail = this.tailChunk()
@@ -94,10 +116,26 @@ class GroundRing {
     this.appendAtomic(offset, bytes, true)
   }
 
+  private pushSealedPlainView(offset: number, bytes: Uint8Array, len: number) {
+    if (this.openTail) this.sealTail()
+    this.chunks.push({
+      offset,
+      buffer: bytes,
+      start: 0,
+      end: len,
+      hasEscape: false,
+      sealed: true,
+    })
+    this.bytes += len
+    if (this.bytes > RING_BYTES || this.chunks.length - this.head > MAX_RING_CHUNKS) this.evict()
+  }
+
   /** Seals any open tail before snapshotting so replay references only compact, immutable chunks. */
   sealTail() {
+    if (!this.openTail) return
     const tail = this.tailChunk()
     if (tail && !tail.sealed) this.sealChunk(tail)
+    this.openTail = false
   }
 
   collectReplay(
@@ -126,7 +164,7 @@ class GroundRing {
       )
       cursor = chunk.offset + skip
       if (skip < len) {
-        pushOutput(cursor, view.subarray(skip))
+        emitBoundedSlices(chunk.offset, view, skip, pushOutput)
         cursor = chunkEnd
       }
     }
@@ -140,25 +178,6 @@ class GroundRing {
   private tailChunk(): RingChunk | undefined {
     if (this.head >= this.chunks.length) return undefined
     return this.chunks[this.chunks.length - 1]
-  }
-
-  private appendPlainView(offset: number, bytes: Uint8Array) {
-    this.sealTail()
-    let pos = 0
-    while (pos < bytes.byteLength) {
-      const end = Math.min(bytes.byteLength, pos + REPLAY_FRAME_BYTES)
-      const slice = pos === 0 && end === bytes.byteLength ? bytes : bytes.subarray(pos, end)
-      this.chunks.push({
-        offset: offset + pos,
-        buffer: slice,
-        start: 0,
-        end: slice.byteLength,
-        hasEscape: false,
-        sealed: true,
-      })
-      this.finishAppend(slice.byteLength)
-      pos = end
-    }
   }
 
   private appendPlain(offset: number, bytes: Uint8Array) {
@@ -200,6 +219,7 @@ class GroundRing {
       hasEscape: isSequence,
       sealed: false,
     })
+    this.openTail = true
     this.finishAppend(len)
   }
 
@@ -223,9 +243,9 @@ class GroundRing {
 
   private sealChunk(chunk: RingChunk) {
     chunk.sealed = true
+    this.openTail = false
     const used = chunk.end - chunk.start
-    const spare = chunk.buffer.byteLength - used
-    if (spare <= 0 || (spare <= 64 && used * 2 > chunk.buffer.byteLength)) return
+    if (used * 2 >= chunk.buffer.byteLength) return
     const compact = Buffer.allocUnsafeSlow(used)
     compact.set(chunk.buffer.subarray(chunk.start, chunk.end), 0)
     chunk.buffer = compact
@@ -248,14 +268,20 @@ class GroundRing {
       if (this.trimOrDropHead()) evicted = true
     }
     if (evicted) this.alignHeadUtf8()
-    if (this.head >= 32) this.compact()
+    if (this.head >= 128 && this.head * 2 >= this.chunks.length) this.compact()
   }
 
   private trimOrDropHead(): boolean {
     const first = this.chunks[this.head]!
     const firstLen = first.end - first.start
     const excess = this.bytes - RING_BYTES
-    if (excess >= firstLen) {
+    if (
+      excess >= firstLen ||
+      (first.sealed &&
+        !first.hasEscape &&
+        firstLen >= SMALL_PLAIN_VIEW_BYTES &&
+        firstLen <= REPLAY_FRAME_BYTES)
+    ) {
       this.dropHead()
       return true
     }
@@ -277,16 +303,17 @@ class GroundRing {
     if (!head) return
     this.bytes -= head.end - head.start
     this.head += 1
+    if (this.head >= this.chunks.length) this.openTail = false
   }
 
   /** Never leave orphaned UTF-8 continuation bytes (`0x80..0xBF`) at the ring head after eviction. */
   private alignHeadUtf8() {
     while (this.head < this.chunks.length) {
       const head = this.chunks[this.head]!
-      let skip = 0
+      if ((head.buffer[head.start]! & 0xc0) !== 0x80) return
+      let skip = 1
       const len = head.end - head.start
       while (skip < len && (head.buffer[head.start + skip]! & 0xc0) === 0x80) skip += 1
-      if (skip === 0) return
       if (skip >= len) {
         this.dropHead()
         continue
@@ -301,6 +328,23 @@ class GroundRing {
   private compact() {
     this.chunks = this.chunks.slice(this.head)
     this.head = 0
+  }
+}
+
+function emitBoundedSlices(
+  chunkOffset: number,
+  view: Uint8Array,
+  skip: number,
+  pushOutput: (offset: number, bytes: Uint8Array) => void,
+) {
+  const len = view.byteLength
+  if (len - skip <= REPLAY_FRAME_BYTES) {
+    pushOutput(chunkOffset + skip, skip === 0 ? view : view.subarray(skip))
+    return
+  }
+  for (let pos = skip; pos < len; pos += REPLAY_FRAME_BYTES) {
+    const end = Math.min(len, pos + REPLAY_FRAME_BYTES)
+    pushOutput(chunkOffset + pos, view.subarray(pos, end))
   }
 }
 
@@ -551,6 +595,11 @@ export class HostSession {
   }
 
   private recordGroundSlices(bytes: Uint8Array, startOffset: number) {
+    // Fast path for ESC-free plain text while in Ground: avoids tracker record and closure allocations.
+    if (this.tracker.isGround && bytes.indexOf(0x1b) === -1) {
+      this.ring.appendPlainWhole(startOffset, bytes)
+      return
+    }
     this.tracker.write(bytes, (record) => {
       const endOffset = startOffset + record.endIndex
       const offset = endOffset - record.bytes.byteLength
