@@ -40,6 +40,25 @@ test('expanding a skipped range splices rows in without moving the reader', asyn
   expect(editor.getScrollPosition().top).toBe(scrolled)
 })
 
+test('hovering an expandable separator keeps the pointer cursor when no language server is available', async () => {
+  const { rowElements } = await mountStackedDiff()
+  const separator = await waitFor(() => {
+    const row = rowElements().find((candidate) =>
+      candidate.classList.contains('editor-diff-row-expandable'),
+    )
+    expect(row).toBeDefined()
+    return row!
+  })
+  const scroller = separator.closest<HTMLElement>('.editor-virtualized')
+  expect(scroller).not.toBeNull()
+
+  scroller!.dispatchEvent(
+    new MouseEvent('mousemove', { bubbles: true, ...editorRowPoint(separator) }),
+  )
+
+  expect(scroller!.style.cursor).toBe('pointer')
+})
+
 function textLineCount(editor: Editor): number {
   return editor.materializeFullText().split('\n').length
 }
