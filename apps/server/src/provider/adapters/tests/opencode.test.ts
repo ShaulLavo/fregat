@@ -1215,25 +1215,66 @@ test('process fixture waitForCalls rejects on immediate close without leaking ti
   await expect(fixture.waitForCalls(() => false)).rejects.toThrow(/closed before marker matched/i)
 })
 
+test('process fixture waitForCalls rejects with a throwing predicate error and cleans up', async () => {
+  const intervals = vi.spyOn(globalThis, 'setInterval')
+  const cleared = vi.spyOn(globalThis, 'clearInterval')
+  cleanup.push(() => {
+    intervals.mockRestore()
+    cleared.mockRestore()
+  })
+  const fixture = await openCodeProcessFixture()
+  cleanup.push(fixture.close)
+  const sentinel = new TypeError('marker predicate failed')
+  await expect(
+    fixture.waitForCalls(() => {
+      throw sentinel
+    }),
+  ).rejects.toBe(sentinel)
+  expect(cleared.mock.calls.length).toBeGreaterThanOrEqual(intervals.mock.calls.length)
+})
+
+function signalWrapperGroup(
+  child: ReturnType<typeof spawn>,
+  detached: boolean,
+  signal: NodeJS.Signals,
+) {
+  try {
+    if (detached && child.pid) {
+      process.kill(-child.pid, signal)
+      return
+    }
+    child.kill(signal)
+  } catch {}
+}
+
 test('process fixture alive wrapper runs cleanly with an empty PATH', async () => {
   const fixture = await openCodeProcessFixture({ wrapper: 'alive', holdReadiness: true })
+  const detached = process.platform !== 'win32'
   const child = spawn(fixture.binaryPath, ['serve', '--hostname=127.0.0.1', '--port=0'], {
     cwd: fixture.root,
+    detached,
     env: { PATH: '', XDG_DATA_HOME: fixture.root },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
+  const closed = Promise.withResolvers<void>()
+  child.once('close', () => closed.resolve())
   let stderr = ''
   child.stderr.on('data', (chunk: Buffer) => {
     stderr += chunk.toString()
   })
-  cleanup.push(() => {
-    child.kill('SIGKILL')
-  }, fixture.close)
-  await fixture.waitForCalls(
+  cleanup.push(fixture.close, async () => {
+    signalWrapperGroup(child, detached, 'SIGKILL')
+    await closed.promise
+  })
+  const calls = await fixture.waitForCalls(
     (entries) =>
       entries.some((entry) => typeof entry.url === 'string') &&
       entries.some((entry) => typeof entry.wrapperPid === 'number'),
   )
-  await fixture.close()
+  const serverUrl = calls.find((entry) => typeof entry.url === 'string')?.url
+  signalWrapperGroup(child, detached, 'SIGTERM')
+  await closed.promise
   expect(stderr).toBe('')
+  await expect(fetch(`${String(serverUrl)}/global/health`)).rejects.toBeDefined()
+  await fixture.close()
 })

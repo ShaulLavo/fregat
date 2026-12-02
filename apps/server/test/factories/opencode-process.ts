@@ -78,7 +78,14 @@ function waitForMarkerCalls(
     const text = await readFile(state.marker, 'utf8').catch(() => '')
     if (done) return
     const calls = parseMarkerCalls(text)
-    if (!predicate(calls)) return
+    let matched: boolean
+    try {
+      matched = predicate(calls)
+    } catch (error) {
+      finish({ error })
+      return
+    }
+    if (!matched) return
     finish({ calls })
   }
 
