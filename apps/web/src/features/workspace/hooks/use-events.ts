@@ -197,6 +197,7 @@ export function useWorkspaceEvents(rootFolder: PickedFsEntry | null) {
         openFilePaths: readyFiles ?? filePathsForTabs(workspaceState.openTabContents),
         queryClient,
         presentConflict,
+        readyFilePaths: readyFiles,
         renameLiveEditorDocument,
         rootPath: currentRootPath,
         scheduleGitInvalidation,
@@ -590,21 +591,25 @@ function reconcileUnopenedFileSnapshotsForReady(
   rootPath: string,
   openFilePaths: readonly string[],
   getLiveEditorDocument: (key: DocumentKey) => LiveEditorDocument | null,
+  readyFilePaths?: readonly string[],
 ) {
-  invalidateFileSnapshotTarget(queryClient, rootPath)
+  const targets = readyFilePaths ?? [rootPath]
+  for (const target of targets) {
+    invalidateFileSnapshotTarget(queryClient, target)
+  }
   const openSet = new Set(openFilePaths)
   for (const path of cachedFileSnapshotPaths(queryClient)) {
-    if (!pathMatchesTarget(path, rootPath)) continue
-    if (openSet.has(path)) {
-      if (!getLiveEditorDocument(fileDocumentKey(path))) {
-        refetchFileSnapshotPath(queryClient, path)
-      }
+    if (!pathMatchesAnyTarget(path, targets)) continue
+    if (!openSet.has(path)) {
+      invalidateFileSnapshotPath(queryClient, path)
       continue
     }
-    invalidateFileSnapshotPath(queryClient, path)
+    if (!getLiveEditorDocument(fileDocumentKey(path))) {
+      refetchFileSnapshotPath(queryClient, path)
+    }
   }
   for (const path of cachedFileMetadataPaths(queryClient)) {
-    if (!pathMatchesTarget(path, rootPath)) continue
+    if (!pathMatchesAnyTarget(path, targets)) continue
     if (openSet.has(path) && isPdfFile(path)) continue
     void queryClient.invalidateQueries({
       exact: true,
@@ -634,6 +639,10 @@ function cachedFileMetadataPaths(queryClient: ReturnType<typeof useQueryClient>)
     paths.push(filesystemPath(query.queryKey[2]))
   }
   return paths
+}
+
+function pathMatchesAnyTarget(path: string, targets: readonly string[]): boolean {
+  return targets.some((target) => pathMatchesTarget(path, target))
 }
 
 function pathMatchesTarget(path: string, target: string): boolean {
@@ -705,15 +714,17 @@ function recordEventChurn(scope: WideEventScope, churn: DirectoryChurn) {
 
 export async function applyWorkspaceReady({
   openFilePaths,
+  readyFilePaths,
   scope,
   ...context
-}: WorkspaceEventContext) {
+}: WorkspaceEventContext & { readonly readyFilePaths?: readonly string[] }) {
   const conflictSources = captureWorkspaceConflictSources(context, openFilePaths)
   reconcileUnopenedFileSnapshotsForReady(
     context.queryClient,
     context.rootPath,
     openFilePaths,
     context.getLiveEditorDocument,
+    readyFilePaths,
   )
   await Promise.all(
     openFilePaths
