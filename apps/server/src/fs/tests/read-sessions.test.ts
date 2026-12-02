@@ -271,7 +271,9 @@ function runFifoProbe(
   settingsDir: string,
 ): Promise<FifoProbeRun> {
   return new Promise<FifoProbeRun>((resolve, reject) => {
+    // The child's temp state lands in the parent-owned fixture, so a killed probe leaves nothing behind.
     const child = spawn(process.execPath, [FIFO_PROBE_PATH, mode, workspaceRoot, settingsDir], {
+      env: { ...process.env, TMPDIR: settingsDir },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     let stdoutText = ''

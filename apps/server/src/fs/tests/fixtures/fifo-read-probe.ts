@@ -1,6 +1,3 @@
-import { mkdirSync } from 'node:fs'
-import path from 'node:path'
-
 import { createMetadataDatabase } from '../../../db/client'
 import { testSettingsOptions } from '../../../settings/testing'
 import { closeTestApps, createTestApp } from '../../../../test/server'
@@ -58,9 +55,6 @@ async function runSessionsProbe(root: string, directory: string) {
     metadataDatabase: database,
     orchestration: { database: database.db },
     settings: testSettingsOptions(directory),
-    // State lives in the parent-owned directory so a killed probe leaves nothing behind.
-    system: { stateHome: ownedDirectory(directory, 'state') },
-    devices: { filePath: path.join(ownedDirectory(directory, 'devices'), 'devices.json') },
     watch: false,
     workspaceRoot: root,
   })
@@ -130,10 +124,4 @@ async function requestJson(app: ReturnType<typeof createTestApp>, pathname: stri
     body: (await response.json()) as unknown,
     status: response.status,
   }
-}
-
-function ownedDirectory(parent: string, name: string) {
-  const directory = path.join(parent, name)
-  mkdirSync(directory, { recursive: true })
-  return directory
 }
