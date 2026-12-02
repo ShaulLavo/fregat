@@ -24,6 +24,7 @@ import {
   type HealthDescriptor,
   type MachineId,
   type ServerService,
+  type SettingId,
 } from '@workspace/contracts'
 import { lspMatchQuerySchema } from '@workspace/contracts/transport'
 import { homedir, hostname, tmpdir } from 'node:os'
@@ -1024,11 +1025,10 @@ function startServerReactors(deps: ServerReactorDeps) {
     settings.onChange((event) => {
       usageState.refresh(event.snapshot.values)
       providerUsage.reconfigure()
-      const reconcileProviders = event.changedSettingIds.includes('providers.instances')
       runDetached(
         () =>
           reconfigureProvidersAfterSettingsChange(
-            reconcileProviders,
+            event.changedSettingIds,
             reconcileProviderSettings,
             providerTranscriptHistory,
           ),
@@ -1448,11 +1448,11 @@ function workspaceDomainRoutes(deps: HttpAppDeps) {
 }
 
 async function reconfigureProvidersAfterSettingsChange(
-  reconcileProviders: boolean,
-  reconcileProviderSettings: () => Promise<void>,
+  changedSettingIds: readonly SettingId[],
+  reconcileProviderSettings: (changedSettingIds?: readonly SettingId[]) => Promise<void>,
   providerTranscriptHistory: { reconfigure: () => void },
 ) {
-  if (reconcileProviders) await reconcileProviderSettings()
+  await reconcileProviderSettings(changedSettingIds)
   providerTranscriptHistory.reconfigure()
 }
 
@@ -1462,12 +1462,14 @@ export function providerSettingsReconciler(
 ) {
   const reconciler = new ProviderSettingsReconciler(settings, providerAdapterRegistry)
 
-  return () => reconciler.run()
+  return (changedSettingIds?: readonly SettingId[]) =>
+    changedSettingIds ? reconciler.runIfNeeded(changedSettingIds) : reconciler.run()
 }
 
 class ProviderSettingsReconciler {
   private readonly settings: Pick<SettingsStore, 'providerInstancesForSpawn'>
   private readonly providerAdapterRegistry: Pick<ProviderAdapterRegistry, 'reconcile'>
+  private dirty = false
   private running = false
   private pending: ReturnType<typeof Promise.withResolvers<void>> | null = null
 
@@ -1480,6 +1482,18 @@ class ProviderSettingsReconciler {
   }
 
   run() {
+    this.dirty = true
+    return this.enqueue()
+  }
+
+  runIfNeeded(changedSettingIds: readonly SettingId[]) {
+    if (changedSettingIds.includes('providers.instances')) return this.run()
+    if (!this.dirty) return Promise.resolve()
+
+    return this.enqueue()
+  }
+
+  private enqueue() {
     if (this.running) {
       this.pending ??= Promise.withResolvers<void>()
       return this.pending.promise
@@ -1506,6 +1520,7 @@ class ProviderSettingsReconciler {
       await this.providerAdapterRegistry.reconcile(
         mergeProviderInstanceConfigs(DEFAULT_PROVIDER_INSTANCES, next),
       )
+      if (!this.pending) this.dirty = false
       pass.resolve()
     } catch (error) {
       pass.reject(error)

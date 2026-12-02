@@ -106,6 +106,7 @@ export class ProviderAdapterRegistry {
   private reconcileChain: Promise<void> = Promise.resolve()
   private readonly statusCache: ProviderStatusCache
   private readonly unavailable = new Map<ProviderInstanceId, ProviderSnapshot>()
+  private readonly usageGenerations = new Map<ProviderInstanceId, number>()
 
   constructor(resolved: ProviderAdapterRegistryOptions) {
     this.statusCache = resolved.statusCache ?? new ProviderStatusCache()
@@ -341,6 +342,7 @@ export class ProviderAdapterRegistry {
     if (!instance) return false
 
     this.deferredInstances.delete(providerInstanceId)
+    this.usageGenerations.delete(providerInstanceId)
     this.instances.delete(providerInstanceId)
     this.statusCache.forget(providerInstanceId)
     void disposeInstance(providerInstanceId, instance)
@@ -386,11 +388,20 @@ export class ProviderAdapterRegistry {
     return { adapter: instance.adapter, env: instance.env }
   }
 
+  /** Records synchronous session admission so an in-flight liveness check cannot race a new launch. */
+  noteUsage(providerInstanceId: ProviderInstanceId) {
+    this.usageGenerations.set(
+      providerInstanceId,
+      (this.usageGenerations.get(providerInstanceId) ?? 0) + 1,
+    )
+  }
+
   /** Keeps a utility turn's adapter alive across settings reconciliation. */
   acquireInstanceLease(providerInstanceId: ProviderInstanceId): ProviderAdapterLease {
     const adapter = this.getByInstance(providerInstanceId)
     const count = (this.activeLeaseCounts.get(providerInstanceId) ?? 0) + 1
     this.activeLeaseCounts.set(providerInstanceId, count)
+    this.noteUsage(providerInstanceId)
     let released = false
 
     return {
@@ -500,6 +511,7 @@ export class ProviderAdapterRegistry {
     const instances = Array.from(this.instances.entries())
     this.instances.clear()
     this.activeLeaseCounts.clear()
+    this.usageGenerations.clear()
     for (const [providerInstanceId, instance] of instances) {
       await disposeInstance(providerInstanceId, instance)
     }
@@ -706,7 +718,11 @@ export class ProviderAdapterRegistry {
   private async hasLiveUsage(providerInstanceId: ProviderInstanceId) {
     if ((this.activeLeaseCounts.get(providerInstanceId) ?? 0) > 0) return true
 
-    return this.hasLiveSessions(providerInstanceId)
+    const generationBefore = this.usageGenerations.get(providerInstanceId) ?? 0
+    if (await this.hasLiveSessions(providerInstanceId)) return true
+    if ((this.activeLeaseCounts.get(providerInstanceId) ?? 0) > 0) return true
+
+    return (this.usageGenerations.get(providerInstanceId) ?? 0) !== generationBefore
   }
 
   private hasDesiredDelta(providerInstanceId: ProviderInstanceId) {

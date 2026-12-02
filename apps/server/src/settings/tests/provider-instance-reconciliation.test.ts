@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import {
@@ -13,6 +13,7 @@ import * as v from 'valibot'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Database } from 'bun:sqlite'
 import { drizzle } from 'drizzle-orm/bun-sqlite'
+import { closeTestApps, createTestServer } from '../../../test/server'
 import { providerSettingsReconciler } from '../../app'
 import { initializePlatformDatabase } from '../../db/initialize'
 import * as schema from '../../db/schema'
@@ -24,8 +25,10 @@ import { ProviderAdapterRegistry } from '../../provider/provider-adapter-registr
 import { ProviderRuntimeEventStream } from '../../provider/provider-runtime-event-stream'
 import { ProviderService } from '../../provider/provider-service'
 import { ProviderSessionDirectory } from '../../provider/provider-session-directory'
+import type { ProviderRuntimeEvent } from '../../provider/types'
 import { mergeProviderInstanceConfigs } from '../../provider/utils/instance-config-merge'
 import { SettingsStore } from '../store'
+import { testSettingsOptions } from '../testing'
 
 const stores: SettingsStore[] = []
 const roots: string[] = []
@@ -73,6 +76,7 @@ function environmentValue(instances: unknown): unknown {
 }
 
 afterEach(async () => {
+  await closeTestApps()
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
   for (const store of stores.splice(0)) store.close()
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })))
@@ -456,6 +460,158 @@ describe('reconcile against a live session', () => {
     expect(spy.disposals).toBe(1)
     expect(spy.created.at(-1)?.enabled).toBe(false)
   })
+
+  it('does not dispose an adapter when a utility lease is acquired while deferred replay checks liveness', async () => {
+    const spy = disposeSpy()
+    const idleObserved = Promise.withResolvers<void>()
+    const releaseIdleCheck = Promise.withResolvers<void>()
+    const { registry, service } = await createLiveSessionHarness(spy.driver, {
+      wrapHasLiveSessions: (check) => gateFirstIdleCheck(check, idleObserved, releaseIdleCheck),
+    })
+    await registry.reconcile([spiedInstance({ enabled: true })])
+    const sessionId = parseSessionId('7a7a7a7a-7a7a-47a7-87a7-7a7a7a7a7a7a')
+    await startLiveSession(service, SPIED_INSTANCE, sessionId, 'epoch-1')
+    await registry.reconcile([spiedInstance({ enabled: false })])
+
+    const stopPromise = service.stopRuntime({ sessionId })
+    await idleObserved.promise
+
+    const lease = registry.acquireInstanceLease(SPIED_INSTANCE)
+    releaseIdleCheck.resolve()
+    await stopPromise
+
+    expect(spy.disposals).toBe(0)
+    expect(spy.created.at(-1)?.enabled).toBe(true)
+
+    const settled = waitForRegistryChange(registry)
+    lease.release()
+    await settled
+
+    expect(spy.disposals).toBe(1)
+    expect(spy.created.at(-1)?.enabled).toBe(false)
+  })
+
+  it('does not dispose an adapter when a new session starts while deferred replay checks liveness', async () => {
+    const spy = disposeSpy()
+    const idleObserved = Promise.withResolvers<void>()
+    const releaseIdleCheck = Promise.withResolvers<void>()
+    const { registry, service } = await createLiveSessionHarness(spy.driver, {
+      wrapHasLiveSessions: (check) => gateFirstIdleCheck(check, idleObserved, releaseIdleCheck),
+    })
+    await registry.reconcile([spiedInstance({ enabled: true })])
+    const firstSession = parseSessionId('7b7b7b7b-7b7b-47b7-87b7-7b7b7b7b7b7b')
+    const secondSession = parseSessionId('7c7c7c7c-7c7c-47c7-87c7-7c7c7c7c7c7c')
+    await startLiveSession(service, SPIED_INSTANCE, firstSession, 'epoch-1')
+    await registry.reconcile([spiedInstance({ enabled: false })])
+
+    const stopFirst = service.stopRuntime({ sessionId: firstSession })
+    await idleObserved.promise
+
+    const startSecond = startLiveSession(service, SPIED_INSTANCE, secondSession, 'epoch-2')
+    releaseIdleCheck.resolve()
+    await Promise.all([stopFirst, startSecond])
+
+    expect(spy.disposals).toBe(0)
+    expect(spy.created.at(-1)?.enabled).toBe(true)
+
+    await service.stopRuntime({ sessionId: secondSession })
+
+    expect(spy.disposals).toBe(1)
+    expect(spy.created.at(-1)?.enabled).toBe(false)
+  })
+
+  it('does not remove an adapter when new usage arrives during a deferred removal liveness check', async () => {
+    const spy = disposeSpy()
+    const idleObserved = Promise.withResolvers<void>()
+    const releaseIdleCheck = Promise.withResolvers<void>()
+    const { registry, service } = await createLiveSessionHarness(spy.driver, {
+      wrapHasLiveSessions: (check) => gateFirstIdleCheck(check, idleObserved, releaseIdleCheck),
+    })
+    await registry.reconcile([spiedInstance({ enabled: true })])
+    const firstSession = parseSessionId('7d7d7d7d-7d7d-47d7-87d7-7d7d7d7d7d7d')
+    const secondSession = parseSessionId('7e7e7e7e-7e7e-47e7-87e7-7e7e7e7e7e7e')
+    await startLiveSession(service, SPIED_INSTANCE, firstSession, 'epoch-1')
+    await registry.reconcile([])
+
+    const stopFirst = service.stopRuntime({ sessionId: firstSession })
+    await idleObserved.promise
+
+    const startSecond = startLiveSession(service, SPIED_INSTANCE, secondSession, 'epoch-2')
+    releaseIdleCheck.resolve()
+    await Promise.all([stopFirst, startSecond])
+
+    expect(spy.disposals).toBe(0)
+    expect(registry.listInstances()).toContain(SPIED_INSTANCE)
+
+    await service.stopRuntime({ sessionId: secondSession })
+
+    expect(spy.disposals).toBe(1)
+    expect(registry.listInstances()).not.toContain(SPIED_INSTANCE)
+  })
+
+  it('delivers queued runtime.exited before swapping a deferred adapter when the session worker is busy', async () => {
+    const spy = disposeSpy({ emitExitOnStop: true })
+    const { registry, service } = await createLiveSessionHarness(spy.driver)
+    await registry.reconcile([spiedInstance({ enabled: true })])
+    const sessionId = parseSessionId('7f7f7f7f-7f7f-47f7-87f7-7f7f7f7f7f7f')
+    await startLiveSession(service, SPIED_INSTANCE, sessionId, 'epoch-1')
+    await service.drainRuntimeEvents()
+
+    const workerBusy = Promise.withResolvers<void>()
+    const releaseWorker = Promise.withResolvers<void>()
+    cleanups.push(() => releaseWorker.resolve())
+    const exits = recordExitsWhileHoldingWarning(service, sessionId, spy, workerBusy, releaseWorker)
+
+    await registry.reconcile([spiedInstance({ enabled: false })])
+    spy.emitWarning(sessionId, 'epoch-1')
+    await workerBusy.promise
+
+    await service.stopRuntime({ sessionId })
+    expect(spy.disposals).toBe(0)
+
+    releaseWorker.resolve()
+    await service.drainRuntimeEvents()
+
+    expect(exits).toHaveLength(1)
+    expect(exits[0]?.disposalsAtDelivery).toBe(0)
+    expect(spy.disposals).toBe(1)
+    expect(spy.created.at(-1)?.enabled).toBe(false)
+  })
+
+  it('preserves a queued runtime.exited even if another session stop swaps the adapter first', async () => {
+    const spy = disposeSpy({ emitExitOnStop: true })
+    const { registry, service } = await createLiveSessionHarness(spy.driver)
+    await registry.reconcile([spiedInstance({ enabled: true })])
+    const firstSession = parseSessionId('81818181-8181-4818-8818-818181818181')
+    const secondSession = parseSessionId('82828282-8282-4828-8828-828282828282')
+    await startLiveSession(service, SPIED_INSTANCE, firstSession, 'epoch-1')
+    await startLiveSession(service, SPIED_INSTANCE, secondSession, 'epoch-2')
+    await service.drainRuntimeEvents()
+
+    const workerBusy = Promise.withResolvers<void>()
+    const releaseWorker = Promise.withResolvers<void>()
+    cleanups.push(() => releaseWorker.resolve())
+    const exits = recordExitsWhileHoldingWarning(
+      service,
+      firstSession,
+      spy,
+      workerBusy,
+      releaseWorker,
+    )
+
+    await registry.reconcile([spiedInstance({ enabled: false })])
+    spy.emitWarning(firstSession, 'epoch-1')
+    await workerBusy.promise
+
+    await service.stopRuntime({ sessionId: firstSession })
+    await service.stopRuntime({ sessionId: secondSession })
+    releaseWorker.resolve()
+    await service.drainRuntimeEvents()
+
+    expect(exits.map((entry) => entry.event.sessionId)).toContain(firstSession)
+    expect(spy.disposals).toBe(1)
+    expect(spy.created.at(-1)?.enabled).toBe(false)
+  })
 })
 
 describe('provider settings reconciler', () => {
@@ -508,15 +664,10 @@ describe('provider settings reconciler', () => {
       ),
     )
 
-    const reconcile = providerSettingsReconciler(settings, registry)
     const firstReadCaptured = Promise.withResolvers<void>()
     const releaseFirstRead = Promise.withResolvers<void>()
-    interceptFirstSpawnRead(settings, async (read) => {
-      const instances = await read()
-      firstReadCaptured.resolve()
-      await releaseFirstRead.promise
-      return instances
-    })
+    const reader = createGatedSpawnReader(settings, firstReadCaptured, releaseFirstRead)
+    const reconcile = providerSettingsReconciler(reader, registry)
 
     await settings.writeProviderSecret({
       action: 'set',
@@ -536,12 +687,61 @@ describe('provider settings reconciler', () => {
       variableName: 'CODEX_TOKEN',
     })
     const second = reconcile()
+    await Promise.resolve()
 
-    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(reader.reads).toBe(1)
+
     releaseFirstRead.resolve()
     await Promise.all([first, second])
 
+    expect(reader.reads).toBe(2)
     expect(spy.created.at(-1)?.env.CODEX_TOKEN).toBe('sk-new')
+  })
+
+  it('retries a failed provider secrets read on the next unrelated settings change through createApp', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'provider-app-recovery-'))
+    roots.push(root)
+    const settingsOptions = testSettingsOptions(root)
+    const secretsFilePath = settingsOptions.secretsFilePath!
+    const spy = disposeSpy({ instanceId: CODEX_WORK })
+    const registry = new ProviderAdapterRegistry({
+      services: { cwd: root },
+      drivers: [spy.driver],
+    })
+    const server = createTestServer({
+      orchestration: { providerAdapterRegistry: registry, providerRuntime: false },
+      settings: settingsOptions,
+      watch: false,
+      workspaceRoot: root,
+    })
+
+    const firstReadFailed = Promise.withResolvers<void>()
+    observeFirstSpawnReadFailure(server.services.settings, firstReadFailed)
+
+    await mkdir(path.dirname(secretsFilePath), { recursive: true })
+    await writeFile(secretsFilePath, '{not-valid-json', 'utf8')
+
+    await writeInstances(server.services.settings, [
+      {
+        displayLabel: 'Recovered Work',
+        driverKind: DEFAULT_PROVIDER_INSTANCES[0]!.driverKind,
+        enabled: true,
+        providerInstanceId: CODEX_WORK,
+      },
+    ])
+    await firstReadFailed.promise
+    expect(spy.created).toHaveLength(0)
+
+    await writeFile(secretsFilePath, '{}\n', 'utf8')
+    const settled = waitForRegistryChange(registry)
+    await server.services.settings.write({
+      mutationId: 'unrelated-font-size',
+      operations: [{ key: 'editor.fontSize', kind: 'set', value: 15 }],
+      target: 'user',
+    })
+    await settled
+
+    expect(registry.instanceDisplayLabel(CODEX_WORK)).toBe('Recovered Work')
   })
 
   it('runs a queued settings reconcile even when the earlier secrets read fails', async () => {
@@ -688,6 +888,79 @@ function gateFirstLiveCheck(
   }
 }
 
+function gateFirstIdleCheck(
+  check: (id: ProviderInstanceId) => Promise<boolean>,
+  started: ReturnType<typeof Promise.withResolvers<void>>,
+  release: ReturnType<typeof Promise.withResolvers<void>>,
+) {
+  let gated = true
+  return async (id: ProviderInstanceId) => {
+    const live = await check(id)
+    if (!gated || live) return live
+
+    gated = false
+    started.resolve()
+    await release.promise
+    return live
+  }
+}
+
+function observeFirstSpawnReadFailure(
+  settings: SettingsStore,
+  failed: ReturnType<typeof Promise.withResolvers<void>>,
+) {
+  const originalRead = settings.providerInstancesForSpawn.bind(settings)
+  settings.providerInstancesForSpawn = async () => {
+    try {
+      return await originalRead()
+    } catch (error) {
+      failed.resolve()
+      throw error
+    }
+  }
+}
+
+function createGatedSpawnReader(
+  settings: SettingsStore,
+  firstReadCaptured: ReturnType<typeof Promise.withResolvers<void>>,
+  releaseFirstRead: ReturnType<typeof Promise.withResolvers<void>>,
+) {
+  const reader = {
+    reads: 0,
+    providerInstancesForSpawn: async () => {
+      reader.reads += 1
+      const instances = await settings.providerInstancesForSpawn()
+      if (reader.reads !== 1) return instances
+
+      firstReadCaptured.resolve()
+      await releaseFirstRead.promise
+      return instances
+    },
+  }
+  return reader
+}
+
+function recordExitsWhileHoldingWarning(
+  service: ProviderService,
+  blockedSessionId: ReturnType<typeof parseSessionId>,
+  spy: { disposals: number },
+  workerBusy: ReturnType<typeof Promise.withResolvers<void>>,
+  releaseWorker: ReturnType<typeof Promise.withResolvers<void>>,
+) {
+  const exits: { disposalsAtDelivery: number; event: ProviderRuntimeEvent }[] = []
+  service.subscribeRuntimeEvents(async (event) => {
+    if (event.sessionId === blockedSessionId && event.type === 'runtime.warning') {
+      workerBusy.resolve()
+      await releaseWorker.promise
+      return
+    }
+    if (event.type === 'runtime.exited') {
+      exits.push({ disposalsAtDelivery: spy.disposals, event })
+    }
+  })
+  return exits
+}
+
 function interceptFirstSpawnRead(
   settings: SettingsStore,
   onFirst: (
@@ -723,8 +996,44 @@ function wrapStartRuntime(adapter: MockProviderAdapter, onStartRuntime: () => Pr
   }
 }
 
+function wrapEmitExitOnStop(
+  adapter: MockProviderAdapter,
+  extraEvents: ProviderRuntimeEventStream,
+  instanceId: ProviderInstanceId,
+) {
+  const epochs = new Map<ReturnType<typeof parseSessionId>, string>()
+  const originalStart = adapter.startRuntime.bind(adapter)
+  adapter.startRuntime = async (startInput) => {
+    epochs.set(startInput.sessionId, startInput.runtimeEpoch)
+    return originalStart(startInput)
+  }
+  const originalStop = adapter.stopRuntime.bind(adapter)
+  adapter.stopRuntime = async (stopInput) => {
+    await originalStop(stopInput)
+    const runtimeEpoch = epochs.get(stopInput.sessionId)
+    if (!runtimeEpoch) return
+    epochs.delete(stopInput.sessionId)
+    extraEvents.publish({
+      createdAt: new Date().toISOString(),
+      eventId: `spied-stop-exit:${stopInput.sessionId}`,
+      payload: { exitKind: 'graceful', reason: 'stopped', recoverable: true },
+      provider: DEFAULT_PROVIDER_INSTANCES[0]!.driverKind,
+      providerBindingHandle: null,
+      providerInstanceId: instanceId,
+      runtimeEpoch,
+      runtimeMode: DEFAULT_RUNTIME_MODE,
+      sessionId: stopInput.sessionId,
+      type: 'runtime.exited',
+    })
+  }
+}
+
 function disposeSpy(
-  options: { instanceId?: ProviderInstanceId; onStartRuntime?: () => Promise<void> } = {},
+  options: {
+    emitExitOnStop?: boolean
+    instanceId?: ProviderInstanceId
+    onStartRuntime?: () => Promise<void>
+  } = {},
 ) {
   const instanceId = options.instanceId ?? SPIED_INSTANCE
   const extraEvents = new ProviderRuntimeEventStream()
@@ -733,6 +1042,18 @@ function disposeSpy(
     created: [] as { enabled: boolean; env: NodeJS.ProcessEnv }[],
     disposals: 0,
     driver: undefined as never,
+    emitWarning: (sessionId: ReturnType<typeof parseSessionId>, runtimeEpoch: string) => {
+      extraEvents.publish({
+        createdAt: new Date().toISOString(),
+        eventId: `spied-warning:${sessionId}`,
+        payload: { message: 'busy' },
+        provider: DEFAULT_PROVIDER_INSTANCES[0]!.driverKind,
+        providerInstanceId: instanceId,
+        runtimeEpoch,
+        sessionId,
+        type: 'runtime.warning',
+      })
+    },
     exitSession: async (sessionId: ReturnType<typeof parseSessionId>, runtimeEpoch: string) => {
       if (!latestAdapter) return
       await latestAdapter.stopRuntime({ sessionId })
@@ -767,6 +1088,7 @@ function disposeSpy(
         providerInstanceId: input.providerInstanceId,
       })
       attachExtraEvents(adapter, extraEvents)
+      if (options.emitExitOnStop) wrapEmitExitOnStop(adapter, extraEvents, instanceId)
       if (options.onStartRuntime) wrapStartRuntime(adapter, options.onStartRuntime)
       if (input.providerInstanceId === instanceId) {
         state.created.push({ enabled: input.enabled, env: input.env })

@@ -431,7 +431,6 @@ export class ProviderService {
 
     // A replaced process takes its schedules with it; count them before the new one starts.
     const droppedSchedules = existing ? this.schedules.list(input.sessionId).length : 0
-    await this.stopReplacedBinding(existing, input.providerInstanceId)
     // A parameter change (model, runtime mode, cwd) restarts the session but
     // must not restart the *conversation*: the cursor of the account we are
     // still talking to travels into the new session.
@@ -486,6 +485,7 @@ export class ProviderService {
       providerTurnSummary(input),
     )
     const adapter = this.adapterRegistry.getByInstance(input.providerInstanceId)
+    this.adapterRegistry.noteUsage(input.providerInstanceId)
     this.retainWorktree(input.sessionId, input.cwd, adapter)
     // The adapter may have to (re)open a session for this turn — after a server
     // restart, or because the model changed. It can only continue the existing
@@ -499,6 +499,7 @@ export class ProviderService {
         durationMs: elapsedMs(startedAt),
       })
     } catch (error) {
+      await this.reconcileDeferredInstance(input.providerInstanceId)
       recordChatPipelineWarning('chat.pipeline.provider_service.send_turn.failed', {
         ...providerTurnSummary(input),
         durationMs: elapsedMs(startedAt),
@@ -694,7 +695,10 @@ export class ProviderService {
       const retained = this.worktreeLeases.get(input.sessionId)
       if (retained) {
         await this.stopAndRelease(retained.adapter, input.sessionId)
-        await this.reconcileDeferredInstance(retained.adapter.adapterKey as ProviderInstanceId)
+        await this.reconcileDeferredAfterStop(
+          input.sessionId,
+          retained.adapter.adapterKey as ProviderInstanceId,
+        )
       }
       return null
     }
@@ -720,7 +724,7 @@ export class ProviderService {
     await this.stopAndRelease(routed.adapter, input.sessionId)
     this.sessionDirectory.markSeen(input.sessionId)
     const binding = routed.binding
-    await this.reconcileDeferredInstance(binding.providerInstanceId)
+    await this.reconcileDeferredAfterStop(input.sessionId, binding.providerInstanceId)
     recordChatPipelineInfo('chat.pipeline.provider_service.stop.complete', {
       ...providerBindingSummary(binding),
     })
@@ -1238,6 +1242,7 @@ export class ProviderService {
     }
     // Publish ownership before the reaper or adapter gets its first asynchronous turn.
     this.pendingLaunches.set(input.sessionId, launch)
+    this.adapterRegistry.noteUsage(input.providerInstanceId)
     return result.finally(() => {
       if (this.pendingLaunches.get(input.sessionId) !== launch) return
 
@@ -1441,9 +1446,12 @@ export class ProviderService {
   private async handleRuntimeEvent(task: ProviderRuntimeEventTask) {
     if (this.shuttingDown) return
     if (!task.adapter) return this.publishUnroutedExit(task)
-    // The adapter too, not just the id: an event queued by an adapter the registry has since
-    // replaced belongs to a stream nothing is listening to any more.
-    if (this.adapterSubscriptions.get(task.providerInstanceId)?.adapter !== task.adapter) return
+    // Non-terminal events from a replaced adapter are dropped, while an already-admitted
+    // runtime.exited for the still-current epoch must finish teardown and projection cleanup.
+    if (this.adapterSubscriptions.get(task.providerInstanceId)?.adapter !== task.adapter) {
+      if (task.event.type !== 'runtime.exited') return
+      return this.publishSwappedExit(task)
+    }
 
     const textGeneration = this.textGenerationTasks.get(task.event.sessionId)
     if (textGeneration) {
@@ -1482,6 +1490,18 @@ export class ProviderService {
     await this.emitRuntimeEvent(event)
   }
 
+  private async publishSwappedExit({ event, providerInstanceId }: ProviderRuntimeEventTask) {
+    const binding = this.sessionDirectory.getBinding(event.sessionId)
+    if (binding?.runtimeEpoch !== event.runtimeEpoch) return
+    if (binding.providerInstanceId !== providerInstanceId) return
+
+    this.backgroundTasks.accept(event)
+    this.acceptTaskRoster(event)
+    this.acceptSchedules(event)
+    this.goals.accept(event)
+    await this.emitRuntimeEvent(event)
+  }
+
   private acceptSchedules(event: ProviderRuntimeEvent) {
     const before = this.schedules.list(event.sessionId).length
     this.schedules.accept(event)
@@ -1504,24 +1524,17 @@ export class ProviderService {
       this.taskRosters.delete(event.sessionId)
   }
 
-  private async stopReplacedBinding(
-    binding: ProviderRuntimeBindingWithMetadata | null,
-    nextProviderInstanceId: ProviderInstanceId,
-  ) {
-    if (!binding) return
-    if (binding.providerInstanceId === nextProviderInstanceId) return
+  /** Orders the adapter swap after queued session events without draining inside stopRuntime. */
+  private reconcileDeferredAfterStop(sessionId: SessionId, providerInstanceId: ProviderInstanceId) {
+    if (this.shuttingDown) return Promise.resolve()
+    if (this.sessionWorkers.isIdle(sessionId)) {
+      return this.reconcileDeferredInstance(providerInstanceId)
+    }
 
-    const adapter = this.adapterRegistry.adapter(binding.providerInstanceId)
-    if (!adapter) return
-
-    await adapter.stopRuntime({ sessionId: binding.sessionId }).catch((error) => {
-      recordChatPipelineWarning('chat.pipeline.provider_service.stop_replaced.failed', {
-        error,
-        providerInstanceId: binding.providerInstanceId,
-        sessionId: binding.sessionId,
-      })
-    })
-    await this.reconcileDeferredInstance(binding.providerInstanceId)
+    void this.sessionWorkers.enqueue(sessionId, () =>
+      this.reconcileDeferredInstance(providerInstanceId),
+    )
+    return Promise.resolve()
   }
 
   private reconcileDeferredInstance(providerInstanceId: ProviderInstanceId) {
