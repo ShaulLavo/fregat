@@ -1,9 +1,9 @@
-import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
 
 import ignore, { type Ignore } from 'ignore'
 
+import { readRegularFileUtf8Sync } from '../io/open-regular'
 import { toPosix, type WorkspacePaths } from '../path'
 
 /**
@@ -186,7 +186,7 @@ function readIgnoreFile(absolutePath: string | null) {
   if (!absolutePath) return null
 
   try {
-    return readFileSync(absolutePath, 'utf8')
+    return readRegularFileUtf8Sync(absolutePath)
   } catch {
     // Unreadable is indistinguishable from absent here, and both mean "no rules
     // from this source". A read error must not fail the search.

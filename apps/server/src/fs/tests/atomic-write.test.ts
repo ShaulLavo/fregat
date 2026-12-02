@@ -114,6 +114,31 @@ describe('atomic write', () => {
     expect((await stat(syncTarget)).mode & 0o777).toBe(0o666)
   })
 
+  it.skipIf(process.platform === 'win32')(
+    'flushes and commits a write-only 0200 target without reopening for read',
+    async () => {
+      const directory = await temporaryDirectory()
+      const asyncTarget = path.join(directory, 'async-wonly')
+      const syncTarget = path.join(directory, 'sync-wonly')
+
+      await writeFileAtomic(asyncTarget, 'secret-async', {
+        durability: 'fsync-all',
+        mode: 0o200,
+      })
+      writeFileAtomicSync(syncTarget, 'secret-sync', {
+        durability: 'fsync-all',
+        mode: 0o200,
+      })
+
+      expect((await stat(asyncTarget)).mode & 0o777).toBe(0o200)
+      expect((await stat(syncTarget)).mode & 0o777).toBe(0o200)
+      await chmod(asyncTarget, 0o600)
+      await chmod(syncTarget, 0o600)
+      expect(await readFile(asyncTarget, 'utf8')).toBe('secret-async')
+      expect(await readFile(syncTarget, 'utf8')).toBe('secret-sync')
+    },
+  )
+
   it('removes the temporary file and throws the raw error when the rename fails', async () => {
     const directory = await temporaryDirectory()
     const target = path.join(directory, 'occupied')
@@ -151,15 +176,71 @@ describe('atomic write', () => {
     const temporary = atomicTemporaryPath(target)
     const failure = Object.assign(new Error('Fixture disk failure'), { code: 'EIO' })
     const { driver } = recordingDriver(target)
-    driver.writeFile = async (file, _data, options) => {
-      await writeFile(file, 'partial bytes', options)
-      throw failure
+    const baseOpen = driver.open
+    driver.open = async (file, flags, mode) => {
+      const handle = await baseOpen(file, flags, mode)
+      return {
+        chmod: (nextMode) => handle.chmod(nextMode),
+        close: () => handle.close(),
+        sync: () => handle.sync(),
+        writeFile: async () => {
+          await handle.writeFile('partial bytes')
+          throw failure
+        },
+      }
     }
 
     await expect(
       stageAtomicWrite(temporary, 'next', { driver, durability: 'fsync-all' }),
     ).rejects.toBe(failure)
     expect(await readdir(path.dirname(target))).toEqual([])
+  })
+
+  it('removes the temporary file and preserves the original error when staging close fails', async () => {
+    const directory = await temporaryDirectory()
+    const target = path.join(directory, 'file.json')
+    const closeError = Object.assign(new Error('Fixture close failure'), { code: 'EIO' })
+    const { driver } = recordingDriver(target)
+    const baseOpen = driver.open
+    driver.open = async (file, flags, mode) => {
+      const handle = await baseOpen(file, flags, mode)
+      return {
+        chmod: (nextMode) => handle.chmod(nextMode),
+        close: async () => {
+          await handle.close()
+          throw closeError
+        },
+        sync: () => handle.sync(),
+        writeFile: (data) => handle.writeFile(data),
+      }
+    }
+
+    await expect(writeFileAtomic(target, 'next', { driver, durability: 'fsync-all' })).rejects.toBe(
+      closeError,
+    )
+    expect(await readdir(directory)).toEqual([])
+
+    const writeError = Object.assign(new Error('Fixture write failure'), { code: 'ENOSPC' })
+    driver.open = async (file, flags, mode) => {
+      const handle = await baseOpen(file, flags, mode)
+      return {
+        chmod: (nextMode) => handle.chmod(nextMode),
+        close: async () => {
+          await handle.close()
+          throw closeError
+        },
+        sync: () => handle.sync(),
+        writeFile: async () => {
+          await handle.writeFile('partial')
+          throw writeError
+        },
+      }
+    }
+
+    await expect(
+      stageAtomicWrite(atomicTemporaryPath(target), 'next', { driver, durability: 'fsync-file' }),
+    ).rejects.toBe(writeError)
+    expect(await readdir(directory)).toEqual([])
   })
 
   it('leaves the target untouched between stage and commit', async () => {
@@ -179,14 +260,20 @@ describe('atomic write', () => {
 function recordingDriver(target: string) {
   const synced: string[] = []
   const driver: AtomicWriteDriver = {
-    chmod,
-    async open(openedPath, flags) {
-      synced.push(openedPath === path.dirname(target) ? 'directory' : 'temporary')
-      return open(openedPath, flags)
+    async open(openedPath, flags, mode) {
+      const handle = await open(openedPath, flags, mode)
+      return {
+        chmod: (nextMode) => handle.chmod(nextMode),
+        close: () => handle.close(),
+        sync: async () => {
+          synced.push(openedPath === path.dirname(target) ? 'directory' : 'temporary')
+          await handle.sync()
+        },
+        writeFile: (data) => handle.writeFile(data),
+      }
     },
     rename,
     rm,
-    writeFile,
   }
   return { driver, synced }
 }

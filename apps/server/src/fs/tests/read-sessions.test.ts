@@ -1,3 +1,5 @@
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { createServer } from 'node:net'
 import { rename, symlink, truncate, unlink, utimes, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { expect, vi } from 'vitest'
@@ -6,6 +8,11 @@ import { FileReadSessions } from '../read-sessions'
 import { createWorkspacePaths } from '../path'
 
 const signal = () => new AbortController().signal
+const FIFO_PROBE_PATH = path.join(import.meta.dirname, 'fixtures/fifo-read-probe.ts')
+const FIFO_STARTUP_TIMEOUT_MS = 20_000
+const FIFO_PROBE_TIMEOUT_MS = 5_000
+const mkfifoAvailable =
+  process.platform !== 'win32' && spawnSync('mkfifo', [], { stdio: 'ignore' }).error === undefined
 
 test('returns bounded byte pages from a file above the text-open cap and disposes idempotently', async ({
   workspace,
@@ -183,3 +190,137 @@ test('idle expiry and shutdown release sessions', async ({ workspace }) => {
     await sessions.close()
   }
 })
+
+test(
+  'rejects FIFOs and Unix sockets without blocking reads or service shutdown',
+  { timeout: 30_000 },
+  async ({ skip, workspace }) => {
+    if (!mkfifoAvailable) {
+      skip('mkfifo is unavailable on this platform')
+      return
+    }
+
+    const fifoPath = path.join(workspace.root, 'pipe')
+    execFileSync('mkfifo', [fifoPath])
+    await symlink(fifoPath, path.join(workspace.root, 'pipe-link'))
+    await writeFile(path.join(workspace.root, 'regular.txt'), 'ok')
+    const socketPath = path.join(workspace.root, 'sock')
+    const server = createServer()
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject)
+      server.listen(socketPath, resolve)
+    })
+
+    try {
+      const probe = await runFifoProbe('sessions', workspace.root, workspace.directory)
+      expect(
+        probe.timedOutPhase,
+        `FIFO sessions probe timed out during ${probe.timedOutPhase}: ${probe.stderr}`,
+      ).toBeNull()
+      expect(probe.exitCode, `FIFO sessions probe failed: ${probe.stderr}`).toBe(0)
+      expect(probe.result).toMatchObject({
+        blobError: { code: 'NOT_A_FILE', statusCode: 400 },
+        closed: true,
+        fifoSessionError: { code: 'NOT_A_FILE', statusCode: 400 },
+        headError: { code: 'NOT_A_FILE', statusCode: 400 },
+        httpHead: { body: { error: { code: 'NOT_A_FILE' } }, status: 400 },
+        httpRead: { body: { error: { code: 'NOT_A_FILE' } }, status: 400 },
+        httpSession: { body: { error: { code: 'NOT_A_FILE' } }, status: 400 },
+        readError: { code: 'NOT_A_FILE', statusCode: 400 },
+        regularByteLength: 2,
+        socketSessionError: { code: 'NOT_A_FILE', statusCode: 400 },
+        symlinkSessionError: { code: 'NOT_A_FILE', statusCode: 400 },
+      })
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
+  },
+)
+
+test(
+  'ignores a FIFO .gitignore without blocking fallback search',
+  { timeout: 30_000 },
+  async ({ skip, workspace }) => {
+    if (!mkfifoAvailable) {
+      skip('mkfifo is unavailable on this platform')
+      return
+    }
+
+    execFileSync('mkfifo', [path.join(workspace.root, '.gitignore')])
+    await writeFile(path.join(workspace.root, 'note.txt'), 'needle\n')
+    const probe = await runFifoProbe('gitignore', workspace.root, workspace.directory)
+    expect(
+      probe.timedOutPhase,
+      `FIFO gitignore probe timed out during ${probe.timedOutPhase}: ${probe.stderr}`,
+    ).toBeNull()
+    expect(probe.exitCode, `FIFO gitignore probe failed: ${probe.stderr}`).toBe(0)
+    expect(probe.result).toEqual({ ignored: false })
+  },
+)
+
+type FifoProbeRun = {
+  readonly exitCode: number | null
+  readonly result: unknown
+  readonly stderr: string
+  readonly timedOutPhase: 'probe' | 'startup' | null
+}
+
+function runFifoProbe(
+  mode: 'gitignore' | 'sessions',
+  workspaceRoot: string,
+  settingsDir: string,
+): Promise<FifoProbeRun> {
+  return new Promise<FifoProbeRun>((resolve, reject) => {
+    // The child's temp state lands in the parent-owned fixture, so a killed probe leaves nothing behind.
+    const child = spawn(process.execPath, [FIFO_PROBE_PATH, mode, workspaceRoot, settingsDir], {
+      env: { ...process.env, TMPDIR: settingsDir },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    let stdoutText = ''
+    const stderrChunks: Buffer[] = []
+    let ready = false
+    let timedOutPhase: 'probe' | 'startup' | null = null
+    let probeTimer: ReturnType<typeof setTimeout> | null = null
+
+    const startupTimer = setTimeout(() => {
+      timedOutPhase = 'startup'
+      child.kill('SIGKILL')
+    }, FIFO_STARTUP_TIMEOUT_MS)
+
+    const clearTimers = () => {
+      clearTimeout(startupTimer)
+      if (probeTimer) clearTimeout(probeTimer)
+    }
+
+    child.stdout.on('data', (chunk: Buffer) => {
+      stdoutText += chunk.toString('utf8')
+      if (ready || !stdoutText.includes('READY\n')) return
+      ready = true
+      clearTimeout(startupTimer)
+      probeTimer = setTimeout(() => {
+        timedOutPhase = 'probe'
+        child.kill('SIGKILL')
+      }, FIFO_PROBE_TIMEOUT_MS)
+    })
+    child.stderr.on('data', (chunk: Buffer) => stderrChunks.push(chunk))
+    child.once('error', (error) => {
+      clearTimers()
+      reject(error)
+    })
+    child.once('close', (exitCode) => {
+      clearTimers()
+      resolve({
+        exitCode,
+        result: parseProbeResult(stdoutText),
+        stderr: Buffer.concat(stderrChunks).toString('utf8'),
+        timedOutPhase,
+      })
+    })
+  })
+}
+
+function parseProbeResult(stdoutText: string): unknown {
+  const line = stdoutText.split('\n').findLast((candidate) => candidate.startsWith('RESULT '))
+  if (!line) return null
+  return JSON.parse(line.slice('RESULT '.length)) as unknown
+}

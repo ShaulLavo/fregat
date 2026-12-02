@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import type { Stats } from 'node:fs'
-import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { FsError, mapNodeError } from './errors'
 import { writeFileAtomic } from './io/atomic-write'
+import { readRegularFileBytes } from './io/open-regular'
 import { statOptional, type MutationTarget } from './mutation-target'
 import { assertFile } from './stat'
 import { isByteExactText, isValidUtf8 } from '@workspace/contracts/text-encoding'
@@ -74,7 +74,7 @@ async function assertWritableTarget(
 async function assertByteExactTarget(absolutePath: string, stats: Stats, maxBytes: number) {
   // Too large to have been opened as text at all, so no editor buffer can be its faithful source.
   if (stats.size > maxBytes) throw new FsError('LOSSY_WRITE_BLOCKED')
-  const bytes = await readFile(absolutePath)
+  const bytes = await readRegularFileBytes(absolutePath)
   if (!isByteExactText(bytes)) throw new FsError('LOSSY_WRITE_BLOCKED')
 
   return bytes
