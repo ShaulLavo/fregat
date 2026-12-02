@@ -8,9 +8,10 @@ import { Elysia } from 'elysia'
 import { hostname } from 'node:os'
 import * as v from 'valibot'
 
-import { originGuard, type AuthConfig } from '../auth'
+import { originGuard, originParseGuard, type AuthConfig } from '../auth'
 import { FsError } from '../fs/errors'
 import { recordRequestContext } from '../observability'
+import { createBoundedBodyParser } from '../request-limits'
 import type { DevicePairing } from './service'
 import { pairingErrors } from './structured-errors'
 import { requestHeaderReader } from './trust'
@@ -19,7 +20,7 @@ import { requestHeaderReader } from './trust'
  * Behind the origin allowlist only: an unpaired device must reach status and claim to pair. The
  * other routes check pairing themselves.
  */
-export function pairingRoutes(pairing: DevicePairing, auth: AuthConfig) {
+export function pairingRoutes(pairing: DevicePairing, auth: AuthConfig, maxTextFileBytes = 0) {
   function admitted(request: Request) {
     const admission = pairing.admit(requestHeaderReader(request))
     if (admission.trust === 'unpaired' && pairing.isRequired())
@@ -28,6 +29,8 @@ export function pairingRoutes(pairing: DevicePairing, auth: AuthConfig) {
   }
 
   return new Elysia({ name: 'pairing-routes' })
+    .onParse(originParseGuard(auth))
+    .onParse(createBoundedBodyParser(maxTextFileBytes))
     .onBeforeHandle(originGuard(auth))
     .get(
       '/pairing/status',

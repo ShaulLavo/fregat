@@ -33,6 +33,11 @@ import {
 } from '../observability/chat-pipeline'
 import type { ServerUpdate } from '../update/service'
 import { adaptWebSocket, isAbnormalWebSocketClose } from '../utils/websocket'
+import {
+  disableWebSocketMessages,
+  enforceWebSocketPayloadLimit,
+  ORCHESTRATION_PAYLOAD_LIMIT,
+} from '../request-limits'
 import type { ClientPresence } from './client-presence'
 import type { OrchestrationEngine } from './engine'
 import { isLiveStreamAckTimeout, LiveStreamBudget } from './live-stream-budget'
@@ -153,12 +158,14 @@ export function orchestrationWsRoutes(
   return new Elysia({ name: 'orchestration-ws-rpc' }).ws('/orchestration/rpc', {
     body: orchestrationWsClientMessageSchema,
     open(ws) {
+      enforceWebSocketPayloadLimit(ws, ORCHESTRATION_PAYLOAD_LIMIT)
       const socket = adaptWebSocket(ws)
       if (!socket) return
 
       const log = connectionLogContext(socket.data)
       const authError = authenticateWebSocketData(socket.data, auth)
       if (authError) {
+        disableWebSocketMessages(ws)
         recordChatPipelineWarning('chat.pipeline.ws.auth_failed', {
           ...log,
           errorCode: authError.code,

@@ -3,6 +3,7 @@ import { Elysia } from 'elysia'
 
 import type { McpGrant, McpGrantRegistry } from './grants'
 import { platformMcpServer } from './tools'
+import { DEFAULT_HTTP_BODY_LIMIT, readBoundedRequestBytes } from '../request-limits'
 
 export type McpEndpointOptions = {
   /** The loopback URL agents are given, e.g. `http://127.0.0.1:3301/mcp`. */
@@ -23,10 +24,11 @@ export function mcpRoutes(options: McpEndpointOptions) {
     (ctx) => platformMcpServer(grantOf(options.grants, ctx.authInfo)),
     { legacy: 'reject' },
   )
-  const serve = (request: Request) => {
+  const serve = async (request: Request) => {
     const verdict = guard(request, hosts, origins, options.grants)
     if (verdict instanceof Response) return verdict
-    return handler.fetch(request, { authInfo: verdict })
+    const bounded = await boundMcpRequest(request)
+    return handler.fetch(bounded, { authInfo: verdict })
   }
   return new Elysia({ name: 'mcp-routes' })
     .post('/mcp', ({ request }) => serve(request), { parse: 'none' })
@@ -65,4 +67,15 @@ function grantOf(grants: McpGrantRegistry, authInfo: AuthInfo | undefined): McpG
 function allowedHosts(endpoint: string) {
   const url = new URL(endpoint)
   return new Set([url.host, `localhost:${url.port}`, `127.0.0.1:${url.port}`, `[::1]:${url.port}`])
+}
+
+async function boundMcpRequest(request: Request) {
+  if (request.method !== 'POST' || !request.body) return request
+  const bytes = await readBoundedRequestBytes(request, DEFAULT_HTTP_BODY_LIMIT, '/mcp')
+  return new Request(request.url, {
+    method: request.method,
+    headers: request.headers,
+    body: bytes,
+    signal: request.signal,
+  })
 }

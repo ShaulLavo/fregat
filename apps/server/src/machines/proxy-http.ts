@@ -1,4 +1,7 @@
 import { isRecord } from '@workspace/utils/objects'
+import { isFsError } from '../fs/errors'
+import { isEvlogError } from '../observability/structured-errors'
+import { boundReadableStream } from '../request-limits'
 import { createMachineProxyError } from './proxy-errors'
 
 export type MachineProxyFetcher = (input: URL, init: RequestInit) => Promise<Response>
@@ -54,14 +57,20 @@ export async function forwardMachineRequest(
   headers: Headers,
   fetcher: MachineProxyFetcher,
   refresh?: () => Promise<Headers>,
+  maxBodyBytes?: number,
 ) {
   let retryRequest: Request | null = null
+  const pathname = new URL(request.url).pathname
+  const bodyFor = (source: Request) =>
+    maxBodyBytes === undefined
+      ? source.body
+      : boundReadableStream(source.body, maxBodyBytes, pathname)
   try {
     retryRequest = refresh ? request.clone() : null
     let response = await fetcher(target, {
       method: request.method,
       headers,
-      body: request.body,
+      body: bodyFor(request),
       redirect: 'error',
       signal: request.signal,
     })
@@ -70,7 +79,7 @@ export async function forwardMachineRequest(
       response = await fetcher(target, {
         method: retryRequest.method,
         headers: await refresh(),
-        body: retryRequest.body,
+        body: bodyFor(retryRequest),
         redirect: 'error',
         signal: retryRequest.signal,
       })
@@ -91,6 +100,7 @@ export async function forwardMachineRequest(
       headers: responseHeaders,
     })
   } catch (cause) {
+    if (isFsError(cause) || isEvlogError(cause)) throw cause
     throw createMachineProxyError(cause)
   } finally {
     // Release an unused replay branch without waiting for the upload branch to finish.

@@ -33,11 +33,19 @@ import { createServicePort, DisposalStack, startServer } from './app-lifecycle'
 import { attachmentRoutes } from './attachments/routes'
 import {
   authGuard,
+  authParseGuard,
   createAuthConfig,
   isCorsOriginAllowed,
   type AuthConfig,
   type AuthOptions,
 } from './auth'
+import {
+  contentLengthRejection,
+  createBoundedBodyParser,
+  jsonTextPayloadLimit,
+  serverMaxRequestBodySize,
+  serverMaxWebSocketPayloadLength,
+} from './request-limits'
 import { createMetadataDatabase, type MetadataDatabaseHandle } from './db/client'
 import { initializePlatformDatabase } from './db/initialize'
 import { readEnvironmentIdentity, type EnvironmentIdentity } from './db/environment-identity'
@@ -260,12 +268,6 @@ type TerminalOrchestrationPort = Pick<
   'readModelSnapshot' | 'beginTerminalLease' | 'beginAgentTerminal' | 'adoptedLeaseForKey'
 >
 type ProviderLivenessPort = Pick<ProviderService, 'hasActiveRuntimeForInstance'>
-
-// Workspace-edit and create-file still send JSON, whose escaped characters take six bytes.
-// Raw saves enforce the file byte budget at the write boundary.
-export function requestBodyLimit(maxTextFileBytes: number) {
-  return maxTextFileBytes * 6 + MIB
-}
 
 export { startServer }
 
@@ -1184,11 +1186,12 @@ function buildHttpApp(deps: HttpAppDeps) {
     providerUsage,
   } = deps
 
+  const maxTextFileBytes = fs.info().maxTextFileBytes
   const app = new Elysia({
     name: 'platform',
-    serve: { maxRequestBodySize: requestBodyLimit(fs.info().maxTextFileBytes) },
-    // LSP didOpen carries the complete document as JSON; Bun otherwise closes frames above 16 MiB.
-    websocket: { maxPayloadLength: requestBodyLimit(fs.info().maxTextFileBytes) },
+    serve: { maxRequestBodySize: serverMaxRequestBodySize(maxTextFileBytes) },
+    // Per-socket limits run before JSON parsing; Bun's server ceiling matches the largest socket.
+    websocket: { maxPayloadLength: serverMaxWebSocketPayloadLength(maxTextFileBytes) },
   })
   applyObservability(app)
   // Every request, WebSocket upgrades included: admission reads the answer synchronously.
@@ -1219,6 +1222,11 @@ function buildHttpApp(deps: HttpAppDeps) {
           origin: (request) => isCorsOriginAllowed(auth, request.headers.get('origin')),
         }),
       )
+      .onRequest(({ request, set }) => {
+        const rejected = contentLengthRejection(request, maxTextFileBytes)
+        if (!rejected) return undefined
+        return appErrorPayload('PAYLOAD_TOO_LARGE', rejected, set)
+      })
       .onError(({ code, error, set }) => appErrorPayload(code, error, set))
       // Public: the page, its files and the release descriptor load before any
       // origin is known. Mounted before every parent hook: an Elysia plugin
@@ -1229,7 +1237,7 @@ function buildHttpApp(deps: HttpAppDeps) {
         recordClientInstance(request)
       })
       // Before the pairing guard: an unpaired device must reach these to pair.
-      .use(pairingRoutes(devices, auth))
+      .use(pairingRoutes(devices, auth, maxTextFileBytes))
       // Auth runs after the WS upgrade so the browser receives the explicit 1008 refusal.
       .use(
         orchestrationWsRoutes(
@@ -1241,6 +1249,8 @@ function buildHttpApp(deps: HttpAppDeps) {
           deps.presence,
         ),
       )
+      .onParse(authParseGuard(auth))
+      .onParse(createBoundedBodyParser(maxTextFileBytes))
       .onBeforeHandle(authGuard(auth))
       .use(systemDomainRoutes(deps))
       .use(machineDomainRoutes(deps))
@@ -1330,7 +1340,11 @@ function machineDomainRoutes(deps: HttpAppDeps) {
       ),
     )
     .use(
-      createMachineProxyRoutes({ auth: deps.auth, resolve: (name) => deps.machines.resolve(name) }),
+      createMachineProxyRoutes({
+        auth: deps.auth,
+        maxTextFileBytes: deps.fs.info().maxTextFileBytes,
+        resolve: (name) => deps.machines.resolve(name),
+      }),
     )
 }
 
@@ -1347,6 +1361,7 @@ function lspDomainRoutes(deps: HttpAppDeps) {
     .ws(
       '/lsp',
       lspRoutes(deps.fs, deps.auth, {
+        maxPayloadBytes: jsonTextPayloadLimit(deps.fs.info().maxTextFileBytes),
         pool: deps.lspPool,
         resolveServer: deps.options.lsp?.resolveServer,
         settings: deps.lspSettings,
@@ -1548,6 +1563,10 @@ function appErrorPayload(
 function errorForResponse(code: unknown, error: unknown) {
   if (isFsError(error)) return error
   if (isEvlogError(error)) return error
+  if (code === 'PARSE' && error instanceof Error) {
+    if (isFsError(error.cause)) return error.cause
+    if (isEvlogError(error.cause)) return error.cause
+  }
   if (code === 'NOT_FOUND') return new FsError('ROUTE_NOT_FOUND')
   if (code === 'VALIDATION') return new FsError('INVALID_PATH', errorMessage(error))
 

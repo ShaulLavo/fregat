@@ -6,6 +6,11 @@ import {
   serializeGroundParserState,
   type SessionId,
 } from '@workspace/contracts'
+import {
+  disableWebSocketMessages,
+  enforceWebSocketPayloadLimit,
+  TERMINAL_WS_PAYLOAD_LIMIT,
+} from '../request-limits'
 import { createStructuredError } from '../observability/structured-errors'
 import type { PlatformDatabase } from '../db/client'
 import {
@@ -584,10 +589,12 @@ export class TerminalService {
   }
 
   private async open(ws: unknown, auth: AuthConfig) {
+    enforceWebSocketPayloadLimit(ws, TERMINAL_WS_PAYLOAD_LIMIT)
     const socket = terminalWebSocketObject(ws)
     if (!socket) return
     const authError = authenticateWebSocketData(socket.data, auth)
     if (authError) {
+      disableWebSocketMessages(ws)
       recordProcessWarning('terminal.session.rejected', {
         area: 'terminal',
         errorCode: authError.code,

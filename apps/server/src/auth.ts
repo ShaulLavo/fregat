@@ -58,29 +58,55 @@ export function authGuard(auth: AuthConfig) {
   return guard(auth, true)
 }
 
+/** Pre-parse origin check so denied requests never read or decode a body. */
+export function originParseGuard(auth: AuthConfig) {
+  return parseGuard(auth, false)
+}
+
+/** Pre-parse origin and pairing check so denied requests never read or decode a body. */
+export function authParseGuard(auth: AuthConfig) {
+  return parseGuard(auth, true)
+}
+
+function evaluateGuard(request: Request, auth: AuthConfig, pairing: boolean): FsError | null {
+  const origin = browserRequestOrigin(request, auth)
+  const error =
+    localBrowserOriginError(auth, origin) ??
+    (pairing ? unpairedDeviceError(auth, requestHeaderReader(request)) : null)
+  if (!error) return null
+
+  recordRequestWarning('auth rejected request', {
+    area: 'auth',
+    auth: {
+      errorCode: error.code,
+      fetchSite: request.headers.get('sec-fetch-site'),
+      origin,
+      outcome: 'denied',
+    },
+    operation: 'authenticate',
+    status: error.statusCode,
+  })
+  return error
+}
+
+function parseGuard(auth: AuthConfig, pairing: boolean) {
+  return ({ request }: { request: Request }) => {
+    // WebSocket upgrades authenticate after upgrade so browsers receive close code 1008.
+    if (request.headers.get('upgrade')?.toLowerCase() === 'websocket') return
+    const error = evaluateGuard(request, auth, pairing)
+    if (error) throw error
+  }
+}
+
 function guard(auth: AuthConfig, pairing: boolean) {
   return ({ request, set }: { request: Request; set: { status?: number | string } }) => {
-    const origin = browserRequestOrigin(request, auth)
-    const error =
-      localBrowserOriginError(auth, origin) ??
-      (pairing ? unpairedDeviceError(auth, requestHeaderReader(request)) : null)
+    const error = evaluateGuard(request, auth, pairing)
     if (!error) {
       recordRequestContext({ auth: { outcome: 'success' } })
       return undefined
     }
 
     set.status = error.statusCode
-    recordRequestWarning('auth rejected request', {
-      area: 'auth',
-      auth: {
-        errorCode: error.code,
-        fetchSite: request.headers.get('sec-fetch-site'),
-        origin,
-        outcome: 'denied',
-      },
-      operation: 'authenticate',
-      status: error.statusCode,
-    })
     return errorPayload(error)
   }
 }

@@ -31,6 +31,7 @@ import type { FileSystemService } from './service'
 import type { SystemService } from '../system/service'
 import { parseWatchInputs } from './watch/service'
 import { sseResponse, toErrorYieldingSse, toSse } from '../sse'
+import { readBoundedRequestBytes } from '../request-limits'
 
 /** The only native chooser endpoint: the service re-checks locality for every request. */
 export function nativePickerRoutes(system: SystemService) {
@@ -96,11 +97,12 @@ export function fsRoutes(fs: FileSystemService) {
         '/search/events',
         ({ query, request }) =>
           sseResponse(
-            toErrorYieldingSse(fs.searchEvents(query, request.signal), {
-              data: searchEventData,
-              errorData: searchErrorData,
-              event: (event) => event.type,
-            }),
+            (signal) =>
+              toErrorYieldingSse(fs.searchEvents(query, signal), {
+                data: searchEventData,
+                errorData: searchErrorData,
+                event: (event) => event.type,
+              }),
             request.signal,
           ),
         {
@@ -109,21 +111,18 @@ export function fsRoutes(fs: FileSystemService) {
       )
       .get(
         '/events',
-        ({ query, request }) =>
-          sseResponse(
-            toSse(
-              fs.events(
-                parseWatchInputs(query.path, query.paths),
-                request.signal,
-                typeof query.files === 'string' ? [query.files] : query.files,
-                query.scope === 'files',
-              ),
-              {
+        ({ query, request }) => {
+          const watchInputs = parseWatchInputs(query.path, query.paths)
+          const files = typeof query.files === 'string' ? [query.files] : query.files
+          const onlyFiles = query.scope === 'files'
+          return sseResponse(
+            (signal) =>
+              toSse(fs.events(watchInputs, signal, files, onlyFiles), {
                 event: (event) => event.type,
-              },
-            ),
+              }),
             request.signal,
-          ),
+          )
+        },
         {
           query: eventsQuerySchema,
         },
@@ -158,7 +157,14 @@ export function fsRoutes(fs: FileSystemService) {
       .post(
         '/write',
         async ({ request, query }) =>
-          fs.write({ ...query, content: new Uint8Array(await request.arrayBuffer()) }),
+          fs.write({
+            ...query,
+            content: await readBoundedRequestBytes(
+              request,
+              fs.info().maxTextFileBytes,
+              '/fs/write',
+            ),
+          }),
         {
           parse: 'none',
           query: writeQuerySchema,

@@ -47,6 +47,9 @@ export function treeWatchSource(changes: FileChangeHub, paths: WorkspacePaths): 
         deliver(event, paths, callbacks)
       }
       ready.resolve()
+      if (!controller.signal.aborted) {
+        callbacks.error('File watch stream ended before disposal.')
+      }
     })().catch((error: unknown) => {
       ready.reject(error)
       callbacks.error(operatorErrorSummary(error).message)

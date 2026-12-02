@@ -138,9 +138,10 @@ export function gitRoutes(
         '/commit-stream',
         ({ body, request }) =>
           sseResponse(
-            toSse(git.commitProgress(body), {
-              event: (event) => event.kind,
-            }),
+            () =>
+              toSse(git.commitProgress(body), {
+                event: (event) => event.kind,
+              }),
             request.signal,
           ),
         {
@@ -170,12 +171,10 @@ export function gitRoutes(
         '/clone-stream',
         ({ body, request }) =>
           sseResponse(
-            toSse(
-              git.cloneProgress(body, options.registerClone ?? (async () => null), request.signal),
-              {
+            (signal) =>
+              toSse(git.cloneProgress(body, options.registerClone ?? (async () => null), signal), {
                 event: (event) => event.kind,
-              },
-            ),
+              }),
             request.signal,
           ),
         { body: gitCloneBodySchema },

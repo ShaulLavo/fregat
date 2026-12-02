@@ -2,6 +2,7 @@ import type { ServerWebSocket } from 'bun'
 import { isRecord } from '@workspace/utils/objects'
 
 import { recordProcessWarning } from '../observability'
+import { TERMINAL_WS_PAYLOAD_LIMIT, webSocketMessageByteLength } from '../request-limits'
 
 type RelayClient = Pick<ServerWebSocket<unknown>, 'send' | 'close'>
 type RelayFrame = string | Buffer
@@ -21,6 +22,7 @@ export function createMachineProxySocket(
   headers: Headers,
   machineName: string,
   hold: HoldDevice,
+  maxFrameBytes = TERMINAL_WS_PAYLOAD_LIMIT,
 ) {
   let upstream: Bun.WebSocket | null = null
   let release = () => {}
@@ -69,6 +71,10 @@ export function createMachineProxySocket(
 
   function message(client: RelayClient, frame: RelayFrame) {
     if (closed) return
+    if (webSocketMessageByteLength(frame) > maxFrameBytes) {
+      stop(client, 1009, 'Message too big')
+      return
+    }
     if (upstream?.readyState !== WebSocket.OPEN) {
       queue(client, frame)
       return
