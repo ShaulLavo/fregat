@@ -3,6 +3,7 @@ import {
   chmod,
   copyFile,
   cp,
+  link,
   lstat,
   mkdir,
   open,
@@ -44,6 +45,7 @@ const MAX_BATCH_TEXT_BYTES = 128 * 1024 * 1024
 export type BatchEditDriver = AtomicWriteDriver & {
   copyFile: typeof copyFile
   cp: typeof cp
+  link: typeof link
   lstat: typeof lstat
   mkdir: typeof mkdir
   readdir: typeof readdir
@@ -56,6 +58,7 @@ export const defaultBatchEditDriver: BatchEditDriver = {
   chmod,
   copyFile,
   cp,
+  link,
   lstat,
   mkdir,
   open,
@@ -133,8 +136,14 @@ type RuntimeOutput =
       readonly version: string
     }
 
+type ResidualDirectory = {
+  readonly mtimeMs: number
+  readonly path: string
+}
+
 type ExecutionTracker = {
   landedEvent: WatchServerMessage | null
+  residualDirs: ResidualDirectory[]
 }
 
 type ExecutionStepResult = {
@@ -362,16 +371,25 @@ export class BatchEditService {
     if (!operation.folder) assertNoVirtualDescendants(operation.path, state)
 
     const type: WorkspaceResourceType = operation.folder ? 'directory' : 'file'
+    const preservedMode =
+      !operation.folder && node.exists && operation.overwrite ? node.mode : undefined
     recordImplicitParentDirs(operation.path, state.implicitDirs)
     state.virtual.set(operation.path, {
       byteExact: !operation.folder,
       empty: operation.folder ? true : undefined,
       exists: true,
       lastOpIndex: operation.index,
+      mode: preservedMode,
       type,
       version: operation.folder ? undefined : textFileVersion(operation.content ?? ''),
     })
-    return { noOp: false, operation, resolvedPath: abs, sourceType: type }
+    return {
+      noOp: false,
+      operation,
+      resolvedPath: abs,
+      sourceMode: preservedMode,
+      sourceType: type,
+    }
   }
 
   private async preflightRename(
@@ -639,7 +657,7 @@ export class BatchEditService {
 
     for (let position = 0; position < planned.length; position += 1) {
       const item = planned[position]!
-      const tracker: ExecutionTracker = { landedEvent: null }
+      const tracker: ExecutionTracker = { landedEvent: null, residualDirs: [] }
       try {
         if (item.noOp) {
           const opEntries = await this.executeNoOp(workspaceAbs, item, runtimeOutputs)
@@ -687,7 +705,7 @@ export class BatchEditService {
     tracker: ExecutionTracker,
     error: unknown,
     applied: BatchEditAppliedOperation[],
-    entriesByPath: ReadonlyMap<string, BatchEditResultEntry>,
+    entriesByPath: Map<string, BatchEditResultEntry>,
     events: WatchServerMessage[],
   ): BatchEditResult {
     const fsError = mapBatchError(error)
@@ -695,9 +713,11 @@ export class BatchEditService {
       events.push(tracker.landedEvent)
       applied.push(appliedRecord(item.operation, [], false))
     }
-    const mayBePartial = isRecursiveStructuralOp(item)
+    recordResidualDirectories(body, tracker.residualDirs, entriesByPath, events)
+    const recursiveStructural = isRecursiveStructuralOp(item)
+    const mayBePartial = recursiveStructural || tracker.residualDirs.length > 0
     if (applied.length === 0 && !mayBePartial) throw fsError
-    if (!tracker.landedEvent && mayBePartial) {
+    if (!tracker.landedEvent && recursiveStructural) {
       events.push({
         origin: 'workspace-edit',
         path: joinRelative(body.workspace, primaryPath(item.operation)),
@@ -763,16 +783,35 @@ export class BatchEditService {
     beforeCommit: () => Promise<unknown>,
     mode?: number,
   ): Promise<void> {
+    const permissionMode = mode === undefined ? undefined : mode & 0o777
     await this.stageAndCommitTempFile(
       targetAbs,
       (temp) =>
         stageAtomicWrite(temp, bytes, {
           driver: this.driver,
           durability: 'fsync-file',
-          mode,
+          mode: permissionMode,
         }),
       beforeCommit,
     )
+  }
+
+  private async stageAndCommitExclusiveFile(
+    targetAbs: string,
+    bytes: Buffer,
+    beforeCommit: () => Promise<unknown>,
+  ): Promise<void> {
+    const temp = temporaryWritePath(targetAbs)
+    await stageAtomicWrite(temp, bytes, {
+      driver: this.driver,
+      durability: 'fsync-file',
+    })
+    try {
+      await beforeCommit()
+      await this.driver.link(temp, targetAbs)
+    } finally {
+      await this.driver.rm(temp, { force: true, recursive: false }).catch(() => undefined)
+    }
   }
 
   private async stageAndCommitCopiedFile(
@@ -861,50 +900,157 @@ export class BatchEditService {
     runtimeOutputs: ReadonlyMap<string, RuntimeOutput>,
     tracker: ExecutionTracker,
   ): Promise<ExecutionStepResult> {
-    await this.recheckPrecondition(workspaceAbs, op.path, op.destination, runtimeOutputs)
-    await this.driver.mkdir(path.dirname(item.resolvedPath), { recursive: true })
-    const fullPath = joinRelative(body.workspace, op.path)
-
-    if (op.folder) {
-      await this.driver.mkdir(item.resolvedPath)
-      tracker.landedEvent = {
-        origin: 'workspace-edit',
-        path: fullPath,
-        type: 'created',
-        writeId: body.writeId,
+    const current = await this.recheckPrecondition(
+      workspaceAbs,
+      op.path,
+      op.destination,
+      runtimeOutputs,
+    )
+    const createdParents = await this.ensureParentDirs(workspaceAbs, item.resolvedPath, tracker)
+    try {
+      return await this.createAfterParents(
+        body,
+        workspaceAbs,
+        item,
+        op,
+        current,
+        runtimeOutputs,
+        tracker,
+      )
+    } catch (error) {
+      if (!tracker.landedEvent) {
+        await this.cleanupCreatedParents(workspaceAbs, createdParents, tracker)
       }
-      const stats = await this.driver.lstat(item.resolvedPath)
-      return {
-        entries: [{ exists: true, mtimeMs: stats.mtimeMs, path: op.path, type: 'directory' }],
-        event: {
-          entry: entryFromStat({ ...statsSummary(fullPath, stats, 'directory') }),
-          origin: 'workspace-edit',
-          path: fullPath,
-          type: 'created',
-          writeId: body.writeId,
-        },
-      }
+      throw error
     }
+  }
+
+  private async createAfterParents(
+    body: BatchEditBody,
+    workspaceAbs: string,
+    item: PlannedOp,
+    op: Extract<BatchEditOperation, { kind: 'create' }>,
+    current: DiskState,
+    runtimeOutputs: ReadonlyMap<string, RuntimeOutput>,
+    tracker: ExecutionTracker,
+  ): Promise<ExecutionStepResult> {
+    const fullPath = joinRelative(body.workspace, op.path)
+    if (op.folder) return this.createFolderStep(body, item, op, fullPath, tracker)
 
     const bytes = Buffer.from(op.content ?? '', 'utf8')
     const version = textFileVersion(bytes)
-    const existed = (await statOptionalVia(this.driver.lstat, item.resolvedPath)) !== null
-    if (op.overwrite && existed) {
-      await this.stageAndCommitAtomicFile(item.resolvedPath, bytes, () =>
-        this.recheckPrecondition(workspaceAbs, op.path, op.destination, runtimeOutputs),
-      )
+    const existingFile = current.exists && current.type === 'file' ? current : null
+    const recheck = () =>
+      this.recheckPrecondition(workspaceAbs, op.path, op.destination, runtimeOutputs)
+    if (op.overwrite && existingFile) {
+      await this.stageAndCommitAtomicFile(item.resolvedPath, bytes, recheck, existingFile.mode)
     } else {
-      await this.driver.writeFile(item.resolvedPath, bytes, { flag: 'wx' })
+      await this.stageAndCommitExclusiveFile(item.resolvedPath, bytes, recheck)
     }
     return this.finalizeFileStep({
       fullPath,
       path: op.path,
       resolvedPath: item.resolvedPath,
       tracker,
-      type: existed ? 'changed' : 'created',
+      type: existingFile ? 'changed' : 'created',
       version,
       writeId: body.writeId,
     })
+  }
+
+  private async createFolderStep(
+    body: BatchEditBody,
+    item: PlannedOp,
+    op: Extract<BatchEditOperation, { kind: 'create' }>,
+    fullPath: string,
+    tracker: ExecutionTracker,
+  ): Promise<ExecutionStepResult> {
+    await this.driver.mkdir(item.resolvedPath)
+    tracker.landedEvent = {
+      origin: 'workspace-edit',
+      path: fullPath,
+      type: 'created',
+      writeId: body.writeId,
+    }
+    const stats = await this.driver.lstat(item.resolvedPath)
+    return {
+      entries: [{ exists: true, mtimeMs: stats.mtimeMs, path: op.path, type: 'directory' }],
+      event: {
+        entry: entryFromStat({ ...statsSummary(fullPath, stats, 'directory') }),
+        origin: 'workspace-edit',
+        path: fullPath,
+        type: 'created',
+        writeId: body.writeId,
+      },
+    }
+  }
+
+  private async ensureParentDirs(
+    workspaceAbs: string,
+    targetAbs: string,
+    tracker: ExecutionTracker,
+  ): Promise<string[]> {
+    const parentDir = path.dirname(targetAbs)
+    if (parentDir === workspaceAbs) return []
+    const missing = await this.collectMissingAncestors(workspaceAbs, parentDir)
+    try {
+      const firstCreated = await this.driver.mkdir(parentDir, { recursive: true })
+      if (typeof firstCreated !== 'string') return []
+      return ancestorChain(workspaceAbs, firstCreated, parentDir)
+    } catch (error) {
+      const created = await this.filterExistingDirs(missing)
+      await this.cleanupCreatedParents(workspaceAbs, created, tracker)
+      throw error
+    }
+  }
+
+  private async collectMissingAncestors(workspaceAbs: string, leafDir: string): Promise<string[]> {
+    const missing: string[] = []
+    let current = leafDir
+    while (current !== workspaceAbs && isSameOrDescendant(workspaceAbs, current)) {
+      const stats = await statOptionalVia(this.driver.lstat, current)
+      if (stats) break
+      missing.push(current)
+      current = path.dirname(current)
+    }
+    return missing
+  }
+
+  private async filterExistingDirs(dirs: readonly string[]): Promise<string[]> {
+    const existing: string[] = []
+    for (const dir of dirs) {
+      const stats = await statOptionalVia(this.driver.lstat, dir).catch(() => null)
+      if (stats?.isDirectory()) existing.push(dir)
+    }
+    return existing
+  }
+
+  private async cleanupCreatedParents(
+    workspaceAbs: string,
+    createdDirs: readonly string[],
+    tracker: ExecutionTracker,
+  ): Promise<void> {
+    for (const dir of createdDirs) {
+      const residual = await this.tryRemoveCreatedParent(workspaceAbs, dir)
+      if (residual) tracker.residualDirs.push(residual)
+    }
+  }
+
+  private async tryRemoveCreatedParent(
+    workspaceAbs: string,
+    dir: string,
+  ): Promise<ResidualDirectory | null> {
+    try {
+      await this.driver.rmdir(dir)
+      return null
+    } catch (error) {
+      if (nodeErrorCode(error) === 'ENOENT') return null
+      const stats = await statOptionalVia(this.driver.lstat, dir).catch(() => null)
+      return {
+        mtimeMs: stats?.mtimeMs ?? 0,
+        path: toPosix(path.relative(workspaceAbs, dir)),
+      }
+    }
   }
 
   private async executeRename(
@@ -1192,6 +1338,44 @@ export class BatchEditService {
     }
     return resultEntryFromDiskState(relativePath, disk)
   }
+}
+
+function recordResidualDirectories(
+  body: BatchEditBody,
+  residualDirs: readonly ResidualDirectory[],
+  entriesByPath: Map<string, BatchEditResultEntry>,
+  events: WatchServerMessage[],
+): void {
+  for (const residual of residualDirs.toReversed()) {
+    entriesByPath.set(residual.path, {
+      exists: true,
+      mtimeMs: residual.mtimeMs,
+      path: residual.path,
+      type: 'directory',
+    })
+    events.push({
+      origin: 'workspace-edit',
+      path: joinRelative(body.workspace, residual.path),
+      type: 'created',
+      writeId: body.writeId,
+    })
+  }
+}
+
+function ancestorChain(workspaceAbs: string, firstCreated: string, leafDir: string): string[] {
+  const root = path.resolve(workspaceAbs)
+  const top = path.resolve(firstCreated)
+  if (top === root || !isSameOrDescendant(root, top)) return []
+  const chain: string[] = []
+  let current = path.resolve(leafDir)
+  while (isSameOrDescendant(top, current)) {
+    chain.push(current)
+    if (current === top) break
+    const next = path.dirname(current)
+    if (next === current) break
+    current = next
+  }
+  return chain
 }
 
 function recordAppliedStep(
