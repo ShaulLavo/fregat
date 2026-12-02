@@ -822,26 +822,21 @@ export async function retentionCountHost(fixture: RetentionFixture, signal: Abor
   async function settle() {
     await observation.frame(signal)
     await Promise.resolve()
-    await expect.poll(hasPendingRetentionMutation).toBe(false)
-    await Promise.all([tree.awaitIdleFence(), highlighterOwner.awaitIdleFence()])
-    await expect
-      .poll(() => tree.inspect().pendingRequests + highlighterOwner.inspect().pendingRequests)
-      .toBe(0)
-    await Promise.resolve()
-    await expect.poll(hasPendingRetentionMutation).toBe(false)
-    // Frame delivery and derived work share the test's deadline, not a wall-clock poll window.
-    let state = observation.snapshot()
-    while (state.frames + state.scheduled.length > 0) {
-      await observation.frame(signal)
+    // Frame delivery, worker fences, and derived work share the test's deadline, not a 1s poll window.
+    while (true) {
+      signal.throwIfAborted()
+      await expect.poll(hasPendingRetentionMutation, { timeout: 10_000 }).toBe(false)
       await Promise.all([tree.awaitIdleFence(), highlighterOwner.awaitIdleFence()])
-      await expect.poll(hasPendingRetentionMutation).toBe(false)
-      state = observation.snapshot()
+      const pending = tree.inspect().pendingRequests + highlighterOwner.inspect().pendingRequests
+      const state = observation.snapshot()
+      if (
+        pending === 0 &&
+        state.frames + state.scheduled.length === 0 &&
+        !hasPendingRetentionMutation()
+      )
+        return
+      await observation.frame(signal)
     }
-    expect(state.frames + state.scheduled.length).toBe(0)
-    await Promise.all([tree.awaitIdleFence(), highlighterOwner.awaitIdleFence()])
-    await expect
-      .poll(() => tree.inspect().pendingRequests + highlighterOwner.inspect().pendingRequests)
-      .toBe(0)
   }
   function census() {
     const owners = Array.from(new Set(application.enumerateRetainedEditorAnalyses()))
