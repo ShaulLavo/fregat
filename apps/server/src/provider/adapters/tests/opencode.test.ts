@@ -1257,12 +1257,18 @@ test('process fixture alive wrapper runs cleanly with an empty PATH', async () =
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   const closed = Promise.withResolvers<void>()
-  child.once('close', () => closed.resolve())
+  let exited = false
+  child.once('close', () => {
+    exited = true
+    closed.resolve()
+  })
   let stderr = ''
   child.stderr.on('data', (chunk: Buffer) => {
     stderr += chunk.toString()
   })
   cleanup.push(fixture.close, async () => {
+    // After close the group id can be reused, so signalling it could hit an unrelated group.
+    if (exited) return
     signalWrapperGroup(child, detached, 'SIGKILL')
     await closed.promise
   })
