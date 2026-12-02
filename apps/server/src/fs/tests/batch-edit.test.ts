@@ -397,8 +397,8 @@ describe('batch edit service', () => {
     let stagedCount = 0
     const driver: BatchEditDriver = {
       ...defaultBatchEditDriver,
-      async open(filePath, flags) {
-        const handle = await defaultBatchEditDriver.open(filePath, flags)
+      async open(filePath, flags, mode) {
+        const handle = await defaultBatchEditDriver.open(filePath, flags, mode)
         if (String(filePath).includes('.platform-write-')) {
           stagedCount += 1
           if (stagedCount === 2 && targetToDrift) {
@@ -675,8 +675,8 @@ describe('batch edit service', () => {
     const fixture = await createFixture({
       driver: {
         ...defaultBatchEditDriver,
-        writeFile: async (filePath, data, options) => {
-          await defaultBatchEditDriver.writeFile(filePath, data, options)
+        open: async (filePath, flags, mode) => {
+          const handle = await defaultBatchEditDriver.open(filePath, flags, mode)
           if (typeof filePath === 'string' && filePath.includes('.tmp')) {
             stageWrites += 1
             if (stageWrites === 2) {
@@ -684,6 +684,7 @@ describe('batch edit service', () => {
               await writeFile(targetFile, 'external-between-chained-writes')
             }
           }
+          return handle
         },
       },
     })
@@ -841,10 +842,10 @@ describe('batch edit service', () => {
           copyFileCalls += 1
           return defaultBatchEditDriver.copyFile(src, dest, mode)
         },
-        readFile: (async (...args: Parameters<typeof readFile>) => {
+        readFile: async (filePath) => {
           readFileCalls += 1
-          return defaultBatchEditDriver.readFile(...args)
-        }) as typeof readFile,
+          return defaultBatchEditDriver.readFile(filePath)
+        },
       },
     })
     try {
@@ -1508,13 +1509,13 @@ describe('batch edit service', () => {
     const fixture = await createFixture({
       driver: {
         ...defaultBatchEditDriver,
-        writeFile: async (filePath, data, options) => {
-          if (failFirstWrite) {
+        open: async (filePath, flags, mode) => {
+          const handle = await defaultBatchEditDriver.open(filePath, flags, mode)
+          if (failFirstWrite && flags === 'wx') {
             failFirstWrite = false
-            await defaultBatchEditDriver.writeFile(filePath, 'partial', options)
-            throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' })
+            return failingWriteHandle(handle, 'partial', 'ENOSPC')
           }
-          return defaultBatchEditDriver.writeFile(filePath, data, options)
+          return handle
         },
       },
     })
@@ -1558,25 +1559,25 @@ describe('batch edit service', () => {
     }
   })
 
-  it('refuses to clobber a file created concurrently between missing-file create staging and publish', async () => {
+  it('refuses to clobber a file created concurrently before exclusive create or during failed-write cleanup', async () => {
     let targetFile = ''
     let injected = false
-    const fixture = await createFixture({
+    const raceFixture = await createFixture({
       driver: {
         ...defaultBatchEditDriver,
-        link: async (existingPath, newPath) => {
-          if (!injected && newPath === targetFile) {
+        open: async (filePath, flags, mode) => {
+          if (!injected && flags === 'wx' && filePath === targetFile) {
             injected = true
             await writeFile(targetFile, 'racing-writer')
           }
-          return defaultBatchEditDriver.link(existingPath, newPath)
+          return defaultBatchEditDriver.open(filePath, flags, mode)
         },
       },
     })
     try {
-      targetFile = path.join(fixture.root, 'raced.txt')
+      targetFile = path.join(raceFixture.root, 'raced.txt')
       await expect(
-        fixture.service.batchEdit({
+        raceFixture.service.batchEdit({
           operations: [
             {
               content: 'our-content',
@@ -1594,29 +1595,149 @@ describe('batch edit service', () => {
       ).rejects.toMatchObject({ code: 'ALREADY_EXISTS', statusCode: 409 })
 
       expect(await readFile(targetFile, 'utf8')).toBe('racing-writer')
-      expect(await tempFileNames(fixture.root)).toEqual([])
+    } finally {
+      await raceFixture.close()
+    }
+
+    let replacedTarget = ''
+    const replaceFixture = await createFixture({
+      driver: {
+        ...defaultBatchEditDriver,
+        open: async (filePath, flags, mode) => {
+          const handle = await defaultBatchEditDriver.open(filePath, flags, mode)
+          if (flags === 'wx' && filePath === replacedTarget) {
+            return {
+              chmod: (nextMode) => handle.chmod(nextMode),
+              close: () => handle.close(),
+              stat: () => handle.stat(),
+              sync: () => handle.sync(),
+              writeFile: async () => {
+                await handle.writeFile('partial')
+                await rm(replacedTarget)
+                await writeFile(replacedTarget, 'independent-replacement')
+                throw Object.assign(new Error('ENOSPC: no space left on device'), {
+                  code: 'ENOSPC',
+                })
+              },
+            }
+          }
+          return handle
+        },
+      },
+    })
+    try {
+      replacedTarget = path.join(replaceFixture.root, 'swapped.txt')
+      await expect(
+        replaceFixture.service.batchEdit({
+          operations: [
+            {
+              content: 'our-content',
+              destination: { kind: 'missing' },
+              ignoreIfExists: false,
+              index: 0,
+              kind: 'create',
+              overwrite: false,
+              path: 'swapped.txt',
+            },
+          ],
+          workspace: '',
+          writeId: randomUUID(),
+        }),
+      ).rejects.toMatchObject({ code: 'OPERATION_FAILED' })
+
+      expect(await readFile(replacedTarget, 'utf8')).toBe('independent-replacement')
+    } finally {
+      await replaceFixture.close()
+    }
+  })
+
+  it('preserves an independently created empty parent directory on create rollback', async () => {
+    let externalParent = ''
+    let childParent = ''
+    let injectedExternal = false
+    const fixture = await createFixture({
+      driver: {
+        ...defaultBatchEditDriver,
+        mkdir: (async (...args: Parameters<typeof mkdir>) => {
+          const [target] = args
+          if (!injectedExternal && target === externalParent) {
+            injectedExternal = true
+            await mkdir(externalParent)
+          }
+          return defaultBatchEditDriver.mkdir(...args)
+        }) as typeof mkdir,
+        open: async (filePath, flags, mode) => {
+          const handle = await defaultBatchEditDriver.open(filePath, flags, mode)
+          if (flags === 'wx') {
+            return failingWriteHandle(handle, 'partial', 'ENOSPC')
+          }
+          return handle
+        },
+      },
+    })
+    try {
+      externalParent = path.join(fixture.root, 'nested')
+      childParent = path.join(fixture.root, 'nested/dir')
+
+      await expect(
+        fixture.service.batchEdit({
+          operations: [
+            {
+              content: 'payload',
+              destination: { kind: 'missing' },
+              ignoreIfExists: false,
+              index: 0,
+              kind: 'create',
+              overwrite: false,
+              path: 'nested/dir/new.txt',
+            },
+          ],
+          workspace: '',
+          writeId: randomUUID(),
+        }),
+      ).rejects.toMatchObject({ code: 'OPERATION_FAILED' })
+
+      expect((await lstat(externalParent)).isDirectory()).toBe(true)
+      await expect(lstat(childParent)).rejects.toMatchObject({ code: 'ENOENT' })
+      await expect(lstat(path.join(childParent, 'new.txt'))).rejects.toMatchObject({
+        code: 'ENOENT',
+      })
     } finally {
       await fixture.close()
     }
   })
 
-  it('reports partial status when a failed create leaves created parent dirs that cannot be removed', async () => {
+  it('reports partial status with only surviving created parent dirs when rollback rmdir fails', async () => {
+    let externalParent = ''
+    let injectedExternal = false
     const fixture = await createFixture({
       driver: {
         ...defaultBatchEditDriver,
+        mkdir: (async (...args: Parameters<typeof mkdir>) => {
+          const [target] = args
+          if (!injectedExternal && target === externalParent) {
+            injectedExternal = true
+            await mkdir(externalParent)
+          }
+          return defaultBatchEditDriver.mkdir(...args)
+        }) as typeof mkdir,
+        open: async (filePath, flags, mode) => {
+          const handle = await defaultBatchEditDriver.open(filePath, flags, mode)
+          if (flags === 'wx') {
+            return failingWriteHandle(handle, 'partial', 'ENOSPC')
+          }
+          return handle
+        },
         rmdir: async (dirPath) => {
           if (String(dirPath).endsWith(path.join('nested', 'dir'))) {
             throw Object.assign(new Error('EIO: rmdir failed'), { code: 'EIO' })
           }
           return defaultBatchEditDriver.rmdir(dirPath)
         },
-        writeFile: async (filePath, _data, options) => {
-          await defaultBatchEditDriver.writeFile(filePath, 'partial', options)
-          throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' })
-        },
       },
     })
     try {
+      externalParent = path.join(fixture.root, 'nested')
       const result = await fixture.service.batchEdit({
         operations: [
           {
@@ -1642,12 +1763,9 @@ describe('batch edit service', () => {
         kind: 'create',
         path: 'nested/dir/new.txt',
       })
-      expect(result.entries).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ exists: true, path: 'nested', type: 'directory' }),
-          expect.objectContaining({ exists: true, path: 'nested/dir', type: 'directory' }),
-        ]),
-      )
+      expect(result.entries).toEqual([
+        expect.objectContaining({ exists: true, path: 'nested/dir', type: 'directory' }),
+      ])
       await expect(lstat(path.join(fixture.root, 'nested/dir/new.txt'))).rejects.toMatchObject({
         code: 'ENOENT',
       })
@@ -1658,9 +1776,10 @@ describe('batch edit service', () => {
   })
 
   it.skipIf(process.platform === 'win32')(
-    'preserves 0600 and 0755 modes across batch create overwrite and chained writes',
+    'preserves 0600, 0755, and write-only 0200 modes across batch create overwrite and chained writes',
     async () => {
       const fixture = await createFixture()
+      const writeOnlyPath = path.join(fixture.root, 'write-only.txt')
       try {
         const secretPath = path.join(fixture.root, 'secret.txt')
         const secretChainedPath = path.join(fixture.root, 'secret-chained.txt')
@@ -1671,12 +1790,14 @@ describe('batch edit service', () => {
           writeFile(secretChainedPath, 'old-secret-chained'),
           writeFile(scriptPath, '#!/bin/sh\necho old\n'),
           writeFile(scriptChainedPath, '#!/bin/sh\necho old-chained\n'),
+          writeFile(writeOnlyPath, 'old-write-only'),
         ])
         await Promise.all([
           chmod(secretPath, 0o600),
           chmod(secretChainedPath, 0o600),
           chmod(scriptPath, 0o755),
           chmod(scriptChainedPath, 0o755),
+          chmod(writeOnlyPath, 0o200),
         ])
 
         const result = await fixture.service.batchEdit({
@@ -1731,6 +1852,15 @@ describe('batch edit service', () => {
               path: 'run-chained.sh',
               text: '#!/bin/sh\necho step2\n',
             },
+            {
+              content: 'new-write-only',
+              destination: { kind: 'present', type: 'file' },
+              ignoreIfExists: false,
+              index: 6,
+              kind: 'create',
+              overwrite: true,
+              path: 'write-only.txt',
+            },
           ],
           workspace: '',
           writeId: randomUUID(),
@@ -1741,14 +1871,142 @@ describe('batch edit service', () => {
         expect((await lstat(secretChainedPath)).mode & 0o777).toBe(0o600)
         expect((await lstat(scriptPath)).mode & 0o777).toBe(0o755)
         expect((await lstat(scriptChainedPath)).mode & 0o777).toBe(0o755)
+        expect((await lstat(writeOnlyPath)).mode & 0o777).toBe(0o200)
         expect(await readFile(secretChainedPath, 'utf8')).toBe('step2-secret')
         expect(await readFile(scriptChainedPath, 'utf8')).toBe('#!/bin/sh\necho step2\n')
+        await chmod(writeOnlyPath, 0o600)
+        expect(await readFile(writeOnlyPath, 'utf8')).toBe('new-write-only')
       } finally {
+        await chmod(writeOnlyPath, 0o600).catch(() => undefined)
         await fixture.close()
       }
     },
   )
+
+  it.skipIf(process.platform === 'win32')(
+    'rejects overwrite and chained write when target permissions tighten during staging',
+    async () => {
+      let overwriteTarget = ''
+      let tightenedOverwrite = false
+      const overwriteFixture = await createFixture({
+        driver: {
+          ...defaultBatchEditDriver,
+          open: async (filePath, flags, mode) => {
+            const handle = await defaultBatchEditDriver.open(filePath, flags, mode)
+            if (!tightenedOverwrite && String(filePath).includes('.tmp')) {
+              tightenedOverwrite = true
+              await chmod(overwriteTarget, 0o600)
+            }
+            return handle
+          },
+        },
+      })
+      try {
+        overwriteTarget = path.join(overwriteFixture.root, 'tightened.txt')
+        await writeFile(overwriteTarget, 'before')
+        await chmod(overwriteTarget, 0o644)
+
+        await expect(
+          overwriteFixture.service.batchEdit({
+            operations: [
+              {
+                content: 'after',
+                destination: { kind: 'present', type: 'file' },
+                ignoreIfExists: false,
+                index: 0,
+                kind: 'create',
+                overwrite: true,
+                path: 'tightened.txt',
+              },
+            ],
+            workspace: '',
+            writeId: randomUUID(),
+          }),
+        ).rejects.toMatchObject({ code: 'WORKSPACE_EDIT_STALE', statusCode: 409 })
+
+        expect((await lstat(overwriteTarget)).mode & 0o777).toBe(0o600)
+        expect(await readFile(overwriteTarget, 'utf8')).toBe('before')
+        expect(await tempFileNames(overwriteFixture.root)).toEqual([])
+      } finally {
+        await overwriteFixture.close()
+      }
+
+      let chainedTarget = ''
+      let stagedOpens = 0
+      const chainedFixture = await createFixture({
+        driver: {
+          ...defaultBatchEditDriver,
+          open: async (filePath, flags, mode) => {
+            const handle = await defaultBatchEditDriver.open(filePath, flags, mode)
+            if (String(filePath).includes('.tmp')) {
+              stagedOpens += 1
+              if (stagedOpens === 2) {
+                await chmod(chainedTarget, 0o600)
+              }
+            }
+            return handle
+          },
+        },
+      })
+      try {
+        chainedTarget = path.join(chainedFixture.root, 'chained-tightened.txt')
+        await writeFile(chainedTarget, 'v0')
+        await chmod(chainedTarget, 0o644)
+
+        const result = await chainedFixture.service.batchEdit({
+          operations: [
+            {
+              content: 'v1',
+              destination: { kind: 'present', type: 'file' },
+              ignoreIfExists: false,
+              index: 0,
+              kind: 'create',
+              overwrite: true,
+              path: 'chained-tightened.txt',
+            },
+            {
+              expected: { kind: 'prior', operationIndex: 0 },
+              index: 1,
+              kind: 'write',
+              path: 'chained-tightened.txt',
+              text: 'v2',
+            },
+          ],
+          workspace: '',
+          writeId: randomUUID(),
+        })
+
+        expect(result.status).toBe('partial')
+        if (result.status === 'partial') {
+          expect(result.applied.map((item) => item.index)).toEqual([0])
+          expect(result.failed).toMatchObject({ code: 'WORKSPACE_EDIT_STALE', index: 1 })
+        }
+        expect((await lstat(chainedTarget)).mode & 0o777).toBe(0o600)
+        expect(await readFile(chainedTarget, 'utf8')).toBe('v1')
+        expect(await tempFileNames(chainedFixture.root)).toEqual([])
+      } finally {
+        await chainedFixture.close()
+      }
+    },
+  )
 })
+
+function failingWriteHandle(
+  handle: Awaited<ReturnType<BatchEditDriver['open']>>,
+  partial: string,
+  code: string,
+): Awaited<ReturnType<BatchEditDriver['open']>> {
+  return {
+    chmod: (mode) => handle.chmod(mode),
+    close: () => handle.close(),
+    stat: () => handle.stat(),
+    sync: () => handle.sync(),
+    writeFile: async () => {
+      await handle.writeFile(partial)
+      throw Object.assign(new Error(`${code}: simulated write failure`), { code })
+    },
+  }
+}
 
 async function createFixture(options: { driver?: BatchEditDriver } = {}) {
   const root = await mkdtemp(path.join(tmpdir(), 'platform-batch-edit-'))

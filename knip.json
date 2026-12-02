@@ -18,6 +18,7 @@
         "src/provider/claude-discovery-worker.ts",
         "src/fs/watch-worker.ts",
         "src/fs/tests/fixtures/crashing-watch-worker.ts",
+        "src/fs/tests/fixtures/fifo-read-probe.ts",
         "src/system/tests/fixtures/activated-server.ts",
         "src/system/tests/fixtures/file-lock-write-failure.ts",
         "test/factories/claude-ipc.cjs",

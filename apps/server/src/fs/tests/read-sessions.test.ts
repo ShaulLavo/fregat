@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createServer } from 'node:net'
 import { rename, symlink, truncate, unlink, utimes, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -6,9 +6,10 @@ import { expect, vi } from 'vitest'
 import { test, workspaceRequest } from '../../../test/factories/workspace-address'
 import { FileReadSessions } from '../read-sessions'
 import { createWorkspacePaths } from '../path'
-import { FileSystemService } from '../service'
 
 const signal = () => new AbortController().signal
+const FIFO_PROBE_PATH = path.join(import.meta.dirname, 'fixtures/fifo-read-probe.ts')
+const FIFO_PROBE_TIMEOUT_MS = 5_000
 const mkfifoAvailable =
   process.platform !== 'win32' && spawnSync('mkfifo', [], { stdio: 'ignore' }).error === undefined
 
@@ -189,92 +190,104 @@ test('idle expiry and shutdown release sessions', async ({ workspace }) => {
   }
 })
 
-test('rejects FIFOs and Unix sockets without blocking reads or service shutdown', async ({
-  skip,
-  workspace,
-}) => {
-  if (!mkfifoAvailable) {
-    skip('mkfifo is unavailable on this platform')
-    return
-  }
+test(
+  'rejects FIFOs and Unix sockets without blocking reads or service shutdown',
+  { timeout: 20_000 },
+  async ({ skip, workspace }) => {
+    if (!mkfifoAvailable) {
+      skip('mkfifo is unavailable on this platform')
+      return
+    }
 
-  const fifoPath = path.join(workspace.root, 'pipe')
-  execFileSync('mkfifo', [fifoPath])
-  await symlink(fifoPath, path.join(workspace.root, 'pipe-link'))
-  await writeFile(path.join(workspace.root, 'regular.txt'), 'ok')
-  const socketPath = path.join(workspace.root, 'sock')
-  const server = createServer()
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject)
-    server.listen(socketPath, resolve)
+    const fifoPath = path.join(workspace.root, 'pipe')
+    execFileSync('mkfifo', [fifoPath])
+    await symlink(fifoPath, path.join(workspace.root, 'pipe-link'))
+    await writeFile(path.join(workspace.root, 'regular.txt'), 'ok')
+    const socketPath = path.join(workspace.root, 'sock')
+    const server = createServer()
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject)
+      server.listen(socketPath, resolve)
+    })
+
+    try {
+      const probe = await runFifoProbe('sessions', workspace.root, workspace.directory)
+      expect(probe.timedOut, `FIFO sessions probe timed out: ${probe.stderr}`).toBe(false)
+      expect(probe.exitCode, `FIFO sessions probe failed: ${probe.stderr}`).toBe(0)
+      expect(JSON.parse(probe.stdout)).toMatchObject({
+        blobError: { code: 'NOT_A_FILE', statusCode: 400 },
+        closed: true,
+        fifoSessionError: { code: 'NOT_A_FILE', statusCode: 400 },
+        headError: { code: 'NOT_A_FILE', statusCode: 400 },
+        httpHead: { body: { error: { code: 'NOT_A_FILE' } }, status: 400 },
+        httpRead: { body: { error: { code: 'NOT_A_FILE' } }, status: 400 },
+        httpSession: { body: { error: { code: 'NOT_A_FILE' } }, status: 400 },
+        readError: { code: 'NOT_A_FILE', statusCode: 400 },
+        regularByteLength: 2,
+        socketSessionError: { code: 'NOT_A_FILE', statusCode: 400 },
+        symlinkSessionError: { code: 'NOT_A_FILE', statusCode: 400 },
+      })
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
+  },
+)
+
+test(
+  'ignores a FIFO .gitignore without blocking fallback search',
+  { timeout: 20_000 },
+  async ({ skip, workspace }) => {
+    if (!mkfifoAvailable) {
+      skip('mkfifo is unavailable on this platform')
+      return
+    }
+
+    execFileSync('mkfifo', [path.join(workspace.root, '.gitignore')])
+    await writeFile(path.join(workspace.root, 'note.txt'), 'needle\n')
+    const probe = await runFifoProbe('gitignore', workspace.root, workspace.directory)
+    expect(probe.timedOut, `FIFO gitignore probe timed out: ${probe.stderr}`).toBe(false)
+    expect(probe.exitCode, `FIFO gitignore probe failed: ${probe.stderr}`).toBe(0)
+    expect(JSON.parse(probe.stdout)).toEqual({ ignored: false })
+  },
+)
+
+function runFifoProbe(
+  mode: 'gitignore' | 'sessions',
+  workspaceRoot: string,
+  settingsDir: string,
+  timeoutMs = FIFO_PROBE_TIMEOUT_MS,
+) {
+  return new Promise<{
+    readonly exitCode: number | null
+    readonly stderr: string
+    readonly stdout: string
+    readonly timedOut: boolean
+  }>((resolve, reject) => {
+    const child = spawn(process.execPath, [FIFO_PROBE_PATH, mode, workspaceRoot, settingsDir], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    const stdoutChunks: Buffer[] = []
+    const stderrChunks: Buffer[] = []
+    let timedOut = false
+    const timer = setTimeout(() => {
+      timedOut = true
+      child.kill('SIGKILL')
+    }, timeoutMs)
+
+    child.stdout.on('data', (chunk: Buffer) => stdoutChunks.push(chunk))
+    child.stderr.on('data', (chunk: Buffer) => stderrChunks.push(chunk))
+    child.once('error', (error) => {
+      clearTimeout(timer)
+      reject(error)
+    })
+    child.once('close', (exitCode) => {
+      clearTimeout(timer)
+      resolve({
+        exitCode,
+        stderr: Buffer.concat(stderrChunks).toString('utf8'),
+        stdout: Buffer.concat(stdoutChunks).toString('utf8'),
+        timedOut,
+      })
+    })
   })
-
-  const service = new FileSystemService({
-    metadataDatabasePath: ':memory:',
-    watch: false,
-    workspaceRoot: workspace.root,
-  })
-  service.readSessionLimits = () => ({ maxSessions: 1, maxRangeBytes: 64, idleMs: 60_000 })
-  try {
-    await expect(service.readSessions.open('pipe', signal())).rejects.toMatchObject({
-      code: 'NOT_A_FILE',
-      statusCode: 400,
-    })
-    await expect(service.readSessions.open('pipe-link', signal())).rejects.toMatchObject({
-      code: 'NOT_A_FILE',
-      statusCode: 400,
-    })
-    await expect(service.readSessions.open('sock', signal())).rejects.toMatchObject({
-      code: 'NOT_A_FILE',
-      statusCode: 400,
-    })
-    const opened = await service.readSessions.open('regular.txt', signal())
-    expect(opened.byteLength).toBe(2)
-    await service.readSessions.dispose(opened.id)
-    await expect(service.read('pipe')).rejects.toMatchObject({
-      code: 'NOT_A_FILE',
-      statusCode: 400,
-    })
-    await expect(service.head('pipe', 64)).rejects.toMatchObject({
-      code: 'NOT_A_FILE',
-      statusCode: 400,
-    })
-    await expect(service.blob('pipe')).rejects.toMatchObject({
-      code: 'NOT_A_FILE',
-      statusCode: 400,
-    })
-
-    const app = workspace.openApp()
-    const fifoSession = await workspaceRequest(app, '/fs/read-session?path=pipe', {})
-    expect(fifoSession.status).toBe(400)
-    expect(await fifoSession.json()).toMatchObject({ error: { code: 'NOT_A_FILE' } })
-
-    const fifoRead = await workspaceRequest(app, '/fs/read?path=pipe')
-    expect(fifoRead.status).toBe(400)
-    expect(await fifoRead.json()).toMatchObject({ error: { code: 'NOT_A_FILE' } })
-
-    const fifoHead = await workspaceRequest(app, '/fs/head?path=pipe&maxBytes=64')
-    expect(fifoHead.status).toBe(400)
-    expect(await fifoHead.json()).toMatchObject({ error: { code: 'NOT_A_FILE' } })
-
-    await service.close()
-  } finally {
-    await service.close()
-    await new Promise<void>((resolve) => server.close(() => resolve()))
-  }
-})
-
-test('ignores a FIFO .gitignore without blocking fallback search', async ({ skip, workspace }) => {
-  if (!mkfifoAvailable) {
-    skip('mkfifo is unavailable on this platform')
-    return
-  }
-
-  execFileSync('mkfifo', [path.join(workspace.root, '.gitignore')])
-  await writeFile(path.join(workspace.root, 'note.txt'), 'needle\n')
-  const { workspaceGitIgnoreMatcher } = await import('../search/gitignore')
-  const matcher = await workspaceGitIgnoreMatcher(createWorkspacePaths(workspace.root), {
-    globalExcludes: false,
-  })
-  expect(matcher.ignores('note.txt', false)).toBe(false)
-})
+}

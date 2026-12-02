@@ -4,11 +4,10 @@ import {
   fstatSync,
   openSync,
   readFileSync,
-  statSync,
   type BigIntStats,
   type Stats,
 } from 'node:fs'
-import { open, stat, type FileHandle } from 'node:fs/promises'
+import { open, type FileHandle } from 'node:fs/promises'
 import { nodeErrorCode } from '@workspace/contracts/error-fields'
 import { FsError } from '../errors'
 
@@ -32,10 +31,6 @@ export async function openRegularFile(
   absolutePath: string,
   options?: { readonly bigint?: boolean },
 ): Promise<{ readonly handle: FileHandle; readonly stats: Stats | BigIntStats }> {
-  // Reject non-regular files before open(2) so device nodes do not run driver open hooks.
-  const preStats = await stat(absolutePath)
-  if (!preStats.isFile()) throw new FsError('NOT_A_FILE')
-
   const handle = await openNonBlocking(absolutePath)
   let retained = false
   try {
@@ -58,9 +53,6 @@ export async function readRegularFileBytes(absolutePath: string): Promise<Buffer
 }
 
 export function readRegularFileUtf8Sync(absolutePath: string): string {
-  const preStats = statSync(absolutePath)
-  if (!preStats.isFile()) throw new FsError('NOT_A_FILE')
-
   const fd = openNonBlockingSync(absolutePath)
   try {
     if (!fstatSync(fd).isFile()) throw new FsError('NOT_A_FILE')

@@ -178,6 +178,10 @@ async function* fileContentMatches(
     reportSearchContentError(relativePath, error)
     return
   }
+  if (signal?.aborted) {
+    await handle.close().catch(() => undefined)
+    return
+  }
 
   const stream = handle.createReadStream({
     autoClose: false,

@@ -201,9 +201,15 @@ export type TextHeadFileSystem = {
 
 const textHeadFileSystem: TextHeadFileSystem = {
   async open(path) {
-    const { handle } = await openRegularFile(path, { bigint: true })
+    const { handle, stats } = await openRegularFile(path, { bigint: true })
+    let initialStats: BigIntStats | null = stats
     return {
-      stat: () => handle.stat({ bigint: true }),
+      stat: () => {
+        if (!initialStats) return handle.stat({ bigint: true })
+        const cached = initialStats
+        initialStats = null
+        return Promise.resolve(cached)
+      },
       read: (buffer, offset, length, position) => handle.read(buffer, offset, length, position),
       close: () => handle.close(),
     }
