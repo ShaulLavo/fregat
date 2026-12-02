@@ -58,7 +58,7 @@ type RingChunk = {
 }
 
 class GroundRing {
-  private chunks: RingChunk[] = []
+  private chunks: Array<RingChunk | undefined> = []
   private head = 0
   private bytes = 0
   private openTail = false
@@ -301,9 +301,14 @@ class GroundRing {
   private dropHead() {
     const head = this.chunks[this.head]
     if (!head) return
+    this.chunks[this.head] = undefined
     this.bytes -= head.end - head.start
     this.head += 1
-    if (this.head >= this.chunks.length) this.openTail = false
+    if (this.head >= this.chunks.length) {
+      this.chunks.length = 0
+      this.head = 0
+      this.openTail = false
+    }
   }
 
   /** Never leave orphaned UTF-8 continuation bytes (`0x80..0xBF`) at the ring head after eviction. */
@@ -631,5 +636,8 @@ function keepTail(offset: number, bytes: Uint8Array): { offset: number; bytes: U
   let skip = bytes.byteLength - RING_BYTES
   // Avoid landing on a UTF-8 continuation byte when trimming oversized plain text.
   while (skip < bytes.byteLength && (bytes[skip]! & 0xc0) === 0x80) skip += 1
-  return { offset: offset + skip, bytes: bytes.subarray(skip) }
+  const tailLen = bytes.byteLength - skip
+  const copy = Buffer.allocUnsafeSlow(tailLen)
+  copy.set(bytes.subarray(skip), 0)
+  return { offset: offset + skip, bytes: copy }
 }

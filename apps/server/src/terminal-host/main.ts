@@ -67,7 +67,7 @@ type QueuedEvent =
 
 type SessionQueue = {
   readonly sessionId: number
-  readonly events: QueuedEvent[]
+  readonly events: Array<QueuedEvent | undefined>
   head: number
   liveWireBytes: number
   replayEvents: number
@@ -469,6 +469,7 @@ export class HostConnection implements SessionSubscriber {
 
   private shiftEvent(queue: SessionQueue): QueuedEvent {
     const event = queue.events[queue.head]!
+    queue.events[queue.head] = undefined
     queue.head += 1
     if (event.live) {
       queue.liveWireBytes -= event.wireBytes
