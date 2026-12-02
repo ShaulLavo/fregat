@@ -226,6 +226,36 @@ test('admits plain canonical source while structural syntax is ready and highlig
         ...pendingFrame,
         observation: {
           kind: 'mounted',
+          views: [{ ...pendingView, syntaxStatus: 'plain', initialHighlightStatus: 'loading' }],
+        },
+      },
+    }).kind,
+  ).toBe('pending')
+
+  expect(
+    retentionAcceptanceReloadFrameOutcome({
+      ...input,
+      syntax: 'colored',
+      admission: 'source',
+      frame: {
+        ...pendingFrame,
+        observation: {
+          kind: 'mounted',
+          views: [{ ...pendingView, syntaxStatus: 'plain', initialHighlightStatus: 'plain' }],
+        },
+      },
+    }).kind,
+  ).toBe('mismatch')
+
+  expect(
+    retentionAcceptanceReloadFrameOutcome({
+      ...input,
+      syntax: 'colored',
+      admission: 'source',
+      frame: {
+        ...pendingFrame,
+        observation: {
+          kind: 'mounted',
           views: [{ ...pendingView, initialHighlightStatus: 'painted' }],
         },
       },

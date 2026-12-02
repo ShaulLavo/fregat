@@ -5,7 +5,8 @@ export function usePdfWidth() {
   const [width, setWidth] = useState(0)
   useEffect(() => {
     if (!host) return
-    const observer = new ResizeObserver(([entry]) => {
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries.at(-1)
       if (entry) setWidth(Math.floor(entry.contentRect.width))
     })
     observer.observe(host)

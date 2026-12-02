@@ -26,10 +26,10 @@ export function usePdfPage(
   useEffect(() => {
     if (!host) return
     const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry?.isIntersecting) setVisible(true)
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setVisible(true)
       },
-      { rootMargin: '100% 0px' },
+      { root: host.closest('[data-pdf-pages]'), rootMargin: '100% 0px' },
     )
     observer.observe(host)
     return () => observer.disconnect()
