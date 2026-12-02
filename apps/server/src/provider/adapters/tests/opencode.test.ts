@@ -1,7 +1,8 @@
+import { spawn } from 'node:child_process'
 import { access, readFile, rename } from 'node:fs/promises'
 import * as v from 'valibot'
 import { providerInstanceIdSchema, sessionIdSchema, turnIdSchema } from '@workspace/contracts'
-import { afterEach, expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { closeTestApps } from '../../../../test/server'
 import { openCodeAppFixture } from '../../../../test/factories/opencode'
 import { startOpenCodeHttpFixture } from '../../../../test/factories/opencode-http'
@@ -1184,3 +1185,55 @@ test.each(['stop', 'eof', 'stop-eof'] as const)(
     expect(await adapter.hasRuntime({ sessionId })).toBe(true)
   },
 )
+
+test('process fixture waitForCalls rejects on immediate close without leaking timers', async () => {
+  const intervals = vi.spyOn(globalThis, 'setInterval')
+  const cleared = vi.spyOn(globalThis, 'clearInterval')
+  cleanup.push(() => {
+    intervals.mockRestore()
+    cleared.mockRestore()
+  })
+  const fixture = await openCodeProcessFixture()
+  let settled = false
+  const waiting = fixture
+    .waitForCalls(() => false)
+    .then(
+      () => {
+        settled = true
+        return null
+      },
+      (error: unknown) => {
+        settled = true
+        return error
+      },
+    )
+  await fixture.close()
+  await Promise.resolve()
+  expect(settled).toBe(true)
+  expect(await waiting).toBeInstanceOf(Error)
+  expect(cleared.mock.calls.length).toBeGreaterThanOrEqual(intervals.mock.calls.length)
+  await expect(fixture.waitForCalls(() => false)).rejects.toThrow(/closed before marker matched/i)
+})
+
+test('process fixture alive wrapper runs cleanly with an empty PATH', async () => {
+  const fixture = await openCodeProcessFixture({ wrapper: 'alive', holdReadiness: true })
+  const child = spawn(fixture.binaryPath, ['serve', '--hostname=127.0.0.1', '--port=0'], {
+    cwd: fixture.root,
+    env: { PATH: '', XDG_DATA_HOME: fixture.root },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  let stderr = ''
+  child.stderr.on('data', (chunk: Buffer) => {
+    stderr += chunk.toString()
+  })
+  cleanup.push(() => {
+    child.kill('SIGKILL')
+  }, fixture.close)
+  await fixture.waitForCalls(
+    (entries) =>
+      entries.some((entry) => typeof entry.url === 'string') &&
+      entries.some((entry) => typeof entry.wrapperPid === 'number'),
+  )
+  await fixture.close()
+  expect(stderr).toBe('')
+})

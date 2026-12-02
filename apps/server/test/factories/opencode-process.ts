@@ -32,56 +32,82 @@ function wrapperScript(mode: 'alive' | 'exit', binaryPath: string, marker: strin
   }
   const execLine = `${shQuote(process.execPath)} ${shQuote(binaryPath)} "$@" </dev/null &`
   const recordLine = `printf '{"wrapperPid":%s,"childPid":%s}\\n' "$$" "$child" >> ${shQuote(marker)}`
-  const tail =
-    mode === 'exit'
-      ? 'exit 0'
-      : "trap 'kill $sleeper 2>/dev/null; exit 0' TERM\nwhile :; do sleep 60 & sleeper=$!; wait $sleeper; done"
+  const tail = mode === 'exit' ? 'exit 0' : 'trap \'exit 0\' TERM\nwait "$child"'
   return `#!/bin/sh\n${execLine}\nchild=$!\n${recordLine}\n${tail}\n`
 }
 
-function createMarkerWaiter(root: string, marker: string) {
-  const active = new Set<() => void>()
-  const readCalls = async () => parseMarkerCalls(await readFile(marker, 'utf8').catch(() => ''))
-  const waitForCalls = async (
-    predicate: (calls: readonly Record<string, unknown>[]) => boolean,
-  ) => {
-    const initial = await readCalls()
-    if (predicate(initial)) return initial
-    const settled = Promise.withResolvers<Record<string, unknown>[]>()
-    let watcher: ReturnType<typeof watch> | null = null
-    let timer: ReturnType<typeof setInterval> | null = null
-    const stop = () => {
-      active.delete(abort)
-      watcher?.close()
-      watcher = null
-      if (timer) clearInterval(timer)
-      timer = null
+type MarkerWaitOutcome = { readonly calls: Record<string, unknown>[] } | { readonly error: unknown }
+
+type MarkerWaiterState = {
+  readonly active: Set<() => void>
+  readonly root: string
+  readonly marker: string
+  closed: boolean
+}
+
+function closedWaitError(root: string) {
+  return createInternalError('OpenCode process fixture closed before marker matched', { root })
+}
+
+function waitForMarkerCalls(
+  state: MarkerWaiterState,
+  predicate: (calls: readonly Record<string, unknown>[]) => boolean,
+): Promise<Record<string, unknown>[]> {
+  if (state.closed) return Promise.reject(closedWaitError(state.root))
+  const settled = Promise.withResolvers<Record<string, unknown>[]>()
+  let done = false
+  let watcher: ReturnType<typeof watch> | null = null
+  let timer: ReturnType<typeof setInterval> | null = null
+
+  const finish = (outcome: MarkerWaitOutcome) => {
+    if (done) return
+    done = true
+    state.active.delete(cancel)
+    watcher?.close()
+    watcher = null
+    if (timer) clearInterval(timer)
+    timer = null
+    if ('calls' in outcome) {
+      settled.resolve(outcome.calls)
+      return
     }
-    const abort = () => {
-      stop()
-      settled.reject(createInternalError('OpenCode process fixture closed before marker matched'))
-    }
-    const check = async () => {
-      const calls = await readCalls()
-      if (!predicate(calls)) return
-      stop()
-      settled.resolve(calls)
-    }
-    active.add(abort)
-    watcher = watch(root, () => {
+    settled.reject(outcome.error)
+  }
+  const cancel = () => finish({ error: closedWaitError(state.root) })
+  const check = async () => {
+    const text = await readFile(state.marker, 'utf8').catch(() => '')
+    if (done) return
+    const calls = parseMarkerCalls(text)
+    if (!predicate(calls)) return
+    finish({ calls })
+  }
+
+  state.active.add(cancel)
+  try {
+    watcher = watch(state.root, () => {
       void check()
     })
-    timer = setInterval(() => {
-      void check()
-    }, 25)
-    timer.unref()
-    void check()
+    watcher.on('error', (error) => finish({ error }))
+  } catch (error) {
+    finish({ error })
     return settled.promise
   }
+  timer = setInterval(() => {
+    void check()
+  }, 25)
+  timer.unref()
+  void check()
+  return settled.promise
+}
+
+function createMarkerWaiter(root: string, marker: string) {
+  const state: MarkerWaiterState = { active: new Set(), root, marker, closed: false }
   return {
-    waitForCalls,
+    waitForCalls: (predicate: (calls: readonly Record<string, unknown>[]) => boolean) =>
+      waitForMarkerCalls(state, predicate),
     abortAll: () => {
-      for (const abort of Array.from(active)) abort()
+      state.closed = true
+      for (const cancel of Array.from(state.active)) cancel()
     },
   }
 }

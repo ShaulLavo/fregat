@@ -1089,14 +1089,15 @@ describe('fs rpc events', () => {
       type: 'created',
     })
     // Non-atomic writeFile issues open(O_CREAT) before write(); under load, inotify can stat the
-    // 0-byte inode on `created` and report the 2-byte payload on the follow-up `changed` event.
+    // 0-byte inode on `created` and report the 2-byte payload on a follow-up `changed` (or `created`
+    // under macOS FSEvents) event.
     const settled =
       eventEntrySize(created) === 2
         ? created
         : await nextMatchingEvent(
             events,
             (candidate) =>
-              candidate.type === 'changed' &&
+              (candidate.type === 'created' || candidate.type === 'changed') &&
               candidate.path === 'external-create.txt' &&
               eventEntrySize(candidate) === 2,
           )
