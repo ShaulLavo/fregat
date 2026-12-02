@@ -1,3 +1,4 @@
+import { Ecma48SequenceTracker } from '@workspace/contracts'
 import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/bun-sqlite'
 import { afterEach, expect, it } from 'vitest'
@@ -5,7 +6,12 @@ import { closeTestApps, createTestDatabase } from '../../../test/server'
 import { initializePlatformDatabase } from '../../db/initialize'
 import * as schema from '../../db/schema'
 import { terminalHistoryChunks, terminalSessionOffsets } from '../../db/schema'
-import { GAP_MESSAGE, HISTORY_FLUSH_BYTES, TerminalHistory } from '../history'
+import {
+  bufferGroundTerminalOutput,
+  GAP_MESSAGE,
+  HISTORY_FLUSH_BYTES,
+  TerminalHistory,
+} from '../history'
 
 afterEach(closeTestApps)
 
@@ -261,4 +267,83 @@ it('rolls back pending history and gap writes with a failed epoch transition and
     { kind: 'bytes', epoch: 'host:1', startOffset: 0, endOffset: 12 },
     { kind: 'gap', epoch: 'host:1', startOffset: 12, endOffset: 20 },
   ])
+})
+
+it('packs escape-dense output into bounded SQLite upserts and replay frames while preserving byte-identical output', () => {
+  const { db } = createTestDatabase()
+  let chunkUpserts = 0
+  const counted = drizzle({
+    client: db.$client,
+    schema,
+    logger: {
+      logQuery(query: string) {
+        if (query.startsWith('insert into "terminal_history_chunks"')) chunkUpserts += 1
+      },
+    },
+  })
+  initializePlatformDatabase(counted)
+  const history = new TerminalHistory(counted, 'escape-packed')
+  const epoch = 'host:escape'
+  history.beginEpoch(epoch, 1)
+  const tracker = new Ecma48SequenceTracker()
+  const unit = Buffer.from('\x1b[0m')
+  const shortSeqs = Buffer.alloc(HISTORY_FLUSH_BYTES)
+  for (let offset = 0; offset < shortSeqs.byteLength; offset += unit.byteLength) {
+    unit.copy(shortSeqs, offset)
+  }
+
+  chunkUpserts = 0
+  bufferGroundTerminalOutput(history, tracker, epoch, 0, shortSeqs, 1)
+  history.flush()
+
+  expect(chunkUpserts).toBeLessThanOrEqual(8)
+  const reopened = new TerminalHistory(db, 'escape-packed')
+  expect(reopened.values().length).toBeLessThanOrEqual(8)
+  expect(Buffer.concat(reopened.values())).toEqual(shortSeqs)
+
+  const denseUnit = Buffer.from('\x1b[38;5;12mx')
+  const dense = Buffer.alloc(256 * 1024)
+  for (let offset = 0; offset < dense.byteLength; offset += denseUnit.byteLength) {
+    denseUnit.copy(dense, offset, 0, Math.min(denseUnit.byteLength, dense.byteLength - offset))
+  }
+  const startOffset = shortSeqs.byteLength
+  chunkUpserts = 0
+  for (let offset = 0; offset < dense.byteLength; offset += 16 * 1024) {
+    const slice = dense.subarray(offset, Math.min(dense.byteLength, offset + 16 * 1024))
+    bufferGroundTerminalOutput(history, tracker, epoch, startOffset + offset, slice, 1)
+  }
+  history.flush()
+
+  expect(chunkUpserts).toBeLessThanOrEqual(32)
+  const reopenedAll = new TerminalHistory(db, 'escape-packed')
+  expect(reopenedAll.values().length).toBeLessThanOrEqual(24)
+  expect(Buffer.concat(reopenedAll.values())).toEqual(Buffer.concat([shortSeqs, dense]))
+})
+
+it('trims packed escape-dense history at a Ground boundary when line limits evict the head', () => {
+  const { db } = createTestDatabase()
+  initializePlatformDatabase(db)
+  const history = new TerminalHistory(db, 'escape-trim')
+  const epoch = 'host:trim'
+  history.beginEpoch(epoch, 1)
+  const tracker = new Ecma48SequenceTracker()
+  const lines = Array.from({ length: 5_100 }, (_, index) =>
+    Buffer.from(`\x1b[38;5;12mline-${index}\x1b[0m\n`),
+  )
+  const full = Buffer.concat(lines)
+
+  let offset = 0
+  for (let cursor = 0; cursor < full.byteLength; cursor += 16 * 1024) {
+    const slice = full.subarray(cursor, Math.min(full.byteLength, cursor + 16 * 1024))
+    bufferGroundTerminalOutput(history, tracker, epoch, offset, slice, 1)
+    offset += slice.byteLength
+  }
+  history.flush()
+
+  const reopened = new TerminalHistory(db, 'escape-trim')
+  const replay = Buffer.concat(reopened.values())
+  expect(replay.length).toBeLessThan(full.length)
+  expect(full.subarray(full.length - replay.length)).toEqual(replay)
+  expect(replay.toString().startsWith('\x1b[38;5;12mline-')).toBe(true)
+  expect(reopened.values().length).toBeLessThanOrEqual(32)
 })
