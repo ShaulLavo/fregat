@@ -1,7 +1,8 @@
+import { spawn } from 'node:child_process'
 import { access, readFile, rename } from 'node:fs/promises'
 import * as v from 'valibot'
 import { providerInstanceIdSchema, sessionIdSchema, turnIdSchema } from '@workspace/contracts'
-import { afterEach, expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { closeTestApps } from '../../../../test/server'
 import { openCodeAppFixture } from '../../../../test/factories/opencode'
 import { startOpenCodeHttpFixture } from '../../../../test/factories/opencode-http'
@@ -363,13 +364,11 @@ test('catalog disposal cancels owned initialization and reaps the wrapper descen
   })
   cleanup.push(fixture.close, handle.dispose)
   const snapshot = handle.adapter.snapshot()
-  await expect
-    .poll(async () => (await readFile(fixture.marker, 'utf8').catch(() => '')).includes('"url"'))
-    .toBe(true)
-  const calls = (await readFile(fixture.marker, 'utf8'))
-    .trim()
-    .split('\n')
-    .map((line) => JSON.parse(line))
+  const calls = await fixture.waitForCalls(
+    (entries) =>
+      entries.some((entry) => typeof entry.url === 'string') &&
+      entries.some((entry) => typeof entry.wrapperPid === 'number'),
+  )
   await handle.dispose()
   expect(await snapshot).toMatchObject({ status: 'error' })
   for (const call of calls)
@@ -1186,3 +1185,102 @@ test.each(['stop', 'eof', 'stop-eof'] as const)(
     expect(await adapter.hasRuntime({ sessionId })).toBe(true)
   },
 )
+
+test('process fixture waitForCalls rejects on immediate close without leaking timers', async () => {
+  const intervals = vi.spyOn(globalThis, 'setInterval')
+  const cleared = vi.spyOn(globalThis, 'clearInterval')
+  cleanup.push(() => {
+    intervals.mockRestore()
+    cleared.mockRestore()
+  })
+  const fixture = await openCodeProcessFixture()
+  let settled = false
+  const waiting = fixture
+    .waitForCalls(() => false)
+    .then(
+      () => {
+        settled = true
+        return null
+      },
+      (error: unknown) => {
+        settled = true
+        return error
+      },
+    )
+  await fixture.close()
+  await Promise.resolve()
+  expect(settled).toBe(true)
+  expect(await waiting).toBeInstanceOf(Error)
+  expect(cleared.mock.calls.length).toBeGreaterThanOrEqual(intervals.mock.calls.length)
+  await expect(fixture.waitForCalls(() => false)).rejects.toThrow(/closed before marker matched/i)
+})
+
+test('process fixture waitForCalls rejects with a throwing predicate error and cleans up', async () => {
+  const intervals = vi.spyOn(globalThis, 'setInterval')
+  const cleared = vi.spyOn(globalThis, 'clearInterval')
+  cleanup.push(() => {
+    intervals.mockRestore()
+    cleared.mockRestore()
+  })
+  const fixture = await openCodeProcessFixture()
+  cleanup.push(fixture.close)
+  const sentinel = new TypeError('marker predicate failed')
+  await expect(
+    fixture.waitForCalls(() => {
+      throw sentinel
+    }),
+  ).rejects.toBe(sentinel)
+  expect(cleared.mock.calls.length).toBeGreaterThanOrEqual(intervals.mock.calls.length)
+})
+
+function signalWrapperGroup(
+  child: ReturnType<typeof spawn>,
+  detached: boolean,
+  signal: NodeJS.Signals,
+) {
+  try {
+    if (detached && child.pid) {
+      process.kill(-child.pid, signal)
+      return
+    }
+    child.kill(signal)
+  } catch {}
+}
+
+test('process fixture alive wrapper runs cleanly with an empty PATH', async () => {
+  const fixture = await openCodeProcessFixture({ wrapper: 'alive', holdReadiness: true })
+  const detached = process.platform !== 'win32'
+  const child = spawn(fixture.binaryPath, ['serve', '--hostname=127.0.0.1', '--port=0'], {
+    cwd: fixture.root,
+    detached,
+    env: { PATH: '', XDG_DATA_HOME: fixture.root },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  const closed = Promise.withResolvers<void>()
+  let exited = false
+  child.once('close', () => {
+    exited = true
+    closed.resolve()
+  })
+  let stderr = ''
+  child.stderr.on('data', (chunk: Buffer) => {
+    stderr += chunk.toString()
+  })
+  cleanup.push(fixture.close, async () => {
+    // After close the group id can be reused, so signalling it could hit an unrelated group.
+    if (exited) return
+    signalWrapperGroup(child, detached, 'SIGKILL')
+    await closed.promise
+  })
+  const calls = await fixture.waitForCalls(
+    (entries) =>
+      entries.some((entry) => typeof entry.url === 'string') &&
+      entries.some((entry) => typeof entry.wrapperPid === 'number'),
+  )
+  const serverUrl = calls.find((entry) => typeof entry.url === 'string')?.url
+  signalWrapperGroup(child, detached, 'SIGTERM')
+  await closed.promise
+  expect(stderr).toBe('')
+  await expect(fetch(`${String(serverUrl)}/global/health`)).rejects.toBeDefined()
+  await fixture.close()
+})

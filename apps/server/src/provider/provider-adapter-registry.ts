@@ -77,6 +77,7 @@ type LiveProviderInstance = {
   defaultModel: string | null
   credentialPaths: readonly string[]
   dispose: () => Promise<void>
+  usageGeneration: number
 }
 
 /**
@@ -98,10 +99,12 @@ export class ProviderAdapterRegistry {
   ) => boolean | Promise<boolean>
   private readonly instances = new Map<ProviderInstanceId, LiveProviderInstance>()
   private readonly services: ProviderDriverServices
-  private readonly leaseDeferredInstances = new Set<ProviderInstanceId>()
+  private readonly deferredInstances = new Set<ProviderInstanceId>()
   private desiredEntries: readonly ProviderInstanceConfig[] | null = null
   private disposed = false
   private hasReconciled = false
+  private pendingReconciles = 0
+  private reconciling = false
   private reconcileChain: Promise<void> = Promise.resolve()
   private readonly statusCache: ProviderStatusCache
   private readonly unavailable = new Map<ProviderInstanceId, ProviderSnapshot>()
@@ -136,17 +139,52 @@ export class ProviderAdapterRegistry {
       return Promise.resolve()
     }
 
-    const desiredEntries = entries.slice()
-    this.desiredEntries = desiredEntries
+    this.desiredEntries = entries.slice()
     // Serialized: two settings writes landing together would otherwise
     // interleave create and dispose over the same instance map.
-    return this.queueReconcile(() => desiredEntries)
+    return this.queueReconcile()
+  }
+
+  /** Replays deferred desired configuration once an instance's last session or lease ends. */
+  reconcileDeferred(providerInstanceId: ProviderInstanceId): Promise<void> {
+    if (this.disposed || !this.desiredEntries) return Promise.resolve()
+    if ((this.activeLeaseCounts.get(providerInstanceId) ?? 0) > 0) return Promise.resolve()
+    if (
+      this.deferredInstances.has(providerInstanceId) ||
+      (this.reconciling && this.hasDesiredDelta(providerInstanceId))
+    ) {
+      recordChatPipelineInfo('chat.pipeline.provider_registry.deferred_reconcile', {
+        desiredInstanceCount: this.desiredEntries.length,
+        providerInstanceId,
+      })
+      return this.queueReconcile().catch((error) => {
+        recordChatPipelineWarning('chat.pipeline.provider_registry.deferred_reconcile_failed', {
+          error,
+          providerInstanceId,
+        })
+      })
+    }
+    if (this.pendingReconciles > 0 && this.hasDesiredDelta(providerInstanceId)) {
+      return this.reconcileChain
+    }
+
+    return Promise.resolve()
   }
 
   private async applyReconcile(entries: readonly ProviderInstanceConfig[]) {
+    this.reconciling = true
+    try {
+      await this.runReconcilePass(entries)
+    } finally {
+      this.reconciling = false
+    }
+  }
+
+  private async runReconcilePass(entries: readonly ProviderInstanceConfig[]) {
     const seen = new Set<ProviderInstanceId>()
     const nextUnavailable = new Map<ProviderInstanceId, ProviderSnapshot>()
     const instanceCountByKind = new Map<ProviderDriverKind, number>()
+    let changed = false
 
     for (const entry of entries) {
       if (seen.has(entry.providerInstanceId)) {
@@ -158,41 +196,41 @@ export class ProviderAdapterRegistry {
       seen.add(entry.providerInstanceId)
       const count = (instanceCountByKind.get(entry.driverKind) ?? 0) + 1
       instanceCountByKind.set(entry.driverKind, count)
-      const failure = await this.materialize(entry, count)
-      if (failure) nextUnavailable.set(entry.providerInstanceId, failure)
+      const outcome = await this.materialize(entry, count)
+      if (outcome.changed) changed = true
+      if (outcome.unavailable) nextUnavailable.set(entry.providerInstanceId, outcome.unavailable)
     }
 
     for (const [providerInstanceId, instance] of this.instances) {
       if (seen.has(providerInstanceId)) continue
 
-      this.leaseDeferredInstances.delete(providerInstanceId)
-
       // Disposing an adapter mid-turn kills the child process a streaming
       // session is reading from, and sessions route by `providerInstanceId`, so
-      // the turn would fail with whatever the transport happened to throw. The
-      // The instance stays alive until its current use ends. Utility leases
-      // replay the desired state on release; persisted sessions wait for a later reconcile.
-      if (await this.hasLiveUsage(providerInstanceId)) {
-        const activeLeaseCount = this.activeLeaseCounts.get(providerInstanceId) ?? 0
-        if (activeLeaseCount > 0) this.leaseDeferredInstances.add(providerInstanceId)
+      // the turn would fail with whatever the transport happened to throw.
+      const claim = await this.claimForDispose(providerInstanceId, instance)
+      if (claim === 'deferred') {
         recordChatPipelineWarning('chat.pipeline.provider_registry.dispose_deferred', {
-          activeLeaseCount,
+          activeLeaseCount: this.activeLeaseCounts.get(providerInstanceId) ?? 0,
           providerInstanceId,
         })
         continue
       }
+      if (claim === 'gone') continue
 
-      this.instances.delete(providerInstanceId)
       this.statusCache.forget(providerInstanceId)
       await disposeInstance(providerInstanceId, instance)
+      changed = true
     }
 
+    const unavailableDiff = unavailableSnapshotsChanged(this.unavailable, nextUnavailable)
     this.unavailable.clear()
     for (const [providerInstanceId, snapshot] of nextUnavailable) {
       this.unavailable.set(providerInstanceId, snapshot)
     }
-    this.reorderInstances(entries)
+    const reordered = this.reorderInstances(entries)
+    const firstReconcile = !this.hasReconciled
     this.hasReconciled = true
+    if (!changed && !reordered && !unavailableDiff && !firstReconcile) return
 
     recordChatPipelineInfo('chat.pipeline.provider_registry.reconcile', {
       instanceCount: this.instances.size,
@@ -303,6 +341,7 @@ export class ProviderAdapterRegistry {
     const instance = this.instances.get(providerInstanceId)
     if (!instance) return false
 
+    this.deferredInstances.delete(providerInstanceId)
     this.instances.delete(providerInstanceId)
     this.statusCache.forget(providerInstanceId)
     void disposeInstance(providerInstanceId, instance)
@@ -348,11 +387,18 @@ export class ProviderAdapterRegistry {
     return { adapter: instance.adapter, env: instance.env }
   }
 
+  /** Records synchronous session admission so an in-flight liveness check cannot race a new launch. */
+  noteUsage(providerInstanceId: ProviderInstanceId) {
+    const instance = this.instances.get(providerInstanceId)
+    if (instance) instance.usageGeneration += 1
+  }
+
   /** Keeps a utility turn's adapter alive across settings reconciliation. */
   acquireInstanceLease(providerInstanceId: ProviderInstanceId): ProviderAdapterLease {
     const adapter = this.getByInstance(providerInstanceId)
     const count = (this.activeLeaseCounts.get(providerInstanceId) ?? 0) + 1
     this.activeLeaseCounts.set(providerInstanceId, count)
+    this.noteUsage(providerInstanceId)
     let released = false
 
     return {
@@ -454,7 +500,7 @@ export class ProviderAdapterRegistry {
 
     this.disposed = true
     this.desiredEntries = null
-    this.leaseDeferredInstances.clear()
+    this.deferredInstances.clear()
     for (const changes of this.changeStreams) changes.close()
     this.changeListeners.clear()
     await this.reconcileChain
@@ -480,44 +526,55 @@ export class ProviderAdapterRegistry {
       env: process.env,
       credentialPaths: [],
       dispose: () => adapter.stopAll(),
+      usageGeneration: 0,
     })
   }
 
-  /** Returns an unavailable snapshot when the entry cannot be materialized. */
-  private async materialize(entry: ProviderInstanceConfig, instanceCountForKind: number) {
-    this.leaseDeferredInstances.delete(entry.providerInstanceId)
+  /** Returns whether live state changed and an unavailable snapshot when materialization fails. */
+  private async materialize(
+    entry: ProviderInstanceConfig,
+    instanceCountForKind: number,
+  ): Promise<{ changed: boolean; unavailable: ProviderSnapshot | null }> {
     const driver = this.drivers.get(entry.driverKind)
     if (!driver) {
-      return unavailableSnapshot(entry, `Driver '${entry.driverKind}' is not registered.`)
+      this.deferredInstances.delete(entry.providerInstanceId)
+      return {
+        changed: false,
+        unavailable: unavailableSnapshot(entry, `Driver '${entry.driverKind}' is not registered.`),
+      }
     }
     if (!driver.capabilities.multiInstance && instanceCountForKind > 1) {
-      return unavailableSnapshot(
-        entry,
-        `Driver '${entry.driverKind}' supports only one instance at a time.`,
-      )
+      this.deferredInstances.delete(entry.providerInstanceId)
+      return {
+        changed: false,
+        unavailable: unavailableSnapshot(
+          entry,
+          `Driver '${entry.driverKind}' supports only one instance at a time.`,
+        ),
+      }
     }
 
     const existing = this.instances.get(entry.providerInstanceId)
-    if (existing && configEqual(existing.config, entry)) return null
-    // The same rule the removal loop follows, for the path a *disable* actually
-    // takes: switching a provider off rewrites its entry rather than dropping
-    // it, so it arrives here as a config change. Replacing the adapter now would
-    // dispose the child process a streaming turn is reading from — the exact
-    // thing deferring disposal exists to prevent. The old adapter keeps serving
-    // Utility leases replay the config on release; persisted sessions wait for a later reconcile.
-    if (existing && (await this.hasLiveUsage(entry.providerInstanceId))) {
-      const activeLeaseCount = this.activeLeaseCounts.get(entry.providerInstanceId) ?? 0
-      if (activeLeaseCount > 0) this.leaseDeferredInstances.add(entry.providerInstanceId)
-      recordChatPipelineWarning('chat.pipeline.provider_registry.reconfigure_deferred', {
-        activeLeaseCount,
-        providerInstanceId: entry.providerInstanceId,
-      })
-
-      return null
+    if (existing && configEqual(existing.config, entry)) {
+      this.deferredInstances.delete(entry.providerInstanceId)
+      return { changed: false, unavailable: null }
     }
+    // Switching a provider off rewrites its entry rather than dropping it, so it
+    // arrives here as a config change. Keep the old adapter alive until its
+    // active sessions and utility leases end.
     if (existing) {
-      this.instances.delete(entry.providerInstanceId)
-      await disposeInstance(entry.providerInstanceId, existing)
+      const claim = await this.claimForDispose(entry.providerInstanceId, existing)
+      if (claim === 'deferred') {
+        recordChatPipelineWarning('chat.pipeline.provider_registry.reconfigure_deferred', {
+          activeLeaseCount: this.activeLeaseCounts.get(entry.providerInstanceId) ?? 0,
+          providerInstanceId: entry.providerInstanceId,
+        })
+
+        return { changed: false, unavailable: null }
+      }
+      if (claim === 'claimed') await disposeInstance(entry.providerInstanceId, existing)
+    } else {
+      this.deferredInstances.delete(entry.providerInstanceId)
     }
 
     // Disk seeds belong to process boot; live additions and replacements need their own probe.
@@ -525,7 +582,7 @@ export class ProviderAdapterRegistry {
     if (existing || this.hasReconciled) this.statusCache.invalidate(entry.providerInstanceId)
     try {
       await this.create(driver, entry)
-      return null
+      return { changed: true, unavailable: null }
     } catch (error) {
       this.statusCache.forget(entry.providerInstanceId)
       recordChatPipelineWarning('chat.pipeline.provider_registry.instance_failed', {
@@ -533,7 +590,10 @@ export class ProviderAdapterRegistry {
         error,
         providerInstanceId: entry.providerInstanceId,
       })
-      return unavailableSnapshot(entry, instanceFailureMessage(entry, error))
+      return {
+        changed: true,
+        unavailable: unavailableSnapshot(entry, instanceFailureMessage(entry, error)),
+      }
     }
   }
 
@@ -560,6 +620,7 @@ export class ProviderAdapterRegistry {
       env,
       credentialPaths: driver.credentialPaths({ config, env }),
       dispose: handle.dispose,
+      usageGeneration: 0,
     })
   }
 
@@ -590,6 +651,7 @@ export class ProviderAdapterRegistry {
 
   /** Keeps `listInstances()` in settings-author order rather than creation order. */
   private reorderInstances(entries: readonly ProviderInstanceConfig[]) {
+    const previousOrder = this.listInstances()
     const ordered: Array<[ProviderInstanceId, LiveProviderInstance]> = []
     const listed = new Set<ProviderInstanceId>()
     for (const entry of entries) {
@@ -610,10 +672,16 @@ export class ProviderAdapterRegistry {
       ordered.push([providerInstanceId, instance])
     }
 
+    const changed =
+      ordered.length !== previousOrder.length ||
+      ordered.some(([providerInstanceId], index) => previousOrder[index] !== providerInstanceId)
+    if (!changed) return false
+
     this.instances.clear()
     for (const [providerInstanceId, instance] of ordered) {
       this.instances.set(providerInstanceId, instance)
     }
+    return true
   }
 
   private async *changeStream(signal: AbortSignal) {
@@ -660,10 +728,49 @@ export class ProviderAdapterRegistry {
     )
   }
 
-  private async hasLiveUsage(providerInstanceId: ProviderInstanceId) {
-    if ((this.activeLeaseCounts.get(providerInstanceId) ?? 0) > 0) return true
+  /**
+   * Claims `instance` for disposal in the same synchronous block that verifies
+   * no lease or session was admitted during the async liveness check.
+   */
+  private async claimForDispose(
+    providerInstanceId: ProviderInstanceId,
+    instance: LiveProviderInstance,
+  ): Promise<'claimed' | 'deferred' | 'gone'> {
+    if ((this.activeLeaseCounts.get(providerInstanceId) ?? 0) > 0) {
+      this.deferredInstances.add(providerInstanceId)
+      return 'deferred'
+    }
 
-    return this.hasLiveSessions(providerInstanceId)
+    const generationBefore = instance.usageGeneration
+    if (await this.hasLiveSessions(providerInstanceId)) {
+      if (this.instances.get(providerInstanceId) !== instance) return 'gone'
+      this.deferredInstances.add(providerInstanceId)
+      return 'deferred'
+    }
+    if (this.instances.get(providerInstanceId) !== instance) return 'gone'
+    if (
+      (this.activeLeaseCounts.get(providerInstanceId) ?? 0) > 0 ||
+      instance.usageGeneration !== generationBefore
+    ) {
+      this.deferredInstances.add(providerInstanceId)
+      return 'deferred'
+    }
+
+    this.deferredInstances.delete(providerInstanceId)
+    this.instances.delete(providerInstanceId)
+    return 'claimed'
+  }
+
+  private hasDesiredDelta(providerInstanceId: ProviderInstanceId) {
+    const existing = this.instances.get(providerInstanceId)
+    if (!existing || !this.desiredEntries) return false
+
+    const desired = this.desiredEntries.find(
+      (entry) => entry.providerInstanceId === providerInstanceId,
+    )
+    if (!desired) return true
+
+    return !configEqual(existing.config, desired)
   }
 
   private releaseInstanceLease(providerInstanceId: ProviderInstanceId) {
@@ -674,35 +781,18 @@ export class ProviderAdapterRegistry {
     }
 
     this.activeLeaseCounts.delete(providerInstanceId)
-    if (!this.leaseDeferredInstances.delete(providerInstanceId)) return
-
-    this.reconcileAfterLeaseRelease(providerInstanceId)
+    void this.reconcileDeferred(providerInstanceId)
   }
 
-  private reconcileAfterLeaseRelease(providerInstanceId: ProviderInstanceId) {
-    if (this.disposed) return
-    if (!this.desiredEntries) return
-
-    recordChatPipelineInfo('chat.pipeline.provider_registry.lease_reconcile', {
-      desiredInstanceCount: this.desiredEntries.length,
-      providerInstanceId,
-    })
-    void this.queueReconcile(() => this.desiredEntries).catch((error) => {
-      recordChatPipelineWarning('chat.pipeline.provider_registry.lease_reconcile_failed', {
-        error,
-        providerInstanceId,
-      })
-    })
-  }
-
-  private queueReconcile(entries: () => readonly ProviderInstanceConfig[] | null) {
+  private queueReconcile() {
+    this.pendingReconciles += 1
     const run = this.reconcileChain.then(async () => {
-      if (this.disposed) return
-
-      const desiredEntries = entries()
-      if (!desiredEntries) return
-
-      await this.applyReconcile(desiredEntries)
+      try {
+        if (this.disposed || !this.desiredEntries) return
+        await this.applyReconcile(this.desiredEntries)
+      } finally {
+        this.pendingReconciles -= 1
+      }
     })
     this.reconcileChain = run.catch(() => {})
 
@@ -819,6 +909,26 @@ function unavailableSnapshot(entry: ProviderInstanceConfig, reason: string): Pro
 
 function configEqual(left: ProviderInstanceConfig, right: ProviderInstanceConfig) {
   return jsonEqual(left, right)
+}
+
+function unavailableSnapshotsChanged(
+  previous: ReadonlyMap<ProviderInstanceId, ProviderSnapshot>,
+  next: ReadonlyMap<ProviderInstanceId, ProviderSnapshot>,
+) {
+  if (previous.size !== next.size) return true
+
+  for (const [providerInstanceId, snapshot] of next) {
+    const prior = previous.get(providerInstanceId)
+    if (!prior) return true
+    if (
+      prior.displayLabel !== snapshot.displayLabel ||
+      prior.driverKind !== snapshot.driverKind ||
+      prior.message !== snapshot.message
+    )
+      return true
+  }
+
+  return false
 }
 
 function compareProviderSnapshots(left: ProviderSnapshot, right: ProviderSnapshot) {

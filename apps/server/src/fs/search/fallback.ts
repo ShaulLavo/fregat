@@ -1,6 +1,6 @@
 import { sortedDirents } from '../io/dirents'
-import { createReadStream } from 'node:fs'
-import { readdir } from 'node:fs/promises'
+import { openRegularFile } from '../io/open-regular'
+import { readdir, type FileHandle } from 'node:fs/promises'
 import path from 'node:path'
 
 import {
@@ -168,10 +168,27 @@ async function* fileContentMatches(
   context: FindContext,
   signal: AbortSignal | undefined,
 ): AsyncGenerator<FindMatch> {
-  const stream = createReadStream(absolutePath, {
+  if (signal?.aborted) return
+
+  let handle: FileHandle
+  try {
+    ;({ handle } = await openRegularFile(absolutePath))
+  } catch (error) {
+    if (signal?.aborted) return
+    reportSearchContentError(relativePath, error)
+    return
+  }
+  if (signal?.aborted) {
+    await handle.close().catch(() => undefined)
+    return
+  }
+
+  const stream = handle.createReadStream({
+    autoClose: false,
     highWaterMark: SEARCH_LINE_BUFFER_BYTES,
-    signal,
   })
+  const onAbort = () => stream.destroy()
+  signal?.addEventListener('abort', onAbort, { once: true })
   let lineIndex = 0
 
   try {
@@ -186,7 +203,9 @@ async function* fileContentMatches(
 
     reportSearchContentError(relativePath, error)
   } finally {
+    signal?.removeEventListener('abort', onAbort)
     stream.destroy()
+    await handle.close().catch(() => undefined)
   }
 }
 

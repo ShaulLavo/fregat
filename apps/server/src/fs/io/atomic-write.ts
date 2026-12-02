@@ -1,9 +1,17 @@
 import { randomUUID } from 'node:crypto'
 import { nodeErrorCode } from '@workspace/contracts/error-fields'
-import { chmodSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { chmod, open, rename, rm, writeFile } from 'node:fs/promises'
+import {
+  closeSync,
+  fchmodSync,
+  fsyncSync,
+  openSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import { open, rename, rm, type FileHandle } from 'node:fs/promises'
 import path from 'node:path'
-import { fsyncPathSync, fsyncVia, type SyncOpener } from './fsync'
+import { fsyncPathSync, fsyncVia } from './fsync'
 
 /**
  * `rename` only swaps the file in; `fsync-file` also flushes the bytes before the swap;
@@ -11,16 +19,12 @@ import { fsyncPathSync, fsyncVia, type SyncOpener } from './fsync'
  */
 export type AtomicWriteDurability = 'rename' | 'fsync-file' | 'fsync-all'
 
+export type StageHandle = Pick<FileHandle, 'chmod' | 'close' | 'sync' | 'writeFile'>
+
 export type AtomicWriteDriver = {
-  chmod(path: string, mode: number): Promise<void>
-  open: SyncOpener
+  open(path: string, flags: string, mode?: number): Promise<StageHandle>
   rename(from: string, to: string): Promise<void>
   rm(path: string, options: { force: boolean; recursive: boolean }): Promise<void>
-  writeFile(
-    path: string,
-    data: string | Uint8Array,
-    options: { flag: string; mode?: number },
-  ): Promise<void>
 }
 
 type AtomicWriteOptions = {
@@ -29,11 +33,11 @@ type AtomicWriteOptions = {
 }
 
 type StageOptions = AtomicWriteOptions & {
-  /** Applied with `chmod` after the create, so the result does not depend on the umask. */
+  /** Applied with `fchmod` on the open descriptor so the result does not depend on the umask. */
   readonly mode?: number
 }
 
-const nodeDriver: AtomicWriteDriver = { chmod, open, rename, rm, writeFile }
+const nodeDriver: AtomicWriteDriver = { open, rename, rm }
 
 /** Beside the target, so the rename never crosses a filesystem. */
 export function atomicTemporaryPath(target: string) {
@@ -67,13 +71,19 @@ export async function stageAtomicWrite(
   options: StageOptions,
 ) {
   const driver = options.driver ?? nodeDriver
+  let handle: StageHandle | null = null
   let created = false
   try {
-    await driver.writeFile(temporary, data, { flag: 'wx', mode: options.mode })
+    handle = await driver.open(temporary, 'wx', options.mode)
     created = true
-    if (options.mode !== undefined) await driver.chmod(temporary, options.mode)
-    if (options.durability !== 'rename') await fsyncVia(driver.open, temporary)
+    await handle.writeFile(data)
+    if (options.mode !== undefined) await handle.chmod(options.mode)
+    if (options.durability !== 'rename') await handle.sync()
+    const toClose = handle
+    handle = null
+    await toClose.close()
   } catch (error) {
+    await closeQuietly(handle)
     // An exclusive-create collision belongs to another writer.
     if (created || nodeErrorCode(error) !== 'EEXIST') await removeTemporary(driver, temporary)
     throw error
@@ -97,18 +107,28 @@ export function writeFileAtomicSync(
 ) {
   const temporary = atomicTemporaryPath(target)
   let created = false
+  let fd: number | null = null
   try {
-    writeFileSync(temporary, data, { flag: 'wx', mode: options.mode })
+    fd = openSync(temporary, 'wx', options.mode)
     created = true
-    if (options.mode !== undefined) chmodSync(temporary, options.mode)
-    if (options.durability !== 'rename') fsyncPathSync(temporary)
+    writeFileSync(fd, data)
+    if (options.mode !== undefined) fchmodSync(fd, options.mode)
+    if (options.durability !== 'rename') fsyncSync(fd)
+    closeSync(fd)
+    fd = null
     options.beforeCommit?.()
     renameSync(temporary, target)
   } catch (error) {
+    if (fd !== null) closeSync(fd)
     if (created || nodeErrorCode(error) !== 'EEXIST') rmSync(temporary, { force: true })
     throw error
   }
   if (options.durability === 'fsync-all') fsyncPathSync(path.dirname(target))
+}
+
+async function closeQuietly(handle: StageHandle | null) {
+  if (!handle) return
+  await handle.close().catch(() => undefined)
 }
 
 // The write's own error is the one worth reporting; a failed cleanup must not replace it.

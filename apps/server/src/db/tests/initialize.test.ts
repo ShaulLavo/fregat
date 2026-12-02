@@ -550,6 +550,39 @@ describe('platform database schema', () => {
     expect(new TerminalHistory(handle.db, 'legacy-owner').values()).toEqual([])
   })
 
+  it('migrates schema v6 to v7 by dropping owners with retired sequence rows while keeping clean owners', () => {
+    const handle = openTempDatabase()
+    initializePlatformDatabase(handle.db)
+    handle.db.run(
+      sql`INSERT INTO terminal_history_chunks (owner, sequence, data, kind, epoch, start_offset, end_offset, line_breaks)
+          VALUES ('legacy-seq', 1, X'1B5B306D', 'sequence', 'ep:1', 0, 4, 0),
+                 ('legacy-seq', 2, X'41', 'bytes', 'ep:1', 4, 5, 0),
+                 ('clean-bytes', 1, X'4849', 'bytes', 'ep:2', 0, 2, 0)`,
+    )
+    handle.db.run(
+      sql`INSERT INTO terminal_session_offsets (owner, offset, epoch, retained_bytes, retained_line_breaks, host_session)
+          VALUES ('legacy-seq', 5, 'ep:1', 5, 0, 1),
+                 ('clean-bytes', 2, 'ep:2', 2, 0, 2)`,
+    )
+    handle.db.run(sql`PRAGMA user_version = 6`)
+
+    initializePlatformDatabase(handle.db)
+
+    expect(userVersion(handle)).toBe(SCHEMA_VERSION)
+    expect(handle.db.select().from(schema.terminalHistoryChunks).all()).toMatchObject([
+      { owner: 'clean-bytes', sequence: 1, kind: 'bytes', startOffset: 0, endOffset: 2 },
+    ])
+    expect(handle.db.select().from(schema.terminalSessionOffsets).all()).toMatchObject([
+      { owner: 'clean-bytes', offset: 2, epoch: 'ep:2', hostSession: 2 },
+    ])
+    const legacy = new TerminalHistory(handle.db, 'legacy-seq')
+    expect(legacy.values()).toEqual([])
+    expect(legacy.offset).toBe(0)
+    const clean = new TerminalHistory(handle.db, 'clean-bytes')
+    expect(Buffer.concat(clean.values()).toString()).toBe('HI')
+    expect(clean.offset).toBe(2)
+  })
+
   it('refuses an ambiguous database identity', () => {
     const handle = openTempDatabase()
     initializePlatformDatabase(handle.db)

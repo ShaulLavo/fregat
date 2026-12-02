@@ -122,16 +122,23 @@ describe('Claude edit hooks with an open TypeScript document', () => {
       const fixture = await agentFileFixture(packageName, clean)
       const { root, filePath, uri, session, reader, pool } = fixture
       await openAgentFile(fixture, clean, native, [])
-      const hooks = claudeDiagnosticsHooks(reader)
+      const hooks = claudeDiagnosticsHooks(reader, { budgetMs: 40_000 })
       await runDiagnosticHook(hooks, 'PreToolUse', root)
       await writeFile(filePath, broken)
-      const reads = vi.spyOn(pool, 'fileDiagnostics')
+      const originalFileDiagnostics = pool.fileDiagnostics.bind(pool)
+      const readStarted = Promise.withResolvers<void>()
+      const reads = vi.spyOn(pool, 'fileDiagnostics').mockImplementation((...args) => {
+        if (args[3] === broken) readStarted.resolve()
+        return originalFileDiagnostics(...args)
+      })
+      cleanups.push(async () => reads.mockRestore())
       let settled = false
       const reading = runDiagnosticHook(hooks, 'PostToolUse', root).then((result) => {
         settled = true
         return result
       })
-      await expect.poll(() => reads.mock.calls.at(-1)?.[3]).toBe(broken)
+      await Promise.race([readStarted.promise, reading])
+      expect(reads.mock.calls.at(-1)?.[3]).toBe(broken)
       const completedBeforeSync = settled
       await notify(session, 'textDocument/didChange', {
         contentChanges: [{ text: broken }],
@@ -172,7 +179,7 @@ describe('Claude edit hooks with an open TypeScript document', () => {
       const fixture = await agentFileFixture(packageName, before)
       const { root, filePath, uri, session, reader } = fixture
       await openAgentFile(fixture, before, native, [2304])
-      const hooks = claudeDiagnosticsHooks(reader)
+      const hooks = claudeDiagnosticsHooks(reader, { budgetMs: 40_000 })
       await runDiagnosticHook(hooks, 'PreToolUse', root)
       await writeFile(filePath, after)
       const reading = runDiagnosticHook(hooks, 'PostToolUse', root)

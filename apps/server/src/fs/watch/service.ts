@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { createReadStream } from 'node:fs'
+import type { FileHandle } from 'node:fs/promises'
 import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { DEFAULT_SETTING_VALUES, type WatchCoverage } from '@workspace/contracts'
@@ -16,6 +16,7 @@ import { NativeWatchHost, WATCH_WORKER_FAILED, type NativeWatchError } from '../
 import { OpenFileWatches } from './open-file'
 import { GitStateWatches } from './git-state'
 import { FsError } from '../errors'
+import { openRegularFile } from '../io/open-regular'
 import {
   isIgnoredPath,
   resolveExistingPath,
@@ -1079,9 +1080,22 @@ async function withNativeContentVersion(
 
 async function nativeContentVersion(paths: WorkspacePaths, relativePath: string) {
   const target = await resolveExistingPath(paths, relativePath)
+  const { handle } = await openRegularFile(target.absolutePath)
+  try {
+    return await hashOpenedFile(handle)
+  } finally {
+    await handle.close()
+  }
+}
+
+async function hashOpenedFile(handle: FileHandle) {
   const hash = createHash('sha256')
-  for await (const bytes of createReadStream(target.absolutePath)) hash.update(bytes)
-  return `sha256:${hash.digest('hex')}`
+  const chunk = Buffer.allocUnsafe(65_536)
+  while (true) {
+    const { bytesRead } = await handle.read(chunk, 0, chunk.length, null)
+    if (bytesRead === 0) return `sha256:${hash.digest('hex')}`
+    hash.update(chunk.subarray(0, bytesRead))
+  }
 }
 
 function nativeWatchErrorMessage(

@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import type { BigIntStats } from 'node:fs'
-import { open, stat, type FileHandle } from 'node:fs/promises'
+import { stat, type FileHandle } from 'node:fs/promises'
 import { DEFAULT_SETTING_VALUES } from '@workspace/contracts'
 import { recordProcessWarning } from '../observability'
 import { FsError, mapNodeError } from './errors'
+import { openRegularFile } from './io/open-regular'
 import { resolveExistingPath, type WorkspacePaths } from './path'
 import { textFileVersion } from './io/version'
 
@@ -64,7 +65,7 @@ export class FileReadSessions {
   async close() {
     this.closed = true
     await Promise.allSettled(this.operations)
-    await Promise.all([...this.sessions.keys()].map((id) => this.dispose(id)))
+    await Promise.all(Array.from(this.sessions.keys(), (id) => this.dispose(id)))
   }
 
   private async track<T>(operation: () => Promise<T>): Promise<T> {
@@ -94,11 +95,11 @@ export class FileReadSessions {
 
   private async openFile(path: string, signal: AbortSignal) {
     const target = await resolveExistingPath(this.paths, path)
-    const handle = await open(target.absolutePath, 'r')
+    this.assertOpen(signal)
+    const { handle, stats } = await openRegularFile(target.absolutePath, { bigint: true })
     let retained = false
     try {
-      const stats = await handle.stat({ bigint: true })
-      if (!stats.isFile()) throw new FsError('NOT_A_FILE')
+      this.assertOpen(signal)
       if (stats.size > BigInt(Number.MAX_SAFE_INTEGER)) throw new FsError('FILE_TOO_LARGE')
       const session: Session = {
         id: randomUUID(),

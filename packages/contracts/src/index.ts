@@ -125,6 +125,7 @@ export type { WatchClientMessage, WatchCoverage, WatchServerMessage } from './wa
 export {
   createRawAttachOutputFilter,
   Ecma48SequenceTracker,
+  findGroundOffsetAtOrAfter,
   MAX_SEQUENCE_BUFFER_BYTES,
   parsePersistedParserState,
   serializeGroundParserState,

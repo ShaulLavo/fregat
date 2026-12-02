@@ -426,3 +426,241 @@ it('keeps UTF-8 scalars intact at the ring head when evicting split multi-byte t
     new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(received)).startsWith('BC'),
   ).toBe(true)
 })
+
+function repeatedPattern(pattern: Uint8Array, totalBytes: number): Uint8Array {
+  const out = new Uint8Array(totalBytes)
+  for (let offset = 0; offset < totalBytes; offset += pattern.byteLength) {
+    const count = Math.min(pattern.byteLength, totalBytes - offset)
+    out.set(pattern.subarray(0, count), offset)
+  }
+  return out
+}
+
+async function controlledHostSession(key: string) {
+  const { HostSession } = await import('../session')
+  let onData: ((bytes: Uint8Array) => void) | null = null
+  const session = new HostSession({
+    id: 7,
+    key,
+    epoch: `ep:${key}`,
+    command: ['/bin/sh'],
+    cwd: '/tmp',
+    env: {},
+    cols: 80,
+    rows: 24,
+    onExit: () => {},
+    spawn: (opts) => {
+      onData = opts.onData
+      return {
+        pid: 12347,
+        write: () => {},
+        resize: () => {},
+        kill: () => {},
+        exited: new Promise(() => {}),
+        [Symbol.asyncDispose]: async () => {},
+      }
+    },
+  })
+  return { session, feed: onData! }
+}
+
+it('bounds retained heap, frame count, and wire size for escape-dense rings while preserving Ground-aligned byte-identical replay', async () => {
+  const { encodeOutput, RING_BYTES } = await import('../protocol')
+  const { MAX_QUEUED_BYTES } = await import('../main')
+  const unit = new TextEncoder().encode('\x1b[38;5;12mx')
+  const payload = repeatedPattern(unit, RING_BYTES + 4096)
+
+  Bun.gc(true)
+  const heapBefore = process.memoryUsage().heapUsed
+  const { session, feed } = await controlledHostSession('escape-dense-ring')
+  for (let offset = 0; offset < payload.byteLength; offset += 16 * 1024) {
+    feed(payload.subarray(offset, Math.min(payload.byteLength, offset + 16 * 1024)))
+  }
+  Bun.gc(true)
+  const heapDeltaBytes = process.memoryUsage().heapUsed - heapBefore
+
+  const frames: Array<{ offset: number; bytes: Uint8Array }> = []
+  const gaps: Array<{ from: number; to: number }> = []
+  let wireBytes = 0
+  let maxFrameBytes = 0
+  const summary = session.attach(
+    {
+      output: (s, offset, bytes) => {
+        const frame = encodeOutput(s.id, offset, bytes)
+        wireBytes += frame.byteLength
+        if (frame.byteLength > maxFrameBytes) maxFrameBytes = frame.byteLength
+        frames.push({ offset, bytes: bytes.slice() })
+      },
+      gap: (_s, from, to) => gaps.push({ from, to }),
+      exited: () => {},
+    },
+    0,
+    { requireGround: true },
+  )
+
+  expect(summary.atGround).toBe(true)
+  expect(heapDeltaBytes).toBeLessThan(6 * RING_BYTES)
+  expect(frames.length).toBeGreaterThan(0)
+  expect(frames.length).toBeLessThanOrEqual(64)
+  expect(maxFrameBytes).toBeLessThanOrEqual(64 * 1024 + 64)
+  expect(wireBytes).toBeLessThan(MAX_QUEUED_BYTES)
+  expect(wireBytes).toBeLessThan(RING_BYTES + 4096)
+
+  expect(gaps).toHaveLength(1)
+  const replayStart = gaps[0]!.to
+  const replayed = Buffer.concat(frames.map((frame) => frame.bytes))
+  expect(replayed.equals(Buffer.from(payload.subarray(replayStart)))).toBe(true)
+  expect(replayed[0] === 0x1b || replayed[0] === 0x78).toBe(true)
+  for (let index = 1; index < frames.length; index += 1) {
+    const previous = frames[index - 1]!
+    expect(frames[index]!.offset).toBe(previous.offset + previous.bytes.byteLength)
+  }
+
+  const midSequenceOffset = replayStart + (replayed[0] === 0x1b ? 5 : 6)
+  const midFrames: Array<{ offset: number; bytes: Uint8Array }> = []
+  const midGaps: Array<{ from: number; to: number }> = []
+  const midSummary = session.attach(
+    {
+      output: (_s, offset, bytes) => midFrames.push({ offset, bytes: bytes.slice() }),
+      gap: (_s, from, to) => midGaps.push({ from, to }),
+      exited: () => {},
+    },
+    midSequenceOffset,
+    { requireGround: true },
+  )
+  expect(midSummary.atGround).toBe(true)
+  expect(midGaps).toEqual([{ from: midSequenceOffset, to: midSequenceOffset + 5 }])
+  expect(
+    Buffer.concat(midFrames.map((frame) => frame.bytes)).equals(
+      Buffer.from(payload.subarray(midSequenceOffset + 5)),
+    ),
+  ).toBe(true)
+})
+
+it('bounds retained chunk count and backing buffer bytes under gap-isolated output after warmup', async () => {
+  const { session, feed } = await controlledHostSession('gap-spam-ring')
+  feed(new Uint8Array(64 * 1024).fill(0x61))
+
+  const cancelledWithByte = new TextEncoder().encode('\x1b[1\x18x')
+  for (let count = 0; count < 400; count += 1) feed(cancelledWithByte)
+
+  const backingBuffers = new Set<ArrayBufferLike>()
+  let frameCount = 0
+  let gapCount = 0
+  let payloadBytes = 0
+  const summary = session.attach(
+    {
+      output: (_s, _offset, bytes) => {
+        frameCount += 1
+        payloadBytes += bytes.byteLength
+        backingBuffers.add(bytes.buffer)
+      },
+      gap: () => {
+        gapCount += 1
+      },
+      exited: () => {},
+    },
+    0,
+    { requireGround: true },
+  )
+  let totalBackingBytes = 0
+  for (const buffer of backingBuffers) totalBackingBytes += buffer.byteLength
+
+  expect(summary.atGround).toBe(true)
+  expect(frameCount).toBeLessThanOrEqual(256)
+  expect(gapCount).toBeLessThanOrEqual(257)
+  expect(payloadBytes).toBe(256)
+  expect(totalBackingBytes).toBeLessThanOrEqual(4 * 1024)
+})
+
+function reachableRingBackingBytes(session: unknown) {
+  const ring = (
+    session as {
+      ring: { chunks: Array<{ buffer?: Uint8Array } | undefined>; head: number }
+    }
+  ).ring
+  const allBuffers = new Set<ArrayBufferLike>()
+  const retiredBuffers = new Set<ArrayBufferLike>()
+  for (let i = 0; i < ring.chunks.length; i += 1) {
+    const slot = ring.chunks[i]
+    if (!slot?.buffer) continue
+    allBuffers.add(slot.buffer.buffer)
+    if (i < ring.head) retiredBuffers.add(slot.buffer.buffer)
+  }
+  let totalBytes = 0
+  for (const buf of allBuffers) totalBytes += buf.byteLength
+  let retiredBytes = 0
+  for (const buf of retiredBuffers) retiredBytes += buf.byteLength
+  return { totalBytes, retiredBytes }
+}
+
+it('releases evicted ring slots and compacts oversized tail clips so reachable backing bytes stay bounded', async () => {
+  const { RING_BYTES } = await import('../protocol')
+  const { session: manySession, feed: feedMany } = await controlledHostSession('evicted-slots-ring')
+  const chunkSize = 128 * 1024
+  const expectedTailChunks: Buffer[] = []
+  for (let i = 0; i < 120; i += 1) {
+    const chunk = Buffer.alloc(chunkSize, 0x30 + (i % 64))
+    if (i >= 112) expectedTailChunks.push(chunk)
+    feedMany(chunk)
+  }
+
+  const manyBacking = reachableRingBackingBytes(manySession)
+  expect(manyBacking.retiredBytes).toBe(0)
+  expect(manyBacking.totalBytes).toBeLessThanOrEqual(RING_BYTES)
+
+  const manyFrames: Array<{ offset: number; bytes: Uint8Array }> = []
+  const manyGaps: Array<{ from: number; to: number }> = []
+  const manySummary = manySession.attach(
+    {
+      output: (_s, offset, bytes) => manyFrames.push({ offset, bytes: bytes.slice() }),
+      gap: (_s, from, to) => manyGaps.push({ from, to }),
+      exited: () => {},
+    },
+    0,
+    { requireGround: true },
+  )
+  const expectedManyStart = 120 * chunkSize - RING_BYTES
+  expect(manySummary.atGround).toBe(true)
+  expect(manyGaps).toEqual([{ from: 0, to: expectedManyStart }])
+  expect(manyFrames.every((frame) => frame.bytes.byteLength <= 64 * 1024)).toBe(true)
+  expect(manyFrames[0]!.offset).toBe(expectedManyStart)
+  for (let i = 1; i < manyFrames.length; i += 1) {
+    const prev = manyFrames[i - 1]!
+    expect(manyFrames[i]!.offset).toBe(prev.offset + prev.bytes.byteLength)
+  }
+  expect(
+    Buffer.concat(manyFrames.map((f) => f.bytes)).equals(Buffer.concat(expectedTailChunks)),
+  ).toBe(true)
+
+  const { session: bigSession, feed: feedBig } = await controlledHostSession('oversized-tail-ring')
+  const eightMiB = Buffer.alloc(8 * RING_BYTES)
+  for (let stripe = 0; stripe < 128; stripe += 1) {
+    eightMiB.fill(0x41 + (stripe % 26), stripe * 64 * 1024, (stripe + 1) * 64 * 1024)
+  }
+  feedBig(eightMiB)
+
+  const bigBacking = reachableRingBackingBytes(bigSession)
+  expect(bigBacking.retiredBytes).toBe(0)
+  expect(bigBacking.totalBytes).toBeLessThanOrEqual(RING_BYTES)
+
+  const bigFrames: Array<{ offset: number; bytes: Uint8Array }> = []
+  const bigGaps: Array<{ from: number; to: number }> = []
+  const bigSummary = bigSession.attach(
+    {
+      output: (_s, offset, bytes) => bigFrames.push({ offset, bytes: bytes.slice() }),
+      gap: (_s, from, to) => bigGaps.push({ from, to }),
+      exited: () => {},
+    },
+    0,
+    { requireGround: true },
+  )
+  expect(bigSummary.atGround).toBe(true)
+  expect(bigGaps).toEqual([{ from: 0, to: 7 * RING_BYTES }])
+  expect(bigFrames).toHaveLength(16)
+  expect(bigFrames.every((frame) => frame.bytes.byteLength === 64 * 1024)).toBe(true)
+  expect(bigFrames[0]!.offset).toBe(7 * RING_BYTES)
+  expect(
+    Buffer.concat(bigFrames.map((f) => f.bytes)).equals(eightMiB.subarray(7 * RING_BYTES)),
+  ).toBe(true)
+})

@@ -1,6 +1,7 @@
 import type { BigIntStats, Stats } from 'node:fs'
-import { open, stat, type FileHandle } from 'node:fs/promises'
+import { stat, type FileHandle } from 'node:fs/promises'
 import { FsError, mapNodeError } from './errors'
+import { openRegularFile } from './io/open-regular'
 import { resolveExistingPath, type WorkspacePaths } from './path'
 import { assertFile } from './stat'
 import {
@@ -120,9 +121,9 @@ async function readBoundedFileBytes(
 ) {
   try {
     const target = await resolveExistingPath(paths, input)
-    const handle = await open(target.absolutePath, 'r')
+    const { handle, stats } = await openRegularFile(target.absolutePath)
     try {
-      return await readOpenedFileBytes(handle, target.relativePath, maxBytes, options)
+      return await readOpenedFileBytes(handle, stats, target.relativePath, maxBytes, options)
     } finally {
       await handle.close()
     }
@@ -134,12 +135,11 @@ async function readBoundedFileBytes(
 
 async function readOpenedFileBytes(
   handle: FileHandle,
+  stats: Stats,
   path: string,
   maxBytes: number,
   options: ReadTextFileOptions,
 ) {
-  const stats = await handle.stat()
-  assertFile(stats)
   assertReadSize(stats.size, maxBytes)
   const bytes = await readBoundedHandleBytes(handle, stats.size)
   const after = await handle.stat()
@@ -201,9 +201,15 @@ export type TextHeadFileSystem = {
 
 const textHeadFileSystem: TextHeadFileSystem = {
   async open(path) {
-    const handle = await open(path, 'r')
+    const { handle, stats } = await openRegularFile(path, { bigint: true })
+    let initialStats: BigIntStats | null = stats
     return {
-      stat: () => handle.stat({ bigint: true }),
+      stat: () => {
+        if (!initialStats) return handle.stat({ bigint: true })
+        const cached = initialStats
+        initialStats = null
+        return Promise.resolve(cached)
+      },
       read: (buffer, offset, length, position) => handle.read(buffer, offset, length, position),
       close: () => handle.close(),
     }
