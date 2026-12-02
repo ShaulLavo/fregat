@@ -1,11 +1,15 @@
+import { writeFile } from 'node:fs/promises'
+import path from 'node:path'
+
 import { detectPlatform } from '@shaulavo/hotkeys'
 import { projectionControl } from '../../../../../test/factories/diff-attachment'
+import { testDiffLanguageHost } from '../../../../../test/factories/diff-language-host'
 import { binding } from '../../../../../test/factories/key-binding'
 import { createTextDiff } from '@singapore-editor/diff'
 import { waitFor } from '@testing-library/react'
 import { DiffEditor } from '@/features/editor/components/diff-editor'
 import { subscribeDiffPresentationInstalls } from '@/features/editor/state/diff-presentation'
-import { tabId } from '@/lib/documents/utils/identity'
+import { filesystemPath, tabId } from '@/lib/documents/utils/identity'
 import { expect, test } from '../../../../../test/fixtures'
 import { renderWithProviders } from '../../../../../test/render'
 import { stubHighlightApi } from '../../../../../test/env/highlight-api'
@@ -127,4 +131,46 @@ test('split diff routes workspace-configured editor chords through the hosted ke
   expect(calls).toEqual([false])
   pressChord(panes[1]!)
   expect(calls).toEqual([false, false])
+})
+
+test('split diff keeps both editor instances when language-server matches arrive', async ({
+  client,
+  server,
+}) => {
+  void client
+  stubHighlightApi()
+  stubEditorViewport()
+  await writeFile(path.join(server.root, 'sample.ts'), 'const a = 2\n')
+  const file = createTextDiff({
+    oldFile: { path: 'sample.ts', text: 'const a = 1\n' },
+    newFile: { path: 'sample.ts', text: 'const a = 2\n' },
+  })
+  const { container, queryClient } = renderWithProviders(
+    <DiffEditor
+      attachment={projectionControl(file)}
+      languageServer={{
+        documentPath: filesystemPath('sample.ts'),
+        host: testDiffLanguageHost,
+        newSideIsWorkingTree: true,
+        ownedText: null,
+        rootPath: filesystemPath('.'),
+      }}
+      mode='split'
+      tabId={tabId('lsp-match-reuse')}
+    />,
+  )
+
+  const before = Array.from(container.querySelectorAll('.editor-diff-pane .editor-virtualized'))
+  expect(before).toHaveLength(2)
+
+  await waitFor(() => {
+    const matches = queryClient
+      .getQueriesData<readonly { serverId: string }[]>({ queryKey: ['language-server-matches'] })
+      .flatMap(([, data]) => data ?? [])
+    expect(matches.length).toBeGreaterThan(0)
+  })
+
+  const after = container.querySelectorAll('.editor-diff-pane .editor-virtualized')
+  expect(after).toHaveLength(2)
+  for (const [index, editor] of before.entries()) expect(after[index]).toBe(editor)
 })
