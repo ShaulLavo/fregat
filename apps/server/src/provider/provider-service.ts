@@ -692,7 +692,10 @@ export class ProviderService {
     if (!routed) {
       recordChatPipelineWarning('chat.pipeline.provider_service.stop.missing_binding', input)
       const retained = this.worktreeLeases.get(input.sessionId)
-      if (retained) await this.stopAndRelease(retained.adapter, input.sessionId)
+      if (retained) {
+        await this.stopAndRelease(retained.adapter, input.sessionId)
+        await this.reconcileDeferredInstance(retained.adapter.adapterKey as ProviderInstanceId)
+      }
       return null
     }
     if (!routed.adapter) return this.releaseUnroutedBinding(routed.binding)
@@ -717,6 +720,7 @@ export class ProviderService {
     await this.stopAndRelease(routed.adapter, input.sessionId)
     this.sessionDirectory.markSeen(input.sessionId)
     const binding = routed.binding
+    await this.reconcileDeferredInstance(binding.providerInstanceId)
     recordChatPipelineInfo('chat.pipeline.provider_service.stop.complete', {
       ...providerBindingSummary(binding),
     })
@@ -1118,7 +1122,9 @@ export class ProviderService {
 
   /** For a deleted session, once its runtime is released. */
   deleteBinding(sessionId: SessionId) {
+    const binding = this.sessionDirectory.getBinding(sessionId)
     this.sessionDirectory.delete(sessionId)
+    if (binding) void this.reconcileDeferredInstance(binding.providerInstanceId)
   }
 
   async prepareFork(
@@ -1233,8 +1239,10 @@ export class ProviderService {
     // Publish ownership before the reaper or adapter gets its first asynchronous turn.
     this.pendingLaunches.set(input.sessionId, launch)
     return result.finally(() => {
-      if (this.pendingLaunches.get(input.sessionId) === launch)
-        this.pendingLaunches.delete(input.sessionId)
+      if (this.pendingLaunches.get(input.sessionId) !== launch) return
+
+      this.pendingLaunches.delete(input.sessionId)
+      return this.reconcileDeferredInstance(input.providerInstanceId)
     })
   }
 
@@ -1460,6 +1468,9 @@ export class ProviderService {
     this.recordRuntimeEvent(task.event, task.adapter)
     this.publishUsage(task.event, 'turn')
     await this.emitRuntimeEvent(task.event)
+    if (task.event.type === 'runtime.exited') {
+      await this.reconcileDeferredInstance(task.providerInstanceId)
+    }
   }
 
   /** Dropped when the binding moved on while the exit was queued: a relaunch owns it now. */
@@ -1510,6 +1521,13 @@ export class ProviderService {
         sessionId: binding.sessionId,
       })
     })
+    await this.reconcileDeferredInstance(binding.providerInstanceId)
+  }
+
+  private reconcileDeferredInstance(providerInstanceId: ProviderInstanceId) {
+    if (this.shuttingDown) return Promise.resolve()
+
+    return this.adapterRegistry.reconcileDeferred(providerInstanceId)
   }
 
   private recordRuntimeEvent(

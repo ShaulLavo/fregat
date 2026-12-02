@@ -783,9 +783,8 @@ function createProviderAdapterRegistry(
       settings.providerInstancesForSpawnSync(),
     ),
     {
-      // Disabling a provider must not kill a turn that is mid-stream. The
-      // registry defers disposal while the directory still lists a session on
-      // that instance, and removes it on the next reconcile once the turn ends.
+      // Disabling or reconfiguring a provider must not kill an active session;
+      // the registry defers the change and replays it once usage ends.
       hasLiveSessions: (providerInstanceId) =>
         providerLivenessPort.get().hasActiveRuntimeForInstance(providerInstanceId),
       services: {
@@ -1025,11 +1024,14 @@ function startServerReactors(deps: ServerReactorDeps) {
     settings.onChange((event) => {
       usageState.refresh(event.snapshot.values)
       providerUsage.reconfigure()
+      const reconcileProviders = event.changedSettingIds.includes('providers.instances')
       runDetached(
-        async () => {
-          await reconcileProviderSettings()
-          providerTranscriptHistory.reconfigure()
-        },
+        () =>
+          reconfigureProvidersAfterSettingsChange(
+            reconcileProviders,
+            reconcileProviderSettings,
+            providerTranscriptHistory,
+          ),
         { area: 'provider', operation: 'usage-reconfigure' },
       )
     }),
@@ -1445,28 +1447,70 @@ function workspaceDomainRoutes(deps: HttpAppDeps) {
     .use(nativePickerRoutes(deps.system))
 }
 
-export function providerSettingsReconciler(
-  settings: SettingsStore,
-  providerAdapterRegistry: ProviderAdapterRegistry,
+async function reconfigureProvidersAfterSettingsChange(
+  reconcileProviders: boolean,
+  reconcileProviderSettings: () => Promise<void>,
+  providerTranscriptHistory: { reconfigure: () => void },
 ) {
-  let current = settings.providerInstancesForSpawnSync()
-
-  return async () => {
-    const next = await settings.providerInstancesForSpawn()
-    if (providerInstancesEqual(current, next)) return
-
-    current = next
-    await providerAdapterRegistry.reconcile(
-      mergeProviderInstanceConfigs(DEFAULT_PROVIDER_INSTANCES, next),
-    )
-  }
+  if (reconcileProviders) await reconcileProviderSettings()
+  providerTranscriptHistory.reconfigure()
 }
 
-function providerInstancesEqual(
-  left: ReturnType<SettingsStore['providerInstancesForSpawnSync']>,
-  right: ReturnType<SettingsStore['providerInstancesForSpawnSync']>,
+export function providerSettingsReconciler(
+  settings: Pick<SettingsStore, 'providerInstancesForSpawn'>,
+  providerAdapterRegistry: Pick<ProviderAdapterRegistry, 'reconcile'>,
 ) {
-  return JSON.stringify(left) === JSON.stringify(right)
+  const reconciler = new ProviderSettingsReconciler(settings, providerAdapterRegistry)
+
+  return () => reconciler.run()
+}
+
+class ProviderSettingsReconciler {
+  private readonly settings: Pick<SettingsStore, 'providerInstancesForSpawn'>
+  private readonly providerAdapterRegistry: Pick<ProviderAdapterRegistry, 'reconcile'>
+  private running = false
+  private pending: ReturnType<typeof Promise.withResolvers<void>> | null = null
+
+  constructor(
+    settings: Pick<SettingsStore, 'providerInstancesForSpawn'>,
+    providerAdapterRegistry: Pick<ProviderAdapterRegistry, 'reconcile'>,
+  ) {
+    this.settings = settings
+    this.providerAdapterRegistry = providerAdapterRegistry
+  }
+
+  run() {
+    if (this.running) {
+      this.pending ??= Promise.withResolvers<void>()
+      return this.pending.promise
+    }
+    this.running = true
+    const first = Promise.withResolvers<void>()
+    void this.drain(first)
+    return first.promise
+  }
+
+  private async drain(first: ReturnType<typeof Promise.withResolvers<void>>) {
+    let current: ReturnType<typeof Promise.withResolvers<void>> | null = first
+    while (current) {
+      await this.runPass(current)
+      current = this.pending
+      this.pending = null
+    }
+    this.running = false
+  }
+
+  private async runPass(pass: ReturnType<typeof Promise.withResolvers<void>>) {
+    try {
+      const next = await this.settings.providerInstancesForSpawn()
+      await this.providerAdapterRegistry.reconcile(
+        mergeProviderInstanceConfigs(DEFAULT_PROVIDER_INSTANCES, next),
+      )
+      pass.resolve()
+    } catch (error) {
+      pass.reject(error)
+    }
+  }
 }
 
 function startAutoPullMaintenance(
