@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { SSE_HEARTBEAT_EVENT, toSse } from '../sse'
+import { MachineEvents } from '../machines/events'
+import { SSE_HEARTBEAT_EVENT, sseResponse, toSse } from '../sse'
 
 describe('sse helpers', () => {
   it('emits heartbeat events while waiting for source events', async () => {
@@ -43,6 +44,36 @@ describe('sse helpers', () => {
       event: 'message',
     })
     await stream.return(undefined)
+  })
+
+  it('releases a stalled subscriber listener when queued events overflow the queue bound', async () => {
+    const events = new MachineEvents()
+    const controller = new AbortController()
+    const response = sseResponse(
+      toSse(
+        events.subscribe(
+          'stalled-client',
+          [{ kind: 'state', state: { name: 'm', phase: 'idle' } }],
+          controller.signal,
+        ),
+        {
+          event: () => 'machine',
+        },
+      ),
+      controller.signal,
+    )
+    const reader = response.body!.getReader()
+    const first = await reader.read()
+    expect(first.done).toBe(false)
+    expect(events.hasClient('stalled-client')).toBe(true)
+
+    for (let i = 0; i < 5_000; i += 1) {
+      events.publish({ kind: 'state', state: { name: 'm', phase: 'idle' } })
+    }
+
+    expect(events.hasClient('stalled-client')).toBe(false)
+    controller.abort()
+    await reader.cancel()
   })
 })
 

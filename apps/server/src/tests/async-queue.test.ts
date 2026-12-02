@@ -101,4 +101,12 @@ describe('AsyncQueue', () => {
     expect(queue.closed).toBe(true)
     expect(remove).toHaveBeenCalledWith('abort', expect.any(Function))
   })
+
+  it('bounds buffered items and closes the queue when pushes overflow without a consumer', () => {
+    const queue = new AsyncQueue<number>()
+    for (let i = 0; i < 5_000; i += 1) queue.push(i)
+
+    expect(queue.closed).toBe(true)
+    expect(queue.close()).toEqual([])
+  })
 })
