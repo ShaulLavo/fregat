@@ -259,6 +259,26 @@ describe('Ecma48SequenceTracker', () => {
     expect(findGroundOffsetAtOrAfter(mixed, 31)).toBe(31)
   })
 
+  it('delivers identical copied record bytes across single and split writes even when the caller reuses its input buffer', () => {
+    const sample = '\x1b[38;5;12mHELLO\x1b]0;title\x07'
+    const singleInput = encoder.encode(sample)
+    const singleTracker = new Ecma48SequenceTracker()
+    const singleCopied: Uint8Array[] = []
+    singleTracker.write(singleInput, (record) => singleCopied.push(record.bytes.slice()))
+    singleInput.fill(0x58)
+
+    const splitTracker = new Ecma48SequenceTracker()
+    const splitCopied: Uint8Array[] = []
+    for (const part of ['\x1b[38;5;', '12mHEL', 'LO\x1b]0;', 'title\x07']) {
+      const buf = encoder.encode(part)
+      splitTracker.write(buf, (record) => splitCopied.push(record.bytes.slice()))
+      buf.fill(0x58)
+    }
+
+    expect(singleCopied.map((bytes) => decoder.decode(bytes)).join('')).toBe(sample)
+    expect(splitCopied.map((bytes) => decoder.decode(bytes)).join('')).toBe(sample)
+  })
+
   it('resynchronizes when ESC interrupts OSC, DCS, or APC in one chunk or split across reads', () => {
     for (const [label, chunks, expected] of [
       ['osc single', ['\x1b]0;Title\x1b[31mHELLO'], ['\x1b]0;Title\x1b[31m', 'HELLO']],

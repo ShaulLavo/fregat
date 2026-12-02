@@ -10,7 +10,7 @@ import { environmentIdentity } from './schema'
 import { dbErrors } from './structured-errors'
 
 /** Stamped in `PRAGMA user_version`. Any change to `SCHEMA` bumps it. */
-export const SCHEMA_VERSION = 6
+export const SCHEMA_VERSION = 7
 
 /**
  * Creates an empty database or upgrades a supported previous schema in place.
@@ -32,8 +32,9 @@ export function initializePlatformDatabase(
       if (found === 1 || found === 2) upgradeTerminalHistory(scoped)
       if (found === 1 || found === 2 || found === 3) upgradeChatProjections(scoped)
       if (found >= 1 && found <= 4) upgradeMessageSearchIndex(scoped)
-      if (found >= 1 && found <= 5) {
-        upgradeTerminalParserState(scoped)
+      if (found >= 1 && found <= 5) upgradeTerminalParserState(scoped)
+      if (found >= 1 && found <= 6) {
+        dropRetiredSequenceHistory(scoped)
         scoped.run(sql.raw(`PRAGMA user_version = ${SCHEMA_VERSION}`))
         return
       }
@@ -129,6 +130,22 @@ function upgradeTerminalParserState(database: PlatformDatabase) {
   database.run(sql`DELETE FROM terminal_session_offsets`)
   database.run(sql`ALTER TABLE terminal_session_offsets ADD COLUMN host_session INTEGER`)
   database.run(sql`ALTER TABLE terminal_session_offsets ADD COLUMN parser_state_json TEXT`)
+}
+
+function dropRetiredSequenceHistory(database: PlatformDatabase) {
+  // v6 stored one row per escape sequence; drop affected owners and their cursors cleanly.
+  database.run(sql`
+    DELETE FROM terminal_session_offsets
+    WHERE owner IN (
+      SELECT DISTINCT owner FROM terminal_history_chunks WHERE kind = 'sequence'
+    )
+  `)
+  database.run(sql`
+    DELETE FROM terminal_history_chunks
+    WHERE owner IN (
+      SELECT DISTINCT owner FROM terminal_history_chunks WHERE kind = 'sequence'
+    )
+  `)
 }
 
 function backfillChatProjectionColumns(database: PlatformDatabase) {

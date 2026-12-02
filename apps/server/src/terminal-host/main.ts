@@ -23,7 +23,7 @@ import {
   type HostControl,
   type HostPaths,
 } from './protocol'
-import { HostSession, type SessionSubscriber } from './session'
+import { HostSession, type ReplayStep, type SessionSubscriber } from './session'
 import { processStart, stopOutdatedTerminalHostForPaths } from './identity'
 import { acquireHostLock } from './lock'
 import { readReleaseInfoSync, releaseFileFor } from '../web/release'
@@ -37,25 +37,16 @@ const DEFAULT_IDLE_MS = 30_000
 const SHUTDOWN_GRACE_MS = 2_000
 const RETAINED_EXITS = 32
 const REPLAY_STALL_TIMEOUT_MS = 15_000
-/** Unsent bytes one connection may queue; a slower reader is dropped and resumes from its offset. */
+/** Unsent encoded bytes one connection may queue; a slower reader is dropped and resumes from its offset. */
 export const MAX_QUEUED_BYTES = 4 * RING_BYTES
-/** Pause writing replay bursts above this watermark and resume on socket `drain`. */
-const REPLAY_HIGH_WATER_BYTES = RING_BYTES
+/** Pause pulling replay chunks above this encoded watermark and resume on socket `drain`. */
+const REPLAY_HIGH_WATER_BYTES = 256 * 1024
 
-type QueuedFrame =
-  | {
-      readonly kind: 'output'
-      readonly sessionId: number
-      readonly offset: number
-      readonly bytes: Uint8Array
-      readonly liveBytes: number
-    }
-  | {
-      readonly kind: 'control'
-      readonly sessionId: number
-      readonly bytes: Uint8Array
-      readonly liveBytes: number
-    }
+type ReplayCursor = {
+  readonly session: HostSession
+  cursor: number
+  readonly requireGround: boolean
+}
 
 type SpawnControl = Extract<ClientControl, { type: 'spawn' }>
 /** Why a launched host serves nothing and leaves. */
@@ -300,11 +291,7 @@ export class HostConnection implements SessionSubscriber {
   private readonly host: TerminalHost
   private readonly socket: net.Socket
   private readonly decoder = new FrameDecoder()
-  private readonly queuedFrames: QueuedFrame[] = []
-  private readonly queuedBySession = new Map<number, number>()
-  private queuedHead = 0
-  private queuedLiveBytes = 0
-  private replaySessionId: number | null = null
+  private readonly replays = new Map<number, ReplayCursor>()
   private waitingForDrain = false
   private stallTimer: ReturnType<typeof setTimeout> | null = null
   private authenticated = false
@@ -315,65 +302,39 @@ export class HostConnection implements SessionSubscriber {
     socket.on('data', (chunk) => this.receive(chunk))
     socket.on('error', () => socket.destroy())
     socket.on('close', () => {
-      this.clearQueue()
+      this.clearReplays()
       this.host.disconnect(this)
     })
   }
 
   send(message: HostControl) {
-    const encoded = encodeControl(message)
-    if (this.replaySessionId !== null) {
-      this.enqueueFrame({
-        kind: 'control',
-        sessionId: this.replaySessionId,
-        bytes: encoded,
-        liveBytes: 0,
-      })
-      return
-    }
-    this.write(encoded)
+    this.write(encodeControl(message))
   }
 
   close() {
-    this.clearQueue()
+    this.clearReplays()
     this.socket.destroy()
   }
 
-  replay(session: HostSession, deliver: () => void) {
+  startReplay(session: HostSession, cursor: number, requireGround: boolean) {
     if (this.socket.destroyed) return
-    this.replaySessionId = session.id
-    try {
-      deliver()
-    } finally {
-      this.replaySessionId = null
-    }
+    this.replays.set(session.id, { session, cursor, requireGround })
     this.flushReplay()
   }
 
   output(session: HostSession, offset: number, bytes: Uint8Array) {
-    if (this.replaySessionId === session.id) {
-      this.enqueueFrame({ kind: 'output', sessionId: session.id, offset, bytes, liveBytes: 0 })
-      return
-    }
-    if (this.hasQueuedForSession(session.id)) {
-      this.enqueueLive({
-        kind: 'output',
-        sessionId: session.id,
-        offset,
-        bytes,
-        liveBytes: bytes.byteLength,
-      })
-      return
-    }
+    if (this.replays.has(session.id)) return
     this.write(encodeOutput(session.id, offset, bytes))
   }
 
   gap(session: HostSession, from: number, to: number) {
-    this.sendSessionControl(session.id, { type: 'gap', session: session.id, from, to })
+    if (this.replays.has(session.id)) return
+    this.send({ type: 'gap', session: session.id, from, to })
   }
 
   exited(session: HostSession, exit: PtyExit) {
-    this.sendSessionControl(session.id, {
+    if (this.replays.has(session.id)) return
+    this.send({
       type: 'exited',
       session: session.id,
       finalOffset: session.offset,
@@ -382,83 +343,49 @@ export class HostConnection implements SessionSubscriber {
     })
   }
 
-  private sendSessionControl(sessionId: number, message: HostControl) {
-    const encoded = encodeControl(message)
-    if (this.replaySessionId === sessionId) {
-      this.enqueueFrame({ kind: 'control', sessionId, bytes: encoded, liveBytes: 0 })
-      return
-    }
-    if (this.hasQueuedForSession(sessionId)) {
-      this.enqueueLive({
-        kind: 'control',
-        sessionId,
-        bytes: encoded,
-        liveBytes: encoded.byteLength,
-      })
-      return
-    }
-    this.write(encoded)
-  }
-
-  private hasQueuedForSession(sessionId: number) {
-    return (this.queuedBySession.get(sessionId) ?? 0) > 0
-  }
-
-  private enqueueFrame(frame: QueuedFrame) {
-    this.queuedFrames.push(frame)
-    this.queuedBySession.set(frame.sessionId, (this.queuedBySession.get(frame.sessionId) ?? 0) + 1)
-  }
-
-  private enqueueLive(frame: QueuedFrame) {
-    if (this.socket.destroyed) return
-    this.enqueueFrame(frame)
-    this.queuedLiveBytes += frame.liveBytes
-    if (this.socket.writableLength + this.queuedLiveBytes > MAX_QUEUED_BYTES) {
-      this.socket.destroy()
-      return
-    }
-    this.flushReplay()
-  }
-
-  private dequeueFrame(): QueuedFrame {
-    const frame = this.queuedFrames[this.queuedHead]!
-    this.queuedHead += 1
-    this.queuedLiveBytes -= frame.liveBytes
-    const remaining = (this.queuedBySession.get(frame.sessionId) ?? 1) - 1
-    if (remaining <= 0) this.queuedBySession.delete(frame.sessionId)
-    else this.queuedBySession.set(frame.sessionId, remaining)
-    if (this.queuedHead === this.queuedFrames.length) {
-      this.queuedFrames.length = 0
-      this.queuedHead = 0
-    } else if (this.queuedHead >= 64) {
-      this.queuedFrames.splice(0, this.queuedHead)
-      this.queuedHead = 0
-    }
-    return frame
-  }
-
   private flushReplay() {
     if (this.socket.destroyed) {
-      this.clearQueue()
+      this.clearReplays()
       return
     }
-    while (this.queuedHead < this.queuedFrames.length) {
+    while (this.replays.size > 0) {
       if (this.socket.writableLength >= REPLAY_HIGH_WATER_BYTES) {
         this.waitForDrain()
         return
       }
-      const frame = this.dequeueFrame()
-      const encoded =
-        frame.kind === 'output'
-          ? encodeOutput(frame.sessionId, frame.offset, frame.bytes)
-          : frame.bytes
-      this.socket.write(encoded)
-      if (this.socket.writableLength + this.queuedLiveBytes > MAX_QUEUED_BYTES) {
-        this.socket.destroy()
+      const entry = this.replays.values().next().value!
+      const step = entry.session.nextReplayStep(this, entry.cursor, entry.requireGround)
+      if (!step) {
+        this.replays.delete(entry.session.id)
+        continue
+      }
+      entry.cursor = step.nextCursor
+      this.writeReplayStep(entry.session, step)
+      if (step.done) this.replays.delete(entry.session.id)
+      if (this.socket.destroyed) {
+        this.clearReplays()
         return
       }
     }
     this.clearDrainWait()
+  }
+
+  private writeReplayStep(session: HostSession, step: ReplayStep) {
+    if (step.kind === 'output') {
+      this.write(encodeOutput(session.id, step.offset, step.bytes))
+      return
+    }
+    if (step.kind === 'gap') {
+      this.send({ type: 'gap', session: session.id, from: step.from, to: step.to })
+      return
+    }
+    this.send({
+      type: 'exited',
+      session: session.id,
+      finalOffset: session.offset,
+      exitCode: step.exit.exitCode,
+      signal: step.exit.signal,
+    })
   }
 
   private readonly onDrain = () => {
@@ -487,19 +414,16 @@ export class HostConnection implements SessionSubscriber {
     }
   }
 
-  private clearQueue() {
+  private clearReplays() {
     this.clearDrainWait()
-    this.queuedFrames.length = 0
-    this.queuedHead = 0
-    this.queuedLiveBytes = 0
-    this.queuedBySession.clear()
+    this.replays.clear()
   }
 
   private write(bytes: Uint8Array) {
     if (this.socket.destroyed) return
     this.socket.write(bytes)
     // Closing unsubscribes this reader, so the output waits in the ring instead of in memory.
-    if (this.socket.writableLength + this.queuedLiveBytes > MAX_QUEUED_BYTES) this.socket.destroy()
+    if (this.socket.writableLength > MAX_QUEUED_BYTES) this.socket.destroy()
   }
 
   private receive(chunk: Uint8Array | string) {

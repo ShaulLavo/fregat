@@ -537,23 +537,23 @@ it('bounds retained heap, frame count, and wire size for escape-dense rings whil
   ).toBe(true)
 })
 
-it('bounds retained chunk count under gap-isolated output from repeated overflowed sequences', async () => {
-  const { MAX_SEQUENCE_BUFFER_BYTES } = await import('@workspace/contracts')
+it('bounds retained chunk count and backing buffer bytes under gap-isolated output after warmup', async () => {
   const { session, feed } = await controlledHostSession('gap-spam-ring')
-  const overflow = new Uint8Array(4 + MAX_SEQUENCE_BUFFER_BYTES + 16 + 2)
-  overflow.set(new TextEncoder().encode('\x1b]0;'), 0)
-  overflow.fill(0x61, 4, 4 + MAX_SEQUENCE_BUFFER_BYTES + 16)
-  overflow[overflow.byteLength - 2] = 0x07
-  overflow[overflow.byteLength - 1] = 0x78
+  feed(new Uint8Array(64 * 1024).fill(0x61))
 
-  for (let count = 0; count < 400; count += 1) feed(overflow)
+  const cancelledWithByte = new TextEncoder().encode('\x1b[1\x18x')
+  for (let count = 0; count < 400; count += 1) feed(cancelledWithByte)
 
+  const backingBuffers = new Set<ArrayBufferLike>()
   let frameCount = 0
   let gapCount = 0
+  let payloadBytes = 0
   const summary = session.attach(
     {
-      output: () => {
+      output: (_s, _offset, bytes) => {
         frameCount += 1
+        payloadBytes += bytes.byteLength
+        backingBuffers.add(bytes.buffer)
       },
       gap: () => {
         gapCount += 1
@@ -563,7 +563,12 @@ it('bounds retained chunk count under gap-isolated output from repeated overflow
     0,
     { requireGround: true },
   )
+  let totalBackingBytes = 0
+  for (const buffer of backingBuffers) totalBackingBytes += buffer.byteLength
+
   expect(summary.atGround).toBe(true)
   expect(frameCount).toBeLessThanOrEqual(256)
   expect(gapCount).toBeLessThanOrEqual(257)
+  expect(payloadBytes).toBe(256)
+  expect(totalBackingBytes).toBeLessThanOrEqual(4 * 1024)
 })

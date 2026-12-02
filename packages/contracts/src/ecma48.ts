@@ -18,6 +18,7 @@ export type PersistedParserState = {
 }
 
 export type GroundRecord = {
+  /** Borrowed view valid only during the `onRecord` callback; copy if retained past the call. */
   readonly bytes: Uint8Array
   readonly isSequence: boolean
   /** 1-based byte index within the current `write(bytes)` buffer where this record ended. */

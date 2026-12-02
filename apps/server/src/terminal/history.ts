@@ -11,7 +11,10 @@ import { terminalHistoryChunks, terminalSessionCleanup, terminalSessionOffsets }
 const MAX_BYTES = 8 * 1024 * 1024
 const MAX_LINES = 5_000
 const CHUNK_BYTES = 16 * 1024
+const INITIAL_CHUNK_CAPACITY = 64
+const DIRECT_FULL_CHUNK_BYTES = 4 * 1024
 export const HISTORY_FLUSH_BYTES = 64 * 1024
+const EMPTY_BUFFER = Buffer.alloc(0)
 
 export const GAP_MESSAGE = Buffer.from(
   '\r\nTerminal output is unavailable for part of this session.\r\n',
@@ -168,9 +171,11 @@ export class TerminalHistory {
     const available = Math.min(bytes.length - consumed, HISTORY_FLUSH_BYTES - this.bufferedBytes)
     const end = consumed + available
     while (consumed < end) {
-      const tail = this.writableChunk(epoch, this.bufferedOffset, 1)
+      const remaining = end - consumed
+      const tail = this.writableChunk(epoch, this.bufferedOffset, 1, remaining)
       const start = tail.data.byteLength
-      const count = Math.min(end - consumed, tail.capacity.byteLength - start)
+      const count = Math.min(remaining, CHUNK_BYTES - start)
+      this.ensureTailCapacity(tail, count)
       const part = bytes.subarray(consumed, consumed + count)
       const lines = lineBreaks(part)
       tail.capacity.set(part, start)
@@ -194,9 +199,9 @@ export class TerminalHistory {
     if (epoch !== this.cursor.epoch || bytes.byteLength === 0) return false
     const lines = lineBreaks(bytes)
     if (bytes.byteLength > CHUNK_BYTES) {
+      this.sealTail()
       const sequence = ++this.bufferedLast
-      const data = Buffer.from(bytes)
-      this.tail = null
+      const data = copyCompact(bytes)
       this.dirty.set(sequence, {
         sequence,
         kind: 'bytes',
@@ -211,14 +216,15 @@ export class TerminalHistory {
       this.bufferedLineBreaks += lines
       return true
     }
-    const tail = this.writableChunk(epoch, startOffset, bytes.byteLength)
+    const tail = this.writableChunk(epoch, startOffset, bytes.byteLength, bytes.byteLength)
     const start = tail.data.byteLength
+    this.ensureTailCapacity(tail, bytes.byteLength)
     tail.capacity.set(bytes, start)
     tail.data = tail.capacity.subarray(0, start + bytes.byteLength)
     tail.endOffset = endOffset
     tail.lineBreaks += lines
     this.bufferedOffset = Math.max(this.bufferedOffset, endOffset)
-    if (tail.endOffset !== this.bufferedOffset) this.tail = null
+    if (tail.endOffset !== this.bufferedOffset) this.sealTail()
     this.bufferedBytes += bytes.byteLength
     this.bufferedLineBreaks += lines
     return true
@@ -227,7 +233,7 @@ export class TerminalHistory {
   advanceOffset(epoch: string, toOffset: number): boolean {
     if (epoch !== this.cursor.epoch || toOffset <= this.bufferedOffset) return false
     this.bufferedOffset = toOffset
-    this.tail = null
+    this.sealTail()
     this.cursorDirty = true
     return true
   }
@@ -330,7 +336,9 @@ export class TerminalHistory {
     for (const [sequence, chunk] of writes) {
       if (sequence < head.sequence) continue
       const { capacity: _, ...entry } = chunk
-      this.chunks.set(sequence, entry)
+      const data =
+        entry.data.byteLength < entry.data.buffer.byteLength ? copyCompact(entry.data) : entry.data
+      this.chunks.set(sequence, data === entry.data ? entry : { ...entry, data })
     }
     this.first = head.sequence
     this.last = this.bufferedLast
@@ -385,7 +393,12 @@ export class TerminalHistory {
     return this.dirty.get(sequence) ?? this.chunks.get(sequence)
   }
 
-  private writableChunk(epoch: string, startOffset: number, minSpace: number): WritableChunk {
+  private writableChunk(
+    epoch: string,
+    startOffset: number,
+    minSpace: number,
+    desiredWrite: number,
+  ): WritableChunk {
     if (
       this.tail &&
       this.tail.epoch === epoch &&
@@ -394,6 +407,7 @@ export class TerminalHistory {
     ) {
       return this.tail
     }
+    this.sealTail()
     const tail = this.chunk(this.bufferedLast)
     if (
       tail?.kind === 'bytes' &&
@@ -401,30 +415,51 @@ export class TerminalHistory {
       tail.endOffset === startOffset &&
       tail.data.length + minSpace <= CHUNK_BYTES
     ) {
-      return this.bufferChunk(tail)
+      return this.bufferChunk(tail, tail.data.length + desiredWrite)
     }
-    return this.bufferChunk({
-      sequence: ++this.bufferedLast,
-      kind: 'bytes',
-      data: Buffer.alloc(0),
-      epoch,
-      startOffset,
-      endOffset: startOffset,
-      lineBreaks: 0,
-    })
+    return this.bufferChunk(
+      {
+        sequence: ++this.bufferedLast,
+        kind: 'bytes',
+        data: EMPTY_BUFFER,
+        epoch,
+        startOffset,
+        endOffset: startOffset,
+        lineBreaks: 0,
+      },
+      desiredWrite,
+    )
   }
 
-  private bufferChunk(chunk: BufferedChunk): WritableChunk {
+  private bufferChunk(chunk: BufferedChunk, neededBytes: number): WritableChunk {
     if (chunk.capacity) {
       this.tail = chunk as WritableChunk
       return this.tail
     }
-    const capacity = Buffer.allocUnsafe(CHUNK_BYTES)
+    const capacity = Buffer.allocUnsafeSlow(initialHistoryCapacity(neededBytes))
     capacity.set(chunk.data)
-    const buffered = { ...chunk, capacity }
+    const buffered = { ...chunk, data: capacity.subarray(0, chunk.data.byteLength), capacity }
     this.dirty.set(chunk.sequence, buffered)
     this.tail = buffered
     return buffered
+  }
+
+  private ensureTailCapacity(tail: WritableChunk, extraBytes: number) {
+    const needed = tail.data.byteLength + extraBytes
+    if (needed <= tail.capacity.byteLength) return
+    const grown = Buffer.allocUnsafeSlow(nextHistoryCapacity(needed))
+    grown.set(tail.data)
+    tail.capacity = grown
+    tail.data = grown.subarray(0, tail.data.byteLength)
+  }
+
+  private sealTail() {
+    const tail = this.tail
+    if (!tail) return
+    this.tail = null
+    const { capacity: _, ...entry } = tail
+    if (entry.data.byteLength < tail.capacity.byteLength) entry.data = copyCompact(entry.data)
+    this.dirty.set(entry.sequence, entry)
   }
 
   private appendMarker(
@@ -433,12 +468,12 @@ export class TerminalHistory {
     from: number | null,
     to: number | null,
   ) {
+    this.sealTail()
     const sequence = ++this.bufferedLast
-    this.tail = null
     this.dirty.set(sequence, {
       sequence,
       kind,
-      data: Buffer.alloc(0),
+      data: EMPTY_BUFFER,
       epoch,
       startOffset: from,
       endOffset: to,
@@ -540,6 +575,24 @@ function trimOffset(data: Uint8Array, bytes: number, lines: number) {
     offset += 1
   }
   return offset
+}
+
+function copyCompact(bytes: Uint8Array): Buffer {
+  if (bytes.byteLength === 0) return EMPTY_BUFFER
+  const copy = Buffer.allocUnsafeSlow(bytes.byteLength)
+  copy.set(bytes)
+  return copy
+}
+
+function initialHistoryCapacity(needed: number): number {
+  if (needed >= DIRECT_FULL_CHUNK_BYTES) return CHUNK_BYTES
+  return nextHistoryCapacity(needed)
+}
+
+function nextHistoryCapacity(needed: number): number {
+  let capacity = INITIAL_CHUNK_CAPACITY
+  while (capacity < needed && capacity < CHUNK_BYTES) capacity *= 2
+  return Math.min(Math.max(capacity, needed), CHUNK_BYTES)
 }
 
 function lineBreaks(data: Uint8Array) {

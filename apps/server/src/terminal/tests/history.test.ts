@@ -348,3 +348,42 @@ it('trims packed escape-dense history at a Ground boundary when line limits evic
   expect(replay.toString().startsWith('\x1b[38;5;12mline-')).toBe(true)
   expect(reopened.values().length).toBeLessThanOrEqual(32)
 })
+
+function distinctBackingBytes(chunks: readonly Uint8Array[]): number {
+  const buffers = new Set<ArrayBufferLike>()
+  for (const chunk of chunks) buffers.add(chunk.buffer)
+  let total = 0
+  for (const buffer of buffers) total += buffer.byteLength
+  return total
+}
+
+it('keeps backing buffer bytes compact before and after flush under discontinuous short sequences', () => {
+  const { db } = createTestDatabase()
+  initializePlatformDatabase(db)
+  const history = new TerminalHistory(db, 'discontinuous-sgr')
+  const epoch = 'host:disc'
+  history.beginEpoch(epoch, 1)
+  const tracker = new Ecma48SequenceTracker()
+  const unit = Buffer.from('\x1b[0m\x1b[1\x18')
+
+  let offset = 0
+  for (let index = 0; index < 400; index += 1) {
+    bufferGroundTerminalOutput(history, tracker, epoch, offset, unit, 1)
+    offset += unit.byteLength
+  }
+
+  const pendingValues = history.values()
+  expect(pendingValues).toHaveLength(400)
+  expect(Buffer.concat(pendingValues).byteLength).toBe(1_600)
+  expect(distinctBackingBytes(pendingValues)).toBeLessThanOrEqual(4 * 1024)
+
+  history.flush()
+
+  const committedValues = history.values()
+  expect(committedValues).toHaveLength(400)
+  expect(Buffer.concat(committedValues).byteLength).toBe(1_600)
+  expect(distinctBackingBytes(committedValues)).toBe(1_600)
+
+  const reopened = new TerminalHistory(db, 'discontinuous-sgr')
+  expect(Buffer.concat(reopened.values()).equals(Buffer.from('\x1b[0m'.repeat(400)))).toBe(true)
+})
