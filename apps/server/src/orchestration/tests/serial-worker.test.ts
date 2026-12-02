@@ -31,6 +31,28 @@ describe('SerialWorker', () => {
     expect(handled).toEqual([1, 2])
   })
 
+  it('keeps follow-up work serial when a completed task enqueues it', async () => {
+    const started = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const log: string[] = []
+    const worker = new SerialWorker<number>(async (task) => {
+      log.push(`start:${task}`)
+      if (task === 2) {
+        started.resolve()
+        await release.promise
+      }
+      log.push(`end:${task}`)
+    })
+
+    const second = worker.enqueue(1).then(() => worker.enqueue(2))
+    await started.promise
+    const third = worker.enqueue(3)
+    release.resolve()
+    await Promise.all([second, third])
+
+    expect(log).toEqual(['start:1', 'end:1', 'start:2', 'end:2', 'start:3', 'end:3'])
+  })
+
   it('drain settles work enqueued after drain was called', async () => {
     const handled: number[] = []
     const worker = new SerialWorker<number>(async (task) => {
