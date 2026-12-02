@@ -1280,6 +1280,14 @@
   background-color: var(--editor-selection-inactive-background);
 }
 
+.editor-virtualized[data-diff-language-cursor='default'] {
+  cursor: default;
+}
+
+.editor-virtualized[data-diff-language-cursor='pointer'] {
+  cursor: pointer;
+}
+
 @keyframes app-accordion-down {
   from {
     height: 0;

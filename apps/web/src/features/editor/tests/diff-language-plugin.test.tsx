@@ -139,6 +139,7 @@ test('stays inert while unavailable and activates in place once language matches
   await nextFrame()
   await nextFrame()
   expect(hits).toEqual([])
+  expect(element.dataset.diffLanguageCursor).toBeUndefined()
   expect(element.style.cursor).toBe('')
   expect(
     press(new MouseEvent('mousedown', { button: 0, clientX: 40, clientY: 50, metaKey: true })),
@@ -156,13 +157,14 @@ test('stays inert while unavailable and activates in place once language matches
   contribution.dispose()
 })
 
-test('clears only the cursor override it set and leaves external cursors intact', async () => {
+test('uses a dedicated cursor attribute and never overwrites inline element.style.cursor', async () => {
   const hits: HitTest[] = []
   const { contribution, element } = mountContribution(hits, false, false)
 
   element.style.cursor = 'pointer'
   moveTo(element, 40, 50)
   element.dispatchEvent(new MouseEvent('mouseleave', { bubbles: true }))
+  expect(element.dataset.diffLanguageCursor).toBeUndefined()
   expect(element.style.cursor).toBe('pointer')
   contribution.dispose()
   expect(element.style.cursor).toBe('pointer')
@@ -173,13 +175,15 @@ test('clears only the cursor override it set and leaves external cursors intact'
   )
   await nextFrame()
   await nextFrame()
-  expect(active.element.style.cursor).toBe('pointer')
-
-  active.setAvailable(false)
-  moveTo(active.element, 40, 50)
+  expect(active.element.dataset.diffLanguageCursor).toBe('pointer')
   expect(active.element.style.cursor).toBe('')
 
   active.element.style.cursor = 'pointer'
+  active.setAvailable(false)
+  moveTo(active.element, 40, 50)
+  expect(active.element.dataset.diffLanguageCursor).toBeUndefined()
+  expect(active.element.style.cursor).toBe('pointer')
+
   active.contribution.dispose()
   expect(active.element.style.cursor).toBe('pointer')
 })
