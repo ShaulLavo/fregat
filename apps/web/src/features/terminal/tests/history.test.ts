@@ -1,8 +1,11 @@
 import { test, expect } from '../../../../test/fixtures'
 import { onTestFinished } from 'vitest'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createOrchestrationFixture } from '../../../../../server/test/factories/orchestration'
 import { createMetadataDatabase } from '../../../../../server/src/db/client'
+import { initializePlatformDatabase } from '../../../../../server/src/db/initialize'
 import { HISTORY_FLUSH_BYTES, TerminalHistory } from '../../../../../server/src/terminal/history'
 
 function appendBuffered(
@@ -21,17 +24,23 @@ function appendBuffered(
 
 // SQLite is the persistence boundary; no simulated storage or PTY is involved here.
 test('reopening the database retains raw bytes and clear affects only the selected owner', async () => {
-  const fixture = await createOrchestrationFixture()
-  onTestFinished(() => fixture.close())
-  const databasePath = join(fixture.root, 'metadata.sqlite')
-  const history = new TerminalHistory(fixture.database, 'first')
+  // Reopening needs a file on disk; the orchestration fixture's database lives in memory.
+  const directory = await mkdtemp(join(tmpdir(), 'platform-terminal-history-'))
+  const databasePath = join(directory, 'metadata.sqlite')
+  const writer = createMetadataDatabase({ databasePath })
+  initializePlatformDatabase(writer.db)
+  onTestFinished(async () => {
+    writer.close()
+    await rm(directory, { force: true, recursive: true })
+  })
+  const history = new TerminalHistory(writer.db, 'first')
   const bytes = Buffer.from([0xff, 0, 0xf0, 0x9f, 0x98, 0x80])
   history.beginEpoch('host:first')
   let offset = appendBuffered(history, 'host:first', 0, bytes.subarray(0, 4))
   appendBuffered(history, 'host:first', offset, bytes.subarray(4))
   history.flush()
 
-  const second = new TerminalHistory(fixture.database, 'second')
+  const second = new TerminalHistory(writer.db, 'second')
   second.beginEpoch('host:second')
   appendBuffered(second, 'host:second', 0, Buffer.from('other owner'))
   second.flush()
