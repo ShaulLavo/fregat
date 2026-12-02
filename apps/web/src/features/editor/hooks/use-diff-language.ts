@@ -58,7 +58,7 @@ export function useDiffLanguage(
   rows: readonly DiffRenderRow[],
   theme: EditorTheme,
   languageServer: DiffLanguageServerContext | null,
-): EditorPlugin | null {
+): EditorPlugin {
   const origin = originForQueryClient(useQueryClient())
   const newLines = file?.newLines ?? EMPTY_DIFF_LINES
   const oldLines = file?.oldLines ?? EMPTY_DIFF_LINES
@@ -84,12 +84,19 @@ export function useDiffLanguage(
   // Manual memo: `routedMatches` is a useEffect dependency, and the compiler's cache is a
   // cache, not an identity guarantee — when it recomputes, the useEffect re-runs.
   const routedMatches = useMemo(() => diffLanguageServerMatches(matches), [matches])
+  const available =
+    file !== null &&
+    documentPath !== null &&
+    rootPath !== null &&
+    onApplyWorkspaceEdit !== null &&
+    routedMatches.length > 0
 
   // A plain holder the plugin reads from, so its identity stays stable across renders — a fresh
   // plugin per render would tear the view contribution down and rebuild its tooltip on every mouse
   // move. Not a `useRef`: the React Compiler forbids touching `.current` during render, and this is
   // written on commit and read later, from event handlers.
   const [latest] = useState<HoverHolder>(() => ({
+    available,
     documents: [],
     drifted: new Set<DiffFileSide>(),
     map,
@@ -102,6 +109,7 @@ export function useDiffLanguage(
   }))
   useLayoutEffect(() => {
     Object.assign(latest, {
+      available,
       map,
       newSideIsWorkingTree: languageServer?.newSideIsWorkingTree ?? false,
       openDefinition,
@@ -157,19 +165,11 @@ export function useDiffLanguage(
     }
   }, [documentPath, file, latest, onApplyWorkspaceEdit, origin, rootPath, routedMatches])
 
-  // Only whether a file could be asked about at all rebuilds the plugin; everything else is read
-  // live from the holder.
-  const available =
-    file !== null &&
-    documentPath !== null &&
-    rootPath !== null &&
-    onApplyWorkspaceEdit !== null &&
-    routedMatches.length > 0
-
-  return useMemo(() => {
-    if (!available) return null
-
-    return createDiffLanguagePlugin({
+  // One stable plugin per mounted pane: toggling the plugin reference when async language-server
+  // matches arrive changes splitLayout.paneOptions.original.plugins and recreates the old pane.
+  const [plugin] = useState(() =>
+    createDiffLanguagePlugin({
+      available: () => latest.available,
       resolve: (offset) => {
         const target = diffQueryTargetAt({ map: latest.map, offset, sides: sideStates(latest) })
         // Only when the answer changes. This runs per mouse move, and one event per pixel is not a
@@ -205,8 +205,10 @@ export function useDiffLanguage(
       definition: (target) => followDefinition(latest, target),
       bufferOffsetAt: (side, position) => latest.map.bufferOffsetAt(side, position),
       theme: () => latest.theme,
-    })
-  }, [available, latest])
+    }),
+  )
+
+  return plugin
 }
 
 export function diffLanguageServerMatches(
@@ -220,6 +222,7 @@ export function diffLanguageServerMatches(
 }
 
 type HoverHolder = {
+  available: boolean
   documents: readonly DiffLanguageDocument[]
   drifted: Set<DiffFileSide>
   lastRefusal?: string

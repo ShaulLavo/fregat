@@ -23,6 +23,8 @@ export type DiffDefinitionOutcome =
   | { readonly kind: 'none' }
 
 export type DiffLanguageOptions = {
+  /** Whether a language server is available for the active diff; false leaves the pane inert. */
+  readonly available: () => boolean
   /** Decides whether this point may be asked about, and where it is. */
   readonly resolve: (offset: number) => DiffQueryTarget
   /** Issues the hover request. Resolves to markup, or null when there is nothing to show. */
@@ -83,6 +85,10 @@ function createContribution(context: EditorViewContributionContext, options: Dif
   }
 
   const applyMove = (move: PointerMove): void => {
+    if (!options.available()) {
+      element.style.cursor = ''
+      return
+    }
     const offset = context.textOffsetFromPoint(move.clientX, move.clientY)
     if (offset === null) {
       element.style.cursor = ''
@@ -95,6 +101,11 @@ function createContribution(context: EditorViewContributionContext, options: Dif
 
   /** One hit test per frame: mousemove outruns the frame rate, and hit-testing forces a layout. */
   const handleMouseMove = (event: MouseEvent): void => {
+    if (!options.available()) {
+      cancelPendingMove()
+      if (element.style.cursor) element.style.cursor = ''
+      return
+    }
     pendingMove = {
       clientX: event.clientX,
       clientY: event.clientY,
@@ -113,6 +124,7 @@ function createContribution(context: EditorViewContributionContext, options: Dif
   // A modified click is a navigation, so the editor must not also turn it into a caret placement:
   // leaving the selection behind on a read-only pane is the tell that nothing happened.
   const claimNavigationPress = (event: MouseEvent | TouchEvent): boolean => {
+    if (!options.available()) return false
     if ('button' in event && event.button !== 0) return false
     if (!isNavigationModifier(event)) return false
 
@@ -181,6 +193,7 @@ async function answerHover(
     parts: readonly { ordinal: number; range: HoverRequest['anchor']['range']; markdown: string }[],
   ) => void,
 ): Promise<void> {
+  if (!options.available()) return
   const target = options.resolve(request.anchor.offset)
   if (target.kind !== 'ask') return
 
