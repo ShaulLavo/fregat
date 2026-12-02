@@ -31,7 +31,7 @@ export const terminalHistoryChunks = sqliteTable(
     owner: text('owner').notNull(),
     sequence: integer('sequence').notNull(),
     data: blob('data', { mode: 'buffer' }).notNull(),
-    kind: text('kind', { enum: ['bytes', 'sequence', 'gap', 'interruption'] })
+    kind: text('kind', { enum: ['bytes', 'gap', 'interruption'] })
       .notNull()
       .default('bytes'),
     epoch: text('epoch'),
