@@ -363,13 +363,11 @@ test('catalog disposal cancels owned initialization and reaps the wrapper descen
   })
   cleanup.push(fixture.close, handle.dispose)
   const snapshot = handle.adapter.snapshot()
-  await expect
-    .poll(async () => (await readFile(fixture.marker, 'utf8').catch(() => '')).includes('"url"'))
-    .toBe(true)
-  const calls = (await readFile(fixture.marker, 'utf8'))
-    .trim()
-    .split('\n')
-    .map((line) => JSON.parse(line))
+  const calls = await fixture.waitForCalls(
+    (entries) =>
+      entries.some((entry) => typeof entry.url === 'string') &&
+      entries.some((entry) => typeof entry.wrapperPid === 'number'),
+  )
   await handle.dispose()
   expect(await snapshot).toMatchObject({ status: 'error' })
   for (const call of calls)

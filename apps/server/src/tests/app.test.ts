@@ -1074,12 +1074,33 @@ describe('fs rpc events', () => {
     await waitForNativeWatcher(events)
 
     await writeFile(path.join(root, 'external-create.txt'), 'ok')
-    const event = await nextMatchingEvent(
+    const created = await nextMatchingEvent(
       events,
       (candidate) => candidate.type === 'created' && candidate.path === 'external-create.txt',
     )
 
-    expect(event).toMatchObject({
+    expect(created).toMatchObject({
+      entry: {
+        name: 'external-create.txt',
+        path: 'external-create.txt',
+        type: 'file',
+      },
+      path: 'external-create.txt',
+      type: 'created',
+    })
+    // Non-atomic writeFile issues open(O_CREAT) before write(); under load, inotify can stat the
+    // 0-byte inode on `created` and report the 2-byte payload on the follow-up `changed` event.
+    const settled =
+      eventEntrySize(created) === 2
+        ? created
+        : await nextMatchingEvent(
+            events,
+            (candidate) =>
+              candidate.type === 'changed' &&
+              candidate.path === 'external-create.txt' &&
+              eventEntrySize(candidate) === 2,
+          )
+    expect(settled).toMatchObject({
       entry: {
         name: 'external-create.txt',
         path: 'external-create.txt',
@@ -1087,7 +1108,6 @@ describe('fs rpc events', () => {
         type: 'file',
       },
       path: 'external-create.txt',
-      type: 'created',
     })
     await events.close()
   })
@@ -1113,7 +1133,10 @@ describe('fs rpc events', () => {
     await writeFile(path.join(root, 'external-update.txt'), 'after')
     const event = await nextMatchingEvent(
       events,
-      (candidate) => candidate.type === 'changed' && candidate.path === 'external-update.txt',
+      (candidate) =>
+        candidate.type === 'changed' &&
+        candidate.path === 'external-update.txt' &&
+        eventEntrySize(candidate) === 5,
     )
 
     expect(event).toMatchObject({
@@ -2309,6 +2332,12 @@ async function nextEvent(events: ReturnType<typeof createSseReader>) {
   if (!event) throw new Error('timed out waiting for filesystem event')
 
   return event
+}
+
+function eventEntrySize(event: Record<string, unknown>) {
+  const entry = event.entry
+  if (typeof entry !== 'object' || entry === null) return undefined
+  return (entry as { size?: unknown }).size
 }
 
 function delay(ms: number) {
