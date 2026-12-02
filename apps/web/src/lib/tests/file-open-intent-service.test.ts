@@ -1,5 +1,5 @@
 import '../../../test/server'
-import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { QueryClient, QueryObserver } from '@tanstack/react-query'
 import { createEditorBufferSession } from '@singapore-editor/core'
@@ -1161,6 +1161,89 @@ describe('file open intent service', () => {
       setFileOrphaned: documentState.setFileOrphaned,
       signal: new AbortController().signal,
     })
+    expect(activeFileSnapshotFenceCount(queryClient)).toBe(0)
+  })
+
+  it('aborts an in-flight stat-gated speculative read when its path is moved or renamed', async ({
+    server,
+    onTestFinished,
+  }) => {
+    await mkdir(join(server.root, 'repo/dir'), { recursive: true })
+    const movedFrom = filesystemPath('repo/before-move.ts')
+    const movedTo = filesystemPath('repo/after-move.ts')
+    const dirFile = filesystemPath('repo/dir/hover-rename.ts')
+    await writeFile(join(server.root, movedFrom), 'export const moved = 1\n')
+    await writeFile(join(server.root, dirFile), 'export const nested = 2\n')
+
+    const statStarted = new Map<string, ReturnType<typeof Promise.withResolvers<void>>>([
+      [movedFrom, Promise.withResolvers<void>()],
+      [dirFile, Promise.withResolvers<void>()],
+    ])
+    const statGates = new Map<string, ReturnType<typeof Promise.withResolvers<void>>>([
+      [movedFrom, Promise.withResolvers<void>()],
+      [dirFile, Promise.withResolvers<void>()],
+    ])
+    const abortedStats: string[] = []
+    let readCalls = 0
+    const client = createObservedInProcessClient(server, async (request) => {
+      const url = new URL(request.url)
+      if (url.pathname === '/fs/read') {
+        readCalls += 1
+        return
+      }
+      if (url.pathname !== '/fs/stat') return
+      const target = filesystemPath(url.searchParams.get('path') ?? '')
+      request.signal.addEventListener('abort', () => abortedStats.push(target))
+      statStarted.get(target)?.resolve()
+      await statGates.get(target)?.promise
+    })
+    const { application, editor } = await createAddressTestRuntime(client)
+    const queryClient = application.getSnapshot().queryClient
+    const owner = editor.fileOpenIntentOwner
+    owner.setRoot(filesystemPath('repo'))
+    owner.connect()
+    onTestFinished(() => {
+      for (const gate of statGates.values()) gate.resolve()
+      owner.disposeNow()
+    })
+
+    owner.service.prepare({ path: movedFrom, source: 'tab', trigger: 'adjacent-tab' })
+    await statStarted.get(movedFrom)!.promise
+    moveFileSnapshotQueryData(queryClient, movedFrom, movedTo)
+    expect(abortedStats).toEqual([movedFrom])
+    statGates.get(movedFrom)!.resolve()
+
+    owner.service.prepare({ path: dirFile, source: 'chat-link', trigger: 'hover' })
+    await statStarted.get(dirFile)!.promise
+    await rename(join(server.root, 'repo/dir'), join(server.root, 'repo/dir-moved'))
+    const documentState = editor.documentStore.getState()
+    await applyWorkspaceEvents({
+      acquireSnapshotComparison: documentState.acquireSnapshotComparison,
+      conflictStore: editor.conflictStore,
+      dirtyDocumentKeys: documentState.dirtyDocumentKeys,
+      discardLiveEditorDocument: () => ({ wasDirty: false }),
+      ensureUnsyncedEditorDocument: documentState.ensureUnsyncedEditorDocument,
+      events: [{ oldPath: 'repo/dir', path: 'repo/dir-moved', type: 'renamed' }],
+      forceReplaceLiveEditorDocument: documentState.forceReplaceLiveEditorDocument,
+      getLiveEditorDocument: documentState.getLiveEditorDocument,
+      isOwnWorkspaceEditEvent: () => false,
+      openFilePaths: [],
+      queryClient,
+      renameLiveEditorDocument: () => ({ wasDirty: false }),
+      rootPath: 'repo',
+      scheduleGitInvalidation: () => undefined,
+      scope: createWideEventScope({ action: 'test.events', area: 'test', path: 'repo' }),
+      selectContent: () => undefined,
+      setFileOrphaned: documentState.setFileOrphaned,
+      signal: new AbortController().signal,
+    })
+    expect(abortedStats).toEqual([movedFrom, dirFile])
+    statGates.get(dirFile)!.resolve()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+
+    expect(readCalls).toBe(0)
+    expect(queryClient.getQueryState(fileSnapshotQueryOptions(movedFrom).queryKey)).toBeUndefined()
+    expect(queryClient.getQueryState(fileSnapshotQueryOptions(dirFile).queryKey)).toBeUndefined()
     expect(activeFileSnapshotFenceCount(queryClient)).toBe(0)
   })
 })
