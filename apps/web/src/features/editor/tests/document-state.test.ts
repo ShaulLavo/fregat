@@ -8,7 +8,7 @@ import { editorBufferIncarnation } from '@/lib/editor-documents/buffer-incarnati
 import { createEditorDocumentStore } from '@/features/editor/state/document/document-state'
 import { supportsTextFile } from '@/lib/files/file-snapshot'
 import type { FileResult } from '@/lib/files/file-system-types'
-import { createEditorBufferSession } from '@singapore-editor/core/document'
+import { createEditorBufferSession } from '@singapore-editor/core'
 
 describe('editor document store state identity', () => {
   it('rejects ASCII-only PDF registration before constructing a text buffer', () => {

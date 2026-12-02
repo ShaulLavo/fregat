@@ -1,8 +1,8 @@
 import type { LspMatch as LanguageServerMatch } from '@workspace/contracts'
 import { useQueryClient } from '@tanstack/react-query'
 import { originForQueryClient } from '@/lib/environments/state/query-clients'
-import type { EditorTheme } from '@singapore-editor/core/rendering'
-import type { EditorPlugin } from '@singapore-editor/core/extensions'
+import type { EditorTheme } from '@singapore-editor/core'
+import type { EditorPlugin } from '@singapore-editor/dom'
 import type { DiffFile, DiffRenderRow } from '@singapore-editor/diff'
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
 
@@ -11,7 +11,7 @@ import {
   type DiffLanguageDocument,
   type DiffLanguageSession,
 } from '@/features/editor/state/language/diff-language-session'
-import { documentUriToFileName } from '@singapore-editor/lsp-plugin/paths'
+import { documentUriToFileName } from '@singapore-editor/lsp'
 
 import { useLanguageServerMatches } from '@/features/editor/hooks/use-language-server-matches'
 import { diffLanguageServerConnectionProvider } from '@/features/editor/state/language/language-server-connection-pool'
@@ -62,7 +62,12 @@ export function useDiffLanguage(
   const origin = originForQueryClient(useQueryClient())
   const newLines = file?.newLines ?? EMPTY_DIFF_LINES
   const oldLines = file?.oldLines ?? EMPTY_DIFF_LINES
-  const map = createDiffPositionMap(rows, newLines, oldLines)
+  // In @singapore-editor/diff 0.2.17+, separator/placeholder chrome rows are injected outside the
+  // buffer; buffer offsets advance only across source-backed content rows.
+  const bufferRows = rows.filter(
+    (row) => row.oldLineNumber !== undefined || row.newLineNumber !== undefined,
+  )
+  const map = createDiffPositionMap(bufferRows, newLines, oldLines)
   const host = languageServer?.host ?? null
   const onApplyWorkspaceEdit = host?.applyWorkspaceEdit ?? null
   const openDefinition = host?.openDefinition ?? null

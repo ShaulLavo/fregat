@@ -30,13 +30,12 @@ import {
   createEditorViewSession,
   type EditorTextBuffer,
   type EditorTextBufferChange,
-} from '@singapore-editor/core/document'
+} from '@singapore-editor/core'
 import {
   createEditorDocumentAnalysis,
   type EditorDocumentAnalysis,
-  type EditorScrollPosition,
-} from '@singapore-editor/core/editor'
-
+} from '@singapore-editor/core/internals'
+import type { EditorScrollPosition } from '@singapore-editor/dom'
 import type {
   LiveEditorDocument,
   EditorDocumentView,

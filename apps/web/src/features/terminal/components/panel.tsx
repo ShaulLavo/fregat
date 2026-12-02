@@ -216,6 +216,7 @@ export function TerminalPanel({
     adapter: createFregatHotkeyAdapter({
       dispatcher: keymap.hotkeys,
       parent: hotkeyScopeParent,
+      formatHint: keymap.formatHint,
     }),
   }))
   if (hotkeyState.dispatcher !== keymap.hotkeys || hotkeyState.parent !== hotkeyScopeParent) {
@@ -225,6 +226,7 @@ export function TerminalPanel({
       adapter: createFregatHotkeyAdapter({
         dispatcher: keymap.hotkeys,
         parent: hotkeyScopeParent,
+        formatHint: keymap.formatHint,
       }),
     })
   }

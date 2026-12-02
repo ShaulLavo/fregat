@@ -2,7 +2,7 @@ import type {
   EditorPlugin,
   EditorViewContributionContext,
   EditorViewSnapshot,
-} from '@singapore-editor/core/extensions'
+} from '@singapore-editor/dom'
 
 /**
  * Keeps a markdown source editor and its rendered pane on the same place. The editor half is a

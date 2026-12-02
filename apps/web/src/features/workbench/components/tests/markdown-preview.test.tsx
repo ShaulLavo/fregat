@@ -1,7 +1,7 @@
 import { act, render, waitFor } from '@testing-library/react'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { createEditorBufferSession } from '@singapore-editor/core/document'
+import { createEditorBufferSession } from '@singapore-editor/core'
 import { Markdown } from '@workspace/markdown/components/markdown'
 
 import {

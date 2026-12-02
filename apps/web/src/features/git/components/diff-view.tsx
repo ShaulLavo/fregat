@@ -1,3 +1,4 @@
+import { createStackedProjection } from '@singapore-editor/diff'
 import { Alert } from '@workspace/ui/components/alert'
 import { useDiffReloadView } from '@/features/git/hooks/use-diff-reload-view'
 import { diffDocumentQueryKey } from '@/features/git/utils/diff-document-query'
@@ -152,10 +153,12 @@ export function DiffView({
           hostRef={containerRef}
           key={file.path}
           getStackedRows={() => {
-            const panes = presentation.diffPanes
-            return (
-              (panes.stacked.plugin ?? panes.new.plugin ?? panes.old.plugin)?.getStackedRows() ?? []
-            )
+            const stacked = presentation.diffPanes.stacked.plugin?.getPaneProjection('modified')
+            if (stacked) return stacked.rows
+            const activeFile = presentation.diffFile ?? file
+            return createStackedProjection(activeFile, {
+              expandedRegions: presentation.regions.getExpandedRegions(),
+            }).rows
           }}
           rootPath={rootPath}
         />

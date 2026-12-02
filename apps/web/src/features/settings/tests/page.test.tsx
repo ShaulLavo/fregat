@@ -14,7 +14,7 @@ import {
 import { act, screen, waitFor, within } from '@testing-library/react'
 import type { SettingId } from '@workspace/contracts'
 import userEvent from '@testing-library/user-event'
-import { createEditorTextBuffer, createEditorViewSession } from '@singapore-editor/core/document'
+import { createEditorTextBuffer, createEditorViewSession } from '@singapore-editor/core'
 
 import { getClient } from '@/lib/environments/client'
 

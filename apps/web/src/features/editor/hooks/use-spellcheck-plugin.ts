@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import type { EditorPlugin } from '@singapore-editor/core/extensions'
+import type { EditorPlugin } from '@singapore-editor/dom'
 import { createSpellcheckPlugin } from '@singapore-editor/spellcheck'
 
 import { useEditorRuntime } from '@/features/editor/hooks/use-runtime'

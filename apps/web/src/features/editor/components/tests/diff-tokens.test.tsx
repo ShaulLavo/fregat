@@ -2,17 +2,17 @@ import { projectionControl } from '../../../../../test/factories/diff-attachment
 import { waitFor } from '@testing-library/react'
 import { StrictMode } from 'react'
 import { vi } from 'vitest'
+import { Editor } from '@singapore-editor/dom'
 import {
-  Editor,
   createEditorStructuralOperation,
   type EditorStructuralOperationContext,
   type DocumentRead,
-} from '@singapore-editor/core/editor'
+} from '@singapore-editor/core/internals'
 import {
   createEmptySyntaxResult,
   toEditorTokenStore,
   type EditorToken,
-} from '@singapore-editor/core/syntax'
+} from '@singapore-editor/core'
 import {
   createDiffRegionStore,
   createTextDiff,
@@ -56,7 +56,7 @@ test('the tokens the plugin projects are applied to the editor', async () => {
 
 test('a prepared diff paints coloured with its first text, and a revisit reuses its parse', async () => {
   stubHighlightApi()
-  const setText = vi.spyOn(Editor.prototype, 'openDocument')
+  const setText = vi.spyOn(Editor.prototype, 'setText')
   const worker = installSyntaxWorker(firstConstTokens)
   const service = highlightingService()
   const backend = service.documentBackend(EDITOR_PALETTE_SOURCE)
@@ -97,8 +97,8 @@ test('a prepared diff paints coloured with its first text, and a revisit reuses 
   }
 })
 
-function firstTextTokens(spy: { mock: { calls: readonly Parameters<Editor['openDocument']>[] } }) {
-  return toEditorTokenStore(spy.mock.calls[0]?.[0]?.tokens ?? []).toTokens()
+function firstTextTokens(spy: { mock: { calls: readonly Parameters<Editor['setText']>[] } }) {
+  return toEditorTokenStore(spy.mock.calls[0]?.[1]?.tokens ?? []).toTokens()
 }
 
 function appliedTokens(spy: { mock: { calls: readonly Parameters<Editor['setTokens']>[] } }) {

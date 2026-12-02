@@ -4,7 +4,7 @@ import type { Client } from '@/lib/environments/client'
 import { createClientInvariantError } from '@/lib/errors/structured-errors'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { fetchFile } from '@/lib/files/file-server'
-import { createEditorBufferSession } from '@singapore-editor/core/document'
+import { createEditorBufferSession } from '@singapore-editor/core'
 import { createWorkspaceTextChanges, textChangePreview } from './workspace-text-changes'
 
 export async function createOperationComparisonFixture(root: string, client: Client) {

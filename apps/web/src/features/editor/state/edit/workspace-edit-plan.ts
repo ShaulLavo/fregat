@@ -8,14 +8,14 @@ import type {
   TextChangeTarget,
 } from '@/lib/workspace-edits/utils/types'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
-import type { WorkspaceEditOperation } from '@singapore-editor/lsp-plugin/workspace-edit'
+import type { WorkspaceEditOperation } from '@singapore-editor/lsp'
+import { createDocumentLogicalRevisionScope } from '@singapore-editor/core/internals'
 import {
-  createDocumentLogicalRevisionScope,
   offsetToPoint,
   documentTextRoundTripStatus,
   pieceTableDocumentText,
   type EditorTextBuffer,
-} from '@singapore-editor/core/document'
+} from '@singapore-editor/core'
 import type { WorkspaceResourcePrecondition } from '@workspace/contracts'
 import type { LiveEditorDocument } from '@/features/editor/state/document/document-state'
 import type { WorkspaceDocumentPathStamp } from '@/lib/editor-documents/types'
@@ -659,9 +659,9 @@ function abortablePreparation<T>(prepare: () => Promise<T>, signal: AbortSignal)
 export function assertCapturedRootCurrent(
   options: WorkspaceEditPlanPorts,
   root: WorkspaceEditRoot,
-  signal: AbortSignal,
+  signal: { readonly aborted: boolean; readonly reason?: unknown },
 ): void {
-  signal.throwIfAborted()
+  if (signal.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError')
   const current = options.getRoot()
   if (current && sameWorkspaceEditRoot(current, root)) return
   throw workspaceEditError('workspace-root-changed', 'The folder changed after the edit started')

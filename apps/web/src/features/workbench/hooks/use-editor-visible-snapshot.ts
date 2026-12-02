@@ -1,6 +1,6 @@
 import type { DocumentKey, FilesystemPath } from '@/lib/documents/utils/types'
-import type { EditorTextBuffer } from '@singapore-editor/core/document'
-import type { EditorPlugin } from '@singapore-editor/core/extensions'
+import type { EditorTextBuffer } from '@singapore-editor/core'
+import type { EditorPlugin } from '@singapore-editor/dom'
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
 
 import { createSnapshotCapture } from '@/features/workbench/state/snapshot-capture'

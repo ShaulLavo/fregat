@@ -1,4 +1,4 @@
-import type { TextReadSnapshot } from '@singapore-editor/core/document'
+import type { TextReadSnapshot } from '@singapore-editor/core'
 
 /** Length first, then chunk by chunk: a mismatch stops early and no document string is built. */
 export function textSnapshotEqualsText(textSnapshot: TextReadSnapshot, text: string) {

@@ -90,7 +90,7 @@ test.for([
     expect(
       document.analysis
         .inspectRetention()
-        .entries.some((entry) => entry.family === 'highlighter' && entry.status === 'failed'),
+        .entries.some((entry) => entry.family === 'structural' && entry.status === 'failed'),
     ).toBe(true)
     // The edit debounce is 75 ms; the retry ladder delays are 100 and 400 ms.
     // Freeze only timer scheduling so real keyboard events and Worker failures still run.
@@ -115,7 +115,7 @@ test.for([
     }
     const edited = text + before
     expect(document.buffer.materializeFullText()).toBe(edited)
-    expect(controller.getSnapshot()?.initialHighlightStatus).toBe('loading')
+    expect(controller.getSnapshot()?.syntaxStatus).toBe('loading')
     await nextFrame()
     assertPlainFallback(edited)
     // The entire burst shares the failed edit request and its bounded recovery ladder.
@@ -130,7 +130,7 @@ test.for([
     const attemptsBeforeUndo = unavailable.length
     expect(controller.commands.dispatchCommand('undo')).toBe(true)
     expect(document.buffer.materializeFullText()).toBe(before)
-    expect(controller.getSnapshot()?.initialHighlightStatus).toBe('loading')
+    expect(controller.getSnapshot()?.syntaxStatus).toBe('loading')
     await nextFrame()
     assertPlainFallback(before)
     await assertBoundedRecovery(before, attemptsBeforeUndo)
@@ -149,12 +149,12 @@ test.for([
         await awaitEditorSyntaxWorkerIdleFences()
         await nextFrame()
         assertPlainFallback(source)
-        if (controller.getSnapshot()?.initialHighlightStatus === 'error') break
+        if (controller.getSnapshot()?.syntaxStatus === 'error') break
       }
-      expect(controller.getSnapshot()?.initialHighlightStatus).toBe('error')
+      expect(controller.getSnapshot()?.syntaxStatus).toBe('error')
       await vi.advanceTimersByTimeAsync(2_000)
       await nextFrame()
-      expect(controller.getSnapshot()?.initialHighlightStatus).toBe('error')
+      expect(controller.getSnapshot()?.syntaxStatus).toBe('error')
       assertPlainFallback(source)
       // One failed edit request and three refresh attempts form one recovery ladder.
       const attempts = unavailable.length - attemptsBeforeBurst

@@ -3,7 +3,7 @@ import { filesystemPath, fileDocumentKey, tabId } from '@/lib/documents/utils/id
 import { testTabContent } from '../../../../test/factories/document-targets'
 import type { TabContent } from '@/lib/documents/utils/types'
 import '@workspace/ui/globals.css'
-import { createEditorBufferSession } from '@singapore-editor/core/document'
+import { createEditorBufferSession } from '@singapore-editor/core'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useLayoutEffect } from 'react'
 import { flushSync } from 'react-dom'
@@ -28,9 +28,10 @@ import {
 } from '@/features/editor/state/color-theme-store'
 import { installEditorPerformanceTraceFromUrl } from '@/features/editor/state/performance-recording'
 import {
+  EDITOR_THEME_SOURCE,
   awaitEditorSyntaxWorkerIdleFences,
   disposeEditorSyntaxHighlighting,
-  editorHighlighterProvider,
+  editorSyntaxProvider,
 } from '@/features/editor/state/language/syntax-highlighting'
 import { editorPreparedDocumentTags } from '@/features/editor/state/document/prepared-document'
 import {
@@ -111,7 +112,7 @@ test(
     const groups = harness.workspaceStore.getState().workbenchPanels.editorGroups
     const tab = selectedGroupTab(groups)
     if (!tab) throw new RangeError('known-good split tab unavailable')
-    const sessions = workerRuntimeSessionIds('highlighter')
+    const sessions = workerRuntimeSessionIds()
     const reference = currentTokenReference()
     expect(
       await harness.commands.placeTab({
@@ -124,12 +125,16 @@ test(
     const split = allEditorGroups(harness.workspaceStore.getState().workbenchPanels.editorGroups)
     expect(split).toHaveLength(2)
     for (const group of split) {
-      const frame = currentTokenPaint(
-        `[data-prepared-open-group="${group.id}"] .editor-virtualized-viewport`,
-      )
-      expect(tokenPaintMismatch(frame, reference)).toBeNull()
+      expect(
+        tokenPaintMismatch(
+          currentTokenPaint(
+            `[data-prepared-open-group="${group.id}"] .editor-virtualized-viewport`,
+          ),
+          reference,
+        ),
+      ).toBeNull()
     }
-    expect(workerRuntimeSessionIds('highlighter')).toEqual(sessions)
+    expect(workerRuntimeSessionIds()).toEqual(sessions)
   },
 )
 
@@ -224,8 +229,7 @@ test(
     await awaitEditorSyntaxWorkerIdleFences()
     await expect.poll(() => currentTokenPaint().runs.length, { timeout: 10_000 }).toBeGreaterThan(2)
     const reference = currentTokenReference()
-    const sessions = workerRuntimeSessionIds('highlighter')
-    const structuralSessions = workerRuntimeSessionIds('structural')
+    const structuralSessions = workerRuntimeSessionIds()
     for (let revisit = 0; revisit < 6; revisit++) {
       await requiredRuntime().commands.openSearchEditor(ROOT_PATH)
       removeEditorVisibleSnapshotCacheForPath(environmentScopedStorage(activeEnvironmentId()), {
@@ -236,8 +240,7 @@ test(
       expect(tokenPaintMismatch(requiredTokenPaint(frame.tokens), reference)).toBeNull()
       expect(frame.tokens?.rows.every((row) => row.presentation === 'live')).toBe(true)
     }
-    expect(workerRuntimeSessionIds('highlighter')).toEqual(sessions)
-    expect(workerRuntimeSessionIds('structural')).toEqual(structuralSessions)
+    expect(workerRuntimeSessionIds()).toEqual(structuralSessions)
   },
 )
 
@@ -270,7 +273,7 @@ test(
     const groups = harness.workspaceStore.getState().workbenchPanels.editorGroups
     const originalTab = selectedGroupTab(groups)
     if (!originalTab) throw new RangeError('split token paint tab unavailable')
-    const sessions = workerRuntimeSessionIds('highlighter')
+    const sessions = workerRuntimeSessionIds()
     const result = await harness.commands.placeTab({
       tabId: originalTab.id,
       mode: 'copy',
@@ -324,7 +327,7 @@ test(
     )
     expect(firstMismatch).toBeNull()
     expect(secondMismatch).toBeNull()
-    expect(workerRuntimeSessionIds('highlighter')).toEqual(sessions)
+    expect(workerRuntimeSessionIds()).toEqual(sessions)
     const secondViewport = document
       .querySelector(secondSelector)
       ?.closest<HTMLElement>('.editor-virtualized')
@@ -397,7 +400,7 @@ test(
       expect(firstController.getEditor()?.getSelections()).not.toEqual(
         secondController.getEditor()?.getSelections(),
       )
-      expect(workerRuntimeSessionIds('highlighter')).toEqual(sessions)
+      expect(workerRuntimeSessionIds()).toEqual(sessions)
     }
     await harness.commands.closeTab(copiedTab.id)
     await nextAnimationFrame()
@@ -467,15 +470,8 @@ test(
         timeout: 10_000,
       })
       .toBe(1)
-    // Structural parsing is its own request and can land after the highlight has painted.
-    await expect
-      .poll(() => workerRuntimeSessionIds('structural').length, { timeout: 10_000 })
-      .toBe(1)
-    const highlighterRuntimeSessionIds = workerRuntimeSessionIds('highlighter')
-    const structuralRuntimeSessionIds = workerRuntimeSessionIds('structural')
-    expect(highlighterRuntimeSessionIds).toHaveLength(1)
-    expect(structuralRuntimeSessionIds).toHaveLength(1)
-    expect(highlighterRuntimeSessionIds[0]).not.toBe(structuralRuntimeSessionIds[0])
+    await expect.poll(() => workerRuntimeSessionIds().length, { timeout: 10_000 }).toBe(1)
+    expect(workerRuntimeSessionIds()).toHaveLength(1)
     expect(fileReadResourceCount(PATH)).toBe(1)
   },
 )
@@ -727,11 +723,8 @@ function activeThemeIdentity(): string | null {
   return document.querySelector<HTMLElement>('[data-active-theme]')?.dataset.activeTheme ?? null
 }
 
-function workerRuntimeSessionIds(role: 'highlighter' | 'structural'): string[] {
-  const types =
-    role === 'highlighter'
-      ? new Set(['highlightOpen', 'highlightEdit', 'highlightRecolor'])
-      : new Set(['parse', 'edit', 'queryRange'])
+function workerRuntimeSessionIds(): string[] {
+  const types = new Set(['parse', 'edit', 'queryRange', 'recolor'])
   return [
     ...new Set(
       performance
@@ -896,19 +889,24 @@ function currentTokenReference(): TokenPaintReference {
     .getLiveEditorDocument(fileDocumentKey(PATH))
   if (!retained) throw new RangeError('reference source unavailable')
   const configuration = currentHighlighterConfiguration()
-  const lease = retained.analysis.borrowHighlighter({
-    provider: editorHighlighterProvider(),
+  const lease = retained.analysis.borrowStructural({
+    provider: editorSyntaxProvider(EDITOR_THEME_SOURCE),
     languageId: 'typescript',
+    includeHighlights: true,
+    includeCaptures: false,
+    syntaxMode: 'range',
     configurationTag: configuration,
   })
   if (!lease) throw new RangeError('reference real worker unavailable')
   try {
-    const read = lease.read()
+    const read = lease.read({ startIndex: 0, endIndex: retained.buffer.getTextSnapshot().length })
     expect(read.kind).toBe('ready')
     if (read.kind !== 'ready') throw new RangeError('reference real worker unsettled')
     expect(read.revision).toBe(retained.buffer.getRevision())
     const source = read.snapshot.materializeFullText()
     expect(source).toBe(retained.buffer.materializeFullText())
+    const tokens =
+      'toTokens' in read.result.tokens ? read.result.tokens.toTokens() : read.result.tokens
     return {
       source,
       identity: {
@@ -920,7 +918,7 @@ function currentTokenReference(): TokenPaintReference {
       expected: 'colored',
       runs: resolveTokenPaintRuns({
         source,
-        tokens: read.result.tokens.toTokens(),
+        tokens,
         viewportSelector: '.editor-virtualized-viewport',
       }),
     }
@@ -941,7 +939,7 @@ function currentHighlighterConfiguration() {
       syntaxHighlightingEnabled: readSettingsMirror()['editor.syntaxHighlighting.enabled'],
     },
     true,
-  ).highlighterConfigurationTag
+  ).structuralConfigurationTag
 }
 
 function currentHighlighterRead() {
@@ -949,15 +947,21 @@ function currentHighlighterRead() {
     .documentStore.getState()
     .getLiveEditorDocument(fileDocumentKey(PATH))
   if (!retained) throw new RangeError('token paint analysis unavailable')
-  const lease = retained.analysis.borrowHighlighter({
-    provider: editorHighlighterProvider(),
+  const lease = retained.analysis.borrowStructural({
+    provider: editorSyntaxProvider(EDITOR_THEME_SOURCE),
     languageId: 'typescript',
+    includeHighlights: true,
+    includeCaptures: false,
+    syntaxMode: 'range',
     configurationTag: currentHighlighterConfiguration(),
   })
   if (!lease) throw new RangeError('token paint highlighter unavailable')
   try {
-    expect(workerRuntimeSessionIds('highlighter')).toContain(lease.runtimeSessionId)
-    const state = lease.read()
+    expect(workerRuntimeSessionIds()).toContain(lease.runtimeSessionId)
+    const state = lease.read({
+      startIndex: 0,
+      endIndex: retained.buffer.getTextSnapshot().length,
+    })
     return {
       kind: state.kind,
       revision: state.revision,

@@ -4,7 +4,7 @@ import {
   createSelectionSet,
   type EditorTextBuffer,
   type PieceTableAnchor,
-} from '@singapore-editor/core/document'
+} from '@singapore-editor/core'
 import type { BatchEditResult, BatchEditResultEntry } from '@workspace/contracts'
 import type {
   EditorDocumentStore,

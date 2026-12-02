@@ -46,13 +46,14 @@ function visibleFocusedRow(model: FileTreeModel): TreeEntryRow | null {
 function createTuiTreeController(model: FileTreeModel) {
   function navigate(key: 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'Home' | 'End') {
     const snap = model.getSnapshot()
-    const action = navigateTree(snap.rows, snap.focusedPath, key)
+    const action = navigateTree(snap.projection, snap.focusedPath, key)
     if (action.collapse) model.setExpanded(action.collapse, false)
     if (action.focus) model.setFocusedPath(action.focus, 'keyboard')
   }
 
   return {
     getVisibleRows(start: number, end: number): readonly TuiTreeRow[] {
+      const focusedPath = model.getSnapshot().focusedPath
       return entryRows(model)
         .slice(Math.max(0, start), Math.max(0, end))
         .map((row) => ({
@@ -61,7 +62,7 @@ function createTuiTreeController(model: FileTreeModel) {
           kind: row.kind,
           depth: row.depth,
           isExpanded: row.expanded,
-          isFocused: row.focused,
+          isFocused: row.path === focusedPath,
         }))
     },
     getFocusedIndex(): number {

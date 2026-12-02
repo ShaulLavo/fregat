@@ -1,6 +1,6 @@
 import { Profiler, type ProfilerOnRenderCallback } from 'react'
 import { fileDocumentKey, filesystemPath, tabId } from '@/lib/documents/utils/identity'
-import { createEditorBufferSession, type EditorTextBuffer } from '@singapore-editor/core/document'
+import { createEditorBufferSession, type EditorTextBuffer } from '@singapore-editor/core'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 

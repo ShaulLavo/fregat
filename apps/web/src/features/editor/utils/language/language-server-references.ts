@@ -1,4 +1,4 @@
-import type { LanguageServerDefinitionTarget } from '@singapore-editor/lsp-plugin/websocket'
+import type { LanguageServerDefinitionTarget } from '@singapore-editor/lsp/editor'
 import type { DocumentKey } from '@/lib/documents/utils/types'
 import type { LiveEditorDocument } from '@/features/editor/state/document/document-state'
 import { textSnapshotLineRange } from '@/lib/editor-documents/text-snapshot'

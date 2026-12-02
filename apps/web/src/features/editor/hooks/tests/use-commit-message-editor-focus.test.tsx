@@ -1,4 +1,4 @@
-import { createEditorTextBuffer } from '@singapore-editor/core/document'
+import { createEditorTextBuffer } from '@singapore-editor/core'
 import type { ReactEditorController } from '@singapore-editor/react'
 import { renderHook } from '@testing-library/react'
 import { describe, vi } from 'vitest'

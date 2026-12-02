@@ -33,9 +33,9 @@ import { useEditorVisibleSnapshot } from '@/features/workbench/hooks/use-editor-
 import { notePressPaint } from '@/lib/intent-prefetch/state/press-paint'
 import type { FileSnapshot } from '@/lib/files/file-snapshot'
 import type { LoadState } from '@/lib/requests/load-state'
-import type { EditorInitialPaintEvent } from '@singapore-editor/core/extensions'
-import type { LanguageServerDefinitionTarget } from '@singapore-editor/lsp-plugin/websocket'
-import type { LanguageServerReferencesResult } from '@singapore-editor/lsp-plugin'
+import type { EditorInitialPaintEvent } from '@singapore-editor/dom'
+import type { LanguageServerDefinitionTarget } from '@singapore-editor/lsp/editor'
+import type { LanguageServerReferencesResult } from '@singapore-editor/lsp/editor'
 
 // The read-only viewer and its paged package load when an oversized file asks for them.
 const PagedFileViewer = lazy(() =>

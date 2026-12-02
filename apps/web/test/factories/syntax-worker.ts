@@ -1,9 +1,6 @@
 import { onTestFinished, vi } from 'vitest'
-import {
-  DocumentWorkerReader,
-  type DocumentWorkerRead,
-} from '@singapore-editor/core/internal/document-worker'
-import { packEditorTokens, type EditorToken } from '@singapore-editor/core/syntax'
+import { DocumentWorkerReader, type DocumentWorkerRead } from '@singapore-editor/core/internals'
+import { packEditorTokens, type EditorToken } from '@singapore-editor/core'
 import { disposeHighlightingService } from '@/lib/content/highlighting/state/service'
 import type { SyntaxWorkerRequest } from './syntax-worker-protocol'
 

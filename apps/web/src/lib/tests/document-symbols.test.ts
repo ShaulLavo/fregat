@@ -15,7 +15,7 @@ import {
   createEditorTextBuffer,
   createEditorBufferSession,
   pieceTableDocumentText,
-} from '@singapore-editor/core/document'
+} from '@singapore-editor/core'
 import { createWorkspaceTextChanges } from '../../../test/factories/workspace-text-changes'
 
 const request = {

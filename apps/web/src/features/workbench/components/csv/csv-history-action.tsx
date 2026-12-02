@@ -1,6 +1,6 @@
 import { useCallback, useSyncExternalStore } from 'react'
 import { ArrowArcLeftIcon, ArrowArcRightIcon } from '@phosphor-icons/react'
-import type { EditorTextBuffer, EditorViewSession } from '@singapore-editor/core/document'
+import type { EditorTextBuffer, EditorViewSession } from '@singapore-editor/core'
 import { Button } from '@workspace/ui/components/button'
 import { Kbd } from '@workspace/ui/components/kbd'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@workspace/ui/components/tooltip'

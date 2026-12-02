@@ -26,6 +26,7 @@ test.runIf(process.platform === 'linux' && Bun.which('nvim'))(
     expect(JSON.parse(stdout)).toEqual({
       vim: true,
       resize: true,
+      bracketedPaste: true,
       detached: true,
       resumed: true,
       modesRestored: true,

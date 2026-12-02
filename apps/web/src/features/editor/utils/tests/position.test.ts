@@ -1,7 +1,7 @@
 import { describe } from 'vitest'
 import { expect, test as it } from '../../../../../test/fixtures'
 
-import { createStringTextSnapshot } from '@singapore-editor/core/document'
+import { createStringTextSnapshot } from '@singapore-editor/core'
 
 import { selectionForDefinition } from '@/features/editor/utils/position'
 

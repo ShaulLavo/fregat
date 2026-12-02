@@ -1,4 +1,4 @@
-import type { EditorTextBuffer } from '@singapore-editor/core/document'
+import type { EditorTextBuffer } from '@singapore-editor/core'
 
 const bufferIncarnations = new WeakMap<EditorTextBuffer, string>()
 let nextBufferIncarnation = 1

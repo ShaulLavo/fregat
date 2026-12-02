@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from 'react'
-import type { EditorTextBuffer, EditorViewSession } from '@singapore-editor/core/document'
+import type { EditorTextBuffer, EditorViewSession } from '@singapore-editor/core'
 import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@workspace/ui/components/button'
 import { Spinner } from '@workspace/ui/components/spinner'

@@ -24,12 +24,18 @@ export function openTerminalConnection(
   {
     signal,
     onOutput,
+    onReplay,
+    onReplayComplete,
+    onReadyReset,
     onClear,
     onWarning,
     requestRender,
   }: {
     readonly signal: AbortSignal
-    readonly onOutput: (data: Uint8Array) => void
+    readonly onOutput: (data: Uint8Array, sendReply: ((bytes: Uint8Array) => void) | null) => void
+    readonly onReplay?: (data: Uint8Array) => void
+    readonly onReplayComplete?: () => void
+    readonly onReadyReset?: () => void
     readonly onClear?: () => void
     readonly onWarning?: (message: string) => void
     readonly requestRender: () => void
@@ -42,6 +48,7 @@ export function openTerminalConnection(
   url.searchParams.set('worktreeId', input.worktreeId)
   url.searchParams.set('terminalId', input.terminalId)
   if (input.agentSessionId) url.searchParams.set('agentSessionId', input.agentSessionId)
+  if (input.claimReply) url.searchParams.set('claimReply', '1')
   url.searchParams.set('cols', String(dimensions.cols))
   url.searchParams.set('rows', String(dimensions.rows))
   const listeners = new Set<() => void>()
@@ -81,13 +88,26 @@ export function openTerminalConnection(
       resizeCount += 1
   }
   function onMessage(message: TerminalAttachmentMessage) {
+    if (message.type === 'replay') {
+      outputBytes += message.data.byteLength
+      if (onReplay) onReplay(message.data)
+      else onOutput(message.data, null)
+      return
+    }
     if (message.type === 'output') {
       outputBytes += message.data.byteLength
-      onOutput(message.data)
+      onOutput(message.data, message.sendReply)
+      return
     }
     if (message.type === 'cleared') onClear?.()
-    if (message.type === 'ready' && state.kind !== 'connecting') publish({ kind: 'connecting' })
-    if (message.type === 'replay-complete') requestRender()
+    if (message.type === 'ready') {
+      onReadyReset?.()
+      if (state.kind !== 'connecting') publish({ kind: 'connecting' })
+    }
+    if (message.type === 'replay-complete') {
+      onReplayComplete?.()
+      requestRender()
+    }
     if (message.type === 'exit') publish({ kind: 'exited', exitCode: message.exitCode })
   }
   function record() {

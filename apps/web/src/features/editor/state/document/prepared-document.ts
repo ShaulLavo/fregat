@@ -1,4 +1,4 @@
-import type { EditorPreparedTagValue } from '@singapore-editor/core/editor'
+import type { EditorPreparedTagValue } from '@singapore-editor/dom'
 
 import { editorSyntaxColors } from '@/features/editor/state/language/syntax-highlighting'
 import { languageIdForFilePath } from '@/lib/files/file-language'

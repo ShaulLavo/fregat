@@ -1,8 +1,5 @@
-import type {
-  LanguageServerDiagnosticsFreshness,
-  LanguageServerStatus,
-} from '@singapore-editor/lsp-plugin/websocket'
-
+import type { LanguageServerDiagnosticsFreshness } from '@singapore-editor/lsp'
+import type { LanguageServerStatus } from '@singapore-editor/lsp/editor'
 export type DiagnosticsEmptyState = 'clean' | 'loading' | 'unavailable' | 'silent' | 'rechecking'
 
 /**

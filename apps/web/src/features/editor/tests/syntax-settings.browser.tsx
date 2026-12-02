@@ -15,7 +15,7 @@ import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 import { projectSettings } from '@workspace/client-core/settings/projection'
 import { settingsIntentStore } from '@workspace/client-core/settings/intent-store'
 import type { SettingsSnapshot } from '@workspace/contracts'
-import type { EditorViewSnapshot } from '@singapore-editor/core/editor'
+import type { EditorViewSnapshot } from '@singapore-editor/dom'
 import { EditorGroup } from '@/features/workbench/components/editor/editor-group'
 import { mountRetentionAcceptanceApp } from '../../../../test/factories/retention-acceptance-app'
 import type { RetentionAcceptanceApp } from '../../../../test/factories/retention-acceptance-app'
@@ -358,7 +358,7 @@ test.for(['highlighter', 'structural'] as const)(
       installEditorPerformanceTraceFromUrl()
       vi.unstubAllEnvs()
     })
-    const gate = holdSyntaxWorkerReply(mode === 'highlighter' ? 'highlightEdit' : 'edit')
+    const gate = holdSyntaxWorkerReply('edit')
     const app = await mountRetentionAcceptanceApp([], 'surfaces', <SyntaxSettingsFixture />)
     const theme = mode === 'highlighter' ? 'dark-plus' : 'tree-sitter-dark'
     previewEditorTheme('dark', theme)

@@ -20,7 +20,7 @@ import { makeTestServer } from '../../../test/server'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fetchFile } from '@/lib/files/file-server'
-import type { EditorDocumentAnalysis } from '@singapore-editor/core/editor'
+import type { EditorDocumentAnalysis } from '@singapore-editor/core/internals'
 import { retentionProvider } from '../../../test/factories/retention-provider'
 import { createTestApplicationRuntime } from '../../../test/factories/application-runtime'
 

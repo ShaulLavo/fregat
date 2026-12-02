@@ -1,4 +1,4 @@
-import type { TextReadSnapshot } from '@singapore-editor/core/document'
+import type { TextReadSnapshot } from '@singapore-editor/core'
 import {
   createEmptySyntaxResult,
   type EditorSyntaxLanguageId,
@@ -7,14 +7,13 @@ import {
   type EditorSyntaxRuntime,
   type EditorToken,
   type EditorTokenInput,
-} from '@singapore-editor/core/syntax'
-import type { EditorPlugin } from '@singapore-editor/core/extensions'
+} from '@singapore-editor/core'
+import { createEditorSyntaxController, type EditorPlugin } from '@singapore-editor/dom'
 import {
   createEditorStructuralOperation,
   type EditorStructuralOperationContext,
   type DocumentRead,
-} from '@singapore-editor/core/editor'
-
+} from '@singapore-editor/core/internals'
 import { SEARCH_RESULT_FILE_DOCUMENT_ID_PREFIX } from '@/features/search/utils/result-editor-constants'
 import type {
   SearchResultSyntaxCache,
@@ -32,7 +31,11 @@ export function createSearchResultSyntaxHighlightingPlugin(
 ): EditorPlugin {
   return {
     name: 'platform.search-result-syntax',
-    activate: (context) => context.registerSyntaxProvider(createSearchResultSyntaxProvider(cache)),
+    activate: (context) =>
+      context.registerSyntaxProvider(
+        createSearchResultSyntaxProvider(cache),
+        createEditorSyntaxController,
+      ),
   }
 }
 

@@ -1,6 +1,6 @@
 import { use } from 'react'
 import { EditorSpellingSettingsContext } from '@/features/editor/state/spelling-settings-context'
-import type { Editor } from '@singapore-editor/core/editor'
+import type { Editor } from '@singapore-editor/dom'
 import { EDITOR_SPELLCHECK_FEATURE } from '@singapore-editor/spellcheck'
 import { useQuery } from '@tanstack/react-query'
 

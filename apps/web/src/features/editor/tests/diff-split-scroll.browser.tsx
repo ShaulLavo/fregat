@@ -80,10 +80,17 @@ test('the panes are never seen at different offsets while a wheel is turning', a
 
   const samples: string[] = []
   let sampling = true
+  // Sample after the frame's rAF batch (where the virtualizer folds native wheel scroll into
+  // `onDidScroll` and mirrors the other pane before paint) so we observe the painted pair on
+  // every frame rather than racing the virtualizer's own rAF callback order inside the same frame.
+  const channel = new MessageChannel()
+  channel.port1.onmessage = () => {
+    if (!sampling) return
+    samples.push(`${left.scrollTop}/${right.scrollTop}`)
+  }
   const sample = () => {
     if (!sampling) return
-
-    samples.push(`${left.scrollTop}/${right.scrollTop}`)
+    channel.port2.postMessage(null)
     requestAnimationFrame(sample)
   }
   requestAnimationFrame(sample)
@@ -95,6 +102,8 @@ test('the panes are never seen at different offsets while a wheel is turning', a
   await commands.diffMouseWheel({ deltaY: 120, selector: '.editor-diff-pane-old' })
   await animationFrames(24)
   sampling = false
+  channel.port1.close()
+  channel.port2.close()
 
   expect(new Set(samples).size).toBeGreaterThan(1)
   expect(samples.filter((pair) => pair.split('/')[0] !== pair.split('/')[1])).toEqual([])

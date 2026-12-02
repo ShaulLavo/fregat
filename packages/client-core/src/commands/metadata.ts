@@ -1,5 +1,5 @@
-import { editorCommandMutates } from '@singapore-editor/core/editor'
-import type { EditorCommandId } from '@singapore-editor/core/editor'
+import { editorCommandMutates } from '@singapore-editor/core'
+import type { EditorCommandId } from '@singapore-editor/core'
 
 export type CommandTargetKind = 'editor' | 'workspace' | 'diagnostic' | 'checkpoint-change'
 

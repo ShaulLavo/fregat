@@ -36,7 +36,7 @@ import {
 import { createInactiveAnalysisRetention } from '@/features/editor/state/inactive-analysis-retention'
 import { inactiveAnalysisEntryLimitFromSettings } from '@/features/editor/utils/document/inactive-analysis-budget'
 import type { EditorWorkspaceStoreApi } from '@/lib/workbench-layout/workspace-store'
-import type { EditorDocumentAnalysis } from '@singapore-editor/core/editor'
+import type { EditorDocumentAnalysis } from '@singapore-editor/core/internals'
 import type { QueryClient } from '@tanstack/react-query'
 import type { EditorPreparedEnvironment } from '@/features/editor/state/document/prepared-document'
 import {

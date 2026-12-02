@@ -1,4 +1,4 @@
-import { createEditorBufferSession } from '@singapore-editor/core/document'
+import { createEditorBufferSession } from '@singapore-editor/core'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { vi } from 'vitest'
 

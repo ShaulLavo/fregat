@@ -1,4 +1,4 @@
-import type { EditorPlugin, EditorViewContributionContext } from '@singapore-editor/core/extensions'
+import type { EditorPlugin, EditorViewContributionContext } from '@singapore-editor/dom'
 import {
   EDITOR_HOVER_PARTICIPANT,
   type HoverAnchor,

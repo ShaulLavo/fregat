@@ -1,4 +1,4 @@
-import { createEditorTextBuffer } from '@singapore-editor/core/document'
+import { createEditorTextBuffer } from '@singapore-editor/core'
 import { expect, test } from '../../../../../test/fixtures'
 
 import type { DiagnosticPeekModel } from '@/features/editor/state/diagnostic-peek-source'

@@ -14,7 +14,7 @@ import { conflictId, documentKey, filesystemPath } from '@/lib/documents/utils/i
 import { documentSourcePath } from '@/lib/documents/utils/capabilities'
 import { tabLabel } from '@/lib/documents/utils/labels'
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
-import { createEditorBufferSession } from '@singapore-editor/core/document'
+import { createEditorBufferSession } from '@singapore-editor/core'
 import type { ReactNode } from 'react'
 import { Toaster } from '@workspace/ui/components/sonner'
 

@@ -7,7 +7,7 @@ import { SettingsOwnerProvider } from '@/features/settings/providers/owner-provi
 import { fetchSettings } from '@/lib/settings-owner/state/transport'
 import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 import { tabId, documentKey, settingsJsonDocument } from '@/lib/documents/utils/identity'
-import { createEditorTextBuffer, createEditorViewSession } from '@singapore-editor/core/document'
+import { createEditorTextBuffer, createEditorViewSession } from '@singapore-editor/core'
 import type { EditorRenderDocument } from '@/lib/editor-documents/render-document'
 import { expect, test } from '../../../../test/fixtures'
 import { createTestQueryClient } from '../../../../test/providers'

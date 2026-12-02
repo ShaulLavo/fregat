@@ -67,7 +67,7 @@ export default defineConfig({
     ],
     include: [
       // Excluded syntax providers must share core's operation bindings with the editor.
-      '@singapore-editor/core/internal/document-worker',
+      '@singapore-editor/core/internals',
       '@phosphor-icons/react',
       '@tanstack/react-pacer/throttler',
       '@workspace/ui > @base-ui/react/accordion',

@@ -1,4 +1,4 @@
-import type { EditorVisibleSnapshotJSON, EditorViewSnapshot } from '@singapore-editor/core/editor'
+import type { EditorVisibleSnapshotJSON, EditorViewSnapshot } from '@singapore-editor/dom'
 import {
   captureTokenPaint,
   tokenPaintMismatch,

@@ -31,7 +31,7 @@ export const terminalHistoryChunks = sqliteTable(
     owner: text('owner').notNull(),
     sequence: integer('sequence').notNull(),
     data: blob('data', { mode: 'buffer' }).notNull(),
-    kind: text('kind', { enum: ['bytes', 'gap', 'interruption'] })
+    kind: text('kind', { enum: ['bytes', 'sequence', 'gap', 'interruption'] })
       .notNull()
       .default('bytes'),
     epoch: text('epoch'),
@@ -379,6 +379,8 @@ export const terminalSessionOffsets = sqliteTable('terminal_session_offsets', {
   retainedLineBreaks: integer('retained_line_breaks').notNull().default(0),
   clearedThrough: integer('cleared_through'),
   finalOffset: integer('final_offset'),
+  hostSession: integer('host_session'),
+  parserStateJson: text('parser_state_json'),
 })
 
 export const agentTerminalHandoffs = sqliteTable('agent_terminal_handoffs', {

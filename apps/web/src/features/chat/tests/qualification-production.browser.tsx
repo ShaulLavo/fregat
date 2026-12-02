@@ -1,4 +1,4 @@
-import { createEditorTextBuffer } from '@singapore-editor/core/document'
+import { createEditorTextBuffer } from '@singapore-editor/core'
 import {
   createMarkdownSession,
   type MarkdownSessionFactory,

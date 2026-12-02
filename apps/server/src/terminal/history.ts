@@ -1,4 +1,8 @@
-import type { SessionId } from '@workspace/contracts'
+import {
+  serializeGroundParserState,
+  type Ecma48SequenceTracker,
+  type SessionId,
+} from '@workspace/contracts'
 import { and, asc, eq, like, lt } from 'drizzle-orm'
 import type { PlatformDatabase } from '../db/client'
 import { terminalHistoryChunks, terminalSessionCleanup, terminalSessionOffsets } from '../db/schema'
@@ -33,6 +37,8 @@ const emptyCursor: HistoryCursor = {
   retainedLineBreaks: 0,
   clearedThrough: null,
   finalOffset: null,
+  hostSession: null,
+  parserStateJson: null,
 }
 
 export class TerminalHistory {
@@ -43,6 +49,9 @@ export class TerminalHistory {
   private last: number
   private bufferedLast: number
   private bufferedOffset: number
+  private bufferedHostSession: number | null
+  private bufferedParserStateJson: string | null
+  private cursorDirty = false
   private bufferedBytes = 0
   private bufferedLineBreaks = 0
   private tail: WritableChunk | null = null
@@ -71,12 +80,16 @@ export class TerminalHistory {
           retainedLineBreaks: terminalSessionOffsets.retainedLineBreaks,
           clearedThrough: terminalSessionOffsets.clearedThrough,
           finalOffset: terminalSessionOffsets.finalOffset,
+          hostSession: terminalSessionOffsets.hostSession,
+          parserStateJson: terminalSessionOffsets.parserStateJson,
         })
         .from(terminalSessionOffsets)
         .where(eq(terminalSessionOffsets.owner, owner))
         .get() ?? emptyCursor
     this.bufferedLast = this.last
     this.bufferedOffset = this.cursor.offset
+    this.bufferedHostSession = this.cursor.hostSession
+    this.bufferedParserStateJson = this.cursor.parserStateJson
   }
 
   get epoch() {
@@ -91,6 +104,14 @@ export class TerminalHistory {
     return this.cursor.finalOffset
   }
 
+  get hostSession() {
+    return this.cursor.hostSession
+  }
+
+  get parserStateJson() {
+    return this.cursor.parserStateJson
+  }
+
   get pendingOffset() {
     return this.bufferedOffset
   }
@@ -100,15 +121,21 @@ export class TerminalHistory {
   }
 
   get hasPending() {
-    return this.dirty.size > 0
+    return this.dirty.size > 0 || this.cursorDirty
   }
 
   get hasOutput() {
     return this.first <= this.bufferedLast
   }
 
-  beginEpoch(epoch: string) {
-    if (epoch === this.cursor.epoch) return
+  beginEpoch(epoch: string, hostSession: number | null = null) {
+    if (epoch === this.cursor.epoch) {
+      if (hostSession !== null && hostSession !== this.bufferedHostSession) {
+        this.bufferedHostSession = hostSession
+        this.cursorDirty = true
+      }
+      return
+    }
     const head = this.trimmedHead()
     const cursor: HistoryCursor = {
       offset: 0,
@@ -117,6 +144,8 @@ export class TerminalHistory {
       retainedLineBreaks: head.lineBreaks,
       clearedThrough: null,
       finalOffset: null,
+      hostSession,
+      parserStateJson: null,
     }
     this.commit(cursor, head)
   }
@@ -155,6 +184,61 @@ export class TerminalHistory {
     return consumed
   }
 
+  appendSequence(
+    epoch: string,
+    startOffset: number,
+    endOffset: number,
+    bytes: Uint8Array,
+  ): boolean {
+    if (epoch !== this.cursor.epoch || bytes.byteLength === 0) return false
+    const sequence = ++this.bufferedLast
+    const data = Buffer.from(bytes)
+    const lines = lineBreaks(data)
+    this.tail = null
+    this.dirty.set(sequence, {
+      sequence,
+      kind: 'sequence',
+      data,
+      epoch,
+      startOffset,
+      endOffset,
+      lineBreaks: lines,
+    })
+    this.bufferedOffset = Math.max(this.bufferedOffset, endOffset)
+    this.bufferedBytes += data.byteLength
+    this.bufferedLineBreaks += lines
+    return true
+  }
+
+  advanceOffset(epoch: string, toOffset: number): boolean {
+    if (epoch !== this.cursor.epoch || toOffset <= this.bufferedOffset) return false
+    this.bufferedOffset = toOffset
+    this.tail = null
+    this.cursorDirty = true
+    return true
+  }
+
+  setCheckpoint(hostSession: number | null, parserStateJson: string | null) {
+    if (
+      hostSession === this.bufferedHostSession &&
+      parserStateJson === this.bufferedParserStateJson
+    )
+      return
+    this.bufferedHostSession = hostSession
+    this.bufferedParserStateJson = parserStateJson
+    this.cursorDirty = true
+  }
+
+  clearParserState(hostSession: number | null = this.cursor.hostSession) {
+    this.setCheckpoint(hostSession, null)
+    this.flush()
+  }
+
+  commitTrustedGround(hostSession: number | null, inBandResize = false) {
+    this.setCheckpoint(hostSession, serializeGroundParserState(inBandResize))
+    this.flush()
+  }
+
   gap(epoch: string, from: number, to: number): boolean {
     if (epoch !== this.cursor.epoch || from > this.bufferedOffset) return false
     if (to <= this.bufferedOffset) return true
@@ -174,6 +258,9 @@ export class TerminalHistory {
     this.tail = null
     this.bufferedLast = this.last
     this.bufferedOffset = this.cursor.offset
+    this.bufferedHostSession = this.cursor.hostSession
+    this.bufferedParserStateJson = this.cursor.parserStateJson
+    this.cursorDirty = false
     this.bufferedBytes = 0
     this.bufferedLineBreaks = 0
   }
@@ -185,6 +272,8 @@ export class TerminalHistory {
       ...this.cursor,
       offset: this.bufferedOffset,
       finalOffset,
+      hostSession: this.bufferedHostSession,
+      parserStateJson: this.bufferedParserStateJson,
       retainedBytes: head.bytes,
       retainedLineBreaks: head.lineBreaks,
     }
@@ -235,7 +324,10 @@ export class TerminalHistory {
     this.discardPending()
   }
 
-  clear(through?: number) {
+  clear(
+    through?: number,
+    checkpoint?: { readonly hostSession?: number | null; readonly parserStateJson?: string | null },
+  ) {
     const cursor =
       through === undefined
         ? emptyCursor
@@ -245,6 +337,14 @@ export class TerminalHistory {
             offset: Math.max(through, this.cursor.offset),
             clearedThrough: Math.max(through, this.cursor.offset),
             finalOffset: this.cursor.finalOffset,
+            hostSession:
+              checkpoint?.hostSession !== undefined
+                ? checkpoint.hostSession
+                : this.cursor.hostSession,
+            parserStateJson:
+              checkpoint?.parserStateJson !== undefined
+                ? checkpoint.parserStateJson
+                : this.cursor.parserStateJson,
           }
     this.database.transaction((transaction) => {
       transaction
@@ -446,7 +546,7 @@ export function agentHistoryCleaned(database: PlatformDatabase, sessionId: Sessi
   )
 }
 
-export function bufferTerminalOutput(
+function bufferTerminalOutput(
   history: TerminalHistory,
   epoch: string,
   offset: number,
@@ -458,4 +558,60 @@ export function bufferTerminalOutput(
     if (consumed === data.length || history.pendingBytes < HISTORY_FLUSH_BYTES) return
     history.flush()
   }
+}
+
+export function bufferGroundTerminalOutput(
+  history: TerminalHistory,
+  tracker: Ecma48SequenceTracker,
+  epoch: string,
+  offset: number,
+  data: Uint8Array,
+  hostSession: number | null,
+  allowFlush = true,
+): number {
+  if (epoch !== history.epoch || offset > history.pendingOffset) return 0
+  const skip = Math.min(data.byteLength, history.pendingOffset - offset)
+  if (skip >= data.byteLength) return data.byteLength
+  const visible = data.subarray(skip)
+  const baseOffset = offset + skip
+  let truncated = false
+  let consumedThrough = baseOffset
+  tracker.write(visible, (record) => {
+    if (truncated) return
+    const endOffset = baseOffset + record.endIndex
+    const startOffset = endOffset - record.bytes.byteLength
+    if (record.isSequence) {
+      if (
+        allowFlush &&
+        history.pendingBytes + record.bytes.byteLength > HISTORY_FLUSH_BYTES &&
+        history.hasPending
+      ) {
+        history.flush()
+      }
+      if (!allowFlush && history.pendingBytes + record.bytes.byteLength > HISTORY_FLUSH_BYTES) {
+        truncated = true
+        return
+      }
+      history.appendSequence(epoch, startOffset, endOffset, record.bytes)
+      history.setCheckpoint(hostSession, serializeGroundParserState(record.inBandResize))
+      consumedThrough = endOffset
+      return
+    }
+    if (startOffset > history.pendingOffset) history.advanceOffset(epoch, startOffset)
+    history.setCheckpoint(hostSession, serializeGroundParserState(record.inBandResize))
+    if (allowFlush) {
+      bufferTerminalOutput(history, epoch, startOffset, record.bytes)
+      consumedThrough = endOffset
+      return
+    }
+    const written = history.append(epoch, startOffset, record.bytes)
+    consumedThrough = startOffset + written
+    if (written < record.bytes.byteLength) truncated = true
+  })
+  if (truncated) return Math.max(0, consumedThrough - offset)
+  const finalOffset = offset + data.byteLength
+  if (finalOffset > history.pendingOffset) history.advanceOffset(epoch, finalOffset)
+  history.setCheckpoint(hostSession, JSON.stringify(tracker.serialize()))
+  if (allowFlush && history.pendingBytes >= HISTORY_FLUSH_BYTES) history.flush()
+  return data.byteLength
 }

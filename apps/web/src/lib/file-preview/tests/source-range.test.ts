@@ -1,6 +1,6 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { createEditorBufferSession, type TextEdit } from '@singapore-editor/core/document'
+import { createEditorBufferSession, type TextEdit } from '@singapore-editor/core'
 import { fetchFile } from '@/lib/files/file-server'
 import { materializeFileSnapshotText } from '@/lib/files/file-snapshot'
 import { filesystemPath } from '@/lib/documents/utils/identity'

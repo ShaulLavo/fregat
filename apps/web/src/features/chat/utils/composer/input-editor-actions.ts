@@ -1,4 +1,4 @@
-import type { Editor } from '@singapore-editor/core/editor'
+import type { Editor } from '@singapore-editor/dom'
 import { serializeComposerMention } from '@workspace/contracts'
 
 import {

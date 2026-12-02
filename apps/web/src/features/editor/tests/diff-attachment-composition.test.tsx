@@ -1,7 +1,7 @@
 import { waitFor } from '@testing-library/react'
 import { join } from 'node:path'
-import { joinRenderLines } from '@singapore-editor/diff'
 import type { GitComparison } from '@/lib/documents/utils/types'
+import { diffPresentationDocumentId } from '@/features/editor/state/diff-presentation'
 import { EditorStateProvider } from '@/features/editor/providers/state-provider'
 import { DiffView } from '@/features/git/components/diff-view'
 import { WorkspaceDocumentService } from '@/features/editor/state/document/workspace-document-service'
@@ -99,10 +99,12 @@ test('installed Git origins retain real scope, captured pair and equal-text subj
     const view = mountDiffProjectionControl(attachments[0]!)
     for (const attachment of attachments) {
       view.publish(attachment)
-      expect(view.editor.getState().documentId).toBe(
+      expect(view.documentId()).toBe(
         `projection:diff:${diffAttachmentSubject(attachment).key}:stacked`,
       )
-      expect(view.editor.materializeFullText()).toBe(joinRenderLines(view.plugin.getRows()))
+      expect(view.editor.materializeFullText()).toBe(
+        view.plugin.getPaneProjection('modified')!.text,
+      )
       expect(view.snapshot().languageId).toBeNull()
     }
     const firstHistorical = attachments[2]!
@@ -113,10 +115,10 @@ test('installed Git origins retain real scope, captured pair and equal-text subj
       diffAttachmentSubject(otherHistorical),
     )
     view.publish(firstHistorical)
-    const firstId = view.editor.getState().documentId
+    const firstId = view.documentId()
     view.editor.setSelection(5, 2, { reveal: false })
     view.publish(otherHistorical)
-    expect(view.editor.getState().documentId).not.toBe(firstId)
+    expect(view.documentId()).not.toBe(firstId)
     expect(view.editor.getSelections()[0]).toMatchObject({ anchorOffset: 0, headOffset: 0 })
     view.publish(firstHistorical)
     expect(view.editor.getSelections()[0]).toMatchObject({ anchorOffset: 5, headOffset: 2 })
@@ -188,7 +190,7 @@ for (const kind of ['file', 'turn', 'session'] as const) {
       const projection = observed.read('stacked')
       expect(attachment.kind === 'snapshot' && attachment.child).toBe(child)
       expect(read.input.comparison.ignoreWhitespace).toBe(false)
-      expect(projection.editor.getState().documentId).toBe(
+      expect(diffPresentationDocumentId(projection.editor)).toBe(
         `projection:diff:${diffAttachmentSubject(attachment).key}:stacked`,
       )
       expect(projection.editor.materializeFullText()).toContain('after')
@@ -204,12 +206,12 @@ for (const kind of ['file', 'turn', 'session'] as const) {
           root,
           false,
         )
-        const oldId = projection.editor.getState().documentId
+        const oldId = diffPresentationDocumentId(projection.editor)
         await queries.query(snapshotComparisonQueryOptions(next.source))
         runtime.editorActivation.activate(documentTab(next), tab)
         rendered.rerender(body(next.source))
         await waitFor(() =>
-          expect(observed.read('stacked').editor.getState().documentId).not.toBe(oldId),
+          expect(diffPresentationDocumentId(observed.read('stacked').editor)).not.toBe(oldId),
         )
         expect(observed.read('stacked').editor.getScrollPosition().top).toBe(0)
       }

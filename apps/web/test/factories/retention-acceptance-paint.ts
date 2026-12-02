@@ -1,5 +1,8 @@
 import { expect } from 'vitest'
-import { editorHighlighterProvider } from '@/features/editor/state/language/syntax-highlighting'
+import {
+  EDITOR_THEME_SOURCE,
+  editorSyntaxProvider,
+} from '@/features/editor/state/language/syntax-highlighting'
 import { editorPreparedDocumentTags } from '@/features/editor/state/document/prepared-document'
 import { allEditorGroups } from '@/lib/documents/utils/groups'
 import { fileDocumentKey } from '@/lib/documents/utils/identity'
@@ -19,7 +22,7 @@ import {
 } from '../../../../scripts/agent/scenarios/editor-tab-hover-highlights-probe'
 import type { RetentionAcceptanceApp } from './retention-acceptance-app'
 import { settingsSnapshot } from './settings'
-import type { EditorViewSnapshot } from '@singapore-editor/core/editor'
+import type { EditorViewSnapshot } from '@singapore-editor/dom'
 import { languageIdForFilePath } from '@/lib/files/file-language'
 import {
   retentionAcceptanceOwnerMismatch,
@@ -48,7 +51,7 @@ export function retentionAcceptanceSubject(app: RetentionPaintApp, path: Filesys
       syntaxHighlightingEnabled: readSettingsMirror()['editor.syntaxHighlighting.enabled'],
     },
     true,
-  ).highlighterConfigurationTag
+  ).structuralConfigurationTag
   return {
     document,
     configuration,
@@ -66,21 +69,29 @@ export function retentionAcceptanceReference(
   path: FilesystemPath,
 ): RetentionAcceptanceReference {
   const subject = retentionAcceptanceSubject(app, path)
-  const lease = subject.document.analysis.borrowHighlighter({
-    provider: editorHighlighterProvider(),
+  const lease = subject.document.analysis.borrowStructural({
+    provider: editorSyntaxProvider(EDITOR_THEME_SOURCE),
     languageId: 'typescript',
+    includeHighlights: true,
+    includeCaptures: false,
+    syntaxMode: 'range',
     configurationTag: subject.configuration,
   })
   if (!lease)
-    throw createClientInvariantError('Retention acceptance real highlighter is unavailable')
+    throw createClientInvariantError('Retention acceptance real syntax provider is unavailable')
   try {
-    const read = lease.read()
+    const read = lease.read({
+      startIndex: 0,
+      endIndex: subject.document.buffer.getTextSnapshot().length,
+    })
     expect(read.kind).toBe('ready')
     if (read.kind !== 'ready')
-      throw createClientInvariantError('Retention acceptance real highlighter is unsettled')
+      throw createClientInvariantError('Retention acceptance real syntax provider is unsettled')
     expect(read.revision).toBe(subject.identity.revision)
     const source = read.snapshot.materializeFullText()
     expect(source).toBe(subject.document.buffer.materializeFullText())
+    const tokens =
+      'toTokens' in read.result.tokens ? read.result.tokens.toTokens() : read.result.tokens
     return {
       identity: { ...subject.identity, configuration: 'unknown' },
       configuredOwner: {
@@ -92,7 +103,7 @@ export function retentionAcceptanceReference(
       expected: 'colored',
       runs: resolveTokenPaintRuns({
         source,
-        tokens: read.result.tokens.toTokens(),
+        tokens,
         viewportSelector: '.editor-virtualized-viewport',
       }),
     }
@@ -232,8 +243,11 @@ export async function awaitRetentionAcceptanceReady(
         )
           return false
         const request = {
-          provider: editorHighlighterProvider(),
+          provider: editorSyntaxProvider(EDITOR_THEME_SOURCE),
           languageId: 'typescript',
+          includeHighlights: true,
+          includeCaptures: false,
+          syntaxMode: 'range' as const,
           configurationTag: subject.configuration,
         }
         if (poll)
@@ -241,12 +255,15 @@ export async function awaitRetentionAcceptanceReady(
             languageId: request.languageId,
             configurationTag: request.configurationTag,
           }
-        const lease = subject.document.analysis.borrowHighlighter(request)
+        const lease = subject.document.analysis.borrowStructural(request)
         if (poll) poll.lease = { kind: lease ? 'unread' : 'unavailable' }
         if (!lease) return false
         let comparedRevision: number | null = null
         try {
-          const read = lease.read()
+          const read = lease.read({
+            startIndex: 0,
+            endIndex: subject.document.buffer.getTextSnapshot().length,
+          })
           if (poll) poll.lease = { kind: read.kind, revision: read.revision }
           if (
             read.kind !== 'ready' ||

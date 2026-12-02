@@ -74,10 +74,12 @@ export function retentionAcceptanceReloadFrameOutcome(input: {
     visible.currentIdentity &&
     visible.source !== undefined
   ) {
+    const controllerPending =
+      visible.syntaxStatus === 'plain' && visible.initialHighlightStatus === 'loading'
     const structuralPending = visible.syntaxStatus === 'loading' && visible.paintLayers === null
     const highlightPending =
       visible.syntaxStatus === 'ready' && visible.initialHighlightStatus === 'loading'
-    if (!structuralPending && !highlightPending)
+    if (!controllerPending && !structuralPending && !highlightPending)
       return { kind: 'mismatch', why: 'pending structural status' } as const
     if (!['loading', 'painted'].includes(visible.initialHighlightStatus ?? ''))
       return { kind: 'mismatch', why: 'pending highlight outcome' } as const

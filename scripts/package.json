@@ -13,6 +13,7 @@
   "dependencies": {
     "@shaulavo/hotkeys": "catalog:",
     "@singapore-editor/core": "catalog:",
+    "@singapore-editor/dom": "catalog:",
     "@workspace/utils": "workspace:*"
   },
   "devDependencies": {

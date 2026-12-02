@@ -47,7 +47,7 @@ import { createFileContent, ensureFolderPath, writeFileContent } from '@/lib/fil
 import type { FileResult } from '@/lib/files/file-system-types'
 import { fileSystemKeys } from '@/lib/requests/query-keys'
 import type { Client } from '@/lib/environments/client'
-import { createMergeConflictDocumentText } from '@singapore-editor/core/editor'
+import { createMergeConflictDocumentText } from '@singapore-editor/core'
 import type { QueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 

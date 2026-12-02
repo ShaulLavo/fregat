@@ -2,7 +2,7 @@ import { fetchBlobDiff, blobDiffQueryOptions } from '@/lib/comparisons/blob-diff
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { checkpointRefForSessionTurn } from 'server/testing'
-import { createEditorBufferSession } from '@singapore-editor/core/document'
+import { createEditorBufferSession } from '@singapore-editor/core'
 import { createSnapshotComparisonOwner } from '@/features/editor/state/document/snapshot-comparison-owner'
 import {
   checkpointTurnDocument,

@@ -6,7 +6,7 @@ import {
   type BatchEditResult,
   type BatchEditResultEntry,
 } from '@workspace/contracts'
-import { pieceTableDocumentText } from '@singapore-editor/core/document'
+import { pieceTableDocumentText } from '@singapore-editor/core'
 
 import type {
   LiveEditorDocument,

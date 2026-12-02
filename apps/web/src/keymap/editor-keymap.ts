@@ -1,5 +1,5 @@
-import { EDITOR_COMMANDS } from '@singapore-editor/core/keymap'
-import type { EditorCommandId } from '@singapore-editor/core/editor'
+import { EDITOR_COMMANDS } from '@singapore-editor/core'
+import type { EditorCommandId } from '@singapore-editor/core'
 import type { PlatformCommandId } from '@/keymap/types'
 
 export function editorPlatformCommandId(command: string): string {

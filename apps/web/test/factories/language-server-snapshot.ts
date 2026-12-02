@@ -1,6 +1,6 @@
-import { createEditorTextBuffer } from '@singapore-editor/core/document'
+import { createEditorTextBuffer } from '@singapore-editor/core'
 import { EditorTokenStore } from '@singapore-editor/core'
-import type { EditorViewSnapshot } from '@singapore-editor/core/extensions'
+import type { EditorViewSnapshot } from '@singapore-editor/dom'
 
 export function languageServerSnapshot(
   documentId: string,
@@ -52,6 +52,7 @@ export function languageServerSnapshot(
   }
   return {
     ...view,
+    baseInlineMapVersion: 0,
     textSnapshot: buffer.getTextSnapshot(),
     syntaxStatus: 'plain',
     paintLayers: null,

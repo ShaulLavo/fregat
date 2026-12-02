@@ -10,7 +10,7 @@ import { environmentIdentity } from './schema'
 import { dbErrors } from './structured-errors'
 
 /** Stamped in `PRAGMA user_version`. Any change to `SCHEMA` bumps it. */
-export const SCHEMA_VERSION = 5
+export const SCHEMA_VERSION = 6
 
 /**
  * Creates an empty database or upgrades a supported previous schema in place.
@@ -31,8 +31,9 @@ export function initializePlatformDatabase(
       if (found === 1) upgradeWorktreeProjection(scoped)
       if (found === 1 || found === 2) upgradeTerminalHistory(scoped)
       if (found === 1 || found === 2 || found === 3) upgradeChatProjections(scoped)
-      if (found >= 1 && found <= 4) {
-        upgradeMessageSearchIndex(scoped)
+      if (found >= 1 && found <= 4) upgradeMessageSearchIndex(scoped)
+      if (found >= 1 && found <= 5) {
+        upgradeTerminalParserState(scoped)
         scoped.run(sql.raw(`PRAGMA user_version = ${SCHEMA_VERSION}`))
         return
       }
@@ -119,6 +120,15 @@ function upgradeMessageSearchIndex(database: PlatformDatabase) {
     database.run(sql.raw(statement))
   }
   backfillMessageSearchIndex(database)
+}
+
+function upgradeTerminalParserState(database: PlatformDatabase) {
+  // Pre-cutover v5 terminal history chunks were byte-trimmed without Ground boundaries and can end
+  // mid-sequence; drop legacy chunks and offsets so v6 sessions resume from a clean Ground boundary.
+  database.run(sql`DELETE FROM terminal_history_chunks`)
+  database.run(sql`DELETE FROM terminal_session_offsets`)
+  database.run(sql`ALTER TABLE terminal_session_offsets ADD COLUMN host_session INTEGER`)
+  database.run(sql`ALTER TABLE terminal_session_offsets ADD COLUMN parser_state_json TEXT`)
 }
 
 function backfillChatProjectionColumns(database: PlatformDatabase) {
@@ -718,7 +728,9 @@ const SCHEMA = [
   retained_bytes INTEGER NOT NULL DEFAULT 0,
   retained_line_breaks INTEGER NOT NULL DEFAULT 0,
   cleared_through INTEGER,
-  final_offset INTEGER
+  final_offset INTEGER,
+  host_session INTEGER,
+  parser_state_json TEXT
 )`,
   `CREATE TABLE terminal_session_cleanup (
   session_id TEXT PRIMARY KEY NOT NULL

@@ -2,11 +2,11 @@ import {
   acquireLanguageServerLane,
   type AcquiredLanguageServerLane,
   type LanguageServerLaneOptions,
-} from '@singapore-editor/lsp-plugin/websocket'
-import { LanguageServerSet } from '@singapore-editor/lsp-plugin'
-import type { LspWorkspaceDocumentAttachment } from '@singapore-editor/lsp/types'
+} from '@singapore-editor/lsp/editor'
+import { LanguageServerSet } from '@singapore-editor/lsp/editor'
+import type { LspWorkspaceDocumentAttachment } from '@singapore-editor/lsp'
 import { arrayLspLineStarts } from '@singapore-editor/lsp'
-import { createStringTextSnapshot } from '@singapore-editor/core/document'
+import { createStringTextSnapshot } from '@singapore-editor/core'
 
 import type { DiffFileSide } from '@/features/editor/utils/language/diff-position-map'
 import { clientErrors } from '@/lib/errors/structured-errors'

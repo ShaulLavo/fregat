@@ -1,5 +1,5 @@
-import type { WorkspaceEditOperation } from '@singapore-editor/lsp-plugin/workspace-edit'
-import { createDocumentTextSnapshot } from '@singapore-editor/core/document'
+import type { WorkspaceEditOperation } from '@singapore-editor/lsp'
+import { createDocumentTextSnapshot } from '@singapore-editor/core'
 import { createTextDiff } from '@singapore-editor/diff'
 import { languageIdForFilePath } from '@/lib/files/file-language'
 import { operationComparisonSubject } from '@/lib/comparisons/snapshot-comparison'

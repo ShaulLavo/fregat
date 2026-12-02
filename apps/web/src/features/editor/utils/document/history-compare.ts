@@ -3,7 +3,7 @@ import type { HistoryComparisonInput } from '@/lib/comparisons/snapshot-comparis
 import type { SnapshotComparisonScope } from '@/lib/documents/utils/snapshot-comparison'
 import { languageIdForFilePath } from '@/lib/files/file-language'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
-import type { EditorTextBuffer, HistoryComparisonSide } from '@singapore-editor/core/document'
+import type { EditorTextBuffer, HistoryComparisonSide } from '@singapore-editor/core'
 import { createTextDiff, type DiffFile } from '@singapore-editor/diff'
 import { materializePieceTableFullText } from '@singapore-editor/textbuffer'
 

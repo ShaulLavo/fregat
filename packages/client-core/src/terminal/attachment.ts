@@ -1,15 +1,24 @@
 import {
+  encodeTerminalClientMessage,
   parseTerminalServerMessage,
   type TerminalClientMessage,
   type TerminalServerMessage,
 } from '@workspace/contracts'
 import type { ServerSocket } from '../transport/socket'
 
+export { encodeTerminalClientMessage }
+
 type ReadyFrame = Extract<TerminalServerMessage, { type: 'ready' }>
-export type TerminalAttachmentMessage = Exclude<
-  TerminalServerMessage,
-  { type: 'error' | 'warning' }
->
+
+export type TerminalAttachmentOutputMessage = {
+  readonly type: 'output'
+  readonly data: Uint8Array
+  readonly sendReply: ((bytes: Uint8Array) => void) | null
+}
+
+export type TerminalAttachmentMessage =
+  | Exclude<TerminalServerMessage, { type: 'error' | 'warning' | 'output' }>
+  | TerminalAttachmentOutputMessage
 
 type Handshake =
   | { readonly kind: 'waiting' }
@@ -25,16 +34,13 @@ type AttachmentOptions = {
   readonly onDisconnect: (failure: string | null) => void
 }
 
-export function encodeTerminalClientMessage(message: TerminalClientMessage) {
-  return message.type === 'input' ? message.data : JSON.stringify(message)
-}
-
 export function attachTerminalSocket(
   socket: ServerSocket,
   { signal, onMessage, onReady, onWarning, onDisconnect }: AttachmentOptions,
 ) {
   socket.binaryType = 'arraybuffer'
   let handshake: Handshake = { kind: 'waiting' }
+  let currentGeneration = 0
   let timeout = startDeadline()
 
   function startDeadline() {
@@ -69,6 +75,11 @@ export function attachTerminalSocket(
     fail(null)
   }
 
+  function sendBoundReply(generation: number, bytes: Uint8Array) {
+    if (handshake.kind === 'closed' || socket.readyState !== 1) return
+    socket.send(encodeTerminalClientMessage({ type: 'reply', generation, data: bytes }))
+  }
+
   function receive(event: MessageEvent) {
     if (handshake.kind === 'closed') return
     const message = parseTerminalServerMessage(event.data)
@@ -77,6 +88,7 @@ export function attachTerminalSocket(
     if (message.type === 'warning') return onWarning?.(message.message)
     if (message.type === 'exit') close()
     if (message.type === 'ready') {
+      currentGeneration = message.generation
       if (handshake.kind === 'ready' || handshake.kind === 'awaiting-render')
         timeout = startDeadline()
       handshake = { kind: 'replaying', frame: message }
@@ -86,6 +98,14 @@ export function attachTerminalSocket(
       handshake = { kind: 'awaiting-render', frame: handshake.frame }
       // A parked view can finish replay before the renderer has a drawable surface.
       clearTimeout(timeout)
+    }
+    if (message.type === 'output') {
+      const generation = currentGeneration
+      const sendReply = message.replyEligible
+        ? (bytes: Uint8Array) => sendBoundReply(generation, bytes)
+        : null
+      onMessage({ type: 'output', data: message.data, sendReply })
+      return
     }
     onMessage(message)
   }

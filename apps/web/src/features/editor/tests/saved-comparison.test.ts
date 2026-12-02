@@ -1,6 +1,6 @@
 import { expect, test } from '../../../../test/fixtures'
 import { createSavedComparisonFixture } from '../../../../test/factories/saved-comparison'
-import { createEditorBufferSession } from '@singapore-editor/core/document'
+import { createEditorBufferSession } from '@singapore-editor/core'
 import { createEditorDocumentStore } from '@/features/editor/state/document/document-state'
 import { fileDocumentKey, filesystemPath, tabId } from '@/lib/documents/utils/identity'
 import { materializeFileSnapshotText } from '@/lib/files/file-snapshot'

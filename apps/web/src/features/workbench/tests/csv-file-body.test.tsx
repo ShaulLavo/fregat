@@ -1,4 +1,4 @@
-import { createEditorTextBuffer, createEditorViewSession } from '@singapore-editor/core/document'
+import { createEditorTextBuffer, createEditorViewSession } from '@singapore-editor/core'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { expect, test } from '../../../../test/fixtures'
 import { createTestQueryClient } from '../../../../test/providers'

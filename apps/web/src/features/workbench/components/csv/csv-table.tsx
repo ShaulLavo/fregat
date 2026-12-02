@@ -4,7 +4,7 @@ import { VirtualList, type VirtualListHandle } from '@workspace/ui/patterns/virt
 import { ListRow } from '@workspace/ui/patterns/list-row'
 import { ToolPane } from '@workspace/ui/patterns/tool-pane'
 import { useRowHeight } from '@workspace/ui/patterns/use-row-height'
-import type { EditorTextBuffer, EditorViewSession } from '@singapore-editor/core/document'
+import type { EditorTextBuffer, EditorViewSession } from '@singapore-editor/core'
 import { CsvCellInput } from '@/features/workbench/components/csv/csv-cell'
 import { useCsvPresentation } from '@/features/workbench/state/csv-presentation'
 import type { TabId } from '@/lib/documents/utils/types'

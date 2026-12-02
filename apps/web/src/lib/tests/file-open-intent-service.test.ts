@@ -2,7 +2,7 @@ import '../../../test/server'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { QueryClient, QueryObserver } from '@tanstack/react-query'
-import { createEditorBufferSession } from '@singapore-editor/core/document'
+import { createEditorBufferSession } from '@singapore-editor/core'
 import { describe, vi } from 'vitest'
 
 import {

@@ -1,7 +1,7 @@
 import { waitFor } from '@testing-library/react'
 import { createTextDiff } from '@singapore-editor/diff'
 import { TabPresentations } from '@/features/editor/state/tab-presentation'
-import { createEditorBufferSession } from '@singapore-editor/core/document'
+import { createEditorBufferSession } from '@singapore-editor/core'
 import type { DiffReloadView } from '@/features/git/utils/reload-schema'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'

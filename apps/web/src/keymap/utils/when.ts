@@ -1,7 +1,7 @@
 import { filesystemResource, saveCapability } from '@/lib/documents/utils/capabilities'
 import type { DocumentRef, TabId } from '@/lib/documents/utils/types'
 import type { CommandTargetKind, CommandWhen } from '@workspace/client-core/commands/metadata'
-import type { EditorKeymapContext } from '@singapore-editor/core/editor'
+import type { EditorKeymapContext } from '@singapore-editor/dom'
 
 export type CommandWhenSnapshot = {
   readonly activeDocumentSavable: boolean

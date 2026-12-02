@@ -16,6 +16,7 @@ import { editorPlatformCommandId } from '@/keymap/editor-keymap'
 import { platformCommand, platformCommands } from '@/keymap/table'
 import type { PlatformKeyBinding } from '@/keymap/types'
 import { eventTargetsTextEntry } from '@/keymap/utils/keyboard-event'
+import { formatChord } from '@/keymap/utils/format-keys'
 import type { FocusArea, FocusService } from '@/lib/focus/state/service'
 import type { FocusTargetToken } from '@/lib/focus/state/service'
 
@@ -24,6 +25,7 @@ export type WindowKeymap = {
   readonly parentFor: (area: FocusArea) => FocusNode<KeyboardEvent>
   readonly registerNode: ReturnType<typeof createKeymapNodeRegistry>['register']
   readonly dispatchCommand: (command: string, invocation: CommandInvocation) => boolean
+  readonly formatHint: (commandId: string) => string | undefined
   readonly updateBindings: (bindings: readonly PlatformKeyBinding[]) => void
   readonly dispose: () => void
 }
@@ -174,6 +176,10 @@ export function createWindowKeymap(options: {
       } finally {
         captured = previousCapture
       }
+    },
+    formatHint(commandId) {
+      const binding = bindings.find((candidate) => candidate.command === commandId)
+      return binding ? formatChord(binding.keys, platform) : undefined
     },
     updateBindings(next) {
       if (next === bindings) return

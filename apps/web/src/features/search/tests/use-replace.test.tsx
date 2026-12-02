@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Button } from '@workspace/ui/components/button'
-import { createEditorBufferSession } from '@singapore-editor/core/document'
+import { createEditorBufferSession } from '@singapore-editor/core'
 
 import { useSearchBufferRuntime } from '@/features/search/hooks/use-buffer-runtime'
 import { useWorkspaceSearchReplace } from '@/features/search/hooks/use-replace'

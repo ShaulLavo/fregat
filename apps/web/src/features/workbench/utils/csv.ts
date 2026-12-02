@@ -1,5 +1,5 @@
 import Papa from 'papaparse'
-import type { TextEdit } from '@singapore-editor/core/document'
+import type { TextEdit } from '@singapore-editor/core'
 
 export type CsvCell = {
   readonly value: string

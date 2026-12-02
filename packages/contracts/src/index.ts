@@ -123,12 +123,31 @@ export {
 } from './git'
 export type { WatchClientMessage, WatchCoverage, WatchServerMessage } from './watch-events'
 export {
+  createRawAttachOutputFilter,
+  Ecma48SequenceTracker,
+  MAX_SEQUENCE_BUFFER_BYTES,
+  parsePersistedParserState,
+  serializeGroundParserState,
+  type Ecma48State,
+  type GroundRecord,
+  type GroundSplit,
+  type PersistedParserState,
+  type RawAttachOutputFilter,
+} from './ecma48'
+export {
+  encodeTerminalClientMessage,
+  encodeTerminalServerMessage,
   parseTerminalClientMessage,
   parseTerminalServerMessage,
+  TERMINAL_CLIENT_TAG_INPUT,
+  TERMINAL_CLIENT_TAG_REPLY,
   TERMINAL_MAX_COLS,
   TERMINAL_MAX_ROWS,
   TERMINAL_MIN_COLS,
   TERMINAL_MIN_ROWS,
+  TERMINAL_SERVER_TAG_OUTPUT_OBSERVER,
+  TERMINAL_SERVER_TAG_OUTPUT_REPLY,
+  TERMINAL_SERVER_TAG_REPLAY,
   type TerminalClientMessage,
   type TerminalServerMessage,
 } from './terminal'

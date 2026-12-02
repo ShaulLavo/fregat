@@ -1,3 +1,4 @@
+import { createRawAttachOutputFilter } from '@workspace/contracts'
 import type { openTerminalConnection, TerminalConnection } from '@/terminal/state/connection'
 import { createTuiError } from '@/host/utils/structured-errors'
 
@@ -31,10 +32,23 @@ export async function runTerminalAttach(
   host: AttachHost = { input: process.stdin, output: process.stdout },
 ) {
   request.signal.throwIfAborted()
+  const filter = createRawAttachOutputFilter()
+  const writeFiltered = (bytes: Uint8Array) => {
+    if (bytes.byteLength > 0) host.output.write(bytes)
+  }
   const connection = request.open({
     signal: request.signal,
-    onOutput: (data) => host.output.write(data),
-    onClear: () => host.output.write(CLEAR_ATTACHED_SCREEN),
+    onReplay: (data) => writeFiltered(filter.filterObserver(data)),
+    onOutput: (data, sendReply) =>
+      writeFiltered(
+        sendReply !== null ? filter.filterReplyOwner(data) : filter.filterObserver(data),
+      ),
+    onClear: () => {
+      filter.reset()
+      host.output.write(CLEAR_ATTACHED_SCREEN)
+    },
+    onReadyReset: () => filter.reset(),
+    onReplayComplete: () => filter.reset(),
     requestRender: () => connection.markRendered(),
   })
   const complete = Promise.withResolvers<void>()

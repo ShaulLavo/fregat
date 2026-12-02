@@ -1,4 +1,4 @@
-import type { EditorHistoryGraphNode } from '@singapore-editor/core/document'
+import type { EditorHistoryGraphNode } from '@singapore-editor/core'
 
 const INTENT_LABELS: Record<string, string> = {
   'insert-text': 'Typed',

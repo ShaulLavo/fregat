@@ -49,10 +49,7 @@ import {
   diffAttachmentSubject,
 } from '@/lib/comparisons/diff-attachment'
 import { diffAttachmentLines } from '@/features/editor/utils/attachment-presentation'
-import {
-  createEditorBufferSession,
-  createDocumentTextSnapshot,
-} from '@singapore-editor/core/document'
+import { createEditorBufferSession, createDocumentTextSnapshot } from '@singapore-editor/core'
 import { readFile } from 'node:fs/promises'
 import { WorkspaceDocumentService } from '@/features/editor/state/document/workspace-document-service'
 import { environmentIdSchema } from '@workspace/contracts'

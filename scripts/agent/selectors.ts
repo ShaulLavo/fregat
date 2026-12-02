@@ -1,11 +1,7 @@
 import type { Locator, Page } from 'playwright'
 import { detectPlatform } from '@shaulavo/hotkeys'
-import type {
-  Editor,
-  EditorTextBuffer,
-  DocumentTextSnapshot,
-  TextSnapshot,
-} from '@singapore-editor/core'
+import type { Editor } from '@singapore-editor/dom'
+import type { EditorTextBuffer, DocumentTextSnapshot, TextSnapshot } from '@singapore-editor/core'
 import { createScriptError } from '../structured-errors'
 
 export const siteReplicaSelectors = {

@@ -1,6 +1,6 @@
 import type { EnvironmentId } from '@workspace/contracts'
-import type { DocumentTextSnapshot, EditorTextBuffer } from '@singapore-editor/core/document'
-import type { EditorDocumentAnalysis } from '@singapore-editor/core/editor'
+import type { DocumentTextSnapshot, EditorTextBuffer } from '@singapore-editor/core'
+import type { EditorDocumentAnalysis } from '@singapore-editor/core/internals'
 import type { DocumentKey, FilesystemPath } from '@/lib/documents/utils/types'
 import type { FileSnapshot } from '@/lib/files/file-snapshot'
 

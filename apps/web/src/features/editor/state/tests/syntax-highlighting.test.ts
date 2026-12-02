@@ -1,9 +1,10 @@
 import { afterAll } from 'vitest'
 
 import {
+  EDITOR_PALETTE_SOURCE,
+  EDITOR_THEME_SOURCE,
   disposeEditorSyntaxHighlighting,
   editorDiffSyntax,
-  editorHighlighterProvider,
   editorSyntaxColors,
   editorSyntaxProvider,
 } from '@/features/editor/state/language/syntax-highlighting'
@@ -13,7 +14,7 @@ afterAll(async () => {
   await disposeEditorSyntaxHighlighting()
 })
 
-test('diffs under an imported theme borrow the highlighter regular editors register', () => {
+test('diffs under an imported theme borrow the themed Tree-sitter provider regular editors register', () => {
   const colors = editorSyntaxColors('dark-plus')
   const syntax = editorDiffSyntax(colors)
 
@@ -21,16 +22,15 @@ test('diffs under an imported theme borrow the highlighter regular editors regis
   expect(syntax.theme).not.toBeNull()
   // One object per theme source and engine, so a recolor keeps the diff plugin.
   expect(editorDiffSyntax(colors).backend).toBe(syntax.backend)
-  if (syntax.backend.kind === 'highlighter') {
-    expect(syntax.backend.provider).toBe(editorHighlighterProvider())
-  }
+  expect(syntax.backend.kind).toBe('tree-sitter')
+  expect(syntax.backend.provider).toBe(editorSyntaxProvider(EDITOR_THEME_SOURCE))
 })
 
-test('diffs under a built-in palette borrow the regular Tree-sitter provider', () => {
+test('diffs under a built-in palette borrow the editor-palette Tree-sitter provider', () => {
   const syntax = editorDiffSyntax(editorSyntaxColors('tree-sitter-dark'))
 
   expect(syntax.backend.kind).toBe('tree-sitter')
-  expect(syntax.backend.provider).toBe(editorSyntaxProvider())
+  expect(syntax.backend.provider).toBe(editorSyntaxProvider(EDITOR_PALETTE_SOURCE))
 })
 
 test('markdown keeps the editor palette under an imported theme', () => {

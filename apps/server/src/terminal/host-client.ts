@@ -26,7 +26,12 @@ import {
   type HostControl,
   type HostSessionInfo,
 } from '../terminal-host/protocol'
-import { hostIdentityMatches, processStart, readHostIdentity } from '../terminal-host/identity'
+import {
+  hostIdentityMatches,
+  processStart,
+  readHostIdentity,
+  stopOutdatedTerminalHost,
+} from '../terminal-host/identity'
 import { launchHost } from '../terminal-host/launch'
 
 /** `key` names the shell in the terminal host, which a later server attaches to. */
@@ -61,6 +66,8 @@ export type HostAttachOptions = {
   readonly session?: number
   readonly epoch?: string
   readonly from: number
+  readonly requireGround?: boolean
+  readonly requiresGround?: () => boolean
   readonly committedOffset?: (epoch: string) => number
   readonly onData: (bytes: Uint8Array, offset: number, epoch: string) => void
   readonly onGap?: (from: number, to: number, epoch: string) => void
@@ -74,7 +81,10 @@ type Pending = {
   settle(reply: Reply): void
   fail(error: unknown): void
 }
-type PtyHandlers = Pick<HostAttachOptions, 'onData' | 'onGap' | 'committedOffset'>
+type PtyHandlers = Pick<
+  HostAttachOptions,
+  'onData' | 'onGap' | 'committedOffset' | 'requiresGround'
+>
 type Resumed = 'resumed' | 'gone' | 'failed'
 
 /** Connects to this state root's terminal host, launching it when nothing answers. */
@@ -234,6 +244,8 @@ export class TerminalHostClient {
         return connected
       }
       if (!socket && !launched) {
+        await stopOutdatedTerminalHost(this.stateRoot, this.env)
+        this.assertOpening(generation)
         await this.launch(this.hostArgv(), this.env)
         this.assertOpening(generation)
         launched = true
@@ -447,13 +459,31 @@ class HostConnection {
     )
   }
 
-  attach({ key, session, epoch, from, onData, onGap, committedOffset }: HostAttachOptions) {
+  attach({
+    key,
+    session,
+    epoch,
+    from,
+    requireGround,
+    requiresGround,
+    onData,
+    onGap,
+    committedOffset,
+  }: HostAttachOptions) {
     return this.request<HostPty>(
       'attach',
-      (request) => ({ type: 'attach', request, key, session, epoch, from }),
+      (request) => ({
+        type: 'attach',
+        request,
+        key,
+        session,
+        epoch,
+        from,
+        ...(requireGround ? { requireGround: true } : {}),
+      }),
       (reply) => {
         if (reply.type === 'attached') this.recordAttach(reply)
-        return this.adopt(reply, { onData, onGap, committedOffset }, from)
+        return this.adopt(reply, { onData, onGap, committedOffset, requiresGround }, from)
       },
     )
   }
@@ -483,6 +513,7 @@ class HostConnection {
 
   /** Replays a shell from its owner's committed boundary. */
   resume(pty: HostPty) {
+    const requireGround = pty.needsGroundOnResume
     return this.request<void>(
       'attach',
       (request) => ({
@@ -492,11 +523,13 @@ class HostConnection {
         session: pty.session,
         epoch: pty.epoch,
         from: pty.resumeOffset,
+        ...(requireGround ? { requireGround: true } : {}),
       }),
       (reply) => {
         if (reply.type !== 'attached') throw protocolError(reply.type, 'attached')
         if (pty.isDetached) return
         this.recordAttach(reply)
+        pty.atGround = reply.atGround
         this.ptys.set(reply.session, pty)
         pty.rebind(this)
       },
@@ -688,6 +721,7 @@ export class HostPty implements Pty {
   /** The end of the output this client has received; the next frame starts here. */
   offset: number
   finalOffset: number | null = null
+  atGround: boolean
   private connection: HostConnection
   private readonly handlers: PtyHandlers
   private readonly completion = Promise.withResolvers<PtyExit>()
@@ -699,7 +733,7 @@ export class HostPty implements Pty {
 
   constructor(
     connection: HostConnection,
-    reply: { key: string; session: number; pid: number; epoch: string },
+    reply: { key: string; session: number; pid: number; epoch: string; atGround?: boolean },
     handlers: PtyHandlers,
     from: number,
   ) {
@@ -710,11 +744,16 @@ export class HostPty implements Pty {
     this.epoch = reply.epoch
     this.pid = reply.pid
     this.offset = from
+    this.atGround = reply.atGround ?? true
     this.exited = this.completion.promise
   }
 
   get resumeOffset() {
     return this.handlers.committedOffset?.(this.epoch) ?? this.offset
+  }
+
+  get needsGroundOnResume() {
+    return this.handlers.requiresGround?.() ?? false
   }
 
   async replay() {

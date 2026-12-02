@@ -2,7 +2,7 @@ import { projectionControl } from '../../../../../test/factories/diff-attachment
 import { waitFor } from '@testing-library/react'
 import { StrictMode } from 'react'
 import userEvent from '@testing-library/user-event'
-import type { Editor } from '@singapore-editor/core/editor'
+import type { Editor } from '@singapore-editor/dom'
 import { createDiffRegionStore, createTextDiff } from '@singapore-editor/diff'
 
 import { DiffPane } from '@/features/editor/components/diff-pane'

@@ -1,6 +1,6 @@
-import type { VscodeThemeRegistration } from '@singapore-editor/core/rendering'
+import type { VscodeTheme } from '@singapore-editor/core'
 
-type ThemeModule = { readonly default: VscodeThemeRegistration }
+type ThemeModule = { readonly default: VscodeTheme }
 
 export function deferredThemeModule(importModule: () => Promise<ThemeModule>) {
   let requested = false

@@ -3,23 +3,28 @@ import {
   EditorSecondaryViewScheduler,
   type EditorSecondaryScheduleWorkOptions,
   type EditorSecondaryScheduledWorkHandle,
-} from '@singapore-editor/core/secondary-views'
-import { createEditorBufferSession } from '@singapore-editor/core/document'
+} from '@singapore-editor/dom'
+import { createEditorBufferSession, createEditorTextBuffer } from '@singapore-editor/core'
 import {
   Editor,
   createEditorPreparedDocument,
+  createEditorSyntaxController,
   createPaintSnapshotPlugin,
-  type EditorDocumentAnalysis,
   type EditorInitialPaintEvent,
   type EditorPreparedDocument,
   type EditorPreparedDocumentMatch,
   type EditorPreparedDocumentPayload,
   type EditorPreparedStageOutcome,
-} from '@singapore-editor/core/editor'
-import { EditorTokenStore } from '@singapore-editor/core/syntax'
-import type { EditorHighlighterProvider } from '@singapore-editor/core/extensions'
+} from '@singapore-editor/dom'
 import {
-  createTreeSitterHighlighterProvider,
+  createEditorDocumentAnalysis,
+  createEditorHighlighterOperation,
+  type EditorDocumentAnalysis,
+  type EditorHighlighterRuntime,
+} from '@singapore-editor/core/internals'
+import { EditorTokenStore, toEditorTokenStore, type VscodeTheme } from '@singapore-editor/core'
+import type { EditorHighlighterProvider } from '@singapore-editor/core'
+import {
   createTreeSitterSyntaxProvider,
   createTreeSitterWorkerOwner,
 } from '@singapore-editor/tree-sitter'
@@ -367,26 +372,18 @@ export async function retentionCountHost(fixture: RetentionFixture, signal: Abor
   for (const contribution of TREE_SITTER_LANGUAGE_CONTRIBUTIONS)
     structuralProvider.registerLanguage(contribution)
   const highlighterOwner = createTreeSitterWorkerOwner()
-  const highlighterProvider: EditorHighlighterProvider = {
-    operation: createTreeSitterHighlighterProvider({
-      workerOwner: highlighterOwner,
-      languageResolver: structuralProvider,
-      languages: { [fixture.language]: fixture.language },
-      theme: 'github-dark',
-      resolveTheme: async () => ({ ...themeRegistration, name: 'github-dark' }),
-    }).operation,
-  }
-  const failedHighlighterProvider: EditorHighlighterProvider = {
-    operation: createTreeSitterHighlighterProvider({
-      workerOwner: highlighterOwner,
-      languageResolver: structuralProvider,
-      languages: { 'retention-unregistered-language': 'retention-unregistered-language' },
-      theme: 'github-dark',
-      resolveTheme: async () => {
-        throw new TypeError('Retention failure control theme unavailable')
-      },
-    }).operation,
-  }
+  const highlighterProvider = createRetentionHighlighterProvider({
+    workerOwner: highlighterOwner,
+    languageId: fixture.language,
+    resolveTheme: async () => ({ ...themeRegistration, name: 'github-dark' }),
+  })
+  const failedHighlighterProvider = createRetentionHighlighterProvider({
+    workerOwner: highlighterOwner,
+    languageId: 'retention-unregistered-language',
+    resolveTheme: async () => {
+      throw new TypeError('Retention failure control theme unavailable')
+    },
+  })
   const source = retentionFixtureText(fixture)
   function createDocument(name: string) {
     return application
@@ -761,8 +758,8 @@ export async function retentionCountHost(fixture: RetentionFixture, signal: Abor
         {
           activate(context) {
             return [
-              context.registerSyntaxProvider(structuralProvider),
-              context.registerHighlighter(highlighterProvider),
+              context.registerSyntaxProvider(structuralProvider, createEditorSyntaxController),
+              context.registerHighlighter(highlighterProvider, createEditorSyntaxController),
             ]
           },
         },
@@ -825,26 +822,21 @@ export async function retentionCountHost(fixture: RetentionFixture, signal: Abor
   async function settle() {
     await observation.frame(signal)
     await Promise.resolve()
-    await expect.poll(hasPendingRetentionMutation).toBe(false)
-    await Promise.all([tree.awaitIdleFence(), highlighterOwner.awaitIdleFence()])
-    await expect
-      .poll(() => tree.inspect().pendingRequests + highlighterOwner.inspect().pendingRequests)
-      .toBe(0)
-    await Promise.resolve()
-    await expect.poll(hasPendingRetentionMutation).toBe(false)
-    // Frame delivery and derived work share the test's deadline, not a wall-clock poll window.
-    let state = observation.snapshot()
-    while (state.frames + state.scheduled.length > 0) {
-      await observation.frame(signal)
+    // Frame delivery, worker fences, and derived work share the test's deadline, not a 1s poll window.
+    while (true) {
+      signal.throwIfAborted()
+      await expect.poll(hasPendingRetentionMutation, { timeout: 10_000 }).toBe(false)
       await Promise.all([tree.awaitIdleFence(), highlighterOwner.awaitIdleFence()])
-      await expect.poll(hasPendingRetentionMutation).toBe(false)
-      state = observation.snapshot()
+      const pending = tree.inspect().pendingRequests + highlighterOwner.inspect().pendingRequests
+      const state = observation.snapshot()
+      if (
+        pending === 0 &&
+        state.frames + state.scheduled.length === 0 &&
+        !hasPendingRetentionMutation()
+      )
+        return
+      await observation.frame(signal)
     }
-    expect(state.frames + state.scheduled.length).toBe(0)
-    await Promise.all([tree.awaitIdleFence(), highlighterOwner.awaitIdleFence()])
-    await expect
-      .poll(() => tree.inspect().pendingRequests + highlighterOwner.inspect().pendingRequests)
-      .toBe(0)
   }
   function census() {
     const owners = Array.from(new Set(application.enumerateRetainedEditorAnalyses()))
@@ -1003,5 +995,66 @@ export async function retentionCountHost(fixture: RetentionFixture, signal: Abor
     tree,
     highlighterOwner,
     dispose,
+  }
+}
+
+function createRetentionHighlighterProvider(options: {
+  readonly workerOwner: ReturnType<typeof createTreeSitterWorkerOwner>
+  readonly languageId: string
+  readonly resolveTheme: () => Promise<VscodeTheme>
+}): EditorHighlighterProvider {
+  const base = createTreeSitterSyntaxProvider({ workerOwner: options.workerOwner })
+  for (const contribution of TREE_SITTER_LANGUAGE_CONTRIBUTIONS) {
+    base.registerLanguage(contribution)
+  }
+  const themed = base.withTheme({
+    current: () => ({ format: 'vscode', theme: 'github-dark' }),
+    resolveTheme: () => options.resolveTheme(),
+  })
+  return {
+    operation: createEditorHighlighterOperation((context) => {
+      if (context.languageId !== options.languageId) return null
+      const initialText = context.initialRead.text.readRange(0, context.initialRead.text.length)
+      return openRetentionHighlighterRuntime(
+        themed,
+        context.documentId,
+        context.languageId,
+        initialText,
+      )
+    }),
+  }
+}
+
+function openRetentionHighlighterRuntime(
+  provider: ReturnType<typeof createTreeSitterSyntaxProvider>,
+  documentId: string,
+  languageId: string,
+  initialText: string,
+): EditorHighlighterRuntime | null {
+  const innerBuffer = createEditorTextBuffer(initialText)
+  const innerAnalysis = createEditorDocumentAnalysis({ buffer: innerBuffer, documentId })
+  const lease = innerAnalysis.borrowStructural({
+    provider,
+    languageId,
+    includeHighlights: true,
+    syntaxMode: 'full',
+  })
+  if (!lease) {
+    innerAnalysis.dispose()
+    return null
+  }
+  return {
+    async analyze(read, signal) {
+      const text = read.text.readRange(0, read.text.length)
+      if (innerBuffer.materializeFullText() !== text) {
+        createEditorBufferSession(innerBuffer).applyText(text)
+      }
+      const result = await lease.recolor(signal)
+      return { tokens: toEditorTokenStore(result.tokens), theme: result.theme }
+    },
+    dispose() {
+      lease.dispose()
+      innerAnalysis.dispose()
+    },
   }
 }

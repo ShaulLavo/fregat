@@ -1,4 +1,4 @@
-import { documentUriToFileName, fileNameToDocumentUri } from '@singapore-editor/lsp-plugin/paths'
+import { documentUriToFileName, fileNameToDocumentUri } from '@singapore-editor/lsp'
 import { fileUriForPath } from '@workspace/contracts'
 
 import { expect, test } from '../../../test/fixtures'

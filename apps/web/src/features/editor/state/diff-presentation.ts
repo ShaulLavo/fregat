@@ -1,14 +1,8 @@
-import type {
-  DiffPlugin,
-  DiffRenderRow,
-  DiffGutterSide,
-  DiffSyntaxBackend,
-} from '@singapore-editor/diff'
+import type { DiffPaneProjection, DiffPlugin } from '@singapore-editor/diff/editor'
+import type { DiffGutterSide, DiffRenderRow, DiffSyntaxBackend } from '@singapore-editor/diff'
 import type { HighlightingThemeSource } from '@singapore-editor/highlighting'
-import { joinRenderLines } from '@singapore-editor/diff'
-import type { EditorPlugin, EditorViewContributionContext } from '@singapore-editor/core/extensions'
-import type { Editor } from '@singapore-editor/core/editor'
-import type { EditorToken } from '@singapore-editor/core/syntax'
+import type { Editor, EditorPlugin, EditorViewContributionContext } from '@singapore-editor/dom'
+import type { EditorToken, TextReadSnapshot } from '@singapore-editor/core'
 import {
   diffInputClaim,
   matchingDiffView,
@@ -27,34 +21,74 @@ import { diffAttachmentLines } from '@/features/editor/utils/attachment-presenta
 import {
   captureDiffAnchors,
   resolveDiffAnchors,
+  type DiffPaneAnchors,
 } from '@/features/editor/utils/language/diff-source-anchors'
 
-type SyntaxConfiguration = {
+export type DiffSyntaxConfiguration = {
   readonly backend: DiffSyntaxBackend
   readonly theme: HighlightingThemeSource | null
   readonly enabled: boolean
 }
 
+type InstalledProjection = {
+  editor: Editor
+  attachment: DiffAttachment
+  rows: readonly DiffRenderRow[]
+  tokens: readonly EditorToken[]
+  lines: ReturnType<typeof diffAttachmentLines>
+  configuration: DiffSyntaxConfiguration
+  documentId: string
+  textVersion: number
+  textSnapshot: TextReadSnapshot
+  projectionLength: number
+  lastCapturedAnchors: DiffPaneAnchors | null
+}
+
+type InstalledObserver = (event: {
+  readonly editor: Editor
+  readonly side: DiffGutterSide
+  readonly documentId: string
+  readonly tokens: readonly EditorToken[]
+}) => void
+
+const installedDocuments = new WeakMap<Editor, string>()
+const installedObservers = new Set<InstalledObserver>()
+
+/** Logical `projection:diff:...` identity currently reconciled onto a diff `Editor`. */
+export function diffPresentationDocumentId(editor: Editor): string | null {
+  return installedDocuments.get(editor) ?? null
+}
+
+/** Observes logical projection installations across mounted diff editors (for diagnostics/tests). */
+export function subscribeDiffPresentationInstalls(observer: InstalledObserver): () => void {
+  installedObservers.add(observer)
+  return () => {
+    installedObservers.delete(observer)
+  }
+}
+
 export function createDiffPresentationBinding(
-  presentation: DiffPanePresentation,
+  initialPresentation: DiffPanePresentation,
   side: DiffGutterSide = 'stacked',
-  onPublication?: DiffPanePublicationSink,
+  initialOnPublication?: DiffPanePublicationSink,
 ) {
+  let presentation = initialPresentation
+  let onPublication = initialOnPublication
   let view: EditorViewContributionContext | null = null
   let restored = false
   let publication: DiffPanePublication | null = null
   let queued: { currentView: EditorViewContributionContext; entry: object } | null = null
-  let installed: {
-    editor: Editor
-    attachment: DiffAttachment
-    rows: readonly DiffRenderRow[]
-    tokens: readonly EditorToken[]
-    lines: ReturnType<typeof diffAttachmentLines>
-    configuration: SyntaxConfiguration
-    documentId: string | null
-    textVersion: number
-    projectionLength: number
-  } | null = null
+  let installed: InstalledProjection | null = null
+  let scrollSubscription: { dispose(): void } | null = null
+  let scrollEditor: Editor | null = null
+
+  function bindScrollCapture(editor: Editor | null) {
+    if (scrollEditor === editor) return
+    scrollSubscription?.dispose()
+    scrollSubscription = null
+    scrollEditor = editor
+    if (editor) scrollSubscription = editor.onDidScroll(capture)
+  }
 
   function withdraw() {
     if (!publication) return
@@ -76,9 +110,8 @@ export function createDiffPresentationBinding(
       queued = null
       const snapshot = currentView.getSnapshot()
       if (
-        snapshot.documentId === null ||
-        snapshot.documentId !== entry.documentId ||
         snapshot.textVersion !== entry.textVersion ||
+        snapshot.textSnapshot !== entry.textSnapshot ||
         snapshot.geometryCommitted !== true ||
         snapshot.viewport.clientWidth <= 0 ||
         snapshot.viewport.clientHeight <= 0 ||
@@ -91,7 +124,7 @@ export function createDiffPresentationBinding(
         attachment: entry.attachment,
         side,
         editor: entry.editor,
-        documentId: snapshot.documentId,
+        documentId: entry.documentId,
         textVersion: snapshot.textVersion,
         geometryCommitted: true,
         viewportWidth: snapshot.viewport.clientWidth,
@@ -102,12 +135,12 @@ export function createDiffPresentationBinding(
       if (publication && samePublication(publication, next)) return
       withdraw()
       publication = next
-      onPublication({ kind: 'presented', publication: next })
+      onPublication?.({ kind: 'presented', publication: next })
     })
   }
 
   function installedAnchors(
-    entry: NonNullable<typeof installed>,
+    entry: InstalledProjection,
     snapshot: ReturnType<EditorViewContributionContext['getSnapshot']>,
   ) {
     const anchors = captureDiffAnchors(
@@ -125,14 +158,45 @@ export function createDiffPresentationBinding(
   function capture() {
     schedulePublication()
     if (!view || !restored || !installed) return
+    const snapshot = view.getSnapshot()
+    // `createDiffPlugin` calls `setText` before firing `onProjectionChange`; skip capturing while
+    // the view holds a newer document than our last reconciled projection so pre-change anchors
+    // survive until `reconcile` restores them.
+    if (
+      snapshot.textVersion !== installed.textVersion ||
+      snapshot.textSnapshot !== installed.textSnapshot
+    )
+      return
+    const anchors = installedAnchors(installed, snapshot)
+    installed.lastCapturedAnchors = anchors
     presentation.views.set(diffAttachmentSubject(installed.attachment).key, {
       ...diffInputClaim(installed.attachment),
-      anchors: installedAnchors(installed, view.getSnapshot()),
+      anchors,
     })
+  }
+
+  function setPresentation(next: DiffPanePresentation) {
+    if (presentation === next) return
+    capture()
+    presentation = next
+  }
+
+  function setPublicationSink(next: DiffPanePublicationSink | undefined) {
+    if (onPublication === next) return
+    const hadSink = onPublication !== undefined
+    onPublication = next
+    if (!next) {
+      queued = null
+      publication = null
+      return
+    }
+    if (!hadSink) schedulePublication()
   }
 
   function detach() {
     capture()
+    bindScrollCapture(null)
+    if (installed) installedDocuments.delete(installed.editor)
     restored = false
     installed = null
     queued = null
@@ -154,36 +218,48 @@ export function createDiffPresentationBinding(
     activate: (context) => context.registerViewContribution({ createContribution }),
   }
 
-  function publish(
+  function reconcile(
     editor: Editor,
     attachment: DiffAttachment,
-    rows: readonly DiffRenderRow[],
-    tokens: readonly EditorToken[],
-    configuration: SyntaxConfiguration,
+    projection: DiffPaneProjection,
+    configuration: DiffSyntaxConfiguration,
   ): boolean {
     if (!view) return false
     const previous = installed
+    const snapshot = view.getSnapshot()
     const restoring = pendingDiffRestore(presentation, attachment)
     if (
       !presentation.pendingRestore &&
       previous?.editor === editor &&
       sameAttachment(previous.attachment, attachment) &&
-      previous.rows === rows &&
-      previous.tokens === tokens &&
-      sameConfiguration(previous.configuration, configuration)
-    )
+      previous.rows === projection.rows &&
+      sameConfiguration(previous.configuration, configuration) &&
+      previous.textVersion === snapshot.textVersion &&
+      previous.textSnapshot === snapshot.textSnapshot
+    ) {
+      if (previous.tokens !== projection.tokens) {
+        installed = { ...previous, tokens: projection.tokens }
+        schedulePublication()
+      }
       return false
+    }
+    if (
+      previous &&
+      restored &&
+      snapshot.textVersion === previous.textVersion &&
+      snapshot.textSnapshot === previous.textSnapshot
+    ) {
+      capture()
+    }
     presentation.pendingRestore = null
     const subject = diffAttachmentSubject(attachment)
     const sameSubject =
       previous?.editor === editor &&
       sameDiffAttachmentSubject(diffAttachmentSubject(previous.attachment), subject)
-    const snapshot = view.getSnapshot()
-    const anchors = sameSubject && previous ? installedAnchors(previous, snapshot) : null
-    capture()
     restored = false
     const saved = matchingDiffView(presentation, attachment)
-    const selected = restoring?.anchors ?? anchors ?? saved?.anchors ?? null
+    const retainedAnchors = sameSubject ? (previous?.lastCapturedAnchors ?? null) : null
+    const selected = restoring?.anchors ?? retainedAnchors ?? saved?.anchors ?? null
     const lines =
       previous && sameAttachment(previous.attachment, attachment)
         ? previous.lines
@@ -197,35 +273,27 @@ export function createDiffPresentationBinding(
           selected,
           sameSubject && !restoring ? (previous?.lines ?? null) : null,
           lines,
-          rows,
+          projection.rows,
           snapshot.metrics.rowHeight,
           sameInput,
         )
       : null
-    const text = joinRenderLines(rows)
-    if (sameSubject) {
-      editor.syncText(text, { documentMode: 'static', languageId: null, tokens })
-    } else {
-      editor.openDocument({
-        documentId: `projection:diff:${subject.key}:${side}`,
-        text,
-        documentMode: 'static',
-        languageId: null,
-        tokens,
-        scrollPosition: { left: 0, top: 0 },
-      })
-    }
-    const installedSnapshot = view.getSnapshot()
+    const documentId = `projection:diff:${subject.key}:${side}`
+    if (previous && previous.editor !== editor) installedDocuments.delete(previous.editor)
+    installedDocuments.set(editor, documentId)
+    bindScrollCapture(editor)
     installed = {
       editor,
       attachment,
-      rows,
-      tokens,
+      rows: projection.rows,
+      tokens: projection.tokens,
       lines,
       configuration,
-      documentId: `projection:diff:${subject.key}:${side}`,
-      textVersion: installedSnapshot.textVersion,
-      projectionLength: text.length,
+      documentId,
+      textVersion: snapshot.textVersion,
+      textSnapshot: snapshot.textSnapshot,
+      projectionLength: projection.text.length,
+      lastCapturedAnchors: null,
     }
     if (mapped) {
       view.setSelections(mapped.selections, 'editor.restoreDiffAnchor')
@@ -236,30 +304,32 @@ export function createDiffPresentationBinding(
     }
     restored = true
     capture()
+    if (!sameSubject) {
+      for (const observer of installedObservers) {
+        observer({ editor, side, documentId, tokens: projection.tokens })
+      }
+    }
     return true
   }
 
-  function publishTokens(
-    editor: Editor,
-    attachment: DiffAttachment,
-    rows: readonly DiffRenderRow[],
-    tokens: readonly EditorToken[],
-    configuration: SyntaxConfiguration,
-  ) {
-    if (
-      installed?.editor !== editor ||
-      !sameAttachment(installed.attachment, attachment) ||
-      installed.rows !== rows ||
-      !sameConfiguration(installed.configuration, configuration) ||
-      !restored
+  function isPendingProjection(): boolean {
+    if (!installed || !view) return false
+    const snapshot = view.getSnapshot()
+    return (
+      snapshot.textVersion !== installed.textVersion ||
+      snapshot.textSnapshot !== installed.textSnapshot
     )
-      return
-    editor.setTokens(tokens)
-    installed = { ...installed, tokens }
-    schedulePublication()
   }
 
-  return { plugin, detach, publish, publishTokens, isRestoringProjection: () => !restored }
+  return {
+    plugin,
+    setPresentation,
+    setPublicationSink,
+    detach,
+    reconcile,
+    isPendingProjection,
+    isRestoringProjection: () => !restored || isPendingProjection(),
+  }
 }
 
 function sameAttachment(left: DiffAttachment, right: DiffAttachment): boolean {
@@ -303,7 +373,7 @@ function samePublication(left: DiffPanePublication, right: DiffPanePublication):
   )
 }
 
-function sameConfiguration(left: SyntaxConfiguration, right: SyntaxConfiguration): boolean {
+function sameConfiguration(left: DiffSyntaxConfiguration, right: DiffSyntaxConfiguration): boolean {
   return (
     left.backend.kind === right.backend.kind &&
     left.backend.provider === right.backend.provider &&

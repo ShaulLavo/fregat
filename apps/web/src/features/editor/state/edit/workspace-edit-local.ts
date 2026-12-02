@@ -1,6 +1,6 @@
 import { fileDocumentKey, filesystemPath } from '@/lib/documents/utils/identity'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
-import { createSelectionSet, type PieceTableAnchor } from '@singapore-editor/core/document'
+import { createSelectionSet, type PieceTableAnchor } from '@singapore-editor/core'
 import type { BatchEditResult, BatchEditResultEntry } from '@workspace/contracts'
 import type {
   AppliedLocalRename,

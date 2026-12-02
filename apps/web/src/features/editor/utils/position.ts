@@ -1,6 +1,5 @@
-import type { TextSnapshot } from '@singapore-editor/core/document'
-import type { LanguageServerDefinitionTarget } from '@singapore-editor/lsp-plugin/websocket'
-
+import type { TextSnapshot } from '@singapore-editor/core'
+import type { LanguageServerDefinitionTarget } from '@singapore-editor/lsp/editor'
 export function selectionForDefinition(
   filePath: string,
   textSnapshot: TextSnapshot,

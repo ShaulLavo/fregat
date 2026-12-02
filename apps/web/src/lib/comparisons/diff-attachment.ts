@@ -1,4 +1,4 @@
-import type { EditorTextBuffer } from '@singapore-editor/core/document'
+import type { EditorTextBuffer } from '@singapore-editor/core'
 import { createTextDiff, type DiffFile } from '@singapore-editor/diff'
 import type { SavedComparisonRead } from '@/lib/comparisons/saved-comparison'
 import type {

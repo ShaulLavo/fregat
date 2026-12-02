@@ -64,7 +64,7 @@ test('actual native geometry publishes the captured source once and withdraws it
     expect(current.viewportHeight).toBeGreaterThan(0)
     expect(current.visibleRowCount).toBeGreaterThan(0)
     expect(current.textVersion).toBe(view.snapshot().textVersion)
-    expect(current.documentId).toBe(view.snapshot().documentId)
+    expect(current.documentId).toBe(view.documentId())
     expect(workspaceEditPreviewIsPresented(fixture.preview, [current], 'stacked')).toBe(true)
     const count = events.length
     view.publish({ ...attachment })
@@ -72,6 +72,7 @@ test('actual native geometry publishes the captured source once and withdraws it
     await new Promise<void>((resolve) => queueMicrotask(resolve))
     expect(events).toHaveLength(count)
     expect(publications(events, fixture.preview)[0]).toBe(current)
+    view.editor.removePlugin(view.plugin)
     view.editor.syncText('a different installed document version', {
       documentMode: 'static',
       languageId: null,

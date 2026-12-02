@@ -17,7 +17,7 @@ import type {
   SettingsComparisonRequest,
   SnapshotComparisonLease,
 } from '@/lib/comparisons/snapshot-comparison'
-import type { EditorTextBuffer } from '@singapore-editor/core/document'
+import type { EditorTextBuffer } from '@singapore-editor/core'
 import { settingsMutationKeys } from '@/features/settings/utils/mutation-keys'
 
 import {

@@ -1,4 +1,3 @@
-import type { EditorHighlighterProvider } from '@singapore-editor/core/extensions'
 import type { DiffSyntaxBackend } from '@singapore-editor/diff'
 import type {
   HighlightingThemeSelection,
@@ -35,7 +34,6 @@ export const EDITOR_THEME_SOURCE: HighlightingThemeSource = {
       ? { format: 'vscode', id: activeShikiThemeId() }
       : { format: 'editor' },
   subscribe: subscribeActiveShikiTheme,
-  importedFallback: activeShikiThemeId,
 }
 
 // Markdown structure and colors share one document parser.
@@ -71,12 +69,8 @@ export function editorDiffSyntax(colors: EditorSyntaxColors): EditorDiffSyntax {
   return { backend: highlightingService().documentBackend(theme), theme }
 }
 
-export function editorHighlighterProvider(): EditorHighlighterProvider {
-  return highlightingService().highlighterProvider(EDITOR_THEME_SOURCE)
-}
-
-export function editorSyntaxProvider(): TreeSitterSyntaxProvider {
-  return highlightingService().syntaxProvider()
+export function editorSyntaxProvider(theme?: HighlightingThemeSource): TreeSitterSyntaxProvider {
+  return highlightingService().syntaxProvider(theme)
 }
 
 /** Stops the workers along with the diff parses kept on their sessions. */

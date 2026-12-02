@@ -1,13 +1,13 @@
 import { EdenFetchError } from '@elysia/eden'
+import { createWebSocketLspTransport } from '@singapore-editor/lsp/websocket'
 import {
-  createWebSocketLspTransport,
   LSP_SERVER_EXITED,
   LspTransportClosedError,
   type LspManagedTransport,
   type LspServerExitedParams,
 } from '@singapore-editor/lsp'
-import type { LspTransportHandler } from '@singapore-editor/lsp/types'
-import type { LspConnectionOptions } from '@singapore-editor/lsp-plugin'
+import type { LspTransportHandler } from '@singapore-editor/lsp'
+import type { LspConnectionOptions } from '@singapore-editor/lsp/editor'
 import { afterEach, onTestFinished, vi } from 'vitest'
 
 import {

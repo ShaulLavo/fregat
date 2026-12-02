@@ -1,6 +1,5 @@
-import { summarizeDiagnostics } from '@singapore-editor/lsp-plugin/diagnostics'
-import type { LanguageServerDiagnosticSummary } from '@singapore-editor/lsp-plugin/websocket'
-
+import { summarizeDiagnostics } from '@singapore-editor/lsp'
+import type { LanguageServerDiagnosticSummary } from '@singapore-editor/lsp'
 import { diagnosticRows, survivingActiveId } from '@/features/workbench/utils/diagnostic-rows'
 import type { MarkerResource } from '@/lib/markers/store'
 import { expect, test } from '../../../../../test/fixtures'

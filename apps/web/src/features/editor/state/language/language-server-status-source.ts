@@ -1,12 +1,6 @@
-import {
-  combineDiagnosticsFreshness,
-  summarizeDiagnostics,
-} from '@singapore-editor/lsp-plugin/diagnostics'
-import type {
-  LanguageServerDiagnosticSummary,
-  LanguageServerStatus,
-} from '@singapore-editor/lsp-plugin/websocket'
-
+import { combineDiagnosticsFreshness, summarizeDiagnostics } from '@singapore-editor/lsp'
+import type { LanguageServerDiagnosticSummary } from '@singapore-editor/lsp'
+import type { LanguageServerStatus } from '@singapore-editor/lsp/editor'
 export type EditorLanguageServerStatusSnapshot = {
   diagnostics: LanguageServerDiagnosticSummary | null
   /** Servers that failed while another answers: `status` is `ready` as soon as any one is. */

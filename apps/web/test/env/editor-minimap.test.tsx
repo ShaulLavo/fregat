@@ -1,4 +1,4 @@
-import { Editor } from '@singapore-editor/core'
+import { Editor } from '@singapore-editor/dom'
 import { createMinimapPlugin } from '@singapore-editor/minimap'
 import { onTestFinished, vi } from 'vitest'
 import { expect, test } from '../fixtures'

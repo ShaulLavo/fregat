@@ -26,9 +26,11 @@ import {
   type EditorSurfaceActions,
 } from '@/features/workbench/providers/editor-surface-actions-context'
 import { useSelectedFile } from '@/hooks/use-selected-file'
-import type { DocumentSessionChange } from '@singapore-editor/core/document'
-import type { LanguageServerDefinitionTarget } from '@singapore-editor/lsp-plugin/websocket'
-import type { LanguageServerReferencesResult } from '@singapore-editor/lsp-plugin'
+import type { DocumentSessionChange } from '@singapore-editor/core'
+import type {
+  LanguageServerDefinitionTarget,
+  LanguageServerReferencesResult,
+} from '@singapore-editor/lsp/editor'
 
 export function EditorSurfaceTabBody({
   active,

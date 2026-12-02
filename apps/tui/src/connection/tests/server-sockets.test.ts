@@ -1,5 +1,5 @@
 import { inProcessServerSocketConstructor } from '@workspace/client-core/test/in-process-server-socket'
-import { parseTerminalServerMessage } from '@workspace/contracts'
+import { encodeTerminalClientMessage, parseTerminalServerMessage } from '@workspace/contracts'
 import { createSocketProject } from '../../../test/factories/socket-project'
 import { expect, test } from '../../../test/socket-fixtures'
 
@@ -50,17 +50,19 @@ test('binary terminal frames reach the PTY and explicit disposal finishes its pr
   await socket.opening
   expect(socket.received.map(parseTerminalServerMessage)).toContainEqual({
     type: 'ready',
+    generation: 1,
     cwd: socketServer.root,
     shell: '/bin/sh',
     restoredHistory: false,
   })
   const bytes = new Uint8Array([0, 255, 192, 128, 27, 3, 4])
-  socket.send(bytes)
+  socket.send(encodeTerminalClientMessage({ type: 'input', data: bytes }))
   expect(pty.processes[0]?.writes).toEqual([bytes])
   pty.processes[0]?.emit(bytes)
   expect(socket.received.map(parseTerminalServerMessage)).toContainEqual({
     type: 'output',
     data: bytes,
+    replyEligible: true,
   })
   socket.send(JSON.stringify({ type: 'dispose' }))
   await expect.poll(() => pty.processes[0]?.killed).toBe(true)

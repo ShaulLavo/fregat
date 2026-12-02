@@ -329,3 +329,100 @@ it.each(['host', 'stalled child'] as const)(
     expect(existsSync(directory)).toBe(false)
   },
 )
+
+it('replaces a retained pre-v3 host holding the shared state-root lock during rolling upgrade', async () => {
+  const host = await testHost()
+  mkdirSync(host.paths.directory, { recursive: true })
+  const v2Socket = path.join(host.paths.directory, 'v2.sock')
+  const lockHolder = Bun.spawn(
+    [
+      process.execPath,
+      '-e',
+      [
+        "import { Database } from 'bun:sqlite';",
+        "import net from 'node:net';",
+        "const db = new Database(process.argv[1] + '/host-lock.sqlite', { create: true });",
+        "db.exec('BEGIN EXCLUSIVE');",
+        'const server = net.createServer();',
+        "server.listen(process.argv[2], () => console.log('READY'));",
+        "process.on('SIGTERM', () => { server.close(); db.close(); process.exit(0); });",
+        'setInterval(() => {}, 1000);',
+      ].join('\n'),
+      host.paths.directory,
+      v2Socket,
+    ],
+    { stdout: 'pipe', stderr: 'inherit' },
+  )
+  children.push(lockHolder)
+  const reader = lockHolder.stdout.getReader()
+  const chunk = await reader.read()
+  reader.releaseLock()
+  expect(new TextDecoder().decode(chunk.value)).toContain('READY')
+
+  const { processStart } = await import('../identity')
+  const { writeFileSync } = await import('node:fs')
+  writeFileSync(
+    host.paths.manifest,
+    JSON.stringify({
+      hostPid: lockHolder.pid,
+      processStart: processStart(lockHolder.pid),
+      sessions: [],
+    }),
+  )
+
+  const hello = await host.client.host()
+  expect(hello.version).toBe(3)
+  expect(existsSync(host.paths.socket)).toBe(true)
+  expect(existsSync(v2Socket)).toBe(false)
+  expect(await lockHolder.exited).toBe(0)
+})
+
+it('keeps UTF-8 scalars intact at the ring head when evicting split multi-byte text records', async () => {
+  const { HostSession } = await import('../session')
+  const { RING_BYTES } = await import('../protocol')
+  const received: Uint8Array[] = []
+  let onData: ((bytes: Uint8Array) => void) | null = null
+  const controlled = new HostSession({
+    id: 2,
+    key: 'utf8-ring-2',
+    epoch: 'ep2',
+    command: ['/bin/sh'],
+    cwd: '/tmp',
+    env: {},
+    cols: 80,
+    rows: 24,
+    onExit: () => {},
+    spawn: (opts) => {
+      onData = opts.onData
+      return {
+        pid: 12346,
+        write: () => {},
+        resize: () => {},
+        kill: () => {},
+        exited: new Promise(() => {}),
+        [Symbol.asyncDispose]: async () => {},
+      }
+    },
+  })
+  // Split € (0xE2 0x82 0xAC) across two PTY reads, then fill enough to evict the first record.
+  onData!(new Uint8Array([0x41, 0xe2]))
+  onData!(new Uint8Array([0x82, 0xac, 0x42, 0x43]))
+  onData!(new Uint8Array(RING_BYTES - 4).fill(0x78))
+
+  const replayed = controlled.attach(
+    {
+      output: (_s, _offset, bytes) => received.push(bytes.slice()),
+      gap: () => {},
+      exited: () => {},
+    },
+    0,
+    { requireGround: true },
+  )
+  expect(replayed.atGround).toBe(true)
+  expect(received.length).toBeGreaterThan(0)
+  const firstByte = received[0]![0]!
+  expect(firstByte & 0xc0).not.toBe(0x80)
+  expect(
+    new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(received)).startsWith('BC'),
+  ).toBe(true)
+})

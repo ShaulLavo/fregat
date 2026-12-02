@@ -1,4 +1,4 @@
-import type { EditorTextBuffer, EditorViewSession } from '@singapore-editor/core/document'
+import type { EditorTextBuffer, EditorViewSession } from '@singapore-editor/core'
 import { Button } from '@workspace/ui/components/button'
 import { CsvHistoryAction } from '@/features/workbench/components/csv/csv-history-action'
 import { useCsvPresentation } from '@/features/workbench/state/csv-presentation'

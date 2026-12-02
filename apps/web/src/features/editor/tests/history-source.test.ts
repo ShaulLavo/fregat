@@ -9,7 +9,7 @@ import {
 } from '@/features/editor/utils/document/history-compare'
 import { createHistoryViewerSource } from '@/features/editor/hooks/use-history-viewer'
 import { createTabPresentation } from '@/features/editor/state/tab-presentation'
-import { createEditorBufferSession } from '@singapore-editor/core/document'
+import { createEditorBufferSession } from '@singapore-editor/core'
 import { materializePieceTableFullText } from '@singapore-editor/textbuffer'
 
 const path = filesystemPath('repo/a.ts')

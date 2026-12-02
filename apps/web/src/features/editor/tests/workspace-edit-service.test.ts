@@ -1,17 +1,14 @@
 import { onTestFinished } from 'vitest'
 import { testScopedStorage } from '../../../../test/factories/scoped-storage'
 import { fileDocumentKey, filesystemPath } from '@/lib/documents/utils/identity'
-import {
-  createDocumentLogicalRevisionScope,
-  createEditorBufferSession,
-  type EditorTextBuffer,
-} from '@singapore-editor/core/document'
+import { createDocumentLogicalRevisionScope } from '@singapore-editor/core/internals'
+import { createEditorBufferSession, type EditorTextBuffer } from '@singapore-editor/core'
+import type { ApplyWorkspaceEditRequest } from '@singapore-editor/lsp/editor'
 import type {
-  ApplyWorkspaceEditRequest,
   ParsedWorkspaceEdit,
   WorkspaceEditOperation,
   WorkspaceTextDocumentProvenance,
-} from '@singapore-editor/lsp-plugin'
+} from '@singapore-editor/lsp'
 import { QueryClient } from '@tanstack/react-query'
 import type { BatchEditAppliedOperation, BatchEditResult } from '@workspace/contracts'
 import { createClientError } from '@workspace/client-core/errors'

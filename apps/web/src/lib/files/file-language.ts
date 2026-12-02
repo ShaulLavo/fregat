@@ -1,5 +1,5 @@
 import { TREE_SITTER_LANGUAGE_METADATA } from '@singapore-editor/tree-sitter-languages/metadata'
-import type { EditorSyntaxLanguageId } from '@singapore-editor/core/syntax'
+import type { EditorSyntaxLanguageId } from '@singapore-editor/core'
 import { LANGUAGE_BY_BASENAME, LANGUAGE_BY_EXTENSION } from '@workspace/client-core/files/language'
 
 const nativeAliases = new Map<string, string>(

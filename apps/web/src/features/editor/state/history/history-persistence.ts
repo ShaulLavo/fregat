@@ -12,7 +12,7 @@ import { log } from '@/lib/client-logging/client-logging'
 import type { DocumentKey } from '@/lib/documents/utils/types'
 import { runMutation } from '@/lib/requests/mutations/run'
 import { readSettingBootValue } from '@/lib/application/settings-boot-mirror'
-import type { EditorTextBuffer, SerializedEditorHistory } from '@singapore-editor/core/document'
+import type { EditorTextBuffer, SerializedEditorHistory } from '@singapore-editor/core'
 import {
   mutationOptions,
   queryOptions,

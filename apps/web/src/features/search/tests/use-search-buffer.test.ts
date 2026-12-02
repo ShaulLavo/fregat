@@ -1,4 +1,4 @@
-import { createEditorDocumentAnalysis } from '@singapore-editor/core/editor'
+import { createEditorDocumentAnalysis } from '@singapore-editor/core/internals'
 import {
   fileDocument,
   fileResource,
@@ -8,7 +8,7 @@ import {
 import { createClientInvariantError } from '@/lib/errors/structured-errors'
 import { describe } from 'vitest'
 import { expect, test as it } from '../../../../test/fixtures'
-import { createEditorTextBuffer } from '@singapore-editor/core/document'
+import { createEditorTextBuffer } from '@singapore-editor/core'
 import type { WorkspaceSearchEvent } from '@workspace/contracts'
 
 import type { LiveEditorDocument } from '@/features/editor/state/document/document-state'

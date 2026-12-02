@@ -1,7 +1,13 @@
 import { notEqual, ok, deepStrictEqual, strictEqual } from 'node:assert/strict'
 import type { Page } from 'playwright'
+import {
+  observeTreeSitterWorkerRequests,
+  type ObservedTreeSitterWorkerRequest,
+} from '../observe-tree-sitter-requests'
 import type { Scenario } from './index'
 import { chords, openFileByName, paintedTokenColors, selectors, waitForApp } from '../selectors'
+
+const WORKER_REQUESTS_KEY = '__themePreviewWorkerRequests'
 
 export const editorThemePreview: Scenario = {
   name: 'editor-theme-preview',
@@ -9,6 +15,7 @@ export const editorThemePreview: Scenario = {
   async run(page, { evidence, file, step }) {
     const url = new URL(page.url())
     url.searchParams.set('editorPerfTrace', '1')
+    await page.addInitScript(observeTreeSitterWorkerRequests, WORKER_REQUESTS_KEY)
     await page.goto(url.href)
     await waitForApp(page)
     await openFileByName(page, file)
@@ -27,8 +34,12 @@ export const editorThemePreview: Scenario = {
     await page.waitForTimeout(2000)
     await step('ready')
     let lastColors = ''
-    for (const [index, id] of ids.concat(ids).entries()) {
-      await page.evaluate(() => performance.mark('theme-preview:hover'))
+    const sequence = ids.concat(ids)
+    for (const [index, id] of sequence.entries()) {
+      await page.evaluate(
+        (themeId) => performance.mark('theme-preview:hover', { detail: themeId }),
+        id,
+      )
       await selectors.codeThemeOption(page, id).hover()
       await page.waitForTimeout(1200)
       const colors = await syntaxColors(page)
@@ -49,63 +60,88 @@ export const editorThemePreview: Scenario = {
     const marks = await page.evaluate(() =>
       performance
         .getEntriesByType('mark')
-        .filter(
-          (mark) => mark.name === 'editor.worker.request' || mark.name.startsWith('theme-preview:'),
-        )
+        .filter((mark) => mark.name.startsWith('theme-preview:'))
         .map((mark) => ({
           name: mark.name,
           at: mark.startTime,
           detail: mark instanceof PerformanceMark ? mark.detail : null,
         })),
     )
+    const workerRequests = await page.evaluate(
+      (storageKey) =>
+        (Reflect.get(globalThis, storageKey) as
+          | readonly ObservedTreeSitterWorkerRequest[]
+          | undefined) ?? [],
+      WORKER_REQUESTS_KEY,
+    )
     const steadyStart = marks.filter((mark) => mark.name === 'theme-preview:hover')[1]!.at
     const finish = marks.find((mark) => mark.name === 'theme-preview:finished')!.at
-    const steadyTreeSitter = marks.filter(
-      (mark) => mark.at >= steadyStart && mark.at < finish && mark.detail?.family === 'tree-sitter',
+    const steadyTreeSitter = workerRequests.filter(
+      (request) => request.at >= steadyStart && request.at < finish,
     )
-    // One-shot palette preview snippets open and immediately dispose a transient session without recoloring.
+    // One-shot palette preview snippets parse and immediately dispose a transient session without range recolors.
     const openedIds = new Set(
       steadyTreeSitter
-        .filter((mark) => mark.detail?.type === 'highlightOpen')
-        .map((mark) => mark.detail?.runtimeSessionId),
+        .filter((request) => request.type === 'parse')
+        .map((request) => request.runtimeSessionId),
     )
     const disposedIds = new Set(
       steadyTreeSitter
-        .filter((mark) => mark.detail?.type === 'disposeDocument')
-        .map((mark) => mark.detail?.runtimeSessionId),
+        .filter((request) => request.type === 'disposeDocument')
+        .map((request) => request.runtimeSessionId),
     )
     const recoloredIds = new Set(
       steadyTreeSitter
-        .filter((mark) => mark.detail?.type === 'highlightRecolor')
-        .map((mark) => mark.detail?.runtimeSessionId),
+        .filter((request) => request.type === 'queryRange')
+        .map((request) => request.runtimeSessionId),
     )
     const transientSnippetIds = new Set(
       Array.from(openedIds).filter((id) => disposedIds.has(id) && !recoloredIds.has(id)),
     )
     const requests = steadyTreeSitter.filter(
-      (mark) =>
-        (mark.detail.type === 'highlightRecolor' || mark.detail.type === 'highlightOpen') &&
-        !transientSnippetIds.has(mark.detail.runtimeSessionId),
+      (request) =>
+        (request.type === 'queryRange' || request.type === 'parse') &&
+        !transientSnippetIds.has(request.runtimeSessionId),
     )
     await evidence.json('theme-worker-requests.json', { steadyStart, finish, requests })
-    ok(requests.length > 0, 'Theme switches produce worker recolors')
+    ok(requests.length > 0, 'Theme switches produce Tree-sitter range recolors')
     ok(
-      requests.every((mark) => mark.detail.type === 'highlightRecolor'),
-      'Theme switches keep documents open',
+      requests.every((request) => request.type === 'queryRange'),
+      'Theme switches keep documents open without re-parsing',
     )
     const switches = marks.filter((mark) => mark.name === 'theme-preview:hover').slice(1)
     let sessions: readonly string[] | null = null
     for (const [index, hover] of switches.entries()) {
       const end = switches[index + 1]?.at ?? finish
-      const switchRequests = requests.filter((mark) => mark.at >= hover.at && mark.at < end)
-      const ids = switchRequests.map((mark) => mark.detail.runtimeSessionId).sort()
-      ok(
-        ids.every((id) => typeof id === 'string'),
-        'Each recolor identifies its worker session',
+      const expectedThemeId = typeof hover.detail === 'string' ? hover.detail : null
+      const switchRequests = requests.filter(
+        (request) => request.at >= hover.at && request.at < end,
       )
-      strictEqual(new Set(ids).size, ids.length, 'Each session recolors once per theme switch')
-      if (sessions) deepStrictEqual(ids, sessions, 'The same worker sessions survive every preview')
-      sessions = ids
+      ok(switchRequests.length > 0, 'Each theme preview triggers a worker recolor')
+      ok(
+        switchRequests.every(
+          (request) =>
+            request.themeName === expectedThemeId &&
+            typeof request.themeRevision === 'string' &&
+            request.themeRevision.length > 0,
+        ),
+        'Each range recolor carries the hovered theme identity',
+      )
+      const sessionIds = Array.from(
+        new Set(
+          switchRequests
+            .map((request) => request.runtimeSessionId)
+            .filter((id): id is string => typeof id === 'string'),
+        ),
+      ).sort()
+      strictEqual(
+        sessionIds.length,
+        new Set(switchRequests.map((request) => request.runtimeSessionId)).size,
+        'Each range recolor identifies its worker session',
+      )
+      if (sessions)
+        deepStrictEqual(sessionIds, sessions, 'The same worker sessions survive every preview')
+      sessions = sessionIds
     }
   },
   inspect: (page) => page.evaluate('window.__editorPerfTrace.report()'),

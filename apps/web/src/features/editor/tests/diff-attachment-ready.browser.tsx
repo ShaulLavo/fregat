@@ -14,9 +14,10 @@ import {
   EDITOR_THEME_SOURCE,
 } from '@/features/editor/state/language/syntax-highlighting'
 import { diffAttachmentSubject } from '@/lib/comparisons/diff-attachment'
+import { diffPresentationDocumentId } from '@/features/editor/state/diff-presentation'
 import { savedDiffAttachment } from '@/features/editor/utils/attachment-presentation'
-import { joinRenderLines, projectDiffSyntaxTokens } from '@singapore-editor/diff'
-import { createEditorBufferSession } from '@singapore-editor/core/document'
+import { projectDiffSyntaxTokens } from '@singapore-editor/diff'
+import { createEditorBufferSession } from '@singapore-editor/core'
 import { mountRetentionAcceptanceApp } from '../../../../test/factories/retention-acceptance-app'
 import type { RetentionAcceptanceApp } from '../../../../test/factories/retention-acceptance-app'
 import { settingsSnapshot } from '../../../../test/factories/settings'
@@ -142,20 +143,22 @@ test(
     expect(read.live.analysis).toBe(document.analysis)
     expect(read.live.revision).toBe(document.buffer.getRevision())
     const attachment = savedDiffAttachment(read)
-    const pane = app.read().ui.getState().tabPresentation.get(tab.id).diffPanes.stacked.plugin!
+    const pane = app
+      .read()
+      .ui.getState()
+      .tabPresentation.get(tab.id)
+      .diffPanes.stacked.plugin!.getPaneProjection('modified')!
     await expect.poll(() => observed.read('stacked').delivered?.paintLayers).not.toBeNull()
     const installed = observed.read('stacked').delivered!
     const visible = installed.toVisibleSnapshot()!.toJSON()
-    expect(installed.documentId).toBe(
+    expect(diffPresentationDocumentId(observed.read('stacked').editor)).toBe(
       `projection:diff:${diffAttachmentSubject(attachment).key}:stacked`,
     )
-    expect(installed.textSnapshot.readRange(0, installed.textSnapshot.length)).toBe(
-      joinRenderLines(pane.getRows()),
-    )
+    expect(installed.textSnapshot.readRange(0, installed.textSnapshot.length)).toBe(pane.text)
     expect(installed.textSnapshot.readRange(0, installed.textSnapshot.length)).toContain(
       'changed browser',
     )
-    expect(installed.tokens.toTokens()).toEqual(pane.getTokens())
+    expect(installed.tokens.toTokens()).toEqual(pane.tokens)
     expect(installed.languageId).toBeNull()
     expect(installed.theme).toEqual(app.read().theme.editorTheme)
     expect(visible.textVersion).toBe(installed.textVersion)
@@ -167,13 +170,16 @@ test(
       visible.paintLayers.find((layer) => layer.id === 'diff-inline-stacked')?.rectangles.length,
     ).toBeGreaterThan(0)
     const firstLoan = loans.loans.find((loan) => !loan.released && loan.side === 'stacked')!
-    expect(firstLoan.backend.kind).toBe('highlighter')
+    expect(firstLoan.backend.kind).toBe('tree-sitter')
     expect(firstLoan.theme).toEqual({ format: 'vscode', id: 'dark-plus' })
     expect(firstLoan.readers).toHaveLength(2)
     expect(firstLoan.readers?.every((reader) => reader.tokens.length > 0)).toBe(true)
+    const contentRows = pane.rows.filter(
+      (row) => row.oldLineNumber !== undefined || row.newLineNumber !== undefined,
+    )
     expect(installed.tokens.toTokens()).toEqual(
       projectDiffSyntaxTokens({
-        rows: pane.getRows(),
+        rows: contentRows,
         side: 'stacked',
         sources: firstLoan.readers!,
       }),

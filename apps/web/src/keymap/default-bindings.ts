@@ -15,7 +15,7 @@ import {
   vscodeLspEditingPack,
   vscodeInlineSuggestPack,
   type EditorKeymapPack,
-} from '@singapore-editor/core/keymap'
+} from '@singapore-editor/dom'
 import { detectPlatform, type HotkeyStroke, type KeymapEntry } from '@shaulavo/hotkeys'
 import { chordKeys, parsedChord, type PlatformName } from '@workspace/client-core/commands/chord'
 import type { KeybindingPreset } from '@workspace/client-core/commands/metadata'

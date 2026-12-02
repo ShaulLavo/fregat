@@ -1,4 +1,4 @@
-import type { LanguageServerDefinitionTarget } from '@singapore-editor/lsp-plugin/websocket'
+import type { LanguageServerDefinitionTarget } from '@singapore-editor/lsp/editor'
 import { fileUriForPath, type WorkspaceSearchMatch } from '@workspace/contracts'
 
 export function openWorkspaceSearchMatch(

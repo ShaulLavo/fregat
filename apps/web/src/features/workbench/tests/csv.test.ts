@@ -4,7 +4,7 @@ import {
   createEditorTextBuffer,
   createEditorViewSession,
   pieceTableDocumentText,
-} from '@singapore-editor/core/document'
+} from '@singapore-editor/core'
 import { csvCellEdit, parseCsv } from '@/features/workbench/utils/csv'
 import { isCsvPath } from '@/features/workbench/utils/csv-path'
 

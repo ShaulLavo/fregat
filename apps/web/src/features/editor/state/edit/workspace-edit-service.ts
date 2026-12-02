@@ -5,7 +5,7 @@ import type { FilesystemPath } from '@/lib/documents/utils/types'
 import type {
   ApplyWorkspaceEditRequest,
   ApplyWorkspaceEditResult,
-} from '@singapore-editor/lsp-plugin'
+} from '@singapore-editor/lsp/editor'
 import type { BatchEditResult } from '@workspace/contracts'
 import type { EditorDocumentStore } from '@/features/editor/state/document/document-state'
 import {
@@ -115,6 +115,29 @@ const IDLE_SNAPSHOT: WorkspaceEditServiceSnapshot = {
   preview: null,
 }
 
+function nativeAbortSignal(
+  signal:
+    | AbortSignal
+    | {
+        readonly aborted: boolean
+        readonly reason?: unknown
+        addEventListener(
+          type: 'abort',
+          listener: () => void,
+          options?: { readonly once?: boolean },
+        ): void
+      },
+): AbortSignal {
+  if (signal instanceof AbortSignal) return signal
+  const controller = new AbortController()
+  if (signal.aborted) {
+    controller.abort(signal.reason)
+    return controller.signal
+  }
+  signal.addEventListener('abort', () => controller.abort(signal.reason), { once: true })
+  return controller.signal
+}
+
 export class WorkspaceEditService {
   private active: ActiveWorkspaceEdit | null = null
   private previewComparisons: readonly SnapshotComparisonLease[] = []
@@ -173,7 +196,7 @@ export class WorkspaceEditService {
     this.applyOperation(
       'language-server',
       request.source,
-      request.signal,
+      nativeAbortSignal(request.signal),
       async (_root, signal) => ({
         ...request,
         kind: 'language-server',
@@ -827,7 +850,7 @@ export class WorkspaceEditService {
       if (!input) return row
       const lease = this.options.documentStore.getState().acquireSnapshotComparison({
         input,
-        signal: prepared.request.signal,
+        signal: nativeAbortSignal(prepared.request.signal),
       })
       leases.push(lease)
       return Object.freeze({ ...row, comparison: lease.read(), file: input.display })

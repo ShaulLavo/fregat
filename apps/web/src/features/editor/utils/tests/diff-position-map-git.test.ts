@@ -1,8 +1,10 @@
+import { createDocumentTextSnapshot, createPieceTableSnapshot } from '@singapore-editor/core'
 import {
-  createDocumentTextSnapshot,
-  createPieceTableSnapshot,
-} from '@singapore-editor/core/document'
-import { createDiffPlugin, joinRenderLines, type DiffGutterSide } from '@singapore-editor/diff'
+  createSplitProjection,
+  createStackedProjection,
+  joinRenderLines,
+  type DiffGutterSide,
+} from '@singapore-editor/diff'
 import { editorDiffFiles, renderableDiffFile } from '@workspace/client-core/git/diff-files'
 import { describe } from 'vitest'
 
@@ -36,9 +38,12 @@ describe('positions in a diff from the real git server', () => {
       // The server decodes blobs as UTF-8, which spends the byte order mark; every CR arrives.
       expect(diffs?.[0]?.newText).toBe(NEW.slice(1))
       const file = renderableDiffFile(editorDiffFiles(diffs ?? []))!
-      const plugin = createDiffPlugin({ mode: 'document', side, syntaxHighlight: false })
-      plugin.setFile(file)
-      const rows = plugin.getRows()
+      let rawRows = createStackedProjection(file).rows
+      if (side === 'old') rawRows = createSplitProjection(file).leftRows
+      if (side === 'new') rawRows = createSplitProjection(file).rightRows
+      const rows = rawRows.filter(
+        (row) => row.oldLineNumber !== undefined || row.newLineNumber !== undefined,
+      )
       const buffer = opened(joinRenderLines(rows))
       expect.soft(buffer).toBe(rows.map((row) => row.text).join('\n'))
 

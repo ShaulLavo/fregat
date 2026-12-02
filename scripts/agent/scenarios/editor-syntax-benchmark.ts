@@ -18,6 +18,8 @@ type WorkerSample = {
   durationMs?: number
   includeHighlights: unknown
   includeCaptures: unknown
+  themeName?: unknown
+  themeRevision?: unknown
   timings?: unknown
   statistics?: unknown
   languages?: unknown
@@ -85,7 +87,7 @@ export function editorSyntaxBenchmark(
         { timeout: 30_000 },
       )
       await waitForWorkers(page)
-      await assertHighlighting(page, engine)
+      await assertHighlighting(page, engine, theme)
       await mark(page, 'open-settled')
       await step('opened')
       if (settleBackground) await page.waitForTimeout(2_000)
@@ -164,16 +166,32 @@ async function waitForWorkers(page: Page, quietMs = 500) {
   )
 }
 
-async function assertHighlighting(page: Page, engine: string) {
+async function assertHighlighting(page: Page, engine: 'native' | 'vscode', expectedTheme: string) {
   const requests = await page.evaluate(() => window.syntaxBenchmark.requests)
-  ok(
-    requests.some((request) => request.family === 'tree-sitter'),
-    'Tree-sitter runs in both modes',
+  const treeSitterRequests = requests.filter((request) => request.family === 'tree-sitter')
+  ok(treeSitterRequests.length > 0, 'Tree-sitter runs in both modes')
+  const documentRequests = treeSitterRequests.filter(
+    (request) => request.type === 'parse' || request.type === 'queryRange',
   )
-  ok(
-    requests.some((request) => request.type === 'highlightOpen') === (engine === 'vscode'),
-    'Expected highlighting mode runs',
-  )
+  ok(documentRequests.length > 0, 'Tree-sitter parses or queries the opened document')
+  if (engine === 'vscode') {
+    ok(
+      documentRequests.some(
+        (request) =>
+          request.themeName === expectedTheme &&
+          typeof request.themeRevision === 'string' &&
+          request.themeRevision.length > 0,
+      ),
+      'VS Code theme mode passes the selected theme identity to Tree-sitter',
+    )
+  } else {
+    ok(
+      documentRequests.every(
+        (request) => request.themeName === undefined && request.themeRevision === undefined,
+      ),
+      'Built-in Tree-sitter mode omits imported VS Code theme payloads',
+    )
+  }
   const colors = await paintedTokenColors(selectors.editorGroupRows(page, 0).first())
   ok(new Set(colors).size > 1, 'Syntax colors are actually painted')
 }
@@ -214,11 +232,12 @@ function observeWorkers() {
         [
           'registerLanguages',
           'parse',
+          'edit',
           'queryRange',
-          'highlightOpen',
-          'highlightEdit',
-          'highlightRecolor',
-          'highlightTheme',
+          'disposeDocument',
+          'reviewBatch',
+          'selection',
+          'highlightSlice',
         ].includes(String(payload.type))
       )
         this.family = 'tree-sitter'
@@ -226,6 +245,7 @@ function observeWorkers() {
         if (Array.isArray(options)) return super.postMessage(message, options)
         return super.postMessage(message, options)
       }
+      const theme = record(payload.theme)
       const sample: WorkerSample = {
         family: this.family,
         type: payload.type,
@@ -233,6 +253,8 @@ function observeWorkers() {
         start: performance.now(),
         includeHighlights: payload.includeHighlights,
         includeCaptures: payload.includeCaptures,
+        themeName: theme.themeName,
+        themeRevision: theme.themeRevision,
         languages: Array.isArray(payload.languages)
           ? payload.languages.map((language) => record(language).id)
           : undefined,

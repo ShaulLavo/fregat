@@ -2,7 +2,7 @@ import { searchResultSyntaxCache } from '@/features/search/state/result-syntax-c
 import {
   createEditorStructuralOperation,
   type EditorStructuralOperationContext,
-} from '@singapore-editor/core/editor'
+} from '@singapore-editor/core/internals'
 import {
   createSyntaxDocument,
   disposeSyntaxDocuments,
@@ -11,14 +11,14 @@ import {
   createDocumentTextSnapshot,
   createPieceTableSnapshot,
   type PieceTableSnapshot,
-} from '@singapore-editor/core/document'
+} from '@singapore-editor/core'
 import {
   createEmptySyntaxResult,
   type EditorSyntaxProvider,
   type EditorSyntaxResult,
   type EditorSyntaxRuntime,
   type EditorToken,
-} from '@singapore-editor/core/syntax'
+} from '@singapore-editor/core'
 import { afterEach, describe, vi } from 'vitest'
 
 import { expect, test as it } from '../../../../test/fixtures'

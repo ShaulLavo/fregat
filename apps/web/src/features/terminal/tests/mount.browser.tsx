@@ -1,4 +1,8 @@
-import { DEFAULT_SETTING_VALUES, parseTerminalServerMessage } from '@workspace/contracts'
+import {
+  DEFAULT_SETTING_VALUES,
+  encodeTerminalServerMessage,
+  parseTerminalServerMessage,
+} from '@workspace/contracts'
 import type { TerminalAttachment } from '@shaulavo/workbench/core'
 import { TerminalView } from '@shaulavo/workbench/terminal'
 import { isCancelledError } from '@tanstack/query-core'
@@ -350,16 +354,23 @@ test(
       const terminal = onReady.mock.calls[0]![0] as Terminal
       const warning = 'Terminal output could not be saved for reconnect.'
       const encoder = new TextEncoder()
-      socketState.socket!.dispatchEvent(
-        new MessageEvent('message', { data: encoder.encode('\r\n\x1b[31').buffer }),
-      )
+      const frame = (text: string) => {
+        const bytes = encodeTerminalServerMessage({
+          type: 'output',
+          data: encoder.encode(text),
+          replyEligible: true,
+        })
+        if (typeof bytes === 'string') return bytes
+        return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+      }
+      socketState.socket!.dispatchEvent(new MessageEvent('message', { data: frame('\r\n\x1b[31') }))
       socketState.socket!.dispatchEvent(
         new MessageEvent('message', {
           data: JSON.stringify({ type: 'warning', message: warning }),
         }),
       )
       socketState.socket!.dispatchEvent(
-        new MessageEvent('message', { data: encoder.encode('mansi-marker\x1b[0m\r\n').buffer }),
+        new MessageEvent('message', { data: frame('mansi-marker\x1b[0m\r\n') }),
       )
       await expect
         .poll(() => terminal.visibleLines().map((line) => line.trim()))

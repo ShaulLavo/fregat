@@ -31,6 +31,28 @@ def await_nvim_size(terminal, size):
         report.parent.rmdir()
 
 
+def await_nvim_bracketed_paste(terminal):
+    # Verify mode-dependent input: Neovim enables ?2004h on the outer host PTY (with ?2048 stripped
+    # by the server-owned filter), and bracketed paste in Insert mode inserts literal text.
+    report = pathlib.Path(tempfile.mkdtemp(prefix="platform-tui-paste-")) / "line"
+    deadline = time.monotonic() + 12
+    try:
+        terminal.buffer = b""
+        terminal.send(b"A")
+        terminal.expect(b"-- INSERT --")
+        terminal.buffer = b""
+        terminal.send(b"\x1b[200~_PASTE_OK\x1b[201~")
+        terminal.expect(b"_PASTE_OK")
+        terminal.send(b"\x1b")
+        terminal.send(f':call writefile([getline(1)], "{report}")\r'.encode())
+        reported = read_report(terminal, report, deadline)
+        if reported != "RAW_ATTACH_NATIVE_PASTE_OK":
+            raise AssertionError(f"Neovim bracketed paste reported {reported!r}")
+    finally:
+        report.unlink(missing_ok=True)
+        report.parent.rmdir()
+
+
 def read_report(terminal, report, deadline):
     while time.monotonic() < deadline:
         if report.exists() and report.read_text():
@@ -65,6 +87,7 @@ def check_attach(bun, directory):
         terminal.buffer = b""
         terminal.resize(40, 120)
         await_nvim_size(terminal, "40x120")
+        await_nvim_bracketed_paste(terminal)
         terminal.buffer = b""
         terminal.send(b"\x1dd")
         terminal.expect_screen("Fregat  workspace")
@@ -75,7 +98,18 @@ def check_attach(bun, directory):
         terminal.expect(b"TUI_CLOSED ")
         terminal.expect(b"TUI_TEST> ")
         terminal.expect_modes(original_modes)
-        print(json.dumps({"vim": True, "resize": True, "detached": True, "resumed": True, "modesRestored": True}))
+        print(
+            json.dumps(
+                {
+                    "vim": True,
+                    "resize": True,
+                    "bracketedPaste": True,
+                    "detached": True,
+                    "resumed": True,
+                    "modesRestored": True,
+                }
+            )
+        )
     finally:
         terminal.close(group)
 

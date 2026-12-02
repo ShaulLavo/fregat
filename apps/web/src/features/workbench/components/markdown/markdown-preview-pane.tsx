@@ -1,4 +1,4 @@
-import type { EditorTextBuffer } from '@singapore-editor/core/document'
+import type { EditorTextBuffer } from '@singapore-editor/core'
 import { useQueryClient } from '@tanstack/react-query'
 import { renderDomNodes } from '@workspace/markdown/components/dom-nodes'
 import { Markdown, type MarkdownSlots } from '@workspace/markdown/components/markdown'

@@ -1,4 +1,4 @@
-export { DEFAULT_OVERSCAN as scrollOverscanRows } from '@singapore-editor/core'
+export { DEFAULT_OVERSCAN as scrollOverscanRows } from '@singapore-editor/dom'
 
 export function auditHighlightRanges({ sourceLines, overscanRows }) {
   const violations = {

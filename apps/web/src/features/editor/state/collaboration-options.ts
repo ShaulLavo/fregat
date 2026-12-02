@@ -3,11 +3,10 @@ import {
   COLLABORATION_TURN_CREDENTIALS_REF,
   type CollaborationSecretRef,
 } from '@workspace/contracts'
-import type { CollaborationPluginOptions, EditEnvelope } from '@singapore-editor/collaboration'
-import type {
-  WebRTCTransportOptions,
-  WebSocketSignalingOptions,
-} from '@singapore-editor/collaboration/transports'
+import type { CollaborationPluginOptions } from '@singapore-editor/collaboration/editor'
+import type { EditEnvelope } from '@singapore-editor/collaboration'
+import type { WebRTCTransportOptions } from '@singapore-editor/collaboration/browser-transports'
+import type { WebSocketSignalingOptions } from '@singapore-editor/collaboration/transports'
 import * as v from 'valibot'
 import { readSettingsMirror } from '@/lib/application/settings-boot-mirror'
 import { collaborationConfigurationError } from '@/features/editor/utils/structured-errors'

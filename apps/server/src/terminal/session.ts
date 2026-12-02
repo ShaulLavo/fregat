@@ -1,5 +1,9 @@
 import {
+  Ecma48SequenceTracker,
+  encodeTerminalServerMessage,
   errorStringField,
+  parsePersistedParserState,
+  serializeGroundParserState,
   type TerminalClientMessage,
   type TerminalServerMessage,
   type WorktreeId,
@@ -14,7 +18,7 @@ import { createStructuredError } from '../observability/structured-errors'
 import { terminalHostErrors, type HostSessionInfo } from '../terminal-host/protocol'
 import type { ForegroundProcessReader, ShellCommandReader } from './foreground'
 import {
-  bufferTerminalOutput,
+  bufferGroundTerminalOutput,
   GAP_MESSAGE,
   HISTORY_FLUSH_BYTES,
   type TerminalHistory,
@@ -29,6 +33,20 @@ export type TerminalConnection = {
   send: (message: string | Uint8Array) => void
 }
 
+export type TerminalAttachOptions = {
+  readonly claimReply?: boolean
+}
+
+export type TerminalRestartTransfer = {
+  readonly viewers: readonly TerminalConnection[]
+  readonly replyOwner: TerminalConnection | null
+}
+
+type DeferredAdmission = {
+  readonly connection: TerminalConnection
+  readonly timer: ReturnType<typeof setTimeout>
+}
+
 type TerminalExitMessage = Extract<TerminalServerMessage, { type: 'exit' }>
 type TerminalIoMessage = Exclude<TerminalClientMessage, { type: 'dispose' }>
 type StartupFrame = Extract<TerminalServerMessage, { type: 'output' | 'warning' }>
@@ -39,6 +57,8 @@ type LeaseEnd =
   | { kind: 'ended'; confirmedExit: boolean }
 
 const HISTORY_FLUSH_MS = 250
+const DEFAULT_ADMISSION_TIMEOUT_MS = 50
+const CAN_PREFIX = Buffer.from([0x18])
 export const HISTORY_RETRIES = 8
 
 export class TerminalSession {
@@ -58,9 +78,19 @@ export class TerminalSession {
   private readonly ptyFactory: TerminalPtyFactory
   private readonly rootPath: string
   private readonly sessionId: string
+  private readonly generation: number
+  private readonly admissionTimeoutMs: number
   private readonly history: TerminalHistory
   private readonly modes = new TerminalModes()
+  private readonly historyTracker = new Ecma48SequenceTracker()
   private readonly connections = new Map<object, TerminalConnection>()
+  private readonly deferredAdmissions = new Map<object, DeferredAdmission>()
+  private readonly awaitingSequenceGround = new Set<TerminalConnection>()
+  private readonly pendingClearViewers = new Set<TerminalConnection>()
+  private replyOwner: TerminalConnection | null = null
+  private pendingReplyOwner: TerminalConnection | null = null
+  private hostSessionId: number | null = null
+  private awaitingHostGround = false
   private viewerCount = 0
   private completion = Promise.resolve(false)
   private processTimer: ReturnType<typeof setTimeout> | null = null
@@ -110,6 +140,8 @@ export class TerminalSession {
     ptyFactory,
     rootPath,
     sessionId,
+    generation = 1,
+    admissionTimeoutMs = DEFAULT_ADMISSION_TIMEOUT_MS,
   }: {
     history: TerminalHistory
     lease: TerminalExecutionLease
@@ -126,6 +158,8 @@ export class TerminalSession {
     ptyFactory: TerminalPtyFactory
     rootPath: string
     sessionId: string
+    generation?: number
+    admissionTimeoutMs?: number
   }) {
     this.history = history
     this.lease = lease
@@ -142,6 +176,8 @@ export class TerminalSession {
     this.ptyFactory = ptyFactory
     this.rootPath = rootPath
     this.sessionId = sessionId
+    this.generation = generation
+    this.admissionTimeoutMs = admissionTimeoutMs
   }
 
   get dimensions() {
@@ -169,11 +205,22 @@ export class TerminalSession {
     if (this.leaseEnd.kind === 'retryable') this.reportFinalizationFailure(this.leaseEnd.message)
   }
 
-  transferViewersForRestart() {
+  transferViewersForRestart(): TerminalRestartTransfer {
     this.restartOwner = null
     const viewers = Array.from(this.connections.values())
+    for (const entry of this.deferredAdmissions.values()) {
+      clearTimeout(entry.timer)
+      viewers.push(entry.connection)
+    }
+    const candidate = this.pendingReplyOwner ?? this.replyOwner
+    const replyOwner = candidate && viewers.includes(candidate) ? candidate : null
     this.connections.clear()
-    return viewers
+    this.deferredAdmissions.clear()
+    this.awaitingSequenceGround.clear()
+    this.pendingClearViewers.clear()
+    this.replyOwner = null
+    this.pendingReplyOwner = null
+    return { viewers, replyOwner }
   }
 
   captureRestartFrames(receiver: ((frame: StartupFrame) => void) | null) {
@@ -181,20 +228,23 @@ export class TerminalSession {
   }
 
   admitRestartViewers(
-    viewers: readonly TerminalConnection[],
+    transfer: TerminalRestartTransfer,
     frames: readonly StartupFrame[],
     onAdoptViewer: (connectionKey: object, session: TerminalSession) => void,
   ) {
-    for (const connection of viewers) {
+    for (const connection of transfer.viewers) {
       this.setConnection(connection)
       onAdoptViewer(connection.key, this)
     }
+    const preferred = transfer.replyOwner
+    this.replyOwner =
+      preferred && this.connections.has(preferred.key) ? preferred : (transfer.viewers[0] ?? null)
     this.emit({ type: 'cleared' })
     this.emitReady(false)
+    this.emit({ type: 'replay-complete' })
     // Keep capturing while sending these frames. A viewer can trigger output while acknowledging ready.
     for (const frame of frames) this.broadcast(frame)
     this.captureRestartFrames(null)
-    this.emit({ type: 'replay-complete' })
     this.scheduleProcessPoll()
   }
 
@@ -208,7 +258,10 @@ export class TerminalSession {
   }
 
   async start(connection?: TerminalConnection) {
-    if (connection) this.setConnection(connection)
+    if (connection) {
+      this.setConnection(connection)
+      this.replyOwner = connection
+    }
     this.startupOutput = []
     const spawnResult = await this.spawnPty()
     const startupOutput = this.startupOutput
@@ -222,18 +275,27 @@ export class TerminalSession {
 
     this.pty = spawnResult.pty
     this.hostBacked = this.pty instanceof HostPty
+    this.hostSessionId = this.pty instanceof HostPty ? this.pty.session : null
     this.completion = this.watchExit(this.pty)
     try {
-      this.startHistory(this.pty instanceof HostPty ? this.pty.epoch : crypto.randomUUID())
+      this.startHistory(
+        this.pty instanceof HostPty ? this.pty.epoch : crypto.randomUUID(),
+        this.hostSessionId,
+      )
     } catch (error) {
       this.stopSavingHistory()
       throw error
     }
+    this.modes.resetToGround(true)
+    this.historyTracker.reset(true)
+    if (this.hostBacked) {
+      this.history.setCheckpoint(this.hostSessionId, serializeGroundParserState(false))
+    }
     this.shell = spawnResult.shell
     if (connection) {
       const restoredHistory = this.history.hasOutput
-      for (const data of this.history.values()) this.send(connection, { type: 'output', data })
       this.emitReady(restoredHistory)
+      for (const data of this.history.values()) this.send(connection, { type: 'replay', data })
       this.send(connection, { type: 'replay-complete' })
     }
     for (const { data, offset, epoch } of startupOutput) this.handleOutput(data, offset, epoch)
@@ -258,13 +320,28 @@ export class TerminalSession {
   /** Resumes a shell the host kept running while the server was down; nobody is connected yet. */
   async reattach(host: TerminalHostClient, info: HostSessionInfo) {
     this.hostBacked = true
-    this.startHistory(info.epoch)
+    this.hostSessionId = info.session
+    this.startHistory(info.epoch, info.session)
+    const persisted = parsePersistedParserState(this.history.parserStateJson)
+    const trusted = persisted !== null && this.history.hostSession === info.session
+    if (trusted) {
+      this.modes.restore(persisted)
+      this.historyTracker.restore(persisted)
+      this.awaitingHostGround = false
+    } else {
+      this.modes.resetToGround(true)
+      this.historyTracker.reset(true)
+      this.history.clearParserState(info.session)
+      this.awaitingHostGround = true
+    }
     const pty = await host
       .attach({
         key: this.key,
         session: info.session,
         epoch: info.epoch,
         from: this.history.offset,
+        requireGround: !trusted,
+        requiresGround: () => this.awaitingHostGround,
         committedOffset: (epoch) => this.committedOffset(epoch),
         onData: (data, offset, epoch) => this.handleOutput(data, offset, epoch),
         onGap: (from, to, epoch) => this.handleGap(from, to, epoch),
@@ -274,6 +351,10 @@ export class TerminalSession {
 
     this.pty = pty
     this.shell = this.command?.[0] ?? terminalShellCandidates(this.env)[0] ?? 'shell'
+    if (!trusted && pty.atGround && this.awaitingHostGround) {
+      this.awaitingHostGround = false
+      this.history.commitTrustedGround(info.session, this.modes.inBandResize)
+    }
     this.completion = this.watchExit(pty)
     return true
   }
@@ -290,7 +371,7 @@ export class TerminalSession {
     this.closeConnections()
   }
 
-  attach(connection: TerminalConnection) {
+  attach(connection: TerminalConnection, options?: TerminalAttachOptions) {
     if (this.leaseEnd.kind === 'retryable') {
       this.historyRetries = 0
       this.setConnection(connection)
@@ -302,18 +383,51 @@ export class TerminalSession {
       return
     }
 
+    const claimReply = options?.claimReply === true
+    if (this.modes.atGround) {
+      if (claimReply || this.replyOwner === null) this.replyOwner = connection
+      this.admitNow(connection, false)
+      return
+    }
+    if (claimReply) this.pendingReplyOwner = connection
+    if (this.modes.overflowed) {
+      this.awaitingSequenceGround.add(connection)
+      this.admitNow(connection, false)
+      return
+    }
+    const timer = setTimeout(() => {
+      const pending = this.deferredAdmissions.get(connection.key)
+      if (!pending || pending.connection !== connection) return
+      this.deferredAdmissions.delete(connection.key)
+      if (!this.acceptsViewers) {
+        connection.close()
+        return
+      }
+      this.awaitingSequenceGround.add(connection)
+      this.admitNow(connection, false)
+    }, this.admissionTimeoutMs)
+    timer.unref?.()
+    this.deferredAdmissions.set(connection.key, { connection, timer })
+  }
+
+  private admitNow(
+    connection: TerminalConnection,
+    restoredHistory: boolean,
+    cutoff = this.liveThrough,
+  ) {
     this.setConnection(connection)
-    if (this.shell !== null)
+    if (this.shell !== null) {
       this.send(connection, {
         type: 'ready',
+        generation: this.generation,
         cwd: this.cwd,
         shell: this.shell,
-        restoredHistory: false,
+        restoredHistory,
       })
-    const cutoff = this.liveThrough
-    for (const data of this.history.values()) this.send(connection, { type: 'output', data })
+    }
+    for (const data of this.history.values()) this.send(connection, { type: 'replay', data })
     if (this.history.pendingOffset < cutoff)
-      this.send(connection, { type: 'output', data: GAP_MESSAGE })
+      this.send(connection, { type: 'replay', data: GAP_MESSAGE })
     this.send(connection, { type: 'replay-complete' })
     if (this.processName !== null)
       this.send(connection, { type: 'process', name: this.processName })
@@ -329,8 +443,42 @@ export class TerminalSession {
   }
 
   detach(key: object) {
-    if (!this.connections.delete(key) || this.connections.size > 0) return
-    this.cancelProcessPoll()
+    const deferred = this.deferredAdmissions.get(key)
+    if (deferred) {
+      clearTimeout(deferred.timer)
+      this.deferredAdmissions.delete(key)
+      if (this.pendingReplyOwner === deferred.connection) this.pendingReplyOwner = null
+      return
+    }
+    const connection = this.connections.get(key)
+    if (!connection) return
+    this.connections.delete(key)
+    this.awaitingSequenceGround.delete(connection)
+    this.pendingClearViewers.delete(connection)
+    if (this.pendingReplyOwner === connection) this.pendingReplyOwner = null
+    if (this.replyOwner === connection) {
+      // Delay reply-owner promotion until Ground when disconnecting mid-sequence so an admitted
+      // observer finishes the in-flight sequence through its observer filter before taking ownership.
+      this.replyOwner = this.modes.atGround ? this.firstEligibleReplyOwner() : null
+    }
+    if (this.connections.size === 0 && this.deferredAdmissions.size === 0) this.cancelProcessPoll()
+  }
+
+  private isConnected(connection: TerminalConnection) {
+    return this.connections.has(connection.key) || this.deferredAdmissions.has(connection.key)
+  }
+
+  private firstEligibleReplyOwner(): TerminalConnection | null {
+    for (const connection of this.connections.values()) {
+      if (!this.awaitingSequenceGround.has(connection)) return connection
+    }
+    return null
+  }
+
+  private firstConnectedViewer(): TerminalConnection | null {
+    for (const connection of this.connections.values()) return connection
+    for (const entry of this.deferredAdmissions.values()) return entry.connection
+    return null
   }
 
   // Polled only while someone is watching: a detached shell has no title to keep fresh.
@@ -384,14 +532,26 @@ export class TerminalSession {
   }
 
   clearHistory() {
-    this.history.clear(this.liveThrough)
+    this.history.clear(this.liveThrough, {
+      hostSession: this.hostSessionId,
+      parserStateJson: this.awaitingHostGround ? null : this.modes.serializeJson(),
+    })
+    if (this.awaitingHostGround) this.historyTracker.reset(true)
+    else this.historyTracker.restore(this.modes.serialize())
     this.historyFailed = false
     this.historyRetries = 0
-    this.emit({ type: 'cleared' })
+    if (this.modes.atGround) {
+      this.emit({ type: 'cleared' })
+      return
+    }
+    for (const connection of this.connections.values()) {
+      this.pendingClearViewers.add(connection)
+    }
   }
 
   handleMessage(parsed: TerminalIoMessage) {
     if (!this.acceptsViewers || !this.pty) return
+    if (parsed.type === 'reply' && parsed.generation !== this.generation) return
     this.recordClientMessage(parsed)
 
     try {
@@ -544,7 +704,13 @@ export class TerminalSession {
   private emitReady(restoredHistory: boolean) {
     if (this.shell === null) return
 
-    this.emit({ type: 'ready', cwd: this.cwd, shell: this.shell, restoredHistory })
+    this.emit({
+      type: 'ready',
+      generation: this.generation,
+      cwd: this.cwd,
+      shell: this.shell,
+      restoredHistory,
+    })
   }
 
   private setConnection(connection: TerminalConnection) {
@@ -552,14 +718,14 @@ export class TerminalSession {
     this.viewerCount = Math.max(this.viewerCount, this.connections.size)
   }
 
-  private startHistory(epoch: string) {
+  private startHistory(epoch: string, hostSession: number | null) {
     const previous = this.history.epoch
     if (previous !== null && previous !== epoch) {
       const finalOffset = this.history.finalOffset
       if (finalOffset === null) this.history.interrupt()
       else this.history.gap(previous, this.history.pendingOffset, finalOffset)
     }
-    this.history.beginEpoch(epoch)
+    this.history.beginEpoch(epoch, hostSession)
     this.liveThrough = this.history.offset
   }
 
@@ -579,48 +745,204 @@ export class TerminalSession {
       (epoch !== undefined && epoch !== currentEpoch)
     )
       return
-    this.deliverBytes(data, offset)
-    try {
-      this.bufferOutput(data, offset, currentEpoch)
-    } catch (error) {
-      this.reportHistoryFailure(error)
-      if (!this.hostBacked) this.keepLocalSuffix(currentEpoch, offset, data)
+    const skip = Math.max(0, this.liveThrough - offset)
+    if (skip >= data.byteLength) {
+      this.bufferSlice(data, offset, currentEpoch)
+      this.scheduleHistory()
+      return
+    }
+    if (skip > 0) this.bufferSlice(data.subarray(0, skip), offset, currentEpoch)
+    const visible = data.subarray(skip)
+    const baseOffset = offset + skip
+    this.liveThrough = offset + data.byteLength
+    this.historyRetries = 0
+    const confirmedFromDegraded = this.awaitingHostGround
+    this.awaitingHostGround = false
+    this.deliverLiveSlice(visible, baseOffset, currentEpoch)
+    if (confirmedFromDegraded) {
+      try {
+        this.history.flush()
+      } catch (error) {
+        this.reportHistoryFailure(error)
+      }
     }
     this.scheduleHistory()
   }
 
-  private deliverBytes(data: Uint8Array, offset: number) {
-    const skip = Math.max(0, this.liveThrough - offset)
-    if (skip >= data.byteLength) return
-    const visible = data.subarray(skip)
-    this.liveThrough = offset + data.byteLength
-    this.historyRetries = 0
-    this.modes.write(visible)
-    this.emit({ type: 'output', data: visible })
+  private hasPendingGroundTransition() {
+    return (
+      this.deferredAdmissions.size > 0 ||
+      this.awaitingSequenceGround.size > 0 ||
+      this.pendingClearViewers.size > 0 ||
+      this.pendingReplyOwner !== null ||
+      this.replyOwner === null
+    )
   }
 
-  private bufferOutput(data: Uint8Array, offset: number, epoch: string) {
-    if (!this.historyFailed) {
-      bufferTerminalOutput(this.history, epoch, offset, data)
+  private deliverLiveSlice(visible: Uint8Array, baseOffset: number, currentEpoch: string) {
+    if (visible.byteLength === 0) return
+    if (this.modes.atGround || !this.hasPendingGroundTransition()) {
+      this.modes.write(visible)
+      this.bufferSlice(visible, baseOffset, currentEpoch)
+      this.emit({ type: 'output', data: visible, replyEligible: false })
       return
     }
-    const consumed = this.history.append(epoch, offset, data)
-    if (consumed < data.byteLength && !this.hostBacked) this.keepLocalSuffix(epoch, offset, data)
+    const split = this.modes.splitAtGround(visible)
+    if (!split) {
+      const wasOverflowed = this.modes.overflowed
+      this.modes.write(visible)
+      this.bufferSlice(visible, baseOffset, currentEpoch)
+      this.emit({ type: 'output', data: visible, replyEligible: false })
+      if (!wasOverflowed && this.modes.overflowed) this.admitDeferredOnOverflow()
+      return
+    }
+    this.completeGroundTransition(split.suffix, split.postBoundary, baseOffset, currentEpoch)
+  }
+
+  private completeGroundTransition(
+    suffix: Uint8Array,
+    postBoundary: Uint8Array,
+    baseOffset: number,
+    currentEpoch: string,
+  ) {
+    const groundOffset = baseOffset + suffix.byteLength
+    const completedSequences: Uint8Array[] = []
+    this.modes.write(suffix, (record) => {
+      if (record.isSequence) completedSequences.push(record.bytes)
+    })
+    // Step 1: commit completed sequence (or advance offset on overflow) and deliver suffix to existing viewers.
+    this.bufferSlice(suffix, baseOffset, currentEpoch)
+    this.emit({ type: 'output', data: suffix, replyEligible: false })
+
+    // Step 2: flush deferred clear to all admitted pre-clear viewers once.
+    this.flushPendingClearViewers()
+
+    // Step 3: deliver completed <= 64 KiB sequence(s) as 0x00 frame(s) to awaitingSequenceGround viewers.
+    if (completedSequences.length > 0) {
+      const payload =
+        completedSequences.length === 1 ? completedSequences[0]! : Buffer.concat(completedSequences)
+      for (const viewer of this.awaitingSequenceGround) {
+        if (this.connections.has(viewer.key)) {
+          this.send(viewer, { type: 'output', data: payload, replyEligible: false })
+        }
+      }
+    }
+    this.awaitingSequenceGround.clear()
+
+    // Step 4: promote replyOwner once.
+    this.promoteReplyOwnerAtGround()
+
+    // Step 5: admit every remaining connected socket in deferredAdmissions.
+    const deferred = Array.from(this.deferredAdmissions.values())
+    this.deferredAdmissions.clear()
+    for (const entry of deferred) {
+      clearTimeout(entry.timer)
+      this.admitNow(entry.connection, false, groundOffset)
+    }
+
+    // Step 6: process postBoundary through the normal live path at Ground.
+    if (postBoundary.byteLength > 0) this.deliverLiveSlice(postBoundary, groundOffset, currentEpoch)
+  }
+
+  private admitDeferredOnOverflow() {
+    const deferred = Array.from(this.deferredAdmissions.values())
+    this.deferredAdmissions.clear()
+    for (const entry of deferred) {
+      clearTimeout(entry.timer)
+      if (!this.acceptsViewers) {
+        entry.connection.close()
+        continue
+      }
+      this.awaitingSequenceGround.add(entry.connection)
+      this.admitNow(entry.connection, false)
+    }
+  }
+
+  private flushPendingClearViewers() {
+    if (this.pendingClearViewers.size === 0) return
+    for (const viewer of this.pendingClearViewers) {
+      if (this.connections.has(viewer.key)) this.send(viewer, { type: 'cleared' })
+    }
+    this.pendingClearViewers.clear()
+  }
+
+  private promoteReplyOwnerAtGround() {
+    if (this.pendingReplyOwner && this.isConnected(this.pendingReplyOwner)) {
+      this.replyOwner = this.pendingReplyOwner
+      this.pendingReplyOwner = null
+      return
+    }
+    this.pendingReplyOwner = null
+    if (!this.replyOwner || !this.isConnected(this.replyOwner)) {
+      this.replyOwner = this.firstConnectedViewer()
+    }
+  }
+
+  private bufferSlice(data: Uint8Array, offset: number, epoch: string) {
+    try {
+      const consumed = bufferGroundTerminalOutput(
+        this.history,
+        this.historyTracker,
+        epoch,
+        offset,
+        data,
+        this.hostSessionId,
+        !this.historyFailed,
+      )
+      if (consumed < data.byteLength && !this.hostBacked) {
+        this.keepLocalSuffix(epoch, offset, data)
+      }
+    } catch (error) {
+      this.reportHistoryFailure(error)
+      if (!this.hostBacked) this.keepLocalSuffix(epoch, offset, data)
+    }
+  }
+
+  private restoreHistoryTrackerFromCommitted() {
+    const persisted = parsePersistedParserState(this.history.parserStateJson)
+    if (persisted) this.historyTracker.restore(persisted)
+    else this.historyTracker.reset(true)
   }
 
   private keepLocalSuffix(epoch: string, offset: number, data: Uint8Array) {
-    const skip = Math.max(0, data.byteLength - HISTORY_FLUSH_BYTES)
     this.history.discardPending()
-    this.history.gap(epoch, this.history.offset, offset + skip)
-    this.history.append(epoch, offset + skip, data.subarray(skip))
+    this.historyTracker.reset(true)
+    this.history.gap(epoch, this.history.offset, offset + data.byteLength)
+    this.history.setCheckpoint(this.hostSessionId, null)
   }
 
   private handleGap(from: number, to: number, epoch: string) {
     if (this.historyStopped || this.history.epoch !== epoch) return
+    this.flushPendingClearViewers()
+    const wasMidSequence = !this.modes.atGround
+    const confirmedFromDegraded = this.awaitingHostGround
+    this.modes.resetToGround(true)
+    this.historyTracker.reset(true)
+    this.awaitingHostGround = false
     this.history.gap(epoch, from, to)
+    this.history.setCheckpoint(this.hostSessionId, serializeGroundParserState(false))
     if (to > this.liveThrough) {
       this.liveThrough = to
-      this.emit({ type: 'output', data: GAP_MESSAGE })
+      const gapData = wasMidSequence ? Buffer.concat([CAN_PREFIX, GAP_MESSAGE]) : GAP_MESSAGE
+      for (const connection of this.connections.values()) {
+        const frame = this.awaitingSequenceGround.has(connection) ? GAP_MESSAGE : gapData
+        this.send(connection, { type: 'output', data: frame, replyEligible: false })
+      }
+      this.awaitingSequenceGround.clear()
+      this.promoteReplyOwnerAtGround()
+      const deferred = Array.from(this.deferredAdmissions.values())
+      this.deferredAdmissions.clear()
+      for (const entry of deferred) {
+        clearTimeout(entry.timer)
+        this.admitNow(entry.connection, false)
+      }
+    }
+    if (confirmedFromDegraded) {
+      try {
+        this.history.flush()
+      } catch (error) {
+        this.reportHistoryFailure(error)
+      }
     }
     this.scheduleHistory()
   }
@@ -675,6 +997,8 @@ export class TerminalSession {
   private requestHistoryReplay(pty: HostPty) {
     if (this.replaying) return
     this.replaying = true
+    this.history.discardPending()
+    this.restoreHistoryTrackerFromCommitted()
     let scheduleFlush = false
     void pty
       .replay()
@@ -750,7 +1074,16 @@ export class TerminalSession {
 
   private closeConnections() {
     const connections = Array.from(this.connections.values())
+    for (const entry of this.deferredAdmissions.values()) {
+      clearTimeout(entry.timer)
+      connections.push(entry.connection)
+    }
     this.connections.clear()
+    this.deferredAdmissions.clear()
+    this.awaitingSequenceGround.clear()
+    this.pendingClearViewers.clear()
+    this.replyOwner = null
+    this.pendingReplyOwner = null
     for (const connection of connections) connection.close()
   }
 
@@ -810,16 +1143,33 @@ export class TerminalSession {
   }
 
   private broadcast(message: TerminalServerMessage) {
+    if (message.type === 'output') {
+      for (const connection of this.connections.values()) {
+        if (this.awaitingSequenceGround.has(connection)) continue
+        this.send(connection, {
+          type: 'output',
+          data: message.data,
+          replyEligible: connection === this.replyOwner,
+        })
+      }
+      return
+    }
     for (const connection of this.connections.values()) this.send(connection, message)
+    if (message.type !== 'exit' && message.type !== 'error') return
+    for (const entry of this.deferredAdmissions.values()) {
+      clearTimeout(entry.timer)
+      this.send(entry.connection, message)
+    }
   }
 
   private send(connection: TerminalConnection, message: TerminalServerMessage) {
     try {
       // Elysia passes Buffer through; a plain Uint8Array would become JSON.
+      const encoded = encodeTerminalServerMessage(message)
       const frame =
-        message.type === 'output'
-          ? Buffer.from(message.data.buffer, message.data.byteOffset, message.data.byteLength)
-          : JSON.stringify(message)
+        encoded instanceof Uint8Array
+          ? Buffer.from(encoded.buffer, encoded.byteOffset, encoded.byteLength)
+          : encoded
       connection.send(frame)
     } catch (error) {
       recordProcessWarning('terminal.session.send_failed', {
@@ -833,7 +1183,7 @@ export class TerminalSession {
   }
 
   private recordClientMessage(message: TerminalIoMessage) {
-    if (message.type === 'input') {
+    if (message.type === 'input' || message.type === 'reply') {
       this.inputBytes += message.data.byteLength
       this.inputMessageCount += 1
       return
@@ -947,7 +1297,7 @@ export class TerminalRestartAttempt {
           fix: 'Check the configured shell and reconnect the terminal.',
         })
       replacement.admitRestartViewers(
-        this.original?.transferViewersForRestart() ?? [],
+        this.original?.transferViewersForRestart() ?? { viewers: [], replyOwner: null },
         this.startup,
         this.adoptViewer,
       )
@@ -959,7 +1309,7 @@ export class TerminalRestartAttempt {
 }
 
 function handleTerminalClientMessage(ptyProcess: Pty, message: TerminalIoMessage) {
-  if (message.type === 'input') {
+  if (message.type === 'input' || message.type === 'reply') {
     ptyProcess.write(message.data)
     return
   }

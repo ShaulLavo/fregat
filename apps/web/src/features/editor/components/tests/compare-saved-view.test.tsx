@@ -1,6 +1,6 @@
 import { FileSyncService } from '@/features/editor/state/document/file-sync-service'
 import { createFileSyncPorts } from '@/features/editor/utils/document/file-sync-ports'
-import { createEditorBufferSession } from '@singapore-editor/core/document'
+import { createEditorBufferSession } from '@singapore-editor/core'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'

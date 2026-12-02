@@ -22,7 +22,7 @@ import {
 import type { BatchEditRequest, FileResult, TreeEntry } from '@/lib/files/file-system-types'
 import { fileSystemKeys, gitKeys } from '@/lib/requests/query-keys'
 import { treeModel } from '@/lib/files/tree-model'
-import { createEditorBufferSession } from '@singapore-editor/core/document'
+import { createEditorBufferSession } from '@singapore-editor/core'
 import { QueryClient, QueryObserver } from '@tanstack/react-query'
 import { describe, vi } from 'vitest'
 import { expect, test as it } from '../../../../test/fixtures'

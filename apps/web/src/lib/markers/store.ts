@@ -1,7 +1,6 @@
-import { summarizeDiagnostics } from '@singapore-editor/lsp-plugin/diagnostics'
-import type { LanguageServerDiagnosticSummary } from '@singapore-editor/lsp-plugin/websocket'
-
-import { documentUriToFileName } from '@singapore-editor/lsp-plugin/paths'
+import { summarizeDiagnostics } from '@singapore-editor/lsp'
+import type { LanguageServerDiagnosticSummary } from '@singapore-editor/lsp'
+import { documentUriToFileName } from '@singapore-editor/lsp'
 
 type Marker = LanguageServerDiagnosticSummary['diagnostics'][number]
 

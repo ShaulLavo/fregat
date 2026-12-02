@@ -2,7 +2,7 @@ import type {
   FilesystemComparisonInput,
   SnapshotComparisonLease,
 } from '@/lib/comparisons/snapshot-comparison'
-import type { EditorTextBuffer } from '@singapore-editor/core/document'
+import type { EditorTextBuffer } from '@singapore-editor/core'
 import type { FileResult } from '@/lib/files/file-system-types'
 import type { DocumentKey, FilesystemPath } from '@/lib/documents/utils/types'
 import { createStore, type StoreApi } from 'zustand/vanilla'

@@ -1,4 +1,4 @@
-import { editorCommandMutates } from '@singapore-editor/core/editor'
+import { editorCommandMutates } from '@singapore-editor/core'
 import { createAppCommandBus } from '@/app/commands/bus'
 import { editorCommandIdFromPlatform } from '@/keymap/editor-keymap'
 import { describe } from 'vitest'
