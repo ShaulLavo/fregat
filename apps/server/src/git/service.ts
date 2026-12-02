@@ -589,11 +589,14 @@ export class GitService {
    * response has already begun by the time a hook rejects, so there is no status
    * code left to carry the error — the stream is the only channel there is.
    */
-  async *commitProgress(body: GitCommitBody): AsyncGenerator<GitCommitProgressEvent> {
+  async openCommitProgress(body: GitCommitBody): Promise<AsyncGenerator<GitCommitProgressEvent>> {
     const runner = await this.repositoryRunner(body.path)
-    yield* withGitRepositoryLaneStream(await gitCommonDirectory(runner), () =>
-      this.commitProgressInLane(body),
-    )
+    const commonDir = await gitCommonDirectory(runner)
+    return withGitRepositoryLaneStream(commonDir, () => this.commitProgressInLane(body))
+  }
+
+  async *commitProgress(body: GitCommitBody): AsyncGenerator<GitCommitProgressEvent> {
+    yield* await this.openCommitProgress(body)
   }
 
   private async *commitProgressInLane(body: GitCommitBody): AsyncGenerator<GitCommitProgressEvent> {

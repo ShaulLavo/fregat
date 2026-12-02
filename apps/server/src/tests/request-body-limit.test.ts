@@ -5,11 +5,16 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import net from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { MAX_CHAT_FILE_ATTACHMENT_BYTES } from '@workspace/contracts'
+import {
+  encodeTerminalClientMessage,
+  MAX_CHAT_FILE_ATTACHMENT_BYTES,
+  TERMINAL_INPUT_CHUNK_BYTES,
+} from '@workspace/contracts'
 import { isRecord } from '@workspace/utils/objects'
 import { afterEach, expect, test } from 'vitest'
 
 import { createFakePtyFactory } from '../../test/factories/terminal'
+import { runGit } from '../testing/git'
 import { closeTestApps, createTestApp, createTestServer } from '../../test/server'
 import { DEFAULT_MAX_TEXT_FILE_BYTES } from '../fs/io/limits'
 import { encodeLspStdioMessage, LspStdioMessageReader } from '../lsp/stdio-rpc'
@@ -31,7 +36,7 @@ import {
 import { testSettingsOptions } from '../settings/testing'
 
 const MAX_TEXT_FILE_BYTES = 64 * 1024
-const LARGE_TEXT_FILE_BYTES = 3 * 1024 * 1024
+const LARGE_TEXT_FILE_BYTES = 2 * 1024 * 1024
 const ORIGIN = 'http://localhost:5173'
 const openListeners: Array<{ stop(closeActiveConnections?: boolean): void }> = []
 const tempRoots: string[] = []
@@ -52,36 +57,47 @@ async function makeTempRoot() {
   return dir
 }
 
-function listenApp(app: ReturnType<typeof createTestApp>) {
+async function listenReady(app: ReturnType<typeof createTestApp>) {
   app.listen({ hostname: '127.0.0.1', port: 0 })
   const server = app.server
-  if (!server?.port) throw new Error('test server did not listen')
+  if (!server?.port) throw new RangeError('test server did not listen')
   openListeners.push(server)
+  const probe = await fetch(`http://127.0.0.1:${server.port}/release`)
+  expect(probe.status).toBe(200)
+  await probe.body?.cancel()
   return server.port
 }
 
-function sendHeadersOnly(port: number, rawRequest: string): Promise<string> {
+function sendRawHttpHeaders(port: number, rawRequest: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const socket = net.createConnection({ host: '127.0.0.1', port }, () => {
       socket.write(rawRequest)
     })
     let response = ''
-    const timer = setTimeout(() => {
-      socket.destroy()
-      resolve(response || 'TIMEOUT')
-    }, 1000)
     socket.on('data', (chunk) => {
       response += chunk.toString('utf8')
       if (!response.includes('\r\n\r\n')) return
-      clearTimeout(timer)
       socket.destroy()
       resolve(response)
     })
-    socket.on('error', (error) => {
-      clearTimeout(timer)
-      reject(error)
-    })
+    socket.on('end', () => resolve(response))
+    socket.on('error', reject)
   })
+}
+
+function countedBody(payload: string) {
+  let chunksPulled = 0
+  const body = new ReadableStream<Uint8Array>(
+    {
+      pull(controller) {
+        chunksPulled += 1
+        controller.enqueue(new TextEncoder().encode(payload))
+        controller.close()
+      },
+    },
+    { highWaterMark: 0 },
+  )
+  return { body, pulled: () => chunksPulled }
 }
 
 test.each([
@@ -114,14 +130,27 @@ test.each([
   )
 })
 
-test('assigns small defaults and exact large ceilings per route including proxied routes', () => {
+test('assigns small defaults and exact large ceilings per route including trailing slashes and proxy routes', () => {
+  const maxDiffBytes = 50 * 1024 * 1024
   expect(httpBodyLimitFor('POST', '/pairing/claim', DEFAULT_MAX_TEXT_FILE_BYTES)).toBe(
+    PAIRING_HTTP_BODY_LIMIT,
+  )
+  expect(httpBodyLimitFor('POST', '/pairing/claim/', DEFAULT_MAX_TEXT_FILE_BYTES)).toBe(
     PAIRING_HTTP_BODY_LIMIT,
   )
   expect(httpBodyLimitFor('POST', '/git/stage', DEFAULT_MAX_TEXT_FILE_BYTES)).toBe(
     DEFAULT_HTTP_BODY_LIMIT,
   )
+  expect(
+    httpBodyLimitFor('POST', '/git/apply-patch', DEFAULT_MAX_TEXT_FILE_BYTES, maxDiffBytes),
+  ).toBe(jsonTextPayloadLimit(maxDiffBytes))
+  expect(
+    httpBodyLimitFor('POST', '/git/apply-patch/', DEFAULT_MAX_TEXT_FILE_BYTES, maxDiffBytes),
+  ).toBe(jsonTextPayloadLimit(maxDiffBytes))
   expect(httpBodyLimitFor('POST', '/fs/write', DEFAULT_MAX_TEXT_FILE_BYTES)).toBe(
+    DEFAULT_MAX_TEXT_FILE_BYTES,
+  )
+  expect(httpBodyLimitFor('POST', '/fs/write/', DEFAULT_MAX_TEXT_FILE_BYTES)).toBe(
     DEFAULT_MAX_TEXT_FILE_BYTES,
   )
   expect(httpBodyLimitFor('POST', '/fs/create-file', DEFAULT_MAX_TEXT_FILE_BYTES)).toBe(
@@ -133,7 +162,7 @@ test('assigns small defaults and exact large ceilings per route including proxie
   expect(
     httpBodyLimitFor('PUT', '/attachments/uploads/upload-123', DEFAULT_MAX_TEXT_FILE_BYTES),
   ).toBe(ATTACHMENT_UPLOAD_BODY_LIMIT)
-  expect(httpBodyLimitFor('POST', '/themes/wallpapers', DEFAULT_MAX_TEXT_FILE_BYTES)).toBe(
+  expect(httpBodyLimitFor('POST', '/themes/wallpapers/', DEFAULT_MAX_TEXT_FILE_BYTES)).toBe(
     WALLPAPER_UPLOAD_BODY_LIMIT,
   )
   expect(httpBodyLimitFor('POST', '/themes/bundles/import', DEFAULT_MAX_TEXT_FILE_BYTES)).toBe(
@@ -143,21 +172,21 @@ test('assigns small defaults and exact large ceilings per route including proxie
     ORCHESTRATION_PAYLOAD_LIMIT,
   )
   expect(
-    httpBodyLimitFor('POST', '/machines/mac/proxy/pairing/claim', DEFAULT_MAX_TEXT_FILE_BYTES),
+    httpBodyLimitFor('POST', '/machines/mac/proxy/pairing/claim/', DEFAULT_MAX_TEXT_FILE_BYTES),
   ).toBe(PAIRING_HTTP_BODY_LIMIT)
   expect(
-    httpBodyLimitFor('POST', '/machines/mac/proxy/fs/write', DEFAULT_MAX_TEXT_FILE_BYTES),
+    httpBodyLimitFor('POST', '/machines/mac/proxy/fs/write/', DEFAULT_MAX_TEXT_FILE_BYTES),
   ).toBe(DEFAULT_MAX_TEXT_FILE_BYTES)
   expect(webSocketPayloadLimitFor('/terminal', DEFAULT_MAX_TEXT_FILE_BYTES)).toBe(
     TERMINAL_WS_PAYLOAD_LIMIT,
   )
-  expect(webSocketPayloadLimitFor('/orchestration/rpc', DEFAULT_MAX_TEXT_FILE_BYTES)).toBe(
+  expect(webSocketPayloadLimitFor('/orchestration/rpc/', DEFAULT_MAX_TEXT_FILE_BYTES)).toBe(
     ORCHESTRATION_PAYLOAD_LIMIT,
   )
-  expect(webSocketPayloadLimitFor('/lsp', DEFAULT_MAX_TEXT_FILE_BYTES)).toBe(
+  expect(webSocketPayloadLimitFor('/lsp/', DEFAULT_MAX_TEXT_FILE_BYTES)).toBe(
     jsonTextPayloadLimit(DEFAULT_MAX_TEXT_FILE_BYTES),
   )
-  expect(webSocketPayloadLimitFor('/machines/mac/proxy/lsp', DEFAULT_MAX_TEXT_FILE_BYTES)).toBe(
+  expect(webSocketPayloadLimitFor('/machines/mac/proxy/lsp/', DEFAULT_MAX_TEXT_FILE_BYTES)).toBe(
     jsonTextPayloadLimit(DEFAULT_MAX_TEXT_FILE_BYTES),
   )
 })
@@ -176,7 +205,7 @@ test('the server is built with the body limit its open limit implies', async () 
   )
 })
 
-test('rejects oversized Content-Length on unauthenticated /pairing/claim with 413 without reading the body', async () => {
+test('rejects oversized Content-Length and length-less requests on small routes without reading the body', async () => {
   const root = await makeTempRoot()
   const app = createTestApp({
     auth: { allowedOrigins: [ORIGIN] },
@@ -184,35 +213,25 @@ test('rejects oversized Content-Length on unauthenticated /pairing/claim with 41
     watch: false,
     workspaceRoot: root,
   })
-  const port = listenApp(app)
+  const port = await listenReady(app)
 
-  const response = await sendHeadersOnly(
-    port,
-    [
-      'POST /pairing/claim HTTP/1.1',
-      `Host: 127.0.0.1:${port}`,
-      `Origin: ${ORIGIN}`,
-      'Content-Type: application/json',
-      'Content-Length: 50000000',
-      '',
-      '',
-    ].join('\r\n'),
-  )
+  for (const targetPath of ['/pairing/claim', '/pairing/claim/']) {
+    const response = await sendRawHttpHeaders(
+      port,
+      [
+        `POST ${targetPath} HTTP/1.1`,
+        `Host: 127.0.0.1:${port}`,
+        `Origin: ${ORIGIN}`,
+        'Content-Type: application/json',
+        'Content-Length: 50000000',
+        '',
+        '',
+      ].join('\r\n'),
+    )
+    expect(response.startsWith('HTTP/1.1 413')).toBe(true)
+  }
 
-  expect(response.startsWith('HTTP/1.1 413')).toBe(true)
-})
-
-test('rejects oversized Content-Length on an authenticated small route without reading the body', async () => {
-  const root = await makeTempRoot()
-  const app = createTestApp({
-    auth: { allowedOrigins: [ORIGIN] },
-    settings: testSettingsOptions(root),
-    watch: false,
-    workspaceRoot: root,
-  })
-  const port = listenApp(app)
-
-  const response = await sendHeadersOnly(
+  const smallRoute = await sendRawHttpHeaders(
     port,
     [
       'POST /git/stage HTTP/1.1',
@@ -224,82 +243,120 @@ test('rejects oversized Content-Length on an authenticated small route without r
       '',
     ].join('\r\n'),
   )
+  expect(smallRoute.startsWith('HTTP/1.1 413')).toBe(true)
 
-  expect(response.startsWith('HTTP/1.1 413')).toBe(true)
+  for (const targetPath of ['/pairing/claim', '/git/stage']) {
+    const chunked = await sendRawHttpHeaders(
+      port,
+      [
+        `POST ${targetPath} HTTP/1.1`,
+        `Host: 127.0.0.1:${port}`,
+        `Origin: ${ORIGIN}`,
+        'Content-Type: application/json',
+        'Transfer-Encoding: chunked',
+        '',
+        '',
+      ].join('\r\n'),
+    )
+    expect(chunked.startsWith('HTTP/1.1 411')).toBe(true)
+  }
 })
 
-test('rejects oversized chunked body on a small route before reading the full stream', async () => {
+test('denies unauthenticated, upgrade-spoofed, and untrusted bootstrap HTTP requests before reading their body', async () => {
   const root = await makeTempRoot()
   const app = createTestApp({
     auth: { allowedOrigins: [ORIGIN] },
     settings: testSettingsOptions(root),
     watch: false,
+    web: { bootstrapDevelopment: true },
     workspaceRoot: root,
   })
-  let chunksPulled = 0
-  const chunk = new TextEncoder().encode('a'.repeat(64 * 1024))
-  const totalChunks = 100
-  const body = new ReadableStream<Uint8Array>(
-    {
-      pull(controller) {
-        if (chunksPulled >= totalChunks) {
-          controller.close()
-          return
-        }
-        chunksPulled += 1
-        controller.enqueue(chunk)
-      },
-    },
-    { highWaterMark: 0 },
-  )
 
-  const response = await app.handle(
-    new Request('http://local/pairing/claim', {
-      method: 'POST',
-      headers: { origin: ORIGIN, 'content-type': 'application/json' },
-      body,
-    }),
-  )
-
-  expect(response.status).toBe(413)
-  expect(chunksPulled).toBeLessThan(totalChunks)
-})
-
-test('rejects unauthenticated requests to large routes before reading or parsing the body', async () => {
-  const root = await makeTempRoot()
-  const app = createTestApp({
-    auth: { allowedOrigins: [ORIGIN] },
-    settings: testSettingsOptions(root),
-    watch: false,
-    workspaceRoot: root,
-  })
-  let chunksPulled = 0
-  const body = new ReadableStream<Uint8Array>(
-    {
-      pull(controller) {
-        chunksPulled += 1
-        controller.enqueue(new TextEncoder().encode('{"path":"a.txt","content":"hello"}'))
-        controller.close()
-      },
-    },
-    { highWaterMark: 0 },
-  )
-
-  const response = await app.handle(
+  const unauth = countedBody('{"path":"a.txt","content":"hello"}')
+  const unauthRes = await app.handle(
     new Request('http://local/fs/create-file', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body,
+      body: unauth.body,
     }),
   )
+  expect(unauthRes.status).toBe(401)
+  expect(unauth.pulled()).toBe(0)
 
-  expect(response.status).toBe(401)
-  expect(chunksPulled).toBe(0)
+  const spoofed = countedBody('{"path":"a.txt","content":"hello"}')
+  const spoofedRes = await app.handle(
+    new Request('http://local/fs/create-file', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        upgrade: 'websocket',
+        connection: 'Upgrade',
+      },
+      body: spoofed.body,
+    }),
+  )
+  expect(spoofedRes.status).toBe(401)
+  expect(spoofed.pulled()).toBe(0)
+
+  const bootstrap = countedBody(JSON.stringify({ html: '<html></html>' }))
+  const bootstrapRes = await app.handle(
+    new Request('http://local/web/bootstrap', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://evil.example' },
+      body: bootstrap.body,
+    }),
+  )
+  expect(bootstrapRes.status).toBe(403)
+  expect(await bootstrapRes.json()).toMatchObject({
+    error: { code: 'web.BOOTSTRAP_ORIGIN_INVALID' },
+  })
+  expect(bootstrap.pulled()).toBe(0)
 })
 
-test('allows large payloads above the default cap on /fs/write, /fs/create-file, /fs/batch-edit, and /attachments/uploads/:id', async () => {
+test('rejects unauthenticated WebSocket upgrades before upgrading across orchestration, lsp, and terminal', async () => {
+  const root = await makeTempRoot()
+  const app = createTestApp({
+    auth: { allowedOrigins: [ORIGIN] },
+    settings: testSettingsOptions(root),
+    watch: false,
+    workspaceRoot: root,
+  })
+  const port = await listenReady(app)
+
+  for (const target of [
+    '/orchestration/rpc',
+    '/lsp?path=a.ts&root=.&server=typescript',
+    '/terminal?worktreeId=w&terminalId=t',
+  ]) {
+    const response = await sendRawHttpHeaders(
+      port,
+      [
+        `GET ${target} HTTP/1.1`,
+        `Host: 127.0.0.1:${port}`,
+        'Origin: https://evil.example',
+        'Upgrade: websocket',
+        'Connection: Upgrade',
+        'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==',
+        'Sec-WebSocket-Version: 13',
+        '',
+        '',
+      ].join('\r\n'),
+    )
+    expect(response.startsWith('HTTP/1.1 403')).toBe(true)
+  }
+})
+
+test('allows large payloads above the default cap on /fs/*, /git/apply-patch, and /attachments/uploads/:id including trailing slashes', async () => {
   const root = await makeTempRoot()
   const attachmentsDir = await makeTempRoot()
+  await runGit(root, ['init'])
+  await runGit(root, ['config', 'user.email', 'test@example.com'])
+  await runGit(root, ['config', 'user.name', 'Test'])
+  await writeFile(path.join(root, 'a.txt'), 'seed-a\n')
+  await writeFile(path.join(root, 'b.txt'), 'seed-b\n')
+  await runGit(root, ['add', 'a.txt', 'b.txt'])
+  await runGit(root, ['commit', '-m', 'init'])
+
   const app = createTestApp({
     auth: { allowedOrigins: [ORIGIN] },
     maxTextFileBytes: LARGE_TEXT_FILE_BYTES,
@@ -308,106 +365,215 @@ test('allows large payloads above the default cap on /fs/write, /fs/create-file,
     watch: false,
     workspaceRoot: root,
   })
+  const port = await listenReady(app)
+  const base = `http://127.0.0.1:${port}`
   const largeText = 'a'.repeat(LARGE_TEXT_FILE_BYTES)
 
-  const writeRes = await app.handle(
-    new Request('http://local/fs/write?path=raw.txt', {
+  for (const writePath of ['/fs/write', '/fs/write/']) {
+    const writeRes = await fetch(`${base}${writePath}?path=raw.txt`, {
       method: 'POST',
       headers: { origin: ORIGIN, 'content-type': 'application/octet-stream' },
       body: largeText,
-    }),
-  )
-  expect(writeRes.status).toBe(200)
-  expect((await readFile(path.join(root, 'raw.txt'))).byteLength).toBe(LARGE_TEXT_FILE_BYTES)
+    })
+    expect(writeRes.status).toBe(200)
+    expect((await readFile(path.join(root, 'raw.txt'))).byteLength).toBe(LARGE_TEXT_FILE_BYTES)
+  }
 
-  const oversizedWrite = await app.handle(
-    new Request('http://local/fs/write?path=raw.txt', {
-      method: 'POST',
-      headers: {
-        origin: ORIGIN,
-        'content-type': 'application/octet-stream',
-        'content-length': String(LARGE_TEXT_FILE_BYTES + 1),
-      },
-      body: 'x',
-    }),
+  const oversizedWrite = await sendRawHttpHeaders(
+    port,
+    [
+      'POST /fs/write/?path=raw.txt HTTP/1.1',
+      `Host: 127.0.0.1:${port}`,
+      `Origin: ${ORIGIN}`,
+      'Content-Type: application/octet-stream',
+      `Content-Length: ${LARGE_TEXT_FILE_BYTES + 1}`,
+      '',
+      '',
+    ].join('\r\n'),
   )
-  expect(oversizedWrite.status).toBe(413)
+  expect(oversizedWrite.startsWith('HTTP/1.1 413')).toBe(true)
 
-  const createRes = await app.handle(
-    new Request('http://local/fs/create-file', {
-      method: 'POST',
-      headers: { origin: ORIGIN, 'content-type': 'application/json' },
-      body: JSON.stringify({ path: 'created.txt', content: largeText }),
-    }),
-  )
+  const createRes = await fetch(`${base}/fs/create-file/`, {
+    method: 'POST',
+    headers: { origin: ORIGIN, 'content-type': 'application/json' },
+    body: JSON.stringify({ path: 'created.txt', content: largeText }),
+  })
   expect(createRes.status).toBe(200)
   expect((await readFile(path.join(root, 'created.txt'))).byteLength).toBe(LARGE_TEXT_FILE_BYTES)
 
-  const batchRes = await app.handle(
-    new Request('http://local/fs/batch-edit', {
-      method: 'POST',
-      headers: { origin: ORIGIN, 'content-type': 'application/json' },
-      body: JSON.stringify({
-        workspace: '',
-        writeId: 'batch-1',
-        operations: [
-          {
-            content: largeText,
-            destination: { kind: 'missing' },
-            ignoreIfExists: false,
-            index: 0,
-            kind: 'create',
-            overwrite: false,
-            path: 'batched.txt',
-          },
-        ],
-      }),
+  const batchRes = await fetch(`${base}/fs/batch-edit`, {
+    method: 'POST',
+    headers: { origin: ORIGIN, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      workspace: '',
+      writeId: 'batch-1',
+      operations: [
+        {
+          content: largeText,
+          destination: { kind: 'missing' },
+          ignoreIfExists: false,
+          index: 0,
+          kind: 'create',
+          overwrite: false,
+          path: 'batched.txt',
+        },
+      ],
     }),
-  )
+  })
   expect(batchRes.status).toBe(200)
   expect((await readFile(path.join(root, 'batched.txt'))).byteLength).toBe(LARGE_TEXT_FILE_BYTES)
 
+  // Multi-file unified patch above the 1 MiB default limit.
+  const line = `${'p'.repeat(1023)}\n`
+  const addedBlock = `+${line}`.repeat(600)
+  const patch = [
+    'diff --git a/a.txt b/a.txt',
+    '--- a/a.txt',
+    '+++ b/a.txt',
+    '@@ -1 +1,601 @@',
+    ' seed-a',
+    addedBlock.trimEnd(),
+    'diff --git a/b.txt b/b.txt',
+    '--- a/b.txt',
+    '+++ b/b.txt',
+    '@@ -1 +1,601 @@',
+    ' seed-b',
+    addedBlock.trimEnd(),
+    '',
+  ].join('\n')
+  expect(Buffer.byteLength(patch, 'utf8')).toBeGreaterThan(DEFAULT_HTTP_BODY_LIMIT)
+
+  const patchRes = await fetch(`${base}/git/apply-patch`, {
+    method: 'POST',
+    headers: { origin: ORIGIN, 'content-type': 'application/json' },
+    body: JSON.stringify({ path: '', patch, target: 'worktree' }),
+  })
+  expect(patchRes.status).toBe(200)
+  expect((await readFile(path.join(root, 'a.txt'), 'utf8')).length).toBeGreaterThan(600_000)
+  expect((await readFile(path.join(root, 'b.txt'), 'utf8')).length).toBeGreaterThan(600_000)
+
   const uploadBytes = new Uint8Array(DEFAULT_HTTP_BODY_LIMIT + 128 * 1024)
   uploadBytes.fill(0x41)
-  const ticketRes = await app.handle(
-    new Request('http://local/attachments/uploads', {
-      method: 'POST',
-      headers: { origin: ORIGIN, 'content-type': 'application/json' },
-      body: JSON.stringify({
-        type: 'file',
-        name: 'large.bin',
-        mimeType: 'application/octet-stream',
-        sizeBytes: uploadBytes.byteLength,
-      }),
+  const ticketRes = await fetch(`${base}/attachments/uploads`, {
+    method: 'POST',
+    headers: { origin: ORIGIN, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      type: 'file',
+      name: 'large.bin',
+      mimeType: 'application/octet-stream',
+      sizeBytes: uploadBytes.byteLength,
     }),
-  )
+  })
   expect(ticketRes.status).toBe(200)
   const ticket = (await ticketRes.json()) as { uploadPath: string }
 
-  const putRes = await app.handle(
-    new Request(`http://local${ticket.uploadPath}`, {
-      method: 'PUT',
-      headers: { origin: ORIGIN, 'content-type': 'application/octet-stream' },
-      body: uploadBytes,
-    }),
-  )
+  const putRes = await fetch(`${base}${ticket.uploadPath}`, {
+    method: 'PUT',
+    headers: { origin: ORIGIN, 'content-type': 'application/octet-stream' },
+    body: uploadBytes,
+  })
   expect(putRes.status).toBe(200)
 
-  const oversizedPut = await app.handle(
-    new Request(`http://local${ticket.uploadPath}`, {
-      method: 'PUT',
-      headers: {
-        origin: ORIGIN,
-        'content-type': 'application/octet-stream',
-        'content-length': String(MAX_CHAT_FILE_ATTACHMENT_BYTES + 1),
-      },
-      body: 'x',
-    }),
+  const oversizedPut = await sendRawHttpHeaders(
+    port,
+    [
+      `PUT ${ticket.uploadPath} HTTP/1.1`,
+      `Host: 127.0.0.1:${port}`,
+      `Origin: ${ORIGIN}`,
+      'Content-Type: application/octet-stream',
+      `Content-Length: ${MAX_CHAT_FILE_ATTACHMENT_BYTES + 1}`,
+      '',
+      '',
+    ].join('\r\n'),
   )
-  expect(oversizedPut.status).toBe(413)
+  expect(oversizedPut.startsWith('HTTP/1.1 413')).toBe(true)
 })
 
-test('closes /terminal websocket with 1009 when a frame exceeds its socket payload limit', async () => {
+async function pairRelay(remoteOrigin: string) {
+  const linkRes = await fetch(`${remoteOrigin}/pairing/links`, {
+    method: 'POST',
+    headers: { origin: ORIGIN },
+  })
+  expect(linkRes.status).toBe(200)
+  const { code } = (await linkRes.json()) as { code: string }
+  const claimRes = await fetch(`${remoteOrigin}/pairing/claim`, {
+    method: 'POST',
+    headers: { origin: ORIGIN, 'content-type': 'application/json' },
+    body: JSON.stringify({ code, label: 'Relay test' }),
+  })
+  expect(claimRes.status).toBe(200)
+  const cookie = claimRes.headers.get('set-cookie')?.split(';')[0]
+  if (!cookie) throw new RangeError('expected pairing cookie')
+  return cookie
+}
+
+test('machine proxy relays large trailing-slash saves and rejects oversized uploads with 413 without deadlocking refresh', async () => {
+  const remoteRoot = await makeTempRoot()
+  const relayRoot = await makeTempRoot()
+  const relayLimit = LARGE_TEXT_FILE_BYTES + 64 * 1024
+  const remoteApp = createTestApp({
+    auth: { allowedOrigins: [ORIGIN] },
+    maxTextFileBytes: LARGE_TEXT_FILE_BYTES,
+    settings: testSettingsOptions(remoteRoot),
+    watch: false,
+    workspaceRoot: remoteRoot,
+  })
+  const remotePort = await listenReady(remoteApp)
+  const remoteOrigin = `http://127.0.0.1:${remotePort}`
+  const remoteCookie = await pairRelay(remoteOrigin)
+
+  const relayServer = createTestServer({
+    auth: { allowedOrigins: [ORIGIN] },
+    maxTextFileBytes: relayLimit,
+    settings: testSettingsOptions(relayRoot),
+    watch: false,
+    workspaceRoot: relayRoot,
+  })
+  const target = {
+    origin: remoteOrigin,
+    webOrigin: ORIGIN,
+    cookie: remoteCookie,
+    refresh: async () => target,
+  }
+  relayServer.services.machines.resolve = async () => target
+  const relayPort = await listenReady(relayServer.app)
+  const relayBase = `http://127.0.0.1:${relayPort}`
+
+  const largeText = 'r'.repeat(LARGE_TEXT_FILE_BYTES)
+  const ok = await fetch(`${relayBase}/machines/mac/proxy/fs/write/?path=proxied.txt`, {
+    method: 'POST',
+    headers: { origin: ORIGIN, 'content-type': 'application/octet-stream' },
+    body: largeText,
+  })
+  expect(ok.status).toBe(200)
+  expect((await readFile(path.join(remoteRoot, 'proxied.txt'))).byteLength).toBe(
+    LARGE_TEXT_FILE_BYTES,
+  )
+
+  // Passes the relay limit and is rejected by the destination through the refresh-enabled clone path.
+  const rejectedByDestination = await fetch(
+    `${relayBase}/machines/mac/proxy/fs/write/?path=tight.txt`,
+    {
+      method: 'POST',
+      headers: { origin: ORIGIN, 'content-type': 'application/octet-stream' },
+      body: 'y'.repeat(LARGE_TEXT_FILE_BYTES + 1024),
+    },
+  )
+  expect(rejectedByDestination.status).toBe(413)
+
+  // Rejected directly by the relay before forwarding.
+  const rejectedByRelay = await fetch(
+    `${relayBase}/machines/mac/proxy/fs/write/?path=too-big.txt`,
+    {
+      method: 'POST',
+      headers: { origin: ORIGIN, 'content-type': 'application/octet-stream' },
+      body: 'x'.repeat(relayLimit + 64),
+    },
+  )
+  expect(rejectedByRelay.status).toBe(413)
+})
+
+test('closes /terminal websocket with 1009 on an oversized frame and delivers chunked multi-frame pastes in order', async () => {
   const root = await makeTempRoot()
   const pty = createFakePtyFactory()
   const server = createTestServer({
@@ -422,29 +588,53 @@ test('closes /terminal websocket with 1009 when a frame exceeds its socket paylo
   const worktree = (await server.services.orchestration.readModelSnapshot()).worktrees
     .values()
     .next().value
-  if (!worktree) throw new Error('expected registered worktree')
+  if (!worktree) throw new RangeError('expected registered worktree')
 
-  const port = listenApp(server.app)
-  const closed = await new Promise<{ code: number; reason: string }>((resolve, reject) => {
-    const ws = new NativeWebSocket(
-      `ws://127.0.0.1:${port}/terminal?worktreeId=${encodeURIComponent(worktree.id)}&terminalId=term-1&cols=80&rows=24`,
-      { headers: { origin: ORIGIN } },
+  const port = await listenReady(server.app)
+  const url = `ws://127.0.0.1:${port}/terminal?worktreeId=${encodeURIComponent(worktree.id)}&terminalId=term-1&cols=80&rows=24`
+
+  // Chunked paste above the 1 MiB single-frame ceiling arrives intact and leaves the socket open.
+  const pasteWs = new NativeWebSocket(url, { headers: { origin: ORIGIN } })
+  const ready = Promise.withResolvers<void>()
+  pasteWs.onmessage = (event: unknown) => {
+    if (!isRecord(event) || typeof event.data !== 'string') return
+    if (event.data.includes('"type":"replay-complete"')) ready.resolve()
+  }
+  await new Promise<void>((resolve, reject) => {
+    pasteWs.onopen = () => resolve()
+    pasteWs.onerror = reject
+  })
+  await ready.promise
+
+  const paste = new Uint8Array(TERMINAL_WS_PAYLOAD_LIMIT + 17)
+  for (let i = 0; i < paste.byteLength; i += 1) paste[i] = 0x41 + (i % 26)
+  for (let offset = 0; offset < paste.byteLength; offset += TERMINAL_INPUT_CHUNK_BYTES) {
+    const chunk = paste.subarray(offset, offset + TERMINAL_INPUT_CHUNK_BYTES)
+    pasteWs.send(encodeTerminalClientMessage({ type: 'input', data: chunk }))
+  }
+  const trailing = new TextEncoder().encode('\nEND')
+  pasteWs.send(encodeTerminalClientMessage({ type: 'input', data: trailing }))
+
+  const expected = new TextDecoder().decode(paste) + '\nEND'
+  const textDecoder = new TextDecoder()
+  await expect
+    .poll(() =>
+      (pty.ptys[0]?.writes ?? [])
+        .map((chunk) => (typeof chunk === 'string' ? chunk : textDecoder.decode(chunk)))
+        .join(''),
     )
-    const timer = setTimeout(() => {
-      ws.close()
-      resolve({ code: -1, reason: 'TIMEOUT' })
-    }, 2000)
+    .toBe(expected)
+  expect(pasteWs.readyState).toBe(WebSocket.OPEN)
+  pasteWs.close()
+
+  // A single frame larger than TERMINAL_WS_PAYLOAD_LIMIT closes the socket with 1009.
+  const closed = await new Promise<{ code: number; reason: string }>((resolve, reject) => {
+    const ws = new NativeWebSocket(url, { headers: { origin: ORIGIN } })
     ws.onopen = () => {
       ws.send(JSON.stringify({ type: 'input', data: 'x'.repeat(TERMINAL_WS_PAYLOAD_LIMIT + 1024) }))
     }
-    ws.onclose = (event) => {
-      clearTimeout(timer)
-      resolve({ code: event.code, reason: event.reason })
-    }
-    ws.onerror = (event) => {
-      clearTimeout(timer)
-      reject(event)
-    }
+    ws.onclose = (event) => resolve({ code: event.code, reason: event.reason })
+    ws.onerror = reject
   })
 
   expect(closed.code).toBe(1009)
@@ -508,7 +698,7 @@ test('accepts a large textDocument/didOpen frame over the /lsp websocket', async
     watch: false,
     workspaceRoot: root,
   })
-  const port = listenApp(server.app)
+  const port = await listenReady(server.app)
 
   const largeText = 'a'.repeat(TERMINAL_WS_PAYLOAD_LIMIT + 256 * 1024)
   const ws = new NativeWebSocket(
@@ -517,7 +707,7 @@ test('accepts a large textDocument/didOpen frame over the /lsp websocket', async
   )
   await new Promise<void>((resolve, reject) => {
     ws.onopen = () => resolve()
-    ws.onerror = (event) => reject(event)
+    ws.onerror = reject
   })
 
   const initialized = new Promise<void>((resolve) => {

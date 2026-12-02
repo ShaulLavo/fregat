@@ -733,6 +733,7 @@ export class FileChangeHub {
     const startedAt = performance.now()
     // A files stream owns a watch per file, so its `ready` never waits on a project crawl.
     const roots = options.onlyFiles ? new Set<string>() : subscribed
+    if (this.closing) return
     listeners.add(listener)
 
     try {

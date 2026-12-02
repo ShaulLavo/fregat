@@ -4,7 +4,7 @@ import { authGuard, type AuthConfig } from '../auth'
 import { requestHeaderReader } from '../devices/trust'
 import { DEFAULT_MAX_TEXT_FILE_BYTES } from '../fs/io/limits'
 import { recordRequestContext } from '../observability'
-import { httpBodyLimitFor, webSocketPayloadLimitFor } from '../request-limits'
+import { webSocketPayloadLimitFor } from '../request-limits'
 import { createMachineProxyError } from './proxy-errors'
 import {
   forwardMachineRequest,
@@ -60,12 +60,7 @@ export function createMachineProxyRoutes({
         }
       : undefined
     if (!websocket) {
-      const maxBodyBytes = httpBodyLimitFor(
-        request.method,
-        new URL(request.url).pathname,
-        maxTextFileBytes,
-      )
-      return forwardMachineRequest(request, target, headers, fetcher, refresh, maxBodyBytes)
+      return forwardMachineRequest(request, target, headers, fetcher, refresh)
     }
     if (refresh) {
       // Check admission before a WebSocket upgrade, whose rejection body Bun does not expose.

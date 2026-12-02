@@ -5,12 +5,18 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { closeTestApps, createTestServer } from '../../test/server'
 import { DEFAULT_ASYNC_QUEUE_CAPACITY } from '../async-queue'
+import { createWorkspacePaths } from '../fs/path'
+import { treeWatchSource } from '../fs/tree-watch'
+import { FileChangeHub } from '../fs/watch/service'
+import { fileUriForNativePath } from '../lsp/language'
+import { FILE_CHANGED, LspWatchedFiles, type FileEvent } from '../lsp/watched-files'
 import { MachineEvents } from '../machines/events'
 import { testSettingsOptions } from '../settings/testing'
 import { SSE_HEARTBEAT_EVENT, sseResponse, toSse } from '../sse'
 
 const ORIGIN = 'http://localhost:5173'
 const decoder = new TextDecoder()
+const openListeners: Array<{ stop(closeActiveConnections?: boolean): void }> = []
 const tempRoots: string[] = []
 
 function decodeChunk(value: unknown): string {
@@ -19,7 +25,20 @@ function decodeChunk(value: unknown): string {
   return ''
 }
 
+async function listenReady(app: ReturnType<typeof createTestServer>['app']) {
+  app.listen({ hostname: '127.0.0.1', port: 0 })
+  const server = app.server
+  if (!server?.port) throw new RangeError('test server did not listen')
+  openListeners.push(server)
+  const origin = `http://127.0.0.1:${server.port}`
+  const probe = await fetch(`${origin}/release`)
+  expect(probe.status).toBe(200)
+  await probe.body?.cancel()
+  return origin
+}
+
 afterEach(async () => {
+  for (const listener of openListeners.splice(0)) listener.stop(true)
   await closeTestApps()
   await Promise.all(tempRoots.splice(0).map((dir) => rm(dir, { force: true, recursive: true })))
 })
@@ -151,7 +170,6 @@ describe('sse helpers', () => {
     }
 
     expect(events.hasClient('stalled-client')).toBe(false)
-    // Drain the one in-flight frame pulled before overflow; the stream ends cleanly for client resync.
     let done = false
     for (let i = 0; i < 4; i += 1) {
       const next = await reader.read()
@@ -164,7 +182,39 @@ describe('sse helpers', () => {
     controller.abort()
   })
 
-  it('ends a stalled /fs/events SSE stream on burst overflow, releases hub listeners, and resyncs on reconnect', async () => {
+  it('returns structured HTTP 4xx before starting an SSE stream on invalid /fs/events and /git/commit-stream requests', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'platform-sse-startup-'))
+    tempRoots.push(root)
+    const server = createTestServer({
+      auth: { allowedOrigins: [ORIGIN] },
+      settings: testSettingsOptions(root),
+      watch: false,
+      workspaceRoot: root,
+    })
+    const base = await listenReady(server.app)
+
+    const invalidWatch = await fetch(`${base}/fs/events?path=../outside`, {
+      headers: { origin: ORIGIN },
+    })
+    expect(invalidWatch.status).toBe(403)
+    expect(invalidWatch.headers.get('content-type')).toContain('application/json')
+    expect(await invalidWatch.json()).toMatchObject({
+      error: { code: 'PATH_OUTSIDE_WORKSPACE' },
+    })
+
+    const invalidCommit = await fetch(`${base}/git/commit-stream`, {
+      method: 'POST',
+      headers: { origin: ORIGIN, 'content-type': 'application/json' },
+      body: JSON.stringify({ message: 'test', path: '' }),
+    })
+    expect(invalidCommit.status).toBe(404)
+    expect(invalidCommit.headers.get('content-type')).toContain('application/json')
+    expect(await invalidCommit.json()).toMatchObject({
+      error: { code: 'GIT_REPOSITORY_NOT_FOUND' },
+    })
+  })
+
+  it('ends a stalled listener-backed /fs/events stream on overflow, releases listeners, and resyncs on reconnect', async () => {
     const root = await mkdtemp(path.join(tmpdir(), 'platform-sse-watch-'))
     tempRoots.push(root)
     const server = createTestServer({
@@ -173,53 +223,54 @@ describe('sse helpers', () => {
       watch: false,
       workspaceRoot: root,
     })
+    const base = await listenReady(server.app)
 
-    const firstStream = await server.app.handle(
-      new Request('http://local/fs/events?path=.', {
-        headers: { origin: ORIGIN },
-      }),
-    )
+    const firstStream = await fetch(`${base}/fs/events?path=.`, {
+      headers: { origin: ORIGIN },
+    })
     expect(firstStream.status).toBe(200)
+    expect(firstStream.headers.get('content-type')).toContain('text/event-stream')
     const reader = firstStream.body!.getReader()
     const readyChunk = await reader.read()
     expect(readyChunk.done).toBe(false)
     expect(decodeChunk(readyChunk.value)).toContain('event: ready')
+
     const activeBeforeBurst = server.services.fs.changes.subscriberCount
     expect(activeBeforeBurst).toBeGreaterThanOrEqual(1)
 
+    // Emit synchronously without awaiting so the hub queue overflows while the HTTP client is stalled.
     for (let i = 0; i <= DEFAULT_ASYNC_QUEUE_CAPACITY + 5; i += 1) {
       server.services.fs.changes.emit({ type: 'changed', path: `file-${i}.txt` })
-      if (i % 500 === 0) await Bun.sleep(0)
     }
 
-    expect(server.services.fs.changes.subscriberCount).toBe(activeBeforeBurst - 1)
-
-    let closed = false
-    for (let i = 0; i < 4; i += 1) {
-      const next = await reader.read()
-      if (next.done) {
-        closed = true
-        break
-      }
+    // The stalled SSE subscriber detaches; the workspace index watcher reattaches cleanly.
+    await expect.poll(() => server.services.fs.changes.subscriberCount).toBe(activeBeforeBurst - 1)
+    while (!(await reader.read()).done) {
+      // Drain buffered frames until Bun closes the stream on EOF.
     }
-    expect(closed).toBe(true)
-    expect(server.services.fs.changes.subscriberCount).toBe(activeBeforeBurst - 1)
 
-    // Reconnecting opens a fresh stream and delivers a fresh `ready` resync frame.
-    const reconnect = await server.app.handle(
-      new Request('http://local/fs/events?path=.', {
-        headers: { origin: ORIGIN },
-      }),
-    )
+    // Reconnecting over the real listener opens a fresh stream and receives `ready` + live updates.
+    const reconnect = await fetch(`${base}/fs/events?path=.`, {
+      headers: { origin: ORIGIN },
+    })
     expect(reconnect.status).toBe(200)
     const reconnectReader = reconnect.body!.getReader()
     const resyncChunk = await reconnectReader.read()
     expect(resyncChunk.done).toBe(false)
     expect(decodeChunk(resyncChunk.value)).toContain('event: ready')
+
+    server.services.fs.changes.emit({ type: 'changed', path: 'after-resync.txt' })
+    let receivedAfterResync = ''
+    while (!receivedAfterResync.includes('after-resync.txt')) {
+      const next = await reconnectReader.read()
+      expect(next.done).toBe(false)
+      receivedAfterResync += decodeChunk(next.value)
+    }
     await reconnectReader.cancel()
+    await expect.poll(() => server.services.fs.changes.subscriberCount).toBe(activeBeforeBurst - 1)
   })
 
-  it('releases a /settings/events subscriber listener immediately when cancelled', async () => {
+  it('releases a listener-backed /settings/events subscriber listener when the client disconnects', async () => {
     const root = await mkdtemp(path.join(tmpdir(), 'platform-sse-settings-'))
     tempRoots.push(root)
     const server = createTestServer({
@@ -228,19 +279,60 @@ describe('sse helpers', () => {
       watch: false,
       workspaceRoot: root,
     })
+    const base = await listenReady(server.app)
 
-    const stream = await server.app.handle(
-      new Request('http://local/settings/events', {
-        headers: { origin: ORIGIN },
-      }),
-    )
-    expect(stream.status).toBe(200)
-    const reader = stream.body!.getReader()
-    expect(server.services.settings.subscriberCount).toBe(1)
+    const controller = new AbortController()
+    const streamPromise = fetch(`${base}/settings/events`, {
+      headers: { origin: ORIGIN },
+      signal: controller.signal,
+    })
+    await expect.poll(() => server.services.settings.subscriberCount).toBe(1)
 
-    await reader.cancel()
-    await Bun.sleep(10)
-    expect(server.services.settings.subscriberCount).toBe(0)
+    controller.abort()
+    await streamPromise.then((res) => res.body?.cancel()).catch(() => undefined)
+    await expect.poll(() => server.services.settings.subscriberCount).toBe(0)
+  })
+
+  it('reattaches LSP tree-watch subscriptions and emits a root resync after hub queue overflow', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'platform-lsp-watch-overflow-'))
+    tempRoots.push(root)
+    const paths = createWorkspacePaths(root)
+    const hub = new FileChangeHub(paths, { enabled: false, maxQueueSize: 4 })
+    const notifications: FileEvent[][] = []
+    const watched = new LspWatchedFiles(root, treeWatchSource(hub, paths), (changes) => {
+      notifications.push(changes)
+    })
+
+    try {
+      await watched.register('ts-watch', { watchers: [{ globPattern: '**/*.ts' }] })
+      expect(watched.stats.watchCount).toBe(1)
+
+      // Burst exceeds maxQueueSize synchronously, triggering overflow on the watch stream.
+      for (let i = 0; i < 20; i += 1) {
+        hub.emit({ type: 'changed', path: `burst-${i}.ts` })
+      }
+
+      const rootUri = fileUriForNativePath(root)
+      await expect
+        .poll(() =>
+          notifications.some((batch) =>
+            batch.some((event) => event.uri === rootUri && event.type === FILE_CHANGED),
+          ),
+        )
+        .toBe(true)
+
+      // Wait until the reattached subscriber is back on the hub, then verify future edits still arrive.
+      await expect.poll(() => hub.subscriberCount).toBe(1)
+      hub.emit({ type: 'changed', path: 'after-burst.ts' })
+      const editedUri = fileUriForNativePath(path.join(root, 'after-burst.ts'))
+      await expect
+        .poll(() => notifications.some((batch) => batch.some((event) => event.uri === editedUri)))
+        .toBe(true)
+      expect(watched.stats.errorCount).toBe(0)
+    } finally {
+      await watched.dispose()
+      await hub.close()
+    }
   })
 })
 

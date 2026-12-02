@@ -239,13 +239,17 @@ async function* scopedWorkspaceIndexEvents(
   relativeRoot: string,
   signal: AbortSignal,
 ): AsyncGenerator<WatchServerMessage> {
-  const events = changes.stream([relativeRoot], signal, { includeIgnored: true })
-
-  for await (const event of events) {
-    const scoped = scopeWorkspaceIndexEvent(event, servicePaths, indexPaths)
-    if (!scoped) continue
-
-    yield scoped
+  while (!signal.aborted) {
+    const events = changes.stream([relativeRoot], signal, { includeIgnored: true })
+    let sawReady = false
+    for await (const event of events) {
+      if (event.type === 'ready') sawReady = true
+      const scoped = scopeWorkspaceIndexEvent(event, servicePaths, indexPaths)
+      if (scoped) yield scoped
+    }
+    if (signal.aborted || !sawReady) return
+    // The bounded hub queue overflowed: reattach and trigger a root rescan.
+    yield { type: 'changed', path: '' }
   }
 }
 

@@ -202,6 +202,7 @@ export class LspWatchedFiles {
     }
     const release = this.source(watch, {
       change: (change) => this.changed(change),
+      resync: () => this.resyncWatch(watch),
       error: () => {
         this.errorCount += 1
       },
@@ -226,6 +227,13 @@ export class LspWatchedFiles {
     await (
       await entry.release
     )()
+  }
+
+  private resyncWatch(watch: TreeWatch): void {
+    if (this.disposed) return
+    const uri = fileUriForNativePath(watch.path)
+    this.pending.set(uri, { type: CHANGED, directory: true })
+    this.flushTimer ??= setTimeout(() => this.flush(), FLUSH_DELAY_MS)
   }
 
   private changed(change: TreeWatchChange): void {

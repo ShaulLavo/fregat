@@ -9,7 +9,7 @@ export class MachineEvents {
   private closed = false
 
   publish(event: MachineEvent, client?: string) {
-    for (const listener of Array.from(this.listeners)) {
+    for (const listener of this.listeners) {
       if (client && listener.client !== client) continue
       listener.queue.push(event)
     }
@@ -52,6 +52,6 @@ export class MachineEvents {
 
   close() {
     this.closed = true
-    for (const listener of Array.from(this.listeners)) listener.queue.close()
+    for (const listener of this.listeners) listener.queue.close()
   }
 }

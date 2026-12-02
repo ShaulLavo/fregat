@@ -136,14 +136,16 @@ export function gitRoutes(
       // arrives while it is still running.
       .post(
         '/commit-stream',
-        ({ body, request }) =>
-          sseResponse(
+        async ({ body, request }) => {
+          const events = await git.openCommitProgress(body)
+          return sseResponse(
             () =>
-              toSse(git.commitProgress(body), {
+              toSse(events, {
                 event: (event) => event.kind,
               }),
             request.signal,
-          ),
+          )
+        },
         {
           body: gitCommitBodySchema,
         },

@@ -669,23 +669,25 @@ export class FileSystemService {
     return entry
   }
 
-  async *events(
+  events(
     paths: string[],
     signal?: AbortSignal,
     files: readonly string[] = [],
     onlyFiles = false,
   ): AsyncGenerator<WatchServerMessage> {
+    // Validate paths and open the hub subscription synchronously so invalid inputs fail
+    // with a structured HTTP status before an SSE response is created.
+    const stream = this.changes.stream(paths, signal, { files, onlyFiles, git: !onlyFiles })
     // A project stream on one root (none means the workspace root) holds that root's index.
     const release =
       !onlyFiles && paths.length <= 1 ? this.acquireWorkspaceIndex(paths[0] ?? '') : null
-    try {
-      yield* observedWatchEvents(
-        this.changes.stream(paths, signal, { files, onlyFiles, git: !onlyFiles }),
-        paths,
-      )
-    } finally {
-      release?.()
-    }
+    return (async function* () {
+      try {
+        yield* observedWatchEvents(stream, paths)
+      } finally {
+        release?.()
+      }
+    })()
   }
 
   private acquireWorkspaceIndex(root: string) {

@@ -31,7 +31,6 @@ import type { FileSystemService } from './service'
 import type { SystemService } from '../system/service'
 import { parseWatchInputs } from './watch/service'
 import { sseResponse, toErrorYieldingSse, toSse } from '../sse'
-import { readBoundedRequestBytes } from '../request-limits'
 
 /** The only native chooser endpoint: the service re-checks locality for every request. */
 export function nativePickerRoutes(system: SystemService) {
@@ -157,14 +156,7 @@ export function fsRoutes(fs: FileSystemService) {
       .post(
         '/write',
         async ({ request, query }) =>
-          fs.write({
-            ...query,
-            content: await readBoundedRequestBytes(
-              request,
-              fs.info().maxTextFileBytes,
-              '/fs/write',
-            ),
-          }),
+          fs.write({ ...query, content: new Uint8Array(await request.arrayBuffer()) }),
         {
           parse: 'none',
           query: writeQuerySchema,

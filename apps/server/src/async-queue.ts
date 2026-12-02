@@ -37,7 +37,11 @@ export class AsyncQueue<T> implements AsyncIterableIterator<T, undefined> {
     this.maxSize = normalizeCapacity(options.maxSize)
     this.onOverflowCallback = options.onOverflow
     this.signal?.addEventListener('abort', this.abort, { once: true })
-    if (this.signal?.aborted) this.close()
+    if (this.signal?.aborted) {
+      this.close()
+      return
+    }
+    if (this.items.length > this.maxSize) this.overflow()
   }
 
   get closed() {

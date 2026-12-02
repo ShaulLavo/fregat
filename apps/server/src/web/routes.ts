@@ -11,7 +11,6 @@ import { readReleaseDescriptor, releaseFileFor } from './release'
 import { webErrors } from './structured-errors'
 import type { AuthConfig } from '../auth'
 import { isCorsOriginAllowed } from '../auth'
-import { createBoundedBodyParser } from '../request-limits'
 import { requestHeaderReader } from '../devices/trust'
 import type { SettingsStore } from '../settings/store'
 import type { PaletteLibrary } from '../themes/palette-library'
@@ -56,7 +55,7 @@ export function webRoutes(
     return releaseDescriptor(options, update, terminal)
   })
   if (options.bootstrapDevelopment)
-    routes.onParse(createBoundedBodyParser(0)).post(
+    routes.post(
       '/web/bootstrap',
       async ({ request, body }) => {
         const origin = request.headers.get('origin')

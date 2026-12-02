@@ -33,16 +33,15 @@ import { createServicePort, DisposalStack, startServer } from './app-lifecycle'
 import { attachmentRoutes } from './attachments/routes'
 import {
   authGuard,
-  authParseGuard,
   createAuthConfig,
+  evaluatePreParseAuth,
   isCorsOriginAllowed,
   type AuthConfig,
   type AuthOptions,
 } from './auth'
 import {
-  contentLengthRejection,
-  createBoundedBodyParser,
   jsonTextPayloadLimit,
+  requestBodyLimitError,
   serverMaxRequestBodySize,
   serverMaxWebSocketPayloadLength,
 } from './request-limits'
@@ -1190,7 +1189,9 @@ function buildHttpApp(deps: HttpAppDeps) {
   const app = new Elysia({
     name: 'platform',
     serve: { maxRequestBodySize: serverMaxRequestBodySize(maxTextFileBytes) },
-    // Per-socket limits run before JSON parsing; Bun's server ceiling matches the largest socket.
+    // Bun's listener-wide WebSocket payload ceiling matches the largest legitimate frame
+    // (`LSP didOpen` / orchestration). Every WebSocket route authenticates before upgrade,
+    // and per-socket handlers enforce smaller caps before parsing on admitted sockets.
     websocket: { maxPayloadLength: serverMaxWebSocketPayloadLength(maxTextFileBytes) },
   })
   applyObservability(app)
@@ -1203,70 +1204,93 @@ function buildHttpApp(deps: HttpAppDeps) {
     )
   })
 
-  return (
-    app
-      .use(
-        cors({
-          allowedHeaders: ['authorization', 'content-type', 'x-client-instance', 'x-evlog-source'],
-          exposeHeaders: [
-            'cache-control',
-            'content-length',
-            'content-type',
-            'x-fs-mtime-ms',
-            'x-fs-path',
-            'x-fs-size',
-            'x-fs-version',
-            'x-fs-revision',
-          ],
-          methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-          origin: (request) => isCorsOriginAllowed(auth, request.headers.get('origin')),
-        }),
+  let mounted: {
+    readonly routes: ReadonlyArray<{ readonly method: string; readonly path: string }>
+  } | null = null
+  const built = app
+    .use(
+      cors({
+        allowedHeaders: ['authorization', 'content-type', 'x-client-instance', 'x-evlog-source'],
+        exposeHeaders: [
+          'cache-control',
+          'content-length',
+          'content-type',
+          'x-fs-mtime-ms',
+          'x-fs-path',
+          'x-fs-size',
+          'x-fs-version',
+          'x-fs-revision',
+        ],
+        methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+        origin: (request) => isCorsOriginAllowed(auth, request.headers.get('origin')),
+      }),
+    )
+    .onRequest(({ request, server, set }) => {
+      const authError = evaluatePreParseAuth(
+        request,
+        auth,
+        {
+          bootstrapDevelopment: Boolean(options.web?.bootstrapDevelopment),
+          mcpEnabled: Boolean(options.mcp),
+        },
+        mounted?.routes ?? [],
       )
-      .onRequest(({ request, set }) => {
-        const rejected = contentLengthRejection(request, maxTextFileBytes)
-        if (!rejected) return undefined
-        return appErrorPayload('PAYLOAD_TOO_LARGE', rejected, set)
-      })
-      .onError(({ code, error, set }) => appErrorPayload(code, error, set))
-      // Public: the page, its files and the release descriptor load before any
-      // origin is known. Mounted before every parent hook: an Elysia plugin
-      // mounted after one parent `onBeforeHandle` inherits the parent's later
-      // hooks too, which would put the auth guard in front of index.html.
-      .use(publicDomainRoutes(deps))
-      .onBeforeHandle(({ request }) => {
-        recordClientInstance(request)
-      })
-      // Before the pairing guard: an unpaired device must reach these to pair.
-      .use(pairingRoutes(devices, auth, maxTextFileBytes))
-      // Auth runs after the WS upgrade so the browser receives the explicit 1008 refusal.
-      .use(
-        orchestrationWsRoutes(
-          deps.orchestration,
-          auth,
-          deps.identity,
-          deps.orchestrationSockets,
-          deps.update,
-          deps.presence,
-        ),
+      if (authError) {
+        if (isFsError(authError)) {
+          set.status = authError.statusCode
+          return errorPayload(authError)
+        }
+        return appErrorPayload('AUTH', authError, set)
+      }
+      const limitError = requestBodyLimitError(
+        request,
+        {
+          maxDiffFileBytes: deps.settings.snapshot().values['git.maxDiffFileSizeMiB'] * MIB,
+          maxTextFileBytes,
+        },
+        server !== null,
       )
-      .onParse(authParseGuard(auth))
-      .onParse(createBoundedBodyParser(maxTextFileBytes))
-      .onBeforeHandle(authGuard(auth))
-      .use(systemDomainRoutes(deps))
-      .use(machineDomainRoutes(deps))
-      .use(lspDomainRoutes(deps))
-      .use(terminalDomainRoutes(deps))
-      .use(providerDomainRoutes(deps))
-      .use(orchestrationDomainRoutes(deps))
-      .use(appearanceAndSettingsDomainRoutes(deps))
-      .use(workspaceDomainRoutes(deps))
-      .onStart(() => {
-        providerUsage.start()
-        providerTranscriptHistory.start()
-        void providerPrices.refresh()
-      })
-      .onStop(dispose)
-  )
+      if (!limitError) return undefined
+      return appErrorPayload('PAYLOAD_TOO_LARGE', limitError, set)
+    })
+    .onError(({ code, error, set }) => appErrorPayload(code, error, set))
+    // Public: the page, its files and the release descriptor load before any
+    // origin is known. Mounted before every parent hook: an Elysia plugin
+    // mounted after one parent `onBeforeHandle` inherits the parent's later
+    // hooks too, which would put the auth guard in front of index.html.
+    .use(publicDomainRoutes(deps))
+    .onBeforeHandle(({ request }) => {
+      recordClientInstance(request)
+    })
+    // Before the pairing guard: an unpaired device must reach these to pair.
+    .use(pairingRoutes(devices, auth))
+    .onBeforeHandle(authGuard(auth))
+    .use(
+      orchestrationWsRoutes(
+        deps.orchestration,
+        auth,
+        deps.identity,
+        deps.orchestrationSockets,
+        deps.update,
+        deps.presence,
+      ),
+    )
+    .use(systemDomainRoutes(deps))
+    .use(machineDomainRoutes(deps))
+    .use(lspDomainRoutes(deps))
+    .use(terminalDomainRoutes(deps))
+    .use(providerDomainRoutes(deps))
+    .use(orchestrationDomainRoutes(deps))
+    .use(appearanceAndSettingsDomainRoutes(deps))
+    .use(workspaceDomainRoutes(deps))
+    .onStart(() => {
+      providerUsage.start()
+      providerTranscriptHistory.start()
+      void providerPrices.refresh()
+    })
+    .onStop(dispose)
+  mounted = built
+  return built
 }
 
 function publicDomainRoutes(deps: HttpAppDeps) {
@@ -1563,10 +1587,6 @@ function appErrorPayload(
 function errorForResponse(code: unknown, error: unknown) {
   if (isFsError(error)) return error
   if (isEvlogError(error)) return error
-  if (code === 'PARSE' && error instanceof Error) {
-    if (isFsError(error.cause)) return error.cause
-    if (isEvlogError(error.cause)) return error.cause
-  }
   if (code === 'NOT_FOUND') return new FsError('ROUTE_NOT_FOUND')
   if (code === 'VALIDATION') return new FsError('INVALID_PATH', errorMessage(error))
 

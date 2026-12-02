@@ -132,4 +132,15 @@ describe('AsyncQueue', () => {
     expect(queue.overflowed).toBe(true)
     expect(await queue.next()).toEqual(DONE)
   })
+
+  it('overflows immediately when initial exceeds maxSize', async () => {
+    const onOverflow = vi.fn()
+    const queue = new AsyncQueue<number>({ initial: [1, 2, 3], maxSize: 2, onOverflow })
+
+    expect(onOverflow).toHaveBeenCalledTimes(1)
+    expect(queue.closed).toBe(true)
+    expect(queue.overflowed).toBe(true)
+    expect(queue.size).toBe(0)
+    expect(await queue.next()).toEqual(DONE)
+  })
 })

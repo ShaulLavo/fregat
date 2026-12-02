@@ -1,6 +1,7 @@
 import {
   encodeTerminalClientMessage,
   parseTerminalServerMessage,
+  TERMINAL_INPUT_CHUNK_BYTES,
   type TerminalClientMessage,
   type TerminalServerMessage,
 } from '@workspace/contracts'
@@ -126,6 +127,17 @@ export function attachTerminalSocket(
     send(message: TerminalClientMessage) {
       if (handshake.kind === 'closed' || socket.readyState !== 1) return false
       if (message.type === 'input' && handshake.kind !== 'ready') return false
+      if (message.type === 'input' && message.data.byteLength > TERMINAL_INPUT_CHUNK_BYTES) {
+        for (
+          let offset = 0;
+          offset < message.data.byteLength;
+          offset += TERMINAL_INPUT_CHUNK_BYTES
+        ) {
+          const chunk = message.data.subarray(offset, offset + TERMINAL_INPUT_CHUNK_BYTES)
+          socket.send(encodeTerminalClientMessage({ type: 'input', data: chunk }))
+        }
+        return true
+      }
       socket.send(encodeTerminalClientMessage(message))
       return true
     },
