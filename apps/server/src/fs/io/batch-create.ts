@@ -184,18 +184,15 @@ async function cleanupExclusiveFile(
   }
 }
 
+// Without the descriptor identity, the path may already name another writer's file, so it is reported, never removed.
 async function cleanupUnstattedExclusiveFile(
   driver: BatchCreateDriver,
   targetAbs: string,
   relativePath: string,
   onResidualFile: (entry: BatchEditResultEntry) => void,
 ): Promise<void> {
-  try {
-    await driver.rm(targetAbs, { force: true, recursive: false })
-  } catch {
-    const after = await readSurvivingExclusiveFile(driver, targetAbs, relativePath)
-    if (after) onResidualFile(after)
-  }
+  const after = await readSurvivingExclusiveFile(driver, targetAbs, relativePath)
+  if (after) onResidualFile(after)
 }
 
 async function readSurvivingExclusiveFile(
