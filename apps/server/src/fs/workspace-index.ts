@@ -7,7 +7,7 @@ import {
 } from '@workspace/contracts'
 import { elapsedMs } from '@workspace/utils/timing'
 import type { Stats } from 'node:fs'
-import { open, readdir } from 'node:fs/promises'
+import { readdir } from 'node:fs/promises'
 import path from 'node:path'
 
 import type { EntryTypeFilter, WatchServerMessage } from '@workspace/contracts'
@@ -18,6 +18,7 @@ import {
   type GitIgnoreMatcher,
   type GitIgnoreMatcherOptions,
 } from './search/gitignore'
+import { openRegularFile } from './io/open-regular'
 import { readEntryStats, type FsEntryStats } from './stat'
 import { recordProcessInfo } from '../observability'
 import { fileVersion } from './io/version'
@@ -940,7 +941,7 @@ async function sniffFileKnownTextContentKind(
 }
 
 async function readSniffBytes(absolutePath: string, size: number) {
-  const handle = await open(absolutePath, 'r')
+  const { handle } = await openRegularFile(absolutePath)
   try {
     const buffer = new Uint8Array(Math.min(size, SNIFF_BYTES))
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0)

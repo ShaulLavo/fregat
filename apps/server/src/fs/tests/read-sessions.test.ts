@@ -1,11 +1,16 @@
+import { execFileSync, spawnSync } from 'node:child_process'
+import { createServer } from 'node:net'
 import { rename, symlink, truncate, unlink, utimes, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { expect, vi } from 'vitest'
 import { test, workspaceRequest } from '../../../test/factories/workspace-address'
 import { FileReadSessions } from '../read-sessions'
 import { createWorkspacePaths } from '../path'
+import { FileSystemService } from '../service'
 
 const signal = () => new AbortController().signal
+const mkfifoAvailable =
+  process.platform !== 'win32' && spawnSync('mkfifo', [], { stdio: 'ignore' }).error === undefined
 
 test('returns bounded byte pages from a file above the text-open cap and disposes idempotently', async ({
   workspace,
@@ -182,4 +187,94 @@ test('idle expiry and shutdown release sessions', async ({ workspace }) => {
     vi.useRealTimers()
     await sessions.close()
   }
+})
+
+test('rejects FIFOs and Unix sockets without blocking reads or service shutdown', async ({
+  skip,
+  workspace,
+}) => {
+  if (!mkfifoAvailable) {
+    skip('mkfifo is unavailable on this platform')
+    return
+  }
+
+  const fifoPath = path.join(workspace.root, 'pipe')
+  execFileSync('mkfifo', [fifoPath])
+  await symlink(fifoPath, path.join(workspace.root, 'pipe-link'))
+  await writeFile(path.join(workspace.root, 'regular.txt'), 'ok')
+  const socketPath = path.join(workspace.root, 'sock')
+  const server = createServer()
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(socketPath, resolve)
+  })
+
+  const service = new FileSystemService({
+    metadataDatabasePath: ':memory:',
+    watch: false,
+    workspaceRoot: workspace.root,
+  })
+  service.readSessionLimits = () => ({ maxSessions: 1, maxRangeBytes: 64, idleMs: 60_000 })
+  try {
+    await expect(service.readSessions.open('pipe', signal())).rejects.toMatchObject({
+      code: 'NOT_A_FILE',
+      statusCode: 400,
+    })
+    await expect(service.readSessions.open('pipe-link', signal())).rejects.toMatchObject({
+      code: 'NOT_A_FILE',
+      statusCode: 400,
+    })
+    await expect(service.readSessions.open('sock', signal())).rejects.toMatchObject({
+      code: 'NOT_A_FILE',
+      statusCode: 400,
+    })
+    const opened = await service.readSessions.open('regular.txt', signal())
+    expect(opened.byteLength).toBe(2)
+    await service.readSessions.dispose(opened.id)
+    await expect(service.read('pipe')).rejects.toMatchObject({
+      code: 'NOT_A_FILE',
+      statusCode: 400,
+    })
+    await expect(service.head('pipe', 64)).rejects.toMatchObject({
+      code: 'NOT_A_FILE',
+      statusCode: 400,
+    })
+    await expect(service.blob('pipe')).rejects.toMatchObject({
+      code: 'NOT_A_FILE',
+      statusCode: 400,
+    })
+
+    const app = workspace.openApp()
+    const fifoSession = await workspaceRequest(app, '/fs/read-session?path=pipe', {})
+    expect(fifoSession.status).toBe(400)
+    expect(await fifoSession.json()).toMatchObject({ error: { code: 'NOT_A_FILE' } })
+
+    const fifoRead = await workspaceRequest(app, '/fs/read?path=pipe')
+    expect(fifoRead.status).toBe(400)
+    expect(await fifoRead.json()).toMatchObject({ error: { code: 'NOT_A_FILE' } })
+
+    const fifoHead = await workspaceRequest(app, '/fs/head?path=pipe&maxBytes=64')
+    expect(fifoHead.status).toBe(400)
+    expect(await fifoHead.json()).toMatchObject({ error: { code: 'NOT_A_FILE' } })
+
+    await service.close()
+  } finally {
+    await service.close()
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
+})
+
+test('ignores a FIFO .gitignore without blocking fallback search', async ({ skip, workspace }) => {
+  if (!mkfifoAvailable) {
+    skip('mkfifo is unavailable on this platform')
+    return
+  }
+
+  execFileSync('mkfifo', [path.join(workspace.root, '.gitignore')])
+  await writeFile(path.join(workspace.root, 'note.txt'), 'needle\n')
+  const { workspaceGitIgnoreMatcher } = await import('../search/gitignore')
+  const matcher = await workspaceGitIgnoreMatcher(createWorkspacePaths(workspace.root), {
+    globalExcludes: false,
+  })
+  expect(matcher.ignores('note.txt', false)).toBe(false)
 })

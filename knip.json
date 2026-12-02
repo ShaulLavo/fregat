@@ -33,6 +33,7 @@
         "src/tests/transport-contract.test-d.ts",
         "src/themes/wallpapers/image-worker.ts"
       ],
+      "ignoreBinaries": ["mkfifo"],
       "ignoreDependencies": ["eslint", "vscode-langservers-extracted"]
     },
     "apps/web": {
