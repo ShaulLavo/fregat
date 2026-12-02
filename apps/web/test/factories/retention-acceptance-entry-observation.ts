@@ -10,7 +10,10 @@ import { readSettingsMirror } from '@/lib/application/settings-boot-mirror'
 import { editorPreparedDocumentTags } from '@/features/editor/state/document/prepared-document'
 import { retentionAcceptanceOwnerMismatch } from './retention-acceptance-projection'
 import { languageIdForFilePath } from '@/lib/files/file-language'
-import { editorHighlighterProvider } from '@/features/editor/state/language/syntax-highlighting'
+import {
+  EDITOR_THEME_SOURCE,
+  editorSyntaxProvider,
+} from '@/features/editor/state/language/syntax-highlighting'
 
 export function captureRetentionAcceptanceEntry() {
   const owner = window.__retentionAcceptanceEntry
@@ -74,7 +77,7 @@ export function captureRetentionAcceptanceEntry() {
           syntaxHighlightingEnabled: readSettingsMirror()['editor.syntaxHighlighting.enabled'],
         },
         true,
-      ).highlighterConfigurationTag
+      ).structuralConfigurationTag
       const identity = {
         document: snapshot.documentId,
         revision: snapshot.documentSyncPoint.revision,
@@ -167,16 +170,24 @@ export function captureRetentionAcceptanceEntry() {
       }
       if (snapshot.syntaxStatus !== 'ready')
         return { kind: 'unready', path, headerPath, frame } as const
-      const lease = canonical.analysis.borrowHighlighter({
-        provider: editorHighlighterProvider(),
+      const lease = canonical.analysis.borrowStructural({
+        provider: editorSyntaxProvider(EDITOR_THEME_SOURCE),
         languageId: snapshot.languageId,
+        includeHighlights: true,
+        includeCaptures: false,
+        syntaxMode: 'range',
         configurationTag: configuration,
       })
       if (!lease) return { kind: 'unready', path, headerPath, frame } as const
       try {
-        const read = lease.read()
+        const range = frame.window
+          ? { startIndex: frame.window.start, endIndex: frame.window.end }
+          : { startIndex: 0, endIndex: source.length }
+        const read = lease.read(range)
         if (read.kind !== 'ready' || read.revision !== canonical.buffer.getRevision())
           return { kind: 'unready', path, headerPath, frame } as const
+        const tokens =
+          'toTokens' in read.result.tokens ? read.result.tokens.toTokens() : read.result.tokens
         const reference = {
           identity: {
             ...identity,
@@ -186,7 +197,7 @@ export function captureRetentionAcceptanceEntry() {
           source: read.snapshot.materializeFullText(),
           runs: resolveTokenPaintRuns({
             source,
-            tokens: read.result.tokens.toTokens(),
+            tokens,
             viewportSelector,
           }),
           expected: 'colored' as const,

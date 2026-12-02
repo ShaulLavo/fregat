@@ -6,8 +6,7 @@ import { filesystemPath, tabId } from '@/lib/documents/utils/identity'
 import { fetchFile } from '@/lib/files/file-server'
 import { getClient } from '@/lib/environments/client'
 import { createClientInvariantError } from '@/lib/errors/structured-errors'
-import { createEditorLoggingPlugin, type EditorLogEvent } from '@singapore-editor/dom'
-import { Editor } from '@singapore-editor/dom'
+import { Editor, type EditorPlugin } from '@singapore-editor/dom'
 import { createEditorDocumentAnalysis } from '@singapore-editor/core/internals'
 import { createEditorBufferSession, createEditorTextBuffer } from '@singapore-editor/core'
 import { createHighlightingPlugin, createHighlightingService } from '@singapore-editor/highlighting'
@@ -51,7 +50,20 @@ test('parses chat-model.ts through the editor Tree-sitter worker', async () => {
 test('highlights TypeScript under an imported theme through the highlighting service', async () => {
   initializeClientLogging()
   const service = createHighlightingService({ resolveTheme: resolveEditorShikiThemeRegistration })
-  const events: EditorLogEvent[] = []
+  let tokenCount = 0
+  const tokenObserver: EditorPlugin = {
+    name: 'test.token-observer',
+    activate: (context) =>
+      context.registerViewContribution({
+        createContribution: () => ({
+          inputs: ['tokens'],
+          update: (snapshot) => {
+            tokenCount = snapshot.tokens.length
+          },
+          dispose: () => undefined,
+        }),
+      }),
+  }
   const container = document.createElement('div')
   container.style.height = '240px'
   container.style.width = '640px'
@@ -61,7 +73,7 @@ test('highlights TypeScript under an imported theme through the highlighting ser
     plugins: [
       createHighlightingPlugin({ service, theme: { format: 'vscode', id: 'github-dark' } }),
       createPlatformEditorLoggingPlugin(),
-      createEditorLoggingPlugin((event) => events.push(event)),
+      tokenObserver,
     ],
   })
 
@@ -73,7 +85,9 @@ test('highlights TypeScript under an imported theme through the highlighting ser
     })
 
     await expect
-      .poll(() => appliedHighlightTokenCount(events), { timeout: 20_000 })
+      .poll(() => (editor.getState().initialHighlightStatus === 'painted' ? tokenCount : 0), {
+        timeout: 20_000,
+      })
       .toBeGreaterThan(0)
     expect(service.inspect().treeSitter?.lifecycle).toBe('ready')
     if (clientLoggingEnabled()) await new Promise((resolve) => setTimeout(resolve, 2_500))
@@ -84,9 +98,9 @@ test('highlights TypeScript under an imported theme through the highlighting ser
   }
 })
 
-test('final runtime disposal preserves another runtime borrowing the real shared highlighter', async () => {
+test('final runtime disposal preserves another runtime borrowing the real shared syntax provider', async () => {
   const service = createHighlightingService({ resolveTheme: resolveEditorShikiThemeRegistration })
-  const provider = service.highlighterProvider({
+  const provider = service.syntaxProvider({
     current: () => ({ format: 'vscode', id: 'github-dark' }),
   })
   const queriesA = new QueryClient()
@@ -102,38 +116,41 @@ test('final runtime disposal preserves another runtime borrowing the real shared
     )
     const documentA = a.documentStore.getState().ensureEditorView(tabId('worker-a'), file)
     const documentB = b.documentStore.getState().ensureEditorView(tabId('worker-b'), file)
-    const request = { provider, languageId: 'typescript' }
-    const leaseA = documentA.analysis.borrowHighlighter(request)
-    const leaseB = documentB.analysis.borrowHighlighter(request)
-    if (!leaseA || !leaseB) throw createClientInvariantError('The real highlighter has no session.')
+    const request = {
+      provider,
+      languageId: 'typescript',
+      includeHighlights: true,
+      syntaxMode: 'full' as const,
+    }
+    const leaseA = documentA.analysis.borrowStructural(request)
+    const leaseB = documentB.analysis.borrowStructural(request)
+    if (!leaseA || !leaseB)
+      throw createClientInvariantError('The real syntax provider has no session.')
     expect(leaseA.runtimeSessionId).not.toBe(leaseB.runtimeSessionId)
-    const [resultA, resultB] = await Promise.all([
-      leaseA.refresh(documentA.buffer.getTextSnapshot()),
-      leaseB.refresh(documentB.buffer.getTextSnapshot()),
-    ])
+    const [resultA, resultB] = await Promise.all([leaseA.recolor(), leaseB.recolor()])
     expect(resultA.tokens.length).toBeGreaterThan(0)
     expect(resultB.tokens.length).toBeGreaterThan(0)
 
     a.resume()
     a.suspend()
-    const retained = documentA.analysis.borrowHighlighter(request)
+    const retained = documentA.analysis.borrowStructural(request)
     expect(retained?.runtimeSessionId).toBe(leaseA.runtimeSessionId)
     retained?.dispose()
     a.dispose()
-    expect(documentA.analysis.borrowHighlighter(request)).toBeNull()
+    expect(documentA.analysis.borrowStructural(request)).toBeNull()
     await service.awaitRuntimeSessionIdle(leaseA.runtimeSessionId)
     expect(service.inspect().disposed).toBe(false)
     expect(service.inspect().treeSitter?.lifecycle).toBe('ready')
 
     createEditorBufferSession(documentB.buffer).applyText('\nexport const survivor = 42\n')
-    const currentB = await leaseB.refresh(documentB.buffer.getTextSnapshot())
+    const currentB = await leaseB.recolor()
     expect(currentB.tokens.length).toBeGreaterThan(0)
     expect(leaseB.read()).toMatchObject({
       kind: 'ready',
       revision: documentB.buffer.getRevision(),
     })
     b.dispose()
-    expect(documentB.analysis.borrowHighlighter(request)).toBeNull()
+    expect(documentB.analysis.borrowStructural(request)).toBeNull()
     await service.awaitRuntimeSessionIdle(leaseB.runtimeSessionId)
     expect(service.inspect().treeSitter?.lifecycle).toBe('ready')
   } finally {
@@ -144,9 +161,3 @@ test('final runtime disposal preserves another runtime borrowing the real shared
     await service.dispose()
   }
 })
-
-function appliedHighlightTokenCount(events: readonly EditorLogEvent[]): number {
-  const event = events.findLast((event) => event.action === 'editor.syntax.highlight_applied')
-  const syntax = event?.syntax as { readonly tokenCount?: unknown } | undefined
-  return typeof syntax?.tokenCount === 'number' ? syntax.tokenCount : 0
-}

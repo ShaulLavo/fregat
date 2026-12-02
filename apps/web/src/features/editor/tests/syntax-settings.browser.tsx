@@ -358,7 +358,7 @@ test.for(['highlighter', 'structural'] as const)(
       installEditorPerformanceTraceFromUrl()
       vi.unstubAllEnvs()
     })
-    const gate = holdSyntaxWorkerReply(mode === 'highlighter' ? 'highlightEdit' : 'edit')
+    const gate = holdSyntaxWorkerReply('edit')
     const app = await mountRetentionAcceptanceApp([], 'surfaces', <SyntaxSettingsFixture />)
     const theme = mode === 'highlighter' ? 'dark-plus' : 'tree-sitter-dark'
     previewEditorTheme('dark', theme)

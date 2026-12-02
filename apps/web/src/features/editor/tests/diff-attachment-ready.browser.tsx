@@ -170,7 +170,7 @@ test(
       visible.paintLayers.find((layer) => layer.id === 'diff-inline-stacked')?.rectangles.length,
     ).toBeGreaterThan(0)
     const firstLoan = loans.loans.find((loan) => !loan.released && loan.side === 'stacked')!
-    expect(firstLoan.backend.kind).toBe('highlighter')
+    expect(firstLoan.backend.kind).toBe('tree-sitter')
     expect(firstLoan.theme).toEqual({ format: 'vscode', id: 'dark-plus' })
     expect(firstLoan.readers).toHaveLength(2)
     expect(firstLoan.readers?.every((reader) => reader.tokens.length > 0)).toBe(true)

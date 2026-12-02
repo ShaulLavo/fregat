@@ -174,7 +174,7 @@ test.for(cases)(
       JSON.stringify({ initialInput, initial, initialSample, controls }),
       'identity-known-good-calibration',
     )
-    gate.arm(mode === 'highlighter' ? 'highlightEdit' : 'edit', 'tree-sitter')
+    gate.arm('edit', 'tree-sitter')
     controller.commands.edit({ from: 0, to: 0, text: '// held identity response\n' })
     await expect.poll(() => gate.held().length).toBe(1)
     let path = initialPath
@@ -267,8 +267,7 @@ test.for(cases)(
       expect(changed.tags).not.toEqual(initialInput.tags)
       if (axis === 'language')
         expect(changed.configuredOwner.languageId).not.toBe(initialInput.configuredOwner.languageId)
-      if (axis === 'provider')
-        expect(changed.configuredBackend).not.toBe(initialInput.configuredBackend)
+      if (axis === 'provider') expect(changed.colors).not.toBe(initialInput.colors)
       controller.commands.setSelection(0)
       controller.commands.focus()
       const document = retentionAcceptanceSubject(app, path).document
@@ -474,7 +473,7 @@ test.for(['highlighter', 'structural'] as const)(
       app.read().documents.getState().getLiveEditorDocument(fileDocumentKey(sourcePath)),
     ).toBeFalsy()
     expect(app.read().ui.getState().controllersByTabId.size).toBe(0)
-    gate.arm(mode === 'highlighter' ? 'highlightOpen' : 'parse', 'tree-sitter', { holdAll: true })
+    gate.arm('parse', 'tree-sitter', { holdAll: true })
     expect(await app.read().commands.openFileSurface(sourcePath)).toMatchObject({
       status: 'applied',
     })

@@ -11,8 +11,11 @@ export type VscodeThemeDefinition = {
 }
 
 const THEME_LABEL_OVERRIDES: Readonly<Partial<Record<keyof typeof SYNTAX_THEME_MODES, string>>> = {
-  'dark-plus': 'Dark+',
-  'light-plus': 'Light+',
+  'aurora-x': 'Aurora X',
+  'catppuccin-frappe': 'Catppuccin Frappé',
+  'dark-plus': 'Dark Plus',
+  dracula: 'Dracula Theme',
+  'dracula-soft': 'Dracula Theme Soft',
   'github-dark': 'GitHub Dark',
   'github-dark-default': 'GitHub Dark Default',
   'github-dark-dimmed': 'GitHub Dark Dimmed',
@@ -20,13 +23,14 @@ const THEME_LABEL_OVERRIDES: Readonly<Partial<Record<keyof typeof SYNTAX_THEME_M
   'github-light': 'GitHub Light',
   'github-light-default': 'GitHub Light Default',
   'github-light-high-contrast': 'GitHub Light High Contrast',
+  laserwave: 'LaserWave',
+  'light-plus': 'Light Plus',
   'one-dark-pro': 'One Dark Pro',
   'one-light': 'One Light',
   'rose-pine': 'Rosé Pine',
   'rose-pine-dawn': 'Rosé Pine Dawn',
   'rose-pine-moon': 'Rosé Pine Moon',
-  'synthwave-84': "SynthWave '84",
-  'aurora-x': 'Aurora X',
+  'synthwave-84': "Synthwave '84",
 }
 
 function formatThemeLabel(id: keyof typeof SYNTAX_THEME_MODES): string {

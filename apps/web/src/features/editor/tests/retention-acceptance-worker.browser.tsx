@@ -48,7 +48,7 @@ test.for(['highlighter', 'structural'] as const)(
       initial,
       path,
     )
-    gate.arm(mode === 'highlighter' ? 'highlightEdit' : 'edit', 'tree-sitter')
+    gate.arm('edit', 'tree-sitter')
     controller.commands.edit({ from: 0, to: 0, text: '// held worker revision\n' })
     try {
       await expect.poll(() => gate.held().length).toBe(1)
@@ -98,8 +98,6 @@ test.for(['highlighter', 'structural'] as const)(
       controller.commands.setSelection(0)
       controller.commands.focus()
       const before = document.buffer.materializeFullText()
-      if (mode === 'highlighter')
-        await expect.poll(() => controller.getSnapshot()?.syntaxStatus).toBe('ready')
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
       expect(observations.length).toBeGreaterThan(0)
       expect(observations.at(-1)?.sourceRevision).toBe(document.buffer.getRevision())
