@@ -97,7 +97,7 @@ jobs:
               upgrade.close();
               rmSync(dir, { force: true, recursive: true });
             }
-          ' | grep -Fx "macos-fts5-ok 6"
+          ' | grep -Fx "macos-fts5-ok 7"
           tar -C "$(dirname "$app")" -czf "$RUNNER_TEMP/Fregat.app.tar.gz" Fregat.app
       - uses: actions/upload-artifact@v4
         with:

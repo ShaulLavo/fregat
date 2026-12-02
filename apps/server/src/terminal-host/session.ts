@@ -9,8 +9,8 @@ import { recordProcessWarning } from '../observability/runtime'
 import { RING_BYTES, type HostSessionInfo } from './protocol'
 
 const REDRAW_RESTORE_DELAY_MS = 50
-const REPLAY_FRAME_BYTES = 64 * 1024
-const DIRECT_FULL_CHUNK_BYTES = 16 * 1024
+export const REPLAY_FRAME_BYTES = 64 * 1024
+const LARGE_PLAIN_VIEW_BYTES = 4 * 1024
 const INITIAL_RING_CHUNK_BYTES = 64
 const MAX_RING_CHUNKS = 256
 
@@ -18,30 +18,13 @@ export type SessionSubscriber = {
   output(session: HostSession, offset: number, bytes: Uint8Array): void
   gap(session: HostSession, from: number, to: number): void
   exited(session: HostSession, exit: PtyExit): void
-  startReplay?(session: HostSession, cursor: number, requireGround: boolean): void
+  startReplay?(session: HostSession, events: readonly ReplayEvent[]): void
 }
 
-export type ReplayStep =
-  | {
-      readonly kind: 'gap'
-      readonly from: number
-      readonly to: number
-      readonly nextCursor: number
-      readonly done: boolean
-    }
-  | {
-      readonly kind: 'output'
-      readonly offset: number
-      readonly bytes: Uint8Array
-      readonly nextCursor: number
-      readonly done: boolean
-    }
-  | {
-      readonly kind: 'exited'
-      readonly exit: PtyExit
-      readonly nextCursor: number
-      readonly done: true
-    }
+export type ReplayEvent =
+  | { readonly kind: 'gap'; readonly from: number; readonly to: number }
+  | { readonly kind: 'output'; readonly offset: number; readonly bytes: Uint8Array }
+  | { readonly kind: 'exited'; readonly exit: PtyExit }
 
 export type HostSessionOptions = {
   readonly id: number
@@ -62,27 +45,14 @@ export type HostAttachSummary = {
   readonly atGround: boolean
 }
 
-type RingStep =
-  | {
-      readonly kind: 'gap'
-      readonly from: number
-      readonly to: number
-      readonly nextCursor: number
-    }
-  | {
-      readonly kind: 'output'
-      readonly offset: number
-      readonly bytes: Uint8Array
-      readonly nextCursor: number
-    }
-
-// Append-only below `end`: replay subarrays stay immutable until the chunk is replaced or dropped.
+// Append-only below `end`: replay subarrays stay immutable across async socket drain.
 type RingChunk = {
   offset: number
   buffer: Uint8Array
   start: number
   end: number
   hasEscape: boolean
+  sealed: boolean
 }
 
 class GroundRing {
@@ -93,9 +63,20 @@ class GroundRing {
   append(offset: number, bytes: Uint8Array, isSequence: boolean) {
     const len = bytes.byteLength
     if (len === 0) return
+    if (!isSequence && len > RING_BYTES) {
+      const trimmed = keepTail(offset, bytes)
+      this.appendPlain(trimmed.offset, trimmed.bytes)
+      return
+    }
+    // Retain dense-backing large plain buffers without copying to preserve plain PTY throughput.
+    if (!isSequence && len >= LARGE_PLAIN_VIEW_BYTES && len * 2 >= bytes.buffer.byteLength) {
+      this.appendPlainView(offset, bytes)
+      return
+    }
     const tail = this.tailChunk()
     if (
       tail !== undefined &&
+      !tail.sealed &&
       tail.offset + (tail.end - tail.start) === offset &&
       tail.end + len <= tail.buffer.byteLength &&
       tail.end - tail.start + len <= REPLAY_FRAME_BYTES
@@ -106,11 +87,6 @@ class GroundRing {
       this.finishAppend(len)
       return
     }
-    if (!isSequence && len > RING_BYTES) {
-      const trimmed = keepTail(offset, bytes)
-      this.appendPlain(trimmed.offset, trimmed.bytes)
-      return
-    }
     if (!isSequence) {
       this.appendPlain(offset, bytes)
       return
@@ -118,22 +94,43 @@ class GroundRing {
     this.appendAtomic(offset, bytes, true)
   }
 
-  nextStep(cursor: number, requireGround: boolean): RingStep | null {
+  /** Seals any open tail before snapshotting so replay references only compact, immutable chunks. */
+  sealTail() {
+    const tail = this.tailChunk()
+    if (tail && !tail.sealed) this.sealChunk(tail)
+  }
+
+  collectReplay(
+    cursor: number,
+    requireGround: boolean,
+    pushGap: (from: number, to: number) => void,
+    pushOutput: (offset: number, bytes: Uint8Array) => void,
+  ): number {
+    this.sealTail()
     for (let index = this.head; index < this.chunks.length; index += 1) {
       const chunk = this.chunks[index]!
       const len = chunk.end - chunk.start
       const chunkEnd = chunk.offset + len
       if (chunkEnd <= cursor) continue
       if (chunk.offset > cursor) {
-        return { kind: 'gap', from: cursor, to: chunk.offset, nextCursor: chunk.offset }
+        pushGap(cursor, chunk.offset)
+        cursor = chunk.offset
       }
       const view = chunk.buffer.subarray(chunk.start, chunk.end)
-      const skip = cursor - chunk.offset
-      const gapTo = midChunkGapEnd(chunk.offset, view, skip, requireGround && chunk.hasEscape)
-      if (gapTo > cursor) return { kind: 'gap', from: cursor, to: gapTo, nextCursor: gapTo }
-      return { kind: 'output', offset: cursor, bytes: view.subarray(skip), nextCursor: chunkEnd }
+      const skip = alignReplaySkip(
+        chunk.offset,
+        view,
+        cursor,
+        requireGround && chunk.hasEscape,
+        pushGap,
+      )
+      cursor = chunk.offset + skip
+      if (skip < len) {
+        pushOutput(cursor, view.subarray(skip))
+        cursor = chunkEnd
+      }
     }
-    return null
+    return cursor
   }
 
   private chunkCount() {
@@ -145,6 +142,25 @@ class GroundRing {
     return this.chunks[this.chunks.length - 1]
   }
 
+  private appendPlainView(offset: number, bytes: Uint8Array) {
+    this.sealTail()
+    let pos = 0
+    while (pos < bytes.byteLength) {
+      const end = Math.min(bytes.byteLength, pos + REPLAY_FRAME_BYTES)
+      const slice = pos === 0 && end === bytes.byteLength ? bytes : bytes.subarray(pos, end)
+      this.chunks.push({
+        offset: offset + pos,
+        buffer: slice,
+        start: 0,
+        end: slice.byteLength,
+        hasEscape: false,
+        sealed: true,
+      })
+      this.finishAppend(slice.byteLength)
+      pos = end
+    }
+  }
+
   private appendPlain(offset: number, bytes: Uint8Array) {
     let cursor = 0
     while (cursor < bytes.byteLength) {
@@ -152,6 +168,7 @@ class GroundRing {
       const tailLen = tail ? tail.end - tail.start : 0
       const canContinue =
         tail !== undefined &&
+        !tail.sealed &&
         tail.offset + tailLen === offset + cursor &&
         tailLen < REPLAY_FRAME_BYTES
       const space = canContinue ? REPLAY_FRAME_BYTES - tailLen : REPLAY_FRAME_BYTES
@@ -166,16 +183,23 @@ class GroundRing {
     const tail = this.tailChunk()
     if (tail !== undefined) {
       const tailLen = tail.end - tail.start
-      if (tail.offset + tailLen === offset && tailLen + len <= REPLAY_FRAME_BYTES) {
+      if (!tail.sealed && tail.offset + tailLen === offset && tailLen + len <= REPLAY_FRAME_BYTES) {
         this.writeIntoChunk(tail, bytes, isSequence)
         this.finishAppend(len)
         return
       }
-      this.sealChunk(tail)
+      if (!tail.sealed) this.sealChunk(tail)
     }
-    const buffer = Buffer.allocUnsafeSlow(initialChunkCapacity(len))
+    const buffer = Buffer.allocUnsafeSlow(nextChunkCapacity(len))
     buffer.set(bytes, 0)
-    this.chunks.push({ offset, buffer, start: 0, end: len, hasEscape: isSequence })
+    this.chunks.push({
+      offset,
+      buffer,
+      start: 0,
+      end: len,
+      hasEscape: isSequence,
+      sealed: false,
+    })
     this.finishAppend(len)
   }
 
@@ -198,6 +222,7 @@ class GroundRing {
   }
 
   private sealChunk(chunk: RingChunk) {
+    chunk.sealed = true
     const used = chunk.end - chunk.start
     const spare = chunk.buffer.byteLength - used
     if (spare <= 0 || (spare <= 64 && used * 2 > chunk.buffer.byteLength)) return
@@ -279,19 +304,18 @@ class GroundRing {
   }
 }
 
-function midChunkGapEnd(
+function alignReplaySkip(
   chunkOffset: number,
   view: Uint8Array,
-  skip: number,
+  cursor: number,
   needScan: boolean,
+  pushGap: (from: number, to: number) => void,
 ): number {
-  if (!needScan || skip <= 0) return chunkOffset + skip
-  return chunkOffset + findGroundOffsetAtOrAfter(view, skip)
-}
-
-function initialChunkCapacity(needed: number): number {
-  if (needed >= DIRECT_FULL_CHUNK_BYTES) return REPLAY_FRAME_BYTES
-  return nextChunkCapacity(needed)
+  const skip = cursor - chunkOffset
+  if (!needScan || skip <= 0) return skip
+  const groundSkip = findGroundOffsetAtOrAfter(view, skip)
+  if (groundSkip > skip) pushGap(cursor, chunkOffset + groundSkip)
+  return groundSkip
 }
 
 function nextChunkCapacity(needed: number): number {
@@ -379,133 +403,71 @@ export class HostSession {
     this.subscribers.add(subscriber)
     this.awaitingHostGround.delete(subscriber)
 
-    const startCursor = Math.min(from, this.end)
-    const summary = this.computeAttachSummary(startCursor, requireGround)
+    // Snapshot references to sealed chunks (no byte copies); bounded by one ring per session.
+    const events: ReplayEvent[] = []
+    let cursor = Math.min(from, this.end)
+    let replayedBytes = 0
+    let gapBytes = 0
+    const pushGap = (gapFrom: number, gapTo: number) => {
+      if (gapTo <= gapFrom) return
+      gapBytes += gapTo - gapFrom
+      events.push({ kind: 'gap', from: gapFrom, to: gapTo })
+    }
+    const pushOutput = (offset: number, bytes: Uint8Array) => {
+      if (bytes.byteLength === 0) return
+      replayedBytes += bytes.byteLength
+      events.push({ kind: 'output', offset, bytes })
+    }
+
+    cursor = this.ring.collectReplay(cursor, requireGround, pushGap, pushOutput)
+    const atGround = this.appendAttachTail(subscriber, cursor, requireGround, pushGap, pushOutput)
+    if (this.exit) events.push({ kind: 'exited', exit: this.exit })
+
+    const summary: HostAttachSummary = { replayedBytes, gapBytes, atGround }
     options?.onAttached?.(summary)
     if (subscriber.startReplay) {
-      subscriber.startReplay(this, startCursor, requireGround)
+      subscriber.startReplay(this, events)
       return summary
     }
-    this.deliverReplaySync(subscriber, startCursor, requireGround)
+    for (const event of events) {
+      if (event.kind === 'gap') subscriber.gap(this, event.from, event.to)
+      else if (event.kind === 'output') subscriber.output(this, event.offset, event.bytes)
+      else subscriber.exited(this, event.exit)
+    }
     return summary
   }
 
-  /** Pulls one bounded replay event at or after `cursor`, or returns `null` when caught up. */
-  nextReplayStep(
+  private appendAttachTail(
     subscriber: SessionSubscriber,
     cursor: number,
     requireGround: boolean,
-  ): ReplayStep | null {
-    const ringStep = this.ring.nextStep(cursor, requireGround)
-    if (ringStep) return { ...ringStep, done: false }
-    return this.nextTailStep(subscriber, cursor, requireGround)
-  }
-
-  private deliverReplaySync(
-    subscriber: SessionSubscriber,
-    startCursor: number,
-    requireGround: boolean,
-  ) {
-    let cursor = startCursor
-    for (;;) {
-      const step = this.nextReplayStep(subscriber, cursor, requireGround)
-      if (!step) return
-      cursor = step.nextCursor
-      if (step.kind === 'gap') subscriber.gap(this, step.from, step.to)
-      else if (step.kind === 'output') subscriber.output(this, step.offset, step.bytes)
-      else subscriber.exited(this, step.exit)
-      if (step.done) return
-    }
-  }
-
-  private computeAttachSummary(startCursor: number, requireGround: boolean): HostAttachSummary {
-    let cursor = startCursor
-    let replayedBytes = 0
-    let gapBytes = 0
-    for (;;) {
-      const step = this.ring.nextStep(cursor, requireGround)
-      if (!step) break
-      cursor = step.nextCursor
-      if (step.kind === 'gap') gapBytes += step.to - step.from
-      else replayedBytes += step.bytes.byteLength
-    }
+    pushGap: (from: number, to: number) => void,
+    pushOutput: (offset: number, bytes: Uint8Array) => void,
+  ): boolean {
     if (this.tracker.isGround) {
-      if (cursor < this.end) gapBytes += this.end - cursor
-      return { replayedBytes, gapBytes, atGround: true }
+      if (cursor < this.end) pushGap(cursor, this.end)
+      return true
     }
-    const seqBytes = this.tracker.snapshotSequenceBytes()
-    const sequenceStartOffset = this.end - seqBytes.byteLength
+    const seqLen = this.tracker.sequenceByteLength
+    const sequenceStartOffset = this.end - seqLen
     const canReplaySeq =
-      !this.tracker.overflowed &&
-      seqBytes.byteLength > 0 &&
-      (!requireGround || cursor <= sequenceStartOffset)
+      !this.tracker.overflowed && seqLen > 0 && (!requireGround || cursor <= sequenceStartOffset)
     if (canReplaySeq) {
       const replayedFromStart = cursor <= sequenceStartOffset
       if (sequenceStartOffset > cursor) {
-        gapBytes += sequenceStartOffset - cursor
+        pushGap(cursor, sequenceStartOffset)
         cursor = sequenceStartOffset
       }
-      replayedBytes += Math.max(0, this.end - cursor)
-      return { replayedBytes, gapBytes, atGround: !requireGround || replayedFromStart }
-    }
-    if (this.exit) {
-      if (cursor < this.end) gapBytes += this.end - cursor
-      return { replayedBytes, gapBytes, atGround: true }
-    }
-    return { replayedBytes, gapBytes, atGround: false }
-  }
-
-  private nextTailStep(
-    subscriber: SessionSubscriber,
-    cursor: number,
-    requireGround: boolean,
-  ): ReplayStep | null {
-    if (this.tracker.isGround) {
-      if (cursor < this.end) {
-        return { kind: 'gap', from: cursor, to: this.end, nextCursor: this.end, done: !this.exit }
-      }
-      return this.exit
-        ? { kind: 'exited', exit: this.exit, nextCursor: this.end, done: true }
-        : null
-    }
-    const seqBytes = this.tracker.snapshotSequenceBytes()
-    const sequenceStartOffset = this.end - seqBytes.byteLength
-    const canReplaySeq =
-      !this.tracker.overflowed &&
-      seqBytes.byteLength > 0 &&
-      (!requireGround || cursor <= sequenceStartOffset)
-    if (canReplaySeq) {
-      if (cursor >= this.end) {
-        return this.exit
-          ? { kind: 'exited', exit: this.exit, nextCursor: this.end, done: true }
-          : null
-      }
-      if (sequenceStartOffset > cursor) {
-        return {
-          kind: 'gap',
-          from: cursor,
-          to: sequenceStartOffset,
-          nextCursor: sequenceStartOffset,
-          done: false,
-        }
-      }
       const skip = Math.max(0, cursor - sequenceStartOffset)
-      return {
-        kind: 'output',
-        offset: cursor,
-        bytes: seqBytes.subarray(skip),
-        nextCursor: this.end,
-        done: !this.exit,
-      }
+      if (skip < seqLen) pushOutput(cursor, this.tracker.snapshotSequenceBytes().subarray(skip))
+      return !requireGround || replayedFromStart
     }
     if (this.exit) {
-      if (cursor < this.end) {
-        return { kind: 'gap', from: cursor, to: this.end, nextCursor: this.end, done: false }
-      }
-      return { kind: 'exited', exit: this.exit, nextCursor: this.end, done: true }
+      if (cursor < this.end) pushGap(cursor, this.end)
+      return true
     }
     this.awaitingHostGround.set(subscriber, cursor)
-    return null
+    return false
   }
 
   unsubscribe(subscriber: SessionSubscriber) {
@@ -553,8 +515,8 @@ export class HostSession {
   }
 
   append(data: Uint8Array) {
-    // Only copy when live subscribers can retain the buffer; the ring and tracker copy what they keep.
-    const bytes = this.subscribers.size > 0 ? data.slice() : data
+    // Node Buffers from Bun PTY are fresh per read (zero-copy view); plain Uint8Arrays copy safely.
+    const bytes = data.slice()
     const chunkStart = this.end
     this.end += bytes.byteLength
     this.processChunk(bytes, chunkStart)

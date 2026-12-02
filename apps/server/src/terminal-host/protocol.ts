@@ -266,6 +266,10 @@ export function encodeControl(message: ClientControl | HostControl): Uint8Array 
   return frame.bytes
 }
 
+export function outputFrameByteLength(payloadBytes: number): number {
+  return LENGTH_BYTES + OUTPUT_HEADER_BYTES + payloadBytes
+}
+
 export function encodeOutput(session: number, offset: number, bytes: Uint8Array): Uint8Array {
   const frame = allocateFrame(OUTPUT_HEADER_BYTES + bytes.byteLength)
   frame.bytes[LENGTH_BYTES] = FRAME_OUTPUT

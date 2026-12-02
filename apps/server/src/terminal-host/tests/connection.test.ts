@@ -2,6 +2,7 @@ import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises'
 import net from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import type { PtyExit } from '@workspace/pty'
 import { afterEach, expect, test } from 'vitest'
 
 import { TerminalHostClient } from '../../terminal/host-client'
@@ -35,8 +36,9 @@ async function pausedPair() {
   return { client, hostSide }
 }
 
-function escapeDenseHostSession(id: number, payload: Uint8Array) {
+function mockHostSession(id: number, payload: Uint8Array, options?: { readonly exited?: PtyExit }) {
   let onData!: (bytes: Uint8Array) => void
+  const exited = Promise.withResolvers<PtyExit>()
   const session = new HostSession({
     id,
     epoch: `ep:${id}`,
@@ -54,7 +56,7 @@ function escapeDenseHostSession(id: number, payload: Uint8Array) {
         write: () => {},
         resize: () => {},
         kill: () => {},
-        exited: new Promise(() => {}),
+        exited: exited.promise,
         [Symbol.asyncDispose]: async () => {},
       }
     },
@@ -62,7 +64,29 @@ function escapeDenseHostSession(id: number, payload: Uint8Array) {
   for (let offset = 0; offset < payload.byteLength; offset += 16 * 1024) {
     onData(payload.subarray(offset, Math.min(payload.byteLength, offset + 16 * 1024)))
   }
-  return { session, feed: onData }
+  if (options?.exited) exited.resolve(options.exited)
+  return { session, feed: onData, finish: exited.resolve }
+}
+
+function attachOnConnection(
+  connection: HostConnection,
+  session: HostSession,
+  request: number,
+  options?: { readonly from?: number; readonly requireGround?: boolean },
+) {
+  return session.attach(connection, options?.from ?? 0, {
+    requireGround: options?.requireGround,
+    onAttached: (summary) =>
+      connection.send({
+        type: 'attached',
+        ...summary,
+        request,
+        key: session.key,
+        session: session.id,
+        epoch: session.epoch,
+        pid: session.pid,
+      }),
+  })
 }
 
 function escapeDenseBytes(totalBytes: number): Uint8Array {
@@ -159,24 +183,9 @@ test('paces concurrent full escape-dense ring replays over drain without destroy
   )
   const liveTail = new TextEncoder().encode('LIVE_AFTER_REPLAY\n')
   const payload = escapeDenseBytes(RING_BYTES - liveTail.byteLength)
-  const sessions = Array.from({ length: 6 }, (_, index) =>
-    escapeDenseHostSession(index + 1, payload),
-  )
+  const sessions = Array.from({ length: 6 }, (_, index) => mockHostSession(index + 1, payload))
 
-  for (const { session } of sessions) {
-    session.attach(connection, 0, {
-      onAttached: (summary) =>
-        connection.send({
-          type: 'attached',
-          ...summary,
-          request: session.id,
-          key: session.key,
-          session: session.id,
-          epoch: session.epoch,
-          pid: session.pid,
-        }),
-    })
-  }
+  for (const { session } of sessions) attachOnConnection(connection, session, session.id)
   for (const { feed } of sessions) feed(liveTail)
 
   expect(socket.destroyed).toBe(false)
@@ -217,7 +226,54 @@ test('paces concurrent full escape-dense ring replays over drain without destroy
   }
 })
 
-test('charges encoded headers against MAX_QUEUED_BYTES for live frames and does not pin evicted chunks on paused replay', async () => {
+test('delivers raw post-attach live bytes including cancelled escape sequences without gaps while replay is paused', async () => {
+  const { client, hostSide: socket } = await pausedPair()
+  const disconnected: HostConnection[] = []
+  const host = { disconnect: (connection: HostConnection) => disconnected.push(connection) }
+  const connection = new HostConnection(
+    host as unknown as ConstructorParameters<typeof HostConnection>[0],
+    socket,
+  )
+  const plainSeed = Buffer.alloc(768 * 1024, 0x61)
+  const { session, feed } = mockHostSession(1, plainSeed)
+  attachOnConnection(connection, session, 1, { requireGround: true })
+
+  // A cancelled CSI sequence followed by visible text: GroundRing drops the cancelled bytes,
+  // but live post-attach delivery must preserve all 13 raw bytes contiguously with zero gaps.
+  const cancelledLive = new TextEncoder().encode('\x1b[1\r\n\x18VISIBLE')
+  expect(cancelledLive.byteLength).toBe(13)
+  feed(cancelledLive)
+
+  expect(socket.destroyed).toBe(false)
+  expect(disconnected).toEqual([])
+
+  const decoder = new FrameDecoder()
+  const gaps: Array<{ from: number; to: number }> = []
+  const chunks: Array<{ offset: number; bytes: Uint8Array }> = []
+  client.on('data', (chunk) => {
+    for (const frame of decoder.push(chunk)) recordOutputOrGap(frame, chunks, gaps)
+  })
+  client.resume()
+
+  const expected = Buffer.concat([plainSeed, cancelledLive])
+  await expect
+    .poll(() => chunks.reduce((sum, item) => sum + item.bytes.byteLength, 0))
+    .toBe(expected.byteLength)
+
+  expect(socket.destroyed).toBe(false)
+  expect(disconnected).toEqual([])
+  expect(gaps).toEqual([])
+  expect(chunks[0]!.offset).toBe(0)
+  for (let index = 1; index < chunks.length; index += 1) {
+    const previous = chunks[index - 1]!
+    expect(chunks[index]!.offset).toBe(previous.offset + previous.bytes.byteLength)
+  }
+  const actual = Buffer.concat(chunks.map((item) => item.bytes))
+  expect(actual.equals(expected)).toBe(true)
+  expect(actual.subarray(plainSeed.byteLength).equals(Buffer.from(cancelledLive))).toBe(true)
+})
+
+test('charges encoded wire headers against MAX_QUEUED_BYTES for live frames queued behind a pending replay', async () => {
   const { client, hostSide: socket } = await pausedPair()
   const disconnected: HostConnection[] = []
   const host = { disconnect: (connection: HostConnection) => disconnected.push(connection) }
@@ -226,35 +282,18 @@ test('charges encoded headers against MAX_QUEUED_BYTES for live frames and does 
     socket,
   )
   const payload = escapeDenseBytes(RING_BYTES)
-  const replaying = escapeDenseHostSession(1, payload)
+  const replaying = mockHostSession(1, payload)
+  attachOnConnection(connection, replaying.session, 1)
 
-  replaying.session.attach(connection, 0, {
-    onAttached: (summary) =>
-      connection.send({
-        type: 'attached',
-        ...summary,
-        request: 1,
-        key: replaying.session.key,
-        session: replaying.session.id,
-        epoch: replaying.session.epoch,
-        pid: replaying.session.pid,
-      }),
-  })
-  // Overflow the replaying session's ring twice while paused: cursors hold no snapshots and socket stays capped.
-  for (let round = 0; round < 2; round += 1) {
-    for (let offset = 0; offset < payload.byteLength; offset += 16 * 1024) {
-      replaying.feed(payload.subarray(offset, Math.min(payload.byteLength, offset + 16 * 1024)))
-    }
-  }
   expect(socket.destroyed).toBe(false)
   expect(socket.writableLength).toBeLessThan(MAX_QUEUED_BYTES)
 
-  // Live 1-byte frames on another session each encode to 18 bytes on the wire and trip MAX_QUEUED_BYTES well before 4 MiB of payload.
-  const liveSession = { id: 2 } as HostSession
+  // Queue 1-byte live frames on the session that HAS a pending replay: each encodes to 18 wire
+  // bytes and trips MAX_QUEUED_BYTES well before 4 MiB of payload bytes.
   const oneByte = new Uint8Array([0x78])
   let liveFrames = 0
   while (!socket.destroyed && liveFrames < 300_000) {
-    connection.output(liveSession, liveFrames, oneByte)
+    replaying.feed(oneByte)
     liveFrames += 1
   }
 
@@ -262,6 +301,214 @@ test('charges encoded headers against MAX_QUEUED_BYTES for live frames and does 
   expect(liveFrames).toBeLessThan(MAX_QUEUED_BYTES / 10)
   await expect.poll(() => disconnected).toEqual([connection])
   client.destroy()
+})
+
+test('keeps bounded zero-copy replay snapshots intact across ring eviction and replaces them on re-attach', async () => {
+  const { client, hostSide: socket } = await pausedPair()
+  const disconnected: HostConnection[] = []
+  const host = { disconnect: (connection: HostConnection) => disconnected.push(connection) }
+  const connection = new HostConnection(
+    host as unknown as ConstructorParameters<typeof HostConnection>[0],
+    socket,
+  )
+  const seed = Buffer.alloc(768 * 1024, 0x41)
+  const live = Buffer.alloc(RING_BYTES, 0x42)
+  const replaying = mockHostSession(1, seed)
+
+  // Re-attaching replaces the pending snapshot instead of stacking duplicates.
+  attachOnConnection(connection, replaying.session, 1)
+  attachOnConnection(connection, replaying.session, 2)
+
+  // Evict the original seed from the ring while staying under MAX_QUEUED_BYTES.
+  for (let offset = 0; offset < live.byteLength; offset += 64 * 1024) {
+    replaying.feed(live.subarray(offset, offset + 64 * 1024))
+  }
+  expect(socket.destroyed).toBe(false)
+
+  const decoder = new FrameDecoder()
+  const outputs: Array<{ offset: number; bytes: Uint8Array }> = []
+  let attachedCount = 0
+  client.on('data', (chunk) => {
+    for (const frame of decoder.push(chunk)) {
+      if (frame.type === 'output')
+        outputs.push({ offset: frame.offset, bytes: frame.bytes.slice() })
+      else if (frame.type === 'control' && (frame.message as { type?: string }).type === 'attached')
+        attachedCount += 1
+    }
+  })
+  client.resume()
+
+  const expected = Buffer.concat([seed, live])
+  await expect
+    .poll(() => {
+      const fromSecondAttach = outputs.filter((item) => item.offset >= 0)
+      return (
+        attachedCount === 2 &&
+        fromSecondAttach.reduce((sum, item) => sum + item.bytes.byteLength, 0) >=
+          expected.byteLength
+      )
+    })
+    .toBe(true)
+
+  // Take the replay stream starting from the last offset-0 frame (after the re-attach replaced the queue).
+  const lastZeroIndex = outputs.findLastIndex((item) => item.offset === 0)
+  expect(lastZeroIndex).toBeGreaterThanOrEqual(0)
+  const reattached = outputs.slice(lastZeroIndex)
+  expect(Buffer.concat(reattached.map((item) => item.bytes)).equals(expected)).toBe(true)
+  expect(socket.destroyed).toBe(false)
+  expect(disconnected).toEqual([])
+})
+
+test('rotates sessions round-robin so a quiet exited shell finishes while a busy shell keeps producing', async () => {
+  const { client, hostSide: socket } = await pausedPair()
+  const disconnected: HostConnection[] = []
+  const host = { disconnect: (connection: HostConnection) => disconnected.push(connection) }
+  const connection = new HostConnection(
+    host as unknown as ConstructorParameters<typeof HostConnection>[0],
+    socket,
+  )
+  const busySeed = Buffer.alloc(RING_BYTES, 0x62)
+  const busy = mockHostSession(1, busySeed)
+  const quietPayload = new TextEncoder().encode('QUIET_DONE')
+  const quiet = mockHostSession(2, quietPayload, { exited: { exitCode: 0, signal: null } })
+  // Wait one microtask so quiet's resolved exited promise marks `session.exit`.
+  await Promise.resolve()
+  expect(quiet.session.exit).toEqual({ exitCode: 0, signal: null })
+
+  attachOnConnection(connection, busy.session, 1)
+  // Guarantee socket backpressure is active before attaching the quiet session regardless of kernel SO_SNDBUF.
+  const burst = Buffer.alloc(512 * 1024, 0x63)
+  while (socket.listenerCount('drain') === 0) busy.feed(burst)
+  attachOnConnection(connection, quiet.session, 2)
+
+  let busyDrainFeeds = 0
+  let quietExited = false
+  let busyBytesAtQuietExit = -1
+  let busyBytesReceived = 0
+  const quietChunks: Uint8Array[] = []
+
+  // Feed 512 KiB into the busy shell before every drain resume while the quiet session is still pending.
+  socket.prependListener('drain', () => {
+    if (quietExited || busyDrainFeeds >= 4) return
+    busyDrainFeeds += 1
+    busy.feed(burst)
+  })
+
+  const decoder = new FrameDecoder()
+  const onFrame = (frame: Frame) => {
+    if (frame.type === 'output') {
+      if (frame.session === 1) busyBytesReceived += frame.bytes.byteLength
+      else if (frame.session === 2) quietChunks.push(frame.bytes.slice())
+      return
+    }
+    if (frame.type !== 'control') return
+    const msg = frame.message as { type?: string; session?: number }
+    if (msg.type === 'exited' && msg.session === 2) {
+      quietExited = true
+      busyBytesAtQuietExit = busyBytesReceived
+    }
+  }
+  client.on('data', (chunk) => {
+    for (const frame of decoder.push(chunk)) onFrame(frame)
+  })
+  client.resume()
+
+  await expect.poll(() => quietExited).toBe(true)
+  expect(Buffer.concat(quietChunks).equals(Buffer.from(quietPayload))).toBe(true)
+  expect(busyDrainFeeds).toBeGreaterThanOrEqual(1)
+  // Quiet shell completed well before draining the busy shell's full produced output.
+  expect(busyBytesAtQuietExit).toBeLessThan(busy.session.offset)
+  expect(socket.destroyed).toBe(false)
+  expect(disconnected).toEqual([])
+})
+
+test('closes a genuinely stalled drain wait and removes the drain listener', async () => {
+  const { client, hostSide: socket } = await pausedPair()
+  const disconnected: HostConnection[] = []
+  const host = { disconnect: (connection: HostConnection) => disconnected.push(connection) }
+  const connection = new HostConnection(
+    host as unknown as ConstructorParameters<typeof HostConnection>[0],
+    socket,
+    { stallTimeoutMs: 60 },
+  )
+  const seed = Buffer.alloc(RING_BYTES, 0x73)
+  const session = mockHostSession(1, seed)
+  attachOnConnection(connection, session.session, 1)
+  const extra = Buffer.alloc(256 * 1024, 0x74)
+  while (socket.listenerCount('drain') === 0) session.feed(extra)
+
+  expect(socket.listenerCount('drain')).toBe(1)
+  expect(socket.destroyed).toBe(false)
+
+  await expect.poll(() => socket.destroyed, { timeout: 2_000 }).toBe(true)
+  expect(socket.listenerCount('drain')).toBe(0)
+  await expect.poll(() => disconnected).toEqual([connection])
+  client.destroy()
+})
+
+test('keeps a drain-paused connection open across multiple stall intervals while the reader makes write progress', async () => {
+  const { client, hostSide: socket } = await pausedPair()
+  const disconnected: HostConnection[] = []
+  const host = { disconnect: (connection: HostConnection) => disconnected.push(connection) }
+  const stallTimeoutMs = 120
+  const connection = new HostConnection(
+    host as unknown as ConstructorParameters<typeof HostConnection>[0],
+    socket,
+    { stallTimeoutMs },
+  )
+  const seed = Buffer.alloc(RING_BYTES, 0x70)
+  const replaying = mockHostSession(1, seed)
+  attachOnConnection(connection, replaying.session, 1)
+  const extra = Buffer.alloc(256 * 1024, 0x71)
+  while (socket.listenerCount('drain') === 0) replaying.feed(extra)
+
+  // Keep socket.writableLength nonempty (~0.5-1.5 MiB, well below MAX_QUEUED_BYTES) via another
+  // session's traffic while the reader steadily drains bytes across > 3 stall intervals with zero
+  // `drain` events.
+  const padding = 'p'.repeat(64 * 1024)
+  while (socket.writableLength < 512 * 1024) {
+    connection.send({ type: 'error', code: 'keep-nonempty', message: padding })
+  }
+  const initialFlushed = socket.bytesWritten - socket.writableLength
+  let drainEvents = 0
+  const onDrain = () => {
+    drainEvents += 1
+  }
+  socket.on('drain', onDrain)
+  cleanups.push(async () => {
+    socket.off('drain', onDrain)
+  })
+  let minWritableDuringProgress = socket.writableLength
+  const drainPump = setInterval(() => {
+    if (socket.destroyed) return
+    client.read(16 * 1024)
+    if (socket.writableLength < 1536 * 1024) {
+      for (let i = 0; i < 4; i += 1) {
+        connection.send({ type: 'error', code: 'keep-nonempty', message: padding })
+      }
+    }
+    minWritableDuringProgress = Math.min(minWritableDuringProgress, socket.writableLength)
+  }, 25)
+  cleanups.push(async () => clearInterval(drainPump))
+
+  await Bun.sleep(Math.ceil(stallTimeoutMs * 3.5))
+  clearInterval(drainPump)
+
+  const finalFlushed = socket.bytesWritten - socket.writableLength
+  expect(finalFlushed).toBeGreaterThan(initialFlushed)
+  expect(minWritableDuringProgress).toBeGreaterThan(0)
+  expect(drainEvents).toBe(0)
+  expect(socket.writableLength).toBeGreaterThan(0)
+  expect(socket.destroyed).toBe(false)
+  expect(disconnected).toEqual([])
+
+  // Resume client fully and verify the connection drains cleanly with no leaked drain listener.
+  socket.off('drain', onDrain)
+  client.on('data', () => {})
+  client.resume()
+  await expect.poll(() => socket.listenerCount('drain'), { timeout: 5_000 }).toBe(0)
+  expect(socket.destroyed).toBe(false)
+  expect(disconnected).toEqual([])
 })
 
 test('acknowledges concurrent attaches immediately to the real host client under slow incremental socket drain', async () => {
@@ -343,6 +590,22 @@ test('acknowledges concurrent attaches immediately to the real host client under
     expect(actual.subarray(0, expectedPayload.byteLength).equals(expectedPayload)).toBe(true)
   }
 })
+
+function recordOutputOrGap(
+  frame: Frame,
+  chunks: Array<{ offset: number; bytes: Uint8Array }>,
+  gaps: Array<{ from: number; to: number }>,
+) {
+  if (frame.type === 'output') {
+    chunks.push({ offset: frame.offset, bytes: frame.bytes.slice() })
+    return
+  }
+  if (frame.type !== 'control') return
+  const msg = frame.message as { type?: string; from?: number; to?: number }
+  if (msg.type === 'gap' && typeof msg.from === 'number' && typeof msg.to === 'number') {
+    gaps.push({ from: msg.from, to: msg.to })
+  }
+}
 
 function recordFrame(
   frame: Frame,
