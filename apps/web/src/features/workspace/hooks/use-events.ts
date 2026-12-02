@@ -41,6 +41,7 @@ import {
   ensureFileSnapshotQuery,
   evictFileSnapshotPath,
   invalidateFileSnapshotPath,
+  invalidateFileSnapshotTarget,
   moveFileSnapshotQueryData,
   refetchFileSnapshotPath,
   setFileSnapshotQueryData,
@@ -443,10 +444,12 @@ function reconcileFileSnapshotsForWorkspaceEvents(
   const openSet = new Set(openFilePaths)
   const snapshotPaths = cachedFileSnapshotPaths(queryClient)
   const metadataPaths = cachedFileMetadataPaths(queryClient)
-  if (snapshotPaths.length === 0 && metadataPaths.length === 0) return
+  const hasCachedQueries = snapshotPaths.length > 0 || metadataPaths.length > 0
 
   for (const event of events) {
     if (isOwnWorkspaceEditEvent(event)) continue
+    notifyInvalidatedSnapshotTargets(queryClient, event)
+    if (!hasCachedQueries) continue
     reconcileCachesForEvent(
       queryClient,
       event,
@@ -456,6 +459,16 @@ function reconcileFileSnapshotsForWorkspaceEvents(
       metadataPaths,
     )
   }
+}
+
+function notifyInvalidatedSnapshotTargets(
+  queryClient: ReturnType<typeof useQueryClient>,
+  event: FilesystemEvent,
+) {
+  if (event.type === 'renamed') {
+    invalidateFileSnapshotTarget(queryClient, event.oldPath)
+  }
+  invalidateFileSnapshotTarget(queryClient, event.path)
 }
 
 function reconcileCachesForEvent(
@@ -578,6 +591,7 @@ function reconcileUnopenedFileSnapshotsForReady(
   openFilePaths: readonly string[],
   getLiveEditorDocument: (key: DocumentKey) => LiveEditorDocument | null,
 ) {
+  invalidateFileSnapshotTarget(queryClient, rootPath)
   const openSet = new Set(openFilePaths)
   for (const path of cachedFileSnapshotPaths(queryClient)) {
     if (!pathMatchesTarget(path, rootPath)) continue
