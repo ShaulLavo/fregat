@@ -76,6 +76,7 @@ type LiveProviderInstance = {
   defaultModel: string | null
   credentialPaths: readonly string[]
   dispose: () => Promise<void>
+  usageGeneration: number
 }
 
 /**
@@ -106,7 +107,6 @@ export class ProviderAdapterRegistry {
   private reconcileChain: Promise<void> = Promise.resolve()
   private readonly statusCache: ProviderStatusCache
   private readonly unavailable = new Map<ProviderInstanceId, ProviderSnapshot>()
-  private readonly usageGenerations = new Map<ProviderInstanceId, number>()
 
   constructor(resolved: ProviderAdapterRegistryOptions) {
     this.statusCache = resolved.statusCache ?? new ProviderStatusCache()
@@ -206,17 +206,16 @@ export class ProviderAdapterRegistry {
       // Disposing an adapter mid-turn kills the child process a streaming
       // session is reading from, and sessions route by `providerInstanceId`, so
       // the turn would fail with whatever the transport happened to throw.
-      if (await this.hasLiveUsage(providerInstanceId)) {
-        this.deferredInstances.add(providerInstanceId)
+      const claim = await this.claimForDispose(providerInstanceId, instance)
+      if (claim === 'deferred') {
         recordChatPipelineWarning('chat.pipeline.provider_registry.dispose_deferred', {
           activeLeaseCount: this.activeLeaseCounts.get(providerInstanceId) ?? 0,
           providerInstanceId,
         })
         continue
       }
+      if (claim === 'gone') continue
 
-      this.deferredInstances.delete(providerInstanceId)
-      this.instances.delete(providerInstanceId)
       this.statusCache.forget(providerInstanceId)
       await disposeInstance(providerInstanceId, instance)
       changed = true
@@ -342,7 +341,6 @@ export class ProviderAdapterRegistry {
     if (!instance) return false
 
     this.deferredInstances.delete(providerInstanceId)
-    this.usageGenerations.delete(providerInstanceId)
     this.instances.delete(providerInstanceId)
     this.statusCache.forget(providerInstanceId)
     void disposeInstance(providerInstanceId, instance)
@@ -390,10 +388,8 @@ export class ProviderAdapterRegistry {
 
   /** Records synchronous session admission so an in-flight liveness check cannot race a new launch. */
   noteUsage(providerInstanceId: ProviderInstanceId) {
-    this.usageGenerations.set(
-      providerInstanceId,
-      (this.usageGenerations.get(providerInstanceId) ?? 0) + 1,
-    )
+    const instance = this.instances.get(providerInstanceId)
+    if (instance) instance.usageGeneration += 1
   }
 
   /** Keeps a utility turn's adapter alive across settings reconciliation. */
@@ -511,7 +507,6 @@ export class ProviderAdapterRegistry {
     const instances = Array.from(this.instances.entries())
     this.instances.clear()
     this.activeLeaseCounts.clear()
-    this.usageGenerations.clear()
     for (const [providerInstanceId, instance] of instances) {
       await disposeInstance(providerInstanceId, instance)
     }
@@ -530,6 +525,7 @@ export class ProviderAdapterRegistry {
       env: process.env,
       credentialPaths: [],
       dispose: () => adapter.stopAll(),
+      usageGeneration: 0,
     })
   }
 
@@ -565,19 +561,19 @@ export class ProviderAdapterRegistry {
     // Switching a provider off rewrites its entry rather than dropping it, so it
     // arrives here as a config change. Keep the old adapter alive until its
     // active sessions and utility leases end.
-    if (existing && (await this.hasLiveUsage(entry.providerInstanceId))) {
-      this.deferredInstances.add(entry.providerInstanceId)
-      recordChatPipelineWarning('chat.pipeline.provider_registry.reconfigure_deferred', {
-        activeLeaseCount: this.activeLeaseCounts.get(entry.providerInstanceId) ?? 0,
-        providerInstanceId: entry.providerInstanceId,
-      })
-
-      return { changed: false, unavailable: null }
-    }
-    this.deferredInstances.delete(entry.providerInstanceId)
     if (existing) {
-      this.instances.delete(entry.providerInstanceId)
-      await disposeInstance(entry.providerInstanceId, existing)
+      const claim = await this.claimForDispose(entry.providerInstanceId, existing)
+      if (claim === 'deferred') {
+        recordChatPipelineWarning('chat.pipeline.provider_registry.reconfigure_deferred', {
+          activeLeaseCount: this.activeLeaseCounts.get(entry.providerInstanceId) ?? 0,
+          providerInstanceId: entry.providerInstanceId,
+        })
+
+        return { changed: false, unavailable: null }
+      }
+      if (claim === 'claimed') await disposeInstance(entry.providerInstanceId, existing)
+    } else {
+      this.deferredInstances.delete(entry.providerInstanceId)
     }
 
     // Disk seeds belong to process boot; live additions and replacements need their own probe.
@@ -623,6 +619,7 @@ export class ProviderAdapterRegistry {
       env,
       credentialPaths: driver.credentialPaths({ config, env }),
       dispose: handle.dispose,
+      usageGeneration: 0,
     })
   }
 
@@ -715,14 +712,37 @@ export class ProviderAdapterRegistry {
     )
   }
 
-  private async hasLiveUsage(providerInstanceId: ProviderInstanceId) {
-    if ((this.activeLeaseCounts.get(providerInstanceId) ?? 0) > 0) return true
+  /**
+   * Claims `instance` for disposal in the same synchronous block that verifies
+   * no lease or session was admitted during the async liveness check.
+   */
+  private async claimForDispose(
+    providerInstanceId: ProviderInstanceId,
+    instance: LiveProviderInstance,
+  ): Promise<'claimed' | 'deferred' | 'gone'> {
+    if ((this.activeLeaseCounts.get(providerInstanceId) ?? 0) > 0) {
+      this.deferredInstances.add(providerInstanceId)
+      return 'deferred'
+    }
 
-    const generationBefore = this.usageGenerations.get(providerInstanceId) ?? 0
-    if (await this.hasLiveSessions(providerInstanceId)) return true
-    if ((this.activeLeaseCounts.get(providerInstanceId) ?? 0) > 0) return true
+    const generationBefore = instance.usageGeneration
+    if (await this.hasLiveSessions(providerInstanceId)) {
+      if (this.instances.get(providerInstanceId) !== instance) return 'gone'
+      this.deferredInstances.add(providerInstanceId)
+      return 'deferred'
+    }
+    if (this.instances.get(providerInstanceId) !== instance) return 'gone'
+    if (
+      (this.activeLeaseCounts.get(providerInstanceId) ?? 0) > 0 ||
+      instance.usageGeneration !== generationBefore
+    ) {
+      this.deferredInstances.add(providerInstanceId)
+      return 'deferred'
+    }
 
-    return (this.usageGenerations.get(providerInstanceId) ?? 0) !== generationBefore
+    this.deferredInstances.delete(providerInstanceId)
+    this.instances.delete(providerInstanceId)
+    return 'claimed'
   }
 
   private hasDesiredDelta(providerInstanceId: ProviderInstanceId) {

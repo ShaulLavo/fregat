@@ -549,6 +549,82 @@ describe('reconcile against a live session', () => {
     expect(registry.listInstances()).not.toContain(SPIED_INSTANCE)
   })
 
+  it.each([
+    { label: 'replacement', nextEntries: [spiedInstance({ enabled: false })] },
+    { label: 'removal', nextEntries: [] as ProviderInstanceConfig[] },
+  ])(
+    'never disposes an adapter when a late lease attaches to the liveness promise during deferred $label',
+    async ({ label, nextEntries }) => {
+      const spy = disposeSpy()
+      const idleObserved = Promise.withResolvers<void>()
+      const releaseIdleCheck = Promise.withResolvers<void>()
+      const captured = { promise: null as Promise<boolean> | null }
+      const { registry, service } = await createLiveSessionHarness(spy.driver, {
+        wrapHasLiveSessions: (check) =>
+          captureFirstIdlePromise(check, idleObserved, releaseIdleCheck, captured),
+      })
+      await registry.reconcile([spiedInstance({ enabled: true })])
+      const originalAdapter = registry.getByInstance(SPIED_INSTANCE)
+      const sessionId = parseSessionId(
+        label === 'replacement'
+          ? '7f111111-1111-4111-8111-111111111111'
+          : '7f222222-2222-4222-8222-222222222222',
+      )
+      await startLiveSession(service, SPIED_INSTANCE, sessionId, 'epoch-1')
+      await registry.reconcile(nextEntries)
+
+      captured.promise = null
+      const stopPromise = service.stopRuntime({ sessionId })
+      await idleObserved.promise
+      expect(captured.promise).not.toBeNull()
+
+      const lateAttempt = captured.promise!.then(() => tryAcquireLease(registry, SPIED_INSTANCE))
+      releaseIdleCheck.resolve()
+      const [, outcome] = await Promise.all([stopPromise, lateAttempt])
+
+      if (outcome.lease) {
+        expect(outcome.lease.adapter).toBe(originalAdapter)
+        expect(spy.disposals).toBe(0)
+        const settled = waitForRegistryChange(registry)
+        outcome.lease.release()
+        await settled
+      } else {
+        expect(outcome.error).toBeDefined()
+      }
+
+      expect(spy.disposals).toBe(1)
+      if (label === 'replacement') {
+        expect(spy.created.at(-1)?.enabled).toBe(false)
+        return
+      }
+      expect(registry.listInstances()).not.toContain(SPIED_INSTANCE)
+    },
+  )
+
+  it('does not enqueue deferred reconciliation onto a closed session worker during stop', async () => {
+    const spy = disposeSpy({ emitExitOnStop: true })
+    const { registry, service } = await createLiveSessionHarness(spy.driver)
+    await registry.reconcile([spiedInstance({ enabled: true })])
+    const sessionId = parseSessionId('7f333333-3333-4333-8333-333333333333')
+    await startLiveSession(service, SPIED_INSTANCE, sessionId, 'epoch-1')
+    await service.drainRuntimeEvents()
+
+    const workerBusy = Promise.withResolvers<void>()
+    const releaseWorker = Promise.withResolvers<void>()
+    cleanups.push(() => releaseWorker.resolve())
+    recordExitsWhileHoldingWarning(service, sessionId, spy, workerBusy, releaseWorker)
+
+    await registry.reconcile([spiedInstance({ enabled: false })])
+    spy.emitWarning(sessionId, 'epoch-1')
+    await workerBusy.promise
+
+    service.sessionWorkers.close()
+    await expect(service.stopRuntime({ sessionId })).resolves.not.toBeNull()
+
+    releaseWorker.resolve()
+    await service.drainRuntimeEvents()
+  })
+
   it('delivers queued runtime.exited before swapping a deferred adapter when the session worker is busy', async () => {
     const spy = disposeSpy({ emitExitOnStop: true })
     const { registry, service } = await createLiveSessionHarness(spy.driver)
@@ -587,6 +663,7 @@ describe('reconcile against a live session', () => {
     await startLiveSession(service, SPIED_INSTANCE, firstSession, 'epoch-1')
     await startLiveSession(service, SPIED_INSTANCE, secondSession, 'epoch-2')
     await service.drainRuntimeEvents()
+    expect(service.bindingForSession(firstSession)?.providerBindingHandle).not.toBeNull()
 
     const workerBusy = Promise.withResolvers<void>()
     const releaseWorker = Promise.withResolvers<void>()
@@ -605,12 +682,16 @@ describe('reconcile against a live session', () => {
 
     await service.stopRuntime({ sessionId: firstSession })
     await service.stopRuntime({ sessionId: secondSession })
-    releaseWorker.resolve()
-    await service.drainRuntimeEvents()
+    await service.drainRuntimeEvents(secondSession)
 
-    expect(exits.map((entry) => entry.event.sessionId)).toContain(firstSession)
     expect(spy.disposals).toBe(1)
     expect(spy.created.at(-1)?.enabled).toBe(false)
+
+    releaseWorker.resolve()
+    await service.drainRuntimeEvents(firstSession)
+
+    expect(exits.map((entry) => entry.event.sessionId)).toContain(firstSession)
+    expect(service.bindingForSession(firstSession)?.providerBindingHandle).toBeNull()
   })
 })
 
@@ -815,7 +896,7 @@ async function createLiveSessionHarness(
 ) {
   const root = await mkdtemp(path.join(tmpdir(), 'provider-reconcile-'))
   roots.push(root)
-  const sqlite = new Database(path.join(root, 'metadata.sqlite'), { create: true })
+  const sqlite = new Database(':memory:', { create: true })
   const database = drizzle({ client: sqlite, schema })
   initializePlatformDatabase(database)
   let service: ProviderService | null = null
@@ -869,6 +950,7 @@ async function startLiveSession(
     },
     sessionId,
   })
+  await service.drainRuntimeEvents(sessionId)
 }
 
 function gateFirstLiveCheck(
@@ -902,6 +984,31 @@ function gateFirstIdleCheck(
     started.resolve()
     await release.promise
     return live
+  }
+}
+
+function captureFirstIdlePromise(
+  check: (id: ProviderInstanceId) => Promise<boolean>,
+  started: ReturnType<typeof Promise.withResolvers<void>>,
+  release: ReturnType<typeof Promise.withResolvers<void>>,
+  captured: { promise: Promise<boolean> | null },
+) {
+  const gated = gateFirstIdleCheck(check, started, release)
+  return (id: ProviderInstanceId) => {
+    const result = gated(id)
+    captured.promise ??= result
+    return result
+  }
+}
+
+function tryAcquireLease(
+  registry: ProviderAdapterRegistry,
+  providerInstanceId: ProviderInstanceId,
+) {
+  try {
+    return { lease: registry.acquireInstanceLease(providerInstanceId), error: null }
+  } catch (error) {
+    return { lease: null, error }
   }
 }
 

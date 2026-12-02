@@ -13,7 +13,6 @@ import { createInternalError } from '../observability/structured-errors'
 import { sessionIdentityErrors } from './structured-errors'
 
 import type {
-  ModelSelection,
   ProviderBackgroundTask,
   ProviderBackgroundTasks,
   ProviderSessionSchedules,
@@ -30,14 +29,11 @@ import type {
 } from '@workspace/contracts'
 import {
   DEFAULT_INTERACTION_MODE,
-  jsonEqual,
-  DEFAULT_RUNTIME_MODE,
   providerMcpSignInSchema,
   sessionIdSchema,
   turnIdSchema,
 } from '@workspace/contracts'
 import * as v from 'valibot'
-import { providerContinuationKey } from './driver'
 import type { ProviderRuntimeStartPayload } from './session-payload'
 import type {
   ProviderAdapterRegistry,
@@ -50,6 +46,18 @@ import {
 } from './provider-session-directory'
 import { ProviderSessionReaper } from './provider-session-reaper'
 import { runtimeEventId } from './adapters/utils/runtime-ids'
+import {
+  activeProviderBinding,
+  bindingForUpsert,
+  bindingModelChanged,
+  bindingUpdateFromRuntimeEvent,
+  boundedProviderOperation,
+  canReuseProviderBinding,
+  continuableBinding,
+  forkConversationId,
+  providerRuntimeStartInput,
+  routeState,
+} from './utils/session-binding'
 import { KeyedSerialWorker } from '../utils/serial-worker'
 import {
   providerBindingSummary,
@@ -62,7 +70,6 @@ import {
 import type {
   ProviderApprovalResponseInput,
   ProviderRuntimeEvent,
-  ProviderRuntimeStartInput,
   ProviderTurnControlInput,
   ProviderTurnInput,
   ProviderTurnSteerInput,
@@ -1490,7 +1497,11 @@ export class ProviderService {
     await this.emitRuntimeEvent(event)
   }
 
-  private async publishSwappedExit({ event, providerInstanceId }: ProviderRuntimeEventTask) {
+  private async publishSwappedExit({
+    adapter,
+    event,
+    providerInstanceId,
+  }: ProviderRuntimeEventTask) {
     const binding = this.sessionDirectory.getBinding(event.sessionId)
     if (binding?.runtimeEpoch !== event.runtimeEpoch) return
     if (binding.providerInstanceId !== providerInstanceId) return
@@ -1499,6 +1510,7 @@ export class ProviderService {
     this.acceptTaskRoster(event)
     this.acceptSchedules(event)
     this.goals.accept(event)
+    this.recordRuntimeEvent(event, adapter ?? undefined)
     await this.emitRuntimeEvent(event)
   }
 
@@ -1526,7 +1538,7 @@ export class ProviderService {
 
   /** Orders the adapter swap after queued session events without draining inside stopRuntime. */
   private reconcileDeferredAfterStop(sessionId: SessionId, providerInstanceId: ProviderInstanceId) {
-    if (this.shuttingDown) return Promise.resolve()
+    if (this.shuttingDown || this.sessionWorkers.isClosed()) return Promise.resolve()
     if (this.sessionWorkers.isIdle(sessionId)) {
       return this.reconcileDeferredInstance(providerInstanceId)
     }
@@ -1574,146 +1586,6 @@ export class ProviderService {
   }
 }
 
-function bindingForUpsert(binding: ProviderRuntimeBindingWithMetadata) {
-  return {
-    adapterKey: binding.adapterKey,
-    providerDriverKind: binding.providerDriverKind,
-    providerInstanceId: binding.providerInstanceId,
-    providerBindingHandle: binding.providerBindingHandle,
-    providerConversationMarker: binding.providerConversationMarker,
-    runtimeEpoch: binding.runtimeEpoch,
-    runtimeMode: binding.runtimeMode,
-    sessionId: binding.sessionId,
-  }
-}
-
-async function activeProviderBinding(
-  adapter: ReturnType<ProviderAdapterRegistry['getByInstance']>,
-  binding: ProviderRuntimeBindingWithMetadata,
-) {
-  if (await boundedProviderOperation(adapter, adapter.hasRuntime({ sessionId: binding.sessionId })))
-    return binding
-
-  return null
-}
-
-/**
- * The binding whose resume cursor the next session may adopt. A cursor is
- * minted by one account inside one driver, so it only travels within the same
- * continuation identity — repointing a session at another provider or another
- * account correctly starts a fresh conversation.
- */
-/** A fork that has run natively owns its transcript; only an unrun fork reads its source's. */
-function forkConversationId(
-  binding: ProviderRuntimeBindingWithMetadata | null,
-  input: { conversationId?: string; sessionId: SessionId },
-) {
-  if (typeof binding?.providerResumeCursor === 'string') return binding.providerResumeCursor
-  if (binding) return input.sessionId
-  return input.conversationId ?? input.sessionId
-}
-
-function continuableBinding(
-  binding: ProviderRuntimeBindingWithMetadata | null,
-  adapter: ReturnType<ProviderAdapterRegistry['getByInstance']>,
-  providerInstanceId: ProviderInstanceId,
-  options: { modelChanged: boolean } = { modelChanged: false },
-) {
-  if (!binding) return null
-
-  const bindingKey = providerContinuationKey({
-    driverKind: binding.providerDriverKind,
-    providerInstanceId: binding.providerInstanceId,
-  })
-  const nextKey = providerContinuationKey({ driverKind: adapter.driverKind, providerInstanceId })
-  if (bindingKey !== nextKey) return null
-  // The one read site `sessionModelSwitch` ever needed: a driver that cannot
-  // change model inside a conversation must not be handed a cursor that would
-  // ask it to. Drivers that can keep the history.
-  if (options.modelChanged && adapter.capabilities.sessionModelSwitch === 'unsupported') return null
-
-  return binding
-}
-
-function bindingModelChanged(
-  binding: ProviderRuntimeBindingWithMetadata | null,
-  modelSelection: ModelSelection | undefined,
-) {
-  if (!binding) return false
-
-  return !modelSelectionsEqual(binding.runtimePayload?.modelSelection, modelSelection)
-}
-
-function providerRuntimeStartInput(
-  input: ProviderEnsureRuntimeInput,
-  payload: ProviderRuntimeStartPayload,
-  reusableBinding?: ProviderRuntimeBindingWithMetadata | null,
-): ProviderRuntimeStartInput {
-  return {
-    ...(payload.agent ? { agent: payload.agent } : {}),
-    cwd: payload.cwd,
-    interactionMode: payload.interactionMode,
-    modelSelection: payload.modelSelection,
-    providerInstanceId: input.providerInstanceId,
-    providerResumeCursor: reusableBinding?.providerResumeCursor ?? null,
-    runtimeMode: input.runtimeMode,
-    sessionId: input.sessionId,
-    runtimeEpoch: input.runtimeEpoch,
-    resumeExisting: input.resumeExisting || Boolean(reusableBinding?.providerBindingHandle),
-  }
-}
-
-function bindingUpdateFromRuntimeEvent(event: ProviderRuntimeEvent) {
-  if (!('providerInstanceId' in event) || !event.providerInstanceId) return null
-  if (!('providerBindingHandle' in event)) return null
-
-  return {
-    providerInstanceId: event.providerInstanceId,
-    providerBindingHandle: event.providerBindingHandle,
-    providerConversationMarker:
-      event.type === 'conversation.started' ? event.payload.providerConversationMarker : undefined,
-    providerResumeCursor: event.type === 'runtime.started' ? event.payload.resume : undefined,
-    runtimeMode: event.runtimeMode ?? DEFAULT_RUNTIME_MODE,
-    runtimeEpoch: event.runtimeEpoch,
-    sessionId: event.sessionId,
-  }
-}
-
-function canReuseProviderBinding(
-  binding: ProviderRuntimeBindingWithMetadata | null,
-  input: Omit<ProviderEnsureRuntimeInput, 'runtimeEpoch'>,
-  adapter: ReturnType<ProviderAdapterRegistry['getByInstance']>,
-) {
-  if (!binding) return false
-  if (binding.adapterKey !== adapter.adapterKey) return false
-  if (binding.providerDriverKind !== adapter.driverKind) return false
-  if (binding.providerInstanceId !== input.providerInstanceId) return false
-  if (binding.runtimeMode !== input.runtimeMode) return false
-
-  const payload = binding.runtimePayload
-  if (payload?.cwd !== input.runtimePayload.cwd) return false
-  if (payload?.interactionMode !== input.runtimePayload.interactionMode) return false
-  if (payload?.runtimeMode && payload.runtimeMode !== input.runtimeMode) return false
-
-  return modelSelectionsEqual(payload?.modelSelection, input.runtimePayload.modelSelection)
-}
-
-function modelSelectionsEqual(left: ModelSelection | undefined, right: ModelSelection | undefined) {
-  if (!left) return false
-  if (!right) return false
-  if (left.providerInstanceId !== right.providerInstanceId) return false
-  if (left.model !== right.model) return false
-
-  return jsonEqual(left.options ?? null, right.options ?? null)
-}
-
-/** Why a routed call cannot proceed: no binding, a binding to a gone instance, or a missing capability. */
-function routeState(routed: { adapter: unknown } | null) {
-  if (!routed) return 'no-binding'
-  if (!routed.adapter) return 'instance-missing'
-  return 'unsupported'
-}
-
 /** Projects the runtime `stopped`, which takes the binding off the reaper's `ready` list for good. */
 function instanceMissingExit(binding: ProviderRuntimeBindingWithMetadata): ProviderRuntimeEvent {
   return {
@@ -1731,29 +1603,6 @@ function instanceMissingExit(binding: ProviderRuntimeBindingWithMetadata): Provi
 }
 
 function noop() {}
-
-async function boundedProviderOperation<T>(
-  adapter: { operationTimeoutMs: number },
-  operation: Promise<T>,
-): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () =>
-        reject(
-          sessionIdentityErrors.OPERATION_TIMED_OUT({
-            internal: { timeoutMs: adapter.operationTimeoutMs },
-          }),
-        ),
-      adapter.operationTimeoutMs,
-    )
-  })
-  try {
-    return await Promise.race([operation, timeout])
-  } finally {
-    clearTimeout(timer)
-  }
-}
 
 function textGenerationIds() {
   const id = crypto.randomUUID()
