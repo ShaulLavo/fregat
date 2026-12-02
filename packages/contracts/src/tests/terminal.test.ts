@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   createRawAttachOutputFilter,
   Ecma48SequenceTracker,
+  findGroundOffsetAtOrAfter,
   MAX_SEQUENCE_BUFFER_BYTES,
   parsePersistedParserState,
   type GroundRecord,
@@ -239,6 +240,23 @@ describe('Ecma48SequenceTracker', () => {
     expect(tracker.overflowed).toBe(false)
     expect(records).toHaveLength(1)
     expect(decoder.decode(records[0]!.bytes)).toBe('HELLO')
+  })
+
+  it('finds Ground boundaries at or after arbitrary offsets across plain text, CSI, OSC, and ESC interruptions', () => {
+    const plain = encoder.encode('hello world')
+    expect(findGroundOffsetAtOrAfter(plain, 0)).toBe(0)
+    expect(findGroundOffsetAtOrAfter(plain, 5)).toBe(5)
+    expect(findGroundOffsetAtOrAfter(plain, plain.byteLength)).toBe(plain.byteLength)
+
+    const mixed = encoder.encode('AB\x1b[38;5;12mCD\x1b]0;title\x1b[?2004hEF')
+    expect(findGroundOffsetAtOrAfter(mixed, 2)).toBe(2)
+    expect(findGroundOffsetAtOrAfter(mixed, 3)).toBe(12)
+    expect(findGroundOffsetAtOrAfter(mixed, 12)).toBe(12)
+    expect(findGroundOffsetAtOrAfter(mixed, 13)).toBe(13)
+    expect(findGroundOffsetAtOrAfter(mixed, 14)).toBe(14)
+    expect(findGroundOffsetAtOrAfter(mixed, 15)).toBe(31)
+    expect(findGroundOffsetAtOrAfter(mixed, 24)).toBe(31)
+    expect(findGroundOffsetAtOrAfter(mixed, 31)).toBe(31)
   })
 
   it('resynchronizes when ESC interrupts OSC, DCS, or APC in one chunk or split across reads', () => {

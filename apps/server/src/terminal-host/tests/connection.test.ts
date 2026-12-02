@@ -159,7 +159,7 @@ test('paces concurrent full escape-dense ring replays over drain without destroy
       const previous = list[index - 1]!
       expect(list[index]!.offset).toBe(previous.offset + previous.bytes.byteLength)
     }
-    expect(Buffer.concat(list.map((item) => item.bytes))).toEqual(expected)
+    expect(Buffer.concat(list.map((item) => item.bytes)).equals(expected)).toBe(true)
   }
 })
 

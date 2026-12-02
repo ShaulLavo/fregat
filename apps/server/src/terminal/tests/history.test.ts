@@ -299,12 +299,13 @@ it('packs escape-dense output into bounded SQLite upserts and replay frames whil
   expect(chunkUpserts).toBeLessThanOrEqual(8)
   const reopened = new TerminalHistory(db, 'escape-packed')
   expect(reopened.values().length).toBeLessThanOrEqual(8)
-  expect(Buffer.concat(reopened.values())).toEqual(shortSeqs)
+  expect(Buffer.concat(reopened.values()).equals(shortSeqs)).toBe(true)
 
   const denseUnit = Buffer.from('\x1b[38;5;12mx')
-  const dense = Buffer.alloc(256 * 1024)
+  const denseBytes = Math.floor((256 * 1024) / denseUnit.byteLength) * denseUnit.byteLength
+  const dense = Buffer.alloc(denseBytes)
   for (let offset = 0; offset < dense.byteLength; offset += denseUnit.byteLength) {
-    denseUnit.copy(dense, offset, 0, Math.min(denseUnit.byteLength, dense.byteLength - offset))
+    denseUnit.copy(dense, offset)
   }
   const startOffset = shortSeqs.byteLength
   chunkUpserts = 0
@@ -317,7 +318,7 @@ it('packs escape-dense output into bounded SQLite upserts and replay frames whil
   expect(chunkUpserts).toBeLessThanOrEqual(32)
   const reopenedAll = new TerminalHistory(db, 'escape-packed')
   expect(reopenedAll.values().length).toBeLessThanOrEqual(24)
-  expect(Buffer.concat(reopenedAll.values())).toEqual(Buffer.concat([shortSeqs, dense]))
+  expect(Buffer.concat(reopenedAll.values()).equals(Buffer.concat([shortSeqs, dense]))).toBe(true)
 })
 
 it('trims packed escape-dense history at a Ground boundary when line limits evict the head', () => {
@@ -343,7 +344,7 @@ it('trims packed escape-dense history at a Ground boundary when line limits evic
   const reopened = new TerminalHistory(db, 'escape-trim')
   const replay = Buffer.concat(reopened.values())
   expect(replay.length).toBeLessThan(full.length)
-  expect(full.subarray(full.length - replay.length)).toEqual(replay)
+  expect(full.subarray(full.length - replay.length).equals(replay)).toBe(true)
   expect(replay.toString().startsWith('\x1b[38;5;12mline-')).toBe(true)
   expect(reopened.values().length).toBeLessThanOrEqual(32)
 })

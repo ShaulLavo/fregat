@@ -25,13 +25,22 @@ export type GroundRecord = {
   readonly inBandResize: boolean
 }
 
+const GROUND_PARSER_STATE_FALSE = JSON.stringify({
+  inBandResize: false,
+  state: 'ground',
+  overflowed: false,
+  sequenceBufferBase64: '',
+} satisfies PersistedParserState)
+
+const GROUND_PARSER_STATE_TRUE = JSON.stringify({
+  inBandResize: true,
+  state: 'ground',
+  overflowed: false,
+  sequenceBufferBase64: '',
+} satisfies PersistedParserState)
+
 export function serializeGroundParserState(inBandResize: boolean): string {
-  return JSON.stringify({
-    inBandResize,
-    state: 'ground',
-    overflowed: false,
-    sequenceBufferBase64: '',
-  } satisfies PersistedParserState)
+  return inBandResize ? GROUND_PARSER_STATE_TRUE : GROUND_PARSER_STATE_FALSE
 }
 
 export type GroundSplit = {
@@ -101,6 +110,56 @@ function stepOsc(byte: number): Ecma48State {
 function stepTerminatorEscape(byte: number): Ecma48State {
   if (byte === BACKSLASH) return 'ground'
   return stepEscape(byte)
+}
+
+/**
+ * For a buffer that begins in `ground`, returns the smallest offset `>= targetOffset` where the
+ * ECMA-48 parser is back in `ground`.
+ */
+export function findGroundOffsetAtOrAfter(bytes: Uint8Array, targetOffset: number): number {
+  if (targetOffset <= 0) return 0
+  if (targetOffset >= bytes.byteLength) return bytes.byteLength
+  const firstEsc = bytes.subarray(0, targetOffset).indexOf(ESC)
+  if (firstEsc === -1) return targetOffset
+  let state: Ecma48State = 'escape'
+  let i = firstEsc + 1
+  while (i < targetOffset) {
+    if (state === 'ground') {
+      const nextEsc = bytes.subarray(i, targetOffset).indexOf(ESC)
+      if (nextEsc === -1) return targetOffset
+      state = 'escape'
+      i += nextEsc + 1
+      continue
+    }
+    state = stepState(state, bytes[i]!)
+    i += 1
+  }
+  while (i < bytes.byteLength && state !== 'ground') {
+    state = stepState(state, bytes[i]!)
+    i += 1
+  }
+  return i
+}
+
+function scanCleanSequence(bytes: Uint8Array, escIndex: number): number {
+  const limit = Math.min(bytes.byteLength, escIndex + MAX_SEQUENCE_BUFFER_BYTES)
+  let state: Ecma48State = 'escape'
+  for (let i = escIndex + 1; i < limit; i += 1) {
+    const byte = bytes[i]!
+    if (byte === CAN || byte === SUB) return -(i + 1)
+    if (
+      byte === ESC &&
+      (state === 'escape' || state === 'escape-intermediate' || state === 'csi')
+    ) {
+      return 0
+    }
+    if ((state === 'osc-escape' || state === 'string-escape') && byte !== BACKSLASH) {
+      return 0
+    }
+    state = stepState(state, byte)
+    if (state === 'ground') return i + 1
+  }
+  return 0
 }
 
 function applyModeUpdate(sequence: Uint8Array, currentInBandResize: boolean): boolean {
@@ -288,30 +347,56 @@ export class Ecma48SequenceTracker {
     let i = 0
     while (i < bytes.byteLength) {
       if (this._state === 'ground') {
-        const esc = bytes.indexOf(ESC, i)
-        if (esc === -1) {
-          onRecord?.({
-            bytes: bytes.subarray(i),
-            isSequence: false,
-            endIndex: bytes.byteLength,
-            inBandResize: this.inBandResize,
-          })
-          return
-        }
-        if (esc > i) {
-          onRecord?.({
-            bytes: bytes.subarray(i, esc),
-            isSequence: false,
-            endIndex: esc,
-            inBandResize: this.inBandResize,
-          })
-        }
-        this.restartSequence(bytes.subarray(esc, esc + 1), 'escape')
-        i = esc + 1
+        i = this.consumeGround(bytes, i, onRecord)
         continue
       }
       i = this.consumeInSequence(bytes, i, onRecord)
     }
+  }
+
+  private consumeGround(
+    bytes: Uint8Array,
+    start: number,
+    onRecord?: (record: GroundRecord) => void,
+  ): number {
+    const esc = bytes.indexOf(ESC, start)
+    if (esc === -1) {
+      onRecord?.({
+        bytes: bytes.subarray(start),
+        isSequence: false,
+        endIndex: bytes.byteLength,
+        inBandResize: this.inBandResize,
+      })
+      return bytes.byteLength
+    }
+    if (esc > start) {
+      onRecord?.({
+        bytes: bytes.subarray(start, esc),
+        isSequence: false,
+        endIndex: esc,
+        inBandResize: this.inBandResize,
+      })
+    }
+    const cleanEnd = scanCleanSequence(bytes, esc)
+    if (cleanEnd > 0) {
+      const seq = bytes.subarray(esc, cleanEnd)
+      if (
+        (seq.byteLength === 2 && seq[1] === 0x63) ||
+        (seq.byteLength >= 5 && seq[1] === 0x5b && seq[2] === 0x3f)
+      ) {
+        this.inBandResize = applyModeUpdate(seq, this.inBandResize)
+      }
+      onRecord?.({
+        bytes: seq,
+        isSequence: true,
+        endIndex: cleanEnd,
+        inBandResize: this.inBandResize,
+      })
+      return cleanEnd
+    }
+    if (cleanEnd < 0) return -cleanEnd
+    this.restartSequence(bytes.subarray(esc, esc + 1), 'escape')
+    return esc + 1
   }
 
   private consumeInSequence(

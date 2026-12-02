@@ -1,4 +1,5 @@
 import {
+  findGroundOffsetAtOrAfter,
   serializeGroundParserState,
   type Ecma48SequenceTracker,
   type SessionId,
@@ -167,7 +168,7 @@ export class TerminalHistory {
     const available = Math.min(bytes.length - consumed, HISTORY_FLUSH_BYTES - this.bufferedBytes)
     const end = consumed + available
     while (consumed < end) {
-      const tail = this.writableTail(epoch)
+      const tail = this.writableChunk(epoch, this.bufferedOffset, 1)
       const start = tail.data.byteLength
       const count = Math.min(end - consumed, tail.capacity.byteLength - start)
       const part = bytes.subarray(consumed, consumed + count)
@@ -191,21 +192,34 @@ export class TerminalHistory {
     bytes: Uint8Array,
   ): boolean {
     if (epoch !== this.cursor.epoch || bytes.byteLength === 0) return false
-    const sequence = ++this.bufferedLast
-    const data = Buffer.from(bytes)
-    const lines = lineBreaks(data)
-    this.tail = null
-    this.dirty.set(sequence, {
-      sequence,
-      kind: 'sequence',
-      data,
-      epoch,
-      startOffset,
-      endOffset,
-      lineBreaks: lines,
-    })
+    const lines = lineBreaks(bytes)
+    if (bytes.byteLength > CHUNK_BYTES) {
+      const sequence = ++this.bufferedLast
+      const data = Buffer.from(bytes)
+      this.tail = null
+      this.dirty.set(sequence, {
+        sequence,
+        kind: 'bytes',
+        data,
+        epoch,
+        startOffset,
+        endOffset,
+        lineBreaks: lines,
+      })
+      this.bufferedOffset = Math.max(this.bufferedOffset, endOffset)
+      this.bufferedBytes += data.byteLength
+      this.bufferedLineBreaks += lines
+      return true
+    }
+    const tail = this.writableChunk(epoch, startOffset, bytes.byteLength)
+    const start = tail.data.byteLength
+    tail.capacity.set(bytes, start)
+    tail.data = tail.capacity.subarray(0, start + bytes.byteLength)
+    tail.endOffset = endOffset
+    tail.lineBreaks += lines
     this.bufferedOffset = Math.max(this.bufferedOffset, endOffset)
-    this.bufferedBytes += data.byteLength
+    if (tail.endOffset !== this.bufferedOffset) this.tail = null
+    this.bufferedBytes += bytes.byteLength
     this.bufferedLineBreaks += lines
     return true
   }
@@ -371,14 +385,21 @@ export class TerminalHistory {
     return this.dirty.get(sequence) ?? this.chunks.get(sequence)
   }
 
-  private writableTail(epoch: string): WritableChunk {
-    if (this.tail && this.tail.data.length < CHUNK_BYTES) return this.tail
+  private writableChunk(epoch: string, startOffset: number, minSpace: number): WritableChunk {
+    if (
+      this.tail &&
+      this.tail.epoch === epoch &&
+      this.tail.endOffset === startOffset &&
+      this.tail.data.length + minSpace <= CHUNK_BYTES
+    ) {
+      return this.tail
+    }
     const tail = this.chunk(this.bufferedLast)
     if (
       tail?.kind === 'bytes' &&
       tail.epoch === epoch &&
-      tail.endOffset === this.bufferedOffset &&
-      tail.data.length < CHUNK_BYTES
+      tail.endOffset === startOffset &&
+      tail.data.length + minSpace <= CHUNK_BYTES
     ) {
       return this.bufferChunk(tail)
     }
@@ -387,13 +408,17 @@ export class TerminalHistory {
       kind: 'bytes',
       data: Buffer.alloc(0),
       epoch,
-      startOffset: this.bufferedOffset,
-      endOffset: this.bufferedOffset,
+      startOffset,
+      endOffset: startOffset,
       lineBreaks: 0,
     })
   }
 
-  private bufferChunk(chunk: HistoryChunk) {
+  private bufferChunk(chunk: BufferedChunk): WritableChunk {
+    if (chunk.capacity) {
+      this.tail = chunk as WritableChunk
+      return this.tail
+    }
     const capacity = Buffer.allocUnsafe(CHUNK_BYTES)
     capacity.set(chunk.data)
     const buffered = { ...chunk, capacity }
@@ -437,12 +462,13 @@ export class TerminalHistory {
         this.dropHead(head)
         continue
       }
-      const skip = trimOffset(
+      const rawSkip = trimOffset(
         chunk.data,
         head.bytes - MAX_BYTES,
         head.lineBreaks + incompleteLine - MAX_LINES,
       )
-      if (skip === chunk.data.length) {
+      const skip = findGroundOffsetAtOrAfter(chunk.data, rawSkip)
+      if (skip >= chunk.data.length) {
         this.dropHead(head)
         continue
       }

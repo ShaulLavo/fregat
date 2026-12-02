@@ -695,7 +695,7 @@ describe('terminal protocol boundaries & reply ownership (§3B)', () => {
         const summary = hostSession.attach(sub, 0, { requireGround })
         expect(summary.atGround).toBe(true)
         expect(summary.gapBytes).toBe(0)
-        expect(events).toEqual(['data:0:\x1b]0;title\x1b[?2004h', 'data:17:HELLO'])
+        expect(events).toEqual(['data:0:\x1b]0;title\x1b[?2004hHELLO'])
       }
 
       const midEvents: string[] = []

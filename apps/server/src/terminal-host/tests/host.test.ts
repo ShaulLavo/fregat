@@ -509,7 +509,7 @@ it('bounds retained heap, frame count, and wire size for escape-dense rings whil
   expect(gaps).toHaveLength(1)
   const replayStart = gaps[0]!.to
   const replayed = Buffer.concat(frames.map((frame) => frame.bytes))
-  expect(replayed).toEqual(Buffer.from(payload.subarray(replayStart)))
+  expect(replayed.equals(Buffer.from(payload.subarray(replayStart)))).toBe(true)
   expect(replayed[0] === 0x1b || replayed[0] === 0x78).toBe(true)
   for (let index = 1; index < frames.length; index += 1) {
     const previous = frames[index - 1]!
@@ -530,7 +530,40 @@ it('bounds retained heap, frame count, and wire size for escape-dense rings whil
   )
   expect(midSummary.atGround).toBe(true)
   expect(midGaps).toEqual([{ from: midSequenceOffset, to: midSequenceOffset + 5 }])
-  expect(Buffer.concat(midFrames.map((frame) => frame.bytes))).toEqual(
-    Buffer.from(payload.subarray(midSequenceOffset + 5)),
+  expect(
+    Buffer.concat(midFrames.map((frame) => frame.bytes)).equals(
+      Buffer.from(payload.subarray(midSequenceOffset + 5)),
+    ),
+  ).toBe(true)
+})
+
+it('bounds retained chunk count under gap-isolated output from repeated overflowed sequences', async () => {
+  const { MAX_SEQUENCE_BUFFER_BYTES } = await import('@workspace/contracts')
+  const { session, feed } = await controlledHostSession('gap-spam-ring')
+  const overflow = new Uint8Array(4 + MAX_SEQUENCE_BUFFER_BYTES + 16 + 2)
+  overflow.set(new TextEncoder().encode('\x1b]0;'), 0)
+  overflow.fill(0x61, 4, 4 + MAX_SEQUENCE_BUFFER_BYTES + 16)
+  overflow[overflow.byteLength - 2] = 0x07
+  overflow[overflow.byteLength - 1] = 0x78
+
+  for (let count = 0; count < 400; count += 1) feed(overflow)
+
+  let frameCount = 0
+  let gapCount = 0
+  const summary = session.attach(
+    {
+      output: () => {
+        frameCount += 1
+      },
+      gap: () => {
+        gapCount += 1
+      },
+      exited: () => {},
+    },
+    0,
+    { requireGround: true },
   )
+  expect(summary.atGround).toBe(true)
+  expect(frameCount).toBeLessThanOrEqual(256)
+  expect(gapCount).toBeLessThanOrEqual(257)
 })
