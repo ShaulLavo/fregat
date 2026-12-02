@@ -490,11 +490,17 @@ test('a machine proxy requires admission at both the relay and its destination',
     headers: { origin: machineOrigin },
   })
   const linkBody = (await link.json()) as { code: string }
+  const claimPayload = JSON.stringify({ code: linkBody.code, label: 'Another browser' })
   const claimedThroughRelay = await app.handle(
     new Request('http://local/platform-api/machines/mac/proxy/pairing/claim', {
       method: 'POST',
-      headers: { origin: ORIGIN, cookie, 'content-type': 'application/json' },
-      body: JSON.stringify({ code: linkBody.code, label: 'Another browser' }),
+      headers: {
+        origin: ORIGIN,
+        cookie,
+        'content-type': 'application/json',
+        'content-length': String(Buffer.byteLength(claimPayload, 'utf8')),
+      },
+      body: claimPayload,
     }),
   )
   expect(claimedThroughRelay.status).toBe(200)

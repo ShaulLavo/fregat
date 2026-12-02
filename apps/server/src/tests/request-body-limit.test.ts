@@ -68,9 +68,9 @@ async function listenReady(app: ReturnType<typeof createTestApp>) {
   return server.port
 }
 
-function sendRawHttpHeaders(port: number, rawRequest: string): Promise<string> {
+function sendRawHttp(connectOptions: net.NetConnectOpts, rawRequest: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    const socket = net.createConnection({ host: '127.0.0.1', port }, () => {
+    const socket = net.createConnection(connectOptions, () => {
       socket.write(rawRequest)
     })
     let response = ''
@@ -82,6 +82,47 @@ function sendRawHttpHeaders(port: number, rawRequest: string): Promise<string> {
     })
     socket.on('end', () => resolve(response))
     socket.on('error', reject)
+  })
+}
+
+function sendRawHttpHeaders(port: number, rawRequest: string): Promise<string> {
+  return sendRawHttp({ host: '127.0.0.1', port }, rawRequest)
+}
+
+function sendSlowDeclaredBody(
+  port: number,
+  rawHeaders: string,
+  maxBytesToSend = 2 * 1024 * 1024,
+): Promise<{ readonly response: string; readonly bodyBytesSent: number }> {
+  const chunk = Buffer.alloc(16 * 1024, 0x61)
+  return new Promise((resolve, reject) => {
+    let response = ''
+    let bodyBytesSent = 0
+    let done = false
+    let timer: ReturnType<typeof setInterval> | null = null
+    const finish = (err?: Error) => {
+      if (done) return
+      done = true
+      if (timer) clearInterval(timer)
+      socket.destroy()
+      if (err && !response) reject(err)
+      else resolve({ response, bodyBytesSent })
+    }
+    const socket = net.createConnection({ host: '127.0.0.1', port }, () => {
+      socket.write(rawHeaders)
+      timer = setInterval(() => {
+        if (done || socket.destroyed || bodyBytesSent >= maxBytesToSend) return
+        bodyBytesSent += chunk.byteLength
+        socket.write(chunk)
+      }, 10)
+    })
+    socket.on('data', (data) => {
+      response += data.toString('utf8')
+      if (response.includes('\r\n\r\n')) finish()
+    })
+    socket.on('end', () => finish())
+    socket.on('close', () => finish())
+    socket.on('error', (error) => finish(error))
   })
 }
 
@@ -875,6 +916,155 @@ test('machine proxy listener ceiling admits saves above the relay default up to 
   } finally {
     void remoteListener.stop(true)
   }
+})
+
+test('rejects length-less bodies with 411 over a Unix-socket listener where requestIP is null', async () => {
+  const root = await makeTempRoot()
+  const socketDir = await mkdtemp(path.join(tmpdir(), 'p-unix-'))
+  tempRoots.push(socketDir)
+  const socketPath = path.join(socketDir, 'server.sock')
+
+  const server = createTestServer({
+    auth: { allowedOrigins: [ORIGIN] },
+    maxTextFileBytes: LARGE_TEXT_FILE_BYTES,
+    settings: testSettingsOptions(root),
+    watch: false,
+    workspaceRoot: root,
+  })
+  server.services.machines.resolve = async () => ({
+    origin: 'http://127.0.0.1:1',
+    webOrigin: ORIGIN,
+    cookie: 'relay_device=test.cookie',
+    maxTextFileBytes: LARGE_TEXT_FILE_BYTES,
+  })
+  server.app.listen({ unix: socketPath })
+  const listener = server.app.server
+  if (!listener) throw new RangeError('Unix listener did not start')
+  openListeners.push(listener)
+
+  // Confirm real Unix-socket requests carry null requestIP yet still hit 411 on buffering routes.
+  for (const routePath of [
+    '/fs/write?path=unix-chunked.txt',
+    '/settings/write',
+    '/machines/mac/proxy/fs/write?path=unix-chunked.txt',
+  ]) {
+    const response = await sendRawHttp(
+      { path: socketPath },
+      [
+        `POST ${routePath} HTTP/1.1`,
+        'Host: localhost',
+        `Origin: ${ORIGIN}`,
+        'Content-Type: application/octet-stream',
+        'Transfer-Encoding: chunked',
+        '',
+        '',
+      ].join('\r\n'),
+    )
+    expect(response.startsWith('HTTP/1.1 411')).toBe(true)
+  }
+
+  // A known-length body on the same Unix socket succeeds.
+  const okBody = 'unix-ok'
+  const okResponse = await sendRawHttp(
+    { path: socketPath },
+    [
+      'POST /fs/write?path=unix-ok.txt HTTP/1.1',
+      'Host: localhost',
+      `Origin: ${ORIGIN}`,
+      'Content-Type: application/octet-stream',
+      `Content-Length: ${Buffer.byteLength(okBody, 'utf8')}`,
+      '',
+      okBody,
+    ].join('\r\n'),
+  )
+  expect(okResponse.startsWith('HTTP/1.1 200')).toBe(true)
+  expect(await readFile(path.join(root, 'unix-ok.txt'), 'utf8')).toBe(okBody)
+
+  // Even without a Transfer-Encoding header, the live Unix listener (`requestIP() === null`)
+  // still enforces the missing-Content-Length 411 fallback on direct and proxied routes.
+  for (const routePath of [
+    '/fs/write?path=unix-no-length.txt',
+    '/machines/mac/proxy/fs/write?path=unix-no-length.txt',
+  ]) {
+    const req = new Request(`http://localhost${routePath}`, {
+      method: 'POST',
+      headers: { origin: ORIGIN, 'content-type': 'application/octet-stream' },
+      body: 'no-length',
+    })
+    expect(listener.requestIP(req)).toBeNull()
+    const res = await server.app.handle(req)
+    expect(res.status).toBe(411)
+  }
+})
+
+test('rejects 8 GiB declared uploads before buffering when unauthenticated or above route limits', async () => {
+  const root = await makeTempRoot()
+  const server = createTestServer({
+    auth: { allowedOrigins: [ORIGIN] },
+    maxTextFileBytes: LARGE_TEXT_FILE_BYTES,
+    settings: testSettingsOptions(root),
+    watch: false,
+    workspaceRoot: root,
+  })
+  let resolvedCount = 0
+  server.services.machines.resolve = async () => {
+    resolvedCount += 1
+    return {
+      origin: 'http://127.0.0.1:1',
+      webOrigin: ORIGIN,
+      cookie: 'relay_device=test.cookie',
+      maxTextFileBytes: 4 * 1024 * 1024,
+    }
+  }
+  const port = await listenReady(server.app)
+  const eightGib = 8 * 1024 * 1024 * 1024
+  const maxBufferedBytes = 1024 * 1024
+
+  // Unauthenticated 8 GiB uploads on direct and machine-proxy paths reject with 403 before buffering.
+  for (const routePath of [
+    '/fs/write?path=unauth.txt',
+    '/settings/write',
+    '/machines/mac/proxy/fs/write?path=unauth.txt',
+  ]) {
+    const result = await sendSlowDeclaredBody(
+      port,
+      [
+        `POST ${routePath} HTTP/1.1`,
+        `Host: 127.0.0.1:${port}`,
+        'Origin: https://evil.example',
+        'Content-Type: application/octet-stream',
+        `Content-Length: ${eightGib}`,
+        '',
+        '',
+      ].join('\r\n'),
+    )
+    expect(result.response.startsWith('HTTP/1.1 403')).toBe(true)
+    expect(result.bodyBytesSent).toBeLessThanOrEqual(maxBufferedBytes)
+  }
+  expect(resolvedCount).toBe(0)
+
+  // Authenticated 8 GiB uploads exceeding direct and proxied route limits reject with 413 before buffering.
+  for (const routePath of [
+    '/settings/write',
+    '/fs/write?path=too-big.txt',
+    '/machines/mac/proxy/fs/write?path=too-big.txt',
+  ]) {
+    const result = await sendSlowDeclaredBody(
+      port,
+      [
+        `POST ${routePath} HTTP/1.1`,
+        `Host: 127.0.0.1:${port}`,
+        `Origin: ${ORIGIN}`,
+        'Content-Type: application/octet-stream',
+        `Content-Length: ${eightGib}`,
+        '',
+        '',
+      ].join('\r\n'),
+    )
+    expect(result.response.startsWith('HTTP/1.1 413')).toBe(true)
+    expect(result.bodyBytesSent).toBeLessThanOrEqual(maxBufferedBytes)
+  }
+  expect(resolvedCount).toBe(1)
 })
 
 test('closes /terminal websocket with 1009 on an oversized frame and delivers chunked multi-frame pastes in order', async () => {

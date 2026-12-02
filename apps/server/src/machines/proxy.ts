@@ -5,7 +5,6 @@ import { requestHeaderReader } from '../devices/trust'
 import { DEFAULT_MAX_TEXT_FILE_BYTES } from '../fs/io/limits'
 import { recordRequestContext } from '../observability'
 import {
-  isNetworkRequest,
   MAX_GIT_DIFF_FILE_BYTES,
   requestBodyLimitError,
   webSocketPayloadLimitFor,
@@ -70,7 +69,7 @@ export function createMachineProxyRoutes({ auth, resolve, fetcher = fetch }: Mac
           maxDiffFileBytes: MAX_GIT_DIFF_FILE_BYTES,
           maxTextFileBytes: destinationMaxTextFileBytes,
         },
-        isNetworkRequest(request, server),
+        server !== null,
         target.pathname,
       )
       if (limitError) throw limitError
@@ -108,10 +107,7 @@ export function createMachineProxyRoutes({ auth, resolve, fetcher = fetch }: Mac
 type MachineProxyContext = {
   readonly request: Request
   readonly params: { readonly name: string; readonly '*': string }
-  readonly server: {
-    requestIP?(request: Request): unknown
-    upgrade(request: Request, options: { data: unknown }): boolean
-  } | null
+  readonly server: { upgrade(request: Request, options: { data: unknown }): boolean } | null
 }
 
 function noop() {}

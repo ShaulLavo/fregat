@@ -72,14 +72,6 @@ export function isMachineProxyPath(pathname: string) {
   return MACHINE_PROXY_PATTERN.test(normalizeRequestPath(pathname))
 }
 
-/** Real Bun listeners supply a peer socket via `requestIP`; in-process `app.handle` stubs do not. */
-export function isNetworkRequest(
-  request: Request,
-  server: { readonly requestIP?: (request: Request) => unknown } | null | undefined,
-) {
-  return typeof server?.requestIP === 'function' && server.requestIP(request) !== null
-}
-
 export function httpBodyLimitFor(
   method: string,
   pathname: string,

@@ -2,12 +2,7 @@ import { errorMessage } from '@workspace/contracts'
 import { evaluatePreParseAuth, type AuthConfig } from './auth'
 import { errorPayload, FsError, isFsError } from './fs/errors'
 import { isEvlogError, recordRequestContext, recordRequestError } from './observability'
-import {
-  isMachineProxyPath,
-  isNetworkRequest,
-  requestBodyLimitError,
-  type RequestBodyLimits,
-} from './request-limits'
+import { isMachineProxyPath, requestBodyLimitError, type RequestBodyLimits } from './request-limits'
 
 type PreParseAuthOptions = {
   readonly bootstrapDevelopment: boolean
@@ -19,17 +14,13 @@ type MountedRoute = {
   readonly path: string
 }
 
-type HttpAdmissionServer = {
-  readonly requestIP?: (request: Request) => unknown
-} | null
-
 type ResponseStatusSetter = {
   status?: number | string
 }
 
 export function evaluateHttpAdmission(input: {
   readonly request: Request
-  readonly server: HttpAdmissionServer
+  readonly server: object | null
   readonly set: ResponseStatusSetter
   readonly auth: AuthConfig
   readonly authOptions: PreParseAuthOptions
@@ -48,7 +39,7 @@ export function evaluateHttpAdmission(input: {
   // Machine proxy routes (`parse: 'none'`) check the destination's advertised limits
   // right after `resolve(name)` so relay admission matches the destination server.
   if (isMachineProxyPath(new URL(request.url).pathname)) return undefined
-  const limitError = requestBodyLimitError(request, input.limits, isNetworkRequest(request, server))
+  const limitError = requestBodyLimitError(request, input.limits, server !== null)
   if (!limitError) return undefined
   return appErrorPayload('PAYLOAD_TOO_LARGE', limitError, set)
 }
