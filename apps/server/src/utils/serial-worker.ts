@@ -58,44 +58,17 @@ export class SerialWorker<Task, Result = void> {
     if (this.active) return
 
     this.active = true
-    try {
-      while (this.queue.length > 0) {
-        const pending = this.queue.shift() as PendingTask<Task, Result>
-        await this.runPending(pending)
-      }
-    } finally {
-      this.active = false
-      if (this.queue.length === 0) {
-        this.onIdle?.()
-        // Wait one microtask so enqueue() continuations can queue follow-up work before drain resolves.
-        void Promise.resolve().then(() => this.resolveWaitersIfIdle())
-      } else {
-        void this.run()
+    for (let pending = this.queue.shift(); pending; pending = this.queue.shift()) {
+      try {
+        pending.resolve(await this.handler(pending.task))
+      } catch (error) {
+        pending.reject(error)
       }
     }
-  }
-
-  private async runPending(pending: PendingTask<Task, Result>) {
-    let failed = false
-    let failure: unknown
-    let value!: Result
-    try {
-      value = await this.handler(pending.task)
-    } catch (error) {
-      failed = true
-      failure = error
-    }
-    const becameIdle = this.queue.length === 0
-    if (becameIdle) {
-      this.active = false
-      this.onIdle?.()
-    }
-    if (failed) pending.reject(failure)
-    else pending.resolve(value)
-    if (becameIdle) {
-      void Promise.resolve().then(() => this.resolveWaitersIfIdle())
-    }
-    if (!this.active && this.queue.length > 0) this.active = true
+    this.active = false
+    this.onIdle?.()
+    // Let enqueue continuations queue follow-up work before drain resolves.
+    void Promise.resolve().then(() => this.resolveWaitersIfIdle())
   }
 
   private resolveWaitersIfIdle() {
@@ -105,7 +78,6 @@ export class SerialWorker<Task, Result = void> {
     for (const waiter of waiters) {
       waiter()
     }
-    if (this.isIdle()) this.onIdle?.()
   }
 }
 
