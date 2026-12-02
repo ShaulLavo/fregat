@@ -678,10 +678,12 @@ export class FileSystemService {
     // Validate paths and open the hub subscription synchronously so invalid inputs fail
     // with a structured HTTP status before an SSE response is created.
     const stream = this.changes.stream(paths, signal, { files, onlyFiles, git: !onlyFiles })
-    // A project stream on one root (none means the workspace root) holds that root's index.
-    const release =
-      !onlyFiles && paths.length <= 1 ? this.acquireWorkspaceIndex(paths[0] ?? '') : null
+    // Acquire the workspace index inside the generator so cancellation before the first pull
+    // never leaves a leaked holder behind.
+    const acquireIndex =
+      !onlyFiles && paths.length <= 1 ? () => this.acquireWorkspaceIndex(paths[0] ?? '') : null
     return (async function* () {
+      const release = acquireIndex?.() ?? null
       try {
         yield* observedWatchEvents(stream, paths)
       } finally {

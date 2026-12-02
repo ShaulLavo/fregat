@@ -152,7 +152,7 @@ async function publishClone(
   return renameExclusive(staging, destination)
 }
 
-async function resolveCloneDestination(
+export async function resolveCloneDestination(
   paths: WorkspacePaths,
   destination: string,
 ): Promise<string> {

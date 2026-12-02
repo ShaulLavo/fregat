@@ -23,6 +23,7 @@ export const healthDescriptorSchema = v.looseObject({
     os: trimmedNonEmptyStringSchema,
     arch: trimmedNonEmptyStringSchema,
   }),
+  maxTextFileBytes: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),
 })
 
 export type HealthDescriptor = v.InferOutput<typeof healthDescriptorSchema>

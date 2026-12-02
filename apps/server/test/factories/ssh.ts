@@ -63,7 +63,7 @@ export async function fakeSsh(
     forwardFails?: boolean
     slowProbe?: boolean
     machines?: Machines
-    descriptor?: typeof descriptorValue
+    descriptor?: typeof descriptorValue & { maxTextFileBytes?: number }
     launchFailure?: Record<string, unknown>
     installation?: ServerInstallation
   } = {},

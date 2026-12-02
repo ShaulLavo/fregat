@@ -10,17 +10,18 @@ import { isRecord } from '@workspace/utils/objects'
 
 import { MAX_BATCH_TEXT_BYTES } from './fs/batch-edit'
 import { FsError } from './fs/errors'
+import { DEFAULT_MAX_TEXT_FILE_BYTES } from './fs/io/limits'
 import { serverErrors } from './observability/structured-errors'
 import { MAX_WALLPAPER_BYTES } from './themes/wallpapers/decode'
 
 const KIB = 1024
 const MIB = 1024 * 1024
-const MAX_GIT_DIFF_FILE_BYTES = 200 * MIB
 const MACHINE_PROXY_PATTERN = /^\/machines\/[^/]+\/proxy(\/.*)?$/u
 const ATTACHMENT_UPLOAD_PATTERN = /^\/attachments\/uploads\/[^/]+$/u
 const WS_CLOSE_MESSAGE_TOO_BIG = 1009
 const WS_CLOSE_MESSAGE_TOO_BIG_REASON = 'Message too big'
 
+export const MAX_GIT_DIFF_FILE_BYTES = 200 * MIB
 export const DEFAULT_HTTP_BODY_LIMIT = 1 * MIB
 export const PAIRING_HTTP_BODY_LIMIT = 16 * KIB
 export const TERMINAL_WS_PAYLOAD_LIMIT = TERMINAL_MAX_CLIENT_FRAME_BYTES
@@ -47,6 +48,7 @@ export function jsonTextPayloadLimit(maxTextFileBytes: number) {
 export function serverMaxRequestBodySize(maxTextFileBytes: number) {
   return Math.max(
     jsonTextPayloadLimit(maxTextFileBytes),
+    jsonTextPayloadLimit(DEFAULT_MAX_TEXT_FILE_BYTES),
     jsonTextPayloadLimit(MAX_GIT_DIFF_FILE_BYTES),
     BATCH_EDIT_BODY_LIMIT,
     ORCHESTRATION_PAYLOAD_LIMIT,
@@ -54,12 +56,20 @@ export function serverMaxRequestBodySize(maxTextFileBytes: number) {
 }
 
 export function serverMaxWebSocketPayloadLength(maxTextFileBytes: number) {
-  return Math.max(jsonTextPayloadLimit(maxTextFileBytes), ORCHESTRATION_PAYLOAD_LIMIT)
+  return Math.max(
+    jsonTextPayloadLimit(maxTextFileBytes),
+    jsonTextPayloadLimit(DEFAULT_MAX_TEXT_FILE_BYTES),
+    ORCHESTRATION_PAYLOAD_LIMIT,
+  )
 }
 
 export function normalizeRequestPath(pathname: string) {
   const trimmed = pathname.replace(/\/+$/u, '')
   return trimmed || '/'
+}
+
+export function isMachineProxyPath(pathname: string) {
+  return MACHINE_PROXY_PATTERN.test(normalizeRequestPath(pathname))
 }
 
 export function httpBodyLimitFor(
@@ -82,9 +92,14 @@ export function requestBodyLimitError(
   request: Request,
   limits: RequestBodyLimits,
   fromNetwork: boolean,
+  pathnameOverride?: string,
 ) {
-  const pathname = normalizeRequestPath(new URL(request.url).pathname)
+  const pathname = normalizeRequestPath(pathnameOverride ?? new URL(request.url).pathname)
   const route = httpBodyLimitEntry(request.method, pathname, limits)
+  const hasTransferEncoding = request.headers.has('transfer-encoding')
+  if (hasTransferEncoding && request.body && !route.streamsBytes) {
+    return lengthRequiredError(pathname, 'transfer-encoding')
+  }
   const rawLength = request.headers.get('content-length')
   if (rawLength !== null) {
     const contentLength = parseContentLength(rawLength)
@@ -95,12 +110,10 @@ export function requestBodyLimitError(
     return null
   }
   if (!request.body) return null
-  const hasTransferEncoding = request.headers.has('transfer-encoding')
-  if (!route.large && (fromNetwork || hasTransferEncoding)) {
-    return lengthRequiredError(
-      pathname,
-      hasTransferEncoding ? 'transfer-encoding' : 'missing-content-length',
-    )
+  // Every buffering route requires a known Content-Length; only streaming routes that count
+  // bytes as they arrive (attachment uploads) accept unknown-length bodies.
+  if (!route.streamsBytes && fromNetwork) {
+    return lengthRequiredError(pathname, 'missing-content-length')
   }
   return null
 }
@@ -140,41 +153,41 @@ function httpBodyLimitEntry(
   method: string,
   pathname: string,
   limits: RequestBodyLimits,
-): { readonly limit: number; readonly large: boolean } {
+): { readonly limit: number; readonly streamsBytes: boolean } {
   const normalizedMethod = method.toUpperCase()
   const targetPath = unwrapMachineProxyPath(pathname)
 
   if (normalizedMethod === 'POST' && targetPath === '/fs/write') {
-    return { limit: limits.maxTextFileBytes, large: true }
+    return { limit: limits.maxTextFileBytes, streamsBytes: false }
   }
   if (normalizedMethod === 'POST' && targetPath === '/fs/create-file') {
-    return { limit: jsonTextPayloadLimit(limits.maxTextFileBytes), large: true }
+    return { limit: jsonTextPayloadLimit(limits.maxTextFileBytes), streamsBytes: false }
   }
   if (normalizedMethod === 'POST' && targetPath === '/fs/batch-edit') {
-    return { limit: BATCH_EDIT_BODY_LIMIT, large: true }
+    return { limit: BATCH_EDIT_BODY_LIMIT, streamsBytes: false }
   }
   if (normalizedMethod === 'POST' && targetPath === '/git/apply-patch') {
     return {
       limit: jsonTextPayloadLimit(limits.maxDiffFileBytes ?? limits.maxTextFileBytes),
-      large: true,
+      streamsBytes: false,
     }
   }
   if (normalizedMethod === 'PUT' && ATTACHMENT_UPLOAD_PATTERN.test(targetPath)) {
-    return { limit: ATTACHMENT_UPLOAD_BODY_LIMIT, large: true }
+    return { limit: ATTACHMENT_UPLOAD_BODY_LIMIT, streamsBytes: true }
   }
   if (normalizedMethod === 'POST' && targetPath === '/themes/wallpapers') {
-    return { limit: WALLPAPER_UPLOAD_BODY_LIMIT, large: true }
+    return { limit: WALLPAPER_UPLOAD_BODY_LIMIT, streamsBytes: false }
   }
   if (normalizedMethod === 'POST' && targetPath === '/themes/bundles/import') {
-    return { limit: THEME_BUNDLE_IMPORT_BODY_LIMIT, large: true }
+    return { limit: THEME_BUNDLE_IMPORT_BODY_LIMIT, streamsBytes: false }
   }
   if (normalizedMethod === 'POST' && targetPath === '/orchestration/commands') {
-    return { limit: ORCHESTRATION_PAYLOAD_LIMIT, large: true }
+    return { limit: ORCHESTRATION_PAYLOAD_LIMIT, streamsBytes: false }
   }
   if (targetPath.startsWith('/pairing/')) {
-    return { limit: PAIRING_HTTP_BODY_LIMIT, large: false }
+    return { limit: PAIRING_HTTP_BODY_LIMIT, streamsBytes: false }
   }
-  return { limit: DEFAULT_HTTP_BODY_LIMIT, large: false }
+  return { limit: DEFAULT_HTTP_BODY_LIMIT, streamsBytes: false }
 }
 
 function unwrapMachineProxyPath(pathname: string) {

@@ -115,7 +115,7 @@ describe('terminal socket client', () => {
       offset += decoded.data.byteLength
     }
     expect(offset).toBe(payload.byteLength)
-    expect(reassembled).toEqual(payload)
+    expect(Buffer.compare(reassembled, payload)).toBe(0)
     expect(socket.readyState).toBe(1)
 
     // Subsequent input still sends cleanly on the same connection.

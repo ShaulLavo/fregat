@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { PassThrough } from 'node:stream'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import net from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -245,7 +245,13 @@ test('rejects oversized Content-Length and length-less requests on small routes 
   )
   expect(smallRoute.startsWith('HTTP/1.1 413')).toBe(true)
 
-  for (const targetPath of ['/pairing/claim', '/git/stage']) {
+  for (const targetPath of [
+    '/pairing/claim',
+    '/git/stage',
+    '/fs/write?path=chunked.txt',
+    '/fs/create-file',
+    '/themes/wallpapers',
+  ]) {
     const chunked = await sendRawHttpHeaders(
       port,
       [
@@ -258,8 +264,54 @@ test('rejects oversized Content-Length and length-less requests on small routes 
         '',
       ].join('\r\n'),
     )
-    expect(chunked.startsWith('HTTP/1.1 411')).toBe(true)
+    expect(chunked.startsWith('HTTP/1.1 411'), targetPath).toBe(true)
   }
+})
+
+test('allows unknown-length streaming uploads only on /attachments/uploads/:id and enforces its byte cap while streaming', async () => {
+  const root = await makeTempRoot()
+  const attachmentsDir = await makeTempRoot()
+  const app = createTestApp({
+    auth: { allowedOrigins: [ORIGIN] },
+    orchestration: { attachmentsDir },
+    settings: testSettingsOptions(root),
+    watch: false,
+    workspaceRoot: root,
+  })
+  const port = await listenReady(app)
+  const base = `http://127.0.0.1:${port}`
+
+  const ticketRes = await fetch(`${base}/attachments/uploads`, {
+    method: 'POST',
+    headers: { origin: ORIGIN, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      type: 'file',
+      name: 'streamed.bin',
+      mimeType: 'application/octet-stream',
+      sizeBytes: 128 * 1024,
+    }),
+  })
+  expect(ticketRes.status).toBe(200)
+  const ticket = (await ticketRes.json()) as { uploadPath: string }
+
+  let sent = 0
+  const chunk = new Uint8Array(64 * 1024).fill(0x42)
+  const stream = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (sent >= 2) {
+        controller.close()
+        return
+      }
+      sent += 1
+      controller.enqueue(chunk)
+    },
+  })
+  const putRes = await fetch(`${base}${ticket.uploadPath}`, {
+    method: 'PUT',
+    headers: { origin: ORIGIN, 'content-type': 'application/octet-stream' },
+    body: stream,
+  })
+  expect(putRes.status).toBe(200)
 })
 
 test('denies unauthenticated, upgrade-spoofed, and untrusted bootstrap HTTP requests before reading their body', async () => {
@@ -510,7 +562,7 @@ async function pairRelay(remoteOrigin: string) {
 test('machine proxy relays large trailing-slash saves and rejects oversized uploads with 413 without deadlocking refresh', async () => {
   const remoteRoot = await makeTempRoot()
   const relayRoot = await makeTempRoot()
-  const relayLimit = LARGE_TEXT_FILE_BYTES + 64 * 1024
+  const relayLimit = 4 * 1024 * 1024
   const remoteApp = createTestApp({
     auth: { allowedOrigins: [ORIGIN] },
     maxTextFileBytes: LARGE_TEXT_FILE_BYTES,
@@ -529,13 +581,15 @@ test('machine proxy relays large trailing-slash saves and rejects oversized uplo
     watch: false,
     workspaceRoot: relayRoot,
   })
-  const target = {
+  let advertisedLimit: number | undefined = LARGE_TEXT_FILE_BYTES
+  const target = () => ({
     origin: remoteOrigin,
     webOrigin: ORIGIN,
     cookie: remoteCookie,
-    refresh: async () => target,
-  }
-  relayServer.services.machines.resolve = async () => target
+    maxTextFileBytes: advertisedLimit,
+    refresh: async () => target(),
+  })
+  relayServer.services.machines.resolve = async () => target()
   const relayPort = await listenReady(relayServer.app)
   const relayBase = `http://127.0.0.1:${relayPort}`
 
@@ -550,7 +604,23 @@ test('machine proxy relays large trailing-slash saves and rejects oversized uplo
     LARGE_TEXT_FILE_BYTES,
   )
 
-  // Passes the relay limit and is rejected by the destination through the refresh-enabled clone path.
+  // Relay (4 MiB) > destination (2 MiB): rejected directly by the relay before reading or forwarding.
+  const rejectedByRelay = await sendRawHttpHeaders(
+    relayPort,
+    [
+      'POST /machines/mac/proxy/fs/write/?path=too-big.txt HTTP/1.1',
+      `Host: 127.0.0.1:${relayPort}`,
+      `Origin: ${ORIGIN}`,
+      'Content-Type: application/octet-stream',
+      `Content-Length: ${LARGE_TEXT_FILE_BYTES + 1024}`,
+      '',
+      '',
+    ].join('\r\n'),
+  )
+  expect(rejectedByRelay.startsWith('HTTP/1.1 413')).toBe(true)
+
+  // When the destination does not advertise a tighter limit, it rejects via the refresh-enabled clone path.
+  advertisedLimit = undefined
   const rejectedByDestination = await fetch(
     `${relayBase}/machines/mac/proxy/fs/write/?path=tight.txt`,
     {
@@ -560,17 +630,172 @@ test('machine proxy relays large trailing-slash saves and rejects oversized uplo
     },
   )
   expect(rejectedByDestination.status).toBe(413)
+})
 
-  // Rejected directly by the relay before forwarding.
-  const rejectedByRelay = await fetch(
-    `${relayBase}/machines/mac/proxy/fs/write/?path=too-big.txt`,
-    {
-      method: 'POST',
-      headers: { origin: ORIGIN, 'content-type': 'application/octet-stream' },
-      body: 'x'.repeat(relayLimit + 64),
+test('machine proxy honors destination file, git patch, and LSP limits when the relay limit is smaller than the destination', async () => {
+  const remoteRoot = await makeTempRoot()
+  const relayRoot = await makeTempRoot()
+  await runGit(remoteRoot, ['init'])
+  await runGit(remoteRoot, ['config', 'user.email', 'test@example.com'])
+  await runGit(remoteRoot, ['config', 'user.name', 'Test'])
+  await writeFile(path.join(remoteRoot, 'patch.txt'), 'seed\n')
+  await writeFile(path.join(remoteRoot, 'large.ts'), 'const x = 1;\n')
+  await runGit(remoteRoot, ['add', 'patch.txt', 'large.ts'])
+  await runGit(remoteRoot, ['commit', '-m', 'init'])
+
+  const received = Promise.withResolvers<Record<string, unknown>>()
+  const stdin = new PassThrough()
+  const stdout = new PassThrough()
+  const stderr = new PassThrough()
+  const reader = new LspStdioMessageReader((rawMessage) => {
+    const message = JSON.parse(rawMessage) as Record<string, unknown>
+    if (message.method === 'initialize' && message.id !== undefined) {
+      stdout.write(
+        encodeLspStdioMessage(
+          JSON.stringify({ jsonrpc: '2.0', id: message.id, result: { capabilities: {} } }),
+        ),
+      )
+      return
+    }
+    if (message.method === 'textDocument/didOpen') received.resolve(message)
+  })
+  stdin.on('data', (chunk: Buffer) => reader.push(chunk))
+
+  const relayMaxFile = 2 * 1024 * 1024
+  const remoteMaxFile = 4 * 1024 * 1024
+  const remoteApp = createTestApp({
+    auth: { allowedOrigins: [ORIGIN] },
+    lsp: {
+      resolveServer: async ({ workspaceRoot }) => ({
+        root: workspaceRoot,
+        server: {
+          id: 'fake-lsp',
+          extensions: ['.ts'],
+          root: async () => workspaceRoot,
+          async spawn() {
+            const events = new EventEmitter()
+            const fake = Object.assign(events, {
+              kill: () => {
+                events.emit('exit', null, 'SIGTERM')
+                return true
+              },
+              pid: 4321,
+              stderr,
+              stdin,
+              stdout,
+            }) as unknown as ChildProcessWithoutNullStreams
+            return { process: fake }
+          },
+        },
+      }),
     },
+    maxTextFileBytes: remoteMaxFile,
+    settings: testSettingsOptions(remoteRoot),
+    watch: false,
+    workspaceRoot: remoteRoot,
+  })
+  const remotePort = await listenReady(remoteApp)
+  const remoteOrigin = `http://127.0.0.1:${remotePort}`
+  const remoteCookie = await pairRelay(remoteOrigin)
+
+  // Relay has a smaller maxTextFileBytes (2 MiB) and smaller git.maxDiffFileSizeMiB (1 MiB) than destination.
+  const relaySettings = testSettingsOptions(relayRoot)
+  if (!relaySettings.userFilePath) throw new RangeError('expected relay userFilePath')
+  await mkdir(path.dirname(relaySettings.userFilePath), { recursive: true })
+  await writeFile(relaySettings.userFilePath, JSON.stringify({ 'git.maxDiffFileSizeMiB': 1 }))
+  const relayServer = createTestServer({
+    auth: { allowedOrigins: [ORIGIN] },
+    maxTextFileBytes: relayMaxFile,
+    settings: relaySettings,
+    watch: false,
+    workspaceRoot: relayRoot,
+  })
+  const target = {
+    origin: remoteOrigin,
+    webOrigin: ORIGIN,
+    cookie: remoteCookie,
+    maxTextFileBytes: remoteMaxFile,
+    refresh: async () => target,
+  }
+  relayServer.services.machines.resolve = async () => target
+  const relayPort = await listenReady(relayServer.app)
+  const relayBase = `http://127.0.0.1:${relayPort}`
+
+  // 1) 3 MiB save exceeds the 2 MiB relay limit but fits the 4 MiB destination limit.
+  const threeMib = 'd'.repeat(3 * 1024 * 1024)
+  const saveRes = await fetch(`${relayBase}/machines/mac/proxy/fs/write/?path=three-mib.txt`, {
+    method: 'POST',
+    headers: { origin: ORIGIN, 'content-type': 'application/octet-stream' },
+    body: threeMib,
+  })
+  expect(saveRes.status).toBe(200)
+  expect((await readFile(path.join(remoteRoot, 'three-mib.txt'))).byteLength).toBe(3 * 1024 * 1024)
+
+  // 2) >7 MiB patch exceeds relay's git.maxDiffFileSizeMiB=1 (7 MiB limit) but fits destination's default 50 MiB.
+  const line = `${'q'.repeat(1023)}\n`
+  const addedBlock = `+${line}`.repeat(7500)
+  const bigPatch = [
+    'diff --git a/patch.txt b/patch.txt',
+    '--- a/patch.txt',
+    '+++ b/patch.txt',
+    '@@ -1 +1,7501 @@',
+    ' seed',
+    addedBlock.trimEnd(),
+    '',
+  ].join('\n')
+  expect(Buffer.byteLength(bigPatch, 'utf8')).toBeGreaterThan(jsonTextPayloadLimit(1 * 1024 * 1024))
+  const patchRes = await fetch(`${relayBase}/machines/mac/proxy/git/apply-patch`, {
+    method: 'POST',
+    headers: { origin: ORIGIN, 'content-type': 'application/json' },
+    body: JSON.stringify({ path: '', patch: bigPatch, target: 'worktree' }),
+  })
+  expect(patchRes.status).toBe(200)
+
+  // 3) Proxied LSP frame above jsonTextPayloadLimit(2 MiB) = 13 MiB, below jsonTextPayloadLimit(4 MiB) = 25 MiB.
+  const bigDidOpenText = 'z'.repeat(14 * 1024 * 1024)
+  const ws = new NativeWebSocket(
+    `ws://127.0.0.1:${relayPort}/machines/mac/proxy/lsp/?path=large.ts&root=.&server=fake-lsp`,
+    { headers: { origin: ORIGIN } },
   )
-  expect(rejectedByRelay.status).toBe(413)
+  await new Promise<void>((resolve, reject) => {
+    ws.onopen = () => resolve()
+    ws.onerror = reject
+  })
+  const initialized = new Promise<void>((resolve) => {
+    ws.onmessage = (event: unknown) => {
+      if (!isRecord(event)) return
+      const parsed = JSON.parse(String(event.data)) as { id?: number }
+      if (parsed.id === 1) resolve()
+    }
+  })
+  ws.send(
+    JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: { processId: null, rootUri: null, capabilities: {} },
+    }),
+  )
+  await initialized
+  ws.send(
+    JSON.stringify({
+      jsonrpc: '2.0',
+      method: 'textDocument/didOpen',
+      params: {
+        textDocument: {
+          uri: `file://${path.join(remoteRoot, 'large.ts')}`,
+          languageId: 'typescript',
+          version: 1,
+          text: bigDidOpenText,
+        },
+      },
+    }),
+  )
+  const forwarded = await received.promise
+  expect((forwarded.params as { textDocument: { text: string } }).textDocument.text.length).toBe(
+    bigDidOpenText.length,
+  )
+  ws.close()
 })
 
 test('closes /terminal websocket with 1009 on an oversized frame and delivers chunked multi-frame pastes in order', async () => {

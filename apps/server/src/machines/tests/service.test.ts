@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { clientId, machine, sshServiceFixture } from '../../../test/factories/ssh'
+import { clientId, descriptorValue, machine, sshServiceFixture } from '../../../test/factories/ssh'
 
 test('disconnect cancels a connect that is still preparing its machine entry', async () => {
   const { service, commands } = await sshServiceFixture()
@@ -95,4 +95,15 @@ test('SSH aliases for one destination share renewal and survive another alias di
   await service.connect('fixture', 'tab-one')
   await service.resolve('fixture')
   expect(claims()).toHaveLength(2)
+})
+
+test('resolve forwards the destination maxTextFileBytes advertised by /health', async () => {
+  const { service } = await sshServiceFixture({
+    descriptor: { ...descriptorValue, maxTextFileBytes: 4 * 1024 * 1024 },
+  })
+  await service.connect('fixture', 'tab-one')
+  expect(await service.resolve('fixture')).toMatchObject({
+    origin: 'http://127.0.0.1:51078',
+    maxTextFileBytes: 4 * 1024 * 1024,
+  })
 })

@@ -1,13 +1,15 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { closeTestApps, createTestServer } from '../../test/server'
 import { DEFAULT_ASYNC_QUEUE_CAPACITY } from '../async-queue'
+import { NativeWatchHost } from '../fs/native-watch-host'
 import { createWorkspacePaths } from '../fs/path'
 import { treeWatchSource } from '../fs/tree-watch'
 import { FileChangeHub } from '../fs/watch/service'
+import { WorkspaceIndexScopes } from '../fs/workspace-index-scopes'
 import { fileUriForNativePath } from '../lsp/language'
 import { FILE_CHANGED, LspWatchedFiles, type FileEvent } from '../lsp/watched-files'
 import { MachineEvents } from '../machines/events'
@@ -212,6 +214,23 @@ describe('sse helpers', () => {
     expect(await invalidCommit.json()).toMatchObject({
       error: { code: 'GIT_REPOSITORY_NOT_FOUND' },
     })
+
+    const outside = await mkdtemp(path.join(tmpdir(), 'platform-clone-outside-'))
+    tempRoots.push(outside)
+    await symlink(outside, path.join(root, 'escape'))
+    const invalidClone = await fetch(`${base}/git/clone-stream`, {
+      method: 'POST',
+      headers: { origin: ORIGIN, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        destination: 'escape/repo',
+        source: 'https://example.invalid/repo.git',
+      }),
+    })
+    expect(invalidClone.status).toBe(403)
+    expect(invalidClone.headers.get('content-type')).toContain('application/json')
+    expect(await invalidClone.json()).toMatchObject({
+      error: { code: 'PATH_OUTSIDE_WORKSPACE' },
+    })
   })
 
   it('ends a stalled listener-backed /fs/events stream on overflow, releases listeners, and resyncs on reconnect', async () => {
@@ -333,6 +352,125 @@ describe('sse helpers', () => {
       await watched.dispose()
       await hub.close()
     }
+  })
+
+  it('reattaches LSP tree-watch and workspace-index scopes after overflow during initial startup before first ready', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'platform-startup-overflow-'))
+    tempRoots.push(root)
+    const paths = createWorkspacePaths(root)
+    const firstWatchStarted = Promise.withResolvers<void>()
+    const releaseFirstWatch = Promise.withResolvers<void>()
+    let watchCalls = 0
+    const gatedNative = new (class extends NativeWatchHost {
+      override async watch() {
+        watchCalls += 1
+        if (watchCalls === 1) {
+          firstWatchStarted.resolve()
+          await releaseFirstWatch.promise
+        }
+        return { status: 'attached' as const, attachMs: 1, errors: [], close: () => undefined }
+      }
+      override close() {}
+    })()
+
+    const hub = new FileChangeHub(paths, { enabled: true, maxQueueSize: 4, native: gatedNative })
+    const notifications: FileEvent[][] = []
+    const watched = new LspWatchedFiles(root, treeWatchSource(hub, paths), (changes) => {
+      notifications.push(changes)
+    })
+    const scopes = new WorkspaceIndexScopes({
+      changes: hub,
+      excludedAbsolutePaths: [],
+      idleMs: () => 60_000,
+      limit: () => 4,
+      paths,
+    })
+
+    try {
+      const registering = watched.register('ts-startup', {
+        watchers: [{ globPattern: '**/*.ts' }],
+      })
+      const releaseIndex = scopes.acquire('')
+      try {
+        await firstWatchStarted.promise
+        await expect.poll(() => hub.subscriberCount).toBe(2)
+
+        // Overflow both queues BEFORE the first native watch finishes attaching (before first `ready`).
+        for (let i = 0; i < 20; i += 1) {
+          hub.emit({ type: 'changed', path: `startup-${i}.ts` })
+        }
+        expect(hub.subscriberCount).toBe(0)
+        releaseFirstWatch.resolve()
+
+        await registering
+        await expect.poll(() => hub.subscriberCount).toBe(2)
+
+        const rootUri = fileUriForNativePath(root)
+        await expect
+          .poll(() =>
+            notifications.some((batch) =>
+              batch.some((event) => event.uri === rootUri && event.type === FILE_CHANGED),
+            ),
+          )
+          .toBe(true)
+
+        // Both LSP watch and workspace index remain attached and receive subsequent edits.
+        const addedPath = path.join(root, 'after-startup-race.ts')
+        await writeFile(addedPath, 'export const ok = true\n')
+        hub.emit({ type: 'created', path: 'after-startup-race.ts' })
+
+        const editedUri = fileUriForNativePath(addedPath)
+        await expect
+          .poll(() => notifications.some((batch) => batch.some((event) => event.uri === editedUri)))
+          .toBe(true)
+        await expect
+          .poll(() => scopes.get(root)?.get('after-startup-race.ts') !== undefined)
+          .toBe(true)
+      } finally {
+        releaseIndex()
+      }
+    } finally {
+      await scopes.close()
+      await watched.dispose()
+      await hub.close()
+    }
+  })
+
+  it('does not leak workspace index holders when /fs/events is cancelled before its first pull', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'platform-sse-abort-holder-'))
+    tempRoots.push(root)
+    const server = createTestServer({
+      auth: { allowedOrigins: [ORIGIN] },
+      settings: testSettingsOptions(root),
+      watch: false,
+      workspaceRoot: root,
+    })
+
+    const aborted = await server.app.handle(
+      new Request('http://local/fs/events?path=.', {
+        headers: { origin: ORIGIN },
+        signal: AbortSignal.abort(),
+      }),
+    )
+    await aborted.body?.cancel()
+
+    const totalHolders = server.services.fs
+      .info()
+      .workspaceIndexes.reduce((sum, scope) => sum + scope.holderCount, 0)
+    expect(totalHolders).toBe(0)
+  })
+
+  it('handles an oversized initial snapshot in MachineEvents.subscribe without throwing', async () => {
+    const events = new MachineEvents()
+    const controller = new AbortController()
+    const initial = Array.from({ length: DEFAULT_ASYNC_QUEUE_CAPACITY + 1 }, () => ({
+      kind: 'state' as const,
+      state: { name: 'm', phase: 'idle' as const },
+    }))
+
+    const stream = events.subscribe('oversized-initial', initial, controller.signal)
+    expect(await stream.next()).toEqual({ done: true, value: undefined })
+    expect(events.hasClient('oversized-initial')).toBe(false)
   })
 })
 

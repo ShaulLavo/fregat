@@ -40,6 +40,7 @@ import {
   type AuthOptions,
 } from './auth'
 import {
+  isMachineProxyPath,
   jsonTextPayloadLimit,
   requestBodyLimitError,
   serverMaxRequestBodySize,
@@ -1242,6 +1243,9 @@ function buildHttpApp(deps: HttpAppDeps) {
         }
         return appErrorPayload('AUTH', authError, set)
       }
+      // Machine proxy routes (`parse: 'none'`) check the destination's advertised limits
+      // right after `resolve(name)` so relay admission matches the destination server.
+      if (isMachineProxyPath(new URL(request.url).pathname)) return undefined
       const limitError = requestBodyLimitError(
         request,
         {
@@ -1366,7 +1370,6 @@ function machineDomainRoutes(deps: HttpAppDeps) {
     .use(
       createMachineProxyRoutes({
         auth: deps.auth,
-        maxTextFileBytes: deps.fs.info().maxTextFileBytes,
         resolve: (name) => deps.machines.resolve(name),
       }),
     )

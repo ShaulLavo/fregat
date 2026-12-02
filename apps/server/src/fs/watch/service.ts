@@ -105,6 +105,8 @@ export type WatchStreamOptions = {
   shallow?: boolean
   /** Also report `git` messages for the repository each input belongs to. */
   git?: boolean
+  /** Runs when the subscriber queue overflows so in-process consumers distinguish overflow from EOF. */
+  onOverflow?: () => void
 }
 
 export class FileChangeHub {
@@ -717,6 +719,7 @@ export class FileChangeHub {
           area: 'fs',
           scope: options.onlyFiles ? 'files' : 'project',
         })
+        options.onOverflow?.()
         detach()
         void releaseWatchers(releases.splice(0))
       },

@@ -66,7 +66,7 @@ import { parseRepositoryInfo, parseStatus, statusMatchesPathspec } from './statu
 import { UpstreamFetchScheduler } from './upstream-fetch'
 import { AutoPull, type AutoPullPolicy } from './auto-pull'
 import { hasGitHook } from './unattended-write'
-import { cloneRepository } from './clone'
+import { cloneRepository, resolveCloneDestination } from './clone'
 import {
   hasSubmodules,
   SUBMODULE_UPDATE_OPTIONS,
@@ -712,6 +712,11 @@ export class GitService {
       await this.notifyMutation(root)
     }
     return true
+  }
+
+  /** Validates clone destination paths and symlink targets before opening an SSE stream. */
+  async validateCloneDestination(destination: string) {
+    await resolveCloneDestination(this.paths, this.resolveServicePath(destination).absolutePath)
   }
 
   /**

@@ -23,28 +23,28 @@ export class MachineEvents {
     if (this.closed) return
 
     let cleaned = false
+    let listener: Listener | null = null
     const cleanup = () => {
       if (cleaned) return
       cleaned = true
+      if (!listener) return
       this.listeners.delete(listener)
       listener.queue.close()
     }
-    const listener: Listener = {
-      client,
-      queue: new AsyncQueue({
-        initial,
-        signal,
-        onOverflow: () => {
-          recordProcessWarning('machines.events.queue_overflow', { area: 'machines', client })
-          cleanup()
-        },
-      }),
-    }
-    if (listener.queue.closed) return
+    const queue = new AsyncQueue({
+      initial,
+      signal,
+      onOverflow: () => {
+        recordProcessWarning('machines.events.queue_overflow', { area: 'machines', client })
+        cleanup()
+      },
+    })
+    if (queue.closed) return
+    listener = { client, queue }
 
     this.listeners.add(listener)
     try {
-      yield* listener.queue
+      yield* queue
     } finally {
       cleanup()
     }

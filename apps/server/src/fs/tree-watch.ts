@@ -77,19 +77,30 @@ async function runTreeWatchLoop(
   signal: AbortSignal,
   onReady: () => void,
 ) {
+  let needsResync = false
   while (!signal.aborted) {
+    let overflowed = false
     const events = changes.stream([relative], signal, {
       includeIgnored: true,
       shallow: watch.depth === 'shallow',
+      onOverflow: () => {
+        overflowed = true
+      },
     })
-    const sawReady = await drainTreeWatchStream(events, paths, callbacks, onReady)
+    const sawReady = await drainTreeWatchStream(events, paths, callbacks, () => {
+      onReady()
+      if (!needsResync) return
+      needsResync = false
+      callbacks.resync?.()
+    })
     if (signal.aborted) break
-    if (!sawReady) {
-      callbacks.error('File watch stream ended before ready.')
-      break
+    if (overflowed) {
+      // Reattach even when overflow hits before the first `ready`; resync once the replacement is ready.
+      needsResync = true
+      continue
     }
-    // The bounded hub queue overflowed: loop to reattach and ask the consumer to resync.
-    callbacks.resync?.()
+    if (!sawReady) callbacks.error('File watch stream ended before ready.')
+    break
   }
   onReady()
 }

@@ -4,7 +4,11 @@ import { authGuard, type AuthConfig } from '../auth'
 import { requestHeaderReader } from '../devices/trust'
 import { DEFAULT_MAX_TEXT_FILE_BYTES } from '../fs/io/limits'
 import { recordRequestContext } from '../observability'
-import { webSocketPayloadLimitFor } from '../request-limits'
+import {
+  MAX_GIT_DIFF_FILE_BYTES,
+  requestBodyLimitError,
+  webSocketPayloadLimitFor,
+} from '../request-limits'
 import { createMachineProxyError } from './proxy-errors'
 import {
   forwardMachineRequest,
@@ -19,6 +23,8 @@ export type MachineProxyTarget = {
   readonly origin: string
   readonly webOrigin: string
   readonly cookie: string
+  /** Destination server's advertised `maxTextFileBytes` from `/health`. */
+  readonly maxTextFileBytes?: number
   readonly refresh?: () => Promise<MachineProxyTarget>
 }
 
@@ -26,7 +32,6 @@ type MachineProxyOptions = {
   readonly auth: AuthConfig
   readonly resolve: (name: string) => MachineProxyTarget | Promise<MachineProxyTarget>
   readonly fetcher?: MachineProxyFetcher
-  readonly maxTextFileBytes?: number
 }
 
 // Registered per method, not with `.all()`: Elysia resolves a method's own routes
@@ -34,18 +39,14 @@ type MachineProxyOptions = {
 // web bundle's `GET /*` catch-all and 404 in production.
 const PROXY_METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] as const
 
-export function createMachineProxyRoutes({
-  auth,
-  resolve,
-  fetcher = fetch,
-  maxTextFileBytes = DEFAULT_MAX_TEXT_FILE_BYTES,
-}: MachineProxyOptions) {
+export function createMachineProxyRoutes({ auth, resolve, fetcher = fetch }: MachineProxyOptions) {
   const routes = new Elysia({ name: 'machine-proxy' }).onBeforeHandle(authGuard(auth))
   const handler = async ({ request, params, server }: MachineProxyContext) => {
     let machine = await resolve(params.name)
     const target = machineProxyTarget(machine.origin, request, params['*'])
     let headers = machineProxyHeaders(request, machine.webOrigin, machine.cookie)
     const websocket = request.headers.get('upgrade')?.toLowerCase() === 'websocket'
+    const destinationMaxTextFileBytes = machine.maxTextFileBytes ?? DEFAULT_MAX_TEXT_FILE_BYTES
     recordRequestContext({
       area: 'machines',
       machineName: params.name,
@@ -60,6 +61,18 @@ export function createMachineProxyRoutes({
         }
       : undefined
     if (!websocket) {
+      // Enforce the destination's advertised file limit here; destination-owned settings such as
+      // `git.maxDiffFileSizeMiB` use the protocol ceiling at the relay and are enforced upstream.
+      const limitError = requestBodyLimitError(
+        request,
+        {
+          maxDiffFileBytes: MAX_GIT_DIFF_FILE_BYTES,
+          maxTextFileBytes: destinationMaxTextFileBytes,
+        },
+        server !== null,
+        target.pathname,
+      )
+      if (limitError) throw limitError
       return forwardMachineRequest(request, target, headers, fetcher, refresh)
     }
     if (refresh) {
@@ -75,7 +88,7 @@ export function createMachineProxyRoutes({
 
     target.protocol = 'ws:'
     // Elysia's .ws() parses JSON before custom parsers. Raw Bun hooks preserve every frame.
-    const maxFrameBytes = webSocketPayloadLimitFor(target.pathname, maxTextFileBytes)
+    const maxFrameBytes = webSocketPayloadLimitFor(target.pathname, destinationMaxTextFileBytes)
     const data = createMachineProxySocket(
       target,
       headers,

@@ -239,17 +239,25 @@ async function* scopedWorkspaceIndexEvents(
   relativeRoot: string,
   signal: AbortSignal,
 ): AsyncGenerator<WatchServerMessage> {
+  let needsResync = false
   while (!signal.aborted) {
-    const events = changes.stream([relativeRoot], signal, { includeIgnored: true })
-    let sawReady = false
+    let overflowed = false
+    const events = changes.stream([relativeRoot], signal, {
+      includeIgnored: true,
+      onOverflow: () => {
+        overflowed = true
+      },
+    })
     for await (const event of events) {
-      if (event.type === 'ready') sawReady = true
       const scoped = scopeWorkspaceIndexEvent(event, servicePaths, indexPaths)
       if (scoped) yield scoped
+      if (event.type === 'ready' && needsResync) {
+        needsResync = false
+        yield { type: 'changed', path: '' }
+      }
     }
-    if (signal.aborted || !sawReady) return
-    // The bounded hub queue overflowed: reattach and trigger a root rescan.
-    yield { type: 'changed', path: '' }
+    if (signal.aborted || !overflowed) return
+    needsResync = true
   }
 }
 
