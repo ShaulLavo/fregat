@@ -196,6 +196,53 @@ describe('atomic write', () => {
     expect(await readdir(path.dirname(target))).toEqual([])
   })
 
+  it('removes the temporary file and preserves the original error when staging close fails', async () => {
+    const directory = await temporaryDirectory()
+    const target = path.join(directory, 'file.json')
+    const closeError = Object.assign(new Error('Fixture close failure'), { code: 'EIO' })
+    const { driver } = recordingDriver(target)
+    const baseOpen = driver.open
+    driver.open = async (file, flags, mode) => {
+      const handle = await baseOpen(file, flags, mode)
+      return {
+        chmod: (nextMode) => handle.chmod(nextMode),
+        close: async () => {
+          await handle.close()
+          throw closeError
+        },
+        sync: () => handle.sync(),
+        writeFile: (data) => handle.writeFile(data),
+      }
+    }
+
+    await expect(writeFileAtomic(target, 'next', { driver, durability: 'fsync-all' })).rejects.toBe(
+      closeError,
+    )
+    expect(await readdir(directory)).toEqual([])
+
+    const writeError = Object.assign(new Error('Fixture write failure'), { code: 'ENOSPC' })
+    driver.open = async (file, flags, mode) => {
+      const handle = await baseOpen(file, flags, mode)
+      return {
+        chmod: (nextMode) => handle.chmod(nextMode),
+        close: async () => {
+          await handle.close()
+          throw closeError
+        },
+        sync: () => handle.sync(),
+        writeFile: async () => {
+          await handle.writeFile('partial')
+          throw writeError
+        },
+      }
+    }
+
+    await expect(
+      stageAtomicWrite(atomicTemporaryPath(target), 'next', { driver, durability: 'fsync-file' }),
+    ).rejects.toBe(writeError)
+    expect(await readdir(directory)).toEqual([])
+  })
+
   it('leaves the target untouched between stage and commit', async () => {
     const target = path.join(await temporaryDirectory(), 'file.json')
     await writeFile(target, 'previous')

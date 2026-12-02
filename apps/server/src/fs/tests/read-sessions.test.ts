@@ -9,6 +9,7 @@ import { createWorkspacePaths } from '../path'
 
 const signal = () => new AbortController().signal
 const FIFO_PROBE_PATH = path.join(import.meta.dirname, 'fixtures/fifo-read-probe.ts')
+const FIFO_STARTUP_TIMEOUT_MS = 20_000
 const FIFO_PROBE_TIMEOUT_MS = 5_000
 const mkfifoAvailable =
   process.platform !== 'win32' && spawnSync('mkfifo', [], { stdio: 'ignore' }).error === undefined
@@ -192,7 +193,7 @@ test('idle expiry and shutdown release sessions', async ({ workspace }) => {
 
 test(
   'rejects FIFOs and Unix sockets without blocking reads or service shutdown',
-  { timeout: 20_000 },
+  { timeout: 30_000 },
   async ({ skip, workspace }) => {
     if (!mkfifoAvailable) {
       skip('mkfifo is unavailable on this platform')
@@ -212,9 +213,12 @@ test(
 
     try {
       const probe = await runFifoProbe('sessions', workspace.root, workspace.directory)
-      expect(probe.timedOut, `FIFO sessions probe timed out: ${probe.stderr}`).toBe(false)
+      expect(
+        probe.timedOutPhase,
+        `FIFO sessions probe timed out during ${probe.timedOutPhase}: ${probe.stderr}`,
+      ).toBeNull()
       expect(probe.exitCode, `FIFO sessions probe failed: ${probe.stderr}`).toBe(0)
-      expect(JSON.parse(probe.stdout)).toMatchObject({
+      expect(probe.result).toMatchObject({
         blobError: { code: 'NOT_A_FILE', statusCode: 400 },
         closed: true,
         fifoSessionError: { code: 'NOT_A_FILE', statusCode: 400 },
@@ -235,7 +239,7 @@ test(
 
 test(
   'ignores a FIFO .gitignore without blocking fallback search',
-  { timeout: 20_000 },
+  { timeout: 30_000 },
   async ({ skip, workspace }) => {
     if (!mkfifoAvailable) {
       skip('mkfifo is unavailable on this platform')
@@ -245,49 +249,76 @@ test(
     execFileSync('mkfifo', [path.join(workspace.root, '.gitignore')])
     await writeFile(path.join(workspace.root, 'note.txt'), 'needle\n')
     const probe = await runFifoProbe('gitignore', workspace.root, workspace.directory)
-    expect(probe.timedOut, `FIFO gitignore probe timed out: ${probe.stderr}`).toBe(false)
+    expect(
+      probe.timedOutPhase,
+      `FIFO gitignore probe timed out during ${probe.timedOutPhase}: ${probe.stderr}`,
+    ).toBeNull()
     expect(probe.exitCode, `FIFO gitignore probe failed: ${probe.stderr}`).toBe(0)
-    expect(JSON.parse(probe.stdout)).toEqual({ ignored: false })
+    expect(probe.result).toEqual({ ignored: false })
   },
 )
+
+type FifoProbeRun = {
+  readonly exitCode: number | null
+  readonly result: unknown
+  readonly stderr: string
+  readonly timedOutPhase: 'probe' | 'startup' | null
+}
 
 function runFifoProbe(
   mode: 'gitignore' | 'sessions',
   workspaceRoot: string,
   settingsDir: string,
-  timeoutMs = FIFO_PROBE_TIMEOUT_MS,
-) {
-  return new Promise<{
-    readonly exitCode: number | null
-    readonly stderr: string
-    readonly stdout: string
-    readonly timedOut: boolean
-  }>((resolve, reject) => {
+): Promise<FifoProbeRun> {
+  return new Promise<FifoProbeRun>((resolve, reject) => {
     const child = spawn(process.execPath, [FIFO_PROBE_PATH, mode, workspaceRoot, settingsDir], {
       stdio: ['ignore', 'pipe', 'pipe'],
     })
-    const stdoutChunks: Buffer[] = []
+    let stdoutText = ''
     const stderrChunks: Buffer[] = []
-    let timedOut = false
-    const timer = setTimeout(() => {
-      timedOut = true
-      child.kill('SIGKILL')
-    }, timeoutMs)
+    let ready = false
+    let timedOutPhase: 'probe' | 'startup' | null = null
+    let probeTimer: ReturnType<typeof setTimeout> | null = null
 
-    child.stdout.on('data', (chunk: Buffer) => stdoutChunks.push(chunk))
+    const startupTimer = setTimeout(() => {
+      timedOutPhase = 'startup'
+      child.kill('SIGKILL')
+    }, FIFO_STARTUP_TIMEOUT_MS)
+
+    const clearTimers = () => {
+      clearTimeout(startupTimer)
+      if (probeTimer) clearTimeout(probeTimer)
+    }
+
+    child.stdout.on('data', (chunk: Buffer) => {
+      stdoutText += chunk.toString('utf8')
+      if (ready || !stdoutText.includes('READY\n')) return
+      ready = true
+      clearTimeout(startupTimer)
+      probeTimer = setTimeout(() => {
+        timedOutPhase = 'probe'
+        child.kill('SIGKILL')
+      }, FIFO_PROBE_TIMEOUT_MS)
+    })
     child.stderr.on('data', (chunk: Buffer) => stderrChunks.push(chunk))
     child.once('error', (error) => {
-      clearTimeout(timer)
+      clearTimers()
       reject(error)
     })
     child.once('close', (exitCode) => {
-      clearTimeout(timer)
+      clearTimers()
       resolve({
         exitCode,
+        result: parseProbeResult(stdoutText),
         stderr: Buffer.concat(stderrChunks).toString('utf8'),
-        stdout: Buffer.concat(stdoutChunks).toString('utf8'),
-        timedOut,
+        timedOutPhase,
       })
     })
   })
+}
+
+function parseProbeResult(stdoutText: string): unknown {
+  const line = stdoutText.split('\n').findLast((candidate) => candidate.startsWith('RESULT '))
+  if (!line) return null
+  return JSON.parse(line.slice('RESULT '.length)) as unknown
 }

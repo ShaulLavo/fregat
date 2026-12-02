@@ -72,20 +72,21 @@ export async function stageAtomicWrite(
 ) {
   const driver = options.driver ?? nodeDriver
   let handle: StageHandle | null = null
+  let created = false
   try {
     handle = await driver.open(temporary, 'wx', options.mode)
+    created = true
     await handle.writeFile(data)
     if (options.mode !== undefined) await handle.chmod(options.mode)
     if (options.durability !== 'rename') await handle.sync()
-  } catch (error) {
-    const created = handle !== null
-    await closeQuietly(handle)
+    const toClose = handle
     handle = null
+    await toClose.close()
+  } catch (error) {
+    await closeQuietly(handle)
     // An exclusive-create collision belongs to another writer.
     if (created || nodeErrorCode(error) !== 'EEXIST') await removeTemporary(driver, temporary)
     throw error
-  } finally {
-    if (handle) await handle.close()
   }
 }
 

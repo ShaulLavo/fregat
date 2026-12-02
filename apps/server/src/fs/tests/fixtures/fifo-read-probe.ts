@@ -1,4 +1,3 @@
-import path from 'node:path'
 import { createMetadataDatabase } from '../../../db/client'
 import { testSettingsOptions } from '../../../settings/testing'
 import { closeTestApps, createTestApp } from '../../../../test/server'
@@ -23,7 +22,8 @@ if (!mode || !workspaceRoot || !settingsDir) {
 }
 
 if (mode === 'sessions') {
-  process.stdout.write(`${JSON.stringify(await runSessionsProbe(workspaceRoot, settingsDir))}\n`)
+  const result = await runSessionsProbe(workspaceRoot, settingsDir)
+  process.stdout.write(`RESULT ${JSON.stringify(result)}\n`)
   process.exit(0)
 }
 
@@ -31,7 +31,9 @@ if (mode === 'gitignore') {
   const matcher = await workspaceGitIgnoreMatcher(createWorkspacePaths(workspaceRoot), {
     globalExcludes: false,
   })
-  process.stdout.write(`${JSON.stringify({ ignored: matcher.ignores('note.txt', false) })}\n`)
+  process.stdout.write('READY\n')
+  const ignored = matcher.ignores('note.txt', false)
+  process.stdout.write(`RESULT ${JSON.stringify({ ignored })}\n`)
   process.exit(0)
 }
 
@@ -47,7 +49,7 @@ async function runSessionsProbe(root: string, directory: string) {
   })
   service.readSessionLimits = () => ({ maxSessions: 1, maxRangeBytes: 64, idleMs: 60_000 })
 
-  const database = createMetadataDatabase({ databasePath: path.join(directory, 'metadata.sqlite') })
+  const database = createMetadataDatabase({ databasePath: ':memory:' })
   const app = createTestApp({
     auth: { allowedOrigins: [TRUSTED_ORIGIN] },
     metadataDatabase: database,
@@ -58,6 +60,7 @@ async function runSessionsProbe(root: string, directory: string) {
   })
 
   try {
+    process.stdout.write('READY\n')
     const fifoSessionError = await captureFsError(() => service.readSessions.open('pipe', signal()))
     const symlinkSessionError = await captureFsError(() =>
       service.readSessions.open('pipe-link', signal()),

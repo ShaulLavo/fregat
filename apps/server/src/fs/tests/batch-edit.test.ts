@@ -1989,6 +1989,207 @@ describe('batch edit service', () => {
       }
     },
   )
+
+  it('removes or reports the destination when exclusive create descriptor stat or rollback unlink fails', async () => {
+    const statCleanFixture = await createFixture({
+      driver: {
+        ...defaultBatchEditDriver,
+        open: async (filePath, flags, mode) => {
+          const handle = await defaultBatchEditDriver.open(filePath, flags, mode)
+          if (flags !== 'wx') return handle
+          return {
+            chmod: (nextMode) => handle.chmod(nextMode),
+            close: () => handle.close(),
+            stat: async () => {
+              throw Object.assign(new Error('EIO: fstat failed'), { code: 'EIO' })
+            },
+            sync: () => handle.sync(),
+            writeFile: (data) => handle.writeFile(data),
+          }
+        },
+      },
+    })
+    try {
+      await expect(
+        statCleanFixture.service.batchEdit({
+          operations: [
+            {
+              content: 'payload',
+              destination: { kind: 'missing' },
+              ignoreIfExists: false,
+              index: 0,
+              kind: 'create',
+              overwrite: false,
+              path: 'fstat-cleaned.txt',
+            },
+          ],
+          workspace: '',
+          writeId: randomUUID(),
+        }),
+      ).rejects.toMatchObject({ code: 'OPERATION_FAILED' })
+
+      await expect(
+        lstat(path.join(statCleanFixture.root, 'fstat-cleaned.txt')),
+      ).rejects.toMatchObject({ code: 'ENOENT' })
+    } finally {
+      await statCleanFixture.close()
+    }
+
+    let unstattedFile = ''
+    const statSurviveFixture = await createFixture({
+      driver: {
+        ...defaultBatchEditDriver,
+        open: async (filePath, flags, mode) => {
+          const handle = await defaultBatchEditDriver.open(filePath, flags, mode)
+          if (flags !== 'wx') return handle
+          return {
+            chmod: (nextMode) => handle.chmod(nextMode),
+            close: () => handle.close(),
+            stat: async () => {
+              throw Object.assign(new Error('EIO: fstat failed'), { code: 'EIO' })
+            },
+            sync: () => handle.sync(),
+            writeFile: (data) => handle.writeFile(data),
+          }
+        },
+        rm: async (target, options) => {
+          if (target === unstattedFile) {
+            throw Object.assign(new Error('EIO: unlink failed'), { code: 'EIO' })
+          }
+          return defaultBatchEditDriver.rm(target, options)
+        },
+      },
+    })
+    try {
+      unstattedFile = path.join(statSurviveFixture.root, 'fstat-survived.txt')
+      const result = await statSurviveFixture.service.batchEdit({
+        operations: [
+          {
+            content: 'payload',
+            destination: { kind: 'missing' },
+            ignoreIfExists: false,
+            index: 0,
+            kind: 'create',
+            overwrite: false,
+            path: 'fstat-survived.txt',
+          },
+        ],
+        workspace: '',
+        writeId: randomUUID(),
+      })
+
+      expect(result.status).toBe('partial')
+      if (result.status !== 'partial') return
+      expect(result.applied).toEqual([])
+      expect(result.entries).toEqual([
+        expect.objectContaining({
+          exists: true,
+          path: 'fstat-survived.txt',
+          size: 0,
+          type: 'file',
+        }),
+      ])
+    } finally {
+      await statSurviveFixture.close()
+    }
+
+    let partialFile = ''
+    const unlinkFailFixture = await createFixture({
+      driver: {
+        ...defaultBatchEditDriver,
+        open: async (filePath, flags, mode) => {
+          const handle = await defaultBatchEditDriver.open(filePath, flags, mode)
+          if (flags === 'wx') return failingWriteHandle(handle, 'partial', 'ENOSPC')
+          return handle
+        },
+        rm: async (target, options) => {
+          if (target === partialFile) {
+            throw Object.assign(new Error('EIO: unlink failed'), { code: 'EIO' })
+          }
+          return defaultBatchEditDriver.rm(target, options)
+        },
+      },
+    })
+    try {
+      partialFile = path.join(unlinkFailFixture.root, 'partial-survived.txt')
+      const result = await unlinkFailFixture.service.batchEdit({
+        operations: [
+          {
+            content: 'complete-payload',
+            destination: { kind: 'missing' },
+            ignoreIfExists: false,
+            index: 0,
+            kind: 'create',
+            overwrite: false,
+            path: 'partial-survived.txt',
+          },
+        ],
+        workspace: '',
+        writeId: randomUUID(),
+      })
+
+      expect(result.status).toBe('partial')
+      if (result.status !== 'partial') return
+      expect(result.applied).toEqual([])
+      expect(result.entries).toEqual([
+        expect.objectContaining({
+          exists: true,
+          path: 'partial-survived.txt',
+          size: 7,
+          type: 'file',
+        }),
+      ])
+    } finally {
+      await unlinkFailFixture.close()
+    }
+  })
+
+  it.skipIf(process.platform === 'win32')(
+    'rejects a write when permissions tighten inside the final content read and skips redundant pre-stage reads',
+    async () => {
+      let targetFile = ''
+      let readCount = 0
+      const fixture = await createFixture({
+        driver: {
+          ...defaultBatchEditDriver,
+          readFile: async (filePath) => {
+            const bytes = await defaultBatchEditDriver.readFile(filePath)
+            if (filePath === targetFile) {
+              readCount += 1
+              // Read 1 is preflight; read 2 is the final beforeCommit content check.
+              if (readCount === 2) {
+                await chmod(targetFile, 0o600)
+              }
+            }
+            return bytes
+          },
+        },
+      })
+      try {
+        targetFile = path.join(fixture.root, 'tightened-in-read.txt')
+        await writeFile(targetFile, 'before')
+        await chmod(targetFile, 0o644)
+        const initialStat = await lstat(targetFile)
+
+        await expect(
+          fixture.service.batchEdit({
+            operations: [
+              writeOp(0, 'tightened-in-read.txt', 'before', 'after', initialStat.mtimeMs),
+            ],
+            workspace: '',
+            writeId: randomUUID(),
+          }),
+        ).rejects.toMatchObject({ code: 'WORKSPACE_EDIT_STALE', statusCode: 409 })
+
+        expect(readCount).toBe(2)
+        expect((await lstat(targetFile)).mode & 0o777).toBe(0o600)
+        expect(await readFile(targetFile, 'utf8')).toBe('before')
+        expect(await tempFileNames(fixture.root)).toEqual([])
+      } finally {
+        await fixture.close()
+      }
+    },
+  )
 })
 
 function failingWriteHandle(
