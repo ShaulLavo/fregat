@@ -11,6 +11,7 @@ import type { FileSnapshot } from '@/lib/files/file-snapshot'
 import {
   fileSnapshotQueryOptions,
   freshCachedFileSnapshot,
+  subscribeFileSnapshotInvalidation,
 } from '@/lib/files/file-snapshot-query-cache'
 import type { StatResult } from '@/lib/files/file-system-types'
 import {
@@ -116,6 +117,7 @@ class FileOpenIntentOwner implements FileOpenIntentServiceOwner {
   private connectionGeneration = 0
   private disposed = false
   private rootPath: FilesystemPath | null = null
+  private unsubscribeInvalidations: (() => void) | null = null
   private unsubscribeQueryCache: (() => void) | null = null
 
   constructor(private readonly dependencies: FileOpenIntentServiceOwnerDependencies) {
@@ -133,6 +135,12 @@ class FileOpenIntentOwner implements FileOpenIntentServiceOwner {
     this.assertUsable('connect')
     this.connectionGeneration += 1
     this.connected = true
+    if (!this.unsubscribeInvalidations) {
+      this.unsubscribeInvalidations = subscribeFileSnapshotInvalidation(
+        this.dependencies.queryClient,
+        (targetPath) => this.dropStatGatedEntriesMatchingTarget(targetPath),
+      )
+    }
     if (this.unsubscribeQueryCache) return
     this.unsubscribeQueryCache = this.dependencies.queryClient
       .getQueryCache()
@@ -397,7 +405,15 @@ class FileOpenIntentOwner implements FileOpenIntentServiceOwner {
 
   private dropEntriesForRemovedPath(path: string): void {
     for (const entry of Array.from(this.entries.values())) {
-      if (entry.path !== path || !entry.observer) continue
+      if (entry.path !== path) continue
+      this.dropEntry(entry)
+    }
+  }
+
+  private dropStatGatedEntriesMatchingTarget(targetPath: string): void {
+    const canonicalTarget = canonicalPath(filesystemPath(targetPath))
+    for (const entry of Array.from(this.entries.values())) {
+      if (!entry.statController || !pathBelongsToRoot(entry.path, canonicalTarget)) continue
       this.dropEntry(entry)
     }
   }
@@ -422,6 +438,8 @@ class FileOpenIntentOwner implements FileOpenIntentServiceOwner {
 
   private disconnect(): void {
     this.connected = false
+    this.unsubscribeInvalidations?.()
+    this.unsubscribeInvalidations = null
     this.unsubscribeQueryCache?.()
     this.unsubscribeQueryCache = null
     this.clearEntries()

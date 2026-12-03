@@ -1,4 +1,7 @@
-import { fileSnapshotQueryOptions } from '@/lib/files/file-snapshot-query-cache'
+import {
+  evictFileSnapshotPath,
+  fileSnapshotQueryOptions,
+} from '@/lib/files/file-snapshot-query-cache'
 import { editorTabRecordsForWorkbenchPanels } from '@/lib/workbench-layout/panels'
 import {
   testTabContent,
@@ -34,15 +37,16 @@ test('committed multi-file rename reconciles every path', async ({ client, serve
   const queries = application.getSnapshot().queryClient
   const unopenedPath = filesystemPath('repo/b.ts')
   const unopenedQuery = fileSnapshotQueryOptions(unopenedPath)
-  await queries.cancelQueries({ queryKey: unopenedQuery.queryKey, exact: true })
-  queries.removeQueries({ queryKey: unopenedQuery.queryKey, exact: true })
   expect(
     harness.documents.getState().getLiveEditorDocument(fileDocumentKey(unopenedPath)),
   ).toBeNull()
   await rename(path.join(server.root, 'repo/a.ts'), path.join(server.root, 'repo/renamed-a.ts'))
   await rename(path.join(server.root, 'repo/b.ts'), path.join(server.root, 'repo/renamed-b.ts'))
+  evictFileSnapshotPath(queries, unopenedPath)
   // A read can observe the disk rename before its document-path notification arrives.
-  await expect(queries.query({ ...unopenedQuery, retry: false })).rejects.toBeDefined()
+  await expect(
+    queries.query({ ...unopenedQuery, retry: false, staleTime: 0 }),
+  ).rejects.toBeDefined()
   expect(queries.getQueryState(unopenedQuery.queryKey)?.status).toBe('error')
   expect(editorTabContents(harness.workspace)).toContainEqual(testTabContent('repo/b.ts'))
   const commands = navigation.editorCommands(harness.workspace)
@@ -80,10 +84,9 @@ test.for([false, true])(
     }
     const documents = harness.documents.getState()
     expect(Boolean(documents.getLiveEditorDocument(fileDocumentKey(deleted)))).toBe(opened)
-    await queries.cancelQueries({ queryKey: query.queryKey, exact: true })
-    queries.removeQueries({ queryKey: query.queryKey, exact: true })
     await unlink(path.join(server.root, deleted))
-    await expect(queries.query({ ...query, retry: false })).rejects.toBeDefined()
+    evictFileSnapshotPath(queries, deleted)
+    await expect(queries.query({ ...query, retry: false, staleTime: 0 })).rejects.toBeDefined()
     expect(queries.getQueryState(query.queryKey)?.status).toBe('error')
     expect(editorTabContents(harness.workspace)).toContainEqual(testTabContent(deleted))
     if (opened) {

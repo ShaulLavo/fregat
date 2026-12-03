@@ -43,6 +43,7 @@ type ActiveFetchRecord = {
 type FileSnapshotFenceState = {
   readonly activeFetches: Map<string, ActiveFetchRecord>
   generation: number
+  readonly invalidationListeners: Set<(targetPath: string) => void>
   nextFetchId: number
   subscribed: boolean
 }
@@ -52,7 +53,13 @@ const fenceStateByClient = new WeakMap<QueryClient, FileSnapshotFenceState>()
 function fenceState(queryClient: QueryClient): FileSnapshotFenceState {
   let state = fenceStateByClient.get(queryClient)
   if (!state) {
-    state = { activeFetches: new Map(), generation: 0, nextFetchId: 0, subscribed: false }
+    state = {
+      activeFetches: new Map(),
+      generation: 0,
+      invalidationListeners: new Set(),
+      nextFetchId: 0,
+      subscribed: false,
+    }
     fenceStateByClient.set(queryClient, state)
   }
   if (!state.subscribed) {
@@ -145,9 +152,34 @@ function markPathInvalidated(
 ): void {
   state.generation += 1
   const active = state.activeFetches.get(path)
-  if (!active) return
-  active.invalidated = true
-  if (options.refetchAfterRevert) active.refetchAfterRevert = true
+  if (active) {
+    active.invalidated = true
+    if (options.refetchAfterRevert) active.refetchAfterRevert = true
+  }
+  notifyInvalidationListeners(state, path)
+}
+
+function notifyInvalidationListeners(state: FileSnapshotFenceState, targetPath: string): void {
+  for (const listener of state.invalidationListeners) {
+    listener(targetPath)
+  }
+}
+
+export function subscribeFileSnapshotInvalidation(
+  queryClient: QueryClient,
+  listener: (targetPath: string) => void,
+): () => void {
+  const state = fenceState(queryClient)
+  state.invalidationListeners.add(listener)
+  return () => {
+    state.invalidationListeners.delete(listener)
+  }
+}
+
+export function invalidateFileSnapshotTarget(queryClient: QueryClient, targetPath: string): void {
+  const state = fenceStateByClient.get(queryClient)
+  if (!state || state.invalidationListeners.size === 0) return
+  notifyInvalidationListeners(state, targetPath)
 }
 
 /** Reports how many in-flight file-snapshot fetches currently hold fence entries. */
