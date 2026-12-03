@@ -244,7 +244,8 @@ test.each([false, true])(
       expect(onReady).toHaveBeenCalledOnce()
       expect(onAttached).toHaveBeenCalledOnce()
       expect(host.querySelector('canvas')).not.toBeNull()
-      expect(host.querySelector('[inert]')).toBeNull()
+      // onReadyChange fires before React commits the render that lifts `inert`.
+      await expect.poll(() => host.querySelector('[inert]'), { timeout: 10_000 }).toBeNull()
       const terminal = onReady.mock.calls[0]![0] as Terminal
       const marker = `restored-${earlyRestore ? 'early' : 'late'}`
       expect(adapter.tryWrite(attached!, `echo ${marker}\r`)).toBe(true)
