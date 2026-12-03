@@ -17,6 +17,18 @@ export const serverErrors = defineErrorCatalog('server', {
     why: 'Binding the filesystem RPC server to a non-loopback host can expose local workspace access.',
     fix: 'Configure the server host as localhost, 127.0.0.1, or ::1.',
   },
+  PAYLOAD_TOO_LARGE: {
+    status: 413,
+    message: 'Request body exceeds the limit for this endpoint',
+    why: 'The request sent more bytes than this endpoint accepts.',
+    fix: 'Send a smaller payload, or use the file or attachment upload endpoint for large data.',
+  },
+  LENGTH_REQUIRED: {
+    status: 411,
+    message: 'Request requires a valid Content-Length header',
+    why: 'This endpoint checks payload size from the Content-Length header before reading the body.',
+    fix: 'Send a valid numeric Content-Length header matching the request body.',
+  },
 })
 
 export const orchestrationErrors = defineErrorCatalog('orchestration', {

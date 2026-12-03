@@ -115,7 +115,7 @@ it('closes rejected upgrades with 1008 and forwards the unauthorized reason', as
   }
 })
 
-it('lets WS upgrades reach socket authentication while the descriptor keeps HTTP auth', async () => {
+it('authenticates WS upgrades before upgrade while keeping HTTP auth on descriptors', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'platform-ws-upgrade-'))
   roots.push(root)
   const app = createTestApp({
@@ -124,16 +124,21 @@ it('lets WS upgrades reach socket authentication while the descriptor keeps HTTP
     watch: false,
   })
 
-  for (const requestOrigin of [origin, 'http://evil.localhost']) {
-    const upgrade = await app.handle(
-      new Request('http://local/orchestration/rpc', {
-        headers: { origin: requestOrigin, upgrade: 'websocket', connection: 'Upgrade' },
-      }),
-    )
-    // In-process requests have no Bun socket to upgrade; this response proves the WS handler ran.
-    expect(upgrade.status).toBe(400)
-    expect(await upgrade.text()).toBe('Expected a websocket connection')
-  }
+  const trustedUpgrade = await app.handle(
+    new Request('http://local/orchestration/rpc', {
+      headers: { origin, upgrade: 'websocket', connection: 'Upgrade' },
+    }),
+  )
+  // In-process requests have no Bun socket to upgrade; this response proves the WS handler ran.
+  expect(trustedUpgrade.status).toBe(400)
+  expect(await trustedUpgrade.text()).toBe('Expected a websocket connection')
+
+  const untrustedUpgrade = await app.handle(
+    new Request('http://local/orchestration/rpc', {
+      headers: { origin: 'http://evil.localhost', upgrade: 'websocket', connection: 'Upgrade' },
+    }),
+  )
+  expect(untrustedUpgrade.status).toBe(403)
 
   const descriptor = await app.handle(
     new Request('http://local/health', {

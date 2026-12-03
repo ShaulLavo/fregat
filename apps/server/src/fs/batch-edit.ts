@@ -46,7 +46,7 @@ import { statOptionalVia } from './mutation-target'
 import { isSameOrDescendant, toPosix, type WorkspacePaths } from './path'
 import type { FileChangeHub } from './watch/service'
 
-const MAX_BATCH_TEXT_BYTES = 128 * 1024 * 1024
+export const MAX_BATCH_TEXT_BYTES = 128 * 1024 * 1024
 
 export type BatchEditDriver = Omit<AtomicWriteDriver, 'open'> &
   BatchCreateDriver & {

@@ -25,6 +25,12 @@ import {
 } from './registry'
 import type { LspProxyClientSession, LspSessionSource } from './proxy-session'
 import { operatorErrorSummary, recordProcessInfo, recordProcessWarning } from '../observability'
+import { DEFAULT_MAX_TEXT_FILE_BYTES } from '../fs/io/limits'
+import {
+  disableWebSocketMessages,
+  enforceWebSocketPayloadLimit,
+  jsonTextPayloadLimit,
+} from '../request-limits'
 
 type LspRouteFileSystem = {
   readonly paths: WorkspacePaths
@@ -97,14 +103,18 @@ export type LspRouteDeps = {
    * user has to restart the server to use.
    */
   readonly settings: () => LspSettings
+  /** Per-frame ceiling for LSP WebSocket messages (typically `jsonTextPayloadLimit(maxTextFileBytes)`). */
+  readonly maxPayloadBytes?: number
 }
 
 export function lspRoutes(fs: LspRouteFileSystem, auth: AuthConfig, deps: LspRouteDeps) {
   const sessions = new WeakMap<object, PendingLspSession>()
   const resolveServer = deps.resolveServer ?? resolveLspServer
+  const maxPayloadBytes = deps.maxPayloadBytes ?? jsonTextPayloadLimit(DEFAULT_MAX_TEXT_FILE_BYTES)
 
   return {
     async open(ws: unknown) {
+      enforceWebSocketPayloadLimit(ws, maxPayloadBytes)
       const socket = websocketObject(ws)
       if (!socket) return
 
@@ -113,6 +123,7 @@ export function lspRoutes(fs: LspRouteFileSystem, auth: AuthConfig, deps: LspRou
 
       const authError = authenticateWebSocketData(socket.data, auth)
       if (authError) {
+        disableWebSocketMessages(ws)
         rejectPendingLspSession(sessions, socket, pending)
         recordProcessWarning('lsp.session.rejected', {
           area: 'lsp',

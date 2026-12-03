@@ -136,13 +136,16 @@ export function gitRoutes(
       // arrives while it is still running.
       .post(
         '/commit-stream',
-        ({ body, request }) =>
-          sseResponse(
-            toSse(git.commitProgress(body), {
-              event: (event) => event.kind,
-            }),
+        async ({ body, request }) => {
+          const events = await git.openCommitProgress(body)
+          return sseResponse(
+            () =>
+              toSse(events, {
+                event: (event) => event.kind,
+              }),
             request.signal,
-          ),
+          )
+        },
         {
           body: gitCommitBodySchema,
         },
@@ -168,16 +171,16 @@ export function gitRoutes(
       // Streamed, so a large transfer shows its progress; closing the stream cancels the clone.
       .post(
         '/clone-stream',
-        ({ body, request }) =>
-          sseResponse(
-            toSse(
-              git.cloneProgress(body, options.registerClone ?? (async () => null), request.signal),
-              {
+        async ({ body, request }) => {
+          await git.validateCloneDestination(body.destination)
+          return sseResponse(
+            (signal) =>
+              toSse(git.cloneProgress(body, options.registerClone ?? (async () => null), signal), {
                 event: (event) => event.kind,
-              },
-            ),
+              }),
             request.signal,
-          ),
+          )
+        },
         { body: gitCloneBodySchema },
       )
       .post('/publish', ({ body }) => git.publish(body), { body: gitPublishBodySchema })

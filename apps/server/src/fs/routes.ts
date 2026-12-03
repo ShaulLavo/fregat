@@ -96,11 +96,12 @@ export function fsRoutes(fs: FileSystemService) {
         '/search/events',
         ({ query, request }) =>
           sseResponse(
-            toErrorYieldingSse(fs.searchEvents(query, request.signal), {
-              data: searchEventData,
-              errorData: searchErrorData,
-              event: (event) => event.type,
-            }),
+            (signal) =>
+              toErrorYieldingSse(fs.searchEvents(query, signal), {
+                data: searchEventData,
+                errorData: searchErrorData,
+                event: (event) => event.type,
+              }),
             request.signal,
           ),
         {
@@ -109,21 +110,18 @@ export function fsRoutes(fs: FileSystemService) {
       )
       .get(
         '/events',
-        ({ query, request }) =>
-          sseResponse(
-            toSse(
-              fs.events(
-                parseWatchInputs(query.path, query.paths),
-                request.signal,
-                typeof query.files === 'string' ? [query.files] : query.files,
-                query.scope === 'files',
-              ),
-              {
+        ({ query, request }) => {
+          const watchInputs = parseWatchInputs(query.path, query.paths)
+          const files = typeof query.files === 'string' ? [query.files] : query.files
+          const onlyFiles = query.scope === 'files'
+          return sseResponse(
+            (signal) =>
+              toSse(fs.events(watchInputs, signal, files, onlyFiles), {
                 event: (event) => event.type,
-              },
-            ),
+              }),
             request.signal,
-          ),
+          )
+        },
         {
           query: eventsQuerySchema,
         },

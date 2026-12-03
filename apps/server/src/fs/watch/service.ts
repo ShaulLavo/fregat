@@ -92,6 +92,8 @@ export type WatchOptions = {
   onGitRevision?: (rootAbsolutePath: string) => void
   /** Directories every recursive watch may register together (`files.watchDirectoryLimit`). */
   directoryLimit?: () => number
+  /** Maximum queued events per subscriber before closing to trigger client resync. */
+  maxQueueSize?: number
   /** Test seam: a host whose worker can be made to fail. */
   native?: NativeWatchHost
 }
@@ -104,6 +106,8 @@ export type WatchStreamOptions = {
   shallow?: boolean
   /** Also report `git` messages for the repository each input belongs to. */
   git?: boolean
+  /** Runs when the subscriber queue overflows so in-process consumers distinguish overflow from EOF. */
+  onOverflow?: () => void
 }
 
 export class FileChangeHub {
@@ -116,6 +120,7 @@ export class FileChangeHub {
   private readonly writes = new Set<WriteBarrier>()
   private readonly writeResultMarkers = new Map<string, WriteResultMarker>()
   private readonly watchEnabled: boolean
+  private readonly maxQueueSize: number | undefined
   private readonly native: NativeWatchHost
   private readonly gitState: GitStateWatches
   private nextSequence = 1
@@ -127,6 +132,7 @@ export class FileChangeHub {
   constructor(paths: WorkspacePaths, options: WatchOptions) {
     this.paths = paths
     this.watchEnabled = options.enabled
+    this.maxQueueSize = options.maxQueueSize
     this.directoryLimit =
       options.directoryLimit ?? (() => DEFAULT_SETTING_VALUES['files.watchDirectoryLimit'])
     this.native = options.native ?? new NativeWatchHost()
@@ -182,6 +188,10 @@ export class FileChangeHub {
     )
     const listeners = options.includeIgnored || files.size > 0 ? this.rawListeners : this.listeners
     return this.createStream(subscribed, signal, listeners, files, options)
+  }
+
+  get subscriberCount() {
+    return this.listeners.size + this.rawListeners.size
   }
 
   info() {
@@ -694,7 +704,27 @@ export class FileChangeHub {
     files: Set<string>,
     options: WatchStreamOptions,
   ) {
-    const queue = new AsyncQueue<WatchServerMessage>({ signal })
+    const releases: WatchRelease[] = []
+    let cleaned = false
+    const detach = () => {
+      if (cleaned) return
+      cleaned = true
+      listeners.delete(listener)
+      queue.close()
+    }
+    const queue = new AsyncQueue<WatchServerMessage>({
+      maxSize: this.maxQueueSize,
+      signal,
+      onOverflow: () => {
+        recordProcessWarning('fs.watch.queue_overflow', {
+          area: 'fs',
+          scope: options.onlyFiles ? 'files' : 'project',
+        })
+        options.onOverflow?.()
+        detach()
+        void releaseWatchers(releases.splice(0))
+      },
+    })
     const listener = (event: WatchServerMessage) => {
       if (event.type === 'git' && !options.git) return
       const visible = streamEvent(event, files, options.includeIgnored ?? false)
@@ -703,25 +733,29 @@ export class FileChangeHub {
       queue.push(visible)
     }
 
-    let releases: WatchRelease[] = []
     const coverages: WatchRootCoverage[] = []
     const startedAt = performance.now()
     // A files stream owns a watch per file, so its `ready` never waits on a project crawl.
     const roots = options.onlyFiles ? new Set<string>() : subscribed
+    if (this.closing) return
     listeners.add(listener)
 
     try {
       for (const input of roots) {
+        if (cleaned) return
         const retained = await (options.shallow
           ? this.retainShallowWatcher(input)
           : this.retainWatcher(input))
         releases.push(retained.release)
         coverages.push(retained.coverage)
-        if (options.git && this.watchEnabled) releases.push(await this.gitState.retain(input))
+        if (!options.git || !this.watchEnabled || cleaned) continue
+        releases.push(await this.gitState.retain(input))
       }
-      if (this.watchEnabled) {
-        for (const file of files) releases.push(await this.retainOpenFile(file, roots))
+      for (const file of this.watchEnabled ? files : []) {
+        if (cleaned) return
+        releases.push(await this.retainOpenFile(file, roots))
       }
+      if (cleaned) return
       const coverage = streamCoverage(coverages)
       queue.unshift(
         coverage ? { type: 'ready', root: '', watch: coverage } : { type: 'ready', root: '' },
@@ -738,9 +772,8 @@ export class FileChangeHub {
 
       yield* queue
     } finally {
-      queue.close()
-      await releaseWatchers(releases)
-      listeners.delete(listener)
+      detach()
+      await releaseWatchers(releases.splice(0))
     }
   }
 

@@ -9,7 +9,6 @@ import { agentReviewRoutes } from './review/routes'
 import { sessionControlRoutes } from './provider/session-control-routes'
 import { createAttachmentOwnership } from './attachments/ownership'
 import { selectTitleModel } from './orchestration/titles/title-generation'
-import { errorMessage } from '@workspace/contracts'
 import { BundleLibrary } from './themes/bundle-library'
 import { isTestProcess, platformHomePath } from './home'
 import { bundleRoutes } from './themes/bundle-routes'
@@ -39,12 +38,17 @@ import {
   type AuthConfig,
   type AuthOptions,
 } from './auth'
+import { appErrorPayload, evaluateHttpAdmission } from './http-admission'
+import {
+  jsonTextPayloadLimit,
+  serverMaxRequestBodySize,
+  serverMaxWebSocketPayloadLength,
+} from './request-limits'
 import { createMetadataDatabase, type MetadataDatabaseHandle } from './db/client'
 import { initializePlatformDatabase } from './db/initialize'
 import { readEnvironmentIdentity, type EnvironmentIdentity } from './db/environment-identity'
 import { fontRoutes } from './fonts/routes'
 import { FontCatalogService } from './fonts/catalog'
-import { errorPayload, FsError, isFsError } from './fs/errors'
 import { fsRoutes, nativePickerRoutes } from './fs/routes'
 import { NativePicker } from './fs/native-picker'
 import { isLoopbackAddress } from './system/locality'
@@ -63,13 +67,10 @@ import { lspRouteMatch, lspRouteSemanticTokens, lspRoutes, type LspRouteDeps } f
 import {
   applyObservability,
   flushObservability,
-  isEvlogError,
   observabilityRoutes,
   recordClientInstance,
   recordProcessInfo,
   recordProcessWarning,
-  recordRequestContext,
-  recordRequestError,
   runDetached,
   setLogRetentionDays,
 } from './observability'
@@ -261,12 +262,6 @@ type TerminalOrchestrationPort = Pick<
   'readModelSnapshot' | 'beginTerminalLease' | 'beginAgentTerminal' | 'adoptedLeaseForKey'
 >
 type ProviderLivenessPort = Pick<ProviderService, 'hasActiveRuntimeForInstance'>
-
-// Workspace-edit and create-file still send JSON, whose escaped characters take six bytes.
-// Raw saves enforce the file byte budget at the write boundary.
-export function requestBodyLimit(maxTextFileBytes: number) {
-  return maxTextFileBytes * 6 + MIB
-}
 
 export { startServer }
 
@@ -1186,11 +1181,14 @@ function buildHttpApp(deps: HttpAppDeps) {
     providerUsage,
   } = deps
 
+  const maxTextFileBytes = fs.info().maxTextFileBytes
   const app = new Elysia({
     name: 'platform',
-    serve: { maxRequestBodySize: requestBodyLimit(fs.info().maxTextFileBytes) },
-    // LSP didOpen carries the complete document as JSON; Bun otherwise closes frames above 16 MiB.
-    websocket: { maxPayloadLength: requestBodyLimit(fs.info().maxTextFileBytes) },
+    serve: { maxRequestBodySize: serverMaxRequestBodySize(maxTextFileBytes) },
+    // Bun's listener-wide WebSocket payload ceiling matches the largest legitimate frame
+    // (`LSP didOpen` / orchestration). Every WebSocket route authenticates before upgrade,
+    // and per-socket handlers enforce smaller caps before parsing on admitted sockets.
+    websocket: { maxPayloadLength: serverMaxWebSocketPayloadLength(maxTextFileBytes) },
   })
   applyObservability(app)
   // Every request, WebSocket upgrades included: admission reads the answer synchronously.
@@ -1202,63 +1200,82 @@ function buildHttpApp(deps: HttpAppDeps) {
     )
   })
 
-  return (
-    app
-      .use(
-        cors({
-          allowedHeaders: ['authorization', 'content-type', 'x-client-instance', 'x-evlog-source'],
-          exposeHeaders: [
-            'cache-control',
-            'content-length',
-            'content-type',
-            'x-fs-mtime-ms',
-            'x-fs-path',
-            'x-fs-size',
-            'x-fs-version',
-            'x-fs-revision',
-          ],
-          methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-          origin: (request) => isCorsOriginAllowed(auth, request.headers.get('origin')),
-        }),
-      )
-      .onError(({ code, error, set }) => appErrorPayload(code, error, set))
-      // Public: the page, its files and the release descriptor load before any
-      // origin is known. Mounted before every parent hook: an Elysia plugin
-      // mounted after one parent `onBeforeHandle` inherits the parent's later
-      // hooks too, which would put the auth guard in front of index.html.
-      .use(publicDomainRoutes(deps))
-      .onBeforeHandle(({ request }) => {
-        recordClientInstance(request)
-      })
-      // Before the pairing guard: an unpaired device must reach these to pair.
-      .use(pairingRoutes(devices, auth))
-      // Auth runs after the WS upgrade so the browser receives the explicit 1008 refusal.
-      .use(
-        orchestrationWsRoutes(
-          deps.orchestration,
-          auth,
-          deps.identity,
-          deps.orchestrationSockets,
-          deps.update,
-          deps.presence,
-        ),
-      )
-      .onBeforeHandle(authGuard(auth))
-      .use(systemDomainRoutes(deps))
-      .use(machineDomainRoutes(deps))
-      .use(lspDomainRoutes(deps))
-      .use(terminalDomainRoutes(deps))
-      .use(providerDomainRoutes(deps))
-      .use(orchestrationDomainRoutes(deps))
-      .use(appearanceAndSettingsDomainRoutes(deps))
-      .use(workspaceDomainRoutes(deps))
-      .onStart(() => {
-        providerUsage.start()
-        providerTranscriptHistory.start()
-        void providerPrices.refresh()
-      })
-      .onStop(dispose)
-  )
+  let mounted: {
+    readonly routes: ReadonlyArray<{ readonly method: string; readonly path: string }>
+  } | null = null
+  const built = app
+    .use(
+      cors({
+        allowedHeaders: ['authorization', 'content-type', 'x-client-instance', 'x-evlog-source'],
+        exposeHeaders: [
+          'cache-control',
+          'content-length',
+          'content-type',
+          'x-fs-mtime-ms',
+          'x-fs-path',
+          'x-fs-size',
+          'x-fs-version',
+          'x-fs-revision',
+        ],
+        methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+        origin: (request) => isCorsOriginAllowed(auth, request.headers.get('origin')),
+      }),
+    )
+    .onRequest(({ request, server, set }) =>
+      evaluateHttpAdmission({
+        auth,
+        authOptions: {
+          bootstrapDevelopment: Boolean(options.web?.bootstrapDevelopment),
+          mcpEnabled: Boolean(options.mcp),
+        },
+        limits: {
+          maxDiffFileBytes: deps.settings.snapshot().values['git.maxDiffFileSizeMiB'] * MIB,
+          maxTextFileBytes,
+        },
+        request,
+        routes: mounted?.routes ?? [],
+        server,
+        set,
+      }),
+    )
+    .onError(({ code, error, set }) => appErrorPayload(code, error, set))
+    // Public: the page, its files and the release descriptor load before any
+    // origin is known. Mounted before every parent hook: an Elysia plugin
+    // mounted after one parent `onBeforeHandle` inherits the parent's later
+    // hooks too, which would put the auth guard in front of index.html.
+    .use(publicDomainRoutes(deps))
+    .onBeforeHandle(({ request }) => {
+      recordClientInstance(request)
+    })
+    // Before the pairing guard: an unpaired device must reach these to pair.
+    .use(pairingRoutes(devices, auth))
+    .onBeforeHandle(authGuard(auth))
+    .use(
+      orchestrationWsRoutes(
+        deps.orchestration,
+        auth,
+        deps.identity,
+        deps.orchestrationSockets,
+        deps.update,
+        deps.presence,
+      ),
+    )
+    .use(systemDomainRoutes(deps))
+    .use(machineDomainRoutes(deps))
+    .use(lspDomainRoutes(deps))
+    .use(terminalDomainRoutes(deps))
+    .use(providerDomainRoutes(deps))
+    .use(orchestrationDomainRoutes(deps))
+    .use(appearanceAndSettingsDomainRoutes(deps))
+    .use(workspaceDomainRoutes(deps))
+    .onStart(() => {
+      providerUsage.start()
+      providerTranscriptHistory.start()
+      void providerPrices.refresh()
+    })
+    .onStop(dispose)
+  mounted = built
+  return built
 }
 
 function publicDomainRoutes(deps: HttpAppDeps) {
@@ -1332,7 +1349,10 @@ function machineDomainRoutes(deps: HttpAppDeps) {
       ),
     )
     .use(
-      createMachineProxyRoutes({ auth: deps.auth, resolve: (name) => deps.machines.resolve(name) }),
+      createMachineProxyRoutes({
+        auth: deps.auth,
+        resolve: (name) => deps.machines.resolve(name),
+      }),
     )
 }
 
@@ -1349,6 +1369,7 @@ function lspDomainRoutes(deps: HttpAppDeps) {
     .ws(
       '/lsp',
       lspRoutes(deps.fs, deps.auth, {
+        maxPayloadBytes: jsonTextPayloadLimit(deps.fs.info().maxTextFileBytes),
         pool: deps.lspPool,
         resolveServer: deps.options.lsp?.resolveServer,
         settings: deps.lspSettings,
@@ -1580,60 +1601,6 @@ async function sweepAutoPull(
         recordProcessWarning('git.auto_pull.checkout_failed', { area: 'git', root, error }),
       )
   }
-}
-
-function appErrorPayload(
-  code: unknown,
-  error: unknown,
-  set: {
-    status?: number | string
-  },
-) {
-  const responseError = errorForResponse(code, error)
-  set.status = responseError.statusCode
-  recordRequestContext({
-    errorCode: responseError.code,
-    status: responseError.statusCode,
-  })
-  recordRequestError(responseError, {
-    area: 'server',
-    operation: 'request_error',
-    status: responseError.statusCode,
-  })
-
-  return responseErrorPayload(responseError)
-}
-
-function errorForResponse(code: unknown, error: unknown) {
-  if (isFsError(error)) return error
-  if (isEvlogError(error)) return error
-  if (code === 'NOT_FOUND') return new FsError('ROUTE_NOT_FOUND')
-  if (code === 'VALIDATION') return new FsError('INVALID_PATH', errorMessage(error))
-
-  return new FsError('OPERATION_FAILED', undefined, error)
-}
-
-/**
- * `why` and `fix` are static catalog prose — no request data, nothing to
- * redact. Dropping them here is why a toast could say what failed but never
- * what to do about it, while the server log held the answer all along.
- */
-function responseErrorPayload(error: { code?: string; message: string; statusCode: number }) {
-  if (isFsError(error)) return errorPayload(error)
-
-  const guidance = isEvlogError(error) ? { fix: error.fix, link: error.link, why: error.why } : {}
-
-  return {
-    error: {
-      code: error.code ?? 'OPERATION_FAILED',
-      message: error.message,
-      ...definedOnly(guidance),
-    },
-  }
-}
-
-function definedOnly(values: Record<string, string | undefined>) {
-  return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined))
 }
 
 function noop() {}

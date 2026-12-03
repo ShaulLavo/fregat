@@ -239,13 +239,25 @@ async function* scopedWorkspaceIndexEvents(
   relativeRoot: string,
   signal: AbortSignal,
 ): AsyncGenerator<WatchServerMessage> {
-  const events = changes.stream([relativeRoot], signal, { includeIgnored: true })
-
-  for await (const event of events) {
-    const scoped = scopeWorkspaceIndexEvent(event, servicePaths, indexPaths)
-    if (!scoped) continue
-
-    yield scoped
+  let needsResync = false
+  while (!signal.aborted) {
+    let overflowed = false
+    const events = changes.stream([relativeRoot], signal, {
+      includeIgnored: true,
+      onOverflow: () => {
+        overflowed = true
+      },
+    })
+    for await (const event of events) {
+      const scoped = scopeWorkspaceIndexEvent(event, servicePaths, indexPaths)
+      if (scoped) yield scoped
+      if (event.type === 'ready' && needsResync) {
+        needsResync = false
+        yield { type: 'changed', path: '' }
+      }
+    }
+    if (signal.aborted || !overflowed) return
+    needsResync = true
   }
 }
 

@@ -1,23 +1,38 @@
 import { vi } from 'vitest'
-import { toSse } from '../../../server/src/sse'
+import { sseResponse, toSse } from '../../../server/src/sse'
 import { expect, test } from '../fixtures'
 
 test('idle SSE streams send a heartbeat before the server closes the connection', async () => {
   vi.useFakeTimers()
   const source = Promise.withResolvers<string>()
-  const stream = toSse(delayedEvent(source.promise), { event: () => 'message' })
-  const received: unknown[] = []
-  const reading = stream.next().then((frame) => received.push(frame.value))
+  const controller = new AbortController()
+  const response = sseResponse(
+    () => toSse(delayedEvent(source.promise), { event: () => 'message' }),
+    controller.signal,
+  )
+  const reader = response.body?.getReader()
+  if (!reader) throw new RangeError('expected SSE response stream')
+  const decoder = new TextDecoder()
+  const received: string[] = []
+  const reading = reader.read().then((chunk) => {
+    if (chunk.value) received.push(decoder.decode(chunk.value))
+  })
 
   try {
     await vi.advanceTimersByTimeAsync(20_000)
-    expect(received[0]).toMatchObject({ event: 'heartbeat', data: null })
+    await reading
+    expect(received[0]).toContain('event: heartbeat')
+    expect(received[0]).toContain('data: null')
     source.resolve('changed')
-    expect((await stream.next()).value).toMatchObject({ event: 'message', data: 'changed' })
+    const next = await reader.read()
+    const message = next.value ? decoder.decode(next.value) : ''
+    expect(message).toContain('event: message')
+    expect(message).toContain('data: changed')
   } finally {
     source.resolve('changed')
+    controller.abort()
     await reading
-    await stream.return(undefined)
+    await reader.cancel()
     vi.useRealTimers()
   }
 })

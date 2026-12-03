@@ -1,5 +1,6 @@
 import type { MachineEvent } from '@workspace/contracts'
 import { AsyncQueue } from '../async-queue'
+import { recordProcessWarning } from '../observability'
 
 type Listener = { client: string; queue: AsyncQueue<MachineEvent> }
 
@@ -21,13 +22,31 @@ export class MachineEvents {
   async *subscribe(client: string, initial: readonly MachineEvent[], signal: AbortSignal) {
     if (this.closed) return
 
-    const listener: Listener = { client, queue: new AsyncQueue({ initial, signal }) }
-    this.listeners.add(listener)
-    try {
-      yield* listener.queue
-    } finally {
+    let cleaned = false
+    let listener: Listener | null = null
+    const cleanup = () => {
+      if (cleaned) return
+      cleaned = true
+      if (!listener) return
       this.listeners.delete(listener)
       listener.queue.close()
+    }
+    const queue = new AsyncQueue({
+      initial,
+      signal,
+      onOverflow: () => {
+        recordProcessWarning('machines.events.queue_overflow', { area: 'machines', client })
+        cleanup()
+      },
+    })
+    if (queue.closed) return
+    listener = { client, queue }
+
+    this.listeners.add(listener)
+    try {
+      yield* queue
+    } finally {
+      cleanup()
     }
   }
 

@@ -47,6 +47,11 @@ export const TERMINAL_SERVER_TAG_OUTPUT_REPLY = 0x02
 export const TERMINAL_CLIENT_TAG_INPUT = 0x00
 export const TERMINAL_CLIENT_TAG_REPLY = 0x01
 
+/** Maximum client-to-server WebSocket frame size accepted by `/terminal`. */
+export const TERMINAL_MAX_CLIENT_FRAME_BYTES = 1024 * 1024
+/** Maximum input bytes per WebSocket frame sent by terminal clients. */
+export const TERMINAL_INPUT_CHUNK_BYTES = 64 * 1024
+
 export type TerminalHostHello = {
   type: 'hello'
   version: number

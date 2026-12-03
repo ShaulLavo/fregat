@@ -58,9 +58,10 @@ export function settingsRoutes(settings: SettingsStore) {
     )
     .get('/settings/events', ({ request }) =>
       sseResponse(
-        toSse(settings.changes(request.signal), {
-          event: () => 'settings',
-        }),
+        (signal) =>
+          toSse(settings.changes(signal), {
+            event: () => 'settings',
+          }),
         request.signal,
       ),
     )

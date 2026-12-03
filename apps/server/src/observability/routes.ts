@@ -45,9 +45,10 @@ export function observabilityRoutes(options: { logs?: LogReaderService } = {}) {
             '/live',
             ({ query, request }) =>
               sseResponse(
-                toSse(logs.live({ ...query, signal: request.signal }), {
-                  event: (item) => item.kind,
-                }),
+                (signal) =>
+                  toSse(logs.live({ ...query, signal }), {
+                    event: (item) => item.kind,
+                  }),
                 request.signal,
               ),
             {

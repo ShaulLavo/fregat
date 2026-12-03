@@ -84,14 +84,16 @@ export function machineRoutes(
       )
       return { ok: true }
     })
-    .get('/machines/events', ({ request }) =>
-      sseResponse(
-        toSse(machines.changes(clientId(request), request.signal), {
-          event: () => 'machine',
-        }),
+    .get('/machines/events', ({ request }) => {
+      const client = clientId(request)
+      return sseResponse(
+        (signal) =>
+          toSse(machines.changes(client, signal), {
+            event: () => 'machine',
+          }),
         request.signal,
-      ),
-    )
+      )
+    })
 }
 
 function clientId(request: Request) {

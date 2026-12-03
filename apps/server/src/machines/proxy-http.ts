@@ -28,9 +28,10 @@ export function machineProxyTarget(origin: string, request: Request, path: strin
  */
 export function machineProxyHeaders(request: Request, webOrigin: string, cookie: string) {
   const headers = endToEndHeaders(request.headers)
-  for (const name of ['host', 'cookie', 'authorization', 'referer', 'content-length']) {
+  for (const name of ['host', 'cookie', 'authorization', 'referer']) {
     headers.delete(name)
   }
+  if (!request.body) headers.delete('content-length')
   // Deleting a header shifts its live iterator, so consume a snapshot of the names.
   for (const name of Array.from(headers.keys())) {
     if (

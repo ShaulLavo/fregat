@@ -20,6 +20,8 @@ export type TreeWatchChange = {
 type TreeWatchCallbacks = {
   readonly change: (change: TreeWatchChange) => void
   readonly error: (message: string) => void
+  /** Invoked when the watch stream overflows and reattaches so consumers can resync missed bursts. */
+  readonly resync?: () => void
 }
 
 /** Resolves once the native watch is attached; the returned function detaches it. */
@@ -36,19 +38,26 @@ export function treeWatchSource(changes: FileChangeHub, paths: WorkspacePaths): 
   return async (watch, callbacks) => {
     const relative = paths.toRelative(watch.path)
     const controller = new AbortController()
-    const events = changes.stream([relative], controller.signal, {
-      includeIgnored: true,
-      shallow: watch.depth === 'shallow',
-    })
     const ready = Promise.withResolvers<void>()
-    const drained = (async () => {
-      for await (const event of events) {
-        if (event.type === 'ready') ready.resolve()
-        deliver(event, paths, callbacks)
-      }
+    let settledReady = false
+    const resolveReady = () => {
+      if (settledReady) return
+      settledReady = true
       ready.resolve()
-    })().catch((error: unknown) => {
-      ready.reject(error)
+    }
+    const drained = runTreeWatchLoop(
+      changes,
+      paths,
+      relative,
+      watch,
+      callbacks,
+      controller.signal,
+      resolveReady,
+    ).catch((error: unknown) => {
+      if (!settledReady) {
+        settledReady = true
+        ready.reject(error)
+      }
       callbacks.error(operatorErrorSummary(error).message)
     })
     await ready.promise
@@ -57,6 +66,60 @@ export function treeWatchSource(changes: FileChangeHub, paths: WorkspacePaths): 
       await drained
     }
   }
+}
+
+async function runTreeWatchLoop(
+  changes: FileChangeHub,
+  paths: WorkspacePaths,
+  relative: string,
+  watch: TreeWatch,
+  callbacks: TreeWatchCallbacks,
+  signal: AbortSignal,
+  onReady: () => void,
+) {
+  let needsResync = false
+  while (!signal.aborted) {
+    let overflowed = false
+    const events = changes.stream([relative], signal, {
+      includeIgnored: true,
+      shallow: watch.depth === 'shallow',
+      onOverflow: () => {
+        overflowed = true
+      },
+    })
+    const sawReady = await drainTreeWatchStream(events, paths, callbacks, () => {
+      onReady()
+      if (!needsResync) return
+      needsResync = false
+      callbacks.resync?.()
+    })
+    if (signal.aborted) break
+    if (overflowed) {
+      // Reattach even when overflow hits before the first `ready`; resync once the replacement is ready.
+      needsResync = true
+      continue
+    }
+    if (!sawReady) callbacks.error('File watch stream ended before ready.')
+    break
+  }
+  onReady()
+}
+
+async function drainTreeWatchStream(
+  events: AsyncIterable<WatchServerMessage>,
+  paths: WorkspacePaths,
+  callbacks: TreeWatchCallbacks,
+  onReady: () => void,
+) {
+  let sawReady = false
+  for await (const event of events) {
+    if (event.type === 'ready') {
+      sawReady = true
+      onReady()
+    }
+    deliver(event, paths, callbacks)
+  }
+  return sawReady
 }
 
 function deliver(event: WatchServerMessage, paths: WorkspacePaths, callbacks: TreeWatchCallbacks) {

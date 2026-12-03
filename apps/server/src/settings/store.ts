@@ -36,6 +36,7 @@ import { AsyncQueue } from '../async-queue'
 import {
   isEvlogError,
   operatorErrorSummary,
+  recordProcessWarning,
   recordRequestContext,
   recordRequestWarning,
 } from '../observability'
@@ -436,17 +437,38 @@ export class SettingsStore {
     return () => this.listeners.delete(listener)
   }
 
+  get subscriberCount() {
+    return this.streamSubscribers
+  }
+
   async *changes(signal?: AbortSignal): AsyncGenerator<SettingsEvent> {
-    const queue = new AsyncQueue<SettingsEvent>({ signal })
-    const stop = this.onChange((event) => queue.push(event))
+    let cleaned = false
+    let stop: (() => void) | null = null
+    const cleanup = () => {
+      if (cleaned) return
+      cleaned = true
+      stop?.()
+      this.streamSubscribers -= 1
+      queue.close()
+    }
+    const queue = new AsyncQueue<SettingsEvent>({
+      signal,
+      onOverflow: () => {
+        recordProcessWarning('settings.events.queue_overflow', { area: 'settings' })
+        cleanup()
+      },
+    })
+    stop = this.onChange((event) => queue.push(event))
     this.streamSubscribers += 1
+    if (queue.closed) {
+      cleanup()
+      return
+    }
 
     try {
       yield* queue
     } finally {
-      queue.close()
-      stop()
-      this.streamSubscribers -= 1
+      cleanup()
     }
   }
 

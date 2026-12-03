@@ -66,7 +66,7 @@ import { parseRepositoryInfo, parseStatus, statusMatchesPathspec } from './statu
 import { UpstreamFetchScheduler } from './upstream-fetch'
 import { AutoPull, type AutoPullPolicy } from './auto-pull'
 import { hasGitHook } from './unattended-write'
-import { cloneRepository } from './clone'
+import { cloneRepository, resolveCloneDestination } from './clone'
 import {
   hasSubmodules,
   SUBMODULE_UPDATE_OPTIONS,
@@ -589,11 +589,14 @@ export class GitService {
    * response has already begun by the time a hook rejects, so there is no status
    * code left to carry the error — the stream is the only channel there is.
    */
-  async *commitProgress(body: GitCommitBody): AsyncGenerator<GitCommitProgressEvent> {
+  async openCommitProgress(body: GitCommitBody): Promise<AsyncGenerator<GitCommitProgressEvent>> {
     const runner = await this.repositoryRunner(body.path)
-    yield* withGitRepositoryLaneStream(await gitCommonDirectory(runner), () =>
-      this.commitProgressInLane(body),
-    )
+    const commonDir = await gitCommonDirectory(runner)
+    return withGitRepositoryLaneStream(commonDir, () => this.commitProgressInLane(body))
+  }
+
+  async *commitProgress(body: GitCommitBody): AsyncGenerator<GitCommitProgressEvent> {
+    yield* await this.openCommitProgress(body)
   }
 
   private async *commitProgressInLane(body: GitCommitBody): AsyncGenerator<GitCommitProgressEvent> {
@@ -709,6 +712,11 @@ export class GitService {
       await this.notifyMutation(root)
     }
     return true
+  }
+
+  /** Validates clone destination paths and symlink targets before opening an SSE stream. */
+  async validateCloneDestination(destination: string) {
+    await resolveCloneDestination(this.paths, this.resolveServicePath(destination).absolutePath)
   }
 
   /**

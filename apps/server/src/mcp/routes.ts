@@ -23,7 +23,7 @@ export function mcpRoutes(options: McpEndpointOptions) {
     (ctx) => platformMcpServer(grantOf(options.grants, ctx.authInfo)),
     { legacy: 'reject' },
   )
-  const serve = (request: Request) => {
+  const serve = async (request: Request) => {
     const verdict = guard(request, hosts, origins, options.grants)
     if (verdict instanceof Response) return verdict
     return handler.fetch(request, { authInfo: verdict })

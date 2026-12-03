@@ -273,6 +273,7 @@ export class MachineService {
       origin: state.origin,
       webOrigin: this.options.webOrigin,
       cookie,
+      maxTextFileBytes: state.descriptor.maxTextFileBytes,
       refresh: () => {
         if (this.relayCredentials.get(destination) === credential)
           this.relayCredentials.delete(destination)

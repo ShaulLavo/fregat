@@ -2,7 +2,13 @@ import { Elysia } from 'elysia'
 
 import { authGuard, type AuthConfig } from '../auth'
 import { requestHeaderReader } from '../devices/trust'
+import { DEFAULT_MAX_TEXT_FILE_BYTES } from '../fs/io/limits'
 import { recordRequestContext } from '../observability'
+import {
+  MAX_GIT_DIFF_FILE_BYTES,
+  requestBodyLimitError,
+  webSocketPayloadLimitFor,
+} from '../request-limits'
 import { createMachineProxyError } from './proxy-errors'
 import {
   forwardMachineRequest,
@@ -17,6 +23,8 @@ export type MachineProxyTarget = {
   readonly origin: string
   readonly webOrigin: string
   readonly cookie: string
+  /** Destination server's advertised `maxTextFileBytes` from `/health`. */
+  readonly maxTextFileBytes?: number
   readonly refresh?: () => Promise<MachineProxyTarget>
 }
 
@@ -38,6 +46,7 @@ export function createMachineProxyRoutes({ auth, resolve, fetcher = fetch }: Mac
     const target = machineProxyTarget(machine.origin, request, params['*'])
     let headers = machineProxyHeaders(request, machine.webOrigin, machine.cookie)
     const websocket = request.headers.get('upgrade')?.toLowerCase() === 'websocket'
+    const destinationMaxTextFileBytes = machine.maxTextFileBytes ?? DEFAULT_MAX_TEXT_FILE_BYTES
     recordRequestContext({
       area: 'machines',
       machineName: params.name,
@@ -51,7 +60,21 @@ export function createMachineProxyRoutes({ auth, resolve, fetcher = fetch }: Mac
           return machineProxyHeaders(request, machine.webOrigin, machine.cookie)
         }
       : undefined
-    if (!websocket) return forwardMachineRequest(request, target, headers, fetcher, refresh)
+    if (!websocket) {
+      // Enforce the destination's advertised file limit here; destination-owned settings such as
+      // `git.maxDiffFileSizeMiB` use the protocol ceiling at the relay and are enforced upstream.
+      const limitError = requestBodyLimitError(
+        request,
+        {
+          maxDiffFileBytes: MAX_GIT_DIFF_FILE_BYTES,
+          maxTextFileBytes: destinationMaxTextFileBytes,
+        },
+        server !== null,
+        target.pathname,
+      )
+      if (limitError) throw limitError
+      return forwardMachineRequest(request, target, headers, fetcher, refresh)
+    }
     if (refresh) {
       // Check admission before a WebSocket upgrade, whose rejection body Bun does not expose.
       const admission = await fetcher(new URL('/system/capabilities', machine.origin), {
@@ -65,8 +88,13 @@ export function createMachineProxyRoutes({ auth, resolve, fetcher = fetch }: Mac
 
     target.protocol = 'ws:'
     // Elysia's .ws() parses JSON before custom parsers. Raw Bun hooks preserve every frame.
-    const data = createMachineProxySocket(target, headers, params.name, (close) =>
-      auth.devices ? auth.devices.hold(requestHeaderReader(request), close) : noop,
+    const maxFrameBytes = webSocketPayloadLimitFor(target.pathname, destinationMaxTextFileBytes)
+    const data = createMachineProxySocket(
+      target,
+      headers,
+      params.name,
+      (close) => (auth.devices ? auth.devices.hold(requestHeaderReader(request), close) : noop),
+      maxFrameBytes,
     )
     if (!server?.upgrade(request, { data })) throw createMachineProxyError()
   }

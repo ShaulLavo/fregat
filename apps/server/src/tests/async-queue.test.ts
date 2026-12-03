@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { AsyncQueue } from '../async-queue'
+import { AsyncQueue, DEFAULT_ASYNC_QUEUE_CAPACITY } from '../async-queue'
 
 const DONE = { done: true, value: undefined }
 
@@ -100,5 +100,47 @@ describe('AsyncQueue', () => {
 
     expect(queue.closed).toBe(true)
     expect(remove).toHaveBeenCalledWith('abort', expect.any(Function))
+  })
+
+  it('bounds buffered items and closes the queue when pushes overflow without a consumer', () => {
+    const queue = new AsyncQueue<number>()
+    for (let i = 0; i <= DEFAULT_ASYNC_QUEUE_CAPACITY; i += 1) queue.push(i)
+
+    expect(queue.closed).toBe(true)
+    expect(queue.overflowed).toBe(true)
+    expect(queue.size).toBe(0)
+    expect(queue.close()).toEqual([])
+  })
+
+  it('calls onOverflow once when maxSize is exceeded and hands items directly when a reader is parked', async () => {
+    const onOverflow = vi.fn()
+    const queue = new AsyncQueue<number>({ maxSize: 2, onOverflow })
+
+    const parked = queue.next()
+    expect(queue.push(1)).toBe(true)
+    expect(await parked).toEqual({ done: false, value: 1 })
+    expect(queue.size).toBe(0)
+
+    expect(queue.push(2)).toBe(true)
+    expect(queue.push(3)).toBe(true)
+    expect(queue.size).toBe(2)
+    expect(onOverflow).not.toHaveBeenCalled()
+
+    expect(queue.push(4)).toBe(false)
+    expect(onOverflow).toHaveBeenCalledTimes(1)
+    expect(queue.closed).toBe(true)
+    expect(queue.overflowed).toBe(true)
+    expect(await queue.next()).toEqual(DONE)
+  })
+
+  it('overflows immediately when initial exceeds maxSize', async () => {
+    const onOverflow = vi.fn()
+    const queue = new AsyncQueue<number>({ initial: [1, 2, 3], maxSize: 2, onOverflow })
+
+    expect(onOverflow).toHaveBeenCalledTimes(1)
+    expect(queue.closed).toBe(true)
+    expect(queue.overflowed).toBe(true)
+    expect(queue.size).toBe(0)
+    expect(await queue.next()).toEqual(DONE)
   })
 })

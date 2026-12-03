@@ -22,6 +22,7 @@ import {
 } from '@workspace/contracts'
 import * as v from 'valibot'
 import { recordChatPipelineInfo, recordChatPipelineWarning } from '../observability/chat-pipeline'
+import { recordProcessWarning } from '../observability'
 import { AsyncQueue } from '../async-queue'
 import { ProviderCredentialWatch } from './credential-watch'
 import type { AnyProviderDriver, ProviderDriverServices, ProviderInstanceConfig } from './driver'
@@ -686,15 +687,30 @@ export class ProviderAdapterRegistry {
   private async *changeStream(signal: AbortSignal) {
     if (signal.aborted || this.disposed) return
 
-    const changes = new AsyncQueue<ProviderAdapterRegistryChange>({ signal })
-    const unsubscribe = this.subscribeChanges((change) => changes.push(change))
+    let cleaned = false
+    let unsubscribe: (() => void) | null = null
+    const cleanup = () => {
+      if (cleaned) return
+      cleaned = true
+      this.changeStreams.delete(changes)
+      changes.close()
+      unsubscribe?.()
+    }
+    const changes = new AsyncQueue<ProviderAdapterRegistryChange>({
+      signal,
+      onOverflow: () => {
+        recordProcessWarning('provider.registry.queue_overflow', { area: 'provider' })
+        cleanup()
+      },
+    })
+    unsubscribe = this.subscribeChanges((change) => {
+      changes.push(change)
+    })
     this.changeStreams.add(changes)
     try {
       yield* changes
     } finally {
-      this.changeStreams.delete(changes)
-      changes.close()
-      unsubscribe()
+      cleanup()
     }
   }
 
