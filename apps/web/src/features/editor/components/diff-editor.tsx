@@ -221,10 +221,7 @@ function SplitDiffEditor({
   const { keymap } = useCommand()
 
   const originalPlugins = useMemo(
-    () =>
-      [oldUnicodeHighlights.plugin, oldLanguagePlugin, oldPersistence.plugin].filter(
-        (entry) => entry !== null && entry !== undefined,
-      ),
+    () => [oldUnicodeHighlights.plugin, oldLanguagePlugin, oldPersistence.plugin],
     [oldLanguagePlugin, oldPersistence.plugin, oldUnicodeHighlights.plugin],
   )
 
@@ -289,7 +286,7 @@ function SplitDiffEditor({
     unicodeHighlights.plugin,
     newLanguagePlugin,
     newPersistence.plugin,
-  ].filter((entry) => entry !== null && entry !== undefined)
+  ]
 
   const controller = useEditor({
     ...createDiffEditorOptions(),

@@ -13,11 +13,13 @@ import { expect, test } from '../../../../test/fixtures'
 type HitTest = { readonly x: number; readonly y: number }
 
 /** Everything the contribution reaches for, and a record of the hit tests it asked for. */
-function mountContribution(hits: HitTest[], askable = false) {
+function mountContribution(hits: HitTest[], askable = false, initialAvailable = true) {
   const element = document.createElement('div')
   document.body.appendChild(element)
+  let available = initialAvailable
 
   const options: DiffLanguageOptions = {
+    available: () => available,
     bufferOffsetAt: () => null,
     definition: () => Promise.resolve({ kind: 'none' }),
     hover: () => Promise.resolve(null),
@@ -60,7 +62,15 @@ function mountContribution(hits: HitTest[], askable = false) {
   } as never)
 
   const press = (event: MouseEvent) => pressParticipants.some((participant) => participant(event))
-  return { contribution: contribution as unknown as EditorViewContribution, element, press }
+  const setAvailable = (next: boolean) => {
+    available = next
+  }
+  return {
+    contribution: contribution as unknown as EditorViewContribution,
+    element,
+    press,
+    setAvailable,
+  }
 }
 
 function moveTo(element: HTMLElement, clientX: number, clientY: number) {
@@ -119,4 +129,61 @@ test('leaving the diff drops a move that has not been answered yet', async () =>
 
   expect(hits).toEqual([])
   contribution.dispose()
+})
+
+test('stays inert while unavailable and activates in place once language matches arrive', async () => {
+  const hits: HitTest[] = []
+  const { contribution, element, press, setAvailable } = mountContribution(hits, true, false)
+
+  moveTo(element, 40, 50)
+  await nextFrame()
+  await nextFrame()
+  expect(hits).toEqual([])
+  expect(element.dataset.diffLanguageCursor).toBeUndefined()
+  expect(element.style.cursor).toBe('')
+  expect(
+    press(new MouseEvent('mousedown', { button: 0, clientX: 40, clientY: 50, metaKey: true })),
+  ).toBe(false)
+
+  setAvailable(true)
+  moveTo(element, 40, 50)
+  await nextFrame()
+  await nextFrame()
+  expect(hits).toEqual([{ x: 40, y: 50 }])
+  expect(
+    press(new MouseEvent('mousedown', { button: 0, clientX: 40, clientY: 50, metaKey: true })),
+  ).toBe(true)
+
+  contribution.dispose()
+})
+
+test('uses a dedicated cursor attribute and never overwrites inline element.style.cursor', async () => {
+  const hits: HitTest[] = []
+  const { contribution, element } = mountContribution(hits, false, false)
+
+  element.style.cursor = 'pointer'
+  moveTo(element, 40, 50)
+  element.dispatchEvent(new MouseEvent('mouseleave', { bubbles: true }))
+  expect(element.dataset.diffLanguageCursor).toBeUndefined()
+  expect(element.style.cursor).toBe('pointer')
+  contribution.dispose()
+  expect(element.style.cursor).toBe('pointer')
+
+  const active = mountContribution(hits, true, true)
+  active.element.dispatchEvent(
+    new MouseEvent('mousemove', { bubbles: true, clientX: 40, clientY: 50, metaKey: true }),
+  )
+  await nextFrame()
+  await nextFrame()
+  expect(active.element.dataset.diffLanguageCursor).toBe('pointer')
+  expect(active.element.style.cursor).toBe('')
+
+  active.element.style.cursor = 'pointer'
+  active.setAvailable(false)
+  moveTo(active.element, 40, 50)
+  expect(active.element.dataset.diffLanguageCursor).toBeUndefined()
+  expect(active.element.style.cursor).toBe('pointer')
+
+  active.contribution.dispose()
+  expect(active.element.style.cursor).toBe('pointer')
 })

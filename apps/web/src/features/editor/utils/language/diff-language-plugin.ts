@@ -23,6 +23,8 @@ export type DiffDefinitionOutcome =
   | { readonly kind: 'none' }
 
 export type DiffLanguageOptions = {
+  /** Whether a language server is available for the active diff; false leaves the pane inert. */
+  readonly available: () => boolean
   /** Decides whether this point may be asked about, and where it is. */
   readonly resolve: (offset: number) => DiffQueryTarget
   /** Issues the hover request. Resolves to markup, or null when there is nothing to show. */
@@ -42,6 +44,8 @@ type PointerMove = {
   readonly clientY: number
   readonly navigationModifier: boolean
 }
+
+type DiffLanguageCursor = 'default' | 'pointer' | null
 
 /**
  * Hover and go-to-definition over a diff, answered by documents the diff itself opened.
@@ -76,6 +80,16 @@ function createContribution(context: EditorViewContributionContext, options: Dif
   let pendingMove: PointerMove | null = null
   let moveFrame: number | null = null
 
+  // Written to a data attribute rather than inline style.cursor so Singapore's own inline cursor
+  // (such as pointer over expandable diff separators) always takes precedence without clobbering.
+  const setLanguageCursor = (next: DiffLanguageCursor): void => {
+    if (next === null) {
+      delete element.dataset.diffLanguageCursor
+      return
+    }
+    element.dataset.diffLanguageCursor = next
+  }
+
   const cancelPendingMove = (): void => {
     if (moveFrame !== null) cancelAnimationFrame(moveFrame)
     moveFrame = null
@@ -83,18 +97,27 @@ function createContribution(context: EditorViewContributionContext, options: Dif
   }
 
   const applyMove = (move: PointerMove): void => {
+    if (!options.available()) {
+      setLanguageCursor(null)
+      return
+    }
     const offset = context.textOffsetFromPoint(move.clientX, move.clientY)
     if (offset === null) {
-      element.style.cursor = ''
+      setLanguageCursor(null)
       return
     }
 
     const target = options.resolve(offset)
-    element.style.cursor = cursorFor(target, move.navigationModifier)
+    setLanguageCursor(cursorFor(target, move.navigationModifier))
   }
 
   /** One hit test per frame: mousemove outruns the frame rate, and hit-testing forces a layout. */
   const handleMouseMove = (event: MouseEvent): void => {
+    if (!options.available()) {
+      cancelPendingMove()
+      setLanguageCursor(null)
+      return
+    }
     pendingMove = {
       clientX: event.clientX,
       clientY: event.clientY,
@@ -113,6 +136,7 @@ function createContribution(context: EditorViewContributionContext, options: Dif
   // A modified click is a navigation, so the editor must not also turn it into a caret placement:
   // leaving the selection behind on a read-only pane is the tell that nothing happened.
   const claimNavigationPress = (event: MouseEvent | TouchEvent): boolean => {
+    if (!options.available()) return false
     if ('button' in event && event.button !== 0) return false
     if (!isNavigationModifier(event)) return false
 
@@ -152,7 +176,7 @@ function createContribution(context: EditorViewContributionContext, options: Dif
 
   const handleLeave = (): void => {
     cancelPendingMove()
-    element.style.cursor = ''
+    setLanguageCursor(null)
   }
 
   element.addEventListener('mousemove', handleMouseMove)
@@ -168,7 +192,7 @@ function createContribution(context: EditorViewContributionContext, options: Dif
       element.removeEventListener('mousemove', handleMouseMove)
       pressParticipant.dispose()
       element.removeEventListener('mouseleave', handleLeave)
-      element.style.cursor = ''
+      setLanguageCursor(null)
     },
   }
 }
@@ -181,6 +205,7 @@ async function answerHover(
     parts: readonly { ordinal: number; range: HoverRequest['anchor']['range']; markdown: string }[],
   ) => void,
 ): Promise<void> {
+  if (!options.available()) return
   const target = options.resolve(request.anchor.offset)
   if (target.kind !== 'ask') return
 
@@ -203,10 +228,10 @@ async function answerHover(
  * it. A row that can be, held with the navigation modifier, gets the pointer every editor uses for
  * "this is a link".
  */
-function cursorFor(target: DiffQueryTarget, navigationModifier: boolean): string {
+function cursorFor(target: DiffQueryTarget, navigationModifier: boolean): DiffLanguageCursor {
   if (target.kind !== 'ask') return 'default'
 
-  return navigationModifier ? 'pointer' : ''
+  return navigationModifier ? 'pointer' : null
 }
 
 /** Cmd on a Mac, Ctrl everywhere else — the same split the editor's own navigation uses. */

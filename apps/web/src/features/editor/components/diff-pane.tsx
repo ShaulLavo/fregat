@@ -130,9 +130,7 @@ export function DiffPane({
   const diffLanguagePlugin = useDiffLanguage(file, rows, theme, languageServer)
   const { keymap } = useCommand()
   const unicodeHighlights = useUnicodeHighlights()
-  const plugins = [plugin, unicodeHighlights.plugin, diffLanguagePlugin, persistence.plugin].filter(
-    (entry) => entry !== null && entry !== undefined,
-  )
+  const plugins = [plugin, unicodeHighlights.plugin, diffLanguagePlugin, persistence.plugin]
   const typography = useEditorTypography()
   const gutterInset = useEditorGutterInset()
   const controller = useEditor({

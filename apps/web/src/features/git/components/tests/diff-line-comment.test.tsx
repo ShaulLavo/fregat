@@ -27,6 +27,8 @@ import { runGit } from '../../../../../test/factories/git'
 // happy-dom has none, and the diff view registers a selection highlight on mount.
 
 const FORTY_LINES = Array.from({ length: 40 }, (_, index) => `line ${index + 1}`).join('\n')
+// Real git subprocesses and in-process server routes back DiffView; cap hangs, not CPU pacing.
+const DIFF_OUTCOME_TIMEOUT_MS = 15_000
 
 test.beforeEach(() => {
   stubEditorViewport()
@@ -48,7 +50,11 @@ test('a range dragged in the new pane reaches the composer addressed to the new 
 
   await dragRows('new', 0, 2)
 
-  expect(await screen.findByText('new lines 1-3, old lines 1-3')).toBeInTheDocument()
+  expect(
+    await screen.findByText('new lines 1-3, old lines 1-3', undefined, {
+      timeout: DIFF_OUTCOME_TIMEOUT_MS,
+    }),
+  ).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: /Ask the agent about these lines/ }))
 
   expect(queuedText()).toContain('About `repo/lines.ts`, new lines 1-3, old lines 1-3:')
@@ -73,7 +79,9 @@ test('the same rows dragged in the old pane are addressed to the old side', asyn
   // Row 1 of the old pane is the deletion; the new pane's row 1 is the addition.
   await dragRows('old', 1, 1)
 
-  expect(await screen.findByText('old line 2')).toBeInTheDocument()
+  expect(
+    await screen.findByText('old line 2', undefined, { timeout: DIFF_OUTCOME_TIMEOUT_MS }),
+  ).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: /Ask the agent about these lines/ }))
 
   const text = queuedText()
@@ -96,13 +104,11 @@ test('a row still addresses its own line after the skipped range above it is exp
       rootPath={filesystemPath('repo')}
     />,
   )
-  await waitFor(() => expect(paneRows('new').length).toBeGreaterThan(6))
+  const rows = await waitForPaneRows('new', 7)
 
-  const separator = paneRows('new').findIndex((row) =>
-    row.classList.contains('editor-diff-row-expandable'),
-  )
+  const separator = rows.findIndex((row) => row.classList.contains('editor-diff-row-expandable'))
   expect(separator).toBeGreaterThan(0)
-  const separatorRow = paneRows('new')[separator]!
+  const separatorRow = rows[separator]!
   await userEvent.pointer({
     coords: editorRowPoint(separatorRow),
     keys: '[MouseLeft]',
@@ -113,7 +119,11 @@ test('a row still addresses its own line after the skipped range above it is exp
   // The row after the separator was line 32 before the expansion and is line 6
   // after it; reading the collapsed projection here is the silent wrong-line
   // failure the expansion mirror prevents.
-  expect(await screen.findByText('new line 6, old line 6')).toBeInTheDocument()
+  expect(
+    await screen.findByText('new line 6, old line 6', undefined, {
+      timeout: DIFF_OUTCOME_TIMEOUT_MS,
+    }),
+  ).toBeInTheDocument()
 })
 
 test('dismissing a selection takes the offer back without attaching anything', async ({
@@ -131,7 +141,13 @@ test('dismissing a selection takes the offer back without attaching anything', a
   )
 
   await dragRows('new', 0, 2)
-  await userEvent.click(await screen.findByRole('button', { name: 'Dismiss line selection' }))
+  await userEvent.click(
+    await screen.findByRole(
+      'button',
+      { name: 'Dismiss line selection' },
+      { timeout: DIFF_OUTCOME_TIMEOUT_MS },
+    ),
+  )
 
   expect(screen.queryByRole('button', { name: /Ask the agent about these lines/ })).toBeNull()
   expect(useComposerInboxStore.getState().pending).toEqual([])
@@ -154,18 +170,22 @@ function paneRows(side: PaneSide) {
   ]
 }
 
-async function dragRows(side: PaneSide, anchorRow: number, headRow: number) {
-  await waitFor(() => expect(paneRows(side).length).toBeGreaterThan(headRow))
+async function waitForPaneRows(side: PaneSide, minCount: number) {
+  await waitFor(() => expect(paneRows(side).length).toBeGreaterThanOrEqual(minCount), {
+    timeout: DIFF_OUTCOME_TIMEOUT_MS,
+  })
 
-  const rows = paneRows(side)
-  pressRow(rows[anchorRow], 'mousedown')
-  pressRow(rows[headRow], 'mouseup')
+  return paneRows(side)
+}
+
+async function dragRows(side: PaneSide, anchorRow: number, headRow: number) {
+  const rows = await waitForPaneRows(side, Math.max(anchorRow, headRow) + 1)
+  pressRow(rows[anchorRow]!, 'mousedown')
+  pressRow(rows[headRow]!, 'mouseup')
 }
 
 // The line comment finds rows by point query, so each press carries its row's coordinates.
-function pressRow(row: HTMLElement | undefined, type: 'mousedown' | 'mouseup') {
-  if (!row) return
-
+function pressRow(row: HTMLElement, type: 'mousedown' | 'mouseup') {
   row.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, ...editorRowPoint(row) }))
 }
 
