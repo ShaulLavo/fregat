@@ -1,6 +1,10 @@
 import type { ZigFrameBuilder } from '../../core/zig-frame.js'
 import type { AtlasKind, AtlasPageUpload, AtlasTextureLayout } from '../atlas/types.js'
-import { CELL_INSTANCE_BYTES, GLYPH_INSTANCE_BYTES } from '../instances/layout.js'
+import {
+  CELL_INSTANCE_BYTES,
+  GLYPH_INSTANCE_BYTES,
+  GLYPH_INSTANCE_FLOATS,
+} from '../instances/layout.js'
 import type { InstanceByteRange } from '../instances/types.js'
 import { planUploadRanges } from '../instances/upload-ranges.js'
 
@@ -18,6 +22,9 @@ export interface WebGlTextPassOptions {
   readonly instanceCount: number
   readonly width: number
 }
+
+const GPU_GLYPH_WORDS = 20
+const GPU_GLYPH_BYTES = GPU_GLYPH_WORDS * Uint32Array.BYTES_PER_ELEMENT
 
 interface Pipeline {
   readonly buffer: WebGLBuffer
@@ -71,6 +78,7 @@ export class WebGlTextPass {
   private atlasUploadOperationsValue = 0
   private frameUploadedBytesValue = 0
   private disposed = false
+  private glyphUploadWords: Uint32Array
 
   constructor(options: WebGlTextPassOptions) {
     validateOptions(options)
@@ -78,14 +86,11 @@ export class WebGlTextPass {
     this.width = options.width
     this.height = options.height
     this.instanceCount = options.instanceCount
+    this.glyphUploadWords = new Uint32Array(options.instanceCount * GPU_GLYPH_WORDS)
     this.atlasLayout = { ...options.atlasLayout }
     try {
       this.cells = this.createPipeline(cellVertexShader, cellFragmentShader, CELL_INSTANCE_BYTES)
-      this.glyphs = this.createPipeline(
-        glyphVertexShader,
-        glyphFragmentShader,
-        GLYPH_INSTANCE_BYTES,
-      )
+      this.glyphs = this.createPipeline(glyphVertexShader, glyphFragmentShader, GPU_GLYPH_BYTES)
       this.textures = {
         grayscale: this.createAtlasTexture('grayscale'),
         color: this.createAtlasTexture('color'),
@@ -134,7 +139,7 @@ export class WebGlTextPass {
     this.frameUploadedBytesValue = 0
     const plan = planUploadRanges(updates)
     this.writeRanges(this.cells.buffer, frame.cellData, plan.cell)
-    this.writeRanges(this.glyphs.buffer, frame.glyphData, plan.glyph)
+    if (plan.glyph.length > 0) this.writeGlyphRanges(frame.glyphData, plan.glyph)
     return plan.cell.length + plan.glyph.length
   }
 
@@ -147,7 +152,8 @@ export class WebGlTextPass {
     this.height = options.height
     this.instanceCount = options.instanceCount
     this.resizePipeline(this.cells, CELL_INSTANCE_BYTES)
-    this.resizePipeline(this.glyphs, GLYPH_INSTANCE_BYTES)
+    this.glyphUploadWords = new Uint32Array(options.instanceCount * GPU_GLYPH_WORDS)
+    this.resizePipeline(this.glyphs, GPU_GLYPH_BYTES)
   }
 
   submit(): void {
@@ -331,6 +337,34 @@ export class WebGlTextPass {
     const bottom = upload.origin.y + upload.extent.height
     if (right <= this.atlasLayout.pageWidth && bottom <= this.atlasLayout.pageHeight) return
     throw new RangeError('Atlas upload extent is outside the target layer')
+  }
+
+  private writeGlyphRanges(data: Float32Array, ranges: readonly InstanceByteRange[]): void {
+    const gl = this.context
+    const source = new Uint32Array(data.buffer, data.byteOffset, data.length)
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.glyphs.buffer)
+    for (const range of ranges) {
+      this.packGlyphRange(source, range)
+      const offset = (range.byteOffset / GLYPH_INSTANCE_BYTES) * GPU_GLYPH_BYTES
+      const length = (range.byteLength / GLYPH_INSTANCE_BYTES) * GPU_GLYPH_BYTES
+      gl.bufferSubData(gl.ARRAY_BUFFER, offset, this.glyphUploadWords, offset / 4, length / 4)
+      this.frameUploadedBytesValue += length
+    }
+  }
+
+  private packGlyphRange(source: Uint32Array, range: InstanceByteRange): void {
+    const first = range.byteOffset / GLYPH_INSTANCE_BYTES
+    const end = first + range.byteLength / GLYPH_INSTANCE_BYTES
+    for (let slot = first; slot < end; slot += 1) {
+      const input = slot * GLYPH_INSTANCE_FLOATS
+      const output = slot * GPU_GLYPH_WORDS
+      for (let word = 0; word < 16; word += 1)
+        this.glyphUploadWords[output + word] = source[input + word]!
+      this.glyphUploadWords[output + 16] = source[input + 16]!
+      this.glyphUploadWords[output + 17] = source[input + 18]!
+      this.glyphUploadWords[output + 18] = source[input + 20]!
+      this.glyphUploadWords[output + 19] = source[input + 22]!
+    }
   }
 
   private writeRanges(

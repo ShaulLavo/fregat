@@ -131,12 +131,10 @@ layout(location = 1) in vec4 color;
 layout(location = 2) in vec4 uv;
 layout(location = 3) in vec4 background;
 layout(location = 4) in vec4 attributes;
-layout(location = 5) in vec4 atlas;
 flat out vec4 v_color;
 out vec2 v_uv;
 flat out vec4 v_background;
 flat out vec4 v_attributes;
-flat out vec4 v_atlas;
 
 void main() {
   vec2 corner = corners[gl_VertexID];
@@ -145,7 +143,6 @@ void main() {
   v_uv = mix(uv.xy, uv.zw, corner);
   v_background = background;
   v_attributes = attributes;
-  v_atlas = atlas;
 }
 `
 
@@ -157,17 +154,16 @@ flat in vec4 v_color;
 in vec2 v_uv;
 flat in vec4 v_background;
 flat in vec4 v_attributes;
-flat in vec4 v_atlas;
 
 void main() {
   bool hasGlyph = hasFlag(uint(v_attributes.x), 1u);
-  vec3 coordinate = vec3(v_uv, v_atlas.x);
+  vec3 coordinate = vec3(v_uv, v_attributes.z);
   float grayscale = texture(grayscaleAtlas, coordinate).r;
   vec4 colorSample = texture(colorAtlas, coordinate);
-  bool colorGlyph = v_atlas.z >= 0.5;
+  bool colorGlyph = v_attributes.w >= 0.5;
   float coverage = colorGlyph ? colorSample.a : grayscale;
   if (!hasGlyph) coverage = 0.0;
-  vec3 rgb = contrastColor(v_color.rgb, v_background.rgb, v_attributes.z);
+  vec3 rgb = contrastColor(v_color.rgb, v_background.rgb, v_attributes.y);
   if (colorGlyph && hasGlyph) rgb = colorSample.rgb;
   float alpha = coverage * v_color.a;
   outputColor = vec4(rgb * alpha, alpha);
