@@ -1,4 +1,6 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
+import { page } from 'vitest/browser'
+import { CellOffset, GlyphFlag, GlyphOffset } from '../instances/layout.js'
 import type { CellStyle, RenderCell, RenderRow, RgbColor } from '../../core/types.js'
 import type { TerminalFittedFont } from '../../term/types.js'
 import { GlyphAtlas } from '../atlas/atlas.js'
@@ -382,4 +384,114 @@ it('renders identical atlas coordinates from two layers in one two-draw frame', 
   expect(grid.pass.glyphBindGroupCreationCount).toBe(1)
   grid.destroy()
   device.destroy()
+})
+
+it('reuses recorded text commands across uploads, submit recovery, and atlas replacement', async () => {
+  const device = await createDevice()
+  const bundleCreation = vi.spyOn(device, 'createRenderBundleEncoder')
+  const directDraw = vi.spyOn(GPURenderPassEncoder.prototype, 'draw')
+  const directPipeline = vi.spyOn(GPURenderPassEncoder.prototype, 'setPipeline')
+  const directBinding = vi.spyOn(GPURenderPassEncoder.prototype, 'setBindGroup')
+  const bundleExecution = vi.spyOn(GPURenderPassEncoder.prototype, 'executeBundles')
+  const layout = { layerCount: 1, pageHeight: 1, pageWidth: 1 }
+  const firstAtlas = new AtlasGpuTextures(device, layout)
+  const secondAtlas = new AtlasGpuTextures(device, layout)
+  device.queue.writeTexture(
+    { texture: firstAtlas.texture('grayscale') },
+    new Uint8Array([255]),
+    {},
+    [1, 1],
+  )
+  device.queue.writeTexture(
+    { texture: secondAtlas.texture('grayscale') },
+    new Uint8Array([128]),
+    {},
+    [1, 1],
+  )
+  const pass = new WebGpuTextPass({
+    device,
+    format: 'rgba8unorm',
+    height: 16,
+    instanceCount: 1,
+    width: 16,
+  })
+  const texture = device.createTexture({
+    format: 'rgba8unorm',
+    size: [16, 16],
+    usage: GPUTextureUsage.COPY_SRC | GPUTextureUsage.RENDER_ATTACHMENT,
+  })
+  const output = device.createBuffer({
+    size: 256 * 16,
+    usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+  })
+  const cellData = new Float32Array(16)
+  cellData.set([0, 0, 16, 16], CellOffset.Rect)
+  cellData.set([0, 0, 1, 1], CellOffset.Background)
+  const glyphData = new Float32Array(24)
+  glyphData.set([0, 0, 16, 16], GlyphOffset.Rect)
+  glyphData.set([1, 1, 1, 1], GlyphOffset.Color)
+  glyphData.set([0, 0, 1, 1], GlyphOffset.Uv)
+  glyphData.set([GlyphFlag.Glyph, 0, 1, 0], GlyphOffset.Meta)
+  const updates = [
+    { cell: { byteLength: 64, byteOffset: 0 }, glyph: { byteLength: 96, byteOffset: 0 }, row: 0 },
+  ]
+  const image = document.createElement('canvas')
+  image.width = 48
+  image.height = 16
+  document.body.append(image)
+
+  async function capture(column: number, expected: readonly number[]): Promise<void> {
+    pass.submit(texture.createView(), { buffer: output, bytesPerRow: 256, size: [16, 16], texture })
+    await output.mapAsync(GPUMapMode.READ)
+    const padded = new Uint8Array(output.getMappedRange())
+    const pixels = new Uint8ClampedArray(16 * 16 * 4)
+    for (let y = 0; y < 16; y += 1) pixels.set(padded.subarray(y * 256, y * 256 + 64), y * 64)
+    output.unmap()
+    image.getContext('2d')!.putImageData(new ImageData(pixels, 16, 16), column * 16, 0)
+    for (let offset = 0; offset < pixels.length; offset += 4) {
+      expect([...pixels.subarray(offset, offset + 4)]).toEqual(expected)
+    }
+  }
+
+  try {
+    device.pushErrorScope('validation')
+    pass.syncAtlas(firstAtlas)
+    pass.uploadFrame({ cellData, glyphData }, updates)
+    await capture(0, [255, 255, 255, 255])
+    glyphData.set([1, 0, 0, 1], GlyphOffset.Color)
+    pass.uploadFrame({ cellData, glyphData }, updates)
+    vi.spyOn(device.queue, 'submit').mockImplementationOnce(() => {
+      throw new DOMException('Injected submission failure', 'OperationError')
+    })
+    expect(() => pass.submit(texture.createView())).toThrow('Injected submission failure')
+    expect(pass.metrics.submittedFrames).toBe(1)
+    await capture(1, [255, 0, 0, 255])
+    pass.syncAtlas(secondAtlas)
+    firstAtlas.destroy()
+    await capture(2, [128, 0, 127, 255])
+    expect(await device.popErrorScope()).toBeNull()
+    await page.screenshot({
+      element: image,
+      path: '../../../.artifacts/webgpu-recorded-commands.png',
+    })
+    expect(pass.metrics.draws).toBe(6)
+    expect(pass.metrics.submittedFrames).toBe(3)
+    expect(pass.metrics.uploadedBytes).toBe(320)
+    expect(pass.metrics.uploadOperations).toBe(4)
+    expect(pass.glyphBindGroupCreationCount).toBe(2)
+    expect(bundleCreation).toHaveBeenCalledTimes(2)
+    expect(bundleExecution).toHaveBeenCalledTimes(4)
+    expect(directDraw).not.toHaveBeenCalled()
+    expect(directPipeline).not.toHaveBeenCalled()
+    expect(directBinding).not.toHaveBeenCalled()
+  } finally {
+    vi.restoreAllMocks()
+    image.remove()
+    output.destroy()
+    texture.destroy()
+    pass.destroy()
+    firstAtlas.destroy()
+    secondAtlas.destroy()
+    device.destroy()
+  }
 })

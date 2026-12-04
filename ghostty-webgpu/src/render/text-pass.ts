@@ -42,9 +42,10 @@ function blendState(): GPUBlendState {
 export class WebGpuTextPass {
   private readonly cellBuffer: GPUBuffer
   private readonly device: GPUDevice
+  private readonly format: GPUTextureFormat
   private readonly glyphBuffer: GPUBuffer
   private glyphBindGroupCreationCountValue = 0
-  private glyphBindGroup?: GPUBindGroup
+  private renderBundles?: readonly GPURenderBundle[]
   private readonly instanceCount: number
   readonly metrics: TextPassMetrics = {
     draws: 0,
@@ -58,6 +59,7 @@ export class WebGpuTextPass {
 
   constructor(options: WebGpuTextPassOptions) {
     this.device = options.device
+    this.format = options.format
     this.instanceCount = options.instanceCount
     this.cellBuffer = this.createStorageBuffer(options.instanceCount * CELL_INSTANCE_BYTES)
     this.glyphBuffer = this.createStorageBuffer(options.instanceCount * GLYPH_INSTANCE_BYTES)
@@ -75,7 +77,7 @@ export class WebGpuTextPass {
   }
 
   syncAtlas(textures: AtlasGpuTextures): void {
-    this.glyphBindGroup = this.device.createBindGroup({
+    const glyphBindGroup = this.device.createBindGroup({
       entries: [
         { binding: 0, resource: { buffer: this.glyphBuffer } },
         { binding: 1, resource: { buffer: this.viewportBuffer } },
@@ -85,6 +87,15 @@ export class WebGpuTextPass {
       ],
       layout: this.resources.glyphPipeline.getBindGroupLayout(0),
     })
+    // Bundles retain bindings while uploads update the buffers and textures they reference.
+    const encoder = this.device.createRenderBundleEncoder({ colorFormats: [this.format] })
+    encoder.setPipeline(this.resources.cellPipeline)
+    encoder.setBindGroup(0, this.resources.cellBindGroup)
+    encoder.draw(6, this.instanceCount)
+    encoder.setPipeline(this.resources.glyphPipeline)
+    encoder.setBindGroup(0, glyphBindGroup)
+    encoder.draw(6, this.instanceCount)
+    this.renderBundles = [encoder.finish()]
     this.glyphBindGroupCreationCountValue += 1
   }
 
@@ -106,7 +117,7 @@ export class WebGpuTextPass {
   }
 
   submit(view: GPUTextureView, copy?: TextPassCopy): void {
-    if (!this.glyphBindGroup) throw new Error('Atlas textures must be synchronized before drawing')
+    if (!this.renderBundles) throw new Error('Atlas textures must be synchronized before drawing')
     const encoder = this.device.createCommandEncoder()
     const pass = encoder.beginRenderPass({
       colorAttachments: [
@@ -118,12 +129,7 @@ export class WebGpuTextPass {
         },
       ],
     })
-    pass.setPipeline(this.resources.cellPipeline)
-    pass.setBindGroup(0, this.resources.cellBindGroup)
-    pass.draw(6, this.instanceCount)
-    pass.setPipeline(this.resources.glyphPipeline)
-    pass.setBindGroup(0, this.glyphBindGroup)
-    pass.draw(6, this.instanceCount)
+    pass.executeBundles(this.renderBundles)
     pass.end()
     if (copy) {
       encoder.copyTextureToBuffer(
@@ -138,6 +144,7 @@ export class WebGpuTextPass {
   }
 
   destroy(): void {
+    this.renderBundles = undefined
     this.cellBuffer.destroy()
     this.glyphBuffer.destroy()
     this.viewportBuffer.destroy()
