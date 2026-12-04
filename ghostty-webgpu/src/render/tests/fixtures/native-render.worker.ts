@@ -130,15 +130,19 @@ async function run(request: WorkerRenderRequest): Promise<void> {
       onError: painted.reject,
     }
     if (request.backend === 'webgpu') {
-      renderer = await WebGpuTerminalRenderer.create({
-        ...options,
-        async deviceFactory() {
-          const adapter = await navigator.gpu.requestAdapter()
-          if (!adapter) throw createGhosttyError('worker device', 'Worker adapter unavailable')
-          device = await adapter.requestDevice()
-          return device
+      renderer = await WebGpuTerminalRenderer.create(
+        {
+          ...options,
         },
-      })
+        {
+          async deviceFactory() {
+            const adapter = await navigator.gpu.requestAdapter()
+            if (!adapter) throw createGhosttyError('worker device', 'Worker adapter unavailable')
+            device = await adapter.requestDevice()
+            return device
+          },
+        },
+      )
     } else {
       renderer = await WebGlTerminalRenderer.create(options)
     }

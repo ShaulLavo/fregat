@@ -7,6 +7,7 @@ export { GHOSTTY_SOURCE_REPOSITORY, GHOSTTY_SOURCE_REVISION } from './core/versi
 export { calculateTerminalFittedFont, fitTerminalFont } from './dom/fit.js'
 export { Terminal } from './dom/terminal.js'
 export { WebGpuTerminalRenderer } from './render/renderer.js'
+export { WebGpuRendererGroup, type WebGpuRendererGroupOptions } from './render/renderer-group.js'
 export { TerminalSession } from './term/session.js'
 export type {
   SelectionAutoscrollDirection,

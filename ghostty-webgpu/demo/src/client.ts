@@ -539,11 +539,13 @@ const createInstrumentedRenderer: GhosttyWebGpuRendererFactory = async (options,
   created = await createCompatibleTerminalRenderer(
     {
       ...options,
-      deviceFactory: createRendererDevice,
       onTextFrame: onFrame,
       schedulerClock: tracingSchedulerClock(),
     },
     signal,
+    {
+      deviceFactory: createRendererDevice,
+    },
   )
   if (created.backend !== 'webgpu') rendererAdapterInfo = undefined
   terminalRenderer = created

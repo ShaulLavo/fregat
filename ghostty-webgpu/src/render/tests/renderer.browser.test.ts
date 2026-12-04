@@ -1,3 +1,4 @@
+import { WebGpuRendererGroup, type WebGpuRendererGroupOptions } from '../renderer-group.js'
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
 import { attachNativeTestBuilder } from './native-state.js'
 import {
@@ -25,6 +26,7 @@ import type { RenderSchedulerClock } from '../scheduler.js'
 
 const devices = new Set<GPUDevice>()
 const renderers = new Set<WebGpuTerminalRenderer>()
+const groups = new Set<WebGpuRendererGroup>()
 // Keep Dawn's external instance alive while SwiftShader churns test-owned devices.
 let sentinelDevice: GPUDevice
 let deviceReplacement: DeviceReplacementQualification
@@ -53,6 +55,8 @@ beforeAll(async () => {
 afterEach(async () => {
   for (const renderer of renderers) renderer.dispose()
   renderers.clear()
+  for (const group of groups) group.dispose()
+  groups.clear()
   const losses = [...devices].map((device) => device.lost)
   for (const device of devices) device.destroy()
   await Promise.all(losses)
@@ -197,15 +201,62 @@ async function waitForDeviceCleanup(): Promise<void> {
 }
 
 async function createRenderer(
-  options: WebGpuTerminalRendererOptions,
+  options: WebGpuTerminalRendererOptions & WebGpuRendererGroupOptions,
 ): Promise<WebGpuTerminalRenderer> {
   await attachNativeTestBuilder(options.renderState, options.columns, options.rows)
-  const renderer = await WebGpuTerminalRenderer.create({
-    deviceFactory: createDevice,
-    ...options,
-  })
+  const { deviceFactory = createDevice, ...rendererOptions } = options
+  const renderer = await WebGpuTerminalRenderer.create(rendererOptions, { deviceFactory })
   renderers.add(renderer)
   return renderer
+}
+
+async function sharedFixture(
+  deviceFactory: () => Promise<GPUDevice> = createDevice,
+  onError?: (cause: unknown) => void,
+) {
+  const runtime = await GhosttyRuntime.create()
+  const group = new WebGpuRendererGroup({ deviceFactory })
+  groups.add(group)
+  const terminals: ReturnType<GhosttyRuntime['createTerminal']>[] = []
+  const states: ReturnType<GhosttyRuntime['createRenderState']>[] = []
+  const members: WebGpuTerminalRenderer[] = []
+  const clocks: FakeClock[] = []
+  const canvases: OffscreenCanvas[] = []
+  const dispose = () => {
+    group.dispose()
+    for (const state of states) state.dispose()
+    for (const terminal of terminals) terminal.dispose()
+    runtime.dispose()
+  }
+  try {
+    for (let index = 0; index < 2; index++) {
+      const terminal = runtime.createTerminal({ columns: 8, rows: 2 })
+      terminals.push(terminal)
+      terminal.write(`member${index}`)
+      const state = runtime.createRenderState(terminal)
+      states.push(state)
+      const clock = new FakeClock()
+      clocks.push(clock)
+      const canvas = new OffscreenCanvas(1, 1)
+      canvases.push(canvas)
+      const renderer = await group.createRenderer({
+        canvas,
+        columns: 8,
+        rows: 2,
+        font: fittedFont(),
+        renderState: state,
+        schedulerClock: clock,
+        onError,
+      })
+      members.push(renderer)
+      renderers.add(renderer)
+      clock.flushFrame()
+    }
+    return { group, members, clocks, canvases, terminals, states, dispose }
+  } catch (cause) {
+    dispose()
+    throw cause
+  }
 }
 
 function createCanvas(): HTMLCanvasElement {
@@ -247,6 +298,579 @@ function fittedFont(
     }),
   })
 }
+
+it('keeps a shared sibling alive after member disposal', async () => {
+  const runtime = await GhosttyRuntime.create()
+  const firstTerminal = runtime.createTerminal({ columns: 8, rows: 2 })
+  const secondTerminal = runtime.createTerminal({ columns: 8, rows: 2 })
+  firstTerminal.write('first')
+  secondTerminal.write('second')
+  const firstState = runtime.createRenderState(firstTerminal)
+  const secondState = runtime.createRenderState(secondTerminal)
+  const device = await createDevice()
+  const destroy = vi.spyOn(device, 'destroy')
+  const firstClock = new FakeClock()
+  const secondClock = new FakeClock()
+  const group = new WebGpuRendererGroup({ deviceFactory: async () => device })
+  groups.add(group)
+  const options = { columns: 8, rows: 2, font: fittedFont() }
+  const first = await group.createRenderer({
+    ...options,
+    canvas: new OffscreenCanvas(1, 1),
+    renderState: firstState,
+    schedulerClock: firstClock,
+  })
+  const second = await group.createRenderer({
+    ...options,
+    canvas: new OffscreenCanvas(1, 1),
+    renderState: secondState,
+    schedulerClock: secondClock,
+  })
+  try {
+    firstClock.flushFrame()
+    secondClock.flushFrame()
+    const pixels = await second.capturePixels()
+    first.dispose()
+    await device.queue.onSubmittedWorkDone()
+    await new Promise<void>((resolve) => window.setTimeout(resolve, 20))
+    expect(destroy).not.toHaveBeenCalled()
+    second.setTheme({})
+    secondClock.flushFrame()
+    expect(await second.capturePixels()).toEqual(pixels)
+    secondTerminal.write('!')
+    second.notifyWrite()
+    secondClock.flushFrame()
+    expect(await second.capturePixels()).not.toEqual(pixels)
+  } finally {
+    first.dispose()
+    second.dispose()
+    group.dispose()
+    firstState.dispose()
+    secondState.dispose()
+    firstTerminal.dispose()
+    secondTerminal.dispose()
+    runtime.dispose()
+  }
+})
+
+it('group reentrant retry retains pending ownership after a synchronous factory failure', async () => {
+  const first = await createDevice()
+  const replacement = await createDevice()
+  const firstDestroy = vi.spyOn(first, 'destroy')
+  const replacementDestroy = vi.spyOn(replacement, 'destroy')
+  const pending = Promise.withResolvers<GPUDevice>()
+  const failure = new TypeError('supplied device factory failed synchronously')
+  const factory = vi
+    .fn<() => Promise<GPUDevice>>()
+    .mockResolvedValueOnce(first)
+    .mockImplementationOnce(() => {
+      throw failure
+    })
+    .mockImplementation(() => pending.promise)
+  let group: WebGpuRendererGroup
+  let retry: Promise<void> | undefined
+  const errors = vi.fn((cause: unknown) => {
+    if (cause === failure) retry ??= group.restore()
+  })
+  const fixture = await sharedFixture(factory, errors)
+  group = fixture.group
+  try {
+    const pixels = await Promise.all(fixture.members.map((member) => member.capturePixels()))
+    await group.restore()
+    await Promise.resolve()
+    expect(errors.mock.calls.map(([cause]) => cause)).toEqual([failure, failure])
+    expect(factory).toHaveBeenCalledTimes(3)
+    expect(group.available).toBe(false)
+    expect(retry).toBeDefined()
+    expect(group.restore()).toBe(retry)
+    const settled = vi.fn()
+    const acquired = group.acquireDevice().then((device) => {
+      settled()
+      return device
+    })
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(settled).not.toHaveBeenCalled()
+    expect(factory).toHaveBeenCalledTimes(3)
+    expect(fixture.members.map((member) => member.metrics.deviceRestores)).toEqual([0, 0])
+    pending.resolve(replacement)
+    await retry
+    expect(await acquired).toBe(replacement)
+    expect(group.available).toBe(true)
+    expect(factory).toHaveBeenCalledTimes(3)
+    expect(firstDestroy).toHaveBeenCalledOnce()
+    expect(replacementDestroy).not.toHaveBeenCalled()
+    for (const clock of fixture.clocks) clock.flushFrame()
+    expect(await Promise.all(fixture.members.map((member) => member.capturePixels()))).toEqual(
+      pixels,
+    )
+    expect(fixture.members.map((member) => member.metrics.deviceRestores)).toEqual([1, 1])
+    expect(errors.mock.calls.map(([cause]) => cause)).toEqual([failure, failure])
+  } finally {
+    pending.resolve(replacement)
+    await retry
+    fixture.dispose()
+  }
+})
+
+it('group reentrant retry acquires nothing when closed before deferred initial acquisition', async () => {
+  const factory = vi.fn(createDevice)
+  const group = new WebGpuRendererGroup({ deviceFactory: factory })
+  groups.add(group)
+  const acquiring = group.acquireDevice()
+  group.dispose()
+  await expect(acquiring).rejects.toThrow('Renderer group has been disposed')
+  await group.restore()
+  expect(factory).not.toHaveBeenCalled()
+  expect(group.available).toBe(false)
+})
+
+it('group reentrant retry acquires nothing when closed before deferred established recovery', async () => {
+  const first = await createDevice()
+  const factory = vi.fn().mockResolvedValueOnce(first).mockImplementation(createDevice)
+  const fixture = await sharedFixture(factory)
+  const destroy = vi.spyOn(first, 'destroy')
+  const restoring = fixture.group.restore()
+  fixture.group.dispose()
+  await restoring
+  await fixture.group.restore()
+  expect(factory).toHaveBeenCalledOnce()
+  expect(destroy).toHaveBeenCalledOnce()
+  expect(fixture.group.available).toBe(false)
+  expect(fixture.members.map((member) => member.metrics.deviceRestores)).toEqual([0, 0])
+  fixture.dispose()
+})
+
+it('group transaction rejects an already-lost initial device without publishing or retrying', async () => {
+  const device = await createDevice()
+  device.destroy()
+  await device.lost
+  const factory = vi.fn().mockResolvedValue(device)
+  const group = new WebGpuRendererGroup({ deviceFactory: factory })
+  groups.add(group)
+  await expect(group.acquireDevice()).rejects.toThrow('Device was lost during acquisition')
+  expect(group.available).toBe(false)
+  expect(factory).toHaveBeenCalledOnce()
+})
+
+it('group transaction bounds current loss and already-lost replacements until explicit retry', async () => {
+  const first = await createDevice()
+  const lost = await createDevice()
+  const lostRetry = await createDevice()
+  const healthy = await createDevice()
+  lost.destroy()
+  lostRetry.destroy()
+  await Promise.all([lost.lost, lostRetry.lost])
+  const factory = vi
+    .fn()
+    .mockResolvedValueOnce(first)
+    .mockResolvedValueOnce(lost)
+    .mockResolvedValueOnce(lostRetry)
+    .mockResolvedValueOnce(healthy)
+  const errors = vi.fn()
+  const fixture = await sharedFixture(factory, errors)
+  try {
+    const pixels = await Promise.all(fixture.members.map((member) => member.capturePixels()))
+    first.destroy()
+    await expect.poll(() => errors.mock.calls.length).toBe(2)
+    expect(factory).toHaveBeenCalledTimes(2)
+    expect(fixture.group.available).toBe(false)
+    expect(fixture.members.map((member) => member.metrics.deviceRestores)).toEqual([0, 0])
+    await fixture.group.restore()
+    expect(errors).toHaveBeenCalledTimes(4)
+    expect(factory).toHaveBeenCalledTimes(3)
+    expect(fixture.group.available).toBe(false)
+    await fixture.group.restore()
+    expect(factory).toHaveBeenCalledTimes(4)
+    for (const clock of fixture.clocks) clock.flushFrame()
+    expect(await Promise.all(fixture.members.map((member) => member.capturePixels()))).toEqual(
+      pixels,
+    )
+    expect(fixture.members.map((member) => member.metrics.deviceRestores)).toEqual([1, 1])
+  } finally {
+    fixture.dispose()
+  }
+})
+
+it('group transaction does not publish an explicitly requested already-lost replacement', async () => {
+  const first = await createDevice()
+  const lost = await createDevice()
+  lost.destroy()
+  await lost.lost
+  const factory = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(lost)
+  const errors = vi.fn()
+  const fixture = await sharedFixture(factory, errors)
+  try {
+    await fixture.group.restore()
+    expect(fixture.group.available).toBe(false)
+    expect(errors).toHaveBeenCalledTimes(2)
+    expect(factory).toHaveBeenCalledTimes(2)
+  } finally {
+    fixture.dispose()
+  }
+})
+
+for (const position of [0, 1]) {
+  it(`group transaction unwinds a scheduling throw at member ${position}`, async () => {
+    const first = await createDevice()
+    const second = await createDevice()
+    const third = await createDevice()
+    const factory = vi
+      .fn()
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce(second)
+      .mockResolvedValueOnce(third)
+    const errors = vi.fn()
+    const fixture = await sharedFixture(factory, errors)
+    const replacementDestroy = vi.spyOn(second, 'destroy')
+    const resources: ReturnType<typeof vi.spyOn>[] = []
+    const createBuffer = second.createBuffer.bind(second)
+    const createTexture = second.createTexture.bind(second)
+    vi.spyOn(second, 'createBuffer').mockImplementation((descriptor) => {
+      const resource = createBuffer(descriptor)
+      resources.push(vi.spyOn(resource, 'destroy'))
+      return resource
+    })
+    vi.spyOn(second, 'createTexture').mockImplementation((descriptor) => {
+      const resource = createTexture(descriptor)
+      resources.push(vi.spyOn(resource, 'destroy'))
+      return resource
+    })
+    const failure = new TypeError('clock replacement scheduling failed')
+    const request = vi
+      .spyOn(fixture.clocks[position]!, 'requestFrame')
+      .mockImplementationOnce(() => {
+        throw failure
+      })
+    try {
+      const pixels = await Promise.all(fixture.members.map((member) => member.capturePixels()))
+      await fixture.group.restore()
+      expect(fixture.group.available).toBe(false)
+      expect(errors.mock.calls.map(([cause]) => cause)).toEqual([failure, failure])
+      expect(replacementDestroy).toHaveBeenCalledOnce()
+      expect(resources).toHaveLength(10)
+      for (const destroy of resources) expect(destroy).toHaveBeenCalledOnce()
+      expect(fixture.members.map((member) => member.metrics.deviceRestores)).toEqual([0, 0])
+      for (const clock of fixture.clocks) {
+        if (clock.frames.size) clock.flushFrame()
+      }
+      expect(fixture.members.map((member) => member.metrics.submittedFrames)).toEqual([1, 1])
+      request.mockRestore()
+      await fixture.group.restore()
+      expect(factory).toHaveBeenCalledTimes(3)
+      for (const clock of fixture.clocks) clock.flushFrame()
+      expect(await Promise.all(fixture.members.map((member) => member.capturePixels()))).toEqual(
+        pixels,
+      )
+      for (const destroy of resources) expect(destroy).toHaveBeenCalledOnce()
+    } finally {
+      request.mockRestore()
+      fixture.dispose()
+    }
+  })
+
+  it(`group transaction preserves close during scheduling at member ${position}`, async () => {
+    const first = await createDevice()
+    const second = await createDevice()
+    const factory = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(second)
+    const fixture = await sharedFixture(factory)
+    const firstDestroy = vi.spyOn(first, 'destroy')
+    const secondDestroy = vi.spyOn(second, 'destroy')
+    const clock = fixture.clocks[position]!
+    const originalRequest = clock.requestFrame.bind(clock)
+    vi.spyOn(clock, 'requestFrame').mockImplementationOnce((callback) => {
+      fixture.group.dispose()
+      return originalRequest(callback)
+    })
+    try {
+      await fixture.group.restore()
+      expect(fixture.group.available).toBe(false)
+      await expect(fixture.group.acquireDevice()).rejects.toThrow(
+        'Renderer group has been disposed',
+      )
+      await fixture.group.restore()
+      expect(factory).toHaveBeenCalledTimes(2)
+      expect(firstDestroy).toHaveBeenCalledOnce()
+      expect(secondDestroy).toHaveBeenCalledOnce()
+      expect(fixture.members.map((member) => member.metrics.deviceRestores)).toEqual([0, 0])
+      // A clock can return its handle after scheduler disposal; the retained callback stands down.
+      expect(clock.frames.size).toBe(1)
+      clock.flushFrame()
+      expect(fixture.members.map((member) => member.metrics.submittedFrames)).toEqual([1, 1])
+    } finally {
+      fixture.dispose()
+    }
+  })
+}
+
+it('group transaction ignores old-generation loss and loss after close', async () => {
+  const first = await createDevice()
+  const second = await createDevice()
+  const factory = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(second)
+  const fixture = await sharedFixture(factory)
+  await fixture.group.restore()
+  await first.lost
+  expect(fixture.group.available).toBe(true)
+  expect(factory).toHaveBeenCalledTimes(2)
+  fixture.group.dispose()
+  await second.lost
+  expect(fixture.group.available).toBe(false)
+  await fixture.group.restore()
+  expect(factory).toHaveBeenCalledTimes(2)
+})
+
+it('shared group preserves local buffers, atlases, geometry and premultiplied contexts', async () => {
+  const device = await createDevice()
+  const destroy = vi.spyOn(device, 'destroy')
+  const buffers = vi.spyOn(device, 'createBuffer')
+  const textures = vi.spyOn(device, 'createTexture')
+  const configure = vi.spyOn(GPUCanvasContext.prototype, 'configure')
+  const fixture = await sharedFixture(() => Promise.resolve(device))
+  try {
+    const ownedBuffers = buffers.mock.results.map((result) => result.value)
+    const ownedTextures = textures.mock.results.map((result) => result.value)
+    expect(ownedBuffers).toHaveLength(6)
+    expect(new Set(ownedBuffers).size).toBe(6)
+    expect(ownedTextures).toHaveLength(4)
+    expect(new Set(ownedTextures).size).toBe(4)
+    expect(configure.mock.calls).toHaveLength(2)
+    for (const [configuration] of configure.mock.calls) {
+      expect(configuration.device).toBe(device)
+      expect(configuration.alphaMode).toBe('premultiplied')
+    }
+    const first = await fixture.members[0]!.capturePixels()
+    const second = await fixture.members[1]!.capturePixels()
+    expect(first).not.toEqual(second)
+    fixture.terminals[0]!.resize({ columns: 10, rows: 3 })
+    fixture.members[0]!.resize({ columns: 10, rows: 3 })
+    fixture.members[0]!.clearTextureAtlas()
+    fixture.clocks[0]!.flushFrame()
+    expect(fixture.canvases[0]!.width).toBe(80)
+    expect(fixture.canvases[1]!.width).toBe(64)
+    expect(await fixture.members[1]!.capturePixels()).toEqual(second)
+    fixture.dispose()
+    await device.lost
+    expect(destroy).toHaveBeenCalledOnce()
+  } finally {
+    fixture.dispose()
+    configure.mockRestore()
+  }
+})
+
+it('shared group survives member setup failure with existing siblings', async () => {
+  const device = await createDevice()
+  const destroy = vi.spyOn(device, 'destroy')
+  const fixture = await sharedFixture(() => Promise.resolve(device))
+  const canvas = new OffscreenCanvas(1, 1)
+  const context = canvas.getContext('webgpu')!
+  const configure = vi.spyOn(context, 'configure').mockImplementationOnce(() => {
+    throw new TypeError('member configure failed')
+  })
+  try {
+    const pixels = await fixture.members[1]!.capturePixels()
+    await expect(
+      fixture.group.createRenderer({
+        canvas,
+        columns: 8,
+        rows: 2,
+        font: fittedFont(),
+        renderState: fixture.states[0]!,
+        schedulerClock: new FakeClock(),
+      }),
+    ).rejects.toThrow('member configure failed')
+    expect(destroy).not.toHaveBeenCalled()
+    expect(fixture.group.available).toBe(true)
+    fixture.members[1]!.setTheme({})
+    fixture.clocks[1]!.flushFrame()
+    expect(await fixture.members[1]!.capturePixels()).toEqual(pixels)
+  } finally {
+    configure.mockRestore()
+    fixture.dispose()
+  }
+})
+
+it('shared group restores one fresh generation with independent submits and exact pixels', async () => {
+  const first = await createDevice()
+  const second = await createDevice()
+  const factory = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(second)
+  const fixture = await sharedFixture(factory)
+  try {
+    const before = await Promise.all(fixture.members.map((member) => member.capturePixels()))
+    first.destroy()
+    await expect
+      .poll(() => fixture.members.map((member) => member.metrics.deviceRestores))
+      .toEqual([1, 1])
+    expect(factory).toHaveBeenCalledTimes(2)
+    const submit = vi.spyOn(second.queue, 'submit')
+    const fence = vi.spyOn(second.queue, 'onSubmittedWorkDone')
+    for (const clock of fixture.clocks) clock.flushFrame()
+    expect(submit).toHaveBeenCalledTimes(2)
+    expect(fence).not.toHaveBeenCalled()
+    expect(await Promise.all(fixture.members.map((member) => member.capturePixels()))).toEqual(
+      before,
+    )
+    expect(fixture.members.map((member) => member.metrics.submittedFrames)).toEqual([2, 2])
+  } finally {
+    fixture.dispose()
+  }
+})
+
+it('shared group unwinds every partially prepared replacement and retries explicitly', async () => {
+  const first = await createDevice()
+  const second = await createDevice()
+  const third = await createDevice()
+  const factory = vi
+    .fn()
+    .mockResolvedValueOnce(first)
+    .mockResolvedValueOnce(second)
+    .mockResolvedValueOnce(third)
+  const fixture = await sharedFixture(factory)
+  const replacementDestroy = vi.spyOn(second, 'destroy')
+  const destroyResources: ReturnType<typeof vi.spyOn>[] = []
+  const createBuffer = second.createBuffer.bind(second)
+  const createTexture = second.createTexture.bind(second)
+  vi.spyOn(second, 'createBuffer').mockImplementation((descriptor) => {
+    const resource = createBuffer(descriptor)
+    destroyResources.push(vi.spyOn(resource, 'destroy'))
+    return resource
+  })
+  vi.spyOn(second, 'createTexture').mockImplementation((descriptor) => {
+    const resource = createTexture(descriptor)
+    destroyResources.push(vi.spyOn(resource, 'destroy'))
+    return resource
+  })
+  const context = fixture.canvases[1]!.getContext('webgpu')!
+  const configure = vi.spyOn(context, 'configure').mockImplementationOnce(() => {
+    throw new TypeError('replacement configure failed')
+  })
+  try {
+    const pixels = await Promise.all(fixture.members.map((member) => member.capturePixels()))
+    await fixture.group.restore()
+    expect(fixture.group.available).toBe(false)
+    expect(fixture.members.map((member) => member.metrics.deviceRestores)).toEqual([0, 0])
+    expect(replacementDestroy).toHaveBeenCalledOnce()
+    expect(destroyResources).toHaveLength(10)
+    for (const destroy of destroyResources) expect(destroy).toHaveBeenCalledOnce()
+    expect(factory).toHaveBeenCalledTimes(2)
+    configure.mockRestore()
+    await fixture.group.restore()
+    for (const clock of fixture.clocks) clock.flushFrame()
+    expect(factory).toHaveBeenCalledTimes(3)
+    expect(await Promise.all(fixture.members.map((member) => member.capturePixels()))).toEqual(
+      pixels,
+    )
+  } finally {
+    configure.mockRestore()
+    fixture.dispose()
+  }
+})
+
+it('shared group detaches a member during pending acquisition without replacing its resources', async () => {
+  const first = await createDevice()
+  const second = await createDevice()
+  const pending = Promise.withResolvers<GPUDevice>()
+  const factory = vi.fn().mockResolvedValueOnce(first).mockReturnValueOnce(pending.promise)
+  const fixture = await sharedFixture(factory)
+  try {
+    const pixels = await fixture.members[1]!.capturePixels()
+    const restoring = fixture.group.restore()
+    fixture.members[0]!.dispose()
+    pending.resolve(second)
+    await restoring
+    expect(factory).toHaveBeenCalledTimes(2)
+    expect(fixture.members.map((member) => member.metrics.deviceRestores)).toEqual([0, 1])
+    expect(fixture.clocks[0]!.frames.size).toBe(0)
+    fixture.clocks[1]!.flushFrame()
+    expect(await fixture.members[1]!.capturePixels()).toEqual(pixels)
+  } finally {
+    fixture.dispose()
+  }
+})
+
+it('shared group closes during acquisition and destroys the late device once', async () => {
+  const first = await createDevice()
+  const second = await createDevice()
+  const firstDestroy = vi.spyOn(first, 'destroy')
+  const secondDestroy = vi.spyOn(second, 'destroy')
+  const pending = Promise.withResolvers<GPUDevice>()
+  const factory = vi.fn().mockResolvedValueOnce(first).mockReturnValueOnce(pending.promise)
+  const fixture = await sharedFixture(factory)
+  try {
+    const restoring = fixture.group.restore()
+    await Promise.resolve()
+    expect(factory).toHaveBeenCalledTimes(2)
+    fixture.group.dispose()
+    pending.resolve(second)
+    await restoring
+    expect(firstDestroy).toHaveBeenCalledOnce()
+    expect(secondDestroy).toHaveBeenCalledOnce()
+    expect(fixture.members.map((member) => member.metrics.deviceRestores)).toEqual([0, 0])
+    expect(fixture.clocks.map((clock) => clock.frames.size)).toEqual([0, 0])
+  } finally {
+    fixture.dispose()
+  }
+})
+
+it('shared group discards preparation after a synchronous close or detach', async () => {
+  for (const action of ['close', 'detach'] as const) {
+    const first = await createDevice()
+    const second = await createDevice()
+    const secondDestroy = vi.spyOn(second, 'destroy')
+    const fixture = await sharedFixture(
+      vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(second),
+    )
+    const context = fixture.canvases[0]!.getContext('webgpu')!
+    const originalConfigure = context.configure.bind(context)
+    vi.spyOn(context, 'configure').mockImplementationOnce((configuration) => {
+      originalConfigure(configuration)
+      if (action === 'close') fixture.group.dispose()
+      if (action === 'detach') fixture.members[0]!.dispose()
+    })
+    try {
+      await fixture.group.restore()
+      expect(fixture.members[0]!.metrics.deviceRestores).toBe(0)
+      if (action === 'close') {
+        expect(secondDestroy).toHaveBeenCalledOnce()
+        expect(fixture.group.available).toBe(false)
+        continue
+      }
+      expect(secondDestroy).not.toHaveBeenCalled()
+      expect(fixture.members[1]!.metrics.deviceRestores).toBe(1)
+      fixture.clocks[1]!.flushFrame()
+      expect(fixture.members[1]!.metrics.submittedFrames).toBe(2)
+    } finally {
+      fixture.dispose()
+    }
+  }
+})
+
+it('shared group rejects a late initial member after owner close', async () => {
+  const pending = Promise.withResolvers<GPUDevice>()
+  const factory = vi.fn(() => pending.promise)
+  const group = new WebGpuRendererGroup({ deviceFactory: factory })
+  groups.add(group)
+  const source = new FakeRenderState(2, 2)
+  await attachNativeTestBuilder(source, 2, 2)
+  const clock = new FakeClock()
+  const member = group.createRenderer({
+    canvas: new OffscreenCanvas(1, 1),
+    columns: 2,
+    rows: 2,
+    font: fittedFont(),
+    renderState: source,
+    schedulerClock: clock,
+  })
+  const rejected = expect(member).rejects.toThrow('Renderer group has been disposed')
+  await Promise.resolve()
+  expect(factory).toHaveBeenCalledOnce()
+  group.dispose()
+  const device = await createDevice()
+  const destroy = vi.spyOn(device, 'destroy')
+  pending.resolve(device)
+  await rejected
+  expect(destroy).toHaveBeenCalledOnce()
+  expect(clock.frames.size).toBe(0)
+})
 
 it('coalesces damage, uploads only dirty rows, and leaves clean idle empty', async () => {
   const clock = new FakeClock()
@@ -708,6 +1332,7 @@ it('keeps device replacement retryable after acquisition fails', async ({ skip }
   await renderer.simulateDeviceLoss()
   expect(renderer.metrics.deviceRestores).toBe(0)
   expect(clock.frames.size).toBe(0)
+  await renderer.simulateDeviceLoss()
   renderer.schedule()
   clock.flushFrame()
   await expect.poll(() => renderer.metrics.deviceRestores).toBe(1)
@@ -752,6 +1377,7 @@ it('unwinds a replacement when post-acquisition setup fails', async () => {
   await second.lost
   await waitForDeviceCleanup()
   configure.mockRestore()
+  await renderer.simulateDeviceLoss()
   renderer.schedule()
   clock.flushFrame()
   await expect.poll(() => renderer.metrics.deviceRestores).toBe(1)

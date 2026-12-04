@@ -17,6 +17,7 @@ import { TerminalOption } from '../src/core/abi.js'
 import { TerminalSession } from '../src/term/session.js'
 import { createGhosttyWebGpuTerminalFromSession } from '../src/dom/terminal.js'
 import { WebGpuTerminalRenderer } from '../src/render/renderer.js'
+import { WebGpuRendererGroup } from '../src/render/renderer-group.js'
 import { WebGlTerminalRenderer } from '../src/render/webgl/renderer.js'
 import { CanvasTerminalRenderer } from '../src/render/canvas/renderer.js'
 import { DomTerminalRenderer } from '../src/render/dom/renderer.js'
@@ -63,6 +64,7 @@ let logs = ''
 let keyTime = 0
 let socket: WebSocket | undefined
 let adapterInfo: unknown
+let rendererGroup: WebGpuRendererGroup | undefined
 const decoder = new TextDecoder()
 const encoder = new TextEncoder()
 const nativeFrame = requestAnimationFrame.bind(window)
@@ -100,6 +102,24 @@ function configureNativeHistory(terminal: GhosttyTerminal): void {
   } finally {
     runtime.memory.free(pointer, 4)
   }
+}
+
+async function requestComparisonDevice(): Promise<GPUDevice> {
+  let adapter: GPUAdapter | null | undefined
+  for (let attempt = 0; attempt < settings.adapterAttempts; attempt++) {
+    adapter = await navigator.gpu?.requestAdapter()
+    if (adapter) break
+    if (attempt + 1 < settings.adapterAttempts)
+      await new Promise((resolve) => setTimeout(resolve, settings.adapterRetryMilliseconds))
+  }
+  if (!adapter) throw new Error('Hardware WebGPU adapter required')
+  adapterInfo = {
+    vendor: adapter.info.vendor,
+    architecture: adapter.info.architecture,
+    description: adapter.info.description,
+    fallback: adapter.info.isFallbackAdapter,
+  }
+  return adapter.requestDevice()
 }
 
 async function createNative(host: HTMLElement): Promise<Driver> {
@@ -159,25 +179,8 @@ async function createNative(host: HTMLElement): Promise<Driver> {
         mountedRenderer = renderer
         return renderer
       }
-      let adapter: GPUAdapter | null | undefined
-      for (let attempt = 0; attempt < settings.adapterAttempts; attempt++) {
-        adapter = await navigator.gpu?.requestAdapter()
-        if (adapter) break
-        if (attempt + 1 < settings.adapterAttempts)
-          await new Promise((resolve) => setTimeout(resolve, settings.adapterRetryMilliseconds))
-      }
-      if (!adapter) throw new Error('Hardware WebGPU adapter required')
-      adapterInfo = {
-        vendor: adapter.info.vendor,
-        architecture: adapter.info.architecture,
-        description: adapter.info.description,
-        fallback: adapter.info.isFallbackAdapter,
-      }
-      const device = await adapter.requestDevice()
-      const renderer = await WebGpuTerminalRenderer.create({
-        ...options,
-        deviceFactory: async () => device,
-      })
+      rendererGroup ??= new WebGpuRendererGroup({ deviceFactory: requestComparisonDevice })
+      const renderer = await rendererGroup.createRenderer(options)
       tracing.renderer(drivers.length, renderer)
       mountedRenderer = renderer
       return renderer
@@ -286,15 +289,23 @@ async function prepare(testCase: ComparisonCase): Promise<void> {
   await document.fonts.ready
   if (faces.some((face) => !document.fonts.check(face)))
     throw new Error('Benchmark regular or bold font failed to load')
-  for (let index = 0; index < current.count; index++) {
-    const host = document.createElement('section')
-    mount.append(host)
-    let driver: Driver
-    if (current.variant !== 'ghostty-web' && current.variant.startsWith('ghostty-'))
-      driver = await createNative(host)
-    else if (current.variant === 'ghostty-web') driver = await createLegacy(host)
-    else driver = createXterm(host)
-    drivers.push(driver)
+  try {
+    for (let index = 0; index < current.count; index++) {
+      const host = document.createElement('section')
+      mount.append(host)
+      let driver: Driver
+      if (current.variant !== 'ghostty-web' && current.variant.startsWith('ghostty-'))
+        driver = await createNative(host)
+      else if (current.variant === 'ghostty-web') driver = await createLegacy(host)
+      else driver = createXterm(host)
+      drivers.push(driver)
+    }
+  } catch (cause) {
+    for (const driver of drivers) driver.dispose()
+    drivers = []
+    rendererGroup?.dispose()
+    rendererGroup = undefined
+    throw cause
   }
   await writeAll('\x1b[?25l')
   await settle()
@@ -761,6 +772,8 @@ window.__compare = {
     socket?.close()
     drivers.forEach((driver) => driver.dispose())
     drivers = []
+    rendererGroup?.dispose()
+    rendererGroup = undefined
     native?.dispose()
   },
 }

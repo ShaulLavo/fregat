@@ -515,10 +515,15 @@ describe('compatible renderer selection', () => {
     const clock = new FakeClock()
     const source = new FakeRenderState([row(0, [cell(0), cell(1)]), row(1, [cell(0), cell(1)])])
     const destroy = vi.fn()
-    const renderer = await createCompatibleTerminalRenderer({
-      ...options(fakeCanvas, source, clock),
-      deviceFactory: () => Promise.resolve({ destroy } as unknown as GPUDevice),
-    })
+    const renderer = await createCompatibleTerminalRenderer(
+      {
+        ...options(fakeCanvas, source, clock),
+      },
+      undefined,
+      {
+        deviceFactory: () => Promise.resolve({ destroy } as unknown as GPUDevice),
+      },
+    )
 
     expect(renderer.backend).toBe('canvas2d')
     expect(destroy).toHaveBeenCalledOnce()
@@ -536,11 +541,16 @@ describe('compatible renderer selection', () => {
     const clock = new FakeClock()
     const source = new FakeRenderState([row(0, [cell(0), cell(1)]), row(1, [cell(0), cell(1)])])
     const rendererOptions = options(canvas, source, clock)
-    const renderer = await createCompatibleTerminalRenderer({
-      ...rendererOptions,
-      deviceFactory: () =>
-        Promise.reject(new WebGpuUnavailableError('adapter', 'No supported adapter')),
-    })
+    const renderer = await createCompatibleTerminalRenderer(
+      {
+        ...rendererOptions,
+      },
+      undefined,
+      {
+        deviceFactory: () =>
+          Promise.reject(new WebGpuUnavailableError('adapter', 'No supported adapter')),
+      },
+    )
 
     expect(renderer.backend).toBe('canvas2d')
     renderer.dispose()
@@ -553,10 +563,15 @@ describe('compatible renderer selection', () => {
     const failure = new TypeError('pipeline setup failed')
 
     await expect(
-      createCompatibleTerminalRenderer({
-        ...options(canvas, source, clock),
-        deviceFactory: () => Promise.reject(failure),
-      }),
+      createCompatibleTerminalRenderer(
+        {
+          ...options(canvas, source, clock),
+        },
+        undefined,
+        {
+          deviceFactory: () => Promise.reject(failure),
+        },
+      ),
     ).rejects.toBe(failure)
   })
 })

@@ -46,7 +46,6 @@ async function fixture(
     {
       canvas,
       columns: source.rows[0]?.cells.length ?? 1,
-      deviceFactory: () => Promise.reject(new WebGpuUnavailableError('api', 'No WebGPU')),
       font: fittedFont(),
       renderState: source,
       replaceCanvas,
@@ -55,6 +54,9 @@ async function fixture(
       ...overrides,
     },
     signal,
+    {
+      deviceFactory: () => Promise.reject(new WebGpuUnavailableError('api', 'No WebGPU')),
+    },
   )
   renderers.add(renderer)
   return { canvas, clock, currentCanvas: () => currentCanvas, renderer, replaceCanvas }

@@ -1,3 +1,4 @@
+import type { WebGpuRendererGroupOptions } from './renderer-group.js'
 import { DomTerminalRenderer } from './dom/renderer.js'
 import { CanvasUnavailableError, CanvasTerminalRenderer } from './canvas/renderer.js'
 import { FallbackTerminalRenderer } from './fallback.js'
@@ -18,9 +19,10 @@ export type CompatibleTerminalRenderer =
 export async function createCompatibleTerminalRenderer(
   options: WebGpuTerminalRendererOptions,
   signal?: AbortSignal,
+  groupOptions?: WebGpuRendererGroupOptions,
 ): Promise<CompatibleTerminalRenderer> {
   signal?.throwIfAborted()
-  const renderer = await createRenderer(options, signal)
+  const renderer = await createRenderer(options, signal, groupOptions)
   if (signal?.aborted) {
     renderer.dispose()
     signal.throwIfAborted()
@@ -31,9 +33,10 @@ export async function createCompatibleTerminalRenderer(
 async function createRenderer(
   options: WebGpuTerminalRendererOptions,
   signal?: AbortSignal,
+  groupOptions?: WebGpuRendererGroupOptions,
 ): Promise<CompatibleTerminalRenderer> {
   try {
-    return await WebGpuTerminalRenderer.create(options)
+    return await WebGpuTerminalRenderer.create(options, groupOptions)
   } catch (cause) {
     if (!(cause instanceof WebGpuUnavailableError)) throw cause
   }

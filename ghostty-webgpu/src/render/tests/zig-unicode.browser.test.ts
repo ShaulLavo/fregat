@@ -107,7 +107,6 @@ async function nativeFixture(
   const fixture = document.createElement('div')
   document.body.append(fixture)
   disposables.push(() => fixture.remove())
-  const Renderer = backend === 'webgpu' ? WebGpuTerminalRenderer : WebGlTerminalRenderer
   const create = async () => {
     const source = await sourceFixture(content)
     const label = document.createElement('p')
@@ -124,16 +123,19 @@ async function nativeFixture(
       ...fitted,
       settings: { ...fitted.settings, family: '"Zig Unicode Test", monospace' },
     }
-    const renderer = await Renderer.create({
+    const rendererOptions = {
       canvas,
       columns: 40,
       rows: 3,
       renderState: source.state,
       font,
       schedulerClock: clock,
-      deviceFactory: createDevice,
       ...options,
-    })
+    }
+    const renderer =
+      backend === 'webgpu'
+        ? await WebGpuTerminalRenderer.create(rendererOptions, { deviceFactory: createDevice })
+        : await WebGlTerminalRenderer.create(rendererOptions)
     disposables.push(() => {
       renderer.dispose()
       expect(clock.frames.size).toBe(0)

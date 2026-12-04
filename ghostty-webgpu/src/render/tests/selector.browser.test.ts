@@ -114,7 +114,6 @@ function fixture() {
   const options: WebGpuTerminalRendererOptions = {
     canvas,
     columns: 1,
-    deviceFactory: requestDevice,
     font,
     renderState,
     rows: 1,
@@ -123,8 +122,11 @@ function fixture() {
   return { canvas, clock, options }
 }
 
-async function select(options: WebGpuTerminalRendererOptions) {
-  const renderer = await createCompatibleTerminalRenderer(options)
+async function select(
+  options: WebGpuTerminalRendererOptions,
+  groupOptions = { deviceFactory: requestDevice },
+) {
+  const renderer = await createCompatibleTerminalRenderer(options, undefined, groupOptions)
   renderers.add(renderer)
   return renderer
 }
@@ -151,7 +153,12 @@ describe('compatible renderer selection', () => {
   it('selects real WebGL2 when no WebGPU adapter is available', async () => {
     const { canvas, options } = fixture()
     const getContext = vi.spyOn(canvas, 'getContext')
-    const renderer = await select({ ...options, deviceFactory: unavailableDevice })
+    const renderer = await select(
+      { ...options },
+      {
+        deviceFactory: unavailableDevice,
+      },
+    )
 
     expect(renderer.backend).toBe('webgl2')
     expect(getContext.mock.calls.map(([type]) => type)).toEqual(['webgl2'])
@@ -166,7 +173,12 @@ describe('compatible renderer selection', () => {
     const getContext = replaceGetContext(canvas, (type, attributes) =>
       type === 'webgpu' ? null : originalGetContext(type, attributes),
     )
-    const renderer = await select({ ...options, deviceFactory: () => Promise.resolve(device) })
+    const renderer = await select(
+      { ...options },
+      {
+        deviceFactory: () => Promise.resolve(device),
+      },
+    )
 
     expect(renderer.backend).toBe('webgl2')
     expect(destroy).toHaveBeenCalledOnce()
@@ -182,13 +194,17 @@ describe('compatible renderer selection', () => {
       if (type === 'webgl2') return null
       return originalGetContext(type, attributes)
     })
-    const renderer = await select({
-      ...options,
-      deviceFactory: () => {
-        attempts.push('webgpu')
-        return unavailableDevice()
+    const renderer = await select(
+      {
+        ...options,
       },
-    })
+      {
+        deviceFactory: () => {
+          attempts.push('webgpu')
+          return unavailableDevice()
+        },
+      },
+    )
 
     expect(renderer.backend).toBe('canvas2d')
     expect(attempts).toEqual(['webgpu', 'webgl2', '2d'])
@@ -201,10 +217,15 @@ describe('compatible renderer selection', () => {
     const failure = new TypeError('Device setup failed')
 
     await expect(
-      createCompatibleTerminalRenderer({
-        ...options,
-        deviceFactory: () => Promise.reject(failure),
-      }),
+      createCompatibleTerminalRenderer(
+        {
+          ...options,
+        },
+        undefined,
+        {
+          deviceFactory: () => Promise.reject(failure),
+        },
+      ),
     ).rejects.toBe(failure)
     expect(getContext).not.toHaveBeenCalled()
   })
@@ -215,7 +236,9 @@ describe('compatible renderer selection', () => {
     const deviceFactory = vi.fn(unavailableDevice)
 
     await expect(
-      createCompatibleTerminalRenderer({ ...options, columns: 0, deviceFactory }),
+      createCompatibleTerminalRenderer({ ...options, columns: 0 }, undefined, {
+        deviceFactory,
+      }),
     ).rejects.toThrow(RangeError)
     expect(deviceFactory).not.toHaveBeenCalled()
     expect(getContext).not.toHaveBeenCalled()
@@ -229,7 +252,9 @@ describe('compatible renderer selection', () => {
     const getContext = vi.spyOn(canvas, 'getContext')
 
     await expect(
-      createCompatibleTerminalRenderer({ ...options, deviceFactory: unavailableDevice }),
+      createCompatibleTerminalRenderer({ ...options }, undefined, {
+        deviceFactory: unavailableDevice,
+      }),
     ).rejects.toThrow()
     expect(getContext.mock.calls.map(([type]) => type)).toEqual(['webgl2'])
   })
@@ -242,7 +267,9 @@ describe('compatible renderer selection', () => {
     const getContext = vi.spyOn(canvas, 'getContext')
 
     await expect(
-      createCompatibleTerminalRenderer({ ...options, deviceFactory }, controller.signal),
+      createCompatibleTerminalRenderer({ ...options }, controller.signal, {
+        deviceFactory,
+      }),
     ).rejects.toBe(controller.signal.reason)
     expect(deviceFactory).not.toHaveBeenCalled()
     expect(getContext).not.toHaveBeenCalled()
@@ -253,18 +280,15 @@ describe('compatible renderer selection', () => {
     const controller = new AbortController()
     const getContext = vi.spyOn(canvas, 'getContext')
 
-    await expect(
-      createCompatibleTerminalRenderer(
-        {
-          ...options,
-          deviceFactory: () => {
-            controller.abort()
-            return unavailableDevice()
-          },
-        },
-        controller.signal,
-      ),
-    ).rejects.toBe(controller.signal.reason)
+    const creating = createCompatibleTerminalRenderer({ ...options }, controller.signal, {
+      deviceFactory: () => {
+        controller.abort()
+        return unavailableDevice()
+      },
+    })
+    await Promise.resolve()
+    expect(controller.signal.aborted).toBe(true)
+    await expect(creating).rejects.toBe(controller.signal.reason)
     expect(getContext).not.toHaveBeenCalled()
   })
 
@@ -277,13 +301,15 @@ describe('compatible renderer selection', () => {
       createCompatibleTerminalRenderer(
         {
           ...options,
+        },
+        controller.signal,
+        {
           deviceFactory: async () => {
             const device = await requestDevice()
             controller.abort()
             return device
           },
         },
-        controller.signal,
       ),
     ).rejects.toMatchObject({ name: 'AbortError' })
     expect(dispose).toHaveBeenCalledOnce()
@@ -307,10 +333,9 @@ describe('compatible renderer selection', () => {
       })
 
       await expect(
-        createCompatibleTerminalRenderer(
-          { ...options, deviceFactory: unavailableDevice },
-          controller.signal,
-        ),
+        createCompatibleTerminalRenderer({ ...options }, controller.signal, {
+          deviceFactory: unavailableDevice,
+        }),
       ).rejects.toMatchObject({ name: 'AbortError' })
       expect(dispose).toHaveBeenCalledOnce()
       expect(clock.frames.size).toBe(0)
@@ -326,10 +351,9 @@ describe('compatible renderer selection', () => {
     })
 
     await expect(
-      createCompatibleTerminalRenderer(
-        { ...options, deviceFactory: unavailableDevice },
-        controller.signal,
-      ),
+      createCompatibleTerminalRenderer({ ...options }, controller.signal, {
+        deviceFactory: unavailableDevice,
+      }),
     ).rejects.toMatchObject({ name: 'AbortError' })
     expect(getContext.mock.calls.map(([type]) => type)).toEqual(['webgl2'])
   })

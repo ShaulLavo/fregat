@@ -136,8 +136,9 @@ async function createRenderer(options: Parameters<typeof WebGpuTerminalRenderer.
     description: adapter.info.description,
     fallback: adapter.info.isFallbackAdapter,
   }
-  const device = await adapter.requestDevice()
-  return WebGpuTerminalRenderer.create({ ...options, deviceFactory: async () => device })
+  return WebGpuTerminalRenderer.create(options, {
+    deviceFactory: () => adapter.requestDevice(),
+  })
 }
 
 async function createBaselineDriver(): Promise<Driver> {

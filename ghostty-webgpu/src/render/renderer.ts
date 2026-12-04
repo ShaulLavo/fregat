@@ -35,6 +35,12 @@ import {
 } from './instances/types.js'
 import { RenderScheduler, type RenderSchedulerClock } from './scheduler.js'
 import { WebGpuTextPass } from './text-pass.js'
+import {
+  WebGpuRendererGroup,
+  type WebGpuRendererGroupOptions,
+  type RendererGroupMember,
+  type PreparedRendererDevice,
+} from './renderer-group.js'
 
 export interface RenderStateSource {
   readonly snapshotVersion?: number
@@ -95,7 +101,6 @@ export interface WebGpuTerminalRendererOptions {
   canvas: HTMLCanvasElement | OffscreenCanvas
   columns: number
   cursorBlink?: boolean
-  deviceFactory?: () => Promise<GPUDevice>
   font: TerminalFittedFont
   onError?: (cause: unknown) => void
   /** Called after a clean render-state update needs no painting or row notification. */
@@ -132,11 +137,6 @@ interface ValidatedRenderer {
   readonly grid: RendererGridSize
 }
 
-interface ReplacementResources {
-  readonly atlasTextures: AtlasGpuTextures
-  readonly textPass: WebGpuTextPass
-}
-
 export type WebGpuUnavailableReason = 'adapter' | 'api' | 'context'
 
 export class WebGpuUnavailableError extends Error {
@@ -146,26 +146,6 @@ export class WebGpuUnavailableError extends Error {
     super(message, options)
     this.name = 'WebGpuUnavailableError'
     this.reason = reason
-  }
-}
-
-async function defaultDeviceFactory(): Promise<GPUDevice> {
-  if (!navigator.gpu) throw new WebGpuUnavailableError('api', 'WebGPU is unavailable')
-  let adapter: GPUAdapter | null
-  try {
-    adapter = await navigator.gpu.requestAdapter({
-      powerPreference: 'high-performance',
-    })
-  } catch (cause) {
-    throw new WebGpuUnavailableError('adapter', 'WebGPU adapter request failed', { cause })
-  }
-  if (!adapter) {
-    throw new WebGpuUnavailableError('adapter', 'WebGPU requestAdapter returned null')
-  }
-  try {
-    return await adapter.requestDevice()
-  } catch (cause) {
-    throw new WebGpuUnavailableError('adapter', 'WebGPU device request failed', { cause })
   }
 }
 
@@ -211,20 +191,6 @@ function prepareRenderer(
   return { ...validated, context: requireContext(options.canvas), format }
 }
 
-function releaseFailedDevice(context: GPUCanvasContext, device: GPUDevice): void {
-  try {
-    context.unconfigure()
-  } catch {}
-  device.destroy()
-}
-
-async function destroyDeviceAfterSubmittedWork(device: GPUDevice): Promise<void> {
-  try {
-    await device.queue.onSubmittedWorkDone()
-  } catch {}
-  device.destroy()
-}
-
 export class WebGpuTerminalRenderer {
   private zigBuilder?: ZigFrameBuilder
   private atlas = new GlyphAtlas()
@@ -239,8 +205,16 @@ export class WebGpuTerminalRenderer {
   private device: GPUDevice
   private focused = false
   private inactiveCursorStyle?: InactiveCursorStyle
-  private readonly deviceFactory: () => Promise<GPUDevice>
-  private deviceGeneration = 1
+  private readonly group: WebGpuRendererGroup
+  private closeDeviceGroup?: () => void
+  private readonly groupMember: RendererGroupMember = {
+    prepareDevice: (device) => this.prepareReplacement(device),
+    reportDeviceFailure: (cause) => {
+      this.frameFailed = false
+      this.reportFrameFailure(cause)
+    },
+    dispose: () => this.dispose(),
+  }
   private disposed = false
   private font: TerminalFittedFont
   private format: GPUTextureFormat
@@ -252,8 +226,6 @@ export class WebGpuTerminalRenderer {
   private rasterizer: CanvasGlyphRasterizer
   private readonly onError?: (cause: unknown) => void
   private readonly renderState: RenderStateSource
-  private restorePromise?: Promise<void>
-  private deviceUnavailable = false
   private readonly scheduler: RenderScheduler
   private textPass: WebGpuTextPass
   private theme: CanonicalRendererTheme
@@ -279,11 +251,12 @@ export class WebGpuTerminalRenderer {
     options: WebGpuTerminalRendererOptions,
     device: GPUDevice,
     prepared: PreparedRenderer,
+    group: WebGpuRendererGroup,
   ) {
     this.canvas = options.canvas
     this.context = prepared.context
     this.device = device
-    this.deviceFactory = options.deviceFactory ?? defaultDeviceFactory
+    this.group = group
     this.renderState = options.renderState
     this.onError = options.onError
     this.grid = prepared.grid
@@ -294,33 +267,59 @@ export class WebGpuTerminalRenderer {
     this.frames = new FrameObserver(options)
     this.frames.resize(this.grid.rows)
     this.format = prepared.format
-    this.resizeCanvas()
-    this.configureContext(device)
-    this.rasterizer = this.createRasterizer()
-    this.atlasTextures = new AtlasGpuTextures(device, this.atlas.textureLayout)
-    this.textPass = this.createTextPass()
-    this.textPass.syncAtlas(this.atlasTextures)
-    this.scheduler = new RenderScheduler({
-      clock: options.schedulerClock ?? browserRenderClock(),
-      onFrame: () => this.drawFrame(),
-    })
-    this.watchDeviceLoss(device, this.deviceGeneration)
-    this.scheduler.schedule()
-  }
-
-  static async create(options: WebGpuTerminalRendererOptions): Promise<WebGpuTerminalRenderer> {
-    const validated = validateRenderer(options)
-    const factory = options.deviceFactory ?? defaultDeviceFactory
-    const device = await factory()
-    let prepared: PreparedRenderer | undefined
+    let atlasTextures: AtlasGpuTextures | undefined
+    let textPass: WebGpuTextPass | undefined
+    let scheduler: RenderScheduler | undefined
     try {
-      prepared = prepareRenderer(options, validated)
-      return new WebGpuTerminalRenderer(options, device, prepared)
+      this.resizeCanvas()
+      this.configureContext(device)
+      this.rasterizer = this.createRasterizer()
+      atlasTextures = new AtlasGpuTextures(device, this.atlas.textureLayout)
+      textPass = this.createTextPass()
+      textPass.syncAtlas(atlasTextures)
+      this.atlasTextures = atlasTextures
+      this.textPass = textPass
+      scheduler = new RenderScheduler({
+        clock: options.schedulerClock ?? browserRenderClock(),
+        onFrame: () => this.drawFrame(),
+      })
+      this.scheduler = scheduler
+      group.attach(this.groupMember, device)
+      this.scheduler.schedule()
     } catch (cause) {
-      if (prepared) releaseFailedDevice(prepared.context, device)
-      if (!prepared) device.destroy()
+      group.detach(this.groupMember)
+      scheduler?.dispose()
+      textPass?.destroy()
+      atlasTextures?.destroy()
+      this.unconfigureContext()
       throw cause
     }
+  }
+
+  static async create(
+    options: WebGpuTerminalRendererOptions,
+    groupOptions: WebGpuRendererGroupOptions = {},
+  ): Promise<WebGpuTerminalRenderer> {
+    validateRenderer(options)
+    const group = new WebGpuRendererGroup(groupOptions)
+    try {
+      const renderer = await group.createRenderer(options)
+      renderer.closeDeviceGroup = () => group.dispose()
+      return renderer
+    } catch (cause) {
+      group.dispose()
+      throw cause
+    }
+  }
+
+  static async createInGroup(
+    options: WebGpuTerminalRendererOptions,
+    group: WebGpuRendererGroup,
+  ): Promise<WebGpuTerminalRenderer> {
+    const validated = validateRenderer(options)
+    const device = await group.acquireDevice()
+    const prepared = prepareRenderer(options, validated)
+    return new WebGpuTerminalRenderer(options, device, prepared, group)
   }
 
   get canPaint(): boolean {
@@ -455,20 +454,20 @@ export class WebGpuTerminalRenderer {
   }
 
   async simulateDeviceLoss(): Promise<void> {
-    await this.restoreDevice(this.deviceGeneration)
+    if (this.disposed) return
+    await this.group.restore()
   }
 
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
-    this.deviceGeneration += 1
     this.scheduler.dispose()
     this.zigBuilder?.dispose()
     this.textPass.destroy()
     this.atlasTextures.destroy()
     this.unconfigureContext()
-    // Retaining the device through its fence prevents the observed locked final-queue release.
-    void destroyDeviceAfterSubmittedWork(this.device)
+    this.group.detach(this.groupMember)
+    this.closeDeviceGroup?.()
   }
 
   private configureContext(device: GPUDevice): void {
@@ -496,10 +495,7 @@ export class WebGpuTerminalRenderer {
 
   private drawFrame(): void {
     if (this.disposed) return
-    if (this.deviceUnavailable) {
-      void this.restoreDevice(this.deviceGeneration).catch(() => {})
-      return
-    }
+    if (!this.group.available) return
     const damage = this.renderState.update()
     const cursor = this.renderState.readCursor()
     this.updateCursor(cursor)
@@ -732,54 +728,7 @@ export class WebGpuTerminalRenderer {
     return [...rows.values()].sort((left, right) => left.y - right.y)
   }
 
-  private restoreDevice(expectedGeneration: number): Promise<void> {
-    if (this.disposed) return Promise.resolve()
-    if (expectedGeneration !== this.deviceGeneration) return Promise.resolve()
-    if (this.restorePromise) return this.restorePromise
-    this.deviceUnavailable = true
-    const attempt = this.performDeviceRestore(expectedGeneration)
-    this.restorePromise = attempt
-    void attempt.then(
-      () => this.clearRestorePromise(attempt),
-      () => this.clearRestorePromise(attempt),
-    )
-    return attempt
-  }
-
-  private async performDeviceRestore(expectedGeneration: number): Promise<void> {
-    const replacement = await this.requestReplacement()
-    if (!replacement) return
-    if (this.disposed || expectedGeneration !== this.deviceGeneration) {
-      replacement.destroy()
-      return
-    }
-    const resources = this.prepareReplacement(replacement)
-    if (!resources) return
-    if (this.disposed || expectedGeneration !== this.deviceGeneration) {
-      resources.textPass.destroy()
-      resources.atlasTextures.destroy()
-      releaseFailedDevice(this.context, replacement)
-      return
-    }
-    const previous = this.device
-    this.atlasUploadedBytesOffset += this.atlasTextures.uploadBytes
-    this.atlasUploadOperationsOffset += this.atlasTextures.uploadOperationCount
-    this.textPass.destroy()
-    this.atlasTextures.destroy()
-    this.atlas.markAllForUpload()
-    this.device = replacement
-    this.textPass = resources.textPass
-    this.atlasTextures = resources.atlasTextures
-    this.deviceGeneration += 1
-    this.deviceUnavailable = false
-    previous.destroy()
-    this.needsFullRebuild = true
-    this.metrics.deviceRestores += 1
-    this.watchDeviceLoss(replacement, this.deviceGeneration)
-    this.scheduler.schedule()
-  }
-
-  private prepareReplacement(device: GPUDevice): ReplacementResources | undefined {
+  private prepareReplacement(device: GPUDevice): PreparedRendererDevice {
     let textPass: WebGpuTextPass | undefined
     let atlasTextures: AtlasGpuTextures | undefined
     try {
@@ -787,40 +736,38 @@ export class WebGpuTerminalRenderer {
       textPass = this.createTextPass(device)
       textPass.syncAtlas(atlasTextures)
       this.configureContext(device)
-      return { atlasTextures, textPass }
-    } catch {
+    } catch (cause) {
       textPass?.destroy()
       atlasTextures?.destroy()
-      releaseFailedDevice(this.context, device)
-      return undefined
+      this.unconfigureContext()
+      throw cause
     }
-  }
-
-  private async requestReplacement(): Promise<GPUDevice | undefined> {
-    try {
-      return await this.deviceFactory()
-    } catch {
-      return undefined
+    const resources = { textPass, atlasTextures }
+    return {
+      schedule: () => this.scheduler.schedule(),
+      install: () => {
+        this.atlasUploadedBytesOffset += this.atlasTextures.uploadBytes
+        this.atlasUploadOperationsOffset += this.atlasTextures.uploadOperationCount
+        this.textPass.destroy()
+        this.atlasTextures.destroy()
+        this.atlas.markAllForUpload()
+        this.device = device
+        this.textPass = resources.textPass
+        this.atlasTextures = resources.atlasTextures
+        this.needsFullRebuild = true
+        this.metrics.deviceRestores += 1
+      },
+      destroy: () => {
+        resources.textPass.destroy()
+        resources.atlasTextures.destroy()
+        this.unconfigureContext()
+      },
     }
-  }
-
-  private clearRestorePromise(attempt: Promise<void>): void {
-    if (this.restorePromise !== attempt) return
-    this.restorePromise = undefined
   }
 
   private unconfigureContext(): void {
     try {
       this.context.unconfigure()
     } catch {}
-  }
-
-  private watchDeviceLoss(device: GPUDevice, generation: number): void {
-    void device.lost.then(
-      () => {
-        void this.restoreDevice(generation).catch(() => {})
-      },
-      () => {},
-    )
   }
 }

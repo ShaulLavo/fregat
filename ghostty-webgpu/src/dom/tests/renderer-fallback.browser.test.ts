@@ -53,14 +53,16 @@ async function fixture() {
       createCompatibleTerminalRenderer(
         {
           ...options,
-          deviceFactory: () =>
-            Promise.reject(new WebGpuUnavailableError('adapter', 'No supported adapter')),
           onTextFrame: (snapshot) => {
             observations.frames += 1
             options.onTextFrame?.(snapshot)
           },
         },
         signal,
+        {
+          deviceFactory: () =>
+            Promise.reject(new WebGpuUnavailableError('adapter', 'No supported adapter')),
+        },
       ),
   })
   cleanups.push(() => terminal.dispose())

@@ -375,23 +375,28 @@ describe('DOM terminal renderer', () => {
     const canvas = mountedCanvas()
     const host = canvas.parentElement!
     const clock = new ProbeClock()
-    const renderer = await createCompatibleTerminalRenderer({
-      canvas,
-      columns: 12,
-      rows: 3,
-      font: probeFont,
-      renderState: state,
-      schedulerClock: clock,
-      deviceFactory: () =>
-        Promise.reject(new WebGpuUnavailableError('api', 'WebGPU unavailable in the probe')),
-      replaceCanvas: () => {
-        const replacement = document.createElement('canvas')
-        replacement.style.cssText = canvas.style.cssText
-        vi.spyOn(replacement, 'getContext').mockReturnValue(null)
-        canvas.replaceWith(replacement)
-        return replacement
+    const renderer = await createCompatibleTerminalRenderer(
+      {
+        canvas,
+        columns: 12,
+        rows: 3,
+        font: probeFont,
+        renderState: state,
+        schedulerClock: clock,
+        replaceCanvas: () => {
+          const replacement = document.createElement('canvas')
+          replacement.style.cssText = canvas.style.cssText
+          vi.spyOn(replacement, 'getContext').mockReturnValue(null)
+          canvas.replaceWith(replacement)
+          return replacement
+        },
       },
-    })
+      undefined,
+      {
+        deviceFactory: () =>
+          Promise.reject(new WebGpuUnavailableError('api', 'WebGPU unavailable in the probe')),
+      },
+    )
     cleanups.push(() => renderer.dispose())
     clock.flush()
     expect(renderer.backend).toBe('webgl2')
