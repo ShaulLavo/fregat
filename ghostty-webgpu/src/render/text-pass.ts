@@ -96,12 +96,10 @@ export class WebGpuTextPass {
     data: { cellData: Float32Array; glyphData: Float32Array },
     updates: readonly RowInstanceUpdate[],
   ): number {
+    if (updates.length === 0) return 0
     const operationsBefore = this.metrics.uploadOperations
-    for (const update of updates) {
-      if (update.cell.byteLength > 0) this.writeRange(this.cellBuffer, data.cellData, update.cell)
-      if (update.glyph.byteLength > 0)
-        this.writeRange(this.glyphBuffer, data.glyphData, update.glyph)
-    }
+    this.writeRanges(this.cellBuffer, data.cellData, updates, 'cell')
+    this.writeRanges(this.glyphBuffer, data.glyphData, updates, 'glyph')
     return this.metrics.uploadOperations - operationsBefore
   }
 
@@ -187,20 +185,44 @@ export class WebGpuTextPass {
     })
   }
 
+  private writeRanges(
+    buffer: GPUBuffer,
+    data: Float32Array,
+    updates: readonly RowInstanceUpdate[],
+    kind: 'cell' | 'glyph',
+  ): void {
+    let byteOffset = 0
+    let byteLength = 0
+    for (const update of updates) {
+      const range = update[kind]
+      if (range.byteLength === 0) continue
+      // Exact adjacency joins valid persistent records without uploading any gap bytes.
+      if (byteLength > 0 && byteOffset + byteLength === range.byteOffset) {
+        byteLength += range.byteLength
+        continue
+      }
+      this.writeRange(buffer, data, byteOffset, byteLength)
+      byteOffset = range.byteOffset
+      byteLength = range.byteLength
+    }
+    this.writeRange(buffer, data, byteOffset, byteLength)
+  }
+
   private writeRange(
     buffer: GPUBuffer,
     data: Float32Array,
-    range: { byteLength: number; byteOffset: number },
+    byteOffset: number,
+    byteLength: number,
   ): void {
-    if (range.byteLength === 0) return
+    if (byteLength === 0) return
     this.device.queue.writeBuffer(
       buffer,
-      range.byteOffset,
+      byteOffset,
       data.buffer,
-      data.byteOffset + range.byteOffset,
-      range.byteLength,
+      data.byteOffset + byteOffset,
+      byteLength,
     )
-    this.metrics.uploadedBytes += range.byteLength
+    this.metrics.uploadedBytes += byteLength
     this.metrics.uploadOperations += 1
   }
 }
