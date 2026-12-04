@@ -17,6 +17,7 @@ import {
 import type { TerminalFittedFont } from '../term/types.js'
 import { GlyphAtlas } from './atlas/atlas.js'
 import { CanvasGlyphRasterizer } from './atlas/canvas-rasterizer.js'
+import { acquireDefaultBitmaps, type DefaultBitmapLease } from './atlas/default-bitmaps.js'
 import { AtlasGpuTextures } from './atlas/gpu-textures.js'
 import { renderCursorState, type InactiveCursorStyle } from './cursor.js'
 import {
@@ -250,6 +251,7 @@ export class WebGpuTerminalRenderer {
   private readonly frames: FrameObserver
   private readonly overlayRows = new Set<number>()
   private rasterizer: CanvasGlyphRasterizer
+  private bitmapLease?: DefaultBitmapLease
   private readonly onError?: (cause: unknown) => void
   private readonly renderState: RenderStateSource
   private restorePromise?: Promise<void>
@@ -322,6 +324,7 @@ export class WebGpuTerminalRenderer {
       scheduler?.dispose()
       textPass?.destroy()
       atlasTextures?.destroy()
+      this.bitmapLease?.release()
       throw cause
     }
   }
@@ -360,7 +363,7 @@ export class WebGpuTerminalRenderer {
   clearTextureAtlas(): void {
     this.resetAtlasResources()
     if (this.disposed) return
-    this.rasterizer = this.createRasterizer()
+    this.rasterizer = this.createRasterizer(true)
     this.invalidateAll()
   }
 
@@ -497,6 +500,8 @@ export class WebGpuTerminalRenderer {
     this.textPass.destroy()
     this.atlasTextures.destroy()
     this.unconfigureContext()
+    this.bitmapLease?.release()
+    this.bitmapLease = undefined
     void this.deviceLease.release()
   }
 
@@ -509,8 +514,19 @@ export class WebGpuTerminalRenderer {
     })
   }
 
-  private createRasterizer(): CanvasGlyphRasterizer {
-    return new CanvasGlyphRasterizer({ font: this.font })
+  private createRasterizer(retireCurrent = false): CanvasGlyphRasterizer {
+    const previous = this.bitmapLease
+    if (retireCurrent) previous?.retire()
+    const lease = acquireDefaultBitmaps(this.canvas, this.font)
+    try {
+      const rasterizer = new CanvasGlyphRasterizer({ font: this.font }, lease.cache)
+      this.bitmapLease = lease
+      previous?.release()
+      return rasterizer
+    } catch (cause) {
+      lease.release()
+      throw cause
+    }
   }
 
   private createTextPass(device: GPUDevice = this.device): WebGpuTextPass {
