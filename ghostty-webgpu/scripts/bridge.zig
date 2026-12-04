@@ -347,6 +347,8 @@ fn buildCell(frame: *Frame, raws: []const c.GhosttyCell, cells: c.GhosttyRenderS
     }, style, fg, bg, selected);
 }
 
+const frame_record = @import("frame-record.zig");
+
 fn buildRow(frame: *Frame, iterator: c.GhosttyRenderStateRowIterator, cells: *c.GhosttyRenderStateRowCells, y: u32, force: bool) c.GhosttyResult {
     var raw: c.GhosttyCellsView = undefined;
     var result = c.ghostty_render_state_row_get(iterator, c.GHOSTTY_RENDER_STATE_ROW_DATA_CELLS_RAW, &raw);
@@ -370,11 +372,11 @@ fn buildRow(frame: *Frame, iterator: c.GhosttyRenderStateRowIterator, cells: *c.
         const selected = has_selection and x >= selection.start_x and x <= selection.end_x;
         result = buildCell(frame, raw.ptr[0..raw.len], cells.*, @intCast(x), y, selected);
         if (result != c.GHOSTTY_SUCCESS) return result;
-        if (force or !std.mem.eql(u8, std.mem.asBytes(&previous_cell), std.mem.asBytes(&frame.cell_data[slot]))) {
+        if (force or !frame_record.equal(16, &previous_cell, &frame.cell_data[slot])) {
             cell_first = @min(cell_first, @as(u32, @intCast(x)));
             cell_end = @intCast(x + 1);
         }
-        if (force or !std.mem.eql(u8, std.mem.asBytes(&previous_glyph), std.mem.asBytes(&frame.glyph_data[slot]))) {
+        if (force or !frame_record.equal(24, &previous_glyph, &frame.glyph_data[slot])) {
             glyph_first = @min(glyph_first, @as(u32, @intCast(x)));
             glyph_end = @intCast(x + 1);
         }
