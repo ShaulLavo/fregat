@@ -14,7 +14,7 @@ import { createTestTerminalHost } from './fixture'
 const cleanups: (() => Promise<void>)[] = []
 
 afterEach(async () => {
-  for (const cleanup of cleanups.splice(0)) await cleanup()
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
 })
 
 // A real socket pair whose client end starts paused so the host's outbound queue grows.
