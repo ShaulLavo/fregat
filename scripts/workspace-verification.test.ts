@@ -125,7 +125,13 @@ test('drafts defer selection so trusted verdict parsing keeps the existing job c
   const outputs = Object.fromEntries(Object.keys(ci.jobs.changes!.outputs!).map((key) => [key, '']))
   for (const [id, job] of Object.entries(ci.jobs)) {
     if (['baseline', 'changes', 'verdict'].includes(id)) continue
-    expect(expression(job.if!, { needs: { changes: { outputs } } }), id).toBe(false)
+    expect(
+      expression(job.if!, {
+        cancelled: () => false,
+        needs: { changes: { outputs } },
+      }),
+      id,
+    ).toBe(false)
   }
   github.event.pull_request.draft = true
   const admission = ci.jobs.verdict!.steps[0]!
@@ -171,10 +177,10 @@ test('consumer package checks remain in the blocking aggregate graph', () => {
   const checks = workflow.jobs.typecheck!
   expect(checks.needs).toEqual(['changes', 'workspace-builds'])
   expect(checks.steps.find((step) => step.name === 'Package checks')?.run).toBe(
-    'bun scripts/ci/packages.mjs checks "$CI_PACKAGES"',
+    'bash .github/scripts/record-gate.sh package-checks -- bun scripts/ci/packages.mjs checks "$CI_PACKAGES"',
   )
   expect(checks.steps.find((step) => step.name === 'Check generated artifacts')?.run).toBe(
-    'bun run generated:check',
+    'bash .github/scripts/record-gate.sh generated-artifacts -- bun run generated:check',
   )
   expect(workflow.jobs.verdict!.needs).toContain('typecheck')
   expect(workflow.jobs.verdict!.needs).toContain('workspace-builds')

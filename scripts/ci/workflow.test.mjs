@@ -456,3 +456,159 @@ test('retired standalone producer jobs leave every Fregat consumer gate blocking
   expect(mobile.run).not.toContain('continue')
   await expect(stat(new URL('.changeset/', root))).rejects.toMatchObject({ code: 'ENOENT' })
 })
+
+test('standards reporting publishes once after verdict and keeps code quality non-blocking', () => {
+  for (const [id, artifact] of [
+    ['lint', 'standards-report-lint'],
+    ['typecheck', 'standards-report-typecheck'],
+  ]) {
+    const job = workflow.jobs[id]
+    expect(job.permissions).toEqual({ contents: 'read' })
+    const checkouts = job.steps.filter((step) => step.uses?.startsWith('actions/checkout@'))
+    expect(checkouts.length).toBeGreaterThan(0)
+    for (const checkout of checkouts) {
+      expect(checkout.with?.['persist-credentials']).toBe(false)
+      expect(checkout.with?.['fetch-depth']).toBe(0)
+    }
+    expect(job.steps.find((step) => step.name === 'Publish CI report')).toBeUndefined()
+    const codequality = job.steps.find((step) => step.id === 'codequality')
+    expect(codequality['continue-on-error']).toBe(true)
+    expect(codequality['timeout-minutes']).toBe(5)
+    const uploadQuality = job.steps.find((step) => step.name === 'Upload code quality report')
+    expect(uploadQuality['continue-on-error']).toBe(true)
+    expect(uploadQuality['timeout-minutes']).toBe(5)
+    expect(uploadQuality.if).toContain("steps.codequality.outcome == 'success'")
+    const uploadRecords = job.steps.find(
+      (step) => step.uses === 'actions/upload-artifact@v4' && step.with?.name === artifact,
+    )
+    expect(uploadRecords).toBeDefined()
+    expect(uploadRecords.if).toBe('always()')
+    expect(uploadRecords['continue-on-error']).toBe(true)
+    expect(uploadRecords['timeout-minutes']).toBe(2)
+    expect(uploadRecords.with['retention-days']).toBe(1)
+  }
+
+  const publisher = workflow.jobs['publish-report']
+  expect(publisher).toBeDefined()
+  expect(workflow.jobs.verdict.needs).not.toContain('publish-report')
+  expect(publisher.needs).toEqual(['changes', 'lint', 'typecheck', 'verdict'])
+  expect(publisher['continue-on-error']).toBe(true)
+  expect(publisher.permissions).toEqual({ contents: 'read', 'pull-requests': 'write' })
+  expect(publisher['timeout-minutes']).toBe(5)
+  const fetchMetadata = workflow.jobs.verdict.steps.find(
+    (step) => step.name === 'Fetch CI metadata',
+  )
+  expect(fetchMetadata.run).toContain('select(.name != "Publish CI report")')
+  const checkout = publisher.steps.find((step) => step.uses?.startsWith('actions/checkout@'))
+  expect(checkout.with?.['persist-credentials']).toBe(false)
+  for (const artifact of ['standards-report-lint', 'standards-report-typecheck']) {
+    const download = publisher.steps.find(
+      (step) => step.uses === 'actions/download-artifact@v4' && step.with?.name === artifact,
+    )
+    expect(download).toBeDefined()
+    expect(download['continue-on-error']).toBe(true)
+  }
+  const publish = publisher.steps.find((step) => step.name === 'Publish CI report')
+  expect(publish).toBeDefined()
+  expect(publish['continue-on-error']).toBe(true)
+  expect(publish['timeout-minutes']).toBe(5)
+  expect(publish.run).toContain('timeout 240 node_modules/.bin/standards')
+  expect(publish.run).toContain(
+    'if [ "$REPORT_STATUS" != "cancelled" ] && [ "$IS_FORK_PR" != "true" ]; then',
+  )
+  expect(publish.run).toContain('args+=(--comment)')
+})
+
+test('publish-report never reports CI Passed when verdict or typecheck fails', async () => {
+  const reportDir = await mkdtemp(join(tmpdir(), 'fregat-publish-report-'))
+  try {
+    const script = fileURLToPath(new URL('.github/scripts/record-gate.sh', root))
+    const lintPass = spawnSync(
+      'bash',
+      [script, 'format-root', '--', 'bash', '-c', 'echo "clean"'],
+      {
+        cwd: fileURLToPath(root),
+        env: { ...process.env, STANDARDS_REPORT_DIR: reportDir },
+        encoding: 'utf8',
+      },
+    )
+    expect(lintPass.status, lintPass.stderr).toBe(0)
+
+    const typecheckFail = spawnSync(
+      'bash',
+      [script, 'package-checks', '--', 'bash', '-c', 'echo "type error" >&2; exit 1'],
+      {
+        cwd: fileURLToPath(root),
+        env: { ...process.env, STANDARDS_REPORT_DIR: reportDir },
+        encoding: 'utf8',
+      },
+    )
+    expect(typecheckFail.status).toBe(1)
+
+    const summaryFile = join(reportDir, 'summary.md')
+    const publishStep = workflow.jobs['publish-report'].steps.find(
+      (step) => step.name === 'Publish CI report',
+    )
+    const published = spawnSync('bash', ['-euo', 'pipefail', '-c', publishStep.run], {
+      cwd: fileURLToPath(root),
+      env: {
+        ...process.env,
+        STANDARDS_REPORT_DIR: reportDir,
+        GITHUB_STEP_SUMMARY: summaryFile,
+        VERDICT_RESULT: 'failure',
+        LINT_RESULT: 'success',
+        TYPECHECK_RESULT: 'failure',
+        IS_FORK_PR: 'true',
+      },
+      encoding: 'utf8',
+    })
+    expect(published.status, published.stdout + published.stderr).toBe(0)
+    const markdown = await readFile(summaryFile, 'utf8')
+    expect(markdown).toContain('❌ CI Failed')
+    expect(markdown).not.toContain('✅ CI Passed')
+    expect(markdown).toContain('| ✅ | **format-root** | clean |')
+    expect(markdown).toContain('| ❌ | **package-checks** | exit 1: type error |')
+    expect(markdown).toContain('| ❌ | **ci-typecheck** | job failure |')
+    expect(markdown).toContain('| ❌ | **ci-verdict** | job failure |')
+  } finally {
+    await rm(reportDir, { recursive: true, force: true })
+  }
+})
+
+test('record-gate.sh preserves command exit codes and records structured gate rows', async () => {
+  const reportDir = await mkdtemp(join(tmpdir(), 'fregat-record-gate-'))
+  try {
+    const script = fileURLToPath(new URL('.github/scripts/record-gate.sh', root))
+    const pass = spawnSync('bash', [script, 'sample-pass', '--', 'bash', '-c', 'echo "all good"'], {
+      cwd: fileURLToPath(root),
+      env: { ...process.env, STANDARDS_REPORT_DIR: reportDir },
+      encoding: 'utf8',
+    })
+    expect(pass.status, pass.stderr).toBe(0)
+
+    const fail = spawnSync(
+      'bash',
+      [script, 'sample-fail', '--', 'bash', '-c', 'echo "boom" >&2; exit 1'],
+      {
+        cwd: fileURLToPath(root),
+        env: { ...process.env, STANDARDS_REPORT_DIR: reportDir },
+        encoding: 'utf8',
+      },
+    )
+    expect(fail.status).toBe(1)
+
+    const summaryFile = join(reportDir, 'summary.md')
+    const rendered = spawnSync(
+      fileURLToPath(new URL('node_modules/.bin/standards', root)),
+      ['report', '--status', 'failure', '--dir', reportDir, '--summary-file', summaryFile],
+      { cwd: fileURLToPath(root), encoding: 'utf8' },
+    )
+    expect(rendered.status, rendered.stderr).toBe(0)
+    const markdown = await readFile(summaryFile, 'utf8')
+    expect(markdown).toContain('| ✅ | **sample-pass** | all good |')
+    expect(markdown).toContain('| ❌ | **sample-fail** | exit 1: boom |')
+    expect(markdown).toContain('Failure output: sample-fail (Findings)')
+  } finally {
+    await rm(reportDir, { recursive: true, force: true })
+  }
+})

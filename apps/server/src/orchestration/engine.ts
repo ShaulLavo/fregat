@@ -26,7 +26,7 @@ import { autoSettlementAt, pendingPullRequest, type AutoSettleRules } from './ut
 import { WorktreeCommandPreparation } from './worktrees/worktree-command-preparation'
 import { TerminalLeaseController } from './terminal-lease-controller'
 import { GitWorktreeService } from '../git/worktrees'
-import { type TerminalService } from '../terminal/service'
+import type { TerminalService } from '../terminal/service'
 import type { HostSessionInfo } from '../terminal-host/protocol'
 import { worktreeRuntimeErrors } from './worktrees/worktree-runtime-errors'
 import {

@@ -12,7 +12,6 @@ const tools = [
   'oxlint',
   'oxfmt',
   'turbo',
-  'knip',
   'playwright',
   '@types/bun',
 ]

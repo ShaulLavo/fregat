@@ -4,8 +4,6 @@
     "apps/desktop": {
       "entry": [
         "src/launcher/index.ts",
-        "scripts/build-app.ts",
-        "scripts/check-app.ts",
         "src/launcher/tests/fixtures/browser.mjs",
         "src/launcher/tests/fixtures/launch.mjs",
         "src/launcher/tests/fixtures/log-writer.ts",
@@ -23,18 +21,15 @@
         "src/system/tests/fixtures/file-lock-write-failure.ts",
         "test/factories/claude-ipc.cjs",
         "src/installation/remote-support.ts",
-        "src/devices/pair-command.ts",
         "src/terminal-host/main.ts",
         "scripts/pty-benchmark.ts",
         "scripts/pty-smoke.ts",
-        "scripts/workspace-search-benchmark.ts",
         "test/openssh-scenario.ts",
         "test/service-openssh-scenario.ts",
         "src/fs/tests/contracts.test-d.ts",
         "src/tests/transport-contract.test-d.ts",
         "src/themes/wallpapers/image-worker.ts"
       ],
-      "ignoreBinaries": ["mkfifo"],
       "ignoreDependencies": ["eslint", "vscode-langservers-extracted"]
     },
     "apps/web": {
@@ -42,8 +37,6 @@
         "boot.css",
         "public/sw.js",
         "vitest.compiler.config.ts",
-        "vitest.markdown-qualification.config.ts",
-        "src/dev-entry.tsx",
         "src/features/address/tests/navigation.types.ts",
         "scripts/chat-parity-proof.mjs",
         "scripts/diff-reload-proof.mjs",
@@ -55,61 +48,26 @@
         "scripts/chat-snapshot-benchmark.ts",
         "scripts/verify-federated-environments.mjs",
         "scripts/verify-web-design.mjs",
-        "scripts/syntax-coverage.ts",
         "scripts/verify-workspace-navigation.mjs",
         "test/factories/chat-proof-workspace.tsx"
       ],
       "ignoreFiles": ["test/fixtures/workbench-file-server/repo/src/editor-tab-{a,b,c}.ts"],
       "ignoreUnresolved": ["src/index.ts"]
     },
-    "packages/contracts": {
-      "ignoreUnresolved": ["scripts/generate-settings-schema.ts"]
-    },
-    "packages/client-core": {
-      "entry": ["src/transport/tests/client-contract.test-d.ts"]
-    },
     "scripts": {
       "entry": [
-        "lint/structure.ts",
-        "lint/transport-boundary.ts",
-        "ci/affected.mjs",
-        "ci/packages.mjs",
-        "check-editor-backlog.mjs",
-        "agent/browser.ts",
-        "agent/scenarios/editor-retention-count-policy-driver.ts",
         "agent/desktop-display.ts",
-        "large-file/bench.ts",
         "performance/fregat-measure.ts",
         "agent/injected/renders.ts",
         "agent/injected/style-marks.ts",
         "agent/fixtures/fake-*.mjs",
-        "agent/logs.ts",
-        "install-hooks.mjs",
-        "install-release.ts",
-        "build-release.ts",
         "deploy/live-check.mjs",
         "deploy/systemd/promote.ts",
-        "desktop-dev.ts",
-        "dev.ts",
-        "dev-serve.ts",
-        "flake-summary.ts",
-        "generate-settings-reference.ts",
-        "generate-settings-schema.ts",
-        "themes/generate-palette-css.ts",
-        "app-icon/generate.ts",
-        "install-server.ts",
-        "import-proxy-usage-key.ts",
-        "prod.ts",
-        "product-sites/test-mobile.mjs",
-        "product-sites/verify-mobile.mjs",
-        "tui.ts",
         "web-layering.mjs",
         "skills/port-pstack.ts",
         "themes/import-omarchy-palette.ts",
         "themes/import-omarchy-wallpapers.ts",
         "generate-unicode-confusables.mjs",
-        "themes/import-omarchy-theme.ts",
-        "themes/generate-omarchy-catalog.ts",
         "parity/background.ts",
         "parity/composer-defaults.ts",
         "parity/follow-ups.ts",
@@ -121,10 +79,9 @@
         "parity/snooze.ts",
         "parity/wake.ts"
       ],
-      "ignoreBinaries": ["ssh-keygen", "systemd-run", "taskset"]
+      "ignoreBinaries": ["systemd-run", "taskset"]
     },
     ".": {
-      "ignoreDependencies": ["typescript-api"],
       "vitest": {
         "config": ["vitest.scripts.config.mjs", "vitest.t3code.config.mjs"]
       }

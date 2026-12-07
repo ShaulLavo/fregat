@@ -140,10 +140,13 @@ jobs:
     if: ${{ needs.changes.outputs.tooling == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Setup
@@ -151,45 +154,105 @@ jobs:
         with:
           build-packages: '[]'
 
+      - name: Configure report directory
+        shell: bash
+        run: echo "STANDARDS_REPORT_DIR=$RUNNER_TEMP/standards-report" >> "$GITHUB_ENV"
+
       - name: Check shared tooling
-        run: bun run workspace:check
+        run: bash .github/scripts/record-gate.sh workspace-tooling -- bun run workspace:check
 
       # `format:check`, never `format` — a CI job that rewrites files and then
       # passes is a job that reports on a tree nobody reviewed.
       - name: Format
-        run: bun run format:check:root
+        run: bash .github/scripts/record-gate.sh format-root -- bun run format:check:root
 
       # Package formatting and linting run with the affected package checks.
-      - name: Lint
-        run: bun run plans:check && bun run dupes:functions && bun run dupes
+      - name: Plan index and backlog
+        run: bash .github/scripts/record-gate.sh plans -- bun run plans:check
+
+      - name: Duplicate functions
+        run: bash .github/scripts/record-gate.sh dupes-functions -- bun run dupes:functions
+
+      - name: Copy-paste duplication
+        run: bun run dupes
+
+      - name: Import cycles and type-only side effects
+        run: bash .github/scripts/record-gate.sh import-cycles -- node_modules/.bin/oxlint -c scripts/lint/structure.oxlintrc.json apps/web/src apps/server/src apps/tui/src
+
+      # Scan the three app roots via structure-lint.toml so reference clones stay outside the scan.
+      - name: Architecture lint
+        run: node_modules/.bin/standards structure
+
+      - name: Workflow lint
+        run: node_modules/.bin/standards actionlint
 
       - name: Query API
-        run: bun run query:check
+        run: bash .github/scripts/record-gate.sh query-api -- bun run query:check
 
       - name: Array construction
-        run: bun run arrays:check
+        run: bash .github/scripts/record-gate.sh array-construction -- bun run arrays:check
 
       - name: Document contribution ownership
-        run: bun run documents:check
+        run: bash .github/scripts/record-gate.sh document-contributions -- bun run documents:check
 
       - name: Transport contract boundary
-        run: bun run transport:check
+        run: bash .github/scripts/record-gate.sh transport-boundary -- bun run transport:check
 
       - name: Structured errors census
-        run: bun run errors:census
+        run: bash .github/scripts/record-gate.sh errors-census -- bun run errors:census
 
       - name: Design language census
-        run: bun run design:census
+        run: bash .github/scripts/record-gate.sh design-census -- bun run design:census
 
       # Lint cannot stand in for this: its compiler rules miss components wrapped in `memo()`.
       - name: React Compiler census
-        run: bun run compiler:census
+        run: bash .github/scripts/record-gate.sh compiler-census -- bun run compiler:census
 
       - name: Manual React memo check
-        run: bun run compiler:memos:check
+        run: bash .github/scripts/record-gate.sh compiler-memos -- bun run compiler:memos:check
 
       - name: Unused code
         run: bun run unused:check
+
+      - name: Code quality
+        id: codequality
+        continue-on-error: true
+        timeout-minutes: 5
+        shell: bash
+        env:
+          PR_BASE_REF: ${{ github.base_ref }}
+          PUSH_BASE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          args=(codequality --report-dir "$RUNNER_TEMP/codequality-report")
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ] && [ -n "$PR_BASE_REF" ] && git rev-parse --verify --quiet "refs/remotes/origin/${PR_BASE_REF}^{commit}" >/dev/null; then
+            args+=(--base "refs/remotes/origin/$PR_BASE_REF")
+          elif [ "$GITHUB_EVENT_NAME" = "push" ] && [ -n "$PUSH_BASE_SHA" ] && [[ ! "$PUSH_BASE_SHA" =~ ^0+$ ]] && git cat-file -e "${PUSH_BASE_SHA}^{commit}" 2>/dev/null; then
+            args+=(--base "$PUSH_BASE_SHA")
+          fi
+          node_modules/.bin/standards "${args[@]}" > /dev/null
+
+      - name: Upload code quality report
+        if: ${{ always() && steps.codequality.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/upload-artifact@v4
+        with:
+          name: codequality-report
+          path: ${{ runner.temp }}/codequality-report/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload lint gate records
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/upload-artifact@v4
+        with:
+          name: standards-report-lint
+          path: ${{ runner.temp }}/standards-report/
+          if-no-files-found: ignore
+          retention-days: 1
 
   # Build prerequisites once; suites start when their outputs are published.
   workspace-builds:
@@ -220,16 +283,23 @@ jobs:
     if: ${{ needs.changes.outputs.shared == 'true' || needs.changes.outputs.tooling == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Setup
         uses: ./.github/actions/setup
         with:
           build-packages: '[]'
+
+      - name: Configure report directory
+        shell: bash
+        run: echo "STANDARDS_REPORT_DIR=$RUNNER_TEMP/standards-report" >> "$GITHUB_ENV"
 
       - name: Import workspace builds
         id: builds
@@ -252,23 +322,27 @@ jobs:
         if: ${{ needs.changes.outputs.desktop_native == 'true' }}
         run: bun run --cwd apps/desktop build:native
 
-      # Scan the three app roots so the reference clones stay outside the scan.
+      - name: Import cycles and type-only side effects
+        if: ${{ needs.changes.outputs.tooling != 'true' && (needs.changes.outputs.web == 'true' || needs.changes.outputs.server == 'true' || needs.changes.outputs.tui == 'true') }}
+        run: bash .github/scripts/record-gate.sh import-cycles -- node_modules/.bin/oxlint -c scripts/lint/structure.oxlintrc.json apps/web/src apps/server/src apps/tui/src
+
+      # Scan the three app roots via structure-lint.toml when the lint job is skipped.
       - name: Architecture lint
-        if: ${{ needs.changes.outputs.tooling == 'true' || needs.changes.outputs.web == 'true' || needs.changes.outputs.server == 'true' || needs.changes.outputs.tui == 'true' }}
-        run: bun run lint:structure
+        if: ${{ needs.changes.outputs.tooling != 'true' && (needs.changes.outputs.web == 'true' || needs.changes.outputs.server == 'true' || needs.changes.outputs.tui == 'true') }}
+        run: node_modules/.bin/standards structure
 
       - name: Package checks
         env:
           CI_PACKAGES: ${{ needs.changes.outputs.packages }}
-        run: bun scripts/ci/packages.mjs checks "$CI_PACKAGES"
+        run: bash .github/scripts/record-gate.sh package-checks -- bun scripts/ci/packages.mjs checks "$CI_PACKAGES"
 
       - name: Check script types
         if: ${{ needs.changes.outputs.tooling == 'true' }}
-        run: bun run --cwd scripts typecheck
+        run: bash .github/scripts/record-gate.sh script-types -- bun run --cwd scripts typecheck
 
       - name: Check generated artifacts
         if: ${{ needs.changes.outputs.tooling == 'true' }}
-        run: bun run generated:check
+        run: bash .github/scripts/record-gate.sh generated-artifacts -- bun run generated:check
 
       # The one benchmark that survives a shared runner. Its thresholds are
       # ratios (remount speedup >= 0.2, cold slowdown <= 0.15), so runner speed
@@ -278,7 +352,48 @@ jobs:
       # machine.
       - name: Benchmark gate (file tree prepared input)
         if: ${{ needs.changes.outputs.web == 'true' }}
-        run: bun run --cwd apps/web bench:file-tree-prepared-input:gate
+        run: bash .github/scripts/record-gate.sh bench-file-tree -- bun run --cwd apps/web bench:file-tree-prepared-input:gate
+
+      - name: Code quality
+        id: codequality
+        if: ${{ needs.changes.outputs.tooling != 'true' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        shell: bash
+        env:
+          PR_BASE_REF: ${{ github.base_ref }}
+          PUSH_BASE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          args=(codequality --report-dir "$RUNNER_TEMP/codequality-report")
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ] && [ -n "$PR_BASE_REF" ] && git rev-parse --verify --quiet "refs/remotes/origin/${PR_BASE_REF}^{commit}" >/dev/null; then
+            args+=(--base "refs/remotes/origin/$PR_BASE_REF")
+          elif [ "$GITHUB_EVENT_NAME" = "push" ] && [ -n "$PUSH_BASE_SHA" ] && [[ ! "$PUSH_BASE_SHA" =~ ^0+$ ]] && git cat-file -e "${PUSH_BASE_SHA}^{commit}" 2>/dev/null; then
+            args+=(--base "$PUSH_BASE_SHA")
+          fi
+          node_modules/.bin/standards "${args[@]}" > /dev/null
+
+      - name: Upload code quality report
+        if: ${{ always() && needs.changes.outputs.tooling != 'true' && steps.codequality.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/upload-artifact@v4
+        with:
+          name: codequality-report
+          path: ${{ runner.temp }}/codequality-report/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload typecheck gate records
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/upload-artifact@v4
+        with:
+          name: standards-report-typecheck
+          path: ${{ runner.temp }}/standards-report/
+          if-no-files-found: ignore
+          retention-days: 1
 
   test-scripts:
     name: Script tests
@@ -712,13 +827,16 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
         run: |
-          # The jobs API briefly lags dependency completion; unfinished jobs still fail the verdict.
+          # The jobs API briefly lags dependency completion; unfinished required jobs still fail the verdict.
+          # Exclude the post-verdict advisory publisher from polling and verdict input.
           for attempt in $(seq 1 12); do
-            gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100" --paginate --slurp > "$RUNNER_TEMP/ci-jobs.json"
+            gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100" --paginate --slurp > "$RUNNER_TEMP/ci-jobs-raw.json"
+            jq '[.[] | .jobs |= map(select(.name != "Publish CI report"))]' "$RUNNER_TEMP/ci-jobs-raw.json" > "$RUNNER_TEMP/ci-jobs.json"
             pending=$(jq '[.[].jobs[] | select(.name != "CI" and .status != "completed")] | length' "$RUNNER_TEMP/ci-jobs.json")
             if [ "$pending" = 0 ]; then break; fi
             sleep 5
           done
+          rm -f "$RUNNER_TEMP/ci-jobs-raw.json"
           gh api "repos/$GH_REPO/actions/runs/$RUN_ID" > "$RUNNER_TEMP/ci-run.json"
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -765,3 +883,93 @@ jobs:
           gh api --method POST "repos/$GH_REPO/statuses/$HEAD" \
             -f context=CI -f state="$state" -f target_url="$RUN_URL" \
             -f description="Dispatched CI: $RESULT"
+
+  # Advisory sticky PR report published once after the verdict settles.
+  publish-report:
+    name: Publish CI report
+    needs: [changes, lint, typecheck, verdict]
+    if: ${{ !cancelled() && (needs.changes.outputs.shared == 'true' || needs.changes.outputs.tooling == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup
+        continue-on-error: true
+        uses: ./.github/actions/setup
+        with:
+          build-packages: '[]'
+
+      - name: Download lint gate records
+        if: ${{ needs.lint.result != 'skipped' }}
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: standards-report-lint
+          path: ${{ runner.temp }}/standards-report
+
+      - name: Download typecheck gate records
+        if: ${{ needs.typecheck.result != 'skipped' }}
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: standards-report-typecheck
+          path: ${{ runner.temp }}/standards-report
+
+      - name: Publish CI report
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 5
+        shell: bash
+        env:
+          VERDICT_RESULT: ${{ needs.verdict.result }}
+          LINT_RESULT: ${{ needs.lint.result }}
+          TYPECHECK_RESULT: ${{ needs.typecheck.result }}
+          IS_FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+          GITHUB_TOKEN: ${{ github.token }}
+          STANDARDS_REPORT_DIR: ${{ runner.temp }}/standards-report
+        run: |
+          set -euo pipefail
+          if [ ! -x node_modules/.bin/standards ]; then
+            echo "::warning::standards binary missing; skipping CI summary report."
+            exit 0
+          fi
+          mkdir -p "$STANDARDS_REPORT_DIR"
+          record_job() {
+            local gate="$1" result="$2" status exit_code
+            case "$result" in
+              skipped) return 0 ;;
+              success) status="pass"; exit_code=0 ;;
+              failure) status="findings"; exit_code=1 ;;
+              *) status="failed"; exit_code=2 ;;
+            esac
+            node_modules/.bin/standards report record \
+              --gate "$gate" \
+              --status "$status" \
+              --summary "job ${result}" \
+              --exit-code "$exit_code" || echo "::warning::standards report record failed for ${gate}"
+          }
+          record_job "ci-lint" "$LINT_RESULT"
+          record_job "ci-typecheck" "$TYPECHECK_RESULT"
+          record_job "ci-verdict" "$VERDICT_RESULT"
+          if [ "$VERDICT_RESULT" = "success" ] && [ "$LINT_RESULT" != "failure" ] && [ "$LINT_RESULT" != "cancelled" ] && [ "$TYPECHECK_RESULT" != "failure" ] && [ "$TYPECHECK_RESULT" != "cancelled" ]; then
+            REPORT_STATUS="success"
+          elif [ "$VERDICT_RESULT" = "cancelled" ]; then
+            REPORT_STATUS="cancelled"
+          else
+            REPORT_STATUS="failure"
+          fi
+          args=(report --status "$REPORT_STATUS")
+          if [ "$REPORT_STATUS" != "cancelled" ] && [ "$IS_FORK_PR" != "true" ]; then
+            args+=(--comment)
+          fi
+          if ! timeout 240 node_modules/.bin/standards "${args[@]}"; then
+            echo "::warning::standards report exited non-zero; skipping CI summary report."
+          fi

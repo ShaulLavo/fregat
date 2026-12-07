@@ -28,7 +28,6 @@
       "oxlint": "1.85.0",
       "oxfmt": "0.70.0",
       "turbo": "2.11.5",
-      "knip": "6.38.0",
       "playwright": "1.63.0",
       "@types/bun": "1.4.2",
       "@shaulavo/hotkeys": "0.1.0",
@@ -72,7 +71,7 @@
     "dev:tui": "bun scripts/tui.ts",
     "desktop:dev": "bun --env-file=.env scripts/desktop-dev.ts",
     "lint": "bun run workspace:check && bun run plans:check && bun run dupes:functions && bun run dupes && bun run lint:structure && bun run --parallel --no-exit-on-error --filter '*' lint",
-    "lint:structure": "oxlint -c scripts/lint/structure.oxlintrc.json apps/web/src && bun scripts/lint/structure.ts",
+    "lint:structure": "oxlint -c scripts/lint/structure.oxlintrc.json apps/web/src apps/server/src apps/tui/src && standards structure",
     "design:census": "node scripts/lint/web-design-census.mjs --check",
     "compiler:census": "node scripts/lint/react-compiler-census.mjs --check",
     "errors:census": "node scripts/lint/error-context-census.mjs --check",
@@ -99,11 +98,8 @@
     "standalone:consumer:check": "bun scripts/release/consumer-graph.mjs --producer-free",
     "test:scripts": "bun --bun vitest run --config vitest.scripts.config.mjs",
     "verify": "bun run typecheck && bun run lint && bun run transport:check && bun run query:check && bun run arrays:check && bun run documents:check && bun run design:census && bun run compiler:census && bun run compiler:memos:check && bun run errors:census && bun run format:check && bun run generated:check && bun run unused:check && bun run test",
-    "dupes": "jscpd apps packages scripts --threshold 0",
-    "dupes:report": "jscpd apps packages scripts --reporters html,console --output ./jscpd-report",
-    "unused:exports": "knip --exports --no-config-hints",
-    "unused:files": "knip --files --no-config-hints",
-    "unused:check": "knip",
+    "dupes": "standards dupes",
+    "unused:check": "standards knip",
     "hooks:install": "bun scripts/install-hooks.mjs",
     "hooks:pre-commit": "lefthook run pre-commit",
     "themes:import-omarchy": "bun scripts/themes/import-omarchy-theme.ts",
@@ -119,8 +115,8 @@
     "build:workspaces": "turbo run build --filter=@workspace/ui",
     "workspace:check": "bun scripts/workspace-tooling.mjs",
     "workspace:sync": "bun scripts/workspace-tooling.mjs --write",
-    "format:root": "oxfmt --write .github *.json *.yml *.md .oxfmtrc.json .oxlintrc.json .jscpd.json",
-    "format:check:root": "oxfmt --check .github *.json *.yml *.md .oxfmtrc.json .oxlintrc.json .jscpd.json",
+    "format:root": "oxfmt --write .github *.json *.yml *.md .oxfmtrc.json .oxlintrc.json .jscpd.json .standards.json",
+    "format:check:root": "oxfmt --check .github *.json *.yml *.md .oxfmtrc.json .oxlintrc.json .jscpd.json .standards.json",
     "install-release": "bun scripts/install-release.ts",
     "build-release": "bun scripts/build-release.ts",
     "arrays:check": "node scripts/lint/array-construction.mjs --full-types",
@@ -131,11 +127,10 @@
     "markdown:check": "bun run --cwd packages/markdown test qualification-candidate parser-contract session-edits definition-session markdown-lifecycle session-fuzz emit-and-reconcile && bun run --cwd apps/web test:markdown && bun --cwd apps/web --bun vitest run --project dom src/features/chat/utils/tests/markdown-clipboard.test.tsx src/features/chat/utils/tests/inline-code-selection.test.tsx src/features/workbench/components/tests/markdown-preview.test.tsx && bun --cwd apps/web --bun vitest run --project node src/features/chat/utils/tests/plan-comment.test.ts"
   },
   "devDependencies": {
+    "@shaulavo/standards": "0.2.4",
     "@types/node": "26.6.3",
     "bippy": "^0.7.3",
     "evlog": "catalog:",
-    "jscpd": "^5.3.2",
-    "knip": "catalog:",
     "lefthook": "2.1.15",
     "oxc-plugin-react-compiler": "^0.2.0",
     "oxfmt": "catalog:",
@@ -187,7 +182,6 @@
     "vitest@5.0.2": "patches/vitest@5.0.2.patch",
     "evlog@2.29.0": "patches/evlog@2.29.0.patch",
     "@vitest/mocker@5.0.2": "patches/@vitest%2Fmocker@5.0.2.patch",
-    "lefthook@2.1.15": "patches/lefthook@2.1.15.patch",
-    "unknot@0.1.2": "patches/unknot@0.1.2.patch"
+    "lefthook@2.1.15": "patches/lefthook@2.1.15.patch"
   }
 }

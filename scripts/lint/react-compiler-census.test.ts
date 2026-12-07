@@ -107,7 +107,7 @@ test('is wired into the repository: a script entry, the verify chain and CI', ()
   expect(manifest.scripts.verify).toContain('bun run design:census && bun run compiler:census')
   expect(manifest.scripts['test:scripts']).toContain('--config vitest.scripts.config.mjs')
   const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8')
-  expect(workflow).toContain('run: bun run compiler:census')
+  expect(workflow).toContain('bun run compiler:census')
 })
 
 test('every whole-tree gate runs in the commit hook, in verify and in CI', () => {
@@ -140,7 +140,11 @@ test('every whole-tree gate runs in the commit hook, in verify and in CI', () =>
     expect(manifest.scripts[name]).toBeDefined()
     expect(`${manifest.scripts.verify} ${manifest.scripts.lint}`).toContain(gate)
     const ciStep = ciSteps.find((step) =>
-      (step.run ?? '').split('&&').some((command) => command.trim() === gate),
+      (step.run ?? '').split('&&').some((command) => {
+        const trimmed = command.trim()
+        const unwrapped = trimmed.replace(/^bash \.github\/scripts\/record-gate\.sh \S+ -- /, '')
+        return trimmed === gate || unwrapped === gate
+      }),
     )
     expect(ciStep, `${gate} must run in CI`).toBeDefined()
     expect(ciStep?.['continue-on-error'], gate).not.toBe(true)
