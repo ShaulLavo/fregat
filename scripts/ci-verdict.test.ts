@@ -833,3 +833,20 @@ test.skipIf(!fetchMetadataSupported)(
     ).toBe(false)
   },
 )
+
+test('verdict exports its run attempt without OIDC while publish-report holds ingest permissions', () => {
+  const ci = readWorkflow('ci.yml')
+  expect(ci.jobs.verdict!.outputs?.attempt).toBe('${{ steps.attempt.outputs.attempt }}')
+  expect(ci.jobs.verdict!.permissions?.['id-token']).toBeUndefined()
+  const publisher = ci.jobs['publish-report']!
+  expect(publisher.permissions).toEqual({
+    contents: 'read',
+    'pull-requests': 'write',
+    'id-token': 'write',
+  })
+  const publishStep = publisher.steps.find((step) => step.name === 'Publish CI report')!
+  expect(publishStep.env).toMatchObject({
+    STANDARDS_INGEST_URL: '${{ vars.STANDARDS_INGEST_URL }}',
+    STANDARDS_REPORT_SOURCE: 'workflow-rollup',
+  })
+})

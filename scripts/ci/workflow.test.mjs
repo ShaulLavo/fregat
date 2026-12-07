@@ -486,6 +486,21 @@ test('standards reporting publishes once after verdict and keeps code quality no
     expect(uploadRecords['continue-on-error']).toBe(true)
     expect(uploadRecords['timeout-minutes']).toBe(2)
     expect(uploadRecords.with['retention-days']).toBe(1)
+    expect(job.outputs?.attempt).toBe('${{ steps.attempt.outputs.attempt }}')
+    const attemptStep = job.steps.find((step) => step.id === 'attempt')
+    expect(attemptStep).toBeDefined()
+    expect(attemptStep.if).toBe('always()')
+  }
+
+  expect(workflow.jobs.verdict.outputs?.attempt).toBe('${{ steps.attempt.outputs.attempt }}')
+  expect(workflow.jobs.verdict.permissions?.['id-token']).toBeUndefined()
+  const verdictAttempt = workflow.jobs.verdict.steps.find((step) => step.id === 'attempt')
+  expect(verdictAttempt).toBeDefined()
+  expect(verdictAttempt.if).toBe('always()')
+
+  for (const [id, job] of Object.entries(workflow.jobs)) {
+    if (id === 'publish-report') continue
+    expect(job.permissions?.['id-token'], id).toBeUndefined()
   }
 
   const publisher = workflow.jobs['publish-report']
@@ -493,7 +508,11 @@ test('standards reporting publishes once after verdict and keeps code quality no
   expect(workflow.jobs.verdict.needs).not.toContain('publish-report')
   expect(publisher.needs).toEqual(['changes', 'lint', 'typecheck', 'verdict'])
   expect(publisher['continue-on-error']).toBe(true)
-  expect(publisher.permissions).toEqual({ contents: 'read', 'pull-requests': 'write' })
+  expect(publisher.permissions).toEqual({
+    contents: 'read',
+    'pull-requests': 'write',
+    'id-token': 'write',
+  })
   expect(publisher['timeout-minutes']).toBe(5)
   const fetchMetadata = workflow.jobs.verdict.steps.find(
     (step) => step.name === 'Fetch CI metadata',
@@ -512,6 +531,16 @@ test('standards reporting publishes once after verdict and keeps code quality no
   expect(publish).toBeDefined()
   expect(publish['continue-on-error']).toBe(true)
   expect(publish['timeout-minutes']).toBe(5)
+  expect(publish.env).toMatchObject({
+    LINT_ATTEMPT: '${{ needs.lint.outputs.attempt }}',
+    TYPECHECK_ATTEMPT: '${{ needs.typecheck.outputs.attempt }}',
+    VERDICT_ATTEMPT: '${{ needs.verdict.outputs.attempt }}',
+    STANDARDS_INGEST_URL: '${{ vars.STANDARDS_INGEST_URL }}',
+    STANDARDS_REPORT_SOURCE: 'workflow-rollup',
+  })
+  expect(publish.run).toContain('env -u GITHUB_JOB -u GITHUB_RUN_ATTEMPT')
+  expect(publish.run).toContain('--producer-job "$job"')
+  expect(publish.run).toContain('--producer-attempt "$attempt"')
   expect(publish.run).toContain('timeout 240 node_modules/.bin/standards')
   expect(publish.run).toContain(
     'if [ "$REPORT_STATUS" != "cancelled" ] && [ "$IS_FORK_PR" != "true" ]; then',
@@ -555,9 +584,14 @@ test('publish-report never reports CI Passed when verdict or typecheck fails', a
         ...process.env,
         STANDARDS_REPORT_DIR: reportDir,
         GITHUB_STEP_SUMMARY: summaryFile,
+        GITHUB_JOB: 'publish-report',
+        GITHUB_RUN_ATTEMPT: '3',
         VERDICT_RESULT: 'failure',
+        VERDICT_ATTEMPT: '',
         LINT_RESULT: 'success',
+        LINT_ATTEMPT: '1',
         TYPECHECK_RESULT: 'failure',
+        TYPECHECK_ATTEMPT: '2',
         IS_FORK_PR: 'true',
       },
       encoding: 'utf8',
@@ -570,6 +604,22 @@ test('publish-report never reports CI Passed when verdict or typecheck fails', a
     expect(markdown).toContain('| ❌ | **package-checks** | exit 1: type error |')
     expect(markdown).toContain('| ❌ | **ci-typecheck** | job failure |')
     expect(markdown).toContain('| ❌ | **ci-verdict** | job failure |')
+    const recordFiles = (await readdir(reportDir)).filter((name) => name.endsWith('.json'))
+    const records = new Map(
+      await Promise.all(
+        recordFiles.map(async (name) => {
+          const parsed = JSON.parse(await readFile(join(reportDir, name), 'utf8'))
+          return [parsed.gate, parsed]
+        }),
+      ),
+    )
+    expect(records.get('ci-lint')).toMatchObject({ producerJob: 'lint', producerAttempt: 1 })
+    expect(records.get('ci-typecheck')).toMatchObject({
+      producerJob: 'typecheck',
+      producerAttempt: 2,
+    })
+    expect(records.get('ci-verdict')?.producerJob).toBe('verdict')
+    expect(records.get('ci-verdict')?.producerAttempt).toBeUndefined()
   } finally {
     await rm(reportDir, { recursive: true, force: true })
   }
