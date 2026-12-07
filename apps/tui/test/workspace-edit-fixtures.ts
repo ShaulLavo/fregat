@@ -6,8 +6,7 @@ export const test = base.extend<{
   editFaults: ReturnType<typeof createWorkspaceEditFaults>
   server: TestServer
 }>({
-  // Vitest discovers fixture dependencies from destructured parameters.
-  // eslint-disable-next-line no-empty-pattern
+  // eslint-disable-next-line no-empty-pattern -- Vitest discovers fixture dependencies from destructured parameters.
   editFaults: async ({}, provide) => {
     await provide(createWorkspaceEditFaults())
   },

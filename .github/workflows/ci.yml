@@ -188,6 +188,9 @@ jobs:
       - name: Workflow lint
         run: node_modules/.bin/standards actionlint
 
+      - name: Lint suppressions
+        run: node_modules/.bin/standards suppressions
+
       - name: Query API
         run: bash .github/scripts/record-gate.sh query-api -- bun run query:check
 
@@ -340,6 +343,10 @@ jobs:
       - name: Architecture lint
         if: ${{ needs.changes.outputs.tooling != 'true' && (needs.changes.outputs.web == 'true' || needs.changes.outputs.server == 'true' || needs.changes.outputs.tui == 'true') }}
         run: node_modules/.bin/standards structure
+
+      - name: Lint suppressions
+        if: ${{ needs.changes.outputs.tooling != 'true' }}
+        run: node_modules/.bin/standards suppressions
 
       - name: Package checks
         env:

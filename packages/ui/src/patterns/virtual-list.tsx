@@ -103,9 +103,8 @@ export function VirtualList<T>({
   const ref = scrollRef ?? internalRef
   const rowHeight = useRowHeight(ref)
   const densitySized = estimateSize === undefined && !measureItems
-  // A new key function makes virtual-core rebuild every row position, so its identity follows
-  // the rows alone; `getKey` must be a pure function of the item. Passed to useVirtualizer.
-  // oxlint-disable-next-line react/exhaustive-deps
+  // `getKey` must be a pure function of the item; passed to useVirtualizer.
+  // oxlint-disable-next-line react/exhaustive-deps -- A new key function makes virtual-core rebuild every row position, so identity tracks `items` alone.
   const getItemKey = useMemo(() => keyReader(items, getKey), [items])
   const virtualizer = useVirtualizer<HTMLDivElement, HTMLDivElement>({
     count: items.length,

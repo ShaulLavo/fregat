@@ -16,7 +16,7 @@ type AnsiStyle = Omit<AnsiSpan, 'text'>
 const PLAIN: AnsiStyle = { bold: false, dim: false, italic: false, underline: false }
 
 // CSI sequences, OSC strings, and two-byte escapes. Only SGR (`…m`) is interpreted.
-// eslint-disable-next-line no-control-regex
+// eslint-disable-next-line no-control-regex -- Matches ANSI ESC (\x1b) and BEL (\x07) control bytes intentionally.
 const ESCAPE = /\x1b\[([0-9;:]*)([@-~])|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]/g
 
 const CUBE_LEVELS = [0, 95, 135, 175, 215, 255] as const

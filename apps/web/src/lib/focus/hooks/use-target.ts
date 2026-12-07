@@ -41,13 +41,11 @@ export function useFocusTarget<E extends HTMLElement>(
     if (!element || !enabled) return
 
     const nextRegistration = registerElement(element)
-    // The external registration exists only after the DOM ref commits.
-    // oxlint-disable-next-line oxc-react-compiler/set-state-in-effect
+    // oxlint-disable-next-line oxc-react-compiler/set-state-in-effect -- The external registration exists only after the DOM ref commits.
     setRegistration(nextRegistration)
     return () => {
       nextRegistration.unregister()
-      // Never expose an unregistered token if a readiness gate opens again.
-      // oxlint-disable-next-line oxc-react-compiler/set-state-in-effect
+      // oxlint-disable-next-line oxc-react-compiler/set-state-in-effect -- Never expose an unregistered token if a readiness gate opens again.
       setRegistration((current) => (current === nextRegistration ? null : current))
     }
   }, [element, enabled])

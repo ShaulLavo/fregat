@@ -19,8 +19,7 @@ type Fixtures = {
 }
 
 export const test = base.extend<Fixtures>({
-  // Vitest requires destructuring to discover fixture dependencies.
-  // eslint-disable-next-line no-empty-pattern
+  // eslint-disable-next-line no-empty-pattern -- Vitest requires destructuring to discover fixture dependencies.
   server: async ({}, provide) => {
     const server = await makeTestServer()
     try {

@@ -80,8 +80,7 @@ export function AppProviders({
     const activeNavigation = navigation ?? createTestNavigation({ application: navigationOwner })
     const detach = activeNavigation.attach(navigationOwner)
     navigationOwner.start()
-    // Runtime subscriptions belong to this effect's lifetime, including StrictMode replay.
-    // oxlint-disable-next-line oxc-react-compiler/set-state-in-effect
+    // oxlint-disable-next-line oxc-react-compiler/set-state-in-effect -- Runtime subscriptions belong to this effect's lifetime, including StrictMode replay.
     setRuntime({ application: navigationOwner, navigation: activeNavigation })
     return () => {
       detach()

@@ -135,9 +135,8 @@ export function useLanguageServerPlugin({
     onDidNavigateDiagnostic,
     getDiagnosticActions,
     rootPath,
-    // `target` is not rebuilt every render: the compiler keys it on filePath and
-    // languageServerTarget. Verified with `bun run compiler:explain` on this file.
-    // oxlint-disable-next-line react/exhaustive-deps
+    // Verified with `bun run compiler:explain` on this file.
+    // oxlint-disable-next-line react/exhaustive-deps -- `target` is keyed on filePath and languageServerTarget rather than rebuilt every render.
     target,
   ])
 

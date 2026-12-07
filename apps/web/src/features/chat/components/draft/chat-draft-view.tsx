@@ -102,9 +102,8 @@ export function ChatDraftView({
       worktreeTarget: { kind: 'current', worktreeId: worktree.id },
       createdAt: new Date().toISOString(),
     })
-    // `draftTarget` is not rebuilt every render: the compiler keys it on draftId, rootPath and
-    // transport.environmentId. Verified with `bun run compiler:explain` on this file.
-    // oxlint-disable-next-line react/exhaustive-deps
+    // Verified with `bun run compiler:explain` on this file.
+    // oxlint-disable-next-line react/exhaustive-deps -- `draftTarget` is keyed on draftId, rootPath, and transport.environmentId rather than rebuilt every render.
   }, [identity, project, worktree, draftTarget, draftId, rootPath])
   const target = identity?.worktreeTarget ?? null
   const targetReady =
