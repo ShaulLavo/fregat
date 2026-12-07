@@ -186,3 +186,27 @@ test('consumer package checks remain in the blocking aggregate graph', () => {
   expect(workflow.jobs.verdict!.needs).toContain('workspace-builds')
   expect(workflow.jobs).not.toHaveProperty('libraries')
 })
+
+test('OIDC metrics ingest stays scoped to publish-report with workflow-rollup source', () => {
+  const workflow = readWorkflow('ci.yml')
+  expect(workflow.jobs.lint!.permissions).toEqual({ contents: 'read' })
+  expect(workflow.jobs.typecheck!.permissions).toEqual({ contents: 'read' })
+  for (const [id, job] of Object.entries(workflow.jobs)) {
+    if (id === 'publish-report') continue
+    expect(job.permissions?.['id-token'], id).toBeUndefined()
+  }
+  const publisher = workflow.jobs['publish-report']!
+  expect(publisher.permissions).toEqual({
+    contents: 'read',
+    'pull-requests': 'write',
+    'id-token': 'write',
+  })
+  const publishStep = publisher.steps.find((step) => step.name === 'Publish CI report')!
+  expect(publishStep.env).toMatchObject({
+    STANDARDS_INGEST_URL: '${{ vars.STANDARDS_INGEST_URL }}',
+    STANDARDS_REPORT_SOURCE: 'workflow-rollup',
+    LINT_ATTEMPT: '${{ needs.lint.outputs.attempt }}',
+    TYPECHECK_ATTEMPT: '${{ needs.typecheck.outputs.attempt }}',
+    VERDICT_ATTEMPT: '${{ needs.verdict.outputs.attempt }}',
+  })
+})

@@ -5,7 +5,7 @@
     "": {
       "name": "fregat",
       "devDependencies": {
-        "@shaulavo/standards": "0.2.4",
+        "@shaulavo/standards": "0.2.5",
         "@types/node": "26.6.3",
         "bippy": "^0.7.3",
         "evlog": "catalog:",
@@ -1186,7 +1186,7 @@
 
     "@shaulavo/hotkeys": ["@shaulavo/hotkeys@0.1.0", "", { "peerDependencies": { "react": ">=19.2.0", "react-dom": ">=19.2.0" }, "optionalPeers": ["react", "react-dom"] }, "sha512-sBIjy/8bSsz+bIloaYr6bMHBzynt3hf3MKdyf9qObEmCEHOu8bftccBJfi2yEq9i9PC4UHdutYVgaYCe0R9NAw=="],
 
-    "@shaulavo/standards": ["@shaulavo/standards@0.2.4", "", { "dependencies": { "@tsconfig/bun": "1.0.12", "@tsconfig/node24": "24.0.6", "jscpd": "5.4.3", "knip": "6.48.0", "oxc-parser": "0.161.0", "oxc-plugin-react-compiler": "0.2.0", "oxfmt": "0.81.0", "oxlint": "1.96.0", "publint": "0.3.25" }, "bin": { "standards": "dist/cli.js" } }, "sha512-9W6+ePuh17qWnT7QeQynInFicm/eycE0M0ZPmEcUwg7YG5gi05QwGW3yVRVYzCdBpLp1knx0oIaOJsZjF2+Lxg=="],
+    "@shaulavo/standards": ["@shaulavo/standards@0.2.5", "", { "dependencies": { "@tsconfig/bun": "1.0.12", "@tsconfig/node24": "24.0.6", "jscpd": "5.4.3", "knip": "6.48.0", "oxc-parser": "0.161.0", "oxc-plugin-react-compiler": "0.2.0", "oxfmt": "0.81.0", "oxlint": "1.96.0", "publint": "0.3.25" }, "bin": { "standards": "dist/cli.js" } }, "sha512-z0BWOPKkVBPi97r1sgGY4aKWGEqJycXsHe3eDxJpX91UMalIVd2o7VTVEkt8JxatE4slKbxf6u/VFEjsmEqxfg=="],
 
     "@shaulavo/tree-sitter-scope-compat": ["@shaulavo/tree-sitter-scope-compat@github:ShaulLavo/tree-sitter-x#70ad700", { "peerDependencies": { "@shaulavo/web-tree-sitter-x": ">=0.28.0" } }, "ShaulLavo-tree-sitter-x-70ad700", "sha512-iS14OjiNLPi9NcazajszJxJLDfvjwCaTqtlC90VMCunvuC7lEJur4J6XOHba8yyDNpMwfZBP2pwtUyiiRwlwhA=="],
 

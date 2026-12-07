@@ -142,6 +142,8 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+    outputs:
+      attempt: ${{ steps.attempt.outputs.attempt }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -254,6 +256,12 @@ jobs:
           if-no-files-found: ignore
           retention-days: 1
 
+      - name: Record run attempt
+        id: attempt
+        if: always()
+        shell: bash
+        run: echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
   # Build prerequisites once; suites start when their outputs are published.
   workspace-builds:
     name: Workspace builds
@@ -285,6 +293,8 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+    outputs:
+      attempt: ${{ steps.attempt.outputs.attempt }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -394,6 +404,12 @@ jobs:
           path: ${{ runner.temp }}/standards-report/
           if-no-files-found: ignore
           retention-days: 1
+
+      - name: Record run attempt
+        id: attempt
+        if: always()
+        shell: bash
+        run: echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 
   test-scripts:
     name: Script tests
@@ -803,6 +819,8 @@ jobs:
       actions: read
       contents: read
       statuses: write
+    outputs:
+      attempt: ${{ steps.attempt.outputs.attempt }}
     steps:
       - name: Require a ready PR
         if: github.event_name == 'pull_request' && github.event.pull_request.draft
@@ -883,6 +901,11 @@ jobs:
           gh api --method POST "repos/$GH_REPO/statuses/$HEAD" \
             -f context=CI -f state="$state" -f target_url="$RUN_URL" \
             -f description="Dispatched CI: $RESULT"
+      - name: Record run attempt
+        id: attempt
+        if: always()
+        shell: bash
+        run: echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 
   # Advisory sticky PR report published once after the verdict settles.
   publish-report:
@@ -895,6 +918,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
+      id-token: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -930,11 +954,16 @@ jobs:
         shell: bash
         env:
           VERDICT_RESULT: ${{ needs.verdict.result }}
+          VERDICT_ATTEMPT: ${{ needs.verdict.outputs.attempt }}
           LINT_RESULT: ${{ needs.lint.result }}
+          LINT_ATTEMPT: ${{ needs.lint.outputs.attempt }}
           TYPECHECK_RESULT: ${{ needs.typecheck.result }}
+          TYPECHECK_ATTEMPT: ${{ needs.typecheck.outputs.attempt }}
           IS_FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
           GITHUB_TOKEN: ${{ github.token }}
           STANDARDS_REPORT_DIR: ${{ runner.temp }}/standards-report
+          STANDARDS_INGEST_URL: ${{ vars.STANDARDS_INGEST_URL }}
+          STANDARDS_REPORT_SOURCE: workflow-rollup
         run: |
           set -euo pipefail
           if [ ! -x node_modules/.bin/standards ]; then
@@ -943,22 +972,30 @@ jobs:
           fi
           mkdir -p "$STANDARDS_REPORT_DIR"
           record_job() {
-            local gate="$1" result="$2" status exit_code
+            local gate="$1" job="$2" result="$3" attempt="$4" status exit_code
             case "$result" in
               skipped) return 0 ;;
               success) status="pass"; exit_code=0 ;;
               failure) status="findings"; exit_code=1 ;;
               *) status="failed"; exit_code=2 ;;
             esac
-            node_modules/.bin/standards report record \
-              --gate "$gate" \
-              --status "$status" \
-              --summary "job ${result}" \
-              --exit-code "$exit_code" || echo "::warning::standards report record failed for ${gate}"
+            local record_args=(
+              report record
+              --gate "$gate"
+              --status "$status"
+              --summary "job ${result}"
+              --exit-code "$exit_code"
+              --producer-job "$job"
+            )
+            if [[ "$attempt" =~ ^[1-9][0-9]*$ ]]; then
+              record_args+=(--producer-attempt "$attempt")
+            fi
+            env -u GITHUB_JOB -u GITHUB_RUN_ATTEMPT node_modules/.bin/standards "${record_args[@]}" \
+              || echo "::warning::standards report record failed for ${gate}"
           }
-          record_job "ci-lint" "$LINT_RESULT"
-          record_job "ci-typecheck" "$TYPECHECK_RESULT"
-          record_job "ci-verdict" "$VERDICT_RESULT"
+          record_job "ci-lint" "lint" "$LINT_RESULT" "${LINT_ATTEMPT:-}"
+          record_job "ci-typecheck" "typecheck" "$TYPECHECK_RESULT" "${TYPECHECK_ATTEMPT:-}"
+          record_job "ci-verdict" "verdict" "$VERDICT_RESULT" "${VERDICT_ATTEMPT:-}"
           if [ "$VERDICT_RESULT" = "success" ] && [ "$LINT_RESULT" != "failure" ] && [ "$LINT_RESULT" != "cancelled" ] && [ "$TYPECHECK_RESULT" != "failure" ] && [ "$TYPECHECK_RESULT" != "cancelled" ]; then
             REPORT_STATUS="success"
           elif [ "$VERDICT_RESULT" = "cancelled" ]; then
