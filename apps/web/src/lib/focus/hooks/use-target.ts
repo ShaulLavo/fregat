@@ -45,7 +45,7 @@ export function useFocusTarget<E extends HTMLElement>(
     setRegistration(nextRegistration)
     return () => {
       nextRegistration.unregister()
-      // oxlint-disable-next-line oxc-react-compiler/set-state-in-effect -- Never expose an unregistered token if a readiness gate opens again.
+      // Never expose an unregistered token if a readiness gate opens again.
       setRegistration((current) => (current === nextRegistration ? null : current))
     }
   }, [element, enabled])
