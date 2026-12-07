@@ -1,0 +1,2 @@
+projects = ["apps/web", "apps/server", "apps/tui"]
+ignore = ["packages/**"]

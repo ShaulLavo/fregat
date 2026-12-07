@@ -42,8 +42,6 @@
         "boot.css",
         "public/sw.js",
         "vitest.compiler.config.ts",
-        "vitest.markdown-qualification.config.ts",
-        "src/dev-entry.tsx",
         "src/features/address/tests/navigation.types.ts",
         "scripts/chat-parity-proof.mjs",
         "scripts/diff-reload-proof.mjs",
@@ -62,15 +60,8 @@
       "ignoreFiles": ["test/fixtures/workbench-file-server/repo/src/editor-tab-{a,b,c}.ts"],
       "ignoreUnresolved": ["src/index.ts"]
     },
-    "packages/contracts": {
-      "ignoreUnresolved": ["scripts/generate-settings-schema.ts"]
-    },
-    "packages/client-core": {
-      "entry": ["src/transport/tests/client-contract.test-d.ts"]
-    },
     "scripts": {
       "entry": [
-        "lint/structure.ts",
         "lint/transport-boundary.ts",
         "ci/affected.mjs",
         "ci/packages.mjs",
@@ -121,10 +112,9 @@
         "parity/snooze.ts",
         "parity/wake.ts"
       ],
-      "ignoreBinaries": ["ssh-keygen", "systemd-run", "taskset"]
+      "ignoreBinaries": ["systemd-run", "taskset"]
     },
     ".": {
-      "ignoreDependencies": ["typescript-api"],
       "vitest": {
         "config": ["vitest.scripts.config.mjs", "vitest.t3code.config.mjs"]
       }

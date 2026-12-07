@@ -171,7 +171,7 @@ test('consumer package checks remain in the blocking aggregate graph', () => {
   const checks = workflow.jobs.typecheck!
   expect(checks.needs).toEqual(['changes', 'workspace-builds'])
   expect(checks.steps.find((step) => step.name === 'Package checks')?.run).toBe(
-    'bun scripts/ci/packages.mjs checks "$CI_PACKAGES"',
+    'bash .github/scripts/record-gate.sh package-checks -- bun scripts/ci/packages.mjs checks "$CI_PACKAGES"',
   )
   expect(checks.steps.find((step) => step.name === 'Check generated artifacts')?.run).toBe(
     'bun run generated:check',

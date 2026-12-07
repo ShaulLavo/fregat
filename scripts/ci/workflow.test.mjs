@@ -456,3 +456,63 @@ test('retired standalone producer jobs leave every Fregat consumer gate blocking
   expect(mobile.run).not.toContain('continue')
   await expect(stat(new URL('.changeset/', root))).rejects.toMatchObject({ code: 'ENOENT' })
 })
+
+test('standards reporting jobs hold write scope only for PR comments and never race', () => {
+  for (const id of ['lint', 'typecheck']) {
+    const job = workflow.jobs[id]
+    expect(job.permissions).toEqual({ contents: 'read', 'pull-requests': 'write' })
+    const checkouts = job.steps.filter((step) => step.uses?.startsWith('actions/checkout@'))
+    expect(checkouts.length).toBeGreaterThan(0)
+    for (const checkout of checkouts) {
+      expect(checkout.with?.['persist-credentials']).toBe(false)
+      expect(checkout.with?.['fetch-depth']).toBe(0)
+    }
+    const publish = job.steps.find((step) => step.name === 'Publish CI report')
+    expect(publish).toBeDefined()
+    expect(publish['timeout-minutes']).toBe(5)
+    expect(publish.run).toContain('if [ "$JOB_STATUS" != "cancelled" ]; then')
+    expect(publish.run).toContain('args+=(--comment)')
+  }
+  const typecheckPublish = workflow.jobs.typecheck.steps.find(
+    (step) => step.name === 'Publish CI report',
+  )
+  expect(typecheckPublish.if).toContain("needs.changes.outputs.tooling != 'true'")
+})
+
+test('record-gate.sh preserves command exit codes and records structured gate rows', async () => {
+  const reportDir = await mkdtemp(join(tmpdir(), 'fregat-record-gate-'))
+  try {
+    const script = fileURLToPath(new URL('.github/scripts/record-gate.sh', root))
+    const pass = spawnSync('bash', [script, 'sample-pass', '--', 'bash', '-c', 'echo "all good"'], {
+      cwd: fileURLToPath(root),
+      env: { ...process.env, STANDARDS_REPORT_DIR: reportDir },
+      encoding: 'utf8',
+    })
+    expect(pass.status, pass.stderr).toBe(0)
+
+    const fail = spawnSync(
+      'bash',
+      [script, 'sample-fail', '--', 'bash', '-c', 'echo "boom" >&2; exit 1'],
+      {
+        cwd: fileURLToPath(root),
+        env: { ...process.env, STANDARDS_REPORT_DIR: reportDir },
+        encoding: 'utf8',
+      },
+    )
+    expect(fail.status).toBe(1)
+
+    const summaryFile = join(reportDir, 'summary.md')
+    const rendered = spawnSync(
+      fileURLToPath(new URL('node_modules/.bin/standards', root)),
+      ['report', '--status', 'failure', '--dir', reportDir, '--summary-file', summaryFile],
+      { cwd: fileURLToPath(root), encoding: 'utf8' },
+    )
+    expect(rendered.status, rendered.stderr).toBe(0)
+    const markdown = await readFile(summaryFile, 'utf8')
+    expect(markdown).toContain('| ✅ | **sample-pass** | all good |')
+    expect(markdown).toContain('| ❌ | **sample-fail** | exit 1: boom |')
+    expect(markdown).toContain('Failure output: sample-fail (Findings)')
+  } finally {
+    await rm(reportDir, { recursive: true, force: true })
+  }
+})

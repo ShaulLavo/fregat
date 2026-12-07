@@ -1,4 +1,5 @@
 {
+  "path": ["apps", "packages", "scripts"],
   "format": ["tsx", "typescript"],
   "minLines": 6,
   "minTokens": 60,
