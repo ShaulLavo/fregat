@@ -1,11 +1,11 @@
 import { settingRowIds } from '@workspace/contracts/settings/presentation'
 import { presentSetting } from '@workspace/contracts/settings/documentation'
 import { settingRowTitle } from '@workspace/client-core/settings/humanize'
-import {
-  type SettingId,
-  type SettingsSnapshot,
-  type SettingsDiagnostic,
-  type SettingsLayerSnapshot,
+import type {
+  SettingId,
+  SettingsSnapshot,
+  SettingsDiagnostic,
+  SettingsLayerSnapshot,
 } from '@workspace/contracts'
 
 export type SettingsDisplaySnapshot = Pick<SettingsSnapshot, 'values'> & {

@@ -13,7 +13,7 @@ import type { SessionState, SettingsSession } from '@/connection/state/session'
 import { connectionFailure } from '@/connection/utils/failure'
 import { locationAddress, resolveAddress } from '@/navigation/utils/address'
 import type { Location } from '@/navigation/state/history'
-import { type WorkbenchLocation } from '@/workbench/utils/location'
+import type { WorkbenchLocation } from '@/workbench/utils/location'
 import type { Theme } from '@/theme/utils/theme'
 
 export function AddressDialog({

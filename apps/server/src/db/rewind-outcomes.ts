@@ -4,7 +4,7 @@ import {
   orchestrationRewindOutcomeSchema,
   type OrchestrationRewindOutcome,
 } from '@workspace/contracts'
-import { type PlatformDatabase } from './client'
+import type { PlatformDatabase } from './client'
 import { projectionRewindOutcomes, type ProjectionRewindOutcomeRow } from './schema'
 
 export function upsertRewindOutcome(

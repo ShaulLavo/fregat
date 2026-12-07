@@ -23,4 +23,10 @@ exclude = [
   "**/fixtures/**",
   "**/bench/**",
   "**/benchmarks/**",
+  "**/*benchmark*.ts",
+  "**/*benchmark*.mjs",
+  "**/bench-*.ts",
+  "**/bench-*.mjs",
+  "**/bench.ts",
+  "**/bench.mjs",
 ]

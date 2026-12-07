@@ -1,10 +1,10 @@
 import { chatCommandSummary } from '@workspace/contracts'
 import { unique as uniqueValues } from '@workspace/utils/collections'
-import {
-  type ClientOrchestrationCommand,
-  type SessionId,
-  type OrchestrationCommand,
-  type OrchestrationEvent,
+import type {
+  ClientOrchestrationCommand,
+  SessionId,
+  OrchestrationCommand,
+  OrchestrationEvent,
 } from '@workspace/contracts'
 import { recordProcessInfo, recordProcessWarning, type OperationContext } from '.'
 import { sanitizeErrorCause } from './logging'

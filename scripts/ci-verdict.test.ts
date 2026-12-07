@@ -566,3 +566,14 @@ test.each(['failure', 'cancelled', 'skipped', 'missing'])(
     expect(value.evaluate(jobs).passed).toBe(false)
   },
 )
+
+test('non-blocking publish-report job stays outside verdict needs and does not fail retries', () => {
+  const value = fixture()
+  const sample = value.jobs[0]
+  expect(sample).toBeDefined()
+  if (!sample) return
+  value.identity.attempt = 2
+  value.metadata.run_attempt = 2
+  const jobs = value.jobs.concat({ ...sample, name: 'Publish CI report', run_attempt: 1 })
+  expect(value.evaluate(jobs)).toEqual({ passed: true, issues: [] })
+})
