@@ -104,7 +104,6 @@ export function ChatDraftView({
     })
     // `draftTarget` is not rebuilt every render: the compiler keys it on draftId, rootPath and
     // transport.environmentId. Verified with `bun run compiler:explain` on this file.
-    // oxlint-disable-next-line react/exhaustive-deps
   }, [identity, project, worktree, draftTarget, draftId, rootPath])
   const target = identity?.worktreeTarget ?? null
   const targetReady =

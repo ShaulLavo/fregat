@@ -9,12 +9,11 @@ type Fixtures = {
 }
 
 export const test = base.extend<Fixtures>({
-  // Vitest discovers fixture dependencies through the destructured parameter.
-  // eslint-disable-next-line no-empty-pattern
+  // eslint-disable-next-line no-empty-pattern -- Vitest discovers fixture dependencies through the destructured parameter.
   pty: async ({}, provide) => {
     await provide(recordingPtyFactory())
   },
-  // eslint-disable-next-line no-empty-pattern
+  // eslint-disable-next-line no-empty-pattern -- Vitest discovers fixture dependencies through the destructured parameter.
   lsp: async ({}, provide) => {
     await provide(new RecordingLspPool())
   },

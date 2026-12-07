@@ -137,7 +137,6 @@ export function useLanguageServerPlugin({
     rootPath,
     // `target` is not rebuilt every render: the compiler keys it on filePath and
     // languageServerTarget. Verified with `bun run compiler:explain` on this file.
-    // oxlint-disable-next-line react/exhaustive-deps
     target,
   ])
 

@@ -546,6 +546,22 @@ test('standards reporting publishes once after verdict and keeps code quality no
     'if [ "$REPORT_STATUS" != "cancelled" ] && [ "$IS_FORK_PR" != "true" ]; then',
   )
   expect(publish.run).toContain('args+=(--comment)')
+
+  const lintSuppressions = workflow.jobs.lint.steps.find(
+    (step) => step.name === 'Lint suppressions',
+  )
+  expect(lintSuppressions).toBeDefined()
+  expect(lintSuppressions.run).toBe('node_modules/.bin/standards suppressions')
+  expect(lintSuppressions.if).toBeUndefined()
+  expect(lintSuppressions['continue-on-error']).toBeUndefined()
+
+  const typecheckSuppressions = workflow.jobs.typecheck.steps.find(
+    (step) => step.name === 'Lint suppressions',
+  )
+  expect(typecheckSuppressions).toBeDefined()
+  expect(typecheckSuppressions.run).toBe('node_modules/.bin/standards suppressions')
+  expect(typecheckSuppressions.if).toBe("${{ needs.changes.outputs.tooling != 'true' }}")
+  expect(typecheckSuppressions['continue-on-error']).toBeUndefined()
 })
 
 test('publish-report never reports CI Passed when verdict or typecheck fails', async () => {

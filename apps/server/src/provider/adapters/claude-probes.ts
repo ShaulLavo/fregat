@@ -293,7 +293,7 @@ function claudeProbeOptions(
   }
 }
 
-// oxlint-disable-next-line require-yield
+// oxlint-disable-next-line require-yield -- Keeps the Claude SDK probe open until aborted without sending a turn.
 async function* neverYieldingPrompt(signal: AbortSignal): AsyncGenerator<SDKUserMessage> {
   await waitForAbortSignal(signal)
 }

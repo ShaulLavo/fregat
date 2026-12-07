@@ -25,8 +25,7 @@ function DelayedElementWidthProbe() {
   const [ref, width] = useElementWidth<HTMLDivElement>()
 
   useEffect(() => {
-    // Attaching on a later render is the case under test: no layout effect sees this element.
-    // oxlint-disable-next-line oxc-react-compiler/set-state-in-effect
+    // oxlint-disable-next-line oxc-react-compiler/set-state-in-effect -- Attaching on a later render is the case under test: no layout effect sees this element.
     setAttached(true)
   }, [])
 

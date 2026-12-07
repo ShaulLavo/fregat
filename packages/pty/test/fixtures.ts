@@ -37,12 +37,11 @@ type Fixtures = {
 
 export const test = base.extend<Fixtures>({
   terminalCleanup: [
-    // oxlint-disable-next-line no-empty-pattern
+    // oxlint-disable-next-line no-empty-pattern -- Vitest requires destructuring the fixture dependencies even when none are needed.
     async ({}, provide) => withTerminalCleanup(() => provide()),
     { auto: true },
   ],
-  // Vitest requires destructuring the fixture dependencies even when none are needed.
-  // oxlint-disable-next-line no-empty-pattern
+  // oxlint-disable-next-line no-empty-pattern -- Vitest requires destructuring the fixture dependencies even when none are needed.
   root: async ({}, provide) => {
     const root = await mkdtemp(path.join(tmpdir(), 'pty-test-'))
     try {
