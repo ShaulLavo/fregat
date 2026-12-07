@@ -1,0 +1,19 @@
+{
+  "entries": [
+    {
+      "key": "shallow-module apps/server/src/orchestration/provider-runtime-ingestion.ts",
+      "allowance": 3,
+      "reason": "Pre-existing forwarding methods to sessionWorkers (drain, isIdle, workerCount) pending orchestration refactor"
+    },
+    {
+      "key": "wide-component apps/web/src/features/editor/components/diff-editor.tsx#SplitDiffEditor",
+      "allowance": 16,
+      "reason": "Pre-existing split diff editor component (8 state + 8 effects) pending hook extraction"
+    },
+    {
+      "key": "wide-component apps/web/src/features/terminal/components/panel.tsx#TerminalPanel",
+      "allowance": 18,
+      "reason": "Pre-existing terminal panel component (14 state + 4 effects) pending hook extraction"
+    }
+  ]
+}
