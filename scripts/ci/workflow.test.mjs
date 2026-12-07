@@ -492,8 +492,13 @@ test('standards reporting publishes once after verdict and keeps code quality no
   expect(publisher).toBeDefined()
   expect(workflow.jobs.verdict.needs).not.toContain('publish-report')
   expect(publisher.needs).toEqual(['changes', 'lint', 'typecheck', 'verdict'])
+  expect(publisher['continue-on-error']).toBe(true)
   expect(publisher.permissions).toEqual({ contents: 'read', 'pull-requests': 'write' })
   expect(publisher['timeout-minutes']).toBe(5)
+  const fetchMetadata = workflow.jobs.verdict.steps.find(
+    (step) => step.name === 'Fetch CI metadata',
+  )
+  expect(fetchMetadata.run).toContain('select(.name != "Publish CI report")')
   const checkout = publisher.steps.find((step) => step.uses?.startsWith('actions/checkout@'))
   expect(checkout.with?.['persist-credentials']).toBe(false)
   for (const artifact of ['standards-report-lint', 'standards-report-typecheck']) {

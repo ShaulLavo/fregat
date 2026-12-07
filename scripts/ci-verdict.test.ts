@@ -92,7 +92,7 @@ function fixture() {
     started_at: '2026-01-01T00:00:00Z',
     completed_at: '2026-01-01T00:00:01Z',
   }))
-  const evaluate = (selected = jobs, event?: RunIdentity['event']) =>
+  const evaluate = (selected: readonly unknown[] = jobs, event?: RunIdentity['event']) =>
     ciVerdict({
       workflow: workflow(),
       needs,
@@ -567,13 +567,269 @@ test.each(['failure', 'cancelled', 'skipped', 'missing'])(
   },
 )
 
-test('non-blocking publish-report job stays outside verdict needs and does not fail retries', () => {
+function withExtraJob(jobs: readonly unknown[], extra: unknown): unknown[] {
+  return jobs.concat([extra])
+}
+
+function collectPageJobNames(page: unknown, names: string[]): void {
+  if (!page || typeof page !== 'object' || !('jobs' in page) || !Array.isArray(page.jobs)) return
+  for (const job of page.jobs) {
+    if (job && typeof job === 'object' && 'name' in job && typeof job.name === 'string')
+      names.push(job.name)
+  }
+}
+
+function pageJobNames(pages: unknown): string[] {
+  if (!Array.isArray(pages)) return []
+  const names: string[] = []
+  for (const page of pages) collectPageJobNames(page, names)
+  return names
+}
+
+test.each([
+  ['success', { status: 'completed', conclusion: 'success' }],
+  ['failure', { status: 'completed', conclusion: 'failure' }],
+  ['cancelled', { status: 'completed', conclusion: 'cancelled' }],
+  ['timed_out', { status: 'completed', conclusion: 'timed_out' }],
+  [
+    'queued',
+    { status: 'queued', conclusion: null, runner_id: null, started_at: null, completed_at: null },
+  ],
+  ['in_progress', { status: 'in_progress', conclusion: null, completed_at: null }],
+] as const)(
+  'advisory publish-report job (%s) does not fail the required verdict on retries',
+  (_, override) => {
+    const value = fixture()
+    const sample = value.jobs[0]
+    expect(sample).toBeDefined()
+    if (!sample) return
+    value.identity.attempt = 2
+    value.metadata.run_attempt = 2
+    const publisher = { ...sample, name: 'Publish CI report', run_attempt: 1, ...override }
+    expect(value.evaluate(withExtraJob(value.jobs, publisher))).toEqual({
+      passed: true,
+      issues: [],
+    })
+
+    const withFailedRequired = withExtraJob(
+      value.jobs.map((job) =>
+        job.name === 'Browser tests' ? { ...job, conclusion: 'failure' } : job,
+      ),
+      publisher,
+    )
+    expect(value.evaluate(withFailedRequired).passed).toBe(false)
+  },
+)
+
+test('non-advisory extra jobs and colliding advisory names still fail the verdict', () => {
   const value = fixture()
   const sample = value.jobs[0]
   expect(sample).toBeDefined()
   if (!sample) return
-  value.identity.attempt = 2
-  value.metadata.run_attempt = 2
-  const jobs = value.jobs.concat({ ...sample, name: 'Publish CI report', run_attempt: 1 })
-  expect(value.evaluate(jobs)).toEqual({ passed: true, issues: [] })
+  const extraFailed = withExtraJob(value.jobs, {
+    ...sample,
+    name: 'Undeclared job',
+    conclusion: 'failure',
+  })
+  expect(value.evaluate(extraFailed).passed).toBe(false)
+
+  const extraQueued = withExtraJob(value.jobs, {
+    ...sample,
+    name: 'Undeclared job',
+    status: 'queued',
+    conclusion: null,
+  })
+  expect(value.evaluate(extraQueued).passed).toBe(false)
+
+  for (const collidingName of ['Browser tests', 'Test (web 1/4)']) {
+    const raw = workflow()
+    expect(raw && typeof raw === 'object' && 'jobs' in raw).toBe(true)
+    if (
+      !raw ||
+      typeof raw !== 'object' ||
+      !('jobs' in raw) ||
+      !raw.jobs ||
+      typeof raw.jobs !== 'object'
+    )
+      return
+    const mutated = {
+      ...raw,
+      jobs: {
+        ...raw.jobs,
+        'publish-report': {
+          name: collidingName,
+          needs: ['verdict'],
+          'continue-on-error': true,
+        },
+      },
+    }
+    const verdict = ciVerdict({
+      workflow: mutated,
+      needs: value.needs,
+      pages: [{ jobs: value.jobs }],
+      run: value.metadata,
+      identity: value.identity,
+      readWorkflow: read,
+    })
+    expect(verdict.passed).toBe(false)
+  }
 })
+
+const fetchMetadataSupported = shellAvailable && Bun.which('jq') !== null
+
+test.skipIf(!fetchMetadataSupported)(
+  'Fetch CI metadata excludes publish-report from pending polling and verdict input',
+  () => {
+    let directory: string | undefined
+    onTestFinished(() => {
+      if (directory) rmSync(directory, { recursive: true, force: true })
+    })
+    directory = mkdtempSync(path.join(tmpdir(), 'ci-fetch-metadata-'))
+    const bin = path.join(directory, 'bin')
+    mkdirSync(bin, { recursive: true })
+    const fetchStep = readWorkflow('ci.yml').jobs.verdict!.steps.find(
+      (entry) => entry.name === 'Fetch CI metadata',
+    )!
+
+    writeFileSync(
+      path.join(bin, 'gh'),
+      [
+        '#!/usr/bin/env bash',
+        'set -euo pipefail',
+        'if [[ "$2" == *"/jobs?"* ]]; then',
+        '  count=$(cat "$POLL_COUNT_FILE")',
+        '  count=$((count + 1))',
+        '  printf "%s" "$count" > "$POLL_COUNT_FILE"',
+        '  if [[ "$count" -eq 1 && -f "$FIRST_POLL_JOBS" ]]; then',
+        '    cat "$FIRST_POLL_JOBS"',
+        '  else',
+        '    cat "$JOBS_PAYLOAD"',
+        '  fi',
+        '  exit 0',
+        'fi',
+        'cat "$RUN_PAYLOAD"',
+      ].join('\n'),
+      { mode: 0o755 },
+    )
+    writeFileSync(path.join(bin, 'sleep'), '#!/usr/bin/env bash\necho slept >> "$SLEEP_LOG"\n', {
+      mode: 0o755,
+    })
+
+    const value = fixture()
+    const sample = value.jobs[0]!
+    value.identity.attempt = 2
+    value.metadata.run_attempt = 2
+    const runPayload = path.join(directory, 'run-payload.json')
+    writeFileSync(runPayload, JSON.stringify(value.metadata))
+
+    const publisherStates: readonly Record<string, unknown>[] = [
+      { status: 'completed', conclusion: 'failure' },
+      { status: 'completed', conclusion: 'cancelled' },
+      { status: 'completed', conclusion: 'timed_out' },
+      { status: 'queued', conclusion: null, runner_id: null, started_at: null, completed_at: null },
+      { status: 'in_progress', conclusion: null, completed_at: null },
+    ]
+    for (const state of publisherStates) {
+      const jobsPayload = path.join(directory, 'jobs-payload.json')
+      const pollCount = path.join(directory, 'poll-count')
+      const sleepLog = path.join(directory, 'sleep-log')
+      writeFileSync(pollCount, '0')
+      rmSync(sleepLog, { force: true })
+      const pageOne = value.jobs.slice(0, 10)
+      const pageTwo: unknown[] = value.jobs.slice(10)
+      pageTwo.push(
+        { ...sample, name: 'CI', status: 'in_progress', conclusion: null, run_attempt: 2 },
+        { ...sample, name: 'Publish CI report', run_attempt: 1, ...state },
+      )
+      writeFileSync(jobsPayload, JSON.stringify([{ jobs: pageOne }, { jobs: pageTwo }]))
+      const fetched = Bun.spawnSync(['bash', '-euo', 'pipefail', '-c', fetchStep.run!], {
+        env: {
+          PATH: `${bin}:${process.env.PATH}`,
+          RUNNER_TEMP: directory,
+          GH_TOKEN: 'test-token',
+          GH_REPO: value.identity.repository,
+          RUN_ID: String(value.identity.runId),
+          JOBS_PAYLOAD: jobsPayload,
+          FIRST_POLL_JOBS: path.join(directory, 'unused-first-poll.json'),
+          RUN_PAYLOAD: runPayload,
+          POLL_COUNT_FILE: pollCount,
+          SLEEP_LOG: sleepLog,
+        },
+      })
+      expect(fetched.exitCode, fetched.stderr.toString()).toBe(0)
+      expect(readFileSync(pollCount, 'utf8')).toBe('1')
+      expect(existsSync(sleepLog)).toBe(false)
+      const filteredPages: unknown = JSON.parse(
+        readFileSync(path.join(directory, 'ci-jobs.json'), 'utf8'),
+      )
+      const filteredNames = pageJobNames(filteredPages)
+      expect(filteredNames).not.toContain('Publish CI report')
+      expect(filteredNames).toContain('CI')
+      expect(
+        ciVerdict({
+          workflow: workflow(),
+          needs: value.needs,
+          pages: filteredPages,
+          run: value.metadata,
+          identity: value.identity,
+          readWorkflow: read,
+        }),
+      ).toEqual({ passed: true, issues: [] })
+    }
+
+    const firstPollJobs = path.join(directory, 'first-poll-jobs.json')
+    const secondPollJobs = path.join(directory, 'second-poll-jobs.json')
+    const pollCount = path.join(directory, 'poll-count')
+    const sleepLog = path.join(directory, 'sleep-log')
+    writeFileSync(pollCount, '0')
+    rmSync(sleepLog, { force: true })
+    writeFileSync(
+      firstPollJobs,
+      JSON.stringify([
+        {
+          jobs: value.jobs.map((job) =>
+            job.name === 'Browser tests' ? { ...job, status: 'queued', conclusion: null } : job,
+          ),
+        },
+      ]),
+    )
+    writeFileSync(
+      secondPollJobs,
+      JSON.stringify([
+        {
+          jobs: value.jobs.map((job) =>
+            job.name === 'Browser tests' ? { ...job, conclusion: 'failure' } : job,
+          ),
+        },
+      ]),
+    )
+    const polled = Bun.spawnSync(['bash', '-euo', 'pipefail', '-c', fetchStep.run!], {
+      env: {
+        PATH: `${bin}:${process.env.PATH}`,
+        RUNNER_TEMP: directory,
+        GH_TOKEN: 'test-token',
+        GH_REPO: value.identity.repository,
+        RUN_ID: String(value.identity.runId),
+        JOBS_PAYLOAD: secondPollJobs,
+        FIRST_POLL_JOBS: firstPollJobs,
+        RUN_PAYLOAD: runPayload,
+        POLL_COUNT_FILE: pollCount,
+        SLEEP_LOG: sleepLog,
+      },
+    })
+    expect(polled.exitCode, polled.stderr.toString()).toBe(0)
+    expect(readFileSync(pollCount, 'utf8')).toBe('2')
+    expect(existsSync(sleepLog)).toBe(true)
+    const filteredPages = JSON.parse(readFileSync(path.join(directory, 'ci-jobs.json'), 'utf8'))
+    expect(
+      ciVerdict({
+        workflow: workflow(),
+        needs: value.needs,
+        pages: filteredPages,
+        run: value.metadata,
+        identity: value.identity,
+        readWorkflow: read,
+      }).passed,
+    ).toBe(false)
+  },
+)

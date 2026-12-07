@@ -827,13 +827,16 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
         run: |
-          # The jobs API briefly lags dependency completion; unfinished jobs still fail the verdict.
+          # The jobs API briefly lags dependency completion; unfinished required jobs still fail the verdict.
+          # Exclude the post-verdict advisory publisher from polling and verdict input.
           for attempt in $(seq 1 12); do
-            gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100" --paginate --slurp > "$RUNNER_TEMP/ci-jobs.json"
+            gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100" --paginate --slurp > "$RUNNER_TEMP/ci-jobs-raw.json"
+            jq '[.[] | .jobs |= map(select(.name != "Publish CI report"))]' "$RUNNER_TEMP/ci-jobs-raw.json" > "$RUNNER_TEMP/ci-jobs.json"
             pending=$(jq '[.[].jobs[] | select(.name != "CI" and .status != "completed")] | length' "$RUNNER_TEMP/ci-jobs.json")
             if [ "$pending" = 0 ]; then break; fi
             sleep 5
           done
+          rm -f "$RUNNER_TEMP/ci-jobs-raw.json"
           gh api "repos/$GH_REPO/actions/runs/$RUN_ID" > "$RUNNER_TEMP/ci-run.json"
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -888,6 +891,7 @@ jobs:
     if: ${{ !cancelled() && (needs.changes.outputs.shared == 'true' || needs.changes.outputs.tooling == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    continue-on-error: true
     permissions:
       contents: read
       pull-requests: write

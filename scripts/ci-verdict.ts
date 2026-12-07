@@ -33,7 +33,12 @@ type Job = {
   reusable: string | null
   inputs: Readonly<Record<string, readonly Predicate[] | { output: string }>>
 }
-type Workflow = { jobs: ReadonlyMap<string, Job>; needs: readonly string[]; verdictName: string }
+type Workflow = {
+  jobs: ReadonlyMap<string, Job>
+  needs: readonly string[]
+  verdictName: string
+  advisoryNames: ReadonlySet<string>
+}
 type Context = {
   event: string
   results: ReadonlyMap<string, NeedResult>
@@ -147,6 +152,33 @@ function parseJob(id: string, value: unknown): Result<Job> {
   }
 }
 
+function jobNeeds(value: unknown): readonly string[] | null {
+  if (typeof value === 'string') return [value]
+  return strings(value)
+}
+
+function advisoryJobNames(
+  jobs: Readonly<Record<string, unknown>>,
+  requiredIds: ReadonlySet<string>,
+  verdictName: string,
+): Result<ReadonlySet<string>> {
+  const names = new Set<string>()
+  for (const [id, raw] of Object.entries(jobs)) {
+    if (id === 'verdict' || requiredIds.has(id)) continue
+    const job = record(raw)
+    if (!job || job['continue-on-error'] !== true) continue
+    const dependsOn = jobNeeds(job.needs)
+    if (!dependsOn?.includes('verdict')) continue
+    if (job.strategy !== undefined || job.uses !== undefined)
+      return rejected(`Advisory job ${id} must not use matrix or reusable workflows`)
+    const name = typeof job.name === 'string' ? job.name : id
+    if (name.includes('${{')) return rejected(`Advisory job ${id} name expression is unsupported`)
+    if (name === verdictName) return rejected(`Advisory job ${id} collides with verdict name`)
+    names.add(name)
+  }
+  return { ok: true, value: names }
+}
+
 function parseWorkflow(value: unknown, aggregate: boolean): Result<Workflow> {
   const source = record(value)
   const jobs = record(source?.jobs)
@@ -157,18 +189,28 @@ function parseWorkflow(value: unknown, aggregate: boolean): Result<Workflow> {
     return rejected('Workflow required-needs graph must contain unique job ids')
   if (aggregate && typeof verdict?.name !== 'string')
     return rejected('Aggregate job name is missing')
+  const verdictName = typeof verdict?.name === 'string' ? verdict.name : ''
   const parsed = new Map<string, Job>()
   for (const id of needs) {
     const job = parseJob(id, jobs[id])
     if (!job.ok) return job
     parsed.set(id, job.value)
   }
+  const advisory = aggregate
+    ? advisoryJobNames(jobs, new Set(needs), verdictName)
+    : ({ ok: true, value: new Set<string>() } satisfies Result<ReadonlySet<string>>)
+  if (!advisory.ok) return advisory
+  for (const job of parsed.values()) {
+    if (advisory.value.has(job.name))
+      return rejected(`Advisory job collides with required job ${job.name}`)
+  }
   return {
     ok: true,
     value: {
       jobs: parsed,
       needs,
-      verdictName: typeof verdict?.name === 'string' ? verdict.name : '',
+      verdictName,
+      advisoryNames: advisory.value,
     },
   }
 }
@@ -385,7 +427,7 @@ function runIdentity(value: unknown, expected: RunIdentity): Result<RunIdentity>
 
 function parseApiJob(
   value: unknown,
-  aggregate: string,
+  ignoredNames: ReadonlySet<string>,
   identity: RunIdentity,
 ): Result<ApiJob | null> {
   const job = record(value)
@@ -397,7 +439,7 @@ function parseApiJob(
     job.run_attempt > identity.attempt
   )
     return rejected(`Job ${job.name} has stale or foreign run identity`)
-  if (job.name === aggregate) return { ok: true, value: null }
+  if (ignoredNames.has(job.name)) return { ok: true, value: null }
   if (job.status !== 'completed') return rejected(`Job ${job.name} is not terminal`)
   const conclusion = apiConclusion(job.conclusion)
   if (!conclusion.ok) return rejected(`Job ${job.name} has an unknown or missing conclusion`)
@@ -413,14 +455,14 @@ function parseApiJob(
 
 function parseJobPage(
   value: unknown,
-  aggregate: string,
+  ignoredNames: ReadonlySet<string>,
   identity: RunIdentity,
 ): Result<readonly ApiJob[]> {
   const rows = record(value)?.jobs
   if (!Array.isArray(rows)) return rejected('Job API page needs a jobs array')
   const jobs: ApiJob[] = []
   for (const row of rows) {
-    const parsed = parseApiJob(row, aggregate, identity)
+    const parsed = parseApiJob(row, ignoredNames, identity)
     if (!parsed.ok) return parsed
     if (parsed.value) jobs.push(parsed.value)
   }
@@ -429,13 +471,13 @@ function parseJobPage(
 
 function parseJobs(
   value: unknown,
-  aggregate: string,
+  ignoredNames: ReadonlySet<string>,
   identity: RunIdentity,
 ): Result<readonly ApiJob[]> {
   if (!Array.isArray(value) || value.length === 0) return rejected('Job API pages are missing')
   const jobs: ApiJob[] = []
   for (const page of value) {
-    const parsed = parseJobPage(page, aggregate, identity)
+    const parsed = parseJobPage(page, ignoredNames, identity)
     if (!parsed.ok) return parsed
     jobs.push(...parsed.value)
   }
@@ -468,13 +510,19 @@ export function ciVerdict(input: CiVerdictInput): Verdict {
   if (!graph.ok) return { passed: false, issues: [graph.issue] }
   const context = parseContext(input.needs, graph.value, identity.value.event)
   if (!context.ok) return { passed: false, issues: [context.issue] }
-  const actual = parseJobs(input.pages, graph.value.verdictName, identity.value)
+  const ignored = new Set(graph.value.advisoryNames)
+  ignored.add(graph.value.verdictName)
+  const actual = parseJobs(input.pages, ignored, identity.value)
   if (!actual.ok) return { passed: false, issues: [actual.issue] }
   const expected: ExpectedJob[] = []
   for (const job of graph.value.jobs.values()) {
     const expanded = expectedJobs(job, context.value, input.readWorkflow)
     if (!expanded.ok) return { passed: false, issues: [expanded.issue] }
     expected.push(...expanded.value)
+  }
+  for (const job of expected) {
+    if (graph.value.advisoryNames.has(job.name))
+      return { passed: false, issues: [`Advisory job collides with expected job ${job.name}`] }
   }
   return checkJobs(expected, actual.value)
 }
