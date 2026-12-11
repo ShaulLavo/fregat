@@ -19,6 +19,7 @@ on:
       - 'bun.lock'
       - '.github/workflows/markdown-chat.yml'
       - '.github/actions/setup/**'
+      - '.node-version'
       - '.github/actions/install-browsers/**'
   push:
     branches: [main]
@@ -38,6 +39,7 @@ on:
       - 'bun.lock'
       - '.github/workflows/markdown-chat.yml'
       - '.github/actions/setup/**'
+      - '.node-version'
       - '.github/actions/install-browsers/**'
   schedule:
     - cron: '23 2 * * *'

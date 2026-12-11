@@ -101,6 +101,7 @@ export function readWorkspaceGraph(root) {
     'turbo.json',
     'bunfig.toml',
     '.npmrc',
+    '.node-version',
     '.env*',
     'tsconfig*.json',
     'vitest*.{ts,mjs}',
