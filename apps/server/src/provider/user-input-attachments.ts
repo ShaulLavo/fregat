@@ -1,6 +1,7 @@
 import type { ProviderUserInputAnswers, UserInputAttachments } from '@workspace/contracts'
 import { attachmentFilePath } from '../attachments/store'
 import { createInternalError } from '../observability/structured-errors'
+import { scalarText } from '@workspace/utils/strings'
 
 export async function appendUserInputAttachmentPaths(
   answers: ProviderUserInputAnswers,
@@ -22,9 +23,10 @@ export async function appendUserInputAttachmentPaths(
     const answer = result[questionId]
     const text = references.join('\n')
     if (Array.isArray(answer)) result[questionId] = answer.concat([text])
-    else if (typeof answer === 'string' && answer !== '')
-      result[questionId] = `${answer}\n\n${text}`
-    else result[questionId] = text
+    else {
+      const prior = scalarText(answer)
+      result[questionId] = prior === '' ? text : `${prior}\n\n${text}`
+    }
   }
   return result
 }
