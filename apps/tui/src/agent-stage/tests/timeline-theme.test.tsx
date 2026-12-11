@@ -148,59 +148,65 @@ test('a pending repaint cannot restore a superseded selection and releases its f
   }
 })
 
-test('repaint keeps the latest mouse drag endpoints and release on the same selection owner', async ({
-  server,
-}) => {
-  const app = await renderThemeTranscript(server)
-  const { frame } = app
-  const paint = createMarkdownPaint(frame.renderer)
-  try {
-    const scroll = frame.renderer.root.findDescendantById('agent-timeline')
-    assert(scroll instanceof ScrollBoxRenderable)
-    const start = transcriptCode(scroll, 'Static user prose')
-    const end = transcriptCode(scroll, 'Static user code')
-    const endpoint = { x: end.x + 15, y: end.y }
-    await act(async () => {
-      await frame.mockMouse.pressDown(start.x, start.y)
-      await frame.mockMouse.moveTo(end.x + 7, end.y)
-    })
-    const original = frame.renderer.getSelection()
-    assert(original)
-    const anchor = original.anchor
-    expect(original.isDragging).toBe(true)
-    paint.repaint(scroll)
-    await frame.mockMouse.moveTo(endpoint.x, endpoint.y)
-    expect(frame.renderer.getSelection()).toBe(original)
-    expect(original.focus.x).toBe(endpoint.x)
-    await settleTranscript(frame)
-    expect(frame.renderer.getSelection()?.getSelectedText()).toContain('Static user code')
-    expect(frame.renderer.getSelection()?.focus.x).toBe(endpoint.x)
-    expect(frame.renderer.getSelection()?.focus).toEqual(endpoint)
-    expect(frame.renderer.getSelection()?.anchor).toEqual(anchor)
-    const current = frame.renderer.getSelection()
-    assert(current)
-    const text = current.getSelectedText()
-    paint.repaint(scroll)
-    await frame.mockMouse.release(endpoint.x, endpoint.y)
-    expect(frame.renderer.getSelection()).toBe(current)
-    expect(current.isDragging).toBe(false)
-    await settleTranscript(frame)
-    expect(frame.renderer.getSelection()?.getSelectedText()).toBe(text)
-    expect(frame.renderer.getSelection()?.isDragging).toBe(false)
-    expect(frame.renderer.getSelection()?.anchor).toEqual(anchor)
-    expect(frame.renderer.getSelection()?.focus).toEqual(endpoint)
-    paint.repaint(scroll)
-    paint.repaint(scroll)
-    await settleTranscript(frame)
-    expect(frame.renderer.getSelection()?.getSelectedText()).toBe(text)
-    expect(frame.renderer.getSelection()?.anchor).toEqual(anchor)
-    expect(frame.renderer.getSelection()?.focus).toEqual(endpoint)
-    paint.repaint(scroll)
-    frame.renderer.clearSelection()
-    await settleTranscript(frame)
-    expect(frame.renderer.getSelection()).toBeNull()
-  } finally {
-    paint.dispose()
-    await app.cleanup()
-  }
-})
+// Highlights the plan block for the first time, so it pays a cold grammar load that takes seconds
+// on a busy runner. The cap only catches hangs.
+const COLD_GRAMMAR_TIMEOUT_MS = 60_000
+
+test(
+  'repaint keeps the latest mouse drag endpoints and release on the same selection owner',
+  { timeout: COLD_GRAMMAR_TIMEOUT_MS },
+  async ({ server }) => {
+    const app = await renderThemeTranscript(server)
+    const { frame } = app
+    const paint = createMarkdownPaint(frame.renderer)
+    try {
+      const scroll = frame.renderer.root.findDescendantById('agent-timeline')
+      assert(scroll instanceof ScrollBoxRenderable)
+      const start = transcriptCode(scroll, 'Static user prose')
+      const end = transcriptCode(scroll, 'Static user code')
+      const endpoint = { x: end.x + 15, y: end.y }
+      await act(async () => {
+        await frame.mockMouse.pressDown(start.x, start.y)
+        await frame.mockMouse.moveTo(end.x + 7, end.y)
+      })
+      const original = frame.renderer.getSelection()
+      assert(original)
+      const anchor = original.anchor
+      expect(original.isDragging).toBe(true)
+      paint.repaint(scroll)
+      await frame.mockMouse.moveTo(endpoint.x, endpoint.y)
+      expect(frame.renderer.getSelection()).toBe(original)
+      expect(original.focus.x).toBe(endpoint.x)
+      await settleTranscript(frame)
+      expect(frame.renderer.getSelection()?.getSelectedText()).toContain('Static user code')
+      expect(frame.renderer.getSelection()?.focus.x).toBe(endpoint.x)
+      expect(frame.renderer.getSelection()?.focus).toEqual(endpoint)
+      expect(frame.renderer.getSelection()?.anchor).toEqual(anchor)
+      const current = frame.renderer.getSelection()
+      assert(current)
+      const text = current.getSelectedText()
+      paint.repaint(scroll)
+      await frame.mockMouse.release(endpoint.x, endpoint.y)
+      expect(frame.renderer.getSelection()).toBe(current)
+      expect(current.isDragging).toBe(false)
+      await settleTranscript(frame)
+      expect(frame.renderer.getSelection()?.getSelectedText()).toBe(text)
+      expect(frame.renderer.getSelection()?.isDragging).toBe(false)
+      expect(frame.renderer.getSelection()?.anchor).toEqual(anchor)
+      expect(frame.renderer.getSelection()?.focus).toEqual(endpoint)
+      paint.repaint(scroll)
+      paint.repaint(scroll)
+      await settleTranscript(frame)
+      expect(frame.renderer.getSelection()?.getSelectedText()).toBe(text)
+      expect(frame.renderer.getSelection()?.anchor).toEqual(anchor)
+      expect(frame.renderer.getSelection()?.focus).toEqual(endpoint)
+      paint.repaint(scroll)
+      frame.renderer.clearSelection()
+      await settleTranscript(frame)
+      expect(frame.renderer.getSelection()).toBeNull()
+    } finally {
+      paint.dispose()
+      await app.cleanup()
+    }
+  },
+)
