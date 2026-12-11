@@ -10,6 +10,7 @@ const tools = [
   '@vitest/browser-playwright',
   '@vitest/mocker',
   'oxlint',
+  'oxlint-tsgolint',
   'oxfmt',
   'turbo',
   'playwright',
