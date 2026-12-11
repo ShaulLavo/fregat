@@ -1,4 +1,4 @@
-import type { SettingsViewTarget } from '@workspace/contracts'
+import type { SettingsViewTarget, GitDiffHunk } from '@workspace/contracts'
 import { createStringTextSnapshot } from '@singapore-editor/core'
 import { createTextDiff } from '@singapore-editor/diff'
 import type { FileResult } from '@/lib/files/file-system-types'
@@ -18,7 +18,6 @@ import type {
   GitComparison,
   GitInputRevision,
 } from '@/lib/documents/utils/types'
-import type { GitDiffHunk } from '@workspace/contracts'
 import type {
   ImmutableGitSide,
   SnapshotComparison,

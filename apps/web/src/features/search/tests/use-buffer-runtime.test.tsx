@@ -30,8 +30,12 @@ test('completes a query restored before the search debounce settles', async ({
       expect(store.getState().active?.status).toBe('ready')
       expect(store.getState().active?.matches).toHaveLength(1)
     })
-    act(() => store.getState().setQuery('', 'needl'))
-    act(() => store.getState().setQuery('', 'needle'))
+    act(() => {
+      store.getState().setQuery('', 'needl')
+    })
+    act(() => {
+      store.getState().setQuery('', 'needle')
+    })
     await waitFor(() => {
       expect(store.getState().active?.status).toBe('ready')
       expect(store.getState().active?.resultsQuery).toBe('needle')

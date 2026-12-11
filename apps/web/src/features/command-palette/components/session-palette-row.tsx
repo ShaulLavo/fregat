@@ -25,7 +25,7 @@ export function SessionPaletteRow({ session }: { readonly session: SessionRailIt
       keywords={sessionPaletteKeywords(session)}
       title={sessionRowTitle(session)}
       value={sessionItemValue(session.key)}
-      onSelect={() => selectSession(session)}
+      onSelect={() => void selectSession(session)}
     >
       <SessionAttentionIndicator status={session.status} />
       <RowLabel

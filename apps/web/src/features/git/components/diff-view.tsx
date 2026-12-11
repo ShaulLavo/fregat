@@ -20,6 +20,7 @@ import { DiffLineCommentAction } from './diff-line-comment-action'
 import { DiffNotice } from './diff-notice'
 import { DiffBanner } from './diff-banner'
 import { useSettingValue } from '@/hooks/use-setting-value'
+import { nonEmpty } from '@workspace/utils/strings'
 
 /**
  * Renders a `git-diff:` document as real editors carrying the diff plugin, so a
@@ -96,7 +97,7 @@ export function DiffView({
   // Only an unstaged working-tree diff draws the file as it is on disk; a staged diff draws the
   // index blob and a checkpoint a historical commit. That decides whether the new side may be
   // published to the language server under the file's own uri.
-  const languagePath = file?.newPath || file?.path || null
+  const languagePath = nonEmpty(file?.newPath) ?? nonEmpty(file?.path)
   const languageServer = useDiffLanguageContext(
     languagePath === null ? null : filesystemPath(languagePath),
     rootPath,

@@ -155,7 +155,9 @@ export function AssistantChangedFilesSection({ summary }: { summary: ChatTurnDif
             allDirectoriesExpanded={allDirectoriesExpanded}
             files={files}
             key={`changed-files-tree:${summary.turnId}`}
-            onOpenFileDiff={diffAvailable ? handleOpenCheckpointDiff : undefined}
+            onOpenFileDiff={
+              diffAvailable ? (path) => void handleOpenCheckpointDiff(path) : undefined
+            }
           />
         </div>
       ) : null}

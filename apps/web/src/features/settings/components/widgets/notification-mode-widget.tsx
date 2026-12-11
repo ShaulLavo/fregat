@@ -35,7 +35,7 @@ export function NotificationModeWidget({
         <Button
           variant='outline'
           size='sm'
-          disabled={disabled || request.isPending}
+          disabled={disabled === true || request.isPending}
           onClick={() => request.mutate()}
         >
           {request.isPending && <Spinner />} Allow notifications

@@ -49,7 +49,7 @@ function applySgr(style: AnsiStyle, parameters: string): AnsiStyle {
     const code = codes[index] ?? 0
     if (code === 38) {
       const extended = extendedColor(codes, index + 1)
-      next = { ...next, color: extended.color }
+      next = withColor(next, extended.color)
       index += extended.consumed
       continue
     }
@@ -63,6 +63,10 @@ function applySgr(style: AnsiStyle, parameters: string): AnsiStyle {
   }
 
   return next
+}
+
+function withColor(style: AnsiStyle, color: AnsiStyle['color']): AnsiStyle {
+  return { ...style, color }
 }
 
 function applyCode(style: AnsiStyle, code: number): AnsiStyle {

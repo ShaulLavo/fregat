@@ -39,7 +39,9 @@ test('each view owns its handle and unmount releases only that handle', async ({
   const shown = second.result.current.page.data
   if (shown?.kind === 'window' && shown.next) {
     const cursor = shown.next
-    act(() => second.result.current.navigate({ kind: 'next', cursor }))
+    act(() => {
+      second.result.current.navigate({ kind: 'next', cursor })
+    })
   }
   await waitFor(() =>
     expect(second.result.current.page.data).toHaveProperty('fragments.0.text', 'row 128'),

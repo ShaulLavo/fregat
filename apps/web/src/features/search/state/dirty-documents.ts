@@ -32,7 +32,8 @@ export function dirtySearchDocuments(
     })
   }
 
-  return dirtyDocuments.sort((a, b) => compareFilePaths(a.path, b.path))
+  dirtyDocuments.sort((a, b) => compareFilePaths(a.path, b.path))
+  return dirtyDocuments
 }
 
 export function savedDiskVersionForOpenBuffer(
@@ -60,14 +61,13 @@ export function dirtySearchRevisionKey(
   rootPath: string,
 ) {
   const parts: string[] = []
-  const dirtyFiles = Array.from(dirtyDocumentKeys)
-    .flatMap((key) => {
-      const document = documents[key]
-      if (document?.target.kind !== 'file') return []
-      const path = document.target.resource.path
-      return isPathInWorkspace(path, rootPath) ? [{ document, key, path }] : []
-    })
-    .sort((left, right) => compareFilePaths(left.path, right.path))
+  const dirtyFiles = Array.from(dirtyDocumentKeys).flatMap((key) => {
+    const document = documents[key]
+    if (document?.target.kind !== 'file') return []
+    const path = document.target.resource.path
+    return isPathInWorkspace(path, rootPath) ? [{ document, key, path }] : []
+  })
+  dirtyFiles.sort((left, right) => compareFilePaths(left.path, right.path))
 
   for (const { document, key, path } of dirtyFiles) {
     parts.push(

@@ -1,4 +1,7 @@
-import { searchResultSyntaxCache } from '@/features/search/state/result-syntax-cache'
+import {
+  searchResultSyntaxCache,
+  SearchResultSyntaxCache,
+} from '@/features/search/state/result-syntax-cache'
 import {
   createEditorStructuralOperation,
   type EditorStructuralOperationContext,
@@ -11,8 +14,6 @@ import {
   createDocumentTextSnapshot,
   createPieceTableSnapshot,
   type PieceTableSnapshot,
-} from '@singapore-editor/core'
-import {
   createEmptySyntaxResult,
   type EditorSyntaxProvider,
   type EditorSyntaxResult,
@@ -24,7 +25,6 @@ import { afterEach, describe, vi } from 'vitest'
 import { expect, test as it } from '../../../../test/fixtures'
 
 import { createSearchResultSyntaxProvider } from '@/features/search/state/result-syntax-plugin'
-import { SearchResultSyntaxCache } from '@/features/search/state/result-syntax-cache'
 
 type RecordingSyntaxState = {
   documentIds: string[]

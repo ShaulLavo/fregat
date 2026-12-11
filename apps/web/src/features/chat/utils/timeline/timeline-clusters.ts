@@ -1288,7 +1288,9 @@ function collectClusterMessages(cluster: TimelineCluster): readonly ChatTimeline
   const server = collectClusterServerMessages(cluster)
   const optimistic = collectClusterOptimisticMessages(cluster)
   if (optimistic.length === 0) return server
-  return server.concat(optimistic).sort(compareMessagesByCreatedAt)
+  const messages = server.concat(optimistic)
+  messages.sort(compareMessagesByCreatedAt)
+  return messages
 }
 
 export function collectClusterActivities(

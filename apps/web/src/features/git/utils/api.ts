@@ -4,10 +4,7 @@ import type {
   GitPullRequestCommentResult,
   GitPullRequestReviewInput,
   GitPullRequestReviewResult,
-} from '@workspace/contracts'
-import type { GitStatusResult } from '@workspace/contracts'
-import { clientLogContext } from '@/lib/environments/log-context'
-import type {
+  GitStatusResult,
   GitBranchRemoteState,
   GitCloneProgressEvent,
   GitPublishRequest,
@@ -17,6 +14,7 @@ import type {
   GitShipResult,
   GitPullRequestState,
 } from '@workspace/contracts'
+import { clientLogContext } from '@/lib/environments/log-context'
 
 import type { Client } from '@/lib/environments/client'
 import { observeClientOperation } from '@/lib/client-logging/client-logging'

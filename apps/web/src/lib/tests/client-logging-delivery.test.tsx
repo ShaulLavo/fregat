@@ -3,6 +3,7 @@ import { onTestFinished, vi } from 'vitest'
 import { expect, test } from '../../../test/fixtures'
 import { initializeClientLogging, log } from '@/lib/client-logging/client-logging'
 import { createWideEventScope } from '@/lib/client-logging/wide-event-scope'
+import { textBody } from '@workspace/utils/fetch'
 
 /** A hidden page whose HTTP drain acknowledges failures; `hide` returns the sent events. */
 function hiddenPageRequests() {
@@ -13,7 +14,7 @@ function hiddenPageRequests() {
     bodies.push(
       v.parse(
         v.array(v.object({ event: v.record(v.string(), v.unknown()) })),
-        JSON.parse(String(init.body)),
+        JSON.parse(textBody(init.body)),
       ),
     )
     return new Response(null, { status: 204 })

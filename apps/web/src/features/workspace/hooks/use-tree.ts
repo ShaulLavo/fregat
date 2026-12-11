@@ -1,14 +1,17 @@
 import { isMissingTreeRoot } from '@/features/workspace/utils/is-missing-tree-root'
 import { confirmTreeRoot, forgetTree, savedTree } from '@/features/workspace/state/tree-reload'
-import { matchesWorkspaceRoot as isPathInWorkspace } from '@/lib/documents/utils/path-formatters'
+import {
+  matchesWorkspaceRoot as isPathInWorkspace,
+  canonicalTreePath,
+  toTreePath,
+} from '@/lib/documents/utils/path-formatters'
 import { tabFileResource } from '@/lib/documents/utils/capabilities'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import type { Client } from '@/lib/environments/client'
 import { clientForQueryClient } from '@/lib/environments/state/query-clients'
-import type { PickedFsEntry } from '@/lib/files/file-system-types'
+import type { PickedFsEntry, TreeEntry, TreeResult } from '@/lib/files/file-system-types'
 import { clientErrorMessage } from '@/lib/errors/client-error-taxonomy'
 import { fetchTree } from '@/lib/files/file-server'
-import type { TreeEntry, TreeResult } from '@/lib/files/file-system-types'
 import { isDirectoryEntry } from '@/lib/files/file-system-types'
 import {
   selectedTabContentForRoot,
@@ -21,7 +24,6 @@ import {
 import { idleState, type LoadState } from '@/lib/requests/load-state'
 import { log } from '@/lib/client-logging/client-logging'
 import { createCoalescedLogQueue } from '@/lib/client-logging/coalesced-log'
-import { canonicalTreePath, toTreePath } from '@/lib/documents/utils/path-formatters'
 import { fileSystemKeys } from '@/lib/requests/query-keys'
 import { hasPrefetchRoom } from '@/lib/intent-prefetch/state/scheduler'
 import {

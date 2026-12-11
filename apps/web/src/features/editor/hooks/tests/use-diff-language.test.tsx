@@ -1,16 +1,19 @@
 import type { LspMatch as LanguageServerMatch } from '@workspace/contracts'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { createTextDiff } from '@singapore-editor/diff'
-import type { LspTransportHandler } from '@singapore-editor/lsp'
-import type { LspManagedTransport } from '@singapore-editor/lsp'
+import type {
+  LspTransportHandler,
+  LspManagedTransport,
+  ParsedWorkspaceEdit,
+} from '@singapore-editor/lsp'
 import type { LspWebSocketConstructor, LspWebSocketLike } from '@singapore-editor/lsp/websocket'
-import type { LanguageServerLaneOptions } from '@singapore-editor/lsp/editor'
-import type { LspConnectionCallbacks, LspConnectionOptions } from '@singapore-editor/lsp/editor'
 import {
+  type LanguageServerLaneOptions,
+  type LspConnectionCallbacks,
+  type LspConnectionOptions,
   acquireLanguageServerLane,
   type AcquiredLanguageServerLane,
 } from '@singapore-editor/lsp/editor'
-import type { ParsedWorkspaceEdit } from '@singapore-editor/lsp'
 import { QueryClient } from '@tanstack/react-query'
 import { afterEach, vi } from 'vitest'
 

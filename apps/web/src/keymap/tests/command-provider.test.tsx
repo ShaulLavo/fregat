@@ -2,25 +2,26 @@ import { SettingsPage } from '@/features/settings/components/page'
 import { useOpenProjectSettings } from '@/features/chat-mode/hooks/use-open-project-settings'
 import { selectSettingsProject, type SettingsProject } from '@/lib/project-settings/state/selection'
 import { selectSettingsScope, settingsScope } from '@/features/settings/state/scope-store'
-import { tabId } from '@/lib/documents/utils/identity'
-import { settingsView } from '@/features/settings/state/view-store'
-import type { ReactNode } from 'react'
-import type { ProjectId } from '@workspace/contracts'
+import { tabId, filesystemPath } from '@/lib/documents/utils/identity'
+import { settingsView, selectSettingsView } from '@/features/settings/state/view-store'
 import { settingsPageQueryOptions } from '@/features/settings/utils/page-query'
 import { primaryQueryClient } from '@/lib/environments/state/query-clients'
-import { BUNDLED_THEMES, resolveThemeSettings } from '@workspace/contracts'
+import {
+  BUNDLED_THEMES,
+  resolveThemeSettings,
+  type ProjectId,
+  type SettingsMutationRequest,
+  type SettingsValues,
+} from '@workspace/contracts'
 import { wallpaperPng } from '../../../test/factories/wallpaper'
 import { installHtmlBootstrap } from '../../../test/factories/html-bootstrap'
 import { getClient } from '@/lib/environments/client'
-import { filesystemPath } from '@/lib/documents/utils/identity'
 import { selectSettingsSearch } from '@/features/settings/state/search-store'
 import { setRouteSettingsCategory } from '@/lib/navigation/route-selection'
-import { selectSettingsView } from '@/features/settings/state/view-store'
 import { testScopedStorage } from '../../../test/factories/scoped-storage'
-import { useEffect } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { SettingsMutationRequest, SettingsValues } from '@workspace/contracts'
 import { createTestEnvironmentConnections } from '../../../test/factories/environment-connections'
 import type { EnvironmentConnections } from '@/state/environment-connections'
 

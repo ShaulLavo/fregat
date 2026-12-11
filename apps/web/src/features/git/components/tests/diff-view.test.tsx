@@ -13,10 +13,13 @@ import { fetchBlobDiff } from '@/lib/comparisons/blob-diff-query'
 import { DiffView } from '@/features/git/components/diff-view'
 import { useDiffDocumentDiffs } from '@/features/git/hooks/use-diff-document-diffs'
 import { diffDocumentQueryKey } from '@/features/git/utils/diff-document-query'
-import { snapshotComparison, snapshotTarget } from '../../../../../test/factories/git-diff'
+import {
+  snapshotComparison,
+  snapshotTarget,
+  gitFileDiff,
+} from '../../../../../test/factories/git-diff'
 import { editorDiffFiles } from '@workspace/client-core/git/diff-files'
 import { testDiffLanguageHost } from '../../../../../test/factories/diff-language-host'
-import { gitFileDiff } from '../../../../../test/factories/git-diff'
 import { expect, test } from '../../../../../test/fixtures'
 import { createTestQueryClient } from '../../../../../test/providers'
 import { renderHookWithProviders, renderWithProviders } from '../../../../../test/render'

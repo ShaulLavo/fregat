@@ -204,7 +204,9 @@ test.for(['unknown', 'cached', 'admitted', 'pending'] as const)(
         return
       }
       if (identity === 'admitted')
-        act(() => useEnvironmentsStore.getState().markDisconnected(origin))
+        act(() => {
+          useEnvironmentsStore.getState().markDisconnected(origin)
+        })
       await waitFor(() =>
         expect(queryClient.getQueryState(environmentQueryKeys.descriptor)?.status).toBe('error'),
       )

@@ -6,12 +6,12 @@ import {
   sortPickerEntries,
   symbolChainAtCursor,
   symbolChainsEqual,
+  symbolRowKey,
 } from '@/features/workbench/utils/breadcrumbs'
 import {
   folderPickerRows,
   symbolPickerRows,
 } from '@/features/workbench/utils/breadcrumb-picker-rows'
-import { symbolRowKey } from '@/features/workbench/utils/breadcrumbs'
 import type { DocumentSymbol } from '@/lib/editor-documents/document-symbols'
 import type { TreeEntry } from '@/lib/files/file-system-types'
 import { filesystemPath } from '@/lib/documents/utils/identity'

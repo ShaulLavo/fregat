@@ -50,8 +50,12 @@ test('a pending path keeps its validation owner and original navigation session 
     },
     { initialProps: { owner: 'a' } },
   )
-  act(() => result.current.input.open())
-  act(() => result.current.input.change(path.join(serverInfo.workspaceRoot, 'folder')))
+  act(() => {
+    result.current.input.open()
+  })
+  act(() => {
+    result.current.input.change(path.join(serverInfo.workspaceRoot, 'folder'))
+  })
   let pending: Promise<void> | undefined
   act(() => {
     pending = result.current.input.submit()
@@ -110,18 +114,28 @@ test('an older validation cannot navigate or clear the input after a newer submi
   })
 
   try {
-    act(() => result.current.input.open())
-    act(() => result.current.input.change(path.join(serverInfo.workspaceRoot, 'first')))
+    act(() => {
+      result.current.input.open()
+    })
+    act(() => {
+      result.current.input.change(path.join(serverInfo.workspaceRoot, 'first'))
+    })
     let first: Promise<void> | undefined
     act(() => {
       first = result.current.input.submit()
     })
     await gate.entered
-    act(() => result.current.input.change(path.join(serverInfo.workspaceRoot, 'second')))
+    act(() => {
+      result.current.input.change(path.join(serverInfo.workspaceRoot, 'second'))
+    })
     await act(() => result.current.input.submit())
     await waitFor(() => expect(result.current.session.currentPath).toBe('second'))
-    act(() => result.current.input.open())
-    act(() => result.current.input.change('newer draft'))
+    act(() => {
+      result.current.input.open()
+    })
+    act(() => {
+      result.current.input.change('newer draft')
+    })
     await act(async () => {
       gate.release()
       await first

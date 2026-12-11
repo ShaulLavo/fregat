@@ -30,7 +30,7 @@ function logicalAttributes(element: Element): Record<string, string> {
   )
     attributes.align = element.style.textAlign
   return Object.fromEntries(
-    Object.entries(attributes).sort(([first], [second]) =>
+    Object.entries(attributes).toSorted(([first], [second]) =>
       first < second ? -1 : Number(first > second),
     ),
   )
@@ -116,5 +116,5 @@ function ancestorTags(element: Element, root: Element): string[] {
     parents.push(parent.tagName.toLowerCase())
     parent = parent.parentElement
   }
-  return parents.reverse()
+  return parents.toReversed()
 }

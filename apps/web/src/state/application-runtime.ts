@@ -13,11 +13,10 @@ import { environmentWindowStorage } from '@/lib/environments/state/window-storag
 import { prepareTreeReload } from '@/features/workspace/state/tree-reload'
 import type { EnvironmentId, SettingsValues } from '@workspace/contracts'
 import { retainedTextBudgetFromSettings } from '@/features/editor/utils/document/retained-text-budget'
-import { confirmedEnvironmentOrigin } from '@/lib/environments/state/domain'
+import { confirmedEnvironmentOrigin, confirmedEnvironmentId } from '@/lib/environments/state/domain'
 import { openWorkspaceRootForOwner } from '@/features/workspace/state/open-root'
 import { createEditorApplyActions } from '@/features/editor/state/apply-actions'
 import { createEnvironmentConnections } from '@/state/environment-connections'
-import { confirmedEnvironmentId } from '@/lib/environments/state/domain'
 import {
   environmentScopedStorage,
   type ScopedStorage,

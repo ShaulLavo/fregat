@@ -1,13 +1,8 @@
-import { gateFailures } from './bench-workspace.mjs'
-import { runBrowserTrial as runTrial } from './bench-workspace.mjs'
-import { diagnostic } from './bench-workspace.mjs'
-import { defaultBrowsers } from './bench-workspace.mjs'
-import { resolve } from 'node:path'
-import { readFileSync } from 'node:fs'
-import { createHash } from 'node:crypto'
-import { createBenchmarkError } from './structured-errors.mjs'
-import { auditHighlightRanges, scrollOverscanRows } from './editor-scroll-benchmark-ranges.mjs'
 import {
+  gateFailures,
+  runBrowserTrial as runTrial,
+  diagnostic,
+  defaultBrowsers,
   applyCpuThrottle,
   average,
   browserList,
@@ -23,6 +18,11 @@ import {
   traceUrl,
   waitForHighlightedEditor,
 } from './bench-workspace.mjs'
+import { resolve } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { createBenchmarkError } from './structured-errors.mjs'
+import { auditHighlightRanges, scrollOverscanRows } from './editor-scroll-benchmark-ranges.mjs'
 
 const defaultAppUrl = 'http://localhost:5173/'
 const defaultServerUrl = process.env.VITE_SERVER_URL ?? 'http://localhost:3001'

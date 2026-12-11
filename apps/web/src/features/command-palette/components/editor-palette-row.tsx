@@ -22,7 +22,7 @@ export function EditorPaletteRow({ item }: EditorPaletteRowProps) {
       keywords={[item.name, item.pathLabel]}
       title={tabTitle(item.content)}
       value={editorItemValue(item)}
-      onSelect={() => selectContent(item.content)}
+      onSelect={() => void selectContent(item.content)}
     >
       <FileTypeIcon className='size-(--icon-size)' icon={icon} />
       <RowLabel label={item.name} description={item.pathLabel} />

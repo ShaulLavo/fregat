@@ -28,7 +28,7 @@ const RUNTIME_FRAME = /\b(?:node|bun):[\w/.-]+:(\d+)(?::(\d+))?/g
 export function stackFrames(line: string): StackFrame[] {
   const frames = pathFrames(line, COLON_FRAME)
     .concat(pathFrames(line, PAREN_FRAME), pythonFrames(line), runtimeFrames(line))
-    .sort((left, right) => left.start - right.start)
+    .toSorted((left, right) => left.start - right.start)
 
   const kept: StackFrame[] = []
   for (const frame of frames) {

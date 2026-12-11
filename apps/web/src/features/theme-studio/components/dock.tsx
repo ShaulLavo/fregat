@@ -1,7 +1,7 @@
 import { useKeymapNode } from '@/keymap/hooks/use-keymap-node'
 import { eventTargetsTextEntry } from '@/keymap/utils/keyboard-event'
 import { openingPopupTrigger } from '@workspace/ui/patterns/popup-trigger'
-import type { ColorMode } from '@workspace/contracts'
+import type { ColorMode, AssetId, ThemeVariant, ThemeVariantPatch } from '@workspace/contracts'
 import { useCallback, useEffect, useEffectEvent } from 'react'
 import { log } from '@/lib/client-logging/client-logging'
 import { useFocusTarget } from '@/lib/focus/hooks/use-target'
@@ -33,7 +33,6 @@ import {
 } from '@/features/theme-studio/utils/draft'
 import type { StudioDraft } from '@/lib/appearance/theme-studio/state/studio-store'
 import { selectWallpaper } from '@/lib/appearance/wallpapers/utils/selection'
-import type { AssetId, ThemeVariant, ThemeVariantPatch } from '@workspace/contracts'
 import { useIsMutating } from '@tanstack/react-query'
 import { paletteMutationKeys } from '@/features/theme-studio/utils/mutation-keys'
 

@@ -1,5 +1,5 @@
-import { diffQueryOptions } from '@/lib/comparisons/git-diff-query'
-import { blobDiffQueryOptions } from '@/lib/comparisons/blob-diff-query'
+import { diffQueryOptions, fetchDiff } from '@/lib/comparisons/git-diff-query'
+import { blobDiffQueryOptions, blobDiffQueryKey } from '@/lib/comparisons/blob-diff-query'
 import { createObservedInProcessClient } from '../../../../../test/client'
 import {
   registerEnvironmentQueryClient,
@@ -12,8 +12,6 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
 import { useDiffDocumentDiffs } from '@/features/git/hooks/use-diff-document-diffs'
-import { fetchDiff } from '@/lib/comparisons/git-diff-query'
-import { blobDiffQueryKey } from '@/lib/comparisons/blob-diff-query'
 import { diffDocumentQueryKey } from '@/features/git/utils/diff-document-query'
 import type { Client } from '@/lib/environments/client'
 import { fileResource, filesystemPath } from '@/lib/documents/utils/identity'

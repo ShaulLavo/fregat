@@ -3,6 +3,7 @@ import {
   sessionDetailSnapshot,
   shellSnapshot,
   TEST_ENVIRONMENT_ID as FIXTURE_ENVIRONMENT_ID,
+  session as sessionFactory,
 } from '../../../../../test/factories/chat'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -37,7 +38,6 @@ import {
   unsupportedChatTransport,
 } from '../../../../../test/factories/chat-transport'
 import { expect, test } from '../../../../../test/fixtures'
-import { session as sessionFactory } from '../../../../../test/factories/chat'
 import { renderWithProviders } from '../../../../../test/render'
 
 const PLAN_MARKDOWN = '# Ship the retry queue\n\n1. Add the queue\n2. Drain it on boot'

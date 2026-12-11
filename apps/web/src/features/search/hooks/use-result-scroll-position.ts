@@ -29,7 +29,9 @@ export function useSearchResultScrollPosition({
       ? (snapshot?.incarnation ?? standaloneIncarnation)
       : standaloneIncarnation
   const query = snapshot?.resultsSearchQuery
-  const identity = query ? JSON.stringify(query, Object.keys(query).sort()) : displayedResultsQuery
+  const identity = query
+    ? JSON.stringify(query, Object.keys(query).toSorted())
+    : displayedResultsQuery
   const state = searchResultScrollState(incarnation, surface)
 
   useLayoutEffect(() => {

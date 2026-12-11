@@ -213,14 +213,14 @@ function parkedWorkspacesFromCache(state: WorkspaceSessionSeed, activeRootPath: 
   const parked = new Map<string, ParkedWorkspace>()
   const restoredAt = Date.now()
 
-  state.workspaceOrder.forEach((rootPath, index) => {
-    if (rootPath === activeRootPath) return
+  for (const [index, rootPath] of state.workspaceOrder.entries()) {
+    if (rootPath === activeRootPath) continue
 
     const slice = state.workspaces[rootPath]
-    if (!slice) return
+    if (!slice) continue
 
     parked.set(rootPath, { ...slice, lastActiveAt: restoredAt - index })
-  })
+  }
 
   return parked
 }

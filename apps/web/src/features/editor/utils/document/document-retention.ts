@@ -71,10 +71,9 @@ function retainedSlices({
   unevictableDocumentKeys: ReadonlySet<DocumentKey>
 }) {
   const active = slices.filter((slice) => slice.rootPath === activeRootPath)
-  const parked = slices
-    .filter((slice) => slice.rootPath !== activeRootPath)
-    .sort((left, right) => right.lastActiveAt - left.lastActiveAt)
-    .slice(0, Math.max(0, projectLimit - active.length))
+  const ordered = slices.filter((slice) => slice.rootPath !== activeRootPath)
+  ordered.sort((left, right) => right.lastActiveAt - left.lastActiveAt)
+  const parked = ordered.slice(0, Math.max(0, projectLimit - active.length))
 
   return active.concat(
     withinByteBudget(active, parked, byteBudget, documentSizes, unevictableDocumentKeys),

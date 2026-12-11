@@ -9,10 +9,12 @@ import {
   resetSettingsIntentStore,
   type SettingsSubmission,
 } from '@workspace/client-core/settings/intent-store'
-import { disposeSettingsOwner } from '@/lib/settings-owner/state/owner-registry'
+import {
+  disposeSettingsOwner,
+  settingsDocumentKey,
+} from '@/lib/settings-owner/state/owner-registry'
 import { readSettingsMirror } from '@/lib/application/settings-boot-mirror'
 import { dismissSaveError } from '@/lib/settings-owner/utils/notify-save-error'
-import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 
 test('submitted theme intent hands preview to projection and updates boot mirror only after ack', async ({
   client,

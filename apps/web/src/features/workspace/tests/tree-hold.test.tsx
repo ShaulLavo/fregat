@@ -56,7 +56,9 @@ test.for(['missing', 'not-directory', 'permission-denied'] as const)(
       }
       const held = savedTree(queryClient, 'first', null)!
       delay = true
-      act(() => queryClient.removeQueries({ queryKey: fileSystemKeys.tree('first') }))
+      act(() => {
+        queryClient.removeQueries({ queryKey: fileSystemKeys.tree('first') })
+      })
       rendered.rerender(view('first'))
       await started.promise
       expect(screen.getByText('first.txt')).toBeVisible()
@@ -78,7 +80,9 @@ test.for(['missing', 'not-directory', 'permission-denied'] as const)(
       await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/^error$/))
       expect(screen.queryByText('first.txt')).toBeNull()
       expect(savedTree(queryClient, 'first', null)).toBeNull()
-      act(() => queryClient.removeQueries({ queryKey: fileSystemKeys.tree('first') }))
+      act(() => {
+        queryClient.removeQueries({ queryKey: fileSystemKeys.tree('first') })
+      })
       captureTree(queryClient, held.model, held.record)
       expect(savedTree(queryClient, 'first', null)).toBeNull()
       expect(savedTree(queryClient, 'second', null)?.record.scrollTop).toBe(42)

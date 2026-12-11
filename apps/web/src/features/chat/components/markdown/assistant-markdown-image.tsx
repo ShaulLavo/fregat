@@ -3,12 +3,13 @@ import { Button } from '@workspace/ui/components/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@workspace/ui/components/tooltip'
 import { ChatImageLightbox } from '@/features/chat/components/attachments/chat-image-lightbox'
 import { fsBlobCrossOrigin } from '@/lib/files/fs-blob-image'
+import { nonEmpty } from '@workspace/utils/strings'
 
 export function AssistantMarkdownImage({ src, alt = '', title }: ComponentProps<'img'>) {
   const [failedSource, setFailedSource] = useState<string | null>(null)
   const [openIndex, setOpenIndex] = useState<number | null>(null)
   const source = typeof src === 'string' ? src : null
-  const name = alt || title || 'Image'
+  const name = nonEmpty(alt) ?? nonEmpty(title) ?? 'Image'
   if (!source || failedSource === source) {
     return (
       <span className='text-muted-foreground text-xs' role='img' aria-label={name}>

@@ -20,6 +20,7 @@ import {
   searchResultIdByOffset,
   searchResultItems,
 } from '@/features/search/utils/result-items'
+import { nonEmpty } from '@workspace/utils/strings'
 
 describe('search buffer store', () => {
   it('keeps a warning attached to the run instead of failing it', () => {
@@ -1377,7 +1378,8 @@ describe('search buffer store', () => {
     store.getState().selectResult(indexes[1]?.matchIds[10] ?? null)
 
     const groups = searchGroupsForSnapshot(store.getState().active)
-    groups.forEach((group, index) => expect(searchGroupResultIndex(group)).toBe(indexes[index]))
+    for (const [index, group] of groups.entries())
+      expect(searchGroupResultIndex(group)).toBe(indexes[index])
     expect(groups.map((group) => group.collapsed)).toEqual([true, false])
     expect(activeMatchPosition(store.getState().active)).toEqual({ index: 61, total: 100 })
   })
@@ -1618,7 +1620,7 @@ function startReadyReplace(store: ReturnType<typeof createSearchBufferStore>, ro
   const active = store.getState().active
   if (!active || active.runId === 0 || active.status !== 'ready') {
     const query = active?.resultsSearchQuery ?? {
-      ...searchQuery(active?.query || 'needle'),
+      ...searchQuery(nonEmpty(active?.query) ?? 'needle'),
       path: root,
     }
     const run = store.getState().startSearch(query)

@@ -47,23 +47,25 @@ test('external draft restoration updates the mounted composer without stealing f
   await waitFor(() => expect(readChatInputText(editor!)).toBe('Newer draft'))
   const button = screen.getByRole('button', { name: 'Keep focus' })
   button.focus()
-  act(() =>
+  act(() => {
     drafts.restoreContent(target, {
       prompt: 'Original prompt',
       attachments: [],
       terminalContexts: [],
-    }),
-  )
+    })
+  })
   await waitFor(() => expect(readChatInputText(editor!)).toBe('Original prompt\n\nNewer draft'))
   expect(button).toHaveFocus()
-  act(() => setChatInputText(editor!, 'Edited after restoration'))
+  act(() => {
+    setChatInputText(editor!, 'Edited after restoration')
+  })
   await waitFor(() => expect(drafts.getDraft(target).prompt).toBe('Edited after restoration'))
-  act(() =>
+  act(() => {
     drafts.restoreContent(
       { ...target, draftKey: 'other-draft' },
       { prompt: 'Other session', attachments: [], terminalContexts: [] },
-    ),
-  )
+    )
+  })
   expect(readChatInputText(editor!)).toBe('Edited after restoration')
 })
 
@@ -108,7 +110,9 @@ test('external draft replacement resyncs the input window and keeps undo from re
   })
   expect(readChatInputText(editor!)).toBe('Read this complete stashed message. Extra edit.')
 
-  act(() => drafts.setPrompt(syncTarget, 'Keep this idea.'))
+  act(() => {
+    drafts.setPrompt(syncTarget, 'Keep this idea.')
+  })
   await waitFor(() => expect(readChatInputText(editor!)).toBe('Keep this idea.'))
   expect(input.value).toBe('Keep this idea.')
   expect(input.selectionStart).toBeLessThanOrEqual('Keep this idea.'.length)

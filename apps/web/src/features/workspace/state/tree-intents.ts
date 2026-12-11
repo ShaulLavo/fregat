@@ -158,6 +158,8 @@ function recordTreeIntent(
     treePaths: treePatchPaths(patch),
     ...context,
     ...rest,
-    ...(error === undefined ? {} : { error: { message: String(error) } }),
+    ...(error === undefined
+      ? {}
+      : { error: { message: error instanceof Error ? error.message : JSON.stringify(error) } }),
   })
 }

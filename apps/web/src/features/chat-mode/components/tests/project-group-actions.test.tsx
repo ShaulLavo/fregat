@@ -52,11 +52,11 @@ for (const filtered of [false, true]) {
     const dialog = useChatLifecycleDialogStore.getState().dialog
     if (dialog?.kind !== 'project-delete') return expect.unreachable('delete dialog did not open')
     const request = dialog.request
-    expect(request.members.map((member) => member.ref.environmentId).sort()).toEqual(
+    expect(request.members.map((member) => member.ref.environmentId).toSorted()).toEqual(
       (filtered
         ? [h.descriptorB.environmentId]
         : [h.descriptorA.environmentId, h.descriptorB.environmentId]
-      ).sort(),
+      ).toSorted(),
     )
     expect(request.sessionCount).toBe(filtered ? 1 : 2)
     expect((await h.clientA.orchestration['shell-snapshot'].get()).data!.projects).toHaveLength(1)

@@ -1,15 +1,16 @@
 import { languageIdForFilePath } from '@/lib/files/file-language'
 import type { EditorTextBuffer } from '@singapore-editor/core'
-import { createLanguageServerDocument } from '@singapore-editor/lsp/editor'
+import {
+  createLanguageServerDocument,
+  createLanguageServerSetPlugin,
+} from '@singapore-editor/lsp/editor'
 import { createEditorLanguageServerStatusSource } from '@/features/editor/state/language/language-server-status-source'
 import type { LanguageServerDocuments } from '@/features/editor/state/language/language-server-documents'
-import type { LanguageServerDocumentSyncController } from '@singapore-editor/lsp/editor'
 import type {
+  LanguageServerDocumentSyncController,
   LanguageServerDefinitionTarget,
   LanguageServerLaneOptions,
   LanguageServerPlugin,
-} from '@singapore-editor/lsp/editor'
-import type {
   LanguageServerDiagnosticActions,
   LanguageServerDiagnosticMarkerClaim,
   LanguageServerDiagnosticMarkerEvent,
@@ -19,7 +20,6 @@ import type {
   LspConnectionProvider,
   OnApplyWorkspaceEdit,
 } from '@singapore-editor/lsp/editor'
-import { createLanguageServerSetPlugin } from '@singapore-editor/lsp/editor'
 import {
   fileUriForPath,
   errorMessage,
@@ -399,13 +399,13 @@ function rankedMatches(
   matches: readonly LanguageServerMatch[],
   feature: LspFeatureId,
 ): readonly LanguageServerMatch[] {
-  return matches
-    .filter((match) => match.features[feature] !== undefined)
-    .sort(
-      (left, right) =>
-        (left.features[feature] ?? 0) - (right.features[feature] ?? 0) ||
-        matches.indexOf(left) - matches.indexOf(right),
-    )
+  const ordered = matches.filter((match) => match.features[feature] !== undefined)
+  ordered.sort(
+    (left, right) =>
+      (left.features[feature] ?? 0) - (right.features[feature] ?? 0) ||
+      matches.indexOf(left) - matches.indexOf(right),
+  )
+  return ordered
 }
 
 function statusOrderedMatches(

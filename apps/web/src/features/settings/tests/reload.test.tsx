@@ -2,8 +2,8 @@ import { environmentWindowStorage } from '@/lib/environments/state/window-storag
 import { act, fireEvent, render, renderHook } from '@testing-library/react'
 import { useSettingsReloadOwner } from '@/features/settings/hooks/use-reload-owner'
 import { useReloadView } from '@/features/settings/hooks/use-reload-view'
-import { selectSettingsScope } from '@/features/settings/state/scope-store'
-import { selectSettingsView } from '@/features/settings/state/view-store'
+import { selectSettingsScope, settingsScope } from '@/features/settings/state/scope-store'
+import { selectSettingsView, settingsView } from '@/features/settings/state/view-store'
 import { selectSettingsSearch } from '@/features/settings/state/search-store'
 import { QueryClient } from '@tanstack/react-query'
 import { expect, test } from '../../../../test/fixtures'
@@ -15,8 +15,6 @@ import {
   settingsScrollTop,
   settingsReloadGeneration,
 } from '@/features/settings/state/reload'
-import { settingsScope } from '@/features/settings/state/scope-store'
-import { settingsView } from '@/features/settings/state/view-store'
 
 test('the settings view restores after a reload, and a different root does not claim it', () => {
   const owner = new QueryClient()

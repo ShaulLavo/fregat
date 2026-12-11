@@ -14,7 +14,9 @@ test('active renders and the error fallback reuse one real root', async () => {
     return createRoot(host)
   }
   onTestFinished(() => {
-    act(() => renderer.dispose())
+    act(() => {
+      renderer.dispose()
+    })
     host.remove()
   })
 
@@ -24,8 +26,12 @@ test('active renders and the error fallback reuse one real root', async () => {
   expect(host.textContent).toBe('Startup error')
   expect(created).toBe(1)
 
-  act(() => renderer.dispose())
-  act(() => renderer.dispose())
+  act(() => {
+    renderer.dispose()
+  })
+  act(() => {
+    renderer.dispose()
+  })
   expect(renderer.disposed).toBe(true)
   expect(host.childElementCount).toBe(0)
   expect(renderer.render(create, <div>Late render</div>)).toBe(false)

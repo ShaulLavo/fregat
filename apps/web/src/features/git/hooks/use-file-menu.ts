@@ -27,7 +27,7 @@ export function useFileMenu(row: ChangeRow, rootPath: string) {
     discard: () => store.getState().requestDiscard(discardRequest(row.section, [row])),
     onDisk: row.status !== 'deleted',
     openDiff: () => void openDiff(row),
-    openFile: () => selectFile(path),
+    openFile: () => void selectFile(path),
     path,
     relativePath: toTreePath(path, rootPath),
     section: row.section,

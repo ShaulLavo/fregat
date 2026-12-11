@@ -1,16 +1,16 @@
 import { useAttachmentCapabilities } from './use-attachment-capabilities'
-import type { ChatInputAttachment } from '../../state/chat-input-draft-store'
+import {
+  type ChatInputAttachment,
+  chatInputAttachmentsPreparing,
+  useChatInputDraftStore,
+  type ChatInputDraftTarget,
+} from '../../state/chat-input-draft-store'
 import { errorMessage } from '@/lib/errors/error-message'
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { stageChatInputFiles, uploadStagedAttachment } from '../../state/prepare-attachments'
 import { stageMachineFiles } from '../../state/machine-attachments'
 import { cancelAttachmentUpload, removeDraftAttachment } from '../../state/attachment-uploads'
-import {
-  chatInputAttachmentsPreparing,
-  useChatInputDraftStore,
-  type ChatInputDraftTarget,
-} from '../../state/chat-input-draft-store'
 import { attachmentDraftBlocked } from '../../utils/composer/attachment-draft'
 import { chatMutationKeys } from '../../utils/mutation-keys'
 
@@ -122,11 +122,11 @@ export function useAttachmentPreparation(target: ChatInputDraftTarget) {
         .getState()
         .getDraft(target)
         .attachments.find((entry) => entry.id === id)
-      if (attachment) start({ remove: attachment })
+      if (attachment) void start({ remove: attachment })
     },
     clearSent: () => {
       for (const attachment of useChatInputDraftStore.getState().getDraft(target).attachments)
-        start({ remove: attachment })
+        void start({ remove: attachment })
     },
     clearError: () => setError(null),
   }

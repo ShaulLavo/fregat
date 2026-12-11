@@ -5,6 +5,10 @@ import { groupLeaf, groupTree, groupBranch } from '../../../../../test/factories
 import {
   editorTabRecordsForWorkbenchPanels,
   activeEditorTabForWorkbenchPanels,
+  createDefaultWorkbenchPanels,
+  openEditorContentInWorkbenchPanels,
+  setWorkbenchBottomTab,
+  setWorkbenchSidebarTab,
 } from '@/lib/workbench-layout/panels'
 import { decodeTabContent } from '@/lib/documents/utils/storage-codec'
 import { TEST_SESSION_ID } from '../../../../../test/factories/chat'
@@ -27,12 +31,6 @@ import { afterEach, beforeEach, describe, vi } from 'vitest'
 import { expect, test as it } from '../../../../../test/fixtures'
 
 import type { WorkspaceRootFolder } from '@/lib/files/file-system-types'
-import {
-  createDefaultWorkbenchPanels,
-  openEditorContentInWorkbenchPanels,
-  setWorkbenchBottomTab,
-  setWorkbenchSidebarTab,
-} from '@/lib/workbench-layout/panels'
 import {
   WORKSPACE_SLICE_LIMIT,
   readWorkspaceCache,

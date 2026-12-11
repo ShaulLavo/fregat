@@ -90,7 +90,7 @@ describe('mergeLiveLogEvents', () => {
     )
 
     expect(merged.added.map((candidate) => candidate.id)).toEqual(['c'])
-    expect(Object.keys(merged.page.detailsById).sort()).toEqual(['b', 'c'])
+    expect(Object.keys(merged.page.detailsById).toSorted()).toEqual(['b', 'c'])
     expect(merged.page.detailsById.c?.rawJson).toEqual({ live: true })
     expect(merged.page.detailsById.a).toBeUndefined()
   })

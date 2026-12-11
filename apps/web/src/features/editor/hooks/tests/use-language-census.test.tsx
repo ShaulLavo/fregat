@@ -47,19 +47,21 @@ test('the hook loads the census the preload getter reads for the bound root and 
   const getter = workspacePreloadLanguages
   expect(getter()).toBeNull()
   expect(workspaceWarmLanguages()).toEqual([])
-  act(() =>
-    workspaceStore.getState().switchWorkspace({ ...one.entry, name: 'one', type: 'directory' }),
-  )
+  act(() => {
+    workspaceStore.getState().switchWorkspace({ ...one.entry, name: 'one', type: 'directory' })
+  })
   await waitFor(() => expect(queryClient.getQueryData(first)?.readiness).toBe('ready'))
   expect(getter()).toEqual(['typescript'])
   expect(workspaceWarmLanguages()).toEqual(['typescript'])
 
-  act(() =>
-    queryClient.setQueryData(first, { readiness: 'stale', scanRoot: null, counts: { '.tsx': 20 } }),
-  )
+  act(() => {
+    queryClient.setQueryData(first, { readiness: 'stale', scanRoot: null, counts: { '.tsx': 20 } })
+  })
   expect(getter()).toEqual(['tsx'])
   expect(workspaceWarmLanguages()).toEqual(['tsx'])
-  act(() => queryClient.setQueryData(first, { readiness: 'failed', scanRoot: null, counts: {} }))
+  act(() => {
+    queryClient.setQueryData(first, { readiness: 'failed', scanRoot: null, counts: {} })
+  })
   expect(getter()).toBeNull()
   expect(workspaceWarmLanguages()).toEqual([])
 
@@ -68,12 +70,14 @@ test('the hook loads the census the preload getter reads for the bound root and 
     new AbortController().signal,
     client,
   )
-  act(() =>
-    workspaceStore.getState().switchWorkspace({ ...two.entry, name: 'two', type: 'directory' }),
-  )
+  act(() => {
+    workspaceStore.getState().switchWorkspace({ ...two.entry, name: 'two', type: 'directory' })
+  })
   await waitFor(() => expect(getter()).toEqual(['python']))
   expect(workspaceWarmLanguages()).toEqual(['python'])
-  act(() => queryClient.setQueryData(second, { readiness: 'ready', scanRoot: null, counts: {} }))
+  act(() => {
+    queryClient.setQueryData(second, { readiness: 'ready', scanRoot: null, counts: {} })
+  })
   expect(getter()).toEqual([])
 
   const otherMachine = createTestQueryClient()

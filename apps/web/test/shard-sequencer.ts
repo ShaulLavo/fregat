@@ -25,7 +25,7 @@ export default class DurationSequencer extends BaseSequencer {
         const key = path.relative(root, spec.moduleId).replaceAll('\\', '/')
         return { key, spec, weight: (durations[key] ?? fallback) + FILE_OVERHEAD_SECONDS }
       })
-      .sort((a, b) => b.weight - a.weight || compareKeys(a.key, b.key))
+      .toSorted((a, b) => b.weight - a.weight || compareKeys(a.key, b.key))
     const loads = Array.from({ length: count }, () => 0)
     const shards: TestSpecification[][] = Array.from({ length: count }, () => [])
     for (const file of weighted) {
@@ -48,6 +48,6 @@ function readDurations(): Record<string, number> {
 }
 
 function median(values: number[]) {
-  const sorted = values.sort((a, b) => a - b)
+  const sorted = values.toSorted((a, b) => a - b)
   return sorted[Math.floor(sorted.length / 2)] ?? 0
 }

@@ -13,8 +13,10 @@ import { useActiveRowFileIntent } from '@/lib/file-open-intent/hooks/use-active-
 import { Tooltip, TooltipContent, TooltipTrigger } from '@workspace/ui/components/tooltip'
 import { fileDocumentKey, filesystemPath } from '@/lib/documents/utils/identity'
 import { XIcon } from '@phosphor-icons/react'
-import type { LanguageServerDefinitionTarget } from '@singapore-editor/lsp/editor'
-import type { LanguageServerReferencesResult } from '@singapore-editor/lsp/editor'
+import type {
+  LanguageServerDefinitionTarget,
+  LanguageServerReferencesResult,
+} from '@singapore-editor/lsp/editor'
 import { useMemo, useState } from 'react'
 
 import {

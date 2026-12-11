@@ -1,5 +1,10 @@
 import { clearTimelineReload } from '@/lib/chat-session/state/timeline-reload-storage'
-import { TEST_ENVIRONMENT_ID as FIXTURE_ENVIRONMENT_ID } from '../../../../../test/factories/chat'
+import {
+  TEST_ENVIRONMENT_ID as FIXTURE_ENVIRONMENT_ID,
+  chatMessage,
+  sessionDetailSnapshot,
+  session as sessionFactory,
+} from '../../../../../test/factories/chat'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import {
   messageIdSchema,
@@ -18,11 +23,6 @@ import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection
 import { TestEditorStateProvider as EditorStateProvider } from '../../../../../test/factories/editor-state-provider'
 import { TIMELINE_ANCHOR_OFFSET_PX } from '@/features/chat/utils/timeline/timeline-scroll-anchoring'
 import { expect, test } from '../../../../../test/fixtures'
-import {
-  chatMessage,
-  sessionDetailSnapshot,
-  session as sessionFactory,
-} from '../../../../../test/factories/chat'
 import { renderWithProviders } from '../../../../../test/render'
 import { stubResizeObserver } from '../../../../../test/env/resize-observer'
 

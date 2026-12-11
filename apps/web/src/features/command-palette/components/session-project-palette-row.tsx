@@ -17,7 +17,7 @@ export function SessionProjectPaletteRow({ project }: { readonly project: Sessio
       keywords={[project.title, project.workspaceRoot, project.qualifier ?? '']}
       title={sessionProjectRowTitle(project)}
       value={sessionProjectItemValue(project.key)}
-      onSelect={() => startSessionDraft(project.ref)}
+      onSelect={() => void startSessionDraft(project.ref)}
     >
       <PlusIcon className='text-muted-foreground' weight='bold' />
       <RowLabel label={project.title} description={project.workspaceRoot} />

@@ -1,8 +1,11 @@
-import { filesystemPath, tabId as typedTabId } from '@/lib/documents/utils/identity'
+import {
+  filesystemPath,
+  tabId as typedTabId,
+  settingsJsonDocument,
+} from '@/lib/documents/utils/identity'
 import { testDocumentRef } from '../../../test/factories/document-targets'
 import { expect, test } from '../../../test/fixtures'
 
-import { settingsJsonDocument } from '@/lib/documents/utils/identity'
 import {
   commandWhenDisabledReason,
   commandWhenDisabledReasons,

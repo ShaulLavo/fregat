@@ -18,6 +18,7 @@ import {
   type RetentionSocketAssociation,
   type RetentionSocketSnapshot,
 } from './retention-acceptance-socket-provenance.ts'
+import { finallyAsync } from '@workspace/utils/promises'
 
 type ForwardOutcome =
   | { readonly kind: 'succeeded' }
@@ -71,7 +72,7 @@ export function createRetentionReloadCases() {
             () => [],
             (error: unknown) => [error],
           ))
-      const result = pending.finally(close)
+      const result = finallyAsync(pending, close)
       const settled = result.then(
         () => undefined,
         () => undefined,
@@ -1829,7 +1830,8 @@ export function createRetentionEntryCapture(socketOptions?: { entryPort: number;
         ))
           tailRecords.set(record.sequence, record)
       }
-      const tail = Array.from(tailRecords.values()).sort((a, b) => a.sequence - b.sequence)
+      const tail = Array.from(tailRecords.values())
+      tail.sort((a, b) => a.sequence - b.sequence)
       const results: Awaited<ReturnType<typeof archiveEntryReceipt>>[] = []
       for (const [output, owner] of cases) {
         if (!owner.failure) continue

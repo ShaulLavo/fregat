@@ -2,8 +2,10 @@ import {
   editorStatusBarSourcesEqual,
   type EditorStatusBarSource,
 } from '@/features/editor/state/status-bar-source'
-import type { LanguageServerDefinitionTarget } from '@singapore-editor/lsp/editor'
-import type { LanguageServerReferencesResult } from '@singapore-editor/lsp/editor'
+import type {
+  LanguageServerDefinitionTarget,
+  LanguageServerReferencesResult,
+} from '@singapore-editor/lsp/editor'
 import type { ReactEditorController } from '@singapore-editor/react'
 import { createStore, type StoreApi } from 'zustand/vanilla'
 

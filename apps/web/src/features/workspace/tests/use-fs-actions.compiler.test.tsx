@@ -83,7 +83,10 @@ for (const { isFolder, dirty } of [
     const tabId = (selectedGroupTab(workspaceStore.getState().workbenchPanels.editorGroups)?.id ??
       null)!
     const view = documentStore.getState().ensureEditorView(tabId, file)
-    if (dirty) act(() => createEditorBufferSession(view.buffer, view.view).applyText('unsaved\n'))
+    if (dirty)
+      act(() => {
+        createEditorBufferSession(view.buffer, view.view).applyText('unsaved\n')
+      })
     const text = view.buffer.materializeFullText()
 
     await runFileOp(harness, () =>
@@ -176,13 +179,17 @@ test('records create, rename, and single-file duplicate in undo history and omit
     })
   })
   await waitFor(() => expect(harness.result.current.deleteDialog.targets).toHaveLength(1))
-  act(() => harness.result.current.deleteDialog.onConfirm())
+  act(() => {
+    harness.result.current.deleteDialog.onConfirm()
+  })
   await waitFor(async () => expect(await treePaths('repo')).not.toContain('repo/delete.ts'))
   const afterDelete = treeModel(
     await fetchTree(harness.rootPath, signal(), getClient()),
     harness.rootPath,
   )
-  act(() => harness.queryClient.setQueryData(fileSystemKeys.tree(harness.rootPath), afterDelete))
+  act(() => {
+    harness.queryClient.setQueryData(fileSystemKeys.tree(harness.rootPath), afterDelete)
+  })
   await waitFor(() => expect(harness.result.current.deleteDialog.targets).toEqual([]))
 
   for (let index = 0; index < 3; index += 1) {
@@ -281,7 +288,9 @@ test('deletes permanently after one upfront confirmation without adding to undo 
   })
   await waitFor(() => expect(harness.result.current.deleteDialog.targets).toHaveLength(1))
 
-  act(() => harness.result.current.deleteDialog.onConfirm())
+  act(() => {
+    harness.result.current.deleteDialog.onConfirm()
+  })
   await waitFor(async () => expect(await treePaths('repo')).not.toContain('repo/big'))
   expect(harness.result.current.runtime.workspaceEditService.getSnapshot().canFileUndo).toBe(false)
 
@@ -339,21 +348,25 @@ for (const stalled of ['stat', 'reply'] as const) {
       lossyClient,
     )
 
-    act(() =>
+    act(() => {
       harness.result.current.actions.requestDeleteMany(
         ['large.bin', 'second.txt'].map((name) => ({
           isDirectory: false,
           name,
           path: filesystemPath(`repo/${name}`),
         })),
-      ),
-    )
-    act(() => harness.result.current.deleteDialog.onConfirm())
+      )
+    })
+    act(() => {
+      harness.result.current.deleteDialog.onConfirm()
+    })
     await waitFor(async () => expect(await treePaths('repo')).toEqual(['repo/edit.ts']), {
       timeout: DEFAULT_ACKNOWLEDGEMENT_TIMEOUT_MS + 5_000,
     })
     const model = treeModel(await fetchTree(harness.rootPath, signal(), client), harness.rootPath)
-    act(() => harness.queryClient.setQueryData(fileSystemKeys.tree(harness.rootPath), model))
+    act(() => {
+      harness.queryClient.setQueryData(fileSystemKeys.tree(harness.rootPath), model)
+    })
     await waitFor(() => expect(harness.result.current.deleteDialog.targets).toEqual([]))
     expect(dropped).toBe(true)
     expect((await held.promise).signal.aborted).toBe(true)
@@ -395,18 +408,22 @@ test('a tree-confirmed final permanent delete settles edit history before closin
     originForQueryClient(harness.queryClient),
     lossyClient,
   )
-  act(() =>
+  act(() => {
     harness.result.current.actions.requestDelete({
       isDirectory: false,
       name: 'large.bin',
       path: target,
-    }),
-  )
-  act(() => harness.result.current.deleteDialog.onConfirm())
+    })
+  })
+  act(() => {
+    harness.result.current.deleteDialog.onConfirm()
+  })
   await waitFor(() => expect(dropped).toBe(true))
   expect(workspaceEditService.canMutateWorkspace()).toBe(false)
   const model = treeModel(await fetchTree(harness.rootPath, signal(), client), harness.rootPath)
-  act(() => harness.queryClient.setQueryData(fileSystemKeys.tree(harness.rootPath), model))
+  act(() => {
+    harness.queryClient.setQueryData(fileSystemKeys.tree(harness.rootPath), model)
+  })
 
   await waitFor(() => expect(harness.result.current.deleteDialog.targets).toEqual([]))
   expect(workspaceEditService.getSnapshot().canRedo).toBe(false)
@@ -460,16 +477,18 @@ test('a stalled confirmation releases the reservation and settles the confirmed 
     originForQueryClient(harness.queryClient),
     lossyClient,
   )
-  act(() =>
+  act(() => {
     harness.result.current.actions.requestDeleteMany(
       ['first.txt', 'large.bin', 'edit.ts'].map((name) => ({
         isDirectory: false,
         name,
         path: filesystemPath(`repo/${name}`),
       })),
-    ),
-  )
-  act(() => harness.result.current.deleteDialog.onConfirm())
+    )
+  })
+  act(() => {
+    harness.result.current.deleteDialog.onConfirm()
+  })
   const [stat, parent] = await Promise.all([statRequest.promise, parentRequest.promise])
   expect(workspaceEditService.canMutateWorkspace()).toBe(false)
 
@@ -601,7 +620,9 @@ test('deleting an open file permanently orphans its document', async ({ client }
       path: filesystemPath('repo/dir'),
     })
   })
-  act(() => harness.result.current.deleteDialog.onConfirm())
+  act(() => {
+    harness.result.current.deleteDialog.onConfirm()
+  })
   await waitFor(() => expect(orphaned()).toBe(true))
   await expect(treePaths('repo')).resolves.not.toContain('repo/dir')
 
@@ -613,9 +634,13 @@ test('saved rows cannot start mutations until the tree is confirmed', async ({ c
   const harness = await renderFsActions('repo')
   act(() => harness.queryClient.removeQueries({ queryKey: fileSystemKeys.tree('repo') }))
   await waitFor(() => expect(harness.result.current.actions.mutationsEnabled).toBe(false))
-  act(() => harness.result.current.actions.createEntry('', false))
+  act(() => {
+    harness.result.current.actions.createEntry('', false)
+  })
   expect(harness.tree.getSnapshot().draft).toBeUndefined()
-  act(() => harness.queryClient.setQueryData(fileSystemKeys.tree('repo'), harness.model))
+  act(() => {
+    harness.queryClient.setQueryData(fileSystemKeys.tree('repo'), harness.model)
+  })
   await waitFor(() => expect(harness.result.current.actions.mutationsEnabled).toBe(true))
   harness.cleanUp()
 })
@@ -784,11 +809,17 @@ test('confirmation arrival enables saved rows without fetching or a parent reren
   expect(harness.result.current.actions.mutationsEnabled).toBe(false)
   expect(harness.queryClient.getQueryData(fileSystemKeys.tree('repo'))).toBeUndefined()
   expect(harness.queryClient.isFetching({ queryKey: fileSystemKeys.tree('repo') })).toBe(0)
-  act(() => harness.result.current.actions.createEntry('', false))
+  act(() => {
+    harness.result.current.actions.createEntry('', false)
+  })
   expect(harness.tree.getSnapshot().draft).toBeUndefined()
-  act(() => harness.queryClient.setQueryData(fileSystemKeys.tree('repo'), harness.model))
+  act(() => {
+    harness.queryClient.setQueryData(fileSystemKeys.tree('repo'), harness.model)
+  })
   await waitFor(() => expect(harness.result.current.actions.mutationsEnabled).toBe(true))
-  act(() => harness.result.current.actions.createEntry('', false))
+  act(() => {
+    harness.result.current.actions.createEntry('', false)
+  })
   expect(harness.tree.getSnapshot().draft).toEqual({ kind: 'file', mode: 'create', parent: '' })
   harness.cleanUp()
 })
@@ -824,11 +855,11 @@ async function renderFsActions(rootPath: string, confirmed = true) {
   )
   const root = await statPath(filesystemPath(rootPath), signal(), getClient())
   const workspaceAddress = await registerTestWorkspaceAddress(getClient(), rootPath)
-  act(() =>
+  act(() => {
     hook.result.current.runtime.workspaceStore
       .getState()
-      .switchWorkspace({ ...root, name: rootPath, type: 'directory', workspaceAddress }),
-  )
+      .switchWorkspace({ ...root, name: rootPath, type: 'directory', workspaceAddress })
+  })
 
   function fileOperations(): FileOperationRuntime {
     const { commands, runtime } = hook.result.current

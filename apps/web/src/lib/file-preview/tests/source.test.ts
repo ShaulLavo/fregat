@@ -6,7 +6,11 @@ import {
 } from '@workspace/contracts'
 import { attachmentTextOptions } from '@/features/chat/utils/composer/attachment-file'
 import { serverEndpoint } from '@/lib/environments/client'
-import { directInProcessFetcher } from '../../../../test/client'
+import {
+  directInProcessFetcher,
+  createInProcessClient,
+  createObservedInProcessClient,
+} from '../../../../test/client'
 import { documentTab } from '@/lib/documents/utils/tabs'
 import { fileSnapshotQueryOptions } from '@/lib/files/file-snapshot-query-cache'
 import { QueryClient } from '@tanstack/react-query'
@@ -20,7 +24,6 @@ import {
   originForQueryClient,
   registerEnvironmentQueryClient,
 } from '@/lib/environments/state/query-clients'
-import { createInProcessClient, createObservedInProcessClient } from '../../../../test/client'
 import { makeTestServer } from '../../../../test/server'
 import { createRequestGate } from '../../../../test/factories/request-gate'
 import { writeFile, mkdir } from 'node:fs/promises'

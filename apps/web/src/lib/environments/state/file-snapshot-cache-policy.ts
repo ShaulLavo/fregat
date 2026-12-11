@@ -50,9 +50,8 @@ export function pruneFileSnapshotQueryCache(
   const overflow = queries.length - limit
   if (overflow <= 0) return 0
 
-  const candidates = queries
-    .filter((query) => !isProtectedFileSnapshotQuery(queryClient, query))
-    .sort(compareFileSnapshotQueriesForEviction)
+  const candidates = queries.filter((query) => !isProtectedFileSnapshotQuery(queryClient, query))
+  candidates.sort(compareFileSnapshotQueriesForEviction)
   let removed = 0
   for (const query of candidates) {
     if (removed >= overflow) break

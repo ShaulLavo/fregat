@@ -1,5 +1,4 @@
-import { createEditorTextBuffer } from '@singapore-editor/core'
-import { EditorTokenStore } from '@singapore-editor/core'
+import { createEditorTextBuffer, EditorTokenStore } from '@singapore-editor/core'
 import type { EditorViewSnapshot } from '@singapore-editor/dom'
 
 export function languageServerSnapshot(

@@ -63,14 +63,16 @@ test('partial disconnect removes only remote matches and retains the completed l
     useSessionRailStore.getState().setQuery('crossownerneedle')
     const hook = renderHookWithProviders(() => useSessionSearch())
     unmount = hook.unmount
-    await waitFor(() =>
-      expect(Object.keys(useSessionSearchStore.getState().matchBySessionKey).sort()).toEqual(
-        [
-          scopedSessionKey({ environmentId: remoteId, sessionId: sharedId }),
-          scopedSessionKey({ environmentId: harness.environmentId, sessionId: TEST_SESSION_ID }),
-        ].sort(),
-      ),
-    )
+    const expectedKeys = [
+      scopedSessionKey({ environmentId: remoteId, sessionId: sharedId }),
+      scopedSessionKey({ environmentId: harness.environmentId, sessionId: TEST_SESSION_ID }),
+    ]
+    expectedKeys.sort()
+    await waitFor(() => {
+      const keys = Object.keys(useSessionSearchStore.getState().matchBySessionKey)
+      keys.sort()
+      expect(keys).toEqual(expectedKeys)
+    })
     expect(useSessionSearchStore.getState().searching).toBe(false)
     expect(
       (
@@ -80,7 +82,9 @@ test('partial disconnect removes only remote matches and retains the completed l
       ).error,
     ).toBeNull()
     const archived = await readChatShell(remoteClient)
-    act(() => useChatProjectionStore.getState().syncShellSnapshot(remoteId, archived))
+    act(() => {
+      useChatProjectionStore.getState().syncShellSnapshot(remoteId, archived)
+    })
     const matched = useSessionSearchStore.getState().matchBySessionKey
     const model = (machineFilter: typeof remoteId, view: 'active' | 'archived') =>
       sessionRailModel({
@@ -98,14 +102,14 @@ test('partial disconnect removes only remote matches and retains the completed l
       scopedSessionKey({ environmentId: harness.environmentId, sessionId: TEST_SESSION_ID }),
     ])
     expect(model(harness.environmentId, 'archived').sessions).toEqual([])
-    act(() =>
+    act(() => {
       useEnvironmentsStore.setState((state) => ({
         entries: {
           ...state.entries,
           [remoteOrigin]: { ...state.entries[remoteOrigin]!, phase: 'offline' },
         },
-      })),
-    )
+      }))
+    })
     await waitFor(() =>
       expect(useSessionSearchStore.getState().unavailable).toContain('Remote search'),
     )

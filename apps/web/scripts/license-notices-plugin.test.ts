@@ -23,7 +23,7 @@ test('production builds emit licence notices without bundle accounting', async (
     expect(await readFile(path.join(licenses, 'editor-grammars.txt'), 'utf8')).toContain(
       'Copyright',
     )
-    expect((await readdir(root)).sort()).toEqual(['dist', 'entry.js'])
+    expect((await readdir(root)).toSorted()).toEqual(['dist', 'entry.js'])
   } finally {
     await rm(root, { recursive: true, force: true })
   }

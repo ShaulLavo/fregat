@@ -17,6 +17,7 @@ import { streamWorkspaceEvents } from '@/features/workspace/state/event-stream'
 import { expect, test } from '../fixtures'
 import { runGit } from '../factories/git'
 import { makeTestServer } from '../server'
+import { nonEmpty } from '@workspace/utils/strings'
 
 // Proves the phase-2 foundation: a real server, driven in-process through the
 // typed eden client, against a real filesystem. No MSW, no mock.module.
@@ -231,7 +232,7 @@ async function waitForSearchProvider({
 }
 
 function latestProviders(result: WorkspaceSearchResult | null) {
-  return result?.measurement?.providerSources.join(', ') || 'none'
+  return nonEmpty(result?.measurement?.providerSources.join(', ')) ?? 'none'
 }
 
 function wait(ms: number) {

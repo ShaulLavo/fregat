@@ -190,11 +190,11 @@ function commandIdsWhere(predicate: (command: CommandEntry) => boolean) {
   return platformCommands
     .filter(predicate)
     .map((command) => command.id)
-    .sort()
+    .toSorted()
 }
 
 function expectedCommandIds(ids: PlatformCommandId[]) {
-  return ids.sort()
+  return ids.toSorted()
 }
 
 function commandIdsWithUndoCategory(category: CommandUndoCategory) {

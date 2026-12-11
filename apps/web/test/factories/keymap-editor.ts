@@ -1,5 +1,5 @@
 import { Editor, type EditorPlugin } from '@singapore-editor/dom'
-import { type EditorCommandId } from '@singapore-editor/core'
+import type { EditorCommandId } from '@singapore-editor/core'
 import type { WindowKeymap } from '@/keymap/state/window-keymap'
 import type { FocusService } from '@/lib/focus/state/service'
 

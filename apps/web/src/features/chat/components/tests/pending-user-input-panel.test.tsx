@@ -3,6 +3,7 @@ import {
   sessionDetailSnapshot,
   shellSnapshot,
   TEST_ENVIRONMENT_ID as FIXTURE_ENVIRONMENT_ID,
+  session as sessionFactory,
 } from '../../../../../test/factories/chat'
 import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -20,7 +21,6 @@ import { ChatPendingRequestsProvider } from '@/features/chat/components/requests
 import { unsupportedChatTransport } from '../../../../../test/factories/chat-transport'
 import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
 import { expect, test } from '../../../../../test/fixtures'
-import { session as sessionFactory } from '../../../../../test/factories/chat'
 import { renderWithProviders } from '../../../../../test/render'
 
 const REQUEST_ID = 'user-input-1'
@@ -288,7 +288,7 @@ test('independent question attachments can answer without text and survive faile
       mimeType: 'image/png',
       sizeBytes: 5,
     }
-    act(() =>
+    act(() => {
       useChatInputDraftStore.getState().addAttachments(
         {
           environmentId: FIXTURE_ENVIRONMENT_ID,
@@ -302,8 +302,8 @@ test('independent question attachments can answer without text and survive faile
             upload: { status: 'ready', attachment, expiresAt: '2099-01-01T00:00:00Z' },
           },
         ],
-      ),
-    )
+      )
+    })
   }
   stage('notes', 'first.png')
   await screen.findByRole('button', { name: 'Remove first.png' })

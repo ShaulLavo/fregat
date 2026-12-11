@@ -145,7 +145,7 @@ function reloadViewHasBinding(view: ReloadView): boolean {
   const binding = view.binding
   return (
     binding.viewDocumentKey !== null ||
-    binding.controllerRegistered ||
+    binding.controllerRegistered === true ||
     binding.nativePresentation !== null ||
     binding.nativeInitialHighlightStatus !== null ||
     binding.snapshot !== null ||

@@ -68,7 +68,7 @@ export const SearchPane = memo(
                           size='icon-sm'
                           type='button'
                           variant='ghost'
-                          onClick={() => openSearchEditor(filesystemPath(rootPath))}
+                          onClick={() => void openSearchEditor(filesystemPath(rootPath))}
                         >
                           <ArrowSquareOutIcon className='size-(--icon-size-sm)' />
                         </Button>

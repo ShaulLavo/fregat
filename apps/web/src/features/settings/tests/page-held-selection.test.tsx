@@ -148,7 +148,9 @@ for (const control of ['Workspace', 'Settings']) {
       expect(settingsScope()).toBe('workspace')
       expect(settingsView()).toBe('form')
       expect(screen.queryByRole('status', { name: 'Loading settings view' })).toBeNull()
-      act(() => editorOwner.setQueryData(settingsDocumentKey(editorOwner), snapshot))
+      act(() => {
+        editorOwner.setQueryData(settingsDocumentKey(editorOwner), snapshot)
+      })
       await waitFor(() =>
         expect(screen.getByRole('region', { name: 'Settings form' })).toBeVisible(),
       )

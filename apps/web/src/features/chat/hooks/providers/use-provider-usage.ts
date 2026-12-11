@@ -3,9 +3,8 @@ import type { ProviderInstanceId, SessionId } from '@workspace/contracts'
 import { useEffect } from 'react'
 
 import { useActiveChatProjection } from '@/lib/chat-session/hooks/use-active-projection'
-import { providerUsageQueryOptions } from '@/lib/chat-session/provider-usage'
+import { providerUsageQueryOptions, accountsUsageFor } from '@/lib/chat-session/provider-usage'
 import { providerUsageKeys } from '@/features/chat/utils/query-keys'
-import { accountsUsageFor } from '@/lib/chat-session/provider-usage'
 import { selectChatSessionById } from '@workspace/client-core/chat/selectors'
 
 // The mapped account group follows bounded cache reads even while the composer is idle.

@@ -11,8 +11,7 @@ import { useSettingsActions } from '@/features/settings/hooks/use-settings-actio
 import { useSettingsOwner } from '@/lib/settings-owner/hooks/use-settings-owner'
 import { selectWallpaper, visibleWallpaper } from '@/lib/appearance/wallpapers/utils/selection'
 import { useCommand } from '@/keymap/hooks/use-command'
-import { libraryImageUrl } from '@/lib/appearance/wallpapers/state/queries'
-import { wallpaperLibraryOptions } from '@/lib/appearance/wallpapers/state/queries'
+import { libraryImageUrl, wallpaperLibraryOptions } from '@/lib/appearance/wallpapers/state/queries'
 import {
   wallpaperDisplayName,
   wallpaperSections,

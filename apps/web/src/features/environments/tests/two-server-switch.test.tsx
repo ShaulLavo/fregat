@@ -58,7 +58,9 @@ test('the real provider stack moves observers and mutation invalidations between
   try {
     await waitFor(() => expect(screen.getByTestId('identity').textContent).toBe(identityA))
     const editorA = application.getSnapshot().editor
-    act(() => application.activateEnvironment(`${originA}/`))
+    act(() => {
+      application.activateEnvironment(`${originA}/`)
+    })
     expect(application.getSnapshot().editor).toBe(editorA)
     expect(queryClientFor(`${originA}/`)).toBe(queryClientFor(originA))
     await writeFile(join(server.root, 'draft.txt'), 'saved')
@@ -68,7 +70,9 @@ test('the real provider stack moves observers and mutation invalidations between
     const cacheA = queryClientFor(originA)
     expect(cacheA.getQueryCache().find({ queryKey: key })?.getObserversCount()).toBe(1)
 
-    act(() => application.activateEnvironment(originB))
+    act(() => {
+      application.activateEnvironment(originB)
+    })
     await waitFor(() => expect(screen.getByTestId('identity').textContent).toBe(identityB))
     const cacheB = queryClientFor(originB)
     expect(cacheA.getQueryCache().find({ queryKey: key })?.getObserversCount()).toBe(0)
@@ -86,7 +90,9 @@ test('the real provider stack moves observers and mutation invalidations between
     expect(cacheA.getQueryData(key)).toBe(identityA)
     expect(cacheB.getQueryData(key)).toBe(identityB)
 
-    act(() => application.activateEnvironment(originA))
+    act(() => {
+      application.activateEnvironment(originA)
+    })
     await waitFor(() => expect(screen.getByTestId('identity').textContent).toBe(identityA))
     expect(application.getSnapshot().editor).toBe(editorA)
     expect(documentA.buffer.materializeFullText()).toBe('saved unsaved')

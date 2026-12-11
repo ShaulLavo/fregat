@@ -4,7 +4,11 @@ import { useRouteSidebarChat } from '@/lib/navigation/route-selection'
 import { useNavigation } from '@/hooks/use-navigation'
 import { LoadingState } from '@workspace/ui/components/loading-state'
 import type { SessionId, WorktreeId } from '@workspace/contracts'
-import { selectChatSessionById, selectCurrentWorktree } from '@workspace/client-core/chat/selectors'
+import {
+  selectChatSessionById,
+  selectCurrentWorktree,
+  selectChatSidebarSessionsForProject,
+} from '@workspace/client-core/chat/selectors'
 import { useSessionRailItem } from '@/hooks/use-session-rail-item'
 import { useActiveChatProjection } from '@/lib/chat-session/hooks/use-active-projection'
 import { useSessionReady } from '@/lib/chat-session/hooks/use-session-ready'
@@ -16,7 +20,6 @@ import { useWorkspaceChatProject } from '@/lib/chat-session/hooks/use-workspace-
 import { compareChatSidebarSessions } from '@/features/chat/utils/markdown/formatters'
 import { clientErrorDescription } from '@/lib/errors/client-error-taxonomy'
 import { useChatTransport } from '@/lib/chat-session/hooks/use-chat-transport'
-import { selectChatSidebarSessionsForProject } from '@workspace/client-core/chat/selectors'
 import { ChatPanelHeader } from './chat-panel-header'
 import { ChatPanelStatus } from './chat-panel-status'
 import { ChatDraftView } from './draft/chat-draft-view'

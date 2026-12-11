@@ -96,10 +96,14 @@ export function useSessionComposer({
       stop.data.turnId === session?.latestTurn?.turnId &&
       !interruptFailure,
     )
-  const pendingRequest = Boolean(session?.pendingApprovalCount || session?.pendingUserInputCount)
+  const pendingRequest =
+    (session?.pendingApprovalCount ?? 0) > 0 || (session?.pendingUserInputCount ?? 0) > 0
   const correctionBlocked =
     busy &&
-    Boolean(session && (correctionUnavailableReason(session) || !provider?.traits.supportsSteering))
+    Boolean(
+      session &&
+      (correctionUnavailableReason(session) !== null || !provider?.traits.supportsSteering),
+    )
   const sendBlocked =
     blocked ||
     !settingsReady ||

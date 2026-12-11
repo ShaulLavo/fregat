@@ -1,15 +1,17 @@
 import { getClient } from '@/lib/environments/client'
-import { DEFAULT_PROVIDER_INSTANCE_ID } from '@workspace/contracts'
-import { providerSnapshot } from '../../../../../test/factories/chat'
-import { ChatModelPickerProvider } from '@/features/chat/components/providers/model-picker-provider'
-import { providerListQueryOptions } from '@/lib/chat-session/provider-query'
-import { TEST_ENVIRONMENT_ID as FIXTURE_ENVIRONMENT_ID } from '../../../../../test/factories/chat'
 import {
+  DEFAULT_PROVIDER_INSTANCE_ID,
   sessionIdSchema,
   type ClientOrchestrationCommand,
   type InteractionMode,
   type RuntimeMode,
 } from '@workspace/contracts'
+import {
+  providerSnapshot,
+  TEST_ENVIRONMENT_ID as FIXTURE_ENVIRONMENT_ID,
+} from '../../../../../test/factories/chat'
+import { ChatModelPickerProvider } from '@/features/chat/components/providers/model-picker-provider'
+import { providerListQueryOptions } from '@/lib/chat-session/provider-query'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import * as v from 'valibot'

@@ -74,7 +74,7 @@ function themeValue(theme: EditorVisibleSnapshotJSON['theme'] | undefined) {
 
 function stableValue(value: unknown): string | undefined {
   if (!value || typeof value !== 'object') return JSON.stringify(value)
-  const entries = Object.entries(value).sort(([left], [right]) => left.localeCompare(right))
+  const entries = Object.entries(value).toSorted(([left], [right]) => left.localeCompare(right))
   return JSON.stringify(entries.map(([key, child]) => [key, stableValue(child)]))
 }
 
@@ -269,7 +269,12 @@ export function retentionAcceptanceProjectionMismatch(
     { readonly kind: 'mapped' }
   >,
 ) {
-  if ('ownerMismatch' in frame && frame.ownerMismatch) return String(frame.ownerMismatch)
+  if (
+    'ownerMismatch' in frame &&
+    typeof frame.ownerMismatch === 'string' &&
+    frame.ownerMismatch !== ''
+  )
+    return frame.ownerMismatch
   if (!frame.window) return 'missing visible geometry'
   for (let index = frame.window.start; index < frame.window.end; index++) {
     if (!projection.chunks.has(index)) return 'missing visible row metadata'

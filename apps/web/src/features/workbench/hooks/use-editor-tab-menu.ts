@@ -26,7 +26,7 @@ export function useEditorTabMenu(
     closeTargets,
     closeTabs: (tabIds) => requestCloseTabs(tabIds),
     copyPath: (path, label) => void copyTextToClipboard(path, label),
-    openFile: (path) => commands.selectFile(path),
+    openFile: (path) => void commands.selectFile(path),
     canSplitRight: copyable && splits.right,
     canSplitDown: copyable && splits.down,
     canMoveToGroup: Boolean(group) && allEditorGroups(groups).length > 1,

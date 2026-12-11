@@ -48,7 +48,7 @@ export function SearchResults({
     openWorkspaceSearchMatch(match, resultsQuery, commands)
   const handleOpenTarget = (target: SearchResultOpenTarget) => {
     if (!target.match) {
-      commands.openFileSurface(filesystemPath(target.path))
+      void commands.openFileSurface(filesystemPath(target.path))
       return
     }
 

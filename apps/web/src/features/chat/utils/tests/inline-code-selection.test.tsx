@@ -303,9 +303,8 @@ function checkAnchor(source: string, heal: boolean, expected: number[], quote?: 
   try {
     const links = container.querySelectorAll('a')
     expect(links.length).toBe(expected.length)
-    links.forEach((link, index) =>
-      checkSelectedLink(container, link, source, expected[index]!, quote),
-    )
+    for (const [index, link] of links.entries())
+      checkSelectedLink(container, link, source, expected[index]!, quote)
   } finally {
     document.getSelection()?.removeAllRanges()
     container.remove()

@@ -194,7 +194,7 @@ export function EditorSurfaceTabBody({
     setScrollPosition: (scrollPosition, reopenScrollPosition) =>
       setEditorViewScrollPosition(tabId, scrollPosition, reopenScrollPosition),
     setStatusSource: setStatusBarSource,
-    showFile: (path) => selectContent(documentTab(fileDocument(fileResource(path)))),
+    showFile: (path) => void selectContent(documentTab(fileDocument(fileResource(path)))),
   }
 
   // Before the file paths: a settings tab has no document, no language server

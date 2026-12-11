@@ -1,6 +1,5 @@
-import type { EditorPlugin } from '@singapore-editor/dom'
+import type { EditorPlugin, InlineReplacementSpec } from '@singapore-editor/dom'
 import type { EditorTheme } from '@singapore-editor/core'
-import type { InlineReplacementSpec } from '@singapore-editor/dom'
 import { activeComposerMention, collectComposerMentions } from '@workspace/contracts'
 
 import { ultrathinkMatch } from '@/features/chat/utils/providers/effort-tier'

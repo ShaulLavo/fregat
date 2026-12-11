@@ -19,7 +19,9 @@ test('live folder retry registers and settles the real projection without duplic
   const hook = renderHookWithProviders(() => useProjectRetry({ transport, rootPath: 'repo' }), {
     connections: h.connections,
   })
-  act(() => hook.result.current.retryProject())
+  act(() => {
+    hook.result.current.retryProject()
+  })
   await waitFor(() =>
     expect(hook.queryClient.getMutationCache().getAll().at(-1)?.state.status).toBe('success'),
   )
@@ -43,7 +45,9 @@ test('changing folders drops the previous retry error while genuine current-fold
     connections: h.connections,
     initialProps: { rootPath: 'missing-folder' },
   })
-  act(() => hook.result.current.retryProject())
+  act(() => {
+    hook.result.current.retryProject()
+  })
   await waitFor(() => expect(hook.result.current.error).not.toBeNull())
   hook.rerender({ rootPath: 'another-folder' })
   expect(hook.result.current.error).toBeNull()
@@ -69,7 +73,9 @@ test('a replaced transport cannot report its in-flight retry failure', async ({ 
       initialProps: { transport },
     },
   )
-  act(() => hook.result.current.retryProject())
+  act(() => {
+    hook.result.current.retryProject()
+  })
   await requested.promise
   await act(() => h.connections.retryPrimary())
   const replacement = transportFor(h.descriptorA.environmentId)!
@@ -95,7 +101,9 @@ test('retry of a permanently closed connection delegates replacement to its envi
       initialProps: { transport },
     },
   )
-  act(() => hook.result.current.retryProject())
+  act(() => {
+    hook.result.current.retryProject()
+  })
   await waitFor(() => expect(transportFor(h.descriptorA.environmentId)?.closed).toBe(false))
   const replacement = transportFor(h.descriptorA.environmentId)!
   expect(replacement).not.toBe(transport)

@@ -8,8 +8,7 @@ import { test as it, expect } from '../../../../test/fixtures'
 import { SEMANTIC_TOKEN_LEGENDS } from '../../../../test/factories/semantic-token-legends'
 
 import { createSemanticTokenStyles } from '@singapore-editor/core'
-import { SEMANTIC_TOKEN_TYPES } from '@singapore-editor/lsp'
-import { decodeSemanticTokens } from '@singapore-editor/lsp'
+import { SEMANTIC_TOKEN_TYPES, decodeSemanticTokens } from '@singapore-editor/lsp'
 import { clientCapabilitiesForServer } from '@/lib/editor-documents/language-server-capabilities'
 import { semanticTokenProfileFor } from '@/lib/editor-documents/semantic-token-servers'
 

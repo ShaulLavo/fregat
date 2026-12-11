@@ -6,7 +6,7 @@ import {
 import type { TerminalAttachment } from '@shaulavo/workbench/core'
 import { TerminalView } from '@shaulavo/workbench/terminal'
 import { isCancelledError } from '@tanstack/query-core'
-import { GhosttyRuntime, type Terminal } from 'ghostty-webgpu'
+import type { GhosttyRuntime, Terminal } from 'ghostty-webgpu'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { vi } from 'vitest'

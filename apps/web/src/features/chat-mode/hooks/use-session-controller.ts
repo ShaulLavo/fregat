@@ -36,9 +36,8 @@ export function useSessionController(editorRootPath: string) {
   const projectSessions = useChatProjection(transport.environmentId, (state) =>
     selectChatSessionsForProject(state, projectId),
   )
-  const sessions = projectSessions
-    .filter((session) => !session.archivedAt)
-    .sort(comparePinnedSessions)
+  const sessions = projectSessions.filter((session) => !session.archivedAt)
+  sessions.sort(comparePinnedSessions)
   const sessionIds = sessions.map((session) => session.id)
   const archivedSessionIds = projectSessions
     .filter((session) => Boolean(session.archivedAt))

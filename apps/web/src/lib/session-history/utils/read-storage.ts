@@ -49,7 +49,7 @@ function prunedSessionReads(seenBySessionKey: SessionSeenStamps): SessionSeenSta
 
   return Object.fromEntries(
     entries
-      .sort(([, left], [, right]) => right.localeCompare(left))
+      .toSorted(([, left], [, right]) => right.localeCompare(left))
       .slice(0, MAX_SESSION_READ_ENTRIES),
   )
 }

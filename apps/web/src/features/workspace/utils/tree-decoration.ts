@@ -68,5 +68,5 @@ export function treeDecorationKey(model: TreeModel) {
     ([path, error]) => `${error.denied ? 'denied' : 'error'}:${path}:${error.message}`,
   )
   const loading = Array.from(model.loadingDirectoryPaths, (path) => `loading:${path}`)
-  return errors.concat(loading).sort().join('\n')
+  return errors.concat(loading).toSorted().join('\n')
 }

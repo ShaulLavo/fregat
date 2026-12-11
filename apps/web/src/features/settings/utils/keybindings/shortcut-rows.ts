@@ -108,13 +108,14 @@ export function shortcutRows(
         .flatMap((candidate) => (candidate.keys ? [candidate.keys] : [])),
     ),
   }))
-  return grouped.sort(
+  grouped.sort(
     (left, right) =>
       Number(left.keys === null) - Number(right.keys === null) ||
       left.title.localeCompare(right.title) ||
       (left.context ?? '').localeCompare(right.context ?? '') ||
       left.id.localeCompare(right.id),
   )
+  return grouped
 }
 
 export function shortcutListWith(

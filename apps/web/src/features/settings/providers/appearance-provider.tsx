@@ -7,6 +7,10 @@ import {
   type ThemeBundle,
   type ThemeVariantPatch,
   type ColorMode,
+  bundledPalette,
+  DEFAULT_PALETTE_ID,
+  type Palette,
+  type PaletteId,
 } from '@workspace/contracts'
 import { AppearancePreviewContext } from '@/lib/settings-owner/providers/appearance-preview-context'
 import {
@@ -17,12 +21,6 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import {
-  bundledPalette,
-  DEFAULT_PALETTE_ID,
-  type Palette,
-  type PaletteId,
-} from '@workspace/contracts'
 import { paletteStylesheet, resolvePalette } from '@workspace/contracts/themes/palette-rendering'
 
 import { useQueries, useQuery } from '@tanstack/react-query'
@@ -149,7 +147,7 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
   useThemeApplicationLog(
     renderedValues,
     resolvedMode,
-    Boolean(bundlePreview || modePreview || palettePreview),
+    Boolean(bundlePreview ?? modePreview ?? palettePreview),
     applicationDuration,
   )
   // Descendant layout effects measure density-dependent geometry, so the root

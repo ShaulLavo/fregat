@@ -60,12 +60,14 @@ test('Compare on the conflict toast opens the conflict editor in its own tab', a
   const fileTabId = (selectedGroupTab(workspaceStore.getState().workbenchPanels.editorGroups)?.id ??
     null)!
   const view = documentStore.getState().ensureEditorView(fileTabId, file)
-  act(() => createEditorBufferSession(view.buffer, view.view).applyText('const b = 2\n'))
+  act(() => {
+    createEditorBufferSession(view.buffer, view.view).applyText('const b = 2\n')
+  })
 
   render(<Toaster />)
   const { commands } = hook.result.current
   const documentState = documentStore.getState()
-  act(() =>
+  act(() => {
     notifyChangedFilesystemConflict(
       path,
       { ...file, content: 'const a = 3\n', version: 'remote-2' },
@@ -89,8 +91,8 @@ test('Compare on the conflict toast opens the conflict editor in its own tab', a
         setFileOrphaned: documentState.setFileOrphaned,
         selectContent: commands.selectContent,
       },
-    ),
-  )
+    )
+  })
   fireEvent.click(await screen.findByRole('button', { name: 'Compare' }))
   fireEvent.click(screen.getByRole('button', { name: 'Close toast' }))
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Close toast' })).toBeNull())
@@ -135,17 +137,21 @@ test('first capture seeds the actual resolution once; latest and two display int
     application: f.application,
     queryClient: f.queryClient,
   })
-  act(() => notifyChangedFilesystemConflict(f.path, f.remote, f.context))
+  act(() => {
+    notifyChangedFilesystemConflict(f.path, f.remote, f.context)
+  })
   const firstConflict = Object.values(f.editor.conflictStore.getState().conflicts)[0]!
-  act(() => originalEditing.applyText(' later'))
+  act(() => {
+    originalEditing.applyText(' later')
+  })
   fireEvent.click(await screen.findByRole('button', { name: 'Compare' }))
   const seeded = f.editor.conflictStore.getState().conflicts[firstConflict.id]!
   const seed = seeded.seed!
-  act(() =>
+  act(() => {
     f.editor.conflictStore
       .getState()
-      .updateConflict(seeded.id, { toastId: 'metadata-clone-after-seed' }),
-  )
+      .updateConflict(seeded.id, { toastId: 'metadata-clone-after-seed' })
+  })
   const metadataClone = f.editor.conflictStore.getState().conflicts[seeded.id]!
   expect(metadataClone.latest).toBe(seeded.latest)
   expect(metadataClone.seed).toBe(seed)
@@ -159,7 +165,9 @@ test('first capture seeds the actual resolution once; latest and two display int
   expect(initial).toContain('remote text captured')
   expect(initial).not.toContain(' later')
   const editing = createEditorBufferSession(resolution.buffer)
-  act(() => editing.applyText(' edited'))
+  act(() => {
+    editing.applyText(' edited')
+  })
   const edited = resolution.buffer.materializeFullText()
   const observe = observeDiffEditors()
   const attachment = filesystemDiffAttachment(seed.comparison.lease.read(), 'seed')
@@ -180,7 +188,9 @@ test('first capture seeds the actual resolution once; latest and two display int
   for (const view of observe.all()) expect(view.editor.materializeFullText()).toContain('captured')
   await writeFile(join(server.root, f.path), 'new incoming')
   const incoming = await fetchFile(f.path, new AbortController().signal, f.context.client)
-  act(() => notifyChangedFilesystemConflict(f.path, incoming, f.context))
+  act(() => {
+    notifyChangedFilesystemConflict(f.path, incoming, f.context)
+  })
   const latest = f.editor.conflictStore.getState().conflicts[firstConflict.id]!
   expect(latest.seed).toBe(seed)
   expect(latest.latest.input.capture).not.toBe(seed.comparison.input.capture)
@@ -188,13 +198,17 @@ test('first capture seeds the actual resolution once; latest and two display int
   expect(firstConflict.latest.lease.read().kind).toBe('released')
   expect(seed.comparison.lease.read().kind).toBe('ready')
   expect(resolution.buffer.materializeFullText()).toBe(edited)
-  act(() => editing.undo())
+  act(() => {
+    editing.undo()
+  })
   expect(resolution.buffer.materializeFullText()).toBe(initial)
   firstView.unmount()
   expect(f.editor.documentStore.getState().snapshotComparisons.size).toBe(3)
   await waitFor(() => expect(observe.all()).toHaveLength(1))
   expect(observe.all()[0]!.editor.materializeFullText()).toContain('captured')
-  act(() => f.editor.conflictStore.getState().clearConflicts())
+  act(() => {
+    f.editor.conflictStore.getState().clearConflicts()
+  })
   expect(seed.comparison.lease.read().kind).toBe('released')
   expect(f.editor.documentStore.getState().snapshotComparisons.size).toBe(1)
   expect(resolution.buffer.materializeFullText()).toBe(initial)
@@ -212,7 +226,9 @@ test('first seed acquisition publication releases a candidate after reentrant cl
     application: f.application,
     queryClient: f.queryClient,
   })
-  act(() => notifyChangedFilesystemConflict(f.path, f.remote, f.context))
+  act(() => {
+    notifyChangedFilesystemConflict(f.path, f.remote, f.context)
+  })
   const original = Object.values(f.editor.conflictStore.getState().conflicts)[0]
   if (!original) throw new RangeError('Actual notified conflict required')
   let ended = false
@@ -238,8 +254,12 @@ test('first seed acquisition publication releases a candidate after reentrant cl
     expect(text).toContain('<<<<<<<')
     expect(text).toContain('remote text local')
     const editing = createEditorBufferSession(resolution.buffer)
-    act(() => editing.applyText('draft '))
-    act(() => editing.undo())
+    act(() => {
+      editing.applyText('draft ')
+    })
+    act(() => {
+      editing.undo()
+    })
     expect(resolution.buffer.materializeFullText()).toBe(text)
   } finally {
     stop()
@@ -258,7 +278,9 @@ for (const change of ['metadata', 'buffer'] as const) {
       application: f.application,
       queryClient: f.queryClient,
     })
-    act(() => notifyChangedFilesystemConflict(f.path, f.remote, f.context))
+    act(() => {
+      notifyChangedFilesystemConflict(f.path, f.remote, f.context)
+    })
     const original = Object.values(f.editor.conflictStore.getState().conflicts)[0]
     if (!original) throw new RangeError('Actual notified conflict required')
     const target = {

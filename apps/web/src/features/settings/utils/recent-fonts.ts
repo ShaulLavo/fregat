@@ -15,6 +15,7 @@ export function writtenFont(variables: unknown, key: string): string | null {
 
 /** Newest first, the saved value leading, each font once. */
 export function recentFonts(saved: string, written: readonly (string | null)[]): string[] {
-  const newestFirst = written.filter((value) => value !== null).reverse()
+  const newestFirst = written.filter((value) => value !== null)
+  newestFirst.reverse()
   return [...new Set([saved].concat(newestFirst))].slice(0, RECENT_LIMIT)
 }

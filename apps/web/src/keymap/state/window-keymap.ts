@@ -17,8 +17,7 @@ import { platformCommand, platformCommands } from '@/keymap/table'
 import type { PlatformKeyBinding } from '@/keymap/types'
 import { eventTargetsTextEntry } from '@/keymap/utils/keyboard-event'
 import { formatChord } from '@/keymap/utils/format-keys'
-import type { FocusArea, FocusService } from '@/lib/focus/state/service'
-import type { FocusTargetToken } from '@/lib/focus/state/service'
+import type { FocusArea, FocusService, FocusTargetToken } from '@/lib/focus/state/service'
 
 export type WindowKeymap = {
   readonly hotkeys: BrowserDispatcher

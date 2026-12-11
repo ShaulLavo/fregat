@@ -71,14 +71,18 @@ test('each action gets its own notice, and its Undo ends when that notice closes
     })
   })
   // Sonner adds toasts on a timer.
-  act(() => vi.advanceTimersByTime(0))
+  act(() => {
+    vi.advanceTimersByTime(0)
+  })
   const archived = screen.getByText('1 archived').closest('[data-sonner-toast]')!
   expect(screen.getByText('1 settled')).toBeTruthy()
   const kinds = () => sessionUndoStore.getState().undo.map((batch) => batch.kind)
   expect(kinds()).toEqual(['settle', 'archive'])
   fireEvent.click(within(archived as HTMLElement).getByRole('button', { name: 'Close toast' }))
   expect(kinds()).toEqual(['settle'])
-  act(() => vi.advanceTimersByTime(5_000))
+  act(() => {
+    vi.advanceTimersByTime(5_000)
+  })
   expect(sessionUndoAvailable()).toBe(false)
 })
 
@@ -112,9 +116,13 @@ test('forgetting one row of a bulk action lowers the count its notice shows', ()
       shortcut: null,
     })
   })
-  act(() => vi.advanceTimersByTime(0))
+  act(() => {
+    vi.advanceTimersByTime(0)
+  })
   expect(screen.getByText('2 archived')).toBeTruthy()
-  act(() => forgetSessionUndo([entry('a').ref]))
+  act(() => {
+    forgetSessionUndo([entry('a').ref])
+  })
   expect(screen.getByText('1 archived')).toBeTruthy()
 })
 
@@ -125,15 +133,17 @@ test('evicting an old batch closes its notice', () => {
   })
   renderWithProviders(<Toaster />)
   const navigation = createTestNavigation()
-  act(() =>
+  act(() => {
     offerSessionUndo(navigation, {
       kind: 'archive',
       entries: [entry('old')],
       detail: '',
       shortcut: null,
-    }),
-  )
-  act(() => vi.advanceTimersByTime(0))
+    })
+  })
+  act(() => {
+    vi.advanceTimersByTime(0)
+  })
   expect(screen.getByText('1 archived')).toBeTruthy()
   act(() => {
     for (let i = 0; i < 50; i++)
@@ -145,8 +155,12 @@ test('evicting an old batch closes its notice', () => {
       })
   })
   // Separate acts: the dismissal must commit before Sonner schedules its exit delay.
-  act(() => vi.advanceTimersByTime(50))
-  act(() => vi.advanceTimersByTime(250))
+  act(() => {
+    vi.advanceTimersByTime(50)
+  })
+  act(() => {
+    vi.advanceTimersByTime(250)
+  })
   expect(screen.queryByText('1 archived')).toBeNull()
   expect(sessionUndoStore.getState().undo).toHaveLength(50)
 })

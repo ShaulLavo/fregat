@@ -30,7 +30,9 @@ test('a dropped shell stream reconnects instead of dying', async () => {
 
   // Returning to the app probes immediately rather than serving the rest of the
   // rung: the deadline here is below the 250ms first rung on purpose.
-  act(() => window.dispatchEvent(new Event('focus')))
+  act(() => {
+    window.dispatchEvent(new Event('focus'))
+  })
 
   await waitFor(() => expect(attempts()).toBe(2), { interval: 5, timeout: 120 })
 })
@@ -68,7 +70,9 @@ test('an offline browser parks until the network comes back', async () => {
   expect(attempts()).toBe(0)
 
   setOnline(true)
-  act(() => window.dispatchEvent(new Event('online')))
+  act(() => {
+    window.dispatchEvent(new Event('online'))
+  })
 
   await waitFor(() => expect(attempts()).toBe(1))
 })

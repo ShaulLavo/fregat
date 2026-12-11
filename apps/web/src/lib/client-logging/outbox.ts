@@ -138,9 +138,9 @@ export function createLogOutbox({
     } catch (failure) {
       recordLoss('storage', 1, failure)
     }
-    return Array.from(entries.values()).sort((a, b) =>
-      a.context.event.timestamp.localeCompare(b.context.event.timestamp),
-    )
+    const ordered = Array.from(entries.values())
+    ordered.sort((a, b) => a.context.event.timestamp.localeCompare(b.context.event.timestamp))
+    return ordered
   }
 
   function pending(): StoredLog[] {
@@ -149,7 +149,8 @@ export function createLogOutbox({
     const entries = read()
     const kept: StoredLog[] = []
     let bytes = 0
-    for (const entry of entries.reverse()) {
+    entries.reverse()
+    for (const entry of entries) {
       const size = new TextEncoder().encode(entry.serialized).byteLength
       const reason = discardReason(entry, size, cutoff, kept.length, bytes, limits)
       if (reason) {
@@ -160,7 +161,8 @@ export function createLogOutbox({
       kept.push(entry)
       bytes += size
     }
-    return kept.reverse()
+    kept.reverse()
+    return kept
   }
 
   return { persist, pending, remove, recordLoss }

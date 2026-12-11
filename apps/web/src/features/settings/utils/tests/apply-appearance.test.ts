@@ -14,7 +14,9 @@ function fakeRoot() {
     root: {
       classList: {
         add: (name: string) => classes.add(name),
-        remove: (...names: string[]) => names.forEach((name) => classes.delete(name)),
+        remove: (...names: string[]) => {
+          for (const name of names) classes.delete(name)
+        },
       } as unknown as HTMLElement['classList'],
       style: {
         setProperty: (name: string, value: string) => properties.set(name, value),

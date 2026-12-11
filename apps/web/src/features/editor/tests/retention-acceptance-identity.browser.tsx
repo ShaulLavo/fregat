@@ -40,10 +40,10 @@ import {
 import { tokenPaintMismatch } from '../../../../../../scripts/agent/scenarios/editor-tab-hover-highlights-probe'
 import { createEditorTextBuffer } from '@singapore-editor/core'
 import { createEditorDocumentAnalysis } from '@singapore-editor/core/internals'
+import type { TreeSitterWorkerOwner } from '@singapore-editor/tree-sitter'
 import {
   createTreeSitterSyntaxProvider,
   createTreeSitterWorkerOwner,
-  TreeSitterWorkerOwner,
 } from '@singapore-editor/tree-sitter'
 import { TYPESCRIPT_TREE_SITTER_LANGUAGE } from '@singapore-editor/tree-sitter-languages/typescript'
 import { highlightingService } from '@/lib/content/highlighting/state/service'

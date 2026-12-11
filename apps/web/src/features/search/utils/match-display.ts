@@ -1,4 +1,5 @@
 import type { WorkspaceSearchMatch } from '@workspace/contracts'
+import { nonEmpty } from '@workspace/utils/strings'
 
 export type SearchMatchDisplay = {
   range?: { end: number; start: number }
@@ -27,7 +28,7 @@ export function searchMatchDisplay(
 }
 
 function searchMatchPreview(match: WorkspaceSearchMatch) {
-  return match.preview || 'Matched line'
+  return nonEmpty(match.preview) ?? 'Matched line'
 }
 
 export function searchMatchPreviewRange(match: WorkspaceSearchMatch, preview: string) {

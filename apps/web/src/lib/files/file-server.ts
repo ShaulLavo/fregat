@@ -7,17 +7,15 @@ import {
   fileResultFromResponse,
   metadataFromResponse,
   type BatchEditRequest,
+  type FileResult,
+  type FindMatch,
+  type ServerInfo,
+  type StatResult,
+  type TreeResult,
 } from '@/lib/files/file-system-types'
 import { readDirectory, readFilePreview } from '@workspace/client-core/files/read'
 import { clientLogContext } from '@/lib/environments/log-context'
 import type { Client } from '@/lib/environments/client'
-import type {
-  FileResult,
-  FindMatch,
-  ServerInfo,
-  StatResult,
-  TreeResult,
-} from '@/lib/files/file-system-types'
 import { annotateClientError } from '@/lib/errors/client-error-context'
 import { clientLogEnabled, log, observeClientOperation } from '@/lib/client-logging/client-logging'
 import { createCoalescedLogQueue } from '@/lib/client-logging/coalesced-log'

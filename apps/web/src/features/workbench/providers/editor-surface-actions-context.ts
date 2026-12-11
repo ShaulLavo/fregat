@@ -4,8 +4,8 @@ import { createContext } from 'react'
 import type { EditorStatusBarSource } from '@/features/editor/state/status-bar-source'
 import type { DocumentSessionChange } from '@singapore-editor/core'
 import type { EditorScrollPosition } from '@singapore-editor/dom'
-import type { LanguageServerDefinitionTarget } from '@singapore-editor/lsp/editor'
 import type {
+  LanguageServerDefinitionTarget,
   LanguageServerReferencesResult,
   OnApplyWorkspaceEdit,
 } from '@singapore-editor/lsp/editor'

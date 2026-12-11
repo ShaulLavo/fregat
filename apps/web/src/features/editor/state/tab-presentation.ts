@@ -1,4 +1,4 @@
-import type { HistoryNodeId } from '@singapore-editor/core'
+import type { HistoryNodeId, EditorTextBuffer } from '@singapore-editor/core'
 import {
   createDiffRegionStore,
   type DiffFile,
@@ -8,7 +8,6 @@ import {
 import type { DiffPlugin } from '@singapore-editor/diff/editor'
 import type { TabId } from '@/lib/documents/utils/types'
 import type { Editor, EditorScrollPosition } from '@singapore-editor/dom'
-import type { EditorTextBuffer } from '@singapore-editor/core'
 import type { DiffPaneAnchors } from '@/features/editor/utils/language/diff-source-anchors'
 import {
   diffAttachmentReferences,

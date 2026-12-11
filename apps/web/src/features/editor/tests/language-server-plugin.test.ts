@@ -3,8 +3,8 @@ import {
   LSP_SERVER_EXITED as EDITOR_SERVER_EXITED,
   LspServerExitedError,
   type LspServerExitedParams as EditorServerExitedParams,
+  summarizeDiagnostics,
 } from '@singapore-editor/lsp'
-import { summarizeDiagnostics } from '@singapore-editor/lsp'
 import { LanguageServerDocumentSyncController } from '@singapore-editor/lsp/editor'
 import type { LanguageServerSetPluginOptions } from '@singapore-editor/lsp/editor'
 import { LSP_SERVER_EXITED, type LspServerExitedParams } from '@workspace/contracts'

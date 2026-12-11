@@ -54,7 +54,9 @@ for (const change of [
       createEditorBufferSession(destination.buffer).applyText('local ')
       const localText = destination.buffer.materializeFullText()
       render(<Toaster />)
-      act(() => notifyChangedFilesystemConflict(path, remote, context))
+      act(() => {
+        notifyChangedFilesystemConflict(path, remote, context)
+      })
       fireEvent.click(await screen.findByRole('button', { name: 'Compare' }))
       const conflict = Object.values(conflictStore.getState().conflicts)[0]!
       const resolution = documentStore.getState().getLiveEditorDocument(conflict.diffDocumentKey!)!
@@ -83,23 +85,36 @@ for (const change of [
       expect(await readFile(join(server.root, path), 'utf8')).toBe(localText)
 
       if (change === 'destination') {
-        act(() => createEditorBufferSession(destination.buffer).applyText('newer '))
+        act(() => {
+          createEditorBufferSession(destination.buffer).applyText('newer ')
+        })
       }
       if (change === 'conflict') {
         await writeFile(join(server.root, path), 'new incoming revision')
         const incoming = await fetchFile(path, new AbortController().signal, client)
         setFileSnapshotQueryData(queryClient, incoming)
-        act(() => notifyChangedFilesystemConflict(path, incoming, context))
+        act(() => {
+          notifyChangedFilesystemConflict(path, incoming, context)
+        })
       }
       if (change === 'resolution') {
-        act(() => createEditorBufferSession(resolution.buffer).applyText('newer resolution '))
+        act(() => {
+          createEditorBufferSession(resolution.buffer).applyText('newer resolution ')
+        })
       }
       if (change === 'replacement') {
-        act(() => commands.discardLiveEditorDocument(fileDocument(fileResource(path))))
+        act(() => {
+          commands.discardLiveEditorDocument(fileDocument(fileResource(path)))
+        })
         const reopened = documents.ensureLiveEditorDocument(remote)
-        act(() => createEditorBufferSession(reopened.buffer).applyText('reopened '))
+        act(() => {
+          createEditorBufferSession(reopened.buffer).applyText('reopened ')
+        })
       }
-      if (change === 'root-cleanup') act(() => dismissFilesystemConflicts(conflictStore))
+      if (change === 'root-cleanup')
+        act(() => {
+          dismissFilesystemConflicts(conflictStore)
+        })
       const currentConflict = conflictStore.getState().conflicts[conflict.id]
       const currentResolution = documents.getLiveEditorDocument(conflict.diffDocumentKey!)!
       const currentDestination = documents.getLiveEditorDocument(fileDocumentKey(path))!
@@ -151,7 +166,9 @@ for (const change of [
       expect(await readFile(join(server.root, path), 'utf8')).toBe(
         change === 'conflict' ? 'new incoming revision' : localText,
       )
-      act(() => createEditorBufferSession(currentDestination.buffer).undo())
+      act(() => {
+        createEditorBufferSession(currentDestination.buffer).undo()
+      })
       expect(currentDestination.buffer.materializeFullText()).not.toBe(currentText)
     } finally {
       released.resolve()
@@ -175,10 +192,17 @@ for (const event of ['changed', 'deleted'] as const) {
     createEditorBufferSession(destination.buffer).applyText('before toast ')
     if (event === 'deleted') await rm(join(server.root, path))
     render(<Toaster />)
-    act(() => notifyChangedFilesystemConflict(path, remote, context))
-    if (event === 'deleted') act(() => markDeletedFilesystemDocument(path, context))
+    act(() => {
+      notifyChangedFilesystemConflict(path, remote, context)
+    })
+    if (event === 'deleted')
+      act(() => {
+        markDeletedFilesystemDocument(path, context)
+      })
     const conflict = Object.values(conflictStore.getState().conflicts)[0]!
-    act(() => createEditorBufferSession(destination.buffer).applyText('after toast '))
+    act(() => {
+      createEditorBufferSession(destination.buffer).applyText('after toast ')
+    })
     const clickedText = destination.buffer.materializeFullText()
     fireEvent.click(await screen.findByRole('button', { name: 'Keep my changes' }))
     await waitFor(() =>
@@ -210,9 +234,13 @@ test('keeping my changes after the buffer closed leaves the disk file alone', as
   } = await createConflictCompletionFixture(server)
   createEditorBufferSession(destination.buffer).applyText('local ')
   render(<Toaster />)
-  act(() => notifyChangedFilesystemConflict(path, remote, context))
+  act(() => {
+    notifyChangedFilesystemConflict(path, remote, context)
+  })
   const conflict = Object.values(conflictStore.getState().conflicts)[0]!
-  act(() => commands.discardLiveEditorDocument(fileDocument(fileResource(path))))
+  act(() => {
+    commands.discardLiveEditorDocument(fileDocument(fileResource(path)))
+  })
   fireEvent.click(await screen.findByRole('button', { name: 'Keep my changes' }))
   await waitFor(() =>
     expect(
@@ -303,7 +331,9 @@ for (const change of [
       createEditorBufferSession(destination.buffer).applyText('local ')
       const localText = destination.buffer.materializeFullText()
       render(<Toaster />)
-      act(() => notifyChangedFilesystemConflict(path, remote, context))
+      act(() => {
+        notifyChangedFilesystemConflict(path, remote, context)
+      })
       fireEvent.click(await screen.findByRole('button', { name: 'Compare' }))
       const conflict = Object.values(conflictStore.getState().conflicts)[0]!
       const resolution = documents.getLiveEditorDocument(conflict.diffDocumentKey!)!
@@ -403,7 +433,9 @@ for (const change of [
         )
       }
       if (change === 'query-destination') {
-        act(() => createEditorBufferSession(destination.buffer).undo())
+        act(() => {
+          createEditorBufferSession(destination.buffer).undo()
+        })
         expect(destination.buffer.materializeFullText()).toBe(localText)
       }
       if (change === 'adoption-resolution') {

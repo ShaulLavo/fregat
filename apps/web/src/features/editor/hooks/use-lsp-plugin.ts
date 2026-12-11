@@ -1,15 +1,17 @@
-import type { LanguageServerDocumentTarget } from '@/lib/editor-documents/language-server-document'
+import type {
+  LanguageServerDocumentTarget,
+  LanguageServerDocument,
+} from '@/lib/editor-documents/language-server-document'
 import { useDocumentFeatureTier } from '@/features/editor/hooks/use-document-feature-tier'
 import { useDiagnosticFix } from '@/lib/chat-session/diagnostic-ai/hooks/use-diagnostic-fix'
 import { diagnosticHoverActions } from '@/features/editor/utils/language/diagnostic-hover-actions'
 import { useLanguageServerMatchConfiguration } from '@/features/editor/state/language/language-server-match-context'
 import { useEditorRuntime } from '@/features/editor/hooks/use-runtime'
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import type { LanguageServerDocument } from '@/lib/editor-documents/language-server-document'
 import { useQueryClient } from '@tanstack/react-query'
 import { originForQueryClient } from '@/lib/environments/state/query-clients'
-import type { LanguageServerDefinitionTarget } from '@singapore-editor/lsp/editor'
 import type {
+  LanguageServerDefinitionTarget,
   LanguageServerDiagnosticMarkerClaim,
   LanguageServerDiagnosticMarkerEvent,
   LanguageServerReferencesResult,

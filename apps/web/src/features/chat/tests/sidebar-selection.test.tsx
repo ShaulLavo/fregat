@@ -42,7 +42,9 @@ test('draft promotion at the environment root replaces the sidebar draft destina
     const writes = recordHistoryWrites(navigation)
     const sessionId = harness.sessionIds[0]
     if (!sessionId) return expect.unreachable('fixture session is missing')
-    act(() => hook.result.current.promoteDraftSession(sessionId))
+    act(() => {
+      hook.result.current.promoteDraftSession(sessionId)
+    })
     await waitFor(() => expect(navigation.currentAddress().chat).toBe(`t/${sessionId}`))
     await waitForNavigation(navigation)
     expect(writes.pushes).toHaveLength(0)

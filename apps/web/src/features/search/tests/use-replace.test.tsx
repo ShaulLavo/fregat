@@ -223,7 +223,9 @@ test('disables Replace for non-captured results and switches to a visible captur
 
     // Entering Replace immediately moves to a visible loading capture generation.
     const previousRunId = search.getState().active?.runId ?? 0
-    act(() => search.getState().setReplaceVisible('', true))
+    act(() => {
+      search.getState().setReplaceVisible('', true)
+    })
     expect(search.getState().active?.status).toBe('loading')
     expect(search.getState().active?.runId).toBeGreaterThan(previousRunId)
     expect(button).toBeDisabled()

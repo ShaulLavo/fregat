@@ -10,8 +10,10 @@ import { renderWithProviders } from '../../../../test/render'
 import { useTheme } from '@/features/settings/hooks/appearance/use-theme'
 import { useSettingsIntentStore } from '@/features/settings/state/intent-store'
 import { resetSettingsIntentStore } from '@workspace/client-core/settings/intent-store'
-import { disposeSettingsOwner } from '@/lib/settings-owner/state/owner-registry'
-import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
+import {
+  disposeSettingsOwner,
+  settingsDocumentKey,
+} from '@/lib/settings-owner/state/owner-registry'
 
 test('theme preview is transient and writes no settings intent', () => {
   const queryClient = createTestQueryClient()
@@ -25,12 +27,16 @@ test('theme preview is transient and writes no settings intent', () => {
   resetSettingsIntentStore()
   const theme = renderHook(() => useTheme(), { wrapper: wrapper(queryClient) })
 
-  act(() => theme.result.current.previewTheme('dark'))
+  act(() => {
+    theme.result.current.previewTheme('dark')
+  })
   expect(document.documentElement.classList.contains('dark')).toBe(true)
   expect(theme.result.current.theme).toBe('light')
   expect(useSettingsIntentStore.getState().active).toEqual([])
 
-  act(() => theme.result.current.clearThemePreview())
+  act(() => {
+    theme.result.current.clearThemePreview()
+  })
   expect(document.documentElement.classList.contains('light')).toBe(true)
   expect(useSettingsIntentStore.getState().active).toEqual([])
 
@@ -52,7 +58,9 @@ test('committing the effective theme is a noop that clears hover preview', () =>
   resetSettingsIntentStore()
   const theme = renderHook(() => useTheme(), { wrapper: wrapper(queryClient) })
 
-  act(() => theme.result.current.previewTheme('dark'))
+  act(() => {
+    theme.result.current.previewTheme('dark')
+  })
   let submission
   act(() => {
     submission = theme.result.current.setTheme('light')

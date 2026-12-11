@@ -79,15 +79,15 @@ test('a settled automatic draft keeps its intent while capacity refreshes', asyn
   })
   try {
     await waitFor(() => expect(view.result.current.pending).toBe(false))
-    act(() =>
+    act(() => {
       queryClient.setQueryData(
         machineCapacityKeys.resources(
           fixture.machines[1]!.environmentId,
           'http://balance-stability.test',
         ),
         hostResources({ cpuCount: 128 }),
-      ),
-    )
+      )
+    })
     expect(useChatInputDraftStore.getState().getDraft(fixture.target)).toBe(original)
     expect(view.result.current.requiresChoice).toBe(false)
     act(() =>
@@ -191,12 +191,12 @@ test('a failed resource read requires manual choice even with healthy capacity o
       terminalContexts: original.terminalContexts,
       identity: { ...fixture.identity, machineSelection: 'required' },
     })
-    act(() =>
+    act(() => {
       queryClient.setQueryData(
         machineCapacityKeys.resources(fixture.machines[1]!.environmentId, origins[1]),
         hostResources({ cpuCount: 128 }),
-      ),
-    )
+      )
+    })
     expect(view.result.current.requiresChoice).toBe(true)
     expect(useChatInputDraftStore.getState().getDraft(fixture.target)).toBe(held)
     act(() =>

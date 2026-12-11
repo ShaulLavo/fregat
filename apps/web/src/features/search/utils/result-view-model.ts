@@ -1,19 +1,23 @@
-import { isContentSearchResultItem as isSearchResultMatchItem } from '@/features/search/utils/result-items'
-import { clampIndex } from '@/features/search/utils/result-items'
-import { queryRange as searchResultQueryRange } from '@/features/search/utils/match-display'
-import { searchMatchPreviewRange as searchResultContentPreviewRange } from '@/features/search/utils/match-display'
-import type { EditorSyntaxLanguageId } from '@singapore-editor/core'
-import type { WorkspaceSearchMatch } from '@workspace/contracts'
-
-import { languageIdForFilePath } from '@/lib/files/file-language'
-import type { WorkspaceSearchFileGroup } from '@/features/search/state/buffer-state'
-import { searchMatchDisplay, type SearchMatchDisplay } from '@/features/search/utils/match-display'
 import {
+  isContentSearchResultItem as isSearchResultMatchItem,
+  clampIndex,
   expandedSearchResultItems,
   type SearchResultId,
   type SearchResultItemOptions,
   type SearchResultItem,
 } from '@/features/search/utils/result-items'
+import {
+  queryRange as searchResultQueryRange,
+  searchMatchPreviewRange as searchResultContentPreviewRange,
+  searchMatchDisplay,
+  type SearchMatchDisplay,
+} from '@/features/search/utils/match-display'
+import type { EditorSyntaxLanguageId } from '@singapore-editor/core'
+import type { WorkspaceSearchMatch } from '@workspace/contracts'
+
+import { languageIdForFilePath } from '@/lib/files/file-language'
+import type { WorkspaceSearchFileGroup } from '@/features/search/state/buffer-state'
+import { nonEmpty } from '@workspace/utils/strings'
 
 const SEARCH_RESULT_EXCERPT_MAX_LENGTH = 160
 
@@ -295,9 +299,8 @@ function searchResultPendingIdsCacheKey(
 ) {
   if (!pendingResultIds) return ''
 
-  const ids = Array.isArray(pendingResultIds)
-    ? pendingResultIds.toSorted()
-    : Array.from(pendingResultIds).sort()
+  const ids = Array.from(pendingResultIds)
+  ids.sort()
   if (ids.length === 0) return ''
 
   return ids.map(searchResultPendingIdCachePart).join('')
@@ -366,7 +369,7 @@ function searchResultEditorDisplay(match: WorkspaceSearchMatch, query: string): 
     })
   }
 
-  const text = searchResultExcerptText(match.preview || 'Matched line')
+  const text = searchResultExcerptText(nonEmpty(match.preview) ?? 'Matched line')
   const range = searchResultContentPreviewRange(match, text) ?? searchResultQueryRange(text, query)
   if (!range) return { text }
 

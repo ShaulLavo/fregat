@@ -71,7 +71,7 @@ export function useOpenReviewSource(hostSessionId: SessionId) {
     }).catch(() => null)
     if (!file) return 'missing'
     if (!linesMatch(materializeFileSnapshotText(file), range, expected)) return 'changed'
-    openDefinition(fileReferenceDefinitionTarget({ column: 1, line: range.start, path }))
+    void openDefinition(fileReferenceDefinitionTarget({ column: 1, line: range.start, path }))
     return 'opened'
   }
 
@@ -96,7 +96,7 @@ export function useOpenReviewSource(hostSessionId: SessionId) {
     const document = diff ? capturedReviewDocument(diff, filesystemPath(rootPath)) : null
     if (!diff?.oldText || !document) return 'missing'
     if (!linesMatch(diff.oldText, range, expected)) return 'changed'
-    openTabContent(documentTab(document))
+    void openTabContent(documentTab(document))
     return 'opened'
   }
 

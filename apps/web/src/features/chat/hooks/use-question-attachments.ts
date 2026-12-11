@@ -1,11 +1,14 @@
 import { useAttachmentCapabilities } from './composer/use-attachment-capabilities'
-import type { ChatInputAttachment } from '../state/chat-input-draft-store'
+import {
+  type ChatInputAttachment,
+  useChatInputDraftStore,
+  type ChatInputDraftTarget,
+} from '../state/chat-input-draft-store'
 import { errorMessage } from '@/lib/errors/error-message'
 import { useRef, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import type { UserInputAttachmentUploads } from '@workspace/contracts'
 import { useEnvironmentId } from '@/lib/environments/hooks/use-environment-id'
-import { useChatInputDraftStore, type ChatInputDraftTarget } from '../state/chat-input-draft-store'
 import { stageChatInputFiles, uploadStagedAttachment } from '../state/prepare-attachments'
 import { cancelAttachmentUpload, removeDraftAttachment } from '../state/attachment-uploads'
 import { chatInputUploadAttachments } from '../utils/composer/input-attachments'

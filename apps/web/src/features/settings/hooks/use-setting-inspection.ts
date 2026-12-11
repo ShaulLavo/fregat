@@ -1,7 +1,8 @@
 import { settingRowIds } from '@workspace/contracts/settings/presentation'
-import { customizesThemePart, shownColorMode, themePartSlot } from '@workspace/contracts'
-import { systemColorMode } from '@/lib/settings-owner/state/system-color-mode'
 import {
+  customizesThemePart,
+  shownColorMode,
+  themePartSlot,
   descriptorFor,
   inspectSetting,
   layerAllowsScope,
@@ -12,6 +13,7 @@ import {
   type SettingsLayerId,
   type SettingsWriteTarget,
 } from '@workspace/contracts'
+import { systemColorMode } from '@/lib/settings-owner/state/system-color-mode'
 
 import type { SettingsProjection } from '@workspace/client-core/settings/projection'
 
@@ -99,7 +101,7 @@ function effectiveLayerAbove(
   const above = inspections
     .map((inspection) => inspection.effectiveLayer)
     .filter((layer) => layer !== 'default')
-    .sort((left, right) => rank(right) - rank(left))
+  above.sort((left, right) => rank(right) - rank(left))
 
   return above[0] ?? 'default'
 }

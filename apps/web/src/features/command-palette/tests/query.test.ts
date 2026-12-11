@@ -115,7 +115,7 @@ test('enabled commands fill all six recent slots when newer recents are disabled
   const recentIds = base
     .slice(-13)
     .map((item) => item.id)
-    .reverse()
+    .toReversed()
   const disabledIds = new Set(recentIds.slice(0, 6))
   const items = base.map((item) => ({
     ...item,

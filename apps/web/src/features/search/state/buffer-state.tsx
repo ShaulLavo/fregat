@@ -1638,7 +1638,8 @@ function searchGroupsWithCollapsedPaths(
 }
 
 function sortedSearchGroups(groups: WorkspaceSearchFileGroup[]) {
-  return groups.sort((a, b) => compareFilePaths(a.pathLabel, b.pathLabel))
+  groups.sort((a, b) => compareFilePaths(a.pathLabel, b.pathLabel))
+  return groups
 }
 
 function contentMatchCount(match: WorkspaceSearchMatch) {

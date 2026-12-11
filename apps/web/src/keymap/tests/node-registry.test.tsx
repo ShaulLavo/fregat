@@ -46,7 +46,7 @@ test('commands contributed by separate hooks share their Composer focus node', (
     expect(press(element, 's', true).defaultPrevented).toBe(true)
     expect(calls).toEqual(['stash', 'send', 'stash'])
   } finally {
-    registrations.forEach((remove) => remove())
+    for (const remove of registrations) remove()
     registry.dispose()
     dispatcher.dispose()
     element.remove()

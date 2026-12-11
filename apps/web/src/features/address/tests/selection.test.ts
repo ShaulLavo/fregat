@@ -1,4 +1,9 @@
-import { editorTabRecordsForWorkbenchPanels } from '@/lib/workbench-layout/panels'
+import {
+  editorTabRecordsForWorkbenchPanels,
+  activeEditorContentForWorkbenchPanels,
+  createDefaultWorkbenchPanels,
+  openEditorContentInWorkbenchPanels,
+} from '@/lib/workbench-layout/panels'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import {
   testNullableTabContent,
@@ -12,11 +17,6 @@ import {
 import { formatAddress, parseAddress } from '@workspace/client-core/address/grammar'
 import { addressedWorkspaceCache, panelsForAddress } from '@/features/address/utils/cache'
 import { addressFromSnapshot, emptyAddressSnapshot } from '@/features/address/utils/snapshot'
-import {
-  activeEditorContentForWorkbenchPanels,
-  createDefaultWorkbenchPanels,
-  openEditorContentInWorkbenchPanels,
-} from '@/lib/workbench-layout/panels'
 import { emptyWorkspaceSlice } from '@/lib/workbench-layout/workspace'
 import { emptyWorkspaceState } from '@/features/workspace/state/cache'
 

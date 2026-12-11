@@ -2,8 +2,8 @@ import {
   acquireLanguageServerLane,
   type AcquiredLanguageServerLane,
   type LanguageServerLaneOptions,
+  LanguageServerSet,
 } from '@singapore-editor/lsp/editor'
-import { LanguageServerSet } from '@singapore-editor/lsp/editor'
 import type { LspWorkspaceDocumentAttachment } from '@singapore-editor/lsp'
 import { arrayLspLineStarts } from '@singapore-editor/lsp'
 import { createStringTextSnapshot } from '@singapore-editor/core'
@@ -63,7 +63,7 @@ export function createDiffLanguageSession({
         })),
       )
     }
-    if (!ready) ready = prepareLanes()
+    ready ??= prepareLanes()
 
     await ready
     if (disposed) throw closedSessionError('disposed')

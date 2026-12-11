@@ -9,7 +9,7 @@ import {
   dropEntryConflicts,
 } from '@/features/chat-mode/utils/rail-drop-state'
 import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
-import { railOrderIntents } from '@/features/chat-mode/state/rail-order-intents'
+import { railOrderIntents, railOrderOverrides } from '@/features/chat-mode/state/rail-order-intents'
 import { railOrderErrors } from '@/features/chat-mode/utils/rail-order-errors'
 import { railMarkerId } from '@workspace/client-core/chat/rail/drop'
 import { useEnvironmentsStore } from '@/lib/environments/store'
@@ -30,7 +30,6 @@ import {
 } from '@/features/chat-mode/state/rail-order-commands'
 import { sessionRailModel } from '@workspace/client-core/chat/rail/model'
 import { currentRailEnvironments } from '@/lib/chat-session/state/rail-environments'
-import { railOrderOverrides } from '@/features/chat-mode/state/rail-order-intents'
 import {
   createSessionLifecycleCommand,
   createSessionPlaceCommand,

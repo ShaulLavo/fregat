@@ -35,16 +35,16 @@ export function mergeDurations(reports: readonly Report[]) {
     values.push((result.endTime - result.startTime) / 1000)
     samples.set(key, values)
   }
+  const ordered = Array.from(samples)
+  ordered.sort(([a], [b]) => a.localeCompare(b))
   return Object.fromEntries(
-    Array.from(samples)
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([key, values]) => {
-        const sorted = values.sort((a, b) => a - b)
-        const middle = Math.floor(sorted.length / 2)
-        const median =
-          sorted.length % 2 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2
-        return [key, Math.round(median * 10) / 10]
-      }),
+    ordered.map(([key, values]) => {
+      values.sort((a, b) => a - b)
+      const middle = Math.floor(values.length / 2)
+      const median =
+        values.length % 2 ? values[middle]! : (values[middle - 1]! + values[middle]!) / 2
+      return [key, Math.round(median * 10) / 10]
+    }),
   )
 }
 

@@ -42,6 +42,7 @@ import {
 } from './test/factories/retention-cold-profile.ts'
 import { retentionColdBrowser } from './test/factories/retention-cold-browser.ts'
 import { retentionColdServer } from './test/factories/retention-cold-server.ts'
+import { finallyAsync } from '@workspace/utils/promises'
 
 export default defineConfig(({ mode }) =>
   mode === 'retention-acceptance-entry'
@@ -446,9 +447,8 @@ async function performRetentionAcceptanceReload(
   let forwardContextDisposal: Promise<void> | null = null
   let forwardContextDisposed = false
   let contextClosedAsFallback = false
-  const outcome = await transport
-    .race(operation)
-    .then(
+  const outcome = await finallyAsync(
+    transport.race(operation).then(
       (result) => ({ kind: 'success' as const, result }),
       async (error: unknown) => {
         failRetentionEntryCase(entryOrigin, output, phase, transport.failures)
@@ -485,8 +485,8 @@ async function performRetentionAcceptanceReload(
         )
         return { kind: 'failure' as const, error }
       },
-    )
-    .finally(async () => {
+    ),
+    async () => {
       const cleanup = await settleRetentionReloadCleanup(
         [
           {
@@ -576,7 +576,8 @@ async function performRetentionAcceptanceReload(
       cleanupFailures = cleanup
         .filter((result) => result.error !== null)
         .map((result) => result.error)
-    })
+    },
+  )
   if (outcome.kind === 'failure') {
     signal.removeEventListener('abort', stopTransport)
     endRetentionEntryCase(entryOrigin, output)

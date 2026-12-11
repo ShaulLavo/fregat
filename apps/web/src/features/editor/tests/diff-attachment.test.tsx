@@ -1,4 +1,4 @@
-import { renderHook } from '@testing-library/react'
+import { renderHook, waitFor } from '@testing-library/react'
 import { useDiffPanes } from '@/features/editor/hooks/use-diff-panes'
 import { historyComparisonFixture } from '../../../../test/factories/history-document'
 import { testScopedStorage } from '../../../../test/factories/scoped-storage'
@@ -8,10 +8,9 @@ import {
 } from '@/features/editor/utils/document/history-compare'
 import { createTextDiff, parseGitPatch } from '@singapore-editor/diff'
 import { Editor } from '@singapore-editor/dom'
-import { waitFor } from '@testing-library/react'
 import { vi } from 'vitest'
 import { DiffEditor } from '@/features/editor/components/diff-editor'
-import { createTabPresentation } from '@/features/editor/state/tab-presentation'
+import { createTabPresentation, TabPresentations } from '@/features/editor/state/tab-presentation'
 import { renderWithProviders } from '../../../../test/render'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -26,7 +25,6 @@ import { createSnapshotComparisonFixture } from '../../../../test/factories/snap
 import { stubEditorViewport } from '../../../../test/env/editor-viewport'
 import { stubHighlightApi } from '../../../../test/env/highlight-api'
 import { WorkspaceDocumentService } from '@/features/editor/state/document/workspace-document-service'
-import { TabPresentations } from '@/features/editor/state/tab-presentation'
 import {
   diffAttachmentRevision,
   diffAttachmentSubject,

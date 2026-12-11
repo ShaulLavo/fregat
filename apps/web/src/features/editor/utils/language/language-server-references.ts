@@ -23,14 +23,14 @@ export function referenceGroups(
     byPath.set(target.path, existing)
   }
 
-  return Array.from(byPath.entries())
-    .sort(([left], [right]) => compareFilePaths(left, right))
-    .map(([path, pathTargets]) => ({
-      name: basename(path),
-      path,
-      pathLabel: referencePathLabel(path, rootPath),
-      targets: pathTargets.sort(compareTargets),
-    }))
+  const ordered = Array.from(byPath.entries())
+  ordered.sort(([left], [right]) => compareFilePaths(left, right))
+  return ordered.map(([path, pathTargets]) => ({
+    name: basename(path),
+    path,
+    pathLabel: referencePathLabel(path, rootPath),
+    targets: pathTargets.toSorted(compareTargets),
+  }))
 }
 
 function compareTargets(

@@ -3,9 +3,6 @@ import {
   EditorSecondaryViewScheduler,
   type EditorSecondaryScheduleWorkOptions,
   type EditorSecondaryScheduledWorkHandle,
-} from '@singapore-editor/dom'
-import { createEditorBufferSession, createEditorTextBuffer } from '@singapore-editor/core'
-import {
   Editor,
   createEditorPreparedDocument,
   createEditorSyntaxController,
@@ -17,13 +14,19 @@ import {
   type EditorPreparedStageOutcome,
 } from '@singapore-editor/dom'
 import {
+  createEditorBufferSession,
+  createEditorTextBuffer,
+  EditorTokenStore,
+  toEditorTokenStore,
+  type VscodeTheme,
+  type EditorHighlighterProvider,
+} from '@singapore-editor/core'
+import {
   createEditorDocumentAnalysis,
   createEditorHighlighterOperation,
   type EditorDocumentAnalysis,
   type EditorHighlighterRuntime,
 } from '@singapore-editor/core/internals'
-import { EditorTokenStore, toEditorTokenStore, type VscodeTheme } from '@singapore-editor/core'
-import type { EditorHighlighterProvider } from '@singapore-editor/core'
 import {
   createTreeSitterSyntaxProvider,
   createTreeSitterWorkerOwner,

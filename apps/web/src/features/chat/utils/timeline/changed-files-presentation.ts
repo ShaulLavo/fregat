@@ -41,19 +41,18 @@ export function summarizeChangedFileScopes(
 ): ChangedFilesScopeSummary[] {
   const scopes = new Map<string, { fileCount: number; firstIndex: number }>()
 
-  files.forEach((file, index) => {
+  for (const [index, file] of files.entries()) {
     const label = changedFileScope(file.path)
     const current = scopes.get(label)
     scopes.set(label, {
       fileCount: (current?.fileCount ?? 0) + 1,
       firstIndex: current?.firstIndex ?? index,
     })
-  })
+  }
 
-  return Array.from(scopes, ([label, scope]) => ({ label, ...scope }))
-    .sort(compareScopes)
-    .slice(0, limit)
-    .map(({ fileCount, label }) => ({ fileCount, label }))
+  const ordered = Array.from(scopes, ([label, scope]) => ({ label, ...scope }))
+  ordered.sort(compareScopes)
+  return ordered.slice(0, limit).map(({ fileCount, label }) => ({ fileCount, label }))
 }
 
 /**

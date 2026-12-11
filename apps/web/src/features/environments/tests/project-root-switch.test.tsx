@@ -118,7 +118,9 @@ test.for([
     )
     expect(readRouteWorkspace().workspaceRoot).toBe(expectedRootB)
 
-    act(() => application.activateEnvironment(originA))
+    act(() => {
+      application.activateEnvironment(originA)
+    })
     await waitFor(() => expect(screen.getByTestId('active-origin').textContent).toBe(originA))
     expect(application.getSnapshot().editor).toBe(editorA)
     expect(screen.getByTestId('editor-root').textContent).toBe('a')

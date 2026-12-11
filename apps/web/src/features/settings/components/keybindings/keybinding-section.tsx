@@ -26,10 +26,10 @@ import { noteKeyboardEvent } from '@/features/settings/state/keyboard-seen'
 import { useSettingsSearch } from '@/features/settings/state/search-store'
 import { shortcutReport } from '@/features/settings/utils/keybindings/shortcut-report'
 import {
+  type shortcutRows,
   matchingShortcutRows,
   shortcutFilterCounts,
   shortcutFilterMatches,
-  shortcutRows,
   shortcutListWith,
   shortcutPreview,
   shortcutRowsWithChord,

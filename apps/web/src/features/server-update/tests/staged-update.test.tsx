@@ -186,9 +186,9 @@ test('Update app lists busy sessions, closing keeps them, and Update now interru
     await screen.findByRole('button', { name: /Restarting…|Reconnecting…|Waiting for readiness…/ }),
   ).toBeInTheDocument()
   expect(exits).toHaveLength(1)
-  expect(exits[0]?.interrupted.map((session) => session.sessionId).sort()).toEqual(
-    [SESSION_ID, LATE_SESSION_ID].sort(),
-  )
+  const ordered = [SESSION_ID, LATE_SESSION_ID]
+  ordered.sort()
+  expect(exits[0]?.interrupted.map((session) => session.sessionId).toSorted()).toEqual(ordered)
   expect(screen.queryByRole('dialog')).toBeNull()
 })
 
@@ -336,13 +336,17 @@ test('a dropped restart reaches bounded exact-target retry when the same server 
   if (original.kind !== 'restarting') return
   expect(original.confirmed).toBe(false)
 
-  act(() => useEnvironmentsStore.getState().markDisconnected(origin))
+  act(() => {
+    useEnvironmentsStore.getState().markDisconnected(origin)
+  })
   expect(
     await screen.findByRole('button', { name: /Restarting…|Reconnecting…|Waiting for readiness…/ }),
   ).toBeInTheDocument()
 
   // Reconnecting to the same process proves nothing restarted.
-  act(() => useEnvironmentsStore.getState().recordHandshake(origin, connected))
+  act(() => {
+    useEnvironmentsStore.getState().recordHandshake(origin, connected)
+  })
   expect(
     await screen.findByRole('button', { name: /Restarting…|Reconnecting…|Waiting for readiness…/ }),
   ).toBeInTheDocument()

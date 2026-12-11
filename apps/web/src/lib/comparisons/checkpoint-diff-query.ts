@@ -1,7 +1,6 @@
 import { nodeErrorCode as structuredErrorCode } from '@workspace/contracts'
-import type { GitFileDiff, GitFileStatus } from '@workspace/contracts'
+import type { GitFileDiff, GitFileStatus, SessionId } from '@workspace/contracts'
 import { clientLogContext } from '@/lib/environments/log-context'
-import type { SessionId } from '@workspace/contracts'
 
 import type { QueryClient } from '@tanstack/react-query'
 import type { Client } from '@/lib/environments/client'

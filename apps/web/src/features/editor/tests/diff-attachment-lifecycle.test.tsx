@@ -153,14 +153,18 @@ test('two attached Saved views survive independent copy, move, Save, Undo, disk 
   if (afterSave.kind !== 'ready') throw new RangeError('Saved after-write source required')
   expect(afterSave.live.buffer).toBe(live.buffer)
   expect(afterSave.saved.snapshot).not.toBe(reads[0]!.saved.snapshot)
-  act(() => editing.undo())
+  act(() => {
+    editing.undo()
+  })
   expect(live.buffer.materializeFullText()).toBe(changed)
   expect(live.buffer.isDirty()).toBe(false)
   await waitFor(() => expect(app.container.textContent).toContain('No unsaved changes.'))
 
   await writeFile(join(server.root, path), original)
   const disk = await fetchFile(path, new AbortController().signal, client)
-  act(() => setFileSnapshotQueryData(app.queryClient, disk))
+  act(() => {
+    setFileSnapshotQueryData(app.queryClient, disk)
+  })
   await waitFor(() => {
     const refreshed = app
       .read()

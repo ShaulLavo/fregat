@@ -119,7 +119,7 @@ export function highlightPdfPage(
   ranges: readonly (readonly { start: number; end: number; selected: boolean }[])[],
 ): HTMLElement | null {
   let selected: HTMLElement | null = null
-  layer.textDivs.forEach((element, index) => {
+  for (const [index, element] of layer.textDivs.entries()) {
     const text = layer.textContentItemsStr[index] ?? ''
     const fragments: Node[] = []
     let offset = 0
@@ -134,6 +134,6 @@ export function highlightPdfPage(
     }
     fragments.push(document.createTextNode(text.slice(offset)))
     element.replaceChildren(...fragments)
-  })
+  }
   return selected
 }

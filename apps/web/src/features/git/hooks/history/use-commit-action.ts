@@ -21,7 +21,7 @@ export function useCommitAction(rootPath: string) {
         onSuccess: (result) => {
           if (result.kind !== 'message-file') return
           discardLiveEditorDocument(fileDocument(fileResource(filesystemPath(result.path))))
-          selectFile(filesystemPath(result.path))
+          void selectFile(filesystemPath(result.path))
         },
       },
     )

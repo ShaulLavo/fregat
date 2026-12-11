@@ -18,18 +18,20 @@ test('an overlay opened before its code arrives shows a loading dialog, then the
   renderWithProviders(<DeferredSessionDialogs />)
   expect(screen.queryByRole('dialog')).toBeNull()
 
-  act(() =>
+  act(() => {
     useChatLifecycleDialogStore
       .getState()
-      .requestSessionSnooze({ refs: [], title: 'First session' }),
-  )
+      .requestSessionSnooze({ refs: [], title: 'First session' })
+  })
   expect(await screen.findByRole('dialog', { name: 'session dialog' })).toBeVisible()
   expect(screen.getByRole('status', { name: 'Loading session dialog' })).toBeVisible()
 
   release()
   expect(await screen.findByRole('button', { name: /In 1 hour/ })).toBeVisible()
   expect(screen.queryByRole('status', { name: 'Loading session dialog' })).toBeNull()
-  act(() => useChatLifecycleDialogStore.getState().dismiss())
+  act(() => {
+    useChatLifecycleDialogStore.getState().dismiss()
+  })
 })
 
 test('a failed download offers Try again, and closing the dialog closes the overlay', async () => {

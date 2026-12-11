@@ -13,7 +13,11 @@ import { forwardActiveRowKey } from '@/lib/ui/list-keyboard'
 import { useListbox } from '@workspace/ui/patterns/use-listbox'
 import { SessionListContext } from '@/features/chat-mode/providers/list-context'
 import { ITEM_POSITIONS } from '@workspace/client-core/commands/item-position'
-import { activateSessionRow } from '@/features/chat-mode/state/session-commands'
+import {
+  activateSessionRow,
+  clearSessionMultiSelect,
+  startScopedSessionDraft,
+} from '@/features/chat-mode/state/session-commands'
 import { useNavigation } from '@/hooks/use-navigation'
 import { useChatLifecycleDialogStore } from '@/features/chat-mode/state/lifecycle-dialog-store'
 import { scopedSessionKey } from '@workspace/contracts'
@@ -45,10 +49,6 @@ import { useSessionSearch } from '@/features/chat-mode/hooks/use-session-search'
 import { useChatRailOrder } from '@/features/chat-mode/providers/rail-order-context'
 import type { ChatModeSession } from '@/features/chat-mode/providers/session-context'
 import { useRailOrderOverrides } from '@/features/chat-mode/hooks/use-rail-order-overrides'
-import {
-  clearSessionMultiSelect,
-  startScopedSessionDraft,
-} from '@/features/chat-mode/state/session-commands'
 import {
   isSessionBulkSelection,
   useSessionMultiSelectStore,

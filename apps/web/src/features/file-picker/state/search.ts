@@ -125,7 +125,9 @@ function fallbackEntry(match: FindMatch): FsEntry {
 }
 
 export function fallbackEntries(matches: FindMatch[], query: string) {
-  return matches.map(fallbackEntry).sort(compareSearchEntries(query))
+  const entries = matches.map(fallbackEntry)
+  entries.sort(compareSearchEntries(query))
+  return entries
 }
 
 function workspaceIndexEnabledForScope(scope: SearchScope) {

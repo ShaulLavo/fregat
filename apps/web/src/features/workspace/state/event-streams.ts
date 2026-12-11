@@ -191,7 +191,8 @@ export function startWorkspaceEventStreams({
 
   function setFiles(paths: readonly string[]) {
     if (project.signal.aborted) return
-    const files = [...new Set(paths)].sort()
+    const files = [...new Set(paths)]
+    files.sort()
     if (!sameFiles(desiredFiles, files)) {
       finishFailureSeries('files', 'cancelled')
       filesAttempt = 0

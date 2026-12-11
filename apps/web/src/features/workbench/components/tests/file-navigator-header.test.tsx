@@ -36,14 +36,14 @@ test('the toolbar follows what the tree publishes', async () => {
   expect(newFile).toHaveAttribute('aria-disabled', 'true')
 
   let created = 0
-  act(() =>
+  act(() => {
     header.publishToolbar({
       createFile: () => void (created += 1),
       createFolder: () => {},
       mutationsEnabled: true,
       revealActiveFile: () => {},
-    }),
-  )
+    })
+  })
 
   expect(newFile).not.toHaveAttribute('aria-disabled', 'true')
   await userEvent.click(newFile)
@@ -54,9 +54,13 @@ test('shows a visible count only when it was published for the shown root', () =
   const { header, view } = renderHeader()
   const empty = view.container.innerHTML
 
-  act(() => header.setVisibleCount('/work/other', 12))
+  act(() => {
+    header.setVisibleCount('/work/other', 12)
+  })
   expect(view.container.innerHTML).toBe(empty)
 
-  act(() => header.setVisibleCount(ROOT, 12))
+  act(() => {
+    header.setVisibleCount(ROOT, 12)
+  })
   expect(view.container.innerHTML).not.toBe(empty)
 })

@@ -11,7 +11,7 @@ export const instanceQueryParam = 'instance'
 let instanceId: string | null = null
 
 export function clientInstanceId(): string {
-  if (!instanceId) instanceId = createInstanceId()
+  instanceId ??= createInstanceId()
 
   return instanceId
 }

@@ -2,7 +2,15 @@ import { type CachedWorkspaceSlice, emptyWorkspaceSlice } from '@/lib/workbench-
 import type { CachedSearchBufferState } from '@/lib/files/workspace-search-cache'
 import { readTerminalNamespace } from '@/lib/platform/terminal-namespace'
 import { readReloadCache } from '@/lib/environments/state/reload-cache'
-import { entryTypeSchema, workspaceSearchMatchSchema } from '@workspace/contracts'
+import {
+  entryTypeSchema,
+  workspaceSearchMatchSchema,
+  environmentIdSchema,
+  workspaceAddressSchema,
+  projectIdSchema,
+  sessionIdSchema,
+  type WorktreeId,
+} from '@workspace/contracts'
 import {
   workspaceLocation,
   workspaceLocationSchema,
@@ -55,13 +63,6 @@ import {
   type StoredTabContent,
 } from '@/lib/documents/utils/storage-codec'
 import type { TabContent, TabId, WorkspaceRoot } from '@/lib/documents/utils/types'
-import {
-  environmentIdSchema,
-  workspaceAddressSchema,
-  projectIdSchema,
-  sessionIdSchema,
-  type WorktreeId,
-} from '@workspace/contracts'
 import * as v from 'valibot'
 import {
   groupId,

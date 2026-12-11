@@ -154,21 +154,19 @@ export async function createMarkdownBrowser({
 let runtimeReady: Promise<void> | null = null
 
 export async function ensureMarkdownBrowserRuntime(): Promise<void> {
-  if (!runtimeReady) {
-    runtimeReady = Promise.all([
-      import('@workspace/markdown/utils/tree-sitter-session'),
-      import('@workspace/markdown/utils/tree-sitter-runtime'),
-    ]).then(([session, runtime]) => {
-      const { treeSitterMarkdownAssets: assets } = runtime
-      return session.initializeTreeSitterMarkdown({
-        parser: { locateFile: () => assets.parser },
-        grammar: assets.grammar,
-        math: true,
-        mathGrammar: assets.mathGrammar,
-        resolver: assets.resolver,
-      })
+  runtimeReady ??= Promise.all([
+    import('@workspace/markdown/utils/tree-sitter-session'),
+    import('@workspace/markdown/utils/tree-sitter-runtime'),
+  ]).then(([session, runtime]) => {
+    const { treeSitterMarkdownAssets: assets } = runtime
+    return session.initializeTreeSitterMarkdown({
+      parser: { locateFile: () => assets.parser },
+      grammar: assets.grammar,
+      math: true,
+      mathGrammar: assets.mathGrammar,
+      resolver: assets.resolver,
     })
-  }
+  })
   await runtimeReady
 }
 

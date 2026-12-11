@@ -28,14 +28,14 @@ export function useSessionMenuBuilder(session: SessionRailItem) {
             }
           : undefined,
       newSession: () =>
-        startSessionDraft(
+        void startSessionDraft(
           navigation,
           { environmentId: session.environmentId, projectId: session.projectId },
           {
             baseWorktree: { environmentId: session.environmentId, worktreeId: session.worktree.id },
           },
         ),
-      open: () => openSessionRow(navigation, session),
+      open: () => void openSessionRow(navigation, session),
       openProjectSettings: () =>
         openProjectSettings({
           ref: { environmentId: session.environmentId, projectId: session.projectId },

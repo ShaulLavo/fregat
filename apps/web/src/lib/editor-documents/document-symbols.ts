@@ -56,9 +56,8 @@ export type DocumentSymbolsRequest = {
 export function documentSymbolServerId(matches: readonly LspMatch[] | null): string | null {
   if (!matches || matches.length === 0) return null
 
-  const navigating = matches
-    .filter((match) => match.features.navigation !== undefined)
-    .sort((left, right) => left.features.navigation! - right.features.navigation!)
+  const navigating = matches.filter((match) => match.features.navigation !== undefined)
+  navigating.sort((left, right) => left.features.navigation! - right.features.navigation!)
 
   return (navigating[0] ?? matches[0])!.serverId
 }

@@ -35,7 +35,9 @@ test('a content burst publishes only its settled revision and latest buffer', as
     const originalRevision = rendered.result.current
     const initialRenders = renders
     for (const text of ['one ', 'two ', 'three ']) {
-      act(() => session.applyText(text))
+      act(() => {
+        session.applyText(text)
+      })
       await act(async () => {
         await vi.advanceTimersByTimeAsync(200)
       })
@@ -73,7 +75,9 @@ test('switching documents cancels the old burst and unmounting cancels the new o
   // another timer, which these counts would read as the hook's.
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
   try {
-    act(() => firstSession.applyText('old '))
+    act(() => {
+      firstSession.applyText('old ')
+    })
     rendered.rerender({ key: second.key })
     expect(rendered.result.current).toBe(store.getState().documentContentRevisions[second.key])
     await act(async () => {
@@ -82,7 +86,9 @@ test('switching documents cancels the old burst and unmounting cancels the new o
     expect(rendered.result.current).toBe(store.getState().documentContentRevisions[second.key])
 
     const published = rendered.result.current
-    act(() => secondSession.applyText('pending '))
+    act(() => {
+      secondSession.applyText('pending ')
+    })
     // The buffer schedules its own storage maintenance; let it run so what is left is the hook's.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(300)

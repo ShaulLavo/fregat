@@ -8,6 +8,7 @@ import { test, expect } from '../../../../../test/fixtures'
 import { TEST_ORIGIN } from '../../../../../test/server'
 import { makePdf } from '../../../../../test/factories/pdf'
 import { pdfBytesOptions, pdfSourceUrl } from '@/lib/content/pdf-viewer/source'
+import { requestUrl } from '@workspace/utils/fetch'
 
 test('PDF bytes use the owning origin and revision, remain binary and report missing files', async ({
   server,
@@ -22,7 +23,7 @@ test('PDF bytes use the owning origin and revision, remain binary and report mis
     version: 'revision-a',
   } as const
   const fetcher = async (input: RequestInfo | URL, init?: RequestInit) =>
-    server.app.handle(new Request(String(input), { ...init, headers: { Origin: TEST_ORIGIN } }))
+    server.app.handle(new Request(requestUrl(input), { ...init, headers: { Origin: TEST_ORIGIN } }))
   const client = new QueryClient()
   try {
     const result = await client.query(pdfBytesOptions(source, fetcher))

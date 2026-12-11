@@ -24,14 +24,14 @@ export function draftWorktreeChoices(
   worktrees: readonly OrchestrationWorktreeShell[],
   projectId: ProjectId,
 ) {
-  return worktrees
-    .filter(
-      (worktree) =>
-        worktree.projectId === projectId &&
-        worktree.kind === 'linked' &&
-        worktree.lifecycle.state === 'ready',
-    )
-    .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
+  const ordered = worktrees.filter(
+    (worktree) =>
+      worktree.projectId === projectId &&
+      worktree.kind === 'linked' &&
+      worktree.lifecycle.state === 'ready',
+  )
+  ordered.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
+  return ordered
 }
 
 /** What the workspace trigger says: where the session will run. */
