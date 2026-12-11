@@ -114,7 +114,11 @@ test('pre-existing exact-PID staging survives a write failure', () => {
     expect(readFileSync(path.join(bin, 'promote.ts.next-unrelated'), 'utf8')).toBe(
       'preserved staging\n',
     )
-    const expectedBin = ['promote.ts', 'promote.ts.next-unrelated', path.basename(report.preexisting)]
+    const expectedBin = [
+      'promote.ts',
+      'promote.ts.next-unrelated',
+      path.basename(report.preexisting),
+    ]
     expectedBin.sort()
     expect(readdirSync(bin).toSorted()).toEqual(expectedBin)
   } finally {

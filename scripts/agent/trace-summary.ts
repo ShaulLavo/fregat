@@ -94,7 +94,9 @@ export function summarizeTrace(
     .map((e) => e.name)
     .filter((name, index, all) => all.indexOf(name) === index)
     .slice(0, 40)
-  const mainThreadEvents = events.filter((event) => event.pid === main.pid && event.tid === main.tid)
+  const mainThreadEvents = events.filter(
+    (event) => event.pid === main.pid && event.tid === main.tid,
+  )
   mainThreadEvents.sort((a, b) => a.ts - b.ts)
   return {
     durationMs: round((last - first) / 1000),
