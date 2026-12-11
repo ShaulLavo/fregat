@@ -21,7 +21,6 @@
     "import/no-duplicates": "error",
     "unicorn/no-array-sort": ["error", { "allowExpressionStatement": true }],
     "unicorn/no-array-reverse": ["error", { "allowExpressionStatement": true }],
-    "unicorn/no-array-for-each": "error",
     "no-lonely-if": "error",
     "oxc/no-accumulating-spread": "error",
     "typescript/no-floating-promises": "error",
