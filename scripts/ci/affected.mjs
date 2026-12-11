@@ -117,11 +117,11 @@ function explicitPackages(task) {
 }
 
 function owner(graph, file) {
-  const ordered2 = Array.from(graph.packages.values()).filter((pkg) =>
+  const owners = Array.from(graph.packages.values()).filter((pkg) =>
     file.startsWith(`${pkg.directory}/`),
   )
-  ordered2.sort((a, b) => b.directory.length - a.directory.length)
-  return ordered2[0]
+  owners.sort((a, b) => b.directory.length - a.directory.length)
+  return owners[0]
 }
 
 function rootDocument(file) {

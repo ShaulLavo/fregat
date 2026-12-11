@@ -104,9 +104,9 @@ test('pre-existing exact-PID staging survives a write failure', () => {
     expect(result.exitCode, result.stderr.toString()).toBe(0)
     const report = JSON.parse(result.stdout.toString().trim().split('\n').at(-1)!)
     expect(report.outcome).toBe('EACCES')
-    const ordered2 = [path.basename(report.preexisting), 'promote.ts.next-unrelated']
-    ordered2.sort()
-    expect(report.stagingEntries.toSorted()).toEqual(ordered2)
+    const expectedStaging = [path.basename(report.preexisting), 'promote.ts.next-unrelated']
+    expectedStaging.sort()
+    expect(report.stagingEntries.toSorted()).toEqual(expectedStaging)
     expect(readFileSync(report.preexisting, 'utf8')).toBe('pre-existing staging\n')
     expect(readFileSync(installed, 'utf8')).toBe('old promoter\n')
     expect(readlinkSync(path.join(production, 'current'))).toBe('releases/existing')
@@ -114,9 +114,9 @@ test('pre-existing exact-PID staging survives a write failure', () => {
     expect(readFileSync(path.join(bin, 'promote.ts.next-unrelated'), 'utf8')).toBe(
       'preserved staging\n',
     )
-    const ordered = ['promote.ts', 'promote.ts.next-unrelated', path.basename(report.preexisting)]
-    ordered.sort()
-    expect(readdirSync(bin).toSorted()).toEqual(ordered)
+    const expectedBin = ['promote.ts', 'promote.ts.next-unrelated', path.basename(report.preexisting)]
+    expectedBin.sort()
+    expect(readdirSync(bin).toSorted()).toEqual(expectedBin)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

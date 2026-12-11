@@ -36,9 +36,9 @@ export function decodeMainThreadSamples(
   const profiles = events.filter(
     (event) => event.name === 'Profile' && event.pid === main.pid && event.tid === main.tid,
   )
-  const ordered2 = profiles.flatMap((profile) => decodeProfile(events, profile))
-  ordered2.sort((a, b) => a.startUs - b.startUs)
-  return ordered2
+  const decoded = profiles.flatMap((profile) => decodeProfile(events, profile))
+  decoded.sort((a, b) => a.startUs - b.startUs)
+  return decoded
 }
 
 function decodeProfile(events: readonly TraceEvent[], profile: TraceEvent): SampleInterval[] {
