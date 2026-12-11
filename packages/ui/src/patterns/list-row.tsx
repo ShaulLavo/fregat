@@ -57,8 +57,6 @@ export function ListRow({
   const unavailable =
     disabled || props['aria-disabled'] === true || props['aria-disabled'] === 'true'
   const actionable = Component === 'button' || onClick !== undefined || onDoubleClick !== undefined
-  const ariaDisabled =
-    disabled === true || props['aria-disabled'] === true || props['aria-disabled'] === 'true'
 
   return (
     <Component
@@ -73,7 +71,7 @@ export function ListRow({
       data-marked={marked || undefined}
       data-selected={acceptsSelected ? undefined : selected}
       aria-selected={acceptsSelected ? (selected ?? props['aria-selected']) : undefined}
-      aria-disabled={ariaDisabled ? true : undefined}
+      aria-disabled={unavailable ? true : undefined}
       disabled={Component === 'button' ? disabled : undefined}
       className={listRowClassName({
         interactive,

@@ -121,6 +121,10 @@
         "@workspace/utils#typecheck"
       ]
     },
+    "scripts#typecheck": {
+      "dependsOn": ["^typecheck"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/.github/actions/**"]
+    },
     "@workspace/contracts#test": {
       "dependsOn": ["^build"],
       "inputs": [

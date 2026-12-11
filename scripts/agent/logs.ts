@@ -57,12 +57,12 @@ export function formatLogEvent(event: LogEvent): string {
   const head = [
     timestamp,
     level.padEnd(5),
-    compact(source ?? '-'),
-    compact(area ?? '-'),
-    compact(action ?? message ?? ''),
+    field(source),
+    field(area),
+    field(action ?? message, ''),
   ]
   const tail: string[] = []
-  if (requestId) tail.push(`req=${compact(requestId)}`)
+  if (requestId) tail.push(`req=${field(requestId)}`)
   if (durationMs !== undefined) tail.push(`${Math.round(Number(durationMs))}ms`)
   const extra = Object.entries(rest)
     .filter(([key]) => !['service', 'environment', 'pipeline'].includes(key))
@@ -108,6 +108,11 @@ function parseLine(line: string): LogEvent | null {
   } catch {
     return null
   }
+}
+
+function field(value: unknown, fallback = '-'): string {
+  if (value === undefined || value === null) return fallback
+  return typeof value === 'string' ? value : JSON.stringify(value)
 }
 
 function compact(value: unknown): string {

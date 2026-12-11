@@ -1,6 +1,7 @@
 /** `value`, or null when it is missing or empty. */
 export function nonEmpty(value: string | null | undefined): string | null {
-  return value === undefined || value === '' ? null : value
+  if (value === undefined || value === null || value === '') return null
+  return value
 }
 
 export function nonEmptyText(value: string | null | undefined) {
