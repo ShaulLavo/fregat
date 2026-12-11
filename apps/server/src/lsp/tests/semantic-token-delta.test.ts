@@ -1,8 +1,7 @@
-import { accessSync, constants } from 'node:fs'
+import { accessSync, constants, readdirSync } from 'node:fs'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
-import { readdirSync } from 'node:fs'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { LspSessionPool, type LspProxySocket } from '../proxy-session'
@@ -240,7 +239,7 @@ function rustAnalyzerBinary(): string | null {
   } catch {
     entries = []
   }
-  for (const entry of entries.sort()) {
+  for (const entry of entries.toSorted()) {
     const candidate = path.join(toolchains, entry, 'bin', 'rust-analyzer')
     try {
       accessSync(candidate, constants.X_OK)

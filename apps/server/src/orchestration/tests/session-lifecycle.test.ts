@@ -925,12 +925,13 @@ function sessionRow(database: TestDatabase, sessionId = '00000000-0000-4000-8000
 
 /** The pinned block as the client renders it: keys compared as plain strings. */
 function pinnedRows(database: TestDatabase) {
-  return database
+  const ordered2 = database
     .select()
     .from(projectionSessions)
     .all()
     .filter((row) => row.pinnedAt !== null)
-    .sort((left, right) => comparePinOrderKeys(left.pinOrderKey, right.pinOrderKey))
+  ordered2.sort((left, right) => comparePinOrderKeys(left.pinOrderKey, right.pinOrderKey))
+  return ordered2
 }
 
 function comparePinOrderKeys(left: string | null, right: string | null) {

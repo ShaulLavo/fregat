@@ -9,14 +9,12 @@ import {
   type OrchestrationWorktree,
   type ProviderInstanceId,
   type SessionId,
+  type DiscoveryFailureContext,
+  type DiscoveryResponseError,
+  type DiscoveryScanResult,
 } from '@workspace/contracts'
 import * as v from 'valibot'
 import { GitWorktreeService } from '../../git/worktrees'
-import type {
-  DiscoveryFailureContext,
-  DiscoveryResponseError,
-  DiscoveryScanResult,
-} from '@workspace/contracts'
 import type { ProviderDiscoveryPort } from './provider-port'
 import type { ProviderDiscoveredSession, ProviderHistoryMessage } from '../../provider/types'
 import { operatorErrorSummary } from '../../observability/logging'
@@ -361,12 +359,10 @@ export class SessionDiscoveryReconciler {
     const canonicalCwd = await realpath(cwd)
     this.options.registration.paths.assertRealInside(canonicalCwd)
     const model = this.options.getReadModel()
-    const candidates = [...model.worktrees.values()]
-      .filter(
-        (worktree) =>
-          !worktree.retiredAt && isSameOrDescendant(worktree.canonicalPath, canonicalCwd),
-      )
-      .sort((left, right) => right.canonicalPath.length - left.canonicalPath.length)
+    const candidates = [...model.worktrees.values()].filter(
+      (worktree) => !worktree.retiredAt && isSameOrDescendant(worktree.canonicalPath, canonicalCwd),
+    )
+    candidates.sort((left, right) => right.canonicalPath.length - left.canonicalPath.length)
     const candidate = candidates[0]
     if (candidate && candidates[1]?.canonicalPath.length === candidate.canonicalPath.length)
       return skipped(result, 'ambiguous-cwd')

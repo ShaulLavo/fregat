@@ -2,6 +2,7 @@ import type { GitPullRequestComment } from '@workspace/contracts'
 import * as v from 'valibot'
 import { parseForgeJson } from './cli'
 import type { ForgeContext } from './types'
+import { nonEmptyText } from '@workspace/utils/strings'
 
 const threadSchema = v.object({
   id: v.pipe(v.number(), v.integer()),
@@ -43,12 +44,12 @@ export function parseAzureThreads(context: ForgeContext, stdout: string) {
       comments.push({
         id: `${thread.id}:${comment.id}`,
         body: comment.content ?? '',
-        author: comment.author?.displayName?.trim() || 'Deleted account',
+        author: nonEmptyText(comment.author?.displayName) ?? 'Deleted account',
         createdAt: comment.publishedDate ?? '',
         url: null,
         context: {
           discussionId: String(thread.id),
-          path: thread.threadContext?.filePath?.trim() || null,
+          path: nonEmptyText(thread.threadContext?.filePath),
         },
       })
     }

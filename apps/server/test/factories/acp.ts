@@ -70,6 +70,7 @@ export async function createAcpExecutableFixture(driverKind: string) {
     root,
     binaryPath,
     log,
+    // oxlint-disable-next-line typescript/no-explicit-any -- Tests read arbitrary JSON-RPC fields from the fixture log.
     records: async (): Promise<Array<Record<string, any>>> => {
       try {
         return (await readFile(log, 'utf8'))

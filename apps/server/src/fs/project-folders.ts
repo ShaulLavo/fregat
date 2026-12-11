@@ -22,10 +22,9 @@ export async function readProjectFolders(
   covered: ReadonlySet<string>,
 ): Promise<ProjectFolder[]> {
   const opened = openedByParent(paths, metadata)
-  const parents = [...opened]
-    .filter(([parent]) => !covered.has(parent))
-    .sort((a, b) => b[1].size - a[1].size)
-    .slice(0, PARENTS_MEASURED)
+  const ordered2 = [...opened].filter(([parent]) => !covered.has(parent))
+  ordered2.sort((a, b) => b[1].size - a[1].size)
+  const parents = ordered2.slice(0, PARENTS_MEASURED)
   const measured = await Promise.all(
     parents.map(async ([parent, children]) => ({
       path: parent,
@@ -33,11 +32,11 @@ export async function readProjectFolders(
       repoCount: await countRepositories(paths.resolve(parent).absolutePath),
     })),
   )
-  const kept = measured
+  const ordered = measured
     .filter((folder): folder is typeof folder & { repoCount: number } => folder.repoCount !== null)
     .filter((folder) => folder.repoCount >= 2 || folder.openedCount >= 2)
-    .sort((a, b) => b.openedCount - a.openedCount || b.repoCount - a.repoCount)
-    .slice(0, PROJECT_FOLDER_LIMIT)
+  ordered.sort((a, b) => b.openedCount - a.openedCount || b.repoCount - a.repoCount)
+  const kept = ordered.slice(0, PROJECT_FOLDER_LIMIT)
   return kept.map((folder) => ({
     label: distinctLabel(folder.path, kept),
     path: folder.path,

@@ -77,7 +77,7 @@ function environmentValue(instances: unknown): unknown {
 
 afterEach(async () => {
   await closeTestApps()
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
+  for (const cleanup of cleanups.splice(0).toReversed()) await cleanup()
   for (const store of stores.splice(0)) store.close()
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })))
 })

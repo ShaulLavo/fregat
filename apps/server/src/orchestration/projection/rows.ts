@@ -85,12 +85,9 @@ export function turnInsertRow(
 export function latestUserMessageAt(
   messages: Array<typeof projectionSessionMessages.$inferSelect>,
 ) {
-  return (
-    messages
-      .filter((message) => message.role === 'user')
-      .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
-      .at(-1)?.createdAt ?? null
-  )
+  const ordered = messages.filter((message) => message.role === 'user')
+  ordered.sort((left, right) => left.createdAt.localeCompare(right.createdAt))
+  return ordered.at(-1)?.createdAt ?? null
 }
 
 function parseJsonOrUndefined(value: string | null) {

@@ -4,12 +4,12 @@ import type {
   ProviderOptionDescriptor,
 } from '@workspace/contracts'
 import type { CodexModel } from '../codex-protocol'
+import { nonEmptyText } from '@workspace/utils/strings'
 
 export const DEFAULT_CODEX_MODEL = 'gpt-5.5'
 
 export function normalizeCodexModel(model: string | null | undefined) {
-  const normalized = model?.trim()
-  return normalized || DEFAULT_CODEX_MODEL
+  return nonEmptyText(model) ?? DEFAULT_CODEX_MODEL
 }
 
 const effortLabels: Readonly<Record<string, string>> = {

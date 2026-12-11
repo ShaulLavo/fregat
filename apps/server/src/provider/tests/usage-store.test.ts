@@ -32,6 +32,7 @@ import {
   type ProviderUsageProbe,
   type ProviderUsageReading,
 } from '../utils/usage-windows'
+import { requestUrl } from '@workspace/utils/fetch'
 
 const WORK = v.parse(providerInstanceIdSchema, 'mock-work')
 const WORK_AGAIN = v.parse(providerInstanceIdSchema, 'mock-work-again')
@@ -76,7 +77,7 @@ describe('provider usage store', () => {
           secret: 'synthetic-key',
           now: () => f.clock.ms,
           fetch: async (input) => {
-            if (new URL(String(input)).pathname === '/v0/management/auth-files')
+            if (new URL(requestUrl(input)).pathname === '/v0/management/auth-files')
               return Response.json({
                 files: [
                   {
@@ -769,16 +770,16 @@ describe('provider usage store', () => {
         String(event.action).startsWith('chat.pipeline.provider_usage.probe'),
       )
       expect(outcomes).toHaveLength(6)
-      expect(outcomes.map((event) => event.outcome).sort()).toEqual(
-        [
-          kind === 'claude' ? 'cache-hit' : 'unsupported',
-          'no-readUsage',
-          'generation-discard',
-          'failed',
-          'failed',
-          'unsupported',
-        ].sort(),
-      )
+      const ordered = [
+        kind === 'claude' ? 'cache-hit' : 'unsupported',
+        'no-readUsage',
+        'generation-discard',
+        'failed',
+        'failed',
+        'unsupported',
+      ]
+      ordered.sort()
+      expect(outcomes.map((event) => event.outcome).toSorted()).toEqual(ordered)
       expect(
         outcomes.filter((event) => event.action === 'chat.pipeline.provider_usage.probe_failed'),
       ).toHaveLength(1)

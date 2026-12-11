@@ -428,7 +428,8 @@ function accountSnapshot(
   const cooldown = observedCooldown(file, managementObservedAt, now)
   const observed = windows.flatMap(({ observedAt }) => (observedAt ? [observedAt] : []))
   if (credits && creditsAt) observed.push(creditsAt)
-  const lastSeenAt = observed.sort().at(-1) ?? null
+  observed.sort()
+  const lastSeenAt = observed.at(-1) ?? null
   const cooling = cooldown !== null
   let state: ProviderAccountUsage['state'] = lastSeenAt ? 'ready' : 'no-data'
   if (file.unavailable === true && !cooling) state = 'unknown'

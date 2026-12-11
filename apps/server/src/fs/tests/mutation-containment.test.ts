@@ -218,7 +218,7 @@ test('mutates internal file and directory aliases without replacing the links', 
   expect(
     (await request(app, '/fs/delete', { path: 'directory-link/nested', recursive: true })).status,
   ).toBe(200)
-  expect((await readdir(realDirectory)).sort()).toEqual(['new.txt', 'note.txt'])
+  expect((await readdir(realDirectory)).toSorted()).toEqual(['new.txt', 'note.txt'])
   expect(await readlink(path.join(workspace.root, 'file-link'))).toBe('real/note.txt')
   expect(await readlink(path.join(workspace.root, 'directory-link'))).toBe('real')
 })

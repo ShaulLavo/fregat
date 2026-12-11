@@ -133,8 +133,8 @@ describe('session discovery reconciliation', () => {
         (await fixture.engine.readModelSnapshot()).sessions.get(rows[0]!.sessionId)?.modelSelection,
       ).toEqual({ providerInstanceId: instance, model: 'fixture-discovery-model' })
       expect(
-        (await fixture.engine.shellSnapshot()).sessions.map((session) => session.id).sort(),
-      ).toEqual(rows.map((row) => row.sessionId).sort())
+        (await fixture.engine.shellSnapshot()).sessions.map((session) => session.id).toSorted(),
+      ).toEqual(rows.map((row) => row.sessionId).toSorted())
     } finally {
       await reconciler.close()
       await fixture.close()

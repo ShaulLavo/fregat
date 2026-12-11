@@ -1,6 +1,4 @@
-import { virtualEnvironmentPaths } from './environment'
-import { exists } from './environment'
-import { firstExistingPath } from './environment'
+import { virtualEnvironmentPaths, exists, firstExistingPath } from './environment'
 import { isSameOrDescendant } from '../fs/path'
 import type {
   LspFeatureId,
@@ -35,8 +33,7 @@ import {
   spawnTy,
   spawnZls,
 } from './installers'
-import { fileExtension } from './language'
-import { fileUriForNativePath } from './language'
+import { fileExtension, fileUriForNativePath } from './language'
 import { recordProcessInfo } from '../observability'
 import { spawnTypeScript } from './typescript/runtime'
 
@@ -693,11 +690,9 @@ export function bestLspMatchForFeature(
   matches: readonly LspServerMatch[],
   feature: LspFeatureId,
 ): LspServerMatch | null {
-  return (
-    matches
-      .filter((match) => match.server.features?.[feature] !== undefined)
-      .sort((left, right) => compareFeatureRank(left, right, feature))[0] ?? null
-  )
+  const ordered2 = matches.filter((match) => match.server.features?.[feature] !== undefined)
+  ordered2.sort((left, right) => compareFeatureRank(left, right, feature))
+  return ordered2[0] ?? null
 }
 
 async function resolveServerRoot(
@@ -719,9 +714,8 @@ const REST_SERVERS_ENTRY = '...'
 
 /** Keeps match discovery and explicit websocket resolution on one eligibility policy. */
 function eligibleLspServers(settings: LspSettings, extension: string) {
-  const considered = lspServersFor(settings)
-    .filter((server) => serverMatches(server, extension))
-    .sort(compareServerPriority)
+  const considered = lspServersFor(settings).filter((server) => serverMatches(server, extension))
+  considered.sort(compareServerPriority)
   const list = serverListFor(settings.languageServers, extension)
 
   return {

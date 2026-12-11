@@ -18,7 +18,7 @@ const OTHER = v.parse(sessionIdSchema, '00000000-0000-4000-8000-00000000000c')
 const cleanups: Array<() => Promise<void> | void> = []
 
 afterEach(async () => {
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
+  for (const cleanup of cleanups.splice(0).toReversed()) await cleanup()
   await closeTestApps()
 })
 

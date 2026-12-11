@@ -194,7 +194,7 @@ describe('worktree provisioning', () => {
       ).rejects.toMatchObject({ code: gitWorktreeErrors.WORKTREE_IDENTITY_MISMATCH.code })
       expect(await readFile(path.join(admin, 'HEAD.lock'), 'utf8')).toBe('')
     } finally {
-      child.stdin.end()
+      await child.stdin.end()
       await child.exited
     }
     expect(

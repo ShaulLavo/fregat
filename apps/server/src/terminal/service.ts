@@ -5,6 +5,14 @@ import {
   parsePersistedParserState,
   serializeGroundParserState,
   type SessionId,
+  parseTerminalClientMessage,
+  terminalOpenInputSchema,
+  sessionIdSchema,
+  type TerminalKillInput,
+  type TerminalClearInput,
+  type TerminalRestartInput,
+  type TerminalOpenInput,
+  type WorktreeId,
 } from '@workspace/contracts'
 import {
   disableWebSocketMessages,
@@ -25,16 +33,6 @@ import { decodeSessionKey, ownedByAgentSession, terminalSessionKey } from './ses
 import { terminalSessionErrors } from './session-errors'
 import type { TerminalExecutionLease, TerminalLeaseBoundary } from './lease'
 import * as v from 'valibot'
-import {
-  parseTerminalClientMessage,
-  terminalOpenInputSchema,
-  sessionIdSchema,
-  type TerminalKillInput,
-  type TerminalClearInput,
-  type TerminalRestartInput,
-  type TerminalOpenInput,
-  type WorktreeId,
-} from '@workspace/contracts'
 import { realpathSync } from 'node:fs'
 
 import {

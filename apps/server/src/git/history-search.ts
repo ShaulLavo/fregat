@@ -18,9 +18,11 @@ export async function searchHistoryTips(
     runner.run(args.concat([`--author=${search}`, '--stdin']), options),
     resolveSearchRevision(runner, tips, search),
   ])
-  return [...new Set(messages.stdout.split('\n').concat(authors.stdout.split('\n'), revision))]
-    .filter(Boolean)
-    .sort()
+  const ordered = [
+    ...new Set(messages.stdout.split('\n').concat(authors.stdout.split('\n'), revision)),
+  ].filter(Boolean)
+  ordered.sort()
+  return ordered
 }
 
 async function resolveSearchRevision(

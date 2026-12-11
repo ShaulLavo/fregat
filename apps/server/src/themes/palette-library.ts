@@ -50,7 +50,7 @@ export class PaletteLibrary {
         normalize(JSON.parse(await readFile(file, 'utf8'))),
       ),
     )
-    return [
+    const ordered2 = [
       ...new Map(
         imported
           .map<PaletteDocument & { source: 'theme' | 'user' }>((palette) => ({
@@ -60,7 +60,9 @@ export class PaletteLibrary {
           .concat(palettes.map((palette) => ({ ...palette, source: 'user' as const })))
           .map((palette) => [palette.id, palette]),
       ).values(),
-    ].sort((a, b) => a.name.localeCompare(b.name))
+    ]
+    ordered2.sort((a, b) => a.name.localeCompare(b.name))
+    return ordered2
   }
 
   async read(id: PaletteId): Promise<PaletteDocument> {
@@ -138,7 +140,9 @@ export class PaletteLibrary {
     try {
       const entries = await readdir(this.#directory)
 
-      return entries.filter((entry) => entry.endsWith('.json')).sort()
+      const ordered = entries.filter((entry) => entry.endsWith('.json'))
+      ordered.sort()
+      return ordered
     } catch (error) {
       if (isMissing(error)) return []
 

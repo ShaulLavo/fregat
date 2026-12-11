@@ -172,7 +172,7 @@ async function benchmarkContext(config: BenchmarkConfig): Promise<BenchmarkConte
 }
 
 function searchModules() {
-  if (!searchModulesPromise) searchModulesPromise = loadSearchModules()
+  searchModulesPromise ??= loadSearchModules()
 
   return searchModulesPromise
 }
@@ -350,7 +350,9 @@ function uniqueProviderSources(runs: readonly BenchmarkRun[]) {
     }
   }
 
-  return Array.from(sources).sort()
+  const ordered = Array.from(sources)
+  ordered.sort()
+  return ordered
 }
 
 function optionalSample(value: number | undefined) {

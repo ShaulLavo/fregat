@@ -4,6 +4,11 @@ import {
   TURN_ENDED_ACTIVITY_KIND,
   turnEndedPayloadSchema,
   type TurnEndReason,
+  orchestrationLatestTurnSchema,
+  type OrchestrationTimelineRowKind,
+  type SessionDeletionState,
+  type SessionRuntimeStatus,
+  type OrchestrationEvent,
 } from '@workspace/contracts'
 import { sessionDomainErrors } from './structured-errors'
 import { changesLifecycleRevision } from './lifecycle-restore'
@@ -17,13 +22,6 @@ import {
 } from './worktrees/worktree-projection'
 import { or, and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import * as v from 'valibot'
-import {
-  orchestrationLatestTurnSchema,
-  type OrchestrationTimelineRowKind,
-  type SessionDeletionState,
-  type SessionRuntimeStatus,
-} from '@workspace/contracts'
-import type { OrchestrationEvent } from '@workspace/contracts'
 import { getDefaultPlatformDatabase } from '../db/client'
 import {
   projectionProjects,
@@ -511,6 +509,9 @@ export class OrchestrationProjectionPipeline {
       case 'session.approval-response-requested':
       case 'session.user-input-response-requested':
         return
+      default:
+        // applyWorktreeEvent projects worktree events; the rest change no projected rows.
+        break
     }
   }
 

@@ -19,6 +19,7 @@ import { gitPullRequestErrors } from './utils/pull-request-errors'
 import { runBoundedProcess } from './utils/process'
 import { FsError } from '../fs/errors'
 import type { GitRepositoryRunner } from './service'
+import { nonEmptyText } from '@workspace/utils/strings'
 
 /** A pull request checkout pushes to its differently named upstream. */
 export const PUSH_TO_UPSTREAM_KEY = 'platformPushToUpstream'
@@ -203,7 +204,7 @@ export async function createForgeRepository(
   cwd: string,
   boundaries: Boundaries = {},
 ): Promise<CreatedRepository> {
-  const host = request.host?.trim().toLowerCase() || PUBLIC_HOSTS[request.forge]
+  const host = nonEmptyText(request.host)?.toLowerCase() ?? PUBLIC_HOSTS[request.forge]
   const forge = publishForge(request.forge, host)
   const context: ForgeContext = {
     cwd,

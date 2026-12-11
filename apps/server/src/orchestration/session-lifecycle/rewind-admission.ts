@@ -61,6 +61,9 @@ export function requireNoRewindConflict(
       if (command.worktreeTarget.kind === 'current')
         requireWorktreeAvailable(model, command.worktreeTarget.worktreeId)
       return
+    default:
+      // Other commands cannot conflict with a pending rewind.
+      break
   }
 }
 

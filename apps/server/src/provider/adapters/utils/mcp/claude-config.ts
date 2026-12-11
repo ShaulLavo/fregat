@@ -19,6 +19,7 @@ import {
 } from './claude-project'
 import { startClaudeMcpSignIn, type ClaudeMcpLoginSpawn } from './claude-sign-in'
 import { mcpDefinitionFrom } from './definition'
+import { nonEmpty } from '@workspace/utils/strings'
 
 const CLI_TIMEOUT_MS = 30_000
 
@@ -60,7 +61,10 @@ export function defaultClaudeMcpCli(
 
 /** `.claude.json` holds user servers and, per project folder, local ones. */
 function claudeGlobalConfigFile(env: NodeJS.ProcessEnv) {
-  return path.join(env.CLAUDE_CONFIG_DIR || env.HOME || homedir(), '.claude.json')
+  return path.join(
+    nonEmpty(env.CLAUDE_CONFIG_DIR) ?? nonEmpty(env.HOME) ?? homedir(),
+    '.claude.json',
+  )
 }
 
 /** Status rows for the settings page, each with the file it lives in and the scope Platform edits. */

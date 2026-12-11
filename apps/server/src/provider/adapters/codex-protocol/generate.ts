@@ -299,7 +299,9 @@ export function schemaFilesForMethodMaps(methodMaps: CodexProtocolMethodMaps) {
     addSchemaFile(files, schemaFileForMethodType(entry.method, requiredType(entry)))
   }
 
-  return [...files.values()].sort((left, right) => left.typeName.localeCompare(right.typeName))
+  const ordered2 = [...files.values()]
+  ordered2.sort((left, right) => left.typeName.localeCompare(right.typeName))
+  return ordered2
 }
 
 function addSchemaFile(files: Map<string, ProtocolSchemaFile>, file: ProtocolSchemaFile) {
@@ -518,7 +520,7 @@ function renderNamedExpression(typeName: string, expression: string) {
 }
 
 function orderedDefinitionNames(definitions: JsonObject) {
-  const names = Object.keys(definitions).sort()
+  const names = Object.keys(definitions).toSorted()
   const ordered: string[] = []
   const permanent = new Set<string>()
   const temporary = new Set<string>()
@@ -732,7 +734,7 @@ function renderSharedObjectEntries(
       object,
       keys: [...entries.keys()].filter((key) => object.entries.get(key) === entries.get(key)),
     }))
-    .sort((left, right) => right.keys.length - left.keys.length)
+    .toSorted((left, right) => right.keys.length - left.keys.length)
   const best = candidates[0]
   if (!best || best.keys.length < 3) return `{${[...entries.values()].join(', ')}}`
 

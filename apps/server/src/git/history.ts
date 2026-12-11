@@ -150,5 +150,7 @@ function historyTips(refs: readonly GitHistoryRef[], selected: string): string[]
     throw historyErrors.HISTORY_REF_MISSING({
       internal: { at: 'tips', selected, knownRefs: refs.map((ref) => ref.name).slice(0, 50) },
     })
-  return [...new Set(chosen.map((ref) => ref.commitId))].sort()
+  const ordered = [...new Set(chosen.map((ref) => ref.commitId))]
+  ordered.sort()
+  return ordered
 }

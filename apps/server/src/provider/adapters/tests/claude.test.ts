@@ -857,7 +857,7 @@ describe('ClaudeProviderAdapter', () => {
     const reader: AgentDiagnosticsSource = { enabled: () => true, errors: async () => null }
     const harness = claudeHarness(true, undefined, reader)
     await harness.adapter.startRuntime(sessionStartInput({}))
-    expect(Object.keys(latestOptions(harness).hooks ?? {}).sort()).toEqual([
+    expect(Object.keys(latestOptions(harness).hooks ?? {}).toSorted()).toEqual([
       'PostToolUse',
       'PreToolUse',
       'Stop',

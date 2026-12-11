@@ -217,7 +217,7 @@ function probeWindow(
 export function codexUsageUpdate(snapshot: CodexRateLimitSnapshot): ProviderUsageUpdate {
   if (snapshot.limitId && snapshot.limitId !== 'codex') return { planType: null, windows: [] }
 
-  const creditsCover = Boolean(snapshot.credits?.hasCredits || snapshot.credits?.unlimited)
+  const creditsCover = snapshot.credits?.hasCredits === true || snapshot.credits?.unlimited === true
   const positions = [
     ['primary', snapshot.primary],
     ['secondary', snapshot.secondary],
@@ -423,10 +423,11 @@ const KIND_ORDER: Record<ProviderUsageWindowKind, number> = {
 }
 
 export function sortUsageWindows(windows: ProviderUsageWindow[]) {
-  return windows.sort(
+  windows.sort(
     (left, right) =>
       KIND_ORDER[left.kind] - KIND_ORDER[right.kind] || left.id.localeCompare(right.id),
   )
+  return windows
 }
 
 function sameWindow(left: ProviderUsageWindow, right: ProviderUsageWindow) {

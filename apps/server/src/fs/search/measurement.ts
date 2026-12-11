@@ -53,9 +53,7 @@ export class SearchMeasurementRecorder {
 
   recordProviderResult(provider: MutableProviderMeasurement) {
     provider.resultCount += 1
-    if (provider.firstResultMs === undefined) {
-      provider.firstResultMs = elapsedMs(provider.startedAt)
-    }
+    provider.firstResultMs ??= elapsedMs(provider.startedAt)
 
     this.recordResult()
   }
@@ -162,9 +160,9 @@ function repeatedStatPathCount(statsByPath: ReadonlyMap<string, StatMeasurement>
 }
 
 function topStatPaths(statsByPath: ReadonlyMap<string, StatMeasurement>) {
-  return Array.from(statsByPath, ([path, measurement]) => ({ path, ...measurement }))
-    .sort(compareStatPathCount)
-    .slice(0, TOP_STAT_PATH_LIMIT)
+  const ordered = Array.from(statsByPath, ([path, measurement]) => ({ path, ...measurement }))
+  ordered.sort(compareStatPathCount)
+  return ordered.slice(0, TOP_STAT_PATH_LIMIT)
 }
 
 function compareStatPathCount(

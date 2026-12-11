@@ -185,7 +185,7 @@ export class OpenCodeProviderAdapter implements ProviderAdapter {
       return {
         ...base,
         installed: Boolean(
-          this.options.serverUrl ||
+          Boolean(this.options.serverUrl) ||
           Bun.which(this.options.binaryPath ?? 'opencode', { PATH: this.options.env.PATH ?? '' }),
         ),
         status: 'error',

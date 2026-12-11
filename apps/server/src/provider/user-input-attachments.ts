@@ -22,7 +22,9 @@ export async function appendUserInputAttachmentPaths(
     const answer = result[questionId]
     const text = references.join('\n')
     if (Array.isArray(answer)) result[questionId] = answer.concat([text])
-    else result[questionId] = answer ? `${answer}\n\n${text}` : text
+    else if (typeof answer === 'string' && answer !== '')
+      result[questionId] = `${answer}\n\n${text}`
+    else result[questionId] = text
   }
   return result
 }

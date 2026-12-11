@@ -51,7 +51,7 @@ export async function openCodeAppFixture() {
     close: async () => {
       await server.dispose()
       await registry.dispose()
-      http.close()
+      await http.close()
       database.close()
       await rm(root, { recursive: true, force: true })
     },

@@ -207,7 +207,7 @@ test('the runtime lock keeps only what the runtime packages reach, nested resolu
     'safer-buffer': entry('safer-buffer@2.1.2'),
     react: entry('react@19.0.0'),
   }
-  expect(Object.keys(reachablePackages(packages, ['sharp'])).sort()).toEqual([
+  expect(Object.keys(reachablePackages(packages, ['sharp'])).toSorted()).toEqual([
     '@img/core',
     '@img/core/iconv-lite',
     'detect-libc',

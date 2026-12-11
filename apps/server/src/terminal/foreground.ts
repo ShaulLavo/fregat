@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
+import { nonEmptyText } from '@workspace/utils/strings'
 
 export type ForegroundProcessReader = (pid: number) => Promise<string | null>
 
@@ -22,7 +23,7 @@ async function readFromProc(pid: number) {
   if (foreground === null || foreground === pid) return null
 
   const comm = await readOptional(`/proc/${foreground}/comm`)
-  return comm?.trim() || null
+  return nonEmptyText(comm)
 }
 
 async function foregroundGroupFromProc(pid: number) {

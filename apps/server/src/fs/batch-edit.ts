@@ -22,10 +22,10 @@ import {
   type BatchEditResultEntry,
   type WorkspaceResourcePrecondition,
   type WorkspaceResourceType,
+  type WatchServerMessage,
 } from '@workspace/contracts'
 import { isByteExactText } from '@workspace/contracts/text-encoding'
 import { slashPathsOverlap } from '@workspace/utils/slash-paths'
-import type { WatchServerMessage } from '@workspace/contracts'
 import type { BatchEditBody } from '@workspace/contracts/transport'
 import { entryFromStat } from './entry'
 import { FsError, mapNodeError } from './errors'

@@ -6,11 +6,8 @@ import {
   readOutstandingRequests,
   REQUEST_TRANSITION_ACTIVITY_KINDS,
 } from '../db/request-projection'
-import { terminalLeaseSchema } from '@workspace/contracts'
-import { worktreesAffectedByEvent, referencingSessionIds } from './worktrees/worktree-projection'
-import { and, asc, desc, eq, isNull, or } from 'drizzle-orm'
-import * as v from 'valibot'
 import {
+  terminalLeaseSchema,
   ORCHESTRATION_SESSION_DETAIL_PAGE_SIZE,
   orchestrationRewindOutcomeInputSchema,
   orchestrationRewindOutcomeResultSchema,
@@ -34,6 +31,9 @@ import {
   type OrchestrationSessionTranscript,
   type OrchestrationShellSnapshot,
 } from '@workspace/contracts'
+import { worktreesAffectedByEvent, referencingSessionIds } from './worktrees/worktree-projection'
+import { and, asc, desc, eq, isNull, or } from 'drizzle-orm'
+import * as v from 'valibot'
 import { orchestrationErrors } from '../observability'
 import { getDefaultPlatformDatabase } from '../db/client'
 import {
@@ -476,7 +476,7 @@ export class OrchestrationSnapshotQuery {
       .orderBy(desc(projectionSessionMessages.createdAt), desc(projectionSessionMessages.messageId))
       .limit(MAX_SESSION_MESSAGES)
       .all()
-      .reverse()
+      .toReversed()
   }
 
   private recentSessionActivities(sessionId: string) {
@@ -490,7 +490,7 @@ export class OrchestrationSnapshotQuery {
       )
       .limit(MAX_SESSION_ACTIVITIES)
       .all()
-      .reverse()
+      .toReversed()
   }
 
   private allSessionRuntimes() {
@@ -517,7 +517,7 @@ export class OrchestrationSnapshotQuery {
       .orderBy(desc(projectionSessionCheckpoints.checkpointTurnCount))
       .limit(limit)
       .all()
-      .reverse()
+      .toReversed()
   }
 
   private sessionProposedPlans(sessionId: string) {

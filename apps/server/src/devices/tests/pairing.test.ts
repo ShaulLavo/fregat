@@ -17,6 +17,7 @@ import { captureRequestHeaders, headersReader } from '../trust'
 import { pairMachineRelay } from '../../machines/pairing'
 import type { MachineProxyTarget } from '../../machines/proxy'
 import { machineProxyHeaders } from '../../machines/proxy-http'
+import { requestUrl } from '@workspace/utils/fetch'
 
 const ORIGIN = 'https://fregat.example'
 const PHONE = '100.64.0.9'
@@ -370,7 +371,7 @@ test('a machine proxy requires admission at both the relay and its destination',
   })
   const destinationFetch: typeof fetch = Object.assign(
     (url: Parameters<typeof fetch>[0], init?: RequestInit) =>
-      machine.handle(new Request(String(url), init)),
+      machine.handle(new Request(requestUrl(url), init)),
     { preconnect: fetch.preconnect },
   )
   let relayCookie = await pairMachineRelay(

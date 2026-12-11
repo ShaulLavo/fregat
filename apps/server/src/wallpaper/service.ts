@@ -5,6 +5,7 @@ import path from 'node:path'
 import type { DesktopWallpaperInfo } from '@workspace/contracts'
 import { recordRequestContext } from '../observability'
 import { createWallpaperSourceUnavailableError } from './structured-errors'
+import { nonEmpty } from '@workspace/utils/strings'
 
 // The wallpaper is a backdrop behind translucent panes, so a downscaled JPEG is
 // plenty and keeps the payload small.
@@ -107,7 +108,7 @@ async function discoverWallpaperPath(): Promise<string | null> {
 }
 
 async function omarchyWallpaperPath(): Promise<string | null> {
-  const stateHome = process.env.XDG_STATE_HOME || path.join(homedir(), '.local', 'state')
+  const stateHome = nonEmpty(process.env.XDG_STATE_HOME) ?? path.join(homedir(), '.local', 'state')
   const linkPath = path.join(stateHome, 'omarchy', 'current', 'background')
   recordRequestContext({ wallpaperDiscovery: { provider: 'omarchy' } })
   try {

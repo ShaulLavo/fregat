@@ -5,6 +5,7 @@ import {
   type OrchestrationEvent,
   type WorktreeLifecycle,
   type SessionDeletionState,
+  worktreeCreationCapability,
 } from '@workspace/contracts'
 import type { PlatformDatabase } from '../../db/client'
 import {
@@ -13,7 +14,6 @@ import {
   projectionTerminalLeases,
   projectionWorktrees,
 } from '../../db/schema'
-import { worktreeCreationCapability } from '@workspace/contracts'
 import { worktreeCleanupEligibility } from '../utils/worktree-policy'
 
 export function applyWorktreeEvent(database: PlatformDatabase, event: OrchestrationEvent) {

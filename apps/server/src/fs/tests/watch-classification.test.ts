@@ -15,7 +15,7 @@ const eventTimeoutMs = 5000
 const batchSeparationMs = 50
 
 afterEach(async () => {
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
+  for (const cleanup of cleanups.splice(0).toReversed()) await cleanup()
 })
 
 describe('native watcher event classification', () => {

@@ -26,7 +26,8 @@ export function withAttachmentLanes<T>(
   ids: readonly string[],
   operation: () => Promise<T>,
 ): Promise<T> {
-  const sorted = [...new Set(ids)].sort()
+  const sorted = [...new Set(ids)]
+  sorted.sort()
   function acquire(index: number): Promise<T> {
     if (index === sorted.length) return operation()
     return withAttachmentLane(directory, sorted[index]!, () => acquire(index + 1))

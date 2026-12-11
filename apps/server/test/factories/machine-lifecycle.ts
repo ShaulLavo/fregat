@@ -32,7 +32,8 @@ export async function lifecycleMachineFixture() {
         stderr: 'pipe',
       })
       releaseStop = () => {
-        child.stdin.end()
+        // Closing stdin lets the child exit; callers wait on its exit, not on the flush.
+        void child.stdin.end()
       }
       announceStop()
       return child

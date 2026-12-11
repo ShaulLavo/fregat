@@ -104,7 +104,8 @@ export function providerRuntimeStartInput(
     runtimeMode: input.runtimeMode,
     sessionId: input.sessionId,
     runtimeEpoch: input.runtimeEpoch,
-    resumeExisting: input.resumeExisting || Boolean(reusableBinding?.providerBindingHandle),
+    resumeExisting:
+      input.resumeExisting === true || Boolean(reusableBinding?.providerBindingHandle),
   }
 }
 

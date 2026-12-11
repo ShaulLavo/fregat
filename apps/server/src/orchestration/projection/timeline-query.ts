@@ -215,7 +215,7 @@ export function readTimelinePage(
 
   const mergedDesc = mergeDescending(sources, fetchLimit)
   const hasEarlier = mergedDesc.length > limit
-  const rows = mergedDesc.slice(0, limit).reverse()
+  const rows = mergedDesc.slice(0, limit).toReversed()
   const oldest = rows[0]
   const nextCursor: OrchestrationTimelineCursor | null =
     hasEarlier && oldest
@@ -261,7 +261,7 @@ export function readSessionCheckpointsPage(
     .all()
 
   const hasEarlier = rows.length > limit
-  const checkpoints = rows.slice(0, limit).reverse().map(checkpointFromRow)
+  const checkpoints = rows.slice(0, limit).toReversed().map(checkpointFromRow)
   const oldest = checkpoints[0]
   const nextBeforeTurnCount = hasEarlier && oldest ? oldest.checkpointTurnCount : null
 

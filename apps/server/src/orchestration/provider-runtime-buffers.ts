@@ -6,6 +6,7 @@ import {
   MIN_ASSISTANT_DELIVERY_INTERVAL_MS,
   type ResponseStreamingMode,
 } from './response-delivery'
+import { nonEmpty } from '@workspace/utils/strings'
 
 const ASSISTANT_MESSAGE_IDS_BY_TURN_CAPACITY = 10_000
 const BUFFERED_ASSISTANT_TEXT_BY_MESSAGE_ID_CAPACITY = 20_000
@@ -202,7 +203,7 @@ export class ProviderRuntimeBuffers {
   appendBufferedProposedPlan(planId: string, delta: string, createdAt: string) {
     const existing = this.bufferedProposedPlanById.get(planId)
     this.bufferedProposedPlanById.set(planId, {
-      createdAt: existing?.createdAt || createdAt,
+      createdAt: nonEmpty(existing?.createdAt) ?? createdAt,
       text: `${existing?.text ?? ''}${delta}`,
     })
   }

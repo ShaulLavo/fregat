@@ -20,7 +20,12 @@ export function startOpenCodeHttpFixture(
       : []
   const sessions = new Map(saved.map((session) => [session.id, session]))
   const streams = new Set<ReadableStreamDefaultController<Uint8Array>>()
-  const requests: { path: string; method: string; directory: string; body: any }[] = []
+  const requests: {
+    path: string
+    method: string
+    directory: string
+    body: Record<string, unknown> | undefined
+  }[] = []
   const encoder = new TextEncoder()
   let count = 0
   let modelName = options.modelName ?? 'Fixture text'
@@ -138,10 +143,10 @@ export function startOpenCodeHttpFixture(
       for (const stream of streams) stream.close()
       streams.clear()
     },
-    close: () => {
+    close: async () => {
       for (const stream of streams) stream.close()
       streams.clear()
-      server.stop(true)
+      await server.stop(true)
     },
   }
 }

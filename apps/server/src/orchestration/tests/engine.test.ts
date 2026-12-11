@@ -269,7 +269,7 @@ describe('orchestration engine', () => {
     expect(duplicate).toMatchObject({ deduped: true, sequence: 2 })
     // Both dispatch paths — fresh and deduped — return the wire contract and
     // nothing more. `toMatchObject` above would not notice a re-added field.
-    expect([Object.keys(first).sort(), Object.keys(duplicate).sort()]).toEqual([
+    expect([Object.keys(first).toSorted(), Object.keys(duplicate).toSorted()]).toEqual([
       ['deduped', 'result', 'sequence'],
       ['deduped', 'result', 'sequence'],
     ])
@@ -422,7 +422,7 @@ describe('orchestration engine', () => {
       .from(schema.orchestrationEvents)
       .all()
       .map((row) => row.streamVersion)
-      .sort((left, right) => left - right)
+      .toSorted((left, right) => left - right)
 
     expect(appended.map((event) => event.eventId as string)).toEqual([
       'event-race-1',
@@ -1222,7 +1222,9 @@ describe('orchestration engine', () => {
         }),
       ])
       expect(retryOne.sequence).toBe(retryTwo.sequence)
-      expect([retryOne.deduped, retryTwo.deduped].sort()).toEqual([false, true])
+      const ordered = [retryOne.deduped, retryTwo.deduped]
+      ordered.sort()
+      expect(ordered).toEqual([false, true])
 
       // Closing the engine drains active per-session workers and leaves none retained.
       const closing = engine.close()

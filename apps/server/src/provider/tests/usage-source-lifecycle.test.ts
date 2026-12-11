@@ -24,7 +24,7 @@ const origin = 'http://localhost:5173'
 afterEach(async () => {
   await closeTestApps()
   await Promise.all(registries.splice(0).map((registry) => registry.dispose()))
-  for (const source of sources.splice(0)) source.close()
+  for (const source of sources.splice(0)) await source.close()
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })))
   vi.useRealTimers()
 })

@@ -8,7 +8,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { PassThrough } from 'node:stream'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import { DEFAULT_SETTING_VALUES } from '@workspace/contracts'
+import { DEFAULT_SETTING_VALUES, fileUriForPath } from '@workspace/contracts'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import type { WideEvent } from 'evlog'
 import { readFsLogs } from 'evlog/fs'
@@ -23,7 +23,6 @@ import { testSettingsOptions } from '../../settings/testing'
 import { createWorkspacePaths } from '../../fs/path'
 import { treeWatchSource, type TreeWatchSource } from '../../fs/tree-watch'
 import { FileChangeHub } from '../../fs/watch/service'
-import { fileUriForPath } from '@workspace/contracts'
 import {
   flushObservability,
   initializeObservability,

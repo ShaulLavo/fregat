@@ -25,7 +25,8 @@ class FakeLspProxySession {
   readonly clientMessages: unknown[] = []
 
   async handleClientMessage(message: string | ArrayBuffer | Uint8Array) {
-    this.clientMessages.push(JSON.parse(message.toString()) as unknown)
+    const text = typeof message === 'string' ? message : new TextDecoder().decode(message)
+    this.clientMessages.push(JSON.parse(text) as unknown)
   }
 
   dispose() {

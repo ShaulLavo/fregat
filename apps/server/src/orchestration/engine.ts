@@ -6,30 +6,8 @@ import { withAttachmentLanes } from '../attachments/lanes'
 import { createAttachmentOwnership, type AttachmentOwnership } from '../attachments/ownership'
 import { sessionTitleMessages } from './titles/title-messages'
 import { SessionTitleReactor } from './titles/title-reactor'
-import type { ModelSelection } from '@workspace/contracts'
-import { validateAttachmentUpload } from '../attachments/uploads'
-import { errorMessage } from '@workspace/contracts'
-import { elapsedMs } from '@workspace/utils/timing'
-import type { AgentTerminalResolver } from '../terminal/agent-launch'
-import { sessionIdentityErrors } from '../provider/structured-errors'
-import { realpath } from 'node:fs/promises'
-import path from 'node:path'
-import { WorktreeExecutionGate } from './worktrees/worktree-execution-gate'
-import { WorktreeLifecycleReactor } from './worktrees/worktree-lifecycle-reactor'
-import { WorktreeCreationWait } from './worktrees/worktree-creation-wait'
-import { requireReadyWorktree } from './worktrees/worktree-decider'
-import { commitPullRequestSession } from './worktrees/pull-request-session'
-import { PullRequestSyncReactor, type BranchPullRequestLookup } from './pull-request-sync-reactor'
-import { SessionSettlementReactor } from './session-lifecycle/session-settlement-reactor'
-import { WorktreeCleanupReactor } from './worktrees/worktree-cleanup-reactor'
-import { autoSettlementAt, pendingPullRequest, type AutoSettleRules } from './utils/auto-settlement'
-import { WorktreeCommandPreparation } from './worktrees/worktree-command-preparation'
-import { TerminalLeaseController } from './terminal-lease-controller'
-import { GitWorktreeService } from '../git/worktrees'
-import type { TerminalService } from '../terminal/service'
-import type { HostSessionInfo } from '../terminal-host/protocol'
-import { worktreeRuntimeErrors } from './worktrees/worktree-runtime-errors'
 import {
+  type ModelSelection,
   type ProviderInstanceId,
   type SessionId,
   type WorktreeId,
@@ -51,7 +29,29 @@ import {
   type BusySessionState,
   type WorktreeSubmoduleMode,
   parsePullRequestReference,
+  errorMessage,
 } from '@workspace/contracts'
+import { validateAttachmentUpload } from '../attachments/uploads'
+import { elapsedMs } from '@workspace/utils/timing'
+import type { AgentTerminalResolver } from '../terminal/agent-launch'
+import { sessionIdentityErrors } from '../provider/structured-errors'
+import { realpath } from 'node:fs/promises'
+import path from 'node:path'
+import { WorktreeExecutionGate } from './worktrees/worktree-execution-gate'
+import { WorktreeLifecycleReactor } from './worktrees/worktree-lifecycle-reactor'
+import { WorktreeCreationWait } from './worktrees/worktree-creation-wait'
+import { requireReadyWorktree } from './worktrees/worktree-decider'
+import { commitPullRequestSession } from './worktrees/pull-request-session'
+import { PullRequestSyncReactor, type BranchPullRequestLookup } from './pull-request-sync-reactor'
+import { SessionSettlementReactor } from './session-lifecycle/session-settlement-reactor'
+import { WorktreeCleanupReactor } from './worktrees/worktree-cleanup-reactor'
+import { autoSettlementAt, pendingPullRequest, type AutoSettleRules } from './utils/auto-settlement'
+import { WorktreeCommandPreparation } from './worktrees/worktree-command-preparation'
+import { TerminalLeaseController } from './terminal-lease-controller'
+import { GitWorktreeService } from '../git/worktrees'
+import type { TerminalService } from '../terminal/service'
+import type { HostSessionInfo } from '../terminal-host/protocol'
+import { worktreeRuntimeErrors } from './worktrees/worktree-runtime-errors'
 import * as v from 'valibot'
 
 import { defaultAttachmentsDir } from '../attachments/store'
@@ -60,7 +60,11 @@ import { orchestrationErrors } from '../observability'
 import { requireActionableSourcePlan } from './command-invariants'
 
 import { CheckpointReactor } from './checkpoints/checkpoint-reactor'
-import { isDurableCommandRejection, OrchestrationCommandReceipts } from './command-receipts'
+import {
+  isDurableCommandRejection,
+  OrchestrationCommandReceipts,
+  verifyReceiptIntent,
+} from './command-receipts'
 import { decideOrchestrationCommand } from './decider'
 import {
   CommittedPublicationQueue,
@@ -81,8 +85,7 @@ import {
 } from './session-lifecycle/registration'
 import { commandFingerprint } from './utils/command-intent'
 import { internalCommandKey, pullRequestCreationIds } from './utils/repository-ids'
-import { verifyReceiptIntent } from './command-receipts'
-import { sessionDomainErrors } from './structured-errors'
+import { sessionDomainErrors, checkpointErrors } from './structured-errors'
 import { runtimeInterruptedByRestart } from './utils/restart-interruption'
 
 import { ProviderCommandReactor } from './provider-command-reactor'
@@ -93,7 +96,6 @@ import { IdleShellReactor } from './idle-shell-reactor'
 import { SessionDiscoveryReconciler } from './session-lifecycle/session-discovery'
 import { sessionImportErrors } from './session-lifecycle/import-errors'
 import type { ProviderHistoryMessage } from '../provider/types'
-import { checkpointErrors } from './structured-errors'
 import { resolveSessionOwner } from './session-lifecycle/session-owner'
 import type {
   OrchestrationProvider,
@@ -685,10 +687,11 @@ export class OrchestrationEngine {
         state,
       })
     }
-    return busy.sort(
+    busy.sort(
       (left, right) =>
         left.title.localeCompare(right.title) || left.sessionId.localeCompare(right.sessionId),
     )
+    return busy
   }
 
   private busyState(session: OrchestrationProjectedSession): BusySessionState | null {
@@ -803,6 +806,10 @@ export class OrchestrationEngine {
         return
       case 'project.delete':
         this.requireProjectRuntimeOwnership(command.projectId)
+        return
+      default:
+        // Other commands need no provider runtime.
+        break
     }
   }
 

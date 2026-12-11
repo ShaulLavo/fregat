@@ -211,7 +211,9 @@ function subtractBytes(after: ByteCounts, before: ByteCounts): ByteCounts {
 }
 
 function summarize(samples: readonly Sample[]) {
-  const durations = samples.map((sample) => sample.durationMs).sort((left, right) => left - right)
+  const durations = samples
+    .map((sample) => sample.durationMs)
+    .toSorted((left, right) => left - right)
   const bytes = { input: 0, output: 0, encodedInput: 0, encodedOutput: 0 }
   for (const sample of samples) {
     for (const key of ['input', 'output', 'encodedInput', 'encodedOutput'] as const)

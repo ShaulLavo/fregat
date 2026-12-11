@@ -1,9 +1,13 @@
-import type { CodexAppServerRpcClient } from './codex-rpc'
+import type { CodexAppServerRpcClient, JsonRpcId, JsonRpcMessage } from './codex-rpc'
 import { recordChatPipelineWarning } from '../../observability/chat-pipeline'
 import { requestGone } from '../structured-errors'
-import type { ProviderApprovalResponseInput, ProviderUserInputResponseInput } from '../types'
+import type {
+  ProviderApprovalResponseInput,
+  ProviderUserInputResponseInput,
+  ProviderRuntimeEventPayload,
+  ProviderRuntimeStartInput,
+} from '../types'
 import { rawNotification } from './codex-notifications'
-import type { JsonRpcId, JsonRpcMessage } from './codex-rpc'
 import { type ApprovalOffer, offeredOptions, offeredResponse } from './utils/approval-offers'
 import { codexAsyncQuestions } from './utils/codex-async-questions'
 import { notificationThreadId, notificationTurnId } from './utils/codex-child-notifications'
@@ -22,8 +26,7 @@ import {
   type TurnId,
 } from '@workspace/contracts'
 import * as v from 'valibot'
-
-import type { ProviderRuntimeEventPayload, ProviderRuntimeStartInput } from '../types'
+import { scalarText } from '@workspace/utils/strings'
 
 type RequestScope = Pick<
   ProviderRuntimeStartInput,
@@ -123,7 +126,7 @@ export class CodexRequests {
 
   handleServerRequestResolvedNotification(params: unknown) {
     const record = asRecord(params)
-    const nativeId = String(record.requestId ?? '')
+    const nativeId = scalarText(record.requestId)
     const approval = Array.from(this.pendingApprovals).find(
       ([, pending]) => String(pending.id) === nativeId,
     )

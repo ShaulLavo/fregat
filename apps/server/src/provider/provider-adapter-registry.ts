@@ -3,7 +3,15 @@ import { statSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import path from 'node:path'
 import { homedir } from 'node:os'
-import type { SessionId } from '@workspace/contracts'
+import {
+  type SessionId,
+  jsonEqual,
+  providerListResultSchema,
+  type ProviderDriverKind,
+  type ProviderInstanceId,
+  type ProviderListResult,
+  type ProviderSnapshot,
+} from '@workspace/contracts'
 import type { AgentTerminalProcess } from '../terminal/agent-launch'
 
 export type AgentTerminalReservation = Omit<AgentTerminalProcess, 'command'> & {
@@ -12,14 +20,6 @@ export type AgentTerminalReservation = Omit<AgentTerminalProcess, 'command'> & {
 import { claudeTerminalResumeArgv } from './utils/claude-terminal-resume'
 import { createInternalError, providerErrors } from '../observability/structured-errors'
 
-import {
-  jsonEqual,
-  providerListResultSchema,
-  type ProviderDriverKind,
-  type ProviderInstanceId,
-  type ProviderListResult,
-  type ProviderSnapshot,
-} from '@workspace/contracts'
 import * as v from 'valibot'
 import { recordChatPipelineInfo, recordChatPipelineWarning } from '../observability/chat-pipeline'
 import { recordProcessWarning } from '../observability'
@@ -248,7 +248,7 @@ export class ProviderAdapterRegistry {
     const providers = live.concat(Array.from(this.unavailable.values()))
 
     return v.parse(providerListResultSchema, {
-      providers: providers.sort(compareProviderSnapshots),
+      providers: providers.toSorted(compareProviderSnapshots),
     })
   }
 

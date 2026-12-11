@@ -34,11 +34,11 @@ describe('platform database schema', () => {
     const tables = tableNames(handle).filter(
       (name) => name !== 'sqlite_sequence' && !isMessageSearchFtsObject(name),
     )
-    expect(tables).toEqual(drizzleTables.map((config) => config.name).sort())
+    expect(tables).toEqual(drizzleTables.map((config) => config.name).toSorted())
     expect(tableNames(handle)).toContain(MESSAGE_SEARCH_FTS_TABLE)
     for (const config of drizzleTables) {
-      expect(columnNames(handle, config.name).sort()).toEqual(
-        config.columns.map((column) => column.name).sort(),
+      expect(columnNames(handle, config.name).toSorted()).toEqual(
+        config.columns.map((column) => column.name).toSorted(),
       )
       expect(indexNames(handle, config.name)).toEqual(
         expect.arrayContaining(config.indexes.map((index) => index.config.name)),

@@ -41,7 +41,9 @@ export async function discoverSshHosts(directories: SshConfigDirectories): Promi
       includeDirectory: directories.systemDirectory,
       depth: 0,
     })
-    return [...discovery.hosts].sort()
+    const ordered = [...discovery.hosts]
+    ordered.sort()
+    return ordered
   } catch (cause) {
     throw createSshError('discovery', undefined, cause)
   } finally {
@@ -72,7 +74,7 @@ async function readConfig(discovery: Discovery, source: ConfigFile): Promise<voi
   const directives = parseSshConfig(await readFile(filename, 'utf8'))
   for (const directive of directives) {
     if (directive.kind === 'host') {
-      directive.values.filter(isSelectableSshHost).forEach((host) => discovery.hosts.add(host))
+      for (const host of directive.values.filter(isSelectableSshHost)) discovery.hosts.add(host)
       continue
     }
     await readIncludes(discovery, source, directive.values)
@@ -122,7 +124,8 @@ async function includedPaths(pattern: string) {
       throw createSshError('discovery', 'Too many included configuration files.')
     paths.push(filename)
   }
-  return paths.sort()
+  paths.sort()
+  return paths
 }
 
 async function existingConfigPath(filename: string) {

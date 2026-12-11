@@ -1,5 +1,6 @@
 import { homedir } from 'node:os'
 import path from 'node:path'
+import { nonEmpty } from '@workspace/utils/strings'
 
 const PLATFORM_HOME_DIRECTORY = '.platform'
 
@@ -11,7 +12,7 @@ const PLATFORM_HOME_DIRECTORY = '.platform'
  * so a test can set it.
  */
 export function platformHomePath(...segments: string[]): string {
-  const root = process.env.PLATFORM_HOME || path.join(homedir(), PLATFORM_HOME_DIRECTORY)
+  const root = nonEmpty(process.env.PLATFORM_HOME) ?? path.join(homedir(), PLATFORM_HOME_DIRECTORY)
   return path.join(root, ...segments)
 }
 

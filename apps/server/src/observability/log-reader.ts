@@ -34,6 +34,7 @@ import {
   type LogOrderKey,
 } from './log-order'
 import { observabilityConfig } from './runtime'
+import { nonEmptyText } from '@workspace/utils/strings'
 
 export type LogTailInput = LogDashboardFilters & {
   pollIntervalMs?: number
@@ -438,7 +439,7 @@ function historyScope(filters: LogDashboardFilters): HistoryScope {
   const normalized = {
     areas: filterValues(filters.areas),
     levels: filterValues(filters.levels),
-    search: filters.search?.trim().toLowerCase() || undefined,
+    search: nonEmptyText(filters.search)?.toLowerCase() ?? undefined,
     since: filters.since,
     slowMs: filters.slowMs ?? defaultSlowMs,
     sources: filterValues(filters.sources),
@@ -458,7 +459,9 @@ function historyScope(filters: LogDashboardFilters): HistoryScope {
 
 function filterValues<T extends string>(values: readonly T[] | undefined) {
   if (!values?.length) return undefined
-  return Array.from(new Set(values)).sort()
+  const ordered = Array.from(new Set(values))
+  ordered.sort()
+  return ordered
 }
 
 function coveredFiles(previous: readonly LogFilePosition[], current: readonly LogFilePosition[]) {
@@ -693,9 +696,9 @@ function countBreakdown(counts: Map<string, number>, value: string | null) {
 }
 
 function breakdownItems(counts: ReadonlyMap<string, number>) {
-  return Array.from(counts, ([value, count]) => ({ count, value }))
-    .sort(compareBreakdownItems)
-    .slice(0, maxBreakdownItems)
+  const ordered2 = Array.from(counts, ([value, count]) => ({ count, value }))
+  ordered2.sort(compareBreakdownItems)
+  return ordered2.slice(0, maxBreakdownItems)
 }
 
 function compareBreakdownItems(left: LogDashboardBreakdownItem, right: LogDashboardBreakdownItem) {

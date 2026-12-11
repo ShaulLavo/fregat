@@ -455,7 +455,7 @@ export class ClaudeProviderAdapter
     if (session.isBusy()) return
     await this.ensureRuntimeSession({
       ...input,
-      resumeExisting: input.resumeExisting || session.hasConversation(),
+      resumeExisting: input.resumeExisting === true || session.hasConversation(),
     })
   }
 
@@ -488,7 +488,7 @@ export class ClaudeProviderAdapter
       reopen: (start, session) =>
         this.ensureRuntimeSession({
           ...start,
-          resumeExisting: start.resumeExisting || session.hasConversation(),
+          resumeExisting: start.resumeExisting === true || session.hasConversation(),
         }),
       session: this.sessions.get(sessionId),
       sessionId,

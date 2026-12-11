@@ -20,12 +20,14 @@ export type LinkedDirectory = {
 export async function linkedDirectories(root: string): Promise<LinkedDirectory[]> {
   const found: LinkedDirectory[] = []
   await walk(root, root, found)
-  return found.sort((left, right) => left.link.localeCompare(right.link))
+  found.sort((left, right) => left.link.localeCompare(right.link))
+  return found
 }
 
 /** The fewest directories whose recursive watches cover every target. */
 export function outermostTargets(links: readonly LinkedDirectory[]): string[] {
-  const sorted = [...new Set(links.map((link) => link.target))].sort()
+  const sorted = [...new Set(links.map((link) => link.target))]
+  sorted.sort()
   return sorted.filter((target, index) =>
     sorted.slice(0, index).every((outer) => isOutsideRoot(path.relative(outer, target))),
   )

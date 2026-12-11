@@ -4,14 +4,15 @@ import {
   errorMessage,
   type WorkspaceIndexReadiness,
   type WorkspaceIndexStatus,
+  type EntryTypeFilter,
+  type WatchServerMessage,
+  type WatchCoverage,
 } from '@workspace/contracts'
 import { elapsedMs } from '@workspace/utils/timing'
 import type { Stats } from 'node:fs'
 import { readdir } from 'node:fs/promises'
 import path from 'node:path'
 
-import type { EntryTypeFilter, WatchServerMessage } from '@workspace/contracts'
-import type { WatchCoverage } from '@workspace/contracts'
 import { defaultIgnoredNames, isIgnoredPath, toPosix, type WorkspacePaths } from './path'
 import {
   workspaceGitIgnoreMatcher,
@@ -1262,7 +1263,9 @@ function pathCharBag(relativePath: string) {
     characters.add(character)
   }
 
-  return Array.from(characters).sort().join('')
+  const ordered = Array.from(characters)
+  ordered.sort()
+  return ordered.join('')
 }
 
 function recordIndexBuild(status: WorkspaceIndexStatus) {

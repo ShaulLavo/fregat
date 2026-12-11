@@ -1,7 +1,7 @@
 import { unpackSessionDetail } from './session-detail-helpers'
 import { describe, expect, it } from 'vitest'
 import * as v from 'valibot'
-import { OrchestrationEngine } from '../engine'
+import type { OrchestrationEngine } from '../engine'
 import { orchestrationCommandSchema } from '@workspace/contracts'
 
 const assistantStartedAt = '2026-05-24T00:02:00.000Z'

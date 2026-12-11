@@ -3,6 +3,7 @@ import { sessionIdSchema } from '@workspace/contracts'
 import type { ProviderDiscoveredSession, ProviderHistoryMessage } from '../../types'
 import type { CodexThread } from '../codex-protocol'
 import { CodexUserInputSchema } from '../codex-protocol'
+import { nonEmptyText } from '@workspace/utils/strings'
 
 const historyItemSchema = v.variant('type', [
   v.object({
@@ -50,7 +51,7 @@ export function codexDiscoveredSession(thread: CodexThread): ProviderDiscoveredS
   return {
     sessionId: v.parse(sessionIdSchema, thread.id),
     cwd: thread.cwd,
-    title: thread.name?.trim() || thread.preview.trim() || 'Codex session',
+    title: nonEmptyText(thread.name) ?? nonEmptyText(thread.preview) ?? 'Codex session',
     sourceUpdatedAt: new Date(thread.updatedAt * 1_000).toISOString(),
     gitBranch: thread.gitInfo?.branch ?? null,
   }

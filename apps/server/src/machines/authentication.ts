@@ -12,6 +12,7 @@ import {
 } from './forward'
 import { shellQuote } from '../utils/shell'
 import { createSshError } from './structured-errors'
+import { nonEmpty } from '@workspace/utils/strings'
 
 type AuthenticationPrompt = { prompt: string; kind: 'secret' | 'confirmation' }
 
@@ -111,7 +112,7 @@ export async function createSshAuthentication(options: {
         ...process.env,
         SSH_ASKPASS: helperPath,
         SSH_ASKPASS_REQUIRE: 'force',
-        DISPLAY: process.env.DISPLAY || ':0',
+        DISPLAY: nonEmpty(process.env.DISPLAY) ?? ':0',
         PLATFORM_SSH_ASKPASS_SOCKET: socketPath,
         PLATFORM_SSH_ASKPASS_TOKEN: token,
       },

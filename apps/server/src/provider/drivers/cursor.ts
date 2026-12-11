@@ -6,6 +6,7 @@ import { CursorProviderAdapter } from '../adapters/cursor'
 import { acpErrors } from '../acp/structured-errors'
 import type { ProviderDriver } from '../driver'
 import { readCursorCatalog } from '../utils/cursor-catalog'
+import { nonEmpty } from '@workspace/utils/strings'
 
 const configSchema = v.object({
   configHome: v.optional(
@@ -40,7 +41,9 @@ export const cursorDriver: ProviderDriver<CursorDriverConfig> = {
         internal: { driverKind: 'cursor', service: 'operation-timeout' },
       })
     const binaryPath =
-      input.binaryPath || Bun.which('cursor-agent', { PATH: input.env.PATH }) || 'cursor-agent'
+      nonEmpty(input.binaryPath) ??
+      nonEmpty(Bun.which('cursor-agent', { PATH: input.env.PATH })) ??
+      'cursor-agent'
     resolvedConfigHome(input.env)
     const env = input.env
     const adapter = new CursorProviderAdapter({

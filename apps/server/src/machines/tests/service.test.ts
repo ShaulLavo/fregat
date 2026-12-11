@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
 import { clientId, descriptorValue, machine, sshServiceFixture } from '../../../test/factories/ssh'
+import { textBody } from '@workspace/utils/fetch'
 
 test('disconnect cancels a connect that is still preparing its machine entry', async () => {
   const { service, commands } = await sshServiceFixture()
@@ -63,7 +64,7 @@ test('concurrent relays share a private credential until the SSH connection ends
   ])
   const claims = () => requests.filter((request) => request.url.endsWith('/pairing/claim'))
   expect(claims()).toHaveLength(1)
-  expect(JSON.parse(String(claims()[0]?.init?.body))).toMatchObject({
+  expect(JSON.parse(textBody(claims()[0]?.init?.body))).toMatchObject({
     relaySourceId: clientId,
     label: expect.stringMatching(/^Fregat relay · /),
   })
