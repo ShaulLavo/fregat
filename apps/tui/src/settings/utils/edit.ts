@@ -54,7 +54,11 @@ export function settingDraft(
   const layer = snapshot.layers.find((entry) => entry.id === target)
   const value =
     id === 'providers.instances' ? snapshot.values[id] : (layer?.raw[id] ?? snapshot.values[id])
-  if (['string', 'font', 'multiline'].includes(presentationFor(id).widget)) return String(value)
+  if (
+    typeof value === 'string' &&
+    ['string', 'font', 'multiline'].includes(presentationFor(id).widget)
+  )
+    return value
   return JSON.stringify(value, null, 2)
 }
 

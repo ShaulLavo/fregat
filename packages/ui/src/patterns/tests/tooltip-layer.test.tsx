@@ -4,7 +4,9 @@ import { useTooltipLayer } from '@workspace/ui/patterns/use-tooltip-layer'
 import { mount } from '../../../test/render'
 
 const cleanups: Array<() => void> = []
-afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()))
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0)) cleanup()
+})
 
 function Probe() {
   const target = useTooltipLayer('probe')

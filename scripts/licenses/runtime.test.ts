@@ -36,7 +36,7 @@ test('resolves Web Push in its owning workspace and follows its runtime dependen
     await mkdir(child, { recursive: true })
     await writeFile(path.join(child, 'package.json'), JSON.stringify({ name: 'http_ece' }))
     expected.push(path.join(child, 'package.json'))
-    expect(runtimePackageFiles(root).sort()).toEqual(expected.sort())
+    expect(runtimePackageFiles(root).toSorted()).toEqual(expected.toSorted())
   } finally {
     await rm(root, { recursive: true, force: true })
   }

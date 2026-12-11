@@ -161,7 +161,7 @@ export function probeTree(): Record<string, string> {
       styles(`${key}.name`, name, ['color', 'animation-name'])
     }
 
-    row.querySelectorAll(PARTS.guide).forEach((guide, index) => {
+    for (const [index, guide] of row.querySelectorAll(PARTS.guide).entries()) {
       put(`${key}.guide${index}.box`, box(guide))
       styles(`${key}.guide${index}`, guide, [
         'width',
@@ -169,7 +169,7 @@ export function probeTree(): Record<string, string> {
         'opacity',
         'transition-duration',
       ])
-    })
+    }
 
     const git = row.querySelector(PARTS.git)
     if (git) {
@@ -222,7 +222,9 @@ export function diffProbes(
 ): readonly string[] {
   const keys = new Set(Object.keys(baseline).concat(Object.keys(actual)))
   const lines: string[] = []
-  for (const key of Array.from(keys).sort()) {
+  const ordered = Array.from(keys)
+  ordered.sort()
+  for (const key of ordered) {
     const before = baseline[key]
     const after = actual[key]
     if (before === after) continue

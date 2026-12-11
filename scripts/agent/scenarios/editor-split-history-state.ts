@@ -1,11 +1,16 @@
 import { scratchPath } from '../paths'
 import { openFixtureWorkspace, releaseFixture } from '../fixture-workspace'
-import { selectedEditorTabId as selectedTabId } from '../selectors'
+import {
+  selectedEditorTabId as selectedTabId,
+  openFileFromTree,
+  runPaletteCommand,
+  selectors,
+  waitForApp,
+} from '../selectors'
 import { ok, strictEqual } from 'node:assert'
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { Page } from 'playwright'
-import { openFileFromTree, runPaletteCommand, selectors, waitForApp } from '../selectors'
 import type { Scenario } from './index'
 
 const currentText = 'This is the current version.'

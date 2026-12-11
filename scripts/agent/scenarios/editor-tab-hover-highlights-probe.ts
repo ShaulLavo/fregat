@@ -246,7 +246,7 @@ export function tokenPaintMismatch(
   const rows = (value: TokenPaintFrame) =>
     value.rows
       .map(({ start, end, text }) => ({ start, end, text }))
-      .sort((left, right) => left.start - right.start || left.end - right.end)
+      .toSorted((left, right) => left.start - right.start || left.end - right.end)
   if (JSON.stringify(rows(frame)) !== JSON.stringify(rows(expected))) return 'source rows'
   if (reference.expected === 'colored' && reference.runs.length < 2) return 'uncalibrated reference'
   if (reference.expected === 'plain' && reference.runs.length !== 0)
@@ -297,7 +297,10 @@ export function resolveTokenPaintRuns(input: {
   viewport.append(row)
   try {
     return input.tokens
-      .filter(({ style }) => style.color || style.backgroundColor || style.textDecoration)
+      .filter(
+        ({ style }) =>
+          Boolean(style.color) || Boolean(style.backgroundColor) || Boolean(style.textDecoration),
+      )
       .map((token) => {
         probe.style.cssText = ''
         probe.style.color = token.style.color ?? ''

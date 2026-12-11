@@ -1,6 +1,7 @@
 import path from 'node:path'
 import { macBrowserCandidates, runMacCommand, type MacCommand } from './mac-browser'
 import { launcherErrors } from './structured-errors'
+import { nonEmpty } from '@workspace/utils/strings'
 
 export type BrowserCandidate = {
   kind: 'chromium'
@@ -150,7 +151,7 @@ function flatpakCandidate(
 }
 
 function directories(value: string | undefined, fallback: string): string[] {
-  return (value || fallback).split(':').filter(validAbsolutePath)
+  return (nonEmpty(value) ?? fallback).split(':').filter(validAbsolutePath)
 }
 
 function findExecutable(binary: string, env: BrowserEnvironment, fs: BrowserFileSystem) {
@@ -163,13 +164,13 @@ function findExecutable(binary: string, env: BrowserEnvironment, fs: BrowserFile
 }
 
 function defaultDesktop(env: BrowserEnvironment, fs: BrowserFileSystem) {
-  const roots = [env.configHome || path.join(env.home, '.config')].concat(
+  const roots = [nonEmpty(env.configHome) ?? path.join(env.home, '.config')].concat(
     directories(env.configDirs, '/etc/xdg'),
   )
-  const data = [env.dataHome || path.join(env.home, '.local/share')].concat(
+  const data = [nonEmpty(env.dataHome) ?? path.join(env.home, '.local/share')].concat(
     directories(env.dataDirs, '/usr/local/share:/usr/share'),
   )
-  const names = (env.currentDesktop || '')
+  const names = (env.currentDesktop ?? '')
     .split(':')
     .filter((name) => /^[a-zA-Z0-9_-]+$/.test(name))
     .map((name) => `${name.toLowerCase()}-mimeapps.list`)
@@ -191,7 +192,7 @@ function defaultDesktop(env: BrowserEnvironment, fs: BrowserFileSystem) {
 }
 
 function desktopBrowser(desktop: string, env: BrowserEnvironment, fs: BrowserFileSystem) {
-  const roots = [env.dataHome || path.join(env.home, '.local/share')].concat(
+  const roots = [nonEmpty(env.dataHome) ?? path.join(env.home, '.local/share')].concat(
     directories(env.dataDirs, '/usr/local/share:/usr/share'),
     [path.join(env.home, '.local/share/flatpak/exports/share'), '/var/lib/flatpak/exports/share'],
   )
@@ -236,7 +237,7 @@ function flatpakExport(id: string, env: BrowserEnvironment, fs: BrowserFileSyste
 
 function iniValue(text: string | undefined, section: string, key: string) {
   let current = ''
-  for (const line of (text || '').split(/\r?\n/)) {
+  for (const line of (text ?? '').split(/\r?\n/)) {
     const trimmed = line.trim()
     if (trimmed.startsWith('[')) current = trimmed.slice(1, -1)
     if (current !== section || !trimmed.startsWith(`${key}=`)) continue

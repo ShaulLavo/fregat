@@ -114,7 +114,7 @@ test('two process writers rotate and prune their own series without losing the o
     expect(await readLogEvents(directory)).toContainEqual(
       expect.objectContaining({ action: 'desktop.before_server_rotation' }),
     )
-    desktop.stdin.end()
+    await desktop.stdin.end()
     expect(await desktop.exited, await desktopErrors).toBe(0)
     const expected = [
       'desktop.before_server_rotation',
@@ -122,25 +122,25 @@ test('two process writers rotate and prune their own series without losing the o
       'desktop.after_server_rotation',
     ]
     const events = await readLogEvents(directory)
-    expect(events.map((event) => event.action).sort()).toEqual(expected.toSorted())
+    expect(events.map((event) => event.action).toSorted()).toEqual(expected.toSorted())
     const files = (await readdir(directory)).filter((name) => name.endsWith('.jsonl'))
     expect(files.filter((name) => name.startsWith('desktop-'))).toHaveLength(2)
     expect(files.filter((name) => !name.startsWith('desktop-'))).toHaveLength(1)
     const since = new Date(Date.now() - 60_000)
     const history = []
     for await (const event of readFsLogs({ dir: directory, since })) history.push(event.action)
-    expect(history.sort()).toEqual(expected.toSorted())
+    expect(history.toSorted()).toEqual(expected.toSorted())
     const tailed = []
     for await (const event of tailFsLogs({ dir: directory, since })) {
       tailed.push(event.action)
       if (tailed.length === expected.length) break
     }
-    expect(tailed.sort()).toEqual(expected.toSorted())
+    expect(tailed.toSorted()).toEqual(expected.toSorted())
     const cliEvents = await readLogs({ directory, since })
     expect(cliEvents.map((event) => event.action)).toEqual(expected)
     expect(await readLogs({ directory, since, source: 'desktop' })).toHaveLength(2)
   } finally {
-    desktop.stdin.end()
+    await desktop.stdin.end()
     desktop.kill()
     await desktop.exited
   }
@@ -163,7 +163,7 @@ test('age retention removes only its own file series', async ({ logging }) => {
     () => {},
   )
   expect(await serverRetention()).toBe(2)
-  expect((await readdir(directory)).sort()).toEqual(names.slice(2).sort())
+  expect((await readdir(directory)).toSorted()).toEqual(names.slice(2).toSorted())
   const desktopRetention = createLogRetention(
     directory,
     () => 1,

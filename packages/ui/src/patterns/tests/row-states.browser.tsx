@@ -17,7 +17,7 @@ declare module 'vitest/browser' {
 const cleanups: Array<() => void> = []
 afterEach(async () => {
   await commands.rowPointer('body', false)
-  cleanups.splice(0).forEach((cleanup) => cleanup())
+  for (const cleanup of cleanups.splice(0)) cleanup()
   delete document.documentElement.dataset.density
 })
 

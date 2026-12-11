@@ -31,11 +31,12 @@ export function paletteOptions(
     })),
   )
   if (!search) return options
-  return options.sort(
+  options.sort(
     (left, right) =>
       Number(exactCommandMatch(right.value, search)) -
       Number(exactCommandMatch(left.value, search)),
   )
+  return options
 }
 
 function exactCommandMatch(

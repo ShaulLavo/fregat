@@ -478,7 +478,7 @@ process.exit(status)
         .concat(['install --frozen-lockfile']),
     )
   } finally {
-    server.stop(true)
+    await server.stop(true)
     rmSync(root, { recursive: true, force: true })
   }
 }

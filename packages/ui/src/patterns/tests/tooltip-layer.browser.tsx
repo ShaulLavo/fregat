@@ -7,7 +7,9 @@ import { TooltipLayer } from '@workspace/ui/patterns/tooltip-layer'
 import { mount } from '../../../test/render'
 
 const cleanups: Array<() => void> = []
-afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()))
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0)) cleanup()
+})
 
 it('keeps a delegated tooltip readable while it closes', async () => {
   cleanups.push(
@@ -23,7 +25,9 @@ it('keeps a delegated tooltip readable while it closes', async () => {
     .element(page.getByText('Stage file', { exact: true }))
     .toHaveTextContent('Stage file')
 
-  act(() => document.body.dispatchEvent(new PointerEvent('pointermove', { bubbles: true })))
+  act(() => {
+    document.body.dispatchEvent(new PointerEvent('pointermove', { bubbles: true }))
+  })
   const popup = document.querySelector('[data-slot="tooltip-content"]')
   expect(popup).not.toBeNull()
   expect(popup?.hasAttribute('data-closed')).toBe(true)

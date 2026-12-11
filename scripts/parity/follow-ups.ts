@@ -157,7 +157,7 @@ control('array-position-instead-of-sequence', sequenceCase, sequenceWitness.at(-
 control(
   'timestamp-instead-of-sequence',
   sequenceCase,
-  sequenceWitness.sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0]?.id ??
+  sequenceWitness.toSorted((left, right) => right.createdAt.localeCompare(left.createdAt))[0]?.id ??
     null,
 )
 const tieWitness = [

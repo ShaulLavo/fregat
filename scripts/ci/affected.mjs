@@ -117,9 +117,11 @@ function explicitPackages(task) {
 }
 
 function owner(graph, file) {
-  return Array.from(graph.packages.values())
-    .filter((pkg) => file.startsWith(`${pkg.directory}/`))
-    .sort((a, b) => b.directory.length - a.directory.length)[0]
+  const ordered2 = Array.from(graph.packages.values()).filter((pkg) =>
+    file.startsWith(`${pkg.directory}/`),
+  )
+  ordered2.sort((a, b) => b.directory.length - a.directory.length)
+  return ordered2[0]
 }
 
 function rootDocument(file) {
@@ -161,7 +163,8 @@ function changedOwners(graph, files) {
 
 export function selectAffected(graph, files, full = false) {
   const owned = changedOwners(graph, files)
-  const packages = Array.from(full ? graph.packages.keys() : owned.seeds).sort()
+  const packages = Array.from(full ? graph.packages.keys() : owned.seeds)
+  packages.sort()
   const selected = new Set(packages)
   const tooling = full || owned.tooling || selected.has('scripts')
   const desktopNative = full || owned.desktopNative
@@ -205,15 +208,15 @@ export function requiredLibraries(graph, targets) {
     (match) => match[1] ?? match[2] ?? match[3],
   )
   assert(filters.length > 0, 'Workspace build command must declare producer filters')
-  return Array.from(required)
-    .filter((name) => {
-      const pkg = graph.packages.get(name)
-      assert(pkg, `CI prerequisite names an unknown workspace: ${name}`)
-      return filters.some((filter) =>
-        new Bun.Glob(filter).match(filter.startsWith('./') ? `./${pkg.directory}` : name),
-      )
-    })
-    .sort()
+  const ordered = Array.from(required).filter((name) => {
+    const pkg = graph.packages.get(name)
+    assert(pkg, `CI prerequisite names an unknown workspace: ${name}`)
+    return filters.some((filter) =>
+      new Bun.Glob(filter).match(filter.startsWith('./') ? `./${pkg.directory}` : name),
+    )
+  })
+  ordered.sort()
+  return ordered
 }
 
 function main() {

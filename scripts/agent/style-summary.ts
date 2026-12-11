@@ -12,11 +12,10 @@ export type StyleSummary = {
 }
 
 export function summarizeStyles(events: readonly TraceEvent[]): StyleSummary {
-  const candidates = events
-    .filter(
-      (event) => event.ph === 'X' && ['UpdateLayoutTree', 'RecalculateStyles'].includes(event.name),
-    )
-    .sort((a, b) => a.ts - b.ts || b.dur - a.dur)
+  const candidates = events.filter(
+    (event) => event.ph === 'X' && ['UpdateLayoutTree', 'RecalculateStyles'].includes(event.name),
+  )
+  candidates.sort((a, b) => a.ts - b.ts || b.dur - a.dur)
   const recalcs: TraceEvent[] = []
   let previousEnd = -Infinity
   for (const event of candidates) {
@@ -24,7 +23,7 @@ export function summarizeStyles(events: readonly TraceEvent[]): StyleSummary {
     recalcs.push(event)
     previousEnd = event.ts + event.dur
   }
-  const elements = recalcs.map(elementCount).sort((a, b) => a - b)
+  const elements = recalcs.map(elementCount).toSorted((a, b) => a - b)
   const large = recalcs.filter((event) => elementCount(event) >= 100)
   const writes = events.filter((event) => event.name.startsWith('fregat:style-write:'))
   const afterWrites = new Set<TraceEvent>()

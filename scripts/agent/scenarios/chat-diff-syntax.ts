@@ -33,6 +33,8 @@ function diffSyntaxColors(page: Page) {
         )
         if (inDiff) colors.add(getComputedStyle(row, `::highlight(${name})`).color)
       }
-      return [...colors].sort()
+      const ordered = [...colors]
+      ordered.sort()
+      return ordered
     }, diffPaneSelector)
 }

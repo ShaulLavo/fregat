@@ -5,7 +5,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@workspace/ui/component
 import { mount } from '../../../test/render'
 
 const cleanups: Array<() => void> = []
-afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()))
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0)) cleanup()
+})
 
 function popup(label: string) {
   return Array.from(document.querySelectorAll<HTMLElement>('[data-slot="tooltip-content"]')).find(

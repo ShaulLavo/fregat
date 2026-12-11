@@ -61,10 +61,9 @@ function mergeLiveLogBatch(
   }
   if (uniqueEvents.length === 0) return { added: [], page: current }
 
-  const mergedEvents = uniqueEvents
-    .concat(current.events)
-    .sort(compareLogEvents)
-    .slice(0, maxEvents)
+  const combined = uniqueEvents.concat(current.events)
+  combined.sort(compareLogEvents)
+  const mergedEvents = combined.slice(0, maxEvents)
   const added = mergedEvents.filter((event) => !existingIds.has(event.id))
   if (added.length === 0) return { added: [], page: current }
 

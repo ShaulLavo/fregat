@@ -36,13 +36,12 @@ export function applyModelPreferences(
   // A stable partition rather than a sort over the whole list: unranked models
   // must keep provider order exactly, and a comparator that invents a rank for
   // them would quietly reorder a provider's own preferred sequence.
-  const ranked = visible
-    .filter((option) => rank.has(modelRefKey(option.modelSelection)))
-    .sort(
-      (left, right) =>
-        (rank.get(modelRefKey(left.modelSelection)) ?? 0) -
-        (rank.get(modelRefKey(right.modelSelection)) ?? 0),
-    )
+  const ranked = visible.filter((option) => rank.has(modelRefKey(option.modelSelection)))
+  ranked.sort(
+    (left, right) =>
+      (rank.get(modelRefKey(left.modelSelection)) ?? 0) -
+      (rank.get(modelRefKey(right.modelSelection)) ?? 0),
+  )
   const rest = visible.filter((option) => !rank.has(modelRefKey(option.modelSelection)))
 
   return ranked.concat(rest)

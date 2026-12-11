@@ -3,7 +3,9 @@ import { ToolPane } from '@workspace/ui/patterns/tool-pane'
 import { mount } from '../../../test/render'
 
 const cleanups: Array<() => void> = []
-afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()))
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0)) cleanup()
+})
 
 it('keeps its header while pending takes priority over error and empty', () => {
   const mounted = mount(

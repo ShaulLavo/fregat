@@ -1,6 +1,6 @@
 import { SETTING_ROW_IDS, settingRowIds } from '@workspace/contracts/settings/presentation'
 import { presentSetting } from '@workspace/contracts/settings/documentation'
-import { type SettingId } from '@workspace/contracts'
+import type { SettingId } from '@workspace/contracts'
 
 import { settingRowTitle } from './humanize'
 
@@ -9,11 +9,11 @@ export function matchingSettingIds(query: string, ids: readonly SettingId[] = SE
   const needle = query.trim().toLowerCase()
   if (!needle) return [...ids]
 
-  return ids
+  const ordered = ids
     .map((id) => ({ id, score: scoreRow(id, needle) }))
     .filter((entry) => entry.score > 0)
-    .sort((left, right) => right.score - left.score || left.id.localeCompare(right.id))
-    .map((entry) => entry.id)
+  ordered.sort((left, right) => right.score - left.score || left.id.localeCompare(right.id))
+  return ordered.map((entry) => entry.id)
 }
 
 function scoreRow(id: SettingId, needle: string): number {

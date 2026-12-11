@@ -863,9 +863,10 @@ class ChatOwnerImpl implements ChatOwner {
     const cap = this.options.maxRetainedDetails ?? MAX_CACHED_SESSION_DETAIL_SUBSCRIPTIONS
     if (this.interests.size <= cap) return
 
-    const idle = Array.from(this.interests.values())
-      .filter((entry) => entry.refCount === 0 && !this.hasPendingRewind(entry.sessionId))
-      .sort((left, right) => (left.lastReleasedAt ?? 0) - (right.lastReleasedAt ?? 0))
+    const idle = Array.from(this.interests.values()).filter(
+      (entry) => entry.refCount === 0 && !this.hasPendingRewind(entry.sessionId),
+    )
+    idle.sort((left, right) => (left.lastReleasedAt ?? 0) - (right.lastReleasedAt ?? 0))
 
     let excess = this.interests.size - cap
     for (const candidate of idle) {

@@ -10,7 +10,7 @@ import { mount } from '../../../test/render'
 const cleanups: Array<() => void> = []
 afterEach(() => {
   vi.restoreAllMocks()
-  cleanups.splice(0).forEach((cleanup) => cleanup())
+  for (const cleanup of cleanups.splice(0)) cleanup()
 })
 
 async function scrollTo(element: HTMLElement, top: number) {

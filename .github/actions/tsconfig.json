@@ -1,0 +1,10 @@
+{
+  // Type-checks the composite actions' tests, which vitest.scripts.config.mjs
+  // runs. The scripts workspace owns their dependencies and type-checks this
+  // project in its own `typecheck`.
+  "extends": "../../scripts/tsconfig.json",
+  "compilerOptions": {
+    "typeRoots": ["../../scripts/node_modules/@types", "../../node_modules/@types"]
+  },
+  "include": ["*/action.test.ts"]
+}

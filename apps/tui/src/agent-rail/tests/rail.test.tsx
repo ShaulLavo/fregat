@@ -6,7 +6,7 @@ import { Application } from '@/app/application'
 import { renderTui } from '../../../test/render'
 import { openTestChat } from '../../../test/factories/chat'
 import { act } from 'react'
-import { SelectRenderable } from '@opentui/core'
+import type { SelectRenderable } from '@opentui/core'
 import {
   createSessionArchiveCommand,
   createSessionPlaceCommand,

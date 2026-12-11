@@ -99,7 +99,9 @@ function buildSortedTimelineRows(
     time: plan.createdAt,
     plan,
   }))
-  return messages.concat(activities, plans).sort((a, b) => a.time.localeCompare(b.time))
+  const rows = messages.concat(activities, plans)
+  rows.sort((a, b) => a.time.localeCompare(b.time))
+  return rows
 }
 
 export function activityText(activity: OrchestrationSessionActivity) {

@@ -870,7 +870,10 @@ function emitLink<TIsland>(
   const anchor = state.doc.createElement('a')
   if (validatedHref !== null) anchor.setAttribute('href', validatedHref)
   if (node.title) anchor.setAttribute('title', node.title)
-  tagTrusted(state, anchor, { sourceLines, incomplete: node.incomplete || undefined })
+  tagTrusted(state, anchor, {
+    sourceLines,
+    incomplete: node.incomplete === true ? true : undefined,
+  })
   emitInlines(state, node.children, anchor, true)
   return anchor
 }

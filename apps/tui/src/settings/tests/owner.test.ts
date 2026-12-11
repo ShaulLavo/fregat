@@ -2,7 +2,7 @@ import { QueryClient } from '@tanstack/query-core'
 import { createSettingsOwner } from '@workspace/client-core/settings/owner'
 import { failingSettingsStream } from '../../../test/factories/settings-stream'
 import { BUNDLED_THEMES } from '@workspace/contracts'
-import { settingDraft } from '@/settings/utils/edit'
+import { settingDraft, saveSettingDraft } from '@/settings/utils/edit'
 import { createEnvironmentClient } from '@workspace/client-core/transport/client'
 import { writeSettings, writeSettingsText } from '@workspace/client-core/settings/write'
 
@@ -11,7 +11,7 @@ import { createControlledInProcessTransport, createInProcessClient } from '../..
 import { makeSettingsOwner } from '../../../test/factories/settings-owner'
 import { makeTestServer } from '../../../test/server'
 import { createTestSettingsSession } from '../../../test/factories/session'
-import { saveSettingDraft } from '@/settings/utils/edit'
+import { requestUrl } from '@workspace/utils/fetch'
 
 test('semantic writes project immediately and only confirmed settings enter the mirror', async ({
   server,
@@ -424,12 +424,6 @@ test('contextual writes settle the owner mirror before acknowledgement and prese
     owner.dispose()
   }
 })
-
-function requestUrl(input: string | URL | Request): string {
-  if (typeof input === 'string') return input
-  if (input instanceof URL) return input.href
-  return input.url
-}
 
 test('concurrent lazy and preloaded shared owners converge monotonically with minimal requests and zero parked refetches', async ({
   server,

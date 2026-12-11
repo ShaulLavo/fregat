@@ -37,9 +37,8 @@ function systemAccent(
   const candidates = [colors.palette[index], colors.palette[index + 8]].filter(
     (color) => color !== null && color !== undefined,
   )
-  const selected = candidates.sort(
-    (a, b) => contrastRatio(b, background) - contrastRatio(a, background),
-  )[0]
+  candidates.sort((a, b) => contrastRatio(b, background) - contrastRatio(a, background))
+  const selected = candidates[0]
   if (!selected || contrastRatio(selected, background) < 3) return parseColor(fallback)
   return parseColor(selected)
 }

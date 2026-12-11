@@ -97,5 +97,7 @@ function auditSurfaces() {
       sampleStack(x, y)
     }
   }
-  return Array.from(stacks.values()).sort((left, right) => right.count - left.count)
+  const ordered = Array.from(stacks.values())
+  ordered.sort((left, right) => right.count - left.count)
+  return ordered
 }

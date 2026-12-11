@@ -28,9 +28,9 @@ export function startStorageWriter(
   return {
     child,
     ready: Promise.race([ready.promise, child.exited]),
-    run() {
-      child.stdin.write('start')
-      child.stdin.end()
+    async run() {
+      await child.stdin.write('start')
+      await child.stdin.end()
     },
     async result() {
       return { code: await child.exited, error: await error }

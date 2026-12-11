@@ -180,6 +180,6 @@ try {
   )
   console.log(`Native host verification passed. Evidence: ${evidence}`)
 } finally {
-  owned.forEach((host, index) => host.dispose(index))
+  for (const [index, host] of owned.entries()) host.dispose(index)
   await server.stop(true)
 }

@@ -40,7 +40,8 @@ export async function readRefusals(directory, { release, since }) {
     const lines = (await readFile(file, 'utf8')).split('\n')
     found.push(...refusedLogLines(lines, { release, since }))
   }
-  return found.sort((left, right) => left.timestamp.localeCompare(right.timestamp))
+  found.sort((left, right) => left.timestamp.localeCompare(right.timestamp))
+  return found
 }
 
 function parseLine(line) {

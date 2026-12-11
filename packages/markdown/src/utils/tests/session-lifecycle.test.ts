@@ -37,7 +37,7 @@ function alive(references: readonly WeakRef<object>[]) {
   return references.filter((reference) => reference.deref() !== undefined).length
 }
 
-async function collectAfterUnwind(collect: () => void) {
+async function collectAfterUnwind(collect: NonNullable<typeof globalThis.gc>) {
   // WeakRef targets remain alive until the current JavaScript job ends.
   await setImmediate()
   collect()

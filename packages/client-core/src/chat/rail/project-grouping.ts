@@ -53,12 +53,12 @@ export function projectGroups(
     }
   }
   return Array.from(groups, ([key, members]) => {
-    const ordered = members.sort(
+    members.sort(
       (left, right) =>
         Number(right.primary) - Number(left.primary) ||
         left.physicalKey.localeCompare(right.physicalKey),
     )
-    return { key, members: ordered, representative: ordered[0]! }
+    return { key, members, representative: members[0]! }
   })
 }
 

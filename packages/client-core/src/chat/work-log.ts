@@ -22,6 +22,7 @@ import {
 import { isVisibleChatActivity, chatActivityHasFailure } from './activity-visibility'
 import { chatAgentActivity } from './agent-activity'
 import { mergePlanSteps, type ChatPlanStep } from './plan-steps'
+import { scalarText } from '@workspace/utils/strings'
 
 type ChatWorkLogTone = 'error' | 'info' | 'thinking' | 'tool'
 
@@ -371,7 +372,7 @@ function reasoningSection(payload: unknown) {
   if (!('streamKind' in payload)) return ''
   const contentIndex = 'contentIndex' in payload ? payload.contentIndex : ''
   const summaryIndex = 'summaryIndex' in payload ? payload.summaryIndex : ''
-  return `${payload.streamKind}:${contentIndex ?? ''}:${summaryIndex ?? ''}`
+  return `${scalarText(payload.streamKind)}:${scalarText(contentIndex)}:${scalarText(summaryIndex)}`
 }
 
 function workLogTone(

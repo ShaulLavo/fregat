@@ -656,7 +656,7 @@ function inlineCode(input: TrackedText): TrackedText {
     return input
   }
   const match = text.match(/(`)([^`]*?)$/)
-  if (!match || (text.match(/```/g) || []).length % 2 === 1) return input
+  if (!match || (text.match(/```/g) ?? []).length % 2 === 1) return input
   const content = match[2]
   if (!content || markerOnly.test(content) || singleBacktickCount(text) % 2 !== 1) return input
   return emit(input, 'inlineCode.close', '`')

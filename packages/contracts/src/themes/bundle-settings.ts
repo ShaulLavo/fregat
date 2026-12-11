@@ -114,10 +114,10 @@ export function variantFromSettings(values: SettingsValues, mode: ColorMode): Th
 }
 
 function appearanceLayerOverrides(layers: readonly SettingsLayer[]) {
-  let overrides: Partial<SettingsValues> = {}
+  const overrides: Partial<SettingsValues> = {}
   for (const layer of layers) {
     if (layer.id === 'user') continue
-    overrides = { ...overrides, ...appearanceLayerOverride(layer) }
+    Object.assign(overrides, appearanceLayerOverride(layer))
   }
   return overrides
 }

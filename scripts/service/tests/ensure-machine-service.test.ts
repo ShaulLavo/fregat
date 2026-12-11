@@ -352,7 +352,7 @@ describe('ensureMachineService', () => {
       ensureMachineService(intent(context.address, context.stateHome), options),
       ensureMachineService(intent(context.address, context.stateHome), options),
     ])
-    expect(results.map((result) => result.disposition).sort()).toEqual(['registered', 'reused'])
+    expect(results.map((result) => result.disposition).toSorted()).toEqual(['registered', 'reused'])
     expect(enables).toBe(1)
     expect(commands.filter((argv) => argv.includes('enable'))).toHaveLength(1)
   })

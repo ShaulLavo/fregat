@@ -15,6 +15,7 @@ import { selectors, waitForApp } from './selectors'
 import { launchBrowser } from './browser-launch'
 import { chromiumUnavailable } from './browser-prerequisites'
 import type { Browser, Page } from 'playwright'
+import { requestUrl } from '@workspace/utils/fetch'
 
 const it = test.skipIf(chromiumUnavailable)
 
@@ -93,7 +94,7 @@ it('native fixture opens its workspace before reloading its provider snapshot', 
           return await original(input, init)
         } catch (error) {
           const failure = {
-            url: String(input),
+            url: requestUrl(input),
             page: location.href,
             message: String(error),
             aborted: init?.signal?.aborted ?? false,

@@ -28,7 +28,12 @@ function deferredHighlighter(themeKey = 'test') {
     },
     themeKey,
   }
-  return { highlighter, flush: () => pending.splice(0).forEach((reply) => reply()) }
+  return {
+    highlighter,
+    flush: () => {
+      for (const reply of pending.splice(0)) reply()
+    },
+  }
 }
 
 function colouredSpans(container: HTMLElement) {

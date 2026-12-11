@@ -7,7 +7,7 @@
     "lint": "oxlint .",
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p ../.github/actions",
     "product-sites:deploy": "wrangler deploy --config product-sites/wrangler.fregat.jsonc"
   },
   "dependencies": {

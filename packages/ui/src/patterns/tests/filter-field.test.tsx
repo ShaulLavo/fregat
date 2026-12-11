@@ -4,7 +4,9 @@ import { FilterField, type FilterFieldHandle } from '@workspace/ui/patterns/filt
 import { mount } from '../../../test/render'
 
 const cleanups: Array<() => void> = []
-afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()))
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0)) cleanup()
+})
 
 function FieldFixture({
   blurBehavior,
@@ -50,11 +52,11 @@ function field(blurBehavior: 'retain' | 'clear' = 'retain') {
 }
 
 function key(input: HTMLInputElement, key: string, options: KeyboardEventInit = {}) {
-  act(() =>
+  act(() => {
     input.dispatchEvent(
       new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key, ...options }),
-    ),
-  )
+    )
+  })
 }
 
 it('clears on Escape and blurs on the next Escape', () => {

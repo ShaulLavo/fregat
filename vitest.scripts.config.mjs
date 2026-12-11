@@ -5,7 +5,7 @@ export default defineConfig({
     environment: 'node',
     include: [
       'scripts/**/*.test.{ts,mjs}',
-      '.github/actions/setup/action.test.ts',
+      '.github/actions/*/action.test.ts',
       'apps/web/scripts/dev-source-alias.test.ts',
       'apps/web/scripts/license-notices-plugin.test.ts',
       'apps/web/scripts/phosphor-import-plugin.test.ts',

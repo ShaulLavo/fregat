@@ -23,7 +23,7 @@ export async function captureRevision(root: string, artifact: string) {
     .toString()
     .split('\0')
     .filter(Boolean)
-    .sort()
+  paths.sort()
   const untracked = []
   for (const name of paths) {
     const file = path.join(root, name)

@@ -308,7 +308,7 @@ function mcpServers() {
 function turnsList(message) {
   const thread = loadThread(message.params.threadId)
   const turns = (thread?.turns ?? []).map((turn) => ({ id: turn.id }))
-  const data = message.params.sortDirection === 'asc' ? turns : turns.reverse()
+  const data = message.params.sortDirection === 'asc' ? turns : turns.toReversed()
   return { data: data.slice(0, message.params.limit ?? data.length), nextCursor: null }
 }
 

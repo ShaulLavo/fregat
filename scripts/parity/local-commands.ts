@@ -18,9 +18,13 @@ function commandTypes(schema: unknown): string[] {
   return [discriminator.literal]
 }
 
+const ordered = [...new Set(commandTypes(internalOrchestrationCommandSchema))]
+ordered.sort()
+const ordered2 = [...new Set(commandTypes(clientOrchestrationCommandSchema))]
+ordered2.sort()
 process.stdout.write(
   JSON.stringify({
-    client: [...new Set(commandTypes(clientOrchestrationCommandSchema))].sort(),
-    internal: [...new Set(commandTypes(internalOrchestrationCommandSchema))].sort(),
+    client: ordered2,
+    internal: ordered,
   }) + '\n',
 )

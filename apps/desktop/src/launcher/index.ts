@@ -117,7 +117,7 @@ async function start() {
     {
       home,
       platform: process.platform,
-      path: Bun.env.PATH || '',
+      path: Bun.env.PATH ?? '',
       configHome: Bun.env.XDG_CONFIG_HOME,
       configDirs: Bun.env.XDG_CONFIG_DIRS,
       dataHome: Bun.env.XDG_DATA_HOME,

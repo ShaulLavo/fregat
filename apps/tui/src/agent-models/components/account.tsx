@@ -14,6 +14,7 @@ import { Select } from '@/components/select'
 import { LoadingState } from '@/components/loading-state'
 import { connectionFailure } from '@/connection/utils/failure'
 import type { Theme } from '@/theme/utils/theme'
+import { nonEmpty } from '@workspace/utils/strings'
 
 export function ProviderAccount({
   client,
@@ -150,7 +151,9 @@ export function ProviderAccount({
             </text>
           </box>
         )}
-        {(state.error || failure) && <text fg={theme.destructive}>{failure || state.error}</text>}
+        {(Boolean(state.error) || Boolean(failure)) && (
+          <text fg={theme.destructive}>{nonEmpty(failure) ?? state.error}</text>
+        )}
       </scrollbox>
     </Dialog>
   )

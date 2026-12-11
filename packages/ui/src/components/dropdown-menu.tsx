@@ -98,7 +98,7 @@ function DropdownMenuLabel({
   return (
     <MenuPrimitive.GroupLabel
       data-slot='dropdown-menu-label'
-      data-inset={inset || undefined}
+      data-inset={inset === true ? true : undefined}
       className={cn(
         'px-2 py-(--density-menu-item-padding-y) text-xs text-muted-foreground data-inset:pl-(--menu-inset-padding)',
         className,
@@ -121,7 +121,7 @@ function DropdownMenuItem({
     <MenuPrimitive.Item
       data-slot='dropdown-menu-item'
       data-feedback='tap'
-      data-inset={inset || undefined}
+      data-inset={inset === true ? true : undefined}
       data-variant={variant}
       className={cn(
         "group/dropdown-menu-item pointer-coarse:min-h-10 data-[selected=true]:bg-row-selected data-[selected=true]:text-foreground relative flex cursor-default items-center gap-2 rounded-md px-2 py-(--density-menu-item-padding-y) text-xs outline-hidden select-none focus:bg-accent focus:text-accent-foreground not-data-[variant=destructive]:focus:**:text-accent-foreground data-inset:pl-(--menu-inset-padding) data-[variant=destructive]:text-destructive data-[variant=destructive]:focus:bg-destructive/10 data-[variant=destructive]:focus:text-destructive dark:data-[variant=destructive]:focus:bg-destructive/20 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-(--icon-size) data-[variant=destructive]:*:[svg]:text-destructive",
@@ -149,7 +149,7 @@ function DropdownMenuCheckboxItem({
     <MenuPrimitive.CheckboxItem
       data-slot='dropdown-menu-checkbox-item'
       data-feedback='tick'
-      data-inset={inset || undefined}
+      data-inset={inset === true ? true : undefined}
       className={cn(
         "relative flex cursor-default items-center gap-2 rounded-md py-(--density-menu-item-padding-y) pr-8 pl-2 text-xs outline-hidden select-none focus:bg-accent focus:text-accent-foreground focus:**:text-accent-foreground data-inset:pl-(--menu-inset-padding) data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-(--icon-size)",
         className,
@@ -222,7 +222,7 @@ function DropdownMenuRadioItem({
     <MenuPrimitive.RadioItem
       data-slot='dropdown-menu-radio-item'
       data-feedback='tick'
-      data-inset={inset || undefined}
+      data-inset={inset === true ? true : undefined}
       className={cn(
         "relative flex cursor-default items-center gap-2 rounded-md py-(--density-menu-item-padding-y) pr-8 pl-2 text-xs outline-hidden select-none focus:bg-accent focus:text-accent-foreground focus:**:text-accent-foreground data-inset:pl-(--menu-inset-padding) data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-(--icon-size)",
         className,

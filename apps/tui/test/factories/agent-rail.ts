@@ -1,4 +1,5 @@
-import { InputRenderable, SelectRenderable } from '@opentui/core'
+import type { SelectRenderable } from '@opentui/core'
+import { InputRenderable } from '@opentui/core'
 import { act } from 'react'
 import { expect } from '../fixtures'
 import { runPaletteCommand } from '../actions'

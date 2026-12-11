@@ -3,6 +3,7 @@ import type { Page } from 'playwright'
 
 import { selectors } from '../selectors'
 import { isolatedNativeScenario, nativeLog, sendPrompt } from './native-provider-verification'
+import { scalarText } from '@workspace/utils/strings'
 
 /** Selects whole lines of a reply, from the start of one text to the end of another. */
 export async function selectReplyLines(page: Page, heading: string, first: string, last: string) {
@@ -66,7 +67,7 @@ export const chatAssistantCitation = isolatedNativeScenario({
     await selectors.chatSend(page).click()
     await messages.getByText('CONTEXT_REPLY 2', { exact: true }).waitFor({ timeout: 30_000 })
     const inputs = (await nativeLog(root)).filter((entry) => entry.event === 'turn/start')
-    const sent = String(inputs.at(-1)?.input ?? '')
+    const sent = scalarText(inputs.at(-1)?.input)
     ok(sent.includes('About your earlier reply, lines 3–4:'), 'The provider gets the quoted lines')
     ok(sent.includes('Entries expire after ten minutes.') && sent.includes('Why ten?'))
     await step('sent-with-its-quote')

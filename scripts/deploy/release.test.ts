@@ -44,7 +44,7 @@ test('reads real git status, renames included', () => {
     git('mv', 'old name.txt', 'new name.txt')
     writeFileSync(path.join(root, 'untracked.txt'), '')
 
-    expect(porcelainPaths(git('status', '--porcelain', '-z')).sort()).toEqual([
+    expect(porcelainPaths(git('status', '--porcelain', '-z')).toSorted()).toEqual([
       'apps.txt',
       'new name.txt',
       'untracked.txt',

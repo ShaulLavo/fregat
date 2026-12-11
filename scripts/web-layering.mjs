@@ -86,19 +86,23 @@ const rows = positionals.map((specifier) => {
     (edge) => edge.target === target && modulePath(edge.filename) !== target,
   )
   const production = consumers.filter((edge) => !edge.test)
-  const files = [...new Set(production.map((edge) => path.relative(root, edge.filename)))].sort()
-  const buckets = [...new Set(production.map((edge) => bucket(edge.filename)))].sort()
+  const files = [...new Set(production.map((edge) => path.relative(root, edge.filename)))]
+  files.sort()
+  const buckets = [...new Set(production.map((edge) => bucket(edge.filename)))]
+  buckets.sort()
+  const ordered = [
+    ...new Set(
+      consumers.filter((edge) => edge.test).map((edge) => path.relative(root, edge.filename)),
+    ),
+  ]
+  ordered.sort()
   return {
     module: specifier,
     importLines: production.length,
     buckets,
     outsideLibBuckets: buckets.filter((name) => name !== 'lib'),
     files,
-    testFiles: [
-      ...new Set(
-        consumers.filter((edge) => edge.test).map((edge) => path.relative(root, edge.filename)),
-      ),
-    ].sort(),
+    testFiles: ordered,
   }
 })
 process.stdout.write(`${JSON.stringify(rows, null, 2)}\n`)

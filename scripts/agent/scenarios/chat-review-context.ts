@@ -6,6 +6,7 @@ import { fixtureGit } from '../fixture-workspace'
 import { selectors } from '../selectors'
 import { draftFixture } from './draft-sessions'
 import { isolatedNativeScenario, nativeLog, sendPrompt } from './native-provider-verification'
+import { scalarText } from '@workspace/utils/strings'
 
 const LINES = Array.from(
   { length: 12 },
@@ -52,8 +53,8 @@ export const chatReviewContext = isolatedNativeScenario({
     await sendPrompt(page, 'Please look.')
     const messages = selectors.chatMessages(page)
     await messages.getByText('CONTEXT_REPLY 1', { exact: true }).waitFor({ timeout: 30_000 })
-    const sent = String(
-      (await nativeLog(root)).filter((entry) => entry.event === 'turn/start').at(-1)?.input ?? '',
+    const sent = scalarText(
+      (await nativeLog(root)).filter((entry) => entry.event === 'turn/start').at(-1)?.input,
     )
     ok(
       sent.includes('<review_comments>') && sent.includes('Why sixty?'),

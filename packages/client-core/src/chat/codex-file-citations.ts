@@ -1,4 +1,5 @@
 import { fromMarkdown } from 'mdast-util-from-markdown'
+import { nonEmpty } from '@workspace/utils/strings'
 
 const DIRECTIVE = /:codex-file-citation\{([^{}\r\n]*)\}/gu
 const ATTRIBUTE = /([\w-]+)\s*=\s*(?:"([^"\r\n]*)"|'([^'\r\n]*)')/gu
@@ -63,7 +64,8 @@ function fileCitation(original: string, attributes: string) {
   const path = values.get('path')?.trim()
   if (!path || path.includes('\0') || /[\r\n]/u.test(path) || /^[a-z][a-z\d+.-]*:/iu.test(path))
     return original
-  const basename = path.replaceAll('\\', '/').replace(/\/+$/u, '').split('/').at(-1) || path
+  const basename =
+    nonEmpty(path.replaceAll('\\', '/').replace(/\/+$/u, '').split('/').at(-1)) ?? path
   const label = basename.replaceAll('\\', '\\\\').replace(/[[\]*_`<&]/gu, '\\$&')
   const line = Number(values.get('line_range_start'))
   const anchor = Number.isSafeInteger(line) && line > 0 ? `#L${line}` : ''

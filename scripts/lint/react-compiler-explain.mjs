@@ -145,13 +145,17 @@ function usesMemoCache(body, code) {
 function collectFunctions(node, name, found) {
   if (node.type === 'ExportNamedDeclaration' || node.type === 'ExportDefaultDeclaration')
     return node.declaration ? collectFunctions(node.declaration, name, found) : undefined
-  if (node.type === 'VariableDeclaration')
-    return node.declarations.forEach((entry) => collectFunctions(entry, name, found))
+  if (node.type === 'VariableDeclaration') {
+    for (const entry of node.declarations) collectFunctions(entry, name, found)
+    return undefined
+  }
   if (node.type === 'VariableDeclarator' && node.id.type === 'Identifier' && node.init)
     return collectFunctions(node.init, node.id.name, found)
   // `memo(() => …)` and `forwardRef(…)` wrap the component in a call.
-  if (node.type === 'CallExpression')
-    return node.arguments.forEach((argument) => collectFunctions(argument, name, found))
+  if (node.type === 'CallExpression') {
+    for (const argument of node.arguments) collectFunctions(argument, name, found)
+    return undefined
+  }
   if (!isFunction(node) || node.body.type !== 'BlockStatement') return undefined
   const resolved = node.id?.name ?? name
   if (resolved) found.push({ name: resolved, body: node.body, params: node.params })
@@ -482,10 +486,10 @@ function reviewProblems(entries) {
   if (!Array.isArray(entries)) return ['memo reviews must be an array']
   const problems = []
   const seen = new Set()
-  entries.forEach((entry, index) => {
+  for (const [index, entry] of entries.entries()) {
     if (!entry || typeof entry !== 'object') {
       problems.push(`review[${index}] must be an object`)
-      return
+      continue
     }
     for (const field of ['file', 'component', 'name', 'reason']) {
       if (typeof entry[field] !== 'string' || entry[field].trim() === '')
@@ -496,7 +500,7 @@ function reviewProblems(entries) {
     const key = memoKey(entry)
     if (seen.has(key)) problems.push(`review[${index}] repeats ${entry.file} ${entry.name}`)
     seen.add(key)
-  })
+  }
   return problems
 }
 
@@ -528,14 +532,15 @@ function reviewState(entry, signature) {
 function sourceFiles(target) {
   const absolute = path.resolve(REPOSITORY, target)
   if (fs.statSync(absolute).isFile()) return [absolute]
-  return fs
+  const ordered = fs
     .readdirSync(absolute, { recursive: true, withFileTypes: true })
     .filter(
       (entry) => entry.isFile() && /\.tsx?$/.test(entry.name) && !entry.name.endsWith('.d.ts'),
     )
     .map((entry) => path.join(entry.parentPath, entry.name))
     .filter((file) => !file.includes(`${path.sep}node_modules${path.sep}`) && !isTestFile(file))
-    .sort()
+  ordered.sort()
+  return ordered
 }
 
 function relative(file) {

@@ -161,15 +161,11 @@ export const markdownSplitView: Scenario = {
       ok(await selectors.editorSurface(page).first().isVisible(), 'the editor is back')
       await page.getByText('const line1 = 1').first().waitFor()
       // Live preview shows `# ` on the caret's line; a deleted line would leave the blank one on top.
-      const firstRow = await page
-        .locator('.editor-virtualized-row')
-        .evaluateAll(
-          (rows) =>
-            rows
-              .filter((row) => row.getBoundingClientRect().height > 0)
-              .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0]
-              ?.textContent,
-        )
+      const firstRow = await page.locator('.editor-virtualized-row').evaluateAll((rows) => {
+        const visible = rows.filter((row) => row.getBoundingClientRect().height > 0)
+        visible.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
+        return visible[0]?.textContent
+      })
       ok(
         firstRow?.includes('Guide'),
         `the hidden editor kept its first line: ${JSON.stringify(firstRow)}`,

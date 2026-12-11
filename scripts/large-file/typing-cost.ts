@@ -19,7 +19,7 @@ export function typingCost(events: readonly TraceEvent[], keys: number) {
     // RunTask is top-level; merge intervals so nested or duplicate events cannot double count.
     const intervals = windows
       .map((event) => [Math.max(begin, event.ts), Math.min(finish, event.ts + event.dur)] as const)
-      .sort((a, b) => a[0] - b[0])
+      .toSorted((a, b) => a[0] - b[0])
     let total = 0
     let cursor = begin
     for (const [left, right] of intervals) {
@@ -41,7 +41,7 @@ export function typingCost(events: readonly TraceEvent[], keys: number) {
     })
   }
   strictEqual(samples.length, keys)
-  const sorted = samples.map((item) => item.mainThreadMs).sort((a, b) => a - b)
+  const sorted = samples.map((item) => item.mainThreadMs).toSorted((a, b) => a - b)
   return {
     method:
       'Sum of renderer main-thread RunTask intervals from the keydown task through the second animation-frame callback task. Includes input processing, frame work and other main-thread work in that window; excludes idle time, worker time and work scheduled after the window. This is an upper bound on causal main-thread work inside the sampled window.',

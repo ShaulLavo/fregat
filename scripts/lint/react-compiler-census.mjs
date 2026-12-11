@@ -120,14 +120,15 @@ function lineLocator(source) {
 }
 
 function sourceFiles(root) {
-  return fs
+  const ordered = fs
     .readdirSync(root, { recursive: true, withFileTypes: true })
     .filter(
       (entry) => entry.isFile() && /\.tsx?$/.test(entry.name) && !entry.name.endsWith('.d.ts'),
     )
     .map((entry) => path.join(entry.parentPath, entry.name))
     .filter((file) => !file.includes(`${path.sep}node_modules${path.sep}`))
-    .sort()
+  ordered.sort()
+  return ordered
 }
 
 function censusTree(root) {

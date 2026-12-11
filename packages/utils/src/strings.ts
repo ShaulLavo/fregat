@@ -1,7 +1,10 @@
-export function nonEmptyText(value: string | null | undefined) {
-  const text = value?.trim()
+/** `value`, or null when it is missing or empty. */
+export function nonEmpty(value: string | null | undefined): string | null {
+  return value === undefined || value === '' ? null : value
+}
 
-  return text ? text : null
+export function nonEmptyText(value: string | null | undefined) {
+  return nonEmpty(value?.trim())
 }
 
 export function normalizeText(value: string) {
@@ -18,4 +21,11 @@ export function lineStartOffset(text: string, targetLine: number): number | null
     lineStart = index + 1
   }
   return line < targetLine ? null : lineStart
+}
+
+/** Text for a JSON scalar, or '' for anything else. */
+export function scalarText(value: unknown): string {
+  if (typeof value === 'string') return value
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
+  return ''
 }

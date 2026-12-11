@@ -1,4 +1,5 @@
 import path from 'node:path'
+import { nonEmpty } from '@workspace/utils/strings'
 
 export const SOCKET_UNIT = 'fregat-server.socket'
 export const SERVICE_UNIT = 'fregat-server.service'
@@ -186,9 +187,9 @@ export function registrationFiles(host: {
       plist: path.join(host.home, 'Library', 'LaunchAgents', `${LAUNCHD_LABEL}.plist`),
       lock: path.join(host.home, 'Library', 'Application Support', 'Fregat', 'registration.lock'),
     }
-  const config = host.env.XDG_CONFIG_HOME || path.join(host.home, '.config')
+  const config = nonEmpty(host.env.XDG_CONFIG_HOME) ?? path.join(host.home, '.config')
   const directory = path.join(config, 'systemd', 'user')
-  const state = host.env.XDG_STATE_HOME || path.join(host.home, '.local', 'state')
+  const state = nonEmpty(host.env.XDG_STATE_HOME) ?? path.join(host.home, '.local', 'state')
   return {
     kind: 'systemd' as const,
     socket: path.join(directory, SOCKET_UNIT),

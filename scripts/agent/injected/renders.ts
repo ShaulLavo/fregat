@@ -86,12 +86,15 @@ function touchesDom(fiber: Fiber) {
   return ((fiber.flags | fiber.subtreeFlags) & MutationMask) !== 0
 }
 
+function topChanges(changes: ReadonlyMap<string, number>) {
+  const ranked = Array.from(changes.entries())
+  ranked.sort((a, b) => b[1] - a[1])
+  return ranked.slice(0, 5).map(([name, count]) => `${name}×${count}`)
+}
+
 function report() {
   return Array.from(tallies.entries(), ([component, tally]) => ({
-    changes: [...tally.changes.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 5)
-      .map(([name, count]) => `${name}×${count}`),
+    changes: topChanges(tally.changes),
     component,
     noDomChange: tally.noDomChange,
     parentDriven: tally.parentDriven,

@@ -102,7 +102,7 @@ function runMirrorSetup({
       timeout: 5_000,
     })
     const confDir = path.join(apt, 'apt.conf.d')
-    const parts = readdirSync(confDir).sort()
+    const parts = readdirSync(confDir).toSorted()
     const aptConfigBootstrap = path.join(root, 'apt-bootstrap.conf')
     writeFileSync(
       aptConfigBootstrap,

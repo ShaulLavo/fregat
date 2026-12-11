@@ -1,4 +1,5 @@
 import type { LogDashboardFilters, LogDashboardLevel, LogTimeRange } from '@workspace/contracts'
+import { nonEmptyText } from '@workspace/utils/strings'
 
 export type LogsFilterState = {
   area: string
@@ -44,12 +45,14 @@ function compactFilters(filters: LogDashboardFilters): LogDashboardFilters {
 }
 
 function nonEmptyArray<T extends string>(value: readonly T[] | undefined) {
-  return value && value.length > 0 ? Array.from(new Set(value)).sort() : undefined
+  if (!value || value.length === 0) return undefined
+  const unique = Array.from(new Set(value))
+  unique.sort()
+  return unique
 }
 
 function trimmedValue(value: string | undefined) {
-  const trimmed = value?.trim()
-  return trimmed ? trimmed : undefined
+  return nonEmptyText(value) ?? undefined
 }
 
 export function sinceForRange(range: LogTimeRange, now: number) {

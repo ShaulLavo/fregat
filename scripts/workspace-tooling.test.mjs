@@ -24,7 +24,7 @@ async function scriptTestFiles(root) {
   expect(result.status, result.stdout + result.stderr).toBe(0)
   return JSON.parse(result.stdout)
     .map(({ file }) => relative(root, file).replaceAll('\\', '/'))
-    .sort()
+    .toSorted()
 }
 
 test('test:scripts discovers every script suite through the root route', async () => {
@@ -33,7 +33,7 @@ test('test:scripts discovers every script suite through the root route', async (
     .map((file) => file.replaceAll('\\', '/'))
     .filter((file) => !file.split('/').includes('node_modules') && /\.test\.(ts|mjs)$/.test(file))
     .map((file) => `scripts/${file}`)
-    .sort()
+    .toSorted()
   const discovered = await scriptTestFiles(checkout)
   expect(discovered.filter((file) => file.startsWith('scripts/'))).toEqual(expected)
 })

@@ -57,7 +57,7 @@ export function nestedStrongRepair(fileValue: string, nodes: readonly MarkdownBl
   let escapes = 0
   for (let cursor = offset - 1; fileValue[cursor] === '\\'; cursor -= 1) escapes += 1
   if (escapes % 2 === 1) offset -= 1
-  return { offset, closers: markers.reverse().join('') }
+  return { offset, closers: markers.toReversed().join('') }
 }
 
 export function insertedRepairIsLiteral(

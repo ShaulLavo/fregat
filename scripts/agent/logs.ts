@@ -48,14 +48,21 @@ export async function readLogs(filter: LogFilter): Promise<LogEvent[]> {
       events.push(event)
     }
   }
-  return events.sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp))
+  events.sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp))
+  return events
 }
 
 export function formatLogEvent(event: LogEvent): string {
   const { timestamp, level, source, area, action, message, requestId, durationMs, ...rest } = event
-  const head = [timestamp, level.padEnd(5), source ?? '-', area ?? '-', action ?? message ?? '']
+  const head = [
+    timestamp,
+    level.padEnd(5),
+    compact(source ?? '-'),
+    compact(area ?? '-'),
+    compact(action ?? message ?? ''),
+  ]
   const tail: string[] = []
-  if (requestId) tail.push(`req=${requestId}`)
+  if (requestId) tail.push(`req=${compact(requestId)}`)
   if (durationMs !== undefined) tail.push(`${Math.round(Number(durationMs))}ms`)
   const extra = Object.entries(rest)
     .filter(([key]) => !['service', 'environment', 'pipeline'].includes(key))
@@ -81,13 +88,12 @@ async function logFilesBetween(since: Date, until: Date, directory: string) {
   const names = (await readdir(directory).catch(() => [] as string[])).filter((name) =>
     name.endsWith('.jsonl'),
   )
-  return names
-    .filter((name) => {
-      const day = /^(?:desktop-)?(\d{4}-\d{2}-\d{2})(?:\.\d+)?\.jsonl$/u.exec(name)?.[1]
-      return day !== undefined && days.has(day)
-    })
-    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
-    .map((name) => join(directory, name))
+  const ordered = names.filter((name) => {
+    const day = /^(?:desktop-)?(\d{4}-\d{2}-\d{2})(?:\.\d+)?\.jsonl$/u.exec(name)?.[1]
+    return day !== undefined && days.has(day)
+  })
+  ordered.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+  return ordered.map((name) => join(directory, name))
 }
 
 function dayStart(date: Date) {

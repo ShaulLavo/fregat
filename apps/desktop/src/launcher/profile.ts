@@ -2,6 +2,7 @@ import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { defaultDevStateHome } from '../../../../scripts/state-home'
 import type { BrowserCandidate } from './browser'
+import { nonEmpty } from '@workspace/utils/strings'
 
 export function desktopStateHome(
   env: { PLATFORM_HOME?: string },
@@ -9,7 +10,7 @@ export function desktopStateHome(
   mode: 'dev' | 'production',
 ) {
   return path.resolve(
-    env.PLATFORM_HOME ||
+    nonEmpty(env.PLATFORM_HOME) ??
       (mode === 'dev' ? defaultDevStateHome(home) : path.join(home, '.platform')),
   )
 }

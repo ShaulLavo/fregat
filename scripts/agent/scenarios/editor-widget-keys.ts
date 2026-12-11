@@ -127,7 +127,7 @@ async function linesAfterAcceptance(page: Page): Promise<readonly string[]> {
             row: Number(element.getAttribute('data-editor-virtual-row')),
             text: element.textContent ?? '',
           }))
-          .sort((left, right) => left.row - right.row)
+          .toSorted((left, right) => left.row - right.row)
           .map((entry) => entry.text),
       )
     if (lines.at(-1) !== 'call(alph)') return lines

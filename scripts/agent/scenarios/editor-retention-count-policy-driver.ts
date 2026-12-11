@@ -396,7 +396,9 @@ async function installedPackageFiles(repo: string): Promise<string[]> {
       return (await artifactFiles(join(root, 'dist'))).concat(join(root, 'package.json'))
     }),
   )
-  return files.flat().sort()
+  const ordered = files.flat()
+  ordered.sort()
+  return ordered
 }
 
 async function artifactFiles(directory: string): Promise<string[]> {

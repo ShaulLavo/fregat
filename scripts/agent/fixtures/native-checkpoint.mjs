@@ -182,7 +182,7 @@ function result(message) {
     case 'skills/list':
       return { data: [] }
     case 'thread/turns/list':
-      return { data: turns.map((id) => ({ id })).reverse(), nextCursor: null }
+      return { data: turns.map((id) => ({ id })).toReversed(), nextCursor: null }
     case 'turn/interrupt':
       for (const turnId of held) {
         held.delete(turnId)

@@ -88,9 +88,11 @@ for (const id of SETTING_IDS) {
   byCategory.set(category, (byCategory.get(category) ?? []).concat([id]))
 }
 
-const sections = [...byCategory]
-  .sort(([left], [right]) => left.localeCompare(right))
-  .map(([category, ids]) => [`## ${category}`, table(ids)].concat(detailsList(ids)).join('\n\n'))
+const ordered = [...byCategory]
+ordered.sort(([left], [right]) => left.localeCompare(right))
+const sections = ordered.map(([category, ids]) =>
+  [`## ${category}`, table(ids)].concat(detailsList(ids)).join('\n\n'),
+)
 
 const body = `> [!NOTE]
 > Generated from the settings registry by \`bun run settings:reference\`.

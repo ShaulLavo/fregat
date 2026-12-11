@@ -4,7 +4,9 @@ import { InlineRenameInput } from '@workspace/ui/patterns/inline-rename-input'
 import { mount } from '../../../test/render'
 
 const cleanups: Array<() => void> = []
-afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()))
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0)) cleanup()
+})
 
 function editor(props: Partial<Parameters<typeof InlineRenameInput>[0]> = {}) {
   const onCommit = vi.fn()
@@ -24,9 +26,9 @@ function editor(props: Partial<Parameters<typeof InlineRenameInput>[0]> = {}) {
 }
 
 function key(input: HTMLInputElement, value: string, options: KeyboardEventInit = {}) {
-  act(() =>
-    input.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: value, ...options })),
-  )
+  act(() => {
+    input.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: value, ...options }))
+  })
 }
 
 it.each(['Enter', 'Escape'])('%s settles once even when blur follows', (value) => {
@@ -65,7 +67,9 @@ it('selects the entire name including extension, or the requested initial range'
   const range = editor({ initialSelection: [1, 5] }).input
   expect([range.selectionStart, range.selectionEnd]).toEqual([1, 5])
   range.setSelectionRange(3, 3)
-  act(() => range.dispatchEvent(new FocusEvent('focusin', { bubbles: true })))
+  act(() => {
+    range.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+  })
   expect([range.selectionStart, range.selectionEnd]).toEqual([3, 3])
 })
 
@@ -74,7 +78,9 @@ it('keeps row activation, dragging and navigation outside the field', () => {
   const rowAction = vi.fn()
   for (const type of ['pointerdown', 'mousedown', 'click', 'dblclick', 'keydown']) {
     document.body.addEventListener(type, rowAction)
-    act(() => input.dispatchEvent(new Event(type, { bubbles: true })))
+    act(() => {
+      input.dispatchEvent(new Event(type, { bubbles: true }))
+    })
     document.body.removeEventListener(type, rowAction)
   }
   expect(rowAction).not.toHaveBeenCalled()

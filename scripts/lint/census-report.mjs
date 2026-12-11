@@ -10,9 +10,8 @@ export function histogram(hits) {
 }
 
 export function formatHistogram(title, hits) {
-  const rows = [...histogram(hits)].sort(
-    (left, right) => right[1] - left[1] || left[0].localeCompare(right[0]),
-  )
+  const rows = [...histogram(hits)]
+  rows.sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
   if (rows.length === 0) return `${title}\n  (none)`
   const width = Math.max(...rows.map(([value]) => value.length), 'total'.length)
   const body = rows.map(

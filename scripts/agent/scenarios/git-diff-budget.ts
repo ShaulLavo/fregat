@@ -6,9 +6,8 @@ import {
   openFixtureWorkspace,
   releaseFixture,
 } from '../fixture-workspace'
-import { openGitPanel } from '../selectors'
+import { openGitPanel, selectors } from '../selectors'
 import { strictEqual } from 'node:assert/strict'
-import { selectors } from '../selectors'
 import type { Scenario } from './index'
 
 export const gitDiffBudget: Scenario = {

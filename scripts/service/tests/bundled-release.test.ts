@@ -336,7 +336,7 @@ test.each(['linux', 'darwin'] as const)(
     const current = realpathSync(path.join(releaseRoot, 'current'))
     expect(existsSync(path.join(root, 'desktop/installation.json'))).toBe(false)
     const registeredCommands = commands.length
-    failedServer?.stop(true)
+    await failedServer?.stop(true)
     fregatServer({ port, stateHome: root })
     const result = await ensureInstalledService(options)
     expect(result.disposition).toBe('reused')

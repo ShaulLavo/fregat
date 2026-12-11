@@ -106,7 +106,8 @@ describe('a scenario run without --real-providers', () => {
         isolatedServer: false,
         realProviders: false,
       })
-      const safe = Boolean(scenario.readOnly || scenario.surface) && !scenario.realProviders
+      const safe =
+        (scenario.readOnly === true || Boolean(scenario.surface)) && !scenario.realProviders
       expect(refusal === null, scenario.name).toBe(safe)
     }
   })
@@ -225,12 +226,15 @@ describe('a scenario run without --real-providers', () => {
             provider.providerInstanceId,
             provider.message?.includes('fixture providers only') ?? false,
           ])
-          .sort()
+          .toSorted()
       }
       await expect
         .poll(refused, { timeout: 10_000 })
         .toEqual(
-          DEFAULT_PROVIDER_INSTANCES.map((provider) => [provider.providerInstanceId, true]).sort(),
+          DEFAULT_PROVIDER_INSTANCES.map((provider) => [
+            provider.providerInstanceId,
+            true,
+          ]).toSorted(),
         )
       // Probes run in the background after a settings change; give them time to show.
       await new Promise((resolve) => setTimeout(resolve, 1_000))
