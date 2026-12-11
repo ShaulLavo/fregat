@@ -30,6 +30,7 @@ const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), 'fregat-native-fixt
 const outside = mkdtempSync(path.join(scratch, 'outside-'))
 afterAll(() => rmSync(scratch, { force: true, recursive: true }))
 
+// oxlint-disable-next-line typescript/no-explicit-any -- Tests read arbitrary JSON-RPC fields from fixture replies.
 type Message = Record<string, any>
 
 /** One fixture process over stdio, the way the SDK or the Codex client drives it. */
@@ -183,7 +184,7 @@ describe("the Claude fixture's Bash tool", () => {
   })
 
   it('touches the one file inside the checkout', () => {
-    expect(readdirSync(claude.repo).sort()).toEqual(['link', 'made.txt'])
+    expect(readdirSync(claude.repo).toSorted()).toEqual(['link', 'made.txt'])
   })
 })
 
@@ -223,7 +224,7 @@ describe('a fixture whose stdin closes mid-approval', () => {
       (message) => message.type === 'control_request' && message.request.subtype === 'can_use_tool',
     )
     const children = nativeEntries(root).filter((entry) => entry.event === 'child')
-    expect(children.map((entry) => entry.kind).sort()).toEqual(['mcp', 'task'])
+    expect(children.map((entry) => entry.kind).toSorted()).toEqual(['mcp', 'task'])
     expect(liveNativeProcesses(root, children)).toHaveLength(2)
 
     fixture.child.stdin.end()
@@ -327,12 +328,12 @@ describe('the scenario Codex fixture config/read contract', () => {
       fixture.send({ id: 1, method: 'config/read', params: { cwd: repo, includeLayers: true } })
       const response = await fixture.next((message) => message.id === 1)
       expect(response.error).toBeUndefined()
-      expect(Object.keys(response.result.config.mcp_servers).sort()).toEqual([
+      expect(Object.keys(response.result.config.mcp_servers).toSorted()).toEqual([
         'broken',
         'linear',
         'sentry',
       ])
-      expect(Object.keys(response.result.origins).sort()).toEqual([
+      expect(Object.keys(response.result.origins).toSorted()).toEqual([
         'mcp_servers.broken.command',
         'mcp_servers.linear.url',
         'mcp_servers.sentry.url',

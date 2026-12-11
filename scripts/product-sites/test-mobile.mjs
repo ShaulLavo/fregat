@@ -146,11 +146,11 @@ try {
   const key = (row) =>
     `${new URL(row.url).pathname}/${row.engine}/${row.requestedWidth}/${row.state}`
   assert.deepEqual(
-    shardRows.map(key).sort(),
+    shardRows.map(key).toSorted(),
     rows
       .filter((row) => row.engine === 'chromium')
       .map(key)
-      .sort(),
+      .toSorted(),
     'Disjoint shards must cover every page exactly once',
   )
   for (const invalid of [

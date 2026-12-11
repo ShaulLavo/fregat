@@ -36,7 +36,7 @@ function readGeometry([layers, column]: readonly [string, number]): Geometry | n
   const rows = Array.from(
     scroll.querySelectorAll<HTMLElement>('.editor-virtualized-row:not([hidden])'),
   )
-  const tops = rows.map((row) => row.getBoundingClientRect().top).sort((a, b) => a - b)
+  const tops = rows.map((row) => row.getBoundingClientRect().top).toSorted((a, b) => a - b)
   const gaps = tops.slice(1).map((top, index) => top - tops[index]!)
   const caret = scroll.querySelector<HTMLElement>('.editor-virtualized-caret')
   const glyphAt = (row: number, local: number) => {

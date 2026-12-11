@@ -35,9 +35,11 @@ function flakeRows(reports: readonly (VitestReport | null)[], root: string): Fla
     }
     for (const file of report.testResults ?? []) countFile(file, root, count)
   }
-  return Array.from(failures, ([test, total]) => ({ test, failures: total })).sort(
+  const ordered = Array.from(failures, ([test, total]) => ({ test, failures: total }))
+  ordered.sort(
     (left, right) => right.failures - left.failures || left.test.localeCompare(right.test),
   )
+  return ordered
 }
 
 function countFile(file: FileResult, root: string, count: (test: string) => void) {

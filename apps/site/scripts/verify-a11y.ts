@@ -63,10 +63,12 @@ function contrast(page: Page, selector: string, property: 'color' | 'outlineColo
           .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
           .reduce((sum, c, index) => sum + c * [0.2126, 0.7152, 0.0722][index]!, 0)
       const parent = key === 'outlineColor' ? element.parentElement : element
-      const [high, low] = [
+      const ordered = [
         luminance(rgba(getComputedStyle(element)[key])),
         luminance(background(parent)),
-      ].sort((a, b) => b - a)
+      ]
+      ordered.sort((a, b) => b - a)
+      const [high, low] = ordered
       return (high! + 0.05) / (low! + 0.05)
     }, property)
 }
@@ -181,6 +183,6 @@ try {
   await page.close()
 } finally {
   await browser.close()
-  server.stop()
+  await server.stop()
 }
 assert.deepEqual(failures, [], 'Every focus, contrast and motion check passes')

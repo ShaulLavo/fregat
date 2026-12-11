@@ -144,9 +144,8 @@ function checkExecutablePlan(plan) {
   for (const section of sections) {
     check(markdown.includes(`\n## ${section}\n`), `${plan.id}: missing ${section} section`)
   }
-  const dependencies = [
-    ...new Set(metadata(markdown, 'Dependencies').match(/E\d{3}/g) ?? []),
-  ].sort()
+  const dependencies = [...new Set(metadata(markdown, 'Dependencies').match(/E\d{3}/g) ?? [])]
+  dependencies.sort()
   check(
     JSON.stringify(dependencies) === JSON.stringify(plan.dependsOn.toSorted()),
     `${plan.id}: dependency metadata differs`,
@@ -162,7 +161,8 @@ function checkIndex(plan, target) {
     JSON.stringify(row?.slice(1, 5)) === JSON.stringify(expected),
     `${plan.id}: index metadata differs`,
   )
-  const indexDependencies = [...new Set(row?.[5]?.match(/E\d{3}/g) ?? [])].sort()
+  const indexDependencies = [...new Set(row?.[5]?.match(/E\d{3}/g) ?? [])]
+  indexDependencies.sort()
   check(
     JSON.stringify(indexDependencies) === JSON.stringify(plan.dependsOn.toSorted()),
     `${plan.id}: index dependencies differ`,
@@ -206,11 +206,12 @@ for (const plan of manifest.plans) checkPlan(plan)
 for (const topic of topics) {
   check(coverage.has(topic), `Unplanned source topic: ${topic}`)
   const row = rows.find((cells) => cells[0] === topic)
-  const indexed = [...new Set(row?.[1]?.match(/E\d{3}/g) ?? [])].sort()
+  const indexed = [...new Set(row?.[1]?.match(/E\d{3}/g) ?? [])]
+  indexed.sort()
   const expected = manifest.plans
     .filter((plan) => plan.topics.includes(topic))
     .map((plan) => plan.id)
-    .sort()
+    .toSorted()
   check(
     JSON.stringify(indexed) === JSON.stringify(expected),
     `Index coverage differs for: ${topic}`,

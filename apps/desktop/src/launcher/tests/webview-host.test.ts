@@ -59,11 +59,11 @@ test('frames split and coalesced JSON lines, writes escaped eval, and records fr
     { engine: process.platform === 'darwin' ? 'wkwebview' : 'webkitgtk', rafPerSecond: 61 },
   ])
   expect(host.capabilities.displayCapture).toBe(false)
-  host.close()
-  host.close()
+  const closing = [host.close(), host.close()]
   expect(fake.commands.filter((line) => line.includes('close'))).toHaveLength(1)
   fake.stdout.write('{"event":"closed"}\n')
   fake.finish()
+  await Promise.all(closing)
   await host.exited
   expect(cleanup).toBe(1)
   expect(events).toHaveLength(3)
@@ -91,8 +91,9 @@ test('serializes picks and preserves cancellation and Unicode paths', async () =
   expect(fake.commands).toHaveLength(2)
   fake.stdout.write(`${JSON.stringify({ event: 'picked', paths: ['/資料/"folder"\n'] })}\n`)
   expect(await second).toEqual(['/資料/"folder"\n'])
-  host.close()
+  const closing = host.close()
   fake.finish()
+  await closing
   await host.exited
 })
 

@@ -138,8 +138,7 @@ async function assertTableGeometry(page: Page) {
       }),
   )
   for (const positions of rows) {
-    positions.forEach((position, index) =>
-      ok(Math.abs(position - rows[0]![index]!) < 1, 'Table pipes must align on screen'),
-    )
+    for (const [index, position] of positions.entries())
+      ok(Math.abs(position - rows[0]![index]!) < 1, 'Table pipes must align on screen')
   }
 }

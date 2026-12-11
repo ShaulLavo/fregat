@@ -55,7 +55,8 @@ export function Workbench({
   const wide = width >= 90
   const bottom = pane === 'terminal' || pane === 'problems'
   const editorShown = pane === 'files' || (bottom && wide && height >= 30)
-  const treeShown = sidebar && (wide || (pane === 'files' && (location.tree || !location.path)))
+  const treeShown =
+    sidebar && (wide || (pane === 'files' && (location.tree === true || !location.path)))
   const interactive = enabled && state.connection.kind === 'live'
   function focus(area: FocusArea) {
     commands.focus.request({ kind: 'match', matches: (target) => primaryPaneTarget(target, area) })

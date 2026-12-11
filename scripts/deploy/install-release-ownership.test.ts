@@ -107,7 +107,7 @@ await main(${JSON.stringify(args)}, {
     ])
     expect(stderr).not.toContain('Cannot find package')
     expect(stderr).not.toContain('Cannot find module')
-    const names = readdirSync(path.join(root, 'releases')).sort()
+    const names = readdirSync(path.join(root, 'releases')).toSorted()
     const current = realpathSync(path.join(root, 'current'))
     const pending = existsSync(path.join(root, 'pending'))
       ? realpathSync(path.join(root, 'pending'))
@@ -156,7 +156,9 @@ await main(${JSON.stringify(args)}, {
     }
     const retained = server ? ['old-pending', 'previous'] : ['previous']
     expect(names).toEqual(
-      retained.concat(mode.startsWith('competing-') || mode === 'rollback' ? ['peer'] : []).sort(),
+      retained
+        .concat(mode.startsWith('competing-') || mode === 'rollback' ? ['peer'] : [])
+        .toSorted(),
     )
   } finally {
     unlock(scratch)

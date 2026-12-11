@@ -92,7 +92,7 @@ export function processExists(pid: number) {
 export function terminalDescriptors() {
   if (process.platform === 'darwin') return macTerminalDescriptors()
   if (process.platform !== 'linux') return null
-  return readdirSync('/proc/self/fd').flatMap(terminalDescriptor).sort()
+  return readdirSync('/proc/self/fd').flatMap(terminalDescriptor).toSorted()
 }
 
 function macTerminalDescriptors() {
@@ -112,7 +112,7 @@ function macTerminalDescriptors() {
     if (descriptor === null || !/^n\/dev\/(?:ptmx|ttys\d+|pty[a-z\d]+)$/.test(line)) continue
     descriptors.push(descriptor)
   }
-  return descriptors.sort()
+  return descriptors.toSorted()
 }
 
 function terminalDescriptor(descriptor: string) {

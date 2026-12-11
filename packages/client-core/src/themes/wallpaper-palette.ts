@@ -82,7 +82,7 @@ export function paletteFromWallpaperColors(
 
 /** Moves each failing text color away from its surface until the pair reads. */
 function withReadableText(colors: PaletteColors): PaletteColors {
-  let result = colors
+  const result = { ...colors, app: { ...colors.app } }
   // A pair already at the lightness limit cannot improve; the others still get their turn.
   const stuck = new Set<string>()
   for (let pass = 0; pass < 60; pass += 1) {
@@ -98,7 +98,7 @@ function withReadableText(colors: PaletteColors): PaletteColors {
       stuck.add(`${failure.foreground}/${failure.background}`)
       continue
     }
-    result = { ...result, app: { ...result.app, [failure.foreground]: nudged } }
+    result.app[failure.foreground] = nudged
   }
   return result
 }

@@ -1,10 +1,12 @@
 import { ok, strictEqual } from 'node:assert/strict'
 import * as v from 'valibot'
-import { settingsSnapshotSchema } from '../../../packages/contracts/src/index'
+import {
+  settingsSnapshotSchema,
+  DEFAULT_PROVIDER_INSTANCE_ID,
+} from '../../../packages/contracts/src/index'
 import type { Scenario } from './index'
 import { selectors } from '../selectors'
 import { collectOrchestrationBases, dispatch } from './chat-verification'
-import { DEFAULT_PROVIDER_INSTANCE_ID } from '../../../packages/contracts/src/index'
 import { createGitFixture, fixtureGit, releaseFixture } from '../fixture-workspace'
 import { connectSecondOwner, type SecondOwner } from '../second-owner'
 import { registerFixtureProject, writeRawSetting } from './native-provider-verification'

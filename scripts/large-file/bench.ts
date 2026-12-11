@@ -12,6 +12,7 @@ import { defaultOutput } from './output'
 import { captureRevision, recordedBuildSource } from './provenance'
 import { buildBenchmarkWeb } from './build'
 import { installedDependencyFingerprint } from '../../apps/web/scripts/installed-packages.mjs'
+import { nonEmpty } from '@workspace/utils/strings'
 
 const { values } = parseArgs({
   options: {
@@ -140,7 +141,7 @@ for (const { size, highlighting } of cases) {
     memoryMiB,
     command: args,
     accountingFile: path.join(caseOutput, 'scope.accounting'),
-    slice: process.env.HEAVY_JOB_SLICE || undefined,
+    slice: nonEmpty(process.env.HEAVY_JOB_SLICE) ?? undefined,
     cwd: checkoutRoot,
     env: { ...process.env, TMPDIR: caseOutput },
     stdout: path.join(caseOutput, 'stdout.log'),

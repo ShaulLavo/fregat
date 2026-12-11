@@ -31,7 +31,7 @@ it('deletes the files of days before the kept window and leaves other files alon
   ])
 
   expect(await pruneExpiredLogs(dir, 2, NOW)).toBe(3)
-  expect((await readdir(dir)).sort()).toEqual([
+  expect((await readdir(dir)).toSorted()).toEqual([
     '.gitignore',
     '2026-09-25.jsonl',
     '2026-09-26.jsonl',
@@ -125,7 +125,7 @@ it('prunes oldest files past maxFiles and publishes the loss fence before unlink
   expect(events[0]).toBe('before:1')
   expect(events.at(-1)).toBe('after:0')
   expect(events.filter((entry) => entry.startsWith('unlink:'))).toHaveLength(2)
-  expect((await readdir(dir)).sort()).toEqual(['2026-09-26.1.jsonl', '2026-09-26.jsonl'])
+  expect((await readdir(dir)).toSorted()).toEqual(['2026-09-26.1.jsonl', '2026-09-26.jsonl'])
 
   events.length = 0
   expect(await retention(NOW)).toBe(0)

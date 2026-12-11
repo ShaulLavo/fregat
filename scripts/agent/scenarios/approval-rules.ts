@@ -44,9 +44,8 @@ function approvalRulesScenario(provider: ApprovalRulesProvider): Scenario {
           .getByRole('button')
           .evaluateAll((buttons) => buttons.map((button) => button.textContent?.trim() ?? ''))
         strictEqual(labels.length, provider.options.length, `options were ${labels.join(', ')}`)
-        provider.options.forEach((expected, index) =>
-          ok(matches(labels[index] ?? '', expected), `option ${index} was ${labels[index]}`),
-        )
+        for (const [index, expected] of provider.options.entries())
+          ok(matches(labels[index] ?? '', expected), `option ${index} was ${labels[index]}`)
         await step('command-approval')
 
         await selectors.commandApprovalDecision(page, provider.always).click()

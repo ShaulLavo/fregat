@@ -88,7 +88,7 @@ function visit(node, callback) {
   if (!node || typeof node !== 'object') return
   callback(node)
   for (const value of Object.values(node)) {
-    if (Array.isArray(value)) value.forEach((child) => visit(child, callback))
+    if (Array.isArray(value)) for (const child of value) visit(child, callback)
     else if (value && typeof value === 'object') visit(value, callback)
   }
 }
@@ -128,7 +128,9 @@ export function inspectFunctions(sources) {
 }
 
 function allowKey(name, files) {
-  return `${name} :: ${[...files].sort().join(', ')}`
+  const ordered = [...files]
+  ordered.sort()
+  return `${name} :: ${ordered.join(', ')}`
 }
 
 function entryProblems(entry, index) {

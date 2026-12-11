@@ -31,7 +31,7 @@ const files = git('ls-tree', '-r', '--name-only', commit, '--', 'themes')
   .toString()
   .split('\n')
   .filter((file) => /^themes\/[^/]+\/backgrounds\/[^/]+\.(jpe?g|png|webp)$/iu.test(file))
-  .sort()
+files.sort()
 
 const wallpapers = files.map((file) => {
   const bytes = git('cat-file', 'blob', `${commit}:${file}`)

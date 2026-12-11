@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -15,7 +15,7 @@ export const ENVIRONMENT_ID = '6f1d1c2e-3b9a-4f0e-9d7a-2b8c5e4f1a90'
 const cleanups: Array<() => unknown> = []
 
 export async function cleanup() {
-  for (const step of cleanups.splice(0).reverse()) await step()
+  for (const step of cleanups.splice(0).toReversed()) await step()
 }
 
 export function scratch() {
@@ -37,7 +37,7 @@ export async function freePort() {
 export function releaseRoot(root: string) {
   const directory = path.join(root, 'releases')
   mkdirSync(path.join(directory, 'current', 'server'), { recursive: true })
-  Bun.write(path.join(directory, 'current', 'server', 'index.js'), '')
+  writeFileSync(path.join(directory, 'current', 'server', 'index.js'), '')
   return directory
 }
 

@@ -1,6 +1,5 @@
 import { compareValues as compareNumbers } from '@workspace/utils/compare'
-import { queryPieces } from '@workspace/contracts'
-import { fuzzyRankScore } from '@workspace/contracts'
+import { queryPieces, fuzzyRankScore } from '@workspace/contracts'
 
 export type PaletteRankItem = {
   readonly id: string
@@ -56,10 +55,11 @@ function recentCommandsFirstGroups<Item extends PaletteRankItem>(
   items: readonly Item[],
   recency: ReadonlyMap<string, number>,
 ): readonly (readonly [string, readonly Item[]])[] {
-  const recent = items
-    .filter((item) => recency.has(item.id))
-    .sort((left, right) => commandRecencyRank(left, recency) - commandRecencyRank(right, recency))
-    .slice(0, RECENTLY_USED_COMMANDS_SHOWN)
+  const ordered = items.filter((item) => recency.has(item.id))
+  ordered.sort(
+    (left, right) => commandRecencyRank(left, recency) - commandRecencyRank(right, recency),
+  )
+  const recent = ordered.slice(0, RECENTLY_USED_COMMANDS_SHOWN)
   if (recent.length === 0) return groupedCommandItemsInOrder(items)
 
   const promoted = new Set(recent.map((item) => item.id))
@@ -72,9 +72,10 @@ function searchedCommandGroups<Item extends PaletteRankItem>(
   ranked: readonly Item[],
   recency: ReadonlyMap<string, number>,
 ): readonly (readonly [string, readonly Item[]])[] {
-  const recent = ranked
-    .filter((item) => recency.has(item.id))
-    .sort((left, right) => commandRecencyRank(left, recency) - commandRecencyRank(right, recency))
+  const recent = ranked.filter((item) => recency.has(item.id))
+  recent.sort(
+    (left, right) => commandRecencyRank(left, recency) - commandRecencyRank(right, recency),
+  )
   if (recent.length === 0) return [[ALL_COMMANDS_HEADING, ranked] as const]
 
   const rest = ranked.filter((item) => !recency.has(item.id))
@@ -114,10 +115,9 @@ function rankedCommandItems<Item extends PaletteRankItem>(items: readonly Item[]
   const ranked = items.flatMap((item, order) => rankedCommandItem(item, query, order))
   const hasStrongMatch = ranked.some((item) => item.strong)
 
-  return ranked
-    .filter((item) => !hasStrongMatch || item.strong)
-    .sort(compareRankedCommandItems)
-    .map((item) => item.item)
+  const kept = ranked.filter((item) => !hasStrongMatch || item.strong)
+  kept.sort(compareRankedCommandItems)
+  return kept.map((item) => item.item)
 }
 
 function rankedCommandItem<Item extends PaletteRankItem>(item: Item, query: string, order: number) {

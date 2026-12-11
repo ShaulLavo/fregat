@@ -133,7 +133,8 @@ export const editorThemePreview: Scenario = {
             .map((request) => request.runtimeSessionId)
             .filter((id): id is string => typeof id === 'string'),
         ),
-      ).sort()
+      )
+      sessionIds.sort()
       strictEqual(
         sessionIds.length,
         new Set(switchRequests.map((request) => request.runtimeSessionId)).size,
@@ -149,5 +150,5 @@ export const editorThemePreview: Scenario = {
 
 async function syntaxColors(page: Page): Promise<string> {
   const colors = await paintedTokenColors(selectors.editorSurface(page).first())
-  return colors.sort().join('|')
+  return colors.toSorted().join('|')
 }

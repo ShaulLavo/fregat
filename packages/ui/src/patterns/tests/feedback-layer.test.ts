@@ -150,15 +150,21 @@ test('command items acknowledge pointer input and stay quiet on hover and keyboa
   cleanup = mounted.unmount
   const item = mounted.container.querySelector('[data-slot="command-item"]')!
   const command = mounted.container.querySelector('[cmdk-root]')!
-  act(() =>
-    item.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse' })),
-  )
+  act(() => {
+    item.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse' }))
+  })
   expect(starts).toBe(0)
-  act(() => command.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
-  act(() => item.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 })))
+  act(() => {
+    command.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+  })
+  act(() => {
+    item.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }))
+  })
   expect(selections).toBe(2)
   expect(starts).toBe(0)
-  act(() => item.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })))
+  act(() => {
+    item.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+  })
   expect(selections).toBe(3)
   expect(starts).toBe(1)
 })
@@ -194,9 +200,9 @@ test.each(['disabled', 'canceled'] as const)('a %s command follows its input pol
   )
   cleanup = mounted.unmount
   const item = mounted.container.querySelector('[data-slot="command-item"]')!
-  act(() =>
-    item.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1, cancelable: true })),
-  )
+  act(() => {
+    item.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1, cancelable: true }))
+  })
   expect(selections).toBe(reason === 'disabled' ? 0 : 1)
   expect(starts).toBe(reason === 'disabled' ? 0 : 1)
 })
@@ -240,11 +246,15 @@ test('an interactive selected row acknowledges pointer clicks just like a button
   })
   expect(starts).toBe(1)
   clock = 60
-  act(() => row.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })))
+  act(() => {
+    row.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+  })
   expect(selections).toBe(1)
   expect(starts).toBe(2)
   clock = 120
-  act(() => row.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })))
+  act(() => {
+    row.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+  })
   expect(selections).toBe(2)
   expect(starts).toBe(3)
 })
@@ -259,7 +269,7 @@ test('a touch press that becomes scrolling stays silent', () => {
     mounted.unmount()
   }
   const button = mounted.container.querySelector('button')!
-  act(() =>
+  act(() => {
     button.dispatchEvent(
       new PointerEvent('pointerdown', {
         bubbles: true,
@@ -267,18 +277,18 @@ test('a touch press that becomes scrolling stays silent', () => {
         pointerId: 9,
         button: 0,
       }),
-    ),
-  )
+    )
+  })
   expect(starts).toBe(0)
-  act(() =>
+  act(() => {
     button.dispatchEvent(
       new PointerEvent('pointercancel', {
         bubbles: true,
         pointerType: 'touch',
         pointerId: 9,
       }),
-    ),
-  )
+    )
+  })
   expect(starts).toBe(0)
 })
 
@@ -320,7 +330,9 @@ test('nested controls acknowledge once even with manual feedback and stopped pro
     mounted.unmount()
   }
   const button = mounted.container.querySelector('button')!
-  act(() => button.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })))
+  act(() => {
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+  })
   expect(rowClicks).toBe(0)
   expect(starts).toBe(1)
 })
@@ -344,7 +356,9 @@ test.each(['static', 'silent', 'disabled', 'aria-disabled'] as const)(
     )
     cleanup = mounted.unmount
     const row = mounted.container.querySelector('[data-slot="list-row"]')!
-    act(() => row.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })))
+    act(() => {
+      row.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+    })
     expect(starts).toBe(0)
   },
 )
@@ -358,12 +372,16 @@ test('custom-styled rows acknowledge modifier clicks and keyboard clicks stay si
   cleanup = mounted.unmount
   const row = mounted.container.querySelector('[data-slot="list-row"]')!
   expect(row.hasAttribute('data-row-press')).toBe(true)
-  act(() => row.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 })))
+  act(() => {
+    row.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }))
+  })
   expect(starts).toBe(0)
-  act(() =>
-    row.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1, shiftKey: true })),
-  )
-  act(() => row.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1, ctrlKey: true })))
+  act(() => {
+    row.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1, shiftKey: true }))
+  })
+  act(() => {
+    row.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1, ctrlKey: true }))
+  })
   expect(starts).toBe(2)
 })
 
@@ -402,12 +420,18 @@ test.each(['for', 'wrapping'] as const)(
     const hiddenValue = hiddenInput.previousElementSibling!
     expect(hiddenValue.matches('input[type="hidden"]')).toBe(true)
     expect(hiddenValue.previousElementSibling?.matches('[data-slot="switch"]')).toBe(true)
-    act(() => label.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })))
+    act(() => {
+      label.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+    })
     expect(changes).toBe(1)
     expect(starts).toBe(1)
-    act(() => hiddenInput.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 })))
+    act(() => {
+      hiddenInput.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }))
+    })
     expect(starts).toBe(1)
-    act(() => label.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 })))
+    act(() => {
+      label.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }))
+    })
     expect(starts).toBe(1)
   },
 )
@@ -431,7 +455,9 @@ test('disabled switch labels and text field labels stay silent', () => {
     mounted.unmount()
   }
   for (const label of mounted.container.querySelectorAll('label')) {
-    act(() => label.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })))
+    act(() => {
+      label.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+    })
   }
   expect(starts).toBe(0)
 })
@@ -458,9 +484,13 @@ test.each([false, true])(
       mounted.unmount()
     }
     const trigger = mounted.container.querySelector('button')!
-    act(() => trigger.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 })))
+    act(() => {
+      trigger.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }))
+    })
     expect(starts).toBe(0)
-    act(() => trigger.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })))
+    act(() => {
+      trigger.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+    })
     expect(starts).toBe(1)
   },
 )

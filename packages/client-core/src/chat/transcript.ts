@@ -89,7 +89,7 @@ function transcriptParts(transcript: OrchestrationSessionTranscript): Transcript
       })),
     )
   // A stable sort keeps each source's own order for rows stamped the same instant.
-  return parts.sort((left, right) => left.createdAt.localeCompare(right.createdAt))
+  return parts.toSorted((left, right) => left.createdAt.localeCompare(right.createdAt))
 }
 
 function partLines(part: Exclude<TranscriptPart, { kind: 'step' }>) {

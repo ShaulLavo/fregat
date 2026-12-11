@@ -35,7 +35,7 @@ export function defaultSettingsDocument(): string {
   ]
   let category: string | null = null
 
-  SETTING_IDS.forEach((id, index) => {
+  for (const [index, id] of SETTING_IDS.entries()) {
     const descriptor = presentSetting(id)
     if (index > 0) lines.push('')
     if (descriptor.category !== category) {
@@ -43,7 +43,7 @@ export function defaultSettingsDocument(): string {
       lines.push(`${INDENT}// ── ${category} ──`)
     }
     lines.push(...entryLines(id, descriptor, index === SETTING_IDS.length - 1))
-  })
+  }
 
   lines.push('}', '')
 

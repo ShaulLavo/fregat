@@ -13,5 +13,5 @@ const result = await Bun.build({
   throw: false,
 })
 
-for (const log of result.logs) process.stderr.write(`${log}\n`)
+for (const log of result.logs) console.error(log)
 if (!result.success) process.exitCode = 1

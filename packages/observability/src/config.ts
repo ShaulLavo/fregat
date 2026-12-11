@@ -6,6 +6,7 @@ import {
   type ObservabilityEnv,
   type ObservabilityEnvironment,
 } from './env'
+import { nonEmptyText } from '@workspace/utils/strings'
 
 export type { ObservabilityEnv, ObservabilityEnvironment }
 
@@ -75,7 +76,7 @@ export function observabilityConfigFromEnv(
     // Info is kept whole: these logs are the debugging record of one machine, and a sampled
     // wide event is a missing one.
     infoSampleRate: percentage(observabilityEnv(env, 'INFO_SAMPLE_RATE'), 100),
-    logDir: observabilityEnv(env, 'DIR')?.trim() || DEFAULT_LOG_DIR,
+    logDir: nonEmptyText(observabilityEnv(env, 'DIR')) ?? DEFAULT_LOG_DIR,
     maxBufferSize: positiveInteger(
       observabilityEnv(env, 'MAX_BUFFER_SIZE'),
       DEFAULT_MAX_BUFFER_SIZE,
@@ -106,7 +107,7 @@ export function observabilityConfigFromEnv(
       observabilityEnv(env, 'POSTHOG_TIMEOUT_MS'),
       DEFAULT_POSTHOG_TIMEOUT_MS,
     ),
-    service: observabilityEnv(env, 'SERVICE')?.trim() || 'platform',
+    service: nonEmptyText(observabilityEnv(env, 'SERVICE')) ?? 'platform',
     slowMs: positiveInteger(observabilityEnv(env, 'SLOW_MS'), DEFAULT_SLOW_MS),
   }
 }

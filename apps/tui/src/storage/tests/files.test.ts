@@ -125,8 +125,7 @@ test('simultaneous processes preserve every key and atomically merge recent comm
   const second = startStorageWriter(directory, firstEnvironment, 'second')
   try {
     await Promise.all([first.ready, second.ready])
-    first.run()
-    second.run()
+    await Promise.all([first.run(), second.run()])
     expect(await first.result()).toEqual({ code: 0, error: '' })
     expect(await second.result()).toEqual({ code: 0, error: '' })
     const storage = await openFileStorage(directory, firstEnvironment)

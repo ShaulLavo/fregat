@@ -3,7 +3,9 @@ import { TreeRowLead } from '@workspace/ui/patterns/tree-row-lead'
 import { mount } from '../../../test/render'
 
 const cleanups: Array<() => void> = []
-afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()))
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0)) cleanup()
+})
 
 function lead(node: Parameters<typeof mount>[0]) {
   const mounted = mount(node)

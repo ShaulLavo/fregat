@@ -38,7 +38,7 @@ test.each([
 
 test('retains only exact upstream protocol vocabulary across the session domain', () => {
   const actual: Record<string, Record<string, number>> = {}
-  for (const file of ownedRoots.flatMap(sourceFiles).concat(ownedFiles).sort()) {
+  for (const file of ownedRoots.flatMap(sourceFiles).concat(ownedFiles).toSorted()) {
     const symbols = symbolsInSource(readFileSync(path.join(repositoryRoot, file), 'utf8'))
     if (Object.keys(symbols).length === 0) continue
     actual[file] = symbols
@@ -80,5 +80,7 @@ function symbolsInSource(source: string) {
   )
   for (const [symbol] of code.matchAll(vocabulary))
     counts.set(symbol, (counts.get(symbol) ?? 0) + 1)
-  return Object.fromEntries(Array.from(counts).sort(([left], [right]) => left.localeCompare(right)))
+  const ordered = Array.from(counts)
+  ordered.sort(([left], [right]) => left.localeCompare(right))
+  return Object.fromEntries(ordered)
 }

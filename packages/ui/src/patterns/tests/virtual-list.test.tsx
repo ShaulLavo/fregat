@@ -3,7 +3,9 @@ import { VirtualList } from '@workspace/ui/patterns/virtual-list'
 import { mount } from '../../../test/render'
 
 const cleanups: Array<() => void> = []
-afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()))
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0)) cleanup()
+})
 
 const items = Array.from({ length: 100 }, (_, index) => `row ${index}`)
 

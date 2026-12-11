@@ -42,12 +42,9 @@ export function packageNotices(files: readonly string[]) {
       `${label}\nLicence: ${selected ?? 'See package licence files'}\nSource: https://www.npmjs.com/package/${metadata.name}/v/${metadata.version}\n\n${texts.join('\n\n')}`,
     )
   }
-  return (
-    [...entries]
-      .sort(([left], [right]) => left.localeCompare(right))
-      .map(([, text]) => text)
-      .join('\n\n---\n\n') + '\n'
-  )
+  const ordered = [...entries]
+  ordered.sort(([left], [right]) => left.localeCompare(right))
+  return ordered.map(([, text]) => text).join('\n\n---\n\n') + '\n'
 }
 
 function packageRoot(file: string) {
@@ -64,7 +61,8 @@ function noticeFiles(root: string): string[] {
     if (entry.isFile()) files.push(file)
     if (entry.isDirectory()) files.push(...nestedNoticeFiles(file))
   }
-  return files.sort()
+  files.sort()
+  return files
 }
 
 function nestedNoticeFiles(directory: string): string[] {

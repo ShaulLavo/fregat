@@ -94,7 +94,7 @@ export function groupKey(event: LogEvent) {
 }
 
 function judge(key: string, bucket: readonly LogEvent[], budget: number, allow: AllowEntries) {
-  const times = bucket.map((event) => Date.parse(event.timestamp)).sort((a, b) => a - b)
+  const times = bucket.map((event) => Date.parse(event.timestamp)).toSorted((a, b) => a - b)
   const longestRunMs = longestRun(times)
   const reasons: string[] = []
   if (bucket.length > budget) reasons.push(`${bucket.length} lines, budget ${budget}`)

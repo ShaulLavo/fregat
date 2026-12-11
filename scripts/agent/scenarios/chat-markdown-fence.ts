@@ -36,6 +36,8 @@ function fenceTokenColors(page: Page) {
     .last()
     .evaluate((pre) => {
       const tokens = pre.querySelectorAll('code > span > span')
-      return [...new Set(Array.from(tokens, (token) => getComputedStyle(token).color))].sort()
+      const ordered = [...new Set(Array.from(tokens, (token) => getComputedStyle(token).color))]
+      ordered.sort()
+      return ordered
     })
 }

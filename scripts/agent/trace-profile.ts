@@ -2,11 +2,13 @@ import {
   frameKey,
   isApplicationFrame,
   traceNumber,
+  traceFunctionName,
   traceRecord,
   type GeneratedFrame,
   type TraceEvent,
   type TraceThread,
 } from './trace-types'
+import { scalarText } from '@workspace/utils/strings'
 
 type ProfileNode = {
   readonly id: number
@@ -34,19 +36,18 @@ export function decodeMainThreadSamples(
   const profiles = events.filter(
     (event) => event.name === 'Profile' && event.pid === main.pid && event.tid === main.tid,
   )
-  return profiles
-    .flatMap((profile) => decodeProfile(events, profile))
-    .sort((a, b) => a.startUs - b.startUs)
+  const decoded = profiles.flatMap((profile) => decodeProfile(events, profile))
+  decoded.sort((a, b) => a.startUs - b.startUs)
+  return decoded
 }
 
 function decodeProfile(events: readonly TraceEvent[], profile: TraceEvent): SampleInterval[] {
   // Chunks are emitted on a collector thread, not the thread named by Profile.
-  const chunks = events
-    .filter(
-      (event) =>
-        event.name === 'ProfileChunk' && event.pid === profile.pid && event.id === profile.id,
-    )
-    .sort((a, b) => a.ts - b.ts)
+  const chunks = events.filter(
+    (event) =>
+      event.name === 'ProfileChunk' && event.pid === profile.pid && event.id === profile.id,
+  )
+  chunks.sort((a, b) => a.ts - b.ts)
   const nodes = new Map<number, ProfileNode>()
   const observations: Observation[] = []
   let ts = traceNumber(traceRecord(profile.args.data).startTime, profile.ts)
@@ -78,9 +79,9 @@ function collectNodes(nodes: Map<number, ProfileNode>, raw: unknown) {
       id,
       parent: traceNumber(node.parent),
       frame: {
-        scriptId: String(callFrame.scriptId ?? ''),
-        functionName: String(callFrame.functionName || '(anonymous)'),
-        url: String(callFrame.url ?? ''),
+        scriptId: scalarText(callFrame.scriptId),
+        functionName: traceFunctionName(callFrame.functionName),
+        url: scalarText(callFrame.url),
         line: traceNumber(callFrame.lineNumber, -1),
         column: traceNumber(callFrame.columnNumber, -1),
       },
@@ -132,5 +133,7 @@ export function attributeSamples(
     attribution.sampledMs += durationUs / 1000
     frames.set(key, attribution)
   }
-  return [...frames.values()].sort((a, b) => b.sampledMs - a.sampledMs).slice(0, 3)
+  const ordered = [...frames.values()]
+  ordered.sort((a, b) => b.sampledMs - a.sampledMs)
+  return ordered.slice(0, 3)
 }

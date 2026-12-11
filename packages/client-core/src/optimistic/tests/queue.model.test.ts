@@ -110,11 +110,10 @@ async function expectRealMatchesModel(model: Model, real: Real) {
       superseded,
     })),
   ).toEqual(model.failed.map((entry) => ({ ...entry, superseded: isSuperseded(model, entry) })))
+  const ordered = model.active.filter((entry) => entry.status === 'pending')
+  ordered.sort((left, right) => left.sequence - right.sequence)
   expect(pendingIntents(state.active).map((intent) => intent.intentId)).toEqual(
-    model.active
-      .filter((entry) => entry.status === 'pending')
-      .sort((left, right) => left.sequence - right.sequence)
-      .map((entry) => entry.intentId),
+    ordered.map((entry) => entry.intentId),
   )
 
   // `settled` resolves on a microtask; an intent that left without resolving shows up here.

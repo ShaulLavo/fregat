@@ -3,13 +3,6 @@ import {
   sessionRailStatus,
   type HealthDescriptor,
   type SessionRailStatus,
-} from '@workspace/contracts'
-import {
-  projectGroups,
-  type ProjectGroupMember,
-  type ProjectGroupingSettings,
-} from './project-grouping'
-import {
   scopedSessionKey,
   scopedProjectKey,
   type EnvironmentId,
@@ -22,6 +15,11 @@ import {
   type SessionId,
   type SessionAttentionReason,
 } from '@workspace/contracts'
+import {
+  projectGroups,
+  type ProjectGroupMember,
+  type ProjectGroupingSettings,
+} from './project-grouping'
 import type { ChatSessionListProjection } from '@workspace/client-core/chat/selectors'
 import type { EnvironmentPhase } from '@workspace/client-core/environments/utils/connection'
 import { compareProjectsForRail } from '@workspace/client-core/chat/rail/project-order'
@@ -217,7 +215,7 @@ export function sessionRailModel({
   const items = allItems
     .filter((item) => machineFilter === null || item.environmentId === machineFilter)
     .filter((item) => (view === 'archived' ? item.archived : !item.archived))
-    .sort(compareRailItems)
+  items.sort(compareRailItems)
   const scoped = scope ? items.filter((item) => item.projectGroupKey === scope) : items
   const needle = query.trim().toLowerCase()
   const matching = scoped.filter(
@@ -266,7 +264,8 @@ ${item.machineLabel ?? ''}`
         displayedMembers.length > 1 ? `${displayedMembers.length} machines` : representative.label,
     })
   }
-  const projects = Array.from(projectsById.values()).sort(compareProjectsForRail)
+  const projects = Array.from(projectsById.values())
+  projects.sort(compareProjectsForRail)
   const sections = SECTIONS.map((section) => ({
     ...section,
     groups: projects.flatMap((project) => {
@@ -326,8 +325,8 @@ export function sessionRailItem(
       !stale &&
       !session.archivedAt &&
       Boolean(
-        capabilities?.sessionPinning ||
-        capabilities?.sessionSettlement ||
+        capabilities?.sessionPinning === true ||
+        capabilities?.sessionSettlement === true ||
         capabilities?.sessionActiveReorder,
       ),
     canReorder:

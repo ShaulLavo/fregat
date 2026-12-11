@@ -119,12 +119,14 @@ export type ContrastFailure = Readonly<{
 
 /** Text-on-surface pairs under WCAG's 4.5:1, worst first. */
 export function contrastFailures(colors: PaletteColors): ContrastFailure[] {
-  return TEXT_PAIRS.flatMap(([foreground, background]) => {
+  const ordered = TEXT_PAIRS.flatMap(([foreground, background]) => {
     const ratio = contrastRatio(colors.app[foreground], colors.app[background])
     if (ratio >= TEXT_CONTRAST_MINIMUM) return []
 
     return [{ foreground, background, ratio }]
-  }).sort((a, b) => a.ratio - b.ratio)
+  })
+  ordered.sort((a, b) => a.ratio - b.ratio)
+  return ordered
 }
 
 /** The modes the editor can show for a palette. */

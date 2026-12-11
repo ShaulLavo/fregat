@@ -4,7 +4,9 @@ import { WidthHandle } from '@workspace/ui/patterns/width-handle'
 import { mount } from '../../../test/render'
 
 const cleanups: Array<() => void> = []
-afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()))
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0)) cleanup()
+})
 
 function handleFor(widths: number[], width = 200) {
   const mounted = mount(
@@ -26,7 +28,9 @@ function handleFor(widths: number[], width = 200) {
 }
 
 function key(handle: HTMLElement, init: KeyboardEventInit) {
-  act(() => handle.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...init })))
+  act(() => {
+    handle.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...init }))
+  })
 }
 
 it('names its value and bounds for assistive tech', () => {
@@ -52,6 +56,8 @@ it('steps with the arrows and jumps to the bounds, clamped', () => {
 it('fits on double-click', () => {
   const widths: number[] = []
   const handle = handleFor(widths)
-  act(() => handle.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })))
+  act(() => {
+    handle.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+  })
   expect(widths).toEqual([-1])
 })

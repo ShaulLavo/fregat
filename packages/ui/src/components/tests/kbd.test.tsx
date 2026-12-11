@@ -4,7 +4,9 @@ import { Kbd } from '@workspace/ui/components/kbd'
 import { mount } from '../../../test/render'
 
 const cleanups: Array<() => void> = []
-afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()))
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0)) cleanup()
+})
 
 describe('Kbd', () => {
   // TooltipContent tightens its padding for this slot; a rename would silently undo that.

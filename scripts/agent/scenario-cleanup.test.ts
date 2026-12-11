@@ -27,7 +27,7 @@ test('captured API transport retains its authenticated origin after page navigat
     expect(origins).toEqual(['http://localhost:5251'])
   } finally {
     await transport.dispose()
-    server.stop(true)
+    await server.stop(true)
   }
 })
 

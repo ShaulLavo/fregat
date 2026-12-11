@@ -239,7 +239,7 @@ export function createIntentQueue<TPatch>(options: IntentQueueOptions = {}): Int
 
 /** Pending intents in submission order: the only ones a projection replays. */
 export function pendingIntents<TPatch>(active: readonly Intent<TPatch>[]): Intent<TPatch>[] {
-  return active
-    .filter((intent) => intent.status === 'pending')
-    .sort((left, right) => left.sequence - right.sequence)
+  const ordered = active.filter((intent) => intent.status === 'pending')
+  ordered.sort((left, right) => left.sequence - right.sequence)
+  return ordered
 }

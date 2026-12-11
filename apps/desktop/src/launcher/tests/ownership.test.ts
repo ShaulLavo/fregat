@@ -110,7 +110,7 @@ test.each(['old-version', 'exit-failure', 'silent'])(
     } finally {
       other.kill('SIGTERM')
       await other.exited
-      server.stop(true)
+      await server.stop(true)
       await rm(f.root, { recursive: true, force: true })
     }
   },

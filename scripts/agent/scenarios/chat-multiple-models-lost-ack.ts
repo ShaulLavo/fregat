@@ -208,5 +208,5 @@ async function expectModelStarts(root: string, previousStarts: number) {
       .slice(previousStarts)
     if (starts.length < 2) await Bun.sleep(200)
   }
-  deepStrictEqual(starts.map((entry) => entry.model).sort(), ['gpt-5.5', 'gpt-5.5-mini'])
+  deepStrictEqual(starts.map((entry) => entry.model).toSorted(), ['gpt-5.5', 'gpt-5.5-mini'])
 }

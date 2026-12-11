@@ -26,7 +26,7 @@ function tabBoxes(page: Page) {
 }
 
 async function release(page: Page, ...keys: string[]) {
-  for (const key of keys.reverse()) await page.keyboard.up(key)
+  for (const key of keys.toReversed()) await page.keyboard.up(key)
 }
 
 export const shortcutHints: Scenario = {

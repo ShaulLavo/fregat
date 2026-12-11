@@ -320,7 +320,7 @@ it('rejects a different healthy API before sending readiness mutations and leave
   } finally {
     if (child.exitCode === null) child.kill('SIGTERM')
     await child.exited
-    foreign.stop(true)
+    await foreign.stop(true)
     rmSync(directory, { recursive: true, force: true })
   }
 })
@@ -365,7 +365,7 @@ it('sends no readiness mutation when the owned child exits during a matching hea
   } finally {
     if (child.exitCode === null) child.kill('SIGTERM')
     await child.exited
-    foreign.stop(true)
+    await foreign.stop(true)
     rmSync(directory, { recursive: true, force: true })
   }
 })

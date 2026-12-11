@@ -5,8 +5,15 @@ import {
   type SampledFrame,
 } from './trace-profile'
 import { sourceResolver, type CapturedSourceMap, type OriginalFrame } from './trace-source-maps'
-import { mainThread, readTrace, traceRecord, type TraceEvent } from './trace-types'
+import {
+  mainThread,
+  readTrace,
+  traceFunctionName,
+  traceRecord,
+  type TraceEvent,
+} from './trace-types'
 import { summarizeStyles, type StyleSummary } from './style-summary'
+import { scalarText } from '@workspace/utils/strings'
 
 export type TraceSummary = {
   readonly durationMs: number
@@ -60,9 +67,8 @@ export function summarizeTrace(
 ): TraceSummary {
   const events = readTrace(raw)
   const main = mainThread(events)
-  const onMain = events
-    .filter((e) => e.pid === main.pid && e.tid === main.tid && e.ph === 'X')
-    .sort((a, b) => a.ts - b.ts || b.dur - a.dur)
+  const onMain = events.filter((e) => e.pid === main.pid && e.tid === main.tid && e.ph === 'X')
+  onMain.sort((a, b) => a.ts - b.ts || b.dur - a.dur)
   const tasks = onMain.filter((e) => e.name === 'RunTask' && (e.dur ?? 0) > 0)
   const first = onMain[0]?.ts ?? 0
   const last = onMain.reduce((end, event) => Math.max(end, event.ts + event.dur), first)
@@ -76,11 +82,9 @@ export function summarizeTrace(
     if (!bucket) continue
     split[bucket] += selfTime(event, onMain, index) / 1000
   }
-  const longTasks = tasks
-    .filter((task) => (task.dur ?? 0) >= 50_000)
-    .sort((a, b) => (b.dur ?? 0) - (a.dur ?? 0))
-    .slice(0, 5)
-    .map((task) => describe(task))
+  const slowTasks = tasks.filter((task) => (task.dur ?? 0) >= 50_000)
+  slowTasks.sort((a, b) => (b.dur ?? 0) - (a.dur ?? 0))
+  const longTasks = slowTasks.slice(0, 5).map((task) => describe(task))
   const phaseTasks = worstPhaseTasks(
     events.filter((event) => event.pid === main.pid && event.tid === main.tid),
     tasks,
@@ -90,6 +94,10 @@ export function summarizeTrace(
     .map((e) => e.name)
     .filter((name, index, all) => all.indexOf(name) === index)
     .slice(0, 40)
+  const mainThreadEvents = events.filter(
+    (event) => event.pid === main.pid && event.tid === main.tid,
+  )
+  mainThreadEvents.sort((a, b) => a.ts - b.ts)
   return {
     durationMs: round((last - first) / 1000),
     longTasks,
@@ -102,11 +110,7 @@ export function summarizeTrace(
       paint: round(split.paint),
       other: round(split.other),
     },
-    recalcs: summarizeStyles(
-      events
-        .filter((event) => event.pid === main.pid && event.tid === main.tid)
-        .sort((a, b) => a.ts - b.ts),
-    ),
+    recalcs: summarizeStyles(mainThreadEvents),
     tasksOver16ms: tasks.filter((t) => (t.dur ?? 0) >= 16_000).length,
     tasksOver50ms: tasks.filter((t) => (t.dur ?? 0) >= 50_000).length,
     worstTaskMs: round(tasks.reduce((duration, task) => Math.max(duration, task.dur), 0) / 1000),
@@ -131,7 +135,9 @@ export function formatTraceSummary(summary: TraceSummary): string[] {
       '| phase | start | task wall | sampled application frames / fallback |',
       '| --- | --- | --- | --- |',
     )
-    for (const task of [...table.values()].sort((a, b) => a.startMs - b.startMs)) {
+    const ordered = [...table.values()]
+    ordered.sort((a, b) => a.startMs - b.startMs)
+    for (const task of ordered) {
       const frames =
         task.sampledFrames.length > 0 ? task.sampledFrames.map(formatSampledFrame) : task.frames
       lines.push(
@@ -194,19 +200,18 @@ function describeTask(
 }
 
 function worstPhaseTasks(events: readonly TraceEvent[], tasks: readonly TraceEvent[]) {
-  const marks = events
-    .filter(
-      (event) =>
-        isTimingMark(event) &&
-        (event.name.startsWith('fregat:step:') || event.name === 'fregat:scenario:start'),
-    )
-    .sort((a, b) => a.ts - b.ts)
+  const marks = events.filter(
+    (event) =>
+      isTimingMark(event) &&
+      (event.name.startsWith('fregat:step:') || event.name === 'fregat:scenario:start'),
+  )
+  marks.sort((a, b) => a.ts - b.ts)
   return marks.flatMap((mark, index) => {
     const previous = marks[index - 1]
     if (!previous || !mark.name.startsWith('fregat:step:')) return []
-    const task = tasks
-      .filter((task) => task.ts >= previous.ts && task.ts < mark.ts)
-      .sort((a, b) => b.dur - a.dur)[0]
+    const candidates = tasks.filter((task) => task.ts >= previous.ts && task.ts < mark.ts)
+    candidates.sort((a, b) => b.dur - a.dur)
+    const task = candidates[0]
     return task ? [{ task, phase: mark.name.slice('fregat:step:'.length) }] : []
   })
 }
@@ -248,18 +253,16 @@ function selfTime(event: TraceEvent, siblings: readonly TraceEvent[], index: num
 
 function topFrames(task: TraceEvent, siblings: readonly TraceEvent[]) {
   const end = task.ts + (task.dur ?? 0)
-  const calls = siblings
-    .filter((e) => e.name === 'FunctionCall' && e.ts >= task.ts && e.ts + (e.dur ?? 0) <= end)
-    .sort((a, b) => (b.dur ?? 0) - (a.dur ?? 0))
-    .slice(0, 3)
+  const heaviest = siblings.filter(
+    (e) => e.name === 'FunctionCall' && e.ts >= task.ts && e.ts + (e.dur ?? 0) <= end,
+  )
+  heaviest.sort((a, b) => (b.dur ?? 0) - (a.dur ?? 0))
+  const calls = heaviest.slice(0, 3)
   return calls.map((call) => {
     const data = traceRecord(call.args.data)
-    const name = String(data.functionName || '(anonymous)')
-    const url = String(data.url ?? '')
-      .split('/')
-      .slice(-2)
-      .join('/')
-    const line = data.lineNumber !== undefined ? `:${data.lineNumber}` : ''
+    const name = traceFunctionName(data.functionName)
+    const url = scalarText(data.url).split('/').slice(-2).join('/')
+    const line = data.lineNumber !== undefined ? `:${scalarText(data.lineNumber)}` : ''
     return `${name} ${url}${line} ${round((call.dur ?? 0) / 1000)}ms FunctionCall wall (no application samples)`.trim()
   })
 }

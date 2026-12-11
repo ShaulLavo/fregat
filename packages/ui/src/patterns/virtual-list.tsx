@@ -133,7 +133,9 @@ export function VirtualList<T>({
         indices.includes(activeIndex)
       )
         return indices
-      return indices.concat([activeIndex]).sort((left, right) => left - right)
+      const indicesWithActive = indices.concat([activeIndex])
+      indicesWithActive.sort((left, right) => left - right)
+      return indicesWithActive
     },
   })
   const tail = useTailFollow({

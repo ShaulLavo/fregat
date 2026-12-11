@@ -57,7 +57,7 @@ function canonicalNode(node: {
         const key = lower === 'class' ? 'className' : lower
         return [key, normalizeAttr(lower, attr.value)] as const
       })
-      .sort(([left], [right]) => (left < right ? -1 : Number(left > right))),
+      .toSorted(([left], [right]) => (left < right ? -1 : Number(left > right))),
   )
   return {
     kind: 'element',

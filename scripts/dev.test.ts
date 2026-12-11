@@ -23,7 +23,7 @@ test.each([
     expect(result.exitCode, result.stderr.toString()).toBe(0)
     const output = readFileSync(outputPath, 'utf8')
     const graph = JSON.parse(output.slice(output.indexOf('{')))
-    expect(graph.tasks.map((task: { taskId: string }) => task.taskId).sort()).toEqual(expected)
+    expect(graph.tasks.map((task: { taskId: string }) => task.taskId).toSorted()).toEqual(expected)
   } finally {
     closeSync(outputFile)
     rmSync(directory, { recursive: true, force: true })

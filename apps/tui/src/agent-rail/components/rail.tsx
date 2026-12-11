@@ -56,6 +56,7 @@ import { EmptyState } from '@/components/empty-state'
 import { connectionFailure } from '@/connection/utils/failure'
 import type { SettingsSession, SessionState } from '@/connection/state/session'
 import type { Theme } from '@/theme/utils/theme'
+import { nonEmpty } from '@workspace/utils/strings'
 
 type Modal =
   | { kind: 'closed' }
@@ -573,14 +574,14 @@ export function AgentRail({
       deletedRefs.push(item.ref)
       if (currentSession.current !== item.id) continue
       const snapshot = ready.chat.getSnapshot().projection
-      const survivor = Object.values(snapshot.sessionById)
-        .filter(
-          (candidate) =>
-            candidate.id !== item.id &&
-            !candidate.archivedAt &&
-            snapshot.worktreeById[candidate.worktreeId]?.projectId === item.projectId,
-        )
-        .sort((left, right) => compareSessionsByActivity(left, right, sessionSortOrder))[0]
+      const ordered = Object.values(snapshot.sessionById).filter(
+        (candidate) =>
+          candidate.id !== item.id &&
+          !candidate.archivedAt &&
+          snapshot.worktreeById[candidate.worktreeId]?.projectId === item.projectId,
+      )
+      ordered.sort((left, right) => compareSessionsByActivity(left, right, sessionSortOrder))
+      const survivor = ordered[0]
       if (survivor) onSelectSession(survivor.id)
       else onSelectWorktree(item.worktree.id)
     }
@@ -696,8 +697,8 @@ export function AgentRail({
           {`${state.undo.entries.length} ${sessionLifecycleVerb(state.undo.kind)} · ${commandShortcut(commands.bindings, 'workspace.undoSessionAction')} to undo`}
         </text>
       )}
-      {(state.error || chat.error) && (
-        <text fg={theme.destructive}>{state.error || chat.error}</text>
+      {(Boolean(state.error) || Boolean(chat.error)) && (
+        <text fg={theme.destructive}>{nonEmpty(state.error) ?? chat.error}</text>
       )}
       {prompt && (
         <RailPrompt

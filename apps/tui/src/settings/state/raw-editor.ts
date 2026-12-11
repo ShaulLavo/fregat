@@ -7,6 +7,7 @@ import {
 } from '@workspace/contracts'
 
 import type { EditTextRequest } from '@/host/providers/actions-context'
+import { nonEmpty } from '@workspace/utils/strings'
 
 type RawEditorState = {
   readonly phase: 'idle' | 'editing' | 'saving' | 'failed' | 'done'
@@ -83,5 +84,5 @@ export function createRawSettingsEditor({
 
 function document(snapshot: SettingsSnapshot, target: SettingsWriteTarget) {
   const file = snapshot.layers.find((layer) => layer.id === target)?.file
-  return { text: file?.text || '{\n}\n', revision: file?.revision ?? '' }
+  return { text: nonEmpty(file?.text) ?? '{\n}\n', revision: file?.revision ?? '' }
 }

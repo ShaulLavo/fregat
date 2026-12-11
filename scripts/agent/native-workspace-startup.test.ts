@@ -93,7 +93,8 @@ it('native fixture opens its workspace before reloading its provider snapshot', 
           return await original(input, init)
         } catch (error) {
           const failure = {
-            url: String(input),
+            // This callback runs in the page, so it cannot use imported helpers.
+            url: input instanceof Request ? input.url : String(input),
             page: location.href,
             message: String(error),
             aborted: init?.signal?.aborted ?? false,

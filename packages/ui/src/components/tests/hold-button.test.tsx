@@ -5,7 +5,9 @@ import { HoldButton } from '@workspace/ui/components/hold-button'
 import { mount } from '../../../test/render'
 
 const cleanups: Array<() => void> = []
-afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()))
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0)) cleanup()
+})
 
 function renderHold(onRender?: () => void) {
   const onConfirm = vi.fn()

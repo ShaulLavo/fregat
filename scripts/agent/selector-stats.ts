@@ -11,11 +11,10 @@ export function summarizeSelectors(raw: string) {
   const events = readTrace(raw)
   const main = mainThread(events)
   const onMain = events.filter((event) => event.pid === main.pid && event.tid === main.tid)
-  const marks = onMain
-    .filter(
-      (event) => event.name === 'fregat:scenario:start' || event.name.startsWith('fregat:step:'),
-    )
-    .sort((a, b) => a.ts - b.ts)
+  const marks = onMain.filter(
+    (event) => event.name === 'fregat:scenario:start' || event.name.startsWith('fregat:step:'),
+  )
+  marks.sort((a, b) => a.ts - b.ts)
   const phases = Object.fromEntries(
     marks.flatMap((mark, index) => {
       const previous = marks[index - 1]
@@ -54,7 +53,7 @@ function selectorStatistics(events: readonly TraceEvent[]) {
     selectors: all.length,
     byTime: all.toSorted((a, b) => b.elapsedUs - a.elapsedUs).slice(0, 30),
     byAttempts: all.toSorted((a, b) => b.attempts - a.attempts).slice(0, 30),
-    all: all.sort((a, b) => a.selector.localeCompare(b.selector)),
+    all: all.toSorted((a, b) => a.selector.localeCompare(b.selector)),
   }
 }
 

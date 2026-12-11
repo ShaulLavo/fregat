@@ -134,7 +134,8 @@ function nestedValue(path: string, value: unknown): Record<string, unknown> {
   const keys = path.split('.')
   let nested: unknown = value
   let result: Record<string, unknown> = {}
-  for (const key of keys.reverse()) {
+  keys.reverse()
+  for (const key of keys) {
     result = { [key]: nested }
     nested = result
   }

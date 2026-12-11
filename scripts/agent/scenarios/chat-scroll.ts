@@ -4,9 +4,9 @@ import { join } from 'node:path'
 import type { Page } from 'playwright'
 import { createGitFixture, fixtureGit, releaseFixture } from '../fixture-workspace'
 import { chatMessagesLogSelector, selectors } from '../selectors'
-import { sendPrompt, withUserSetting } from './native-provider-verification'
-import { isolatedNativeScenario } from './native-provider-verification'
+import { sendPrompt, withUserSetting, isolatedNativeScenario } from './native-provider-verification'
 import { fixtureEvent, streamCompleted } from './stream-frames'
+import { scalarText } from '@workspace/utils/strings'
 
 /**
  * Chat scroll behaviours: the transcript stays at its end while it follows, the park keeps the
@@ -326,7 +326,7 @@ async function readerHeld(
     const first = tracked[0]?.referenceTop ?? 0
     const moved = tracked.filter((frame) => Math.abs((frame.referenceTop ?? 0) - first) > 1)
     console.log(
-      `chat-scroll ${label}: reference ${reference} top ${describe(tracked, (frame) => frame.referenceTop)}`,
+      `chat-scroll ${label}: reference ${scalarText(reference)} top ${describe(tracked, (frame) => frame.referenceTop)}`,
     )
     if (moved.length > 0) console.log(`chat-scroll ${label}: ${series(frames)}`)
     ok(tracked.length > 10, `The reference row stayed rendered (${tracked.length} frames)`)
@@ -524,7 +524,7 @@ export const chatScrollLoadEarlier = isolatedNativeScenario({
     const last = tracked.at(-1)?.referenceTop ?? 0
     const moved = tracked.filter((frame) => Math.abs((frame.referenceTop ?? 0) - first) > 2)
     console.log(
-      `chat-scroll-load-earlier: reference ${reference} top ${describe(tracked, (frame) => frame.referenceTop)}; ${tracked.length} of ${frames.length} frames rendered it`,
+      `chat-scroll-load-earlier: reference ${scalarText(reference)} top ${describe(tracked, (frame) => frame.referenceTop)}; ${tracked.length} of ${frames.length} frames rendered it`,
     )
     ok(
       tracked.length === frames.length,

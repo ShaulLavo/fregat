@@ -1,4 +1,5 @@
 import { createScriptError } from '../structured-errors'
+import { scalarText } from '@workspace/utils/strings'
 
 export type TraceEvent = {
   readonly args: Record<string, unknown>
@@ -22,6 +23,10 @@ export type GeneratedFrame = {
 
 export type TraceThread = Pick<TraceEvent, 'pid' | 'tid'>
 
+export function traceFunctionName(value: unknown): string {
+  return typeof value === 'string' && value !== '' ? value : '(anonymous)'
+}
+
 export function traceRecord(value: unknown): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return {}
   return value as Record<string, unknown>
@@ -42,11 +47,11 @@ function readEvent(value: unknown): TraceEvent {
   const event = traceRecord(value)
   return {
     args: traceRecord(event.args),
-    cat: String(event.cat ?? ''),
+    cat: scalarText(event.cat),
     dur: traceNumber(event.dur),
-    id: String(event.id ?? ''),
-    name: String(event.name ?? ''),
-    ph: String(event.ph ?? ''),
+    id: scalarText(event.id),
+    name: scalarText(event.name),
+    ph: scalarText(event.ph),
     pid: traceNumber(event.pid),
     tid: traceNumber(event.tid),
     ts: traceNumber(event.ts),
@@ -67,7 +72,9 @@ export function mainThread(events: readonly TraceEvent[]): TraceThread {
     (a, b) => (counts.get(`${b.pid}:${b.tid}`) ?? 0) - (counts.get(`${a.pid}:${a.tid}`) ?? 0),
   )
   if (named[0]) return named[0]
-  const [best] = [...counts].sort((a, b) => b[1] - a[1])[0] ?? ['0:0']
+  const ordered = [...counts]
+  ordered.sort((a, b) => b[1] - a[1])
+  const [best] = ordered[0] ?? ['0:0']
   const [pid = 0, tid = 0] = best.split(':').map(Number)
   return { pid, tid }
 }

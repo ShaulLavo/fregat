@@ -442,8 +442,8 @@ function readDiagnostic(value: unknown): Diagnostic {
 
 function assertProbe(probe: Probe, diagnostics: readonly Diagnostic[]): void {
   const actual = diagnostics.filter((entry) => entry.filename === probe.file)
-  expect(actual.map((entry) => entry.code).sort(), probe.file).toEqual(
-    probe.rules.map((rule) => `${RULE_PREFIX}${rule})`).sort(),
+  expect(actual.map((entry) => entry.code).toSorted(), probe.file).toEqual(
+    probe.rules.map((rule) => `${RULE_PREFIX}${rule})`).toSorted(),
   )
   for (const entry of actual) {
     expect(entry.severity, probe.file).toBe('error')

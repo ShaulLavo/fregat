@@ -5,7 +5,9 @@ import { useListbox, type UseListboxOptions } from '@workspace/ui/patterns/use-l
 import { mount } from '../../../test/render'
 
 const cleanups: Array<() => void> = []
-afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()))
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0)) cleanup()
+})
 
 const items = [
   { id: 'a', label: 'Alpha' },
@@ -53,7 +55,9 @@ function renderListbox(props: Partial<UseListboxOptions<string>> = {}) {
 
 function press(element: HTMLElement, key: string, extras: KeyboardEventInit = {}) {
   const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...extras })
-  act(() => element.dispatchEvent(event))
+  act(() => {
+    element.dispatchEvent(event)
+  })
   return event
 }
 

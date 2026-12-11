@@ -6,7 +6,7 @@ import { mount } from '../../../test/render'
 
 const cleanups: Array<() => void> = []
 afterEach(() => {
-  cleanups.splice(0).forEach((cleanup) => cleanup())
+  for (const cleanup of cleanups.splice(0)) cleanup()
   vi.restoreAllMocks()
 })
 

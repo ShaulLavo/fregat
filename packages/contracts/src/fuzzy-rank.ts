@@ -123,7 +123,8 @@ function bestPieceRank(target: FuzzyRankTarget, piece: string) {
     bestKeywordRank(target.keywords, piece),
   ].filter(isFieldRank)
 
-  return ranks.sort(compareFieldRanks)[0] ?? null
+  ranks.sort(compareFieldRanks)
+  return ranks[0] ?? null
 }
 
 function bestKeywordRank(keywords: readonly string[] | undefined, piece: string) {
@@ -133,7 +134,8 @@ function bestKeywordRank(keywords: readonly string[] | undefined, piece: string)
     .map((keyword) => textFieldRank(keyword, piece, 'keyword'))
     .filter(isFieldRank)
 
-  return ranks.sort(compareFieldRanks)[0] ?? null
+  ranks.sort(compareFieldRanks)
+  return ranks[0] ?? null
 }
 
 function textFieldRank(text: string, piece: string, field: FieldRank['field']): FieldRank | null {
@@ -164,7 +166,8 @@ function bestSegmentRank(normalized: string, piece: string): FieldRank | null {
     offset += segment.length + 1
   }
 
-  return ranks.sort(compareFieldRanks)[0] ?? null
+  ranks.sort(compareFieldRanks)
+  return ranks[0] ?? null
 }
 
 function offsetMatch(match: TokenMatch, offset: number): TokenMatch {

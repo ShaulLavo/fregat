@@ -4,6 +4,7 @@ import type { Page } from 'playwright'
 import { createScriptError } from '../structured-errors'
 import type { Evidence } from './evidence'
 import { traceRecord, type GeneratedFrame } from './trace-types'
+import { scalarText } from '@workspace/utils/strings'
 
 export type CapturedSourceMap = {
   readonly scriptId: string
@@ -50,11 +51,11 @@ export async function captureTraceSources(
   const scripts = new Map<string, ScriptMetadata>()
   session.on('Debugger.scriptParsed', (raw: unknown) => {
     const data = traceRecord(raw)
-    const scriptId = String(data.scriptId ?? '')
+    const scriptId = scalarText(data.scriptId)
     scripts.set(scriptId, {
       scriptId,
-      url: String(data.url ?? ''),
-      sourceMapURL: String(data.sourceMapURL ?? ''),
+      url: scalarText(data.url),
+      sourceMapURL: scalarText(data.sourceMapURL),
     })
   })
   const manifest: SourceManifestEntry[] = []

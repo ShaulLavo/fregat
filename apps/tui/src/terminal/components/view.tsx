@@ -29,11 +29,17 @@ import {
 import type { Theme } from '@/theme/utils/theme'
 import { AgentNavigationContext } from '@/navigation/providers/agent-context'
 import type { TerminalContextSelection } from '@workspace/client-core/chat/terminal-context'
+import { nonEmpty } from '@workspace/utils/strings'
 
 const CLEAR_SCREEN = '\x1b[2J\x1b[3J\x1b[H'
 const CANCEL_SEQUENCE = '\x18'
 
 type ReplyTarget = ((bytes: Uint8Array) => void) | null
+
+/** A renderable reports 0 before its first layout; use the default size until then. */
+function measuredOr(size: number | undefined, fallback: number) {
+  return size !== undefined && size > 0 ? size : fallback
+}
 
 function writeWithReplyTarget(
   terminal: EmbeddedTerminalRenderable | null,
@@ -111,8 +117,8 @@ export function TerminalView({
         worktreeId,
         terminalId,
         agentSessionId,
-        cols: terminal.current?.width || 80,
-        rows: terminal.current?.height || 24,
+        cols: measuredOr(terminal.current?.width, 80),
+        rows: measuredOr(terminal.current?.height, 24),
       },
       {
         signal: session.signal,
@@ -170,12 +176,12 @@ export function TerminalView({
         disabledReason: () => {
           if (!onAskAgent && !agentNavigation)
             return 'Agent navigation is unavailable in this terminal host.'
-          return (terminal.current?.getSelectedText() || selectedText.current).trim()
+          return (nonEmpty(terminal.current?.getSelectedText()) ?? selectedText.current).trim()
             ? null
             : 'Select terminal text to attach to a prompt.'
         },
         run: async () => {
-          const text = terminal.current?.getSelectedText() || selectedText.current
+          const text = nonEmpty(terminal.current?.getSelectedText()) ?? selectedText.current
           if (!text?.trim()) return
           const context = {
             source: `${terminalId} (selected excerpt)`,

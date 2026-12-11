@@ -8,7 +8,7 @@ export function sessionAccessRows(
   query: string,
   sortOrder: 'updated_at' | 'created_at',
 ) {
-  return selectChatSessions(projection)
+  const ordered = selectChatSessions(projection)
     .map((session) => ({
       session,
       score: scopedPaletteFilter(session.id, query, [
@@ -19,26 +19,26 @@ export function sessionAccessRows(
       ]),
     }))
     .filter((row) => row.score > 0)
-    .sort(
-      (left, right) =>
-        right.score - left.score ||
-        compareSessionsByActivity(
-          projection.sessionById[left.session.id]!,
-          projection.sessionById[right.session.id]!,
-          sortOrder,
-        ),
-    )
-    .map(({ session }) => ({
-      name: session.title,
-      description: [
-        session.project.title,
-        session.attentionState,
-        session.archivedAt && 'archived',
-        session.origin === 'discovered' && 'imported',
-        session.worktree.branch ?? session.worktree.path,
-      ]
-        .filter(Boolean)
-        .join(' · '),
-      value: { action: { kind: 'session' as const, sessionId: session.id }, reason: null },
-    }))
+  ordered.sort(
+    (left, right) =>
+      right.score - left.score ||
+      compareSessionsByActivity(
+        projection.sessionById[left.session.id]!,
+        projection.sessionById[right.session.id]!,
+        sortOrder,
+      ),
+  )
+  return ordered.map(({ session }) => ({
+    name: session.title,
+    description: [
+      session.project.title,
+      session.attentionState,
+      session.archivedAt && 'archived',
+      session.origin === 'discovered' && 'imported',
+      session.worktree.branch ?? session.worktree.path,
+    ]
+      .filter(Boolean)
+      .join(' · '),
+    value: { action: { kind: 'session' as const, sessionId: session.id }, reason: null },
+  }))
 }

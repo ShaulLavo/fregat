@@ -1,6 +1,7 @@
 import type { InteractionMode, OrchestrationProposedPlan } from '@workspace/contracts'
 
 import { sessionTitleFromPrompt } from './commands'
+import { nonEmptyText } from '@workspace/utils/strings'
 
 const PROPOSED_PLAN_COLLAPSE_LENGTH = 900
 const PROPOSED_PLAN_COLLAPSE_LINES = 20
@@ -156,7 +157,7 @@ export function proposedPlanExportFilename(planMarkdown: string) {
 
 /** A heading of nothing but whitespace is no heading, so callers see one fallback. */
 function planHeading(planMarkdown: string) {
-  return planMarkdown.match(/^\s{0,3}#{1,6}\s+(.+)$/m)?.[1]?.trim() || undefined
+  return nonEmptyText(planMarkdown.match(/^\s{0,3}#{1,6}\s+(.+)$/m)?.[1]) ?? undefined
 }
 
 function removeBlankSuffix(lines: string[]) {

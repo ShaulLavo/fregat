@@ -4,6 +4,7 @@ import { serverPort, serverUnit } from './systemd/promote'
 import { readHomeSetting } from '../home-setting'
 import { productionStateHome } from '../state-home'
 import { createScriptError } from '../structured-errors'
+import { nonEmpty } from '@workspace/utils/strings'
 
 const target = readHomeSetting(productionStateHome, 'developer.deployTarget')
 
@@ -31,7 +32,7 @@ export const pendingLink = path.join(productionRoot, 'pending')
 
 export const meshHost = target?.meshHost ?? ''
 export const meshOrigin = target?.meshOrigin ?? ''
-export const meshRoute = target?.meshRoute.replace(/\/$/, '') || '/'
+export const meshRoute = nonEmpty(target?.meshRoute.replace(/\/$/, '')) ?? '/'
 export const webBase = meshRoute === '/' ? '/' : `${meshRoute}/`
 export const meshUrl = `${meshOrigin}${webBase}`
 

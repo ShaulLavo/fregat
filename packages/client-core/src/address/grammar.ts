@@ -2,6 +2,7 @@ import { environmentIdSchema, type EnvironmentId } from '@workspace/contracts'
 import * as v from 'valibot'
 import { NO_WORKSPACE_TOKEN } from '@workspace/client-core/address/workspace'
 import { chatReferenceForToken, editorReferenceForToken } from './references'
+import { nonEmpty } from '@workspace/utils/strings'
 
 // Parse explicit input before serialization removes static defaults.
 const WORKSPACE_PREFIX = '~'
@@ -274,15 +275,15 @@ function searchFields(params: URLSearchParams, rawSearch: string) {
 
   return {
     bottom: pick(params.get('bottom'), ['terminal', 'problems'] as const),
-    chat: rawSearchValue(rawSearch, 'chat') || null,
-    editor: rawSearchValue(rawSearch, 'editor') || null,
-    diff: params.get('diff') || null,
+    chat: nonEmpty(rawSearchValue(rawSearch, 'chat')),
+    editor: nonEmpty(rawSearchValue(rawSearch, 'editor')),
+    diff: nonEmpty(params.get('diff')),
     logs: prefixedGroup(params, LOGS_PREFIX),
     search: prefixedGroup(params, SEARCH_PREFIX),
     passthrough: passthroughFrom(params),
     rail: pick(params.get('rail'), ['active', 'archived'] as const),
     screen: pick(params.get('screen'), PHONE_SCREENS),
-    settings: params.get('settings') || null,
+    settings: nonEmpty(params.get('settings')),
     side: pick(params.get('side'), ['chat', 'files', 'git', 'logs', 'search'] as const),
     tabs: parseTabsValue(tabs),
     tool: pick(params.get('tool'), [

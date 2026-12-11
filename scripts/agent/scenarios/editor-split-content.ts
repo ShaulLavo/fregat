@@ -1,11 +1,16 @@
 import { scratchPath } from '../paths'
 import { fixtureGit, openFixtureWorkspace, releaseFixture } from '../fixture-workspace'
-import { selectedEditorTabId as selectedTabId } from '../selectors'
+import {
+  selectedEditorTabId as selectedTabId,
+  openFileByName,
+  runPaletteCommand,
+  selectors,
+  waitForApp,
+} from '../selectors'
 import { deepStrictEqual, ok, strictEqual } from 'node:assert'
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { Page } from 'playwright'
-import { openFileByName, runPaletteCommand, selectors, waitForApp } from '../selectors'
 import type { Scenario } from './index'
 
 const inspection = new WeakMap<Page, { fixture: string; phases: string[]; diskChanged: boolean }>()

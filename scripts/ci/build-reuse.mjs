@@ -68,7 +68,7 @@ function safePath(file) {
 
 function filesBelow(directory, prefix = '') {
   return readdirSync(directory)
-    .sort()
+    .toSorted()
     .flatMap((name) => {
       const file = prefix ? `${prefix}/${name}` : name
       const stat = lstatSync(path.join(directory, name))
@@ -115,7 +115,7 @@ function environmentSeal(root, graph) {
   return digest(
     JSON.stringify(
       values.concat(
-        files.sort().map((file) => [file, digest(readFileSync(path.join(root, file)))]),
+        files.toSorted().map((file) => [file, digest(readFileSync(path.join(root, file)))]),
       ),
     ),
   )
@@ -256,7 +256,7 @@ function buildTasks(request) {
     JSON.parse(turbo(request.root, request.libraries, ['--dry=json'])).tasks,
   )
   assert.deepEqual(
-    tasks.map((task) => task.package).sort(),
+    tasks.map((task) => task.package).toSorted(),
     request.libraries,
     'Turbo build closure differs from the selected graph',
   )
@@ -267,7 +267,8 @@ function buildTasks(request) {
     )
     assert(task.resolvedTaskDefinition.cache === true, 'Build task must support local reuse')
   }
-  return tasks.sort((a, b) => a.taskId.localeCompare(b.taskId))
+  tasks.sort((a, b) => a.taskId.localeCompare(b.taskId))
+  return tasks
 }
 
 function outputRoots(graph, task) {
@@ -282,7 +283,7 @@ function outputRoots(graph, task) {
       assert(!file.split('/').includes('node_modules'), 'Installed dependencies are not outputs')
       return safePath(path.posix.join(pkg.directory, safePath(file)))
     })
-    .sort()
+    .toSorted()
 }
 
 function under(file, roots) {
@@ -394,8 +395,8 @@ export function produce(request) {
   process.stdout.write(turbo(request.root, request.libraries, ['--summarize']))
   const tasks = concreteBuildTasks(graph, summary(request, before))
   assert.deepEqual(
-    tasks.map((task) => [task.taskId, task.hash]).sort(),
-    planned.map((task) => [task.taskId, task.hash]).sort(),
+    tasks.map((task) => [task.taskId, task.hash]).toSorted(),
+    planned.map((task) => [task.taskId, task.hash]).toSorted(),
     'Build task identities changed during execution',
   )
   assert.deepEqual(
@@ -416,7 +417,7 @@ export function produce(request) {
   const outputs = outputFiles(
     request.root,
     records.flatMap((task) => task.roots),
-  ).sort()
+  ).toSorted()
   const files = outputs.map((file) => entry(request.root, file))
   for (const task of planned) validateOutputs(graph, task, files)
   const cache = path.join(request.root, cacheDirectory)
@@ -489,8 +490,8 @@ function validateBundle(request, directory, selected) {
     'Build union is not a graph closure',
   )
   assert.deepEqual(
-    manifest.tasks.map((task) => task.taskId).sort(),
-    manifest.libraries.map((name) => `${name}#build`).sort(),
+    manifest.tasks.map((task) => task.taskId).toSorted(),
+    manifest.libraries.map((name) => `${name}#build`).toSorted(),
     'Build task coverage mismatch',
   )
   const union = buildTasks({ ...request, libraries: manifest.libraries })
@@ -518,8 +519,8 @@ function validateBundle(request, directory, selected) {
     'Missing build cache entry',
   )
   assert.deepEqual(
-    filesBelow(directory).sort(),
-    ['manifest.json'].concat(paths.map((file) => `files/${file}`)).sort(),
+    filesBelow(directory).toSorted(),
+    ['manifest.json'].concat(paths.map((file) => `files/${file}`)).toSorted(),
     'Build payload file table mismatch',
   )
   for (const file of manifest.files) {

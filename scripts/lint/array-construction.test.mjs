@@ -230,7 +230,7 @@ test('scans all first-party roots and excludes generated and dependency trees', 
       mkdirSync(path.dirname(absolute), { recursive: true })
       writeFileSync(absolute, '')
     }
-    expect(firstPartyFiles(directory).sort()).toEqual(files.slice(0, 6).sort())
+    expect(firstPartyFiles(directory).toSorted()).toEqual(files.slice(0, 6).toSorted())
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }

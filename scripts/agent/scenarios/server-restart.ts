@@ -4,6 +4,7 @@ import type { Page } from 'playwright'
 import { selectors } from '../selectors'
 import type { Scenario } from './index'
 import { stageRelease } from './server-update'
+import { nonEmpty } from '@workspace/utils/strings'
 
 const NAME = 'server-restart'
 // Long enough that a person looks at the screen and wonders whether anything is happening.
@@ -170,7 +171,7 @@ async function verifyRestart(
   console.log(
     `transient terminal connecting statuses recorded: ${alerts.filter((alert) => alert === EXPECTED_TERMINAL_CONNECTING_NOTICE).length}`,
   )
-  console.log(`final document alerts: ${samples.at(-1)?.alerts.join(' | ') || 'none'}`)
+  console.log(`final document alerts: ${nonEmpty(samples.at(-1)?.alerts.join(' | ')) ?? 'none'}`)
   ok(samples.at(-1)?.alerts.length === 0, 'The healthy document clears every offline notice')
   ok(
     unexpectedAlerts.length === 0,

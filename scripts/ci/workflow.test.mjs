@@ -247,7 +247,7 @@ test('script test partition discovers every file once and reuses built outputs',
     expect(result.status, result.stdout + result.stderr).toBe(0)
     return JSON.parse(result.stdout)
       .map((entry) => entry.file)
-      .sort()
+      .toSorted()
   }
   const all = discover('bun run test:scripts')
   const general = discover(generalCommand)
@@ -277,7 +277,7 @@ test('script test partition discovers every file once and reuses built outputs',
     expect(files).toEqual([fileURLToPath(new URL(file, root))])
     return files
   })
-  const partition = general.concat(browser).sort()
+  const partition = general.concat(browser).toSorted()
   expect(partition).toEqual(all)
   expect(new Set(partition).size).toBe(all.length)
   const packages = workflow.jobs['test-packages']
@@ -399,7 +399,9 @@ test.each(browserScriptInputs)(
     const selected = selectAffected(graph, [file])
     expect(selected.tooling).toBe(true)
     expect(selected.exhaustive).toBe(false)
-    expect(selected.packages).toEqual(Array.from(graph.packages.keys()).sort())
+    const ordered = Array.from(graph.packages.keys())
+    ordered.sort()
+    expect(selected.packages).toEqual(ordered)
     expect(workflow.jobs.browser.if).toContain("needs.changes.outputs.tooling == 'true'")
     expect(workflow.jobs.verdict.needs).toContain('browser')
   },

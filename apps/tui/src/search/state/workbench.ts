@@ -1,7 +1,11 @@
 import { createObservableStore } from '@/host/state/observable-store'
 import type { Client } from '@workspace/client-core/transport/client'
 import { streamWorkspaceSearch } from '@workspace/client-core/files/search-client'
-import type { WorkspaceSearchMatch, WorkspaceSearchQuery } from '@workspace/contracts'
+import type {
+  WorkspaceSearchEvent,
+  WorkspaceSearchMatch,
+  WorkspaceSearchQuery,
+} from '@workspace/contracts'
 import { recordObservabilityInfo } from '@workspace/observability'
 import { connectionFailure } from '@/connection/utils/failure'
 
@@ -15,6 +19,14 @@ type State = {
 }
 
 type SearchOutcome = 'complete' | 'truncated' | 'aborted' | 'failed'
+
+/** Each published state is a fresh object, so subscribers see every change. */
+function nextRunState(run: State, event: WorkspaceSearchEvent): State {
+  if (event.type === 'match') return { ...run, matches: run.matches.concat([event.match]) }
+  if (event.type === 'warning') return { ...run, message: event.message }
+  if (event.type === 'done') return { ...run, kind: 'ready', truncated: event.truncated }
+  return run
+}
 
 export function createSearchWorkbench(client: Client) {
   let current = new AbortController()
@@ -70,9 +82,7 @@ export function createSearchWorkbench(client: Client) {
     try {
       for await (const event of streamWorkspaceSearch(query, controller.signal, client)) {
         if (controller.signal.aborted) return
-        if (event.type === 'match') run = { ...run, matches: run.matches.concat([event.match]) }
-        if (event.type === 'warning') run = { ...run, message: event.message }
-        if (event.type === 'done') run = { ...run, kind: 'ready', truncated: event.truncated }
+        run = nextRunState(run, event)
         publish(run)
       }
       outcome = run.truncated ? 'truncated' : 'complete'

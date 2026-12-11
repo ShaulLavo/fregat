@@ -30,11 +30,11 @@ async function runSetup(
   cached: readonly Tool[] = [],
 ) {
   let cleanupDirectory: string | undefined
-  let stopServer = () => {}
+  let stopServer = async () => {}
   let stopChild = async () => {}
   onTestFinished(async () => {
     await stopChild()
-    stopServer()
+    await stopServer()
     if (cleanupDirectory) rmSync(cleanupDirectory, { recursive: true, force: true })
   })
   const root = mkdtempSync(path.join(tmpdir(), 'fregat-ci-search-tools-'))
@@ -163,7 +163,7 @@ exec install -m 0755 "$4" "$5" "$FIXTURE_DESTINATION/"
         : 0,
     }
   } finally {
-    server.stop(true)
+    await server.stop(true)
     rmSync(root, { recursive: true, force: true })
   }
 }

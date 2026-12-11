@@ -31,7 +31,7 @@ export function resultOptions(matches: readonly WorkspaceSearchMatch[]) {
       description: match.preview ?? match.path,
       value: match,
     }))
-    .sort(
+    .toSorted(
       (left, right) =>
         left.value.path.localeCompare(right.value.path) ||
         (left.value.line ?? 0) - (right.value.line ?? 0),
