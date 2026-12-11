@@ -2,7 +2,7 @@ import { recordChatPipelineWarning } from '../../observability/chat-pipeline'
 import { createInternalError } from '../../observability/structured-errors'
 import { sessionIdentityErrors } from '../structured-errors'
 import type { ProviderCommandCatalogResult } from '../types'
-import { discoveryInputSchema } from '../utils/discovery-metadata'
+import type { discoveryInputSchema } from '../utils/discovery-metadata'
 import { usageAccountLabel } from '../utils/usage-account-label'
 import { codexUsageUpdate, type ProviderUsageProbe } from '../utils/usage-windows'
 import type {
@@ -27,7 +27,7 @@ import type {
 } from '@workspace/contracts'
 import { isPresent } from '@workspace/utils/objects'
 import { createHash } from 'node:crypto'
-import * as v from 'valibot'
+import type * as v from 'valibot'
 
 export const PROVIDER_PROBE_TIMEOUT_MS = 8_000
 

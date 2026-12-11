@@ -1,5 +1,6 @@
 import { zipSync, strToU8 } from 'fflate'
 import type { Fetcher } from '../fetcher'
+import { requestUrl } from '@workspace/utils/fetch'
 
 type Route = (url: URL) => Response | Promise<Response>
 
@@ -7,7 +8,7 @@ type Route = (url: URL) => Response | Promise<Response>
 export function routedFetcher(routes: Record<string, Route>) {
   const requests: string[] = []
   const fetcher: Fetcher = async (input) => {
-    const url = new URL(String(input))
+    const url = new URL(requestUrl(input))
     requests.push(url.href)
     const route = routes[url.href]
     if (!route) throw new TypeError(`Unhandled request: ${url.href}`)

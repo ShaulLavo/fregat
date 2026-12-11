@@ -13,7 +13,9 @@ import {
 } from './factories/projection'
 
 const fixtures: ReturnType<typeof createProjectionFixture>[] = []
-afterEach(() => fixtures.splice(0).forEach((fixture) => fixture.close()))
+afterEach(() => {
+  for (const fixture of fixtures.splice(0)) fixture.close()
+})
 function setup(responseMode = 'message') {
   const fixture = createProjectionFixture()
   fixtures.push(fixture)

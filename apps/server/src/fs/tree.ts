@@ -67,7 +67,9 @@ async function readEntries(
     ),
   )
 
-  return entries.filter(isTreeEntry).sort(compareTreeEntries)
+  const ordered = entries.filter(isTreeEntry)
+  ordered.sort(compareTreeEntries)
+  return ordered
 }
 
 async function readEntry(

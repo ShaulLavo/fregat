@@ -575,7 +575,8 @@ export class GitWorktreeService {
     const result = await runner.run(['remote'], { allowFailure: true })
     const names = result.stdout.split(/\r?\n/).filter(Boolean)
 
-    return names.sort((left, right) => Number(right === 'origin') - Number(left === 'origin'))
+    names.sort((left, right) => Number(right === 'origin') - Number(left === 'origin'))
+    return names
   }
 
   private async refNames(runner: GitRepositoryRunner, namespace: string) {

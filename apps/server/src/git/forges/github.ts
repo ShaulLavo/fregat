@@ -229,7 +229,7 @@ async function graphqlPullRequests(
   for (let start = 0; start < unique.length; start += BRANCHES_PER_QUERY) {
     const chunk = unique.slice(start, start + BRANCHES_PER_QUERY)
     const found = await graphqlChunk(context, repository, chunk, state)
-    chunk.forEach((branch, index) => pullRequests.set(branch, found[index] ?? null))
+    for (const [index, branch] of chunk.entries()) pullRequests.set(branch, found[index] ?? null)
   }
   return pullRequests
 }

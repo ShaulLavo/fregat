@@ -18,13 +18,11 @@ import {
   type TurnId,
   type UserInputQuestion,
   type UserInputQuestionOption,
-} from '@workspace/contracts'
-import * as v from 'valibot'
-import {
   PROVIDER_TURN_STARTED_ACTIVITY_KIND,
   TURN_ENDED_ACTIVITY_KIND,
   type ProviderTurnOrigin,
 } from '@workspace/contracts'
+import * as v from 'valibot'
 import { endedApprovalActivityId } from './requests/approval-admission'
 import type { ProviderRuntimeEvent } from '../provider/types'
 import { checkpointFilesFromUnifiedDiff } from './checkpoints/checkpoint-files'
@@ -51,6 +49,7 @@ type ReasoningState = {
   nextChunkIndex: number
 }
 import type { ResponseStreamingMode } from './response-delivery'
+import { nonEmpty } from '@workspace/utils/strings'
 
 const SEEN_RUNTIME_EVENT_ID_MAX = 20_000
 const TOOL_LIFECYCLE_ITEM_TYPES = new Set([
@@ -371,6 +370,9 @@ export class ProviderRuntimeIngestion {
       case 'runtime.exited':
         this.buffers.clearTurnStateForSession(event.sessionId)
         return
+      default:
+        // Other runtime events carry no message content.
+        break
     }
   }
 
@@ -769,11 +771,11 @@ export class ProviderRuntimeIngestion {
 
   private acceptTaskMembership(event: Extract<ProviderRuntimeEvent, { type: 'tasks.roster' }>) {
     // Native roster order and descriptions can change while membership stays the same.
-    const signature = JSON.stringify(
-      [
-        ...new Set(event.payload.tasks.map((task) => JSON.stringify([task.taskId, task.taskType]))),
-      ].sort(),
-    )
+    const ordered = [
+      ...new Set(event.payload.tasks.map((task) => JSON.stringify([task.taskId, task.taskType]))),
+    ]
+    ordered.sort()
+    const signature = JSON.stringify(ordered)
     const previous = this.taskMembership.get(event.sessionId)
     if (previous?.epoch === event.runtimeEpoch && previous.signature === signature) return false
     this.taskMembership.set(event.sessionId, { epoch: event.runtimeEpoch, signature })
@@ -1356,15 +1358,21 @@ function taskStartedActivity(event: Extract<ProviderRuntimeEvent, { type: 'task.
 
 function taskProgressActivity(event: Extract<ProviderRuntimeEvent, { type: 'task.progress' }>) {
   const title = truncateDetail(firstText(event.payload.description), 120)
-  const activity = baseActivity(event, 'info', 'task.progress', title || 'Reasoning update', {
-    detail: truncateDetail(event.payload.summary ?? event.payload.description),
-    lastToolName: event.payload.lastToolName,
-    summary: truncateDetail(event.payload.summary),
-    taskId: event.payload.taskId,
-    title,
-    usage: event.payload.usage,
-    tool: event.payload.tool,
-  })
+  const activity = baseActivity(
+    event,
+    'info',
+    'task.progress',
+    nonEmpty(title) ?? 'Reasoning update',
+    {
+      detail: truncateDetail(event.payload.summary ?? event.payload.description),
+      lastToolName: event.payload.lastToolName,
+      summary: truncateDetail(event.payload.summary),
+      taskId: event.payload.taskId,
+      title,
+      usage: event.payload.usage,
+      tool: event.payload.tool,
+    },
+  )
   return {
     ...activity,
     id: v.parse(

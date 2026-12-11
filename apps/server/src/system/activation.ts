@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { isLoopbackAddress } from './locality'
 import { systemErrors } from './structured-errors'
+import { nonEmpty } from '@workspace/utils/strings'
 
 /** systemd hands activated sockets from fd 3 (`SD_LISTEN_FDS_START`). */
 const SYSTEMD_FIRST_FD = 3
@@ -127,7 +128,7 @@ export async function startRelay(
 
 /** A fresh owner-only directory per activation; the socket is never a network address. */
 export function privateSocket(env: NodeJS.ProcessEnv = process.env): PrivateSocket {
-  const base = env.XDG_RUNTIME_DIR || tmpdir()
+  const base = nonEmpty(env.XDG_RUNTIME_DIR) ?? tmpdir()
   const directory = mkdtempSync(path.join(base, 'fregat-server-'))
   chmodSync(directory, 0o700)
   return { directory, socketPath: path.join(directory, 'server.sock') }

@@ -109,7 +109,7 @@ async function canonicalSettingsPath(filePath: string): Promise<string> {
       if (isMissingPath(error)) return null
       throw error
     })
-    if (resolved) return path.join(resolved, ...unresolved.reverse())
+    if (resolved) return path.join(resolved, ...unresolved.toReversed())
 
     const parent = path.dirname(candidate)
     if (parent === candidate) return path.normalize(absolute)
@@ -126,7 +126,7 @@ export function canonicalSettingsPathSync(filePath: string): string {
 
   while (true) {
     const resolved = syncRealpath(candidate)
-    if (resolved) return path.join(resolved, ...unresolved.reverse())
+    if (resolved) return path.join(resolved, ...unresolved.toReversed())
 
     const parent = path.dirname(candidate)
     if (parent === candidate) return path.normalize(absolute)

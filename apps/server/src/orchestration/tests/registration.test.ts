@@ -133,9 +133,9 @@ test('subdirectory registration canonicalizes to Git root and groups a second ch
   })
   const worktrees = [...(await fixture.engine.readModelSnapshot()).worktrees.values()]
   expect(worktrees.filter((worktree) => worktree.kind === 'current')).toHaveLength(1)
-  expect(worktrees.map((worktree) => worktree.canonicalPath).sort()).toEqual(
-    [fixture.checkout, other].sort(),
-  )
+  const ordered = [fixture.checkout, other]
+  ordered.sort()
+  expect(worktrees.map((worktree) => worktree.canonicalPath).toSorted()).toEqual(ordered)
 })
 
 test('reviving another checkout makes the former current checkout linked when reopened', async () => {

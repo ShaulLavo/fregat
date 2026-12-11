@@ -66,7 +66,7 @@ export class LogPageWinners<T extends { order: LogOrderKey }> {
   }
 
   newestFirst() {
-    return this.items.sort((left, right) => compareLogOrder(right.order, left.order))
+    return this.items.toSorted((left, right) => compareLogOrder(right.order, left.order))
   }
 
   private raise(index: number) {

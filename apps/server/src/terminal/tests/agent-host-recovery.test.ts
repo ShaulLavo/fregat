@@ -8,7 +8,7 @@ import { createTestTerminalHost } from '../../terminal-host/tests/fixture'
 
 const cleanups: (() => Promise<void>)[] = []
 afterEach(async () => {
-  for (const close of cleanups.splice(0).reverse()) await close().catch(() => {})
+  for (const close of cleanups.splice(0).toReversed()) await close().catch(() => {})
 })
 
 async function fixtureWithHost() {

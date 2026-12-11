@@ -75,7 +75,7 @@ async function fingerprintDirectory(
       internal: { check: 'directory-mode', mode: (before.mode & 0o7777n).toString(8) },
     })
   }
-  const entries = (await readdir(absolutePath, { encoding: 'buffer' })).sort(Buffer.compare)
+  const entries = (await readdir(absolutePath, { encoding: 'buffer' })).toSorted(Buffer.compare)
   for (const name of entries) {
     if (relativePath.length === 0 && name.equals(Buffer.from('.git'))) continue
     const relative = relativePath.length === 0 ? name : joinBytes(relativePath, name)

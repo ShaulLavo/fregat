@@ -229,7 +229,7 @@ export async function runBoundedProcess(
   if (input.signal?.aborted) onAbort()
 
   try {
-    if (input.input !== undefined) await writeProcessInput(child.stdin, input.input)
+    if (input.input !== undefined) writeProcessInput(child.stdin, input.input)
 
     const [stdout, stderr] = await Promise.all([
       readCapped(child.stdout, maxBytes, control, { drainPastLimit }),
@@ -481,7 +481,7 @@ export async function* streamProcess(input: GitProcessInput): AsyncGenerator<Git
   const timer = setTimeout(() => stop({ kind: 'timeout', timeoutMs }), timeoutMs)
 
   try {
-    if (input.input !== undefined) await writeProcessInput(child.stdin, input.input)
+    if (input.input !== undefined) writeProcessInput(child.stdin, input.input)
 
     // Interleaved rather than sequential: hooks write progress to stderr while
     // git writes its summary to stdout, and draining one pipe at a time lets

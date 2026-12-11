@@ -273,7 +273,8 @@ export function createApp(options: AppOptions) {
   try {
     return assembleServer(options, lifecycle)
   } catch (error) {
-    disposeWithRollback(lifecycle, options.lifecycle?.onRollback)
+    // The rollback reports its own failures; the startup error is the one to throw.
+    void disposeWithRollback(lifecycle, options.lifecycle?.onRollback)
     throw error
   }
 }

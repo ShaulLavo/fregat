@@ -22,6 +22,7 @@ import {
   THIRD_PARTY_NOTICES,
   WATCH_WORKER,
 } from '../../src/installation/release-files'
+import { requestUrl } from '@workspace/utils/fetch'
 
 /** A production primary with no release to ship, as tests run the server from source. */
 export const noRelease = releaseSource('/platform-test/no-release/server')
@@ -105,9 +106,9 @@ export async function fakeSsh(
   }
   const fetcher: typeof fetch = Object.assign(
     async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
-      requests.push({ url: String(input), init })
+      requests.push({ url: requestUrl(input), init })
       if (!serverAvailable) throw new TypeError('The remote server refused the connection.')
-      return relayPairingResponse(String(input), clientId) ?? Response.json(health)
+      return relayPairingResponse(requestUrl(input), clientId) ?? Response.json(health)
     },
     { preconnect: fetch.preconnect },
   )

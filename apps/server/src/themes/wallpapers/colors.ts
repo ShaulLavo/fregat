@@ -91,7 +91,7 @@ export function quantize(pixels: readonly Lab[], count: number): WallpaperColors
   return {
     clusters: boxes
       .map((box) => ({ color: meanColor(box), weight: box.length / pixels.length }))
-      .sort((left, right) => right.weight - left.weight),
+      .toSorted((left, right) => right.weight - left.weight),
   }
 }
 

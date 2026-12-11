@@ -2,7 +2,12 @@ import { createHash } from 'node:crypto'
 import type { FileHandle } from 'node:fs/promises'
 import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { DEFAULT_SETTING_VALUES, type WatchCoverage } from '@workspace/contracts'
+import {
+  DEFAULT_SETTING_VALUES,
+  type WatchCoverage,
+  type TreeEntry,
+  type WatchServerMessage,
+} from '@workspace/contracts'
 import {
   operatorErrorSummary,
   recordProcessWarning,
@@ -27,7 +32,6 @@ import {
 import { entryFromStat } from '../entry'
 import { statPath } from '../stat'
 import { isWriteTemporaryPath } from '../write'
-import type { TreeEntry, WatchServerMessage } from '@workspace/contracts'
 
 type Listener = (event: WatchServerMessage) => void
 type WatchRelease = () => void | Promise<void>
@@ -517,9 +521,8 @@ export class FileChangeHub {
 
   /** Closes idle recursive watches, longest idle first, until `needed` more directories fit. */
   private evictIdleWatchers(needed: number, limit: number) {
-    const idle = [...this.nativeWatchers]
-      .filter(([, entry]) => isIdle(entry))
-      .sort(([, a], [, b]) => (a.idleSince ?? 0) - (b.idleSince ?? 0))
+    const idle = [...this.nativeWatchers].filter(([, entry]) => isIdle(entry))
+    idle.sort(([, a], [, b]) => (a.idleSince ?? 0) - (b.idleSince ?? 0))
     for (const [root, entry] of idle) {
       if (this.reservedDirectories + needed <= limit) return
       this.nativeWatchers.delete(root)
@@ -559,9 +562,10 @@ export class FileChangeHub {
   // while the total is over the limit, so this cannot oscillate with the upgrade pass.
   private async downgradeOverLimit() {
     const limit = this.directoryLimit()
-    const recursive = [...this.nativeWatchers]
-      .filter(([, entry]) => entry.resolved?.coverage.mode === 'recursive')
-      .sort(([, a], [, b]) => directoryCountOf(b) - directoryCountOf(a))
+    const recursive = [...this.nativeWatchers].filter(
+      ([, entry]) => entry.resolved?.coverage.mode === 'recursive',
+    )
+    recursive.sort(([, a], [, b]) => directoryCountOf(b) - directoryCountOf(a))
     for (const [root, entry] of recursive) {
       if (this.closing || this.reservedDirectories <= limit) return
       const current = entry.resolved

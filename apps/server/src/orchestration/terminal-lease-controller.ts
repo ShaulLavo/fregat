@@ -105,7 +105,8 @@ export class TerminalLeaseController {
     const live = sessions
       ? new Set(sessions.filter((session) => !session.exited).map((session) => session.key))
       : null
-    const leases = [...this.options.getReadModel().terminalLeases.values()].sort(
+    const leases = [...this.options.getReadModel().terminalLeases.values()]
+    leases.sort(
       (a, b) =>
         Number(b.runtimeEpoch === this.runtimeEpoch) -
           Number(a.runtimeEpoch === this.runtimeEpoch) ||

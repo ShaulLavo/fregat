@@ -69,7 +69,8 @@ export function parseLinuxMounts(text: string): Mount[] {
       label: mountPoint === '/' ? 'System' : path.basename(mountPoint),
     })
   }
-  return mounts.sort((a, b) => a.mountPoint.localeCompare(b.mountPoint))
+  mounts.sort((a, b) => a.mountPoint.localeCompare(b.mountPoint))
+  return mounts
 }
 
 // The kernel writes a space in a mount point as `\040`.
@@ -90,7 +91,8 @@ async function readMacVolumes(volumesDirectory: string): Promise<Mount[]> {
   const names = await readdir(volumesDirectory).catch(() => [])
   const volumes: Mount[] = []
   let rootLabel = 'System'
-  for (const name of names.sort()) {
+  names.sort()
+  for (const name of names) {
     if (name.startsWith('.')) continue
     const volume = path.join(volumesDirectory, name)
     const info = await lstat(volume).catch(() => null)

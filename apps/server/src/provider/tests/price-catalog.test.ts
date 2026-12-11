@@ -9,7 +9,7 @@ import { estimateUsageCost, modelPrice, parseModelPrices } from '../utils/model-
 
 const closers: Array<() => void> = []
 afterEach(() => {
-  for (const close of closers.splice(0).reverse()) close()
+  for (const close of closers.splice(0).toReversed()) close()
   vi.restoreAllMocks()
 })
 

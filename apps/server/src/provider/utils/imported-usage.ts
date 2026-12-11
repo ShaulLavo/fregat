@@ -267,7 +267,7 @@ export function reduceCodexUsage(
     const subagent =
       typeof row.payload?.source === 'object' ? row.payload.source.subagent : undefined
     state.forked ??= Boolean(
-      row.payload?.forked_from_id ||
+      Boolean(row.payload?.forked_from_id) ||
       (typeof subagent === 'object' && subagent.thread_spawn?.parent_thread_id),
     )
     return null

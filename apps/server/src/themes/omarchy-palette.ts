@@ -133,7 +133,7 @@ function inkFor(
       ...entry,
       ratio: fill && entry.color ? contrastRatio(entry.color, fill) : 0,
     }))
-    .sort((a, b) => b.ratio - a.ratio)[0]
+    .toSorted((a, b) => b.ratio - a.ratio)[0]
   if (!best || !fill) return brightForeground
   if (best.ratio < 4.5) {
     const black = parseColor('#000000')!

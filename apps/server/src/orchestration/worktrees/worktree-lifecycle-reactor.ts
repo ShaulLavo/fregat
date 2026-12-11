@@ -14,7 +14,7 @@ import {
   type WorktreeSubmoduleMode,
 } from '@workspace/contracts'
 import { outsideGitRepositoryLane } from '../../git/repository-lane'
-import { GitWorktreeService } from '../../git/worktrees'
+import type { GitWorktreeService } from '../../git/worktrees'
 import type { GitService } from '../../git/service'
 import { gitWorktreeErrors } from '../../git/utils/worktree-errors'
 import type { ProviderWorktreePort } from '../session-lifecycle/provider-port'

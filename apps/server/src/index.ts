@@ -32,6 +32,7 @@ import {
 import { ensureIdentityKey } from './system/identity-key'
 import { serviceFromArgv, stateHomeConflictExitCode } from './system/service-descriptor'
 import { acquireStateHomeLock } from './system/state-home-lock'
+import { nonEmpty } from '@workspace/utils/strings'
 
 type StopReason = NodeJS.Signals | { reason: 'restart'; record: RestartRecord }
 
@@ -45,7 +46,7 @@ const watch = Bun.env.FS_WATCH !== 'false'
 const webRoot = Bun.env.WEB_ROOT
 // Deleted so a PTY or agent this server starts cannot read production's `pending`. Bun.spawn
 // without an `env` still passes the original environ; user-facing spawns pass `env`.
-const productionRoot = Bun.env.PLATFORM_PRODUCTION_ROOT || null
+const productionRoot = nonEmpty(Bun.env.PLATFORM_PRODUCTION_ROOT)
 delete process.env.PLATFORM_PRODUCTION_ROOT
 const serverReleaseFile = releaseFileFor(import.meta.dirname)
 const serverRelease = readReleaseInfoSync(serverReleaseFile).release

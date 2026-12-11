@@ -28,6 +28,7 @@ import {
   type ClaudeRuntimeEventPayload,
   type ClaudeSystemMessageOf,
   claudeToolSummary,
+  ClaudeMessages,
 } from './claude-messages'
 import { CLAUDE_INIT_TIMEOUT_MS, type ClaudeCreateQuery, withClaudeTimeout } from './claude-probes'
 import { ProviderProcessLifetime } from './process-lifetime'
@@ -91,8 +92,6 @@ import {
 } from '@workspace/contracts'
 import { spawn } from 'node:child_process'
 import * as v from 'valibot'
-
-import { ClaudeMessages } from './claude-messages'
 
 export class ClaudeAgentSession extends SessionContext {
   private readonly messages = new ClaudeMessages(

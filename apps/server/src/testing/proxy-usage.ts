@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { expect } from 'vitest'
 import { ProviderUsageStore } from '../provider/usage-store'
 import { readProxyUsage } from '../provider/usage-proxy-source'
+import { requestUrl, textBody } from '@workspace/utils/fetch'
 
 export const PROXY_USAGE_NOW = Date.parse('2026-10-03T12:00:00.000Z')
 const NOW = PROXY_USAGE_NOW
@@ -79,7 +80,7 @@ export async function proxyUsageFixture(cleanup: Array<() => Promise<void>>) {
           refresh,
           now: clock,
           fetch: async (input, init) => {
-            const pathname = new URL(String(input)).pathname
+            const pathname = new URL(requestUrl(input)).pathname
             expect(new Headers(init?.headers).get('Authorization')).toBe(`Bearer ${secret}`)
             expect(init?.redirect).toBe('error')
             if (pathname === '/v0/management/auth-files') {
@@ -91,7 +92,7 @@ export async function proxyUsageFixture(cleanup: Array<() => Promise<void>>) {
             expect(pathname).toBe('/v0/management/api-call')
             expect(init?.method).toBe('POST')
             requests += 1
-            payloads.push(JSON.parse(String(init?.body)))
+            payloads.push(JSON.parse(textBody(init?.body)))
             await beforeResponse?.()
             return Response.json({ status_code: status, body: JSON.stringify(response) })
           },

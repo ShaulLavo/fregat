@@ -10,6 +10,7 @@ import { installServerLauncher } from '../src/installation/install'
 import { localOpenSsh, sshPassphrase, waitUntil } from './factories/openssh'
 import { relayPairingResponse } from './factories/relay-pairing'
 import { releaseSource } from '../src/machines/update'
+import { requestUrl } from '@workspace/utils/fetch'
 
 const descriptor = {
   ok: true,
@@ -52,7 +53,7 @@ const service = new MachineService({
   }),
   fetcher: Object.assign(
     async (input: Parameters<typeof fetch>[0]) =>
-      relayPairingResponse(String(input), 'relay-fixture') ?? Response.json(descriptor),
+      relayPairingResponse(requestUrl(input), 'relay-fixture') ?? Response.json(descriptor),
     { preconnect: fetch.preconnect },
   ),
   releaseSource: releaseSource('/platform-test/no-release/server'),

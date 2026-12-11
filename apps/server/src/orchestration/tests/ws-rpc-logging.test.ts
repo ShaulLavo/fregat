@@ -103,7 +103,7 @@ it('closes a peer that leaves a delivery unacknowledged and logs the timeout at 
     }),
   ])
   expect(
-    eventsFor(events, 'chat.pipeline.ws.subscription.unsubscribe').map(instanceIdOf).sort(),
+    eventsFor(events, 'chat.pipeline.ws.subscription.unsubscribe').map(instanceIdOf).toSorted(),
   ).toEqual(['tab-reading', 'tab-silent'])
   const silentLines = events.filter((event) => instanceIdOf(event) === 'tab-silent')
   expect(silentLines.filter((event) => event.level !== 'info')).toEqual([])
@@ -115,7 +115,7 @@ it('closes a peer that leaves a delivery unacknowledged and logs the timeout at 
       [subscriptionId, 'tab-reading'],
     ]),
   )
-  expect(eventsFor(events, 'chat.pipeline.ws.open').map(instanceIdOf).sort()).toEqual([
+  expect(eventsFor(events, 'chat.pipeline.ws.open').map(instanceIdOf).toSorted()).toEqual([
     'tab-reading',
     'tab-silent',
   ])

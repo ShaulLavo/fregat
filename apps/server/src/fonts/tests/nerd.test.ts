@@ -7,6 +7,7 @@ import type { Fetcher, FontSubsetter } from '../fetcher'
 import { NerdFontProvider, parseNerdFontLinks } from '../nerd'
 
 import { nerdRelease, nerdArchive } from './fixtures'
+import { requestUrl } from '@workspace/utils/fetch'
 
 const roots: string[] = []
 
@@ -78,7 +79,7 @@ describe('NerdFontProvider', () => {
     const service = provider({
       cacheRoot: root,
       fetcher: async (input) => {
-        if (String(input).endsWith('.zip')) downloads += 1
+        if (requestUrl(input).endsWith('.zip')) downloads += 1
         return fontFetch(input, archive)
       },
     })
@@ -93,8 +94,8 @@ describe('NerdFontProvider', () => {
     const service = provider({
       cacheRoot: await fixtureRoot(),
       fetcher: async (input) => {
-        requests.push(String(input))
-        if (String(input).includes('api.github.com'))
+        requests.push(requestUrl(input))
+        if (requestUrl(input).includes('api.github.com'))
           return new Response('rate limited', { status: 403 })
         return fontFetch(input, nerdArchive())
       },
@@ -185,7 +186,7 @@ async function fixtureRoot() {
 }
 
 function fontFetch(input: string | URL | Request, archive: ArrayBuffer) {
-  const url = String(input)
+  const url = requestUrl(input)
   if (url.endsWith('/releases/latest'))
     return Promise.resolve(Response.json(nerdRelease(['JetBrainsMono'])))
   if (url.endsWith('/releases/latest/download/JetBrainsMono.zip'))

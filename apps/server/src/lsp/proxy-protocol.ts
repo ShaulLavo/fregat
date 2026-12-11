@@ -102,7 +102,7 @@ function canonicalJsonKeys(_key: string, value: unknown): unknown {
   if (!isRecord(value)) return value
 
   return Object.fromEntries(
-    Object.entries(value).sort(([left], [right]) => (left < right ? -1 : 1)),
+    Object.entries(value).toSorted(([left], [right]) => (left < right ? -1 : 1)),
   )
 }
 

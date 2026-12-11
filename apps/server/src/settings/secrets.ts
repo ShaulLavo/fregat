@@ -355,7 +355,8 @@ export function maskProviderSecrets<T>(instances: T, secrets: ReadonlySet<Secret
 function serializeSecrets(secrets: ReadonlyMap<SecretRef, string>): string {
   // This file is not hand-edited. Stable key order makes recovery hashes and
   // operator diffs deterministic without exposing any value to telemetry.
-  const entries = [...secrets.entries()].sort(([a], [b]) => a.localeCompare(b))
+  const entries = [...secrets.entries()]
+  entries.sort(([a], [b]) => a.localeCompare(b))
 
   return `${JSON.stringify(Object.fromEntries(entries), null, 2)}\n`
 }

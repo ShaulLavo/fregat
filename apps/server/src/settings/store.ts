@@ -1384,7 +1384,7 @@ function stableSerialize(value: unknown): string {
   if (!isRecord(value)) return JSON.stringify(value) ?? 'null'
 
   const entries = Object.keys(value)
-    .sort()
+    .toSorted()
     .map((key) => `${JSON.stringify(key)}:${stableSerialize(value[key])}`)
 
   return `{${entries.join(',')}}`

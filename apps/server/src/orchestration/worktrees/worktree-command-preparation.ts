@@ -6,7 +6,7 @@ import type {
   WorktreeId,
   WorktreePullRequestOrigin,
 } from '@workspace/contracts'
-import { GitWorktreeService } from '../../git/worktrees'
+import type { GitWorktreeService } from '../../git/worktrees'
 import type { OrchestrationReadModel } from '../read-model'
 import { requireProject, requireWorktree } from '../read-model'
 import { worktreeRuntimeErrors } from './worktree-runtime-errors'

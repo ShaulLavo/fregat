@@ -1,5 +1,9 @@
 import * as v from 'valibot'
-import { terminalHistoryChunks, terminalSessionOffsets } from '../../db/schema'
+import {
+  terminalHistoryChunks,
+  terminalSessionOffsets,
+  projectionTerminalLeases,
+} from '../../db/schema'
 import { mkdir, realpath, rm, symlink, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -29,7 +33,6 @@ import { requireWorktree } from '../../orchestration/read-model'
 import { terminalHostErrors } from '../../terminal-host/protocol'
 import { GAP_MESSAGE, HISTORY_FLUSH_BYTES, INTERRUPTION_MESSAGE, TerminalHistory } from '../history'
 import { terminalSessionKey } from '../session-key'
-import { projectionTerminalLeases } from '../../db/schema'
 import { createAuthConfig } from '../../auth'
 import { createWorkspacePaths, type WorkspacePaths } from '../../fs/path'
 import {

@@ -13,6 +13,7 @@ import {
   type SlashCommand,
 } from '@anthropic-ai/claude-agent-sdk'
 import type { ProviderAgent, ProviderSkill, ProviderSlashCommand } from '@workspace/contracts'
+import { nonEmptyText } from '@workspace/utils/strings'
 
 export type ClaudeCreateQuery = (input: {
   prompt: AsyncIterable<SDKUserMessage>
@@ -217,7 +218,7 @@ function claudeAgents(agents: readonly AgentInfo[] | undefined): ProviderAgent[]
     .filter((agent) => agent.name.trim().length > 0)
     .map((agent) => ({
       description: agent.description.trim(),
-      model: agent.model?.trim() || null,
+      model: nonEmptyText(agent.model),
       name: agent.name.trim(),
     }))
 }
@@ -267,9 +268,7 @@ function claudeSkillScope(name: string) {
 
 /** Blank provider copy must never reach a trimmed-non-empty contract field. */
 function claudeText(value: string | undefined) {
-  const trimmed = value?.trim()
-
-  return trimmed ? trimmed : null
+  return nonEmptyText(value)
 }
 
 function claudeProbeOptions(

@@ -31,6 +31,7 @@ import {
   enforceWebSocketPayloadLimit,
   jsonTextPayloadLimit,
 } from '../request-limits'
+import { nonEmpty } from '@workspace/utils/strings'
 
 type LspRouteFileSystem = {
   readonly paths: WorkspacePaths
@@ -237,7 +238,7 @@ export function lspRoutes(fs: LspRouteFileSystem, auth: AuthConfig, deps: LspRou
         receivedCount: pending.receivedCount,
         code: code ?? null,
         durationMs: Math.round(performance.now() - pending.openedAt),
-        reason: reason || null,
+        reason: nonEmpty(reason),
         rootPath: socket.root,
         sentCount: pending.sentCount,
         serverId: socket.serverId,

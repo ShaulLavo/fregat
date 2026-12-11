@@ -45,7 +45,7 @@ export async function admitCheckout(
   reservations: CheckoutReservations,
 ): Promise<Admission> {
   if (!(await maybeStat(path.join(checkout, '.git')))) {
-    const registered = existing || (await hasWorktreeAdministration(runner, checkout))
+    const registered = existing !== undefined || (await hasWorktreeAdministration(runner, checkout))
     return { kind: registered ? 'unknown' : 'unregistered' }
   }
   const location = await readWorktreeAdministrationLink(runner, checkout)

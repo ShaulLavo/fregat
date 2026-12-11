@@ -60,7 +60,7 @@ export function readSessionCache(
     return {
       ...turn,
       ...cache,
-      models: models.map((row) => row.model).sort(),
+      models: models.map((row) => row.model).toSorted(),
       requestedAt: models[0]?.requestedAt ?? null,
       startedAt: models[0]?.startedAt ?? null,
       completedAt: models[0]?.completedAt ?? null,

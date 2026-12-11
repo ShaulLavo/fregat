@@ -1,6 +1,7 @@
 import * as v from 'valibot'
 import type { ProviderApprovalDecision } from '@workspace/contracts'
 import type { ApprovalOffer } from './approval-offers'
+import { nonEmpty } from '@workspace/utils/strings'
 
 const nullableText = v.nullish(v.string())
 // Keys and values declared in codex-rs/protocol/src/mcp_approval_meta.rs.
@@ -107,7 +108,7 @@ export function parseCodexElicitation(params: unknown): CodexElicitation | null 
   if (accepted.action !== 'accept') return null
   const parsedMetadata = v.safeParse(metadataSchema, request._meta)
   const metadata = parsedMetadata.success ? parsedMetadata.output : undefined
-  const appName = metadata?.connector_name || request.serverName
+  const appName = nonEmpty(metadata?.connector_name) ?? request.serverName
   const persistence = declaredPersistence(metadata?.persist)
   const offers: ApprovalOffer<ElicitationResponse>[] = [
     { option: { decision: 'cancel', label: 'Cancel' }, response: { action: 'cancel' } },

@@ -1,6 +1,5 @@
 import serverPackage from '../../package.json' with { type: 'json' }
-import { textWriteRequest } from '../../test/file-transport'
-import { readTextResponse } from '../../test/file-transport'
+import { textWriteRequest, readTextResponse } from '../../test/file-transport'
 import { randomUUID } from 'node:crypto'
 import {
   mkdir,

@@ -14,7 +14,19 @@ import {
   messageQuestionAnswer,
   messageQuestionResolutionEvent,
 } from './requests/message-questions'
-import { requireSettled } from './command-invariants'
+import {
+  requireSettled,
+  liveProjectSessions,
+  requireFutureWakeTime,
+  requirePinned,
+  requireActiveOrderable,
+  requireSettleable,
+  requireSnoozable,
+  requireSessionAbsent,
+  requireSessionArchived,
+  requireSessionNotArchived,
+  requireValidOrderKey,
+} from './command-invariants'
 import { requireNoRewindConflict } from './session-lifecycle/rewind-admission'
 import {
   decideWorktreeLifecycle,
@@ -45,22 +57,12 @@ import {
   decideProviderStartedTurn,
   decideRuntimeRecovery,
 } from './runtime-decider'
-import { requireWorktree } from './read-model'
-import { sessionDomainErrors } from './structured-errors'
 import {
-  liveProjectSessions,
-  requireFutureWakeTime,
-  requirePinned,
-  requireActiveOrderable,
-  requireSettleable,
-  requireSnoozable,
-  requireSessionAbsent,
-  requireSessionArchived,
-  requireSessionNotArchived,
-  requireValidOrderKey,
-} from './command-invariants'
-import { requireSession as requireSessionNotDeleted } from './read-model'
-import { requireProject } from './read-model'
+  requireWorktree,
+  requireSession as requireSessionNotDeleted,
+  requireProject,
+} from './read-model'
+import { sessionDomainErrors } from './structured-errors'
 import type { PendingOrchestrationEvent } from './event-store'
 import type { OrchestrationProjectedSession, OrchestrationReadModel } from './read-model'
 

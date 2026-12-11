@@ -3,7 +3,12 @@ import { defaultAttachmentsDir } from '../attachments/store'
 import { assertRewindIsolation } from './session-lifecycle/rewind-isolation'
 import { maxCheckpointTurnCount } from './checkpoints/checkpoint-turn-count'
 import { runtimeEventId } from '../provider/adapters/utils/runtime-ids'
-import { errorMessage as providerErrorMessage, errorStringField } from '@workspace/contracts'
+import {
+  errorMessage as providerErrorMessage,
+  errorStringField,
+  commandIdSchema,
+  DEFAULT_RUNTIME_MODE,
+} from '@workspace/contracts'
 import { resolveSessionOwner } from './session-lifecycle/session-owner'
 import { internalCommandKey } from './utils/repository-ids'
 import { createInternalError, isEvlogError } from '../observability/structured-errors'
@@ -21,10 +26,9 @@ import type {
   RuntimeMode,
   SessionId,
   TurnId,
+  SessionRuntimeStatus,
 } from '@workspace/contracts'
 import * as v from 'valibot'
-import { commandIdSchema, DEFAULT_RUNTIME_MODE } from '@workspace/contracts'
-import type { SessionRuntimeStatus } from '@workspace/contracts'
 import type { ProviderCommandPort } from './session-lifecycle/provider-port'
 import type { ProviderRuntimeStartPayload } from '../provider/session-payload'
 import type { ProviderRuntimeEvent } from '../provider/types'
@@ -32,7 +36,7 @@ import type { GitService } from '../git/service'
 import { checkpointRefForSessionTurn } from './checkpoint-refs'
 import { BoundedTtlCache } from './provider-runtime-buffers'
 import type { OrchestrationReadModel } from './read-model'
-import { ProviderRuntimeIngestion } from './provider-runtime-ingestion'
+import type { ProviderRuntimeIngestion } from './provider-runtime-ingestion'
 import {
   orchestrationEventBatchSummary,
   orchestrationEventSummary,
@@ -937,7 +941,7 @@ export class ProviderCommandReactor {
 
     const { worktree } = resolveSessionOwner(model, session.id)
 
-    const checkpoints = Object.values(session.checkpointByTurnId).sort(
+    const checkpoints = Object.values(session.checkpointByTurnId).toSorted(
       (left, right) => left.checkpointTurnCount - right.checkpointTurnCount,
     )
     const currentTurnCount = maxCheckpointTurnCount(checkpoints)

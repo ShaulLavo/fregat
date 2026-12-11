@@ -1,6 +1,7 @@
 import path from 'node:path'
 import { platformHomePath } from '../home'
 import { settingsErrors } from './structured-errors'
+import { nonEmptyText } from '@workspace/utils/strings'
 
 /** The per-repository directory a workspace settings file lives in. */
 const WORKSPACE_SETTINGS_DIRECTORY = '.platform'
@@ -38,7 +39,7 @@ export function settingsPaths(options: SettingsPathOptions): SettingsPaths {
 
   return {
     user,
-    secrets: options.secretsFilePath?.trim() || defaultSecretsPath(user),
+    secrets: nonEmptyText(options.secretsFilePath) ?? defaultSecretsPath(user),
     workspace: workspaceSettingsPath(options.workspaceRoot),
   }
 }

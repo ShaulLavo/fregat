@@ -241,10 +241,12 @@ function modelRows(groups: readonly UsageGroup[]): ModelTotals[] {
     byModel.set(key, row ? addModelGroup(row, group) : modelRow(group))
   }
 
-  return [...byModel.values()].sort(
+  const modelTotals = [...byModel.values()]
+  modelTotals.sort(
     (left, right) =>
       (right.costUsd ?? 0) - (left.costUsd ?? 0) || usageTokenCount(right) - usageTokenCount(left),
   )
+  return modelTotals
 }
 
 function modelRow(group: UsageGroup): ModelTotals {
@@ -302,7 +304,9 @@ function dailyRows(groups: readonly UsageGroup[]): ProviderUsageDayRow[] {
     })
   }
 
-  return [...byDay.values()].sort((left, right) => left.day.localeCompare(right.day))
+  const ordered = [...byDay.values()]
+  ordered.sort((left, right) => left.day.localeCompare(right.day))
+  return ordered
 }
 
 function addDayModel(

@@ -27,7 +27,7 @@ export async function unapprovedProjectMcpServers(input: { approvalsFile: string
   return servers
     .filter((server) => !approved.has(server.fingerprint))
     .map((server) => server.name)
-    .sort()
+    .toSorted()
 }
 
 /** Approves `name` as every `.mcp.json` above `cwd` defines it right now. */
@@ -115,7 +115,7 @@ function fingerprint(name: string, entries: ReadonlyArray<[string, unknown]>) {
 function stableJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`
   if (!isRecord(value)) return JSON.stringify(value) ?? 'null'
-  const keys = Object.keys(value).sort()
+  const keys = Object.keys(value).toSorted()
   return `{${keys.map((key) => `${JSON.stringify(key)}:${stableJson(value[key])}`).join(',')}}`
 }
 

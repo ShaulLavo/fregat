@@ -10,6 +10,9 @@ import {
   isPickableEntry,
   type ServerInfo,
   type WorkspaceAddressId,
+  type EntryTypeFilter,
+  type TreeEntry,
+  type WatchServerMessage,
 } from '@workspace/contracts'
 import { createWorkspacePaths, localFilesystemPath } from './path'
 import { FileChangeHub } from './watch/service'
@@ -53,7 +56,6 @@ import {
 } from './workspace-address'
 import { WorkspaceIndexScopes } from './workspace-index-scopes'
 import { languageCensus } from './language-census'
-import type { EntryTypeFilter, TreeEntry, WatchServerMessage } from '@workspace/contracts'
 import type {
   BatchEditBody,
   CopyBody,
@@ -66,6 +68,7 @@ import type {
   WriteBody,
 } from '@workspace/contracts/transport'
 import { BatchEditService, type BatchEditDriver } from './batch-edit'
+import { nonEmpty } from '@workspace/utils/strings'
 
 export type FileSystemSearchOptions = Omit<FindOptions, 'maxContentBytes'>
 
@@ -982,7 +985,7 @@ function watchStreamSummary(
 // An injected home (tests, a second owner) reads its own config, never the process's XDG_CONFIG_HOME.
 function defaultConfigDirectory(injectedHome: string | undefined) {
   if (injectedHome) return path.join(injectedHome, '.config')
-  return process.env.XDG_CONFIG_HOME || path.join(homedir(), '.config')
+  return nonEmpty(process.env.XDG_CONFIG_HOME) ?? path.join(homedir(), '.config')
 }
 
 function resolveHomePath(paths: ReturnType<typeof createWorkspacePaths>, homeDirectory: string) {

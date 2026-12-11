@@ -1,27 +1,5 @@
-import { workspaceIndexForSearch as workspaceIndexForQuery } from './shared'
-import { realpath, stat } from 'node:fs/promises'
-import path from 'node:path'
-
 import {
-  compareFuzzyRankedTargets,
-  createWorkspaceSearchMatcher,
-  isFileEntry,
-  matchesEntryType,
-  type WorkspaceSearchDoneEvent,
-  type WorkspaceSearchIndexFallbackReason,
-  type WorkspaceSearchIndexMeasurement,
-  type WorkspaceSearchProviderSource,
-  type WorkspaceSearchWarningEvent,
-} from '@workspace/contracts'
-
-import { FsError, mapNodeError } from '../errors'
-import { defaultIgnoredNames, isOutsideRoot, type WorkspacePaths } from '../path'
-import { canUseRgCapturePrefilter, captureCandidateFiles, isEligibleCaptureQuery } from './capture'
-import { searchWithFallback } from './fallback'
-import { workspaceGitIgnoreMatcher } from './gitignore'
-import { SearchMeasurementRecorder, type SearchProviderRun } from './measurement'
-import { parseRgMatchLine, type RgMatchEvent } from './rg-parser'
-import {
+  workspaceIndexForSearch as workspaceIndexForQuery,
   contentMatch,
   globMatchPath,
   isIgnoredSearchPath,
@@ -38,10 +16,32 @@ import {
   type FindMatch,
   type FindOptions,
 } from './shared'
+import { realpath, stat } from 'node:fs/promises'
+import path from 'node:path'
+
+import {
+  compareFuzzyRankedTargets,
+  createWorkspaceSearchMatcher,
+  isFileEntry,
+  matchesEntryType,
+  type WorkspaceSearchDoneEvent,
+  type WorkspaceSearchIndexFallbackReason,
+  type WorkspaceSearchIndexMeasurement,
+  type WorkspaceSearchProviderSource,
+  type WorkspaceSearchWarningEvent,
+  type EntryTypeFilter,
+} from '@workspace/contracts'
+
+import { FsError, mapNodeError } from '../errors'
+import { defaultIgnoredNames, isOutsideRoot, type WorkspacePaths } from '../path'
+import { canUseRgCapturePrefilter, captureCandidateFiles, isEligibleCaptureQuery } from './capture'
+import { searchWithFallback } from './fallback'
+import { workspaceGitIgnoreMatcher } from './gitignore'
+import { SearchMeasurementRecorder, type SearchProviderRun } from './measurement'
+import { parseRgMatchLine, type RgMatchEvent } from './rg-parser'
 import { canUseSearchTools, runToolLines, type SearchToolWarning } from './tool-runner'
 import { assertDirectory } from '../stat'
 import { recordRequestContext } from '../../observability'
-import type { EntryTypeFilter } from '@workspace/contracts'
 import type { WorkspaceIndex, WorkspaceIndexEntry } from '../workspace-index'
 
 export type { FindOptions } from './shared'
@@ -527,7 +527,7 @@ function workspaceIndexMeasurement(
   if (!index) return null
 
   const status = index.status()
-  const used = Boolean(pathIndexProvider || contentIndexFilter)
+  const used = Boolean(pathIndexProvider ?? contentIndexFilter)
 
   return {
     fallbackReason: workspaceIndexFallbackReason(context, index, status.readiness, used),

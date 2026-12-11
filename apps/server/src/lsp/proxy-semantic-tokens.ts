@@ -95,17 +95,17 @@ export function applySemanticTokenEdits(baseline: readonly number[], edits: read
     parsed.push({ data: data as number[], deleteCount, start })
   }
 
-  const ordered = parsed.sort((left, right) => right.start - left.start)
-  for (let index = 1; index < ordered.length; index += 1) {
-    const later = ordered[index - 1]
-    const earlier = ordered[index]
+  parsed.sort((left, right) => right.start - left.start)
+  for (let index = 1; index < parsed.length; index += 1) {
+    const later = parsed[index - 1]
+    const earlier = parsed[index]
     if (!later || !earlier) return null
     // Two edits claiming the same region describe an array that cannot be built.
     if (earlier.start + earlier.deleteCount > later.start) return null
   }
 
   const next = [...baseline]
-  for (const edit of ordered) next.splice(edit.start, edit.deleteCount, ...edit.data)
+  for (const edit of parsed) next.splice(edit.start, edit.deleteCount, ...edit.data)
 
   // A token stream is 5-tuples. Anything else means the edits did not describe
   // the array we held, and the client must not be told otherwise.

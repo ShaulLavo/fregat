@@ -13,10 +13,11 @@ import { OpenCodeHttp } from '../utils/opencode-http'
 import { ProviderAdapterRegistry } from '../../provider-adapter-registry'
 import { ProviderStatusCache } from '../../status-cache'
 import type { ProviderRuntimeEvent, ProviderTurnInput } from '../../types'
+import { scalarText } from '@workspace/utils/strings'
 
 const cleanup: (() => Promise<void> | void)[] = []
 afterEach(async () => {
-  for (const close of cleanup.splice(0).reverse()) await close()
+  for (const close of cleanup.splice(0).toReversed()) await close()
   await closeTestApps()
 })
 const instanceId = v.parse(providerInstanceIdSchema, 'opencode-fixture')
@@ -134,7 +135,9 @@ test('enabled initialization discovers native models before a turn using one own
   await registry.dispose()
   await expect
     .poll(async () =>
-      (await readFile(`/proc/${pid}/cmdline`, 'utf8').catch(() => '')).includes(fixture.root),
+      (await readFile(`/proc/${scalarText(pid)}/cmdline`, 'utf8').catch(() => '')).includes(
+        fixture.root,
+      ),
     )
     .toBe(false)
 })
@@ -376,7 +379,9 @@ test('catalog disposal cancels owned initialization and reaps the wrapper descen
       if (!pid) continue
       await expect
         .poll(async () =>
-          (await readFile(`/proc/${pid}/cmdline`, 'utf8').catch(() => '')).includes(fixture.root),
+          (await readFile(`/proc/${scalarText(pid)}/cmdline`, 'utf8').catch(() => '')).includes(
+            fixture.root,
+          ),
         )
         .toBe(false)
     }
@@ -762,7 +767,7 @@ test('simultaneous same-cwd runtimes own distinct local processes and Stop prese
       return requests.filter((request) => request.path.endsWith('/abort')).length
     }),
   )
-  expect(abortCounts.sort()).toEqual([0, 1])
+  expect(abortCounts.toSorted()).toEqual([0, 1])
   await adapter.stopRuntime({ sessionId })
   expect(await adapter.hasRuntime({ sessionId: otherSession })).toBe(true)
   expect(await adapter.snapshot()).toMatchObject({ status: 'ready', version: 'fixture-v2' })

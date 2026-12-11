@@ -1,13 +1,13 @@
 import { createAttachmentOwnership } from '../../attachments/ownership'
-import { errorMessage } from '@workspace/contracts'
-import * as v from 'valibot'
 import {
+  errorMessage,
   commandIdSchema,
   type SessionId,
   type SessionDeletionState,
   type OrchestrationCommand,
   type OrchestrationEvent,
 } from '@workspace/contracts'
+import * as v from 'valibot'
 import { deleteAttachmentBlobs } from '../../attachments/store'
 import { sessionAttachments } from './session-attachments'
 import type { OrchestrationDatabase } from '../event-store'

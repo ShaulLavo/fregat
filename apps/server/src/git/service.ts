@@ -97,6 +97,7 @@ import type {
   GitRepositoryInfo,
   GitStatusResult,
 } from './types'
+import { nonEmpty } from '@workspace/utils/strings'
 
 export type {
   GitBranchesResult,
@@ -342,8 +343,10 @@ export class GitService {
   }
 
   async diffBlob(query: GitBlobDiffQuery): Promise<GitFileDiff[]> {
-    recordGitServiceOperation('diff_blob', query.path || query.oldPath || '')
-    const repository = await this.requiredRepositoryLocation(query.path || query.oldPath || '')
+    recordGitServiceOperation('diff_blob', nonEmpty(query.path) ?? query.oldPath ?? '')
+    const repository = await this.requiredRepositoryLocation(
+      nonEmpty(query.path) ?? query.oldPath ?? '',
+    )
     const oldPath = query.oldPath ?? query.path
     if (await this.isBlobDiffTooLarge(repository, query)) {
       return [{ ...query, staged: false, patch: '', hunks: [], omitted: 'size' }]

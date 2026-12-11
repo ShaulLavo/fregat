@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm'
-import { drizzle } from 'drizzle-orm/bun-sqlite'
+import type { drizzle } from 'drizzle-orm/bun-sqlite'
 import { describe, expect, it } from 'vitest'
 import * as v from 'valibot'
 import {
@@ -9,7 +9,7 @@ import {
   clientOrchestrationCommandSchema,
   orchestrationCommandSchema,
 } from '@workspace/contracts'
-import * as schema from '../../db/schema'
+import type * as schema from '../../db/schema'
 import { projectionProjects } from '../../db/schema'
 import { ProjectionShellRowReader } from '../projection/shell-row-reader'
 

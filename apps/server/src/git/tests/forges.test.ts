@@ -19,6 +19,7 @@ import {
   readPullRequestsByNumber,
 } from '../pull-request'
 import type { GitProcessResult } from '../utils/process'
+import { requestUrl, textBody } from '@workspace/utils/fetch'
 
 const roots: string[] = []
 afterEach(async () => {
@@ -522,7 +523,7 @@ describe('Bitbucket Cloud', () => {
   function api(respond: (url: URL, init: RequestInit) => Response) {
     const requests: { url: URL; init: RequestInit }[] = []
     const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
-      const url = new URL(String(input))
+      const url = new URL(requestUrl(input))
       requests.push({ url, init: init ?? {} })
       return respond(url, init ?? {})
     }) as typeof fetch
@@ -703,7 +704,10 @@ describe('repository creation', () => {
   it('Bitbucket posts the repository with its privacy', async () => {
     const requests: { url: string; body: string }[] = []
     const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
-      requests.push({ url: String(input), body: String(init?.body ?? '') })
+      requests.push({
+        url: requestUrl(input),
+        body: typeof init?.body === 'string' ? init.body : '',
+      })
       return Response.json({
         links: {
           html: { href: 'https://bitbucket.org/ws/app' },
@@ -1084,7 +1088,10 @@ describe('forge discussion capabilities', () => {
     )
     const requests: { url: string; body: string | null }[] = []
     const fetcher = (async (url: string | URL | Request, init?: RequestInit) => {
-      requests.push({ url: String(url), body: typeof init?.body === 'string' ? init.body : null })
+      requests.push({
+        url: requestUrl(url),
+        body: typeof init?.body === 'string' ? init.body : null,
+      })
       if (init?.method === 'POST') return Response.json({ id: 3 })
       const comment = {
         id: 1,
@@ -1365,7 +1372,10 @@ describe('forge review submission', () => {
       )
       const posts: { url: string; body: unknown }[] = []
       const fetcher = (async (url: string | URL | Request, init?: RequestInit) => {
-        posts.push({ url: String(url), body: init?.body ? JSON.parse(String(init.body)) : null })
+        posts.push({
+          url: requestUrl(url),
+          body: init?.body ? JSON.parse(textBody(init.body)) : null,
+        })
         return Response.json({}, { status: refused ? 403 : 200 })
       }) as typeof fetch
       const result = submitPullRequestReview(
@@ -1642,7 +1652,7 @@ describe('bounded pull request activity', () => {
     )
     const urls: string[] = []
     const fetcher = (async (input: Parameters<typeof fetch>[0]) => {
-      const url = String(input)
+      const url = requestUrl(input)
       urls.push(url)
       if (url.endsWith('/42'))
         return Response.json({

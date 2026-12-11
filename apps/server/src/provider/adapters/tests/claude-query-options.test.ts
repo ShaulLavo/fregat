@@ -1,13 +1,14 @@
 import * as v from 'valibot'
-import { sessionIdSchema, type SessionId } from '@workspace/contracts'
+import {
+  sessionIdSchema,
+  type SessionId,
+  type InteractionMode,
+  type ModelSelection,
+  type ProviderInstanceId,
+  type RuntimeMode,
+} from '@workspace/contracts'
 import { claudeTerminalResumeArgv } from '../../utils/claude-terminal-resume'
 import { describe, expect, it } from 'vitest'
-import type {
-  InteractionMode,
-  ModelSelection,
-  ProviderInstanceId,
-  RuntimeMode,
-} from '@workspace/contracts'
 import {
   claudeModelRows,
   SYNTHETIC_FABLE,

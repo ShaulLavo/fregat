@@ -109,6 +109,7 @@ export type ProviderDriver<Config> = {
  * type never escapes the driver. `unknown` would make every driver's `create`
  * unassignable under `strictFunctionTypes`.
  */
+// oxlint-disable-next-line typescript/no-explicit-any -- Config is invariant here; `unknown` and `never` both reject concrete drivers.
 export type AnyProviderDriver = ProviderDriver<any>
 
 /**

@@ -1,5 +1,5 @@
-import type { ProviderUsagePurpose } from '@workspace/contracts'
 import type {
+  ProviderUsagePurpose,
   ChatAttachment,
   InteractionMode,
   ModelSelection,

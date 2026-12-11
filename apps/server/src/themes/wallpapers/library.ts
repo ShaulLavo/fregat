@@ -79,18 +79,19 @@ export class WallpaperLibrary {
         v.parse(wallpaperAssetSchema, JSON.parse(await readFile(file, 'utf8'))),
       ),
     )
-    return [...new Map(imported.concat(local).map((asset) => [asset.id, asset])).values()].sort(
-      (a, b) => a.name.localeCompare(b.name),
-    )
+    const ordered = [...new Map(imported.concat(local).map((asset) => [asset.id, asset])).values()]
+    ordered.sort((a, b) => a.name.localeCompare(b.name))
+    return ordered
   }
 
   private async localAssets(): Promise<WallpaperAsset[]> {
     await mkdir(this.directory, { recursive: true })
     const { mtimeMs } = await stat(this.directory)
     if (this.#listing?.mtimeMs === mtimeMs) return this.#listing.assets
-    const names = (await readdir(this.directory))
-      .filter((name) => /^[a-f0-9]{64}\.json$/u.test(name))
-      .sort()
+    const names = (await readdir(this.directory)).filter((name) =>
+      /^[a-f0-9]{64}\.json$/u.test(name),
+    )
+    names.sort()
     const assets = await Promise.all(
       names.map(async (name) =>
         v.parse(
@@ -519,7 +520,7 @@ async function readCapped(response: Response, limit: number): Promise<Uint8Array
 
 async function directoryEntries(directory: string, optional = false) {
   try {
-    return (await readdir(directory, { withFileTypes: true })).sort((a, b) =>
+    return (await readdir(directory, { withFileTypes: true })).toSorted((a, b) =>
       a.name.localeCompare(b.name),
     )
   } catch (error) {

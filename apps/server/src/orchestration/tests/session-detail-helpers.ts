@@ -50,9 +50,9 @@ function sessionDetailCheckpoints(
   for (const row of allTimelineRows(detail)) {
     if (row.kind === 'checkpoint') byTurnId.set(row.checkpoint.turnId, row.checkpoint)
   }
-  return Array.from(byTurnId.values()).sort(
-    (left, right) => left.checkpointTurnCount - right.checkpointTurnCount,
-  )
+  const ordered = Array.from(byTurnId.values())
+  ordered.sort((left, right) => left.checkpointTurnCount - right.checkpointTurnCount)
+  return ordered
 }
 
 function sessionDetailTurns(detail: OrchestrationSessionDetailSnapshot): TimelineTurn[] {

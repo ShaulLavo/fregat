@@ -15,5 +15,5 @@ export function defaultNativePickerHelper(): string | null {
 /** Linux needs a display the session exported to the user manager; launchd runs in the GUI domain. */
 export function hasDesktopSession(env: NodeJS.ProcessEnv = process.env) {
   if (process.platform === 'darwin') return true
-  return Boolean(env.WAYLAND_DISPLAY || env.DISPLAY)
+  return Boolean(env.WAYLAND_DISPLAY) || Boolean(env.DISPLAY)
 }

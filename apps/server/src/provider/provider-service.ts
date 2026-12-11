@@ -1,18 +1,6 @@
 import { terminalSessionErrors } from '../terminal/session-errors'
-import type { ProviderUsagePurpose } from '@workspace/contracts'
-import { BackgroundTaskRegistry } from './background-liveness'
-import type { McpGrantRegistry } from '../mcp/grants'
-import { SessionScheduleRegistry } from './session-schedules'
-import { SessionGoalRegistry } from './session-goals'
-import { elapsedMs } from '@workspace/utils/timing'
-import path from 'node:path'
-import { tmpdir } from 'node:os'
-import type { AgentTerminalProcess } from '../terminal/agent-launch'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { createInternalError } from '../observability/structured-errors'
-import { sessionIdentityErrors } from './structured-errors'
-
 import type {
+  ProviderUsagePurpose,
   ProviderBackgroundTask,
   ProviderBackgroundTasks,
   ProviderSessionSchedules,
@@ -27,6 +15,18 @@ import type {
   SessionId,
   WorktreeId,
 } from '@workspace/contracts'
+import { BackgroundTaskRegistry } from './background-liveness'
+import type { McpGrantRegistry } from '../mcp/grants'
+import { SessionScheduleRegistry } from './session-schedules'
+import { SessionGoalRegistry } from './session-goals'
+import { elapsedMs } from '@workspace/utils/timing'
+import path from 'node:path'
+import { tmpdir } from 'node:os'
+import type { AgentTerminalProcess } from '../terminal/agent-launch'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { createInternalError } from '../observability/structured-errors'
+import { sessionIdentityErrors } from './structured-errors'
+
 import {
   DEFAULT_INTERACTION_MODE,
   providerMcpSignInSchema,
@@ -83,6 +83,7 @@ import {
   type ProviderTextGenerationInput,
   type ProviderTextGenerationResult,
 } from './text-generation'
+import { finallyAsync } from '@workspace/utils/promises'
 
 export type ProviderServiceOptions = {
   adapterRegistry?: ProviderAdapterRegistry
@@ -1062,8 +1063,9 @@ export class ProviderService {
       throw sessionIdentityErrors.SESSION_NOT_RUNNING({ internal: { sessionId: input.sessionId } })
     const current = binding.runtimePayload?.mcpOff ?? []
     const off = input.off
-      ? [...new Set(current.concat([input.name]))].sort()
+      ? [...new Set(current.concat([input.name]))]
       : current.filter((name) => name !== input.name)
+    if (input.off) off.sort()
     this.sessionDirectory.upsert({ ...bindingForUpsert(binding), runtimePayload: { mcpOff: off } })
     recordChatPipelineInfo('chat.pipeline.provider_service.mcp_session_off', {
       name: input.name,
@@ -1250,11 +1252,11 @@ export class ProviderService {
     // Publish ownership before the reaper or adapter gets its first asynchronous turn.
     this.pendingLaunches.set(input.sessionId, launch)
     this.adapterRegistry.noteUsage(input.providerInstanceId)
-    return result.finally(() => {
+    return finallyAsync(result, async () => {
       if (this.pendingLaunches.get(input.sessionId) !== launch) return
 
       this.pendingLaunches.delete(input.sessionId)
-      return this.reconcileDeferredInstance(input.providerInstanceId)
+      await this.reconcileDeferredInstance(input.providerInstanceId)
     })
   }
 

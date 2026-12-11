@@ -1,6 +1,4 @@
-import { virtualEnvironmentPaths } from './environment'
-import { exists } from './environment'
-import { firstExistingPath } from './environment'
+import { virtualEnvironmentPaths, exists, firstExistingPath } from './environment'
 import { DEFAULT_SETTING_VALUES } from '@workspace/contracts'
 import { createHash } from 'node:crypto'
 import { accessSync, constants } from 'node:fs'
@@ -17,6 +15,7 @@ import {
 } from './installer-manifest'
 import type { LspServerHandle } from './registry'
 import { platformCachePath } from '../home'
+import { nonEmptyText } from '@workspace/utils/strings'
 
 type CommandOptions = {
   readonly cwd: string
@@ -366,7 +365,8 @@ async function installedToolchainRustAnalyzer(root: string) {
   // Sorted so a machine with several toolchains resolves the same binary on
   // every spawn; an arbitrary readdir order would make a pooled backend's
   // capabilities depend on the filesystem.
-  for (const entry of entries.sort()) {
+  entries.sort()
+  for (const entry of entries) {
     const candidate = await runnableRustAnalyzer(
       path.join(toolchains, entry, 'bin', 'rust-analyzer'),
       root,
@@ -395,7 +395,7 @@ function rustupEnv() {
 }
 
 function trimmedPath(output: string | null) {
-  return output?.trim() || null
+  return nonEmptyText(output)
 }
 
 export async function spawnZls(root: string) {

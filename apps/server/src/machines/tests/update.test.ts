@@ -117,7 +117,7 @@ test('a second release reuses the runtime, keeps the one before it and prunes ol
     runtimeReused: true,
     pruned: ['first'],
   })
-  expect((await readdir(path.join(serverRoot, 'releases'))).sort()).toEqual(['second', 'third'])
+  expect((await readdir(path.join(serverRoot, 'releases'))).toSorted()).toEqual(['second', 'third'])
   expect(await readlink(path.join(serverRoot, 'current'))).toBe('releases/third')
   expect(await runtimeInstalls(home)).toBe(1)
 })
@@ -345,7 +345,7 @@ test('separate primaries serialize updates to the same remote installation', asy
   const second = await shippableRelease(local, 'second')
   const results = await Promise.all([install(home, first), install(home, second)])
   expect(results.every((result) => result.event.bytesSent > 0)).toBe(true)
-  expect((await readdir(path.join(serverRoot, 'releases'))).sort()).toEqual(['first', 'second'])
+  expect((await readdir(path.join(serverRoot, 'releases'))).toSorted()).toEqual(['first', 'second'])
   expect(await runtimeInstalls(home)).toBe(1)
 })
 

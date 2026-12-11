@@ -515,7 +515,7 @@
     "thread.gitInfo": 1,
     "thread.id": 1,
     "thread.name": 1,
-    "thread.preview.trim": 1,
+    "thread.preview": 1,
     "thread.turns.flatMap": 1,
     "thread.updatedAt": 1
   },

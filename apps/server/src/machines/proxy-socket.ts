@@ -47,7 +47,7 @@ export function createMachineProxySocket(
     remote.binaryType = 'arraybuffer'
     remote.onopen = () => {
       if (closed) return remote.close()
-      pending.forEach((frame) => remote.send(frame))
+      for (const frame of pending) remote.send(frame)
       pending = []
       pendingBytes = 0
     }

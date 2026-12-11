@@ -21,8 +21,8 @@ import {
   type ThemeArchive,
   type PaletteDocument,
   type AssetId,
+  BUNDLED_THEMES,
 } from '@workspace/contracts'
-import { BUNDLED_THEMES } from '@workspace/contracts'
 import { themeErrors } from './structured-errors'
 import type { PaletteLibrary } from './palette-library'
 import type { WallpaperLibrary } from './wallpapers/library'
@@ -57,7 +57,7 @@ export class BundleLibrary {
         ),
       ),
     )
-    return BUNDLED_THEMES.concat(themes).sort((a, b) => a.name.localeCompare(b.name))
+    return BUNDLED_THEMES.concat(themes).toSorted((a, b) => a.name.localeCompare(b.name))
   }
 
   async assertPartUnused(kind: 'palette' | 'wallpaper', id: string) {

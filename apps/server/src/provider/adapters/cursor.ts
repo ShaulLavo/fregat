@@ -7,6 +7,7 @@ import type { AcpContent } from '../acp/session'
 import { acpErrors } from '../acp/structured-errors'
 import type { ProviderTurnInput } from '../types'
 import { cursorAuthentication, cursorClientCapabilities } from '../utils/cursor-catalog'
+import { nonEmptyText } from '@workspace/utils/strings'
 
 const questionsSchema = v.object({
   toolCallId: v.string(),
@@ -141,7 +142,7 @@ function cursorNotification(method: string, params: unknown, client: AcpExtensio
   const parsed = v.safeParse(todosSchema, params)
   if (!parsed.success) return
   const plan = parsed.output.todos.flatMap((todo) => {
-    const step = todo.content?.trim() || todo.title?.trim()
+    const step = nonEmptyText(todo.content) ?? todo.title?.trim()
     if (!step) return []
     let status: 'pending' | 'inProgress' | 'completed' = 'pending'
     if (todo.status === 'in_progress' || todo.status === 'inProgress') status = 'inProgress'

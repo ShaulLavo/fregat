@@ -25,6 +25,7 @@ import { flushObservability, initializeObservability, resetObservabilityForTests
 import { testSettingsOptions, type TestSettingsOverrides } from '../../settings/testing'
 import { runGit } from '../../testing/git'
 import type { WebOptions } from '../../web/routes'
+import { requestUrl } from '@workspace/utils/fetch'
 
 const TRUSTED_ORIGIN = 'http://localhost:5173'
 const roots: string[] = []
@@ -1256,7 +1257,7 @@ function installFetchRecorder(): FetchRecorder {
   globalThis.fetch = (async (input, init) => {
     requests.push({
       body: fetchBody(init),
-      url: fetchUrl(input),
+      url: requestUrl(input),
     })
     return new Response('{}', { status: 200 })
   }) as typeof fetch
@@ -1283,12 +1284,6 @@ function postHogBatchEvent(payload: PostHogPayload, eventPath: string) {
 
 function fetchBody(init: RequestInit | undefined) {
   return typeof init?.body === 'string' ? init.body : ''
-}
-
-function fetchUrl(input: RequestInfo | URL) {
-  if (input instanceof Request) return input.url
-
-  return String(input)
 }
 
 type PostHogPayload = {

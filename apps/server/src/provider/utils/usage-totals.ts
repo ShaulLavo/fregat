@@ -1,6 +1,7 @@
 import type { ModelUsage } from '@anthropic-ai/claude-agent-sdk'
 import type { ProviderReportedCache } from '@workspace/contracts'
 import type { CodexTokenUsageBreakdown } from '../adapters/codex-protocol'
+import { nonEmptyText } from '@workspace/utils/strings'
 
 /**
  * Running totals for one model inside one provider conversation (`scope`): a Claude
@@ -60,7 +61,7 @@ export function claudeUsageTotals(
         ? Math.max(0, usage.costUSD)
         : null,
     inputTokens: count(usage.inputTokens),
-    model: usage.canonicalModel?.trim() || model,
+    model: nonEmptyText(usage.canonicalModel) ?? model,
     outputTokens: count(usage.outputTokens),
     reasoningTokens: count(usage.thinkingTokens),
     scope,

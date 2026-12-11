@@ -8,6 +8,7 @@ import { isIP } from 'node:net'
 import { promisify } from 'node:util'
 import * as v from 'valibot'
 import { operatorErrorSummary, recordRequestContext } from '../observability'
+import { nonEmpty } from '@workspace/utils/strings'
 
 export { tailnetDiscoverySchema, type TailnetDiscovery }
 export type TailnetStatusCommand = () => Promise<string>
@@ -95,10 +96,12 @@ function discoverPeers(status: Status) {
     const host = peerHost(peer.output, status.CurrentTailnet?.MagicDNSEnabled ?? false)
     if (host) hosts.set(host.target, host)
   }
-  return [...hosts.values()].sort(
+  const ordered = [...hosts.values()]
+  ordered.sort(
     (left, right) =>
       left.label.localeCompare(right.label) || left.target.localeCompare(right.target),
   )
+  return ordered
 }
 
 function isSelf(peer: Peer, self: Status['Self']) {
@@ -113,7 +116,7 @@ function peerHost(peer: Peer, magicDns: boolean): Host | null {
   if (!address) return null
   const dnsName = validDnsName(peer.DNSName)
   const target = magicDns && dnsName ? dnsName : address
-  const label = dnsName?.split('.')[0] || validDnsName(peer.HostName) || address
+  const label = nonEmpty(dnsName?.split('.')[0]) ?? nonEmpty(validDnsName(peer.HostName)) ?? address
   return { target, label, online: peer.Online }
 }
 

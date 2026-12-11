@@ -1,11 +1,7 @@
 import { withinDiagnosticsBudget } from './diagnostics-budget'
 
-import { errorMessage } from '@workspace/contracts'
-import { fileUriForNativePath } from './language'
-import { elapsedMs } from '@workspace/utils/timing'
-import { createInternalError, lspErrors } from '../observability/structured-errors'
-
 import {
+  errorMessage,
   DEFAULT_SETTING_VALUES,
   LSP_DIAGNOSTIC_REFRESH,
   LSP_SEMANTIC_TOKENS_REFRESH,
@@ -13,6 +9,10 @@ import {
   type LspNegotiatedSemanticTokens,
   type LspServerExitedParams,
 } from '@workspace/contracts'
+import { fileUriForNativePath } from './language'
+import { elapsedMs } from '@workspace/utils/timing'
+import { createInternalError, lspErrors } from '../observability/structured-errors'
+
 import { isRecord } from '@workspace/utils/objects'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 

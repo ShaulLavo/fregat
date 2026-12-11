@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
 import { readProxyUsage } from '../usage-proxy-source'
+import { requestUrl } from '@workspace/utils/fetch'
 
 const NOW = Date.parse('2026-10-03T12:00:00.000Z')
 const SEEN = '2026-10-03T11:55:00.000Z'
@@ -13,7 +14,7 @@ test('reads only management GETs and sanitizes pooled account snapshots', async 
     secret: SECRET,
     now: () => NOW,
     fetch: async (input, init) => {
-      const path = new globalThis.URL(String(input)).pathname
+      const path = new globalThis.URL(requestUrl(input)).pathname
       calls.push(path)
       expect(init?.method).toBe('GET')
       expect(init?.redirect).toBe('error')
@@ -409,7 +410,7 @@ test('ignores cached Claude accounts without requesting any provider or usage en
       url: URL,
       secret: SECRET,
       fetch: async (input) => {
-        requests.push(String(input))
+        requests.push(requestUrl(input))
         return Response.json({ files: [{ id: 'claude', provider: 'claude' }] })
       },
     }),

@@ -835,7 +835,7 @@ describe('workspace disk search provider', () => {
       ),
     )
 
-    expect(nameMatchPaths(events).sort()).toEqual([
+    expect(nameMatchPaths(events).toSorted()).toEqual([
       'needle-local.ts',
       'packages/linked/src/needle-created-later.ts',
       'packages/linked/src/needle-linked.ts',
@@ -1136,7 +1136,8 @@ describe('workspace disk search provider', () => {
     }
 
     if (error) {
-      expect(String(error)).toContain('fd exited')
+      expect(error).toBeInstanceOf(Error)
+      expect((error as Error).message).toContain('fd exited')
       return
     }
 

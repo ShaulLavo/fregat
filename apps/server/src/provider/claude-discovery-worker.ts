@@ -11,6 +11,7 @@ import {
   sessionHistoryInputSchema,
   sessionUsageInputSchema,
 } from './utils/session-history'
+import { nonEmptyText } from '@workspace/utils/strings'
 
 const input = v.parse(
   v.union([sessionUsageInputSchema, sessionHistoryInputSchema, discoveryInputSchema]),
@@ -60,7 +61,8 @@ async function discover(input: v.InferOutput<typeof discoveryInputSchema>) {
       ...sessions.map((session) => ({
         sessionId: session.sessionId,
         cwd: session.cwd ?? null,
-        title: session.customTitle?.trim() || session.summary.trim() || 'Claude session',
+        title:
+          nonEmptyText(session.customTitle) ?? nonEmptyText(session.summary) ?? 'Claude session',
         sourceUpdatedAt: new Date(session.lastModified).toISOString(),
         gitBranch: session.gitBranch ?? null,
       })),

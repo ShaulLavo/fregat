@@ -229,5 +229,5 @@ function faces(css: string | null) {
       src: /url\("([^"]+)"\)/u.exec(block)?.[1],
       weight: /font-weight: ([^;]+);/u.exec(block)?.[1],
     }))
-    .sort((left, right) => String(left.src).localeCompare(String(right.src)))
+    .toSorted((left, right) => String(left.src).localeCompare(String(right.src)))
 }
