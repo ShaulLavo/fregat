@@ -29,7 +29,7 @@ export function useEditorTabMenu(
     openFile: (path) => commands.selectFile(path),
     canSplitRight: copyable && splits.right,
     canSplitDown: copyable && splits.down,
-    canMoveToGroup: !!group && allEditorGroups(groups).length > 1,
+    canMoveToGroup: Boolean(group) && allEditorGroups(groups).length > 1,
     split: (edge) => {
       if (!group) return
       void actions.placeTab({

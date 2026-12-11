@@ -27,7 +27,7 @@ export function sessionMenu(context: SessionMenuContext): Menu {
   return sessionActionsMenu(context, {
     open: section('open', [
       actionItem({ icon: ChatCircleIcon, id: 'open', label: 'Open', run: context.open }),
-      !!context.pullRequest &&
+      context.pullRequest !== undefined &&
         actionItem({
           icon: ArrowSquareOutIcon,
           id: 'openPullRequest',

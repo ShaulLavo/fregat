@@ -101,7 +101,7 @@ try {
               shift.sources.length > 0 &&
               shift.sources.every(({ node }) => {
                 const element = node instanceof Element ? node : node?.parentElement
-                return !!element?.closest('.rep')
+                return Boolean(element?.closest('.rep'))
               }),
           })
         }

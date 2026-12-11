@@ -76,7 +76,7 @@ export function LogsPane({
       overlay: true,
       focus: () => detail !== null,
     },
-    enabled && !!detail,
+    enabled && Boolean(detail),
   )
   function move(amount: number) {
     setSelected(Math.max(0, Math.min(options.length - 1, selected + amount)))

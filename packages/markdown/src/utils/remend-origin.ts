@@ -267,9 +267,12 @@ function countStars(text: string): number {
     const previous = index > 0 ? text[index - 1] : ''
     const next = index < text.length - 1 ? text[index + 1] : ''
     if (skipStar(text, index, previous, next)) continue
-    const inWord = !!(previous && next && word(previous) && word(next))
+    const inWord = Boolean(previous && next && word(previous) && word(next))
     if (inWord && count % 2 === 0 && !chain) continue
-    if ((!!previous && !whitespace(previous) && count % 2 === 1) || (!!next && !whitespace(next))) {
+    if (
+      (Boolean(previous) && !whitespace(previous) && count % 2 === 1) ||
+      (Boolean(next) && !whitespace(next))
+    ) {
       count += 1
       chain = inWord
     }

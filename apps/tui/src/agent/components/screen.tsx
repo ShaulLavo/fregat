@@ -56,7 +56,8 @@ export function AgentScreen({
   const missingWorktree =
     snapshot.status === 'ready' &&
     location.sessionId === null &&
-    !!location.worktreeId &&
+    typeof location.worktreeId === 'string' &&
+    location.worktreeId !== '' &&
     !snapshot.projection.worktreeById[location.worktreeId]
   const narrow = width < 100
   const railFocused = focusedTarget?.widgetId.startsWith('agent-rail') === true

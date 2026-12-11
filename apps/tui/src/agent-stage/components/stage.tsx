@@ -485,9 +485,9 @@ export function AgentStage({
           submitting={state.submitting}
           busy={
             state.busy ||
-            !!state.sendDisabledReason ||
+            Boolean(state.sendDisabledReason) ||
             state.snapshot.detailLoading ||
-            !!pendingId ||
+            Boolean(pendingId) ||
             ready.connection.kind !== 'live'
           }
           onChange={(text, elements) => state.drafts.update(state.key, { text, elements })}

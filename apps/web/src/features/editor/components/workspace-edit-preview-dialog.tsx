@@ -99,8 +99,9 @@ export function WorkspaceEditPreviewDialog() {
       return publications === current.publications ? current : { operationId, mode, publications }
     })
   }
-  const previewPresented =
-    !!preview && workspaceEditPreviewIsPresented(preview, presentation.publications, mode)
+  const previewPresented = Boolean(
+    preview && workspaceEditPreviewIsPresented(preview, presentation.publications, mode),
+  )
   const editorModule = useQuery(
     {
       ...previewEditorOptions,
