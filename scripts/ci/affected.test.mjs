@@ -158,6 +158,7 @@ test.each([
   'turbo.json',
   'bunfig.toml',
   '.npmrc',
+  '.node-version',
   '.env.production',
   'tsconfig.base.json',
   'vitest.scripts.config.mjs',
