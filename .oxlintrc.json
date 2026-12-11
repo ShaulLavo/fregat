@@ -1,6 +1,6 @@
 {
   "$schema": "https://raw.githubusercontent.com/oxc-project/oxc/main/npm/oxlint/configuration_schema.json",
-  "plugins": ["unicorn", "typescript", "oxc", "react"],
+  "plugins": ["unicorn", "typescript", "oxc", "react", "import"],
   "jsPlugins": [
     "oxc-plugin-react-compiler/eslint",
     {
@@ -8,6 +8,7 @@
       "specifier": "./scripts/lint/web-boundaries.mjs"
     }
   ],
+  "options": { "typeAware": true },
   "ignorePatterns": ["apps/desktop/build/**"],
   "rules": {
     "no-alert": "error",
@@ -15,6 +16,36 @@
     "no-implicit-coercion": ["error", { "boolean": true, "number": false, "string": false }],
     "max-depth": ["error", 3],
     "no-else-return": ["error", { "allowElseIf": false }],
+    "typescript/consistent-type-imports": ["error", { "disallowTypeAnnotations": false }],
+    "typescript/no-explicit-any": "error",
+    "import/no-duplicates": "error",
+    "unicorn/no-array-sort": ["error", { "allowExpressionStatement": true }],
+    "unicorn/no-array-reverse": ["error", { "allowExpressionStatement": true }],
+    "unicorn/no-array-for-each": "error",
+    "no-lonely-if": "error",
+    "oxc/no-accumulating-spread": "error",
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error",
+    // A default clause is the deliberate handler for the union members a switch leaves out.
+    "typescript/switch-exhaustiveness-check": [
+      "error",
+      { "considerDefaultExhaustiveForUnions": true }
+    ],
+    "typescript/prefer-nullish-coalescing": "error",
+    "typescript/no-base-to-string": "error",
+    "typescript/await-thenable": "off",
+    "typescript/no-array-delete": "off",
+    "typescript/no-duplicate-type-constituents": "off",
+    "typescript/no-for-in-array": "off",
+    "typescript/no-implied-eval": "off",
+    "typescript/no-meaningless-void-operator": "off",
+    "typescript/no-misused-spread": "off",
+    "typescript/no-redundant-type-constituents": "off",
+    "typescript/no-unsafe-unary-minus": "off",
+    "typescript/no-useless-default-assignment": "off",
+    "typescript/require-array-sort-compare": "off",
+    "typescript/restrict-template-expressions": "off",
+    "typescript/unbound-method": "off",
     "react/rules-of-hooks": "error",
     "react/exhaustive-deps": "warn",
     // The oxc-react-compiler rules below run the real compiler; oxlint's native ports disagree with it.
@@ -48,6 +79,18 @@
     "platform-boundaries/feature-imports": "error"
   },
   "overrides": [
+    {
+      // JavaScript files belong to no tsconfig project, so tsgolint would check them with
+      // default compiler options and unresolved types. Type-aware rules cover TypeScript only.
+      "files": ["**/*.js", "**/*.mjs", "**/*.cjs"],
+      "rules": {
+        "typescript/no-floating-promises": "off",
+        "typescript/no-misused-promises": "off",
+        "typescript/switch-exhaustiveness-check": "off",
+        "typescript/prefer-nullish-coalescing": "off",
+        "typescript/no-base-to-string": "off"
+      }
+    },
     {
       "files": [
         "apps/web/src/lib/files/file-server.ts",
