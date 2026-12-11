@@ -57,6 +57,9 @@ export default defineConfig({
           include: ['src/**/*.test.ts', 'test/**/*.test.ts'],
           exclude: ['**/*.t3code.test.ts'],
           setupFiles: ['./test/env/msw.ts'],
+          // The `server` fixture imports the whole server on each file's first use (about 3s idle),
+          // so a loaded machine can spend the 5s default before the test body starts.
+          testTimeout: 20_000,
         },
       },
       domProject,
