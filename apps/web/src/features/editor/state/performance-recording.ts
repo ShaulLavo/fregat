@@ -270,15 +270,15 @@ function summarizeDiagnostics(
     { readonly count: number; readonly maxMs: number; readonly totalMs: number }
   >,
 ): readonly EditorPerformanceTraceSummary[] {
-  const ordered2 = Array.from(summaries, ([name, summary]) => ({
+  const totals = Array.from(summaries, ([name, summary]) => ({
     count: summary.count,
     maxMs: round(summary.maxMs),
     meanMs: round(summary.totalMs / Math.max(1, summary.count)),
     name,
     totalMs: round(summary.totalMs),
   }))
-  ordered2.sort((left, right) => right.totalMs - left.totalMs)
-  return ordered2
+  totals.sort((left, right) => right.totalMs - left.totalMs)
+  return totals
 }
 
 function summarizeTargets(

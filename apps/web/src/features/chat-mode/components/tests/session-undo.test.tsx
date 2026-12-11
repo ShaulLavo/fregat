@@ -323,11 +323,11 @@ test('VSCode bulk archive Undo restores only the rows that were archived', async
   await waitFor(async () =>
     expect((await h.refresh()).sessions.every((session) => session.archivedAt === null)).toBe(true),
   )
-  const ordered = unarchived
-  ordered.sort()
-  const ordered2 = [refs[0]!.sessionId, refs[2]!.sessionId]
-  ordered2.sort()
-  expect(ordered).toEqual(ordered2)
+  const restored = unarchived
+  restored.sort()
+  const expected = [refs[0]!.sessionId, refs[2]!.sessionId]
+  expected.sort()
+  expect(restored).toEqual(expected)
   neutral.remove()
 })
 
