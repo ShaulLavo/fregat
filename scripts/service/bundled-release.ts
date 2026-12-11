@@ -45,7 +45,7 @@ async function install(
   const problem = releaseProblem(source)
   if (problem || !config)
     throw serviceErrors.REGISTRATION_FAILED({
-      internal: { stage: 'bundled-release', validConfig: !!config, validFiles: !problem },
+      internal: { stage: 'bundled-release', validConfig: Boolean(config), validFiles: !problem },
     })
   const current = currentRelease(root)
   if (current && readConfig(current)?.commit === config.commit)

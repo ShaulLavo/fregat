@@ -12,6 +12,7 @@
   "rules": {
     "no-alert": "error",
     "no-nested-ternary": "error",
+    "no-implicit-coercion": ["error", { "boolean": true, "number": false, "string": false }],
     "max-depth": ["error", 3],
     "no-else-return": ["error", { "allowElseIf": false }],
     "react/rules-of-hooks": "error",

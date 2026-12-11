@@ -25,7 +25,7 @@ export function useBalanceDraft(
     enabled &&
     machines !== null &&
     machines.length > 1 &&
-    !!draft.identity &&
+    draft.identity !== null &&
     !draft.identity.machineSelection &&
     draft.identity.worktreeTarget.kind === 'current' &&
     draftCanChangeMachine(draft) &&
@@ -47,7 +47,7 @@ export function useBalanceDraft(
       )
       return {
         ...machineCapacityQueryOptions(machine.environmentId, entry?.origin ?? ''),
-        enabled: unresolved && !!entry,
+        enabled: unresolved && Boolean(entry),
       }
     }),
   })

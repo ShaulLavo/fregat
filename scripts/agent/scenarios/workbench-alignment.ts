@@ -137,7 +137,9 @@ async function measureChrome(page: Page, { density, record, check, step }: Measu
     const box = await header.boundingBox()
     const title = await alignment.title(page).boundingBox()
     check(
-      !!title && !!box && Math.abs(title.y + title.height / 2 - box.y - box.height / 2) <= 0.5,
+      title !== null &&
+        box !== null &&
+        Math.abs(title.y + title.height / 2 - box.y - box.height / 2) <= 0.5,
       `${pane} title line center`,
     )
     const icons = await header.locator('svg').evaluateAll((nodes) =>
@@ -152,14 +154,17 @@ async function measureChrome(page: Page, { density, record, check, step }: Measu
     if (icons.length > 0) actionColumns.push(icons.at(-1)!.x)
     if (title) titleEdges.push(title.x)
     record({ pane, header: box, title, icons })
-    check(!!box && !!editorBar && Math.abs(box.y - editorBar.y) <= 0.5, `${pane} header top`)
     check(
-      !!box && !!editorBar && Math.abs(box.height - editorBar.height) <= 0.5,
+      box !== null && editorBar !== null && Math.abs(box.y - editorBar.y) <= 0.5,
+      `${pane} header top`,
+    )
+    check(
+      box !== null && editorBar !== null && Math.abs(box.height - editorBar.height) <= 0.5,
       `${pane} header height`,
     )
     for (const center of icons)
       check(
-        !!box && Math.abs(center.y - box.y - box.height / 2) <= 0.5,
+        box !== null && Math.abs(center.y - box.y - box.height / 2) <= 0.5,
         `${pane} action icon center`,
       )
     await step(`${density}-${pane.toLowerCase()}`)
@@ -170,7 +175,7 @@ async function measureChrome(page: Page, { density, record, check, step }: Measu
   const field = await alignment.filterField(page).boundingBox()
   record({ title, field })
   check(
-    !!title && !!field && Math.abs(title.x - field.x) <= 0.5,
+    title !== null && field !== null && Math.abs(title.x - field.x) <= 0.5,
     'pane title and filter field left edge',
   )
   await step(`${density}-chrome`)
@@ -191,11 +196,11 @@ async function measureSeams(page: Page, { record, check }: Measure) {
   const editorSurface = await alignment.editor(page).boundingBox()
   record({ sidebar, editor, bottom, handles, tabStrip, gutter, editorSurface })
   check(
-    !!gutter && !!tabStrip && Math.abs(gutter.x - tabStrip.x) <= 0.5,
+    gutter !== null && tabStrip !== null && Math.abs(gutter.x - tabStrip.x) <= 0.5,
     'editor gutter and tab strip left edge',
   )
   check(
-    !!editorSurface && !!tabStrip && Math.abs(editorSurface.x - tabStrip.x) <= 0.5,
+    editorSurface !== null && tabStrip !== null && Math.abs(editorSurface.x - tabStrip.x) <= 0.5,
     'editor surface and tab strip left edge',
   )
   for (const orientation of ['vertical', 'horizontal']) {
@@ -207,15 +212,18 @@ async function measureSeams(page: Page, { record, check }: Measure) {
   for (const handle of handles) {
     const box = handle.bounds
     if (handle.orientation === 'vertical') {
-      check(!!sidebar && Math.abs(box.x - sidebar.x - sidebar.width) <= 0.5, 'sidebar resize seam')
-      check(!!editor && Math.abs(editor.x - box.right) <= 0.5, 'editor resize seam')
+      check(
+        sidebar !== null && Math.abs(box.x - sidebar.x - sidebar.width) <= 0.5,
+        'sidebar resize seam',
+      )
+      check(editor !== null && Math.abs(editor.x - box.right) <= 0.5, 'editor resize seam')
       continue
     }
     check(
-      !!editor && Math.abs(box.y - editor.y - editor.height) <= 0.5,
+      editor !== null && Math.abs(box.y - editor.y - editor.height) <= 0.5,
       'editor bottom resize seam',
     )
-    check(!!bottom && Math.abs(bottom.y - box.bottom) <= 0.5, 'bottom panel resize seam')
+    check(bottom !== null && Math.abs(bottom.y - box.bottom) <= 0.5, 'bottom panel resize seam')
   }
 }
 
