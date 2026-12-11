@@ -22,9 +22,9 @@ export async function readProjectFolders(
   covered: ReadonlySet<string>,
 ): Promise<ProjectFolder[]> {
   const opened = openedByParent(paths, metadata)
-  const ordered2 = [...opened].filter(([parent]) => !covered.has(parent))
-  ordered2.sort((a, b) => b[1].size - a[1].size)
-  const parents = ordered2.slice(0, PARENTS_MEASURED)
+  const candidates = [...opened].filter(([parent]) => !covered.has(parent))
+  candidates.sort((a, b) => b[1].size - a[1].size)
+  const parents = candidates.slice(0, PARENTS_MEASURED)
   const measured = await Promise.all(
     parents.map(async ([parent, children]) => ({
       path: parent,

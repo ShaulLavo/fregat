@@ -299,9 +299,9 @@ export function schemaFilesForMethodMaps(methodMaps: CodexProtocolMethodMaps) {
     addSchemaFile(files, schemaFileForMethodType(entry.method, requiredType(entry)))
   }
 
-  const ordered2 = [...files.values()]
-  ordered2.sort((left, right) => left.typeName.localeCompare(right.typeName))
-  return ordered2
+  const typeFiles = [...files.values()]
+  typeFiles.sort((left, right) => left.typeName.localeCompare(right.typeName))
+  return typeFiles
 }
 
 function addSchemaFile(files: Map<string, ProtocolSchemaFile>, file: ProtocolSchemaFile) {

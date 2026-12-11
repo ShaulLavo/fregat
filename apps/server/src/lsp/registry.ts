@@ -690,9 +690,9 @@ export function bestLspMatchForFeature(
   matches: readonly LspServerMatch[],
   feature: LspFeatureId,
 ): LspServerMatch | null {
-  const ordered2 = matches.filter((match) => match.server.features?.[feature] !== undefined)
-  ordered2.sort((left, right) => compareFeatureRank(left, right, feature))
-  return ordered2[0] ?? null
+  const supporting = matches.filter((match) => match.server.features?.[feature] !== undefined)
+  supporting.sort((left, right) => compareFeatureRank(left, right, feature))
+  return supporting[0] ?? null
 }
 
 async function resolveServerRoot(

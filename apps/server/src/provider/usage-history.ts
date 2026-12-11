@@ -241,12 +241,12 @@ function modelRows(groups: readonly UsageGroup[]): ModelTotals[] {
     byModel.set(key, row ? addModelGroup(row, group) : modelRow(group))
   }
 
-  const ordered2 = [...byModel.values()]
-  ordered2.sort(
+  const modelTotals = [...byModel.values()]
+  modelTotals.sort(
     (left, right) =>
       (right.costUsd ?? 0) - (left.costUsd ?? 0) || usageTokenCount(right) - usageTokenCount(left),
   )
-  return ordered2
+  return modelTotals
 }
 
 function modelRow(group: UsageGroup): ModelTotals {

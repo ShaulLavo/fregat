@@ -696,9 +696,9 @@ function countBreakdown(counts: Map<string, number>, value: string | null) {
 }
 
 function breakdownItems(counts: ReadonlyMap<string, number>) {
-  const ordered2 = Array.from(counts, ([value, count]) => ({ count, value }))
-  ordered2.sort(compareBreakdownItems)
-  return ordered2.slice(0, maxBreakdownItems)
+  const items = Array.from(counts, ([value, count]) => ({ count, value }))
+  items.sort(compareBreakdownItems)
+  return items.slice(0, maxBreakdownItems)
 }
 
 function compareBreakdownItems(left: LogDashboardBreakdownItem, right: LogDashboardBreakdownItem) {
