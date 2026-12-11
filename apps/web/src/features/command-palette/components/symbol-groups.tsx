@@ -39,7 +39,7 @@ export function SymbolGroups({ isPending, items }: SymbolGroupsProps) {
           keywords={[item.name, item.containerName ?? '', symbolKindLabel(item.kind)]}
           title={symbolRowTitle(item)}
           value={`symbol:${item.name}:${index}`}
-          onSelect={() => selectSymbol(item)}
+          onSelect={() => void selectSymbol(item)}
         >
           <TextTIcon className='text-muted-foreground' />
           <RowLabel label={item.name} description={symbolDescription(item)} />

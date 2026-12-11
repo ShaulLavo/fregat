@@ -13,8 +13,12 @@ function render(initial: string) {
 
 test('typing advances the field synchronously and the owner catching up leaves it alone', () => {
   const { change, commits, rerender, text } = render('')
-  act(() => change('a'))
-  act(() => change('ab'))
+  act(() => {
+    change('a')
+  })
+  act(() => {
+    change('ab')
+  })
   expect(text()).toBe('ab')
   expect(commits).toEqual(['a', 'ab'])
   rerender('a')
@@ -25,7 +29,9 @@ test('typing advances the field synchronously and the owner catching up leaves i
 
 test('an owner value that was never typed replaces the field', () => {
   const { change, rerender, text } = render('')
-  act(() => change('ab'))
+  act(() => {
+    change('ab')
+  })
   rerender('history entry')
   expect(text()).toBe('history entry')
   rerender('')
@@ -34,8 +40,12 @@ test('an owner value that was never typed replaces the field', () => {
 
 test('a stale intermediate is forgotten once a newer commit has landed', () => {
   const { change, rerender, text } = render('')
-  act(() => change('a'))
-  act(() => change('ab'))
+  act(() => {
+    change('a')
+  })
+  act(() => {
+    change('ab')
+  })
   rerender('ab')
   rerender('a')
   expect(text()).toBe('a')

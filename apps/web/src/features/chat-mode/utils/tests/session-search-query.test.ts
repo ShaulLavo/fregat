@@ -1,8 +1,11 @@
-import { orchestrationDispatchResultSchema } from '@workspace/contracts'
+import {
+  orchestrationDispatchResultSchema,
+  providerInstanceIdSchema,
+  type ModelSelection,
+} from '@workspace/contracts'
 import { projectRegistrationResult } from '@workspace/client-core/chat/registration'
 import { unwrapEdenResponse } from '@/lib/environments/eden-events'
 import type { Client } from '@/lib/environments/client'
-import { providerInstanceIdSchema, type ModelSelection } from '@workspace/contracts'
 import { createTestQueryClient } from '../../../../../test/providers'
 import * as v from 'valibot'
 

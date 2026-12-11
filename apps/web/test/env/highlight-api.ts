@@ -19,7 +19,7 @@ export function stubHighlightApi(): void {
 
   class HighlightStub extends Set<unknown> {}
   globals.Highlight = HighlightStub
-  if (!globals.CSS) globals.CSS = {}
+  globals.CSS ??= {}
   const css = globals.CSS as Record<string, unknown>
   const hadHighlights = 'highlights' in css
   const previousHighlights = css.highlights

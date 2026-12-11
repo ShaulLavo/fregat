@@ -3,6 +3,7 @@ import { useRef } from 'react'
 
 import { test, expect } from '../../../../../test/fixtures'
 import { useListContextMenu } from '../use-list-context-menu'
+import { nonEmpty } from '@workspace/utils/strings'
 
 function ListMenu({
   items = ['first', 'second'],
@@ -50,7 +51,8 @@ function ListMenu({
           {JSON.stringify({
             target: menu.target,
             rect: menu.anchor.getBoundingClientRect(),
-            returnsTo: menu.returnFocusTo()?.id || menu.returnFocusTo()?.getAttribute('role'),
+            returnsTo:
+              nonEmpty(menu.returnFocusTo()?.id) ?? menu.returnFocusTo()?.getAttribute('role'),
           })}
         </div>
       ) : null}

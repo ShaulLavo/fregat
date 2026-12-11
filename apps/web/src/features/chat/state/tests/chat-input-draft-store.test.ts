@@ -1,10 +1,14 @@
 import * as v from 'valibot'
-import { projectIdSchema, worktreeIdSchema, providerInstanceIdSchema } from '@workspace/contracts'
+import {
+  projectIdSchema,
+  worktreeIdSchema,
+  providerInstanceIdSchema,
+  DEFAULT_PROVIDER_INSTANCE_ID,
+} from '@workspace/contracts'
 import { meaningfulDraft, recoverableDraftRows } from '../../utils/drafts/recoverable-drafts'
 import { testScopedStorage } from '../../../../../test/factories/scoped-storage'
 import { TEST_ENVIRONMENT_ID as FIXTURE_ENVIRONMENT_ID } from '../../../../../test/factories/chat'
 import { afterEach, beforeEach } from 'vitest'
-import { DEFAULT_PROVIDER_INSTANCE_ID } from '@workspace/contracts'
 
 import { expect, test } from '../../../../../test/fixtures'
 import {

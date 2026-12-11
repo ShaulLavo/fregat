@@ -146,7 +146,7 @@ test('destinations and simultaneous app instances preserve separate queued event
     second
       .pending()
       .map((entry) => entry.instanceId)
-      .sort(),
+      .toSorted(),
   ).toEqual(['one', 'two'])
   const entry = second.pending().find((entry) => entry.instanceId === 'one')
   if (entry) second.remove(entry)

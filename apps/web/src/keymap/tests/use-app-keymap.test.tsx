@@ -65,7 +65,9 @@ test.each([false, true])('only a bound prefix expires (bound=%s)', (boundPrefix)
   const view = mount('Mod+K Mod+S', boundPrefix)
   try {
     press(document.body, 'k', mod())
-    act(() => vi.advanceTimersByTime(30_000))
+    act(() => {
+      vi.advanceTimersByTime(30_000)
+    })
     if (boundPrefix) {
       expect(view.result.current.pendingChord).toBeNull()
       expect(view.calls).toEqual([false])
@@ -117,7 +119,7 @@ test('focus changes cancel a pending chord synchronously', () => {
   expect(view.result.current.pendingChord).toBeNull()
   expect(press(second, 's', mod()).defaultPrevented).toBe(false)
   expect(view.calls).toEqual([])
-  registrations.forEach((registration) => registration.unregister())
+  for (const registration of registrations) registration.unregister()
   document.removeEventListener('focusin', view.focus.handleFocusIn, true)
   first.remove()
   second.remove()

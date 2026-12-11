@@ -36,11 +36,11 @@ export function useOpenFileReference() {
 
   function openResolvedFileReference(reference: Omit<MarkdownFileReference, 'label'>) {
     if (reference.line === null) {
-      openFileSurface(filesystemPath(reference.path))
+      void openFileSurface(filesystemPath(reference.path))
       return
     }
 
-    openDefinition(fileReferenceDefinitionTarget(reference))
+    void openDefinition(fileReferenceDefinitionTarget(reference))
   }
 
   function openFileReference(source: MarkdownFileReference) {

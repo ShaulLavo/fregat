@@ -4,6 +4,7 @@ import { PendingApprovalActions } from '@/features/chat/components/requests/pend
 import { PendingApprovalArgs } from '@/features/chat/components/requests/pending-approval-args'
 import { usePendingRequests } from '@/features/chat/hooks/use-pending-requests'
 import { approvalTitle, detailLabel } from '@/features/chat/utils/requests/approval-presentation'
+import { nonEmpty } from '@workspace/utils/strings'
 
 export function PendingApprovalPanel() {
   const { pendingApprovals } = usePendingRequests()
@@ -42,7 +43,7 @@ export function PendingApprovalPanel() {
             className='focus-ring text-foreground text-2xs max-h-20 overflow-auto overscroll-contain rounded-md font-mono leading-relaxed whitespace-pre outline-none'
             tabIndex={0}
           >
-            {approval.detail || approvalTitle(approval.requestKind)}
+            {nonEmpty(approval.detail) ?? approvalTitle(approval.requestKind)}
           </pre>
         )}
         <PendingApprovalActions requestId={approval.requestId} options={approval.options} />

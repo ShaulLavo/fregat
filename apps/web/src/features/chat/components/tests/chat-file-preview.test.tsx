@@ -3,7 +3,7 @@ import { attachmentPreviewMutationOptions } from '@/lib/file-preview/utils/sourc
 import { runMutation } from '@/lib/requests/mutations/run'
 import { createAddressTestRuntime } from '../../../../../test/factories/address-runtime'
 import { chatMutationKeys } from '../../utils/mutation-keys'
-import { attachmentUploadTicketSchema } from '@workspace/contracts'
+import { attachmentUploadTicketSchema, chatAttachmentSchema } from '@workspace/contracts'
 import { directInProcessFetcher } from '../../../../../test/client'
 import { originForQueryClient } from '@/lib/environments/state/query-clients'
 import { serverEndpoint } from '@/lib/environments/client'
@@ -12,7 +12,6 @@ import { server as transport } from '../../../../../test/msw/server'
 import { TEST_ENVIRONMENT_ID } from '../../../../../test/factories/chat'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { chatAttachmentSchema } from '@workspace/contracts'
 import * as v from 'valibot'
 import { ChatFilePreview } from '../attachments/chat-file-preview'
 import {
@@ -650,7 +649,9 @@ test.for(['sent', 'staged'] as const)(
       (lease) => lease !== peer.lease,
     )
     if (!viewLease) return expect.fail('Actual view interest required')
-    act(() => viewLease.release())
+    act(() => {
+      viewLease.release()
+    })
     expect(document.querySelector('[data-chat-file-preview]')).toBeNull()
     expect(peer.lease?.read()).toBe(peer.read)
     view.rerender(<ChatFilePreview input={input} queryClient={queryClient} onClose={() => {}} />)
@@ -691,7 +692,9 @@ test('a disposed owner refuses queued admission without reviving the ready immut
     <ChatFilePreview input={input} queryClient={queryClient} onClose={() => {}} />,
     { application: f.application, queryClient },
   )
-  act(() => f.editor.dispose())
+  act(() => {
+    f.editor.dispose()
+  })
   const admission = queryClient
     .getMutationCache()
     .find({ mutationKey: filePreviewMutationKeys.capture })

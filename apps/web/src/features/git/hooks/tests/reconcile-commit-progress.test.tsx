@@ -51,14 +51,16 @@ test.for([null, 'previous-commit'])(
     expect(cache.getAll()).toHaveLength(3)
 
     // A new status snapshot at the same HEAD must preserve the explanation.
-    act(() => queryClient.setQueryData(gitKeys.status('repo'), { ...status, files: [] }))
+    act(() => {
+      queryClient.setQueryData(gitKeys.status('repo'), { ...status, files: [] })
+    })
     expect(selectCommitProgress(progress.getState(), 'repo')).toHaveLength(1)
-    act(() =>
+    act(() => {
       queryClient.setQueryData(gitKeys.status('repo'), {
         ...status,
         repository: { ...status.repository, commit: 'external-commit' },
-      }),
-    )
+      })
+    })
     await waitFor(() => expect(selectCommitProgress(progress.getState(), 'repo')).toEqual([]))
     expect(cache.findAll({ mutationKey: mutationKeys.commit('repo') })).toEqual([])
     expect(cache.findAll({ mutationKey: mutationKeys.commit('other') })).toHaveLength(1)

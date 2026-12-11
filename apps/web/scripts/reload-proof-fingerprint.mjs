@@ -10,7 +10,7 @@ export async function fingerprint(cwd) {
     .toString()
     .split('\0')
     .filter(Boolean)
-    .sort()
+  untracked.sort()
   for (const file of untracked) hash.update(file).update(await readFile(resolve(cwd, file)))
   return { head: git(['rev-parse', 'HEAD']).toString().trim(), diffHash: hash.digest('hex') }
 }

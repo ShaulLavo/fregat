@@ -472,7 +472,7 @@ function ReadyTreePane({
           const entry = modelRef.current.entriesByTreePath.get(canonicalTreePath(path))
           if (!entry || isDirectoryEntry(entry)) return
           if (entry.path === selectedFilePathRef.current) return
-          selectFileRef.current(entry.path)
+          void selectFileRef.current(entry.path)
         }}
         onRename={(fromPath, toPath) => fsActions.commitRename(fromPath, toPath)}
         onRequestContextMenu={(row, anchor) => {

@@ -476,7 +476,7 @@ function createTestEditor(
       return applied()
     },
     closeTabs: (tabIds) => {
-      tabIds.forEach(apply.closeTab)
+      for (const item of tabIds) apply.closeTab(item)
       return applied()
     },
     discardAndCloseTab: (tabId) => {
@@ -484,7 +484,7 @@ function createTestEditor(
       return applied()
     },
     discardAndCloseTabs: (tabIds) => {
-      tabIds.forEach(apply.discardAndCloseTab)
+      for (const item of tabIds) apply.discardAndCloseTab(item)
       return applied()
     },
     selectPreviousEditor: () => {

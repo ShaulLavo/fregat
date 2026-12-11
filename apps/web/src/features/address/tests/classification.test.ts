@@ -107,7 +107,7 @@ describe('the encoder cannot emit what it cannot reach', () => {
       rootPath: '/repo',
     })
 
-    expect(Object.keys(address).sort()).toEqual([
+    expect(Object.keys(address).toSorted()).toEqual([
       'bottom',
       'chat',
       'diff',

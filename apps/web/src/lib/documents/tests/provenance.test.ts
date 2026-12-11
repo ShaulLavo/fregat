@@ -6,11 +6,11 @@ import {
   historicalDocument,
   matchesHistoricalTarget,
   snapshotDocument,
+  comparisonRequest,
 } from '@/lib/documents/utils/comparisons'
 import { documentKey, filesystemPath } from '@/lib/documents/utils/identity'
 import { documentTab } from '@/lib/documents/utils/tabs'
 import { encodeTabContent, decodeTabContent } from '@/lib/documents/utils/storage-codec'
-import { comparisonRequest } from '@/lib/documents/utils/comparisons'
 import {
   contentForDocumentToken,
   documentTokenForContent,

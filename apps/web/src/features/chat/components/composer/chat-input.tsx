@@ -424,7 +424,7 @@ export function ChatInput({
     event.preventDefault()
     event.stopPropagation()
     event.nativeEvent.stopPropagation()
-    handleImageFiles(files)
+    void handleImageFiles(files)
   }
 
   function insertMention(path: string) {
@@ -518,7 +518,7 @@ export function ChatInput({
                 attachments={images}
                 disabled={composerDisabled}
                 onRemove={handleRemoveImage}
-                onRetry={imagePreparation.retry}
+                onRetry={(id) => void imagePreparation.retry(id)}
               />
               <ChatInputDictationStatus voice={voice} />
               <ChatInputActions
@@ -536,9 +536,9 @@ export function ChatInput({
                 machineFiles={{
                   limit: Math.max(0, MAX_CHAT_ATTACHMENTS - images.length),
                   startPath: rootPath || null,
-                  onAttach: imagePreparation.attachFromMachine,
+                  onAttach: (paths) => void imagePreparation.attachFromMachine(paths),
                 }}
-                onSelectImageFiles={handleImageFiles}
+                onSelectImageFiles={(files) => void handleImageFiles(files)}
                 onStop={onStop}
                 onSubmit={handleSubmit}
               />

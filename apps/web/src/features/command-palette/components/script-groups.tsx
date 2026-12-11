@@ -18,7 +18,8 @@ export function ScriptGroups({
   readonly isPending: boolean
   readonly scripts: readonly ProjectScriptSuggestion[]
 }) {
-  const { importScripts, selectScript } = useActions()
+  const { importScripts, selectScript: runScript } = useActions()
+  const selectScript = (script: ProjectScriptSuggestion) => void runScript(script)
   const saved = scripts.filter((script) => script.saved)
   const projectFile = scripts.filter((script) => script.origin === 't3.json')
   const discovered = scripts.filter((script) => script.origin === 'package.json')

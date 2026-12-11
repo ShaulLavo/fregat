@@ -207,7 +207,7 @@ export function FilePickerDialog(props: BrowsePickerProps & PickerPreferenceWrit
     return true
   }
   const navigateTo = (path: string) => {
-    loadAndNavigate(path, beginDirectoryIntent())
+    void loadAndNavigate(path, beginDirectoryIntent())
   }
   const navigateSelecting = (path: string, entry: FsEntry | null) => {
     const intentId = beginDirectoryIntent()
@@ -688,7 +688,7 @@ export function FilePickerDialog(props: BrowsePickerProps & PickerPreferenceWrit
         showHidden={showHidden}
         trail={trail}
         onCommit={commitEntry}
-        onDirectoryIntent={guessDirectory}
+        onDirectoryIntent={(path) => void guessDirectory(path)}
         onGoParent={goParent}
         onOpen={handleEntryDoubleClick}
         onTrailChange={changeTrail}
@@ -733,7 +733,7 @@ export function FilePickerDialog(props: BrowsePickerProps & PickerPreferenceWrit
           isSearching={isSearching}
           listRef={listRef}
           loadState={lead.state}
-          onDirectoryIntent={guessDirectory}
+          onDirectoryIntent={(path) => void guessDirectory(path)}
           onEntryDoubleClick={handleEntryDoubleClick}
           onCommitEntry={commitEntry}
           onGoParent={goParent}
@@ -815,7 +815,7 @@ export function FilePickerDialog(props: BrowsePickerProps & PickerPreferenceWrit
                         onCancel={pathInput.close}
                         onChange={pathInput.change}
                         onEdit={pathInput.open}
-                        onSubmit={pathInput.submit}
+                        onSubmit={() => void pathInput.submit()}
                       />
                     ) : null
                   }
@@ -896,7 +896,7 @@ export function FilePickerDialog(props: BrowsePickerProps & PickerPreferenceWrit
                     onCancel={pathInput.close}
                     onChange={pathInput.change}
                     onEdit={pathInput.open}
-                    onSubmit={pathInput.submit}
+                    onSubmit={() => void pathInput.submit()}
                   />
                   {wide ? null : (
                     <PlacesSheet

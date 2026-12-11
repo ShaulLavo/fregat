@@ -42,11 +42,11 @@ export async function admitIndexWrite(
 
 function statusIdentity(status: GitStatusResult, paths: readonly string[]) {
   const selected = new Set(paths)
+  const ordered = status.files.filter((file) => selected.has(file.path))
+  ordered.sort((a, b) => a.path.localeCompare(b.path))
   return JSON.stringify({
     repository: status.repository,
-    files: status.files
-      .filter((file) => selected.has(file.path))
-      .sort((a, b) => a.path.localeCompare(b.path)),
+    files: ordered,
   })
 }
 

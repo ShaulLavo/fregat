@@ -29,7 +29,9 @@ function diagnostic(
 }
 
 function publish(path: string, diagnostics: Diagnostic[]) {
-  act(() => markerStore.changeOne('test', `file:///${path}`, diagnostics))
+  act(() => {
+    markerStore.changeOne('test', `file:///${path}`, diagnostics)
+  })
 }
 
 afterEach(() => markerStore.clear())

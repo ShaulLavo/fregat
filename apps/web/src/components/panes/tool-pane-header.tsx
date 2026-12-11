@@ -48,7 +48,11 @@ export function ToolPaneHeader({
   const toggleLabel = collapsed ? `Expand ${title}` : `Collapse ${title}`
   const rowLabel = rowActive ? `Expand ${title}` : `Collapse ${title} to row`
   const paneActions = orientation === 'horizontal' ? actions : null
-  const actionsVisible = Boolean(paneActions || onClose || onToggleCollapse || onCollapseToRow)
+  const actionsVisible =
+    Boolean(paneActions) ||
+    onClose !== undefined ||
+    onToggleCollapse !== undefined ||
+    onCollapseToRow !== undefined
 
   const headerAttributes = {
     'data-workbench-tool-pane-header': '',

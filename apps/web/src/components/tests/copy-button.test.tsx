@@ -36,7 +36,9 @@ test('a copy shows a check instead of a toast, then settles back', async () => {
   expect(clipboard.written).toEqual([{ method: 'writeText', text: 'const a = 1' }])
   expect(toast.success).not.toHaveBeenCalled()
 
-  act(() => vi.advanceTimersByTime(1200))
+  act(() => {
+    vi.advanceTimersByTime(1200)
+  })
   expect(screen.getByRole('button', { name: 'Copy code' })).toBeInTheDocument()
 })
 
@@ -45,13 +47,19 @@ test('copying again restarts the confirmation', async () => {
 
   await user.click(screen.getByRole('button', { name: 'Copy code' }))
   await screen.findByRole('button', { name: 'Copied code' })
-  act(() => vi.advanceTimersByTime(1000))
+  act(() => {
+    vi.advanceTimersByTime(1000)
+  })
   await user.click(screen.getByRole('button', { name: 'Copied code' }))
   await vi.waitFor(() => expect(clipboard.written).toHaveLength(2))
-  act(() => vi.advanceTimersByTime(1000))
+  act(() => {
+    vi.advanceTimersByTime(1000)
+  })
 
   expect(screen.getByRole('button', { name: 'Copied code' })).toBeInTheDocument()
-  act(() => vi.advanceTimersByTime(200))
+  act(() => {
+    vi.advanceTimersByTime(200)
+  })
   expect(screen.getByRole('button', { name: 'Copy code' })).toBeInTheDocument()
 })
 

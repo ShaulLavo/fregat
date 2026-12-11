@@ -3,8 +3,6 @@ import type {
   SessionId,
   SettingsViewTarget,
   SettingsWriteTarget,
-} from '@workspace/contracts'
-import type {
   GitCommitOrigin,
   GitInputRevision as SharedGitInputRevision,
   GitRevisionSide,

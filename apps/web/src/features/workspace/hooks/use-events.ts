@@ -8,14 +8,17 @@ import {
 import { confirmedEnvironmentId } from '@/lib/environments/state/domain'
 import type { SnapshotComparisonScope } from '@/lib/documents/utils/snapshot-comparison'
 import { isPdfFile } from '@/lib/content/pdf-format'
-import { supportsTextFile } from '@/lib/files/file-snapshot'
-import { materializeFileSnapshot, type FileSnapshot } from '@/lib/files/file-snapshot'
-import { parentPath } from '@/lib/documents/utils/path-formatters'
+import {
+  supportsTextFile,
+  materializeFileSnapshot,
+  type FileSnapshot,
+} from '@/lib/files/file-snapshot'
+import { parentPath, toTreePath } from '@/lib/documents/utils/path-formatters'
 import { startWorkspaceEventStreams } from '@/features/workspace/state/event-streams'
 import { subscribeWorkspaceReconnect } from '@/features/workspace/state/reconnect-subscription'
 import { startPageSubscription } from '@/lib/state/page-subscription'
 import { entryFromResponse } from '@/lib/files/file-system-types'
-import type { PickedFsEntry } from '@/lib/files/file-system-types'
+import type { PickedFsEntry, FileResult } from '@/lib/files/file-system-types'
 import { fileDocumentKey, filesystemPath } from '@/lib/documents/utils/identity'
 import { filePathsForTabs } from '@/lib/documents/utils/capabilities'
 import type {
@@ -47,7 +50,6 @@ import {
   setFileSnapshotQueryData,
 } from '@/lib/files/file-snapshot-query-cache'
 import { fetchFile, fetchTree } from '@/lib/files/file-server'
-import type { FileResult } from '@/lib/files/file-system-types'
 import type { Client } from '@/lib/environments/client'
 import { clientForQueryClient, originForQueryClient } from '@/lib/environments/state/query-clients'
 import { setWatchCoverage, watchCoverageKey } from '@/lib/state/watch-coverage'
@@ -63,7 +65,6 @@ import {
 } from '@/lib/requests/query-keys'
 import { invalidateCheckout } from '@/lib/comparisons/invalidate-checkout'
 import { Throttler } from '@tanstack/react-pacer/throttler'
-import { toTreePath } from '@/lib/documents/utils/path-formatters'
 import { createWideEventScope } from '@/lib/client-logging/wide-event-scope'
 import { editorMutationKeys } from '@/features/editor/utils/mutation-keys'
 import type { WideEventScope } from '@workspace/observability/scope'
@@ -162,7 +163,7 @@ export function useWorkspaceEvents(rootFolder: PickedFsEntry | null) {
           renameLiveEditorDocument,
           rootPath: currentRootPath,
           scheduleGitInvalidation,
-          selectContent,
+          selectContent: (content) => void selectContent(content),
           signal,
           scope: eventsScope,
         })
@@ -201,7 +202,7 @@ export function useWorkspaceEvents(rootFolder: PickedFsEntry | null) {
         renameLiveEditorDocument,
         rootPath: currentRootPath,
         scheduleGitInvalidation,
-        selectContent,
+        selectContent: (content) => void selectContent(content),
         signal,
         scope: eventsScope,
       }).catch((error: unknown) => {

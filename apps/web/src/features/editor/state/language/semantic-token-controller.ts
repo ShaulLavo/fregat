@@ -3,13 +3,14 @@ import type {
   LanguageServerConnectionContext,
   LanguageServerSemanticTokensDocument,
 } from '@singapore-editor/lsp/editor'
-import { decodeSemanticTokens } from '@singapore-editor/lsp'
+import {
+  decodeSemanticTokens,
+  offsetToLspPositionInSnapshot,
+  LspRequestCancelledError,
+} from '@singapore-editor/lsp'
 import type { SemanticTokenDropReason, SemanticTokenRangeRequest } from '@singapore-editor/core'
 import type { SemanticTokenLayer } from '@singapore-editor/dom'
-import type { LspDocument } from '@singapore-editor/lsp'
-import type { LspClient, lsp } from '@singapore-editor/lsp'
-import { offsetToLspPositionInSnapshot } from '@singapore-editor/lsp'
-import { LspRequestCancelledError } from '@singapore-editor/lsp'
+import type { LspDocument, LspClient, lsp } from '@singapore-editor/lsp'
 
 import { log } from '@/lib/client-logging/client-logging'
 import { readSettingsMirror } from '@/lib/application/settings-boot-mirror'
@@ -574,7 +575,7 @@ export class SemanticTokenController {
     fields?: Readonly<Record<string, unknown>>,
   ): void {
     // Keyed on the span too: deduping on the outcome alone hides every request after the first.
-    const key = `${outcome}:${fields?.requestedFromLine ?? '-'}:${fields?.requestedLines ?? '-'}`
+    const key = JSON.stringify([outcome, fields?.requestedFromLine, fields?.requestedLines])
     if (pending.loggedOutcomes.has(key)) return
 
     pending.loggedOutcomes.add(key)

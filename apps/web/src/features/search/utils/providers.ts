@@ -1,11 +1,6 @@
 import {
   errorSummary as searchErrorSummary,
   WORKSPACE_SEARCH_LIMIT_MAX,
-} from '@workspace/contracts'
-import { matchesWorkspaceRoot as isPathInWorkspace } from '@/lib/documents/utils/path-formatters'
-import { elapsedMs } from '@workspace/utils/timing'
-import type { Client } from '@/lib/environments/client'
-import {
   createWorkspaceSearchMatcher,
   type WorkspaceSearchMatcher,
   type WorkspaceSearchOpenBufferProvenance,
@@ -18,6 +13,9 @@ import {
   workspaceSearchGlobPath,
   workspaceSearchPreview,
 } from '@workspace/contracts'
+import { matchesWorkspaceRoot as isPathInWorkspace } from '@/lib/documents/utils/path-formatters'
+import { elapsedMs } from '@workspace/utils/timing'
+import type { Client } from '@/lib/environments/client'
 
 import { log } from '@/lib/client-logging/client-logging'
 import { streamWorkspaceSearch } from '@workspace/client-core/files/search-client'

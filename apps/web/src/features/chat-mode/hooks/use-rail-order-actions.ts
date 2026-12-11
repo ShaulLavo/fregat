@@ -18,6 +18,6 @@ export function useRailOrderActions(): ChatRailOrder {
   return {
     reorderProject: (activeId, overId) => reorderRailProject({ activeId, overId }),
     reorderSession: (activeId, overId) =>
-      reorderRailSession(navigation, { activeId, overId, undoShortcut }),
+      void reorderRailSession(navigation, { activeId, overId, undoShortcut }),
   }
 }

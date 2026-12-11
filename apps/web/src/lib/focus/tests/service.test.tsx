@@ -163,7 +163,9 @@ test('does not invoke a superseded destination when readiness registers it later
       ),
     },
   )
-  act(() => result.current.ref(element))
+  act(() => {
+    result.current.ref(element)
+  })
   const stale = service.request(focusTargetById(id))
   const newer = service.request(focusTargetById(editorId('newer')))
 
@@ -199,7 +201,9 @@ test('a readiness gate never re-exposes its unregistered target token', () => {
       ),
     },
   )
-  act(() => result.current.ref(element))
+  act(() => {
+    result.current.ref(element)
+  })
   const firstToken = result.current.token
   expect(firstToken).not.toBeNull()
 
@@ -462,7 +466,9 @@ test('provider installs one capture listener and the target hook registers witho
       },
     )
 
-    act(() => result.current.ref(element))
+    act(() => {
+      result.current.ref(element)
+    })
 
     expect(result.current.token).not.toBeNull()
     expect(service.isRegistered(result.current.token!)).toBe(true)

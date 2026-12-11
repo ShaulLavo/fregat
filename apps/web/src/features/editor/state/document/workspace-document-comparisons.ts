@@ -12,8 +12,6 @@ import {
   filesystemComparisonSubject,
   sameFilesystemCapture,
   settingsComparisonSubject,
-} from '@/lib/comparisons/snapshot-comparison'
-import {
   sameCheckpointCapture,
   promoteCheckpointCapture,
   sameHistoryCapture,

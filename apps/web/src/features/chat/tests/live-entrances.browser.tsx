@@ -43,7 +43,7 @@ test('only live arrivals enter; initial rows, prepend and virtualized remount st
   const arriving = element.querySelector<HTMLElement>('[data-entering]')!
   expect(arriving.dataset.timelineRowId).toBe('two')
   expect(arriving.getAnimations()).toHaveLength(1)
-  arriving.getAnimations().forEach((animation) => animation.finish())
+  for (const animation of arriving.getAnimations()) animation.finish()
   await expect.poll(() => element.querySelectorAll('[data-entering]').length).toBe(0)
   flushSync(() => root!.render(<Rows element={element} ids={next} visible={false} />))
   flushSync(() => root!.render(<Rows element={element} ids={next} />))

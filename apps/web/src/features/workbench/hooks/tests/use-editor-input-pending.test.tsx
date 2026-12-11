@@ -2,11 +2,13 @@ import { act } from '@testing-library/react'
 import { useLayoutEffect } from 'react'
 import { useEditorInputPending } from '@/features/workbench/hooks/use-editor-input-pending'
 import { useEditorDocumentStoreApi } from '@/features/editor/state/document/document-state'
-import { fileSnapshotQueryOptions } from '@/lib/files/file-snapshot-query-cache'
+import {
+  fileSnapshotQueryOptions,
+  setFileSnapshotQueryData,
+} from '@/lib/files/file-snapshot-query-cache'
 import { documentTab } from '@/lib/documents/utils/tabs'
 import { fileDocument, fileResource, filesystemPath, tabId } from '@/lib/documents/utils/identity'
 import type { TabContent, TabId } from '@/lib/documents/utils/types'
-import { setFileSnapshotQueryData } from '@/lib/files/file-snapshot-query-cache'
 import { fileSystemKeys } from '@/lib/requests/query-keys'
 import { TestEditorStateProvider } from '../../../../../test/factories/editor-state-provider'
 import { expect, test } from '../../../../../test/fixtures'
@@ -39,11 +41,17 @@ test('keeps a resolved file pending until its selected view binds', () => {
   )
   expect(rendered.getByTestId('pending').textContent).toBe('true')
   expect(store).toBeDefined()
-  act(() => store?.getState().ensureEditorView(tabId('other-tab'), file))
+  act(() => {
+    store?.getState().ensureEditorView(tabId('other-tab'), file)
+  })
   expect(rendered.getByTestId('pending').textContent).toBe('true')
-  act(() => store?.getState().ensureEditorView(id, { ...file, path: filesystemPath('/repo/b.ts') }))
+  act(() => {
+    store?.getState().ensureEditorView(id, { ...file, path: filesystemPath('/repo/b.ts') })
+  })
   expect(rendered.getByTestId('pending').textContent).toBe('true')
-  act(() => store?.getState().ensureEditorView(id, file))
+  act(() => {
+    store?.getState().ensureEditorView(id, file)
+  })
   expect(rendered.getByTestId('pending').textContent).toBe('false')
 })
 

@@ -1,4 +1,4 @@
-import type { ColorMode, ThemeBundle } from '@workspace/contracts'
+import type { ColorMode, ThemeBundle, ThemeCustomizations } from '@workspace/contracts'
 import { useListbox } from '@workspace/ui/patterns/use-listbox'
 import { useRef } from 'react'
 
@@ -8,7 +8,6 @@ import type { StudioDraft } from '@/lib/appearance/theme-studio/state/studio-sto
 import { ThemeCard } from '@/features/theme-studio/components/theme-card'
 import { ThemesToolbar } from '@/features/theme-studio/components/themes-toolbar'
 import { savedDraft } from '@/features/theme-studio/utils/draft'
-import type { ThemeCustomizations } from '@workspace/contracts'
 
 /**
  * Every theme as a strip of cards. ←→ move and the app repaints as they do; Enter applies.

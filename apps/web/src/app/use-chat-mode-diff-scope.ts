@@ -17,6 +17,6 @@ export function useChatModeDiffScope() {
     sessionId: activeSession.sessionId,
     navigationPending,
     openCheckpointDiff,
-    setDiffScope: navigation.setDiffScope,
+    setDiffScope: (scope, ref) => void navigation.setDiffScope(scope, ref),
   })
 }

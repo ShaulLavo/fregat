@@ -11,7 +11,7 @@ export function installedPackageFingerprint(name, consumer = webManifest) {
   const root = packageRoot(require.resolve(name), name)
   const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
   const hash = createHash('sha256')
-  for (const file of packageFiles(root).sort()) {
+  for (const file of packageFiles(root).toSorted()) {
     hash.update(relative(root, file).split(sep).join('/')).update('\0')
     hash.update(readFileSync(file)).update('\0')
   }
@@ -20,10 +20,9 @@ export function installedPackageFingerprint(name, consumer = webManifest) {
 
 export function installedDependencyFingerprint(prefix, consumer = webManifest) {
   const manifest = JSON.parse(readFileSync(consumer, 'utf8'))
-  const packages = Object.keys(manifest.dependencies)
-    .filter((name) => name.startsWith(prefix))
-    .sort()
-    .map((name) => installedPackageFingerprint(name, consumer))
+  const ordered = Object.keys(manifest.dependencies).filter((name) => name.startsWith(prefix))
+  ordered.sort()
+  const packages = ordered.map((name) => installedPackageFingerprint(name, consumer))
   if (packages.length === 0) throw createBenchmarkError(`No installed dependencies match ${prefix}`)
   const sha256 = createHash('sha256').update(JSON.stringify(packages)).digest('hex')
   return { packages, sha256 }

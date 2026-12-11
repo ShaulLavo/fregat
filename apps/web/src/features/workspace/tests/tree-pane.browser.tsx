@@ -1,9 +1,8 @@
 import { allEditorTabs, activeEditorTab as selectedGroupTab } from '@/lib/documents/utils/groups'
 import { tabFileResource } from '@/lib/documents/utils/capabilities'
-import { fileDocumentKey } from '@/lib/documents/utils/identity'
+import { fileDocumentKey, filesystemPath } from '@/lib/documents/utils/identity'
 import { testDocumentRef } from '../../../../test/factories/document-targets'
 import type { DocumentRef } from '@/lib/documents/utils/types'
-import { filesystemPath } from '@/lib/documents/utils/identity'
 import '@workspace/ui/globals.css'
 import type { QueryClient } from '@tanstack/react-query'
 import {

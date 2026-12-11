@@ -65,7 +65,9 @@ test('typing while a send is in flight survives it, and a later unchanged send s
     // The composer's own editable disables while a send is in flight, so this reaches
     // for the store directly, the same way the mid-send edit in
     // chat-input-submit-ownership.test.tsx does.
-    act(() => useChatInputDraftStore.getState().setPrompt(draftTarget, 'Second message'))
+    act(() => {
+      useChatInputDraftStore.getState().setPrompt(draftTarget, 'Second message')
+    })
     held.resolve()
     await waitFor(() => expect(created).toHaveLength(1))
     expect(useChatInputDraftStore.getState().getDraft(draftTarget).prompt).toBe('Second message')

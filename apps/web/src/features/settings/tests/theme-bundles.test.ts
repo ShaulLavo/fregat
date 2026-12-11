@@ -1,14 +1,15 @@
-import { bundledPalette, paletteColorsFor } from '@workspace/contracts'
-import { contrastFailures } from '@workspace/client-core/themes/palette-editing'
-import { readdir } from 'node:fs/promises'
-import path from 'node:path'
-import { themeDocument } from '../../../../test/factories/theme-bundle'
 import {
+  bundledPalette,
+  paletteColorsFor,
   BUNDLED_THEMES,
   resolveThemeSettings,
   themeVariants,
   type ThemeBundle,
 } from '@workspace/contracts'
+import { contrastFailures } from '@workspace/client-core/themes/palette-editing'
+import { readdir } from 'node:fs/promises'
+import path from 'node:path'
+import { themeDocument } from '../../../../test/factories/theme-bundle'
 import { test, expect } from '../../../../test/fixtures'
 import { wallpaperPng } from '../../../../test/factories/wallpaper'
 import { makeTestServer } from '../../../../test/server'

@@ -1,9 +1,8 @@
-import { isBinaryGitDiff, type GitFileDiff } from '@workspace/contracts'
+import { isBinaryGitDiff, type GitFileDiff, resolvedGitObjectIdSchema } from '@workspace/contracts'
 import { editorDiffFiles } from '@workspace/client-core/git/diff-files'
 import { documentKey, filesystemPath } from '@/lib/documents/utils/identity'
 import { gitInputRevisionForDiff, sameGitInputRevision } from '@/lib/documents/utils/comparisons'
 import type { GitInputRevision, GitRevisionSide } from '@/lib/documents/utils/types'
-import { resolvedGitObjectIdSchema } from '@workspace/contracts'
 import * as v from 'valibot'
 import { languageIdForFilePath } from '@/lib/files/file-language'
 import type {

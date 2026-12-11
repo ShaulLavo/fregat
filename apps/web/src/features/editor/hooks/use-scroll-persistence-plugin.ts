@@ -1,5 +1,4 @@
-import type { EditorPlugin, EditorViewSnapshot } from '@singapore-editor/dom'
-import type { EditorScrollPosition } from '@singapore-editor/dom'
+import type { EditorPlugin, EditorViewSnapshot, EditorScrollPosition } from '@singapore-editor/dom'
 import { useLayoutEffect, useMemo, useRef, type RefObject } from 'react'
 
 import type { DocumentKey } from '@/lib/documents/utils/types'

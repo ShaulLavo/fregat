@@ -86,7 +86,9 @@ test('an offline Git mutation resumes on A while its provider is unmounted and B
       .find({ mutationKey: mutationKeys.stageMany('repo', ['repo/shared.txt']) })
     await waitFor(() => expect(mutation?.state.isPaused).toBe(true))
 
-    act(() => application.activateEnvironment(originB))
+    act(() => {
+      application.activateEnvironment(originB)
+    })
     await waitFor(() => expect(screen.getByTestId('active-origin').textContent).toBe(originB))
     expect(
       queryClientA

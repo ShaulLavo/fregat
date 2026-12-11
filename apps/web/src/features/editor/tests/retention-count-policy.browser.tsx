@@ -175,7 +175,7 @@ test(
         runtimeSessionIds: sample.inspections
           .flatMap((inspection) => inspection.entries)
           .map((entry) => entry.runtimeSessionId)
-          .sort(),
+          .toSorted(),
         structuralSessions: sample.treeWorker?.documentCount ?? 0,
         highlighterSessions: sample.highlighterWorker?.documentCount ?? 0,
         tokenStoreBackingBytes: sample.inspections.reduce(
@@ -573,7 +573,7 @@ function activeRuntimeIds(analysis: Host['a']['analysis']) {
     .inspectRetention()
     .entries.filter((entry) => entry.leaseCount > 0)
     .map((entry) => entry.runtimeSessionId)
-    .sort()
+    .toSorted()
 }
 
 async function verifyText(
@@ -790,7 +790,7 @@ async function verifyActualViews(
       .inspectRetention()
       .entries.filter((entry) => entry.leaseCount === 2)
       .map((entry) => entry.runtimeSessionId)
-      .sort()
+      .toSorted()
     expect(first.editor.getSelections()).not.toEqual(second.editor.getSelections())
     expect(first.editor.getScrollPosition().top).not.toBe(second.editor.getScrollPosition().top)
     expect(bView.editor.getSelections()).toEqual(bSelection)
@@ -816,7 +816,7 @@ async function verifyActualViews(
         .inspectRetention()
         .entries.filter((entry) => entry.leaseCount > 0)
         .map((entry) => entry.runtimeSessionId)
-        .sort()
+        .toSorted()
       await record({
         fixture,
         arm: 'actual-editor-synchronous-warm-attachment',

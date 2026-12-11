@@ -6,6 +6,7 @@ import type {
   TextChangeSource,
   TextChangeSourceProvenance,
   TextChangeTarget,
+  WorkspaceEditRoot,
 } from '@/lib/workspace-edits/utils/types'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
 import type { WorkspaceEditOperation } from '@singapore-editor/lsp'
@@ -41,7 +42,6 @@ import type {
   PreparedTarget,
   PreparedWorkspaceEdit,
 } from '@/features/editor/state/edit/workspace-edit-types'
-import type { WorkspaceEditRoot } from '@/lib/workspace-edits/utils/types'
 import { workspaceEditError } from '@/features/editor/state/edit/workspace-edit-errors'
 import {
   simulateWorkspaceTextTarget,
@@ -733,7 +733,8 @@ function collectTextSegments(
       operations: segment.operations,
       segmentIndex,
       uri: segment.uri,
-    })).sort((left, right) => left.segmentIndex - right.segmentIndex)
+    }))
+    segments.sort((left, right) => left.segmentIndex - right.segmentIndex)
     result.set(target, segments)
   }
   return result
@@ -925,7 +926,9 @@ function affectedWorkspacePaths(
     if (operation.fromPath) paths.add(operation.fromPath)
     if (operation.toPath) paths.add(operation.toPath)
   }
-  return Array.from(paths).sort()
+  const ordered = Array.from(paths)
+  ordered.sort()
+  return ordered
 }
 
 function transientTarget(path: FilesystemPath, text: string): DraftTarget {

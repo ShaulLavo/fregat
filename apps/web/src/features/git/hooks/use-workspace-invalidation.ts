@@ -6,6 +6,6 @@ export function useWorkspaceInvalidation() {
   const queryClient = useQueryClient()
 
   return () => {
-    invalidateWorkspace(queryClient)
+    void invalidateWorkspace(queryClient)
   }
 }

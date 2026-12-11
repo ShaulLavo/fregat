@@ -1,7 +1,10 @@
-import { chatWorktree } from '../../../../test/factories/chat'
-import { TEST_ENVIRONMENT_ID } from '../../../../test/factories/chat'
-import { scopedSessionKey, scopedProjectKey } from '@workspace/contracts'
-import { projectIdSchema, sessionIdSchema } from '@workspace/contracts'
+import { chatWorktree, TEST_ENVIRONMENT_ID } from '../../../../test/factories/chat'
+import {
+  scopedSessionKey,
+  scopedProjectKey,
+  projectIdSchema,
+  sessionIdSchema,
+} from '@workspace/contracts'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'

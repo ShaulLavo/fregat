@@ -165,8 +165,7 @@ test('cold settlement returns the original promise without re-reading a fulfille
     ),
   ).toBe(rejected)
   await expect(rejected).rejects.toBe(secondRead)
-  const refusal = Promise.resolve(9)
-  Object.defineProperty(refusal, 'then', {
+  const refusal = Object.defineProperty(Promise.resolve(9), 'then', {
     get() {
       throw secondRead
     },

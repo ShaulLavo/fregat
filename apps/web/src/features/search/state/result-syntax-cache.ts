@@ -1,13 +1,13 @@
-import { createEditorTextBuffer } from '@singapore-editor/core'
 import {
-  createEditorDocumentAnalysis,
-  type EditorDocumentAnalysis,
-} from '@singapore-editor/core/internals'
-import {
+  createEditorTextBuffer,
   toEditorTokenStore,
   type EditorSyntaxProvider,
   type EditorToken,
 } from '@singapore-editor/core'
+import {
+  createEditorDocumentAnalysis,
+  type EditorDocumentAnalysis,
+} from '@singapore-editor/core/internals'
 
 type ExcerptOptions = {
   readonly documentId: string

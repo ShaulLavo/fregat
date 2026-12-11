@@ -998,9 +998,9 @@ function assertPaintedDecorations(reference: TokenPaintReference): void {
       assertPaintedDecoration(rules, decoration, reference)
     }
   } finally {
-    rules.forEach((rule, index) => {
+    for (const [index, rule] of rules.entries()) {
       rule.style.cssText = originals[index] ?? ''
-    })
+    }
   }
   expect(tokenPaintMismatch(currentTokenPaint(), reference)).toBeNull()
 }

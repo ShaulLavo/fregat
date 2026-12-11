@@ -2,7 +2,7 @@ import { readTerminalNamespace } from '@/lib/platform/terminal-namespace'
 import { clientForQueryClient, originForQueryClient } from '@/lib/environments/state/query-clients'
 import type { QueryClient } from '@tanstack/react-query'
 
-import { filesystemPath } from '@/lib/documents/utils/identity'
+import { filesystemPath, documentKey } from '@/lib/documents/utils/identity'
 import {
   fileOperationDocuments,
   reverseLatestFileOperation,
@@ -23,7 +23,6 @@ import {
   undoLatestSessionAction,
   redoLatestSessionAction,
 } from '@/features/chat-mode/state/session-undo'
-import { documentKey } from '@/lib/documents/utils/identity'
 import { runMutation } from '@/lib/requests/mutations/run'
 import { copyTextToClipboard } from '@/lib/platform/clipboard'
 import { useStudioStore } from '@/lib/appearance/theme-studio/state/studio-store'
@@ -1049,7 +1048,7 @@ export const workspaceHandlers = {
     if (!path || !snapshot.activeTabId || !snapshot.rootPath) return declined
 
     runtime.git.setPendingMessageFile(snapshot.rootPath, null)
-    runtime.editor.discardAndCloseTab(snapshot.activeTabId)
+    void runtime.editor.discardAndCloseTab(snapshot.activeTabId)
     return resolvedOperationStart(Promise.resolve())
   },
   'workspace.toggleDiffViewMode': ({ runtime, snapshot }) => {
@@ -1115,6 +1114,6 @@ export const workspaceHandlers = {
 } satisfies CommandHandlers<(typeof baseWorkspaceCommands)[number]>
 
 function closeSavedTab(runtime: WorkspaceCommandRuntime, tabId: TabId) {
-  runtime.editor.closeTab(tabId)
+  void runtime.editor.closeTab(tabId)
   return true
 }

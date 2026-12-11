@@ -70,7 +70,7 @@ export function createBootstrap(
         const application =
           store.getState().application ??
           createBootRuntime(descriptor, navigation.initial, { initialSession })
-        if (!detach) detach = navigation.attach(application)
+        detach ??= navigation.attach(application)
         application.start()
         store.setState({ application, error: null })
       })

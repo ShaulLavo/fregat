@@ -270,19 +270,21 @@ function summarizeDiagnostics(
     { readonly count: number; readonly maxMs: number; readonly totalMs: number }
   >,
 ): readonly EditorPerformanceTraceSummary[] {
-  return Array.from(summaries, ([name, summary]) => ({
+  const totals = Array.from(summaries, ([name, summary]) => ({
     count: summary.count,
     maxMs: round(summary.maxMs),
     meanMs: round(summary.totalMs / Math.max(1, summary.count)),
     name,
     totalMs: round(summary.totalMs),
-  })).sort((left, right) => right.totalMs - left.totalMs)
+  }))
+  totals.sort((left, right) => right.totalMs - left.totalMs)
+  return totals
 }
 
 function summarizeTargets(
   targetCounts: ReadonlyMap<string, number>,
 ): readonly EditorPerformanceTraceTargetSummary[] {
-  return Array.from(targetCounts, ([key, count]) => {
+  const ordered = Array.from(targetCounts, ([key, count]) => {
     const separator = key.indexOf(':')
     return {
       count,
@@ -290,8 +292,8 @@ function summarizeTargets(
       type: key.slice(0, separator),
     }
   })
-    .sort((left, right) => right.count - left.count)
-    .slice(0, 20)
+  ordered.sort((left, right) => right.count - left.count)
+  return ordered.slice(0, 20)
 }
 
 function emptyFrameStats() {

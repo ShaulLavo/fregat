@@ -139,7 +139,7 @@ export function useSessionMenuActions(
     woke: wokeAt !== null,
     markUnread: () => actions.markUnread(session.ref),
     acknowledgeWake: () => actions.acknowledgeWake(session.ref),
-    archive: () => actions.archive(session.ref),
+    archive: () => void actions.archive(session.ref),
     archived: session.archived,
     canStopAgent: canStopAgentSession(agentSession),
     deleteSession: () => actions.deleteSession(session.ref, session.title),

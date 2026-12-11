@@ -1,12 +1,19 @@
 import { initializePromptStashStore } from '@/features/chat/state/prompt-stash-store'
 import { environmentScopedStorage } from '@/lib/environments/state/scoped-storage'
-import { TEST_ENVIRONMENT_ID as FIXTURE_ENVIRONMENT_ID } from '../../../../../test/factories/chat'
+import {
+  TEST_ENVIRONMENT_ID as FIXTURE_ENVIRONMENT_ID,
+  providerModel,
+  providerSnapshot,
+} from '../../../../../test/factories/chat'
 import { ChatInputEditorProvider } from '@/features/chat/providers/composer-editor-provider'
-import { sessionIdSchema, type ClientOrchestrationCommand } from '@workspace/contracts'
+import {
+  sessionIdSchema,
+  type ClientOrchestrationCommand,
+  DEFAULT_PROVIDER_INSTANCE_ID,
+  providerInstanceIdSchema,
+} from '@workspace/contracts'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { DEFAULT_PROVIDER_INSTANCE_ID, providerInstanceIdSchema } from '@workspace/contracts'
-import { providerModel, providerSnapshot } from '../../../../../test/factories/chat'
 import * as v from 'valibot'
 import { afterEach, beforeEach } from 'vitest'
 

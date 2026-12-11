@@ -41,7 +41,7 @@ function pruneEntries<T extends { readonly updatedAt: number }>(
   if (pairs.length <= limit) return { ...entries }
 
   return Object.fromEntries(
-    pairs.sort(([, left], [, right]) => right.updatedAt - left.updatedAt).slice(0, limit),
+    pairs.toSorted(([, left], [, right]) => right.updatedAt - left.updatedAt).slice(0, limit),
   )
 }
 

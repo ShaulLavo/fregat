@@ -21,7 +21,7 @@ export function FilePaletteRow({ item }: FilePaletteRowProps) {
       keywords={[item.entry.name, item.entry.path, item.pathLabel]}
       title={item.entry.path}
       value={fileItemValue(item)}
-      onSelect={() => selectFile(item.entry.path)}
+      onSelect={() => void selectFile(item.entry.path)}
     >
       <FileTypeIcon className='size-(--icon-size)' icon={icon} />
       <RowLabel label={item.entry.name} description={item.pathLabel} />

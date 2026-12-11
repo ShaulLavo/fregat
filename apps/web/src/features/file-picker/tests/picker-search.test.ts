@@ -91,7 +91,7 @@ describe('streamPickerSearchEntries', () => {
       { search },
     )
 
-    expect(result.map((entry) => entry.path).sort()).toEqual(['src/a.ts', 'src/b.ts'])
+    expect(result.map((entry) => entry.path).toSorted()).toEqual(['src/a.ts', 'src/b.ts'])
     // One incremental emission per accepted (deduped) match.
     expect(snapshots).toEqual([1, 2])
   })

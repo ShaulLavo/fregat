@@ -1,5 +1,5 @@
-import type { TextReadSnapshot } from '@singapore-editor/core'
 import {
+  type TextReadSnapshot,
   createEmptySyntaxResult,
   type EditorSyntaxLanguageId,
   type EditorSyntaxProvider,

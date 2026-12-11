@@ -131,11 +131,12 @@ function addStatToAncestors(ancestors: readonly MutableDirectoryNode[], stat: Ch
 }
 
 function toTreeNodes(directory: MutableDirectoryNode): ChatTurnDiffTreeNode[] {
-  const subdirectories: ChatTurnDiffTreeNode[] = Array.from(directory.directories.values())
-    .sort(compareByName)
+  const ordered = Array.from(directory.directories.values())
+  ordered.sort(compareByName)
+  const subdirectories: ChatTurnDiffTreeNode[] = ordered
     .map(toDirectoryNode)
     .map(compactDirectoryNode)
-  const files = directory.files.sort(compareByName)
+  const files = directory.files.toSorted(compareByName)
 
   return subdirectories.concat(files)
 }

@@ -113,10 +113,14 @@ test('an open row menu follows descriptor arrival and removal without remounting
   await userEvent.pointer({ keys: '[MouseRight]', target: screen.getByTitle('First') })
   const actions = ['Pin', 'Mark as settled', 'Snooze…']
   for (const name of actions) expect(screen.queryByRole('menuitem', { name })).toBeNull()
-  act(() => useEnvironmentsStore.setState({ entries }))
+  act(() => {
+    useEnvironmentsStore.setState({ entries })
+  })
   for (const name of actions)
     expect(await screen.findByRole('menuitem', { name })).toBeInTheDocument()
-  act(() => useEnvironmentsStore.setState({ entries: unknown }))
+  act(() => {
+    useEnvironmentsStore.setState({ entries: unknown })
+  })
   await waitFor(() => {
     for (const name of actions) expect(screen.queryByRole('menuitem', { name })).toBeNull()
   })

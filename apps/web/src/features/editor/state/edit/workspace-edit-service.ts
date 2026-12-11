@@ -1,6 +1,16 @@
 import { createClientError } from '@workspace/client-core/errors'
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import type { TextChangeRequest } from '@/lib/workspace-edits/utils/types'
+import type {
+  TextChangeRequest,
+  DocumentMove,
+  WorkspaceEditRoot,
+  FileOperationLeg,
+  FileOperationDocuments,
+  WorkspaceMutationReservation,
+  WorkspaceMutationAffectedPaths,
+  WorkspaceMutationReporter,
+  WorkspaceEditRootSwitchReservation,
+} from '@/lib/workspace-edits/utils/types'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
 import type {
   ApplyWorkspaceEditRequest,
@@ -38,16 +48,6 @@ import type {
   PreparedWorkspaceEdit,
   WorkspaceEditGroup,
 } from '@/features/editor/state/edit/workspace-edit-types'
-import type {
-  DocumentMove,
-  WorkspaceEditRoot,
-  FileOperationLeg,
-  FileOperationDocuments,
-  WorkspaceMutationReservation,
-  WorkspaceMutationAffectedPaths,
-  WorkspaceMutationReporter,
-  WorkspaceEditRootSwitchReservation,
-} from '@/lib/workspace-edits/utils/types'
 import {
   prepareWorkspaceEdit,
   prepareTextChangeRequest,

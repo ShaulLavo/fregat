@@ -126,7 +126,7 @@ process.stdout.write(JSON.stringify({identity:observed===primary&&transport.firs
       rows
         .filter((row) => row.kind === 'request' && row.path === '/apps/web/same')
         .map((row) => row.forwardId)
-        .sort(),
+        .toSorted(),
     ).toEqual([18, 19])
     for (const side of ['client', 'serving'] as const) {
       expect(result[side].retainedRecords).toBeLessThanOrEqual(retentionSocketLimits[side].records)
@@ -382,10 +382,10 @@ test.for(['earlier-first', 'later-first'] as const)(
       second.close()
       first.remove()
       second.remove()
-      original.forEach(({ target, descriptor }) => {
+      for (const { target, descriptor } of original) {
         if (descriptor) Object.defineProperty(target, 'emit', descriptor)
         if (!descriptor) Reflect.deleteProperty(target, 'emit')
-      })
+      }
     }
   },
 )

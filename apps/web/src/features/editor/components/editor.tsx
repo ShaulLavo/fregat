@@ -19,8 +19,10 @@ import { useMarkdownLinkOpener } from '@/features/editor/hooks/use-markdown-link
 import { useUnicodeHighlights } from '@/features/editor/hooks/use-unicode-highlights'
 import { useCommand } from '@/keymap/hooks/use-command'
 import { useEditor } from '@singapore-editor/react'
-import type { LanguageServerDefinitionTarget } from '@singapore-editor/lsp/editor'
-import type { LanguageServerReferencesResult } from '@singapore-editor/lsp/editor'
+import type {
+  LanguageServerDefinitionTarget,
+  LanguageServerReferencesResult,
+} from '@singapore-editor/lsp/editor'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Spinner } from '@workspace/ui/components/spinner'
 
@@ -54,8 +56,11 @@ import { documentSourcePath, filesystemResource } from '@/lib/documents/utils/ca
 import type { DocumentKey, DocumentRef, FilesystemPath, TabId } from '@/lib/documents/utils/types'
 import { useEditorFocusTarget } from '@/lib/focus/hooks/use-editor-target'
 import type { DocumentSessionChange } from '@singapore-editor/core'
-import type { EditorInitialPaintEvent, EditorPlugin } from '@singapore-editor/dom'
-import type { EditorScrollPosition } from '@singapore-editor/dom'
+import type {
+  EditorInitialPaintEvent,
+  EditorPlugin,
+  EditorScrollPosition,
+} from '@singapore-editor/dom'
 import { editorPreparedDocumentTags } from '@/features/editor/state/document/prepared-document'
 import { useMountedEditorRegistry } from '@/features/editor/hooks/use-mounted-editor-registry'
 import { useRegisterEditorController } from '@/features/editor/hooks/use-register-editor-controller'

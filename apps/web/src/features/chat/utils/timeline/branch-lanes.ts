@@ -42,7 +42,7 @@ export function branchLanes(branches: readonly GitBranch[], worktrees: readonly 
     parent: string | null
     last: boolean
   }[] = roots
-    .reverse()
+    .toReversed()
     .map((branch) => ({ branch, depth: 0, through: [], parent: null, last: true }))
   const visited = new Set<string>()
   while (stack.length) {

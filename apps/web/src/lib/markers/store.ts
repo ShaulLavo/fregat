@@ -1,6 +1,5 @@
-import { summarizeDiagnostics } from '@singapore-editor/lsp'
+import { summarizeDiagnostics, documentUriToFileName } from '@singapore-editor/lsp'
 import type { LanguageServerDiagnosticSummary } from '@singapore-editor/lsp'
-import { documentUriToFileName } from '@singapore-editor/lsp'
 
 type Marker = LanguageServerDiagnosticSummary['diagnostics'][number]
 
@@ -52,11 +51,12 @@ export function createMarkerStore(): MarkerStore {
       const path = documentUriToFileName(uri)?.replace(/^\/+/, '') ?? uri
       return [{ uri, path, summary: summarizeDiagnostics(uri, null, markers) }]
     })
-    return built.sort(
+    built.sort(
       (left, right) =>
         worstSeverity(left.summary) - worstSeverity(right.summary) ||
         left.path.localeCompare(right.path),
     )
+    return built
   }
 
   return {

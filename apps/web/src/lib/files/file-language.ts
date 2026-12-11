@@ -20,7 +20,7 @@ const extensions = Object.entries({
       language.extensions.map((extension) => [extension, language.id]),
     ),
   ),
-}).sort(([left], [right]) => right.length - left.length)
+}).toSorted(([left], [right]) => right.length - left.length)
 
 export function languageIdForFilePath(
   filePath: string,

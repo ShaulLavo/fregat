@@ -17,7 +17,11 @@ import { documentKey, settingsJsonDocument } from '@/lib/documents/utils/identit
 import { fetchSettings } from '@/lib/settings-owner/state/transport'
 import { useSharedSettingsOwner } from '@/lib/settings-owner/hooks/use-settings-owner'
 import { settingsDocumentKey, settingsOwnerFor } from '@/lib/settings-owner/state/owner-registry'
-import { registerEnvironmentQueryClient } from '@/lib/environments/state/query-clients'
+import {
+  registerEnvironmentQueryClient,
+  clientForQueryClient,
+  queryClientFor,
+} from '@/lib/environments/state/query-clients'
 import { makeTestServer } from '../../../test/server'
 import { expect, test } from '../../../test/fixtures'
 import {
@@ -35,7 +39,6 @@ import { createSessionLifecycleCommand } from '@workspace/client-core/chat/comma
 import { createObservedInProcessClient } from '../../../test/client'
 import { installTestClient } from '../../../test/factories/client-binding'
 import { useEnvironmentsStore } from '@/lib/environments/store'
-import { clientForQueryClient, queryClientFor } from '@/lib/environments/state/query-clients'
 import {
   activeServerOrigin,
   getClient,

@@ -48,7 +48,7 @@ export function chatRuntimeAlerts({
       providerAlerts(provider, providerError, providerLoading, session),
       commandFailure ? [] : sessionErrorAlerts(session, provider),
     )
-    .sort((left, right) => left.priority - right.priority)
+    .toSorted((left, right) => left.priority - right.priority)
 }
 
 function commandAlerts(commandFailure: string | null): ChatRuntimeAlert[] {

@@ -22,7 +22,8 @@ const loadingPanes = [
   'file-picker',
   'model-picker',
   'settings-narrow',
-].sort()
+]
+loadingPanes.sort()
 const report = {
   startedAt: new Date().toISOString(),
   fixture: options.fixture,
@@ -268,7 +269,7 @@ async function verifyVariant(density, colorScheme) {
         colorScheme,
         capture,
       })
-      expect(entry.loading.map((lane) => lane.name).sort()).toEqual(loadingPanes)
+      expect(entry.loading.map((lane) => lane.name).toSorted()).toEqual(loadingPanes)
       expect(
         entry.loading
           .filter((lane) => lane.status !== 'passed')
@@ -445,9 +446,9 @@ async function captureSurface(page, entry, outputDir, name, locator) {
   try {
     await page.screenshot({ path: join(outputDir, `${name}-rulers.png`), fullPage: true })
   } finally {
-    await page
-      .locator('[data-design-verification-rulers]')
-      .evaluateAll((nodes) => nodes.forEach((node) => node.remove()))
+    await page.locator('[data-design-verification-rulers]').evaluateAll((nodes) => {
+      for (const node of nodes) node.remove()
+    })
   }
   process.stdout.write(`${entry.density}/${entry.colorScheme}: ${name}\n`)
   return record

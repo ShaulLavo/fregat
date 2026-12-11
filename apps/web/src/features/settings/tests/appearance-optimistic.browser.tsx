@@ -12,8 +12,10 @@ import {
   resetSettingsIntentStore,
   type SettingsSubmission,
 } from '@workspace/client-core/settings/intent-store'
-import { disposeSettingsOwner } from '@/lib/settings-owner/state/owner-registry'
-import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
+import {
+  disposeSettingsOwner,
+  settingsDocumentKey,
+} from '@/lib/settings-owner/state/owner-registry'
 
 let root: Root | null = null
 let restoreClient: Client | null = null

@@ -170,9 +170,9 @@ function daysLabel(days: number) {
 function dayChoices(values: SettingsValues): readonly ProjectChoice[] {
   const set = Object.values(values['chat.projectAutoSettle']).map((entry) => entry.afterDays)
   const days = new Set<number>(SETTLE_DAYS.concat(set.filter((day) => day !== undefined)))
-  return [...days]
-    .sort((left, right) => left - right)
-    .map((day) => ({ value: String(day), label: daysLabel(day) }))
+  const ordered = [...days]
+  ordered.sort((left, right) => left - right)
+  return ordered.map((day) => ({ value: String(day), label: daysLabel(day) }))
 }
 
 type AutoSettleOverride = SettingsValues['chat.projectAutoSettle'][string]

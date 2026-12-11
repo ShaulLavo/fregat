@@ -14,9 +14,11 @@ import { CommandPalette } from '@/features/command-palette/components/dialog'
 import { TestEditorStateProvider as EditorStateProvider } from '../../../../test/factories/editor-state-provider'
 import { useSettingsIntentStore } from '@/features/settings/state/intent-store'
 import { resetSettingsIntentStore } from '@workspace/client-core/settings/intent-store'
-import { disposeSettingsOwner } from '@/lib/settings-owner/state/owner-registry'
+import {
+  disposeSettingsOwner,
+  settingsDocumentKey,
+} from '@/lib/settings-owner/state/owner-registry'
 import { fetchSettings } from '@/lib/settings-owner/state/transport'
-import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
 import { useTheme } from '@/features/settings/hooks/appearance/use-theme'
 import { writeRootFolderCache } from '@/features/workspace/state/cache'
 

@@ -50,7 +50,7 @@ export function createKeymapNodeRegistry(hotkeys: BrowserDispatcher) {
     return { element, parent, group, detachHandlers }
   }
   function detach(registration: NodeRegistration, attached: Attached) {
-    attached.detachHandlers.forEach((remove) => remove())
+    for (const remove of attached.detachHandlers) remove()
     attached.group.registrations.delete(registration)
     if (attached.group.registrations.size) return
     attached.group.detach()

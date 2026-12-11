@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
-import { EventEmitter } from 'node:events'
+import type { EventEmitter } from 'node:events'
 import { closeSync, openSync, readSync, ftruncateSync, unlinkSync, writeSync } from 'node:fs'
 import { Agent, ClientRequest, IncomingMessage, ServerResponse } from 'node:http'
 import { Socket } from 'node:net'
@@ -984,7 +984,7 @@ export function createRetentionSocketProvenance(options: {
     },
     close() {
       stopped = true
-      for (const restore of restores.reverse()) restore()
+      for (const restore of restores.toReversed()) restore()
       restores.length = 0
       journal.close()
     },

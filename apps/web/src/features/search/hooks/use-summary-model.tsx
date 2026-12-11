@@ -37,11 +37,15 @@ function searchSummaryModel(query: string, snapshot: SearchBufferSnapshot | null
   if (snapshot.replaceStatus === 'error')
     return emptySummary(snapshot.replaceMessage ?? 'Replace failed')
   if (snapshot.replaceStatus === 'success' && snapshot.replaceMessage)
-    return summaryWithControls(snapshot.replaceMessage, snapshot)
+    return summaryWithControls(snapshot.replaceMessage, snapshot, snapshot.replaceMessage)
   if (snapshot.status === 'error') {
     const message = snapshot.error ?? 'Search failed'
     if (hasSearchResultGroups(snapshot))
-      return summaryWithControls(`${message} · Showing previous results`, snapshot)
+      return summaryWithControls(
+        `${message} · Showing previous results`,
+        snapshot,
+        `${message} · Showing previous results`,
+      )
 
     return emptySummary(message)
   }
@@ -103,7 +107,7 @@ function warningTitleText(warning: WorkspaceSearchWarningEvent) {
 function summaryWithControls(
   content: ReactNode,
   snapshot: SearchBufferSnapshot,
-  title = String(content),
+  title: string,
   options: { pendingText?: string } = {},
 ): SearchSummaryModel {
   const groups = searchGroupsForSnapshot(snapshot)

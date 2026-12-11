@@ -97,7 +97,9 @@ function renderComposer(
         key: 'Enter',
         ...init,
       })
-      act(() => fireEvent(root, event))
+      act(() => {
+        fireEvent(root, event)
+      })
       return event
     },
     get intents() {

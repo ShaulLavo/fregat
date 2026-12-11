@@ -23,5 +23,5 @@ export function iconRuleSamples(): readonly IconRuleSample[] {
   }
   return (Object.keys(FILE_ICON_RULES) as FileIconRuleName[])
     .map((name) => ({ name, hue: FILE_ICON_RULES[name].hue, matches: matches.get(name) ?? [] }))
-    .sort((left, right) => Number(right.matches.length > 0) - Number(left.matches.length > 0))
+    .toSorted((left, right) => Number(right.matches.length > 0) - Number(left.matches.length > 0))
 }

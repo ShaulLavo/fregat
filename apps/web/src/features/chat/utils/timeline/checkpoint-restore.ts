@@ -15,9 +15,9 @@ export function checkpointRestoreRoles(
     (item) => item.type === 'message' && item.message.id === restoringId,
   )
   const roles = new Map<string, CheckpointRestoreRole>()
-  items.forEach((item, index) => {
+  for (const [index, item] of items.entries()) {
     if (index === target) roles.set(item.id, 'target')
     else roles.set(item.id, target >= 0 && index > target ? 'receding' : 'other')
-  })
+  }
   return roles
 }

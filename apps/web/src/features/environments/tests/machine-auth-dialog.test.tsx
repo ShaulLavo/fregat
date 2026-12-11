@@ -14,11 +14,10 @@ import { createTestEnvironmentConnections } from '../../../../test/factories/env
 import { createSshEnvironmentFixture } from '../../../../test/factories/ssh-environment'
 import { saveSettings } from '@/lib/settings-owner/state/transport'
 import { readConnectedMachines } from '@/state/connected-machines'
-import { createObservedInProcessClient } from '../../../../test/client'
+import { createObservedInProcessClient, createInProcessClient } from '../../../../test/client'
 import { expect, test } from '../../../../test/fixtures'
 import { renderWithProviders } from '../../../../test/render'
 import { makeTestServer } from '../../../../test/server'
-import { createInProcessClient } from '../../../../test/client'
 import { installTestEnvironment } from '../../../../test/factories/client-binding'
 
 test('SSH authentication masks and clears the secret while submitting only to the primary backend', async ({
@@ -64,7 +63,9 @@ test('SSH authentication masks and clears the secret while submitting only to th
   expect(request?.headers.get('x-client-instance')).toBe(clientInstanceId())
   expect(await request?.json()).toEqual({ id: 'expired-prompt', response: 'private-test-response' })
   expect(Object.values(localStorage)).not.toContain('private-test-response')
-  act(() => connections.authStore.setState({ prompt: null }))
+  act(() => {
+    connections.authStore.setState({ prompt: null })
+  })
   expect(screen.queryByRole('dialog')).toBeNull()
 })
 

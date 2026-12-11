@@ -2,6 +2,8 @@ import {
   sessionDetailSnapshot,
   shellSnapshot,
   TEST_ENVIRONMENT_ID as FIXTURE_ENVIRONMENT_ID,
+  sessionActivity,
+  session as sessionFactory,
 } from '../../../../../test/factories/chat'
 import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -20,7 +22,6 @@ import { ChatPendingRequestsProvider } from '@/features/chat/components/requests
 import { unsupportedChatTransport } from '../../../../../test/factories/chat-transport'
 import { useChatProjectionStore } from '@/lib/chat-session/state/chat-projection-store'
 import { expect, test } from '../../../../../test/fixtures'
-import { sessionActivity, session as sessionFactory } from '../../../../../test/factories/chat'
 import { renderWithProviders } from '../../../../../test/render'
 
 const REQUEST_ID = 'approval-1'

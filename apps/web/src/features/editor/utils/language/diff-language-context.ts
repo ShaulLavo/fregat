@@ -1,8 +1,10 @@
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
 import { isPathInWorkspace, toWorkspaceAbsolute } from '@workspace/client-core/files/path'
-import type { LanguageServerDefinitionTarget } from '@singapore-editor/lsp/editor'
-import type { OnApplyWorkspaceEdit } from '@singapore-editor/lsp/editor'
+import type {
+  LanguageServerDefinitionTarget,
+  OnApplyWorkspaceEdit,
+} from '@singapore-editor/lsp/editor'
 
 export type DiffLanguageHost = {
   readonly applyWorkspaceEdit: OnApplyWorkspaceEdit

@@ -262,13 +262,13 @@ async function sharedCategories(run: Run, fixture: RetentionFixture, signal: Abo
       expect(native.editor.getBufferSession()?.buffer).toBe(beforeBuffer)
       const afterInterests = Array.from(initial.editor.documentStore.getState().previewSources)
       expect(afterInterests).toHaveLength(beforeInterests.length)
-      beforeInterests.forEach(([lease, read], index) => {
+      for (const [index, [lease, read]] of beforeInterests.entries()) {
         expect(afterInterests[index]?.[0]).toBe(lease)
         expect(afterInterests[index]?.[1]).toBe(read)
-      })
+      }
       const afterOwners = Array.from(host.application.enumerateRetainedEditorAnalyses())
       expect(afterOwners).toHaveLength(beforeOwners.length)
-      beforeOwners.forEach((owner, index) => expect(afterOwners[index]).toBe(owner))
+      for (const [index, owner] of beforeOwners.entries()) expect(afterOwners[index]).toBe(owner)
       expect(witness.editor).toBe(native.editor)
       expect(witness.analysis).toBe(host.b.analysis)
       expect(witness.payload.structural?.session).toBe(pair.structural)
@@ -376,7 +376,9 @@ async function sharedCategories(run: Run, fixture: RetentionFixture, signal: Abo
       expect(peer.read()).toBe(binding.read)
       expect(initial.editor.documentStore.getState().previewSources.size).toBe(1)
       const releaseOwner = cycle === 1 ? () => peer?.release() : () => initial.editor.dispose()
-      act(releaseOwner)
+      act(() => {
+        releaseOwner()
+      })
       expect(peer.read().kind).toBe('released')
       expect(initial.editor.documentStore.getState().previewSources.size).toBe(0)
       peer = null

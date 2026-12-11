@@ -31,7 +31,7 @@ export function useProjectMenu(group: SessionRailGroup) {
     collapsed: group.collapsed,
     copyPath: () => void copyTextToClipboard(project.workspaceRoot, 'path'),
     deleteProject: () => actions.deleteProject(project),
-    newSession: () => startSessionDraft(navigation, project.ref),
+    newSession: () => void startSessionDraft(navigation, project.ref),
     manageWorktrees: () => useChatLifecycleDialogStore.getState().openWorktreeManager(project.ref),
     openSettings: () => openProjectSettings({ ref: project.ref, title: project.title }),
     renameProject: () =>

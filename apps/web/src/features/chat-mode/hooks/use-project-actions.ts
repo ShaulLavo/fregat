@@ -50,7 +50,7 @@ export function useProjectActions() {
   })
   return {
     archiveAllSessions(project: SessionRailProject) {
-      sessionActions.archiveSessions(project.sessionRefs)
+      void sessionActions.archiveSessions(project.sessionRefs)
     },
     cancelDelete() {
       dismissDelete()

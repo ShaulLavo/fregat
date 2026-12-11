@@ -33,6 +33,7 @@ import {
   endRetentionEntryCase,
   observeRetentionReadiness,
 } from './retention-acceptance-reload-transport'
+import { finallyAsync } from '@workspace/utils/promises'
 
 test.each([
   undefined,
@@ -175,7 +176,7 @@ test.each(['headers', 'source', 'font', 'fulfillment', 'screenshot'])(
         async () => {},
       )
       return {
-        result: owner.race(forward).finally(() => owner.drain()),
+        result: finallyAsync(owner.race(forward), () => owner.drain()),
         close: async () => {
           closes++
           rejectWait(primary)
@@ -426,7 +427,7 @@ test.for([false, true])('entry archives preserve optional timing facts $0', asyn
       if (withTimings) expect(packet).toHaveProperty('timings', frozenTimings)
       if (!withTimings) expect(packet).not.toHaveProperty('timings')
     }
-    expect((await readdir(output)).sort()).toEqual([
+    expect((await readdir(output)).toSorted()).toEqual([
       'entry-transport.frozen.json',
       'entry-transport.json',
     ])
@@ -1116,7 +1117,7 @@ test('failed entry receipt reads back its linked request, predecessor, lifetime 
       ],
     })
     expect(text).not.toMatch(/private-query|secret|private-fragment|localhost/)
-    expect((await readdir(output)).sort()).toEqual([
+    expect((await readdir(output)).toSorted()).toEqual([
       'entry-transport.frozen.json',
       'entry-transport.json',
     ])
@@ -1136,7 +1137,7 @@ test('passing entry cases persist no receipt and missing facts remain explicit',
     expect(await capture.persistFailures()).toEqual([])
     expect(await readdir(output)).toEqual([])
     capture.begin(output)
-    capture.fail(output, 'entry')
+    await capture.fail(output, 'entry')
     capture.end(output)
     await capture.persistFailures()
     const packet: unknown = JSON.parse(await readFile(join(output, 'entry-transport.json'), 'utf8'))
@@ -1238,7 +1239,7 @@ test('unknown, private, oversized and throwing metadata is refused without value
       },
     })
     capture.accept({ ...time, kind: 'server-error', code: 'private-sentinel' })
-    capture.fail(output, 'entry')
+    await capture.fail(output, 'entry')
     await capture.persistFailures()
     const text = await readFile(join(output, 'entry-transport.json'), 'utf8')
     expect(text).not.toContain('private-sentinel')
@@ -1282,7 +1283,7 @@ test.for(['records', 'bytes'] as const)(
       })
       capture.begin(output)
       capture.accept({ ...time, kind: 'socket-error', socketId: 73, code: 'ECONNRESET' })
-      capture.fail(output, 'reload')
+      await capture.fail(output, 'reload')
       const path = bound === 'bytes' ? '/' + 'x'.repeat(1000) : '/module.ts'
       for (let id = 0; id <= retentionEntryReceiptLimits.records; id++)
         capture.accept({
@@ -1355,7 +1356,7 @@ test.for(['fallback', 'unavailable', 'missing-directory'] as const)(
         await command
       } catch (error) {
         observed = error
-        capture.fail(target, 'entry')
+        await capture.fail(target, 'entry')
       }
       const cleanup = await settleRetentionReloadCleanup([
         {

@@ -11,7 +11,7 @@ function canonical(value: unknown): unknown {
   if (value === null || typeof value !== 'object') return value
   return Object.fromEntries(
     Object.entries(value)
-      .sort(([left], [right]) => left.localeCompare(right))
+      .toSorted(([left], [right]) => left.localeCompare(right))
       .map(([key, field]) => [key, canonical(field)]),
   )
 }
@@ -66,7 +66,7 @@ test.each([
   {
     name: 'the generator derives exactly the live web command authority without loading its handlers',
     args: [fileURLToPath(new URL('../../../test/env/preset-command-ids.ts', import.meta.url))],
-    expectedStdout: `${JSON.stringify(platformCommands.map(({ id }) => id).sort())}\n`,
+    expectedStdout: `${JSON.stringify(platformCommands.map(({ id }) => id).toSorted())}\n`,
   },
   {
     name: 'the documented bare Bun CLI checks the exact authoritative projection without browser initialization',

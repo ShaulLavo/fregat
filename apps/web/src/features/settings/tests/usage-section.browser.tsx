@@ -53,7 +53,10 @@ test.each(['range', 'refetch'] as const)(
     expect(screen.getByRole('button', { name: /^C / })).toHaveAttribute('aria-pressed', 'true')
 
     if (change === 'range') await page.getByRole('tab', { name: '7 days' }).click()
-    if (change === 'refetch') act(() => client.setQueryData(key(30), history(['A', 'B'])))
+    if (change === 'refetch')
+      act(() => {
+        client.setQueryData(key(30), history(['A', 'B']))
+      })
     await waitFor(() => expect(screen.queryByRole('button', { name: /^C / })).toBeNull())
 
     const a = screen.getByRole('button', { name: /^A / })

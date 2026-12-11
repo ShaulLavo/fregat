@@ -74,7 +74,9 @@ test('a late older theme load cannot overwrite the newer applied theme id', asyn
   })
   await waitFor(() => expect(monokai.requested).toBe(true))
 
-  act(() => selectTheme?.('dracula'))
+  act(() => {
+    selectTheme?.('dracula')
+  })
   await waitFor(() => expect(dracula.requested).toBe(true))
   await act(() => dracula.release())
   await waitFor(() => {

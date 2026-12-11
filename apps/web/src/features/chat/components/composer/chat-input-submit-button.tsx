@@ -77,7 +77,7 @@ export function ChatInputSubmitButton({
               focusableWhenDisabled
               size='icon-sm'
               type='button'
-              onClick={handleClick}
+              onClick={() => void handleClick()}
             />
           }
         >

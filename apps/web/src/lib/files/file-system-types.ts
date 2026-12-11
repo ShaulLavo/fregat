@@ -1,13 +1,10 @@
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import type { FilesystemPath } from '@/lib/documents/utils/types'
-import type {
-  BatchEditOperation,
-  BatchEditRequest as WireBatchEditRequest,
-  FileResult as WireFileResult,
-  FileSystemEntryMetadata,
-} from '@workspace/contracts'
-
 import {
+  type BatchEditOperation,
+  type BatchEditRequest as WireBatchEditRequest,
+  type FileResult as WireFileResult,
+  type FileSystemEntryMetadata,
   isPickableEntry,
   type FileTreeEntry,
   type WorkspaceAddress,

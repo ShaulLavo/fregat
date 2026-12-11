@@ -42,9 +42,8 @@ test('Markdown qualification files stay in the dedicated browser project', async
     await import('node:fs/promises').then((fs) =>
       fs.readdir(path.join(root, 'src/features/chat/tests')),
     )
-  )
-    .filter((file) => file.startsWith('qualification') && file.endsWith('.browser.tsx'))
-    .sort()
+  ).filter((file) => file.startsWith('qualification') && file.endsWith('.browser.tsx'))
+  qualificationFiles.sort()
   expect(qualificationFiles).toEqual([
     'qualification-bench.browser.tsx',
     'qualification-direct-dom.browser.tsx',

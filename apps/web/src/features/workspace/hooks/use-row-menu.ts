@@ -48,7 +48,7 @@ export function useRowMenu({
     git: rowGitActions(status.data?.files, path, isDirectory),
     isDirectory,
     mutationsEnabled: actions.mutationsEnabled,
-    openFile: () => selectFile(path),
+    openFile: () => void selectFile(path),
     path,
     relativePath: treePath,
     rename: () => actions.renameEntry(treePath),

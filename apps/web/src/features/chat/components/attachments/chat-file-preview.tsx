@@ -162,7 +162,7 @@ export function ChatFilePreview({
         )}
         {!pdf &&
           (!previewable ||
-            (capture && capture.kind !== 'attachment') ||
+            Boolean(capture && capture.kind !== 'attachment') ||
             (sourceRead && sourceRead.kind !== 'attachment')) && (
             <p className='text-muted-foreground text-xs'>
               Download this file to view its contents.

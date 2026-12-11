@@ -25,11 +25,8 @@ export function useAgentReview(environmentId: EnvironmentId, rootPath: string) {
       return { lines, result }
     },
     onSuccess: ({ lines, result }) => {
-      result.findings.forEach((finding, index) =>
-        addReviewComment(
-          findingComment(finding, { environmentId, rootPath }, lines[index] ?? null),
-        ),
-      )
+      for (const [index, finding] of result.findings.entries())
+        addReviewComment(findingComment(finding, { environmentId, rootPath }, lines[index] ?? null))
       toast(reviewSummary(result), { description: result.explanation || undefined })
     },
     onError: (error) =>

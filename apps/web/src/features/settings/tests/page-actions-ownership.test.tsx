@@ -88,7 +88,9 @@ test('page reset follows the remote JSON document and returns to the primary own
     })
     const primarySnapshot = await fetchSettings(undefined, client)
     expect(primarySnapshot.values['editor.fontSize']).toBe(19)
-    act(() => primary.setQueryData(settingsDocumentKey(primary), primarySnapshot))
+    act(() => {
+      primary.setQueryData(settingsDocumentKey(primary), primarySnapshot)
+    })
 
     await userEvent.click(screen.getByRole('tab', { name: /^Settings$/ }))
     await userEvent.click(await screen.findByRole('button', { name: 'Settings actions' }))

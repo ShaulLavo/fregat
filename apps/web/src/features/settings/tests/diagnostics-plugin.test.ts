@@ -1,6 +1,6 @@
 import { documentKey, settingsJsonDocument } from '@/lib/documents/utils/identity'
-import type { VirtualizedTextHighlightStyle } from '@singapore-editor/dom'
 import type {
+  VirtualizedTextHighlightStyle,
   EditorPluginContext,
   EditorViewContribution,
   EditorViewContributionContext,

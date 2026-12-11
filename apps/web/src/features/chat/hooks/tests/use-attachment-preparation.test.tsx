@@ -70,15 +70,17 @@ test('removing an attachment never counts as preparing, so send and stash stay a
   const composer = renderHookWithProviders(() => useAttachmentPreparation(target))
   const attachments = () => useChatInputDraftStore.getState().getDraft(target).attachments
   try {
-    act(() =>
-      composer.result.current.prepare([new File(['one'], 'one.png', { type: 'image/png' })]),
-    )
+    act(() => {
+      composer.result.current.prepare([new File(['one'], 'one.png', { type: 'image/png' })])
+    })
     await waitFor(() => expect(attachments()).toHaveLength(1))
     await waitFor(() =>
       expect(useChatInputDraftStore.getState().preparingAttachmentsByKey).toEqual({}),
     )
 
-    act(() => composer.result.current.remove(attachments()[0]!.id))
+    act(() => {
+      composer.result.current.remove(attachments()[0]!.id)
+    })
 
     // Read before the delete settles: the draft is already empty and nothing is pending.
     expect(attachments()).toEqual([])

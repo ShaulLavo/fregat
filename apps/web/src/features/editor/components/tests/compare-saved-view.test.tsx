@@ -89,10 +89,14 @@ test('a save updates the saved side while later edits keep their own text', asyn
   await screen.findByText('No unsaved changes.')
   const ports = createFileSyncPorts(client)
   const file = await ports.readFileContent(filesystemPath(FILE), new AbortController().signal)
-  act(() => store.getState().forceReplaceLiveEditorDocument(file))
+  act(() => {
+    store.getState().forceReplaceLiveEditorDocument(file)
+  })
   const document = store.getState().ensureLiveEditorDocument(file)
   const session = createEditorBufferSession(document.buffer)
-  act(() => session.applyText('first edit'))
+  act(() => {
+    session.applyText('first edit')
+  })
   await waitFor(() => expect(diffRowTexts().join(' ')).toContain('first edit'))
   await act(() =>
     new FileSyncService(store, queryClient, ports).save(
@@ -100,7 +104,9 @@ test('a save updates the saved side while later edits keep their own text', asyn
     ),
   )
   expect(await screen.findByText('No unsaved changes.')).toBeInTheDocument()
-  act(() => session.applyText(' second edit'))
+  act(() => {
+    session.applyText(' second edit')
+  })
   await waitFor(() =>
     expect(diffRowTexts()).toEqual(
       expect.arrayContaining(['first edit', 'first edit second edit']),

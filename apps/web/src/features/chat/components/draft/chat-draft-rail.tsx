@@ -78,10 +78,10 @@ export function ChatDraftRail({
       if (!project || (scope && scope !== project.groupKey)) return false
       return !query.trim() || row.label.toLowerCase().includes(query.trim().toLowerCase())
     })
-    .sort(
-      (a, b) =>
-        b.identity.createdAt.localeCompare(a.identity.createdAt) || a.key.localeCompare(b.key),
-    )
+  visible.sort(
+    (a, b) =>
+      b.identity.createdAt.localeCompare(a.identity.createdAt) || a.key.localeCompare(b.key),
+  )
   const [active, setActive] = useState<string | null>(null)
   const open = useMutation({
     mutationKey: chatMutationKeys.draftRecovery('open'),

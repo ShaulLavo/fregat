@@ -116,24 +116,22 @@ try {
       })
       .click()
   await page.waitForTimeout(3000)
-  await page.locator('.editor-diff-pane .editor-virtualized').evaluateAll((elements) =>
-    elements.forEach((element) => {
-      element.scrollTop = 620
-    }),
-  )
+  await page.locator('.editor-diff-pane .editor-virtualized').evaluateAll((elements) => {
+    for (const element of elements) element.scrollTop = 620
+  })
   await page.waitForTimeout(250)
   const target = await page
     .locator('.editor-diff-pane')
     .last()
     .evaluate((pane) => {
       const bounds = pane.querySelector('.editor-virtualized').getBoundingClientRect()
-      const row = Array.from(pane.querySelectorAll('.editor-virtualized-row'))
-        .filter(
-          (row) =>
-            row.getBoundingClientRect().top > bounds.top + 50 &&
-            row.textContent.startsWith('export const'),
-        )
-        .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0]
+      const ordered = Array.from(pane.querySelectorAll('.editor-virtualized-row')).filter(
+        (row) =>
+          row.getBoundingClientRect().top > bounds.top + 50 &&
+          row.textContent.startsWith('export const'),
+      )
+      ordered.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
+      const row = ordered[0]
       const rect = row.getBoundingClientRect()
       return { x: rect.left + 160, y: rect.top + rect.height / 2 }
     })
@@ -366,20 +364,21 @@ async function observe(page) {
     panes: Array.from(document.querySelectorAll('.editor-diff-pane'), (pane) => {
       const scroll = pane.querySelector('.editor-virtualized')
       const bounds = scroll?.getBoundingClientRect()
-      const visible = (selector) =>
-        Array.from(pane.querySelectorAll(selector))
-          .filter((element) => {
-            const rect = element.getBoundingClientRect()
-            return (
-              bounds &&
-              element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) &&
-              rect.bottom > bounds.top &&
-              rect.top < bounds.bottom
-            )
-          })
-          .sort(
-            (left, right) => left.getBoundingClientRect().top - right.getBoundingClientRect().top,
+      const visible = (selector) => {
+        const elements = Array.from(pane.querySelectorAll(selector)).filter((element) => {
+          const rect = element.getBoundingClientRect()
+          return (
+            bounds &&
+            element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) &&
+            rect.bottom > bounds.top &&
+            rect.top < bounds.bottom
           )
+        })
+        elements.sort(
+          (left, right) => left.getBoundingClientRect().top - right.getBoundingClientRect().top,
+        )
+        return elements
+      }
       const rows = visible('.editor-virtualized-row')
       return {
         side: pane.className,

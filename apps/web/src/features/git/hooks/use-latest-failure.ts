@@ -4,6 +4,7 @@ import { clientErrorMessage } from '@/lib/errors/client-error-taxonomy'
 import { latestUnretriedFailure } from '@/features/git/utils/latest-failure'
 import { gitMutationScope } from '@/features/git/utils/mutation-keys'
 import type { GitFailure } from '@/features/git/utils/failure-prompt'
+import { scalarText } from '@workspace/utils/strings'
 
 type LatestFailure = GitFailure & { readonly mutationId: number }
 
@@ -20,7 +21,7 @@ export function useLatestFailure(rootPath: string): LatestFailure | null {
       error: mutation.state.error,
       key: JSON.stringify(mutation.options.mutationKey ?? []),
       mutationId: mutation.mutationId,
-      operation: String(mutation.options.mutationKey?.[3] ?? 'command'),
+      operation: scalarText(mutation.options.mutationKey?.[3]) || 'command',
       status: mutation.state.status,
     }),
   })

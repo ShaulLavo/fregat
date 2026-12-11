@@ -1,7 +1,6 @@
-import { orchestrationCommandSchema } from '@workspace/contracts'
+import { orchestrationCommandSchema, commandIdSchema, scopedSessionKey } from '@workspace/contracts'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { commandIdSchema, scopedSessionKey } from '@workspace/contracts'
 import * as v from 'valibot'
 import { createRailHarness, renderRailHarness } from '../../../../../test/factories/rail-harness'
 import { expect, test } from '../../../../../test/fixtures'
@@ -201,10 +200,10 @@ test('shift selection includes intervening scoped rows and archives the whole se
   await user.keyboard('{Shift>}')
   await user.click(screen.getByTitle('Last'))
   await user.keyboard('{/Shift}')
-  expect(useSessionMultiSelectStore.getState().refs.map(scopedSessionKey).sort()).toEqual(
+  expect(useSessionMultiSelectStore.getState().refs.map(scopedSessionKey).toSorted()).toEqual(
     harness.sessionIds
       .map((sessionId) => scopedSessionKey({ environmentId: harness.environmentId, sessionId }))
-      .sort(),
+      .toSorted(),
   )
   await user.click(
     within(screen.getByRole('toolbar', { name: 'Selected sessions' })).getByRole('button', {

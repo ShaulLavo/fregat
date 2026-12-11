@@ -7,7 +7,7 @@ export function startPageSubscription(start: () => () => void) {
     cleanup?.()
   }
   const resume = () => {
-    if (!stop) stop = start()
+    stop ??= start()
   }
   const beforeUnload = (event: BeforeUnloadEvent) => {
     // The unsaved-work guard runs in capture phase. Keep subscriptions alive while

@@ -135,12 +135,10 @@ class FileOpenIntentOwner implements FileOpenIntentServiceOwner {
     this.assertUsable('connect')
     this.connectionGeneration += 1
     this.connected = true
-    if (!this.unsubscribeInvalidations) {
-      this.unsubscribeInvalidations = subscribeFileSnapshotInvalidation(
-        this.dependencies.queryClient,
-        (targetPath) => this.dropStatGatedEntriesMatchingTarget(targetPath),
-      )
-    }
+    this.unsubscribeInvalidations ??= subscribeFileSnapshotInvalidation(
+      this.dependencies.queryClient,
+      (targetPath) => this.dropStatGatedEntriesMatchingTarget(targetPath),
+    )
     if (this.unsubscribeQueryCache) return
     this.unsubscribeQueryCache = this.dependencies.queryClient
       .getQueryCache()

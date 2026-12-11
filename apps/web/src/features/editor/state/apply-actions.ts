@@ -1,4 +1,11 @@
-import type { GitComparison } from '@/lib/documents/utils/types'
+import type {
+  GitComparison,
+  DocumentKey,
+  DocumentRef,
+  FilesystemPath,
+  TabContent,
+  TabId,
+} from '@/lib/documents/utils/types'
 import { isDirtyLiveEditorDocument } from '@/features/editor/utils/document/save'
 import { captureEditorScrollPositions } from '@/features/editor/state/scroll-persistence'
 import {
@@ -17,13 +24,6 @@ import {
   tabContentKey,
   tabDocuments,
 } from '@/lib/documents/utils/tabs'
-import type {
-  DocumentKey,
-  DocumentRef,
-  FilesystemPath,
-  TabContent,
-  TabId,
-} from '@/lib/documents/utils/types'
 import type { GroupId } from '@/lib/documents/utils/group-types'
 import { groupForTab, selectEditorGroupTab } from '@/lib/documents/utils/groups'
 import type { EditorDocumentStoreApi } from '@/features/editor/state/document/document-state'
@@ -418,7 +418,7 @@ function closeTab(
   const remainingCount =
     editorContentCountsForWorkbenchPanels(nextPanels).get(tabContentKey(content)) ?? 0
   const discard =
-    options.discard ||
+    options.discard === true ||
     tabDocuments(content).some((target) => {
       const document = documentStore.getState().getLiveEditorDocument(documentKey(target))
       return (

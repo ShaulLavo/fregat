@@ -181,7 +181,7 @@ test('keys and filters recents by hidden visibility', async ({ client }) => {
 
   rerender({ showHidden: true })
   await waitFor(() =>
-    expect(entryPaths(result.current.loadState).sort()).toEqual(['.hidden-folder', 'folder']),
+    expect(entryPaths(result.current.loadState).toSorted()).toEqual(['.hidden-folder', 'folder']),
   )
   expect(queryClient.getQueryCache().findAll({ queryKey: filePickerKeys.recents() })).toHaveLength(
     2,

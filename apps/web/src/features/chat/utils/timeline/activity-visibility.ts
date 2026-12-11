@@ -14,7 +14,7 @@ export function isPinnedWorkLogEntry(entry: ChatWorkLogEntry) {
 export function activityGroupSummary(activities: readonly ChatWorkLogEntry[]) {
   const tools = activities.filter((activity) => !activity.plan && isWorkLogToolEntry(activity))
   const commands = tools.filter(
-    (activity) => activity.command || activity.itemType === 'command_execution',
+    (activity) => Boolean(activity.command) || activity.itemType === 'command_execution',
   ).length
   const edits = tools.filter(
     (activity) => activity.itemType === 'file_change' || activity.tool?.kind === 'edit',

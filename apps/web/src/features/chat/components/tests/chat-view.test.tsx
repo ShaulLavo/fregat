@@ -226,16 +226,16 @@ test('a provider interrupt failure restores Stop and a retry waits for its own o
       activities: [oldFailure, failed],
       snapshotSequence: 2,
     })
-    act(() =>
-      useChatProjectionStore.getState().syncSessionDetailSnapshot(TEST_ENVIRONMENT_ID, snapshot),
-    )
+    act(() => {
+      useChatProjectionStore.getState().syncSessionDetailSnapshot(TEST_ENVIRONMENT_ID, snapshot)
+    })
     expect(view.getByRole('button', { name: 'Stop current turn' })).toBeEnabled()
     expect(view.getByText('Provider refused interruption')).toBeVisible()
 
     fireEvent.click(view.getByRole('button', { name: 'Stop current turn' }))
     await waitFor(() => expect(dispatched).toHaveLength(2))
     expect(view.getByRole('button', { name: 'Stopping…' })).toHaveAttribute('aria-disabled', 'true')
-    act(() =>
+    act(() => {
       transport.store.setState((current) => ({
         ...current,
         detailSyncBySessionId: {
@@ -246,8 +246,8 @@ test('a provider interrupt failure restores Stop and a retry waits for its own o
             status: 'reconnecting',
           },
         },
-      })),
-    )
+      }))
+    })
     expect(view.getByText('Reconnecting chat…')).toBeVisible()
     snapshot = { ...snapshot, snapshotSequence: 3 }
     act(() => {
@@ -430,12 +430,12 @@ test('correction retry consumes content while model and mode choices reach the n
       })
       useChatProjectionStore.getState().syncSessionDetailSnapshot(TEST_ENVIRONMENT_ID, snapshot)
     })
-    act(() =>
+    act(() => {
       useComposerInboxStore.getState().queueText('Now implement it.', {
         environmentId: target.environmentId,
         rootPath: target.rootPath,
-      }),
-    )
+      })
+    })
     await waitFor(() =>
       expect(useChatInputDraftStore.getState().getDraft(target).prompt).toBe('Now implement it. '),
     )

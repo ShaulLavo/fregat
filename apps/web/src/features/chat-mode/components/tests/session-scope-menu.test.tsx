@@ -39,7 +39,9 @@ test('the machine menu filters the federated rail and keeps project actions owne
     expect(filtered.projects[0]?.ref.environmentId).toBe(h.descriptorB.environmentId)
     await user.click(await screen.findByRole('menuitemradio', { name: 'All machines' }))
     expect(useSessionRailStore.getState().machineFilter).toBeNull()
-    act(() => h.connections.configureMachines({}))
+    act(() => {
+      h.connections.configureMachines({})
+    })
     expect(screen.queryByRole('button', { name: 'Filter machines' })).toBeNull()
   } finally {
     useSessionRailStore.getState().setMachineFilter(null)

@@ -41,9 +41,9 @@ test('history includes public refs and detached HEAD, peels tags, and hides priv
   const detached = repo.commit('Detached work')
   const result = await client.git.history.post({ search: '', ref: 'all', path: 'history-repo' })
   expect(result.error).toBeNull()
-  expect(result.data?.commits.map((commit) => commit.id).sort()).toEqual(
-    [detached, initial, taggedOnly].sort(),
-  )
+  const ordered = [detached, initial, taggedOnly]
+  ordered.sort()
+  expect(result.data?.commits.map((commit) => commit.id).toSorted()).toEqual(ordered)
   expect(result.data?.refs).toContainEqual({
     name: 'refs/tags/outer',
     kind: 'tag',

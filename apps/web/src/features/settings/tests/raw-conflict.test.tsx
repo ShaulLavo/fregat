@@ -1,16 +1,18 @@
 import { RawConflictBanner } from '@/features/settings/components/documents/raw-conflict-banner'
 import { createEditorBufferSession } from '@singapore-editor/core'
 import { SettingsJsonView } from '@/features/settings/components/documents/json-view'
-import { tabId } from '@/lib/documents/utils/identity'
-import { act } from '@testing-library/react'
+import {
+  tabId,
+  filesystemPath,
+  documentKey,
+  settingsJsonDocument,
+} from '@/lib/documents/utils/identity'
+import { act, screen, waitFor } from '@testing-library/react'
 import { createAddressTestRuntime } from '../../../../test/factories/address-runtime'
 import { registerTestWorkspaceAddress } from '../../../../test/factories/workspace-address'
 import { TestEditorStateProvider } from '../../../../test/factories/editor-state-provider'
 import { statPath } from '@/lib/files/file-server'
-import { filesystemPath } from '@/lib/documents/utils/identity'
 import { getClient } from '@/lib/environments/client'
-import { documentKey, settingsJsonDocument } from '@/lib/documents/utils/identity'
-import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { SettingsSnapshot } from '@workspace/contracts'
 
@@ -88,29 +90,33 @@ test('raw conflict keeps local text through Compare, intervening writes, Keep my
   expect(presented.input.local.snapshot.materializeFullText()).toBe(LOCAL_TEXT)
   expect(screen.getByRole('region', { name: 'Settings comparison' })).toBeDefined()
   expect(runtime.editor.uiStore.getState().controllersByTabId.get(id)?.getEditor()).toBe(native)
-  act(() => createEditorBufferSession(document.buffer, view.view).applyText(' '))
+  act(() => {
+    createEditorBufferSession(document.buffer, view.view).applyText(' ')
+  })
   const typed = Array.from(documentStore.getState().snapshotComparisons.values())[0]
   if (typed?.kind !== 'ready' || typed.input.kind !== 'settings')
     throw new RangeError('Committed settings read required')
   expect(typed.input.local.snapshot).toBe(document.buffer.getTextSnapshot())
   expect(typed.input.confirmed).toBe(presented.input.confirmed)
-  act(() => native.dispatchCommand('undo'))
+  act(() => {
+    native.dispatchCommand('undo')
+  })
   expect(currentText(documentStore)).toBe(LOCAL_TEXT)
   const confirmedFile = firstExternal.layers.find((layer) => layer.id === 'user')?.file
   if (!confirmedFile) throw new RangeError('Actual confirmed file required')
-  act(() =>
-    documentStore.getState().markSettingsDocumentConflict(DOCUMENT_ID, confirmedFile.text, null),
-  )
+  act(() => {
+    documentStore.getState().markSettingsDocumentConflict(DOCUMENT_ID, confirmedFile.text, null)
+  })
   expect(screen.getByRole('button', { name: 'Keep my changes' })).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Use the latest version' })).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Hide compare' })).not.toBeDisabled()
   expect(screen.getByRole('region', { name: 'Settings comparison' })).toBeDefined()
   expect(runtime.editor.uiStore.getState().controllersByTabId.get(id)?.getEditor()).toBe(native)
-  act(() =>
+  act(() => {
     documentStore
       .getState()
-      .markSettingsDocumentConflict(DOCUMENT_ID, confirmedFile.text, confirmedFile.revision),
-  )
+      .markSettingsDocumentConflict(DOCUMENT_ID, confirmedFile.text, confirmedFile.revision)
+  })
   await user.click(screen.getByRole('button', { name: 'Hide compare' }))
   expect(documentStore.getState().snapshotComparisons.size).toBe(0)
   expect((await fetchSettings(undefined, getClient())).serverVersion).toEqual(
@@ -259,7 +265,9 @@ test('pending comparison keeps Hide available and two actual banner interests re
     content: file.text,
     revision: file.revision,
   })
-  act(() => store.getState().markSettingsDocumentConflict(DOCUMENT_ID, file.text, null))
+  act(() => {
+    store.getState().markSettingsDocumentConflict(DOCUMENT_ID, file.text, null)
+  })
   const first = renderWithProviders(
     <TestEditorStateProvider>
       <RawConflictBanner documentKey={DOCUMENT_ID} />
@@ -268,7 +276,9 @@ test('pending comparison keeps Hide available and two actual banner interests re
   )
   expect(first.getByRole('button', { name: 'Compare' })).toBeDisabled()
   expect(store.getState().snapshotComparisons.size).toBe(0)
-  act(() => store.getState().markSettingsDocumentConflict(DOCUMENT_ID, file.text, file.revision))
+  act(() => {
+    store.getState().markSettingsDocumentConflict(DOCUMENT_ID, file.text, file.revision)
+  })
   const user = userEvent.setup()
   await user.click(first.getByRole('button', { name: 'Compare' }))
   await waitFor(() => expect(store.getState().snapshotComparisons.size).toBe(1))
@@ -282,7 +292,9 @@ test('pending comparison keeps Hide available and two actual banner interests re
   if (!compare) throw new RangeError('Actual second Compare required')
   await user.click(compare)
   await waitFor(() => expect(store.getState().snapshotComparisons.size).toBe(2))
-  act(() => store.getState().markSettingsDocumentConflict(DOCUMENT_ID, file.text, null))
+  act(() => {
+    store.getState().markSettingsDocumentConflict(DOCUMENT_ID, file.text, null)
+  })
   const hide = first.getAllByRole('button', { name: 'Hide compare' })[0]
   if (!hide) throw new RangeError('Opened pending comparison must have Hide')
   expect(hide).not.toBeDisabled()
@@ -365,7 +377,9 @@ test('supplied settings root admits matching comparison and withdraws ready or h
 
   mounted.rerender(content(root.path))
   expect(screen.getByRole('region', { name: 'Settings comparison' })).toBeDefined()
-  act(() => documents.getState().markSettingsDocumentConflict(DOCUMENT_ID, file.text, null))
+  act(() => {
+    documents.getState().markSettingsDocumentConflict(DOCUMENT_ID, file.text, null)
+  })
   const pending = Array.from(documents.getState().snapshotComparisons.values())[0]
   if (pending?.kind !== 'ready' || pending.input.kind !== 'settings')
     throw new RangeError('Actual pending settings comparison required')
@@ -380,9 +394,13 @@ test('supplied settings root admits matching comparison and withdraws ready or h
   expect(runtime.editor.uiStore.getState().controllersByTabId.get(id)?.getEditor()).toBe(native)
   expect(Array.from(documents.getState().snapshotComparisons.values())[0]).toBe(pending)
   const editing = createEditorBufferSession(document.buffer, view.view)
-  act(() => editing.applyText(' '))
+  act(() => {
+    editing.applyText(' ')
+  })
   expect(document.buffer.materializeFullText()).not.toBe(file.text)
-  act(() => native.dispatchCommand('undo'))
+  act(() => {
+    native.dispatchCommand('undo')
+  })
   expect(document.buffer.materializeFullText()).toBe(file.text)
 
   mounted.rerender(content(root.path))

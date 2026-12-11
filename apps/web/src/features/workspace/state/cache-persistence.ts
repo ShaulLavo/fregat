@@ -328,9 +328,8 @@ function subscribeSearchBuffers({
 
 function workspaceSlicesCacheValue(state: EditorWorkspaceStore): WorkspaceSlicesCacheValue {
   const activeRootPath = state.rootFolder?.path ?? null
-  const parked = Array.from(state.parkedWorkspaces.entries()).sort(
-    (left, right) => right[1].lastActiveAt - left[1].lastActiveAt,
-  )
+  const parked = Array.from(state.parkedWorkspaces.entries())
+  parked.sort((left, right) => right[1].lastActiveAt - left[1].lastActiveAt)
   const slices = new Map<string, CachedWorkspaceSlice>(parked)
   if (activeRootPath !== null) {
     slices.set(activeRootPath, {

@@ -12,6 +12,7 @@ import {
   OpenBufferSearchProvider,
   type SearchProvider,
 } from '@/features/search/utils/providers'
+import { requestUrl } from '@workspace/utils/fetch'
 
 const QUERY: WorkspaceSearchQuery = {
   entryType: 'file',
@@ -743,7 +744,7 @@ function stubFetchWithSseDone() {
   fetchedUrl = null
   const fetchStub = async (...args: Parameters<typeof fetch>) => {
     const [input] = args
-    fetchedUrl = new URL(String(input))
+    fetchedUrl = new URL(requestUrl(input))
     return new Response(doneSse(), {
       headers: { 'content-type': 'text/event-stream' },
       status: 200,

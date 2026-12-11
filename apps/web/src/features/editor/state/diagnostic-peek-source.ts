@@ -7,8 +7,8 @@ import type {
   EditorViewContributionUpdateKind,
   EditorViewSnapshot,
 } from '@singapore-editor/dom'
-import type { LanguageServerDefinitionTarget } from '@singapore-editor/lsp/editor'
 import type {
+  LanguageServerDefinitionTarget,
   LanguageServerDiagnosticMarkerClaim,
   LanguageServerDiagnosticMarkerEvent,
 } from '@singapore-editor/lsp/editor'

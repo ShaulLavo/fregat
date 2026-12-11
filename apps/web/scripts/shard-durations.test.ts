@@ -17,7 +17,7 @@ test.each([
   const entries = Array.from(
     new Map(
       Object.entries(recorded)
-        .sort(([, a], [, b]) => b - a)
+        .toSorted(([, a], [, b]) => b - a)
         .map(([key, seconds]) => [seconds, key] as const),
     ),
   )

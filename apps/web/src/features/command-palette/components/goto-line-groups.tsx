@@ -32,7 +32,7 @@ export function GotoLineGroups({ query }: GotoLineGroupsProps) {
       <CommandItem
         keywords={[query]}
         value={`goto-line:${target.line}:${target.column}`}
-        onSelect={() => selectGotoLine(target)}
+        onSelect={() => void selectGotoLine(target)}
       >
         <ArrowRightIcon className='text-muted-foreground' />
         <span className='min-w-0 flex-1 truncate'>{gotoLineTargetLabel(target)}</span>

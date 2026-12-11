@@ -1,11 +1,7 @@
 import { snapshotDocument } from '@/lib/documents/utils/comparisons'
 import { filesystemPath } from '@/lib/documents/utils/identity'
 import { createClientInvariantError } from '@/lib/errors/structured-errors'
-import {
-  gitSnapshotTargetSchema,
-  type GitFileDiff,
-  type GitSnapshotTarget,
-} from '@workspace/contracts'
+import type { gitSnapshotTargetSchema, GitFileDiff, GitSnapshotTarget } from '@workspace/contracts'
 import type * as v from 'valibot'
 import { decodeTabContent } from '@/lib/documents/utils/storage-codec'
 

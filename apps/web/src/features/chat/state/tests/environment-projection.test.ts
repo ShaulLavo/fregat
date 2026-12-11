@@ -3,6 +3,9 @@ import {
   DEFAULT_PROVIDER_INSTANCE_ID,
   DEFAULT_RUNTIME_MODE,
   DEFAULT_INTERACTION_MODE,
+  environmentIdSchema,
+  commandIdSchema,
+  scopedSessionKey,
 } from '@workspace/contracts'
 import {
   activeServerOrigin,
@@ -17,7 +20,6 @@ import {
   terminalCheckoutQueryOptions,
 } from '@/features/terminal/state/register-checkout'
 import { queryClientFor } from '@/lib/environments/state/query-clients'
-import { environmentIdSchema, commandIdSchema, scopedSessionKey } from '@workspace/contracts'
 import * as v from 'valibot'
 import { expect, test } from '../../../../../test/fixtures'
 import {

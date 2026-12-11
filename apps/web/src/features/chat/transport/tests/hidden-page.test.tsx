@@ -21,7 +21,9 @@ test('a hidden page opens no socket until it shows again', async () => {
   expect(shell.sockets).toHaveLength(1)
 
   shell.visibility.mockReturnValue('visible')
-  act(() => document.dispatchEvent(new Event('visibilitychange')))
+  act(() => {
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
   await waitFor(() => expect(shell.sockets).toHaveLength(2))
 })
 

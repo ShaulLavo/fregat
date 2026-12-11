@@ -1,5 +1,7 @@
-import { projectionControl } from '../../../../../test/factories/diff-attachment'
-import { observeDiffEditors } from '../../../../../test/factories/diff-attachment'
+import {
+  projectionControl,
+  observeDiffEditors,
+} from '../../../../../test/factories/diff-attachment'
 import { createSnapshotComparisonFixture } from '../../../../../test/factories/snapshot-comparison'
 import { WorkspaceDocumentService } from '@/features/editor/state/document/workspace-document-service'
 import { snapshotDiffAttachment } from '@/lib/comparisons/diff-attachment'

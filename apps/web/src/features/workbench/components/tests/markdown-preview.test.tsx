@@ -291,7 +291,9 @@ test('a rendered pane follows its real source buffer across unmount, remount and
     expect(source.buffer.getRevision()).toBe(initialRevision)
     expect(source.buffer.isDirty()).toBe(false)
 
-    act(() => session.applyText('\n## Actual source edit\n'))
+    act(() => {
+      session.applyText('\n## Actual source edit\n')
+    })
     const editedSnapshot = source.buffer.getTextSnapshot()
     const editedRevision = source.buffer.getRevision()
     expect(editedSnapshot).not.toBe(initialSnapshot)
@@ -312,7 +314,9 @@ test('a rendered pane follows its real source buffer across unmount, remount and
     expect(source.buffer.getTextSnapshot()).toBe(editedSnapshot)
     expect(source.buffer.getRevision()).toBe(editedRevision)
 
-    act(() => source.buffer.undo())
+    act(() => {
+      source.buffer.undo()
+    })
     await waitFor(() =>
       expect(view.queryByRole('heading', { name: 'Actual source edit' })).toBeNull(),
     )

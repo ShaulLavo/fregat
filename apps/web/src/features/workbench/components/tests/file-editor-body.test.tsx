@@ -73,7 +73,9 @@ test('native Compare opens the retained source locally and returns to the same r
     application: f.application,
     queryClient: f.queryClient,
   })
-  act(() => notifyChangedFilesystemConflict(f.path, f.remote, f.context))
+  act(() => {
+    notifyChangedFilesystemConflict(f.path, f.remote, f.context)
+  })
   fireEvent.click(await toaster.findByRole('button', { name: 'Compare' }))
   const conflict = Object.values(f.editor.conflictStore.getState().conflicts)[0]!
   const seed = conflict.seed!
@@ -107,9 +109,13 @@ test('native Compare opens the retained source locally and returns to the same r
   const controller = f.editor.uiStore.getState().controllersByTabId.get(id)!
   const original = resolution.buffer.materializeFullText()
   expect(original).toContain('<<<<<<<')
-  act(() => createEditorBufferSession(resolution.buffer, view.view).applyText('note\n'))
+  act(() => {
+    createEditorBufferSession(resolution.buffer, view.view).applyText('note\n')
+  })
   const edited = resolution.buffer.materializeFullText()
-  act(() => controller.commands.setSelection(edited.indexOf('<<<<<<<'), edited.indexOf('<<<<<<<')))
+  act(() => {
+    controller.commands.setSelection(edited.indexOf('<<<<<<<'), edited.indexOf('<<<<<<<'))
+  })
   const selection = view.view.getSelections()
   act(() => expect(controller.commands.dispatchCommand('merge-conflict.compare')).toBe(true))
   expect(await rendered.findByRole('button', { name: 'Original comparison' })).toHaveAttribute(
@@ -127,7 +133,9 @@ test('native Compare opens the retained source locally and returns to the same r
   expect(f.editor.documentStore.getState().snapshotComparisons.size).toBe(3)
   await writeFile(join(server.root, f.path), 'latest incoming')
   const incoming = await fetchFile(f.path, new AbortController().signal, f.context.client)
-  act(() => notifyChangedFilesystemConflict(f.path, incoming, f.context))
+  act(() => {
+    notifyChangedFilesystemConflict(f.path, incoming, f.context)
+  })
   const latest = f.editor.conflictStore.getState().conflicts[conflict.id]!
   expect(latest.seed).toBe(seed)
   expect(latest.latest.input.capture.incoming).toMatchObject({ kind: 'text', file: incoming })
@@ -154,7 +162,9 @@ test('native Compare opens the retained source locally and returns to the same r
     expect(returned.commands.dispatchCommand('merge-conflict.compare')).toBe(true)
   })
   expect(rendered.getByRole('button', { name: 'Original comparison' })).toBeVisible()
-  act(() => f.editor.conflictStore.getState().clearConflicts())
+  act(() => {
+    f.editor.conflictStore.getState().clearConflicts()
+  })
   expect(rendered.queryByRole('button', { name: 'Original comparison' })).toBeNull()
   expect(f.editor.documentStore.getState().snapshotComparisons.size).toBe(0)
   expect(f.editor.uiStore.getState().controllersByTabId.has(id)).toBe(true)
@@ -174,7 +184,9 @@ test('native Compare refuses a different logical target and a replacement resolu
     application: f.application,
     queryClient: f.queryClient,
   })
-  act(() => notifyChangedFilesystemConflict(f.path, f.remote, f.context))
+  act(() => {
+    notifyChangedFilesystemConflict(f.path, f.remote, f.context)
+  })
   fireEvent.click(await toaster.findByRole('button', { name: 'Compare' }))
   const conflict = Object.values(f.editor.conflictStore.getState().conflicts)[0]!
   const seed = conflict.seed!
@@ -207,7 +219,9 @@ test('native Compare refuses a different logical target and a replacement resolu
   const text = resolution.buffer.materializeFullText()
   const resolutionTarget = resolution.target
   if (resolutionTarget.kind !== 'conflict') throw new RangeError('Actual conflict target required')
-  act(() => f.documents.deleteLiveEditorDocument(seed.resolutionKey))
+  act(() => {
+    f.documents.deleteLiveEditorDocument(seed.resolutionKey)
+  })
   const replacement = f.documents.ensureUnsyncedEditorDocument({
     target: resolutionTarget,
     content: text,

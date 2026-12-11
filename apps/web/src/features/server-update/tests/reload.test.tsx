@@ -142,18 +142,20 @@ async function releaseFixture({ liveCheck = true } = {}) {
       return queryClient
     },
     disconnect() {
-      act(() => useEnvironmentsStore.getState().markDisconnected(origin))
+      act(() => {
+        useEnvironmentsStore.getState().markDisconnected(origin)
+      })
     },
     reconnect() {
-      act(() =>
+      act(() => {
         useEnvironmentsStore.getState().recordHandshake(
           origin,
           orchestrationServerConfig({
             environmentId: TEST_ENVIRONMENT_ID,
             serverInstanceId: 'server-2',
           }),
-        ),
-      )
+        )
+      })
     },
     async promote(name = 'target-release') {
       await rm(path.join(production, 'current'))
@@ -700,24 +702,24 @@ test('update progress follows intent and connection phases with a sibling Spinne
     await user.unhover(button.parentElement!)
   }
 
-  act(() =>
+  act(() => {
     updateIntentStore.getState().setIntent({
       kind: 'waiting',
       target,
       busy: [],
       gateReadAt: Date.now(),
-    }),
-  )
+    })
+  })
   await expectProgress('Waiting to update…')
-  act(() =>
+  act(() => {
     updateIntentStore.getState().setIntent({
       kind: 'restarting',
       target,
       confirmed: false,
       instance: 'server-1',
       fromRelease: 'running-release',
-    }),
-  )
+    })
+  })
   await expectProgress('Restarting…')
   const keyboard = userEvent.setup()
   await keyboard.tab()
@@ -727,24 +729,28 @@ test('update progress follows intent and connection phases with a sibling Spinne
   fixture.disconnect()
   await expectProgress('Reconnecting…')
   fixture.reconnect()
-  act(() =>
+  act(() => {
     updateIntentStore.getState().setIntent({
       kind: 'restarting',
       target,
       confirmed: true,
       instance: 'server-1',
       fromRelease: 'running-release',
-    }),
-  )
+    })
+  })
   await expectProgress('Waiting for readiness…')
   await fixture.promote()
   await fixture.verdict('passed')
   await waitFor(() => expect(updateIntentStore.getState().intent.kind).toBe('reload'))
   await expectProgress('Reloading…')
-  act(() => updateIntentStore.getState().setIntent({ kind: 'failed', target, reason: 'request' }))
+  act(() => {
+    updateIntentStore.getState().setIntent({ kind: 'failed', target, reason: 'request' })
+  })
   expect(await screen.findByRole('button', { name: 'Retry update' })).toBeEnabled()
   expect(screen.queryByRole('status')).toBeNull()
-  act(() => updateIntentStore.getState().setIntent({ kind: 'idle' }))
+  act(() => {
+    updateIntentStore.getState().setIntent({ kind: 'idle' })
+  })
   expect(await screen.findByRole('button', { name: 'Reload app' })).toBeEnabled()
   expect(screen.queryByRole('status')).toBeNull()
 })

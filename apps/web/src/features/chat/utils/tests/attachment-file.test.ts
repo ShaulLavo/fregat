@@ -11,11 +11,12 @@ import { projectRegistrationResult } from '@workspace/client-core/chat/registrat
 import {
   DEFAULT_PROVIDER_INSTANCE_ID,
   orchestrationDispatchResultSchema,
+  chatAttachmentSchema,
+  attachmentUploadTicketSchema,
 } from '@workspace/contracts'
 import { unwrapEdenResponse } from '@/lib/environments/eden-events'
 import { TEST_ENVIRONMENT_ID } from '../../../../../test/factories/chat'
 import { QueryClient } from '@tanstack/react-query'
-import { chatAttachmentSchema, attachmentUploadTicketSchema } from '@workspace/contracts'
 import * as v from 'valibot'
 import {
   acquireAttachmentText,

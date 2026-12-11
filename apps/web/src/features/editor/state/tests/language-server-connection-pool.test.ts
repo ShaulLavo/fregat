@@ -5,8 +5,8 @@ import {
   LspTransportClosedError,
   type LspManagedTransport,
   type LspServerExitedParams,
+  type LspTransportHandler,
 } from '@singapore-editor/lsp'
-import type { LspTransportHandler } from '@singapore-editor/lsp'
 import type { LspConnectionOptions } from '@singapore-editor/lsp/editor'
 import { afterEach, onTestFinished, vi } from 'vitest'
 

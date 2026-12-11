@@ -34,7 +34,7 @@ export function licenseNoticesPlugin(): Plugin {
       const grammarFiles = ['NOTICE'].concat(
         fs
           .readdirSync(path.join(grammars, 'notices'))
-          .sort()
+          .toSorted()
           .map((name) => `notices/${name}`),
       )
       this.emitFile({

@@ -25,7 +25,7 @@ export function SessionMissingState() {
           size='sm'
           type='button'
           onClick={() =>
-            startSessionDraft(navigation, {
+            void startSessionDraft(navigation, {
               environmentId: transport.environmentId,
               projectId: project.id,
             })

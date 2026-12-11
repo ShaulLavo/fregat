@@ -28,11 +28,11 @@ export function layoutHistory(commits: readonly GitHistoryCommit[]): HistoryRow[
     const column = existing < 0 ? lanes.length : existing
     const color = lanes[column]?.color ?? nextColor++
     const after = lanes.filter((lane) => lane.id !== commit.id)
-    commit.parents.forEach((parent, index) => {
-      if (after.some((lane) => lane.id === parent)) return
+    for (const [index, parent] of commit.parents.entries()) {
+      if (after.some((lane) => lane.id === parent)) continue
       const lane = { id: parent, color: index === 0 ? color : nextColor++ }
       after.splice(index === 0 ? Math.min(column, after.length) : after.length, 0, lane)
-    })
+    }
     const edges = historyEdges(commit, lanes, after, column, color)
     rows.push({
       commit,

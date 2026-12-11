@@ -53,31 +53,31 @@ test.for(['blocked', 'reconnecting'] as const)(
       view.rerender(alpha)
       expect(view.result.current).toBe(alpha)
       view.rerender(bravo)
-      act(() =>
+      act(() => {
         transport.store.setState((current) => ({
           ...current,
           detailSyncBySessionId: {
             ...current.detailSyncBySessionId,
             [bravo.id]: { status, attempt: 1, error: 'Unavailable' },
           },
-        })),
-      )
+        }))
+      })
       expect(view.result.current).toBe(bravo)
-      act(() =>
+      act(() => {
         transport.store.setState((current) => {
           const { [bravo.id]: _removed, ...rest } = current.detailSyncBySessionId
           return { ...current, detailSyncBySessionId: rest }
-        }),
-      )
+        })
+      })
       view.rerender(alpha)
       view.rerender(bravo)
       expect(view.result.current).toBe(alpha)
-      act(() =>
+      act(() => {
         store.syncSessionDetailSnapshot(
           TEST_ENVIRONMENT_ID,
           sessionDetailSnapshot({ session: bravo, snapshotSequence: 2 }),
-        ),
-      )
+        )
+      })
       expect(view.result.current).toBe(bravo)
     } finally {
       view.unmount()

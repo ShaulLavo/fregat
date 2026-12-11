@@ -1,6 +1,8 @@
-import { settingsDocumentKey } from '@/lib/settings-owner/state/owner-registry'
+import {
+  settingsDocumentKey,
+  disposeSettingsOwner,
+} from '@/lib/settings-owner/state/owner-registry'
 import { saveSettings } from '@/lib/settings-owner/state/transport'
-import { disposeSettingsOwner } from '@/lib/settings-owner/state/owner-registry'
 import { Profiler } from 'react'
 import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'

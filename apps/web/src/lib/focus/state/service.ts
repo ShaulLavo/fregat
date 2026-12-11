@@ -12,6 +12,7 @@ import type {
   FocusTransitionTicket,
   FocusRequestToken,
   FocusTargetToken,
+  FocusArea,
 } from '@workspace/client-core/commands/focus'
 export { focusTargetIdsEqual } from '@workspace/client-core/commands/focus'
 export type {
@@ -22,10 +23,8 @@ export type {
   FocusRequestToken,
   FocusTargetToken,
 } from '@workspace/client-core/commands/focus'
-import type { EditorKeymapContext } from '@singapore-editor/dom'
-import type { EditorCommandContext } from '@singapore-editor/dom'
+import type { EditorKeymapContext, EditorCommandContext } from '@singapore-editor/dom'
 import type { EditorCommandId } from '@singapore-editor/core'
-import type { FocusArea } from '@workspace/client-core/commands/focus'
 export type { FocusArea } from '@workspace/client-core/commands/focus'
 
 type FocusEditorCapability = {
@@ -433,7 +432,7 @@ export class FocusService {
       result: this.result,
       revision: this.snapshot.revision + 1,
     })
-    this.listeners.forEach((listener) => listener())
+    for (const listener of this.listeners) listener()
   }
 
   private refreshOwnerFromActiveElement(ownerDocument: Document) {

@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises'
+import { writeFile, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test } from '../../../../test/fixtures'
 import {
@@ -50,7 +50,6 @@ import {
 } from '@/lib/comparisons/diff-attachment'
 import { diffAttachmentLines } from '@/features/editor/utils/attachment-presentation'
 import { createEditorBufferSession, createDocumentTextSnapshot } from '@singapore-editor/core'
-import { readFile } from 'node:fs/promises'
 import { WorkspaceDocumentService } from '@/features/editor/state/document/workspace-document-service'
 import { environmentIdSchema } from '@workspace/contracts'
 import { parse } from 'valibot'

@@ -48,9 +48,9 @@ for (const kind of ['checkpoint-file', 'checkpoint-turn', 'checkpoint-session'] 
     await waitFor(() => expect(view.tokenCount()).toBeGreaterThan(0))
     expect(view.misplacedTokens()).toEqual([])
     const name = displayed === first ? 'first' : 'second'
-    expect(view.parsedSources().sort()).toEqual(
-      [`${lines(name).join('\n')}\n`, `${editedLines(name).join('\n')}\n`].sort(),
-    )
+    const ordered = [`${lines(name).join('\n')}\n`, `${editedLines(name).join('\n')}\n`]
+    ordered.sort()
+    expect(view.parsedSources().toSorted()).toEqual(ordered)
     // A turn lists every file; only the displayed one loads its whole contents.
     expect(view.blobQueries()).toBe(1)
     expect(screen.queryByText(PARTIAL_NOTICE)).toBeNull()

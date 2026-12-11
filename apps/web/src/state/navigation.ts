@@ -57,9 +57,9 @@ import {
   emptyAddress,
   editorDocumentToken,
   type Address,
+  type PhoneScreen,
 } from '@workspace/client-core/address/grammar'
 import { workspaceToken } from '@workspace/client-core/address/workspace'
-import type { PhoneScreen } from '@workspace/client-core/address/grammar'
 import { isPhoneShell } from '@/lib/platform/shell/state/store'
 import { withPhoneTab } from '@/state/navigation-phone-tab'
 import type { LanguageServerDefinitionTarget } from '@singapore-editor/lsp/editor'

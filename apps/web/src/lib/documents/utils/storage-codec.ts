@@ -1,6 +1,5 @@
 import * as v from 'valibot'
-import { GIT_FILE_STATUSES, sessionIdSchema } from '@workspace/contracts'
-import { gitSnapshotTargetSchema } from '@workspace/contracts'
+import { GIT_FILE_STATUSES, sessionIdSchema, gitSnapshotTargetSchema } from '@workspace/contracts'
 import { toWorkspaceAbsolute, toWorkspaceRelative } from '@workspace/client-core/files/path'
 import { durableTab } from '@/lib/documents/utils/capabilities'
 import {

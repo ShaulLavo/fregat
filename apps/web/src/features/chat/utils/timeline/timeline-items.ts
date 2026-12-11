@@ -755,7 +755,7 @@ function buildSortedClusterChronological({
       ? collectSplitTurnUserSelections(cluster, splitTurnIds, buckets)
       : undefined
 
-  return buildClusterChronologicalItems({
+  const items = buildClusterChronologicalItems({
     serverMessages,
     optimisticMessages,
     proposedPlans,
@@ -768,7 +768,9 @@ function buildSortedClusterChronological({
     revertTurnCountByUserMessageId,
     context,
     turnSelectionByTurnId,
-  }).sort(compareTimelineEntries)
+  })
+  items.sort(compareTimelineEntries)
+  return items
 }
 
 function collectSplitTurnUserSelections(

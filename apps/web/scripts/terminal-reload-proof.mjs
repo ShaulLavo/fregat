@@ -465,7 +465,7 @@ async function fingerprint(path) {
     .toString()
     .split('\0')
     .filter(Boolean)
-    .sort()
+  untracked.sort()
   for (const file of untracked) hash.update(file).update(await readFile(resolve(path, file)))
   return { path, sha: git(['rev-parse', 'HEAD']).toString().trim(), diffHash: hash.digest('hex') }
 }

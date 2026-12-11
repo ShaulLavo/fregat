@@ -67,5 +67,7 @@ function topEntries(counts: Map<string, number>, limit: number): DirectoryChurnE
 }
 
 function entriesByCountDesc(counts: Map<string, number>) {
-  return [...counts.entries()].sort((a, b) => b[1] - a[1])
+  const ordered = [...counts.entries()]
+  ordered.sort((a, b) => b[1] - a[1])
+  return ordered
 }

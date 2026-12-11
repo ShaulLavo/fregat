@@ -31,13 +31,17 @@ test('background completion stays unread until visible and manual unread waits f
       initialVisit,
     )
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
-    act(() => document.dispatchEvent(new Event('visibilitychange')))
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
     await waitFor(() =>
       expect(useSessionReadStore.getState().seenBySessionKey[scopedSessionKey(ref)]).toBe(
         completion,
       ),
     )
-    act(() => useSessionReadStore.getState().markUnread(ref, completion))
+    act(() => {
+      useSessionReadStore.getState().markUnread(ref, completion)
+    })
     hook.rerender({ stamp: completion })
     expect(useSessionReadStore.getState().seenBySessionKey[scopedSessionKey(ref)]).toBe(
       '2026-09-20T11:59:59.999Z',

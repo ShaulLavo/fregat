@@ -4,6 +4,7 @@ import { createEnvironmentClient } from '@workspace/client-core/transport/client
 import { activeServerOrigin, getClient, setClient } from '@/lib/environments/client'
 import { registerEnvironmentQueryClient } from '@/lib/environments/state/query-clients'
 import { clientInstanceId, instanceHeaderName } from '@/lib/environments/instance-id'
+import { requestUrl } from '@workspace/utils/fetch'
 
 export type DelayedFileReadClient = {
   readonly observedMetadataStatus: () => number | null
@@ -64,12 +65,6 @@ export function installDelayedFileReadClient(
       }
     },
   }
-}
-
-function requestUrl(input: RequestInfo | URL): string {
-  if (typeof input === 'string') return input
-  if (input instanceof URL) return input.href
-  return input.url
 }
 
 function createDelayedReadGate() {

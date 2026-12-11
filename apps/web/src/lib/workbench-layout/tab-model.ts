@@ -176,13 +176,14 @@ function statusForSymbolSource(file: GitFileStatus, source: GitSymbolSource) {
 }
 
 function diffStatusPaths(diff: GitComparison) {
-  const oldPath =
-    diff.kind === 'snapshot'
-      ? diff.target.kind !== 'moving' && diff.target.revision.oldPath
-      : diff.oldPath
-  return [documentSourcePath({ kind: 'git-diff', source: diff }), oldPath || undefined].filter(
+  return [documentSourcePath({ kind: 'git-diff', source: diff }), diffOldPath(diff)].filter(
     isPresentPath,
   )
+}
+
+function diffOldPath(diff: GitComparison) {
+  if (diff.kind !== 'snapshot') return diff.oldPath
+  return diff.target.kind === 'moving' ? undefined : diff.target.revision.oldPath
 }
 
 function statusPaths(file: GitFileStatus) {

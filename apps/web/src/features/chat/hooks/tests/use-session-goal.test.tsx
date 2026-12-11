@@ -39,7 +39,7 @@ test('goal placeholders stay with their session and environment across turn chan
   try {
     await waitFor(() => expect(view.result.current.data).toEqual(goal))
     const current = session()
-    act(() =>
+    act(() => {
       useChatProjectionStore.getState().syncShellSnapshot(
         TEST_ENVIRONMENT_ID,
         shellSnapshot({
@@ -47,8 +47,8 @@ test('goal placeholders stay with their session and environment across turn chan
           worktrees: [current.worktree],
           sessions: [current],
         }),
-      ),
-    )
+      )
+    })
     await waitFor(() => expect(view.result.current.isPlaceholderData).toBe(true))
     expect(view.result.current.data).toEqual(goal)
     view.rerender({

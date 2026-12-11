@@ -45,7 +45,9 @@ test('holds the view, scope, owner and document until the next JSON buffer is re
     expect(result.current.showJson).toBe(false)
     expect(result.current.scope).toBe('user')
     expect(result.current.owner).toBe(formOwner)
-    act(() => editorOwner.setQueryData(settingsDocumentKey(editorOwner), snapshot))
+    act(() => {
+      editorOwner.setQueryData(settingsDocumentKey(editorOwner), snapshot)
+    })
     await waitFor(() =>
       expect(editorOwner.getQueryData(settingsDocumentKey(editorOwner))).toBeDefined(),
     )
@@ -65,8 +67,12 @@ test('holds the view, scope, owner and document until the next JSON buffer is re
     expect(result.current.owner).toBe(editorOwner)
     expect(result.current.liveDocument).toBe(document)
     expect(result.current.pending).toBe(false)
-    act(() => selectSettingsView('form'))
-    act(() => selectSettingsScope('user'))
+    act(() => {
+      selectSettingsView('form')
+    })
+    act(() => {
+      selectSettingsScope('user')
+    })
     expect(result.current.owner).toBe(formOwner)
     expect(result.current.showJson).toBe(false)
   } finally {

@@ -1,13 +1,14 @@
 import {
   createEditorStructuralOperation,
   createEditorHighlighterOperation,
+  createEditorDocumentAnalysis,
 } from '@singapore-editor/core/internals'
 import { createRetentionSyntaxRuntime } from '../../../../../test/factories/retention-provider'
 import { vi } from 'vitest'
-import { createEditorBufferSession, createEditorTextBuffer } from '@singapore-editor/core'
-import { createEditorDocumentAnalysis } from '@singapore-editor/core/internals'
-import type { EditorHighlighterProvider } from '@singapore-editor/core'
 import {
+  createEditorBufferSession,
+  createEditorTextBuffer,
+  type EditorHighlighterProvider,
   EditorTokenStore,
   type EditorSyntaxProvider,
   type EditorSyntaxResult,

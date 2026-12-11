@@ -33,20 +33,15 @@ export function sessionDeletion(ref: ScopedSessionRef, deleted: readonly ScopedS
   if (!owner) return null
   const removed = new Set(deleted.map(scopedSessionKey))
   const sortOrder = readSettingsMirror()['chat.sessionSortOrder']
-  const candidates = selectChatSessionsForProject(slice, owner.project.id)
-    .filter(
-      (session) =>
-        !session.archivedAt &&
-        session.id !== ref.sessionId &&
-        !removed.has(scopedSessionKey({ environmentId: ref.environmentId, sessionId: session.id })),
-    )
-    .sort((left, right) =>
-      compareSessionsByActivity(
-        slice.sessionById[left.id]!,
-        slice.sessionById[right.id]!,
-        sortOrder,
-      ),
-    )
+  const candidates = selectChatSessionsForProject(slice, owner.project.id).filter(
+    (session) =>
+      !session.archivedAt &&
+      session.id !== ref.sessionId &&
+      !removed.has(scopedSessionKey({ environmentId: ref.environmentId, sessionId: session.id })),
+  )
+  candidates.sort((left, right) =>
+    compareSessionsByActivity(slice.sessionById[left.id]!, slice.sessionById[right.id]!, sortOrder),
+  )
   return {
     environmentId: ref.environmentId,
     projectId: owner.project.id,

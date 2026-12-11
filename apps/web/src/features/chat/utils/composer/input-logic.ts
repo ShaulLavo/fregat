@@ -1,5 +1,5 @@
-import { clampComposerCursor as clampCursor } from '@workspace/contracts'
 import {
+  clampComposerCursor as clampCursor,
   activeComposerMention,
   serializeComposerMention,
   type EntryTypeFilter,

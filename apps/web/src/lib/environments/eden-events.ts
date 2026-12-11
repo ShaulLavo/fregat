@@ -1,7 +1,5 @@
 import { normalizeEdenDates } from '@workspace/client-core/transport/normalize-dates'
-import { createClientInvariantError } from '@/lib/errors/structured-errors'
-
-import { createRpcError } from '../errors/structured-errors'
+import { createClientInvariantError, createRpcError } from '@/lib/errors/structured-errors'
 
 export type UnwrapEdenOptions = {
   /** Throw when `data` is null/undefined instead of returning it. */

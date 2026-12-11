@@ -23,7 +23,9 @@ test('a delayed color edit updates the current mode without replacing newer surf
     useStudioStore.getState().setMode('light')
   })
 
-  act(() => delayedSetColors(paletteColorsFor(bundledPalette('sage')!, 'light')))
+  act(() => {
+    delayedSetColors(paletteColorsFor(bundledPalette('sage')!, 'light'))
+  })
 
   const current = useStudioStore.getState()
   expect(current.draft?.variants.dark.material.opacity).toBe(23)
@@ -47,7 +49,9 @@ test('a delayed color edit cannot change a studio reopened after discard', () =>
     useStudioStore.getState().openStudio()
   })
 
-  act(() => delayedSetColors(paletteColorsFor(bundledPalette('sage')!, 'dark')))
+  act(() => {
+    delayedSetColors(paletteColorsFor(bundledPalette('sage')!, 'dark'))
+  })
 
   expect(useStudioStore.getState().draft).toBeNull()
   expect(useStudioStore.getState().paletteEdits).toEqual({})

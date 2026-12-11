@@ -1,6 +1,7 @@
 import type { FsEntry, PickedFsEntry } from '@/lib/files/file-system-types'
 import { isDirectoryEntry } from '@/lib/files/file-system-types'
 import { pickerParentPath, toPickedEntry } from '@/features/file-picker/utils/model'
+import { nonEmpty } from '@workspace/utils/strings'
 
 // Below the browsing pane's minimum (BROWSE_MIN_PX), so dragging panes never flips columns to a
 // list; only a phone-narrow dialog is too tight for a column.
@@ -30,7 +31,7 @@ export function shownPickerView(
 
 /** A column's folder as its name; the root has none. */
 export function folderLabel(path: string) {
-  return path.split('/').at(-1) || 'Root'
+  return nonEmpty(path.split('/').at(-1)) ?? 'Root'
 }
 
 /** The selection in each column, starting with the current folder's. */

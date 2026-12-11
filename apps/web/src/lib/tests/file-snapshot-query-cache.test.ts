@@ -1,6 +1,6 @@
 import { filesystemPath } from '@/lib/documents/utils/identity'
-import { QueryClient } from '@tanstack/react-query'
-import { describe } from 'vitest'
+import { QueryClient, QueryObserver } from '@tanstack/react-query'
+import { describe, vi } from 'vitest'
 import { expect, test as it } from '../../../test/fixtures'
 
 import {
@@ -16,8 +16,6 @@ import {
   refetchFileSnapshotPath,
   setFileSnapshotQueryData,
 } from '@/lib/files/file-snapshot-query-cache'
-import { QueryObserver } from '@tanstack/react-query'
-import { vi } from 'vitest'
 import { pruneFileSnapshotQueryCache } from '@/lib/environments/state/file-snapshot-cache-policy'
 import type { FileResult } from '@/lib/files/file-system-types'
 import { fileSystemKeys } from '@/lib/requests/query-keys'

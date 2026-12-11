@@ -1,4 +1,8 @@
-import { TEST_ENVIRONMENT_ID as FIXTURE_ENVIRONMENT_ID } from '../../../../../test/factories/chat'
+import {
+  TEST_ENVIRONMENT_ID as FIXTURE_ENVIRONMENT_ID,
+  providerModel,
+  providerSnapshot,
+} from '../../../../../test/factories/chat'
 import {
   DEFAULT_PROVIDER_INSTANCE_ID,
   type ModelSelection,
@@ -15,7 +19,6 @@ import {
   useChatInputDraftStore,
   type ChatInputDraftTarget,
 } from '@/features/chat/state/chat-input-draft-store'
-import { providerModel, providerSnapshot } from '../../../../../test/factories/chat'
 import { expect, test } from '../../../../../test/fixtures'
 import { createTestQueryClient } from '../../../../../test/providers'
 import { renderWithProviders } from '../../../../../test/render'

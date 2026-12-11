@@ -19,7 +19,9 @@ test.for(cases)(
   'a successful commit settles its captured draft: $name',
   async (scenario, { server }) => {
     const h = await createGitCommitHarness(server, scenario.id)
-    act(() => h.ownerA.getState().setCommitMessage('Commit owned by A'))
+    act(() => {
+      h.ownerA.getState().setCommitMessage('Commit owned by A')
+    })
     const queryA = queryClientFor(h.originA)
     const wasOnline = onlineManager.isOnline()
     onTestFinished(() => onlineManager.setOnline(wasOnline))
@@ -29,17 +31,22 @@ test.for(cases)(
     const mutation = queryA.getMutationCache().getAll().at(-1)
     await waitFor(() => expect(mutation?.state.isPaused).toBe(true))
     if (scenario.switchAway) {
-      act(() => h.application.activateEnvironment(h.originB))
+      act(() => {
+        h.application.activateEnvironment(h.originB)
+      })
       await waitFor(() => expect(screen.getByTestId('active-origin')).toHaveTextContent(h.originB))
-      act(() =>
+      act(() => {
         h.application
           .getSnapshot()
           .editor.gitStoreForRoot(filesystemPath('repo'))
           .getState()
-          .setCommitMessage('B draft'),
-      )
+          .setCommitMessage('B draft')
+      })
     }
-    if (scenario.newerDraft) act(() => h.ownerA.getState().setCommitMessage('Next A commit'))
+    if (scenario.newerDraft)
+      act(() => {
+        h.ownerA.getState().setCommitMessage('Next A commit')
+      })
     act(() => onlineManager.setOnline(true))
     await waitFor(() => expect(mutation?.state.status).toBe('success'))
     expect(runGit(h.cwd, ['log', '-1', '--format=%s'], { cwdMode: 'option' }).stdout.trim()).toBe(
@@ -50,7 +57,9 @@ test.for(cases)(
         h.application.getSnapshot().editor.gitStoreForRoot(filesystemPath('repo')).getState()
           .commitMessage,
       ).toBe('B draft')
-    act(() => h.application.activateEnvironment(h.originA))
+    act(() => {
+      h.application.activateEnvironment(h.originA)
+    })
     expect(h.application.getSnapshot().editor.gitStoreForRoot(filesystemPath('repo'))).toBe(
       h.ownerA,
     )

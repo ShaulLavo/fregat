@@ -1,4 +1,9 @@
-import { TEST_ENVIRONMENT_ID, chatWorktree } from '../../../../../test/factories/chat'
+import {
+  TEST_ENVIRONMENT_ID,
+  chatWorktree,
+  chatProject,
+  sessionShell,
+} from '../../../../../test/factories/chat'
 import { projectIdSchema, sessionIdSchema } from '@workspace/contracts'
 import * as v from 'valibot'
 
@@ -8,7 +13,6 @@ import { syncChatProjectionShellSnapshot } from '@workspace/client-core/chat/wri
 import { activeSession } from '@/features/chat-mode/utils/active-session'
 import { comparePinnedSessions } from '@workspace/client-core/chat/rail/session-order'
 import { sessionRailModel } from '@workspace/client-core/chat/rail/model'
-import { chatProject, sessionShell } from '../../../../../test/factories/chat'
 import { railEnvironment } from '../../../../../test/factories/chat-mode'
 import { expect, test } from '../../../../../test/fixtures'
 

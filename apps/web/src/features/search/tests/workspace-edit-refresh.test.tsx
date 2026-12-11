@@ -66,7 +66,9 @@ test('invalidates Search before WorkspaceEdit Undo resolves and retains restored
     const replacementRun = search.getState().active?.runId ?? 0
     act(() => replace.click())
     const operationId = await textChangePreview(editor.workspaceEditService)
-    act(() => editor.workspaceEditService.confirmPreview(operationId))
+    act(() => {
+      editor.workspaceEditService.confirmPreview(operationId)
+    })
     await waitFor(() => expect(search.getState().active?.runId).toBeGreaterThan(replacementRun))
     await waitFor(() => expect(search.getState().active?.replaceStatus).toBe('success'))
     expect(batchEditCalls).toBe(1)
@@ -104,7 +106,9 @@ test('invalidates Search before WorkspaceEdit Undo resolves and retains restored
     await act(async () => expect(await editor.workspaceEditService.undo()).toBe(true))
     await waitForMatches(search, 3)
     const restoredRun = search.getState().active?.runId ?? 0
-    act(() => createEditorBufferSession(a.buffer).applyText('// another comment\n'))
+    act(() => {
+      createEditorBufferSession(a.buffer).applyText('// another comment\n')
+    })
     await waitFor(() => expect(search.getState().active?.runId).toBeGreaterThan(restoredRun))
     await waitForMatches(search, 3)
     expectRestoredMatches(search)
